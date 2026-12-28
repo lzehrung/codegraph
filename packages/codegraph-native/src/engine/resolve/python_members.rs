@@ -11,15 +11,13 @@
 
 use std::collections::VecDeque;
 use std::rc::Rc;
-use std::sync::LazyLock;
 
 use super::python_modules::PythonTarget;
-use super::python_names::{CLASS_NAMES, FUNCTION_NAMES, OBJECT_NAMES};
+use super::python_names::*;
 use super::ty::{Module, Origin, Ty};
 use super::*;
 use crate::engine::facts::python::COPY_HOOKS;
-use crate::engine::facts::{DeclKind, List, Marks, Part, Typing};
-use crate::engine::name::HashedSet;
+use crate::engine::facts::{DeclKind, List, Marks, NameShape, Part, Typing};
 use crate::engine::tables::{Found, Item};
 
 /// How many classes one can stand behind.
@@ -72,102 +70,6 @@ fn class_of(ty: &Ty) -> Option<ThingKey> {
         ty => ty.thing().map(|(key, _)| key),
     }
 }
-
-/// Generic types from outside that hold what stands between their brackets.
-const SEQUENCES: [&str; 26] = [
-    "AsyncGenerator",
-    "AsyncIterable",
-    "AsyncIterator",
-    "Collection",
-    "Deque",
-    "FrozenSet",
-    "Generator",
-    "Iterable",
-    "Iterator",
-    "KeysView",
-    "List",
-    "MutableSequence",
-    "MutableSet",
-    "Reversible",
-    "Sequence",
-    "Set",
-    "Tuple",
-    "ValuesView",
-    "WeakSet",
-    "array",
-    "deque",
-    "frozenset",
-    "list",
-    "set",
-    "tuple",
-    "AbstractSet",
-];
-
-const MAPS: [&str; 10] = [
-    "ChainMap",
-    "DefaultDict",
-    "Dict",
-    "Mapping",
-    "MutableMapping",
-    "OrderedDict",
-    "WeakKeyDictionary",
-    "WeakValueDictionary",
-    "defaultdict",
-    "dict",
-];
-
-/// They say something about a type that decides nothing about its members.
-const AROUND: [&str; 8] =
-    ["Annotated", "ClassVar", "Final", "InitVar", "NotRequired", "Optional", "ReadOnly", "Required"];
-
-/// Functions of the language that go through what they are given, and what they give can get nothing else.
-const LISTING: [&str; 4] = ["frozenset", "iter", "reversed", "tuple"];
-
-/// Others of which the arguments say what they give.
-const OF_FIRST: [&str; 8] = ["cast", "copy", "deepcopy", "enumerate", "next", "super", "type", "zip"];
-
-/// Methods of lists and maps that give a part of them.
-const OF_PARTS: [&str; 7] = ["copy", "get", "items", "pop", "popleft", "setdefault", "values"];
-
-/// Other classes from outside whose values keep what code gives them.
-const HOLDING: [&str; 8] =
-    ["ContextVar", "LifoQueue", "Namespace", "PriorityQueue", "Queue", "SimpleNamespace", "SimpleQueue", "local"];
-
-static CALLED: LazyLock<HashedSet<Name>> = LazyLock::new(|| {
-    let all = [&LISTING[..], &OF_FIRST, &OF_PARTS, &MAKING, &SEQUENCES, &MAPS, &HOLDING, &["getattr", "sorted"]];
-    all.concat().into_iter().map(Name::new).collect()
-});
-
-/// Functions and classes that make a type. What code writes with it can have members of the project.
-const MAKING: [&str; 6] = ["NamedTuple", "NewType", "ParamSpec", "TypeVar", "TypeVarTuple", "namedtuple"];
-
-/// Functions and classes of the language that never give a value of the project.
-const CLOSED: [&str; 24] = [
-    "abs",
-    "bool",
-    "bytearray",
-    "bytes",
-    "callable",
-    "chr",
-    "complex",
-    "float",
-    "format",
-    "hasattr",
-    "hash",
-    "hex",
-    "id",
-    "input",
-    "int",
-    "isinstance",
-    "issubclass",
-    "len",
-    "open",
-    "ord",
-    "range",
-    "repr",
-    "round",
-    "str",
-];
 
 /// A value of which nobody knows what it holds, because code can add to it from here on.
 fn grown(ty: Ty) -> Ty {
@@ -404,16 +306,16 @@ impl<'g> Resolver<'g> {
         match () {
             // These say nothing about what a value has.
             _ if args.is_empty() && is(&["Any", "object"]) => Ty::Unknown,
-            _ if args.is_empty() && is(&CLOSED) => Ty::Outside(Origin::Closed),
-            _ if args.is_empty() && is(&MAKING) => Ty::Outside(Origin::Carrier),
+            _ if args.is_empty() && CLOSED.contains(&name) => Ty::Outside(Origin::Closed),
+            _ if args.is_empty() && MAKING.contains(&name) => Ty::Outside(Origin::Carrier),
             _ if args.is_empty() => Ty::Outside(Origin::Open),
-            _ if is(&AROUND) => arg(0).as_written(),
+            _ if AROUND.contains(&name) => arg(0).as_written(),
             _ if is(&["Union"]) => self.one_of(args.iter().cloned()).as_written(),
             _ if is(&["Type", "type"]) => arg(0).type_name().as_written(),
             _ if args.len() > 1 && is(&["Tuple", "tuple"]) => self.python_tuple(args.to_vec()),
-            _ if is(&SEQUENCES) => Ty::Sequence(Rc::new(arg(0))),
-            _ if is(&MAPS) => Ty::Map(Rc::new(arg(0)), Rc::new(arg(1))),
-            _ if is(&HOLDING) => Ty::Map(Rc::new(Ty::Unknown), Rc::new(Ty::Unknown)),
+            _ if SEQUENCES.contains(&name) => Ty::Sequence(Rc::new(arg(0))),
+            _ if MAPS.contains(&name) => Ty::Map(Rc::new(arg(0)), Rc::new(arg(1))),
+            _ if HOLDING.contains(&name) => Ty::Map(Rc::new(Ty::Unknown), Rc::new(Ty::Unknown)),
             _ if is(&["Awaitable", "Coroutine"]) => arg(args.len() - 1).as_written(),
             _ => Ty::Outside(Origin::Carrier),
         }
@@ -450,14 +352,8 @@ impl<'g> Resolver<'g> {
             return Some(self.python_entered(&self.eval_value(callee), Name::new(method)));
         }
         let Term::Name(id) = callee.term() else { return None };
-        let name = callee.name(id);
-        if !CALLED.contains(&name.name) {
-            // `__new__` can make something else.
-            let Ty::TypeName(made) = self.eval(callee) else { return None };
-            let is_own = self.python_member(&made, Name::new("__new__")).is_found();
-            return is_own.then(|| self.per_build([made.as_ref().clone(), Ty::Unknown].into()));
-        }
-        let is = |names: &[&str]| names.iter().any(|each| Name::new(each) == name.name);
+        let NameShape { name, of, .. } = callee.name(id);
+        let is = |names: &[&str]| names.iter().any(|each| Name::new(each) == name);
         let given = |at_: usize| at.list(args).nth(at_).map_or(Ty::Unknown, |given| self.eval(given));
         // The second argument stands in where there is no value.
         let or_default = |value: Ty<'g>| {
@@ -468,7 +364,7 @@ impl<'g> Resolver<'g> {
                 _ => self.one_of([value, grown(given(1))].into_iter()),
             }
         };
-        if let Some(of) = name.of {
+        if let Some(of) = of.filter(|_| OF_PARTS.contains(&name)) {
             match self.eval_value(callee.at(of)).unapplied() {
                 Ty::Map(key, value) if is(&["items"]) => {
                     let pair = self.python_tuple(vec![key.as_ref().clone(), value.as_ref().clone()]);
@@ -484,12 +380,15 @@ impl<'g> Resolver<'g> {
             }
         }
         if self.meaning(callee, id) != Resolution::External {
-            return None;
+            // `__new__` can make something else.
+            let Ty::TypeName(made) = self.eval(callee) else { return None };
+            let is_own = self.python_member(&made, Name::new("__new__")).is_found();
+            return is_own.then(|| self.per_build([made.as_ref().clone(), Ty::Unknown].into()));
         }
         let each = |of| self.element(of, Part::Each);
         Some(match () {
             // The rules for syntax have an answer for every call in a method.
-            _ if is(&["super", "getattr"]) || is(&MAKING) => Ty::Unknown,
+            _ if is(&["super", "getattr"]) || MAKING.contains(&name) => Ty::Unknown,
             _ if is(&["cast"]) => given(0).value(),
             _ if is(&["copy", "deepcopy"]) => {
                 let value = given(0);
@@ -511,9 +410,13 @@ impl<'g> Resolver<'g> {
                 let all = at.list(args).map(|list| each(self.eval(list)));
                 Ty::Sequence(Rc::new(self.python_tuple(all.collect())))
             }
-            _ if is(&MAPS) || is(&HOLDING) => Ty::Map(Rc::new(Ty::Unknown), Rc::new(Ty::Unknown)),
-            _ if args.range().is_empty() || !is(&LISTING) => Ty::Sequence(Rc::new(Ty::Unknown)),
-            _ => Ty::Sequence(Rc::new(each(given(0)))),
+            _ if MAPS.contains(&name) || HOLDING.contains(&name) => Ty::Map(Rc::new(Ty::Unknown), Rc::new(Ty::Unknown)),
+            // They go through what they are given, and what they give can get nothing else.
+            _ if !args.range().is_empty() && is(&["frozenset", "iter", "reversed", "tuple"]) => {
+                Ty::Sequence(Rc::new(each(given(0))))
+            }
+            _ if SEQUENCES.contains(&name) || is(&["iter", "reversed", "sorted"]) => Ty::Sequence(Rc::new(Ty::Unknown)),
+            _ => return None,
         })
     }
 }

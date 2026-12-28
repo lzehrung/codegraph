@@ -42,6 +42,44 @@ pub(super) static FUNCTION_NAMES: Names = LazyLock::new(|| {
     )
 });
 
+/// Generic types from outside that hold what stands between their brackets.
+pub(super) static SEQUENCES: Names = LazyLock::new(|| {
+    names(
+        "AbstractSet AsyncGenerator AsyncIterable AsyncIterator Collection Deque FrozenSet Generator Iterable Iterator
+         KeysView List MutableSequence MutableSet Reversible Sequence Set Tuple ValuesView WeakSet array deque frozenset
+         list set tuple",
+    )
+});
+pub(super) static MAPS: Names = LazyLock::new(|| {
+    names(
+        "ChainMap DefaultDict Dict Mapping MutableMapping OrderedDict WeakKeyDictionary WeakValueDictionary defaultdict
+         dict",
+    )
+});
+
+/// They say something about a type that decides nothing about its members.
+pub(super) static AROUND: Names =
+    LazyLock::new(|| names("Annotated ClassVar Final InitVar NotRequired Optional ReadOnly Required"));
+
+/// Methods of lists and maps that give a part of them.
+pub(super) static OF_PARTS: Names = LazyLock::new(|| names("copy get items pop popleft setdefault values"));
+
+/// Other classes from outside whose values keep what code gives them.
+pub(super) static HOLDING: Names =
+    LazyLock::new(|| names("ContextVar LifoQueue Namespace PriorityQueue Queue SimpleNamespace SimpleQueue local"));
+
+/// Functions and classes that make a type. What code writes with it can have members of the project.
+pub(super) static MAKING: Names =
+    LazyLock::new(|| names("NamedTuple NewType ParamSpec TypeVar TypeVarTuple namedtuple"));
+
+/// Functions and classes of the language that never give a value of the project.
+pub(super) static CLOSED: Names = LazyLock::new(|| {
+    names(
+        "abs bool bytearray bytes callable chr complex float format hasattr hash hex id input int isinstance issubclass
+         len open ord range repr round str",
+    )
+});
+
 /// The modules that come with Python, in any version since 3.8. The TypeScript side has the same list
 /// (`src/util/resolution/python-source-layout.ts`).
 pub(super) static STANDARD_MODULES: Names = LazyLock::new(|| names(STANDARD_TEXT));
