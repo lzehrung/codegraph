@@ -104,6 +104,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         given: Vec::new(),
         holder: None,
         loaders: Vec::new(),
+        last_body: None,
         factory: None,
         handed: None,
         has_documented_types: false,
@@ -325,6 +326,8 @@ struct Ecma<'b, 's> {
     holder: Option<DeclId>,
     /// The scopes that declare a `require` of their own which loads what the one of the platform does.
     loaders: Vec<ScopeId>,
+    /// The body of the last namespace, by the id of its node. The walk can come to it once more, behind the statement.
+    last_body: Option<usize>,
     /// The last argument of a `define` that is being read, by the id of its node.
     factory: Option<usize>,
     /// The next function that gets a known value for its first parameter, by the id of its node, with the value.
@@ -411,13 +414,27 @@ fn key_name(node: Node) -> Option<Node> {
     }
 }
 
+/// The parser library ends the statement of a namespace with the line, although its body can stand on the next one.
+fn namespace_body(node: Node) -> Option<Node> {
+    node.child_by_field_name("body").or_else(|| {
+        let statement = node.parent().filter(|around| around.kind() == "expression_statement")?;
+        let mut behind = std::iter::successors(statement.next_sibling(), Node::next_sibling);
+        behind.find(|next| !next.is_extra()).filter(|next| next.kind() == "statement_block")
+    })
+}
+
 /// Whether a namespace has no value of its own, so that a value of the same name is something else.
 fn holds_types_only(body: Node) -> bool {
+    let mut last_body = None;
     parts(body).all(|part| match part.kind() {
         "interface_declaration" | "type_alias_declaration" => true,
-        "export_statement" | "expression_statement" => holds_types_only(part),
-        "internal_module" => part.child_by_field_name("body").is_none_or(holds_types_only),
-        _ => false,
+        "ambient_declaration" | "export_statement" | "expression_statement" => {
+            last_body = first_part(part).and_then(namespace_body);
+            holds_types_only(part)
+        }
+        "internal_module" | "module" => namespace_body(part).is_none_or(holds_types_only),
+        // Any other block is code that runs.
+        _ => last_body == Some(part),
     })
 }
 
@@ -434,6 +451,7 @@ impl<'s> Lowering<'s> for Ecma<'_, 's> {
         match node.kind() {
             "import_statement" => self.import(node),
             "export_statement" => self.export(node),
+            "statement_block" if self.last_body == Some(node.id()) => {}
             "statement_block" | "switch_body" | "for_statement" => self.scoped(node),
             "for_in_statement" => self.for_in(node),
             "catch_clause" => self.catch(node),
@@ -469,7 +487,7 @@ impl<'s> Lowering<'s> for Ecma<'_, 's> {
             "ambient_declaration" => {
                 let names = parts(node).find(|part| part.kind() == "statement_block");
                 match names.filter(|_| has_token(node, "global")) {
-                    Some(names) => self.names_in(node, Some(names), GLOBAL_PATH, None, None),
+                    Some(names) => self.block(node, names, GLOBAL_PATH, Builder::unknown()),
                     None => self.children(node),
                 }
             }

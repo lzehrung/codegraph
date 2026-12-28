@@ -87,32 +87,55 @@ export async function serveSharedStdioMcp(
         active.set(ctx.mcpReq.id, controller);
         const signal = AbortSignal.any([controller.signal, ctx.mcpReq.signal]);
         let pending = connectOwner();
+        const alreadyAnnounced = announced;
         // One protocol client per in-flight call prevents logs, cancellation, or closing one request from crossing
         // into another. These connections all reach the same owner/session/index; none owns analysis state.
-        const client = new Client({ name: "codegraph-stdio", version }, { versionNegotiation: { mode: "auto" } });
-        clients.add(client);
-        const alreadyAnnounced = announced;
-        client.setNotificationHandler("notifications/message", async (notification) => {
-          const params = notification.params;
-          if (params.logger === "codegraph" && String(params.data).includes("warming the first tool call")) {
-            if (alreadyAnnounced) return;
-            announced = true;
+        const openClient = async (owner: SharedOwnerConnection): Promise<Client> => {
+          const client = new Client({ name: "codegraph-stdio", version }, { versionNegotiation: { mode: "auto" } });
+          client.setNotificationHandler("notifications/message", async (notification) => {
+            const params = notification.params;
+            if (params.logger === "codegraph" && String(params.data).includes("warming the first tool call")) {
+              if (alreadyAnnounced) return;
+              announced = true;
+            }
+            await ctx.mcpReq.log(params.level, params.data, params.logger);
+          });
+          clients.add(client);
+          try {
+            await client.connect(new StreamableHTTPClientTransport(new URL(owner.url)), { signal });
+            await assertSharedOwnerConnection(owner);
+            return client;
+          } catch (error) {
+            clients.delete(client);
+            await client.close().catch(() => undefined);
+            throw error;
           }
-          await ctx.mcpReq.log(params.level, params.data, params.logger);
-        });
-        try {
-          let owner = await pending;
+        };
+        // An owner can retire until a connection reaches it. No call is handed over before, so this can start again.
+        const reachOwner = async (retries: number): Promise<{ owner: SharedOwnerConnection; client: Client }> => {
+          const owner = await pending;
           signal.throwIfAborted();
           await assertLogicalRoot();
-          if (!(await ownerStillRegistered(owner))) {
-            signal.throwIfAborted();
-            if (ownerPromise === pending) ownerPromise = undefined;
-            pending = connectOwner();
-            owner = await pending;
+          if (await ownerStillRegistered(owner)) {
+            try {
+              return { owner, client: await openClient(owner) };
+            } catch (error) {
+              const hasRetired = !signal.aborted && !(await ownerStillRegistered(owner));
+              if (!hasRetired || !retries) throw error;
+            }
+          } else if (!retries) {
+            throw new Error("The shared Codegraph owner retired before it could be reached.");
           }
           signal.throwIfAborted();
-          await client.connect(new StreamableHTTPClientTransport(new URL(owner.url)), { signal });
-          await assertSharedOwnerConnection(owner);
+          if (ownerPromise === pending) ownerPromise = undefined;
+          pending = connectOwner();
+          return await reachOwner(retries - 1);
+        };
+        let client: Client | undefined;
+        try {
+          const reached = await reachOwner(2);
+          const { owner } = reached;
+          client = reached.client;
           await assertLogicalRoot();
           signal.throwIfAborted();
           const envelope: Record<string, unknown> = ctx.mcpReq.envelope ?? {};
@@ -152,8 +175,10 @@ export async function serveSharedStdioMcp(
           throw error;
         } finally {
           active.delete(ctx.mcpReq.id);
-          clients.delete(client);
-          await client.close().catch(() => undefined);
+          if (client) {
+            clients.delete(client);
+            await client.close().catch(() => undefined);
+          }
         }
       });
       return server;
