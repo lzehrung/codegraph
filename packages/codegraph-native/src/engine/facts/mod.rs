@@ -20,7 +20,7 @@ mod tokens;
 
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use crate::engine::arena::{Arena, Id};
 use crate::engine::name::Name;
@@ -31,7 +31,8 @@ pub(crate) use language::{Family, Language, JSON_GRAMMAR, LANGUAGES};
 pub(crate) use lexical::has_parts;
 pub(crate) use lower::{lower, words_of, Beside, LowerError, Script};
 pub(crate) use shape::{Bound, ImportShape, NameShape, Print};
-pub(crate) use stored::{Bytes, Stored};
+use stored::Later;
+pub(crate) use stored::{AtRest, Bytes, Stored};
 pub(crate) use tokens::{Kind, Roles};
 
 /// For tests that lower a language of their own, or lower one with a rule missing.
@@ -751,7 +752,7 @@ pub(crate) enum BaseKind {
     Adds,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Base {
     pub of: TypePath,
     pub kind: BaseKind,
@@ -793,7 +794,7 @@ impl ImportKind {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Import {
     pub from: Box<str>,
     pub kind: ImportKind,
@@ -855,7 +856,7 @@ pub(crate) enum ExportTarget {
     },
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Export {
     /// The name other files use; absent for `export *`.
     pub name: Option<NameId>,
@@ -878,11 +879,12 @@ pub(crate) enum BuildTag {
 }
 
 /// What one text says. Here is what places the file among others and what an index shows of its imports.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct FileFacts {
     pub language: Language,
     pub lines: LineStarts,
-    pub names: Arena<NameText>,
+    /// The same ones for an open file and a closed one, because most of the strings are here.
+    pub names: Arc<Arena<NameText>>,
     pub bases: Vec<Base>,
     pub imports: Arena<Import>,
     pub exports: Arena<Export>,
@@ -903,12 +905,9 @@ pub(crate) struct FileFacts {
     pub is_untyped: bool,
     /// What TypeScript found in the text around a script. The engine only keeps it with the rest that the text says.
     pub note: Option<Box<str>>,
-    /// Facts from a store leave these there until somebody asks for one of them.
-    pub(super) details: Later<Details>,
+    /// Most facts leave these at rest. See [`Later`].
+    pub(super) details: Later,
 }
-
-/// A value that its first use works out.
-pub(crate) type Later<T> = LazyLock<T, Box<dyn FnOnce() -> T + Send>>;
 
 /// The rest of the facts, and most of them: what only questions about the code of the file need.
 #[derive(Debug, Default)]

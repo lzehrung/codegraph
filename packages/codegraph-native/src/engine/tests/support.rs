@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::engine::answers::{
     graph, module_references, references, Declared, DoubtKind, EdgeLabel, Extent, ModuleName, Purpose, References,
 };
-use crate::engine::facts::{Beside, Language, Script, UseId};
+use crate::engine::facts::{Beside, FileFacts, Language, Script, UseId};
 use crate::engine::generation::{Generation, UpdateStats};
 use crate::engine::resolve::{ImportTarget, Module, Resolution, Set};
 use crate::engine::tables::{FileId, PathRules};
@@ -281,6 +281,9 @@ pub(super) fn everything(generation: &Generation) -> Vec<String> {
     lines.extend(
         graph.outer_calls.iter().map(|call| format!("{:?} calls {} at {:?}", call.origin, at(call.to), call.at)),
     );
+    // What all states share has no details, because there they would stay.
+    let mut heads = generation.listed().iter().filter_map(|id| generation.head(*id));
+    assert!(!heads.any(FileFacts::is_opened));
     lines
 }
 

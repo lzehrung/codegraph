@@ -3,9 +3,12 @@
 //! The bytes are the fields in the order written below, without names, versions or padding. They mean nothing to another
 //! build of the engine, so a store keeps them under the hash of the sources that `build.rs` makes.
 
+use std::fmt;
+use std::sync::OnceLock;
+
 use super::*;
 
-/// Bytes that a store owns.
+/// Bytes that somebody else can have as well, such as a store.
 pub(crate) type Bytes = Arc<dyn AsRef<[u8]> + Send + Sync>;
 
 pub(crate) trait Stored: Sized {
@@ -140,6 +143,16 @@ impl<T: Stored> Stored for Option<T> {
     }
 }
 
+impl<T: Stored> Stored for Arc<T> {
+    fn put(&self, out: &mut Vec<u8>) {
+        (**self).put(out);
+    }
+
+    fn take(from: &mut &[u8]) -> Option<Self> {
+        T::take(from).map(Self::new)
+    }
+}
+
 impl<A: Stored, B: Stored> Stored for (A, B) {
     fn put(&self, out: &mut Vec<u8>) {
         self.0.put(out);
@@ -151,26 +164,111 @@ impl<A: Stored, B: Stored> Stored for (A, B) {
     }
 }
 
-impl<T: Stored> Stored for Later<T> {
+/// All facts of a file as bytes, a third of the room that they take otherwise.
+#[derive(Clone)]
+pub(crate) struct AtRest {
+    pub bytes: Bytes,
+    /// Where they start.
+    pub at: usize,
+}
+
+impl AtRest {
+    pub(crate) fn as_slice(&self) -> &[u8] {
+        &(*self.bytes).as_ref()[self.at..]
+    }
+}
+
+/// The details of a file, or the bytes that have them.
+pub(crate) struct Later {
+    read: OnceLock<Box<Details>>,
+    at_rest: Option<AtRest>,
+}
+
+impl From<Details> for Later {
+    fn from(details: Details) -> Self {
+        Self { read: Box::new(details).into(), at_rest: None }
+    }
+}
+
+impl Deref for Later {
+    type Target = Details;
+
+    fn deref(&self) -> &Details {
+        self.read.get_or_init(|| {
+            let at_rest = self.at_rest.as_ref().expect("the bytes have what is not here");
+            // They stand in front of the other facts.
+            Box::new(Details::take(&mut at_rest.as_slice()).expect("this engine wrote them"))
+        })
+    }
+}
+
+impl DerefMut for Later {
+    fn deref_mut(&mut self) -> &mut Details {
+        let _: &Details = self;
+        self.read.get_mut().expect("just read")
+    }
+}
+
+/// A copy of the facts around them has none of the details that somebody has read.
+impl Clone for Later {
+    fn clone(&self) -> Self {
+        Self { read: OnceLock::new(), at_rest: self.at_rest.clone() }
+    }
+}
+
+impl fmt::Debug for Later {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        (**self).fmt(formatter)
+    }
+}
+
+impl Stored for Later {
     fn put(&self, out: &mut Vec<u8>) {
         (**self).put(out);
     }
 
     fn take(from: &mut &[u8]) -> Option<Self> {
-        T::take(from).map(Self::from)
+        Details::take(from).map(Self::from)
     }
 }
 
 impl FileFacts {
-    /// Leaves the details where these facts start in the bytes of a store, until somebody asks for them.
-    pub(crate) fn leave_details(&mut self, bytes: Bytes, at: usize) {
-        let read = move || Details::take(&mut &(*bytes).as_ref()[at..]).expect("they were read there before");
-        self.details = Later::new(Box::new(read));
+    pub(crate) fn to_rest(&self) -> AtRest {
+        let mut bytes = Vec::new();
+        self.put(&mut bytes);
+        bytes.shrink_to_fit();
+        AtRest { bytes: Arc::new(bytes), at: 0 }
     }
 
-    /// Works out the details now.
-    pub(crate) fn read_details(&self) {
-        Later::force(&self.details);
+    pub(crate) fn from_rest(at_rest: &AtRest) -> Self {
+        Self::take(&mut at_rest.as_slice()).expect("this engine wrote them")
+    }
+
+    /// The same with all details at hand.
+    pub(crate) fn opened(&self) -> Self {
+        // They stand in front of the other facts.
+        let details = self.at_rest().and_then(|at_rest| Details::take(&mut at_rest.as_slice()));
+        Self { details: details.expect("only a file at rest is opened").into(), ..self.clone() }
+    }
+
+    pub(crate) fn bytes_at_rest(&self) -> usize {
+        self.at_rest().map_or(0, |at_rest| at_rest.as_slice().len())
+    }
+
+    /// Leaves the details to the bytes that have them.
+    pub(crate) fn leave_details(&mut self, at_rest: AtRest) {
+        self.details = Later { read: OnceLock::new(), at_rest: Some(at_rest) };
+    }
+
+    /// The bytes that have the details, if they are not here.
+    pub(crate) fn at_rest(&self) -> Option<&AtRest> {
+        self.details.at_rest.as_ref()
+    }
+
+    /// Whether somebody asked these facts for a detail that only the bytes have. Then it stays here for good.
+    #[cfg(test)]
+    pub(crate) fn is_opened(&self) -> bool {
+        self.at_rest().is_some() && self.details.read.get().is_some()
     }
 }
 

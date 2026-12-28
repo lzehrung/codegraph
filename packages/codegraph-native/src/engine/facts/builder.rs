@@ -37,6 +37,8 @@ struct Container {
     adds_to: Option<TermId>,
 }
 
+const UNSHARED: &str = "nobody has the names of a file that is still being read";
+
 pub(crate) struct Builder<'s> {
     pub(super) source: &'s str,
     offsets: Utf16Offsets<'s>,
@@ -78,7 +80,7 @@ impl<'s> Builder<'s> {
             facts: FileFacts {
                 language,
                 lines,
-                names: Arena::default(),
+                names: Arc::default(),
                 bases: Vec::new(),
                 imports: Arena::default(),
                 exports: Arena::default(),
@@ -129,7 +131,8 @@ impl<'s> Builder<'s> {
 
     pub(crate) fn name(&mut self, text: &str) -> NameId {
         let name = Name::new(text);
-        *self.names.entry(name).or_insert_with(|| self.facts.names.push(NameText { name, text: text.into() }))
+        let names = Arc::get_mut(&mut self.facts.names).expect(UNSHARED);
+        *self.names.entry(name).or_insert_with(|| names.push(NameText { name, text: text.into() }))
     }
 
     /// The number of a name, if the file has it.
@@ -517,7 +520,7 @@ impl<'s> Builder<'s> {
         self.facts.by_stable.sort_unstable_by_key(|(stable, _)| *stable);
         find_implementations(&mut self.facts);
         self.facts.passes_on = passes_on(&self.facts);
-        self.facts.names.shrink();
+        Arc::get_mut(&mut self.facts.names).expect(UNSHARED).shrink();
         self.facts.scopes.shrink();
         self.facts.decls.shrink();
         self.facts.uses.shrink();

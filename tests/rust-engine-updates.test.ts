@@ -368,6 +368,24 @@ describe("an update of the Rust engine", () => {
     expect(leads(first)[0]).toEqual([lib, { external: "./page.css" }]);
   });
 
+  it("closes the files that a look at all of them has opened", async () => {
+    for (let at = 0; at < 40; at += 1) {
+      const next = `import { part${at + 1} } from "./part${at + 1}";\n`;
+      await write(`part${at}.ts`, `${next}export const part${at} = () => part${at + 1}();\n`);
+    }
+    // Which name such a file has for the module stands in its code, so the index has to open it.
+    await write("part40.ts", 'const lib = await import("./lib");\nexport const part40 = () => lib.run();\n');
+    const index = await buildProjectIndex(root, BUILD);
+    const { generation } = engineViewOf(index)!;
+    expect(generation.opened()).toBe(0);
+    const at = { file: normalizePath(path.join(root, "part7.ts")), line: 2, column: 30 };
+    expect((await goToDefinition(index, at)).status).toBe("ok");
+    expect(generation.opened()).toBeLessThan(4);
+    const { edges } = await buildSymbolGraphDetailed(index);
+    expect(edges.filter(({ label }) => label === "calls").length).toBeGreaterThan(40);
+    expect(generation.opened()).toBe(0);
+  });
+
   it("asks for the declarations of few files at first, and of all in few steps", async () => {
     for (let at = 0; at < 60; at += 1) await write(`part${at}.ts`, `export const part${at} = ${at};\n`);
     const index = await buildProjectIndex(root, BUILD);
@@ -376,8 +394,14 @@ describe("an update of the Rust engine", () => {
     const files = (): number[] => asked.mock.calls.map(([wanted]) => wanted.length);
     await goToDefinition(index, { file: normalizePath(path.join(root, "user.ts")), line: 2, column: 1 });
     expect(files()).toEqual([1]);
-    for (const { locals } of index.byFile.values()) expect(locals.length).toBeLessThan(3);
-    expect(files()).toEqual([1, 2, 4, 8, 16, 31]);
+    // Questions here and there decode no file but their own, however many there are.
+    const modules = [...index.byFile.values()].filter(({ file }) => file.endsWith(".ts"));
+    for (const at of [50, 20, 45, 10, 30]) expect(modules[at]!.locals).toHaveLength(1);
+    expect(files()).toEqual([1, 1, 1, 1, 1, 1]);
+    for (const { locals } of modules) expect(locals.length).toBeLessThan(3);
+    const steps = files().slice(6);
+    expect(steps.length).toBeLessThan(8);
+    expect(steps.reduce((sum, step) => sum + step, 0)).toBe(modules.length - 6);
   });
 
   it("reads only what changed for a library caller with the memory cache", async () => {

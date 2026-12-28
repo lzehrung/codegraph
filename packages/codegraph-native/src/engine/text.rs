@@ -61,7 +61,7 @@ impl<'s> Utf16Offsets<'s> {
 
 /// The UTF-16 offset at which each line starts. `\n`, `\r\n` and a lone `\r` end a line, as they do for the TypeScript
 /// side (`collectLineStartOffsets`) and in editors.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct LineStarts {
     starts: Box<[u32]>,
     len: u32,

@@ -15,8 +15,8 @@ use napi_derive::napi;
 
 use super::answers::{self, Answer, Declared, Extent, ModuleName, Purpose};
 use super::arena::Id;
-use super::facts::{Beside, Bytes, FileFacts, Language, Script};
-use super::generation::{Generation, UpdateStats};
+use super::facts::{Beside, Bytes, Language, Script};
+use super::generation::{Generation, UpdateStats, MOST_OPEN};
 use super::mentions::About;
 use super::name::Name;
 use super::parallel;
@@ -212,6 +212,15 @@ impl EngineGeneration {
         env.adjust_external_memory(told)?;
         Ok(Self { generation: Arc::new(generation), work, threads, told })
     }
+
+    /// Answers a question, and closes the files that it and those before it have opened if they are many.
+    fn answer<T>(&mut self, question: impl FnOnce(&Generation) -> T) -> Result<T> {
+        let answer = guarded(|| question(&self.generation));
+        if let Some(settled) = self.generation.settled(MOST_OPEN) {
+            self.generation = Arc::new(settled);
+        }
+        answer
+    }
 }
 
 impl ObjectFinalize for EngineGeneration {
@@ -297,25 +306,33 @@ impl EngineGeneration {
     /// The contents of the module index of these files, without what their declarations say, and without the files that
     /// say what they said in `base`. Those that spell `word` get a mark.
     #[napi]
-    pub fn modules(&self, files: Uint32Array, word: String, base: Option<&EngineGeneration>) -> Result<ModuleColumns> {
+    pub fn modules(
+        &mut self,
+        files: Uint32Array,
+        word: String,
+        base: Option<&EngineGeneration>,
+    ) -> Result<ModuleColumns> {
         let (files, word) = (files.iter().map(|file| FileId(*file)), Name::new(&word));
-        guarded(|| match base {
+        self.answer(|generation| match base {
             Some(base) => {
-                let news = self.generation.news_since(&base.generation, files);
-                columns::modules(&self.generation, news.into_iter(), word)
+                let news = generation.news_since(&base.generation, files);
+                columns::modules(generation, news.into_iter(), word)
             }
-            None => columns::modules(&self.generation, files, word),
+            None => columns::modules(generation, files, word),
         })
     }
 
     /// The declarations of these files and what they export.
     #[napi]
-    pub fn declarations(&self, files: Uint32Array) -> Result<DeclarationColumns> {
+    pub fn declarations(&mut self, files: Uint32Array) -> Result<DeclarationColumns> {
         let files: Vec<_> = files.iter().map(|file| FileId(*file)).collect();
-        guarded(|| {
-            let threads = parallel::threads_for(files.len(), self.threads);
-            parallel::map(&files, threads, |file| self.generation.facts(*file).map(FileFacts::read_details));
-            columns::declarations(&self.generation, files.iter().copied())
+        let threads = parallel::threads_for(files.len(), self.threads);
+        self.answer(|generation| {
+            // Nobody asks soon again for all that a walk through many files has seen.
+            let own = if files.len() > 1 { Some(generation.closed()) } else { None };
+            let generation = own.as_ref().unwrap_or(generation);
+            parallel::map(&files, threads, |file| generation.facts(*file).is_some());
+            columns::declarations(generation, files.iter().copied())
         })
     }
 
@@ -334,6 +351,12 @@ impl EngineGeneration {
         let files: Vec<_> = files.iter().map(|file| FileId(*file)).collect();
         let extent = if members_only { Extent::Members } else { Extent::All };
         guarded(|| columns::graph(&self.generation, &answers::graph(&self.generation, &files, extent, self.threads)))
+    }
+
+    /// How many files are open, of which each takes three times the memory of a closed one. For tests.
+    #[napi]
+    pub fn opened(&self) -> u32 {
+        self.generation.opened().count() as u32
     }
 
     /// Names the sources of this engine. What it keeps of a text means nothing to another build.
@@ -365,50 +388,53 @@ impl EngineGeneration {
     }
 
     #[napi]
-    pub fn definition(&self, file: u32, line: u32, column: u32) -> Result<EngineDefinition> {
+    pub fn definition(&mut self, file: u32, line: u32, column: u32) -> Result<EngineDefinition> {
         let file = FileId(file);
-        let answer = guarded(|| answers::definition(&self.generation, file, line, column))?;
-        let declares = guarded(|| answers::declared_at(&self.generation, file, line, column))?;
-        let declares = declares.map_or(0, |decl| decl.index() as u32 + 1);
-        let way = if let Answer::Found(_, _, way) | Answer::Module(_, way) = answer { way } else { None };
-        let (from, exported) = (way.map_or(0, |way| way.from.0 + 1), way.map(|way| way.name.to_string()));
-        let none = EngineDefinition { kind: 3, from, exported, declares, ..Default::default() };
-        Ok(match answer {
-            Answer::Found(to, how, _) => {
-                EngineDefinition { kind: 0, file: to.file.0, decl: to.decl.index() as u32, how: how as u32, ..none }
+        self.answer(|generation| {
+            let answer = answers::definition(generation, file, line, column);
+            let declares = answers::declared_at(generation, file, line, column);
+            let declares = declares.map_or(0, |decl| decl.index() as u32 + 1);
+            let way = if let Answer::Found(_, _, way) | Answer::Module(_, way) = answer { way } else { None };
+            let (from, exported) = (way.map_or(0, |way| way.from.0 + 1), way.map(|way| way.name.to_string()));
+            let none = EngineDefinition { kind: 3, from, exported, declares, ..Default::default() };
+            match answer {
+                Answer::Found(to, how, _) => {
+                    EngineDefinition { kind: 0, file: to.file.0, decl: to.decl.index() as u32, how: how as u32, ..none }
+                }
+                Answer::Module(to, _) => {
+                    let decl = to.import.map_or(0, |import| import.index() as u32 + 1);
+                    EngineDefinition { kind: 1, file: to.file.0, decl, ..none }
+                }
+                Answer::Data(file) => EngineDefinition { kind: 6, file: file.0, ..none },
+                Answer::External => EngineDefinition { kind: 2, ..none },
+                Answer::Nothing => none,
+                Answer::Open(reason) => EngineDefinition { kind: 4, reason: reason as u32, ..none },
+                Answer::Unavailable(outcome) => EngineDefinition { kind: 5, reason: outcome.code(), ..none },
             }
-            Answer::Module(to, _) => {
-                let decl = to.import.map_or(0, |import| import.index() as u32 + 1);
-                EngineDefinition { kind: 1, file: to.file.0, decl, ..none }
-            }
-            Answer::Data(file) => EngineDefinition { kind: 6, file: file.0, ..none },
-            Answer::External => EngineDefinition { kind: 2, ..none },
-            Answer::Nothing => none,
-            Answer::Open(reason) => EngineDefinition { kind: 4, reason: reason as u32, ..none },
-            Answer::Unavailable(outcome) => EngineDefinition { kind: 5, reason: outcome.code(), ..none },
         })
     }
 
     /// The uses of a declaration, or everything that a new name for it has to reach.
     #[napi]
-    pub fn references(&self, file: u32, decl: u32, new_name: Option<String>) -> Result<EngineReferences> {
+    pub fn references(&mut self, file: u32, decl: u32, new_name: Option<String>) -> Result<EngineReferences> {
         let target = Declared { file: FileId(file), decl: Id::new(decl as usize) };
-        let new_name = new_name.as_deref();
-        guarded(|| {
+        let (new_name, threads) = (new_name.as_deref(), self.threads);
+        self.answer(|generation| {
             let found = match new_name {
-                Some(name) => answers::rename_references(&self.generation, target, name, self.threads),
-                None => answers::references(&self.generation, target, Purpose::Read, self.threads),
+                Some(name) => answers::rename_references(generation, target, name, threads),
+                None => answers::references(generation, target, Purpose::Read, threads),
             };
-            columns::references(&self.generation, &found)
+            columns::references(generation, &found)
         })
     }
 
     /// The places that write the name of a module, by the `file` and `decl` of its definition.
     #[napi]
-    pub fn module_references(&self, file: u32, decl: u32) -> Result<EngineReferences> {
+    pub fn module_references(&mut self, file: u32, decl: u32) -> Result<EngineReferences> {
         let module = ModuleName { file: FileId(file), import: decl.checked_sub(1).map(|at| Id::new(at as usize)) };
-        guarded(|| {
-            columns::references(&self.generation, &answers::module_references(&self.generation, module, self.threads))
+        let threads = self.threads;
+        self.answer(|generation| {
+            columns::references(generation, &answers::module_references(generation, module, threads))
         })
     }
 }

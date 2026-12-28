@@ -32,6 +32,8 @@ pub(crate) struct Edge {
     pub label: EdgeLabel,
     /// Where the file of `from` writes it.
     pub site: Option<Span>,
+    /// Whether others are meant to replace `from`.
+    pub is_overridable: bool,
 }
 
 /// Where a call stands that no named function contains.
@@ -64,19 +66,25 @@ pub(crate) enum Extent {
     Members,
 }
 
+/// How many files are open at a time, together with those that they lead to.
+const AT_ONCE: usize = 256;
+
 /// The edges that start in `files`, file by file. What members of related types mean to each other is left to the
 /// pass over the finished graph, which also sees the files of other engines.
 pub(crate) fn graph(generation: &Generation, files: &[FileId], extent: Extent, threads: usize) -> Graph {
-    let parts = parallel::map(files, parallel::threads_for(files.len(), threads), |file| {
-        let mut part =
-            FileGraph { generation, file: *file, extent, graph: Graph::default(), seen: HashedSet::default() };
-        part.collect();
-        part.graph
-    });
     let mut whole = Graph::default();
-    for part in parts {
-        whole.edges.extend(part.edges);
-        whole.outer_calls.extend(part.outer_calls);
+    for files in files.chunks(AT_ONCE) {
+        let generation = &generation.closed();
+        let parts = parallel::map(files, parallel::threads_for(files.len(), threads), |file| {
+            let mut part =
+                FileGraph { generation, file: *file, extent, graph: Graph::default(), seen: HashedSet::default() };
+            part.collect();
+            part.graph
+        });
+        for part in parts {
+            whole.edges.extend(part.edges);
+            whole.outer_calls.extend(part.outer_calls);
+        }
     }
     whole
 }
@@ -119,7 +127,8 @@ impl<'g> FileGraph<'g> {
 
     fn push(&mut self, from: Declared, to: Declared, label: EdgeLabel, site: Option<Span>) {
         if site.is_some() || self.seen.insert((from, to, label)) {
-            self.graph.edges.push(Edge { from, to, label, site });
+            let is_overridable = from.get(self.generation).is_some_and(|decl| decl.flags.has(Flags::OVERRIDABLE));
+            self.graph.edges.push(Edge { from, to, label, site, is_overridable });
         }
     }
 

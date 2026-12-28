@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use super::accounting::every_source;
 use super::support::{ask, everything, file_id, language_of, on_deep_stack, Fixture};
+use crate::engine::answers::{graph, Extent};
 use crate::engine::arena::Id;
 use crate::engine::facts::testing::{with_broken_rule, ROOT_PATH};
 use crate::engine::facts::{
@@ -11,6 +12,8 @@ use crate::engine::facts::{
     Tag,
 };
 use crate::engine::generation::{Generation, Kept};
+use crate::engine::mentions::About;
+use crate::engine::name::Name;
 
 const MAIL: &str = "export interface Mail { to: string }\n";
 
@@ -26,14 +29,10 @@ fn stored(bytes: &[Option<Vec<u8>>]) -> Vec<Option<Bytes>> {
 
 /// The next process: it gets `bytes` in place of the texts, and reads what they leave open.
 pub(super) fn reopen(project: &Fixture, bytes: &[Option<Vec<u8>>]) -> (Arc<Generation>, Vec<usize>) {
-    reopen_stored(project, &stored(bytes))
-}
-
-fn reopen_stored(project: &Fixture, bytes: &[Option<Bytes>]) -> (Arc<Generation>, Vec<usize>) {
     let mut next = project.unread();
     let mut started = next.start();
     assert_eq!(started.update.stale().len(), bytes.len());
-    started.update.restore(bytes, 2);
+    started.update.restore(&stored(bytes), 2);
     let stale = started.update.stale().to_vec();
     started.texts = stale.iter().map(|at| started.texts[*at].clone()).collect();
     let (generation, stats) = next.take_over(&started);
@@ -151,9 +150,9 @@ fn a_project_from_a_store_is_the_one_that_was_read() {
     assert_eq!(everything(&reopened), everything(&project.fresh()));
 }
 
-/// Whoever opens a project asks about few of its files. The details of all others stay in the store.
+/// Most questions are about few files. All others stay closed, also one that has just been read.
 #[test]
-fn a_file_from_a_store_is_opened_by_the_first_question_that_needs_it() {
+fn a_question_opens_only_the_files_that_it_needs() {
     let files = [
         ("box.ts", "export interface Box { size: number }\n"),
         ("lib.ts", "import { Box } from './box'\nexport declare function open(): Box\n"),
@@ -161,16 +160,43 @@ fn a_file_from_a_store_is_opened_by_the_first_question_that_needs_it() {
         ("user.ts", "import { open } from './lib'\nopen().size\n"),
     ];
     let project = Fixture::new(&files);
-    let bytes = stored(&kept(&project.now()));
-    let (reopened, _) = reopen_stored(&project, &bytes);
-    // The details that somebody has read need their bytes no more.
-    let is_open = |bytes: &Option<Bytes>| Arc::strong_count(bytes.as_ref().unwrap()) == 1;
-    let opened = || files.iter().zip(&bytes).filter(|(_, bytes)| is_open(bytes)).map(|((path, _), _)| *path);
-    assert_eq!(opened().count(), 0);
-    reopened.imports(file_id(&reopened, "other.ts")).unwrap();
-    assert_eq!(opened().count(), 0);
-    assert_eq!(ask(&reopened, "user.ts", files[3].1, "open().|size"), ["box.ts:1:24 size"]);
-    assert_eq!(opened().collect::<Vec<_>>(), ["box.ts", "lib.ts", "user.ts"]);
+    let (reopened, _) = reopen(&project, &kept(&project.now()));
+    let opened = |generation: &Generation| {
+        let path = |id| generation.file(id).path["/p/".len()..].to_string();
+        generation.opened().map(path).collect::<Vec<_>>()
+    };
+    let size = |generation: &Generation| ask(generation, "user.ts", files[3].1, "open().|size");
+    for state in [project.now(), reopened] {
+        state.imports(file_id(&state, "other.ts")).unwrap();
+        // Which files have a name is known without any of them.
+        assert_eq!(state.mentions().of([About::Name(Name::new("size"))]).len(), 3);
+        // The graph opens the files for itself.
+        assert_eq!(graph(&state, state.listed(), Extent::All, 1).outer_calls.len(), 2);
+        assert!(opened(&state).is_empty() && state.settled(0).is_none());
+        assert_eq!(size(&state), ["box.ts:1:24 size"]);
+        // What was worked out before stays, so only the two ends of the answer are needed.
+        assert_eq!(opened(&state), ["box.ts", "user.ts"]);
+        assert!(state.settled(1 << 20).is_none());
+        // The next view still has them, and the one after that only what somebody needed in between.
+        let next = state.settled(0).unwrap();
+        assert_eq!(opened(&next), ["box.ts", "user.ts"]);
+        next.facts(file_id(&next, "user.ts")).unwrap();
+        let last = next.settled(0).unwrap();
+        assert_eq!(opened(&last), ["user.ts"]);
+        assert_eq!(size(&last), size(&state));
+    }
+}
+
+/// Nobody knows how long an earlier state stays, so what a later one opens must not hang on it.
+#[test]
+fn each_state_opens_files_for_itself() {
+    let mut project = project();
+    let first = project.now();
+    let before = everything(&first);
+    let second = project.edit("types.ts", Some("export interface Mail { to: string; copy: string }\n"));
+    assert_eq!((first.opened().count(), second.opened().count()), (8, 0));
+    assert_eq!(everything(&second), everything(&project.fresh()));
+    assert_eq!(everything(&first), before);
 }
 
 #[test]
