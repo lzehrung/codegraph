@@ -18,14 +18,17 @@ const NAMES = /(?<=<\/?)\p{ID_Start}[\p{ID_Continue}-]*|(?<![\p{ID_Continue}$])[
 /** `$count` reads the store that the script has as `count` in Svelte. */
 const STORE = /(?<=(?<![\p{ID_Continue}$])\$)[\p{ID_Start}_][\p{ID_Continue}$]*/gu;
 
-/** `v-focus` uses the variable `vFocus` in Vue. */
-const DIRECTIVE = /(?<=\s)v-[\p{ID_Continue}-]+/gu;
+/** In Vue, `v-focus` uses the variable `vFocus`, and `card-title` sets the property `cardTitle`. */
+const HYPHENATED = /(?<=[\s:@])\p{ID_Start}\p{ID_Continue}*-[\p{ID_Continue}-]+/gu;
 
-/** What a name can be, as `EngineScript.places` says it: what the script binds to it, a member of some object, a store. */
+/** What a name can be, as `EngineScript.places` says it. */
 const UNKNOWN = 0;
 const BARE = 1;
 const MEMBER = 2;
 const STORED = BARE | 4;
+const KEY = 8;
+const SET = 16;
+const OWN_KEY = 32;
 
 /** The files that the blocks of a component name, by the language of the block, and whether nobody could read a block. */
 type Leads = { script: string; specifiers: [language: string, found: ModuleSpecifier[]][]; isDegraded: boolean };
@@ -48,16 +51,25 @@ export function scriptOf(file: string, language: string, source: string): Engine
     places.push(start, start + length, roles);
   };
   const join = (name: string): string => name.replace(/-+(.?)/gu, (_, first: string) => first.toUpperCase());
-  for (const { text: name, start, isTag, isMember } of templateUses(embeddedBlocks, NAMES)) {
-    const roles = isMember ? MEMBER : BARE | MEMBER;
+  const isSvelte = framework === "svelte";
+  for (const { text: name, start, ...use } of templateUses(embeddedBlocks, NAMES)) {
+    const { isTag } = use;
+    let roles = use.isRead ? BARE : 0;
+    if (use.isMember) roles = MEMBER;
+    else if (isSvelte && use.isSet) roles |= SET;
+    // `<label>` is an element of the page, unless the script calls a component like that.
+    else if (isTag && /^[\p{Ll}\d]+$/u.test(name)) roles |= OWN_KEY;
+    // The markup of Vue reads the properties of its component by their bare names.
+    else if (use.isKey || !isSvelte) roles |= KEY;
+    if (!roles) continue;
     // `<my-card>` can stand for `MyCard` and `myCard`.
     const joined = isTag ? join(name) : name;
     add(joined, start, name.length, roles);
     if (isTag && /^\p{Ll}/u.test(joined)) add(joined[0]!.toUpperCase() + joined.slice(1), start, name.length, roles);
   }
-  const isSvelte = framework === "svelte";
-  for (const { text: name, start } of templateUses(embeddedBlocks, isSvelte ? STORE : DIRECTIVE)) {
-    add(join(name), start, name.length, isSvelte ? STORED : BARE);
+  for (const { text: name, start } of templateUses(embeddedBlocks, isSvelte ? STORE : HYPHENATED)) {
+    const role = name.startsWith("v-") ? BARE : KEY;
+    add(join(name), start, name.length, isSvelte ? STORED : role);
   }
   for (const { 0: name, index } of isSvelte ? text.matchAll(STORE) : []) add(name, index, name.length, STORED);
   for (const { 0: name, index } of source.slice(unclosedAt).matchAll(NAMES)) {

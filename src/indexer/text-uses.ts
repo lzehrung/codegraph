@@ -11,8 +11,20 @@ import type { ProjectIndex } from "./types.js";
 /** Attributes that hold or name code: Vue bindings, events, directives and template refs, and Svelte directives. */
 const CODE_ATTRIBUTE = /^(?:[:@#.]|v-|ref=|(?:animate|bind|class|in|let|out|style|transition|use):)/;
 
-/** A name that code around a script writes: the one of a tag, that of a member behind a dot, or another one. */
-export type TemplateUse = { text: string; start: number; isTag: boolean; isMember: boolean };
+/** A name that code around a script writes. */
+export type TemplateUse = {
+  text: string;
+  start: number;
+  isTag: boolean;
+  /** Not only the name of an attribute with a value: `{title}` and `use:title={other}`, but not `title={other}`. */
+  isRead: boolean;
+  /** Behind a dot. */
+  isMember: boolean;
+  /** What a tag or a snippet sets in a component. */
+  isSet: boolean;
+  /** Where Svelte can have the name of a property: in an object, a pattern, or what a tag takes from its component. */
+  isKey: boolean;
+};
 
 /**
  * Where the markup or styles of a Vue or Svelte file write what `pattern` finds as code: inside braces, in a bound
@@ -27,29 +39,60 @@ export function* templateUses(blocks: readonly PreparedSFCEmbeddedBlock[], patte
     let openBraces = 0;
     let counted = 0;
     for (const { 0: text, index: start } of source.matchAll(pattern)) {
-      parsed ??= parseSyntaxTree(source, sup);
+      // Only the markup of Svelte stands outside of a block.
+      parsed ??= parseSyntaxTree(block.blockStart === block.startOffset ? foldBraces(source) : source, sup);
       const node = parsed.tree?.rootNode.descendantForIndex(start, start + text.length);
       if (node?.type === "comment") continue;
+      const end = start + text.length;
       for (; counted < start; counted++) {
         if (source[counted] === "{") openBraces++;
         else if (source[counted] === "}") openBraces--;
       }
       const before = source.slice(Math.max(0, start - 200), start);
       const isTag = node?.type === "tag_name";
+      // The one of `:[key]` is an expression.
+      const isAttributeName = !openBraces && node?.type === "attribute_name" && !node.text.includes("[");
+      // `aria-label` is one name, `.stop` and `|once` are none, and `v-focus` can say `focus`.
+      if (isAttributeName && (source[end] === "-" || /(?<!\sv)-$|[.|]$/.test(before))) continue;
+      const hasValue = isAttributeName && /^\s*=/.test(source.slice(end, end + 20));
+      const isRead = !hasValue || /\s(?:animate|in|out|transition|use):$/.test(before);
+      const isAttribute = !!node && isAttributeOfComponent(node);
       // In markup that nobody could parse, any word can be code.
-      const isMarkupCode = !node || isTag || openBraces > 0 || isCodeInTag(node);
+      const isMarkupCode = !node || isTag || openBraces > 0 || isAttribute || isInCodeAttribute(node);
       if (isStyle ? !/v-bind\([^)]*$/.test(before) : !isMarkupCode) continue;
-      yield { text, start, isTag, isMember: /(?<!\.\.)\.\s*$/.test(before) };
+      const isMember = /(?<!\.\.)\.\s*$/.test(before);
+      const isSet = isAttribute || /#snippet\s+$/.test(before);
+      yield { text, start, isTag, isRead, isMember, isSet, isKey: openBraces > 1 || /\slet:$/.test(before) };
     }
   }
 }
 
-function isCodeInTag(node: SyntaxNodeLike): boolean {
+/** HTML ends a tag at the `>` of `{() => close()}`, so everything in braces becomes one word of the same length. */
+function foldBraces(source: string): string {
+  const open: number[] = [];
+  let folded = "";
+  for (const { 0: brace, index } of source.matchAll(/[{}]/g)) {
+    if (brace === "{") {
+      open.push(index);
+      continue;
+    }
+    const start = open.pop();
+    if (start === undefined || open.length) continue;
+    folded += source.slice(folded.length, start) + "0".repeat(index + 1 - start);
+  }
+  return folded + source.slice(folded.length);
+}
+
+function isInCodeAttribute(node: SyntaxNodeLike): boolean {
   let attribute = node;
   while (attribute.parent && attribute.type !== "attribute") attribute = attribute.parent;
-  if (CODE_ATTRIBUTE.test(attribute.text)) return true;
-  // `<Card title="one">` names a property of the component. The name of the tag stands before its attributes.
-  return node.type === "attribute_name" && /^\p{Lu}|[-.]/u.test(attribute.parent?.namedChildren[0]?.text ?? "");
+  return CODE_ATTRIBUTE.test(attribute.text);
+}
+
+/** `<Card title="one">` names a property of the component. The name of the tag stands before its attributes. */
+function isAttributeOfComponent({ type, parent }: SyntaxNodeLike): boolean {
+  const tag = type === "attribute_name" ? parent?.parent?.namedChildren[0]?.text : undefined;
+  return !!tag && /^\p{Lu}|[-.]|^(?:svelte:)?component$|^svelte:self$/u.test(tag);
 }
 
 /** The first place where the markup or styles of a component write `name` as code (`templateUses`). */

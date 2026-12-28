@@ -38,8 +38,9 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
 }
 
 /// The script of a `.part` file. Its lines that start with `<` are something else and use each of their words: behind a
-/// dot as a member, elsewhere as a name, and in a line that starts with `<<` also as a member. Behind a `$` it is a store,
-/// and behind `<?` nobody knows.
+/// dot as a member, behind a `-` as a key, elsewhere as a name, in a line that starts with `<<` also as a key, and in front
+/// of a `/` as one if the script writes it. In front of a `=` it sets something, behind a `$` it is a store, and behind `<?`
+/// nobody knows.
 /// What stands between a line `<>` and the next such line has a scope of its own.
 fn script_in(path: &str, source: &str) -> Option<Script> {
     if !path.ends_with(".part") {
@@ -56,10 +57,15 @@ fn script_in(path: &str, source: &str) -> Option<Script> {
         for word in line.split_inclusive(|each: char| !each.is_alphanumeric()) {
             let name = word.trim_end_matches(|each: char| !each.is_alphanumeric());
             let span = Span { start: at, end: at + name.len() as u32 };
-            let is_bare = before != '.' && !line.starts_with("<?");
-            let is_member = before == '.' || line.starts_with("<<");
-            let (is_stored, name) = (before == '$', name.to_string());
-            beside.extend((!name.is_empty()).then(|| Beside { name, span, is_bare, is_member, is_stored }));
+            let is_bare = before != '.' && before != '-' && !line.starts_with("<?");
+            let is_member = before == '.';
+            let is_key = before == '-' || line.starts_with("<<");
+            let (is_set, is_stored) = (word.ends_with('='), before == '$');
+            let is_own_key = word.ends_with('/');
+            if !name.is_empty() {
+                let name = name.to_string();
+                beside.push(Beside { name, span, is_bare, is_member, is_key, is_own_key, is_set, is_stored });
+            }
             before = word.chars().last().unwrap();
             at += word.len() as u32;
         }

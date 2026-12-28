@@ -43,9 +43,11 @@ pub struct EngineManifest {
 
 /// What of a text is script, for a file that holds something else as well. `text` has blanks in place of that, at the length
 /// of the whole. `names` are the names that the rest uses, and `places` where each stands and what it can be:
-/// [start, end, roles]. The roles are 1 for what the script binds to the name, 2 for a member of some object, and 4 for the
-/// `count` of `$count`. Without one nobody knows what it is. In front of that, `places` has the [start, end] of the part of
-/// the script with a scope of its own, or two zeros. `note` comes back with the module of the file (`ModuleColumns`).
+/// [start, end, roles]. The roles are 1 for what the script binds to the name, 2 for a member of some object, 4 for the
+/// `count` of `$count`, 8 for a property of the file's own object or the key of a literal, 16 for a property of another such
+/// file that it sets, and 32 for a key if the script writes the name. Without one nobody knows what it is. In front of that,
+/// `places` has the [start, end] of the part of the script with a scope of its own, or two zeros. `note` comes back with the
+/// module of the file (`ModuleColumns`).
 #[napi(object)]
 pub struct EngineScript {
     pub language: String,
@@ -65,6 +67,9 @@ impl EngineScript {
             is_bare: place[2] & 1 != 0,
             is_member: place[2] & 2 != 0,
             is_stored: place[2] & 4 != 0,
+            is_key: place[2] & 8 != 0,
+            is_set: place[2] & 16 != 0,
+            is_own_key: place[2] & 32 != 0,
         });
         let beside = beside.collect();
         let part = (part[1] > 0).then(|| Span { start: part[0], end: part[1] });

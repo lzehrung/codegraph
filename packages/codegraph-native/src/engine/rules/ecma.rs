@@ -63,7 +63,8 @@ pub(super) static RULES: Rules = Rules {
         // Whatever stands before the dot can be a module as a whole, from `await import("./other")`, or the global object.
         (At::Dot, &[Reach::Shown, Reach::Global, Reach::Member]),
         (At::Key, &[Reach::Member]),
-        (At::Label, &[]),
+        // No call has labels, but the markup of a component sets and reads its properties by their names.
+        (At::Label, &[Reach::Member]),
     ],
     related: Some(answers::members::related),
     unproven: answers::ecma::unproven,

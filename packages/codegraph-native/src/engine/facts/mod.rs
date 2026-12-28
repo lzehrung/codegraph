@@ -1027,6 +1027,11 @@ impl FileFacts {
         numbered_path(path, 1)
     }
 
+    /// Whether whoever imports the file by itself gets it as a whole, as with a component.
+    pub(crate) fn stands_for_itself(&self) -> bool {
+        self.exports.iter().any(|(_, each)| matches!(&each.target, ExportTarget::Namespace { from } if from.is_empty()))
+    }
+
     /// The declaration at the token of a [`Place::Also`], which is the role before it. Nothing for any other place.
     pub(crate) fn declared_with(&self, id: UseId) -> Option<DeclId> {
         let Place::Also(_) = self.uses[id].place else { return None };
