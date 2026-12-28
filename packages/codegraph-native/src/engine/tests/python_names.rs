@@ -153,7 +153,6 @@ fn a_list_says_what_can_still_use_the_name() {
     assert_eq!(against, ["user.py:1:22 stop", "HandedOn user.py:6:26 kit"]);
 }
 
-/// Each change of the files gives the answers of an engine that never saw another state.
 /// A type checker reads only the stub, so a new name for one of the two alone breaks whoever imports it.
 #[test]
 fn a_name_in_a_stub_and_in_its_source_is_one() {
@@ -169,6 +168,22 @@ fn a_name_in_a_stub_and_in_its_source_is_one() {
         let found = rename_references(&now, declared_in(&now, path, text, quote), "fresh", 1);
         let found = listed_as(&now, &found);
         assert_eq!(found.iter().any(|line| line.starts_with("Linked")), is_refused, "{path} {quote} {found:?}");
+    }
+    // One of the two can also have the name from a third module.
+    let own = "def go(): pass\n";
+    for (kit, stub, path, is_refused) in [
+        (own, "from far import go as go\n", "kit.py", true),
+        (own, "from far import *\n", "kit.py", true),
+        (own, "from far import other\n", "kit.py", false),
+        (own, "from far import go\n", "far.py", true),
+        (own, "from far import go as go\n", "far.py", true),
+        (own, "from far import go as run\n", "far.py", false),
+        ("from far import go\n", "from far import go\n", "far.py", false),
+    ] {
+        let now = Fixture::new(&[("kit.py", kit), ("kit.pyi", stub), ("far.py", own)]).now();
+        let found = listed_as(&now, &rename_references(&now, declared_in(&now, path, own, "|go"), "fresh", 1));
+        let has_doubt = found.iter().any(|line| line.starts_with("Linked"));
+        assert_eq!(has_doubt, is_refused, "{kit}{stub}{path} {found:?}");
     }
 }
 
@@ -252,6 +267,7 @@ fn a_name_belongs_to_the_scope_that_python_gives_it() {
     }
 }
 
+/// Each change of the files gives the answers of an engine that never saw another state.
 #[test]
 fn an_update_gives_what_a_fresh_build_gives() {
     let files = [

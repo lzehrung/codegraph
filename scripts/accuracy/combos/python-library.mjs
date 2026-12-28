@@ -376,6 +376,65 @@ const VALUES = {
   "a class": { old: "Owner", next: "Rival", isStatic: true },
   "an instance with a base": { old: "Below()", next: "Rival()" },
   "an instance from another file": { old: "Owner()", next: "Rival()", isApart: true },
+  "a pair with an instance": { old: "(1, Owner())", next: "(1, Rival())", inside: "[1]" },
+};
+/** Expressions that give the very container that they got. */
+const HANDED = {
+  "as a default for a map": '{}.setdefault("b", MADE)',
+  "as a default of get": '{}.get("b", MADE)',
+  "as a default of pop": '{}.pop("b", MADE)',
+  "as a default of next": "next(iter(()), MADE)",
+  "as a default of getattr": 'getattr(None, "b", MADE)',
+  "in a tuple": "(MADE,)[0]",
+  "in a pair": "(1, MADE)[1]",
+  "in a list": "[MADE][0]",
+  "in a map": '{"b": MADE}["b"]',
+  "in a list of a list": "[[MADE]][0][0]",
+  "from a comprehension": "[MADE for _ in range(1)][0]",
+  "from a generator": "next(MADE for _ in range(1))",
+  "from a function without a name": "(lambda: MADE)()",
+  "from a chosen value": "(MADE if len([1]) else None)",
+  "from one or the other": "(None or MADE)",
+  "with a name inside": "(kept := MADE)",
+  "from the longest": "max([MADE], key=len)",
+  "from a cast": "cast(object, MADE)",
+  "from a copy of a pair": "copy.copy((1, MADE))[1]",
+  "from a deep copy of a pair": "copy.deepcopy((1, MADE))[1]",
+  "from a class": 'type("Made", (), {"near": MADE}).near',
+  "from a partial": "functools.partial(lambda each: each, MADE)()",
+};
+/** Other ways to the container that is made for `MADE`: one that code changes, and one that it reads. */
+const REACHED = {
+  "in a kept list": { lines: ["box = [MADE]"], by: "box[0]" },
+  "in a kept pair": { lines: ["box = (1, MADE)"], by: "box[1]" },
+  "in a kept map": { lines: ['box = {"b": MADE}'], by: 'box["b"]' },
+  "in a kept map with defaults": { lines: ["box = defaultdict(lambda: MADE)"], by: 'box["b"]' },
+  "in a kept list of a list": { lines: ["box = [[MADE]]"], by: "box[0][0]" },
+  "in a kept namespace": { lines: ["box = SimpleNamespace(near=MADE)"], by: "box.near" },
+  "in a class": { lines: ["class Box:", "    near = MADE"], by: "Box.near" },
+  "in a value of a class": {
+    lines: ["class Box:", "    def __init__(self):", "        self.near = MADE", "box = Box()"],
+    by: "box.near",
+  },
+  "changed under its first name": { lines: ["first = MADE", "rows = first"], by: "first", read: "rows" },
+  "changed under its second name": { lines: ["rows = MADE", "second = rows"], by: "second", read: "rows" },
+  "changed inside of a list": { lines: ["rows = MADE", "box = [rows]"], by: "box[0]", read: "rows" },
+  "changed outside of a list": { lines: ["rows = MADE", "box = [rows]"], by: "rows", read: "box[0]" },
+  "named by a loop": { lines: ["for rows in [MADE]:", "    pass"] },
+  "named by a loop over a map": { lines: ['for _, rows in {"b": MADE}.items():', "    pass"] },
+  "named by a block": { lines: ["with nullcontext(MADE) as rows:", "    pass"] },
+  "named by a pattern": { lines: ["match (1, MADE):", "    case (_, rows):", "        pass"] },
+  "one of several names": { lines: ["rows, other = MADE, 1"] },
+  "before a rest": { lines: ["rows, *other = [MADE, 1, 2]"] },
+  "given with others": { lines: ["other = rows = MADE"], by: "other", read: "rows" },
+  "handed through a function": { lines: ["def give(it):", "    return it", "rows = give(MADE)"] },
+  "a default of a parameter": { lines: ["def give(it=MADE):", "    return it", "rows = give()"] },
+  "made by a function": { lines: ["def give():", "    it = MADE", "    return it", "rows = give()"] },
+  "made by a generator": { lines: ["def give():", "    yield MADE", "rows = next(give())"] },
+  "kept by a cache": {
+    lines: ["@functools.lru_cache", "def give():", "    return MADE"],
+    by: "give()",
+  },
 };
 const PLACES = {
   "in the file": (lines) => lines,
@@ -384,6 +443,9 @@ const PLACES = {
 const IMPORTS = [
   "import copy, functools, itertools",
   "from collections import ChainMap, Counter, OrderedDict, defaultdict, deque",
+  "from contextlib import nullcontext",
+  "from types import SimpleNamespace",
+  "from typing import cast",
 ];
 
 /** The forms of some methods or functions, each with a name of its own. */
@@ -443,8 +505,9 @@ function* containerPrograms({ program, define }) {
   };
   const reading = ({ lines }, kind, name, held) => {
     const code = lines.map((line) => applied(line, kind, name, held));
-    if (!lines.at(-1).includes("FEE")) return [`print((${code[0]}).fee())`];
-    return code.map((line) => line.replaceAll("FEE", "fee()"));
+    const fee = `${held.inside ?? ""}.fee()`;
+    if (!lines.at(-1).includes("FEE")) return [`print((${code[0]})${fee})`];
+    return code.map((line) => line.replaceAll(".FEE", fee));
   };
   const changing = ({ lines }, kind, name, held) => lines.map((line) => applied(line, kind, name, held));
   const made = (kind, held) => applied(KINDS[kind].made, kind, "X", held);
@@ -466,16 +529,35 @@ function* containerPrograms({ program, define }) {
         ]);
       }
     }
+    const [loop] = reads.filter(({ lines }) => lines.length > 1);
+    for (const [handed, code] of Object.entries(HANDED)) {
+      for (const changed of changes) {
+        yield make([kind, handed, changed.name, loop.name], (held) => [
+          `rows = ${code.replace("MADE", made(kind, held))}`,
+          ...changing(changed, kind, "rows", held),
+          ...reading(loop, kind, "rows", held),
+        ]);
+      }
+    }
+    for (const [reached, { lines, by = "rows", read = by }] of Object.entries(REACHED)) {
+      for (const changed of changes) {
+        yield make([kind, reached, changed.name, loop.name], (held) => [
+          ...lines.map((line) => line.replace("MADE", made(kind, held))),
+          ...changing(changed, kind, by, held),
+          ...reading(loop, kind, read, held),
+        ]);
+      }
+    }
     for (const copied of formsFor(kind, "copy")) {
       const to = copied.to ?? kind;
       const later = ofKind(to, "change");
       const copyOf = (name, held) => `more = ${applied(copied.code, kind, name, held)}`;
-      const [loop] = formsFor(to, "read").filter(({ lines }) => lines.length > 1);
+      const [again] = formsFor(to, "read").filter(({ lines }) => lines.length > 1);
       for (const changed of later) {
-        yield make([kind, copied.name, "of the one just made", changed.name, loop.name], (held) => [
+        yield make([kind, copied.name, "of the one just made", changed.name, again.name], (held) => [
           copyOf(`(${made(kind, held)})`, held),
           ...changing(changed, to, "more", held),
-          ...reading(loop, to, "more", held),
+          ...reading(again, to, "more", held),
         ]);
       }
       const changesBefore = changes.length ? changes : [undefined];
@@ -588,16 +670,70 @@ function* attributePrograms({ program, define }) {
   }
 }
 
+/** Who gives the variable of a module another value. */
+const MODULE_WRITERS = {
+  "of a module, from outside": {},
+  "of a module, in a function": { around: "main" },
+  "of a module, in another file": { around: "other" },
+  "of a module, by the module": { around: "kit" },
+};
+const MODULE_READ = {
+  "read behind the module": ["print(kit.near.fee())"],
+  "read in the module": ["print(kit.of())"],
+  "read as an import": ["from kit import near", "print(near.fee())"],
+};
+
+/** The same for a variable of a module. What code puts into its `__dict__` is not followed. */
+function* modulePrograms({ program, define }) {
+  const followed = Object.entries(WRITES).filter(([, { lines }]) => !/__|vars|_\b.*\bdel/.test(lines.join(" ")));
+  for (const [written, { own, lines }] of followed) {
+    for (const [writer, { around }] of Object.entries(MODULE_WRITERS)) {
+      const isInside = around === "kit";
+      if (isInside && lines.some((line) => /IT(?!\.near)/.test(line))) continue;
+      const code = lines.map((line) => line.replaceAll(isInside ? "IT.near" : /\bIT\b/g, isInside ? "near" : "kit"));
+      const inKit = code.map((line) => line.replace(/\bNEW\b/g, "Rival()"));
+      const change = define("def change()", [...(isInside ? ["global near"] : []), ...inKit]);
+      const imports = ["from contextlib import nullcontext"];
+      const takes = ["import kit", "from kit import Rival"];
+      const kit = [
+        ...imports,
+        ...define("class Owner", [
+          ...define("def fee(self)", ["return 7"]),
+          ...(own ? define(`def ${own}(self, _)`, ["return Rival()"]) : []),
+        ]),
+        ...define("class Rival", define("def fee(self)", ["return 20"])),
+        "near = Owner()",
+        ...define("def of()", ["return near.fee()"]),
+        ...(isInside ? change : []),
+      ];
+      const does = {
+        main: [...change, "change()"],
+        other: ["from other import change", "change()"],
+        kit: ["kit.change()"],
+      };
+      for (const [read, reading] of Object.entries(MODULE_READ)) {
+        const files = {
+          main: [...imports, ...takes, ...(around ? does[around] : inKit), ...reading],
+          kit,
+          other: around === "other" && [...imports, ...takes, ...change],
+        };
+        yield program(["attribute", written, writer, read], files, ["price"]);
+      }
+    }
+  }
+}
+
 export function* libraryPrograms(tools) {
   yield* containerPrograms(tools);
   yield* attributePrograms(tools);
+  yield* modulePrograms(tools);
 }
 
 /** The forms of the tables that no program with these names has. */
 export function unusedForms(ids) {
   const used = new Set([...ids].flatMap((id) => id.split(" | ").map((part) => part.replace(/^[^.]*: /, ""))));
   const all = [...Object.values(FORMS).flat(), ...FUNCTION_FORMS].map(({ name }) => name);
-  return [...new Set([...all, ...Object.keys(NEAR), ...Object.keys(WRITES), ...Object.keys(WRITERS)])].filter(
-    (name) => !used.has(name) && !used.has(name.replace(/^view\./, "")),
-  );
+  return [
+    ...new Set([...all, ...[HANDED, REACHED, NEAR, WRITES, WRITERS, MODULE_WRITERS].flatMap(Object.keys)]),
+  ].filter((name) => !used.has(name) && !used.has(name.replace(/^view\./, "")));
 }

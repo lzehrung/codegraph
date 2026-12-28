@@ -7,7 +7,7 @@ use super::new_names::uses_of;
 use super::{Declared, Doubt, DoubtKind, How, Site};
 use crate::engine::facts::{
     python, Binder, Builder, Decl, DeclKind, FileFacts, Flags, Import, ImportKind, Lexical, Place, ScopeKind, Use,
-    UseId,
+    UseId, ROOT_PATH,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
@@ -89,7 +89,7 @@ pub(crate) fn new_name_obstacle(
     let found = brought_along(generation, target, sites, name).or_else(|| mangled(generation, target)).or_else(spells);
     let found = found.or_else(|| apart(generation, targets, sites, name)).or_else(|| shown(generation, target, sites));
     let found = found.or_else(|| in_class_bodies(generation, targets, sites, Name::new(name)));
-    let found = found.or_else(|| beside(generation, targets));
+    let found = found.or_else(|| beside(generation, targets, sites));
     let is_unbound = |site: &&Site| {
         let Some(facts) = generation.facts(site.file) else { return false };
         let each = &facts.uses[site.at];
@@ -143,17 +143,41 @@ fn shown(generation: &Generation, target: Declared, sites: &[Site]) -> Option<Do
     })
 }
 
-/// The same thing in the stub beside a source, or in the source beside a stub. A type checker reads only the stub.
-fn beside(generation: &Generation, targets: &HashSet<Declared>) -> Option<Doubt> {
-    let mut each: Vec<_> = targets.iter().collect();
-    each.sort_unstable_by_key(|each| (each.file, each.decl.index()));
-    each.into_iter().find_map(|target| {
-        let path = &generation.file(target.file).path;
+/// The same thing in the stub beside a source, or in the source beside a stub, declared there or taken from a third
+/// module. A type checker reads only the stub, and the program only the source.
+fn beside(generation: &Generation, targets: &HashSet<Declared>, sites: &[Site]) -> Option<Doubt> {
+    let declared = targets.iter().filter_map(|each| {
+        let (facts, decl) = (generation.facts(each.file)?, each.get(generation)?);
+        Some((each.file, decl.container, facts.name(decl.name)))
+    });
+    // `from shared import name` hands the name on, and has the new one then.
+    let handed_on: Vec<_> = sites
+        .iter()
+        .filter_map(|site| {
+            let facts = generation.facts(site.file)?;
+            let Place::Import(import) = facts.uses[site.at].place else { return None };
+            let Import { scope, local_span, imported_span, .. } = facts.imports[import];
+            let is_handed_on = scope == Builder::module_scope() && local_span == imported_span;
+            is_handed_on.then(|| (site.file, ROOT_PATH, facts.name(facts.uses[site.at].name)))
+        })
+        .collect();
+    let mut each: Vec<_> = declared.chain(handed_on.iter().copied()).collect();
+    each.sort_by_key(|(file, ..)| *file);
+    each.into_iter().find_map(|(file, container, name)| {
+        let path = &generation.file(file).path;
         let other = path.strip_suffix(".pyi").map_or_else(|| format!("{path}i"), |stem| format!("{stem}.py"));
         let (file, _) = generation.reader().file_at(&other)?;
         let facts = generation.facts(file)?;
-        let same = facts.first_with_path(target.get(generation)?.path)?;
-        Some(Doubt { kind: DoubtKind::Linked, file, at: facts.declaring_use(same) })
+        let same = facts.declared_in(container, name).next();
+        let brings = |import: &Import| {
+            let is_it = import.local.is_some_and(|local| facts.name(local) == name);
+            import.scope == Builder::module_scope() && (is_it || import.kind == ImportKind::Star)
+        };
+        let is_taken = || container == ROOT_PATH && facts.imports.iter().any(|(_, import)| brings(import));
+        let is_along = || handed_on.iter().any(|(along, ..)| *along == file);
+        let is_there = same.is_some() || is_taken() && !is_along();
+        let at = same.and_then(|same| facts.declaring_use(same));
+        is_there.then_some(Doubt { kind: DoubtKind::Linked, file, at })
     })
 }
 
