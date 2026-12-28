@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roslyn": "5.9.0.0",
-  "judgeSha256": "9289c46df15bc94909629a11ab4a2c3fae3a4d8f3292ff913632ded4327cdd5e",
+  "judgeSha256": "6faf10f780252d2da70343899e212a5110f3405060d728b1c72910159516fe1a",
   "sets": [
     {
       "id": "accuracy-csharp-cases-bindings",
@@ -529,11 +529,31 @@
       "conditionalChanges": []
     },
     {
+      "id": "forms",
+      "source": "scripts/accuracy/csharp/forms.mjs",
+      "commit": "e039de6dfcf73630ff353858b36b4ccd85035d3a",
+      "inputSha256": "394da53033bee47850ff3929f0759eb51597b4c48ee6ced5c025c2dd9aac4f1f",
+      "answerSha256": "0e03982b93afd9bd3aa4f6777ff231ebe4eb6ee856279ebb7971d5a62d7b1610",
+      "view": {
+        "defines": [],
+        "otherDefines": [
+          "DEBUG"
+        ],
+        "usings": [],
+        "exe": true
+      },
+      "sourceFiles": 85,
+      "identifiers": 14730,
+      "declarations": 5855,
+      "diagnostics": [],
+      "conditionalChanges": []
+    },
+    {
       "id": "humanizer",
       "source": "humanizer",
       "commit": "4574b93883bf48e3f0f3bca73297054537317ab2",
       "inputSha256": "755e8327684dd45b4d80a50ac7c4652deb84e5c245516dd08f049efe57b8f416",
-      "answerSha256": "e29e96353982737294cb01d0a13ead4dc51b6c1eb20dd7edb8fb1e08cc09c833",
+      "answerSha256": "f7febc8f6a5a7985b16d49e712f51dcc71411fae3b54098570b204790ecd70e7",
       "view": {
         "language": "preview",
         "nullable": true,
@@ -28933,7 +28953,7 @@
     {
       "id": "matrix-broken-line",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "1a1abd3fe3b6f22283d5d41a30d981d79132be31bfeecfbac0ff8620418ddc2a",
       "answerSha256": "385fc3c9805787e71be9f7886e32e30f7800dfc1c7e94572535bc452cfe9c972",
       "view": {
@@ -28974,7 +28994,7 @@
     {
       "id": "matrix-build-variants",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "873179c92ef8000a50d93cb03c14013b310f6e2e5d04c3104662af00f229ae53",
       "answerSha256": "e4c9c861032600780048c415996d4f935a17f4c0f05005b346d691f10170ee43",
       "view": {
@@ -29010,7 +29030,7 @@
     {
       "id": "matrix-gained-member",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "16589a493d24f6b2c4a419c8e391c35e9ad70fed3467148222a46d4b6e7e9dcf",
       "answerSha256": "3bfdf2a973a78115339549f194fbd8b4591e29f8786ea65ec940b85f53502bed",
       "view": {
@@ -29030,7 +29050,7 @@
     {
       "id": "matrix-header-bindings",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "65773c497760ee69112a865990cff7928f1a80c2f15ed72087316e34734880cb",
       "answerSha256": "1f2633453ea67bd1f90372fab44a04842e5da8acb597f241b354efee25242ced",
       "view": {
@@ -29050,7 +29070,7 @@
     {
       "id": "matrix-implicit-name",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "238aa9b391ee2f45adb5862e271f230e7a9583b1c0f26eb71242fc43a5ed2e2b",
       "answerSha256": "d4fe096dc982b7a2a365581e7497e533690745cf7504cb34fb98b7f03cd1db8d",
       "view": {
@@ -29070,7 +29090,7 @@
     {
       "id": "matrix-local-from-outer",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "f4b2032f3ea2315cfa972e27220ed99c0b942a88dc29b487e060b76f0713cd6e",
       "answerSha256": "c2c297ebf224a9ddd8f70ea588ce98c8d96e2f8e1bd41ca2454ee7586d12b575",
       "view": {
@@ -29101,7 +29121,7 @@
     {
       "id": "matrix-neighbour-import",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "a39d0c720e23f67e4287d98d5ea6ee65830af7ae24a963f1fb77bfcdb4804017",
       "answerSha256": "3b10edf7235d3551d41ece19f540321bfcec9d19319db8ec75eef3d75df92e92",
       "view": {
@@ -29121,7 +29141,7 @@
     {
       "id": "matrix-nesting",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "2bcf9da2b36b11158034dd6039d7d1deb96f1f4164e5e340cd32192845e856cc",
       "answerSha256": "ec1b2df10852452390c80bd0668801b355cffeac6a0ab52e3aa95a7084958d8b",
       "view": {
@@ -29141,7 +29161,7 @@
     {
       "id": "matrix-override-rename",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "31de2b94b1d4876563f5346d5271d8ebd74eaeb092e783bdac20528db684012f",
       "answerSha256": "53986d58294c0a851f0901d94118c365a30a24e2514c773106fc80e214434cd0",
       "view": {
@@ -29161,7 +29181,7 @@
     {
       "id": "matrix-parameter-names",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "f78451c4dc16ed9ee2ea6b045d88fd29528fa117aedbdda6e18bd250421eb2f7",
       "answerSha256": "4830265e58a8a6e58243f73afbd667b82b6a00a49f8ec3e5e3c914a93fc6678a",
       "view": {
@@ -29181,7 +29201,7 @@
     {
       "id": "matrix-re-export",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "3843f6d1be433f9ca6faa041f5b16c03019bcbc10ca708ae52f905407c8537ae",
       "answerSha256": "c25549a79fbdad210fccb7118d037761b9da0ffcc912e9d48ee8b4f818dc7fc6",
       "view": {
@@ -29201,7 +29221,7 @@
     {
       "id": "matrix-reassignment",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "8d278815fbe583a5c45628312e2a2600fa194ee85d2d4f97c99d6d6cc0395d55",
       "answerSha256": "d9cef6be293dd40f9689d3873fb1fc1fe288d5b5bb6cef46d6d12f2327e1ae79",
       "view": {
@@ -29221,7 +29241,7 @@
     {
       "id": "matrix-redeclared-member",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "9395381683aa07bc106cbe09e3b9caa58d35f4e8a22e80626efcdca21f04037e",
       "answerSha256": "1a84db3cf326f1d6463423f77eea179d9bbde7a32db3052e977cba2f308fd404",
       "view": {
@@ -29241,7 +29261,7 @@
     {
       "id": "matrix-rename-target",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "ad8fd09b3f6462df9477b571e6724ead5398f190c53eef5516c68dacf42acca1",
       "answerSha256": "15161f8c80df95cf921bdaef2bd2f5c9a365c76d4208441c56636eff0cee79ed",
       "view": {
@@ -29261,7 +29281,7 @@
     {
       "id": "matrix-split-body",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "25ead00f87d08207c78a9f17bdff4e13715fca886e3126c5e9245904d08178da",
       "answerSha256": "a1ba544f6d459d80aeda0918b7e1b30a0e8afa0f51344e2c8e3882b84e2eaad8",
       "view": {
@@ -29281,7 +29301,7 @@
     {
       "id": "matrix-static-and-mixin",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "cd7e4a4a9b107e04043e52d0ede30d154bb1a8a6b10661b1c4148304f25a3124",
       "answerSha256": "97f21c3946fae5a98ae378a48d4937a6e2a20f5be609388295d6d1e1b753ba91",
       "view": {
@@ -29301,7 +29321,7 @@
     {
       "id": "matrix-two-meanings",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "a63080eb4a2ba74c64e64479e109ebd910f15293952b5fc0272b37462af1d263",
       "answerSha256": "d21e3d5d926f5027ded1b65caeaa68d9cc6ab61c66f94bfb98f7407a4d3dcb40",
       "view": {
@@ -29321,7 +29341,7 @@
     {
       "id": "matrix-two-spellings",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "b9a0cc034f92623362064e2995e843263babb1d1df74edfe65259080c39f2cdd",
       "answerSha256": "cd2f1d6b9b1a5444c6e67c734527518adda14c469ce4f26224bbe5dfc6836999",
       "view": {
@@ -29341,7 +29361,7 @@
     {
       "id": "matrix-two-types",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "f1a9ae5d2b9c559b1b1a4b7da9cb5bab0327e5a1b5e2209acb0e5ff5494cfabe",
       "answerSha256": "5f03290a8e9b828429e4e388a831b93ce752de32ab5990667d14086ead509ab9",
       "view": {
@@ -29361,7 +29381,7 @@
     {
       "id": "matrix-type-and-value",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "3384c9461215a2db40037e534bde35f71a619e97586e2f9afd09abb61c7b451b",
       "answerSha256": "a1ad05ac04bc7d4002602da617170475a7813fe033f3300a9d1f66b8c643096f",
       "view": {
@@ -29381,7 +29401,7 @@
     {
       "id": "matrix-unknown-receiver",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "14635ddc1e86054eec19a9e07f42f772fadc4e2a4808aa7e77843d50a0c9af77",
       "answerSha256": "24cdf60a0e6cd346d06a08f4fcf691dcb0e63457bba72184d12d6922130c7af5",
       "view": {
@@ -29412,7 +29432,7 @@
     {
       "id": "matrix-unread-text",
       "source": "tests/call-form-matrix",
-      "commit": "a6a6a65e057ed2df8c48fc9e2aff9856f80ad4e2",
+      "commit": "4ecbdd1f2b99e7947e407fcaa60ed12b44a4cda3",
       "inputSha256": "a6fdfc58d80da44a065ea675267b8d7afe2b9ba69277ffb5a2ee97aba1c9a5ce",
       "answerSha256": "960218b1aba6d2cf8dc66e302d37af17833ea3c4f41ab9b357c7a567609330fc",
       "view": {
@@ -29434,7 +29454,7 @@
       "source": "ncalc",
       "commit": "ee3643b54733aede0455462d4ff2db1e7060f989",
       "inputSha256": "adc688b3d4574be2d7bfb1a9809c355f714fa8df76fd3533d69042fca55723d0",
-      "answerSha256": "099fe85fe03a917477402fd02e0664bbbd41fb8f86039d1ae399629d701cfdf3",
+      "answerSha256": "13435535e6936762511cf426850ec3ac7ddf28d04333b37809b54a2420ca74fd",
       "view": {
         "nullable": true,
         "missingInputs": true,
