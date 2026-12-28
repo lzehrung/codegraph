@@ -125,6 +125,19 @@ const USED = {
   "bound method": { isMethod: true, lines: ["got = item.fee"], value: () => "got()" },
   "through the class": { isMember: true, isMethod: true, value: () => "Item.fee(item)" },
   "by its text": { value: (read) => read("item").replace("item.fee", 'getattr(item, "fee")') },
+  "as a field of a text": { isValue: true, value: (read) => `"{0.fee}".format(${read("item").replace(/\.fee$/, "")})` },
+  "as a field with a format": {
+    isValue: true,
+    value: (read) => `"{p[0].fee!r:>{wide}}".format(p=[${read("item").replace(/\.fee$/, "")}], wide=9)`,
+  },
+  "as a field of its variables": {
+    isGiven: true,
+    value: (read) => `"{fee}".format_map(vars(${read("item").replace(/\.fee$/, "")}))`,
+  },
+  "as a key of its variables": {
+    isGiven: true,
+    value: (read) => `"%(fee)s" % vars(${read("item").replace(/\.fee$/, "")})`,
+  },
   "in a list": { lines: ["items = [item]"], value: (read) => `[${read("each")} for each in items][0]` },
   "in a loop": { lines: ["for each in [Item(), Item()]:", "    last = each"], value: (read) => read("last") },
   "in a pair": { lines: ["first, second = item, 1"], value: (read) => read("first") },
@@ -409,6 +422,22 @@ const BODY = "return fee * 10 + tip";
 const CALLED = {
   function: { lines: define("def pay(fee, tip=1)", [BODY]), callee: "pay" },
   "only by its name": { lines: define("def pay(*, fee, tip=1)", [BODY]), callee: "pay" },
+  "shown by a field": {
+    lines: define("def pay(fee, tip=1)", ["own = fee", 'return "{own}{tip}".format(**locals())']),
+    callee: "pay",
+  },
+  "shown by a key": {
+    lines: define("def pay(fee, tip=1)", ["own = fee", 'return "%(own)s%(tip)s" % vars()']),
+    callee: "pay",
+  },
+  "shown by its text": {
+    lines: define("def pay(fee, tip=1)", ["own = fee", 'return locals()["own"] * 10 + tip']),
+    callee: "pay",
+  },
+  "shown by a label": {
+    lines: define("def pay(fee, tip=1)", ["own = fee", 'return "{own:>3}{tip}".format(own=own, tip=tip)']),
+    callee: "pay",
+  },
   method: {
     lines: [...define("class Till", define("def pay(self, fee, tip=1)", [BODY])), "till = Till()"],
     callee: "till.pay",
