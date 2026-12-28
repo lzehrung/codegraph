@@ -26,6 +26,8 @@ pub(crate) enum Origin {
     Open,
     /// It was given a project type: `atomic.Pointer[Config]`.
     Carrier,
+    /// Something of a package that nobody here has read. It is not the project's, but what it has or gives can be.
+    Unread,
 }
 
 #[derive(Clone)]
