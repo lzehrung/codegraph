@@ -1,6 +1,6 @@
 package shop;
 
-interface QuoteRepository {
+public interface QuoteRepository {
     Quote find(String code);
     interface Decoy { Quote find(String code); }
 }
