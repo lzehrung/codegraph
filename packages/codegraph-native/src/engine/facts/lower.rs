@@ -2,7 +2,7 @@
 
 use super::builder::Builder;
 use super::tokens::{known_kinds, Tokens};
-use super::{FileFacts, Language};
+use super::{FileFacts, Language, ScopeKind};
 use crate::engine::text::Span;
 use crate::languages::language_for_id;
 use crate::parser_pool::parse_source;
@@ -28,6 +28,8 @@ pub(crate) struct Script {
     pub language: Language,
     /// The text of the file with blanks in place of everything else, so that each place is the one in the file.
     pub text: String,
+    /// A part of it with a scope of its own, which sees the names around it and shows nothing that it declares.
+    pub part: Option<Span>,
     /// The names that the rest of the file uses, in their order.
     pub beside: Vec<Beside>,
     /// See [`FileFacts::note`].
@@ -50,8 +52,8 @@ pub(crate) struct Beside {
 /// things, nothing else of it has the language.
 pub(crate) fn lower(language: Language, source: &str, script: Option<&Script>) -> (FileFacts, Option<LowerError>) {
     let read = match script {
-        Some(script) => read(script.language, &script.text, |builder| builder.surround(script)),
-        None => read(language, source, |_| {}),
+        Some(script) => read(script.language, &script.text, Some(script)),
+        None => read(language, source, None),
     };
     match read {
         Ok(facts) => (facts, None),
@@ -59,7 +61,7 @@ pub(crate) fn lower(language: Language, source: &str, script: Option<&Script>) -
     }
 }
 
-fn read(language: Language, source: &str, complete: impl FnOnce(&mut Builder)) -> Result<FileFacts, LowerError> {
+fn read(language: Language, source: &str, script: Option<&Script>) -> Result<FileFacts, LowerError> {
     #[cfg(test)]
     if let Some(facts) = super::testing::read_by_rules(source) {
         return Ok(facts);
@@ -72,8 +74,14 @@ fn read(language: Language, source: &str, complete: impl FnOnce(&mut Builder)) -
     let root = tree.root_node();
     let tokens = Tokens::of_tree(root, source, known_kinds(language, &grammar), language.rules())?;
     let mut builder = Builder::new(language, source);
+    if let Some(span) = script.and_then(|script| script.part) {
+        builder.part = Some(builder.enter(ScopeKind::Block, span));
+        builder.leave();
+    }
     builder.read_tree(tokens, |builder| (language.rules().lower)(root, builder));
-    complete(&mut builder);
+    if let Some(script) = script {
+        builder.surround(script);
+    }
     Ok(builder.finish())
 }
 

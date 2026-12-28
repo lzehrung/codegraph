@@ -872,7 +872,7 @@ Two engines read source code. The Rust engine in the native addon reads Go, Java
 - HTML edges come from `href` on `link` and `a`, `src` on `script` and `img`, and media-element sources.
 - Astro: a scoped `<style>` block's `@import` and `url()` become edges.
 - Handlebars adds `{{> partial}}` and `{{#> partial}}` references; interpolated paths such as `href="{{dynamicPath}}"` are ignored.
-- Script inside HTML, Astro, MDX, and Handlebars is not parsed, so a JavaScript or TypeScript use in it is never listed. When such a file can reach a declaration through its imports and holds its name, `findReferences` reports `partial` with `strategy_unavailable` and the file, and `previewRename` is unsafe.
+- Script inside HTML, Astro, MDX, and Handlebars is not parsed, so a JavaScript or TypeScript use in it is never listed. When such a file can reach a declaration through its imports and holds its name, `findReferences` reports `partial` with `strategy_unavailable` and the file, and `previewRename` is unsafe. The name that an export clause gives the declaration on the way counts for `findReferences` too, and a default export needs no name.
 
 ## Markdown, MDX, AsciiDoc, and reStructuredText
 
@@ -923,7 +923,8 @@ Two engines read source code. The Rust engine in the native addon reads Go, Java
 ## Vue and Svelte
 
 - The native addon has no Vue or Svelte grammar (matrix: `Partial`); script, template, and style blocks use the JS/TS, HTML, and CSS-family grammars.
-- A name used in a component's markup or styles (inside braces, a bound attribute or directive, a component tag, or `v-bind()`) keeps its references `partial` and its rename unsafe at that use. Words in the text of a page do not count.
+- A name used in a component's markup or styles (inside braces, a bound attribute or directive, a component tag, or `v-bind()`) keeps its references `partial` and its rename unsafe at that use. Words in the text of a page do not count. A Svelte store behind `$` is such a use as well (`$count`, and `$state` where the script declares `state`; a call such as `$state(0)` is the rune), and so is a Vue directive for the variable that it is named after (`v-focus` for `vFocus`).
+- Of two scripts in a component, the one for each instance (`<script setup>`, or the Svelte script without `module`) has a scope of its own. It sees the names of the other script and can declare them again. The TypeScript engine reads both as one scope.
 - An import of a component opens its file, and the references of that name list every import, re-export, and use of it. What `defineProps` and similar calls of a framework give a component is not known.
 - A malformed document stops block parsing at the first unmatched opening tag. Every name behind that tag keeps its references `partial`.
 - Svelte call hierarchy covers inline scripts only.

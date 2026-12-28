@@ -26,6 +26,8 @@ export interface SourceInput {
   originalSource?: string;
   sup: LanguageSupport;
   embeddedBlocks?: PreparedSFCEmbeddedBlock[];
+  /** The script with a scope of its own inside that of the other one. */
+  instance?: SFCBlock;
   /** Where the part of a component starts that belongs to none of its blocks, because nothing closes the one there. */
   unclosedAt?: number;
 }
@@ -80,7 +82,7 @@ export function isUnsupportedParserInputError(error: unknown): error is Unsuppor
 
 /** Takes a component apart: its script, at the length of the whole, and each block of markup or styles. */
 export function prepareSFCSourceInput(source: string, framework: SFCFramework): SourceInput {
-  const { maskedSource, scriptLangId } = prepareSFCScriptSource(source, framework);
+  const { maskedSource, scriptLangId, instance } = prepareSFCScriptSource(source, framework);
   const sup = SCRIPT_SUPPORT_MAP[scriptLangId] ?? supportById(scriptLangId) ?? JS_SUPPORT;
   const parsedBlocks = parseSFC(source);
   const blocks =
@@ -92,6 +94,7 @@ export function prepareSFCSourceInput(source: string, framework: SFCFramework): 
     originalSource: source,
     sup,
     ...(embeddedBlocks.length ? { embeddedBlocks } : {}),
+    ...(instance ? { instance } : {}),
     ...(unclosedAt === undefined ? {} : { unclosedAt }),
   };
 }

@@ -2522,7 +2522,9 @@ describe("TypeScript and JavaScript navigation", () => {
         line: 2,
         column: columnOf(use, 2, "W"),
       });
-      expect(result.status).toBe("not_found");
+      // The default is the object of all exports, and none of them.
+      const kind = result.status === "ok" ? result.definition.kind : result.status;
+      expect(kind).toBe(byEngine("a default import of a CommonJS file", "not_found", "module"));
 
       for (const graph of [await buildSymbolGraph(fixture.index), await buildSymbolGraphDetailed(fixture.index)]) {
         const importNode = [...graph.nodes.values()].find(
