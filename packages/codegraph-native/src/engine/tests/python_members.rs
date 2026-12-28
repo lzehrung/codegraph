@@ -104,6 +104,8 @@ def f(top: Top, other: Other):|>top.run()|>other.run()";
     let protocol = format!("from typing import Protocol|{protocol}");
     assert!(renamed(&protocol, "class Own:\n    def |run").contains("Alike"));
     assert!(renamed(&protocol, "class Runs(Protocol):\n    def |run").contains("Alike"));
+    let value = protocol.replace("def run(self): ...", "run: int").replace("def run(self): pass", "run = 1");
+    assert!(renamed(&value, "class Own:\n    |run").contains("Alike"));
     // A class from outside can have the name as well, and code can look for it by its text.
     let outside = "from os import Model|class Own(Model):|>def run(self): pass";
     assert!(renamed(outside, "def |run").contains("Outside"));

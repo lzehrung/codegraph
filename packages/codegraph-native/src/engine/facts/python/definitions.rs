@@ -55,9 +55,6 @@ impl<'s> Python<'_, 's> {
         let is_part = accessed.is_some() || is_code_behind || is_overload;
         let is_plain = class.is_some() && !is_static && !is_class;
         let mut flags = if is_plain { Flags::METHOD } else { Flags::default() };
-        if class.is_some_and(|class| self.classes.get(&class).is_some_and(|class| class.is_protocol)) {
-            flags |= Flags::SIGNATURE;
-        }
         if is_part {
             flags |= Flags::PART;
         }

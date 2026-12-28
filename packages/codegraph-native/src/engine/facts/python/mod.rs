@@ -195,7 +195,11 @@ impl<'s> Python<'_, 's> {
             if is_global { Builder::module_scope() } else { self.outer.get(&spot).copied().unwrap_or(Some(own))? };
         let (container, flags) = match self.b.facts.scopes[scope].kind {
             ScopeKind::Module => (ROOT_PATH, Flags::EXPORTED),
-            ScopeKind::Type => (self.b.container(), Flags::MEMBER),
+            ScopeKind::Type => {
+                let class = self.b.container();
+                let is_protocol = self.classes.get(&class).is_some_and(|class| class.is_protocol);
+                (class, if is_protocol { Flags::MEMBER | Flags::SIGNATURE } else { Flags::MEMBER })
+            }
             _ => (self.b.container(), Flags::default()),
         };
         Some(Home { scope, container, flags })

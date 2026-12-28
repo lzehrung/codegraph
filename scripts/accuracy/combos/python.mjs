@@ -124,6 +124,12 @@ const USED = {
     ],
     value: () => "use(item)",
   },
+  "protocol of a value": {
+    isMember: true,
+    isValue: true,
+    top: () => [...define("class Getter(Protocol)", ["fee: int"]), ...define("def use(of: Getter)", ["return of.fee"])],
+    value: () => "use(item)",
+  },
   written: { isGiven: true, lines: ["item.fee = 9"], value: (read) => read("item") },
   "class pattern": {
     isValue: true,
