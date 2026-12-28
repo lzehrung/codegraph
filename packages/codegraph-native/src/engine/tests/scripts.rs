@@ -156,3 +156,99 @@ fn a_script_that_nobody_can_read_leaves_the_words_of_the_whole_file() {
         assert!(read(&now, "sum.ts", SUM, "|other").is_empty());
     });
 }
+
+/// Two scripts of one file. The second one sees the names of the first, and can use them again for something else.
+const PAIR: &str = "export const title = 1\nexport const heading = title\nconst shared = 2\n<>\nconst title = 3\n\
+    const inside = title + shared\n<title heading>\n";
+/// The same with the second one in front.
+const TURNED: &str = "<p>\n<>\nconst title = 3\nconst inside = title + shared\n<title heading>\n\
+    export const title = 1\nexport const heading = title\nconst shared = 2\n";
+const TITLE: &str = "import { title } from './Card.part'\ntitle\n";
+
+#[test]
+fn a_part_of_a_script_has_names_of_its_own() {
+    for card in [PAIR, TURNED] {
+        let spot = |quote: &str| {
+            let at = card.find(&quote.replace('|', "")).unwrap() + quote.find('|').unwrap();
+            let start = card[..at].rfind('\n').map_or(0, |end| end + 1);
+            format!("Card.part:{}:{}", card[..at].matches('\n').count() + 1, at - start + 1)
+        };
+        let now = Fixture::new(&[("Card.part", card), ("user.ts", TITLE)]).now();
+        let (outer, own) = ("export const |title", "const |title = 3");
+        assert_eq!(ask(&now, "Card.part", card, "heading = |title"), [format!("{} title", spot(outer))]);
+        assert_eq!(ask(&now, "Card.part", card, "inside = |title"), [format!("{} title", spot(own))]);
+        let sites =
+            [format!("{} title", spot("heading = |title")), "user.ts:1:10 title".into(), "user.ts:2:1 title".into()];
+        assert_eq!(read(&now, "Card.part", card, outer), sites);
+        // The text around both sees the part first, and then the rest.
+        let sites = [spot("inside = |title"), format!("OpenUse(Unsupported) {}", spot("<|title"))];
+        assert_eq!(read(&now, "Card.part", card, own), sites.map(|site| format!("{site} title")));
+        assert_eq!(read(&now, "Card.part", card, "const |shared"), [format!("{} shared", spot("+ |shared"))]);
+        let around = format!("OpenUse(Unsupported) {} heading", spot("<title |heading"));
+        assert_eq!(read(&now, "Card.part", card, "const |heading"), [around]);
+
+        let is_free = |quote: &str, name: &str| {
+            let target = super::support::declared_in(&now, "Card.part", card, quote);
+            crate::engine::answers::rename_references(&now, target, name, 1).obstacles.is_empty()
+        };
+        let (shared, inside) = ("const |shared", "const |inside");
+        for (quote, name) in [(own, "inside"), (own, "shared"), (own, "heading"), (outer, "heading")] {
+            assert!(!is_free(quote, name), "{quote} to {name}");
+        }
+        assert!(!is_free(shared, "title") && !is_free(shared, "inside") && !is_free(inside, "title"));
+        assert!(is_free(own, "free") && is_free(outer, "free") && is_free(shared, "free"));
+    }
+}
+
+#[test]
+fn nothing_outside_sees_what_a_part_of_a_script_declares() {
+    let card = "export const run = () => inside + late\n<>\nlet card\ncard = new Card()\ncard.open()\n\
+        if (1) { var late = 1 }\nlate\nconst inside = go()\nfunction go() { return inside }\nclass Card { open() {} }\n<p>\n";
+    let now = Fixture::new(&[("Card.part", card)]).now();
+    for (quote, expected) in [
+        ("=> |inside", "External"),
+        ("+ |late", "External"),
+        ("= |go()", "Card.part:9:10 go"),
+        ("card.|open", "Card.part:10:14 open"),
+    ] {
+        assert_eq!(ask(&now, "Card.part", card, quote), [expected], "{quote}");
+    }
+    assert_eq!(read(&now, "Card.part", card, "const |inside"), ["Card.part:9:24 inside"]);
+    assert_eq!(read(&now, "Card.part", card, "var |late"), ["Card.part:7:1 late"]);
+}
+
+#[test]
+fn a_part_of_a_script_exports_its_own_declarations() {
+    let card = "const size = 0\n<>\nexport let label = 1\nconst wide = 2\nexport { wide as width, size }\n\
+        export interface Row { id: number }\n<p>\n";
+    let user = "import { label, width, size, type Row } from './Card.part'\nlabel + width\nsize\n\
+        export const read = (row: Row) => row.id\n";
+    // Who writes a component as a tag can set what it exports.
+    let page = "<<label>\nimport Card from './Card.part'\n";
+    let now = Fixture::new(&[("Card.part", card), ("user.ts", user), ("Page.part", page)]).now();
+    for (quote, expected) in [
+        ("\n|label", "Card.part:3:12 label"),
+        ("+ |width", "Card.part:4:7 wide"),
+        ("\n|size", "Card.part:1:7 size"),
+        ("row.|id", "Card.part:6:24 id"),
+    ] {
+        assert_eq!(ask(&now, "user.ts", user, quote), [expected], "{quote}");
+    }
+    let sites = ["Card.part:5:10 wide", "Card.part:5:18 width", "user.ts:1:17 width", "user.ts:2:9 width"];
+    assert_eq!(read(&now, "Card.part", card, "const |wide"), sites);
+    let sites = ["user.ts:1:10 label", "user.ts:2:1 label", "OpenUse(UnknownReceiver) Page.part:1:3 label"];
+    assert_eq!(read(&now, "Card.part", card, "let |label"), sites);
+}
+
+#[test]
+fn an_edit_of_the_parts_of_a_script_leaves_nothing_behind() {
+    let mut project = Fixture::new(&[("Card.part", PAIR), ("user.ts", TITLE)]);
+    let joined = PAIR.replace("<>", "<p>");
+    for step in [joined.as_str(), TURNED, "<p>\n", PAIR, joined.as_str(), PAIR] {
+        let now = project.edit("Card.part", Some(step));
+        assert_eq!(everything(&now), everything(&project.fresh()), "{step}");
+        let (reopened, stale) = reopen(&project, &kept(&now));
+        assert!(stale.is_empty());
+        assert_eq!(everything(&reopened), everything(&now), "{step}");
+    }
+}

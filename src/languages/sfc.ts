@@ -142,6 +142,7 @@ export function prepareSFCScriptSource(
   maskedSource: string;
   scriptLangId: "js" | "ts" | "tsx";
   hasScript: boolean;
+  instance: SFCBlock | undefined;
 } {
   const scripts = parseSFC(source).filter((block) => block.type === "script");
   const keepRanges = scripts.map(({ startOffset, endOffset }) => ({ start: startOffset, end: endOffset }));
@@ -152,7 +153,11 @@ export function prepareSFCScriptSource(
     const loaded = importInTag(source.slice(blockStart, startOffset), specifier);
     maskedSource = maskedSource.slice(0, blockStart) + loaded + maskedSource.slice(startOffset);
   }
-  return { maskedSource, scriptLangId: inferScriptLanguage(scripts), hasScript: !!scripts.length };
+  // Of two scripts one runs for each instance of the component, and sees the names of the one that runs once.
+  const runsOnce = ({ attrs }: SFCBlock): boolean => "module" in attrs || attrs.context === "module";
+  const inner = scripts.find(({ attrs }) => "setup" in attrs) ?? scripts.find((script) => !runsOnce(script));
+  const instance = scripts.length > 1 ? inner : undefined;
+  return { maskedSource, scriptLangId: inferScriptLanguage(scripts), hasScript: !!scripts.length, instance };
 }
 
 export function inferScriptLanguage(blocks: SFCBlock[], fallback: "js" | "ts" | "tsx" = "js"): "js" | "ts" | "tsx" {

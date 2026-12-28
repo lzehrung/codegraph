@@ -203,9 +203,11 @@ function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest):
     return isRequested(module) ? { ...own(at, module!), isModule: true } : null;
   }
   const answer = view.generation.definition(number, request.line, request.column);
-  // The name of a declaration means that declaration, even if the token has a second role.
+  // The place means what go-to-definition opens there. Only a name that leads nowhere else means its declaration.
   const declared = answer.declares ? all.at(answer.declares - 1) : undefined;
   if (declared) return own(answer.declares - 1, declared);
+  // No engine lists the uses of data, and the other one says so.
+  if (answer.kind === 6) return undefined;
   const definition = definitionOf(view, answer);
   if (!definition) return null;
   const { file: at, decl, kind } = answer;
@@ -266,7 +268,7 @@ export function engineReferences(
     definition: target.definition,
     references: truncated ? sites.slice(0, maxReferences) : sites,
     provenance: target.provenance,
-    referenceCoverage: readCoverage(view, found, truncated) ?? completeCoverage(index, target.definition),
+    referenceCoverage: readCoverage(view, found, truncated) ?? completeCoverage(index, target.definition, mode),
   };
 }
 
@@ -340,14 +342,14 @@ function readObstacles(
 }
 
 /** The engine accounts for every name it reads. Script that no parser reads can still hold a use. */
-function completeCoverage(index: ProjectIndex, definition: SymbolDef): ReferenceCoverage {
+function completeCoverage(index: ProjectIndex, definition: SymbolDef, mode: string): ReferenceCoverage {
   const exports = index.byFile.get(fileIdentityKey(definition.file))?.exports ?? [];
   // A module hides what it does not export, but not itself. Its list of exports leaves out types. A script exports
   // nothing, and shares its names.
   const isExported = exports.some((entry) => entry.type === "local" && entry.target.localName === definition.localName);
   const canHide = !definition.isMember && ![SymbolKind.Module, SymbolKind.TypeAlias].includes(definition.kind);
   const isHidden = canHide && !!exports.length && !isExported;
-  const unread = isHidden ? undefined : findUnreadScriptUse(index, definition);
+  const unread = isHidden ? undefined : findUnreadScriptUse(index, definition, mode === "rename");
   return unread ? unreadScriptCoverage(unread) : { scope: "indexed_candidates", state: "complete" };
 }
 

@@ -202,9 +202,9 @@ pub(crate) struct Generation {
     before: Lazy<FileFacts>,
 }
 
-/// So many bytes can be open for the next question, half of them in each of the last two views. A few hundred questions
-/// stay far below. Whoever asks about every declaration of a project comes back to nearly all files, and opening them each
-/// time takes ten times as long as the answers.
+/// So many bytes can be open for the next question, half of them in each of the last two views. Twenty lists of uses open
+/// about 6 MB of the 42 that 2,000 files have. But whoever asks about every declaration of a project comes back to nearly
+/// all files, and opening them each time takes ten times as long as the answers.
 pub(crate) const MOST_OPEN: usize = 64 << 20;
 
 impl Deref for Generation {

@@ -15,9 +15,12 @@ import type { EngineModule } from "./modules.js";
 /** The name of a tag, or any other name. */
 const NAMES = /(?<=<\/?)\p{ID_Start}[\p{ID_Continue}-]*|(?<![\p{ID_Continue}$])[\p{ID_Start}$_][\p{ID_Continue}$]*/gu;
 
-/** `$count` reads the store `count` in Svelte, except where the language itself has the name. */
+/** `$count` reads the store `count` in Svelte. So does `$state` if there is a `state`, but the call `$state(0)` is a rune. */
 const STORE =
-  /(?<![\p{ID_Continue}$])\$(?!(?:bindable|derived|effect|host|inspect|props|state)\b)\p{ID_Start}[\p{ID_Continue}$]*/gu;
+  /(?<=(?<![\p{ID_Continue}$])\$)(?!(?:bindable|derived|effect|host|inspect|props|state)(?:\.(?:by|id|pre|raw|root|snapshot))?(?:<[^]*?>)?\()[\p{ID_Start}_][\p{ID_Continue}$]*/gu;
+
+/** `v-focus` uses the variable `vFocus` in Vue. */
+const DIRECTIVE = /(?<=\s)v-[\p{ID_Continue}-]+/gu;
 
 /** What a name can be, as `EngineScript.places` says it: what the script binds to it, and a member of some object. */
 const UNKNOWN = 0;
@@ -35,27 +38,28 @@ export function scriptOf(file: string, language: string, source: string): Engine
     source: text,
     sup,
     embeddedBlocks = [],
+    instance,
     unclosedAt = source.length,
   } = prepareSFCSourceInput(source, framework);
   const names: string[] = [];
-  const places: number[] = [];
+  const places = [instance?.startOffset ?? 0, instance?.endOffset ?? 0];
   const add = (name: string, start: number, length: number, roles: number): void => {
     names.push(name);
     places.push(start, start + length, roles);
   };
+  const join = (name: string): string => name.replace(/-+(.?)/gu, (_, first: string) => first.toUpperCase());
   for (const { text: name, start, isTag, isMember } of templateUses(embeddedBlocks, NAMES)) {
     const roles = isMember ? MEMBER : BARE | MEMBER;
     // `<my-card>` can stand for `MyCard` and `myCard`.
-    const joined = isTag ? name.replace(/-+(.?)/gu, (_, first: string) => first.toUpperCase()) : name;
+    const joined = isTag ? join(name) : name;
     add(joined, start, name.length, roles);
     if (isTag && /^\p{Ll}/u.test(joined)) add(joined[0]!.toUpperCase() + joined.slice(1), start, name.length, roles);
   }
-  if (framework === "svelte") {
-    const inScript = Array.from(text.matchAll(STORE), ({ 0: name, index }) => ({ text: name, start: index }));
-    for (const { text: name, start } of [...inScript, ...templateUses(embeddedBlocks, STORE)]) {
-      add(name.slice(1), start + 1, name.length - 1, BARE);
-    }
+  const isSvelte = framework === "svelte";
+  for (const { text: name, start } of templateUses(embeddedBlocks, isSvelte ? STORE : DIRECTIVE)) {
+    add(join(name), start, name.length, BARE);
   }
+  for (const { 0: name, index } of isSvelte ? text.matchAll(STORE) : []) add(name, index, name.length, BARE);
   for (const { 0: name, index } of source.slice(unclosedAt).matchAll(NAMES)) {
     add(name, unclosedAt + index, name.length, UNKNOWN);
   }

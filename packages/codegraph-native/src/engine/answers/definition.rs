@@ -1,7 +1,7 @@
 use super::{qualifier, Declared, How, ModuleName, Through};
-use crate::engine::facts::{DeclId, ExportTarget, FileFacts, ImportKind, Lexical, Place, UseId};
+use crate::engine::facts::{DeclId, ExportTarget, FileFacts, Flags, ImportKind, Lexical, Place, UseId};
 use crate::engine::generation::{Generation, Outcome};
-use crate::engine::resolve::{ImportTarget, Module, Reason, Resolution, Target};
+use crate::engine::resolve::{FileResults, ImportTarget, Module, Reason, Resolution, Target};
 use crate::engine::rules::Sharing;
 use crate::engine::tables::FileId;
 
@@ -58,22 +58,27 @@ fn taken<'g>(generation: &'g Generation, file: FileId, facts: &'g FileFacts, id:
     }
 }
 
-/// What the identifier at a 1-based line and column refers to. A token with two roles answers for the one a reader
-/// means, which is the first that has an answer: an embedded Go field leads to its type.
-pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, column: u32) -> Answer<'_> {
-    let outcome = generation.file(file).outcome;
-    let (Outcome::Read, Some((facts, results))) = (outcome, generation.facts(file).zip(generation.results(file)))
-    else {
-        return Answer::Unavailable(outcome);
-    };
-    let Some(offset) = facts.lines.offset(line, column) else { return Answer::Nothing };
+/// The role that a reader means of the identifier at a 1-based line and column, which is the first one that has an answer:
+/// an embedded Go field leads to its type, and `{ name }` to the variable.
+fn role_at(facts: &FileFacts, results: &FileResults, line: u32, column: u32) -> Option<UseId> {
+    let offset = facts.lines.offset(line, column)?;
     let is_found = |id: &UseId| matches!(results.of(*id), Resolution::Several(_)) || results.open(*id).is_none();
     let answered = facts.uses_at(offset).find(is_found);
     // Nobody can open the type from outside that a literal is for, but its member here.
     let is_key = |id: UseId| matches!(facts.uses[id].place, Place::Key(_));
     let is_outside = answered.is_some_and(|id| is_key(id) && results.of(id) == Resolution::External);
     let own = facts.uses_at(offset).find(|id| is_outside && matches!(facts.uses[*id].place, Place::Declaration(_)));
-    let Some(id) = own.or(answered).or_else(|| facts.uses_at(offset).next()) else { return Answer::Nothing };
+    own.or(answered).or_else(|| facts.uses_at(offset).next())
+}
+
+/// What the identifier at a 1-based line and column refers to.
+pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, column: u32) -> Answer<'_> {
+    let outcome = generation.file(file).outcome;
+    let (Outcome::Read, Some((facts, results))) = (outcome, generation.facts(file).zip(generation.results(file)))
+    else {
+        return Answer::Unavailable(outcome);
+    };
+    let Some(id) = role_at(facts, results, line, column) else { return Answer::Nothing };
     let shown = results.set(id).and_then(|set| set.targets.first());
     let module = ModuleName::all(file, facts, results, id).first().copied();
     if let Some(module) = module.filter(|_| !matches!(shown, Some(Target::Declaration(_)))) {
@@ -115,9 +120,15 @@ pub(super) fn data_behind(generation: &Generation, file: FileId, facts: &FileFac
     (is_all && generation.facts(file).is_none()).then_some(Declared { file, decl: DeclId::new(0) })
 }
 
-/// The declaration whose name stands at a 1-based line and column, the first one if the token declares several.
+/// The declaration whose name stands at a 1-based line and column, the first one if the token declares several. Nothing if
+/// the token leads a reader to something else, as in `{ name }`. An embedded field is asked for by its only name.
 pub(crate) fn declared_at(generation: &Generation, file: FileId, line: u32, column: u32) -> Option<DeclId> {
-    let facts = generation.facts(file)?;
-    let mut uses = facts.uses_at(facts.lines.offset(line, column)?).map(|id| facts.uses[id].place);
-    uses.find_map(|place| if let Place::Declaration(decl) = place { Some(decl) } else { None })
+    use Resolution::{Local, Module, Several, Target};
+    let (facts, results) = generation.facts(file).zip(generation.results(file))?;
+    let meant = role_at(facts, results, line, column)?;
+    let is_led = matches!(results.of(meant), Local(_) | Target(_) | Several(_) | Module(_));
+    let uses = facts.uses_at(facts.lines.offset(line, column)?);
+    let named = |id| if let Place::Declaration(decl) = facts.uses[id].place { Some((id, decl)) } else { None };
+    let is_asked = |id: UseId, decl| !is_led || id == meant || facts.decls[decl].flags.has(Flags::EMBEDDED);
+    uses.filter_map(named).find_map(|(id, decl)| is_asked(id, decl).then_some(decl))
 }

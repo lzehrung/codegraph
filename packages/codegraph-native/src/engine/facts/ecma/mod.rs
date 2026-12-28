@@ -130,8 +130,15 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         const DIRECT: [&str; 4] =
             ["assignment_expression", "call_expression", "lexical_declaration", "variable_declaration"];
         ecma.is_statement = content.is_some_and(|content| DIRECT.contains(&content.kind()));
+        let (scope, first) = (ecma.b.scope_of(statement), ecma.b.facts.exports.len());
+        ecma.b.scope = scope;
         ecma.node(statement);
+        if scope != Builder::module_scope() {
+            // Nobody else sees the names of a part, so what it exports leads to the declaration itself.
+            ecma.exporting.extend((first..ecma.b.facts.exports.len()).map(|at| (Id::new(at), scope)));
+        }
     }
+    ecma.b.scope = Builder::module_scope();
     ecma.settle_loads();
     ecma.settle_exports();
     ecma.settle_values();
@@ -659,7 +666,7 @@ impl Ecma<'_, '_> {
 
     fn export(&mut self, node: Node) {
         // A namespace exports its names to those who go through it, which its container already says.
-        if self.b.scope() != Builder::module_scope() {
+        if !self.b.is_top(self.b.scope()) {
             return self.children(node);
         }
         let from = node.child_by_field_name("source").map(|source| self.string(source));
@@ -741,11 +748,10 @@ impl Ecma<'_, '_> {
         let first = self.b.facts.decls.len();
         self.node(node);
         for index in first..self.b.facts.decls.len() {
-            let decl = &mut self.b.facts.decls[Id::new(index)];
-            if decl.scope != Builder::module_scope() || decl.flags.has(Flags::MEMBER) {
+            let Decl { name, scope, flags, .. } = self.b.facts.decls[Id::new(index)];
+            if !self.b.is_top(scope) || flags.has(Flags::MEMBER) {
                 continue;
             }
-            let name = decl.name;
             let public = if is_default { self.b.name("default") } else { name };
             let target = ExportTarget::Local(name);
             // The overloads of a function are one export.

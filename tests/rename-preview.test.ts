@@ -1261,7 +1261,7 @@ describe("rename preview", () => {
       "export const result = read(new Model());",
     ],
     ["object getter", "const model: Init = { get state() { return 1; } };", "export const result = read(model);"],
-  ])("renames a TypeScript implementing %s with its interface or not at all", async (label, declaration, use) => {
+  ])("renames a TypeScript implementing %s with its interface or not at all", async (_label, declaration, use) => {
     const sources = {
       "api.ts": "export interface Init { state: number; }\nexport function read(x: Init) { return x.state; }\n",
       "model.ts": `import { type Init, read } from "./api";\n${declaration}\n${use}\n`,
@@ -1283,7 +1283,7 @@ describe("rename preview", () => {
       });
       expect(await typeErrorsAfter(root, [])).toEqual([]);
       const own = ["model.ts", at.line, at.column];
-      if (isListed && label !== "object getter") {
+      if (isListed) {
         expect(preview.safe, JSON.stringify(preview.unsafeSites)).toBe(true);
         expect(editSites(preview)).toEqual([["api.ts", 1, 25], ["api.ts", 2, 42], own]);
         expect(await typeErrorsAfter(root, preview.edits)).toEqual([]);

@@ -109,9 +109,9 @@ export interface DeclarationColumns {
  * `kind` is 0 for a declaration, 1 for a whole module, 2 for something outside the project, 3 for nothing, 4 for an open
  * question whose number is in `reason`, 5 for a file that could not be read, with its outcome in `reason`, and 6 for all
  * that the file without code in `file` holds. If the asked file takes the name from a module, `from` is the file of
- * that plus one, and `exported` the name there. If the asked name is that of a declaration of the file, `declares` is the
- * number of the declaration plus one. A module opens at the start of `file`, or if it is a package of several files at
- * the import there whose number plus one is `decl`.
+ * that plus one, and `exported` the name there. If the asked name is that of a declaration of the file and leads nowhere
+ * else, `declares` is the number of the declaration plus one. A module opens at the start of `file`, or if it is a package
+ * of several files at the import there whose number plus one is `decl`.
  */
 export interface EngineDefinition {
   kind: number
@@ -170,7 +170,8 @@ export interface EngineReferences {
  * What of a text is script, for a file that holds something else as well. `text` has blanks in place of that, at the length
  * of the whole. `names` are the names that the rest uses, and `places` where each stands and what it can be:
  * [start, end, roles]. The roles are 1 for what the script binds to the name, and 2 for a member of some object. Without
- * one nobody knows what it is. `note` comes back with the module of the file (`ModuleColumns`).
+ * one nobody knows what it is. In front of that, `places` has the [start, end] of the part of the script with a scope of
+ * its own, or two zeros. `note` comes back with the module of the file (`ModuleColumns`).
  */
 export interface EngineScript {
   language: string

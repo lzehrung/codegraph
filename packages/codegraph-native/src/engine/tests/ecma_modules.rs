@@ -891,3 +891,28 @@ fn a_comment_can_refer_to_a_file() {
         assert_eq!(everything(&project.now()), everything(&project.fresh()), "{path} {text:?}");
     }
 }
+
+/// Node gives the object of all exports to whoever imports a CommonJS file by its default.
+#[test]
+fn the_default_of_a_commonjs_module_is_all_that_it_exports() {
+    let user = "import lib from './lib'\nlib.run()\nuse(lib)\n";
+    let at = |lib: &str, quote: &str| meant(&[("app/lib.js", lib)], user, quote);
+    for (lib, run) in [
+        ("exports.run = () => 1\n", "app/lib.js:1:9 run"),
+        ("module.exports.run = () => 1\n", "app/lib.js:1:16 run"),
+        ("module.exports = { size: 1, run() {} }\n", "app/lib.js:1:29 run"),
+        ("function run() {}\nmodule.exports = { run }\n", "app/lib.js:1:10 run"),
+    ] {
+        assert_eq!([at(lib, "(|lib"), at(lib, "lib.|run")], ["module app/lib.js", run], "{lib}");
+    }
+    // A module of clauses has a default or none, and a CommonJS file can say itself what it is.
+    for (lib, expected) in [
+        ("export const run = 1\n", "Unresolved(UnknownName)"),
+        ("export const run = 1\nexports.size = 2\n", "Unresolved(UnknownName)"),
+        ("export default 1\n", "app/lib.js:1:1 default"),
+        ("module.exports = class Kit { run() {} }\n", "app/lib.js:1:24 Kit"),
+        ("exports.run = 1\nexports.default = 2\n", "app/lib.js:2:9 default"),
+    ] {
+        assert_eq!(at(lib, "(|lib"), expected, "{lib}");
+    }
+}

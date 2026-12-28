@@ -1197,6 +1197,46 @@ export const ENGINE_DIFFERENCES = table({
       calls: [],
     },
   },
+  "a default import of a CommonJS file": {
+    why: "Node gives the object of all exports to whoever imports such a file by its default.",
+    files: {
+      "lib.js": "exports.run = function () {};\n",
+      "use.js": 'import lib from "./lib";\nlib.run();\n',
+    },
+    uses: [
+      {
+        file: "use.js",
+        line: 2,
+        token: "lib",
+      },
+      {
+        file: "use.js",
+        line: 2,
+        token: "run",
+      },
+    ],
+    declarations: [
+      {
+        file: "lib.js",
+        line: 1,
+        token: "run",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["not_found"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["lib.js:1:1", "lib.js:1:9"],
+      kinds: ["module", "function"],
+      references: ["complete lib.js:1:9 use.js:2:5"],
+      safe: [true],
+      calls: [],
+    },
+  },
   "a declaration with overloads": {
     why: "The overloads of a function are one thing: they share their uses, their export and a new name.",
     files: {

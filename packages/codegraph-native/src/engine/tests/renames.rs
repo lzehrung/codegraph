@@ -155,6 +155,17 @@ fn a_module_that_is_used_as_a_value_holds_the_names_of_its_values() {
     }
 }
 
+/// The default of a CommonJS file is the object of all its exports, and whoever has that finds each by its name.
+#[test]
+fn a_default_import_holds_the_names_of_a_commonjs_module() {
+    let kit = "exports.run = () => 1\nexports.size = 2\n";
+    let user = |text: &str| against(&[("kit.js", kit), ("user.js", text)], "exports.|run");
+    assert_eq!(user("import kit from './kit'\nuse(kit)\n"), ["HandedOn user.js:2:5 kit"]);
+    assert_eq!(user("import { default as kit } from './kit'\nObject.keys(kit)\n"), ["HandedOn user.js:2:13 kit"]);
+    assert_eq!(user("import kit from './kit'\nkit.run() + kit.size\n"), [""; 0]);
+    assert_eq!(user("import { size } from './kit'\nuse(size)\n"), [""; 0]);
+}
+
 /// Whoever takes names from a module that is loaded spells them. Whoever has the module can take any.
 #[test]
 fn a_loaded_module_holds_its_names_as_soon_as_code_has_it() {
