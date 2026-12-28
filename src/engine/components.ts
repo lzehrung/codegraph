@@ -15,17 +15,17 @@ import type { EngineModule } from "./modules.js";
 /** The name of a tag, or any other name. */
 const NAMES = /(?<=<\/?)\p{ID_Start}[\p{ID_Continue}-]*|(?<![\p{ID_Continue}$])[\p{ID_Start}$_][\p{ID_Continue}$]*/gu;
 
-/** `$count` reads the store `count` in Svelte. So does `$state` if there is a `state`, but the call `$state(0)` is a rune. */
-const STORE =
-  /(?<=(?<![\p{ID_Continue}$])\$)(?!(?:bindable|derived|effect|host|inspect|props|state)(?:\.(?:by|id|pre|raw|root|snapshot))?(?:<[^]*?>)?\()[\p{ID_Start}_][\p{ID_Continue}$]*/gu;
+/** `$count` reads the store that the script has as `count` in Svelte. */
+const STORE = /(?<=(?<![\p{ID_Continue}$])\$)[\p{ID_Start}_][\p{ID_Continue}$]*/gu;
 
 /** `v-focus` uses the variable `vFocus` in Vue. */
 const DIRECTIVE = /(?<=\s)v-[\p{ID_Continue}-]+/gu;
 
-/** What a name can be, as `EngineScript.places` says it: what the script binds to it, and a member of some object. */
+/** What a name can be, as `EngineScript.places` says it: what the script binds to it, a member of some object, a store. */
 const UNKNOWN = 0;
 const BARE = 1;
 const MEMBER = 2;
+const STORED = BARE | 4;
 
 /** The files that the blocks of a component name, by the language of the block, and whether nobody could read a block. */
 type Leads = { script: string; specifiers: [language: string, found: ModuleSpecifier[]][]; isDegraded: boolean };
@@ -57,9 +57,9 @@ export function scriptOf(file: string, language: string, source: string): Engine
   }
   const isSvelte = framework === "svelte";
   for (const { text: name, start } of templateUses(embeddedBlocks, isSvelte ? STORE : DIRECTIVE)) {
-    add(join(name), start, name.length, BARE);
+    add(join(name), start, name.length, isSvelte ? STORED : BARE);
   }
-  for (const { 0: name, index } of isSvelte ? text.matchAll(STORE) : []) add(name, index, name.length, BARE);
+  for (const { 0: name, index } of isSvelte ? text.matchAll(STORE) : []) add(name, index, name.length, STORED);
   for (const { 0: name, index } of source.slice(unclosedAt).matchAll(NAMES)) {
     add(name, unclosedAt + index, name.length, UNKNOWN);
   }

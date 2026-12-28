@@ -46,6 +46,8 @@ pub(crate) struct Beside {
     pub is_bare: bool,
     /// Whether it can be the member of some object.
     pub is_member: bool,
+    /// Whether it stands behind a `$`, and so is nothing if the script has no such name or makes it of the same `$name`.
+    pub is_stored: bool,
 }
 
 /// The facts of a text, together with the reason if they are no more than its words. If the text holds script between other

@@ -1,1 +1,1 @@
-Record the scope of a second script in a component, its stores of every name, and its directives.
+Record the scope of a second script in a component, the stores that it reads and calls, and its directives.

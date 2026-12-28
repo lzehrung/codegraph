@@ -250,24 +250,55 @@ send(quiet + mail.size);
   }
   const byPlace = new Intl.Collator("en", { numeric: true }).compare;
 
-  it("reads a Svelte store behind `$`, also one with the name of a rune", async () => {
+  it("reads a Svelte store behind `$`, and no variable that a rune of its name has made", async () => {
     const script = [
       "const count = make();",
-      "const state = make();",
+      "const query = $derived(create());",
       "const _hidden = make();",
-      "const props = $props();",
+      "const { ...props }: Props = $props();",
       "const derived = $derived.by(() => $count);",
-      "let rows = $state<{ id: number }[]>([]);",
+      "let state: Row[] = $state<Row[]>([]);",
     ];
-    const markup = "<p>{$state.name} {$_hidden} costs $props</p>";
+    const markup = "<p>{$query.data} {$_hidden} costs $props</p>";
     const card = `<script lang="ts">\n${script.join("\n")}\n</script>\n${markup}\n`;
     const root = await project({ "Card.svelte": card, "Row.vue": card });
     const rust = await build(root, "rust");
-    const stores = ["6:36", "9:6", "9:20"];
-    for (const [at, name] of ["count", "state", "_hidden", "props", "derived"].entries()) {
-      const state = stores[at] ? `partial Card.svelte:${stores[at]}` : "complete";
-      expect(await listed(root, rust, "Card.svelte", name), name).toEqual([state, `Card.svelte:${at + 2}:7`]);
-      expect(await listed(root, rust, "Row.vue", name), name).toEqual(["complete", `Row.vue:${at + 2}:7`]);
+    const stores: Record<string, string> = { count: "6:36", query: "9:6", _hidden: "9:20" };
+    for (const name of ["count", "query", "_hidden", "props", "derived", "state"]) {
+      const line = script.findIndex((text) => new RegExp(`^(?:const|let) (?:{ ...)?${name}\\b`).test(text));
+      const place = `${line + 2}:${script[line]!.indexOf(name) + 1}`;
+      const state = stores[name] ? `partial Card.svelte:${stores[name]}` : "complete";
+      expect(await listed(root, rust, "Card.svelte", name), name).toEqual([state, `Card.svelte:${place}`]);
+      expect(await listed(root, rust, "Row.vue", name), name).toEqual(["complete", `Row.vue:${place}`]);
+    }
+  });
+
+  it("says nothing with a rune about a name that the component does not have", async () => {
+    const card = `<script lang="ts">
+let { size } = $props();
+let count = $state(0);
+$effect(() => console.log(count * size));
+</script>
+<p>{$state.snapshot(count)}</p>
+`;
+    const names = ["state", "props", "effect"];
+    const root = await project({
+      "Card.svelte": card,
+      "global.js": names.map((name) => `var ${name}s = 1, ${name} = 1;\n`).join(""),
+      "kit.ts": names.map((name) => `export const ${name} = 1;\n`).join(""),
+      "use.ts": `import { ${names.join(", ")} } from "./kit";\nexport const all = [${names.join(", ")}];\n`,
+    });
+    const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
+    const snapshot = await session.loadProject();
+    for (const file of ["global.js", "kit.ts"]) {
+      for (const name of names) {
+        expect((await listed(root, snapshot.index, file, name))[0], `${file} ${name}`).toBe("complete");
+        const def = snapshot.index.byFile
+          .get(fileIdentityKey(at(root, file)))!
+          .locals.find(({ localName }) => localName === name)!;
+        const preview = await previewRenameInSnapshot(snapshot, { root, handle: symbolId(def), newName: "fresh" });
+        expect(preview.safe, `${file} ${name}`).toBe(true);
+      }
     }
   });
 

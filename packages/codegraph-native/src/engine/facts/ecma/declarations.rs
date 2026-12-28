@@ -92,6 +92,12 @@ impl Ecma<'_, '_> {
         let decl = DeclId::new(self.b.facts.decls.len());
         let source = self.b.term(Term::Unknown);
         self.pattern(name, source, Some(Binding { flags: Flags::default(), scope }));
+        // Nothing reads itself to be made, so the `$state` of `const state = $state(0)` is something else.
+        let prefixed = value.filter(|value| self.b.text(*value).starts_with(['$', '(']));
+        let first = std::iter::successors(prefixed, |node| first_part(*node)).last();
+        let maker = first.and_then(|first| Some(Name::new(self.b.text(first).strip_prefix('$')?)));
+        let mut names = self.b.facts.decls.as_slice()[decl.index()..].iter().map(|each| self.b.facts.name(each.name));
+        self.b.made.extend(maker.filter(|maker| names.any(|name| name == *maker)));
         let is_single = name.kind() == "identifier";
         // What the value declares belongs to the variable, so its identity does not depend on what stands before.
         self.b.enter_value(if is_single { self.b.facts.decls[decl].path } else { self.b.container() });

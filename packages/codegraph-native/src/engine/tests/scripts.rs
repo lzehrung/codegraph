@@ -40,6 +40,53 @@ fn a_name_around_a_script_is_a_doubt_about_what_the_script_binds_to_it() {
     assert_eq!(read(&now, "sum.ts", SUM, "|total"), sites);
 }
 
+/// `$count` reads what the script has as `count`, called or not. Without that it is something of the language, which is also
+/// what makes a variable that starts its own value with it.
+#[test]
+fn a_name_behind_a_dollar_reads_what_the_script_has() {
+    let kit = "export const state = 1\nexport const size = 2\n";
+    let others = [("kit.ts", kit), ("global.ts", "var state = 1\n")];
+    for (script, is_read) in [
+        ("const |state = writable(1)", true),
+        ("const |state = writable([])\nconst first = $state[0]", true),
+        ("const |state = writable({ get: () => $state })", true),
+        ("let { |state = $bindable(1) } = $props()", true),
+        ("const |state = $derived(make())", true),
+        ("const |state = $states(0)", true),
+        ("function |state() {}", true),
+        ("const |state = $state(0)", false),
+        ("let |state: Row[] = $state.raw<Row[]>([]) as Row[]", false),
+        ("let |state = /** @type {Row} */ ($state(0))", false),
+        ("let { size, ...|state }: Row = $state()", false),
+    ] {
+        let outside = format!("<$state>\n{script}\n<>\nconst own = 1\n<p>\n");
+        let inside = format!("<$state>\nconst outer = 1\n<>\n{script}\n<p>\n");
+        for card in [format!("<$state>\n{script}\n"), outside, inside] {
+            let plain = card.replace('|', "");
+            let now = Fixture::new(&[("Card.part", &plain), others[0], others[1]]).now();
+            let quote = script.split_inclusive(['=', '(']).next().unwrap();
+            let expected = if is_read { vec!["OpenUse(Unsupported) Card.part:1:3 state"] } else { Vec::new() };
+            assert_eq!(read(&now, "Card.part", &plain, quote), expected, "{card}");
+        }
+    }
+    let imported = "import { state } from './kit'\n<$state>\n";
+    let now = Fixture::new(&[("Card.part", imported), others[0]]).now();
+    let sites = ["Card.part:1:10 state", "OpenUse(Unsupported) Card.part:2:3 state"];
+    assert_eq!(read(&now, "kit.ts", kit, "const |state"), sites);
+
+    // A script without the name says nothing about it anywhere.
+    let count = "<$state>\nlet count = $state(0)\nconst f = (state: number) => state + count\n";
+    let now = Fixture::new(&[("Card.part", count), others[0], others[1]]).now();
+    assert!(read(&now, "kit.ts", kit, "const |state").is_empty());
+    assert!(read(&now, "global.ts", others[1].1, "var |state").is_empty());
+    assert_eq!(read(&now, "Card.part", count, "(|state: number"), ["Card.part:3:30 state"]);
+    // Such a variable can get the name of what makes it.
+    let count = "<$state>\nlet count = $state(0)\n";
+    let now = Fixture::new(&[("Card.part", count)]).now();
+    let target = super::support::declared_in(&now, "Card.part", count, "let |count");
+    assert!(crate::engine::answers::rename_references(&now, target, "state", 1).obstacles.is_empty());
+}
+
 #[test]
 fn a_name_around_a_script_can_be_a_member() {
     let types = "export interface Item { size: number; label: string; port: number }\nexport const label = 1\n";
