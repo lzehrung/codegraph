@@ -332,14 +332,22 @@ fn an_update_of_a_class_reaches_those_that_build_on_it() {
     let top = "class Top:|>limit = 1|>def run(self, size): pass";
     let files = [
         ("top.py", top),
-        ("mid.py", "from top import Top|class Mid(Top):|>def __init__(self):|>>self.top = Top()"),
-        ("job.py", "from mid import Mid|def f(it: Mid):|>it.run(size=1); it.limit; it.top.run(size=2); it.more"),
+        ("mid.py", "from top import Top|main = Top()|class Mid(Top):|>def __init__(self):|>>self.top: Top = Top()"),
+        (
+            "job.py",
+            "from mid import Mid, main|def f(it: Mid):|>it.run(size=1); it.limit; it.top.run(size=2); it.more|main.limit",
+        ),
         (
             "own.py",
             "from mid import Mid|class Own(Mid):|>def go(self):|>>super().run(size=1); self.top.limit; self.more",
         ),
     ];
     let steps = [
+        // Any file can give the variable of a module another value.
+        ("own.py", "import mid|mid.main = make()"),
+        ("own.py", "import mid|mid.main = None"),
+        ("own.py", "import mid|mid.main += 1"),
+        ("own.py", files[3].1),
         ("top.py", "class Top:|>limit = 1|>def run(self, depth): pass"),
         ("top.py", "class Top:|>limit = 1|>@property|>def run(self): pass"),
         ("top.py", "class Top:|>more = 1|>def run(self, size): pass"),
