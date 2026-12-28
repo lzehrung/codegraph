@@ -197,7 +197,21 @@
     "attribute of a base class | is the name of a comprehension | on the class | read directly",
     "list | as a default for a map | list.append | list.__iter__ | an instance with a base | in the file",
     "list | in a kept pair | list.append | list.__iter__ | a pair with an instance | in the file",
-    "list | named by a pattern | list.append | list.__iter__ | a pair with an instance | in the file"
+    "list | named by a pattern | list.append | list.__iter__ | a pair with an instance | in the file",
+    "attribute from a parameter or a new one | nobody else has one | read directly | in several files",
+    "attribute from a parameter or a new one | an unrelated class has one | read directly | in several files",
+    "attribute from a parameter or a new one | a class below has another one | read in a method | in one file",
+    "attribute from a parameter or a new one | a class below the one below has another one | read in a method | in several files",
+    "attribute from a parameter | a class below has another one from the class | read in a method | in several files",
+    "attribute from a parameter | a class below sets it from its own class | read in a method | in several files",
+    "attribute from a parameter or a new one | a class below has a property | read directly | in one file",
+    "attribute from a parameter | is set | in a method of another base | read in a method",
+    "attribute from a parameter or a new one | nobody else has one | read in a method | in several files",
+    "attribute from a function with a type | is set by its name | in a method below | read directly",
+    "attribute that is None at first | nobody else has one | read in a method | in several files",
+    "attribute that is None in the class | is set | from outside | read in a method",
+    "attribute that is a number at first | is set in the map | in a function | read directly",
+    "attribute from a base | is set by its own method | in a method of another base | read directly"
   ],
   "proven": {
     "field, alias | rival beside, method | interface of rate": "0a2f539d7581 24cabbaf58ec 2c6b3fc10a33 39abef142cdf 3b617d58cea7 5615c0bd0be9 5a907d78f84a 6cdf426a6754 7a0632ce8c17 7c370745e32d 88f3b20d3547 9b6665cd10c4 9cb13c58bf4f c841c86211d2 cdab2b650e69 cfc70927e162 ec05baa9c55e f0ba7f06da8c f28297018c6d f718a7593008 fecb7082865a",

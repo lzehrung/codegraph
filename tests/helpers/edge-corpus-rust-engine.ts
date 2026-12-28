@@ -98,15 +98,4 @@ export const RUST_ENGINE_MARKERS: Readonly<Record<string, readonly string[]>> = 
   "A Python parameter with a written type keeps it, whatever a function without one gives back.": [
     "python/receiver-guards/param-reassigned-unknown/main.py:6 @goto not_found=save: expected not_found, observed param_reassigned_unknown_forbidden1",
   ],
-  "Other code can give a Python attribute a value of another class, unless a written type says which one it has.": [
-    "python/attribute-receivers/attr_users.py:42 @goto attrSave: expected tests/edge-corpus/python/attribute-receivers/attr_models.py:5, observed not_found",
-    "python/attribute-receivers/attr_users.py:42 @ref attrSave: expected a reference, observed none",
-    "python/attribute-receivers/attr_users.py:43 @goto attrSave: expected tests/edge-corpus/python/attribute-receivers/attr_models.py:5, observed not_found",
-    "python/attribute-receivers/attr_users.py:43 @ref attrSave: expected a reference, observed none",
-    "python/attribute-receivers/attr_users.py:87 @goto attrSave: expected tests/edge-corpus/python/attribute-receivers/attr_models.py:5, observed not_found",
-    "python/attribute-receivers/attr_users.py:87 @ref attrSave: expected a reference, observed none",
-    "python/cross-file-receivers/main.py:10 @goto owner_save: expected tests/edge-corpus/python/cross-file-receivers/repo.py:3, observed not_found",
-    "python/cross-file-receivers/main.py:9 @goto owner_save: expected tests/edge-corpus/python/cross-file-receivers/repo.py:3, observed not_found",
-    "python/receiver-guards/subclass-overrides-init-attr/main.py:9 @goto subclass_overrides_init_attr: expected tests/edge-corpus/python/receiver-guards/subclass-overrides-init-attr/guard40_repo.py:4, observed not_found",
-  ],
 };
