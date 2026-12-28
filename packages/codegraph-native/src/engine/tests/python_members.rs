@@ -119,6 +119,8 @@ fn a_value_has_no_type_that_the_program_can_change() {
         ("rows = []|list(rows)[0].save".to_string(), unknown.to_string()),
         ("both = 1, [Row()]|both[1][0].save".to_string(), unknown.to_string()),
         ("def f(rows: list):|>rows[0].save".to_string(), unknown.to_string()),
+        ("def f(rows: 'Queue[Row]'):|>rows.get().save".to_string(), unknown.to_string()),
+        ("rows = Queue()|rows.get().save".to_string(), unknown.to_string()),
         ("rows: 'list[Row]' = []|rows[0].save".to_string(), save.to_string()),
         ("[Row()][0].save".to_string(), save.to_string()),
         ("both = Row(), 1|both[0].save".to_string(), save.to_string()),

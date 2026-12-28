@@ -38,20 +38,17 @@ impl<'g> Resolver<'g> {
         };
         let module = self.python_lead(self.file, &import.from);
         let taken = match import.kind {
-            ImportKind::Named(name) => self.python_taken(self.file, module, self.facts.name(name)),
+            ImportKind::Named(name) => self.python_taken(module, self.facts.name(name)),
             _ => None,
         };
         Lead::only(taken.unwrap_or(module).file())
     }
 
     /// The module that `from package import name` takes, if the package has nothing else of the name.
-    fn python_taken(&self, file: FileId, package: PythonTarget, name: Name) -> Option<PythonTarget> {
+    fn python_taken(&self, package: PythonTarget, name: Name) -> Option<PythonTarget> {
         let child = self.python_child(package, name)?;
-        // A package that takes a name from itself has not bound it yet.
-        let own = match package {
-            PythonTarget::File(own, _) if own != file => self.python_own(own, name, &mut Seen::new()),
-            _ => None,
-        };
+        let own = if let PythonTarget::File(own, _) = package { Some(own) } else { None };
+        let own = own.and_then(|own| self.python_own(own, name, &mut Seen::new()));
         own.is_none_or(|own| own == child.module()).then_some(child)
     }
 
@@ -131,7 +128,9 @@ impl<'g> Resolver<'g> {
         let imports: Vec<_> = self.reader.bindings(unit, name).collect();
         let is_sole = match (&own.found[..], &imports[..]) {
             ([], [import]) => import.is_sole,
-            (decls, []) => !decls.is_empty() && !decls.iter().any(|decl| decl.flags.has(Flags::VARIANT)),
+            (decls, []) => {
+                !decls.is_empty() && !decls.iter().any(|decl| decl.flags.has(Flags::VARIANT | Flags::OPTIONAL))
+            }
             _ => false,
         };
         let mut found: Vec<_> = self.thing(&own.found, Reason::SeveralMembers).into_iter().collect();

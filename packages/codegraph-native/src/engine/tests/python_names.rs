@@ -67,6 +67,16 @@ fn an_import_binds_what_the_name_is_when_the_module_has_run() {
     assert_eq!(at("import kit.tools\nkit.start()\n", ".|start"), "kit/tools.py:1:5 run");
     assert_eq!(at("import kit\nkit.os.path\n", ".|path"), "External");
     assert_eq!(at("import kit\nkit.none\n", ".|none"), "Unresolved(NoSuchMember)");
+    // `import kit.size` gives the package another value under the name, and so does `from kit import size` without one.
+    assert_eq!(at("import kit.size\nkit.size\n", "\nkit.|size"), "kit/__init__.py:4:1 size + module kit/size.py");
+    let maybe = [("kit/__init__.py", "if c:\n    deep = 1\n"), ("kit/deep.py", "")];
+    let found = meant(&maybe, "from kit import deep\ndeep\n", "\n|deep");
+    assert_eq!(found, "kit/__init__.py:2:5 deep + module kit/deep.py");
+    // The package itself takes the module, whatever else it calls so.
+    let text = "try:\n    from . import fast\nexcept ImportError:\n    fast = None\nelse:\n    fast.run()\n";
+    let now = Fixture::new(&[("kit/__init__.py", text), ("kit/fast.py", RUN)]).now();
+    assert_eq!(ask(&now, "kit/__init__.py", text, "fast.|run"), ["kit/fast.py:1:5 run"]);
+    assert_eq!(ask(&now, "kit/__init__.py", text, "import |fast"), ["module kit/fast.py"]);
     // What one of our modules hands on is still what it was.
     assert_eq!(at("from kit import os as own\nown.getcwd().size\n", ".|size"), "External");
 }

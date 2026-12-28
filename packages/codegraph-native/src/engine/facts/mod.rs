@@ -419,7 +419,7 @@ impl Flags {
     pub(crate) const GUARDED: Self = Self(1 << 18);
     /// A class with such a member or one with a `#`.
     pub(crate) const NOMINAL: Self = Self(1 << 19);
-    /// Written with `?`, so that a value of the type can lack it.
+    /// Written with `?`, so that a value of the type can lack it, or bound on some ways only, so that the module can.
     pub(crate) const OPTIONAL: Self = Self(1 << 20);
     /// Nobody outside finds it by its name: a later binding certainly takes its place before the scope ends, or the
     /// language itself starts it, like `init` in Go.
