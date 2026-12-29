@@ -12,7 +12,7 @@
 
 use std::collections::HashSet;
 
-use super::csharp_members::is_shown;
+use super::inheritance::is_shown;
 use super::csharp_platform::{is_nameless, OF_OBJECT};
 use super::exposed::{Exposed, Link};
 use super::*;

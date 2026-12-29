@@ -5,6 +5,7 @@
 //! did not change.
 
 mod calls;
+mod collections;
 pub(crate) mod csharp;
 pub(crate) mod csharp_exposed;
 mod csharp_members;
@@ -17,6 +18,8 @@ pub(crate) mod exposed;
 pub(crate) mod go;
 mod go_builtins;
 mod go_imports;
+mod inheritance;
+mod overloads;
 pub(crate) mod python;
 pub(crate) mod python_members;
 pub(crate) mod python_modules;

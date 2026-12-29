@@ -58,6 +58,29 @@ public class Squares : Shelf<Square> { }
 ";
 
 #[test]
+fn a_handler_passes_the_written_type_to_the_event_argument_but_not_the_sender() {
+    check_members(
+        &[],
+        "using System; class Box { public void Raise() {} }
+class Use { event EventHandler<Box> Moved;
+void Run() { Moved += (sender, it) => { it.|Raise(); sender.|ToString(); }; } }",
+        &["void |Raise", "External"],
+    );
+}
+
+#[test]
+fn a_projected_collection_keeps_the_inherited_overload_of_its_written_element() {
+    check_members(
+        &[("kit.cs", SHAPES)],
+        r#"using Shapes; using System.Linq; using System.Collections.Generic;
+class User { void Run(List<Square> xs) {
+    xs.Select(x => x).First().|Draw(1); xs.First().|Draw("square");
+} }"#,
+        &["override void |Draw", "void |Draw(string"],
+    );
+}
+
+#[test]
 fn a_member_is_found_by_the_type_of_the_value() {
     let kit = [("kit.cs", SHAPES)];
     let (area, side) = ("Shape { public int |Area", "Shape { public int |Side");
