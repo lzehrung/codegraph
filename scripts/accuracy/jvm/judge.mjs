@@ -153,6 +153,12 @@ function runViews(directory, mode, projects) {
         if (!current || current.seen.has(tag)) throw new Error(`Invalid JVM response header ${line}`);
         current.seen.add(tag);
         if (tag === "R") current.printed = cols[1] === "ok" ? decode(cols[2] ?? "") : undefined;
+      } else if (tag === "A" && current) {
+        const [file, offset, actual, to] = cols;
+        (current.counterparts ??= []).push({
+          expect: [decode(file), Number(offset)],
+          actual: [decode(actual), Number(to)],
+        });
       } else if (tag === "S" && current) {
         const [file, offset, name, role, status, target, to, identity, extras] = cols;
         const targets = target ? [[decode(target), Number(to)]] : [];

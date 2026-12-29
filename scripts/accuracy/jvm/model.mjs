@@ -1,3 +1,4 @@
+import { usesByDeclaration } from "../shared/answers.mjs";
 import { positionKey } from "../shared/scorer.mjs";
 
 const byText = (a, b) => (a < b ? -1 : Number(a > b));
@@ -51,6 +52,17 @@ function normalize(sites) {
   return [...seen.values()].sort((a, b) => byText(a.file, b.file) || a.offset - b.offset);
 }
 
+// The judge has one common and one platform module. Never infer a link from
+// spelling or accept two platform implementations of the same declaration.
+function counterparts(result) {
+  const links = new Map();
+  for (const { expect, actual } of result.counterparts ?? []) {
+    const key = JSON.stringify(expect);
+    links.set(key, links.has(key) ? null : [expect, actual]);
+  }
+  return [...links.values()].filter(Boolean);
+}
+
 export function answers(project, result) {
   const places = positions(project.files);
   const diagnostics = result.errors
@@ -75,6 +87,23 @@ export function answers(project, result) {
     for (const target of site.targets) {
       if (!keys.has(positionKey(target))) {
         throw new Error(`Unrecorded JVM declaration ${project.id} ${target.join(":")} from ${site.at.join(":")}`);
+      }
+    }
+  }
+  if (result.counterparts) {
+    const records = new Map(declarations.map((record) => [positionKey(record.at), record]));
+    const uses = usesByDeclaration(sites);
+    for (const pair of counterparts(result)) {
+      const [left, right] = pair.map(([file, offset]) => records.get(positionKey(places.at(file, offset))));
+      if (!left || !right) throw new Error(`Missing Kotlin counterpart: ${JSON.stringify(pair)}`);
+      // The definition stays exactly as K2 chose it. The answer format keeps
+      // additional required reference sites separately from the definition.
+      for (const [own, other] of [
+        [left, right],
+        [right, left],
+      ]) {
+        own.strings = uses.get(positionKey(other.at));
+        own.optional = [other.at];
       }
     }
   }
@@ -185,6 +214,15 @@ export function comparePreview(original, changed, request, applied) {
   const renamed = byPlace(site.file, site.offset);
   if (renamed?.name !== request.next || renamed.role !== "decl")
     return { verdict: "falseSafe", why: "declaration was not renamed" };
+  const named = [[site.file, moved(site.file, site.offset)]];
+  for (const pair of counterparts(original)) {
+    if (!pair.some(([file, offset]) => file === site.file && offset === site.offset)) continue;
+    const shifted = pair.map(([file, offset]) => [file, moved(file, offset)]);
+    const retained = counterparts(changed).some((other) => JSON.stringify(other) === JSON.stringify(shifted));
+    if (!retained || pair.some(([file, offset]) => byPlace(file, offset)?.name !== request.next))
+      return { verdict: "falseSafe", why: "expect and actual were not renamed together" };
+    named.push(...shifted);
+  }
   let doubt = false;
   for (const before of originalSites) {
     const after = byPlace(before.file, before.offset);
@@ -210,8 +248,7 @@ export function comparePreview(original, changed, request, applied) {
   }
   for (const after of newSites.values()) {
     if (after.name !== request.next || after.role === "decl") continue;
-    const target = [site.file, moved(site.file, site.offset)];
-    if (!after.targets.some(([file, offset]) => file === target[0] && offset === target[1])) {
+    if (!after.targets.some(([file, offset]) => named.some(([f, pos]) => f === file && pos === offset))) {
       return { verdict: "falseSafe", why: "new spelling does not bind to the renamed declaration" };
     }
   }

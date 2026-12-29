@@ -107,7 +107,7 @@ private class Collector(private val root: Path) {
         type.innerClasses.forEach { bridge(it) }
     }
 
-    fun collect(file: KtFile, mixed: Boolean) {
+    fun collect(file: KtFile, mixed: Boolean, multiplatform: Boolean) {
         val fileName = root.relativize(Path.of(file.virtualFile.path)).toString()
         analyze(file) {
             val errors = file.collectDiagnostics(KaDiagnosticCheckerFilter.ONLY_COMMON_CHECKERS)
@@ -124,6 +124,13 @@ private class Collector(private val root: Path) {
                         val name = element.nameIdentifier ?: continue
                         val at = Anchor(fileName, name.textOffset)
                         site(at, name.text, "decl", listOf(at), "project")
+                        if (multiplatform && (element is KtClassOrObject || element is KtNamedFunction ||
+                                element is KtProperty || element is KtTypeAlias)) {
+                            val symbol = element.symbol
+                            if (!symbol.isActual) continue
+                            val expected = anchor(symbol.getExpectsForActual().singleOrNull()?.psi) ?: continue
+                            println(listOf("A", b64(expected.file), expected.offset, b64(fileName), at.offset).joinToString("\t"))
+                        }
                     }
                     is KtSimpleNameExpression -> {
                         if (PsiTreeUtil.getParentOfType(element, KtPackageDirective::class.java) != null) continue
@@ -230,7 +237,8 @@ fun main(args: Array<String>) {
                 val collector = Collector(root)
                 val kotlinFiles = session.modulesWithFiles.values.flatten().filterIsInstance<KtFile>().sortedBy { it.virtualFile.path }
                 require(kotlinFiles.size == paths.count { it.endsWith(".kt") }) { "Kotlin source membership differs from the manifest" }
-                for (file in kotlinFiles) collector.collect(file, paths.any { it.endsWith(".java") })
+                val mixed = paths.any { it.endsWith(".java") }
+                for (file in kotlinFiles) collector.collect(file, mixed, commonPaths.isNotEmpty())
                 collector.saveBridge(project.resolve("bridge"))
             }
         } finally {

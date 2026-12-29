@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyPreview, comparePreview } from "../../../scripts/accuracy/jvm/model.mjs";
+import { answers as collect, applyPreview, comparePreview } from "../../../scripts/accuracy/jvm/model.mjs";
 import { compareClaims } from "../../../scripts/accuracy/shared/gate.mjs";
 import { scoreView } from "../../../scripts/accuracy/shared/view-scorer.mjs";
 
@@ -100,6 +100,51 @@ async function evaluate(mutation?: "target" | "missing" | "extra" | "rename" | "
 }
 
 const baseline = await evaluate();
+
+describe("Kotlin multiplatform answers", () => {
+  const common = "common.kt";
+  const platform = "jvm.kt";
+  const input = { files: { [common]: "value\nvalue", [platform]: "value\nvalue" } };
+  const sides = (file: string, name = "value") =>
+    ["decl", "name"].map((role, index) => ({
+      ...raw(index * 6, name, role, 0),
+      file,
+      targets: [[file, 0]],
+    }));
+  const linked = {
+    sites: [...sides(common), ...sides(platform)],
+    errors: [],
+    counterparts: [{ expect: [common, 0], actual: [platform, 0] }],
+  };
+  it("requires the side K2 chose but both sides' uses in a complete list", async () => {
+    const data = collect(input, linked);
+    const report = async (both: boolean) =>
+      scoreView(data, {
+        definition: ([file, line]: Place) => [both || line === 1 ? file : 0, 1, 1],
+        references: (at: Place) => ({
+          target: at,
+          complete: true,
+          sites: both ? [real, [1, 2, 1]] : [[at[0], 2, 1]],
+        }),
+        rename: () => null,
+      });
+    const correct = await report(true);
+    expect(correct.refCounts.falseComplete).toBe(0);
+    expect(correct.counts.right).toBe(4);
+    const wrong = await report(false);
+    expect(wrong.counts.wrong).toBe(1);
+    expect(wrong.refCounts.falseComplete).toBe(2);
+  });
+
+  it("rejects a rename that silently detaches the platform side", () => {
+    const next = "price";
+    const request = { at: field, name: "value", next, edits: [edit(field, next), edit(real, next)] };
+    const changed = { errors: [], sites: [...sides(common, next), ...sides(platform)] };
+    expect(comparePreview(linked, changed, request, applyPreview(input, request))).toMatchObject({
+      verdict: "falseSafe",
+    });
+  });
+});
 
 describe("JVM compiler diagnostics after a rename", () => {
   const compare = (name: string, oldMessages: string[], errors: [number, string][]) => {
