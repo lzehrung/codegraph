@@ -280,8 +280,8 @@ impl Rows<'_> {
                 for meaning in Usage::Either.meaning(facts.rules()).each() {
                     let name = facts.name(each.name);
                     let key = self.key_of(scope.kind, scope.container, meaning, name);
-                    if scope.kind == ScopeKind::Type && facts.rules().sharing == Sharing::Program {
-                        self.push(Key::MemberNames(self.type_key(scope.container)), Row::MemberName(meaning, name));
+                    if let Key::Member(holder, meaning, name) = key {
+                        self.member_name(holder, meaning, name);
                     }
                     keys.insert(KeyHash::from(key));
                 }
@@ -316,10 +316,11 @@ impl Rows<'_> {
                 self.push(Key::Namespace(self.type_key(decl.container), name), Row::Namespace(decl.stable));
             }
             for meaning in decl.meaning.each().filter(|_| !is_replaced && !is_private && !is_space) {
-                let key = KeyHash::from(self.key_of(scope, decl.container, meaning, name));
-                if member && facts.rules().sharing == Sharing::Program {
-                    self.push(Key::MemberNames(self.type_key(decl.container)), Row::MemberName(meaning, name));
+                let key = self.key_of(scope, decl.container, meaning, name);
+                if let Key::Member(holder, meaning, name) = key {
+                    self.member_name(holder, meaning, name);
                 }
+                let key = KeyHash::from(key);
                 if decl.flags.has(Flags::VARIANT) && decl.flags.has(Flags::LOOSE) {
                     // Nobody knows what has the name in the end.
                     self.rows.push((key, Row::Open));
@@ -353,6 +354,12 @@ impl Rows<'_> {
         }
     }
 
+    fn member_name(&mut self, holder: ThingKey, meaning: Meaning, name: Name) {
+        if self.facts.rules().sharing == Sharing::Program {
+            self.push(Key::MemberNames(holder), Row::MemberName(meaning, name));
+        }
+    }
+
     fn bases(&mut self) {
         let facts = self.facts;
         for (at, base) in facts.bases.iter().enumerate() {
@@ -360,7 +367,12 @@ impl Rows<'_> {
             if let (BaseKind::Adds, Term::Name(name)) = (base.kind, facts.terms[base.term]) {
                 self.push(Key::Adding(facts.name(facts.uses[name].name)), Row::Adds(of, told));
             }
-            self.push(if base.kind == BaseKind::Opens { Key::Opened } else { Key::Bases(of) }, Row::Base(told));
+            let key = match base.kind {
+                BaseKind::Opens => Key::Opened,
+                BaseKind::Grants => Key::Grants(self.unit),
+                _ => Key::Bases(of),
+            };
+            self.push(key, Row::Base(told));
         }
     }
 

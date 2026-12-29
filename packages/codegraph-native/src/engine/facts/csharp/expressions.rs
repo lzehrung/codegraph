@@ -663,6 +663,15 @@ impl CSharp<'_, '_> {
         let usage = Usage::Construct(count(list.map_or(0, |list| parts(list).count())));
         let last = written.child_by_field_name("name").unwrap_or(written);
         let name = generic(last).map_or(last, |(name, _)| name);
+        if node.parent().is_some_and(|up| up.kind() == "global_attribute" && has_word(up, "assembly"))
+            && matches!(self.b.text(name), "InternalsVisibleTo" | "InternalsVisibleToAttribute")
+        {
+            let text = list.and_then(first_part).and_then(first_part).and_then(first_part);
+            let value = text.filter(|text| text.kind() == "string_literal_content").map(|text| self.b.text(text));
+            let term = value.filter(|name| !name.contains([',', '\\'])).map(str::to_ascii_lowercase)
+                .map_or(Builder::unknown(), |name| self.built_in(&name));
+            self.b.base(TOP, BaseKind::Grants, term, None);
+        }
         // `using Mark = Kit.MarkAttribute;` gives the attribute this name and no other.
         let is_alias = written.kind() == "identifier" && self.alias_scope(name).is_some();
         let is_whole = is_alias || self.b.text(name).ends_with("Attribute") || self.b.text(name).starts_with('@');

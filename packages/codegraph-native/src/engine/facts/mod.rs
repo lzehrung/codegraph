@@ -862,6 +862,8 @@ pub(crate) enum BaseKind {
     Adds,
     /// No type at all: some code can give values of the written one any attribute, as in `vars(box).update(more)`.
     Opens,
+    /// An assembly whose code can use the internal members of this program.
+    Grants,
 }
 
 #[derive(Clone, Debug)]

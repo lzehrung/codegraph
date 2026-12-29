@@ -91,10 +91,9 @@ impl<'s> CSharp<'_, 's> {
                 "partial" => Flags::PART,
                 "abstract" | "virtual" => Flags::OVERRIDABLE,
                 "override" => Flags::OVERRIDABLE | Flags::OVERRIDES,
-                "private" => Flags::GUARDED,
+                "private" => Flags::PRIVATE,
                 "internal" => Flags::INTERNAL,
-                // Everything in the program sees `protected internal`.
-                "protected" if !words.contains(&"internal") => Flags::GUARDED,
+                "protected" => Flags::GUARDED,
                 "static" | "const" => Flags::STATIC,
                 // Only the names in its own file mean it.
                 "file" => Flags::REPLACED,

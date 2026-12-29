@@ -375,7 +375,7 @@ class Decoy { int Size; int Get() => Size; }
     assert_eq!(listed(&[("more.cs", more)], user, "it, int |by"), ["more.cs:1:73 by", "a.cs:1:45 by"]);
     assert_eq!(listed(&[("more.cs", more)], user, "int |First"), [""; 0]);
     // A type of a package gives back what it is given.
-    let carried = "class Rule { int Size; } class Use { void Go(List<Rule> all, List<int> none, dynamic any) {
+    let carried = "class Rule { public int Size; } class Use { void Go(List<Rule> all, List<int> none, dynamic any) {
   all[0].Size = 1; foreach (var each in all) { each.Size = 1; }
   none.Size = 1; none.Select(at => new Rule()).Size = 1; any.Size = 1;
 } }\n";

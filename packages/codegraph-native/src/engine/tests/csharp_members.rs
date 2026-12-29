@@ -619,6 +619,30 @@ fn only_what_a_place_allows_is_meant() {
     assert_eq!(meant(&[], color)[..2], ["a.cs:1:49 Color", "a.cs:1:6 Color"]);
 }
 
+#[test]
+fn overloads_are_filtered_by_access_before_arguments() {
+    let lib = "public class Quote { internal int Fee(int x) => 1; public int Fee(long x) => 2; }";
+    let caller = "class Caller { int Read() => new Quote().Fee(4); }";
+    for (grant, chosen) in [("", "long"), ("[assembly:System.Runtime.CompilerServices.InternalsVisibleTo(\"App\")]", "int")] {
+        let lib = format!("{grant}\n{lib}");
+        let now = Fixture::new(&[
+            ("lib/.csproj", "!assembly Lib"),
+            ("lib/Quote.cs", &lib),
+            ("app/.csproj", "!assembly App"),
+            ("app/Caller.cs", caller),
+        ]).now();
+        assert_eq!(
+            ask(&now, "app/Caller.cs", caller, ".|Fee(4)"),
+            [at("lib/Quote.cs", &lib, &format!("|Fee({chosen} x)"))],
+        );
+    }
+    check_members(
+        &[("quote.cs", "class Quote { protected int Fee(int x) => 1; public int Fee(long x) => 2; }")],
+        "class Derived : Quote { int Read() => base.|Fee(4) + new Quote().|Fee(4) + new Derived().|Fee(4); }",
+        &["protected int |Fee", "public int |Fee", "protected int |Fee"],
+    );
+}
+
 /// A base from a package can have a name that a type of the project has as well. What stands behind the dot tells the two
 /// apart, if the type is known in full.
 #[test]

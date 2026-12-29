@@ -162,7 +162,11 @@ function usingMetadata(node: SyntaxNodeLike, values: Map<string, string>): boole
  * Read literal, unconditional Using items from the native HTML tree's XML-compatible element nodes. Whoever asks for the
  * `imports` as well also gets the items that only some builds have, and [`UNKNOWN`] for what nobody can tell.
  */
-export function collectCsharpProjectUsings(source: string, imports?: CsharpProjectImport[]): CsharpProjectUsing[] {
+export function collectCsharpProjectUsings(
+  source: string,
+  imports?: CsharpProjectImport[],
+  assembly = false,
+): CsharpProjectUsing[] {
   const tree = parseSyntaxTree(source, HTML_SUPPORT).tree;
   const directives: CsharpProjectUsing[] = [];
   const skip = (): void => {
@@ -185,6 +189,15 @@ export function collectCsharpProjectUsings(source: string, imports?: CsharpProje
       if (name === "Import") {
         const file = values.get("Project");
         if (file) imports?.push({ file, isPerhaps: !isSure });
+        return;
+      }
+      if (assembly && (name === "AssemblyName" || name === "InternalsVisibleTo")) {
+        const isGrant = name === "InternalsVisibleTo";
+        const value = isGrant
+          ? values.get("Include")
+          : node.namedChildren.find((part) => part.type === "text")?.text.trim();
+        const literal = value && !/[$@%&;,]/u.test(value) ? value : "";
+        directives.push({ from: `!${isGrant ? "friend" : "assembly"} ${isSure ? literal : ""}`, isStatic: false });
         return;
       }
       if (name === "Using") {
@@ -215,7 +228,7 @@ export function collectCsharpProjectUsings(source: string, imports?: CsharpProje
         }
         return;
       }
-      if (name !== "Project" && name !== "ItemGroup") {
+      if (name !== "Project" && name !== "ItemGroup" && !(assembly && name === "PropertyGroup")) {
         if (!imports) return;
         isSure = false;
       }
@@ -314,7 +327,7 @@ export async function readCsharpManifests(
     if (!entry) return { imports: [], items: [] };
     if (entry.text === undefined) return { imports: [], items: [UNKNOWN] };
     const imports: CsharpProjectImport[] = [];
-    return { imports, items: collectCsharpProjectUsings(entry.text, imports) };
+    return { imports, items: collectCsharpProjectUsings(entry.text, imports, true) };
   };
   const itemsOf = async (file: string, seen: Set<string>): Promise<CsharpProjectUsing[]> => {
     if (seen.has(file)) return [];
@@ -345,6 +358,7 @@ export async function readCsharpManifests(
       const kind = isStatic ? "static " : "";
       return `${isPerhaps ? "?" : ""}${alias ? `${alias}=` : kind}${from}`;
     });
+    lines.unshift(`!assembly ${path.posix.basename(project).slice(0, -7)}`);
     return { path: `${directory}/.csproj`, text: lines.join("\n") };
   });
 }

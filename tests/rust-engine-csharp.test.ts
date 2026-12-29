@@ -351,7 +351,7 @@ describe("C# in the Rust engine", () => {
       return await Promise.all(known.map(async (file) => ({ path: file, text: await fsp.readFile(file, "utf8") })));
     };
     const [project] = await readCsharpManifests(root, [at("src/Main.cs")], undefined, read);
-    expect(project).toEqual({ path: at(".csproj"), text: expected });
+    expect(project).toEqual({ path: at(".csproj"), text: expected ? `!assembly App\n${expected}` : "!assembly App" });
   });
 
   it("gives after each change what a build without a memory gives", async () => {

@@ -4378,10 +4378,10 @@ describe("Go to Definition", () => {
           serviceFile,
           [
             "class Service {",
-            "  int Run(int value) { return value; }",
+            "  public int Run(int value) { return value; }",
             "}",
             "class Other {",
-            "  int Run(int value) { return value; }",
+            "  public int Run(int value) { return value; }",
             "}",
             "class Consumer {",
             "  int Test() {",

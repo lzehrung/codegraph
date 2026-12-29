@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use super::csharp_members::{is_brought, Hits};
+use super::csharp_members::{is_brought, Fit, Hits};
 use super::*;
 use crate::engine::facts::csharp::{CONSTRUCTOR, TOP};
 use crate::engine::facts::DeclKind;
@@ -37,7 +37,7 @@ pub(super) struct Brought {
     pub types: Vec<ThingKey>,
     statics: OnceCell<HashedMap<(Meaning, Name), Vec<ThingKey>>>,
     /// The types of the namespaces of the platform that a `using` brings.
-    pub(super) known: Vec<&'static HashedSet<Name>>,
+    known: Vec<&'static HashedSet<Name>>,
     /// Whether something from a package is among them.
     pub is_open: bool,
     /// Whether a tool can have written a part of one of them.
@@ -213,6 +213,35 @@ impl<'g> Resolver<'g> {
         relation(&self.reader, self.file, file) == Relation::Together
     }
 
+    pub(super) fn csharp_assembly(&self, file: FileId) -> Fit {
+        if self.is_of_project(file) {
+            return Fit::Yes;
+        }
+        let Some((_, grantor)) = project(&self.reader, file) else { return Fit::Unknown };
+        let Some((_, caller)) = project(&self.reader, self.file) else { return Fit::Unknown };
+        let assembly = caller.iter().rev().find_map(|line| {
+            let assembly = line.trim_start_matches('?').strip_prefix("!assembly ")?;
+            Some((!line.starts_with('?') && !assembly.is_empty()).then_some(assembly))
+        }).flatten();
+        let name = assembly.map(|name| Name::new(&name.to_ascii_lowercase()));
+        let compare = |friend| match (name, friend) {
+            (Some(own), Some(friend)) if own == friend => Fit::Yes,
+            (Some(_), Some(_)) => Fit::No,
+            _ => Fit::Unknown,
+        };
+        let settings = grantor.iter().filter_map(|line| {
+            if line.as_ref() == "?" {
+                return Some(Fit::Unknown);
+            }
+            let friend = line.trim_start_matches('?').strip_prefix("!friend ")?;
+            let friend = (!line.starts_with('?') && !friend.is_empty()).then(|| Name::new(&friend.to_ascii_lowercase()));
+            Some(compare(friend))
+        });
+        let source = self.reader.grants(self.unit).filter(|grant| relation(&self.reader, grant.written.file(), file) == Relation::Together)
+            .map(|grant| compare(if let Term::BuiltIn(word) = grant.written.term() { Some(grant.written.text_name(word)) } else { None }));
+        settings.chain(source).max().unwrap_or(Fit::No)
+    }
+
     /// Runs a lookup once for each name.
     fn csharp_once(&self, key: ThingKey, name: Name, meaning: Meaning, find: impl Fn() -> Resolution) -> Resolution {
         let asked = (key, meaning, name);
@@ -247,6 +276,9 @@ impl<'g> Resolver<'g> {
             }
         }
         for using in project(&self.reader, self.file).into_iter().filter(|_| is_top).flat_map(|(_, usings)| usings) {
+            if using.trim_start_matches('?').starts_with('!') {
+                continue;
+            }
             let (using, found) = match using.strip_prefix('?') {
                 Some(using) => (using, &mut **found.perhaps.get_or_insert_default()),
                 None => (&**using, &mut found),
@@ -350,15 +382,12 @@ impl<'g> Resolver<'g> {
             let mut names = HashedMap::<_, Vec<_>>::default();
             for &holder in &brought.types {
                 for (meaning, name) in self.reader.member_names(holder) {
-                    let mut add = |name| {
+                    let renamed = self.reader.renamed.filter(|edit| edit.old == name).map(|edit| edit.new);
+                    for name in std::iter::once(name).chain(renamed) {
                         let holders = names.entry((meaning, name)).or_default();
                         if holders.last() != Some(&holder) {
                             holders.push(holder);
                         }
-                    };
-                    add(name);
-                    if let Some(edit) = self.reader.renamed.filter(|edit| edit.old == name) {
-                        add(edit.new);
                     }
                 }
             }

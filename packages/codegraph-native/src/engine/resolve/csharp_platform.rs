@@ -555,6 +555,9 @@ impl<'g> Resolver<'g> {
     pub(super) fn takes_function(&self, literal: Option<SignatureId>, wanted: &Ty<'g>) -> Fit {
         let most = literal.and_then(|id| self.facts.signatures[id].max_args);
         let wanted = self.csharp_plain(wanted);
+        if literal.is_none() && kind(&wanted).is_some_and(|(kind, _)| kind == Kind::Quoted) {
+            return Fit::No;
+        }
         let of_project = || {
             let (_, symbol) = wanted.clone().unapplied().thing()?;
             let item = self.item_of(symbol?)?;
@@ -562,7 +565,8 @@ impl<'g> Resolver<'g> {
             Some(item.place.list(item.place.signature(signature).params).count())
         };
         let Some(count) = taken_count(&wanted).or_else(of_project) else {
-            let is_known = kind(&wanted).is_some_and(|(kind, _)| kind != Kind::Any)
+            let is_known = kind(&wanted).is_some_and(|(kind, _)| !matches!(kind, Kind::Any | Kind::Quoted))
+                || self.is_value_type(&wanted) == Some(true)
                 || matches!(wanted, Ty::Sequence(_))
                 || wanted.unapplied().thing().is_some();
             return if is_known { Fit::No } else { Fit::Unknown };

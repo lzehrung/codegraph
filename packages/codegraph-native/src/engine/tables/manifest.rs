@@ -69,8 +69,8 @@ impl Manifest {
             Self::Package(package) => package.name.iter().map(|name| ManifestName::Package(Name::new(name))).collect(),
             Self::Unread if path.ends_with("/package.json") => vec![ManifestName::AnyPackage],
             Self::Usings(usings) => {
-                let words =
-                    usings.iter().flat_map(|using| using.split(|each: char| !each.is_alphanumeric() && each != '_'));
+                let words = usings.iter().filter(|line| !line.trim_start_matches('?').starts_with('!'))
+                    .flat_map(|using| using.split(|each: char| !each.is_alphanumeric() && each != '_'));
                 words.map(|word| ManifestName::Used(Name::new(word))).collect()
             }
             _ => Vec::new(),

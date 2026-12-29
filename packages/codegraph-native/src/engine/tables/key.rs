@@ -79,6 +79,7 @@ pub(crate) enum Key {
     MemberNames(ThingKey),
     /// Where else a type gets members.
     Bases(ThingKey),
+    Grants(UnitId),
     /// The blocks that add to a type or a namespace of this name, wherever it stands.
     Adding(Name),
     /// The functions of a name that values of other types have as well ([`crate::engine::facts::Flags::EXTENSION`]).

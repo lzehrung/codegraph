@@ -182,6 +182,10 @@ impl<'g> Reader<'g> {
         self.bases_of(Key::Bases(ty))
     }
 
+    pub(crate) fn grants(&self, unit: UnitId) -> impl Iterator<Item = FoundBase<'g>> + use<'g> {
+        self.bases_of(Key::Grants(unit))
+    }
+
     /// The types whose values some code can give any attribute.
     pub(crate) fn opened(&self) -> impl Iterator<Item = FoundBase<'g>> + use<'g> {
         self.bases_of(Key::Opened)
