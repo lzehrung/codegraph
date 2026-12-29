@@ -17,7 +17,7 @@ use crate::engine::answers::is_type;
 use crate::engine::facts::csharp::{CONSTRUCTOR, TOP};
 use crate::engine::facts::{of_values, DeclKind};
 use crate::engine::name::HashedSet;
-use crate::engine::tables::{directory_of, Candidates, FoundBase, Item, Manifest, Written};
+use crate::engine::tables::{directory_of, Candidates, FoundBase, Manifest, Written};
 
 /// The policy used when C# asks about methods, inherited members or collection elements.
 pub(super) struct Csharp<'a, 'g>(pub &'a Resolver<'g>);
@@ -39,8 +39,6 @@ pub(crate) struct Memory {
     pub(super) terms: OnceCell<HashedMap<UseId, TermId>>,
     /// Whether other files belong to the project of this one.
     own_files: RefCell<HashedMap<FileId, bool>>,
-    /// Whether that project has types itself that another one has as well.
-    own_types: RefCell<HashedMap<ThingKey, bool>>,
 }
 
 /// Where a type or a block of a namespace has names from that it does not declare itself.
@@ -85,13 +83,6 @@ pub(super) const MISSING: Resolution = Resolution::Unresolved(Reason::NoSuchMemb
 pub(super) const HIDDEN: Resolution = Resolution::Unresolved(Reason::MayBeHidden);
 /// Something that nobody understood could have the name.
 pub(super) const LOST: Resolution = Resolution::Unresolved(Reason::Unsupported);
-
-/// What stands above other types and has nothing but what every value has, or one member that nobody calls by chance.
-static ENDS: LazyLock<HashedSet<Name>> = LazyLock::new(|| {
-    let types = ["Enum", "ValueType", "object", "struct"];
-    let interfaces = ["IAsyncDisposable", "ICloneable", "IDisposable", "IEnumerable", "IEquatable`1", "IComparable`1"];
-    types.into_iter().chain(interfaces).map(Name::new).collect()
-});
 
 static OF_PLATFORM: LazyLock<HashMap<Vec<Name>, HashedSet<Name>>> = LazyLock::new(|| {
     let lines = include_str!("csharp_types.txt").lines().skip(1);
@@ -143,7 +134,11 @@ impl<'g> Resolver<'g> {
         if name == Name::new(CONSTRUCTOR) {
             return self.csharp_constructed(&receiver.clone().value(), usage);
         }
-        let Ty::TypeName(ty) = receiver else { return self.csharp_of_value(receiver, name) };
+        let Ty::TypeName(ty) = receiver else {
+            let found = self.csharp_of_value(receiver, name);
+            let is_passed = found == Resolution::External && !matches!(usage, Usage::Call(_));
+            return if is_passed && self.is_extended(receiver, name) { LOST } else { found };
+        };
         let of = ty.as_ref().clone().unapplied();
         // `Box.Box(int)` in documentation, where a type inside of `Box` cannot have the name.
         let own = of.thing().and_then(|(_, symbol)| self.item_of(symbol?));
@@ -179,16 +174,16 @@ impl<'g> Resolver<'g> {
     fn csharp_constructed(&self, ty: &Ty<'g>, usage: Usage) -> Resolution {
         let Some((key, _)) = ty.clone().unapplied().thing() else { return MISSING };
         let count = if let Usage::Construct(count) = usage { count } else { None };
-        let mut found = self.csharp_declared(key, Name::new(CONSTRUCTOR), Meaning::VALUE).found;
-        let only = if let [only] = found[..] { Some(self.found(&only)) } else { None };
-        found.retain(|each| {
-            let signature = |item: &Item<'g>| Some(item.place.signature(item.signature?));
-            let own = self.item_of(each.symbol).as_ref().and_then(signature);
-            let takes =
+        let all = self.csharp_declared(key, Name::new(CONSTRUCTOR), Meaning::VALUE).found;
+        let takes = |each: &&Found| {
+            let own = self.item_of(each.symbol).and_then(|item| Some(item.place.signature(item.signature?)));
+            let is_right =
                 |count| own.is_some_and(|own| own.min_args <= count && own.max_args.is_none_or(|most| count <= most));
-            count.is_none_or(takes)
-        });
-        self.thing(&found, Reason::SeveralMembers).or(only).unwrap_or(MISSING)
+            // Nothing else can be meant if there is only one.
+            all.len() == 1 || count.is_none_or(is_right)
+        };
+        let found: Vec<_> = all.iter().filter(takes).copied().collect();
+        self.thing(&found, Reason::SeveralMembers).unwrap_or(MISSING)
     }
 
     /// The member that a literal or an attribute sets, or that a pattern asks for.
@@ -205,12 +200,8 @@ impl<'g> Resolver<'g> {
                 _ => false,
             })
         };
-        let is_said_twice = || name != Name::new(self.facts.text(self.facts.uses[id].name));
         if is_value && can_have() {
             MISSING
-        } else if usage == Usage::Read && is_said_twice() {
-            // `<see cref="Open{T}"/>` can also mean a function, and another role of the token asks for that.
-            LOST
         } else {
             self.of_package(name)
         }
@@ -247,17 +238,13 @@ impl<'g> Resolver<'g> {
     }
 
     /// Whether the project of this file has a type itself of which a file of another project declares one as well.
-    fn has_own(&self, key: ThingKey, other: FileId, path: TypePath) -> bool {
-        if let Some(known) = self.memory.csharp.own_types.borrow().get(&key) {
-            return *known;
-        }
+    fn has_own(&self, other: FileId, path: TypePath) -> bool {
         let symbol = Symbol { file: other, stable: FileFacts::first_stable(of_values(path)) };
-        let own = self.item_of(symbol).filter(|ty| is_type(ty.kind)).and_then(|ty| {
-            let known = self.reader.members(self.type_key(other, ty.container)?, Meaning::TYPE, ty.name);
-            known.found.into_iter().find(|each| self.is_of_project(each.symbol.file))
-        });
-        self.memory.csharp.own_types.borrow_mut().insert(key, own.is_some());
-        own.is_some()
+        self.item_of(symbol).filter(|ty| is_type(ty.kind)).is_some_and(|ty| {
+            let known =
+                self.type_key(other, ty.container).map(|holder| self.reader.members(holder, Meaning::TYPE, ty.name));
+            known.is_some_and(|known| known.found.iter().any(|each| self.is_of_project(each.symbol.file)))
+        })
     }
 
     /// Whether the code of this file sees what a file only shows to its project. Nobody reads which projects let others in.
@@ -267,17 +254,6 @@ impl<'g> Resolver<'g> {
         } else {
             Fit::Unknown
         }
-    }
-
-    /// Runs a lookup once for each name.
-    fn csharp_once(&self, key: ThingKey, name: Name, meaning: Meaning, find: impl Fn() -> Resolution) -> Resolution {
-        let asked = (key, meaning, name);
-        if let Some(known) = self.memory.csharp.names.borrow().get(&asked) {
-            return *known;
-        }
-        let found = find();
-        self.memory.csharp.names.borrow_mut().insert(asked, found);
-        found
     }
 
     pub(super) fn brought(&self, key: ThingKey) -> Rc<Brought> {
@@ -291,7 +267,7 @@ impl<'g> Resolver<'g> {
         let (mut found, mut bases) = (Brought::default(), self.bases(key));
         let is_own = |base: &FoundBase| self.is_of_project(base.written.file());
         let other = bases.iter().find(|base| !is_own(base)).map(|base| (base.written.file(), base.of));
-        if other.is_some_and(|(file, path)| bases.iter().any(is_own) || self.has_own(key, file, path)) {
+        if other.is_some_and(|(file, path)| bases.iter().any(is_own) || self.has_own(file, path)) {
             bases.retain(is_own);
         }
         let is_top = bases.iter().any(|base| base.written.term() == Term::Space(TOP));
@@ -310,9 +286,6 @@ impl<'g> Resolver<'g> {
             }
         }
         for using in project(&self.reader, self.file).into_iter().filter(|_| is_top).flat_map(|(_, usings)| usings) {
-            if using.trim_start_matches('?').starts_with('!') {
-                continue;
-            }
             let (using, found) = match using.strip_prefix('?') {
                 Some(using) => (using, &mut **found.perhaps.get_or_insert_default()),
                 None => (&**using, &mut found),
@@ -357,7 +330,6 @@ impl<'g> Resolver<'g> {
                 found.is_partial |= self.item_of(symbol).is_some_and(|item| item.flags.has(Flags::PART));
             }
             Ty::Named { .. } => {}
-            Ty::Outside(Origin::Named(name)) if ENDS.contains(&name) => {}
             // A class sees nothing of its interfaces, and all of the class that it extends.
             Ty::Outside(_) | Ty::Plain => found.is_open |= kind != BaseKind::Implements,
             _ => found.is_lost = true,
@@ -374,7 +346,7 @@ impl<'g> Resolver<'g> {
         let other = known.found.iter().find(|each| !is_own(each)).map(|each| each.symbol);
         let is_twice = |other: Symbol| {
             let path = || self.item_of(other).map(|item| item.container);
-            known.found.iter().any(is_own) || path().is_some_and(|path| self.has_own(key, other.file, path))
+            known.found.iter().any(is_own) || path().is_some_and(|path| self.has_own(other.file, path))
         };
         if other.is_some_and(is_twice) {
             known.found.retain(is_own);
@@ -397,25 +369,20 @@ impl<'g> Resolver<'g> {
 
     /// What a block of a namespace knows under a name.
     fn csharp_block(&self, block: ThingKey, name: Name, meaning: Meaning) -> Resolution {
-        self.csharp_once(block, name, meaning, || {
-            let brought = self.brought(block);
-            let own = self.csharp_held(brought.own.unwrap_or(block), name, meaning);
-            if own != MISSING {
-                return own;
-            }
-            let found = self.csharp_brought(&brought, name, meaning);
-            match &brought.perhaps {
-                Some(perhaps) if [MISSING, HIDDEN].contains(&found) => {
-                    let other = self.csharp_brought(perhaps, name, meaning);
-                    if other == MISSING {
-                        found
-                    } else {
-                        self.unless_hidden(other)
-                    }
-                }
-                _ => found,
-            }
-        })
+        let asked = (block, meaning, name);
+        if let Some(known) = self.memory.csharp.names.borrow().get(&asked) {
+            return *known;
+        }
+        let brought = self.brought(block);
+        let mut found = self.csharp_held(brought.own.unwrap_or(block), name, meaning);
+        if found == MISSING {
+            found = self.csharp_brought(&brought, name, meaning);
+            let perhaps = brought.perhaps.as_ref().filter(|_| [MISSING, HIDDEN].contains(&found));
+            let other = perhaps.map(|perhaps| self.csharp_brought(perhaps, name, meaning));
+            found = other.filter(|other| *other != MISSING).map_or(found, |other| self.unless_hidden(other));
+        }
+        self.memory.csharp.names.borrow_mut().insert(asked, found);
+        found
     }
 
     pub(super) fn static_holders<'b>(&self, brought: &'b Brought, name: Name, meaning: Meaning) -> &'b [ThingKey] {

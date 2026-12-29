@@ -34,7 +34,6 @@ impl CSharp<'_, '_> {
                 let place = self.place();
                 self.method_name(node, place, Usage::Read)
             }
-            "qualified_name" | "alias_qualified_name" => self.path(node, Usage::Type),
             "member_access_expression"
             | "conditional_access_expression"
             | "invocation_expression"
@@ -49,12 +48,6 @@ impl CSharp<'_, '_> {
                     term = self.combined(&operator, left, term);
                 }
                 term
-            }
-            "member_binding_expression" => {
-                let name = first_part(node);
-                name.map_or(Builder::unknown(), |name| {
-                    self.method_name(name, Place::Member(Builder::unknown()), Usage::Read)
-                })
             }
             "object_creation_expression" => self.creation(node),
             "implicit_object_creation_expression" => {
@@ -77,10 +70,7 @@ impl CSharp<'_, '_> {
             }
             "implicit_array_creation_expression" | "implicit_stackalloc_expression" => {
                 let list = parts(node).find(|part| part.kind() == "initializer_expression");
-                let mut each: Vec<_> = list.into_iter().flat_map(parts).map(|value| self.node(value)).collect();
-                if list.is_some_and(|list| has_word(list, "this")) {
-                    each.push(self.this());
-                }
+                let each: Vec<_> = list.into_iter().flat_map(parts).map(|value| self.node(value)).collect();
                 let each = self.one_of(&each);
                 self.b.term(Term::Sequence(each))
             }

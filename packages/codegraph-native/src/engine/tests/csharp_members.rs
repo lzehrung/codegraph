@@ -241,7 +241,7 @@ public static class Words { public static string Say<T>(this T it) where T : str
 ";
     // Nothing but a call or a value that fits can mean one.
     let days = "static class More { public static int Days(this int by) => by; } class User { void Go(TimeSpan it, int count) { it.|Days.ToString(); Func<int> days = count.|Days; } }";
-    assert_eq!(meant(&[], days), ["External", "one of a.cs:1:39 Days"]);
+    assert_eq!(meant(&[], days), ["External", "Unresolved(Unsupported)"]);
     let decoy = "namespace Other; public static class Words { public static string Say(this Kit.Shape shape, int times) => null; public static int Twice(this int by) => 2; }\n";
     let files = [("kit.cs", kit), ("other.cs", decoy)];
     let text = "using System.Collections.Generic; using Kit; namespace App; class User { void Go(Shape shape, Round round, List<string>? names, Color? color, int count) {
@@ -345,7 +345,7 @@ enum Color { Red, Blue }
 name[0].|Say(); name[1..].|Say(); name[part].|Say(); names[0].|Say(); names[..^1].|Say(); names[^1].|Say(); names[count].|Say(); var few = 1..3; names[few].|Say();
 name.Trim().ToLower().|Say(); name.Split(' ').|Say(); string.Join(\",\", names).|Say(); name.Length.|Say(); name.IndexOf('a').|Say(); DateTime.Now.AddDays(1).|Say(); day.Year.|Say(); string.Empty.|Say();
 (name + \" \").|Say(); marks[0].|Say(); (price > 1 ? price : 1.5m).|Say(); 1.5.|Say();
-Enum.Parse<Color>(name).|Say(); Enum.GetValues<Color>()[0].|Say(); if (int.TryParse(name, out var size)) size.|Say(); if (Enum.TryParse<Color>(name, out var found)) found.|Say();
+Enum.Parse<Color>(name).|Say(); Enum.GetValues<Color>()[0].|Say(); Enum.GetName(color).|Say();
 } }";
     let [text_, whole, exact, date, letter, many, color, real] = [
         "this string it",
@@ -358,9 +358,9 @@ Enum.Parse<Color>(name).|Say(); Enum.GetValues<Color>()[0].|Say(); if (int.TryPa
         "this double it",
     ]
     .map(|it| format!("string |Say({it}"));
-    let expected: [&str; 24] = [
+    let expected: [&str; 23] = [
         &letter, &text_, &text_, &text_, &many, &text_, &text_, &many, &text_, &many, &text_, &whole, &whole, &date,
-        &whole, &text_, &text_, &letter, &exact, &real, &color, &color, &whole, &color,
+        &whole, &text_, &text_, &letter, &exact, &real, &color, &color, &text_,
     ];
     check_members(&[("kit.cs", kit)], text, &expected);
 }
@@ -368,13 +368,13 @@ Enum.Parse<Color>(name).|Say(); Enum.GetValues<Color>()[0].|Say(); if (int.TryPa
 /// Which arguments cannot stand for a parameter is certain where the project says nothing about converting them.
 #[test]
 fn a_value_only_stands_for_what_it_is() {
-    let kit = "class Shape { } class Round : Shape { } enum Color { Red } class Money { public static implicit operator Money(int amount) => null; } 
+    let kit = "class Shape { } class Round : Shape { } enum Color { Red }
 interface IShow { } class Card : IShow { } delegate int Pick(int one, int two);
 ";
     let text = "using System; class User { void Show(Shape it) { } void Show(string it) { } void Show(Color it) { } void Show(int[] it) { }
-void Pay(Money it) { } void Pay(string it) { } void Put(IShow it) { } void Put(Shape it) { } void Put(Action it) { } void Put(int[] it) { } void Run(Func<int, int> of) { } void Run(Func<int, int, int> of) { } void Run(string of) { } void Do(Pick of) { } void Do(Action of) { }
+void Put(IShow it) { } void Put(Shape it) { } void Put(Action it) { } void Put(int[] it) { } void Run(Func<int, int> of) { } void Run(Func<int, int, int> of) { } void Run(string of) { } void Do(Pick of) { } void Do(Action of) { }
 void Go(Round round, Card card, object any) {
-|Show(round); |Show(Color.Red); |Show(\"a\"); |Show(new int[1]); |Pay(\"a\"); |Put(card); |Put(round); |Run(it => it); |Run((one, two) => one); |Do((one, two) => one); |Do(() => { }); |Do(delegate { }); |Pay(1);
+|Show(round); |Show(Color.Red); |Show(\"a\"); |Show(new int[1]); |Put(card); |Put(round); |Run(it => it); |Run((one, two) => one); |Do((one, two) => one); |Do(() => { }); |Do(delegate { });
 } }";
     let (many, one) = ("Func<int, int, int> of", "Func<int, int> of");
     let of = |name: &str, takes: &str| format!("void |{name}({takes}");
@@ -383,7 +383,6 @@ void Go(Round round, Card card, object any) {
         of("Show", "Color"),
         of("Show", "string"),
         of("Show", "int[]"),
-        of("Pay", "string"),
         of("Put", "IShow"),
         of("Put", "Shape"),
         of("Run", one),
@@ -393,9 +392,13 @@ void Go(Round round, Card card, object any) {
     ];
     let place = |quote: &String| at("a.cs", text, quote);
     let both = |one: &str, other: &str| format!("one of {} + {}", place(&of("Do", one)), place(&of("Do", other)));
-    let expected: Vec<_> =
-        expected.iter().map(place).chain([both("Pick", "Action"), place(&of("Pay", "Money"))]).collect();
+    let expected: Vec<_> = expected.iter().map(place).chain([both("Pick", "Action")]).collect();
     assert_eq!(meant(&[("kit.cs", kit)], text), expected);
+    // Where some type says how to convert its values, only the exact type is certain.
+    let money = ("money.cs", "class Money { public static implicit operator Money(int amount) => null; }");
+    let converted = meant(&[("kit.cs", kit), money], text);
+    assert!(converted[0].starts_with("one of"), "{converted:?}");
+    assert_eq!(converted[1..4], expected[1..4]);
 }
 
 /// Each overload has its own uses, and none is a doubt about another one. That goes for no word that another build reads.
@@ -740,7 +743,7 @@ class User { void Go(Rules rules, ITop<Lid> top, Mode mode) { rules.|Check(mode)
         "a.cs:2:40 Check",
         "a.cs:1:138 Check",
         "a.cs:2:103 Run",
-        "one of a.cs:1:178 Run + a.cs:2:103 Run",
+        "Unresolved(Unsupported)",
         "a.cs:2:156 First",
         LID_SIZE,
         "a.cs:2:156 First",

@@ -4,7 +4,7 @@ use super::types::generic;
 use super::*;
 
 /// Declarations that a type, a namespace or a file holds.
-const DECLARATIONS: [&str; 18] = [
+const DECLARATIONS: [&str; 16] = [
     "class_declaration",
     "constructor_declaration",
     "conversion_operator_declaration",
@@ -15,11 +15,9 @@ const DECLARATIONS: [&str; 18] = [
     "event_declaration",
     "event_field_declaration",
     "field_declaration",
-    "file_scoped_namespace_declaration",
     "indexer_declaration",
     "interface_declaration",
     "method_declaration",
-    "namespace_declaration",
     "operator_declaration",
     "property_declaration",
     "record_declaration",
@@ -58,11 +56,6 @@ impl<'s> CSharp<'_, 's> {
             "field_declaration" | "event_field_declaration" => self.fields_of(node, docs),
             "property_declaration" | "event_declaration" | "indexer_declaration" => self.property(node, docs),
             "enum_member_declaration" => self.enum_member(node, docs),
-            // Only broken text has one inside of something else.
-            "namespace_declaration" | "file_scoped_namespace_declaration" => {
-                let body = node.child_by_field_name("body").map(named).unwrap_or_default();
-                self.namespace(node, self.b.span(node), body);
-            }
             _ if self.is_declaration(node) => self.function_declaration(node, docs),
             _ => {
                 self.node(node);
@@ -79,11 +72,7 @@ impl<'s> CSharp<'_, 's> {
                 continue;
             }
             self.b.arrive(item);
-            if item.kind().starts_with("preproc_if") {
-                self.members(item);
-            } else {
-                self.member(item, &docs);
-            }
+            self.member(item, &docs);
             docs.clear();
         }
     }
@@ -175,7 +164,6 @@ impl<'s> CSharp<'_, 's> {
         let (mut signature, mut result) = (Parameters::default(), Builder::unknown());
         for (field, part) in fields(node) {
             match (field, part.kind()) {
-                (_, "modifier") => {}
                 ("name", _) => {
                     let types = parts(node).find(|part| part.kind() == "type_parameter_list");
                     let count = types.map_or(0, |list| parts(list).count());
@@ -326,7 +314,6 @@ impl<'s> CSharp<'_, 's> {
         let said = self.said(node);
         for (_, part) in fields(node) {
             match part.kind() {
-                "modifier" => {}
                 "variable_declaration" => self.variables(part, Some(said | Flags::MEMBER)),
                 _ => {
                     self.node(part);
@@ -385,7 +372,6 @@ impl<'s> CSharp<'_, 's> {
         let word = (0..node.child_count() as u32).filter_map(|at| node.child(at)).find(|word| word.kind() == "this");
         for (field, part) in fields(node) {
             match (field, part.kind()) {
-                (_, "modifier") => {}
                 ("type", _) => ty = self.ty(part),
                 (_, "explicit_interface_specifier") => flags |= self.within(scope, |csharp| csharp.explicit(part)),
                 ("name", _) => {
@@ -438,8 +424,7 @@ impl<'s> CSharp<'_, 's> {
             self.typing(decl, Typing::Written(ty));
         }
         if let Some(body) = node.child_by_field_name("body") {
-            let result = if takes_value.is_none() { ty } else { Builder::unknown() };
-            self.within(scope, |csharp| csharp.body(body, scope, result));
+            self.within(scope, |csharp| csharp.body(body, scope, ty));
         }
     }
 
@@ -489,12 +474,11 @@ impl<'s> CSharp<'_, 's> {
         let word = (0..node.child_count() as u32).filter_map(|at| node.child(at));
         if let Some(word) = word.into_iter().find(|word| word.kind() == CONVERSION) {
             let (name, container) = (self.b.name(CONVERSION), self.b.container());
-            let flags = Flags::MEMBER | Flags::STATIC | Flags::UNLISTED;
+            let flags = Flags::MEMBER | Flags::STATIC | Flags::EXTENSION | Flags::UNLISTED;
             self.b.declare_at(word, name, DeclKind::Function, flags, room, container);
         }
         for (field, part) in fields(node) {
             match (field, part.kind()) {
-                (_, "modifier") => {}
                 ("name", _) => {
                     // A constructor and a destructor have the name of the type, by which nobody means them.
                     let word = match node.kind() {
@@ -603,14 +587,12 @@ impl<'s> CSharp<'_, 's> {
         for word in parts(node).filter(|part| part.kind() == "modifier").map(|part| self.b.text(part)) {
             marks = match word {
                 "this" => marks | Marks::RECEIVER,
-                "params" => marks | Marks::MANY,
                 "out" | "ref" => marks | Marks::PLACE,
                 _ => marks,
             };
         }
         for (field, part) in fields(node) {
             match (field, part.kind()) {
-                (_, "modifier") => {}
                 ("type", _) => ty = self.ty(part),
                 ("name", _) => {
                     // Whatever follows the name is the value that the parameter has without an argument.
@@ -659,7 +641,6 @@ impl<'s> CSharp<'_, 's> {
         self.within(scope, |csharp| {
             for (field, part) in fields(node) {
                 match (field, part.kind()) {
-                    (_, "modifier") => {}
                     ("type", _) => result = csharp.ty(part),
                     (_, "implicit_parameter") => {
                         csharp.declare_parameter(part, Builder::unknown(), Marks::default(), &mut parameters);

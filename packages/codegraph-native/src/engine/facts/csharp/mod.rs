@@ -21,7 +21,7 @@ use super::*;
 use crate::engine::name::HashedMap;
 
 /// Forms that only stand around others, each of which keeps its meaning inside.
-const TRANSPARENT: [&str; 40] = [
+const TRANSPARENT: [&str; 36] = [
     "accessor_list",
     "argument_list",
     "array_rank_specifier",
@@ -45,10 +45,6 @@ const TRANSPARENT: [&str; 40] = [
     "local_declaration_statement",
     "order_by_clause",
     "positional_pattern_clause",
-    "preproc_else",
-    "preproc_elif",
-    "preproc_if",
-    "preproc_if_in_attribute_list",
     "property_pattern_clause",
     "relational_pattern",
     "select_clause",
@@ -123,7 +119,7 @@ pub(crate) const TOP: TypePath = ROOT_PATH | 1;
 pub(crate) const CONSTRUCTOR: &str = ".ctor";
 /// The same for the destructor.
 pub(crate) const DESTRUCTOR: &str = "~";
-/// What `implicit operator` is known by, which makes a value of one type stand for one of another.
+/// What `implicit operator` is known by, wherever it stands: some value of the project can then stand for one of another type.
 pub(crate) const CONVERSION: &str = "implicit";
 /// The same for `box[0]`.
 pub(crate) const INDEXER: &str = "this[]";
@@ -394,7 +390,7 @@ impl<'s> CSharp<'_, 's> {
 
     /// Reads what stands directly in a file or in a namespace, of which `scope` is the block.
     fn space(&mut self, items: Vec<Node>, path: TypePath, scope: ScopeId) {
-        let is_using = |item: &&Node| matches!(item.kind(), "using_directive" | "extern_alias_directive");
+        let is_using = |item: &&Node| item.kind() == "using_directive";
         let last = items.iter().filter(is_using).next_back().map(|item| self.b.span(*item).end);
         // A file also has what a `global using` anywhere brings.
         let block = (path == TOP || last.is_some()).then(|| {
@@ -423,12 +419,6 @@ impl<'s> CSharp<'_, 's> {
                     continue;
                 }
                 "using_directive" => self.using(item, block.unwrap_or(path), names.unwrap_or(scope)),
-                "extern_alias_directive" => {
-                    if let Some(name) = item.child_by_field_name("name") {
-                        let outside = self.b.term(Term::Literal(Literal::Other));
-                        self.alias(name, false, outside);
-                    }
-                }
                 "namespace_declaration" => {
                     let body = item.child_by_field_name("body");
                     let span = self.b.span(body.unwrap_or(item));
@@ -529,8 +519,6 @@ impl<'s> Lowering<'s> for CSharp<'_, 's> {
         match node.kind() {
             kind if TRANSPARENT.contains(&kind) => self.children(node),
             "preproc_define" | "preproc_line" | "preproc_pragma" | "preproc_undef" => self.describe(node),
-            // A file or a namespace reads these itself, unless the parser lost its way.
-            "using_directive" => self.using(node, TOP, self.b.scope()),
             _ if self.is_declaration(node) => self.member(node, &[]),
             _ if self.statement(node) || self.pattern(node) => {}
             _ => return self.expression(node, wanted),

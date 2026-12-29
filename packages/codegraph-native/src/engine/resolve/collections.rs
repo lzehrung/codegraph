@@ -39,6 +39,10 @@ pub(super) enum Kind {
     Handler,
     /// Stands for the function type that it was given.
     Quoted,
+    /// An interface that is known for what it asks for.
+    Contract,
+    /// A class that does not look for the members of those below it.
+    Base,
 }
 
 /// What a method of every sequence gives back.
@@ -182,6 +186,7 @@ pub(super) trait Collections<'g>: std::ops::Deref<Target = Resolver<'g>> {
             Gives::One => each,
             Gives::Truth => platform(Self::TRUTH, []),
             Gives::Count => platform(Self::COUNT, []),
+            Gives::Array => Ty::Sequence(Rc::new(each)),
             Gives::Results if args.len() == 1 => many(made()),
             Gives::Inner if args.len() == 1 => many(self.each(&made())),
             Gives::Groups if args.len() == 1 => many(platform(Self::GROUP, [made(), each])),
