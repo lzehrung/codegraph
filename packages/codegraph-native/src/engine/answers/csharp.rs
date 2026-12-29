@@ -219,12 +219,19 @@ impl<'g> Slotted<'g> {
     fn tied(&mut self, target: Declared, decl: &Decl, found: &mut Related) -> Vec<Declared> {
         let symbol = Symbol { file: target.file, stable: decl.stable };
         self.kin.enter((target.file, of_values(decl.container)), true);
+        let mut has_protocol_pair = false;
         while let Some((file, path)) = self.kin.next_below(&mut found.doubts) {
+            has_protocol_pair |= !has_protocol_pair && FIXED.iter().any(|(name, other)| {
+                !other.is_empty() && Name::new(name) == self.name && self.generation.has_member(file, path, Name::new(other))
+            });
             if self.key(file, path).is_some_and(|key| self.looked_at.insert(key)) {
                 self.look(file, path, found);
             }
         }
         let at = self.declaring(symbol);
+        if has_protocol_pair {
+            found.obstacles.push(Doubt { kind: DoubtKind::Fixed, file: symbol.file, at });
+        }
         if self.outside.contains(&symbol) {
             found.obstacles.push(Doubt { kind: DoubtKind::Outside, file: symbol.file, at });
         }
