@@ -674,12 +674,9 @@ impl<'g> Resolver<'g> {
         let side = |each: &Found| (each.symbol.file, each.flags);
         let tie = |other| Tie::of(self.rules, &self.reader, side(first), side(other));
         let symbols = found.iter().map(|each| each.symbol);
-        if others.iter().all(|other| tie(other) == Tie::Part) {
-            let targets = symbols.map(Target::Declaration).collect();
-            return Some(Resolution::Several(self.set(Set { targets, rest: None, is_one: true })));
-        }
-        if others.iter().all(|other| matches!(tie(other), Tie::Part | Tie::Variant)) {
-            return self.several(symbols.map(Target::Declaration), None);
+        let is_one = others.iter().all(|other| tie(other) == Tie::Part);
+        if is_one || others.iter().all(|other| matches!(tie(other), Tie::Part | Tie::Variant)) {
+            return self.joined(symbols.map(Target::Declaration), None, is_one);
         }
         Some(self.at_most(symbols, reason))
     }
@@ -750,6 +747,16 @@ impl<'g> Resolver<'g> {
 
     /// The one result for a token that stands for each of these, or nothing without any.
     fn several(&self, targets: impl Iterator<Item = Target>, rest: Option<Resolution>) -> Option<Resolution> {
+        self.joined(targets, rest, false)
+    }
+
+    /// [`Self::several`] for what can also be the parts of one thing. Overloads can all lead to the one with a body.
+    fn joined(
+        &self,
+        targets: impl Iterator<Item = Target>,
+        rest: Option<Resolution>,
+        is_one: bool,
+    ) -> Option<Resolution> {
         let mut kept = Vec::new();
         for target in targets {
             if !kept.contains(&target) {
@@ -759,7 +766,7 @@ impl<'g> Resolver<'g> {
         match kept[..] {
             [] => None,
             [only] if rest.is_none() => Some(only.into()),
-            _ => Some(Resolution::Several(self.set(Set { targets: kept.into(), rest, is_one: false }))),
+            _ => Some(Resolution::Several(self.set(Set { targets: kept.into(), rest, is_one }))),
         }
     }
 
