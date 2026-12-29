@@ -669,6 +669,8 @@ A rename is unsafe where something outside the project, or the language itself, 
 
 Not seen: a type that a package only finds by going through an assembly, private fields that a serializer reads, `InternalsVisibleTo` projects outside the root, and code that a source generator writes. A name that is missing in a `partial` type or a type with an attribute of a package leaves references `partial`, because a generator can have written it.
 
+`previewRename` does not check parameter names read by framework conventions. For example, ASP.NET can bind a method handler's parameters by name, and a JSON serializer can match constructor parameters to properties by name. Review these edits even when the preview reports them as safe.
+
 ### C# with the TypeScript engine
 
 These rules and limits hold where [that engine](#engines) reads the file.
