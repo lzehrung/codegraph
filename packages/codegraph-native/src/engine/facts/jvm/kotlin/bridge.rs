@@ -54,6 +54,22 @@ impl Kotlin<'_, '_> {
         {
             flags |= Flags::STATIC;
         }
+        if modified(node, self.b, "lateinit")
+            && !parts(node).any(|p| p.kind() == "setter" && modified(p, self.b, "private"))
+        {
+            // A public lateinit property has a JVM field as well as accessors.
+            // A companion's storage belongs to the enclosing class.
+            let singleton =
+                self.b.facts.scopes[d.scope].decl.is_some_and(|id| self.b.facts.decls[id].flags.has(Flags::VALUE_TYPE));
+            self.b.facts.projections.push(Projection {
+                decl,
+                owner: outer.or(owner),
+                name,
+                usage: Usage::Either,
+                flags: if singleton || outer.is_some() { flags | Flags::STATIC } else { flags },
+                fixed: false,
+            });
+        }
         let source = self.b.facts.text(name).trim_matches('`').to_owned();
         let annotation = node.kind() == "class_parameter"
             && node

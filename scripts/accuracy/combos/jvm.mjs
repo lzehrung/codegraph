@@ -384,6 +384,12 @@ export const kotlinPrograms = () => programs("kotlin");
 
 const mixedForms = [
   [
+    "lateinit field",
+    'class Quote { static int read(){ Rates r=new Rates(); r.token="123"; r.setToken(r.token+"4567"); return r.getToken().length(); } }',
+    "class Rates { lateinit var token: String }",
+    "Quote.read()",
+  ],
+  [
     "Java bean",
     "class Quote { private int fee; public int getFee() { return fee; } public void setFee(int next) { fee = next; } }",
     "",

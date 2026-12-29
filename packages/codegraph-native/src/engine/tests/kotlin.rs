@@ -1147,3 +1147,16 @@ fn single_star_call_does_not_hide_an_explicit_ambiguity() {
     check(&[library, ("Rival.kt", "package rival\nfun makeA() = 2")], code, &[("= |makeA", "")]);
     check(&[library, ("Rival.kt", "package rival\nfun makeB() = 2")], code, &[("= |makeA", "Lib.kt#fun |makeA")]);
 }
+
+#[test]
+fn lateinit_exposes_the_field_without_hiding_its_accessors() {
+    let kotlin = "package api\nclass Holder { lateinit var token: String\nvar ordinary = 3 }";
+    let java="package api; class Main { String f(Holder h) { h.token = h.getToken(); h.setToken(h.token); return h.ordinary; } }";
+    let files = [("Holder.kt", kotlin), ("Main.java", java)];
+    let g = Fixture::new(&files).now();
+    for at in ["h.|token =", "h.|getToken", "h.|setToken", "(h.|token"] {
+        assert_eq!(ask(&g, "Main.java", java, at)[0], ask(&g, "Holder.kt", kotlin, "var |token")[0], "{at}");
+    }
+    assert!(ask(&g, "Main.java", java, "h.|ordinary")[0].starts_with("Unresolved"));
+    renamed(&files, 0, "var |token", "code", &[]);
+}
