@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
+import { visitLocals } from "../engine/modules.js";
 import { isDeclaredSymbol } from "../indexer/declarations.js";
 import type { BuildOptions } from "../indexer/types.js";
 import { openConfinedReadableFile, resolveProjectFile, type ConfinedReadableFile } from "../util/confined-file.js";
@@ -250,13 +251,19 @@ export function buildFileGraphContext(snapshot: AgentProjectSnapshot, file: stri
       return importBinding.from;
     }),
   ).slice(0, FILE_VIEW_GRAPH_CONTEXT_LIMIT);
-  const symbols = moduleIndex.locals
-    .filter(isDeclaredSymbol)
-    .map((symbol) => ({ name: symbol.localName, kind: symbol.kind, line: symbol.range.start.line }))
-    .sort((left, right) => left.line - right.line || compareStrings(left.name, right.name))
-    .slice(0, FILE_VIEW_GRAPH_CONTEXT_LIMIT);
+  const symbols: AgentFileGraphContext["symbols"] = [];
+  visitLocals(
+    moduleIndex,
+    (symbol) => {
+      if (isDeclaredSymbol(symbol))
+        symbols.push({ name: symbol.localName, kind: symbol.kind, line: symbol.range.start.line });
+    },
+    undefined,
+    "outline",
+  );
+  symbols.sort((left, right) => left.line - right.line || compareStrings(left.name, right.name));
 
-  return { usedBy, imports, symbols };
+  return { usedBy, imports, symbols: symbols.slice(0, FILE_VIEW_GRAPH_CONTEXT_LIMIT) };
 }
 
 function buildResponse(args: {

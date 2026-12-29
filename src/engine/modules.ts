@@ -97,6 +97,7 @@ type ReadLists = (module: ModuleIndex) => EngineDeclarations;
 
 /** Who says what the lists of a module hold that nobody has read yet. */
 const listsOf = new WeakMap<ModuleIndex, ReadLists>();
+const hiddenFromOutline = new WeakSet<SymbolDef>();
 
 /** A list that the first read works out. From then on, or once somebody has set it, it is a property like any other. */
 function readLater(name: ModuleList): PropertyDescriptor & ThisType<ModuleIndex> {
@@ -280,7 +281,7 @@ export class EngineDeclarations {
     if (!this.listed) {
       const listed: SymbolDef[] = [];
       for (let place = 0; place < this.length; place += 1) {
-        if (!this.has(place, FLAG.unlisted | FLAG.outlineHidden)) listed.push(this.make(place));
+        if (!this.has(place, FLAG.unlisted)) listed.push(this.make(place));
       }
       this.listed = listed;
     }
@@ -298,17 +299,13 @@ export class EngineDeclarations {
     return this.given;
   }
 
-  /** Includes declarations hidden only from outline and symbol enumeration. */
-  *explicitLocals(name?: string): Iterable<SymbolDef> {
-    for (let place = 0; place < this.length; place += 1) {
-      if (!this.has(place, FLAG.unlisted) && (name === undefined || this.nameAt(place) === name))
-        yield this.look(place);
-    }
-  }
-
   /** The declaration at a place in the list, the same object each time. */
   make(place: number): SymbolDef {
-    return (this.made[place] ??= this.look(place));
+    const known = this.made[place];
+    if (known) return known;
+    const def = this.look(place);
+    if (this.has(place, FLAG.outlineHidden)) hiddenFromOutline.add(def);
+    return (this.made[place] = def);
   }
 
   /** The declaration at a place in the list, for somebody who does not keep it. */
@@ -340,16 +337,19 @@ export function visitLocals(
   module: ModuleIndex,
   show: (local: SymbolDef, place: number) => void,
   isWanted: (name: string) => boolean = () => true,
+  visibility: "all" | "outline" = "all",
 ): void {
   const unread = unreadDeclarations(module);
+  const outline = visibility === "outline";
+  const excluded = FLAG.unlisted | (outline ? FLAG.outlineHidden : 0);
   if (!unread) {
     module.locals.forEach((local, place) => {
-      if (isWanted(local.localName)) show(local, place);
+      if (isWanted(local.localName) && (!outline || !hiddenFromOutline.has(local))) show(local, place);
     });
     return;
   }
   for (let place = 0; place < unread.length; place += 1) {
-    if (!unread.has(place, FLAG.unlisted | FLAG.outlineHidden) && isWanted(unread.nameAt(place))) {
+    if (!unread.has(place, excluded) && isWanted(unread.nameAt(place))) {
       show(unread.look(place), place);
     }
   }
@@ -366,7 +366,7 @@ export function localsNamed(module: ModuleIndex, normalize: (name: string) => st
   const unread = unreadDeclarations(module);
   if (unread) {
     for (let place = 0; place < unread.length; place += 1) {
-      if (!unread.has(place, FLAG.unlisted | FLAG.outlineHidden)) {
+      if (!unread.has(place, FLAG.unlisted)) {
         appendToArrayMap(places, normalize(unread.nameAt(place)), place);
       }
     }

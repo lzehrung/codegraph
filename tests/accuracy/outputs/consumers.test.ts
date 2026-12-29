@@ -12,10 +12,21 @@ import {
   getCodegraphFileViewWithSession,
   getCodegraphPacketWithSession,
   previewRenameWithSession,
+  searchCodegraphWithSession,
   workspaceSymbolsWithSession,
   type AgentSession,
 } from "../../../src/agent.js";
-import { findReferences, goToDefinition } from "../../../src/index.js";
+import {
+  defFromSymbolId,
+  findReferences,
+  findReferencesById,
+  goToDefinition,
+  goToDefinitionById,
+  listSymbols,
+  resolveSymbolId,
+  resolveSymbolTarget,
+  symbolId,
+} from "../../../src/index.js";
 import { closeDiskCacheDatabase } from "../../../src/indexer/build-cache.js";
 import { createTempRootRegistry } from "../../helpers/filesystem.js";
 import { requestAt } from "../../helpers/warm-builds.js";
@@ -93,6 +104,7 @@ it("keeps TypeScript outlines, implementations, callers and merged types correct
   const root = await project("typescript");
   const file = "types.ts";
   const target = path.join(root, file);
+  await fs.writeFile(path.join(root, "decoy.ts"), "export function success() { return true }\n");
   await exercise(
     root,
     async (session, edited) => {
@@ -149,6 +161,9 @@ it("keeps TypeScript outlines, implementations, callers and merged types correct
       for (const name of ["input", "next", "valid", "code", "success"]) expect(names).not.toContain(name);
       const symbols = await workspaceSymbolsWithSession(session, { root, fileGlob: file, query: "" });
       expect(symbols.symbols.map(({ name }) => name)).not.toContain("success");
+      const listed = listSymbols(index, { file: target });
+      expect(listed.map(({ name }) => name)).toContain("Handler");
+      expect(listed.map(({ name }) => name)).not.toContain("success");
       for (const context of [
         await explainCodegraphTargetWithSession(session, { root, target: file }),
         await getCodegraphPacketWithSession(session, { root, target: file }),
@@ -160,10 +175,38 @@ it("keeps TypeScript outlines, implementations, callers and merged types correct
       const definition = await goToDefinition(index, use);
       expect(definition).toMatchObject({ status: "ok", definition: { localName: "success" } });
       if (definition.status !== "ok") return;
+      const def = definition.definition;
+      const portable = "symbol:types.ts:success:10:32";
+      const id = symbolId(def);
+      const decoy = "symbol:decoy.ts:success:1:17";
+      const exact = { file: def.file, localName: "success", range: def.range };
+      expect(defFromSymbolId(index, id)).toMatchObject(exact);
+      expect(resolveSymbolId(index, id)).toMatchObject(exact);
+      expect(goToDefinitionById(index, id)).toMatchObject({ status: "ok", definition: exact });
+      expect(resolveSymbolTarget(index, id)).toMatchObject({ status: "exact", target: { definition: exact } });
+      expect(resolveSymbolTarget(index, "types.ts:10:32")).toMatchObject({
+        status: "exact",
+        target: { definition: exact },
+      });
+      const bare = resolveSymbolTarget(index, "success");
+      expect(bare).toMatchObject({
+        status: "ambiguous",
+        candidates: [{ definition: { file: expect.stringContaining("decoy.ts") } }, { definition: exact }],
+      });
+      const queried = await workspaceSymbolsWithSession(session, { root, query: "success" });
+      expect(queried.symbols.map(({ handle }) => handle).sort()).toEqual([decoy, portable]);
+      const searched = await searchCodegraphWithSession(session, { root, query: "success", mode: "symbol" });
+      expect(searched.results.map(({ handle }) => handle).sort()).toEqual([decoy, portable]);
+      const explain = await explainCodegraphTargetWithSession(session, { root, target: portable });
+      const packet = await getCodegraphPacketWithSession(session, { root, target: portable });
+      for (const response of [explain, packet.packet]) {
+        expect(response.target).toMatchObject({ kind: "symbol", handle: portable, range: def.range });
+      }
       const references = await findReferences(index, { def: definition.definition });
       expect(
         references.status === "ok" && references.references.some(({ range }) => range.start.column === use.column),
       ).toBe(true);
+      expect(await findReferencesById(index, id)).toEqual(references);
       const rename = await previewRenameWithSession(session, {
         root,
         handle: "types.ts::success",

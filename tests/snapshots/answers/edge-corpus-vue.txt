@@ -5,7 +5,7 @@
 file composition/App.vue language=vue identifiers=37 declarations=14 syntax=available
 file composition/SummaryCard.vue language=vue identifiers=6 declarations=2 syntax=available
 file composition/labels.ts language=ts identifiers=5 declarations=2 syntax=available
-file composition/records.ts language=ts identifiers=13 declarations=5 syntax=available
+file composition/records.ts language=ts identifiers=13 declarations=6 syntax=available
 goto composition/App.vue:10:18 "makeRecord" -> ok composition/records.ts:2:17-2:27 function "makeRecord" via={"exportedName":"makeRecord","importedFrom":"composition/records.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto composition/App.vue:10:7 "appState" -> ok composition/App.vue:10:7-10:15 variable "appState" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto composition/App.vue:11:17 "makeRecord" -> ok composition/records.ts:2:17-2:27 function "makeRecord" via={"exportedName":"makeRecord","importedFrom":"composition/records.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
@@ -67,7 +67,7 @@ goto composition/records.ts:3:79 "label" -> ok composition/records.ts:3:79-3:84 
 goto composition/records.ts:3:86 "record" -> ok composition/records.ts:3:30-3:36 variable "record" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto composition/records.ts:3:93 "label" -> ok composition/records.ts:3:40-3:45 variable "label" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto composition/records.ts:3:99 "trim" -> not_found "Declared outside the project"
-project tests/edge-corpus/vue/composition files=4 goto=61 declarations=23 referenceTargets=28
+project tests/edge-corpus/vue/composition files=4 goto=61 declarations=24 referenceTargets=28
 ref composition/App.vue:10:7-10:15 variable "appState" -> composition/App.vue:10:7-10:15 order=0
 ref composition/App.vue:10:7-10:15 variable "appState" -> composition/App.vue:15:22-15:30 order=1
 ref composition/App.vue:11:7-11:14 variable "initial" -> composition/App.vue:11:7-11:14 order=0

@@ -15,7 +15,7 @@ file packages/shared-types/src/user.ts language=ts identifiers=3 declarations=3 
 file packages/utils/package.json language=unsupported identifiers=0 declarations=0 syntax=unsupported UnsupportedParserInputError "Unsupported file extension: packages/utils/package.json"
 file packages/utils/src/runtime/index.ts language=ts identifiers=3 declarations=1 syntax=available
 file packages/utils/src/types.ts language=ts identifiers=3 declarations=3 syntax=available
-file packages/web-app/src/UserProfile.tsx language=tsx identifiers=14 declarations=2 syntax=available
+file packages/web-app/src/UserProfile.tsx language=tsx identifiers=14 declarations=3 syntax=available
 file packages/web-app/src/main.ts language=ts identifiers=21 declarations=4 syntax=available
 file packages/web-app/src/plugins/logger.ts language=ts identifiers=5 declarations=2 syntax=available
 file packages/web-app/tsconfig.json language=unsupported identifiers=0 declarations=0 syntax=unsupported UnsupportedParserInputError "Unsupported file extension: packages/web-app/tsconfig.json"
@@ -115,7 +115,7 @@ goto packages/web-app/src/plugins/logger.ts:1:21 "msg" -> ok packages/web-app/sr
 goto packages/web-app/src/plugins/logger.ts:2:11 "log" -> not_found "Declared outside the project"
 goto packages/web-app/src/plugins/logger.ts:2:24 "msg" -> ok packages/web-app/src/plugins/logger.ts:1:21-1:24 variable "msg" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/web-app/src/plugins/logger.ts:2:3 "console" -> not_found "Declared outside the project"
-project tests/samples/complex-monorepo files=18 goto=95 declarations=28 referenceTargets=36
+project tests/samples/complex-monorepo files=18 goto=95 declarations=29 referenceTargets=36
 ref packages/core-logic/src/auth.ts:3:17-3:22 function "login" -> packages/core-logic/src/auth.ts:3:17-3:22 order=0
 ref packages/core-logic/src/auth.ts:3:17-3:22 function "login" -> packages/core-logic/src/internal.ts:2:10-2:15 order=1 via={"import":{"from":"./index","imported":"login","importedRange":"2:10-2:15@67:72","kind":"named","local":"login","localRange":"2:10-2:15@67:72","resolved":"packages/core-logic/src/index.ts","typeOnly":false},"importBinding":"imported"}
 ref packages/core-logic/src/auth.ts:3:17-3:22 function "login" -> packages/core-logic/src/internal.ts:5:10-5:15 order=2 via={"import":{"from":"./index","imported":"login","importedRange":"2:10-2:15@67:72","kind":"named","local":"login","localRange":"2:10-2:15@67:72","resolved":"packages/core-logic/src/index.ts","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}

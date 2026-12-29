@@ -20,21 +20,19 @@ export function loadEngine() {
 }
 
 async function importEngine() {
-  const [api, navigation, rename, cache, parse, build, discovery, plans, paths, graphs, analysis, symbols] =
-    await Promise.all([
-      openEngine(dist),
-      load("indexer/navigation"),
-      load("agent/rename-preview"),
-      load("indexer/build-cache"),
-      load("indexer/parse-context"),
-      load("indexer/build-index"),
-      load("util/project-files"),
-      load("indexer/incremental-plan"),
-      load("util/paths"),
-      load("graphs/symbol-graph"),
-      load("analysis-summary"),
-      load("agent/symbol-lookup"),
-    ]);
+  const [api, navigation, rename, cache, parse, build, discovery, plans, paths, graphs, analysis] = await Promise.all([
+    openEngine(dist),
+    load("indexer/navigation"),
+    load("agent/rename-preview"),
+    load("indexer/build-cache"),
+    load("indexer/parse-context"),
+    load("indexer/build-index"),
+    load("util/project-files"),
+    load("indexer/incremental-plan"),
+    load("util/paths"),
+    load("graphs/symbol-graph"),
+    load("analysis-summary"),
+  ]);
   return {
     checkEngine: api.checkEngine,
     resetIdentity: paths.resetFileIdentityCaseSensitivityForTests,
@@ -90,7 +88,6 @@ async function importEngine() {
     parseNavigationContext: parse.parseNavigationContext,
     symbolId: api.symbolId,
     defNodeId: graphs.defNodeId,
-    definitionWithId: symbols.definitionWithId,
     summarizeAnalysis: analysis.summarizeAnalysis,
     clearMemoryCache: cache.clearMemoryCache,
     closeDiskCacheDatabase: cache.closeDiskCacheDatabase,

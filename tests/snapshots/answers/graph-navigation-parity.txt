@@ -91,23 +91,23 @@ file swift-overload/over.swift language=swift identifiers=44 declarations=14 syn
 file swift-type-instance-call/Box.swift language=swift identifiers=9 declarations=5 syntax=available
 file swift-type-instance-call/other/Box.swift language=swift identifiers=3 declarations=3 syntax=available
 file ts-ambiguous/calls.ts language=ts identifiers=11 declarations=7 syntax=available
-file ts-annotated-loop-variable/types.ts language=ts identifiers=10 declarations=5 syntax=available
+file ts-annotated-loop-variable/types.ts language=ts identifiers=10 declarations=7 syntax=available
 file ts-annotated-loop-variable/use.ts language=ts identifiers=21 declarations=4 syntax=available
-file ts-fallback/calls.ts language=ts identifiers=15 declarations=6 syntax=available
+file ts-fallback/calls.ts language=ts identifiers=15 declarations=7 syntax=available
 file ts-fallback/other.ts language=ts identifiers=1 declarations=1 syntax=available
 file ts-generator-and-type-argument-calls/lib.ts language=ts identifiers=12 declarations=4 syntax=available
 file ts-generator-and-type-argument-calls/use.ts language=ts identifiers=23 declarations=8 syntax=available
 file ts-namespace-class-call/ns.ts language=ts identifiers=15 declarations=6 syntax=available
 file ts-namespace-noncallable-member/ns.ts language=ts identifiers=11 declarations=5 syntax=available
-file ts-namespace/calls.ts language=ts identifiers=25 declarations=13 syntax=available
-file ts-nested-namespace-reopen/ns.ts language=ts identifiers=20 declarations=13 syntax=available
+file ts-namespace/calls.ts language=ts identifiers=25 declarations=16 syntax=available
+file ts-nested-namespace-reopen/ns.ts language=ts identifiers=20 declarations=14 syntax=available
 file ts-noncallable/calls.ts language=ts identifiers=9 declarations=5 syntax=available
-file ts-receiver-forms/store.ts language=ts identifiers=17 declarations=12 syntax=available
+file ts-receiver-forms/store.ts language=ts identifiers=17 declarations=13 syntax=available
 file ts-receiver-forms/use.ts language=ts identifiers=24 declarations=7 syntax=available
 file ts-receivers/base.ts language=ts identifiers=2 declarations=2 syntax=available
 file ts-receivers/calls.ts language=ts identifiers=23 declarations=9 syntax=available
 file ts-receivers/named-face.ts language=ts identifiers=2 declarations=2 syntax=available
-file ts-spread-calls/calls.ts language=ts identifiers=15 declarations=6 syntax=available
+file ts-spread-calls/calls.ts language=ts identifiers=15 declarations=8 syntax=available
 file ts-typeof-import-receiver/decoy.ts language=ts identifiers=1 declarations=1 syntax=available
 file ts-typeof-import-receiver/lifecycle.ts language=ts identifiers=1 declarations=1 syntax=available
 file ts-typeof-import-receiver/use.ts language=ts identifiers=13 declarations=5 syntax=available
@@ -1208,7 +1208,7 @@ goto zig-bare-member/self.zig:1:7 "Self" -> ok zig-bare-member/self.zig:1:7-1:11
 goto zig-bare-member/self.zig:2:12 "helper" -> ok zig-bare-member/self.zig:2:12-2:18 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/self.zig:3:12 "caller" -> ok zig-bare-member/self.zig:3:12-3:18 function "caller" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/self.zig:3:28 "helper" -> not_found "No matching local or imported definition"
-project tests/samples/graph-navigation-parity files=118 goto=1088 declarations=496 referenceTargets=521
+project tests/samples/graph-navigation-parity files=118 goto=1088 declarations=506 referenceTargets=521
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:18-1:24 order=0
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:61-1:67 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:95-1:101 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}

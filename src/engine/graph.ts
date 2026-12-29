@@ -84,8 +84,7 @@ function nodeIds(
     const def = declared && place !== undefined ? declared.look(place) : dataIn(index, view.generation.path(file));
     if (!def) return undefined;
     const id = (ids[decl] ??= nodes.get(defNodeId(def))?.id ?? defNodeId(def));
-    const hidden = place !== undefined && declared?.has(place, FLAG.outlineHidden);
-    if (unit && (isPartial || hidden) && !nodes.has(id) && !unit.newNodes?.has(id)) {
+    if (isPartial && unit && !nodes.has(id) && !unit.newNodes?.has(id)) {
       const node = nodeForDef(def);
       if (declared && place !== undefined && declared.has(place, FLAG.callable)) node.callable = true;
       (unit.newNodes ??= new Map()).set(id, node);

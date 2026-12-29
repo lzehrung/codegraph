@@ -116,8 +116,8 @@ function writer(root) {
       }),
     ],
     /** Each row starts with the place and the name that it is about. */
-    graph(index, graph, { defNodeId, definitionWithId }) {
-      const known = symbolPositions(index, defNodeId, graph, definitionWithId);
+    graph(index, graph, defNodeId) {
+      const known = symbolPositions(index, defNodeId);
       const describe = (id) => describeSymbolNode(id, graph, known, place);
       const rows = [];
       const add = (id, text, { file, range } = graph.nodes.get(id)) => {
@@ -358,7 +358,7 @@ async function answers(api, root, index, files) {
     }
     file.extra = Array.from(locals.values()).flat();
   }
-  const graph = await attempt(() => text.graph(index, symbolGraph, api));
+  const graph = await attempt(() => text.graph(index, symbolGraph, api.defNodeId));
   return { files: results, unknown: Array.from(modules.keys()), graph };
 }
 

@@ -700,19 +700,26 @@ function collectFileSymbols(snapshot: AgentProjectSnapshot, file: string): Agent
   const moduleIndex = snapshot.index.byFile.get(fileIdentityKey(file));
   if (!moduleIndex) return [];
   const exportedIds = localExportIds(moduleIndex);
-  return moduleIndex.locals
-    .filter(isDeclaredSymbol)
-    .map((local) => ({
-      name: local.localName,
-      kind: local.kind,
-      range: local.range,
-      exported: exportedIds.has(defNodeId(local)),
-    }))
-    .sort((left, right) => {
-      const lineDelta = left.range.start.line - right.range.start.line;
-      if (lineDelta !== 0) return lineDelta;
-      return compareStrings(left.name, right.name);
-    });
+  const symbols: AgentExplanationSymbol[] = [];
+  visitLocals(
+    moduleIndex,
+    (local) => {
+      if (!isDeclaredSymbol(local)) return;
+      symbols.push({
+        name: local.localName,
+        kind: local.kind,
+        range: local.range,
+        exported: exportedIds.has(defNodeId(local)),
+      });
+    },
+    undefined,
+    "outline",
+  );
+  return symbols.sort((left, right) => {
+    const lineDelta = left.range.start.line - right.range.start.line;
+    if (lineDelta !== 0) return lineDelta;
+    return compareStrings(left.name, right.name);
+  });
 }
 
 function collectDependencies(

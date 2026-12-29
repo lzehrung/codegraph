@@ -97,11 +97,8 @@ async function loadCodegraph(distDirectory, explicitDist) {
     throw new Error("dist/index.js not found. Run `npm run build` first.");
   }
   const codegraph = await import(pathToFileURL(distEntry).href);
-  const [{ defNodeId }, { definitionWithId }] = await Promise.all([
-    import(pathToFileURL(symbolGraphEntry).href),
-    import(pathToFileURL(path.join(distDirectory, "agent/symbol-lookup.js")).href),
-  ]);
-  return { ...codegraph, defNodeId, definitionWithId };
+  const { defNodeId } = await import(pathToFileURL(symbolGraphEntry).href);
+  return { ...codegraph, defNodeId };
 }
 
 // Directory names sort by UTF-16 code unit, the default string order, never by locale. Loose files are not
@@ -167,16 +164,11 @@ function projectRelativePath(bases, filePath) {
   throw new Error(`${filePath} is outside the project root ${bases[0]}.`);
 }
 
-export function symbolPositions(index, defNodeId, graph, definitionWithId) {
+export function symbolPositions(index, defNodeId) {
   const positions = new Map();
   for (const moduleEntry of index.byFile.values()) {
     for (const def of moduleEntry.locals)
       positions.set(defNodeId(def), `${def.range.start.line}:${def.range.start.column}`);
-  }
-  for (const id of graph.nodes.keys()) {
-    if (positions.has(id) || id.slice(id.lastIndexOf("::")).startsWith("::import")) continue;
-    const start = definitionWithId({ index }, id)?.range.start;
-    if (start) positions.set(id, `${start.line}:${start.column}`);
   }
   return positions;
 }
@@ -248,7 +240,7 @@ async function indexProjectRecords(codegraph, project, seenLanguages, engines) {
   const records = index.graph.edges.map((edge) => fileEdgeLine(edge, place));
 
   const graph = await codegraph.buildSymbolGraphDetailed(index);
-  const positions = symbolPositions(index, codegraph.defNodeId, graph, codegraph.definitionWithId);
+  const positions = symbolPositions(index, codegraph.defNodeId);
   for (const edge of graph.edges) records.push(symbolEdgeLine(edge, graph, positions, place));
   for (const call of graph.callerContextCalls ?? []) records.push(contextCallLine(call, graph, positions, place));
   return records;

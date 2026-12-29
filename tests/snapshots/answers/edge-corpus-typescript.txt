@@ -2,7 +2,7 @@
 # Goto and reference answers for tests/edge-corpus/typescript (one index per scenario directory).
 # Read with js=rust.
 # Unique identifier and PHP new positions; references for declarations and deduplicated goto targets. 1-based, end-exclusive.
-file closure-parameter-shadow/calls.ts language=ts identifiers=17 declarations=7 syntax=available
+file closure-parameter-shadow/calls.ts language=ts identifiers=17 declarations=9 syntax=available
 file commonjs-namespace/decoy-use.js language=js identifiers=5 declarations=1 syntax=available
 file commonjs-namespace/decoy.js language=js identifiers=3 declarations=2 syntax=available
 file commonjs-namespace/use.js language=js identifiers=5 declarations=1 syntax=available
@@ -21,7 +21,7 @@ file for-loop-scope/use.ts language=ts identifiers=6 declarations=1 syntax=avail
 file forward-call-signature-asi/forward.ts language=ts identifiers=13 declarations=2 syntax=available
 file grammar-forms/actual.ts language=ts identifiers=7 declarations=2 syntax=available
 file grammar-forms/declare.js language=js identifiers=23 declarations=12 syntax=available
-file grammar-forms/declare.ts language=ts identifiers=41 declarations=20 syntax=available
+file grammar-forms/declare.ts language=ts identifiers=41 declarations=22 syntax=available
 file grammar-forms/import-types.ts language=ts identifiers=10 declarations=3 syntax=available
 file grammar-forms/line-starts.ts language=ts identifiers=33 declarations=15 syntax=available
 file grammar-forms/other.ts language=ts identifiers=4 declarations=4 syntax=available
@@ -29,8 +29,8 @@ file grammar-forms/shapes.ts language=ts identifiers=4 declarations=4 syntax=ava
 file grammar-forms/type-barrel.ts language=ts identifiers=0 declarations=0 syntax=available
 file grammar-forms/type-consumer.ts language=ts identifiers=8 declarations=2 syntax=available
 file grammar-forms/type-namespace.ts language=ts identifiers=1 declarations=0 syntax=available
-file grammar-forms/using.ts language=ts identifiers=43 declarations=19 syntax=available
-file grammar-forms/variance.ts language=ts identifiers=18 declarations=8 syntax=available
+file grammar-forms/using.ts language=ts identifiers=43 declarations=21 syntax=available
+file grammar-forms/variance.ts language=ts identifiers=18 declarations=9 syntax=available
 file interface-prop-literal-destructure-rename/main.ts language=ts identifiers=12 declarations=4 syntax=available
 file interface-prop-literal-destructure-rename/repo.ts language=ts identifiers=4 declarations=4 syntax=available
 file interface-properties/line.ts language=ts identifiers=10 declarations=9 syntax=available
@@ -43,7 +43,7 @@ file interface-property-structural-class/plain.ts language=ts identifiers=6 decl
 file loop-catch-shadow-js/lib.js language=js identifiers=1 declarations=1 syntax=available
 file loop-catch-shadow-js/use.js language=js identifiers=15 declarations=7 syntax=available
 file loop-catch-shadow/lib.ts language=ts identifiers=1 declarations=1 syntax=available
-file loop-catch-shadow/use.ts language=ts identifiers=22 declarations=9 syntax=available
+file loop-catch-shadow/use.ts language=ts identifiers=22 declarations=10 syntax=available
 file modules/barrel.ts language=ts identifiers=3 declarations=0 syntax=available
 file modules/consumer.ts language=ts identifiers=28 declarations=10 syntax=available
 file modules/error-consumer.ts language=ts identifiers=9 declarations=4 syntax=available
@@ -62,7 +62,7 @@ file receiver-guards/class-expression-override/base.ts language=ts identifiers=2
 file receiver-guards/class-expression-override/main.ts language=ts identifiers=12 declarations=5 syntax=available
 file receiver-guards/class-expression-override/other.ts language=ts identifiers=2 declarations=2 syntax=available
 file receiver-guards/closure-param-shadows-typed-param/a.ts language=ts identifiers=2 declarations=2 syntax=available
-file receiver-guards/closure-param-shadows-typed-param/main.ts language=ts identifiers=11 declarations=4 syntax=available
+file receiver-guards/closure-param-shadows-typed-param/main.ts language=ts identifiers=11 declarations=5 syntax=available
 file receiver-guards/nested-ns-shadows-import/a.ts language=ts identifiers=2 declarations=2 syntax=available
 file receiver-guards/nested-ns-shadows-import/main.ts language=ts identifiers=9 declarations=5 syntax=available
 file receiver-guards/param-prop-shadowed-in-ctor/a.ts language=ts identifiers=2 declarations=2 syntax=available
@@ -81,11 +81,11 @@ file reexports-clean/consumer.ts language=ts identifiers=3 declarations=1 syntax
 file reexports-clean/facade.ts language=ts identifiers=0 declarations=0 syntax=available
 file reexports-clean/source.ts language=ts identifiers=1 declarations=1 syntax=available
 file static-argument/members.ts language=ts identifiers=15 declarations=9 syntax=available
-file syntax/ambient.d.ts language=ts identifiers=2 declarations=1 syntax=available
+file syntax/ambient.d.ts language=ts identifiers=2 declarations=2 syntax=available
 file syntax/consumer.ts language=ts identifiers=3 declarations=1 syntax=available
 file syntax/decorators.ts language=ts identifiers=11 declarations=4 syntax=available
 file syntax/decoys.ts language=ts identifiers=2 declarations=2 syntax=available
-file syntax/generics.ts language=ts identifiers=23 declarations=9 syntax=available
+file syntax/generics.ts language=ts identifiers=23 declarations=11 syntax=available
 file syntax/split-generic-method.ts language=ts identifiers=40 declarations=15 syntax=available
 file tsx/field-chain.tsx language=tsx identifiers=14 declarations=6 syntax=available
 file tsx/panel.tsx language=tsx identifiers=5 declarations=2 syntax=available
@@ -951,28 +951,28 @@ goto tsx/panel.tsx:2:35 "button" -> not_found "The type of the receiver is not k
 goto tsx/panel.tsx:2:49 "button" -> not_found "The type of the receiver is not known"
 goto tsx/panel.tsx:3:18 "Panel" -> ok tsx/panel.tsx:2:17-2:22 function "Panel" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto tsx/panel.tsx:3:7 "element" -> ok tsx/panel.tsx:3:7-3:14 variable "element" prov={"backend":"native","confidence":"high","resolution":"exact"}
-project tests/edge-corpus/typescript/closure-parameter-shadow files=1 goto=17 declarations=7 referenceTargets=9
+project tests/edge-corpus/typescript/closure-parameter-shadow files=1 goto=17 declarations=9 referenceTargets=9
 project tests/edge-corpus/typescript/commonjs files=6 goto=30 declarations=8 referenceTargets=8
 project tests/edge-corpus/typescript/commonjs-namespace files=4 goto=17 declarations=5 referenceTargets=7
 project tests/edge-corpus/typescript/cross-file-receivers files=3 goto=72 declarations=35 referenceTargets=35
 project tests/edge-corpus/typescript/for-loop-scope files=2 goto=33 declarations=8 referenceTargets=8
 project tests/edge-corpus/typescript/forward-call-signature-asi files=1 goto=13 declarations=2 referenceTargets=6
-project tests/edge-corpus/typescript/grammar-forms files=12 goto=192 declarations=89 referenceTargets=100
+project tests/edge-corpus/typescript/grammar-forms files=12 goto=192 declarations=94 referenceTargets=100
 project tests/edge-corpus/typescript/interface-prop-literal-destructure-rename files=2 goto=16 declarations=8 referenceTargets=9
 project tests/edge-corpus/typescript/interface-properties files=2 goto=44 declarations=20 referenceTargets=20
 project tests/edge-corpus/typescript/interface-property-implementers files=2 goto=16 declarations=7 referenceTargets=7
 project tests/edge-corpus/typescript/interface-property-mapped-template files=1 goto=16 declarations=6 referenceTargets=8
 project tests/edge-corpus/typescript/interface-property-structural-class files=2 goto=8 declarations=5 referenceTargets=5
-project tests/edge-corpus/typescript/loop-catch-shadow files=2 goto=23 declarations=10 referenceTargets=11
+project tests/edge-corpus/typescript/loop-catch-shadow files=2 goto=23 declarations=11 referenceTargets=11
 project tests/edge-corpus/typescript/loop-catch-shadow-js files=2 goto=16 declarations=8 referenceTargets=8
 project tests/edge-corpus/typescript/modules files=8 goto=52 declarations=20 referenceTargets=23
 project tests/edge-corpus/typescript/outside-supertype files=1 goto=3 declarations=2 referenceTargets=2
 project tests/edge-corpus/typescript/parameter-properties files=2 goto=31 declarations=16 referenceTargets=16
 project tests/edge-corpus/typescript/private-names files=3 goto=33 declarations=22 referenceTargets=22
-project tests/edge-corpus/typescript/receiver-guards files=19 goto=111 declarations=55 referenceTargets=57
+project tests/edge-corpus/typescript/receiver-guards files=19 goto=111 declarations=56 referenceTargets=57
 project tests/edge-corpus/typescript/reexports-clean files=3 goto=4 declarations=2 referenceTargets=2
 project tests/edge-corpus/typescript/static-argument files=1 goto=15 declarations=9 referenceTargets=9
-project tests/edge-corpus/typescript/syntax files=6 goto=81 declarations=32 referenceTargets=42
+project tests/edge-corpus/typescript/syntax files=6 goto=81 declarations=35 referenceTargets=42
 project tests/edge-corpus/typescript/tsx files=2 goto=19 declarations=8 referenceTargets=8
 ref closure-parameter-shadow/calls.ts:11:16-11:26 function "asyncOwner" -> closure-parameter-shadow/calls.ts:11:16-11:26 order=0
 ref closure-parameter-shadow/calls.ts:12:20-12:26 variable "action" -> closure-parameter-shadow/calls.ts:12:20-12:26 order=0
