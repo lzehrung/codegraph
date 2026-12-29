@@ -125,6 +125,15 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
         let is_loading = facts.imports.iter().any(|(_, import)| import.kind == ImportKind::Dynamic);
         let opened = if is_loading { generation.facts(file) } else { None };
         let loaded = opened.map(loaded_names).unwrap_or_default();
+        // A shared program's source imports carry visibility. Inferred dependencies
+        // have no such mark and must not expand like a written wildcard.
+        let visibility = |from: &str, target: ImportTarget, members: bool| {
+            let ImportTarget::File(file) = target else { return 0 };
+            let Some(other) = generation.head(file) else { return 0 };
+            let same = facts.package.map(|n| facts.name(n)) == other.package.map(|n| other.name(n));
+            let package = other.package.is_some_and(|n| other.text(n) == from);
+            u32::from(members) << 1 | u32::from(package) << 2 | u32::from(same) << 3
+        };
         for (id, import) in facts.imports.iter() {
             let name = loaded.get(&id);
             let (kind, imported) = match import.kind {
@@ -141,19 +150,10 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
             let imported = imported.map_or(0, |name| strings.add(facts.text(name)) + 1);
             imports.extend([kind, strings.add(&import.from), local, imported]);
             imports.extend(target(targets.targets[id.index()]));
-            // A wildcard on a type imports its static members. Two and three
-            // distinguish another package from the importer's own package.
-            let member_star = is_program(facts) && import.kind == ImportKind::Star && !import.type_only;
-            let same_package = || match targets.targets[id.index()] {
-                ImportTarget::File(file) => generation
-                    .head(file)
-                    .is_some_and(|other| facts.package.map(|n| facts.name(n)) == other.package.map(|n| other.name(n))),
-                _ => false,
-            };
-            imports.push(if member_star {
-                2 + u32::from(same_package())
+            imports.push(if is_program(facts) {
+                visibility(&import.from, targets.targets[id.index()], !import.type_only)
             } else {
-                u32::from(import.type_only && !is_program(facts))
+                u32::from(import.type_only)
             });
             imports.extend(optional_range(facts, import.local_span.or(name.map(|decl| decl.span))));
             imports.extend(optional_range(facts, import.imported_span));
@@ -178,7 +178,7 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
             let kind = if is_program(facts) { 3 } else { 4 };
             imports.extend([kind, strings.add(from), 0, 0]);
             imports.extend(target(other));
-            imports.push(u32::from(type_only));
+            imports.push(if is_program(facts) { visibility(from, other, false) } else { u32::from(type_only) });
             imports.extend([0; 12]);
         }
         for Dependency { from, target: other, is_brought } in dependencies.get(&file).into_iter().flatten() {
@@ -573,7 +573,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    22
+    23
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

@@ -48,6 +48,11 @@ const REPLACED_BYTES = 7;
 const LOADED = 4;
 const AROUND = 5;
 
+/** Program import marks in binding/columns.rs; zero also marks inferred dependencies. */
+const MEMBER_IMPORT = 2;
+const PACKAGE_IMPORT = 4;
+const SAME_PACKAGE = 8;
+
 const FILE_WORDS = 7;
 const IMPORT_WORDS = 19;
 const DECLARED_WORDS = 4;
@@ -195,12 +200,14 @@ export function decodeModules(
       if (kind === LOADED) loadedModule = target;
       const decode = isPython ? decodePythonImport : decodeOther;
       const binding = decode(columns.imports, importAt, strings, target, loadedModule);
-      if (isProgram && binding?.kind === "star") {
+      if (isProgram && (binding?.kind === "star" || binding?.kind === "named")) {
         const visibility = columns.imports[importAt + 6]!;
-        if (visibility >= 2) {
-          binding.jvmStaticWildcardName = from.slice(from.lastIndexOf(".") + 1);
-          binding.jvmSamePackage = visibility === 3;
-        } else binding.isExpanded = true;
+        if (visibility & SAME_PACKAGE) binding.jvmSamePackage = true;
+        if (binding.kind === "star") {
+          if (visibility & MEMBER_IMPORT) binding.jvmStaticWildcardName = from.slice(from.lastIndexOf(".") + 1);
+          else if (visibility & PACKAGE_IMPORT && typeof target === "string") binding.jvmPackageFiles = [target];
+          else binding.isExpanded = true;
+        }
       }
       imports.push(binding ?? undefined);
       if (!isEcma && !isPython && !isProgram) {
