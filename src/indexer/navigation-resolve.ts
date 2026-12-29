@@ -1001,7 +1001,12 @@ function computeModuleExports(
   opts: ResolveExportOptions | undefined,
 ): Map<string, ResolvedExport> {
   const names = new Set<string>();
-  collectExportedNames(index, file, includeLocalFallback, names, new Set<FileId>());
+  const listed = !includeLocalFallback && moduleFor(index, file)?.pythonStarNames;
+  if (Array.isArray(listed)) {
+    for (const name of listed) names.add(name);
+  } else {
+    collectExportedNames(index, file, includeLocalFallback, names, new Set<FileId>());
+  }
 
   const resolved = new Map<string, ResolvedExport>();
   for (const name of names) {

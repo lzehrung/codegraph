@@ -97,6 +97,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         is_for_types: false,
     };
     python.children(root);
+    python.b.facts.public_api = strings::public_api(root, python.b);
     python.settle_attributes();
     // A number or `None` has no members that anybody asks for.
     let given = std::mem::take(&mut python.given);
@@ -244,7 +245,7 @@ impl<'s> Python<'_, 's> {
         let scope =
             if is_global { Builder::module_scope() } else { self.outer.get(&spot).copied().unwrap_or(Some(own))? };
         let (container, flags) = match self.b.facts.scopes[scope].kind {
-            ScopeKind::Module if self.is_for_types => (ROOT_PATH, Flags::EXPORTED | Flags::IMPLICIT_PRIVATE),
+            ScopeKind::Module if self.is_for_types || own != scope => (ROOT_PATH, Flags::EXPORTED | Flags::IMPLICIT_PRIVATE),
             ScopeKind::Module => (ROOT_PATH, Flags::EXPORTED),
             ScopeKind::Type => {
                 let class = self.b.container();
@@ -297,6 +298,9 @@ impl<'s> Python<'_, 's> {
             return Some((decl, true));
         };
         self.write_known(node, known);
+        if self.b.scope() == scope && scope == Builder::module_scope() && !self.is_for_types {
+            self.b.facts.decls[known].flags.0 &= !Flags::IMPLICIT_PRIVATE.0;
+        }
         self.b.bind_in(scope, known);
         Some((known, false))
     }

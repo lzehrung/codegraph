@@ -9,27 +9,30 @@ use napi_derive::napi;
 use super::{EngineReferences, Generation, Id};
 use crate::engine::answers::{Declared, Doubt, DoubtKind, EdgeLabel, Graph, Origin, References};
 use crate::engine::facts::{
-    BuildTag, Builder, Decl, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place,
-    ScopeKind, SignatureId, Standing, Term, TermId, Typing, Usage, UseId, EXPORTS_PATH, WHOLE,
+    BuildTag, Builder, Decl, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Literal,
+    Place, PublicApi, ScopeKind, SignatureId, Standing, Term, TermId, Typing, Usage, UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::resolve::{ImportResults, ImportTarget};
 use crate::engine::tables::FileId;
 use crate::engine::text::Span;
 
-/// `files`: [file, outcome, imports, errors, build tag, marks, note]. The marks are 1 for a file with export clauses, and 2
-/// for one that spells the given word. The note is what TypeScript gave with the script of the file.
+/// `files`: [file, outcome, imports, errors, build tag, marks, note, public-name count]. The marks are 1 for a file with
+/// export clauses, 2 if it spells the given word, 4 for renameable imports, 8 for an unchecked list, 16 for a literal one.
 /// `imports`: [kind, from, local, imported, target kind, target file or path string, type only, local range,
 /// imported range]. The kind 5 is a package around another import, on which the file does not depend by itself.
 /// What other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
-/// `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one. A range is that
-/// of [`GraphColumns`], with a line of 0 when the name is missing.
+/// `errors`: [start, end].
+/// `public_names`: the names of each literal list, as string numbers.
+/// A string, a count or a declaration that may be missing is stored plus one. A range is that of [`GraphColumns`],
+/// with a line of 0 when the name is missing.
 #[napi(object)]
 pub struct ModuleColumns {
     pub strings: Vec<String>,
     pub files: Uint32Array,
     pub imports: Uint32Array,
     pub errors: Uint32Array,
+    pub public_names: Uint32Array,
 }
 
 /// What the declarations of files say, which is most of all that there is to say about them.
@@ -116,11 +119,12 @@ fn optional_range(facts: &FileFacts, span: Option<Span>) -> [u32; 6] {
 pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileId>, word: Name) -> ModuleColumns {
     let mut strings = Strings::new(generation);
     let mut rows: [Vec<u32>; 3] = Default::default();
+    let mut public_names = Vec::new();
     for file in files {
         let [heads, imports, errors] = &mut rows;
         let outcome = generation.file(file).code();
         let Some((facts, targets)) = generation.head(file).zip(generation.imports(file)) else {
-            heads.extend([file.0, outcome, 0, 0, 0, 0, 0]);
+            heads.extend([file.0, outcome, 0, 0, 0, 0, 0, 0]);
             continue;
         };
         // Few files load anything, and the others need not be opened.
@@ -188,14 +192,19 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
         let is_spelled = facts.names.iter().any(|(_, name)| name == word);
         let marks = u32::from(facts.rules().exported.is_some()) | u32::from(is_spelled) << 1;
         let marks = marks | u32::from(facts.rules().renames_imports) << 2;
-        let unchecked = facts.rules().exported.is_none()
-            && facts.rules().renames_imports && facts.exports.as_slice().last().is_some_and(|row| !row.is_kept);
-        let marks = marks | u32::from(unchecked) << 3;
+        let marks = marks | u32::from(matches!(facts.public_api, PublicApi::Unchecked)) << 3;
+        let before = public_names.len();
+        let marks = if let PublicApi::Listed(names) = &facts.public_api {
+            public_names.extend(names.iter().map(|name| strings.add(facts.text(*name))));
+            marks | 16
+        } else {
+            marks
+        };
         let note = facts.note.as_deref().map_or(0, |note| strings.add(note) + 1);
-        heads.extend([tag.map_or(0, |tag| tag + 1), marks, note]);
+        heads.extend([tag.map_or(0, |tag| tag + 1), marks, note, (public_names.len() - before) as u32]);
     }
     let [files, imports, errors] = rows.map(Uint32Array::from);
-    ModuleColumns { strings: strings.list, files, imports, errors }
+    ModuleColumns { strings: strings.list, files, imports, errors, public_names: public_names.into() }
 }
 
 /// The variables that `const kit = await import("./kit")` makes a name of a whole module, like `import * as kit`.
@@ -234,7 +243,8 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
                 }
                 None => 0,
             };
-            let is_inside = facts.scopes_from(decl.scope).any(|(_, scope)| scope.kind == ScopeKind::Function);
+            let is_inside = decl.flags.has(Flags::EXPRESSION_LOCAL)
+                || facts.scopes_from(decl.scope).any(|(_, scope)| scope.kind == ScopeKind::Function);
             // No import finds a member, so what a TypeScript module exports without a declaration is none.
             let published = u32::from(decl.container == EXPORTS_PATH && !facts.is_untyped) * Flags::MEMBER.0;
             let flags = decl.flags.0 & !published | if is_inside { IN_FUNCTION } else { 0 };
@@ -380,69 +390,82 @@ fn exported<'g>(
 fn given_away<'g>(
     file: FileId, facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strings<'g>, rows: &mut Vec<u32>,
 ) {
-    if facts.exports.as_slice().last().is_some_and(|row| !row.is_kept) { return; }
-    let explicit = !facts.exports.as_slice().is_empty();
-    let listed: HashedSet<_> = facts.exports.iter().filter_map(|(_, row)| match row.target {
-        ExportTarget::Local(name) if row.is_kept && row.name == Some(name) => Some(facts.name(name)),
-        _ => None,
-    }).collect();
+    let mut listed = HashedSet::default();
+    let explicit = if let PublicApi::Listed(names) = &facts.public_api {
+        listed.extend(names.iter().map(|name| facts.name(*name)));
+        true
+    } else {
+        false
+    };
     let public = |name: Name| if explicit { listed.contains(&name) } else { !name.is_underscored() };
     let is_top = |scope: Id<_>| scope == Builder::module_scope();
     let path = strings.reader.path_of(file);
     let directory = crate::engine::tables::directory_of(path);
     let package = directory.filter(|directory| (facts.rules().module_name)(path).is_some_and(|module| module.directory != *directory));
     let mut bound = HashedSet::default();
-    for (id, decl) in facts.decls.iter().filter(|(_, decl)| is_top(decl.scope) && decl.narrows.is_none()) {
-        if decl.flags.has(Flags::MEMBER | Flags::REPLACED | Flags::SIGNATURE) { continue; }
-        let name = facts.name(decl.name);
-        if package.is_some() { bound.insert(name); }
-        if public(name) && (explicit || !decl.flags.has(Flags::IMPLICIT_PRIVATE)) {
-            rows.extend([0, strings.add(facts.text(decl.name)) + 1, id.index() as u32 + 1, 0, 0, 0, 0, 0]);
-        }
-    }
     let imports = || facts.imports.iter().filter(|(_, import)| {
         is_top(import.scope) && !import.type_only && import.standing != Standing::Replaced
+            && import.local_span.is_none_or(|span| facts.uses_at(span.start).any(|use_| is_top(facts.uses[use_].scope)))
     });
+    let mut omitted = HashedSet::default();
     for (id, import) in imports() {
         let lead = leads.targets[id.index()];
-        let internal = matches!(lead, ImportTarget::File(_));
-        let package_binding = package.is_some() && internal;
-        if let Some(local) = import.local {
-            let name = facts.name(local);
-            if package.is_some() { bound.insert(name); }
-            // A redundant alias has a source token just before the binding token, both belonging to this import.
-            let reexport = || {
-                let at = import.local_span.and_then(|span| facts.uses_at(span.start).next());
-                let prior = at.and_then(|at| at.index().checked_sub(1)).map(|at| facts.uses[UseId::new(at)].place);
-                prior == Some(Place::Import(id)) && import.local_span == import.imported_span
-                    || prior == Some(Place::Address(Some(id))) && facts.text(local) == &*import.from
-            };
-            if !public(name) || !explicit && !package_binding && !reexport() {
-                continue;
-            }
-        } else if explicit || !package_binding || import.kind != ImportKind::Star {
+        let internal = matches!(lead, ImportTarget::File(_) | ImportTarget::Directory(_));
+        let Some(local) = import.local else { continue };
+        let name = facts.name(local);
+        if !public(name) {
+            bound.insert(name);
             continue;
         }
+        // A redundant alias has a source token just before the binding token, both belonging to this import.
+        let reexport = || {
+            let at = import.local_span.and_then(|span| facts.uses_at(span.start).next());
+            let prior = at.and_then(|at| at.index().checked_sub(1)).map(|at| facts.uses[UseId::new(at)].place);
+            prior == Some(Place::Import(id)) && import.local_span == import.imported_span
+                || prior == Some(Place::Address(Some(id))) && facts.text(local) == &*import.from
+        };
+        if !explicit && !internal && !reexport() {
+            if import.standing == Standing::Shared { omitted.insert(name); }
+            continue;
+        }
+        if !bound.insert(name) { continue; }
         let is_module = || leads.holds.iter().any(|(own, module)| *own == id && ImportTarget::File(*module) == lead);
         let (kind, imported) = match import.kind {
             ImportKind::Named(name) if !is_module() => (2, strings.add(facts.text(name)) + 1),
             ImportKind::Named(_) | ImportKind::Namespace => (3, 0),
-            ImportKind::Star => (4, 0),
             _ => continue,
         };
-        let name = import.local.map_or(0, |name| strings.add(facts.text(name)) + 1);
+        let name = strings.add(facts.text(local)) + 1;
         rows.extend([kind, name, 0, strings.add(&import.from) + 1, imported]);
         rows.extend(strings.target(lead));
         rows.push(0);
     }
-    let Some(package) = package else { return };
-    for (id, import) in imports() {
-        let ImportTarget::File(target) = leads.targets[id.index()] else { continue };
-        let Some(child) = (facts.rules().module_name)(strings.reader.path_of(target)) else { continue };
-        if child.directory != package { continue; }
-        let name = Name::new(child.name);
-        if public(name) && bound.insert(name) {
-            rows.extend([3, strings.add(child.name) + 1, 0, strings.add(&import.from) + 1, 0, 1, target.0, 0]);
+    for (id, decl) in facts.decls.iter().filter(|(_, decl)| is_top(decl.scope) && decl.narrows.is_none()) {
+        if decl.flags.has(Flags::MEMBER | Flags::REPLACED | Flags::SIGNATURE | Flags::IMPLICIT_PRIVATE) { continue; }
+        let name = facts.name(decl.name);
+        let fallback = decl.flags.has(Flags::VARIANT | Flags::OPTIONAL)
+            && matches!(decl.typing, Typing::Value(value) if matches!(facts.terms[value], Term::Literal(Literal::Nothing)));
+        if public(name) && !(fallback && omitted.contains(&name)) && bound.insert(name) {
+            rows.extend([0, strings.add(facts.text(decl.name)) + 1, id.index() as u32 + 1, 0, 0, 0, 0, 0]);
+        }
+    }
+    if let Some(package) = package {
+        for (id, import) in imports() {
+            let ImportTarget::File(target) = leads.targets[id.index()] else { continue };
+            let Some(child) = (facts.rules().module_name)(strings.reader.path_of(target)) else { continue };
+            if child.directory != package { continue; }
+            let name = Name::new(child.name);
+            if public(name) && bound.insert(name) {
+                rows.extend([3, strings.add(child.name) + 1, 0, strings.add(&import.from) + 1, 0, 1, target.0, 0]);
+            }
+        }
+    }
+    // A literal list only needs a star to explain the names with no direct binding.
+    if !explicit || !listed.is_subset(&bound) {
+        for (id, import) in imports().filter(|(_, import)| import.kind == ImportKind::Star) {
+            rows.extend([4, 0, 0, strings.add(&import.from) + 1, 0]);
+            rows.extend(strings.target(leads.targets[id.index()]));
+            rows.push(0);
         }
     }
 }
@@ -573,7 +596,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    18
+    19
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

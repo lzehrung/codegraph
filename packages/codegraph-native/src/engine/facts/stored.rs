@@ -457,7 +457,7 @@ stored_fields! {
     Export { name, target, type_only, is_kept }
     // The details come first, so that everybody knows where they start.
     FileFacts {
-        details, language, lines, names, bases, imports, exports, errors, package, build_tag, is_module, is_opaque,
+        details, language, lines, names, bases, imports, exports, public_api, errors, package, build_tag, is_module, is_opaque,
         passes_on, is_untyped, shares, note
     }
     Details {
@@ -467,6 +467,7 @@ stored_fields! {
 }
 
 stored_variants! {
+    PublicApi { 0 Implicit, 1 Unchecked, 2 Listed(names) }
     ScopeKind { 0 Module, 1 Namespace, 2 Function, 3 Block, 4 Head, 5 Type }
     Unnamed { 0 Function, 1 Arrow, 2 Lambda }
     Opening { 0 MembersOf(term), 1 ReceiverOfArgument { call, argument }, 2 Unsaid }

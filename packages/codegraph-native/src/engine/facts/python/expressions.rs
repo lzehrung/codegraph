@@ -246,7 +246,7 @@ impl<'s> Python<'_, 's> {
                 self.write_known(node, known);
                 return self.b.bind_in(own, known);
             }
-            let decl = self.b.declare(node, DeclKind::Variable, Flags::default());
+            let decl = self.b.declare(node, DeclKind::Variable, Flags::EXPRESSION_LOCAL);
             self.variables.insert(spot, decl);
             return self.typing(decl, Typing::Value(source));
         }

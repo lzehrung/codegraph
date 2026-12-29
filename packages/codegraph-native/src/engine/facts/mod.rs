@@ -425,6 +425,8 @@ impl Flags {
     pub(crate) const NOMINAL: Self = Self(1 << 19);
     /// Written with `?`, so that a value of the type can lack it, or bound on some ways only, so that the module can.
     pub(crate) const OPTIONAL: Self = Self(1 << 20);
+    /// Its scope is local to an expression; it does not bind a name in the enclosing body.
+    pub(crate) const EXPRESSION_LOCAL: Self = Self(1 << 21);
     /// Nobody outside finds it by its name: a later binding certainly takes its place before the scope ends, or the
     /// language itself starts it, like `init` in Go.
     pub(crate) const REPLACED: Self = Self(1 << 22);
@@ -965,6 +967,15 @@ pub(crate) enum BuildTag {
     Test,
 }
 
+/// A written public-name list, independently of the facts used for name lookup and rename.
+#[derive(Clone, Debug, Default)]
+pub(crate) enum PublicApi {
+    #[default]
+    Implicit,
+    Unchecked,
+    Listed(Vec<NameId>),
+}
+
 /// What one text says. Here is what places the file among others and what an index shows of its imports.
 #[derive(Clone, Debug)]
 pub(crate) struct FileFacts {
@@ -975,6 +986,7 @@ pub(crate) struct FileFacts {
     pub bases: Vec<Base>,
     pub imports: Arena<Import>,
     pub exports: Arena<Export>,
+    pub public_api: PublicApi,
     /// The outermost ranges the parser could not read.
     pub errors: Vec<Span>,
     /// The name in the package clause.

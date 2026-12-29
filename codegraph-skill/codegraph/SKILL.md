@@ -85,7 +85,7 @@ Queries reuse the disk index automatically; `init`, `index`, and `sync` are not 
 
 ## Other commands
 
-- `inspect`, `hotspots`, `cycles`, `unresolved`, `apisurface`: architecture and export checks. `apisurface` reports partial coverage when the Rust engine cannot prove a Python `__all__` list.
+- `inspect`, `hotspots`, `cycles`, `unresolved`, `apisurface`: architecture and export checks. If Python `apisurface` reports partial coverage, its list does not prove that names are absent.
 - `duplicates`: duplicate code.
 - `links`: local Markdown links.
 - `grep`: regex or Tree-sitter queries.

@@ -88,6 +88,7 @@ impl<'s> Builder<'s> {
                 bases: Vec::new(),
                 imports: Arena::default(),
                 exports: Arena::default(),
+                public_api: PublicApi::Implicit,
                 errors: Vec::new(),
                 package: None,
                 build_tag: None,

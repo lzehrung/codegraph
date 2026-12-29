@@ -584,6 +584,8 @@ export type SymbolListItem = {
 export type ApiSurface = Array<{
   file: FileId;
   coverage?: "partial";
+  /** When present, only these names may pass through the star re-exports below. */
+  starNames?: string[];
   exports: Array<{
     name: string;
     kind: string;

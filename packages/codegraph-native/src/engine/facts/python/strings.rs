@@ -56,6 +56,89 @@ pub(crate) fn quoted(node: Node) -> Option<Range<usize>> {
     (is_whole && end.kind() == "string_end").then(|| start.end_byte()..end.start_byte())
 }
 
+/// Only literal operations in the module's body prove the whole list. Lowering still follows
+/// other forms for navigation, independently of the public API report.
+pub(super) fn public_api(root: Node, b: &mut Builder) -> PublicApi {
+    if !b.source.contains(LIST) {
+        return PublicApi::Implicit;
+    }
+    let mut list = PublicApi::Implicit;
+    let mut walk = root.walk();
+    loop {
+        let node = walk.node();
+        if node.kind() == "identifier" && b.text(node) == LIST {
+            if !api_step(node, b, &mut list) {
+                return PublicApi::Unchecked;
+            }
+        }
+        if walk.goto_first_child() {
+            continue;
+        }
+        while !walk.goto_next_sibling() {
+            if !walk.goto_parent() {
+                return list;
+            }
+        }
+    }
+}
+
+fn api_step(name: Node, b: &mut Builder, list: &mut PublicApi) -> bool {
+    let Some(parent) = name.parent() else { return false };
+    let top_level = |stmt: Node| {
+        stmt.parent().filter(|it| it.kind() == "expression_statement")
+            .and_then(|it| it.parent()).is_some_and(|it| it.kind() == "module")
+    };
+    let (value, reset, single) = match parent.kind() {
+        "attribute" if parent.child_by_field_name("attribute") == Some(name) => return true,
+        "aliased_import" if parent.child_by_field_name("alias") != Some(name) => return true,
+        // Iterating over a list of strings does not give the list itself to other code.
+        "for_statement" | "for_in_clause" if parent.child_by_field_name("right") == Some(name) => return true,
+        "assignment" | "augmented_assignment" if top_level(parent)
+            && parent.child_by_field_name("left") == Some(name) => {
+            let reset = parent.kind() == "assignment";
+            if !reset && !parent.child_by_field_name("operator").is_some_and(|op| op.kind() == "+=") {
+                return false;
+            }
+            (parent.child_by_field_name("right"), reset, false)
+        }
+        "attribute" => {
+            let Some(call) = parent.parent().filter(|call| top_level(*call) && call.kind() == "call"
+                && call.child_by_field_name("function") == Some(parent)) else { return false };
+            let Some(args) = call.child_by_field_name("arguments").filter(|it| it.kind() == "argument_list")
+            else { return false };
+            let mut args = parts(args);
+            let arg = args.next();
+            match parent.child_by_field_name("attribute").map(|it| b.text(it)) {
+                Some("sort" | "reverse") => return matches!(list, PublicApi::Listed(_)),
+                Some("append" | "extend") if args.next().is_none() => {
+                    (arg, false, last_name(b, parent) == "append")
+                }
+                _ => return false,
+            }
+        }
+        _ => return false,
+    };
+    let Some(value) = value else { return false };
+    if reset {
+        *list = PublicApi::Listed(Vec::new());
+    }
+    let PublicApi::Listed(names) = list else { return false };
+    let mut string = |node: Node| {
+        let Some(span) = quoted(node) else { return false };
+        let start = &b.source[node.start_byte()..span.start];
+        let text = &b.source[span];
+        if !start.starts_with(['\'', '"', 'u', 'U', 'r', 'R']) || text.contains('\\') {
+            return false;
+        }
+        names.push(b.name(text));
+        true
+    };
+    if single {
+        return string(value);
+    }
+    matches!(value.kind(), "list" | "tuple" | "expression_list") && parts(value).all(string)
+}
+
 /// A name behind a dot is a member. One that a method gives a class can be one of a class above as well.
 ///
 /// A string in a written type is a type itself, an entry of `__all__` names something of the module, and the first argument
@@ -249,19 +332,14 @@ impl Python<'_, '_> {
 
     /// `__all__ = ["name", *other.__all__]`: each string is a use of what has the name. This also says in the facts whether
     /// all entries are known.
-    pub(super) fn list(&mut self, value: Node, resets: bool) -> TermId {
-        let start = self.b.facts.exports.len();
+    pub(super) fn list(&mut self, value: Node) -> TermId {
         let is_closed = self.entries(value);
         self.end_list(is_closed);
-        let is_sequence = matches!(value.kind(), "list" | "tuple" | "expression_list" | "parenthesized_expression")
-            || value.child_by_field_name("operator").is_some_and(|op| op.kind() == "+");
-        self.mark_list(value.parent(), start, is_closed && is_sequence, resets);
         Builder::unknown()
     }
 
     /// `__all__.append("name")`, `__all__.extend(["name"])` and `__all__.remove("name")`
     pub(super) fn extend_list(&mut self, method: Node, given: Node) -> TermId {
-        let start = self.b.facts.exports.len();
         let name = last_name(self.b, method);
         let is_known = matches!(name, "append" | "extend");
         let is_closed = parts(given).fold(true, |all, entry| self.entries(entry) && all);
@@ -270,20 +348,7 @@ impl Python<'_, '_> {
             self.b.facts.exports = Default::default();
         }
         self.end_list(is_closed && is_known);
-        let call = method.parent();
-        self.mark_list(call, start, is_known && is_closed, false);
         Builder::unknown()
-    }
-
-    /// Which list entries are proven for the API report, independent of the star and rename facts.
-    fn mark_list(&mut self, change: Option<Node>, start: usize, known: bool, resets: bool) {
-        let direct = change.and_then(|change| change.parent()?.parent()).is_some_and(|site| site.kind() == "module");
-        let entries = self.b.facts.exports.as_mut_slice();
-        let (before, now) = entries.split_at_mut(start.min(entries.len()));
-        let depends_on_list = now.iter().any(|row| matches!(row.target, ExportTarget::Local(name) if row.name != Some(name)));
-        let closed = known && direct && !depends_on_list && (resets || before.last().is_some_and(|row| row.is_kept));
-        if resets || !closed { before.iter_mut().for_each(|row| row.is_kept = false); }
-        now.iter_mut().for_each(|row| row.is_kept = closed);
     }
 
     fn end_list(&mut self, is_closed: bool) {

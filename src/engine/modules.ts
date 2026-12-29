@@ -48,7 +48,7 @@ const REPLACED_BYTES = 7;
 const LOADED = 4;
 const AROUND = 5;
 
-const FILE_WORDS = 7;
+const FILE_WORDS = 8;
 const IMPORT_WORDS = 19;
 const DECLARED_WORDS = 4;
 const DECL_WORDS = 14;
@@ -145,6 +145,7 @@ export function decodeModules(
   const { strings, files } = columns;
   let importAt = 0;
   let errorAt = 0;
+  let publicNameAt = 0;
   for (let at = 0; at < files.length; at += FILE_WORDS) {
     const number = files[at]!;
     const file = pathOf(number);
@@ -167,7 +168,15 @@ export function decodeModules(
       module.nativeOutcome = "used";
       module.docstringsChecked = true;
     }
-    if (marks & 8) module.exportsUnchecked = true;
+    if (marks & 8) {
+      module.exportsUnchecked = true;
+      module.pythonStarNames = "dynamic";
+    } else if (marks & 16) {
+      const end = publicNameAt + files[at + 7]!;
+      const names = new Set<string>();
+      for (; publicNameAt < end; publicNameAt++) names.add(strings[columns.publicNames[publicNameAt]!]!);
+      module.pythonStarNames = [...names];
+    }
     const imports: (ImportBinding | undefined)[] = [];
     const packages: SymbolDef[] = [];
     const edges: Edge[] = [];
