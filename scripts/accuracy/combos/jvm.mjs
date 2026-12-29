@@ -344,6 +344,10 @@ const kotlin = {
         "Ui.kt": "package combo.ui\nfun Theme(dark:Boolean) = if (dark) 5 else 0\nobject Theme { val number=2 }",
       },
     },
+    {
+      ...form("imported extension", "", 'import combo.ui.shout\nfun fee() = "1234567".shout()', "fee()", ""),
+      extra: { "Ui.kt": "package combo.ui\nfun String.shout() = length" },
+    },
   ],
   uses: [
     use(

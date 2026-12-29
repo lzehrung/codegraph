@@ -415,7 +415,21 @@ impl<'g> Dispatch<'_, 'g> {
             let mut by_name = HashedMap::<_, Vec<_>>::default();
             for (_, imp) in self.facts.imports.iter() {
                 if let (ImportKind::Named(name), Some(local)) = (imp.kind, imp.local) {
-                    by_name.entry(self.facts.name(local)).or_default().push((owner(&imp.from), self.facts.name(name)));
+                    let package = owner(&imp.from);
+                    let mut target = self.facts.name(name);
+                    let mut visible = self.facts.name(local);
+                    // The simulated edit changes the imported declaration, not
+                    // a written alias or an unrelated import of the same word.
+                    if let Some(edit) = self.reader.renamed.filter(|edit| edit.old == target) {
+                        let declarations = self.reader.members(self.kt_key(package), Meaning::VALUE, target);
+                        if declarations.found.iter().any(|hit| edit.members.contains(&hit.symbol)) {
+                            target = edit.new;
+                            if imp.imported_span == imp.local_span {
+                                visible = edit.new;
+                            }
+                        }
+                    }
+                    by_name.entry(visible).or_default().push((package, target));
                 }
             }
             by_name

@@ -1193,3 +1193,18 @@ fn imported_factory_and_object_share_a_name_not_a_use() {
         renamed(&files, 0, &format!("{kind} |Theme"), "Page", &[]);
     }
 }
+
+#[test]
+fn imported_extension_keeps_its_binding_in_the_renamed_view() {
+    let lib = ("Lib.kt", "package ui\nfun String.shout()=length");
+    let text = "package app\nimport ui.shout\nfun use()=\"abc\".shout()";
+    renamed(
+        &[lib, ("Use.kt", text)],
+        0,
+        "String.|shout",
+        "yell",
+        &[(0, "String.|shout"), (1, "ui.|shout"), (1, "\"abc\".|shout")],
+    );
+    let alias = "package app\nimport ui.shout as say\nfun use()=\"abc\".say()";
+    renamed(&[lib, ("Use.kt", alias)], 0, "String.|shout", "yell", &[(0, "String.|shout"), (1, "ui.|shout")]);
+}
