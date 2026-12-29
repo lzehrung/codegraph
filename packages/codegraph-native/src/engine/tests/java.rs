@@ -23,6 +23,33 @@ fn check(files: &[(&str, &str)], source: &str, sites: &[(&str, &str)]) {
     }
 }
 #[test]
+fn static_contexts_cannot_take_an_instance_or_an_inherited_interface_method() {
+    let text = "interface A { static void start(){} } interface B extends A {} class Outer { int n; static int x; void run(){} static void test(){ run(); A.start(); B.start(); } static class Nested { int f(){ return n + x; } } class Inner { int g(){ return n; } } }";
+    check(
+        &[],
+        text,
+        &[
+            ("test(){ |run", ""),
+            ("A.|start", "void |start"),
+            ("B.|start", ""),
+            ("return |n +", ""),
+            ("n + |x", "int |x"),
+            ("g(){ return |n", "int |n"),
+        ],
+    );
+}
+#[test]
+fn a_static_import_does_not_open_a_package_or_a_hidden_field() {
+    let api = "package p; public class Box { public static int x; static int y; public int z; }";
+    let text = "package q; import static p.Box.*; class Test { int value(){ return x+y+z; } }";
+    check(&[("Box.java", api)], text, &[("return |x", "Box.java:int |x"), ("x+|y", ""), ("y+|z", "")]);
+}
+#[test]
+fn the_selector_type_decides_between_a_case_constant_and_an_ordinary_read() {
+    let text = "enum Color { RED } class Child { static final int RED=1; Color pick(){return Color.RED;} int f(){return switch (pick()) { case RED -> RED; };} }";
+    check(&[], text, &[("case |RED", "Color { |RED"), ("-> |RED", "int |RED")]);
+}
+#[test]
 fn unicode_escapes_keep_a_matching_java_list_open() {
     let text = r"class Box { static void load(){} static void keep(){} void all(){ load(); \u006Coad(); keep(); } }";
     let g = Fixture::new(&[("Box.java", text)]).now();

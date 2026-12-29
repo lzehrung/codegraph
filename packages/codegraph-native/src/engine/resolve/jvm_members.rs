@@ -214,6 +214,21 @@ impl<'g> Overloads<'g> for Java<'_, 'g> {
 }
 
 impl<'g> Java<'_, 'g> {
+    /// A static method or a static nested type cuts off enclosing instances,
+    /// but not its own instance members or locals of the surrounding method.
+    fn static_context(&self, mut scope: ScopeId, container: TypePath) -> bool {
+        loop {
+            let here = &self.facts.scopes[scope];
+            if here.kind == ScopeKind::Type && here.container == container {
+                return false;
+            }
+            if here.decl.is_some_and(|id| self.facts.decls[id].flags.has(Flags::STATIC)) {
+                return true;
+            }
+            let Some(parent) = here.parent else { return false };
+            scope = parent;
+        }
+    }
     fn members(&self, key: ThingKey, name: Name) -> Hits {
         let meaning = if self.1 == Usage::Type { Meaning::TYPE } else { Meaning::VALUE };
         // A fixed method with no parameters beats every inherited varargs method.
@@ -229,6 +244,8 @@ impl<'g> Java<'_, 'g> {
             }
         }
         let mut hits = self.hits(key, name, meaning);
+        // A static interface method belongs only to the interface that declares it.
+        hits.each.retain(|(depth, f)| *depth == 0 || !f.flags.has(Flags::STRUCTURAL) || !f.flags.has(Flags::STATIC));
         if !matches!(self.1, Usage::Type | Usage::Call(_)) && hits.each.len() > 1 {
             let has_field = hits.each.iter().any(|(_, f)| !is_function(f));
             if has_field {
@@ -283,7 +300,9 @@ impl<'g> Java<'_, 'g> {
                 // A single import is still first when its owner is outside the project.
                 all.is_unclear |= hits.is_unclear || single && hits.is_empty();
                 for (_, item) in hits.each {
-                    if item.flags.has(Flags::STATIC) && !all.each.contains(&(0, item)) {
+                    let restricted = item.flags.has(Flags::INTERNAL | Flags::GUARDED)
+                        && self.reader.package_of(item.symbol.file) != self.reader.package_of(self.file);
+                    if !restricted && item.flags.has(Flags::STATIC) && !all.each.contains(&(0, item)) {
                         all.each.push((0, item));
                     }
                 }
@@ -358,7 +377,11 @@ impl<'g> Java<'_, 'g> {
     fn for_call(&self, id: UseId, name: Name) -> Hits {
         let each = &self.facts.uses[id];
         if let Place::Member(of) = each.place {
-            let ty = self.seen_from(each.scope, self.eval_value(self.own(of))).unapplied();
+            let receiver = self.eval(self.own(of));
+            // A type in an extends clause or a documentation link is not a static call qualifier.
+            let by_type = matches!(receiver, Ty::TypeName(_))
+                && matches!(self.facts.terms[of], Term::Name(id) if self.facts.uses[id].usage == Usage::ElementName);
+            let ty = self.seen_from(each.scope, receiver.value()).unapplied();
             if let Some((key, symbol)) = ty.thing() {
                 if let Term::Name(prefix) = self.facts.terms[of] {
                     if self.name_of(prefix) == Name::new("Companion") {
@@ -372,13 +395,17 @@ impl<'g> Java<'_, 'g> {
                         }
                     }
                 }
-                return self.members(key, name);
+                let mut hits = self.members(key, name);
+                if by_type {
+                    hits.each.retain(|(_, f)| f.flags.has(Flags::STATIC) || self.reads_kotlin(f.symbol.file));
+                }
+                return hits;
             }
             return self.facade(of).map_or_else(Hits::default, |key| self.members(key, name));
         }
         for (_, scope) in self.facts.scopes_from(each.scope).filter(|(_, scope)| scope.kind == ScopeKind::Type) {
             let key = ThingKey::new(self.unit, self.file, scope.container);
-            let hits = self.members(key, name);
+            let mut hits = self.members(key, name);
             if !hits.is_empty()
                 || object_method(name)
                 || self.bases(key).iter().any(|base| {
@@ -386,6 +413,9 @@ impl<'g> Java<'_, 'g> {
                     known_base(origin) && super::jvm_platform::required(origin, name, self.facts.text(each.name))
                 })
             {
+                if self.static_context(each.scope, scope.container) {
+                    hits.each.retain(|(_, f)| f.flags.has(Flags::STATIC));
+                }
                 return hits;
             }
         }
@@ -401,16 +431,31 @@ impl<'g> Resolver<'g> {
         {
             return self.jvm_qualified(id, self.name_of(id), of);
         }
-        if found == OPEN && each.place == Place::Bare && matches!(each.usage, Usage::Read | Usage::Write) {
+        if each.place == Place::Bare && matches!(each.usage, Usage::Read | Usage::Write | Usage::ElementName) {
             let access = Java(self, each.usage);
-            let name = self.name_of(id);
-            for (_, scope) in self.facts.scopes_from(each.scope).filter(|(_, scope)| scope.kind == ScopeKind::Type) {
-                let hits = access.members(ThingKey::new(self.unit, self.file, scope.container), name);
-                if !hits.is_empty() || hits.is_unclear {
-                    return access.unique(&hits);
+            let instance = self.item_behind(found).is_some_and(|item| {
+                item.flags.has(Flags::MEMBER)
+                    && !item.flags.has(Flags::STATIC)
+                    && !is_type(item.kind)
+                    && access.static_context(each.scope, item.container)
+            });
+            if instance || found == OPEN && each.usage != Usage::ElementName {
+                let name = self.name_of(id);
+                for (_, scope) in self.facts.scopes_from(each.scope).filter(|(_, scope)| scope.kind == ScopeKind::Type)
+                {
+                    let mut hits = access.members(ThingKey::new(self.unit, self.file, scope.container), name);
+                    if !hits.is_empty() {
+                        if access.static_context(each.scope, scope.container) {
+                            hits.each.retain(|(_, f)| f.flags.has(Flags::STATIC));
+                            if hits.is_empty() {
+                                return OPEN;
+                            }
+                        }
+                        return access.unique(&hits);
+                    }
                 }
+                return access.imported(name);
             }
-            return access.imported(name);
         }
         if !matches!(each.usage, Usage::Call(_)) {
             return found;

@@ -94,6 +94,12 @@ impl Java<'_, '_> {
         let mut own = flags(node, self.b);
         if self.b.facts.scopes[scope].kind == ScopeKind::Type {
             own |= Flags::MEMBER;
+            if kind != DeclKind::Class
+                || node.kind() == "record_declaration"
+                || node.parent().is_some_and(|p| p.kind() == "interface_body")
+            {
+                own |= Flags::STATIC;
+            }
         }
         let decl = self.b.declare(name, kind, own);
         let start = self.b.span(name).start;
@@ -356,6 +362,9 @@ impl Java<'_, '_> {
         }
         let result = self.field(node, "type");
         let mut own = flags(node, self.b) | Flags::METHOD | Flags::MEMBER;
+        if own.has(Flags::STATIC) && node.parent().is_some_and(|p| p.kind() == "interface_body") {
+            own |= Flags::STRUCTURAL;
+        }
         if matches!(node.kind(), "constructor_declaration" | "compact_constructor_declaration") {
             own |= Flags::UNLISTED | Flags::OUTLINE_HIDDEN | Flags::OPEN_USES;
         } else if result.is_some() && field(node, "body").is_none() && !own.has(Flags::STATIC) {
