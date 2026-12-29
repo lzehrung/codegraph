@@ -43,6 +43,7 @@ const NOT_FOUND: Readonly<Record<number, string>> = {
   2: "Declared outside the project",
   3: "No name to resolve at position",
   6: "The name stands for a file without code",
+  7: "The name stands for a namespace package with no declaration file",
 };
 
 /** By the number of a `Reason` in `engine/resolve`. */

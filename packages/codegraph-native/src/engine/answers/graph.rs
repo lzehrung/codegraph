@@ -164,18 +164,22 @@ impl<'g> FileGraph<'g> {
             let first = results.owners.partition_point(|(owned, _)| owned.index() < id.index());
             results.owners[first..].iter().take_while(move |(owned, _)| *owned == id).map(|(_, owner)| *owner)
         };
-        let is_member =
-            |decl: &Decl| [Flags::METHOD, Flags::STRUCTURAL, Flags::CALLABLE].iter().any(|flag| decl.flags.has(*flag));
-        for (id, decl) in facts.decls.iter().filter(|(_, decl)| !is_hidden_function(decl) && !is_type(decl.kind)) {
+        let is_member = |decl: &Decl| {
+            let is_function = decl.kind == DeclKind::Function && decl.flags.has(Flags::MEMBER);
+            is_function || decl.flags.has(Flags::METHOD | Flags::STRUCTURAL | Flags::CALLABLE)
+        };
+        for (id, decl) in facts.decls.iter().filter(|(_, decl)| !is_hidden_function(decl)) {
+            let from = Declared { file: self.file, decl: id };
             let around = self.enclosing_type(facts, decl.scope).filter(|_| is_member(decl));
             // Behind a type stand its other parts, and behind a member outside of its type that one.
-            for owner in owners(around.map_or(id, |around| around.decl)) {
+            let of = around.map_or(Some(id).filter(|_| !is_type(decl.kind)), |around| Some(around.decl));
+            for owner in of.into_iter().flat_map(owners) {
                 if let Some(owner) = Declared::of_symbol(self.generation, owner) {
-                    self.push(Declared { file: self.file, decl: id }, owner, EdgeLabel::MemberOf, None);
+                    self.push(from, owner, EdgeLabel::MemberOf, None);
                 }
             }
             if let Some(around) = around {
-                self.push(Declared { file: self.file, decl: id }, around, EdgeLabel::MemberOf, None);
+                self.push(from, around, EdgeLabel::MemberOf, None);
             }
         }
     }

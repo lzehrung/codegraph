@@ -1,0 +1,1 @@
+Rust resolves listed Python namespace package directories as internal graph targets.

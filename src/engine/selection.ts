@@ -6,7 +6,7 @@ import { engineChoice, type EngineChoice } from "./choice.js";
 import type { EngineBinding } from "./contracts.js";
 
 /** The version of the column layouts that `modules.ts`, `graph.ts` and `navigation.ts` read. */
-const ENGINE_LAYOUT = 19;
+const ENGINE_LAYOUT = 20;
 
 /** The Rust engine with the files of one project that it indexes. */
 export type EngineSelection = {

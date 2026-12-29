@@ -36,7 +36,7 @@ use super::facts::{
 };
 use super::name::{hash_of, HashedMap, Name};
 use super::rules::{At, Memory, Reach, Relation, Rules, Sharing};
-use super::tables::{FileId, Found, KeyHash, Passes, Reader, Reads, Symbol, ThingKey, UnitId, Written};
+use super::tables::{FileId, Found, KeyHash, Passes, PathKey, Reader, Reads, Symbol, ThingKey, UnitId, Written};
 use super::work::{count, Work};
 #[cfg(test)]
 pub(crate) use calls::fit;
@@ -117,6 +117,7 @@ pub(crate) enum Reason {
 pub(crate) enum ImportTarget {
     /// For a Go package, its first file in path order.
     File(FileId),
+    Directory(PathKey),
     Outside,
     Missing,
 }
@@ -600,6 +601,7 @@ impl<'g> Resolver<'g> {
                 let lead = (self.rules.import_target)(self, import, self.facts.text(each.name));
                 self.each_build(lead.each().map(|target| match target {
                     ImportTarget::File(file) => Resolution::Module(Module::File(file)),
+                    ImportTarget::Directory(path) => Resolution::Module(Module::Directory(path)),
                     ImportTarget::Outside => Resolution::External,
                     ImportTarget::Missing => Resolution::Unresolved(Reason::MissingModule),
                 }))

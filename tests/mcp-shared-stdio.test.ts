@@ -592,7 +592,7 @@ describe("shared stdio project ownership", () => {
   }, 60_000);
 
   it.each(["legacy", "auto", "workspace"] as const)(
-    "rejects a different MCP server reusing the captured endpoint without replay (%s)",
+    "never calls a different MCP server that reuses the captured endpoint (%s)",
     async (mode) => {
       const root = await mkTmpDir("cg-shared-stdio-bound-endpoint-");
       const otherRoot = await mkTmpDir("cg-shared-stdio-replacement-");
@@ -673,24 +673,14 @@ describe("shared stdio project ownership", () => {
           if (request.url?.split("?", 1)[0] === "/mcp") replacementMcpRequests.push(request.method ?? "");
         });
 
-        if (mode === "workspace") {
-          const rejected = await names(client);
-          expect(rejected).toContain("captured shared Codegraph owner");
-          expect(rejected).not.toContain("sharedTargetReplacement");
-        } else if (hasConnector) {
-          const recovered = await names(client);
-          expect(recovered).toContain("sharedTargetOriginal");
-          expect(recovered).not.toContain("sharedTargetReplacement");
-        } else {
-          await expect(names(client)).rejects.toThrow("captured shared Codegraph owner");
-        }
-        expect(replacementMcpRequests).toEqual([]);
-        await replacement.close();
-        replacement = undefined;
-        // Recovery belongs to the next explicit call, never a replay of the rejected request.
+        // The old process is gone, so the call starts a new owner. It never reaches the server at the old address.
         const recovered = await names(client);
         expect(recovered).toContain("sharedTargetOriginal");
         expect(recovered).not.toContain("sharedTargetReplacement");
+        expect(replacementMcpRequests).toEqual([]);
+        await replacement.close();
+        replacement = undefined;
+        expect(await names(client)).toBe(recovered);
       } finally {
         await Promise.allSettled([client.close(), direct.close()]);
         await replacement?.close();
@@ -936,7 +926,7 @@ describe.each(bridges)("built stdio conversation (%s)", (bridge) => {
       expect(await file(15)).toMatchObject(successful);
       expect(reads).toEqual(["/read"]);
       await killOwner();
-      if (bridge === "node") expect(await file(16)).toHaveProperty("error");
+      expect(await file(16)).toMatchObject(successful);
       expect(await file(17)).toMatchObject(successful);
       expect(logs).toEqual([]);
     } finally {

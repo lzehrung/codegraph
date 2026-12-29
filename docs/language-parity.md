@@ -59,6 +59,8 @@ Two engines read source code. The Rust engine in the native addon reads Go, Pyth
 
 [`codegraph doctor`](./cli.md#doctor) names the engine of each language family in your project. A limit that starts with "TypeScript engine:" holds only where that engine reads the file.
 
+- Rust engine, Python: identifier lookup uses Unicode-normalized names; `goToDefinition`, symbol listings, and graph IDs may print the normalized spelling instead of the spelling in source.
+
 ### Parsing and formats
 
 - The native addon is required ([Installation](./installation.md#requirements)).

@@ -3,7 +3,6 @@ import path from "node:path";
 import { collectGraph, buildProjectIndex, goToDefinition, findReferences } from "../src/index.js";
 import fsp from "node:fs/promises";
 import { fileIdentityKey } from "../src/util/paths.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 async function ensureFixture(root: string) {
   const utilDir = path.join(root, "pkg_ns", "submod");
@@ -52,7 +51,6 @@ describe("Python namespace packages (PEP 420)", () => {
   });
 
   it("stores slash-normalized namespace import targets for Python package imports", async () => {
-    useTypeScriptEngine("the name of a Python module");
     await ensureFixture(root);
     const index = await buildProjectIndex(root);
     const appMain = path.join(root, "app", "main.py").replace(/\\/g, "/");
