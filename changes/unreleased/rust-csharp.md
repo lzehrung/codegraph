@@ -2,4 +2,4 @@
 section: Changed
 ---
 
-Codegraph now follows C# definitions and references across files, including `using` aliases, partial classes, and overloads. For example, if `Order` is split across two files, go-to-definition on `order.Total()` opens the parameterless method, and find-references leaves out calls to `Total(currency)`. Rename previews also account for interfaces and overrides and warn when a use cannot be verified.
+C# answers are more accurate. The code that finds C# definitions, references and callers, and checks whether a rename is safe, is now written in Rust, as it is for Go, JavaScript, TypeScript and Python. For example, if the class `Order` is split over two files, go-to-definition on `order.Total()` opens the method without parameters, and the list of references leaves out calls of `Total(currency)`. If an answer looks wrong, set the environment variable `CODEGRAPH_ENGINE=typescript` to use the older code.
