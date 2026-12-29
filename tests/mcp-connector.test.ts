@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
+import { getServerProcessState } from "../src/cli/server-registry.js";
 import { currentNativeTargetSuffix } from "../src/native/binding-loader.js";
 import { resolveQueryIndexPaths } from "../src/agent/query-index/paths.js";
 import { cacheRoot } from "../src/indexer/build-cache/location.js";
@@ -293,6 +294,17 @@ describe.each(bridges)("connector boundary (%s)", (bridge) => {
     } finally {
       await fs.writeFile(release, "");
     }
+  }, 30_000);
+
+  it("answers the first call after its server was killed", async () => {
+    const a = start();
+    await a.initialize();
+    expect(await a.ask(1, "tools/call", read)).toMatchObject(success);
+    const { pid } = await owner();
+    process.kill(pid, "SIGKILL");
+    await expect.poll(() => getServerProcessState(pid), { timeout: 8000 }).toBe("missing");
+    expect(await a.ask(2, "tools/call", read)).toMatchObject(success);
+    expect((await owner()).pid).not.toBe(pid);
   }, 30_000);
 
   it.runIf(bridge === "node")(
