@@ -118,7 +118,7 @@ node scripts/accuracy/combos/combos.mjs dist <report.json>
 
 It runs Go and C# in sealed containers and Python with `python3` on this machine. `--engine`, `--language` and `--every <n>` select less. A new form is one entry in the language's table under `scripts/accuracy/combos`, and meets the other forms.
 
-`tests/accuracy/combos.test.ts` keeps about 110 of the programs without a container or Python. It fails when the engine offers a rename in a Go or Python program that nobody has proven: `--sample` runs those programs and stores the proof.
+`tests/accuracy/combos.test.ts` keeps about 130 of the programs without a container or Python. It fails when the engine offers a rename in a Go or Python program that nobody has proven: `--sample` runs those programs and stores the proof.
 
 ## Local checks and CI
 

@@ -254,7 +254,7 @@ pub(crate) fn path_of(container: TypePath, name: Name) -> TypePath {
 }
 
 /// The identity of the `nth` declaration with one path, counted from 1.
-fn numbered_path(path: TypePath, nth: u32) -> u64 {
+pub(crate) fn numbered_path(path: TypePath, nth: u32) -> u64 {
     crate::engine::name::hash_of((path, nth))
 }
 
@@ -812,6 +812,13 @@ pub(crate) struct Signature {
     pub min_args: u16,
     /// Nothing for a variadic function.
     pub max_args: Option<u16>,
+}
+
+impl Signature {
+    /// Whether a call can pass this many arguments.
+    pub(crate) fn takes(&self, count: u16) -> bool {
+        self.min_args <= count && self.max_args.is_none_or(|most| count <= most)
+    }
 }
 
 /// A single constraint may be written for several consecutive type parameters.

@@ -34,8 +34,12 @@ impl<'g> Resolver<'g> {
             Term::This { class, instance } => self.this(at, class, instance),
             Term::Call { callee, args } => self.call(at, callee, args),
             Term::Cast(ty) => part(ty),
+            // With type arguments, `new List<Box>(boxes)` is exactly what is written.
+            Term::Construct(of, _) if self.rules.applies_types => self.constructed(part(of)),
             Term::Construct(of, args) => match self.constructed(part(of)) {
-                outside @ Ty::Outside(Origin::Open) => self.called(at, of, args, outside),
+                // What a class from outside makes can have what it is given: `new Vue({ methods })`.
+                Ty::Outside(_) | Ty::Applied(..) if self.is_given(at, args) => Ty::Unknown,
+                Ty::Outside(Origin::Handed) => Ty::Outside(Origin::Unread),
                 ty => ty,
             },
             Term::Element { of, part: which } => match self.rules.element {
@@ -102,7 +106,11 @@ impl<'g> Resolver<'g> {
         let is_told = |ty: &Ty| matches!(ty, Ty::Outside(Origin::Named(_)));
         if let Some(outside @ Ty::Outside(_)) = receiver.clone().filter(|ty| !is_told(ty) && !is_added()) {
             let is_given = self.facts.is_untyped && self.reader.is_given(name.name);
-            return if is_given { Ty::Unknown } else { outside };
+            return match outside {
+                _ if is_given => Ty::Unknown,
+                Ty::Outside(Origin::Unread) => (self.rules.outside)(self, at, id, Some(&outside), &[]),
+                outside => outside,
+            };
         }
         if let (Bound::Parameter(index), false) = (name.bound, at.is_own()) {
             let symbol = Symbol { file: at.file(), stable: index as u64 };
@@ -410,17 +418,16 @@ impl<'g> Resolver<'g> {
                 let each = types.iter().map(|ty| self.called(at, callee, args, self.structure(ty.clone())));
                 self.per_build(each.collect())
             }
-            Ty::Outside(Origin::Closed) => Ty::Outside(Origin::Closed),
-            Ty::Outside(Origin::Open) => {
-                let given = at.list(args).any(|argument| self.eval_value(argument).touches_project());
-                if given {
-                    Ty::Unknown
-                } else {
-                    Ty::Outside(Origin::Open)
-                }
-            }
+            Ty::Outside(Origin::Open) if self.is_given(at, args) => Ty::Unknown,
+            outside @ Ty::Outside(Origin::Closed | Origin::Open) => outside,
+            Ty::Outside(Origin::Unread | Origin::Handed) => Ty::Outside(Origin::Handed),
             _ => Ty::Unknown,
         }
+    }
+
+    /// Whether something in a list of arguments is of the project, or may be.
+    fn is_given(&self, at: Written<'g>, args: List) -> bool {
+        at.list(args).any(|argument| self.eval_value(argument).touches_project())
     }
 
     /// What `new` gives for a class, or for something with this type.
@@ -512,6 +519,8 @@ impl<'g> Resolver<'g> {
         let ty = self.eval(at.at(base));
         let outside =
             matches!(&ty, Ty::Outside(_)) || matches!(&ty, Ty::TypeName(ty) if matches!(ty.as_ref(), Ty::Outside(_)));
+        // `new Set<Row>()`: the class alone says that it holds something, and the types say what.
+        let is_made = !self.rules.applies_types && matches!(ty, Ty::Sequence(_) | Ty::Promised(_));
         let args: Vec<_> = at.list(args).map(|argument| self.eval_value(argument)).collect();
         if !outside && self.rules.applies_types {
             let args = args.into();
@@ -521,7 +530,7 @@ impl<'g> Resolver<'g> {
             };
         }
         let is_told = matches!(ty.clone().value(), Ty::Outside(Origin::Named(_)));
-        if !outside || !is_told && !args.iter().any(Ty::touches_project) {
+        if !is_made && (!outside || !is_told && !args.iter().any(Ty::touches_project)) {
             return ty;
         }
         let at = at.at(base);
@@ -545,6 +554,7 @@ impl<'g> Resolver<'g> {
             _ if self.is_same(&all, &next) => Some(all),
             // `first ?? second`
             (Ty::Pointer(of), other) | (other, Ty::Pointer(of)) if self.is_same(of, other) => Some(next.dereferenced()),
+            _ if [&all, &next].iter().any(|ty| matches!(ty, Ty::Outside(Origin::Unread) | Ty::Applied(..))) => None,
             _ if all.is_of_platform() && next.is_of_platform() => Some(Ty::Outside(Origin::Carrier)),
             _ => None,
         });

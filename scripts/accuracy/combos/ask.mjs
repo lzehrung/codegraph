@@ -29,8 +29,9 @@ function edited(files, table, edits) {
  */
 export function safeRenames(engine, { files, names, runner }) {
   const table = Object.keys(files);
-  const support = table.filter((file) => file === "go.mod");
-  const sources = table.filter((file) => file !== "go.mod");
+  const isSupport = (file) => file === "go.mod" || file.startsWith("node_modules/");
+  const support = table.filter(isSupport);
+  const sources = table.filter((file) => !isSupport(file));
   return withTempTree(async (root) => {
     for (const [file, content] of Object.entries(files)) {
       fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });

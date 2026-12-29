@@ -737,6 +737,33 @@ describe("a component's markup", () => {
   });
 });
 
+describe("a value that a package gives back", () => {
+  const app = "export class App {\n  start() { return 1; }\n}\n";
+
+  it.each([
+    ["a property of it", 'import { ctx } from "outside";\nctx.app.start();\n'],
+    ["a name of it", 'import { current } from "outside";\ncurrent.start();\n'],
+    ["a property taken apart", 'const { ctx: { app } } = require("outside");\napp.start();\n'],
+    ["an instance", 'import { Box } from "outside";\nnew Box().app.start();\n'],
+    [
+      "a subclass",
+      'import { Page } from "outside";\nexport class Home extends Page {\n  run() { return this.app.start(); }\n}\n',
+    ],
+  ])("can be one of the project, through %s", async (_way, use) => {
+    const files = { "app.js": app, "use.js": use };
+    const site = { file: "app.js", line: 2, token: "start" };
+    expect(await coverageOf(files, site)).toBe("partial");
+    expect(await renaming(files, site, ["launch"])).not.toEqual({ launch: "safe" });
+  });
+
+  it("can be one of the project behind a type of the package", async () => {
+    const use = 'import type { Ctx } from "outside";\nexport const run = (ctx: Ctx) => ctx.app.start();\n';
+    const files = { "app.ts": app, "use.ts": use };
+    const answer = await renaming(files, { file: "app.ts", line: 2, token: "start" }, ["launch"]);
+    expect(answer).not.toEqual({ launch: "safe" });
+  });
+});
+
 describe("a page that takes a name from a module on the way", () => {
   const data = "export const name = 1;\nexport const other = 2;\n";
   const site = { file: "data.ts", line: 1, token: "name" };
@@ -921,6 +948,21 @@ describe("a new name that a star export already gives to someone else", () => {
         expect(await answer(await warm.build(root, { timings: {} }))).toEqual(expected);
         expect(await answer(await warm.build(root, { timings: {} }))).toEqual(expected);
       }
+    },
+  );
+});
+
+describe("a type from outside beside one of the project", () => {
+  it.each(['Omit<Own, "x"> & Far', 'Far & Omit<Own, "x">', 'Omit<Own, "x"> & HTMLElement'])(
+    "does not hide its members in %s",
+    async (type) => {
+      const files = {
+        "own.ts": "export interface Own {\n  save(): void;\n  x: string;\n}\n",
+        "use.ts": `import type { Far } from "far";\nimport type { Own } from "./own";\ntype Props = ${type};\nexport const run = (props: Props) => props.save();\n`,
+      };
+      const site = { file: "own.ts", line: 2, token: "save" };
+      expect(await coverageOf(files, site)).toBe("partial");
+      expect(await renaming(files, site, ["store"])).not.toEqual({ store: "safe" });
     },
   );
 });

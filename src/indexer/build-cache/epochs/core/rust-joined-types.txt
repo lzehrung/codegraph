@@ -1,0 +1,1 @@
+Keep the unknown parts of a joined type open beside parts from outside, and find members beside them.

@@ -29,6 +29,10 @@ pub(crate) enum Origin {
     Carrier,
     /// The type that code writes by this name. What it was given stands beside it ([`Ty::Applied`]).
     Named(Name),
+    /// Something of a package that nobody here has read. It is not the project's, but what it has or gives can be.
+    Unread,
+    /// What such a package has or gives, or a type made of its types. It can be the project's.
+    Handed,
 }
 
 #[derive(Clone)]
@@ -190,13 +194,15 @@ impl<'g> Ty<'g> {
 
     /// Whether an ECMAScript type has only members that nothing in the project declares.
     pub(super) fn is_of_platform(&self) -> bool {
-        matches!(self, Self::Outside(_) | Self::Plain | Self::Sequence(_) | Self::Map(..) | Self::Promised(_))
+        let of = if let Self::Applied(of, _) = self { of } else { self };
+        !matches!(of, Self::Outside(Origin::Handed))
+            && matches!(of, Self::Outside(_) | Self::Plain | Self::Sequence(_) | Self::Map(..) | Self::Promised(_))
     }
 
     /// Whether the type mentions, or may mention, a declaration of the project.
     pub(crate) fn touches_project(&self) -> bool {
         match self {
-            Self::Outside(origin) => *origin == Origin::Carrier,
+            Self::Outside(origin) => !matches!(origin, Origin::Closed | Origin::Open | Origin::Named(_)),
             Self::Plain => false,
             Self::TypeName(ty) | Self::Pointer(ty) | Self::Sequence(ty) | Self::Channel(ty) | Self::Promised(ty) => {
                 ty.touches_project()
