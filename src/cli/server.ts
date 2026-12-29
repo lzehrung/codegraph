@@ -1072,7 +1072,9 @@ export async function ownerStillRegistered(owner: SharedOwnerConnection): Promis
     return true;
   } catch (error) {
     return withServerLifecycleLock(owner.root, async () => {
-      if (await readServerLifecycleCredential(owner.root, owner.credentialId)) throw error;
+      // An owner that ended by itself, or during its retirement, leaves its credential behind.
+      const hasEnded = getServerProcessState(owner.pid) === "missing";
+      if (!hasEnded && (await readServerLifecycleCredential(owner.root, owner.credentialId))) throw error;
       return false;
     });
   }
