@@ -84,7 +84,9 @@ fn role_at(facts: &FileFacts, results: &FileResults, line: u32, column: u32) -> 
 pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, column: u32) -> Answer<'_> {
     let outcome = generation.file(file).outcome;
     let (Outcome::Read, Some((facts, results))) = (outcome, generation.facts(file).zip(generation.results(file)))
-    else { return Answer::Unavailable(outcome) };
+    else {
+        return Answer::Unavailable(outcome);
+    };
     let Some(id) = role_at(facts, results, line, column) else { return Answer::Nothing };
     let shown = results.set(id).and_then(|set| set.targets.first());
     let module = ModuleName::all(file, facts, results, id).first().copied();

@@ -332,7 +332,7 @@ impl<'g> Resolver<'g> {
     fn can_be_extended(&self, id: UseId) -> bool {
         let spaces = self.csharp_blocks(id).into_iter().filter(|(_, is_type)| !is_type);
         let mut sources = spaces.map(|(key, _)| self.sources(key));
-        sources.any(|sources| sources.is_open || sources.is_lost || sources.perhaps.is_some())
+        sources.any(|sources| sources.is_open || sources.is_lost)
     }
 
     /// What stands before the dot of a name, as the code around it sees it, and the type that says what members it has.
@@ -382,7 +382,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// The functions of the project that can take the value before the dot as their first argument, in groups of which the
-    /// nearest counts: those of the namespace itself, then what a `using` in it brings, then what perhaps comes with it.
+    /// nearest counts: those of the namespace itself, then what a `using` in it brings, then any if nobody knows what one brings.
     fn csharp_extensions(&self, id: UseId, name: Name, call: &Call<'g>, value: &Ty<'g>) -> Vec<Vec<Choice<'g>>> {
         let known = self.reader.extensions(self.unit, name).found;
         let mut groups = Vec::new();
@@ -402,9 +402,6 @@ impl<'g> Resolver<'g> {
             let own = sources.own.unwrap_or(block);
             add(true, &|holder| holder == own);
             add(true, &|holder| sources.imports_extension(holder));
-            if let Some(perhaps) = &sources.perhaps {
-                add(false, &|holder| perhaps.imports_extension(holder));
-            }
             if sources.is_lost {
                 add(false, &|_| true);
             }

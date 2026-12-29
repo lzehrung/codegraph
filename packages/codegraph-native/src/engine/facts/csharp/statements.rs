@@ -132,15 +132,11 @@ impl CSharp<'_, '_> {
         let mut found = Vec::new();
         for part in parts(node) {
             found.push(match part.kind() {
-                "identifier" if self.b.text(part) != "_" => {
+                "identifier" => {
                     let container = self.b.container();
                     Some(self.b.declare_in(part, DeclKind::Variable, Flags::default(), declared_in, container))
                 }
                 "discard" => None,
-                "identifier" => {
-                    self.describe(part);
-                    None
-                }
                 _ => {
                     self.designation(part, declared_in);
                     None
@@ -181,7 +177,6 @@ impl CSharp<'_, '_> {
                 (_, "tuple_pattern" | "parenthesized_variable_designation") => {
                     names = self.designation(part, declared_in)
                 }
-                (_, "bracketed_argument_list") => self.children(part),
                 _ => {
                     // `var (size, name) = (1, "")` gives the parts no other name.
                     let ty = if names.len() > 1 { self.value_of("object") } else { ty };

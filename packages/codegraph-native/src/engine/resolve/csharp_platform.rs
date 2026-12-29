@@ -484,16 +484,11 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// The constructor that runs for a type if only one can, or the type itself where its head says what it takes.
-    pub(super) fn csharp_constructor(&self, ty: &Ty<'g>, usage: Usage) -> Option<Item<'g>> {
-        let of = ty.clone().unapplied();
-        let (_, symbol) = of.thing()?;
-        let item = self.item_of(symbol?)?;
-        match self.csharp_member(&of.type_name(), Name::new(CONSTRUCTOR), usage, self.file) {
-            Resolution::Target(symbol) if item.signature.is_none() => self.item_of(symbol),
-            found if found.is_missing() || found == Resolution::External => {
-                Some(item).filter(|item| item.signature.is_some())
-            }
+    /// The constructor that runs for a type if only one can.
+    fn csharp_constructor(&self, ty: &Ty<'g>, usage: Usage) -> Option<Item<'g>> {
+        let of = ty.clone().unapplied().type_name();
+        match self.csharp_member(&of, Name::new(CONSTRUCTOR), usage, self.file) {
+            Resolution::Target(symbol) => self.item_of(symbol),
             _ => None,
         }
     }

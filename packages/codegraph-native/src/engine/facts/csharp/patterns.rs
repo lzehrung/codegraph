@@ -16,9 +16,6 @@ impl CSharp<'_, '_> {
                 }
             }
             "declaration_pattern" | "recursive_pattern" | "var_pattern" | "list_pattern" => self.shape(node),
-            "subpattern" => {
-                self.with_input(Builder::unknown(), |csharp| csharp.children(node));
-            }
             _ => return false,
         }
         true
@@ -95,9 +92,6 @@ impl CSharp<'_, '_> {
                     }
                 }
                 (_, "positional_pattern_clause") => self.positions(part, of),
-                (_, "parenthesized_variable_designation") => {
-                    self.designation(part, self.b.scope());
-                }
                 (_, "discard") => {}
                 _ => {
                     let is_list = node.kind() == "list_pattern";
@@ -138,9 +132,6 @@ impl CSharp<'_, '_> {
 
     /// Reads a value in a clause.
     fn clause(&mut self, node: Node) -> TermId {
-        if first_part(node).is_none() {
-            return self.node(node);
-        }
         let scope = self.b.open(ScopeKind::Block, self.b.span(node));
         self.within(scope, |csharp| csharp.node(node))
     }

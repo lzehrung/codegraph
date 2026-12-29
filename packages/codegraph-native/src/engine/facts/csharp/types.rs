@@ -28,18 +28,6 @@ impl CSharp<'_, '_> {
                 self.b.term(Term::Pointer(of))
             }
             "ref_type" | "scoped_type" => first_part(node).map_or(Builder::unknown(), |of| self.ty(of)),
-            "function_pointer_type" => {
-                for part in parts(node).flat_map(|part| {
-                    if part.kind() == "function_pointer_parameter" {
-                        parts(part).collect()
-                    } else {
-                        vec![part]
-                    }
-                }) {
-                    self.ty(part);
-                }
-                Builder::unknown()
-            }
             "tuple_type" => {
                 let inside = self.b.unnamed_path();
                 let (mut each, mut has_names) = (Vec::new(), false);
@@ -151,10 +139,6 @@ impl CSharp<'_, '_> {
         let known = self.known_as(name, commas.count() + 1);
         let id = self.b.add_use_as(name, known, place, usage);
         let base = self.b.term(Term::Name(id));
-        if first_part(list).is_none() {
-            // `typeof(Box<>)`
-            return base;
-        }
         self.applied(Some(list), base)
     }
 

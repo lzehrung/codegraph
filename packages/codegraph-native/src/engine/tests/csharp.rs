@@ -437,14 +437,13 @@ fn a_project_file_brings_names() {
         ["|Tool tool", "|Saw saw", "|Lid lid", "|Box box", "|Gone", "|Short"]
             .map(|quote| ask(&now, "a.cs", text, quote).join(" "))
     };
-    let (tool, saw, lid) = ("kit.cs:1:23 Tool", "kit.cs:1:92 Saw", "kit.cs:1:57 Lid");
+    let (tool, lid) = ("kit.cs:1:23 Tool", "kit.cs:1:57 Lid");
     let (first, second) = ("kit.cs:1:38 Box", "kit.cs:1:106 Box");
     assert_eq!(found(""), ["External"; 6]);
     assert_eq!(found("Kit\nstatic Kit.Box"), [tool, "External", lid, first, "External", "External"]);
-    // Another build can have a `using` more, which only counts for what nothing else brings.
-    let perhaps = |at: &str| format!("one of {at}");
-    let more = [tool.to_string(), perhaps(saw), perhaps(lid), first.into(), "External".into(), "External".into()];
-    assert_eq!(found("Kit\n?More\n?static Kit.Box"), more);
+    // Another build can have a `using` more, so whatever nothing else brings stays open.
+    let open = "Unresolved(Unsupported)";
+    assert_eq!(found("Kit\n?More\n?static Kit.Box"), [tool, open, open, first, open, open]);
     assert_eq!(found("More\nShort=Kit.Tool")[3..], [second, "External", "Unresolved(Unsupported)"]);
     assert_eq!(
         found("Kit\n?"),

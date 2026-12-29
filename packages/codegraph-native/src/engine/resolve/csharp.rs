@@ -62,8 +62,6 @@ pub(super) struct Sources {
     pub is_lost: bool,
     /// The names that the project file gives to types. No code of the project declares them.
     aliases: Vec<Name>,
-    /// The same for what the project file brings in some builds only.
-    pub perhaps: Option<Box<Sources>>,
 }
 
 impl Sources {
@@ -286,19 +284,18 @@ impl<'g> Resolver<'g> {
             }
         }
         for using in project(&self.reader, self.file).into_iter().filter(|_| is_top).flat_map(|(_, usings)| usings) {
-            let (using, found) = match using.strip_prefix('?') {
-                Some(using) => (using, &mut **found.perhaps.get_or_insert_default()),
-                None => (&**using, &mut found),
-            };
+            // Only some builds have it, or nobody can tell what it brings.
+            if using.starts_with('?') {
+                found.is_lost = true;
+                continue;
+            }
             if let Some((alias, _)) = using.split_once('=') {
                 found.aliases.push(Name::new(alias));
                 continue;
             }
-            // Nobody can tell what it brings.
-            found.is_lost |= using.is_empty();
             let (kind, path) = match using.strip_prefix("static ") {
                 Some(path) => (BaseKind::Extends, path),
-                None => (BaseKind::Embeds, using),
+                None => (BaseKind::Embeds, &**using),
             };
             let top = Ty::Inline(self.csharp_top(), None).type_name();
             let behind = |of: Ty<'g>, part| {
@@ -309,12 +306,9 @@ impl<'g> Resolver<'g> {
                     self.type_of(found)
                 }
             };
-            self.add_source(found, kind, path.split('.').fold(top, behind).value());
+            self.add_source(&mut found, kind, path.split('.').fold(top, behind).value());
         }
         dedup_types(&mut found.types);
-        if let Some(perhaps) = &mut found.perhaps {
-            dedup_types(&mut perhaps.types);
-        }
         let found = Rc::new(found);
         self.memory.csharp.sources.borrow_mut().insert(key, found.clone());
         found
@@ -377,9 +371,6 @@ impl<'g> Resolver<'g> {
         let mut found = self.csharp_held(sources.own.unwrap_or(block), name, meaning);
         if found == MISSING {
             found = self.csharp_from_sources(&sources, name, meaning);
-            let perhaps = sources.perhaps.as_ref().filter(|_| [MISSING, HIDDEN].contains(&found));
-            let other = perhaps.map(|perhaps| self.csharp_from_sources(perhaps, name, meaning));
-            found = other.filter(|other| *other != MISSING).map_or(found, |other| self.unless_hidden(other));
         }
         self.memory.csharp.names.borrow_mut().insert(asked, found);
         found

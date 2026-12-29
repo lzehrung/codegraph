@@ -93,10 +93,10 @@ fn directive(line: &str) -> Option<&str> {
     line.trim_start_matches(is_blank).strip_prefix('#').map(str::trim)
 }
 
-/// Whether a condition holds: `A && (!B || C == true)`. Nothing if nobody can tell.
+/// Whether a condition holds: `A && (!B || C)`. Nothing if nobody can tell, as with `A == B`, which nobody writes.
 fn holds(condition: &str, has: &dyn Fn(&str) -> bool) -> Option<bool> {
     let mut rest = condition.split("//").next().unwrap_or_default();
-    either(&mut rest, has, MAX_DEPTH)
+    either(&mut rest, has, MAX_DEPTH).filter(|_| rest.trim().is_empty())
 }
 
 fn take(rest: &mut &str, sign: &str) -> bool {
@@ -113,27 +113,16 @@ fn either(rest: &mut &str, has: &dyn Fn(&str) -> bool, room: u32) -> Option<bool
 }
 
 fn both(rest: &mut &str, has: &dyn Fn(&str) -> bool, room: u32) -> Option<bool> {
-    let mut found = equal(rest, has, room)?;
+    let mut found = single(rest, has, room)?;
     while take(rest, "&&") {
-        found &= equal(rest, has, room)?;
+        found &= single(rest, has, room)?;
     }
     Some(found)
 }
 
-fn equal(rest: &mut &str, has: &dyn Fn(&str) -> bool, room: u32) -> Option<bool> {
-    let left = single(rest, has, room)?;
-    if take(rest, "==") {
-        Some(left == single(rest, has, room)?)
-    } else if take(rest, "!=") {
-        Some(left != single(rest, has, room)?)
-    } else {
-        Some(left)
-    }
-}
-
 fn single(rest: &mut &str, has: &dyn Fn(&str) -> bool, room: u32) -> Option<bool> {
     let room = room.checked_sub(1)?;
-    if !rest.trim_start().starts_with("!=") && take(rest, "!") {
+    if take(rest, "!") {
         return single(rest, has, room).map(|found| !found);
     }
     if take(rest, "(") {
@@ -156,12 +145,13 @@ mod tests {
     fn a_condition_is_read_like_an_expression() {
         let has = |symbol: &str| matches!(symbol, "NET" | "NET8_0");
         let holds = |condition: &str| holds(condition, &has);
-        for condition in ["NET", " NET && NET8_0 // both", "!DEBUG", "(DEBUG || NET) && !DEBUG", "DEBUG == false"] {
+        for condition in ["NET", " NET && NET8_0 // both", "!DEBUG", "(DEBUG || NET) && !DEBUG"] {
             assert_eq!(holds(condition), Some(true), "{condition}");
         }
-        for condition in ["DEBUG", "!NET", "NET && DEBUG", "!(DEBUG || NET)", "NET != true", "false", ""] {
+        for condition in ["DEBUG", "!NET", "NET && DEBUG", "!(DEBUG || NET)", "false", ""] {
             assert_eq!(holds(condition), Some(false), "{condition}");
         }
+        assert_eq!(holds("NET != true"), None);
         // One that nobody would write must not end the process.
         for sign in ["(", "!", "!("] {
             assert_eq!(holds(&format!("{}NET", sign.repeat(100_000))), None, "{sign}");
