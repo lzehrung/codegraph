@@ -26,9 +26,7 @@
     "parts": ["names that are not plain identifiers > keeps a 'Rust raw' name safe"]
   },
   "rust-cargo-and-impl-navigation.test.ts": {
-    "answers": [
-      "Rust written receiver review cases > does not select a method from an impl inside a function body"
-    ],
+    "answers": ["Rust written receiver review cases > does not select a method from an impl inside a function body"],
     "parts": []
   }
 }
