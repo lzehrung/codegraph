@@ -36,7 +36,9 @@ impl<'g> Resolver<'g> {
             Term::Cast(ty) => part(ty),
             Term::Construct(of, _) | Term::InstanceSuper(of) => match self.constructed(part(of)) {
                 // What a class from outside makes can have what it is given: `new Vue({ methods })`.
-                Ty::Outside(_) | Ty::Applied(..) if matches!(at.term(), Term::Construct(_, args) if self.is_given(at, args)) => Ty::Unknown,
+                Ty::Outside(_) | Ty::Applied(..) if matches!(at.term(), Term::Construct(_, args) if self.is_given(at, args)) => {
+                    Ty::Unknown
+                }
                 Ty::Outside(Origin::Handed) => Ty::Outside(Origin::Unread),
                 ty => ty,
             },
