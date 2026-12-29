@@ -23,7 +23,6 @@ impl Python<'_, '_> {
             };
             self.b.add_use(*word, Place::Address(Some(id)), Usage::Read);
             if let Some(alias) = alias.filter(|_| at == last) {
-                self.b.facts.imports[id].is_public = last == 0 && self.name_at(alias) == self.name_at(*word);
                 self.b.add_use(alias, Place::ImportAlias(id), Usage::Either);
                 self.beside_child(alias);
             }
@@ -57,7 +56,6 @@ impl Python<'_, '_> {
             // `name as name` says that others may take it from here. That is no other name, so the two change together.
             let is_same = alias.is_some_and(|alias| self.b.text(alias) == self.b.text(name));
             let id = self.bind_import(&from, kind, alias.unwrap_or(name), if is_same { alias } else { Some(name) });
-            self.b.facts.imports[id].is_public = is_same;
             self.b.add_use(name, Place::Import(id), Usage::Either);
             self.b.add_name(alias, if is_same { Place::Import(id) } else { Place::ImportAlias(id) }, Usage::Either);
             self.beside_child(alias.unwrap_or(name));

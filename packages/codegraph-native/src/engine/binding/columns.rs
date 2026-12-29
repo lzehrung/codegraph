@@ -410,7 +410,14 @@ fn given_away<'g>(
         if let Some(local) = import.local {
             let name = facts.name(local);
             if package.is_some() { bound.insert(name); }
-            if !public(name) || !explicit && !import.is_public && !package_binding {
+            // A redundant alias has a source token just before the binding token, both belonging to this import.
+            let reexport = || {
+                let at = import.local_span.and_then(|span| facts.uses_at(span.start).next());
+                let prior = at.and_then(|at| at.index().checked_sub(1)).map(|at| facts.uses[UseId::new(at)].place);
+                prior == Some(Place::Import(id)) && import.local_span == import.imported_span
+                    || prior == Some(Place::Address(Some(id))) && facts.text(local) == &*import.from
+            };
+            if !public(name) || !explicit && !package_binding && !reexport() {
                 continue;
             }
         } else if explicit || !package_binding || import.kind != ImportKind::Star {

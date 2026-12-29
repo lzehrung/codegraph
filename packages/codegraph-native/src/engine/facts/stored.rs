@@ -450,7 +450,7 @@ stored_fields! {
     Base { of, kind, term, at, scope, place }
     Constraint { decl, first, end, term }
     Import {
-        from, kind, local, local_span, imported_span, type_only, is_public, by_require, scope, is_rebound, standing, place
+        from, kind, local, local_span, imported_span, type_only, by_require, scope, is_rebound, standing, place
     }
     Among { each, is_open }
     Tag { label, parameter, marks }
