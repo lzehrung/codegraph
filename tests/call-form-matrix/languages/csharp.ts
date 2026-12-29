@@ -967,6 +967,21 @@ export const csharpCells: MatrixCell[] = [
     edge: { label: "calls", fromFile: "Use.cs", fromName: "Call" },
   },
   {
+    id: "csharp/bare-static-import-skips-extension",
+    language: "csharp",
+    callForm: "bare-call",
+    files: {
+      "Ops.cs": "public static class Ops { public static int Twice(this int n) => n * 2; }\n",
+      "Other.cs": "public static class Other { public static int Twice(long n) => 3; }\n",
+      "Use.cs": "using static Ops;\nusing static Other;\nclass Use { int Call() => Twice(2); }\n",
+    },
+    use: { file: "Use.cs", line: 3, token: "Twice" },
+    expected: { file: "Other.cs", line: 1, token: "Twice" },
+    decoy: { file: "Ops.cs", line: 1, token: "Twice" },
+    decoyKind: "callable",
+    edge: { label: "calls", fromFile: "Use.cs", fromName: "Call" },
+  },
+  {
     id: "csharp/written-receiver-extension",
     language: "csharp",
     callForm: "typed-local-receiver",

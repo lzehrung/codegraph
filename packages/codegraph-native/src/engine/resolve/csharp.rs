@@ -36,6 +36,7 @@ pub(super) struct Brought {
     /// The types that a type extends, or whose inner types and static members a `using` brings.
     pub types: Vec<ThingKey>,
     statics: OnceCell<HashedMap<(Meaning, Name), Vec<ThingKey>>>,
+    extensions: OnceCell<HashedSet<ThingKey>>,
     /// The types of the namespaces of the platform that a `using` brings.
     known: Vec<&'static HashedSet<Name>>,
     /// Whether something from a package is among them.
@@ -48,6 +49,18 @@ pub(super) struct Brought {
     aliases: Vec<Name>,
     /// The same for what the project file brings in some builds only.
     pub perhaps: Option<Box<Brought>>,
+}
+
+impl Brought {
+    pub(super) fn imports_extension(&self, owner: ThingKey) -> bool {
+        count(Work::PartsCompared, 1);
+        self.extensions
+            .get_or_init(|| {
+                count(Work::PartsCompared, self.spaces.len() + self.types.len());
+                self.spaces.iter().chain(&self.types).copied().collect()
+            })
+            .contains(&owner)
+    }
 }
 
 pub(super) const MISSING: Resolution = Resolution::Unresolved(Reason::NoSuchMember);

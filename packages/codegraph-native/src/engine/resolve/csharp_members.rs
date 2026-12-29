@@ -820,12 +820,11 @@ impl<'g> Resolver<'g> {
         for (block, _) in self.csharp_blocks(id).into_iter().filter(|(_, is_type)| !is_type) {
             let brought = self.brought(block);
             is_lost |= brought.is_lost;
-            let by_using: Vec<_> = brought.spaces.iter().chain(&brought.types).copied().collect();
-            let perhaps = brought.perhaps.iter().flat_map(|other| other.spaces.iter().chain(&other.types)).copied();
-            for (holders, is_certain) in
-                [(vec![brought.own.unwrap_or(block)], true), (by_using, true), (perhaps.collect(), false)]
-            {
-                let seen = known.iter().filter(|each| holders.contains(&each.ty));
+            let own = brought.own.unwrap_or(block);
+            let groups = [(None, true), (Some(brought.as_ref()), true)];
+            let conditional = brought.perhaps.as_deref().map(|imports| (Some(imports), false));
+            for (imports, is_certain) in groups.into_iter().chain(conditional) {
+                let seen = known.iter().filter(|each| imports.map_or(each.ty == own, |b| b.imports_extension(each.ty)));
                 let choices = seen.filter_map(|found| {
                     let mut choice = self.csharp_choice(call, 0, *found, true)?;
                     choice.access = self.access(id, found.symbol, found.flags, None);
@@ -1071,10 +1070,10 @@ fn mentions(ty: &Ty, number: usize) -> bool {
     }
 }
 
-/// Whether `using static` brings a member of a type: only what needs no value.
+/// A static import brings only names usable bare; extension calls look up imported owners separately.
 pub(super) fn is_brought(found: &Found) -> bool {
     let is_free = found.flags.has(Flags::STATIC) || is_type(found.kind) || found.kind == DeclKind::Namespace;
-    is_shown(found.flags) && is_free
+    is_free && is_shown(found.flags) && !found.flags.has(Flags::EXTENSION)
 }
 
 fn is_function(found: &Found) -> bool {

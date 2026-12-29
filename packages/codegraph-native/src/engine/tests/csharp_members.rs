@@ -791,3 +791,17 @@ class Held { Mix Mix = new Mix(); int Go() => Mix.|Of(1) + this.Mix.|Of(1); }";
     // `using static` brings nothing that needs a value.
     assert_eq!(meant(&[kit], "using static Kit.Mix; class User { int Go() => |Own(1); }"), ["External"]);
 }
+
+#[test]
+fn static_imports_bring_extensions_only_for_receiver_calls() {
+    let ops = ("ops.cs", "public static class Ops { public static int Twice(this int n) => n * 2; }");
+    let other = ("other.cs", "public static class Other { public static int Twice(long n) => 3; }");
+    for imports in ["using static Ops; using static Other;", "using static Other; using static Ops;"] {
+        let text = format!("{imports} class Site {{ int Run() => |Twice(2) + 2.|Twice() + Ops.|Twice(2); }}");
+        check_members(&[ops, other], &text, &["int |Twice(long", "int |Twice(this", "int |Twice(this"]);
+    }
+    check_members(&[ops], "using static Ops; class Site { int Run() => |Twice(2); }", &["External"]);
+    let own = "static class Ops { public static int Twice(this int n) => n * 2;
+        static int Here() => |Twice(2); class Nested { int Run() => |Twice(2); } }";
+    check_members(&[], own, &["int |Twice(this", "int |Twice(this"]);
+}
