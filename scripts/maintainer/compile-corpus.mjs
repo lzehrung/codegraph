@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn as nodeSpawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { gunzipSync } from "node:zlib";
 import { ANSWER_LIMIT, ORACLE_FILE, SKIPPED_ROOT, parseAnswer, sourceFiles } from "../accuracy/go/schema.mjs";
 
 // Compiles a third-party corpus tree inside a sealed container. The host never builds, checks or runs the
@@ -24,6 +25,8 @@ export const IMAGES = {
 // volume nor MSBuild evaluation of the corpus.
 export const CSHARP_IMAGE =
   "mcr.microsoft.com/dotnet/sdk@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60";
+
+export const JVM_IMAGE = "eclipse-temurin@sha256:db5cc6341a1d7bc40cdb51e1f0d9824f3bb2cc8107d29da421dc4df7d11f05f1";
 
 const KINDS = {
   go: {
@@ -263,6 +266,56 @@ export async function compileCsharp(input, judge, { signal } = {}) {
   if (result.status !== 0) throw new Error(`C# judge failed (exit ${result.status}):\n${result.output}`);
   if (result.overflow) throw new Error("C# answer data exceeded its size limit.");
   return JSON.parse(result.answer);
+}
+
+/** Run the independent JVM judge, with verified compiler jars and source as data. */
+export async function compileJvm(input, judge, libraries, { signal } = {}) {
+  const archive = ["-cf", "-"];
+  function verifyFiles(root, directory, names) {
+    for (const name of names) {
+      if (!name || name === "." || name === ".." || /[\\/:\r\n\0]/.test(name)) {
+        throw new Error("Invalid JVM judge input filename.");
+      }
+      const relative = `${directory}/${name}`;
+      const stat = fs.lstatSync(path.join(root, relative));
+      if (stat.isDirectory()) verifyFiles(root, relative, fs.readdirSync(path.join(root, relative)));
+      else if (!stat.isFile() || stat.nlink !== 1) throw new Error("The JVM judge only accepts regular input files.");
+    }
+  }
+  // Archive validated directories as a single argument each. Large compilations
+  // and runtime batches can exceed Windows' command-line length with one arg per file.
+  const source = path.basename(input);
+  const sourceParent = path.dirname(input);
+  verifyFiles(sourceParent, ".", [source]);
+  archive.push("-C", sourceParent, `./${source}`);
+  const judgeFiles = ["JavaBindings.java", "KotlinBindings.kt", "judge.sh"];
+  verifyFiles(judge, ".", judgeFiles);
+  archive.push("-C", judge, ...judgeFiles);
+  const lib = path.basename(libraries);
+  const libParent = path.dirname(libraries);
+  verifyFiles(libParent, ".", [lib]);
+  archive.push("-C", libParent, `./${lib}`);
+  const docker = (args) => execute(nodeSpawn, "docker", args);
+  const result = await runSealed(nodeSpawn, {
+    archive,
+    image: JVM_IMAGE,
+    kind: "jvm",
+    memory: "4g",
+    network: ["--network", "none", "--platform", "linux/amd64", "--pull", "never"],
+    script: `${UNPACK} && sh judge.sh > /work/jvm-answers && gzip -1c /work/jvm-answers | base64 -w0`,
+    extraEnv: [],
+    signal,
+    timeoutMs: 18 * 60 * 1000,
+    docker,
+    answerLimit: 64 * 1024 * 1024,
+  });
+  const failure = result.archiveFailure || dockerFailure(result) || result.stopped;
+  if (failure) throw new Error(`JVM sandbox: ${failure}\n${result.output}`);
+  if (result.status !== 0) throw new Error(`JVM judge failed (exit ${result.status}):\n${result.output}`);
+  if (result.overflow) throw new Error("JVM answer data exceeded its size limit.");
+  // A batch of mutations repeats most bindings. Bound the compressed stream
+  // and its expansion separately rather than spending the pipe cap on repeats.
+  return gunzipSync(Buffer.from(result.answer, "base64"), { maxOutputLength: 256 * 1024 * 1024 }).toString("utf8");
 }
 
 export async function compileCorpus(argv, deps = {}) {

@@ -1,0 +1,202 @@
+import { positionKey } from "../shared/scorer.mjs";
+
+const byText = (a, b) => (a < b ? -1 : Number(a > b));
+const identity = ({ file, offset }) => `${file}:${offset}`;
+const isName = (text) => /^(?:[$_\p{ID_Start}][$_\p{ID_Continue}]*|`[^`\r\n]+`)$/u.test(text);
+
+function positions(files) {
+  const table = Object.keys(files).sort();
+  const coordinates = new Map(
+    table.map((file, index) => {
+      const starts = [0];
+      for (let i = files[file].indexOf("\n"); i !== -1; i = files[file].indexOf("\n", i + 1)) starts.push(i + 1);
+      return [file, { index, starts }];
+    }),
+  );
+  return {
+    table,
+    at(file, offset) {
+      const info = coordinates.get(file);
+      if (!info || offset < 0 || offset > files[file].length) throw new Error(`Invalid JVM position ${file}:${offset}`);
+      const { index, starts } = info;
+      let lo = 0;
+      let hi = starts.length;
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (starts[mid] <= offset) lo = mid;
+        else hi = mid;
+      }
+      return [index, lo + 1, offset - starts[lo] + 1];
+    },
+    offset([index, line, column]) {
+      const file = table[index];
+      const starts = coordinates.get(file)?.starts;
+      const start = starts?.[line - 1];
+      if (start === undefined || column < 1) return null;
+      const offset = start + column - 1;
+      if (offset >= (starts[line] ?? files[file].length + 1)) return null;
+      return { file, offset };
+    },
+  };
+}
+
+function normalize(sites) {
+  const seen = new Map();
+  for (const site of sites) {
+    const key = identity(site);
+    const previous = seen.get(key);
+    if (previous?.role === "decl" || (previous?.status === "project" && site.status !== "project")) continue;
+    seen.set(key, site);
+  }
+  return [...seen.values()].sort((a, b) => byText(a.file, b.file) || a.offset - b.offset);
+}
+
+export function answers(project, result) {
+  const places = positions(project.files);
+  const diagnostics = result.errors
+    .map(({ file, offset, code }) => ({
+      at: file && offset >= 0 ? places.at(file, offset) : null,
+      code,
+    }))
+    .sort((a, b) => byText(JSON.stringify(a), JSON.stringify(b)));
+  const compilerSites = normalize(result.sites).filter(({ name, role }) => isName(name) && role !== "operator");
+  const sites = compilerSites.map(({ file, offset, role, name, status, targets }) => ({
+    at: places.at(file, offset),
+    name,
+    role,
+    targets: targets.map(([f, pos]) => places.at(f, pos)),
+    alternates: [],
+    unknown: status === "unresolved",
+    reason: status === "unresolved" ? "compiler could not bind" : status === "outside" ? "outside project" : undefined,
+  }));
+  const declarations = sites.filter(({ role }) => role === "decl").map(({ at }) => ({ at }));
+  const keys = new Set(declarations.map(({ at }) => positionKey(at)));
+  for (const site of sites) {
+    for (const target of site.targets) {
+      if (!keys.has(positionKey(target))) {
+        throw new Error(`Unrecorded JVM declaration ${project.id} ${target.join(":")} from ${site.at.join(":")}`);
+      }
+    }
+  }
+  return { files: places.table, sites, declarations, diagnostics };
+}
+
+/** Apply each actual edit in a separate source snapshot and retain an offset map. */
+export function applyPreview(project, request) {
+  const places = positions(project.files);
+  const edits = new Map();
+  for (const edit of request.edits) {
+    const start = places.offset(edit.start);
+    const end = places.offset(edit.end);
+    if (
+      !start ||
+      !end ||
+      start.file !== end.file ||
+      end.offset <= start.offset ||
+      project.files[start.file].slice(start.offset, end.offset) !== edit.before
+    ) {
+      return { verdict: "falseSafe", why: "preview range or old spelling does not match source" };
+    }
+    const list = edits.get(start.file) ?? [];
+    if (!edits.has(start.file)) edits.set(start.file, list);
+    list.push({ first: start.offset, last: end.offset, after: edit.after });
+  }
+  const files = { ...project.files };
+  for (const [file, list] of edits) {
+    list.sort((a, b) => a.first - b.first);
+    const parts = [];
+    let cursor = 0;
+    for (const { first, last, after } of list) {
+      if (first < cursor) return { verdict: "falseSafe", why: "overlapping preview ranges" };
+      parts.push(files[file].slice(cursor, first), after);
+      cursor = last;
+    }
+    files[file] = parts.join("") + files[file].slice(cursor);
+  }
+  const moved = (file, offset) => {
+    let shift = 0;
+    for (const { first, last, after } of edits.get(file) ?? []) {
+      if (offset <= first) break;
+      if (offset < last) return -1;
+      shift += after.length - (last - first);
+    }
+    return offset + shift;
+  };
+  return { project: { ...project, files }, places, moved, edits };
+}
+
+/** Compilation alone misses silent capture and, in particular, old-spelling uses. */
+export function comparePreview(original, changed, request, applied) {
+  const { moved, places, edits } = applied;
+  const newPlace = positions(applied.project.files);
+  const newSites = new Map(normalize(changed.sites).map((site) => [identity(site), site]));
+  const byPlace = (file, offset) => newSites.get(identity({ file, offset: moved(file, offset) }));
+  const show = ([f, line, column]) => [places.table[f], line, column];
+  const errors = new Map();
+  const normalizeMessage = (message, name) => message.replaceAll(name, "<rename>");
+  const errorKey = ({ file, offset, code, message }, at, name) =>
+    JSON.stringify([file, offset < 0 ? offset : at, code, normalizeMessage(message, name)]);
+  for (const error of original.errors) {
+    const key = errorKey(error, moved(error.file, error.offset), request.name);
+    errors.set(key, (errors.get(key) ?? 0) + 1);
+  }
+  const introduced = changed.errors.filter((error) => {
+    const key = errorKey(error, error.offset, request.next);
+    const count = errors.get(key) ?? 0;
+    if (count) errors.set(key, count - 1);
+    return !count;
+  });
+  if (introduced.length) {
+    return {
+      verdict: "falseSafe",
+      why: "new compiler error",
+      errors: introduced.slice(0, 10).map(({ file, offset, code, message }) => ({
+        file,
+        at: file && offset >= 0 ? newPlace.at(file, offset).slice(1) : null,
+        code,
+        message,
+      })),
+    };
+  }
+  const declaration = places.offset(request.at);
+  const originalSites = normalize(original.sites);
+  const site = declaration && originalSites.find((each) => identity(each) === identity(declaration));
+  if (!site || site.role !== "decl") return { verdict: "unknown", why: "no compiler declaration" };
+  const renamed = byPlace(site.file, site.offset);
+  if (renamed?.name !== request.next || renamed.role !== "decl")
+    return { verdict: "falseSafe", why: "declaration was not renamed" };
+  let doubt = false;
+  for (const before of originalSites) {
+    const after = byPlace(before.file, before.offset);
+    if (before.status === "unresolved") {
+      if (before.name === request.name || before.name === request.next) doubt = true;
+      continue;
+    }
+    const targets = before.targets.map(([file, offset]) => [file, moved(file, offset)]);
+    const same =
+      after &&
+      before.status === after.status &&
+      before.identity === after.identity &&
+      JSON.stringify(targets) === JSON.stringify(after.targets);
+    if (same) {
+      newSites.delete(identity(after));
+      continue;
+    }
+    return {
+      verdict: "falseSafe",
+      why: "compiler binding changed",
+      changedAt: show(places.at(before.file, before.offset)),
+    };
+  }
+  for (const after of newSites.values()) {
+    if (after.name !== request.next || after.role === "decl") continue;
+    const target = [site.file, moved(site.file, site.offset)];
+    if (!after.targets.some(([file, offset]) => file === target[0] && offset === target[1])) {
+      return { verdict: "falseSafe", why: "new spelling does not bind to the renamed declaration" };
+    }
+  }
+  if (!edits.size) return { verdict: "falseSafe", why: "empty preview" };
+  return doubt
+    ? { verdict: "unknown", why: "compiler could not bind an old or new spelling" }
+    : { verdict: "equivalent" };
+}

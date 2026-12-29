@@ -13,6 +13,7 @@ import { REPO, textDigest, withTempTree } from "../shared/projects.mjs";
 import { csharpPrograms, runCsharp } from "./csharp.mjs";
 import { goPrograms } from "./go.mjs";
 import { javascriptPrograms } from "./javascript.mjs";
+import { javaPrograms, kotlinPrograms, mixedJvmPrograms, runJvm, verifyJvmKinds } from "./jvm.mjs";
 import { pythonPrograms } from "./python.mjs";
 import { LISTED, unusedForms } from "./python-library.mjs";
 
@@ -99,6 +100,9 @@ export const LANGUAGES = {
   go: { programs: goPrograms, run: runGo },
   python: { programs: pythonPrograms, run: runPython, check: checkPython },
   csharp: { programs: csharpPrograms, run: runCsharp, requireAll: true },
+  java: { programs: javaPrograms, run: runJvm, requireAll: true, jvm: true },
+  kotlin: { programs: kotlinPrograms, run: runJvm, requireAll: true, jvm: true },
+  "jvm-mixed": { programs: mixedJvmPrograms, run: runJvm, requireAll: true, jvm: true },
 };
 
 /**
@@ -144,26 +148,42 @@ export async function judge(ask, programs, run) {
 
 async function main() {
   const text = { type: "string" };
-  const options = { language: text, engine: text, every: text, sample: { type: "boolean" } };
+  const options = { language: text, engine: text, every: text, sample: { type: "boolean" }, "jvm-toolchain": text };
   const { values, positionals } = parseArgs({ allowPositionals: true, options });
   const [dist, output, ...extra] = positionals;
   const engines = ENGINES.filter((each) => (values.engine ?? each) === each);
-  if (!dist || !output || extra.length || !engines.length) {
+  if (
+    !dist ||
+    !output ||
+    extra.length ||
+    !engines.length ||
+    (values.language && !Object.hasOwn(LANGUAGES, values.language))
+  ) {
     throw new Error(
-      "Usage: node scripts/accuracy/combos/combos.mjs <dist> <report.json[.gz]> [--language javascript|go|python|csharp]\n" +
-        "  [--engine rust|typescript] [--every <n>] [--sample]\n" +
+      "Usage: node scripts/accuracy/combos/combos.mjs <dist> <report.json[.gz]> [--language javascript|go|python|csharp|java|kotlin|jvm-mixed]\n" +
+        "  [--engine rust|typescript] [--every <n>] [--sample] [--jvm-toolchain <directory>]\n" +
         "--sample only judges the programs of the test, and stores which renames of those in Go and Python are proven.",
     );
   }
   const sample = readSample();
   const reports = [];
+  const toolchain = values["jvm-toolchain"];
+  let checkedJvmKinds = false;
   for (const [language, implementation] of Object.entries(LANGUAGES)) {
     if ((values.language ?? language) !== language) continue;
-    const { run, check } = implementation;
+    const { check } = implementation;
+    let run = implementation.run;
+    if (implementation.jvm) {
+      if (!toolchain && values.language) throw new Error("Java and Kotlin combinations require --jvm-toolchain.");
+      if (!toolchain) continue;
+      if (!checkedJvmKinds) await verifyJvmKinds(toolchain);
+      checkedJvmKinds = true;
+      run = (programs) => runJvm(toolchain, programs);
+    }
     let turn = 0;
     const chosen = values.sample && sample[language];
     const isWanted = ({ id }) => (chosen ? chosen.includes(id) : turn++ % Number(values.every ?? 1) === 0);
-    const running = await runningPrograms(implementation, isWanted);
+    const running = await runningPrograms({ ...implementation, run }, isWanted);
     if (!values.sample && !values.every) check?.(running);
     for (const engine of engines) {
       const ask = (all) => inProcesses("ask.mjs", [path.resolve(dist)], all, engine);
