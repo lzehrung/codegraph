@@ -270,6 +270,10 @@ fn no_rename_of_a_name_that_calls_can_use_is_safe() {
         let doubt = (kit == SEND).then_some("Linked kit.py:1:10 port");
         assert_eq!(found, [Some(site), doubt].into_iter().flatten().collect::<Vec<_>>());
     }
+    // The same goes for the fields that a class takes by their names.
+    let row = "from dataclasses import dataclass\n@dataclass\nclass Row:\n    size: int\nRow(size=1)\n";
+    let found = uses_of(&engine(&[("row.py", row)]).now(), "row.py", row, "    |size: int", Purpose::Rename);
+    assert_eq!(found, ["row.py:5:5 size", "Linked row.py:4:5 size"]);
 }
 
 /// What others know of a function hangs on nothing else in its file.

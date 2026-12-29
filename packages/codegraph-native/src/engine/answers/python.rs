@@ -24,11 +24,12 @@ pub(crate) fn unproven(_: &Generation, facts: &FileFacts, decl: &Decl) -> Option
     if name.starts_with("__") && name.ends_with("__") {
         return Some(DoubtKind::Fixed);
     }
-    // A call can pass the new name already, or run a method that overrides this one. Nobody looks for that yet.
+    // A call can pass the new name already, or run a method that overrides this one. Nobody looks for that yet. A field can be
+    // named like that as well: `Row(size=1)`.
     let is_label = |tag: &Tag<NameId, DeclId>| {
         tag.label == Some(decl.name) && tag.parameter.is_some_and(|own| facts.decls[own].span == decl.span)
     };
-    if decl.flags.has(Flags::PARAMETER) && facts.tags.iter().any(|(_, tag)| is_label(tag)) {
+    if facts.tags.iter().any(|(_, tag)| is_label(tag)) {
         return Some(DoubtKind::Linked);
     }
     // A type checker wants the same parameters from each `@overload` and the code behind them.
