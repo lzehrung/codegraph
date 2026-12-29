@@ -147,13 +147,11 @@ impl<'g> FileGraph<'g> {
             let from = Declared { file: self.file, decl: id };
             let owner = match owners.get(&id) {
                 Some(owner) => Declared::of_symbol(self.generation, *owner),
-                None if [Flags::METHOD, Flags::STRUCTURAL, Flags::CALLABLE]
-                    .iter()
-                    .any(|flag| decl.flags.has(*flag)) =>
-                {
-                    self.enclosing_type(facts, decl.scope)
+                None => {
+                    let member_function = decl.kind == DeclKind::Function && decl.flags.has(Flags::MEMBER);
+                    let owned = decl.flags.has(Flags::METHOD | Flags::STRUCTURAL | Flags::CALLABLE);
+                    (member_function || owned).then(|| self.enclosing_type(facts, decl.scope)).flatten()
                 }
-                None => None,
             };
             if let Some(owner) = owner {
                 self.push(from, owner, EdgeLabel::MemberOf, None);
