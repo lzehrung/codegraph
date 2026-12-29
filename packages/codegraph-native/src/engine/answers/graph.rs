@@ -14,6 +14,7 @@ use crate::engine::generation::Generation;
 use crate::engine::name::HashedSet;
 use crate::engine::parallel;
 use crate::engine::resolve::{FileResults, Resolution};
+use crate::engine::rules::MemberEdges;
 use crate::engine::tables::FileId;
 use crate::engine::text::Span;
 use crate::engine::work::{count, Work};
@@ -114,17 +115,23 @@ impl<'g> FileGraph<'g> {
         self.memberships(facts, results);
         self.bases(facts, results);
         for (id, each) in facts.uses.iter() {
-            let is_from_here = match results.of(id) {
+            let resolved = results.of(id);
+            let is_from_here = match resolved {
                 Resolution::Local(_) => true,
                 Resolution::Target(symbol) => symbol.file == self.file,
                 _ => false,
             };
+            let member_access = facts.rules().member_edges == MemberEdges::Accesses
+                && matches!(each.usage, Usage::Read | Usage::Write)
+                && matches!(resolved, Resolution::Local(_) | Resolution::Target(_))
+                && matches!(each.place, Place::Member(receiver) if !is_from_here && each.usage == Usage::Read
+                    || matches!(facts.terms[receiver], Term::Name(base) if matches!(facts.uses[base].place, Place::Member(_))));
             // Most names are neither called nor taken from another file, and leave no edge.
-            if is_from_here && !matches!(each.usage, Usage::Call(_) | Usage::Construct(_) | Usage::Decorator) {
+            if is_from_here && !member_access && !matches!(each.usage, Usage::Call(_) | Usage::Construct(_) | Usage::Decorator) {
                 continue;
             }
             for target in Declared::all(self.generation, self.file, results, id) {
-                self.usage(facts, results, id, target);
+                self.usage(facts, results, id, target, member_access);
             }
             let is_wanted = self.extent == Extent::All && each.place == Place::Bare;
             let data = is_wanted.then(|| data_behind(self.generation, self.file, facts, id)).flatten();
@@ -212,7 +219,7 @@ impl<'g> FileGraph<'g> {
         std::iter::successors(Some(target), repeated).take(16).last().unwrap_or(target)
     }
 
-    fn usage(&mut self, facts: &FileFacts, results: &FileResults, id: UseId, target: Declared) {
+    fn usage(&mut self, facts: &FileFacts, results: &FileResults, id: UseId, target: Declared, member_access: bool) {
         let each = &facts.uses[id];
         let Some(named) = target.get(self.generation) else { return };
         let is_public = named.scope == Builder::module_scope() && named.flags.has(Flags::EXPORTED);
@@ -225,7 +232,7 @@ impl<'g> FileGraph<'g> {
         let qualifier = qualifier(facts, results, id).map(|module| &facts.uses[module]);
         // `(await import("./module")).name` needs no import that binds the module.
         let is_behind_module = qualifier.is_some() || is_public && matches!(each.place, Place::Member(_));
-        let is_sole = each.place == Place::Bare || is_behind_module || facts.rules().calls_fields;
+        let is_sole = each.place == Place::Bare || is_behind_module || facts.rules().member_edges == MemberEdges::Calls;
         let label = match each.usage {
             // What is called by the name of a type only converts to it, and no function runs, unless a member says what does.
             Usage::Call(_) if is_type(decl.kind) => facts.rules().constructor.map(|_| EdgeLabel::Instantiates),
@@ -262,7 +269,9 @@ impl<'g> FileGraph<'g> {
         // What a function takes from another module is a relation of its own; names of its own file are not.
         let is_alias = each.place == Place::Bare && Through::of(facts, results, id).is_some();
         let is_wanted = is_behind_module || is_alias && self.extent == Extent::All;
-        if is_wanted && target.file != self.file {
+        if member_access && named.flags.has(Flags::MEMBER) {
+            self.push(caller, target, EdgeLabel::Uses, Some(at));
+        } else if is_wanted && target.file != self.file {
             self.push(caller, target, EdgeLabel::Uses, None);
         }
     }
