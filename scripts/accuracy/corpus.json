@@ -27,5 +27,12 @@
     "url": "https://github.com/Humanizr/Humanizer.git",
     "commit": "4574b93883bf48e3f0f3bca73297054537317ab2",
     "include": ["src/Humanizer/**/*.cs"]
+  },
+  {
+    "id": "ncalc",
+    "language": "csharp",
+    "url": "https://github.com/ncalc/ncalc.git",
+    "commit": "ee3643b54733aede0455462d4ff2db1e7060f989",
+    "include": ["src/NCalc.Core/**/*.cs"]
   }
 ]

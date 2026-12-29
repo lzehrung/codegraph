@@ -1,2 +1,7 @@
 # Keep Prettier input stable when Git checks out on Windows.
 * text=auto eol=lf
+
+# Fold generated compiler answers and graph snapshots in pull requests.
+/tests/accuracy/**/answers/** linguist-generated
+/tests/accuracy/**/*.json.gz linguist-generated
+/tests/snapshots/** linguist-generated

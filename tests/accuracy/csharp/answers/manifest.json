@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "roslyn": "5.9.0.0",
+  "judgeSha256": "a8d36f6d13b6fc2d50c8407e992f4316fa24cc63b76e127890949f7c04ec2067",
+  "sets": [
+    {
+      "id": "accuracy-csharp-cases-bindings",
+      "source": "tests/accuracy/csharp/cases/bindings",
+      "inputSha256": "4de677bd5ae905b4d4bace8ee34b6544750e267b31d297cf4230132bf11249d5",
+      "answerSha256": "b1f13f21e474c93db332f6330cbfcad5ad913e3769884652b6cf09d25447a9b7",
+      "file": "accuracy-csharp-cases-bindings.json.gz"
+    },
+    {
+      "id": "accuracy-csharp-cases-rename",
+      "source": "tests/accuracy/csharp/cases/rename",
+      "inputSha256": "7ceea6aff3bc1673721bcc524afb9ed1680feb511dcf2be39171f0f28e2ec170",
+      "answerSha256": "f72113576d67a059d907e071c85631c06331a64ae9e6824bf2cf3ca9400ae111",
+      "file": "accuracy-csharp-cases-rename.json.gz"
+    },
+    {
+      "id": "accuracy-csharp-cases-sdk",
+      "source": "tests/accuracy/csharp/cases/sdk",
+      "inputSha256": "f2705baea901e96a06ec5b02a246aec155e0319d1e58b8702ae82cc42c080c5b",
+      "answerSha256": "a2812e0d97a496ba5153839cd0dba4dde64079e6476104c854dba0be5ff80b05",
+      "file": "accuracy-csharp-cases-sdk.json.gz"
+    },
+    {
+      "id": "edge-corpus-csharp-closure-parameter-shadow",
+      "source": "tests/edge-corpus/csharp/closure-parameter-shadow",
+      "inputSha256": "368890df39544348759d080edc2b302f0232f0f7a062f728a54dc3292747fb15",
+      "answerSha256": "68c2051f3de2a1d507db779158da3cc13e72855acf56692c9ea79fca97647d2e"
+    },
+    {
+      "id": "edge-corpus-csharp-cross-file-receivers",
+      "source": "tests/edge-corpus/csharp/cross-file-receivers",
+      "inputSha256": "a09b2f425cb08ffb5149d1fc63c5465c67e812a8af891bdc85b09a3cf843e671",
+      "answerSha256": "e9598f8bdf634f20d3e5708ba8e084c1cbb6e49eaa115d5365c10dd8566ec148"
+    },
+    {
+      "id": "edge-corpus-csharp-declarations",
+      "source": "tests/edge-corpus/csharp/declarations",
+      "inputSha256": "4b14950e765b8e11a608776dd00a6e7f113f4e8f9eccfe257ac47a1065c80faa",
+      "answerSha256": "eeb1046fd5c90370fb6bf58815bd35ffcfebe3e3a06dc4d55d272a07de77c484"
+    },
+    {
+      "id": "edge-corpus-csharp-foreign-parse-error",
+      "source": "tests/edge-corpus/csharp/foreign-parse-error",
+      "inputSha256": "93a12cec73ce7897459230a52c1d1424ed43702e65fab9449a319ad1c112c81f",
+      "answerSha256": "ef485e576565a843c70916359752193ceb7c2392523c82e66446b237949531df"
+    },
+    {
+      "id": "edge-corpus-csharp-interface-property-rename",
+      "source": "tests/edge-corpus/csharp/interface-property-rename",
+      "inputSha256": "fdcf70112c05b9110bef6737644a0c86c1684dedbafb78f6a37de037851abbc5",
+      "answerSha256": "0a7207c297cfb96a60608efd01ba10e5295d0e8a489473422f51addf57aacad7"
+    },
+    {
+      "id": "edge-corpus-csharp-nested-external-base",
+      "source": "tests/edge-corpus/csharp/nested-external-base",
+      "inputSha256": "f40d22cc81684ccfe56f64ae7a42415bdfc0356ae58001472a4add91780f847c",
+      "answerSha256": "c279c460c2abeb96bf685d58f50c2d4f12fa45405e79d2bde03d6b57858f4d04"
+    },
+    {
+      "id": "edge-corpus-csharp-nested-outside-base-field",
+      "source": "tests/edge-corpus/csharp/nested-outside-base-field",
+      "inputSha256": "c3e1b37f557188510dac49d3e81cfac95e4b35e24774bab676c93637da844ba5",
+      "answerSha256": "c1be867f08d1370f6ae51617189b8bd09845bc3bcd5561d0169170c561a5f118"
+    },
+    {
+      "id": "edge-corpus-csharp-nullable-struct",
+      "source": "tests/edge-corpus/csharp/nullable-struct",
+      "inputSha256": "3c61e60daa3b621301aa059e5c0135b259c0dc705d5ca3366411a7321ea1c11b",
+      "answerSha256": "ea497876f8d62a85a958d45508da601fe673d7c458a4a4ff01b63b05b5478ae5"
+    },
+    {
+      "id": "edge-corpus-csharp-receiver-guards-construction-assignment-argument",
+      "source": "tests/edge-corpus/csharp/receiver-guards/construction-assignment-argument",
+      "inputSha256": "612b95a07be54d58ad648472c8f589f53104acc3782b4197f493191def25abd8",
+      "answerSha256": "ce6bc741f787ad94ac2e201eac7d58fc412a6ff1b29683637e769ea82b52ff01"
+    },
+    {
+      "id": "edge-corpus-csharp-receiver-guards-foreach-shadows-field",
+      "source": "tests/edge-corpus/csharp/receiver-guards/foreach-shadows-field",
+      "inputSha256": "6b1c70da13af15a454ec8104636d8a869189c1004f17a9d035774e336319ab04",
+      "answerSha256": "b9b547f7928a9531dcf00a3f16fabd5f7f5eade8f8c1e10548589a5f6efe84bd"
+    },
+    {
+      "id": "edge-corpus-csharp-receiver-guards-new-hides-base-field",
+      "source": "tests/edge-corpus/csharp/receiver-guards/new-hides-base-field",
+      "inputSha256": "8daa1b44b9d67c4159de75ffc333703bcc44049f2e446e864623e010cba7c556",
+      "answerSha256": "de5365e0b536e6a66421aa2b914b8b42ad35a17fce7857649a6c3f13ff054168"
+    },
+    {
+      "id": "edge-corpus-csharp-receiver-guards-partial-class-different-using",
+      "source": "tests/edge-corpus/csharp/receiver-guards/partial-class-different-using",
+      "inputSha256": "6c03548081210999e1fa32f9dc51ab7e6264563ef0ce17df8233f365c7bbfb88",
+      "answerSha256": "a604b86e10af52f1d4a0e487a538356237b43c20a99036677c71dab4f1476e48"
+    },
+    {
+      "id": "edge-corpus-csharp-receiver-guards-primary-ctor-param-vs-this-field",
+      "source": "tests/edge-corpus/csharp/receiver-guards/primary-ctor-param-vs-this-field",
+      "inputSha256": "666e7720d9af9a849032d417a8fc454fb519cecb8123dff375f0e65523737b02",
+      "answerSha256": "374e7fec1bf3f37d32a176a1c866c6bd34aa8b6d3dd7ed05f2c70ac77504d261"
+    },
+    {
+      "id": "edge-corpus-csharp-receiver-guards-this-field-nested-class-shadows-using",
+      "source": "tests/edge-corpus/csharp/receiver-guards/this-field-nested-class-shadows-using",
+      "inputSha256": "fa49f2e81fcb15efb0c92c3e421e305718b2d6187c7832cfb481161fa0673ea3",
+      "answerSha256": "ef262a4e669ba3be949c6b248bde1119770795a1d9b14ec827bcae61d8dcf6a2"
+    },
+    {
+      "id": "edge-corpus-csharp-receiver-scope",
+      "source": "tests/edge-corpus/csharp/receiver-scope",
+      "inputSha256": "e9c765d0ffbfd247423470bbe9fec490149f279bebc60d55e5f52a2c6589366d",
+      "answerSha256": "73ef9d390078c6f028c002a1a5890993d8041cc200beb026166a5614c211e4c5"
+    },
+    {
+      "id": "edge-corpus-csharp-statement-header-scopes",
+      "source": "tests/edge-corpus/csharp/statement-header-scopes",
+      "inputSha256": "b9f2317dce4d6f160e8b0f259f5074cc64f997a357b0955aff47719e67a69a7c",
+      "answerSha256": "1f2633453ea67bd1f90372fab44a04842e5da8acb597f241b354efee25242ced"
+    },
+    {
+      "id": "edge-corpus-csharp-static-argument",
+      "source": "tests/edge-corpus/csharp/static-argument",
+      "inputSha256": "9e75b0ef7a0d086b239e2599ef1f5cb925c5842af880308315b1d0f0aaecd5e2",
+      "answerSha256": "97a1f6fcb4785bc611b10dd8b9316cc1b51fbfa586e123dd9a043d45bb3ee77b"
+    },
+    {
+      "id": "edge-corpus-csharp-written-extension",
+      "source": "tests/edge-corpus/csharp/written-extension",
+      "inputSha256": "be1a94ff48baaa78ad8c4b0707c0aea2a111ab10553e00373af71e66caf33efa",
+      "answerSha256": "8eb4b22022cdfd1179b2e575d9b9da33251f37440eb91407badcff00d1644b44"
+    },
+    {
+      "id": "forms",
+      "source": "scripts/accuracy/csharp/forms.mjs",
+      "inputSha256": "394da53033bee47850ff3929f0759eb51597b4c48ee6ced5c025c2dd9aac4f1f",
+      "answerSha256": "0e03982b93afd9bd3aa4f6777ff231ebe4eb6ee856279ebb7971d5a62d7b1610"
+    },
+    {
+      "id": "humanizer",
+      "source": "humanizer",
+      "commit": "4574b93883bf48e3f0f3bca73297054537317ab2",
+      "inputSha256": "755e8327684dd45b4d80a50ac7c4652deb84e5c245516dd08f049efe57b8f416",
+      "answerSha256": "f7febc8f6a5a7985b16d49e712f51dcc71411fae3b54098570b204790ecd70e7"
+    },
+    {
+      "id": "matrix-broken-line",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "1a1abd3fe3b6f22283d5d41a30d981d79132be31bfeecfbac0ff8620418ddc2a",
+      "answerSha256": "385fc3c9805787e71be9f7886e32e30f7800dfc1c7e94572535bc452cfe9c972"
+    },
+    {
+      "id": "matrix-build-variants",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "873179c92ef8000a50d93cb03c14013b310f6e2e5d04c3104662af00f229ae53",
+      "answerSha256": "e4c9c861032600780048c415996d4f935a17f4c0f05005b346d691f10170ee43"
+    },
+    {
+      "id": "matrix-gained-member",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "16589a493d24f6b2c4a419c8e391c35e9ad70fed3467148222a46d4b6e7e9dcf",
+      "answerSha256": "3bfdf2a973a78115339549f194fbd8b4591e29f8786ea65ec940b85f53502bed"
+    },
+    {
+      "id": "matrix-header-bindings",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "65773c497760ee69112a865990cff7928f1a80c2f15ed72087316e34734880cb",
+      "answerSha256": "1f2633453ea67bd1f90372fab44a04842e5da8acb597f241b354efee25242ced"
+    },
+    {
+      "id": "matrix-implicit-name",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "238aa9b391ee2f45adb5862e271f230e7a9583b1c0f26eb71242fc43a5ed2e2b",
+      "answerSha256": "d4fe096dc982b7a2a365581e7497e533690745cf7504cb34fb98b7f03cd1db8d"
+    },
+    {
+      "id": "matrix-local-from-outer",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "f4b2032f3ea2315cfa972e27220ed99c0b942a88dc29b487e060b76f0713cd6e",
+      "answerSha256": "c2c297ebf224a9ddd8f70ea588ce98c8d96e2f8e1bd41ca2454ee7586d12b575"
+    },
+    {
+      "id": "matrix-neighbour-import",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "a39d0c720e23f67e4287d98d5ea6ee65830af7ae24a963f1fb77bfcdb4804017",
+      "answerSha256": "3b10edf7235d3551d41ece19f540321bfcec9d19319db8ec75eef3d75df92e92"
+    },
+    {
+      "id": "matrix-nesting",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "2bcf9da2b36b11158034dd6039d7d1deb96f1f4164e5e340cd32192845e856cc",
+      "answerSha256": "ec1b2df10852452390c80bd0668801b355cffeac6a0ab52e3aa95a7084958d8b"
+    },
+    {
+      "id": "matrix-override-rename",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "31de2b94b1d4876563f5346d5271d8ebd74eaeb092e783bdac20528db684012f",
+      "answerSha256": "53986d58294c0a851f0901d94118c365a30a24e2514c773106fc80e214434cd0"
+    },
+    {
+      "id": "matrix-parameter-names",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "f78451c4dc16ed9ee2ea6b045d88fd29528fa117aedbdda6e18bd250421eb2f7",
+      "answerSha256": "4830265e58a8a6e58243f73afbd667b82b6a00a49f8ec3e5e3c914a93fc6678a"
+    },
+    {
+      "id": "matrix-re-export",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "3843f6d1be433f9ca6faa041f5b16c03019bcbc10ca708ae52f905407c8537ae",
+      "answerSha256": "c25549a79fbdad210fccb7118d037761b9da0ffcc912e9d48ee8b4f818dc7fc6"
+    },
+    {
+      "id": "matrix-reassignment",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "8d278815fbe583a5c45628312e2a2600fa194ee85d2d4f97c99d6d6cc0395d55",
+      "answerSha256": "d9cef6be293dd40f9689d3873fb1fc1fe288d5b5bb6cef46d6d12f2327e1ae79"
+    },
+    {
+      "id": "matrix-redeclared-member",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "9395381683aa07bc106cbe09e3b9caa58d35f4e8a22e80626efcdca21f04037e",
+      "answerSha256": "1a84db3cf326f1d6463423f77eea179d9bbde7a32db3052e977cba2f308fd404"
+    },
+    {
+      "id": "matrix-rename-target",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "ad8fd09b3f6462df9477b571e6724ead5398f190c53eef5516c68dacf42acca1",
+      "answerSha256": "15161f8c80df95cf921bdaef2bd2f5c9a365c76d4208441c56636eff0cee79ed"
+    },
+    {
+      "id": "matrix-split-body",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "25ead00f87d08207c78a9f17bdff4e13715fca886e3126c5e9245904d08178da",
+      "answerSha256": "a1ba544f6d459d80aeda0918b7e1b30a0e8afa0f51344e2c8e3882b84e2eaad8"
+    },
+    {
+      "id": "matrix-static-and-mixin",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "cd7e4a4a9b107e04043e52d0ede30d154bb1a8a6b10661b1c4148304f25a3124",
+      "answerSha256": "97f21c3946fae5a98ae378a48d4937a6e2a20f5be609388295d6d1e1b753ba91"
+    },
+    {
+      "id": "matrix-two-meanings",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "a63080eb4a2ba74c64e64479e109ebd910f15293952b5fc0272b37462af1d263",
+      "answerSha256": "d21e3d5d926f5027ded1b65caeaa68d9cc6ab61c66f94bfb98f7407a4d3dcb40"
+    },
+    {
+      "id": "matrix-two-spellings",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "b9a0cc034f92623362064e2995e843263babb1d1df74edfe65259080c39f2cdd",
+      "answerSha256": "cd2f1d6b9b1a5444c6e67c734527518adda14c469ce4f26224bbe5dfc6836999"
+    },
+    {
+      "id": "matrix-two-types",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "f1a9ae5d2b9c559b1b1a4b7da9cb5bab0327e5a1b5e2209acb0e5ff5494cfabe",
+      "answerSha256": "5f03290a8e9b828429e4e388a831b93ce752de32ab5990667d14086ead509ab9"
+    },
+    {
+      "id": "matrix-type-and-value",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "3384c9461215a2db40037e534bde35f71a619e97586e2f9afd09abb61c7b451b",
+      "answerSha256": "a1ad05ac04bc7d4002602da617170475a7813fe033f3300a9d1f66b8c643096f"
+    },
+    {
+      "id": "matrix-unknown-receiver",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "14635ddc1e86054eec19a9e07f42f772fadc4e2a4808aa7e77843d50a0c9af77",
+      "answerSha256": "24cdf60a0e6cd346d06a08f4fcf691dcb0e63457bba72184d12d6922130c7af5"
+    },
+    {
+      "id": "matrix-unread-text",
+      "source": "tests/call-form-matrix",
+      "inputSha256": "a6fdfc58d80da44a065ea675267b8d7afe2b9ba69277ffb5a2ee97aba1c9a5ce",
+      "answerSha256": "960218b1aba6d2cf8dc66e302d37af17833ea3c4f41ab9b357c7a567609330fc"
+    },
+    {
+      "id": "ncalc",
+      "source": "ncalc",
+      "commit": "ee3643b54733aede0455462d4ff2db1e7060f989",
+      "inputSha256": "adc688b3d4574be2d7bfb1a9809c355f714fa8df76fd3533d69042fca55723d0",
+      "answerSha256": "13435535e6936762511cf426850ec3ac7ddf28d04333b37809b54a2420ca74fd"
+    },
+    {
+      "id": "samples-csharp",
+      "source": "tests/samples/csharp",
+      "inputSha256": "f930e41b11932c56d7f25b98dafec552af3f8c91387797675731d1595697146a",
+      "answerSha256": "684dbccfc581ed51ad38198685ad010f8cb7951df34453ebfc227ce411c613de"
+    },
+    {
+      "id": "samples-csharp-.regressions-unicode_ambiguous_exports",
+      "source": "tests/samples/csharp/.regressions",
+      "inputSha256": "82fa5a8cbbee2135bd71f020f32b9e0ae5476816a54d64b358e9308c25af24e4",
+      "answerSha256": "286f305a9169e7449c87a402cd0cf63b328acf8b45a99dc3dcf8886c7879ee0f"
+    },
+    {
+      "id": "samples-csharp-.regressions-unicode_verbatim",
+      "source": "tests/samples/csharp/.regressions",
+      "inputSha256": "cf04f66e1a10145d6751dbeeb864ea60dfc84c7ccba7e722368b4645b9dbd39a",
+      "answerSha256": "dc41ce017c9018cf8e915acbb9e9a59434084478dc8f2f5133e00563685f3122"
+    },
+    {
+      "id": "samples-graph-navigation-parity-arity-receiver",
+      "source": "tests/samples/graph-navigation-parity/arity-receiver",
+      "inputSha256": "c0fae3e51329b947f3c3cd7f4b9e5076dd1429083efc9a737dd2dc2818367b10",
+      "answerSha256": "9d7899439a851d03cc9d66770a4fca1be0db1ada5f1b77bd9eb1ce121e8c796c"
+    },
+    {
+      "id": "samples-graph-navigation-parity-cs-qualified-construction",
+      "source": "tests/samples/graph-navigation-parity/cs-qualified-construction",
+      "inputSha256": "17dbbb42d7a46f485b42ea595a958aa82a406c6b0a74c4727ff02a2604c37937",
+      "answerSha256": "9be52f988cd67b9f6cfefad67d0516ae6e4dc71b9731263c5731e1d97c717b68"
+    },
+    {
+      "id": "samples-graph-navigation-parity-cs-static-import",
+      "source": "tests/samples/graph-navigation-parity/cs-static-import",
+      "inputSha256": "20ab56c71413e402394c0b74c24cd0cf13c99eb7266e622c4ca13e8ab084bcea",
+      "answerSha256": "60e81d340b412b452128a512c27ddf4fa890ad2128740f3ce0d71d3167b95b79"
+    },
+    {
+      "id": "samples-graph-navigation-parity-cs-static-local",
+      "source": "tests/samples/graph-navigation-parity/cs-static-local",
+      "inputSha256": "48092209fc3f36dc4373881b4eea441853cfd05a73067da5cb9816f1df323fc4",
+      "answerSha256": "16c381d4f3a13e0f4db46eb25ca86ba026b5c9366eecf4c3ced2c691265104e8"
+    }
+  ]
+}
