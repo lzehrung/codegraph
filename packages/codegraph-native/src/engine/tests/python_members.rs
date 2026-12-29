@@ -216,6 +216,8 @@ fn an_attribute_has_the_type_on_which_its_values_agree() {
         // Nobody knows which object some other code has.
         ("def set(it): it.mine = Row()|Own(1).mine.save", unknown),
         ("def set(it): it.mine = None|Own(1).mine.save", save),
+        ("def set(it): it.mine = 'x,y'|Own(1).mine.save", unknown),
+        ("def set(it): it.mine = None if flag else None|Own(1).mine.save", save),
         ("def set(it): del it.mine|Own(1).mine.save", unknown),
         ("def set(it):|>for it.mine in others: pass|Own(1).mine.save", unknown),
         ("def set(it): it.other, it.mine = others|Own(1).mine.save", unknown),
