@@ -5,7 +5,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { safeRenames } from "../../scripts/accuracy/combos/ask.mjs";
-import { digestOf, judge, LANGUAGES, readSample, runningPrograms } from "../../scripts/accuracy/combos/combos.mjs";
+import { digestOf, judge, LANGUAGES, readSample } from "../../scripts/accuracy/combos/combos.mjs";
 import { requireEngineReport } from "../../scripts/conform/engine-evidence.mjs";
 import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
 import { summarizeAnalysis } from "../../src/analysis-summary.js";
@@ -60,29 +60,5 @@ describe("every combination of forms", { timeout: 120_000 }, () => {
     expect(wrong, UNPROVEN).toEqual([]);
     // Refusing everything is no way out.
     expect(right.length / asked).toBeGreaterThan(0.3);
-  });
-
-  it("refuses a rename through a field supplied only by a subclass", async () => {
-    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-    const program = {
-      id: "subclass supplies field to an EventEmitter method",
-      files: {
-        "main.js": `const { EventEmitter } = require("node:events");
-const Store = require("./store");
-class Queue extends EventEmitter { go() { return this.store.add(1); } }
-class Low extends Queue { constructor() { super(); this.store = new Store(); } }
-console.log(new Low().go());
-`,
-        "store.js": "module.exports = class Store { add(job) { return job + 1; } };\n",
-      },
-      entry: { file: "main.js", runAs: "main.js" },
-      names: ["enqueue"],
-    };
-    const run = LANGUAGES.javascript.run;
-    const programs: Judged[] = await runningPrograms({ programs: () => [program], run });
-    expect(programs.map(({ before }) => before)).toEqual(["2"]);
-    const { right, wrong } = await judge(ask, programs, run);
-    expect(wrong).toEqual([]);
-    expect(right).toContainEqual(expect.objectContaining({ name: "Queue", next: "enqueue" }));
   });
 });

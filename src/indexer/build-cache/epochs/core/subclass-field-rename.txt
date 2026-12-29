@@ -1,1 +1,0 @@
-JavaScript lookups account for a member written on an instance before calling it external.
