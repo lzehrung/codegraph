@@ -312,6 +312,13 @@ impl<'g> Reader<'g> {
         })
     }
 
+    pub(crate) fn space_path(&self, key: PathKey) -> Option<&'g str> {
+        self.rows(Key::SpacePath(key)).find_map(|(file, row)| match row {
+            Row::SpaceEnd(end) => Some(&self.path_of(file)[..*end]),
+            _ => None,
+        })
+    }
+
     /// Whether imports can have this name for anything in the project.
     pub(crate) fn has_module(&self, name: Name) -> bool {
         self.rows(Key::AnyModule(name)).next().is_some()

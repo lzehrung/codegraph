@@ -33,6 +33,7 @@ pub(crate) enum Row {
         inside: Option<PathKey>,
     },
     Space(PathKey),
+    SpaceEnd(usize),
     Decl {
         stable: u64,
         kind: DeclKind,
@@ -131,6 +132,7 @@ fn module_rows(path: &str, module: ModuleName, rules: &PathRules, rows: &mut Vec
         let (Some(around), own) = (directory_of(each), rules.key(each)) else { continue };
         let name = Name::new(&each[around.len() + 1..]);
         rows.push((Key::Space(rules.key(around), name).into(), Row::Space(own)));
+        rows.push((Key::SpacePath(own).into(), Row::SpaceEnd(each.len())));
         rows.push((Key::AnyModule(name).into(), Row::Open));
     }
 }

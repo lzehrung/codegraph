@@ -178,7 +178,7 @@ export function decodeModules(
     };
     for (const end = importAt + files[at + 2]! * IMPORT_WORDS; importAt < end; importAt += IMPORT_WORDS) {
       const from = strings[columns.imports[importAt + 1]!]!;
-      const target = decodeTarget(columns.imports, importAt + 4, from, pathOf);
+      const target = decodeTarget(columns.imports, importAt + 4, from, pathOf, strings);
       const kind = columns.imports[importAt]!;
       // The clause of a module comes before the names that it takes from there.
       if (kind === LOADED) loadedModule = target;
@@ -470,8 +470,16 @@ function decodeEcmaCallable(
 
 type ImportTarget = string | { external: string };
 
-function decodeTarget(words: Uint32Array, at: number, from: string, pathOf: (file: number) => string): ImportTarget {
-  return words[at] === 1 ? pathOf(words[at + 1]!) : { external: from };
+function decodeTarget(
+  words: Uint32Array,
+  at: number,
+  from: string,
+  pathOf: (file: number) => string,
+  strings: readonly string[],
+): ImportTarget {
+  const value = words[at + 1]!;
+  if (words[at] === 3) return strings[value]!;
+  return words[at] === 1 ? pathOf(value) : { external: from };
 }
 
 /** The name that an import gives a package, or else the last part of its path. */
@@ -509,7 +517,9 @@ function decodeEcmaImport(
   if (!local) return null;
   const localRange = readRange(words, at + 7);
   const typeOnly = words[at + 6] === 1;
-  if (words[at] === 0) return { kind: "namespace", localNS: local, from, localRange, resolved, typeOnly };
+  if (words[at] === 0 || words[at] === AROUND) {
+    return { kind: "namespace", localNS: local, from, localRange, resolved, typeOnly };
+  }
   if (words[at] === 2) return { kind: "default", local, from, localRange, resolved, typeOnly };
   const imported = strings[words[at + 3]! - 1]!;
   const importedRange = readRange(words, at + 13);
@@ -578,7 +588,7 @@ function decodeExport(
     return { type: "namespaceReexport", exportedAs: unknown, fromModule: unknown };
   }
   const moduleSpecifier = strings[words[at + 3]! - 1]!;
-  const resolved = decodeTarget(words, at + 5, moduleSpecifier, pathOf);
+  const resolved = decodeTarget(words, at + 5, moduleSpecifier, pathOf, strings);
   const fromModule = typeof resolved === "string" ? resolved : moduleSpecifier;
   const typeOnly = !!(words[at + 7]! & TYPE_ONLY);
   const ofTypes = typeOnly ? { typeOnly } : {};

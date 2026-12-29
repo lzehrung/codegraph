@@ -407,6 +407,7 @@ impl EngineGeneration {
                     EngineDefinition { kind: 1, file: to.file.0, decl, ..none }
                 }
                 Answer::Data(file) => EngineDefinition { kind: 6, file: file.0, ..none },
+                Answer::Directory => EngineDefinition { kind: 7, ..none },
                 Answer::External => EngineDefinition { kind: 2, ..none },
                 Answer::Nothing => none,
                 Answer::Open(reason) => EngineDefinition { kind: 4, reason: reason as u32, ..none },

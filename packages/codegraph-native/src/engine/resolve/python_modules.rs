@@ -27,10 +27,10 @@ pub(super) enum PythonTarget {
 }
 
 impl PythonTarget {
-    pub(super) fn file(self) -> ImportTarget {
+    pub(super) fn file(self, reader: &Reader<'_>) -> ImportTarget {
         match self {
             Self::File(file, _) => ImportTarget::File(file),
-            // No file says what such a package has.
+            Self::Directory(path) if reader.space_path(path).is_some() => ImportTarget::Directory(path),
             Self::Outside | Self::Directory(_) => ImportTarget::Outside,
             Self::Missing => ImportTarget::Missing,
         }

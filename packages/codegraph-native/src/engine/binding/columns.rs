@@ -19,9 +19,9 @@ use crate::engine::text::Span;
 
 /// `files`: [file, outcome, imports, errors, build tag, marks, note]. The marks are 1 for a file with export clauses, and 2
 /// for one that spells the given word. The note is what TypeScript gave with the script of the file.
-/// `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range]. The kind 5
-/// is a package around another import, on which the file does not depend by itself. What
-/// other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
+/// `imports`: [kind, from, local, imported, target kind, target file or path string, type only, local range,
+/// imported range]. The kind 5 is a package around another import, on which the file does not depend by itself.
+/// What other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
 /// `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one. A range is that
 /// of [`GraphColumns`], with a line of 0 when the name is missing.
 #[napi(object)]
@@ -65,13 +65,29 @@ pub struct GraphColumns {
 const IN_FUNCTION: u32 = 1 << 30;
 
 /// Each distinct string once.
-#[derive(Default)]
 struct Strings<'g> {
     list: Vec<String>,
     known: HashMap<&'g str, u32>,
+    reader: crate::engine::tables::Reader<'g>,
 }
 
 impl<'g> Strings<'g> {
+    fn new(generation: &'g Generation) -> Self {
+        Self { list: Vec::new(), known: HashMap::new(), reader: generation.reader() }
+    }
+
+    fn target(&mut self, target: ImportTarget) -> [u32; 2] {
+        match target {
+            ImportTarget::Missing => [0, 0],
+            ImportTarget::File(file) => [1, file.0],
+            ImportTarget::Outside => [2, 0],
+            ImportTarget::Directory(key) => {
+                let path = self.reader.space_path(key).expect("a resolved namespace directory is listed");
+                [3, self.add(path)]
+            }
+        }
+    }
+
     fn add(&mut self, text: &'g str) -> u32 {
         if let Some(known) = self.known.get(text) {
             return *known;
@@ -97,16 +113,8 @@ fn optional_range(facts: &FileFacts, span: Option<Span>) -> [u32; 6] {
     span.map_or([0; 6], |span| range(facts, span))
 }
 
-fn target(target: ImportTarget) -> [u32; 2] {
-    match target {
-        ImportTarget::Missing => [0, 0],
-        ImportTarget::File(file) => [1, file.0],
-        ImportTarget::Outside => [2, 0],
-    }
-}
-
 pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileId>, word: Name) -> ModuleColumns {
-    let mut strings = Strings::default();
+    let mut strings = Strings::new(generation);
     let mut rows: [Vec<u32>; 3] = Default::default();
     for file in files {
         let [heads, imports, errors] = &mut rows;
@@ -121,8 +129,16 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
         let loaded = opened.map(loaded_names).unwrap_or_default();
         for (id, import) in facts.imports.iter() {
             let name = loaded.get(&id);
+            let lead = targets.targets[id.index()];
+            let is_prefix = matches!(lead, ImportTarget::Directory(_))
+                && facts.imports.as_slice().get(id.index() + 1).is_some_and(|next| {
+                    next.place == import.place
+                        && next.local.is_none()
+                        && next.from.strip_prefix(&*import.from).is_some_and(|tail| tail.starts_with('.'))
+                });
             let (kind, imported) = match import.kind {
                 _ if name.is_some() => (0, None),
+                ImportKind::Namespace if is_prefix => (5, None),
                 // The index has no word of its own for a module that is loaded as a whole.
                 ImportKind::Namespace | ImportKind::Whole => (0, None),
                 ImportKind::Named(name) => (1, Some(name)),
@@ -134,7 +150,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
             let local = import.local.or(name.map(|decl| decl.name)).map_or(0, |name| strings.add(facts.text(name)) + 1);
             let imported = imported.map_or(0, |name| strings.add(facts.text(name)) + 1);
             imports.extend([kind, strings.add(&import.from), local, imported]);
-            imports.extend(target(targets.targets[id.index()]));
+            imports.extend(strings.target(lead));
             imports.push(u32::from(import.type_only));
             imports.extend(optional_range(facts, import.local_span.or(name.map(|decl| decl.span))));
             imports.extend(optional_range(facts, import.imported_span));
@@ -157,7 +173,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
         for (from, other, type_only) in others.chain(passed_on).chain(exported) {
             loads += 1;
             imports.extend([4, strings.add(from), 0, 0]);
-            imports.extend(target(other));
+            imports.extend(strings.target(other));
             imports.push(u32::from(type_only));
             imports.extend([0; 12]);
         }
@@ -191,7 +207,7 @@ fn loaded_names(facts: &FileFacts) -> HashMap<ImportId, &Decl> {
 }
 
 pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = FileId>) -> DeclarationColumns {
-    let mut strings = Strings::default();
+    let mut strings = Strings::new(generation);
     let mut rows: [Vec<u32>; 3] = Default::default();
     for file in files {
         let [heads, decls, exports] = &mut rows;
@@ -346,7 +362,7 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
             ExportTarget::Star { from } => (4, 0, strings.add(from) + 1, 0),
         };
         rows.extend([kind, name, decl, from, imported]);
-        rows.extend(target(lead.unwrap_or(ImportTarget::Missing)));
+        rows.extend(strings.target(lead.unwrap_or(ImportTarget::Missing)));
         let is_whole = export.name.is_some_and(|name| facts.text(name) == WHOLE);
         rows.push(u32::from(type_only) | u32::from(is_whole) << 1);
     }
@@ -378,7 +394,7 @@ fn given_away<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Str
         };
         let name = import.local.map_or(0, |name| strings.add(facts.text(name)) + 1);
         rows.extend([kind, name, 0, strings.add(&import.from) + 1, imported]);
-        rows.extend(target(lead));
+        rows.extend(strings.target(lead));
         rows.push(u32::from(import.type_only));
     }
 }
@@ -407,7 +423,7 @@ fn spread<'g>(
     };
     if let Some(import) = import {
         rows.extend([4, 0, 0, strings.add(&facts.imports[import].from) + 1, 0]);
-        rows.extend(target(leads.targets[import.index()]));
+        rows.extend(strings.target(leads.targets[import.index()]));
         rows.push(0);
         return;
     }
@@ -422,12 +438,12 @@ fn spread<'g>(
             let mut roles = facts.uses_at(decl.span.start).filter(|id| facts.uses[*id].span == decl.span);
             let own = if let Some(Lexical::Local(other)) = roles.find_map(named) { other } else { id };
             rows.extend([0, strings.add(facts.text(decl.name)) + 1, own.index() as u32 + 1, 0, 0]);
-            rows.extend(target(ImportTarget::Missing));
+            rows.extend(strings.target(ImportTarget::Missing));
             rows.push(0);
         }
     } else if let Some(name) = name {
         rows.extend([5, strings.add(name) + 1, 0, 0, 0]);
-        rows.extend(target(ImportTarget::Missing));
+        rows.extend(strings.target(ImportTarget::Missing));
         rows.push(0);
     }
 }
@@ -456,7 +472,7 @@ pub(super) fn graph(generation: &Generation, graph: &Graph) -> GraphColumns {
 }
 
 pub(super) fn references(generation: &Generation, found: &References) -> EngineReferences {
-    let mut names = Strings::default();
+    let mut names = Strings::new(generation);
     let mut sites = Vec::with_capacity(found.sites.len() * 11);
     for site in &found.sites {
         let Some(facts) = generation.facts(site.file) else { continue };

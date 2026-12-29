@@ -320,7 +320,7 @@ impl Importers {
                 match lead {
                     ImportTarget::File(to) => importers.of.entry(unit(*to)).or_default().push(unit(file)),
                     ImportTarget::Missing => importers.anywhere.push(unit(file)),
-                    ImportTarget::Outside => {}
+                    ImportTarget::Outside | ImportTarget::Directory(_) => {}
                 }
             }
         }
