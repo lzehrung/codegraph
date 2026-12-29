@@ -2,7 +2,7 @@
   "version": 1,
   "jdk": 21,
   "kotlin": "2.5.0",
-  "judgeSha256": "aaf367e62ba178bfa24c56db59368887579df15c0cd3e154e4b3ec071350c0a1",
+  "judgeSha256": "9646570a3c95c67949e0152c8471c49dac91b81fc141aea32aae4c53f1778362",
   "sets": [
     {
       "id": "applications",
@@ -873,11 +873,11 @@
       "id": "interop",
       "group": "small",
       "commit": "11e63c8e2f36be6bbdfb925148ccfe2f3ecf68c4",
-      "inputSha256": "40ab9b1f70ab6784e5648fd52f2431519ab116cd99cfcfadacf3af49c4609837",
-      "answerSha256": "efc0037cca6e08306ef401ec433d47a696ac5a9888eeb035f0178f6b93973f5e",
+      "inputSha256": "9cf3fdbf5d86d985eb1935a7c75d46f1c3f5aedb0362fceb7cad37d27a860451",
+      "answerSha256": "93622ec0602d7cc0713a0fdb309b95941e1dbcd6c9538e04a4a3c0970bf9e43a",
       "files": 4,
-      "bytes": 1173,
-      "identifiers": 75,
+      "bytes": 1374,
+      "identifiers": 92,
       "unknown": {
         "java": 0,
         "kotlin": 0
@@ -5377,7 +5377,7 @@
       "url": "https://github.com/square/moshi.git",
       "license": "Apache-2.0",
       "inputSha256": "03fd8715900d28e869ba1de12c997f90f5535c4f0612e7aa7aa68e4cb487b0cf",
-      "answerSha256": "e36ebd1c42c6011b78e70601c3dab0b94a09952e3c60b7f70da3c3c62387b84a",
+      "answerSha256": "8ab1d438156144e42f2da4eb2f685bf4b419b7a4e7c07ae301f885cc6bbeea54",
       "files": 64,
       "bytes": 682526,
       "identifiers": 35118,

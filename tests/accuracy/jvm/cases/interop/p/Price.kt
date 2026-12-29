@@ -8,5 +8,7 @@ class Price(val cost: Int) {
     companion object {
         @JvmStatic fun bonus(): Int = 3
         fun ordinary(): Int = 4
+        @JvmStatic fun sum(vararg values: Int) = values.sum()
+        @JvmStatic fun sum(vararg values: String) = values.size
     }
 }

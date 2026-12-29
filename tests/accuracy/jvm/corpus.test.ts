@@ -47,6 +47,8 @@ describe("independent JVM source answers", () => {
     expect(uses.get(positionKey(getter))).toEqual(getterUses);
     expect(lookup(at(java, "new Price(2).getCost()", "getCost"))?.targets).toEqual([cost]);
     expect(lookup(at(java, "Price.bonus()", "bonus"))?.targets).toEqual([at(price, "fun bonus", "bonus")]);
+    expect(lookup(at(java, "sum(1, 2)", "sum"))?.targets).toEqual([at(price, "sum(vararg values: Int)", "sum")]);
+    expect(lookup(at(java, 'sum("a", "b")', "sum"))?.targets).toEqual([at(price, "sum(vararg values: String)", "sum")]);
     expect(lookup(at(java, "new Price(1).label()", "label"))?.targets).toEqual([
       at(price, "fun description", "description"),
     ]);

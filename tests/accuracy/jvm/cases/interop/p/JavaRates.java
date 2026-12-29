@@ -14,4 +14,5 @@ public class JavaRates {
 
     public interface Adjuster { int apply(int cost); }
     public static int apply(Adjuster adjustment) { return adjustment.apply(7); }
+    public int combine() { return Price.sum(1, 2) + Price.sum("a", "b"); }
 }

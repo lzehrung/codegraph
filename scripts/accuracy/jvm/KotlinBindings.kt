@@ -96,7 +96,11 @@ private class Collector(private val root: Path) {
         bridge(owner, anchor(origin))
         for (method in type.methods) {
             val name = if (method.isConstructor) "<init>" else method.name
-            val params = method.parameterList.parameters.joinToString(",") { TypeConversionUtil.erasure(it.type).canonicalText }
+            // javac identifies a vararg parameter by its erased array type, not by the ellipsis.
+            val params = method.parameterList.parameters.joinToString(",") {
+                val type = it.type
+                TypeConversionUtil.erasure(if (type is PsiEllipsisType) type.toArrayType() else type).canonicalText
+            }
             val declaration = (method as? KtLightElement<*, *>)?.kotlinOrigin ?: if (method.isConstructor) origin else null
             bridge("$owner#$name($params)", anchor(declaration))
         }
