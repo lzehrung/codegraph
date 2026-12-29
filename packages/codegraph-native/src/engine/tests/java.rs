@@ -23,6 +23,17 @@ fn check(files: &[(&str, &str)], source: &str, sites: &[(&str, &str)]) {
     }
 }
 #[test]
+fn unicode_escapes_keep_a_matching_java_list_open() {
+    let text = r"class Box { static void load(){} static void keep(){} void all(){ load(); \u006Coad(); keep(); } }";
+    let g = Fixture::new(&[("Box.java", text)]).now();
+    for (name, complete) in [("void |load", false), ("void |keep", true)] {
+        let target = declared_in(&g, "Box.java", text, name);
+        let answer = references(&g, target, Purpose::Read, 1);
+        assert_eq!(answer.is_complete(), complete, "{name}");
+        assert_eq!(rename_references(&g, target, "fresh", 1).is_complete(), complete, "{name}");
+    }
+}
+#[test]
 fn an_unread_base_does_not_erase_outer_members() {
     for base in ["Runnable", "Unknown"] {
         let source = format!(

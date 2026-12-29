@@ -90,6 +90,17 @@ pub(crate) fn skim(source: &str, b: &mut Builder) {
 pub(crate) fn lower(root: Node, b: &mut Builder) {
     let mut java = Java { b, components: Vec::new(), selector: Builder::unknown() };
     java.node(root);
+    // Java translates escapes before tokenising. The grammar may split one name
+    // across an error and a valid identifier; keep the whole spelling as a doubt.
+    if root.has_error() && b.source.contains("\\u") {
+        let names: Vec<_> = spelling::words(b.source)
+            .filter_map(|range| {
+                let word = &b.source[range.clone()];
+                word.contains("\\u").then(|| Beside::new(&normal(spelling::canonical(word)), b.byte_span(&range)))
+            })
+            .collect();
+        b.beside(&names);
+    }
 }
 
 struct Java<'b, 's> {
