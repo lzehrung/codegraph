@@ -892,3 +892,38 @@ it("does not add detached sibling entry points to a crate's complete reference l
     "main.rs",
   ]);
 });
+
+it("renames a public library item within the index but refuses ABI names and unedited doctests", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "src/lib.rs";
+  const contents = [
+    "pub fn start() {}",
+    "pub fn run() { start(); }",
+    "/// ```rust",
+    "/// demo::example();",
+    "/// ```",
+    "pub fn example() {}",
+    'pub extern "C" fn entry() {}',
+    "#[no_mangle]",
+    "pub fn exported() {}",
+    'extern "C" { pub fn foreign(); }',
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-public-", [
+    { path: "Cargo.toml", contents: '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2021"\n' },
+    { path: file, contents },
+  ]);
+  const answer = await probeAnswers(root, await coldSnapshot(root, options), {
+    uses: [],
+    declarations: [
+      { file, line: 1, token: "start" },
+      { file, line: 6, token: "example" },
+      { file, line: 7, token: "entry" },
+      { file, line: 9, token: "exported" },
+      { file, line: 10, token: "foreign" },
+    ],
+    rename: true,
+  });
+  expect(answer.renames[0]).toEqual({ safe: true, sites: ["src/lib.rs:1:8", "src/lib.rs:2:16"] });
+  expect(answer.renames.slice(1)).toMatchObject([{ safe: false }, { safe: false }, { safe: false }, { safe: false }]);
+});

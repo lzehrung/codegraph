@@ -5,11 +5,15 @@
  */
 import path from "node:path";
 import { expect, onTestFinished } from "vitest";
+import { readsRustSources } from "../../src/engine/choice.js";
 import { __setNativeTreeSitterBindingForTests, loadBinding } from "../../src/native/runtime.js";
 import type { EngineDifference } from "./engine-differences.js";
 
 /** Whether the Rust engine reads the languages that it owns in this run. */
 export const RUST_ENGINE = process.env.CODEGRAPH_ENGINE !== "typescript";
+
+/** Rust source is still opt-in even when this run uses the Rust engine. */
+export const RUST_SOURCE_ENGINE = RUST_ENGINE && readsRustSources();
 
 /** Where the engine of this run, or of the current test, keeps an index. The TypeScript engine has a folder inside. */
 export function cacheFolder(root: string, ...namespace: string[]): string {

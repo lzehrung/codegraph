@@ -1,6 +1,7 @@
 import { expect } from "vitest";
 import type { ProjectIndex } from "../../src/index.js";
 import { expectGoto, expectReferences, type Batch3Fixture, type Sources } from "./csharp-java-batch3-fixture.js";
+import { RUST_SOURCE_ENGINE } from "./engine.js";
 import { edges, probeAnswers, requestAt, snapshotOf, type Site } from "./warm-builds.js";
 
 export const RUST_PARENT_PATHS = ["src/model/mod.rs", "src/model.rs"] as const;
@@ -68,10 +69,12 @@ export async function rustSuperAnswers(
     expect(answers.references[position], declaration.file).toMatchObject({ sites });
     if (parent) {
       expect(answers.references[position], declaration.file).toMatchObject({ coverage: "complete" });
-      if (form === "named") expect(answers.renames[position], declaration.file).toMatchObject({ safe: true, sites });
+      if (form === "named" || RUST_SOURCE_ENGINE) {
+        expect(answers.renames[position], declaration.file).toMatchObject({ safe: true, sites });
+      }
     }
   }
-  if (parent && form === "glob") expect(answers.renames[0]).toMatchObject({ safe: false });
+  if (parent && form === "glob" && !RUST_SOURCE_ENGINE) expect(answers.renames[0]).toMatchObject({ safe: false });
   const fileEdges = edges(index, root);
   const moduleTarget = parent ?? "external:model";
   const modelEdges = fileEdges.filter(

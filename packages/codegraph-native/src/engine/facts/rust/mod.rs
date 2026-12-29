@@ -370,26 +370,37 @@ impl Rust<'_, '_> {
         }
     }
 
+    // A link or a doctest can mention an item without an editable Rust token.
+    fn doc(&mut self, node: Node, fenced: &mut bool) {
+        let text = self.b.text(node);
+        let fence = text.contains("```") || text.contains("~~~");
+        let indented = || text.lines().any(|line| line.starts_with("    ") || line.starts_with('\t'));
+        if *fenced || fence || text.contains('[') || indented() {
+            for word in spelling::words(text) {
+                let name = self.b.name(&text[word.clone()]);
+                let span = self.b.byte_span(&(node.start_byte() + word.start..node.start_byte() + word.end));
+                self.b.push_use(name, span, Place::Unplaced, Usage::Perhaps);
+            }
+        }
+        if fence {
+            *fenced ^= (text.matches("```").count() + text.matches("~~~").count()) % 2 != 0;
+        }
+    }
+
     fn body(&mut self, node: Node) {
         let mut unknown = false;
+        let mut fenced = false;
         for part in node.named_children(&mut node.walk()) {
             if part.is_extra() {
-                // A doc link is a possible read, not an unknown declaration in the surrounding scope.
                 for doc in parts(part).filter(|part| part.kind() == "doc_comment") {
-                    let text = self.b.text(doc);
-                    if text.contains('[') {
-                        for word in spelling::words(text) {
-                            let name = self.b.name(&text[word.clone()]);
-                            let span = self.b.byte_span(
-                                &(doc.start_byte() + word.start..doc.start_byte() + word.end),
-                            );
-                            self.b.push_use(name, span, Place::Unplaced, Usage::Perhaps);
-                        }
-                    }
+                    self.doc(doc, &mut fenced);
                 }
-            } else if part.kind() == "attribute_item" {
+            } else if matches!(part.kind(), "attribute_item" | "inner_attribute_item") {
                 if let Some(attr) = first_part(part) {
                     let directive = first_part(attr).map(|word| self.b.text(word));
+                    if directive == Some("doc") {
+                        if let Some(value) = field(attr, "value") { self.doc(value, &mut fenced); }
+                    }
                     let Some(args) = field(attr, "arguments") else { continue };
                     let mut tokens = parts(args);
                     let known = matches!(
@@ -406,6 +417,7 @@ impl Rust<'_, '_> {
                     unknown |= directive == Some("cfg_attr") && !derives() || directive == Some("cfg") && !known;
                 }
             } else if !std::mem::take(&mut unknown) {
+                fenced = false;
                 let before = self.b.facts.imports.len();
                 self.node(part);
                 if part.kind() == "use_declaration" && self.b.facts.imports.len() == before {
@@ -655,6 +667,10 @@ impl Rust<'_, '_> {
     // Debug writes the type, variant and field names when a value is printed.
     // Serialization and arbitrary derive code can observe them without a format.
     fn observability(&self, mut node: Node) -> Flags {
+        let foreign = || node.parent().and_then(|list| list.parent()).is_some_and(|parent| parent.kind() == "foreign_mod_item");
+        if child(node, "function_modifiers").and_then(|mods| child(mods, "extern_modifier")).is_some() || foreign() {
+            return Flags::OBSERVABLE;
+        }
         let mut flags = Flags::default();
         while let Some(previous) = node.prev_named_sibling() {
             node = previous;
@@ -758,10 +774,8 @@ impl Rust<'_, '_> {
             decl.meaning = Meaning::TYPE;
         }
         let path = decl.path;
-        // pub(crate) and pub(super) are part of the visible surface of this file,
-        // not an external contract of its library.
-        // A variant has exactly the visibility of its enum. Restricted
-        // visibility still belongs in file listings, not in EXPORTED.
+        // A variant has the visibility of its enum. Restricted visibility
+        // still belongs in file listings, not in EXPORTED.
         let variant = syntax == "enum_variant" && node.parent().and_then(|list| list.parent())
             .is_some_and(|owner| child(owner, "visibility_modifier").is_some());
         let listed = visibility.is_some() || variant || flags.has(Flags::EXPORTED);

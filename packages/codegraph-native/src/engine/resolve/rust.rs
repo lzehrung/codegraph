@@ -5,6 +5,7 @@ mod holders;
 
 use super::*;
 use crate::engine::facts::{DeclKind, Language};
+use crate::engine::name::HashedSet;
 use crate::engine::rules::ModuleName;
 use crate::engine::tables::{directory_of, join, Clause, Key, Manifest, Stars};
 
@@ -42,12 +43,6 @@ fn module(file: FileId) -> Resolution {
 fn unique(mut entries: impl Iterator<Item = Resolution>) -> Resolution {
     let Some(first) = entries.next() else { return UNKNOWN };
     if entries.all(|other| other == first) { first } else { Resolution::Ambiguous(Reason::SeveralMembers) }
-}
-
-pub(crate) fn binary_module(g: &crate::engine::generation::Generation, file: FileId) -> bool {
-    let Some(facts) = g.facts(file) else { return false };
-    let resolver = Resolver::new(file, facts, g.reader());
-    resolver.rust_root(file).is_some_and(|root| resolver.reader.path_of(root).ends_with("/src/main.rs"))
 }
 
 impl<'g> Resolver<'g> {
@@ -245,9 +240,30 @@ impl<'g> Resolver<'g> {
             if from.is_empty() {
                 return self.crate_name(file, name);
             }
-            return self.rust_in(self.rust_path(file, from), name, Usage::Either);
+            let owner = self.rust_path(file, from);
+            if let Resolution::Module(Module::File(other)) = owner {
+                // A private `use` can be imported by a descendant, not through a sibling facade.
+                let private = || {
+                    self.reader.bindings(UnitId::file(other), name).any(|i| matches!(i.kind, ImportKind::Named(_)))
+                        && self.reader.export(other, name).next().is_none()
+                };
+                if other != file && private() && !self.descends_from(file, other) {
+                    return MISSING;
+                }
+            }
+            return self.rust_in(owner, name, Usage::Either);
         }
         self.rust_path(file, from)
+    }
+
+    fn descends_from(&self, mut file: FileId, ancestor: FileId) -> bool {
+        let mut seen = HashedSet::default();
+        while seen.len() < 64 && seen.insert(file) {
+            let Some(parent) = self.rust_parent(file) else { return false };
+            if parent == ancestor { return true; }
+            file = parent;
+        }
+        false
     }
 
     pub(crate) fn rust_outer(&self, file: FileId, name: Name, usage: Usage) -> Resolution {
