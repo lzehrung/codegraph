@@ -43,7 +43,7 @@ export function findLocalSymbolDefinitions(index: ProjectIndex, file: string, na
   );
 }
 
-function explicitLocals(index: ProjectIndex, file: string, name?: string): Iterable<SymbolDef> {
+function explicitLocals(index: ProjectIndex, file: string, name: string): Iterable<SymbolDef> {
   const engine = engineFileOf(index, file);
   return engine
     ? engine.view.declarationsOf(engine.number).explicitLocals(name)
