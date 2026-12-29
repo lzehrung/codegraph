@@ -357,6 +357,7 @@ fn bare_documentation_members_belong_to_the_type_being_documented() {
 
 #[test]
 fn written_function_targets_supply_lambdas_and_disambiguate_method_references() {
+    // A BiFunction takes the receiver and key of an unbound method reference.
     let contracts = "interface Visit<T> { int visit(T item); default int level(){return 0;} }";
     let text = r#"import java.util.function.*;
  class Item { int count; int key(String id){return 0;} int key(int n){return n;} }
@@ -799,6 +800,7 @@ fn a_static_or_private_method_cannot_hide_an_inherited_name() {
 }
 #[test]
 fn immediate_platform_factories_and_stream_operations_preserve_written_element_types() {
+    // Optional handles a missing record, BiConsumer a map callback, and Collectors build a report.
     let code = r#"import java.util.*; import java.util.stream.*;
 class Item { int fee; } class Other { int fee; }
 class Use { void read(Item value, List<Item> list, Map<String, Item> map) {
@@ -815,6 +817,27 @@ class Use { void read(Item value, List<Item> list, Map<String, Item> map) {
     for s in ["a.", "b.", "c.", "d.", "e.", "f.", "get(0).", "g.", "i.", "j.", "k.", "l.", "m."] {
         check(&[], code, &[(&format!("{s}|fee"), "Item { int |fee")]);
     }
+}
+#[test]
+fn map_iteration_and_singleton_lists_retain_the_item_not_the_key() {
+    // A Java service groups prices by ID in HashMap or LinkedHashMap, then exports the entries.
+    let code = r#"import java.util.*; import java.util.Map.Entry;
+class Item { int cost; } class Key { int cost; }
+class Use { int total(HashMap<Key, Item> prices, LinkedHashMap<Key, Item> sorted, Entry<Key, Item> entry) {
+    int sum = entry.getKey().cost + entry.getValue().cost;
+    for (var e : prices.entrySet()) sum += e.getValue().cost;
+    return sum + Collections.singletonList(sorted.get(null)).get(0).cost;
+} }"#;
+    check(
+        &[],
+        code,
+        &[
+            ("entry.getKey().|cost", "Key { int |cost"),
+            ("entry.getValue().|cost", "Item { int |cost"),
+            ("e.getValue().|cost", "Item { int |cost"),
+            ("get(0).|cost", "Item { int |cost"),
+        ],
+    );
 }
 
 #[test]
