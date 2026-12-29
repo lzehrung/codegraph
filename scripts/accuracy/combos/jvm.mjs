@@ -32,7 +32,8 @@ const java = {
         "new Quote().total() + new Quote().fee()",
       ),
       extra: {
-        "base/Price.java": "package combo.base; public class Price { int fee(){return 2;} public int total(){return fee();} }",
+        "base/Price.java":
+          "package combo.base; public class Price { int fee(){return 2;} public int total(){return fee();} }",
       },
     },
     form(
