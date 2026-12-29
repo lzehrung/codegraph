@@ -408,8 +408,14 @@ impl<'s> Python<'_, 's> {
         if let Some(alias) = node.child_by_field_name("alias") {
             let start = self.b.facts.decls.len();
             self.target(alias, source);
-            for decl in self.b.facts.decls.as_mut_slice().iter_mut().skip(start) {
-                decl.flags |= Flags::IMPLICIT_PRIVATE;
+            for at in start..self.b.facts.decls.len() {
+                let id = DeclId::new(at);
+                let name = self.b.facts.decls[id].name;
+                let listed = !is_caught
+                    && matches!(&self.b.facts.public_api, PublicApi::Listed(names) if names.contains(&name));
+                if !listed {
+                    self.b.facts.decls[id].flags |= Flags::IMPLICIT_PRIVATE;
+                }
             }
         }
     }

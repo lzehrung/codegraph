@@ -131,6 +131,8 @@ it("keeps the loaded package child in API and impact reports after refreshing th
 it("keeps one binding per name and proves only direct literal export-list steps", async () => {
   const source = `def alpha(): pass
 def beta(): pass
+with manager() as handle:
+    pass
 def _private(): pass
 def setup():
     global late
@@ -143,8 +145,8 @@ else:
   const root = await createTempProjectRoot("cg-python-literal-public-", [{ path: "api.py", contents: "" }]);
   for (const [suffix, proven] of [
     [
-      '__all__ = ["alpha", "alpha"]\n__all__ += ("beta",)\n__all__.append("_private")\n__all__.extend(["shared"])\n__all__.sort()\n__all__.reverse()\nfor _name in __all__:\n    pass\n',
-      ["_private", "alpha", "beta", "shared"],
+      '__all__ = ["alpha", "alpha", "handle"]\n__all__ += ("beta",)\n__all__.append("_private")\n__all__.extend(["shared"])\n__all__.sort()\n__all__.reverse()\nfor _name in __all__:\n    pass\n',
+      ["_private", "alpha", "beta", "handle", "shared"],
     ],
     ['__all__ = ["alpha"]\n__all__ = [*__all__, "beta"]\n', undefined],
     ['__all__ = ["alpha"]\ndel __all__\n', undefined],

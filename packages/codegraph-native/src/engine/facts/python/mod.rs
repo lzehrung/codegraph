@@ -75,6 +75,7 @@ pub(crate) const NOT_NAMES: [&str; 23] = [
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
     builder.follow_order();
     builder.facts.is_untyped = true;
+    builder.facts.public_api = strings::public_api(root, builder);
     let mut python = Python {
         b: builder,
         variables: HashedMap::default(),
@@ -97,7 +98,6 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         is_for_types: false,
     };
     python.children(root);
-    python.b.facts.public_api = strings::public_api(root, python.b);
     python.settle_attributes();
     // A number or `None` has no members that anybody asks for.
     let given = std::mem::take(&mut python.given);
