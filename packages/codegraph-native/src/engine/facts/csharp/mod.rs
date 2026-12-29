@@ -125,9 +125,9 @@ pub(crate) const CONVERSION: &str = "implicit";
 pub(crate) const INDEXER: &str = "this[]";
 
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
-    let (owner, primary, record, program, room, words, before, lost_from, tested) = Default::default();
+    let (owner, primary, record, program, declaring_scope, words, before, lost_from, tested) = Default::default();
     let [input, base, wanted, result] = [Builder::unknown(); 4];
-    let [is_interface, is_type, is_whole] = [false; 3];
+    let [is_interface, is_type, is_from_top] = [false; 3];
     let aliases = Vec::new();
     let mut csharp = CSharp {
         b: builder,
@@ -136,7 +136,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         primary,
         record,
         program,
-        room,
+        declaring_scope,
         input,
         base,
         wanted,
@@ -147,7 +147,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         tested,
         aliases,
         is_type,
-        is_whole,
+        is_from_top,
     };
     let span = csharp.b.span(root);
     let top = csharp.enter_space(TOP, Span { start: 0, end: span.end.max(csharp.b.facts.lines.len()) });
@@ -240,7 +240,7 @@ struct CSharp<'b, 's> {
     program: Option<ScopeId>,
     /// The scope for the variables of the next statement, where that is not the one around it: the sections of a `switch`
     /// share theirs.
-    room: Option<ScopeId>,
+    declaring_scope: Option<ScopeId>,
     /// What the pattern that is being read is held against.
     input: TermId,
     /// What the type around the current place extends.
@@ -263,7 +263,7 @@ struct CSharp<'b, 's> {
     /// Whether the next node stands where only a type can.
     is_type: bool,
     /// Whether a name is looked for in the whole project from the top and nowhere else, as in a `using` before everything.
-    is_whole: bool,
+    is_from_top: bool,
 }
 
 /// The named children, comments included.
@@ -471,7 +471,7 @@ impl<'s> CSharp<'_, 's> {
         let Some(target) = parts(node).last() else { return };
         let is_global = has_word(node, "global");
         // Before every namespace, only a whole path leads anywhere.
-        let is_whole = std::mem::replace(&mut self.is_whole, self.b.container() == TOP);
+        let was_from_top = std::mem::replace(&mut self.is_from_top, self.b.container() == TOP);
         let alias = node.child_by_field_name("name").filter(|name| *name != target);
         let alias = alias.map(|name| self.alias(name, is_global, Builder::unknown()));
         let term = self.within(names, |csharp| match target.kind() {
@@ -479,7 +479,7 @@ impl<'s> CSharp<'_, 's> {
             "identifier" | "qualified_name" | "alias_qualified_name" => csharp.path(target, Usage::Qualifier),
             _ => csharp.ty(target),
         });
-        self.is_whole = is_whole;
+        self.is_from_top = was_from_top;
         if let Some(alias) = alias {
             return self.typing(alias, Typing::Written(term));
         }

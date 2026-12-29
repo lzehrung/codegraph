@@ -330,7 +330,7 @@ pub(crate) fn new_name_obstacle(
     let inside = || each().find_map(|(at, facts, decl)| Some(captured(at.file, in_function(facts, decl, new)?)));
     let called = || each().find_map(|(_, facts, decl)| in_calls(generation, facts, decl, sites, new));
     let quoted = || each().find_map(|(at, facts, decl)| in_attributes(at.file, facts, decl));
-    let told = || each().find_map(|(at, facts, decl)| told_by_name(generation, at.file, facts, decl));
+    let told = || each().find_map(|(at, facts, decl)| bound_by_name(generation, at.file, facts, decl));
     let _ = target;
     taken
         .or_else(inside)
@@ -455,7 +455,7 @@ fn in_attributes(file: FileId, facts: &FileFacts, decl: &Decl) -> Option<Doubt> 
 
 /// A parameter with a type in a function literal for a package, which can look for the value by its name:
 /// `app.MapGet("/orders/{id}", (int id) => ...)`.
-fn told_by_name(generation: &Generation, file: FileId, facts: &FileFacts, decl: &Decl) -> Option<Doubt> {
+fn bound_by_name(generation: &Generation, file: FileId, facts: &FileFacts, decl: &Decl) -> Option<Doubt> {
     let Typing::Written(ty) = decl.typing else { return None };
     if !decl.flags.has(Flags::PARAMETER) || facts.scopes[decl.scope].decl.is_some() {
         return None;

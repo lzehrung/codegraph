@@ -140,7 +140,7 @@ impl CSharp<'_, '_> {
             }
             "is_pattern_expression" => {
                 let input = self.field(node, "expression").unwrap_or(Builder::unknown());
-                self.held_against(input, |csharp| csharp.field(node, "pattern"));
+                self.with_input(input, |csharp| csharp.field(node, "pattern"));
                 self.value_of("bool")
             }
             "is_expression" | "as_expression" => {
@@ -593,7 +593,7 @@ impl CSharp<'_, '_> {
             self.in_block(arm, |csharp| {
                 let inside: Vec<_> = parts(arm).collect();
                 let Some((value, before)) = inside.split_last() else { return };
-                csharp.held_against(input, |csharp| csharp.all(before.iter().copied()));
+                csharp.with_input(input, |csharp| csharp.all(before.iter().copied()));
                 values.push(csharp.wanting(wanted, *value));
             });
         }

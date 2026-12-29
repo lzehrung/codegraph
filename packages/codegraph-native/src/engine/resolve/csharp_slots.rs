@@ -17,11 +17,11 @@ impl<'g> Inheritance<'g> for Csharp<'_, 'g> {
     }
 
     fn inherit(&self, key: ThingKey, hits: &mut Hits, types: &mut Vec<ThingKey>) {
-        let brought = self.brought(key);
-        hits.is_open |= brought.is_open;
-        hits.is_partial |= brought.is_partial;
-        hits.is_lost |= brought.is_lost;
-        hits.include(types, &brought.types);
+        let sources = self.sources(key);
+        hits.is_open |= sources.is_open;
+        hits.is_partial |= sources.is_partial;
+        hits.is_lost |= sources.is_lost;
+        hits.include(types, &sources.types);
     }
 
     // A record makes no property for its parameter where a type above it has the same one.

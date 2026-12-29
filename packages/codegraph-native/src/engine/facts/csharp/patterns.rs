@@ -17,7 +17,7 @@ impl CSharp<'_, '_> {
             }
             "declaration_pattern" | "recursive_pattern" | "var_pattern" | "list_pattern" => self.shape(node),
             "subpattern" => {
-                self.held_against(Builder::unknown(), |csharp| csharp.children(node));
+                self.with_input(Builder::unknown(), |csharp| csharp.children(node));
             }
             _ => return false,
         }
@@ -45,7 +45,7 @@ impl CSharp<'_, '_> {
                 self.key(inside.remove(0), Builder::unknown(), Usage::Read);
             }
             let input = self.part_of_all(of, Part::Nth(at as u32));
-            self.held_against(input, |csharp| {
+            self.with_input(input, |csharp| {
                 for part in inside {
                     if each.kind() == "argument" {
                         csharp.constant(part);
@@ -57,7 +57,7 @@ impl CSharp<'_, '_> {
         }
     }
 
-    pub(super) fn held_against<T>(&mut self, input: TermId, work: impl FnOnce(&mut Self) -> T) -> T {
+    pub(super) fn with_input<T>(&mut self, input: TermId, work: impl FnOnce(&mut Self) -> T) -> T {
         let before = std::mem::replace(&mut self.input, input);
         let result = work(self);
         self.input = before;
@@ -91,7 +91,7 @@ impl CSharp<'_, '_> {
                             continue;
                         };
                         let of = self.key(key, of, Usage::Read);
-                        self.held_against(of, |csharp| csharp.node(value));
+                        self.with_input(of, |csharp| csharp.node(value));
                     }
                 }
                 (_, "positional_pattern_clause") => self.positions(part, of),
@@ -102,7 +102,7 @@ impl CSharp<'_, '_> {
                 _ => {
                     let is_list = node.kind() == "list_pattern";
                     let input = if is_list { self.part_of_all(of, Part::Value) } else { Builder::unknown() };
-                    self.held_against(input, |csharp| csharp.node(part));
+                    self.with_input(input, |csharp| csharp.node(part));
                 }
             }
         }

@@ -308,7 +308,9 @@ impl<'g> Resolver<'g> {
         }
         let mut added =
             value.iter().zip([added]).flat_map(|(value, added)| added.into_iter().map(move |each| (value, each)));
-        if let Some(run) = added.find_map(|(value, choices)| self.csharp_added(id, name, &call, value, choices)) {
+        if let Some(run) =
+            added.find_map(|(value, choices)| self.csharp_extension_call(id, name, &call, value, choices))
+        {
             return run;
         }
         match functions[..] {
@@ -329,8 +331,8 @@ impl<'g> Resolver<'g> {
     /// Whether a package can have a function for any value here, because some `using` around opens a namespace of it.
     fn can_be_extended(&self, id: UseId) -> bool {
         let spaces = self.csharp_blocks(id).into_iter().filter(|(_, is_type)| !is_type);
-        let mut brought = spaces.map(|(key, _)| self.brought(key));
-        brought.any(|brought| brought.is_open || brought.is_lost || brought.perhaps.is_some())
+        let mut sources = spaces.map(|(key, _)| self.sources(key));
+        sources.any(|sources| sources.is_open || sources.is_lost || sources.perhaps.is_some())
     }
 
     /// What stands before the dot of a name, as the code around it sees it, and the type that says what members it has.
@@ -350,9 +352,9 @@ impl<'g> Resolver<'g> {
                 return self.csharp_hits(key, name, Meaning::VALUE);
             }
             let mut all = Hits::default();
-            for (at, holder) in self.static_holders(&self.brought(key), name, Meaning::VALUE).iter().enumerate() {
+            for (at, holder) in self.static_holders(&self.sources(key), name, Meaning::VALUE).iter().enumerate() {
                 let known = self.csharp_declared(*holder, name, Meaning::VALUE);
-                all.each.extend(known.found.into_iter().filter(is_brought).map(|found| (at, found)));
+                all.each.extend(known.found.into_iter().filter(is_usable_bare).map(|found| (at, found)));
                 all.is_unclear |= known.is_open;
             }
             Rc::new(all)
@@ -396,14 +398,14 @@ impl<'g> Resolver<'g> {
             groups.push(each.collect::<Vec<_>>());
         };
         for (block, _) in self.csharp_blocks(id).into_iter().filter(|(_, is_type)| !is_type) {
-            let brought = self.brought(block);
-            let own = brought.own.unwrap_or(block);
+            let sources = self.sources(block);
+            let own = sources.own.unwrap_or(block);
             add(true, &|holder| holder == own);
-            add(true, &|holder| brought.imports_extension(holder));
-            if let Some(perhaps) = &brought.perhaps {
+            add(true, &|holder| sources.imports_extension(holder));
+            if let Some(perhaps) = &sources.perhaps {
                 add(false, &|holder| perhaps.imports_extension(holder));
             }
-            if brought.is_lost {
+            if sources.is_lost {
                 add(false, &|_| true);
             }
         }
@@ -435,7 +437,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// The one of some functions for a value that a call runs. Nothing if none of them takes the arguments.
-    fn csharp_added(
+    fn csharp_extension_call(
         &self,
         id: UseId,
         name: Name,
@@ -464,7 +466,7 @@ impl<'g> Resolver<'g> {
 }
 
 /// A static import brings only names usable bare; extension calls look up imported owners separately.
-pub(super) fn is_brought(found: &Found) -> bool {
+pub(super) fn is_usable_bare(found: &Found) -> bool {
     let is_free = found.flags.has(Flags::STATIC) || is_type(found.kind) || found.kind == DeclKind::Namespace;
     is_free && is_shown(found.flags) && !found.flags.has(Flags::EXTENSION)
 }

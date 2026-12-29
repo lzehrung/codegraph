@@ -78,14 +78,14 @@ impl<'s> CSharp<'_, 's> {
     }
 
     /// What a declaration says about itself in front of its name.
-    fn said(&self, node: Node) -> Flags {
-        let mut said = Flags::default();
+    fn modifiers(&self, node: Node) -> Flags {
+        let mut flags = Flags::default();
         let mut is_private = self.owner.is_some() && !self.is_interface;
         let words: Vec<_> =
             parts(node).filter(|part| part.kind() == "modifier").map(|part| self.b.text(part)).collect();
         for word in &words {
             is_private &= !["public", "internal", "protected"].contains(word);
-            said |= match *word {
+            flags |= match *word {
                 "partial" => Flags::PART,
                 "abstract" | "virtual" => Flags::OVERRIDABLE,
                 "override" => Flags::OVERRIDABLE | Flags::OVERRIDES,
@@ -99,12 +99,12 @@ impl<'s> CSharp<'_, 's> {
             };
         }
         if is_private {
-            said |= Flags::PRIVATE;
+            flags |= Flags::PRIVATE;
         }
         if self.is_mapped(node, &words) {
-            said |= Flags::MAPPED;
+            flags |= Flags::MAPPED;
         }
-        said
+        flags
     }
 
     /// Whether something outside finds the member by its name, as an attribute in front of it says. A tool that writes parts
@@ -152,13 +152,13 @@ impl<'s> CSharp<'_, 's> {
         let inside = node.child_by_field_name("body").unwrap_or(node);
         let body = self.within(head, |csharp| csharp.b.open(ScopeKind::Type, csharp.b.span(inside)));
         self.documented(docs, [head, body], node);
-        let mut said = self.said(node);
+        let mut modifiers = self.modifiers(node);
         if node.kind() == "struct_declaration" || has_word(node, "struct") {
-            said |= Flags::VALUE_TYPE;
+            modifiers |= Flags::VALUE_TYPE;
         }
         let member = if self.owner.is_some() { Flags::MEMBER } else { Flags::default() };
         // The base can stand in another part.
-        let object = if said.has(Flags::PART) { Builder::unknown() } else { self.value_of("object") };
+        let object = if modifiers.has(Flags::PART) { Builder::unknown() } else { self.value_of("object") };
         let base = std::mem::replace(&mut self.base, object);
         let (mut path, mut decl) = (self.b.container(), None);
         let (mut signature, mut result) = (Parameters::default(), Builder::unknown());
@@ -169,14 +169,14 @@ impl<'s> CSharp<'_, 's> {
                     let count = types.map_or(0, |list| parts(list).count());
                     let known = self.known_as(part, count);
                     let (scope, container) = (self.b.scope(), self.b.container());
-                    let own = self.b.declare_at(part, known, kind, said | member, scope, container);
+                    let own = self.b.declare_at(part, known, kind, modifiers | member, scope, container);
                     let facts = &mut self.b.facts;
                     facts.decls[own].meaning = Meaning::ANY;
                     path = facts.decls[own].path;
                     for scope in [head, body] {
                         (facts.scopes[scope].container, facts.scopes[scope].decl) = (path, Some(own));
                     }
-                    if said.has(Flags::REPLACED) {
+                    if modifiers.has(Flags::REPLACED) {
                         self.b.bind(own);
                     }
                     let text = self.b.facts.text(known).to_string();
@@ -191,7 +191,7 @@ impl<'s> CSharp<'_, 's> {
                 }
                 (_, "type_parameter_list") => {
                     let first = self.b.facts.decls.len();
-                    let is_part = if said.has(Flags::PART) { Flags::PART } else { Flags::default() };
+                    let is_part = if modifiers.has(Flags::PART) { Flags::PART } else { Flags::default() };
                     self.of_type(head, path, |csharp| csharp.type_parameters(part, is_part));
                     // They count before what the type holds or gets from others.
                     (first..self.b.facts.decls.len()).for_each(|at| self.b.bind_in(body, DeclId::new(at)));
@@ -202,7 +202,7 @@ impl<'s> CSharp<'_, 's> {
                     signature = self.of_type(head, path, |csharp| csharp.parameters(part));
                     self.record = None;
                     // The other parts of the type see them like private members.
-                    for decl in signature.decls.iter().filter(|_| said.has(Flags::PART)) {
+                    for decl in signature.decls.iter().filter(|_| modifiers.has(Flags::PART)) {
                         let flags = &mut self.b.facts.decls[*decl].flags;
                         flags.remove(Flags::LOCAL);
                         *flags |= Flags::MEMBER | Flags::PRIVATE | Flags::UNLISTED;
@@ -216,10 +216,11 @@ impl<'s> CSharp<'_, 's> {
                 ("body", _) => {
                     let around =
                         (self.owner.replace(path), std::mem::replace(&mut self.primary, signature.decls.clone()));
-                    let is_whole = std::mem::take(&mut self.is_whole);
+                    let was_from_top = std::mem::take(&mut self.is_from_top);
                     let is_interface = std::mem::replace(&mut self.is_interface, kind == DeclKind::Interface);
                     self.of_type(body, path, |csharp| csharp.members(part));
-                    ((self.owner, self.primary), self.is_whole, self.is_interface) = (around, is_whole, is_interface);
+                    ((self.owner, self.primary), self.is_from_top, self.is_interface) =
+                        (around, was_from_top, is_interface);
                 }
                 _ => {
                     self.node(part);
@@ -311,10 +312,10 @@ impl<'s> CSharp<'_, 's> {
 
     fn fields_of(&mut self, node: Node, docs: &[Node]) {
         self.documented(docs, [self.b.scope(); 2], node);
-        let said = self.said(node);
+        let modifiers = self.modifiers(node);
         for (_, part) in fields(node) {
             match part.kind() {
-                "variable_declaration" => self.variables(part, Some(said | Flags::MEMBER)),
+                "variable_declaration" => self.variables(part, Some(modifiers | Flags::MEMBER)),
                 _ => {
                     self.node(part);
                 }
@@ -367,8 +368,8 @@ impl<'s> CSharp<'_, 's> {
     fn property(&mut self, node: Node, docs: &[Node]) {
         let scope = self.function(node);
         self.documented(docs, [scope; 2], node);
-        let said = self.said(node);
-        let (mut flags, mut ty, mut decl) = (said | Flags::MEMBER, Builder::unknown(), None);
+        let modifiers = self.modifiers(node);
+        let (mut flags, mut ty, mut decl) = (modifiers | Flags::MEMBER, Builder::unknown(), None);
         let word = (0..node.child_count() as u32).filter_map(|at| node.child(at)).find(|word| word.kind() == "this");
         for (field, part) in fields(node) {
             match (field, part.kind()) {
@@ -383,9 +384,9 @@ impl<'s> CSharp<'_, 's> {
                 ("parameters", _) => {
                     if let Some(word) = word {
                         let known = self.known_only_as(word, INDEXER);
-                        let (room, container) = (self.b.scope(), self.b.container());
+                        let (declared_in, container) = (self.b.scope(), self.b.container());
                         let own = DeclKind::Variable;
-                        let own = self.b.declare_at(word, known, own, flags | Flags::UNLISTED, room, container);
+                        let own = self.b.declare_at(word, known, own, flags | Flags::UNLISTED, declared_in, container);
                         self.typing(own, Typing::Written(ty));
                     }
                     self.within(scope, |csharp| csharp.parameters(part));
@@ -456,7 +457,7 @@ impl<'s> CSharp<'_, 's> {
         let scope = self.function(node);
         self.documented(docs, [scope; 2], node);
         let is_local = node.kind() == "local_function_statement";
-        let mut flags = if is_local { Flags::default() } else { self.said(node) | Flags::MEMBER | Flags::METHOD };
+        let mut flags = if is_local { Flags::default() } else { self.modifiers(node) | Flags::MEMBER | Flags::METHOD };
         // The other part of a partial method has the body.
         if !is_local && node.child_by_field_name("body").is_none() && !flags.has(Flags::PART) {
             flags |= Flags::SIGNATURE;
@@ -470,12 +471,12 @@ impl<'s> CSharp<'_, 's> {
             flags |= Flags::EXTENSION;
         }
         let (mut parameters, mut result, mut decl) = (Parameters::default(), Builder::unknown(), None);
-        let room = self.room.take().unwrap_or(self.b.scope());
+        let declared_in = self.declaring_scope.take().unwrap_or(self.b.scope());
         let word = (0..node.child_count() as u32).filter_map(|at| node.child(at));
         if let Some(word) = word.into_iter().find(|word| word.kind() == CONVERSION) {
             let (name, container) = (self.b.name(CONVERSION), self.b.container());
             let flags = Flags::MEMBER | Flags::STATIC | Flags::EXTENSION | Flags::UNLISTED;
-            self.b.declare_at(word, name, DeclKind::Function, flags, room, container);
+            self.b.declare_at(word, name, DeclKind::Function, flags, declared_in, container);
         }
         for (field, part) in fields(node) {
             match (field, part.kind()) {
@@ -492,7 +493,7 @@ impl<'s> CSharp<'_, 's> {
                         None => self.b.spelled(part).1,
                     };
                     let container = self.b.container();
-                    let own = self.b.declare_at(part, known, DeclKind::Function, flags, room, container);
+                    let own = self.b.declare_at(part, known, DeclKind::Function, flags, declared_in, container);
                     self.b.facts.scopes[scope].decl = Some(own);
                     decl = Some(own);
                 }
@@ -504,7 +505,7 @@ impl<'s> CSharp<'_, 's> {
                     if let Some(word) = node.child_by_field_name("operator") {
                         let (name, container) = (self.b.name(word.kind()), self.b.container());
                         let flags = flags | Flags::UNLISTED;
-                        decl = Some(self.b.declare_at(word, name, DeclKind::Function, flags, room, container));
+                        decl = Some(self.b.declare_at(word, name, DeclKind::Function, flags, declared_in, container));
                     }
                     parameters = self.within(scope, |csharp| csharp.parameters(part));
                 }

@@ -321,15 +321,15 @@ impl<'g> Resolver<'g> {
     }
 
     /// Whether both are certainly one type.
-    fn is_one_type(&self, one: &Ty<'g>, other: &Ty<'g>) -> bool {
+    fn is_same_type(&self, one: &Ty<'g>, other: &Ty<'g>) -> bool {
         match (one, other) {
             (Ty::Outside(Origin::Named(one)), Ty::Outside(Origin::Named(other))) => one == other,
             (Ty::Outside(_) | Ty::Plain, _) => false,
             (Ty::Applied(of, given), Ty::Applied(other, others)) => {
                 let mut each = given.iter().zip(others.iter());
-                self.is_one_type(of, other)
+                self.is_same_type(of, other)
                     && given.len() == others.len()
-                    && each.all(|(one, other)| self.is_one_type(&self.csharp_plain(one), &self.csharp_plain(other)))
+                    && each.all(|(one, other)| self.is_same_type(&self.csharp_plain(one), &self.csharp_plain(other)))
             }
             _ => match (one.thing(), other.thing()) {
                 (Some((one, _)), Some((other, _))) => one == other,
@@ -347,7 +347,7 @@ impl<'g> Resolver<'g> {
 
     /// The same by the two types alone. Nothing if what stands above the type of the value decides.
     fn takes_itself(&self, value: &Ty<'g>, wanted: &Ty<'g>, is_receiver: bool) -> Option<Fit> {
-        if self.is_one_type(value, wanted) {
+        if self.is_same_type(value, wanted) {
             return Some(Fit::Same);
         }
         let only_if = |is_so: bool| if is_so { Fit::Yes } else { Fit::No };
@@ -380,7 +380,7 @@ impl<'g> Resolver<'g> {
                     && (matches!(value, Ty::Sequence(_)) || kind(value).is_some() && !is(value, &[Kind::Text])) =>
             {
                 let fit = self.csharp_takes(&Csharp(self).each(value), &args[0], true);
-                let is_any = self.is_one_type(of, &platform("IEnumerable`1", []));
+                let is_any = self.is_same_type(of, &platform("IEnumerable`1", []));
                 fit.min(if is_any { Fit::Yes } else { Fit::Unknown })
             }
             _ => return None,

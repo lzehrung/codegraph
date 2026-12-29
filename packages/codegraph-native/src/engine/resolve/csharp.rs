@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use super::csharp_members::is_brought;
+use super::csharp_members::is_usable_bare;
 use super::inheritance::Hits;
 use super::overloads::Fit;
 use super::*;
@@ -32,7 +32,7 @@ impl<'g> std::ops::Deref for Csharp<'_, 'g> {
 /// What is kept while one file is resolved.
 #[derive(Default)]
 pub(crate) struct Memory {
-    brought: RefCell<HashedMap<ThingKey, Rc<Brought>>>,
+    sources: RefCell<HashedMap<ThingKey, Rc<Sources>>>,
     names: RefCell<HashedMap<(ThingKey, Meaning, Name), Resolution>>,
     pub(super) hits: RefCell<HashedMap<(ThingKey, Meaning, Name), Rc<Hits>>>,
     /// The call of each name that is called or constructed, and the pattern of each name that one starts with.
@@ -43,7 +43,7 @@ pub(crate) struct Memory {
 
 /// Where a type or a block of a namespace has names from that it does not declare itself.
 #[derive(Default)]
-pub(super) struct Brought {
+pub(super) struct Sources {
     /// The namespace that the block is a part of.
     pub own: Option<ThingKey>,
     /// The namespaces whose types a `using` brings.
@@ -63,10 +63,10 @@ pub(super) struct Brought {
     /// The names that the project file gives to types. No code of the project declares them.
     aliases: Vec<Name>,
     /// The same for what the project file brings in some builds only.
-    pub perhaps: Option<Box<Brought>>,
+    pub perhaps: Option<Box<Sources>>,
 }
 
-impl Brought {
+impl Sources {
     pub(super) fn imports_extension(&self, owner: ThingKey) -> bool {
         count(Work::PartsCompared, 1);
         self.extensions
@@ -256,15 +256,15 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    pub(super) fn brought(&self, key: ThingKey) -> Rc<Brought> {
-        if let Some(known) = self.memory.csharp.brought.borrow().get(&key) {
+    pub(super) fn sources(&self, key: ThingKey) -> Rc<Sources> {
+        if let Some(known) = self.memory.csharp.sources.borrow().get(&key) {
             return known.clone();
         }
         // Whoever comes back here while it is being worked out must not run in a circle. In a program that compiles, that is
         // `class Box : IHolder<Box.Lid>`, which only asks for what `Box` declares itself.
-        let open = Rc::new(Brought { is_lost: true, ..Brought::default() });
-        self.memory.csharp.brought.borrow_mut().insert(key, open);
-        let (mut found, mut bases) = (Brought::default(), self.bases(key));
+        let open = Rc::new(Sources { is_lost: true, ..Sources::default() });
+        self.memory.csharp.sources.borrow_mut().insert(key, open);
+        let (mut found, mut bases) = (Sources::default(), self.bases(key));
         let is_own = |base: &FoundBase| self.is_of_project(base.written.file());
         let other = bases.iter().find(|base| !is_own(base)).map(|base| (base.written.file(), base.of));
         if other.is_some_and(|(file, path)| bases.iter().any(is_own) || self.has_own(file, path)) {
@@ -282,7 +282,7 @@ impl<'g> Resolver<'g> {
             found.known.extend(known);
             // The project can have a part of the namespace as well.
             if known.is_none() || !ty.is_of_platform() {
-                self.add_brought(&mut found, kind, ty);
+                self.add_source(&mut found, kind, ty);
             }
         }
         for using in project(&self.reader, self.file).into_iter().filter(|_| is_top).flat_map(|(_, usings)| usings) {
@@ -309,18 +309,18 @@ impl<'g> Resolver<'g> {
                     self.type_of(found)
                 }
             };
-            self.add_brought(found, kind, path.split('.').fold(top, behind).value());
+            self.add_source(found, kind, path.split('.').fold(top, behind).value());
         }
         dedup_types(&mut found.types);
         if let Some(perhaps) = &mut found.perhaps {
             dedup_types(&mut perhaps.types);
         }
         let found = Rc::new(found);
-        self.memory.csharp.brought.borrow_mut().insert(key, found.clone());
+        self.memory.csharp.sources.borrow_mut().insert(key, found.clone());
         found
     }
 
-    fn add_brought(&self, found: &mut Brought, kind: BaseKind, ty: Ty<'g>) {
+    fn add_source(&self, found: &mut Sources, kind: BaseKind, ty: Ty<'g>) {
         match ty.unapplied() {
             Ty::Inline(key, None) => found.own = Some(key),
             Ty::Named { key, kind: DeclKind::Namespace, .. } => found.spaces.push(key),
@@ -373,22 +373,22 @@ impl<'g> Resolver<'g> {
         if let Some(known) = self.memory.csharp.names.borrow().get(&asked) {
             return *known;
         }
-        let brought = self.brought(block);
-        let mut found = self.csharp_held(brought.own.unwrap_or(block), name, meaning);
+        let sources = self.sources(block);
+        let mut found = self.csharp_held(sources.own.unwrap_or(block), name, meaning);
         if found == MISSING {
-            found = self.csharp_brought(&brought, name, meaning);
-            let perhaps = brought.perhaps.as_ref().filter(|_| [MISSING, HIDDEN].contains(&found));
-            let other = perhaps.map(|perhaps| self.csharp_brought(perhaps, name, meaning));
+            found = self.csharp_from_sources(&sources, name, meaning);
+            let perhaps = sources.perhaps.as_ref().filter(|_| [MISSING, HIDDEN].contains(&found));
+            let other = perhaps.map(|perhaps| self.csharp_from_sources(perhaps, name, meaning));
             found = other.filter(|other| *other != MISSING).map_or(found, |other| self.unless_hidden(other));
         }
         self.memory.csharp.names.borrow_mut().insert(asked, found);
         found
     }
 
-    pub(super) fn static_holders<'b>(&self, brought: &'b Brought, name: Name, meaning: Meaning) -> &'b [ThingKey] {
-        let known = brought.statics.get_or_init(|| {
+    pub(super) fn static_holders<'b>(&self, sources: &'b Sources, name: Name, meaning: Meaning) -> &'b [ThingKey] {
+        let known = sources.statics.get_or_init(|| {
             let mut names = HashedMap::<_, Vec<_>>::default();
-            for &holder in &brought.types {
+            for &holder in &sources.types {
                 for (meaning, name) in self.reader.member_names(holder) {
                     let renamed = self.reader.renamed.filter(|edit| edit.old == name).map(|edit| edit.new);
                     for name in std::iter::once(name).chain(renamed) {
@@ -405,11 +405,11 @@ impl<'g> Resolver<'g> {
     }
 
     /// What each `using` of a block brings under a name.
-    fn csharp_brought(&self, brought: &Brought, name: Name, meaning: Meaning) -> Resolution {
+    fn csharp_from_sources(&self, sources: &Sources, name: Name, meaning: Meaning) -> Resolution {
         // `using static` only brings what a type declares itself, and nothing from those above it.
-        let each = brought.spaces.iter().chain(self.static_holders(brought, name, meaning)).map(|holder| {
+        let each = sources.spaces.iter().chain(self.static_holders(sources, name, meaning)).map(|holder| {
             let mut known = self.csharp_declared(*holder, name, meaning);
-            known.found.retain(is_brought);
+            known.found.retain(is_usable_bare);
             let found = self.thing(&known.found, Reason::SeveralMembers);
             found.unwrap_or(if known.is_open { LOST } else { MISSING })
         });
@@ -420,11 +420,11 @@ impl<'g> Resolver<'g> {
                 all.push(each);
             }
         }
-        let is_lost = brought.is_lost || brought.aliases.contains(&name) || others.contains(&LOST);
+        let is_lost = sources.is_lost || sources.aliases.contains(&name) || others.contains(&LOST);
         match found[..] {
             [] if is_lost => LOST,
-            [] if brought.is_open || others.contains(&HIDDEN) => HIDDEN,
-            [] if brought.known.iter().any(|types| types.contains(&name)) => HIDDEN,
+            [] if sources.is_open || others.contains(&HIDDEN) => HIDDEN,
+            [] if sources.known.iter().any(|types| types.contains(&name)) => HIDDEN,
             [] => MISSING,
             [only] => only,
             // The program does not compile, or something is read that no build has.

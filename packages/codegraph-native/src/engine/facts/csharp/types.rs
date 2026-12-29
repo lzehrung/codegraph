@@ -97,7 +97,7 @@ impl CSharp<'_, '_> {
 
     /// Where a name without a dot is looked for.
     pub(super) fn place(&mut self) -> Place {
-        if self.is_whole {
+        if self.is_from_top {
             Place::Member(self.b.term(Term::Space(TOP)))
         } else {
             Place::Bare

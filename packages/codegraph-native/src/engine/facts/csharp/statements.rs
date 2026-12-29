@@ -28,9 +28,9 @@ impl CSharp<'_, '_> {
                     for part in parts(node) {
                         let declares =
                             matches!(part.kind(), "local_declaration_statement" | "local_function_statement");
-                        csharp.room = declares.then_some(shared);
+                        csharp.declaring_scope = declares.then_some(shared);
                         csharp.node(part);
-                        csharp.room = None;
+                        csharp.declaring_scope = None;
                     }
                 });
             }
@@ -96,21 +96,21 @@ impl CSharp<'_, '_> {
     fn foreach(&mut self, node: Node) {
         let (mut ty, mut names) = (Builder::unknown(), Vec::new());
         // What it goes over does not see the variable.
-        let room = self.b.open(ScopeKind::Block, self.b.span(node));
+        let declared_in = self.b.open(ScopeKind::Block, self.b.span(node));
         for (field, part) in fields(node) {
             match (field, part.kind()) {
                 ("type", _) => ty = self.ty(part),
                 ("left", "identifier") => {
-                    names = vec![Some(self.within(room, |csharp| csharp.local(part, Typing::Written(ty))))];
+                    names = vec![Some(self.within(declared_in, |csharp| csharp.local(part, Typing::Written(ty))))];
                 }
-                ("left", "tuple_pattern") => names = self.designation(part, room),
+                ("left", "tuple_pattern") => names = self.designation(part, declared_in),
                 ("right", _) => {
                     let of = self.node(part);
                     let each = self.b.term(Term::Element { of, part: Part::Each });
                     self.take_apart(&names, each);
                 }
                 _ => {
-                    self.within(room, |csharp| csharp.node(part));
+                    self.within(declared_in, |csharp| csharp.node(part));
                 }
             }
         }
@@ -128,13 +128,13 @@ impl CSharp<'_, '_> {
     }
 
     /// Declares every name in `(x, (y, _))` and gives those directly in it. Nothing stands for a part without a name.
-    pub(super) fn designation(&mut self, node: Node, room: ScopeId) -> Vec<Option<DeclId>> {
+    pub(super) fn designation(&mut self, node: Node, declared_in: ScopeId) -> Vec<Option<DeclId>> {
         let mut found = Vec::new();
         for part in parts(node) {
             found.push(match part.kind() {
                 "identifier" if self.b.text(part) != "_" => {
                     let container = self.b.container();
-                    Some(self.b.declare_in(part, DeclKind::Variable, Flags::default(), room, container))
+                    Some(self.b.declare_in(part, DeclKind::Variable, Flags::default(), declared_in, container))
                 }
                 "discard" => None,
                 "identifier" => {
@@ -142,7 +142,7 @@ impl CSharp<'_, '_> {
                     None
                 }
                 _ => {
-                    self.designation(part, room);
+                    self.designation(part, declared_in);
                     None
                 }
             });
@@ -152,33 +152,35 @@ impl CSharp<'_, '_> {
 
     /// Reads the variables of one statement or, with the flags of a member, those of a type.
     pub(super) fn variables(&mut self, node: Node, member: Option<Flags>) {
-        let room = self.room.take().unwrap_or(self.b.scope());
+        let declared_in = self.declaring_scope.take().unwrap_or(self.b.scope());
         let mut ty = Builder::unknown();
         for (field, part) in fields(node) {
             if field == "type" {
                 ty = self.ty(part);
             } else if part.kind() == "variable_declarator" {
-                self.variable(part, ty, room, member);
+                self.variable(part, ty, declared_in, member);
             } else {
                 self.node(part);
             }
         }
     }
 
-    fn variable(&mut self, node: Node, ty: TermId, room: ScopeId, member: Option<Flags>) {
+    fn variable(&mut self, node: Node, ty: TermId, declared_in: ScopeId, member: Option<Flags>) {
         let mut names = Vec::new();
         for (field, part) in fields(node) {
             match (field, part.kind()) {
                 ("name", "identifier") => {
                     let container = self.b.container();
                     let flags = member.unwrap_or_default();
-                    let decl = self.b.declare_in(part, DeclKind::Variable, flags, room, container);
+                    let decl = self.b.declare_in(part, DeclKind::Variable, flags, declared_in, container);
                     if ty != Builder::unknown() {
                         self.typing(decl, Typing::Written(ty));
                     }
                     names.push(Some(decl));
                 }
-                (_, "tuple_pattern" | "parenthesized_variable_designation") => names = self.designation(part, room),
+                (_, "tuple_pattern" | "parenthesized_variable_designation") => {
+                    names = self.designation(part, declared_in)
+                }
                 (_, "bracketed_argument_list") => self.children(part),
                 _ => {
                     // `var (size, name) = (1, "")` gives the parts no other name.
