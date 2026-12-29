@@ -316,7 +316,8 @@ impl<'g> Resolver<'g> {
                 return Resolution::External;
             }
             if from.is_empty() {
-                return self.crate_name(file, name);
+                let root = self.crate_name(file, name);
+                return if root == UNKNOWN { self.rust_outer(file, name, Usage::Either) } else { root };
             }
             let owner = self.rust_path(file, from);
             if let Resolution::Module(Module::File(other)) = owner {

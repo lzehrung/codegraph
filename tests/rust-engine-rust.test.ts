@@ -1174,3 +1174,63 @@ it.each(["pub(crate)", "pub(super)", "pub(in crate)"])(
     });
   },
 );
+
+it("separates constructor patterns and associated bindings from the names they resemble", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "lib.rs";
+  const contents = [
+    "fn residual(None: Option<std::convert::Infallible>) -> Option<i32> { None }",
+    "trait Fold<Item> {",
+    "    fn consume<I: IntoIterator<Item = Item>>(input: I);",
+    "}",
+    "struct Buf<const M: usize>;",
+    "impl<const N: usize> Buf<N> { fn new() -> Buf<N> { Buf } }",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-generic-roles-", [{ path: file, contents }]);
+  const answer = await probeAnswers(root, await coldSnapshot(root, options), {
+    uses: [
+      { file, line: 1, token: "None" },
+      { file, line: 1, token: "None", occurrence: 2 },
+      { file, line: 3, token: "Item" },
+      { file, line: 3, token: "Item", occurrence: 2 },
+      { file, line: 6, token: "N", occurrence: 2 },
+      { file, line: 6, token: "N", occurrence: 3 },
+    ],
+    declarations: [
+      { file, line: 2, token: "Item" },
+      { file, line: 6, token: "N" },
+    ],
+    rename: true,
+  });
+  expect(answer.gotos).toEqual(["not_found", "not_found", "not_found", "lib.rs:2:12", "lib.rs:6:12", "lib.rs:6:12"]);
+  expect(answer.references[0]).toMatchObject({ sites: ["lib.rs:2:12", "lib.rs:3:39"] });
+  expect(answer.renames[1]).toEqual({ safe: true, sites: ["lib.rs:6:12", "lib.rs:6:26", "lib.rs:6:47"] });
+});
+
+it("collects a block alias without editing it, and leaves implicit operators open", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "lib.rs";
+  const contents = [
+    "enum Cause { Bad }",
+    "fn use_it() { use Cause as C; let _ = C::Bad; }",
+    "struct Count(i32);",
+    "impl std::ops::SubAssign for Count { fn sub_assign(&mut self, rhs: Self) { self.0 -= rhs.0; } }",
+    "fn change(mut value: Count) { value -= Count(1); }",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-alias-operators-", [{ path: file, contents }]);
+  const answer = await probeAnswers(root, await coldSnapshot(root, options), {
+    uses: [{ file, line: 2, token: "C", occurrence: 3 }],
+    declarations: [
+      { file, line: 1, token: "Cause" },
+      { file, line: 4, token: "sub_assign" },
+    ],
+    rename: true,
+  });
+  expect(answer.gotos).toEqual(["lib.rs:1:6"]);
+  expect(answer.references[0]).toMatchObject({ sites: ["lib.rs:1:6", "lib.rs:2:19", "lib.rs:2:28", "lib.rs:2:39"] });
+  expect(answer.renames[0]).toEqual({ safe: true, sites: ["lib.rs:1:6", "lib.rs:2:19"] });
+  expect(answer.references[1]).toMatchObject({ coverage: "partial" });
+  expect(answer.renames[1]).toMatchObject({ safe: false });
+});

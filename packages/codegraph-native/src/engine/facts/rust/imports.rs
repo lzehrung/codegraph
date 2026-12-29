@@ -114,7 +114,10 @@ impl Rust<'_, '_> {
             if same && alias.is_none() {
                 local = self.b.name(path.rsplit("::").next().unwrap());
             }
-            let kind = if path.is_empty() {
+            // A bare `use Name as Alias` also gives the reference index a second spelling.
+            let kind = if path.is_empty() && alias.is_some() {
+                ImportKind::Named(imported)
+            } else if path.is_empty() {
                 path.push_str(self.b.facts.text(imported));
                 ImportKind::Namespace
             } else if same {

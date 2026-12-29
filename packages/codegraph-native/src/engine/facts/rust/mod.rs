@@ -346,6 +346,16 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                     }
                 }
             }
+            "type_binding" => {
+                // In `Iterator<Item = Item>` only the right side names a lexical type.
+                self.b.add_name(name(node), Place::Unplaced, Usage::Perhaps);
+                self.field(node, "type");
+            }
+            "type_arguments" => {
+                for argument in parts(node) {
+                    self.type_argument(argument);
+                }
+            }
             "generic_type" | "generic_function" | "generic_type_with_turbofish" => {
                 let head = self.content(node);
                 return self.applied(field(node, "type_arguments"), head);
@@ -616,7 +626,7 @@ impl Rust<'_, '_> {
         match node.kind() {
             "identifier" | "shorthand_field_identifier" => {
                 let word = self.b.text(node);
-                if !flags.has(Flags::PARAMETER) && word.chars().next().is_some_and(char::is_uppercase)
+                if word.chars().next().is_some_and(char::is_uppercase)
                     || self
                         .b
                         .bound_here(word)
@@ -724,7 +734,7 @@ impl Rust<'_, '_> {
         if syntax == "type_parameter" {
             flags |= Flags::TYPE_PARAMETER;
         }
-        if matches!(syntax, "const_item" | "static_item") {
+        if matches!(syntax, "const_item" | "static_item" | "const_parameter") {
             flags |= Flags::STATIC;
         }
         if syntax == "field_declaration" {
@@ -749,7 +759,11 @@ impl Rust<'_, '_> {
         // Associated types can be projected through a bound without naming the
         // owner; an operator need not spell the trait method at all.
         if flags.has(Flags::OVERRIDABLE) {
-            let operator = matches!(self.b.text(word), "deref" | "deref_mut" | "add" | "add_assign" | "index" | "index_mut");
+            let operator = matches!(self.b.text(word),
+                "deref" | "deref_mut" | "index" | "index_mut" | "not" | "neg"
+                | "add" | "sub" | "mul" | "div" | "rem" | "bitand" | "bitor" | "bitxor" | "shl" | "shr"
+                | "add_assign" | "sub_assign" | "mul_assign" | "div_assign" | "rem_assign"
+                | "bitand_assign" | "bitor_assign" | "bitxor_assign" | "shl_assign" | "shr_assign");
             if kind == DeclKind::Type || operator { flags |= Flags::OPEN_USES; }
         }
         let id = self.b.declare(word, kind, flags);
