@@ -156,6 +156,7 @@ impl<'g> Resolver<'g> {
 
     /// The type of an attribute of which only its values say something: what the class of the receiver and those above and
     /// below it give it, if they agree. What nobody can rule out, such as a class that extends two others, is a doubt.
+    /// `None` alone only says that somebody else gives it a value, so nothing is known if none of them does.
     fn gained(&self, receiver: &Ty<'g>, name: Name, found: Resolution) -> Option<Ty<'g>> {
         let (targets, others) = self.parted([found].into_iter());
         let mut items: Vec<_> = targets.into_iter().filter_map(|target| self.item_behind(target.into())).collect();
@@ -170,24 +171,15 @@ impl<'g> Resolver<'g> {
         if !others.is_empty() || known == Some(false) {
             return Some(Ty::Unknown);
         }
-        let agreed = |items: &[Item<'g>]| {
-            // One that only ever is `None` says nothing.
-            let says = |item: &&Item| item.kind != DeclKind::Variable || item.typing != Typing::Unknown;
-            let types: Vec<_> = items.iter().filter(says).map(|item| self.type_of_item(*item)).collect();
-            let none = if types.is_empty() { Ty::Plain } else { Ty::Unknown };
-            self.common(types.into_iter()).unwrap_or(none)
-        };
-        let ty = agreed(&items);
         let givers: Vec<_> = self.reader.givers(name).take(MAX_GIVERS).collect();
-        let mut agrees_with = |wanted: Option<bool>| {
+        let mut agreed_with = |wanted: Option<bool>| {
             let met = givers.iter().filter(|(other, _)| (self.rules.reaches)(self, class, *other) == wanted);
             items.extend(met.filter_map(|(_, symbol)| self.item_of(*symbol)));
-            self.is_same(&ty, &agreed(&items))
+            let says = |item: &&Item| item.kind != DeclKind::Variable || item.typing != Typing::Unknown;
+            self.common(items.iter().filter(says).map(|item| self.type_of_item(*item)))
         };
-        if !agrees_with(Some(true)) {
-            return Some(Ty::Unknown);
-        }
-        let is_open = known.is_none() || givers.len() == MAX_GIVERS || !agrees_with(None);
+        let Some(ty) = agreed_with(Some(true)) else { return Some(Ty::Unknown) };
+        let is_open = known.is_none() || givers.len() == MAX_GIVERS || agreed_with(None).is_none();
         Some(if is_open { self.per_build([ty, Ty::Unknown].into()) } else { ty })
     }
 

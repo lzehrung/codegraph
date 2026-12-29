@@ -240,6 +240,49 @@ fn an_attribute_has_the_type_on_which_its_values_agree() {
     assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
 }
 
+/// `None` alone says that somebody else gives a value to the attribute, or to the variable of a module.
+#[test]
+fn what_is_only_none_has_the_type_that_somebody_gives_it() {
+    let two = "class Row2:|>def save(self): pass|";
+    let (save, unknown) = ("kit.py:2:9 save", "Unresolved(UnknownReceiver)");
+    let cases = [
+        ("Own().mine.save", unknown),
+        ("def set(it): it.mine = Row()|Own().mine.save", unknown),
+        ("own = Own()|own.mine = Row()|own.mine.save", unknown),
+        ("class Other:|>mine = Row()|Own().mine.save", unknown),
+        // Its own class, or one above or below it, does.
+        (">def set(self): self.mine = Row()|Own().mine.save", save),
+        ("class Low(Own):|>def set(self): self.mine = Row()|Own().mine.save", save),
+        ("class Low(Own):|>mine = Row()|Own().mine.save", save),
+        ("class Low(Own):|>mine = Row()|def set(it): it.mine = None|Own().mine.save", save),
+        ("class Low(Own):|>mine = Row()|def set(it): it.mine = Row()|Own().mine.save", unknown),
+        ("class Low(Own):|>mine = Row()|class Low2(Own):|>mine = Row2()|Own().mine.save", unknown),
+        ("class Low(Own):|>mine = 1|class Low2(Own):|>mine = Row()|Own().mine.save", unknown),
+    ];
+    for own in ["class Own:|>def __init__(self): self.mine = None|", "class Own:|>mine = None|"] {
+        for (more, expected) in cases {
+            assert_eq!(meant(&format!("{two}{own}{more}"), "mine.|save"), expected, "{own}{more}");
+        }
+    }
+    let written = "class Own:|>def __init__(self):|>>self.mine: 'Row | None' = None|Own().mine.save";
+    assert_eq!(meant(written, "mine.|save"), save);
+    let modules = [
+        ("mine = None|def go(): mine.save", unknown),
+        ("mine = None|def set(it):|>global mine|>mine = it|def go(): mine.save", unknown),
+        ("mine = None|def set():|>global mine|>mine = Row()|def go(): mine.save", save),
+        // One that may be missing has nothing in its place.
+        (
+            "try:|>from kit import Row as mine|except ImportError:|>mine = None|def go(): mine.save",
+            "kit.py:2:9 save + External",
+        ),
+        // Nobody else can write a variable of a function.
+        ("def go():|>mine = None|>mine.save", "External"),
+    ];
+    for (text, expected) in modules {
+        assert_eq!(meant(text, "mine.|save"), expected, "{text}");
+    }
+}
+
 /// Some classes, and some other code, set attributes by names that stand nowhere, or decide themselves what one gives.
 #[test]
 fn an_attribute_that_code_sets_by_its_name_has_no_type() {

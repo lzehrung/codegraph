@@ -386,12 +386,14 @@ impl<'s> Python<'_, 's> {
     }
 
     /// Says what the values of each attribute have in common, once all of them are read. `None` beside another one has no
-    /// members, a number or a text has other ones than an object.
+    /// members, a number or a text has other ones than an object. `None` alone, also in a variable of the module, only says
+    /// that somebody else gives it a value.
     fn settle_attributes(&mut self) {
         for at in 0..self.b.facts.decls.len() {
             let id = DeclId::new(at);
-            let Decl { flags, container, typing: Typing::Value(value), .. } = self.b.facts.decls[id] else { continue };
-            if !flags.has(Flags::MEMBER) || !flags.has(Flags::LOOSE) {
+            let Decl { name, flags, scope, container, typing, .. } = self.b.facts.decls[id];
+            let Typing::Value(value) = typing else { continue };
+            if !flags.has(Flags::LOOSE) {
                 continue;
             }
             let mut values = Vec::new();
@@ -401,11 +403,15 @@ impl<'s> Python<'_, 's> {
             let others: Vec<_> = values.iter().copied().filter(|value| !is_nothing(value)).collect();
             let is_mixed = others.iter().any(is_literal) && !others.iter().all(is_literal);
             let is_open = self.classes.get(&container).is_some_and(|class| class.is_open);
+            let is_member = flags.has(Flags::MEMBER);
+            // `import fast` can stand beside `except ImportError: fast = None`.
+            let chain = self.b.bindings.get(&(scope, self.b.facts.name(name)));
+            let is_sole = is_member || chain.is_some_and(|chain| chain.iter().all(|each| each == Binder::Decl(id)));
             let known = match others[..] {
-                _ if is_mixed || is_open => Typing::Value(Builder::unknown()),
-                [] => Typing::Unknown,
-                [only] => Typing::Value(only),
-                _ => Typing::Value(self.any(&others)),
+                _ if is_member && (is_mixed || is_open) => Typing::Value(Builder::unknown()),
+                [] if is_sole => Typing::Unknown,
+                _ if !is_member => continue,
+                _ => Typing::Value(if let [only] = others[..] { only } else { self.any(&others) }),
             };
             self.typing(id, known);
         }

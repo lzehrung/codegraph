@@ -285,7 +285,18 @@
     "class variable | import module | rate in a base before | as a field of a text",
     "class variable | import module | rate in a base before | as a field with a format",
     "attribute in __init__ | same file | none | as a field of its variables",
-    "attribute in __init__ | same file | none | as a key of its variables"
+    "attribute in __init__ | same file | none | as a key of its variables",
+    "attribute that is only None | is set | in a function | read in a method",
+    "attribute that is only None | is set | in a loop | read directly",
+    "attribute that is only None in the class | is set | from outside | read in a method",
+    "attribute that is only None in the class | is set | on the class | read directly",
+    "attribute that is None in a base | is set | in a method | read in a method",
+    "attribute from a parameter that is None | is set | in another file | read directly",
+    "attribute that is only a number | is set | from outside | read directly",
+    "attribute that is only an empty list | is set by its name | in a function | read by another name",
+    "attribute with a type that is None at first | is set | in a function with a type | read directly",
+    "attribute | is set | of a module, from outside | read in the module | variable that is only None",
+    "attribute | is set | of a module, in a function | read as an import | variable that is only None"
   ],
   "proven": {
     "field, alias | rival beside, method | interface of rate": "0a2f539d7581 24cabbaf58ec 2c6b3fc10a33 39abef142cdf 3b617d58cea7 5615c0bd0be9 5a907d78f84a 6cdf426a6754 7a0632ce8c17 7c370745e32d 88f3b20d3547 9b6665cd10c4 9cb13c58bf4f c841c86211d2 cdab2b650e69 cfc70927e162 ec05baa9c55e f0ba7f06da8c f28297018c6d f718a7593008 fecb7082865a",
@@ -520,6 +531,17 @@
     "class variable | import module | rate in a base before | as a field of a text": "03416eb68d2f 332b3a3d3e92 3ee5eb7c3af6 4e2ddc285755 5df7f688e823 6e8e592dd5de 7f3468ffb060 936489f9a3b0 97d848b17119 a06ebc8c1416 a3f0cd089084 acb2bcb3c641 da2c67912f77 f6c585d858c8 f98aaea7fd7f",
     "class variable | import module | rate in a base before | as a field with a format": "026ee25aee1c 17d90e5f537c 183db45db194 35fa635d6b66 37d06951a611 44934960ea86 4f7d7b61bb75 632f90ba9f37 7ed2155ad217 b9cee6a2bea7 c43c8704425e e45ed9e12ce0 ef180ef9a167 f6ad0fde75c5 f98c9bf850c8",
     "attribute in __init__ | same file | none | as a field of its variables": "171919f5d9bc 40db6635a116 58a43987302f 6ca7e2f905ba 7829528f26ca 89df4ea6b7c4 bbac588a9be4 e12fb5066fad f10e0c97a63e",
-    "attribute in __init__ | same file | none | as a key of its variables": "089ea7004ed0 201ee528cc18 21a9524c412a 27c47bde4f77 3cf6d19ef74a 58a0f340c2a5 65a9b1547456 6b2b68f1471a 9d89013a2543"
+    "attribute in __init__ | same file | none | as a key of its variables": "089ea7004ed0 201ee528cc18 21a9524c412a 27c47bde4f77 3cf6d19ef74a 58a0f340c2a5 65a9b1547456 6b2b68f1471a 9d89013a2543",
+    "attribute that is only None | is set | in a function | read in a method": "048b55efb54d 04b0166f253c 4a9c84926e47 7df299a40194 a2d593ba4552 ac4f8cb0e801",
+    "attribute that is only None | is set | in a loop | read directly": "1111cfb883a3 56e88bf8316a 5b5d8df7e7f3 878c705622a1 8ebad4af64a7 c7e499a9bc93 df681ff5730b",
+    "attribute that is only None in the class | is set | from outside | read in a method": "013bd8686ab0 0c07ce7d01aa 7628192aa92c b9b275c00845 d4bb1e8f775a f1276777cacb",
+    "attribute that is only None in the class | is set | on the class | read directly": "4bc0ca7806fc 570cf7c7014f 6c960bcf71b1 880fab7ec8f7 c831db113862 f01493aa81d0",
+    "attribute that is None in a base | is set | in a method | read in a method": "19f02eb3edec 38203700142a 6c8415d010c4 77234f6ec429 c2756ea2d06c e0c0277b8f64 ec8e584ef12b f5a1d43e9d05",
+    "attribute from a parameter that is None | is set | in another file | read directly": "2c56af04296b 2d744cecf859 661ddae6407e 8336d853de80 bb172b32feea da655021913c",
+    "attribute that is only a number | is set | from outside | read directly": "054e295f6cbe 715d6d5848a8 735dd5a50804 bccee521fcba f396266b2ce6 f41f07098a47",
+    "attribute that is only an empty list | is set by its name | in a function | read by another name": "4e241b45a2b3 65feda3726c3 76aafd8a0d37 76d667300795 8f8fbe89bb87 95d0b200073d baa7c23f1f5a",
+    "attribute with a type that is None at first | is set | in a function with a type | read directly": "2288ffaff9b9 45916b66f4a4 474fc18f0b07 4a6635c69308 81763e1baeec 8a4ba0742e90 d83afc2da859 eb9ea636fed6 f1bb8d904ea9",
+    "attribute | is set | of a module, from outside | read in the module | variable that is only None": "36b27427e040 b94fb4b8507f de4e16b1b152 fcc1be764d00",
+    "attribute | is set | of a module, in a function | read as an import | variable that is only None": "bff3e06cd797 d0c31865cec1 ec64bcbb9e0c f3cbf1a05ad9 f7b729bbc8b6"
   }
 }
