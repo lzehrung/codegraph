@@ -127,6 +127,13 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
     kotlin.node(root);
     kotlin.finish_writes();
 }
+struct Lambda {
+    scope: ScopeId,
+    label: Option<NameId>,
+    callee: TermId,
+    implicit: Option<TermId>,
+}
+
 struct Kotlin<'b, 's> {
     b: &'b mut Builder<'s>,
     /// Only initializers, delegation and the primary constructor see its non-property parameters.
@@ -135,7 +142,7 @@ struct Kotlin<'b, 's> {
     companion_of: Option<TypePath>,
     parent: Option<TermId>,
     callback: Option<(TermId, u32)>,
-    lambdas: Vec<(ScopeId, Option<NameId>, Option<TermId>)>,
+    lambdas: Vec<Lambda>,
     flow: flow::Flow,
 }
 
@@ -246,7 +253,7 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
             "return_expression" => {
                 for part in parts(node) {
                     if Some(part) == field(node, "label") {
-                        self.b.add_use(part, Place::Key(Builder::unknown()), Usage::Qualifier);
+                        self.label_use(part);
                     } else {
                         self.node(part);
                     }

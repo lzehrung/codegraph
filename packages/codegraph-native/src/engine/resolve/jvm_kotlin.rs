@@ -334,6 +334,12 @@ impl<'g> Resolver<'g> {
     /// A documentation link or written type can name a nested declaration. An
     /// unresolved root is a possible package prefix, but a bound name ends it.
     pub(crate) fn kotlin_key(&self, id: UseId, name: Name, mut of: TermId) -> Resolution {
+        if self.facts.uses[id].usage == Usage::Qualifier {
+            // Implicit return@call and this@call labels share the callee's result.
+            if let Term::Name(at) = self.facts.terms[of] {
+                return self.resolve(at);
+            }
+        }
         // Labels of a generated copy name the corresponding constructor property.
         if let Term::Call { callee, .. } = self.facts.terms[of] {
             if let Some(callee) = crate::engine::facts::name_in(self.facts, callee) {

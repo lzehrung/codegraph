@@ -1235,3 +1235,18 @@ fn safe_navigation_and_calls_keep_nullable_results_until_proven_otherwise() {
         ],
     );
 }
+
+#[test]
+fn implicit_receiver_and_return_labels_follow_the_callee_not_a_written_label() {
+    let text="class Box(val tag:Int)\nfun build(box:Box, f:Box.()->Int)=box.f()\nfun run(b:Box)=build(b) { return@build this@build.tag }";
+    let files = [("Use.kt", text)];
+    renamed(
+        &files,
+        0,
+        "fun |build",
+        "wrap",
+        &[(0, "fun |build"), (0, "=|build"), (0, "return@|build"), (0, "this@|build")],
+    );
+    let shadow = "fun each(block:()->Int)=block()\nfun use()=each each@{return@each 7}";
+    renamed(&[("Use.kt", shadow)], 0, "fun |each", "visit", &[(0, "fun |each"), (0, "=|each")]);
+}

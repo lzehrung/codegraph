@@ -366,6 +366,13 @@ const kotlin = {
       'class Leaf(val n:Int)\nclass Holder(val leaf:Leaf) { fun read()=leaf }\nfun Leaf.cost()=0\n@JvmName("nullableCost") fun Leaf?.cost()=4\nfun price(x:Leaf)=0\n@JvmName("nullablePrice") fun price(x:Leaf?)=3\nfun total(h:Holder?)=h?.leaf.cost()+price(h?.read())\nfun fee()=total(null)',
       "fee()",
     ),
+    form(
+      "implicit labels",
+      "",
+      "class Box(val n:Int)\nfun build(box:Box, f:Box.()->Int)=box.f()\nfun fee()=build(Box(7)) { return@build this@build.n }",
+      "fee()",
+    ),
+    form("explicit label", "", "fun each(block:()->Int)=block()\nfun fee()=each each@{ return@each 7 }", "fee()"),
   ],
   uses: [
     use(

@@ -47,12 +47,22 @@ impl Kotlin<'_, '_> {
         let args = self.b.list(&[value]);
         self.b.term(Term::Call { callee, args })
     }
+    pub(super) fn label_use(&mut self, label: Node) {
+        let name = self.b.spelled(label).1;
+        let target = self.lambdas.iter().rev().find(|entry| entry.label == Some(name));
+        let place = match target {
+            Some(entry) if entry.callee == Builder::unknown() => Place::Label,
+            Some(entry) => Place::Key(entry.callee),
+            None => Place::Key(Builder::unknown()),
+        };
+        self.b.add_use_as(label, name, place, Usage::Qualifier);
+    }
     pub(super) fn receiver(&mut self, node: Node) -> TermId {
         let label = child(node, "identifier");
         let name = label.map(|label| self.b.spelled(label).1);
         let use_id = self.b.add_use(node, Place::Bare, Usage::Read);
         if let Some(label) = label {
-            self.b.add_use(label, Place::Key(Builder::unknown()), Usage::Qualifier);
+            self.label_use(label);
         }
         let mut selected = None;
         for (id, scope) in self.b.facts.scopes_from(self.b.scope()) {
@@ -63,7 +73,7 @@ impl Kotlin<'_, '_> {
                 continue;
             };
             let owner = scope.decl.map(|decl| self.b.facts.decls[decl].name);
-            let lambda = || self.lambdas.iter().rev().find(|(block, _, _)| *block == id).and_then(|(_, name, _)| *name);
+            let lambda = || self.lambdas.iter().rev().find(|entry| entry.scope == id).and_then(|entry| entry.label);
             if name.is_none() || owner.or_else(lambda) == name {
                 selected = Some((id, term, scope.unnamed));
                 break;
@@ -106,7 +116,7 @@ impl Kotlin<'_, '_> {
             return term;
         }
         if text == "it" {
-            if let Some((scope, _, Some(input))) = self.lambdas.last() {
+            if let Some(Lambda { scope, implicit: Some(input), .. }) = self.lambdas.last() {
                 let binding = self.b.declaring_scope("it");
                 if !self
                     .b
@@ -319,14 +329,21 @@ impl Kotlin<'_, '_> {
         let scope = self.b.enter(ScopeKind::Function, self.b.span(node));
         self.b.facts.scopes[scope].unnamed = Unnamed::Lambda;
         let (callee, index) = self.callback.take().unwrap_or((Builder::unknown(), 0));
-        let label = name_in(&self.b.facts, callee).map(|id| self.b.facts.uses[id].name);
+        // A written label shadows the call's implicit label, even with the same spelling.
+        let written = node.parent().and_then(|a| child(a, "label"));
+        let (label, target) = if let Some(label) = written {
+            let declared = self.b.declare(label, DeclKind::Label, Flags::LOCAL);
+            (Some(self.b.facts.decls[declared].name), Builder::unknown())
+        } else {
+            (name_in(&self.b.facts, callee).map(|id| self.b.facts.uses[id].name), callee)
+        };
         let argument = self.b.term(Term::Element { of: callee, part: Part::Nth(index) });
         let receiver = self.b.term(Term::Element { of: argument, part: Part::Key });
         self.b.facts.scopes[scope].opening = Some(Opening::MembersOf(receiver));
         let implicit = child(node, "lambda_parameters")
             .is_none()
             .then(|| self.b.term(Term::Element { of: argument, part: Part::Nth(0) }));
-        self.lambdas.push((scope, label, implicit));
+        self.lambdas.push(Lambda { scope, label, callee: target, implicit });
         let mut result = Builder::unknown();
         let start = self.flow.guards.len();
         let mut parameters = Vec::new();
