@@ -1101,3 +1101,12 @@ fn unknown_receivers_leave_doubts_under_the_callers_spelling() {
         assert!(!references(&g, target, Purpose::Read, 1).is_complete(), "{quote}");
     }
 }
+
+#[test]
+fn loop_names_end_with_the_body_even_when_destructured() {
+    let src="fun sum(xs: List<Int>, pairs: List<Pair<Int,Int>>, item: Int) { for (item in xs) { print(item) }\n for ((k, v) in pairs) { print(k + v) }\n print(item) }";
+    let files = [("Use.kt", src)];
+    renamed(&files, 0, "for (|item", "entry", &[(0, "for (|item"), (0, "{ print(|item")]);
+    renamed(&files, 0, "((|k,", "key", &[(0, "((|k,"), (0, "print(|k +")]);
+    renamed(&files, 0, "((|k,", "v", &[]);
+}

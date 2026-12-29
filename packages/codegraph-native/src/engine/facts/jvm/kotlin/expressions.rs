@@ -408,7 +408,7 @@ impl Kotlin<'_, '_> {
                 ("for_statement", _) if is_binding(part) => {
                     let input = parts(node).skip_while(|p| *p != part).nth(1);
                     let starts = input.map_or(self.b.span(node).end, |expr| self.b.span(expr).end);
-                    let variable = self.binding(part, Flags::LOCAL | Flags::OPEN_USES, starts, scope);
+                    let variable = self.binding(part, Flags::LOCAL, starts, scope);
                     if let Some(input) = contents.next() {
                         let of = self.node(input);
                         if let Some(id) = variable {

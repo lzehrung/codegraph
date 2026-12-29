@@ -299,6 +299,12 @@ const kotlin = {
       'fun fee(): Int { val amount = 7; val `total fee` = "$amount"; return "${`total fee`}".toInt() }',
       "fee()",
     ),
+    form(
+      "loop names",
+      "FOR LOOP_RANGE",
+      "fun fee(): Int { var sum = 0; for (item in listOf(3)) { sum += item }; for ((k, v) in listOf(1 to 3)) { sum += k + v }; return sum }",
+      "fee()",
+    ),
   ],
   uses: [
     use(
