@@ -1,5 +1,7 @@
 //! Types, their members and parameters.
 
+use std::collections::HashSet;
+
 use super::types::generic;
 use super::*;
 
@@ -162,6 +164,8 @@ impl<'s> CSharp<'_, 's> {
         let base = std::mem::replace(&mut self.base, object);
         let (mut path, mut decl) = (self.b.container(), None);
         let (mut signature, mut result) = (Parameters::default(), Builder::unknown());
+        let first_decl = self.b.facts.decls.len();
+        let mut attributes = self.b.facts.uses.len()..self.b.facts.uses.len();
         for (field, part) in fields(node) {
             match (field, part.kind()) {
                 ("name", _) => {
@@ -188,6 +192,10 @@ impl<'s> CSharp<'_, 's> {
                     let own_names = self.b.term(Term::This { class: path, instance: false });
                     self.b.facts.scopes[body].opening = Some(Opening::MembersOf(own_names));
                     decl = Some(own);
+                }
+                (_, "attribute_list") => {
+                    self.node(part);
+                    attributes.end = self.b.facts.uses.len();
                 }
                 (_, "type_parameter_list") => {
                     let first = self.b.facts.decls.len();
@@ -228,6 +236,16 @@ impl<'s> CSharp<'_, 's> {
             }
         }
         self.base = base;
+        // `[Mark(typeof(Inner))] class Box { class Inner { } }`: an attribute sees what the type itself declares.
+        let facts = &mut self.b.facts;
+        let own =
+            facts.decls.as_slice()[first_decl..].iter().filter(|own| !attributes.is_empty() && own.container == path);
+        let own: HashSet<_> = own.map(|own| facts.name(own.name)).collect();
+        for id in attributes.map(UseId::new) {
+            if facts.uses[id].place == Place::Bare && own.contains(&facts.name(facts.uses[id].name)) {
+                facts.uses[id].scope = body;
+            }
+        }
         if let Some(decl) = decl.filter(|_| !signature.each.is_empty() || kind == DeclKind::Type) {
             let signature = self.signature(&signature, result);
             self.b.facts.decls[decl].signature = Some(signature);

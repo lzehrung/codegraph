@@ -955,3 +955,13 @@ void Go(object any, System.DateTime? one, System.DateTime two) { |Put(any == nul
     let (lacks, has) = ("void |Put(System.DateTime? at", "void |Put(System.DateTime at");
     check_members(&[], user, &[lacks, lacks, has, lacks, has]);
 }
+
+/// What stands in front of a type sees what the type holds.
+#[test]
+fn an_attribute_sees_the_members_of_its_type() {
+    let user = "class MarkAttribute : System.Attribute { public MarkAttribute(object of, int most) { } }
+[Mark(typeof(|Inner), |Most)] [|Own] class User { const int Most = 1; class Inner { } class OwnAttribute { } } [Mark(null, (int)|Red)] enum Color { Red } class Inner { }
+[System.AttributeUsage(|AttributeTargets.|All)] class ShortAttribute : System.Attribute { int All; }";
+    let own = ["{ const int Most = 1; class |Inner", "const int |Most", "a.cs:2:90 OwnAttribute and External"];
+    check_members(&[], user, &[&own[..], &["enum Color { |Red", "External", "External"]].concat());
+}
