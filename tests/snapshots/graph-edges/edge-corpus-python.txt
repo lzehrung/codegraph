@@ -2,6 +2,7 @@
 # Graph edges resolved for tests/edge-corpus/python (one index per scenario directory).
 context module package-star-child/pkg/__init__.py@1:1-13:1 -[calls]-> package-star-child/pkg/alpha.py::exposed@6:5 site=3:1
 context module package-star-child/pkg/__init__.py@1:1-13:1 -[calls]-> package-star-child/pkg/helper.py::x@1:5 site=12:10
+context module package-star-child/pkg/__init__.py@1:1-13:1 -[calls]-> package-star-child/pkg/helper.py::x@1:5 site=6:13
 context module scopes/rebinding.py@1:1-8:1 -[calls]-> scopes/api.py::run@2:5 site=3:1
 context module scopes/rebinding.py@1:1-8:1 -[calls]-> scopes/api.py::run@2:5 site=4:1
 file absolute-import-roots/pkg/fallback.py -> absolute-import-roots/pkg/palettes.py raw=.palettes
@@ -65,32 +66,30 @@ symbol attribute-receivers/attr_users.py::Repo@import -[Repo]-> attribute-receiv
 symbol attribute-receivers/attr_users.py::Sub@66:7 -[extends]-> attribute-receivers/attr_users.py::Service@11:7 site=66:11
 symbol attribute-receivers/attr_users.py::__getattr__@35:9 -[member_of]-> attribute-receivers/attr_users.py::Service@11:7
 symbol attribute-receivers/attr_users.py::__getattribute__@36:9 -[member_of]-> attribute-receivers/attr_users.py::Service@11:7
-symbol attribute-receivers/attr_users.py::__init__@25:9 -[calls]-> attribute-receivers/attr_models.py::Repo@3:7 site=27:21
+symbol attribute-receivers/attr_users.py::__init__@25:9 -[instantiates]-> attribute-receivers/attr_models.py::Repo@3:7 site=27:21
 symbol attribute-receivers/attr_users.py::__init__@25:9 -[member_of]-> attribute-receivers/attr_users.py::Service@11:7
 symbol attribute-receivers/attr_users.py::__init__@25:9 -[uses]-> attribute-receivers/attr_models.py::Repo@3:7
-symbol attribute-receivers/attr_users.py::__init__@86:9 -[calls]-> attribute-receivers/attr_models.py::Repo@3:7 site=86:37
+symbol attribute-receivers/attr_users.py::__init__@86:9 -[instantiates]-> attribute-receivers/attr_models.py::Repo@3:7 site=86:37
 symbol attribute-receivers/attr_users.py::__init__@86:9 -[member_of]-> attribute-receivers/attr_users.py::Inferred@85:7
 symbol attribute-receivers/attr_users.py::__init__@86:9 -[uses]-> attribute-receivers/attr_models.py::Repo@3:7
 symbol attribute-receivers/attr_users.py::model@import -[NoSave]-> attribute-receivers/attr_models.py::NoSave@10:7
 symbol attribute-receivers/attr_users.py::model@import -[Other]-> attribute-receivers/attr_models.py::Other@7:7
 symbol attribute-receivers/attr_users.py::model@import -[Repo]-> attribute-receivers/attr_models.py::Repo@3:7
-symbol attribute-receivers/attr_users.py::mutate@90:9 -[calls]-> attribute-receivers/attr_models.py::Other@7:7 site=90:35
+symbol attribute-receivers/attr_users.py::mutate@90:9 -[instantiates]-> attribute-receivers/attr_models.py::Other@7:7 site=90:35
 symbol attribute-receivers/attr_users.py::mutate@90:9 -[member_of]-> attribute-receivers/attr_users.py::ParentWrite@89:7
 symbol attribute-receivers/attr_users.py::mutate@90:9 -[uses]-> attribute-receivers/attr_models.py::Other@7:7
-symbol attribute-receivers/attr_users.py::reset@31:9 -[calls]-> attribute-receivers/attr_models.py::Other@7:7 site=33:25
+symbol attribute-receivers/attr_users.py::reset@31:9 -[instantiates]-> attribute-receivers/attr_models.py::Other@7:7 site=33:25
 symbol attribute-receivers/attr_users.py::reset@31:9 -[member_of]-> attribute-receivers/attr_users.py::Service@11:7
 symbol attribute-receivers/attr_users.py::reset@31:9 -[uses]-> attribute-receivers/attr_models.py::Other@7:7
 symbol attribute-receivers/attr_users.py::run@38:9 -[calls]-> attribute-receivers/attr_models.py::save@5:9 site=39:19
 symbol attribute-receivers/attr_users.py::run@38:9 -[calls]-> attribute-receivers/attr_models.py::save@5:9 site=41:23
-symbol attribute-receivers/attr_users.py::run@38:9 -[calls]-> attribute-receivers/attr_models.py::save@5:9 site=42:19
-symbol attribute-receivers/attr_users.py::run@38:9 -[calls]-> attribute-receivers/attr_models.py::save@5:9 site=43:20
 symbol attribute-receivers/attr_users.py::run@38:9 -[calls]-> attribute-receivers/attr_models.py::save@5:9 site=45:35
 symbol attribute-receivers/attr_users.py::run@38:9 -[calls]-> attribute-receivers/attr_models.py::save@5:9 site=46:20
 symbol attribute-receivers/attr_users.py::run@38:9 -[calls]-> attribute-receivers/attr_models.py::save@5:9 site=47:41
 symbol attribute-receivers/attr_users.py::run@38:9 -[calls]-> attribute-receivers/attr_models.py::save@5:9 site=48:19
+symbol attribute-receivers/attr_users.py::run@38:9 -[calls]-> attribute-receivers/attr_models.py::save@5:9 site=50:26
 symbol attribute-receivers/attr_users.py::run@38:9 -[calls]-> attribute-receivers/attr_models.py::save@8:9 site=40:20
 symbol attribute-receivers/attr_users.py::run@38:9 -[member_of]-> attribute-receivers/attr_users.py::Service@11:7
-symbol attribute-receivers/attr_users.py::run@38:9 -[uses]-> attribute-receivers/attr_models.py::limit@4:5 site=54:26
 symbol attribute-receivers/attr_users.py::run@64:13 -[calls]-> attribute-receivers/attr_models.py::save@8:9 site=64:34
 symbol attribute-receivers/attr_users.py::run@64:13 -[member_of]-> attribute-receivers/attr_users.py::Nested@62:11
 symbol attribute-receivers/attr_users.py::run@67:9 -[calls]-> attribute-receivers/attr_models.py::save@5:9 site=67:30
@@ -99,17 +98,13 @@ symbol attribute-receivers/attr_users.py::run@71:9 -[calls]-> attribute-receiver
 symbol attribute-receivers/attr_users.py::run@71:9 -[member_of]-> attribute-receivers/attr_users.py::Override@69:7
 symbol attribute-receivers/attr_users.py::run@75:9 -[calls]-> attribute-receivers/attr_models.py::save@5:9 site=75:38
 symbol attribute-receivers/attr_users.py::run@75:9 -[member_of]-> attribute-receivers/attr_users.py::Container@73:7
-symbol attribute-receivers/attr_users.py::run@75:9 -[uses]-> attribute-receivers/attr_users.py::repo@12:5 site=75:33
 symbol attribute-receivers/attr_users.py::run@80:9 -[member_of]-> attribute-receivers/attr_users.py::Mixin@79:7
 symbol attribute-receivers/attr_users.py::run@83:9 -[member_of]-> attribute-receivers/attr_users.py::Untracked@82:7
-symbol attribute-receivers/attr_users.py::run@87:9 -[calls]-> attribute-receivers/attr_models.py::save@5:9 site=87:30
 symbol attribute-receivers/attr_users.py::run@87:9 -[member_of]-> attribute-receivers/attr_users.py::Inferred@85:7
 symbol attribute-receivers/attr_users.py::shared_save@57:9 -[calls]-> attribute-receivers/attr_models.py::save@5:9 site=57:38
-symbol attribute-receivers/attr_users.py::shared_save@57:9 -[member_of]-> attribute-receivers/attr_users.py::Service@11:7
-symbol attribute-receivers/attr_users.py::static_save@60:9 -[member_of]-> attribute-receivers/attr_users.py::Service@11:7
 symbol attribute-receivers/attr_users.py::use@77:5 -[calls]-> attribute-receivers/attr_models.py::save@5:9 site=77:29
 symbol cross-file-receivers/main.py::Repo@import -[Repo]-> cross-file-receivers/repo.py::Repo@1:7
-symbol cross-file-receivers/main.py::__init__@5:9 -[calls]-> cross-file-receivers/repo.py::Repo@1:7 site=7:21
+symbol cross-file-receivers/main.py::__init__@5:9 -[instantiates]-> cross-file-receivers/repo.py::Repo@1:7 site=7:21
 symbol cross-file-receivers/main.py::__init__@5:9 -[member_of]-> cross-file-receivers/main.py::Main@3:7
 symbol cross-file-receivers/main.py::__init__@5:9 -[uses]-> cross-file-receivers/repo.py::Repo@1:7
 symbol cross-file-receivers/main.py::a@8:9 -[calls]-> cross-file-receivers/repo.py::save@3:9 site=8:36
@@ -125,8 +120,8 @@ symbol cross-file-receivers/main.py::d@12:9 -[calls]-> cross-file-receivers/main
 symbol cross-file-receivers/main.py::d@12:9 -[calls]-> cross-file-receivers/repo.py::save@3:9 site=13:35
 symbol cross-file-receivers/main.py::d@12:9 -[member_of]-> cross-file-receivers/main.py::Main@3:7
 symbol cross-file-receivers/main.py::d@12:9 -[uses]-> cross-file-receivers/repo.py::Repo@1:7
-symbol cross-file-receivers/main.py::e@14:9 -[calls]-> cross-file-receivers/repo.py::Repo@1:7 site=15:13
 symbol cross-file-receivers/main.py::e@14:9 -[calls]-> cross-file-receivers/repo.py::save@3:9 site=15:30
+symbol cross-file-receivers/main.py::e@14:9 -[instantiates]-> cross-file-receivers/repo.py::Repo@1:7 site=15:13
 symbol cross-file-receivers/main.py::e@14:9 -[member_of]-> cross-file-receivers/main.py::Main@3:7
 symbol cross-file-receivers/main.py::e@14:9 -[uses]-> cross-file-receivers/repo.py::Repo@1:7
 symbol cross-file-receivers/main.py::f@16:9 -[calls]-> cross-file-receivers/repo.py::make@5:9 site=16:30
@@ -134,19 +129,16 @@ symbol cross-file-receivers/main.py::f@16:9 -[member_of]-> cross-file-receivers/
 symbol cross-file-receivers/main.py::f@16:9 -[uses]-> cross-file-receivers/repo.py::Repo@1:7
 symbol cross-file-receivers/main.py::g@17:9 -[member_of]-> cross-file-receivers/main.py::Main@3:7
 symbol cross-file-receivers/main.py::g@17:9 -[uses]-> cross-file-receivers/repo.py::Repo@1:7
-symbol cross-file-receivers/main.py::get@20:5 -[calls]-> cross-file-receivers/repo.py::Repo@1:7 site=21:12
+symbol cross-file-receivers/main.py::get@20:5 -[instantiates]-> cross-file-receivers/repo.py::Repo@1:7 site=21:12
 symbol cross-file-receivers/main.py::get@20:5 -[uses]-> cross-file-receivers/repo.py::Repo@1:7
-symbol cross-file-receivers/main.py::h@18:9 -[calls]-> cross-file-receivers/repo.py::Repo@1:7 site=18:25
+symbol cross-file-receivers/main.py::h@18:9 -[calls]-> cross-file-receivers/repo.py::save@3:9 site=18:36
+symbol cross-file-receivers/main.py::h@18:9 -[instantiates]-> cross-file-receivers/repo.py::Repo@1:7 site=18:25
 symbol cross-file-receivers/main.py::h@18:9 -[member_of]-> cross-file-receivers/main.py::Main@3:7
 symbol cross-file-receivers/main.py::h@18:9 -[uses]-> cross-file-receivers/repo.py::Repo@1:7
 symbol cross-file-receivers/main.py::mod@import -[Repo]-> cross-file-receivers/repo.py::Repo@1:7
-symbol cross-file-receivers/other.py::make@5:9 -[member_of]-> cross-file-receivers/other.py::Other@1:7
 symbol cross-file-receivers/other.py::save@3:9 -[member_of]-> cross-file-receivers/other.py::Other@1:7
-symbol cross-file-receivers/repo.py::make@5:9 -[member_of]-> cross-file-receivers/repo.py::Repo@1:7
 symbol cross-file-receivers/repo.py::save@3:9 -[member_of]-> cross-file-receivers/repo.py::Repo@1:7
 symbol imports/pkg/__init__.py::exported_value@import -[public_value]-> imports/pkg/source.py::public_value@3:5
-symbol imports/pkg/__init__.py::source@import -[private_value]-> imports/pkg/source.py::private_value@7:5
-symbol imports/pkg/__init__.py::source@import -[public_value]-> imports/pkg/source.py::public_value@3:5
 symbol imports/pkg/sub/consumer.py::User@import -[User]-> imports/pkg/models.py::User@2:7
 symbol imports/pkg/sub/consumer.py::continued_user@import -[User]-> imports/pkg/models.py::User@2:7
 symbol imports/pkg/sub/consumer.py::exported_value@import -[exported_value]-> imports/pkg/source.py::public_value@3:5
@@ -160,62 +152,62 @@ symbol imports/pkg/sub/consumer.py::private_value@import -[private_value]-> impo
 symbol imports/pkg/sub/consumer.py::public_value@import -[public_value]-> imports/pkg/source.py::public_value@3:5
 symbol imports/pkg/sub/consumer.py::relative_value@import -[public_value]-> imports/pkg/source.py::public_value@3:5
 symbol imports/pkg/sub/consumer.py::second_user@import -[User]-> imports/pkg/models.py::User@2:7
+symbol imports/pkg/sub/consumer.py::source_module@import -[__all__]-> imports/pkg/source.py::__all__@1:1
 symbol imports/pkg/sub/consumer.py::source_module@import -[private_value]-> imports/pkg/source.py::private_value@7:5
 symbol imports/pkg/sub/consumer.py::source_module@import -[public_value]-> imports/pkg/source.py::public_value@3:5
 symbol imports/pkg/sub/consumer.py::use@9:5 -[calls]-> imports/pkg/source.py::public_value@3:5 site=11:13
 symbol imports/pkg/sub/consumer.py::use@9:5 -[calls]-> imports/pkg/source.py::public_value@3:5 site=12:14
 symbol imports/pkg/sub/consumer.py::use@9:5 -[calls]-> imports/pkg/source.py::public_value@3:5 site=13:29
-symbol imports/pkg/sub/consumer.py::use@9:5 -[uses]-> imports/pkg/models.py::User@2:7
 symbol imports/pkg/sub/consumer.py::use@9:5 -[uses]-> imports/pkg/source.py::public_value@3:5
-symbol imports/pkg/sub/consumer.py::use_comma_import@32:5 -[calls]-> imports/pkg/models.py::User@2:7 site=33:12
+symbol imports/pkg/sub/consumer.py::use_comma_import@32:5 -[instantiates]-> imports/pkg/models.py::User@2:7 site=33:12
 symbol imports/pkg/sub/consumer.py::use_comma_import@32:5 -[uses]-> imports/pkg/models.py::User@2:7
 symbol imports/pkg/sub/consumer.py::use_inline_suite@17:5 -[calls]-> imports/pkg/source.py::public_value@3:5 site=18:12
-symbol imports/pkg/sub/consumer.py::use_inline_suite@17:5 -[uses]-> imports/pkg/source.py::public_value@3:5
-symbol imports/pkg/sub/consumer.py::use_second_user@37:5 -[calls]-> imports/pkg/models.py::User@2:7 site=38:12
+symbol imports/pkg/sub/consumer.py::use_second_user@37:5 -[instantiates]-> imports/pkg/models.py::User@2:7 site=38:12
 symbol imports/pkg/sub/consumer.py::use_second_user@37:5 -[uses]-> imports/pkg/models.py::User@2:7
 symbol imports/pkg/sub/same_name_alias.py::public_value@import -[public_value]-> imports/pkg/source.py::public_value@3:5
 symbol imports/pkg/sub/same_name_alias.py::use_same_name_alias@3:5 -[calls]-> imports/pkg/source.py::public_value@3:5 site=4:12
 symbol imports/pkg/sub/same_name_alias.py::use_same_name_alias@3:5 -[uses]-> imports/pkg/source.py::public_value@3:5
+symbol imports/pkg/sub/unimported_child.py::pkg@import -[__all__]-> imports/pkg/__init__.py::__all__@2:1
 symbol imports/pkg/sub/unimported_child.py::pkg@import -[exported_value]-> imports/pkg/source.py::public_value@3:5
+symbol imports/pkg/sub/unimported_child.py::read_child@3:5 -[calls]-> imports/pkg/child.py::value@2:5 site=4:16
+symbol imports/pkg/sub/unimported_child.py::read_child@3:5 -[uses]-> imports/pkg/child.py::value@2:5
 symbol outside-supertype/worker.py::run@5:9 -[member_of]-> outside-supertype/worker.py::Worker@4:7
-symbol package-star-child/pkg/__init__.py::alpha@import -[exposed]-> package-star-child/pkg/alpha.py::exposed@6:5
 symbol package-star-child/pkg/__init__.py::exposed@import -[exposed]-> package-star-child/pkg/alpha.py::exposed@6:5
-symbol package-star-child/pkg/__init__.py::helper@import -[x]-> package-star-child/pkg/helper.py::x@1:5
 symbol package-star-child/pkg/__init__.py::x@import -[x]-> package-star-child/pkg/helper.py::x@1:5
 symbol package-star-child/pkg/alpha.py::helper@import -[x]-> package-star-child/helper.py::x@1:5
 symbol parameter-annotations/params.py::Repo@import -[Repo]-> parameter-annotations/repo.py::Repo@1:7
-symbol parameter-annotations/params.py::async_union@26:11 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=31:12
+symbol parameter-annotations/params.py::async_union@26:11 -[instantiates]-> parameter-annotations/repo.py::Repo@1:7 site=31:12
 symbol parameter-annotations/params.py::async_union@26:11 -[uses]-> parameter-annotations/repo.py::Repo@1:7
-symbol parameter-annotations/params.py::dotted@20:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=21:12
+symbol parameter-annotations/params.py::dotted@20:5 -[instantiates]-> parameter-annotations/repo.py::Repo@1:7 site=21:12
 symbol parameter-annotations/params.py::dotted@20:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
-symbol parameter-annotations/params.py::forward@10:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=11:12
+symbol parameter-annotations/params.py::forward@10:5 -[instantiates]-> parameter-annotations/repo.py::Repo@1:7 site=11:12
 symbol parameter-annotations/params.py::forward@10:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
-symbol parameter-annotations/params.py::generic@18:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=19:12
+symbol parameter-annotations/params.py::generic@18:5 -[instantiates]-> parameter-annotations/repo.py::Repo@1:7 site=19:12
 symbol parameter-annotations/params.py::generic@18:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
-symbol parameter-annotations/params.py::kwargs@14:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=15:12
+symbol parameter-annotations/params.py::kwargs@14:5 -[instantiates]-> parameter-annotations/repo.py::Repo@1:7 site=15:12
 symbol parameter-annotations/params.py::kwargs@14:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
-symbol parameter-annotations/params.py::method@40:9 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=44:16
+symbol parameter-annotations/params.py::method@40:9 -[instantiates]-> parameter-annotations/repo.py::Repo@1:7 site=44:16
 symbol parameter-annotations/params.py::method@40:9 -[member_of]-> parameter-annotations/params.py::K@39:7
 symbol parameter-annotations/params.py::method@40:9 -[uses]-> parameter-annotations/repo.py::Repo@1:7
-symbol parameter-annotations/params.py::method@58:9 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=59:16
+symbol parameter-annotations/params.py::method@58:9 -[instantiates]-> parameter-annotations/repo.py::Repo@1:7 site=59:16
 symbol parameter-annotations/params.py::method@58:9 -[member_of]-> parameter-annotations/params.py::L@56:7
 symbol parameter-annotations/params.py::method@58:9 -[uses]-> parameter-annotations/repo.py::Repo@1:7
-symbol parameter-annotations/params.py::module@22:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=23:12
+symbol parameter-annotations/params.py::module@22:5 -[instantiates]-> parameter-annotations/repo.py::Repo@1:7 site=23:12
 symbol parameter-annotations/params.py::module@22:5 -[uses]-> parameter-annotations/decoy.py::Repo@1:7
 symbol parameter-annotations/params.py::module@22:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
-symbol parameter-annotations/params.py::no_annotation@32:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=33:12
+symbol parameter-annotations/params.py::no_annotation@32:5 -[instantiates]-> parameter-annotations/repo.py::Repo@1:7 site=33:12
 symbol parameter-annotations/params.py::no_annotation@32:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
-symbol parameter-annotations/params.py::optional@16:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=17:12
+symbol parameter-annotations/params.py::optional@16:5 -[instantiates]-> parameter-annotations/repo.py::Repo@1:7 site=17:12
 symbol parameter-annotations/params.py::optional@16:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
 symbol parameter-annotations/params.py::other@import -[Repo]-> parameter-annotations/decoy.py::Repo@1:7
-symbol parameter-annotations/params.py::plain@8:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=9:12
+symbol parameter-annotations/params.py::plain@8:5 -[instantiates]-> parameter-annotations/repo.py::Repo@1:7 site=9:12
 symbol parameter-annotations/params.py::plain@8:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
-symbol parameter-annotations/params.py::positional@34:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=38:12
+symbol parameter-annotations/params.py::positional@34:5 -[instantiates]-> parameter-annotations/repo.py::Repo@1:7 site=38:12
 symbol parameter-annotations/params.py::positional@34:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
 symbol parameter-annotations/params.py::same_name@46:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
 symbol parameter-annotations/params.py::same_name_default@51:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
-symbol parameter-annotations/params.py::shadows@24:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
-symbol parameter-annotations/params.py::star@12:5 -[calls]-> parameter-annotations/repo.py::Repo@1:7 site=13:12
+symbol parameter-annotations/params.py::shadows@24:5 -[calls]-> parameter-annotations/params.py::Repo@24:13 site=25:12
+symbol parameter-annotations/params.py::star@12:5 -[instantiates]-> parameter-annotations/repo.py::Repo@1:7 site=13:12
 symbol parameter-annotations/params.py::star@12:5 -[uses]-> parameter-annotations/repo.py::Repo@1:7
 symbol receiver-guards/annotation-binds-as-param/guard41_repo.py::save@2:9 -[member_of]-> receiver-guards/annotation-binds-as-param/guard41_repo.py::Repo@1:7
 symbol receiver-guards/annotation-binds-as-param/main.py::Repo@import -[Repo]-> receiver-guards/annotation-binds-as-param/guard41_repo.py::Repo@1:7
@@ -224,7 +216,7 @@ symbol receiver-guards/annotation-binds-as-param/main.py::run@2:5 -[calls]-> rec
 symbol receiver-guards/annotation-binds-as-param/main.py::run@2:5 -[uses]-> receiver-guards/annotation-binds-as-param/guard41_repo.py::Repo@1:7
 symbol receiver-guards/init-attr-reassigned-in-method/guard38_repo.py::save@2:9 -[member_of]-> receiver-guards/init-attr-reassigned-in-method/guard38_repo.py::A@1:7
 symbol receiver-guards/init-attr-reassigned-in-method/main.py::A@import -[A]-> receiver-guards/init-attr-reassigned-in-method/guard38_repo.py::A@1:7
-symbol receiver-guards/init-attr-reassigned-in-method/main.py::__init__@4:9 -[calls]-> receiver-guards/init-attr-reassigned-in-method/guard38_repo.py::A@1:7 site=5:21
+symbol receiver-guards/init-attr-reassigned-in-method/main.py::__init__@4:9 -[instantiates]-> receiver-guards/init-attr-reassigned-in-method/guard38_repo.py::A@1:7 site=5:21
 symbol receiver-guards/init-attr-reassigned-in-method/main.py::__init__@4:9 -[member_of]-> receiver-guards/init-attr-reassigned-in-method/main.py::Main@3:7
 symbol receiver-guards/init-attr-reassigned-in-method/main.py::__init__@4:9 -[uses]-> receiver-guards/init-attr-reassigned-in-method/guard38_repo.py::A@1:7
 symbol receiver-guards/init-attr-reassigned-in-method/main.py::run@8:9 -[member_of]-> receiver-guards/init-attr-reassigned-in-method/main.py::Main@3:7
@@ -234,12 +226,12 @@ symbol receiver-guards/param-reassigned-to-other/guard36_repo.py::save@2:9 -[mem
 symbol receiver-guards/param-reassigned-to-other/guard36_repo.py::save@4:9 -[member_of]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::B@3:7
 symbol receiver-guards/param-reassigned-to-other/main.py::A@import -[A]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::A@1:7
 symbol receiver-guards/param-reassigned-to-other/main.py::B@import -[B]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::B@3:7
-symbol receiver-guards/param-reassigned-to-other/main.py::run@2:5 -[calls]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::B@3:7 site=3:9
-symbol receiver-guards/param-reassigned-to-other/main.py::run@2:5 -[calls]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::save@4:9 site=4:14
+symbol receiver-guards/param-reassigned-to-other/main.py::run@2:5 -[instantiates]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::B@3:7 site=3:9
 symbol receiver-guards/param-reassigned-to-other/main.py::run@2:5 -[uses]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::A@1:7
 symbol receiver-guards/param-reassigned-to-other/main.py::run@2:5 -[uses]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::B@3:7
 symbol receiver-guards/param-reassigned-unknown/guard37_repo.py::save@2:9 -[member_of]-> receiver-guards/param-reassigned-unknown/guard37_repo.py::A@1:7
 symbol receiver-guards/param-reassigned-unknown/main.py::A@import -[A]-> receiver-guards/param-reassigned-unknown/guard37_repo.py::A@1:7
+symbol receiver-guards/param-reassigned-unknown/main.py::run@3:5 -[calls]-> receiver-guards/param-reassigned-unknown/guard37_repo.py::save@2:9 site=6:14
 symbol receiver-guards/param-reassigned-unknown/main.py::run@3:5 -[calls]-> receiver-guards/param-reassigned-unknown/main.py::make_other@2:5 site=4:9
 symbol receiver-guards/param-reassigned-unknown/main.py::run@3:5 -[uses]-> receiver-guards/param-reassigned-unknown/guard37_repo.py::A@1:7
 symbol receiver-guards/property-descriptor-beats-init/guard39_repo.py::save@2:9 -[member_of]-> receiver-guards/property-descriptor-beats-init/guard39_repo.py::A@1:7
@@ -247,56 +239,61 @@ symbol receiver-guards/property-descriptor-beats-init/guard39_repo.py::save@4:9 
 symbol receiver-guards/property-descriptor-beats-init/main.py::A@import -[A]-> receiver-guards/property-descriptor-beats-init/guard39_repo.py::A@1:7
 symbol receiver-guards/property-descriptor-beats-init/main.py::B@import -[B]-> receiver-guards/property-descriptor-beats-init/guard39_repo.py::B@3:7
 symbol receiver-guards/property-descriptor-beats-init/main.py::Sub@9:7 -[extends]-> receiver-guards/property-descriptor-beats-init/main.py::Base@2:7 site=9:11
-symbol receiver-guards/property-descriptor-beats-init/main.py::__init__@10:9 -[calls]-> receiver-guards/property-descriptor-beats-init/guard39_repo.py::A@1:7 site=11:21
+symbol receiver-guards/property-descriptor-beats-init/main.py::__init__@10:9 -[instantiates]-> receiver-guards/property-descriptor-beats-init/guard39_repo.py::A@1:7 site=11:21
 symbol receiver-guards/property-descriptor-beats-init/main.py::__init__@10:9 -[member_of]-> receiver-guards/property-descriptor-beats-init/main.py::Sub@9:7
 symbol receiver-guards/property-descriptor-beats-init/main.py::__init__@10:9 -[uses]-> receiver-guards/property-descriptor-beats-init/guard39_repo.py::A@1:7
-symbol receiver-guards/property-descriptor-beats-init/main.py::repo@4:9 -[calls]-> receiver-guards/property-descriptor-beats-init/guard39_repo.py::B@3:7 site=5:16
+symbol receiver-guards/property-descriptor-beats-init/main.py::repo@4:9 -[instantiates]-> receiver-guards/property-descriptor-beats-init/guard39_repo.py::B@3:7 site=5:16
 symbol receiver-guards/property-descriptor-beats-init/main.py::repo@4:9 -[member_of]-> receiver-guards/property-descriptor-beats-init/main.py::Base@2:7
 symbol receiver-guards/property-descriptor-beats-init/main.py::repo@4:9 -[uses]-> receiver-guards/property-descriptor-beats-init/guard39_repo.py::B@3:7
 symbol receiver-guards/property-descriptor-beats-init/main.py::repo@7:9 -[member_of]-> receiver-guards/property-descriptor-beats-init/main.py::Base@2:7
+symbol receiver-guards/property-descriptor-beats-init/main.py::run@12:9 -[calls]-> receiver-guards/property-descriptor-beats-init/guard39_repo.py::save@4:9 site=14:26
 symbol receiver-guards/property-descriptor-beats-init/main.py::run@12:9 -[member_of]-> receiver-guards/property-descriptor-beats-init/main.py::Sub@9:7
 symbol receiver-guards/subclass-overrides-init-attr/guard40_repo.py::save@2:9 -[member_of]-> receiver-guards/subclass-overrides-init-attr/guard40_repo.py::A@1:7
 symbol receiver-guards/subclass-overrides-init-attr/guard40_repo.py::save@4:9 -[member_of]-> receiver-guards/subclass-overrides-init-attr/guard40_repo.py::B@3:7
 symbol receiver-guards/subclass-overrides-init-attr/main.py::A@import -[A]-> receiver-guards/subclass-overrides-init-attr/guard40_repo.py::A@1:7
 symbol receiver-guards/subclass-overrides-init-attr/main.py::B@import -[B]-> receiver-guards/subclass-overrides-init-attr/guard40_repo.py::B@3:7
 symbol receiver-guards/subclass-overrides-init-attr/main.py::Sub@5:7 -[extends]-> receiver-guards/subclass-overrides-init-attr/main.py::Base@2:7 site=5:11
-symbol receiver-guards/subclass-overrides-init-attr/main.py::__init__@3:9 -[calls]-> receiver-guards/subclass-overrides-init-attr/guard40_repo.py::A@1:7 site=4:21
+symbol receiver-guards/subclass-overrides-init-attr/main.py::__init__@3:9 -[instantiates]-> receiver-guards/subclass-overrides-init-attr/guard40_repo.py::A@1:7 site=4:21
 symbol receiver-guards/subclass-overrides-init-attr/main.py::__init__@3:9 -[member_of]-> receiver-guards/subclass-overrides-init-attr/main.py::Base@2:7
 symbol receiver-guards/subclass-overrides-init-attr/main.py::__init__@3:9 -[uses]-> receiver-guards/subclass-overrides-init-attr/guard40_repo.py::A@1:7
-symbol receiver-guards/subclass-overrides-init-attr/main.py::__init__@6:9 -[calls]-> receiver-guards/subclass-overrides-init-attr/guard40_repo.py::B@3:7 site=7:21
+symbol receiver-guards/subclass-overrides-init-attr/main.py::__init__@6:9 -[instantiates]-> receiver-guards/subclass-overrides-init-attr/guard40_repo.py::B@3:7 site=7:21
 symbol receiver-guards/subclass-overrides-init-attr/main.py::__init__@6:9 -[member_of]-> receiver-guards/subclass-overrides-init-attr/main.py::Sub@5:7
 symbol receiver-guards/subclass-overrides-init-attr/main.py::__init__@6:9 -[uses]-> receiver-guards/subclass-overrides-init-attr/guard40_repo.py::B@3:7
-symbol receiver-guards/subclass-overrides-init-attr/main.py::run@8:5 -[calls]-> receiver-guards/subclass-overrides-init-attr/guard40_repo.py::save@4:9 site=9:19
 symbol scopes/closure_limits.py::factory@49:9 -[calls]-> scopes/closure_limits.py::wrap@4:5 site=56:24
 symbol scopes/closure_limits.py::factory_global@31:5 -[calls]-> scopes/closure_limits.py::wrap@4:5 site=38:21
-symbol scopes/closure_limits.py::factory_import@18:5 -[calls]-> scopes/closure_limits.py::helper@19:9 site=25:12
+symbol scopes/closure_limits.py::factory_import@18:5 -[calls]-> scopes/closure_fallback.py::helper@1:5 site=25:12
 symbol scopes/closure_limits.py::factory_import@18:5 -[calls]-> scopes/closure_limits.py::wrap@4:5 site=22:14
 symbol scopes/closure_limits.py::factory_import@18:5 -[uses]-> scopes/closure_fallback.py::helper@1:5
 symbol scopes/closure_limits.py::helper@import -[helper]-> scopes/closure_fallback.py::helper@1:5
+symbol scopes/closure_limits.py::reader@40:9 -[calls]-> scopes/closure_limits.py::global_helper@28:1 site=41:16
 symbol scopes/closure_limits.py::reader@40:9 -[calls]-> scopes/closure_limits.py::global_helper@35:9 site=41:16
+symbol scopes/closure_limits.py::reader@58:13 -[calls]-> scopes/closure_limits.py::outer_helper@47:5 site=59:20
 symbol scopes/closure_limits.py::reader@58:13 -[calls]-> scopes/closure_limits.py::outer_helper@53:13 site=59:20
+symbol scopes/closure_limits.py::reader@72:13 -[calls]-> scopes/closure_limits.py::target@79:17 site=73:20
 symbol scopes/closure_limits.py::run@67:9 -[calls]-> scopes/closure_limits.py::reader@72:13 site=75:17
 symbol scopes/closure_limits.py::run@67:9 -[calls]-> scopes/closure_limits.py::reader@72:13 site=82:27
 symbol scopes/closure_limits.py::run@67:9 -[member_of]-> scopes/closure_limits.py::DeletionAndRedefinition@66:7
+symbol scopes/closure_limits.py::run@9:9 -[calls]-> scopes/closure_limits.py::nested@11:17 site=14:20
 symbol scopes/closure_limits.py::run@9:9 -[member_of]-> scopes/closure_limits.py::CompoundSuite@8:7
+symbol scopes/closure_limits.py::wrap@4:5 -[calls]-> scopes/closure_limits.py::f@4:10 site=5:21
 symbol scopes/rebinding.py::api@import -[run]-> scopes/api.py::run@2:5
 symbol scopes/scope.py::ShadowedSuperChild@53:7 -[extends]-> scopes/scope.py::ShadowedSuperBase@48:7 site=53:26
 symbol scopes/scope.py::__init__@11:9 -[member_of]-> scopes/scope.py::Counter@8:7
 symbol scopes/scope.py::add@14:9 -[member_of]-> scopes/scope.py::Counter@8:7
+symbol scopes/scope.py::call@54:9 -[calls]-> scopes/scope.py::super@54:20 site=55:16
 symbol scopes/scope.py::call@54:9 -[member_of]-> scopes/scope.py::ShadowedSuperChild@53:7
 symbol scopes/scope.py::decorated@36:5 -[calls]-> scopes/scope.py::outer@20:5 site=37:12
 symbol scopes/scope.py::decorated@36:5 -[decorates]-> scopes/scope.py::track@5:5 site=35:2
 symbol scopes/scope.py::helper@50:9 -[member_of]-> scopes/scope.py::ShadowedSuperBase@48:7
 symbol scopes/scope.py::run@41:9 -[member_of]-> scopes/scope.py::Service@39:7
-symbol scopes/scope.py::via_annotated@44:5 -[calls]-> scopes/scope.py::Service@39:7 site=45:20
 symbol scopes/scope.py::via_annotated@44:5 -[calls]-> scopes/scope.py::run@41:9 site=46:16
-symbol scopes/scope.py::via_annotated@44:5 -[decorates]-> scopes/scope.py::track@5:5 site=35:2
+symbol scopes/scope.py::via_annotated@44:5 -[instantiates]-> scopes/scope.py::Service@39:7 site=45:20
 symbol signatures/repo.py::save@2:9 -[member_of]-> signatures/repo.py::Repo@1:7
 symbol signatures/use.py::Repo@import -[Repo]-> signatures/repo.py::Repo@1:7
 symbol signatures/use.py::date@import -[date]-> signatures/repo.py::date@5:7
 symbol signatures/use.py::forward@16:5 -[calls]-> signatures/use.py::render@23:9 site=19:19
 symbol signatures/use.py::next@9:5 -[uses]-> signatures/repo.py::date@5:7
 symbol signatures/use.py::render@23:9 -[member_of]-> signatures/use.py::Later@22:7
-symbol signatures/use.py::run@4:5 -[calls]-> signatures/repo.py::Repo@1:7 site=6:12
 symbol signatures/use.py::run@4:5 -[calls]-> signatures/repo.py::save@2:9 site=5:7
+symbol signatures/use.py::run@4:5 -[instantiates]-> signatures/repo.py::Repo@1:7 site=6:12
 symbol signatures/use.py::run@4:5 -[uses]-> signatures/repo.py::Repo@1:7
