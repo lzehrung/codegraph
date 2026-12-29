@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAgentSession, type AgentProjectSnapshot } from "../src/agent/session.js";
+import { engineChoice } from "../src/engine/choice.js";
 import {
   buildGraphDelta,
   buildProjectIndexFromFiles,
@@ -63,6 +64,7 @@ afterEach(async () => {
 });
 
 const SETTINGS = { threads: 1, logLevel: "silent" } as const;
+const scopedJvm = (language: string): boolean => engineChoice().trials.includes(language.toLowerCase());
 
 /** What an agent session does on a start: it plans the file list from the manifest, then updates from it. */
 const SESSION_UPDATE: WarmBuild = {
@@ -151,6 +153,11 @@ const JAVA_ALPHA = "mod-a/src/main/java/com/acme/a/Alpha.java";
 const JAVA_BETA = "mod-b/src/main/java/com/acme/a/Beta.java";
 const KOTLIN_MAIN = "app/src/main/kotlin/app/Main.kt";
 const KOTLIN_HELPER = "lib/src/main/kotlin/lib/Helper.kt";
+const JAVA_STATIC_USE = "app/src/main/java/app/Use.java";
+const JAVA_LIB_HELPER = "lib/src/main/java/lib/Helper.java";
+const javaHelper = (pkg: string, value: number): string =>
+  `package ${pkg};\npublic class Helper { public static int ping() { return ${value}; } }\n`;
+const ping = (file: string, line: number): Site => ({ file, line, token: "ping" });
 const GO_SOURCES = ["cmd/tool/main.go", "main.go", "tools/inner/i.go", "tools/t.go", "util/a.go"];
 
 const FIXTURES: readonly Fixture[] = [
@@ -665,7 +672,9 @@ async function expectUses(warm: WarmBuild, root: string, fixture: Fixture, step:
 }
 
 describe("warm builds re-resolve the files below a manifest that changes, like a cold build", () => {
-  for (const fixture of FIXTURES) {
+  for (const original of FIXTURES) {
+    const rust = scopedJvm(original.language);
+    const fixture = rust ? jvmFixture(original.language) : original;
     describe(fixture.language, () => {
       for (const { discovery, builds } of RUNS) {
         const checked = fixture.reopensDatabase ? [...builds, REOPENED_DISK_UPDATE] : builds;
@@ -683,7 +692,7 @@ describe("warm builds re-resolve the files below a manifest that changes, like a
               for (const file of step.remove ?? []) await fsp.rm(path.join(root, file));
               const extracted = await expectUses(warm, root, fixture, step);
               for (const [name, use] of Object.entries(fixture.uses)) {
-                if (previous.includes(name) === step.resolved.includes(name)) continue;
+                if (rust || previous.includes(name) === step.resolved.includes(name)) continue;
                 expect(extracted.has(use.site.file), `${step.name}: ${use.site.file} is extracted again`).toBe(true);
               }
               for (const file of step.untouched) {
@@ -931,15 +940,88 @@ const gadgetUse = (namespace: string): string =>
   `<?php\nnamespace ${namespace};\nuse Lib\\Gadget as LocalGadget;\nfunction view() { return LocalGadget::ping(); }\nfunction create() { return new LocalGadget(); }\n`;
 const goWorkspace = (module: string): string => `go 1.21\n\nuse (\n\t./app\n\t./${module}\n)\n`;
 const goAdd = (value: number): string => `package calc\n\nfunc Add(a, b int) int { return ${value} }\n`;
-const javaHelper = (pkg: string, value: number): string =>
-  `package ${pkg};\npublic class Helper { public static int ping() { return ${value}; } }\n`;
 const kotlinHelper = (pkg: string, value: number): string =>
   `package ${pkg}\nclass Helper { fun ping(): Int = ${value} }\n`;
-const ping = (file: string, line: number): Site => ({ file, line, token: "ping" });
 const gadgetClass = (file: string): Site => ({ file, line: 3, token: "Gadget" });
 const newGadget = (file: string): Site => ({ file, line: 5, token: "LocalGadget" });
-const JAVA_STATIC_USE = "app/src/main/java/app/Use.java";
-const JAVA_LIB_HELPER = "lib/src/main/java/lib/Helper.java";
+
+function jvmFixture(language: string): Fixture {
+  const java = language === "Java";
+  const manifest = java ? "app/pom.xml" : "app/build.gradle.kts";
+  const alt = java ? "app/build.gradle" : "app/settings.gradle.kts";
+  const user = java ? JAVA_STATIC_USE : "app/Main.kt";
+  const target = java ? "app/src/main/java/lib/Helper.java" : "app/Helper.kt";
+  const other = java ? JAVA_LIB_HELPER : "lib/Helper.kt";
+  const helper = (value: number) =>
+    java ? javaHelper("lib", value) : `package lib\nobject Helper { fun ping(): Int = ${value} }\n`;
+  return {
+    language,
+    files: {
+      [manifest]: "",
+      [target]: helper(1),
+      [other]: helper(2),
+      [user]: java
+        ? "package app;\nimport lib.Helper;\npublic class Use { int run() { return Helper.ping(); } }\n"
+        : "package app\nimport lib.Helper\nfun main(): Int = Helper.ping()\n",
+    },
+    uses: {
+      ping: { site: ping(user, 3), declaration: `${target}:2`, declarationSite: ping(target, 2) },
+    },
+    seeded: ["ping"],
+    steps: [
+      { name: "remove the build boundary", remove: [manifest], resolved: [], untouched: [target, other, user] },
+      { name: "add another build file", write: { [alt]: "" }, resolved: ["ping"], untouched: [target, other, user] },
+      {
+        name: "edit only its contents",
+        write: { [alt]: "// ignored\n" },
+        resolved: ["ping"],
+        untouched: [target, other, user],
+      },
+      {
+        name: "restore the original kind",
+        remove: [alt],
+        write: { [manifest]: "" },
+        resolved: ["ping"],
+        untouched: [target, other, user],
+      },
+    ],
+  };
+}
+
+function jvmConsumer(language: string): ConsumerCase {
+  const fixture = jvmFixture(language);
+  const { site, declarationSite } = fixture.uses.ping!;
+  const other = language === "Java" ? JAVA_LIB_HELPER : "lib/Helper.kt";
+  const locate = ({ file, line, token }: Site) =>
+    `${file}:${line}:${columnOf(fixture.files[file]!.split("\n"), line, token)}`;
+  return {
+    language,
+    discovery: "git tracked",
+    files: fixture.files,
+    probe: {
+      uses: [site],
+      declarations: [declarationSite, ping(other, 2)],
+      rename: true,
+      newName: "pong",
+      detail: true,
+    },
+    reopensDatabase: true,
+    steps: [{ name: "seed", resolved: fixture.seeded }, ...fixture.steps].map(({ name, resolved, ...change }) => {
+      const known = !!resolved.length;
+      const sites = known ? [locate(site), locate(declarationSite)].sort() : [locate(declarationSite)];
+      const lists = [sites, [locate(ping(other, 2))]];
+      return {
+        name,
+        ...change,
+        gotos: known ? [fixture.uses.ping!.declaration] : ["not_found"],
+        expected: {
+          references: lists.map((sites) => ({ coverage: known ? "complete" : "partial", sites })),
+          renames: lists.map((sites) => ({ safe: known, sites })),
+        },
+      };
+    }),
+  };
+}
 const JAVA_OTHER_HELPER = "other/src/main/java/other/Helper.java";
 const GRADLE_SCRIPT = 'plugins { kotlin("jvm") }\n';
 
@@ -1767,7 +1849,8 @@ async function consumerAnswers(
 }
 
 describe("consumers answer like a cold build once a manifest changes", () => {
-  for (const consumer of CONSUMER_CASES) {
+  for (const original of CONSUMER_CASES) {
+    const consumer = scopedJvm(original.language) ? jvmConsumer(original.language) : original;
     describe(consumer.language, () => {
       it.each(warmSnapshots(consumer.options, consumer.reopensDatabase))(
         "answers every use and declaration like a cold build ($name)",
@@ -2113,11 +2196,22 @@ describe.skipIf(!CASE_INSENSITIVE_FILE_SYSTEM)("a full build of a file list that
     it.each(["memory", "disk"] as const)(
       `follows its manifests like a cold build (${mixed.language}, %s cache)`,
       async (cache) => {
+        const rust = scopedJvm(mixed.language);
+        const scenario = rust ? jvmConsumer(mixed.language) : mixed;
+        const alternate = (file: string) => (file.startsWith("app/") ? `APP/${file.slice(4)}` : file);
         await followsListedSteps(cache, {
-          files: mixed.files,
-          listed: new Set(Object.keys(mixed.files).map((file) => mixed.respelled[file] ?? file)),
-          probe: mixed.probe,
-          steps: mixed.steps,
+          files: scenario.files,
+          listed: new Set(Object.keys(scenario.files).map((file) => mixed.respelled[file] ?? file)),
+          probe: scenario.probe,
+          steps: scenario.steps.map((step) =>
+            rust
+              ? {
+                  ...step,
+                  list: Object.keys(step.write ?? {}).map(alternate),
+                  unlist: (step.remove ?? []).map(alternate),
+                }
+              : step,
+          ),
         });
       },
     );

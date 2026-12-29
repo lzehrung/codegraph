@@ -283,7 +283,16 @@ impl<'g> Java<'_, 'g> {
                     _ => None,
                 };
                 let Some(path) = path else { continue };
-                let key = ThingKey::new(self.unit, self.file, package_path(path));
+                let mut key = ThingKey::new(self.unit, self.file, package_path(path));
+                if let Some((prefix, owner)) = path.rsplit_once('.') {
+                    let holder = ThingKey::new(self.unit, self.file, package_path(prefix));
+                    let found = self.jvm_type(holder, Name::new(owner), self.file);
+                    if let Some(item) = self.item_behind(found) {
+                        key = self.class_key(item.symbol.file, item.path).unwrap_or(key);
+                    } else if found == MANY {
+                        return Hits { is_unclear: true, ..Hits::default() };
+                    }
+                }
                 let mut hits = self.members(key, name);
                 if hits.is_empty() {
                     hits = self.members(key.of_name(), name);
@@ -404,7 +413,7 @@ impl<'g> Java<'_, 'g> {
             return self.facade(of).map_or_else(Hits::default, |key| self.members(key, name));
         }
         for (_, scope) in self.facts.scopes_from(each.scope).filter(|(_, scope)| scope.kind == ScopeKind::Type) {
-            let key = ThingKey::new(self.unit, self.file, scope.container);
+            let Some(key) = self.class_key(self.file, scope.container) else { continue };
             let mut hits = self.members(key, name);
             if !hits.is_empty()
                 || object_method(name)

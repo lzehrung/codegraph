@@ -5,6 +5,7 @@ import { performance } from "node:perf_hooks";
 import { isMainThread } from "node:worker_threads";
 import { engineFactsStore } from "../indexer/build-cache/module-cache.js";
 import { initCacheReport, recordFileFailure } from "../indexer/build-cache/reports.js";
+import { dependencyFamilyOfLanguage } from "../indexer/dependency-recorder.js";
 import { contentIdentity, sourceMatchesSignature, type ContentSignature } from "../indexer/parsed-cache.js";
 import type { BuildOptions, BuildReport, ModuleIndex, ProjectIndex } from "../indexer/types.js";
 import { supportForFileWithoutHeaderSample, type LanguageExtensionMap } from "../languages.js";
@@ -19,6 +20,7 @@ import { mapLimit } from "../util/concurrency.js";
 import { observeFiles, observeText, type Observation, type Observations } from "../util/observation.js";
 import { readCsharpManifests } from "../util/csharp-project-usings.js";
 import { directoriesAround, fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";
+import { JVM_PACKAGE_MANIFEST_NAMES } from "../util/resolution/files.js";
 import { readGoManifests } from "../util/resolution/go.js";
 import { readPythonManifests } from "../util/resolution/python-roots.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
@@ -119,6 +121,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
       readNodeManifests(root, listed, readFound, workspace),
       readPythonManifests(directoriesOf(root, listed, "python-project"), readFound),
       readCsharpManifests(root, filesOf(listed, "csharp-project"), opts?.languageExtensions, readFound),
+      readBuildDirectories(root, listed, inputs),
     ])
   ).flat();
   clock("engine-manifests");
@@ -317,6 +320,28 @@ function filesOf(listed: readonly ListedFile[], manifests: ManifestKind): string
 
 /** Reads the manifests among some paths. */
 type ReadManifests = (files: string[]) => Promise<EngineManifest[]>;
+
+/** Build files mark directory boundaries; their contents do not affect name lookup. */
+async function readBuildDirectories(
+  root: string,
+  listed: readonly ListedFile[],
+  inputs: Map<string, Observation>,
+): Promise<EngineManifest[]> {
+  const directories = directoriesAround(
+    root,
+    listed.filter(({ language }) => language && dependencyFamilyOfLanguage(language) === "jvm").map(({ file }) => file),
+  );
+  if (!directories.size) return [];
+  const wanted = [...directories].flatMap((dir) =>
+    JVM_PACKAGE_MANIFEST_NAMES.map((name) => path.posix.join(dir, name)),
+  );
+  const found = new Set<string>();
+  for (const [file, seen] of await observeFiles(root, wanted)) {
+    inputs.set(file, seen);
+    if (seen === "file") found.add(path.posix.dirname(file));
+  }
+  return [...found].map((dir) => ({ path: path.posix.join(dir, ".build-directory"), text: "" }));
+}
 
 /** The name of the config whose options hold for the files in its directory and below. */
 const COMPILER_CONFIG = "tsconfig.json";

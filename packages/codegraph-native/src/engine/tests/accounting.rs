@@ -874,3 +874,28 @@ fn static_imports_search_by_name() {
         assert!(steps[0] > 0 && steps.windows(2).all(|pair| pair[1] <= 2 * pair[0]), "{extension}: {steps:?}");
     }
 }
+
+#[test]
+fn duplicate_names_search_the_asking_build_directory() {
+    use crate::engine::work::{counted, Work};
+    let call = "package app; import lib.Config; class Main { int port() { return Config.port(); } }";
+    let config = "package lib; public class Config { public static int port() { return 1; } }";
+    let steps = [20, 40].map(|size| {
+        let sources: Vec<_> = (0..size)
+            .flat_map(|i| [
+                (format!("m{i}/.build-directory"), ""),
+                (format!("m{i}/app/Main.java"), call),
+                (format!("m{i}/lib/Config.java"), config),
+            ]).collect();
+        let listed: Vec<_> = sources.iter().map(|(file, text)| (file.as_str(), *text)).collect();
+        let now = Fixture::new(&listed).now();
+        let (_, work) = counted(|| {
+            for i in 0..size {
+                let file = format!("m{i}/app/Main.java");
+                assert_eq!(ask(&now, &file, call, "Config.|port"), [format!("m{i}/lib/Config.java:1:54 port")]);
+            }
+        });
+        work[&Work::TableReads] + work[&Work::RowsSeen] + work[&Work::PartsCompared]
+    });
+    assert!(steps[0] > 0 && steps[1] * 10 <= steps[0] * 23, "{steps:?}");
+}

@@ -571,6 +571,7 @@ Set `CODEGRAPH_ENGINE=typescript` to use the previous behavior for every languag
 
 ### Java with the TypeScript engine
 
+- Rust engine: in Java and Kotlin, when a qualified name has multiple declarations, the nearest Maven or Gradle build directory containing a match wins. Files outside every build directory form their own group. The engine checks for build files but does not evaluate their contents, dependencies, or source sets.
 - In `previewRename`, `@Override` without a matching indexed declaration and instance methods that may implement or override a written outside type are unsafe. `Object`, `Serializable`, and `Cloneable` alone do not block unmarked methods.
 - A Java record component resolves in its record body, compact constructor, and inner classes after a nearer binding. A component named like its type is not bound; an explicit accessor reads the method.
 - Pattern variables in a proven `if` condition, its `&&` right side and body, and a switch rule bind to their declarations; other flow shapes can stay unresolved with partial coverage. A positive-only `instanceof` does not hide a field in its `else` branch, and the consequence of a negated pattern ternary can read a field. Patterns do not escape their lambda, conditional operand, block, or enclosing member.

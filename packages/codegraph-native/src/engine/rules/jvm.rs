@@ -25,8 +25,12 @@ pub(super) const RULES: Rules = Rules {
     type_names: Some(Meaning::TYPE),
     applies_types: true,
     sharing: Sharing::Program,
+    build_marker: Some(".build-directory"),
     conditions: |_, _| Vec::new(),
-    relation: |_, _, _| Relation::Together,
+    relation: |reader, a, b| {
+        let directory = |file| reader.build_directories(file, ".build-directory").next().map(|dir| reader.rules().key(dir));
+        if a == b || directory(a) == directory(b) { Relation::Together } else { Relation::Separate }
+    },
     variant: super::same_position,
     settles: |_, _, _, _| None,
     reaches: |_, _, _| None,

@@ -26,6 +26,7 @@ pub(super) static RULES: Rules = Rules {
     type_names: Some(Meaning::TYPE),
     applies_types: true,
     sharing: Sharing::Program,
+    build_marker: None,
     conditions: |_, _| Vec::new(),
     relation,
     variant: super::same_position,
