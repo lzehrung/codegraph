@@ -120,9 +120,6 @@ impl<'g> Resolver<'g> {
     }
 
     fn rust_path(&self, file: FileId, from: &str) -> Resolution {
-        if let Some(child) = from.strip_prefix("mod ") {
-            return self.rust_child(file, child);
-        }
         let mut words = from.split("::");
         let first = Name::new(words.next().unwrap());
         let mut at = self.crate_name(file, first);
@@ -144,6 +141,9 @@ impl<'g> Resolver<'g> {
     }
 
     fn rust_taken(&self, file: FileId, from: &str, kind: ImportKind<Name>) -> Resolution {
+        if matches!(kind, ImportKind::Whole | ImportKind::Effect) {
+            return self.rust_child(file, from);
+        }
         if let ImportKind::Named(name) = kind {
             if from.is_empty() {
                 return self.crate_name(file, name);
@@ -165,8 +165,8 @@ impl<'g> Resolver<'g> {
             // `mod parse; pub use parse::parse;` binds both a module and a function.
             // Asking for the path prefix must not enter the function's own import.
             if meaning == Meaning::TYPE {
-                let modules = self.reader.bindings(unit, name).filter(|i| i.kind == ImportKind::Namespace);
-                let direct = unique(modules.map(|i| self.rust_path(file, &i.from)));
+                let modules = self.reader.bindings(unit, name).filter(|i| i.kind == ImportKind::Whole);
+                let direct = unique(modules.map(|i| self.rust_child(file, &i.from)));
                 if direct != UNKNOWN {
                     return direct;
                 }
@@ -217,7 +217,7 @@ impl<'g> Resolver<'g> {
                     return local;
                 }
                 let opened = self.reader.imports(root).filter(|import| import.kind == ImportKind::Effect);
-                let named = opened.map(|i| self.rust_in(self.rust_path(root, &i.from), name, usage));
+                let named = opened.map(|i| self.rust_in(self.rust_child(root, &i.from), name, usage));
                 return unique(named.filter(|result| *result != UNKNOWN));
             }
         }
@@ -304,7 +304,8 @@ impl<'g> Resolver<'g> {
     }
 
     pub(crate) fn rust_target(&self, id: Option<ImportId>, from: &str) -> Lead<ImportTarget> {
-        let target = if from.is_empty() {
+        let child = id.is_some_and(|id| matches!(self.facts.imports[id].kind, ImportKind::Whole | ImportKind::Effect));
+        let target = if from.is_empty() || child {
             id.map_or(UNKNOWN, |id| self.rust_import(self.own(TermId::new(0)), id, Usage::Either))
         } else {
             self.rust_path(self.file, from)

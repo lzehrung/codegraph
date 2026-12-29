@@ -5,7 +5,7 @@ use super::*;
 impl Rust<'_, '_> {
     pub(super) fn module(&mut self, node: Node, word: Node) {
         let (span, name) = self.b.spelled(word);
-        let from = format!("mod {}{}", self.namespace, self.b.facts.text(name));
+        let from = format!("{}{}", self.namespace, self.b.facts.text(name));
         let attribute = node.prev_named_sibling().filter(|part| part.kind() == "attribute_item");
         if let Some(attr) = attribute.and_then(first_part).and_then(first_part) {
             match self.b.text(attr) {
@@ -20,7 +20,7 @@ impl Rust<'_, '_> {
             local: Some(name),
             local_span: Some(span),
             imported_span: Some(span),
-            ..Import::new(from.into(), ImportKind::Namespace, self.b.scope())
+            ..Import::new(from.into(), ImportKind::Whole, self.b.scope())
         });
         self.b.add_use(word, Place::Import(id), Usage::Type);
         if child(node, "visibility_modifier").is_some() {

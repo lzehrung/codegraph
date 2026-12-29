@@ -119,7 +119,8 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
             "self_parameter" => {
                 for part in parts(node) {
                     if part.kind() == "self" {
-                        let id = self.b.declare(part, DeclKind::Variable, Flags::PARAMETER);
+                        let flags = Flags::PARAMETER | Flags::UNLISTED;
+                        let id = self.b.declare(part, DeclKind::Variable, flags);
                         if let Some(owner) = self.owner {
                             self.b.facts.decls[id].typing = Typing::Written(owner);
                         }
@@ -452,7 +453,8 @@ impl Rust<'_, '_> {
     fn item(&mut self, node: Node, kind: DeclKind) {
         let Some(word) = name(node) else { return };
         let syntax = node.kind();
-        if let Some(visibility) = child(node, "visibility_modifier") {
+        let visibility = child(node, "visibility_modifier");
+        if let Some(visibility) = visibility {
             if let Some(root) = child(visibility, "crate") {
                 self.node(root);
             }
@@ -473,7 +475,9 @@ impl Rust<'_, '_> {
         if matches!(syntax, "const_item" | "static_item") {
             flags |= Flags::STATIC;
         }
-        if child(node, "visibility_modifier").is_some() {
+        if syntax == "field_declaration" {
+            flags |= Flags::STRUCTURAL;
+        } else if visibility.is_some_and(|v| self.b.text(v) == "pub") {
             flags |= Flags::EXPORTED;
         }
         if syntax == "type_item" {
@@ -493,6 +497,11 @@ impl Rust<'_, '_> {
             decl.meaning = Meaning::TYPE;
         }
         let path = decl.path;
+        if flags.has(Flags::EXPORTED) && !decl.flags.has(Flags::LOCAL) {
+            let name = Some(decl.name);
+            let target = ExportTarget::Own(id);
+            self.b.facts.exports.push(Export { name, target, type_only: false, is_kept: false });
+        }
         let scope_kind = match kind {
             DeclKind::Function => ScopeKind::Function,
             DeclKind::Namespace => ScopeKind::Namespace,

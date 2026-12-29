@@ -11,7 +11,7 @@ import {
   type ProjectIndex,
 } from "../src/index.js";
 import { buildDiscoveredProjectIndex } from "../src/indexer/build-index.js";
-import { normalizePath } from "../src/util/paths.js";
+import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { everything } from "./helpers/engine-answers.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
@@ -166,4 +166,24 @@ it("follows a known written call result directly and through a let binding", asy
   expect(await target(index, file, 8, 13)).toBe("lib.rs:3");
   expect(await target(index, file, 8, 20)).toBe("lib.rs:1");
   expect(await target(index, file, 9, 15)).toBe("not_found");
+});
+
+it("shows public Rust items and field owners without listing the implicit receiver", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const root = await createTempProjectRoot("cg-rust-api-", [
+    { path: "lib.rs", contents: "mod data; pub fn run(x: data::Row) { x.read(); }" },
+    {
+      path: "data.rs",
+      contents: "pub struct Row { pub value: i32 } impl Row { pub fn read(&self) -> i32 { self.value } fn private() {} }",
+    },
+  ]);
+  const index = await buildProjectIndex(root, options);
+  const data = index.byFile.get(fileIdentityKey(path.join(root, "data.rs")))!;
+  const graph = await buildSymbolGraphDetailed(index, options);
+  const published = data.exports.flatMap((entry) => entry.type === "local" ? [entry.exportedAs] : []);
+  expect(published.sort()).toEqual(["Row", "read"]);
+  expect(data.locals.map((entry) => entry.localName)).not.toContain("self");
+  const owner = graph.edges.find(({ label, from }) => label === "member_of" && graph.nodes.get(from)?.name === "value");
+  expect(owner && graph.nodes.get(owner.to)?.name).toBe("Row");
 });
