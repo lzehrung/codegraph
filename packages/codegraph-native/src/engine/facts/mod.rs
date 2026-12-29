@@ -730,6 +730,8 @@ pub(crate) enum Term {
     },
     /// `new T()`. A class from outside can hand on what it is given: `new Map([["app", app]])`.
     Construct(TermId, List),
+    /// An instance `super` reaches prototype methods, not per-instance fields.
+    InstanceSuper(TermId),
     /// A value of the written type: a cast, an assertion, a composite literal.
     Cast(TermId),
     Element {

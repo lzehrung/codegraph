@@ -1,5 +1,6 @@
 import type { Place } from "./csharp-java-batch3-fixture.js";
 import type { MatrixCell } from "../call-form-matrix/types.js";
+import { byEngine } from "./engine.js";
 
 export const INTERFACE_PROPERTY_SOURCES = {
   "types.ts": [
@@ -125,7 +126,7 @@ export function redeclaredPropertyCell(language: "ts" | "tsx"): MatrixCell {
     decoyKind: "type",
     partialCoverageReason: "strategy_unavailable",
     extraEdges: [
-      { label: "calls", fromFile: use, fromName: "invoke", absent: true },
+      { label: "calls", fromFile: use, fromName: "invoke", absent: byEngine("an implemented interface", true, false) },
       { label: "calls", fromFile: use, fromName: "invoke", toFile: base, toName: "run", absent: true },
     ],
   };

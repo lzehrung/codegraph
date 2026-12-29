@@ -240,6 +240,7 @@ impl<'f> Printer<'f> {
             | Term::Pointer(inner)
             | Term::Sequence(inner)
             | Term::Channel(inner)
+            | Term::InstanceSuper(inner)
             | Term::TypeOf(inner) => self.term(inner),
         }
     }

@@ -234,13 +234,14 @@ impl<'g> FileGraph<'g> {
         // `(await import("./module")).name` needs no import that binds the module.
         let is_behind_module = qualifier.is_some() || is_public && matches!(each.place, Place::Member(_));
         let is_sole = each.place == Place::Bare || is_behind_module || facts.rules().calls_fields;
+        let instance_super = matches!(each.place, Place::Member(of) if matches!(facts.terms[of], Term::InstanceSuper(_)));
         let callable = matches!(each.usage, Usage::Call(_))
             && (decl.kind == DeclKind::Function || decl.flags.has(Flags::CALLABLE) || self.field_is_callable(target));
         let label = match each.usage {
             // What is called by the name of a type only converts to it, and no function runs, unless a member says what does.
             Usage::Call(_) if is_type(decl.kind) => facts.rules().constructor.map(|_| EdgeLabel::Instantiates),
             // A bare name or the one of a module's export that is called is a function or holds one.
-            Usage::Call(_) if callable || is_sole => Some(EdgeLabel::Calls),
+            Usage::Call(_) if (callable || is_sole) && !(instance_super && decl.kind == DeclKind::Variable) => Some(EdgeLabel::Calls),
             // What stands behind `new` is a class or holds one.
             Usage::Construct(_) => Some(EdgeLabel::Instantiates),
             _ => None,
