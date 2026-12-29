@@ -67,8 +67,22 @@ impl<'g> Resolver<'g> {
             let first = same_dir.next().and_then(|(_, path)| self.rust_file(path));
             first.filter(|_| same_dir.next().is_none())
         } else {
+            // A library and a binary can live in one directory. Only the
+            // target declaring this subtree can supply its crate and super.
             self.reader.rules().upwards(dir).find_map(|each| {
-                self.rust_file(&format!("{each}/lib.rs")).or_else(|| self.rust_file(&format!("{each}/main.rs")))
+                let declared = targets.clone().filter(|(_, path)| directory_of(path) == Some(each));
+                let mut roots: Vec<_> = declared.filter_map(|(_, path)| self.rust_file(path)).collect();
+                if roots.is_empty() {
+                    roots.extend(self.rust_file(&format!("{each}/lib.rs")));
+                }
+                if let Some(main) = self.rust_file(&format!("{each}/main.rs")) {
+                    if !roots.contains(&main) { roots.push(main); }
+                }
+                if roots.len() < 2 { return roots.first().copied(); }
+                let relative = &path[each.len() + 1..];
+                let first = relative.split('/').next()?.trim_end_matches(".rs");
+                roots.retain(|&root| self.reader.includes(root, first) || self.reader.includes(root, relative));
+                (roots.len() == 1).then(|| roots[0])
             })
         };
         roots.borrow_mut().insert(file, found);
@@ -87,6 +101,11 @@ impl<'g> Resolver<'g> {
 
     fn rust_child(&self, file: FileId, child: &str) -> Resolution {
         let path = self.reader.path_of(file);
+        if child.ends_with(".rs") {
+            let Some(dir) = directory_of(path) else { return MISSING };
+            if child.split('/').any(|part| matches!(part, "" | "." | "..")) { return MISSING; }
+            return self.rust_file(&format!("{dir}/{child}")).map_or(MISSING, module);
+        }
         let mut dir = if path.ends_with("/mod.rs") || self.rust_root(file) == Some(file) {
             directory_of(path).unwrap_or_default().to_owned()
         } else {
@@ -97,10 +116,10 @@ impl<'g> Resolver<'g> {
             dir.push('/');
             dir.push_str(word);
         }
-        let key = self.reader.rules().key(&dir);
-        let mut files = self.reader.modules(key, Name::new(last), false);
-        match (files.next(), files.next()) {
-            (Some((only, ..)), None) => module(only),
+        let flat = self.rust_file(&format!("{dir}/{last}.rs"));
+        let nested = self.rust_file(&format!("{dir}/{last}/mod.rs"));
+        match (flat, nested) {
+            (Some(only), None) | (None, Some(only)) => module(only),
             _ => MISSING,
         }
     }
@@ -117,7 +136,17 @@ impl<'g> Resolver<'g> {
         }
         let items = self.cargo(file).unwrap_or_default();
         let paths = items.iter().filter(|(each, _)| *each == name);
-        let roots = paths.map(|(_, path)| self.rust_file(path).map_or(MISSING, module));
+        let roots = paths.filter_map(|(_, path)| {
+            let own = items.iter().any(|(name, root)| *name == Name::new("") && root == path);
+            if own {
+                let source = self.reader.path_of(file);
+                let standalone = source.ends_with("/main.rs") || source.contains("/src/bin/")
+                    || source.contains("/tests/") || source.contains("/examples/") || source.contains("/benches/");
+                let binary = items.iter().any(|(name, target)| *name == Name::new("") && target.as_ref() == source);
+                if !standalone && !binary { return None; }
+            }
+            Some(self.rust_file(path).map_or(MISSING, module))
+        });
         unique(roots.filter(|root| *root != module(file)))
     }
 
@@ -190,6 +219,11 @@ impl<'g> Resolver<'g> {
                 return local;
             }
             let stars = self.reader.imports(file).filter(|i| i.kind == ImportKind::Star);
+            // A signature evaluated in another file uses the defining file's
+            // prelude, never the caller's imports.
+            if usage == Usage::Type && self.rust_prelude(name) && !self.reader.imports(file).any(|i| i.kind == ImportKind::Star) {
+                return Resolution::External;
+            }
             let all = stars.map(|i| self.rust_in(self.rust_path(file, &i.from), name, usage));
             unique(all.filter(|found| !found.is_missing()))
         });
@@ -278,6 +312,11 @@ impl<'g> Resolver<'g> {
     pub(crate) fn rust_member(&self, ty: &Ty<'g>, name: Name, usage: Usage) -> Resolution {
         let by_type = matches!(ty, Ty::TypeName(_));
         let ty = ty.clone().value().dereferenced().unapplied();
+        // Iterator methods on a written standard sequence are not calls on a
+        // project trait just because the two methods share a spelling.
+        if matches!(ty, Ty::Sequence(_)) && name == Name::new("find") && matches!(usage, Usage::Call(_)) {
+            return Resolution::External;
+        }
         if let Ty::Module(Module::File(file)) = &ty {
             return self.rust_outer(*file, name, usage);
         }
@@ -308,9 +347,20 @@ impl<'g> Resolver<'g> {
         }
         self.bounded(CYCLE, || {
             let blocks = self.rust_implementations(key, symbol);
-            // A trait can provide a default only if it is in scope and no override is
-            // missing. The implementation index cannot establish either negative.
-            unique(blocks.iter().copied().flat_map(candidates))
+            let own = unique(blocks.iter().copied().flat_map(candidates));
+            if own != UNKNOWN || !called { return own; }
+            // A module-local trait is in scope for its own top-level functions.
+            // A contract in another module needs an import proof.
+            let contracts = blocks.iter().flat_map(|block| self.reader.bases(*block));
+            let visible = contracts.filter_map(|base| {
+                if base.kind != BaseKind::Implements || base.written.file() != self.file { return None; }
+                let (key, symbol) = self.eval_value(base.written).thing()?;
+                let symbol = symbol.filter(|s| s.file == self.file)?;
+                let id = self.facts.decl_with_stable(symbol.stable)?;
+                let decl = &self.facts.decls[id];
+                (decl.kind == DeclKind::Interface && decl.scope == crate::engine::facts::Builder::module_scope()).then_some(key)
+            });
+            unique(visible.flat_map(candidates))
         })
     }
 

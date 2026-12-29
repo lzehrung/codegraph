@@ -5,14 +5,21 @@ use super::*;
 impl Rust<'_, '_> {
     pub(super) fn module(&mut self, node: Node, word: Node) {
         let (span, name) = self.b.spelled(word);
-        let from = format!("{}{}", self.namespace, self.b.facts.text(name));
+        let mut from = format!("{}{}", self.namespace, self.b.facts.text(name));
         let attribute = node.prev_named_sibling().filter(|part| part.kind() == "attribute_item");
         if let Some(attr) = attribute.and_then(first_part).and_then(first_part) {
             match self.b.text(attr) {
                 "macro_use" => {
                     self.b.import(Import::new(from.as_str().into(), ImportKind::Effect, self.b.scope()));
                 }
-                "path" => return,
+                "path" => {
+                    let Some(value) = attr.parent().and_then(|a| field(a, "value")) else { return };
+                    let Some(literal) = self.b.text(value).strip_prefix('"').and_then(|s| s.strip_suffix('"')) else { return };
+                    if !self.namespace.is_empty() || !literal.ends_with(".rs") || literal.contains(['\\', ':']) {
+                        return;
+                    }
+                    from = literal.to_owned();
+                }
                 _ => {}
             }
         }
@@ -128,6 +135,10 @@ impl Rust<'_, '_> {
     fn extend(&mut self, path: &mut String, word: Node) {
         let id = self.b.spelled(word).1;
         let text = self.b.facts.text(id);
+        if text == "super" && path.starts_with("self::") {
+            path.truncate(path.rfind("::").unwrap());
+            return;
+        }
         if path.is_empty() && !self.namespace.is_empty() && matches!(text, "self" | "super") {
             path.push_str("self::");
             path.push_str(self.namespace.trim_end_matches("::"));

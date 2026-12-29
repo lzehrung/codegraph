@@ -58,8 +58,8 @@ impl<'g> Resolver<'g> {
             if is("as_ref") || is("as_mut") { return Some(receiver); }
         }
         if let Ty::Sequence(value) = &receiver {
-            if is("iter") || is("copied") || is("skip") { return Some(receiver); }
-            if is("first") || is("last") || is("next") {
+            if is("iter") || is("into_iter") || is("copied") { return Some(receiver); }
+            if is("first") || is("last") {
                 return Some(applied(Name::new("Option"), std::slice::from_ref(value.as_ref())));
             }
         }

@@ -118,7 +118,11 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
       readGoManifests(directoriesOf(root, listed, "go-module"), readFound),
       readNodeManifests(root, listed, readFound, workspace),
       readPythonManifests(directoriesOf(root, listed, "python-project"), readFound),
-      readCargoManifests(directoriesOf(root, listed, "cargo"), readFound),
+      readCargoManifests(directoriesOf(root, listed, "cargo"), async (files) => {
+        const observed = await observeFiles(root, files);
+        for (const [file, seen] of observed) inputs.set(file, seen);
+        return readFound(files.filter((file) => observed.get(file) === "file"));
+      }),
     ])
   ).flat();
   clock("engine-manifests");

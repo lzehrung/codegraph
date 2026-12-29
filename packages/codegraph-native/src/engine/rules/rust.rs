@@ -2,10 +2,12 @@
 
 use super::{At, MemberEdges, Reach, Relation, Rules, Sharing};
 use crate::engine::answers::{Doubt, DoubtKind};
-use crate::engine::facts::{is_inner, rust, DeclKind, Flags, ImportKind, Kind, Roles};
+use crate::engine::facts::{rust, DeclKind, Flags, Kind, Place, Roles};
 use crate::engine::name::Name;
 use crate::engine::resolve::rust as paths;
 use unicode_normalization::UnicodeNormalization;
+
+mod edits;
 
 pub(super) static RULES: Rules = Rules {
     lower: rust::lower,
@@ -52,38 +54,35 @@ pub(super) static RULES: Rules = Rules {
     member_edges: MemberEdges::Accesses,
     renames_imports: true,
     reach: &[
-        (At::Bare, &[Reach::Hidden, Reach::Shown]),
         (At::Key, &[Reach::Member]),
         (At::Label, &[]),
     ],
-    related: None,
-    // Only local bindings are private by construction. An item can be reached
-    // through a re-export, a derive, or the other side of a trait contract.
-    unproven: |_, facts, decl| {
-        let private = decl.kind == DeclKind::Variable && is_inner(decl);
-        let fixed = decl.flags.has(Flags::STATIC | Flags::UNLISTED) || facts.text(decl.name).starts_with('\'');
-        if !private || fixed {
-            return Some(DoubtKind::Outside);
-        }
-        let shared = facts.uses_at(decl.span.start).nth(1).is_some();
-        shared.then_some(DoubtKind::SharedToken)
-    },
-    new_name_obstacle: |generation, target, _, sites, text| {
-        let facts = generation.facts(target.file)?;
+    related: Some(edits::related),
+    unproven: edits::unproven,
+    new_name_obstacle: |g, target, _, sites, text| {
         for site in sites {
-            let owner = generation.facts(site.file)?;
-            let span = owner.uses[site.at].span;
-            if owner.uses_at(span.start).any(|id| id != site.at && owner.uses[id].span == span) {
-                return Some(Doubt { kind: DoubtKind::SharedToken, file: site.file, at: Some(site.at) });
+            let facts = g.facts(site.file)?;
+            let each = &facts.uses[site.at];
+            if !matches!(each.place, Place::Member(_)) { continue; }
+            for at in facts.uses_at(each.span.start) {
+                if let Place::Declaration(id) = facts.uses[at].place {
+                    if facts.decls[id].flags.has(Flags::PREFIXED) {
+                        return Some(Doubt { kind: DoubtKind::SharedToken, file: site.file, at: Some(site.at) });
+                    }
+                }
             }
         }
-        let name = Name::new(&facts.rules().spelled(text.into()));
-        // A fresh spelling cannot capture another use. A glob can introduce
-        // a constant without putting its spelling anywhere in this file.
-        let taken = facts.names.iter().any(|(_, other)| name == other);
-        let open = facts.imports.iter().any(|(_, import)| import.kind == ImportKind::Star);
+        // A fresh identifier may still be a pattern constant from the prelude.
         let special = matches!(text, "_" | "None" | "Some" | "Ok" | "Err") || text.starts_with("r#");
-        (taken || open || special).then_some(Doubt { kind: DoubtKind::Taken, file: target.file, at: None })
+        let decl = target.get(g)?;
+        let pattern = decl.kind == DeclKind::Variable && !decl.flags.has(Flags::MEMBER);
+        let constant = || {
+            let facts = g.facts(target.file).unwrap();
+            let name = Name::new(&facts.rules().spelled(text.into()));
+            let visible = facts.names.iter().any(|(_, word)| word == name);
+            visible || facts.imports.iter().any(|(_, i)| i.kind == crate::engine::facts::ImportKind::Star)
+        };
+        (special || pattern && constant()).then_some(Doubt { kind: DoubtKind::Taken, file: target.file, at: None })
     },
     parted: None,
     has_overloads: false,
@@ -98,7 +97,10 @@ pub(super) static RULES: Rules = Rules {
             let macro_text = around.nth(1).is_some_and(|parent| parent.kind() == "token_tree");
             return (macro_text && source[node.byte_range()].contains('{')).then_some(Roles::WORDS);
         }
-        "identifier" | "shorthand_field_identifier" => Roles::KEY | Roles::VALUE,
+        "shorthand_field_identifier" => Roles::KEY | Roles::VALUE,
+        "identifier" if around.next().is_some_and(|p| p.kind() == "shorthand_field_initializer") => {
+            Roles::KEY | Roles::VALUE
+        }
         _ => Roles::ANY,
     }),
 };

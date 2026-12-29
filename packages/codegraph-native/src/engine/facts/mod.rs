@@ -271,6 +271,7 @@ pub(crate) enum Unnamed {
     /// `() => value`
     Arrow,
     Lambda,
+    Closure,
 }
 
 #[derive(Debug)]
@@ -462,6 +463,12 @@ declaration_flags! {
     IN_FUNCTION = 30,
     /// Not every form that can name this declaration is modeled.
     OPEN_USES = 37,
+    /// A derive or other attribute consumes the spelling.
+    OBSERVABLE = 40,
+    /// A debug formatter can print the name.
+    DEBUG_NAME = 41,
+    /// The binding in a pattern starts before the token that names its field too.
+    PREFIXED = 42,
     ;
     // C# and JVM: a function available on a type that does not declare it.
     EXTENSION = 29,

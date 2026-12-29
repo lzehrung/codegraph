@@ -8,9 +8,20 @@ use tree_sitter::Point;
 
 impl Rust<'_, '_> {
     pub(super) fn invocation(&mut self, node: Node) {
-        let word = field(node, "macro").filter(|n| n.kind() == "identifier");
-        self.b.add_name(word, Place::Bare, Usage::Qualifier);
+        let word = field(node, "macro").and_then(|path| {
+            if path.kind() == "identifier" {
+                self.b.add_use(path, Place::Bare, Usage::Qualifier);
+                return Some(path);
+            }
+            self.node(path);
+            let owner = field(path, "path")?;
+            (self.b.text(owner) == "std" && self.b.declaring_scope("std").is_none())
+                .then(|| name(path)).flatten()
+        });
         let Some(tokens) = child(node, "token_tree") else { return };
+        if word.is_some_and(|id| self.b.text(id) == "dbg") {
+            self.b.facts.derived.push(Builder::unknown());
+        }
         if !word.is_some_and(|id| self.arguments(self.b.text(id), tokens)) {
             self.opaque(tokens);
         }
@@ -39,8 +50,18 @@ impl Rust<'_, '_> {
         let args = if array { Some(expr) } else { field(expr, "arguments") };
         let Some(args) = args else { return false };
         self.in_fragment = true;
-        let start = self.b.facts.uses.len();
-        for arg in parts(args) {
+        let format = match name {
+            "vec" => None,
+            "write" | "writeln" | "assert" | "debug_assert" => Some(1),
+            "assert_eq" | "assert_ne" => Some(2),
+            _ => Some(0),
+        };
+        let named = parts(args).any(|arg| arg.kind() == "assignment_expression");
+        for (index, arg) in parts(args).enumerate() {
+            if Some(index) == format && !named && matches!(arg.kind(), "string_literal" | "raw_string_literal") {
+                self.words(arg, true);
+                continue;
+            }
             if arg.kind() == "assignment_expression" && !array {
                 // A named format argument is a label here, not a write to a same-named local.
                 if let Some(left) = field(arg, "left") {
@@ -55,11 +76,6 @@ impl Rust<'_, '_> {
                 self.node(arg);
             }
         }
-        // The fragment gives navigation evidence, not permission to edit macro text.
-        for index in start..self.b.facts.uses.len() {
-            let name = self.b.facts.uses[UseId::new(index)].name;
-            self.b.facts.documented.push((name, false));
-        }
         self.in_fragment = false;
         true
     }
@@ -67,12 +83,26 @@ impl Rust<'_, '_> {
     // These words may read bindings, but they cannot introduce them. Say so
     // explicitly so a name in a message cannot hide an earlier declaration.
     pub(super) fn captures(&mut self, node: Node) {
+        self.words(node, false);
+    }
+
+    fn words(&mut self, node: Node, format: bool) {
         let text = self.b.text(node);
+        if format && text.contains("?") && text.contains('{') {
+            self.b.facts.derived.push(Builder::unknown());
+        }
         if text.contains('{') {
             for word in spelling::words(text) {
                 let name = self.b.name(&text[word.clone()]);
                 let span = self.b.byte_span(&(node.start_byte() + word.start..node.start_byte() + word.end));
-                self.b.push_use(name, span, Place::Unplaced, Usage::Perhaps);
+                let before = &text[..word.start];
+                let plain = format && before.ends_with('{') && !before.ends_with("{{")
+                    && text[word.end..].starts_with('}');
+                if plain {
+                    self.b.push_use(name, span, Place::Bare, Usage::Read);
+                } else {
+                    self.b.push_use(name, span, Place::Unplaced, Usage::Perhaps);
+                }
             }
         }
     }

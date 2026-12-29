@@ -139,6 +139,10 @@ impl<'g> Reader<'g> {
         })
     }
 
+    pub(crate) fn includes(&self, file: FileId, source: &str) -> bool {
+        self.rows(Key::Source(file, Name::new(source))).next().is_some()
+    }
+
     pub(crate) fn members(&self, ty: ThingKey, meaning: Meaning, name: Name) -> Candidates {
         let mut known: Candidates = self.rows(Key::Member(ty, meaning, name)).collect();
         if let Some(Renamed { members, old, .. }) = self.renamed.filter(|renamed| renamed.new == name) {
@@ -302,9 +306,8 @@ impl<'g> Reader<'g> {
         &self,
         directory: PathKey,
         name: Name,
-        implicit: bool,
     ) -> impl Iterator<Item = (FileId, u8, Option<PathKey>)> + use<'g> {
-        self.rows(Key::Module(directory, name, implicit)).filter_map(|(file, row)| match row {
+        self.rows(Key::Module(directory, name)).filter_map(|(file, row)| match row {
             Row::Module { rank, inside } => Some((file, *rank, *inside)),
             _ => None,
         })

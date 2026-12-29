@@ -86,6 +86,8 @@ pub(crate) enum Key {
     Meeting,
     Export(FileId, Name),
     Imports(FileId),
+    /// The source of a whole-module binding, independently of its local name.
+    Source(FileId, Name),
     /// The unit a file belongs to, and the conditions for building the file.
     Unit(FileId),
     /// The path of a file as it is spelled.
@@ -98,7 +100,7 @@ pub(crate) enum Key {
     Unread(PathKey),
     Path(PathKey),
     /// The files that a directory gives to imports under a name.
-    Module(PathKey, Name, bool),
+    Module(PathKey, Name),
     /// The directory of a name in another one, if some file below it can be imported.
     Space(PathKey, Name),
     /// Whether any directory has one of the two.

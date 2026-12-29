@@ -123,13 +123,10 @@ struct Rows<'a> {
 
 /// Under which name the directories around a file give it to imports, and those around them the directories.
 fn module_rows(path: &str, module: ModuleName, rules: &PathRules, rows: &mut Vec<(KeyHash, Row)>) {
-    let ModuleName { directory, name, rank, implicit, .. } = module;
+    let ModuleName { directory, name, rank, .. } = module;
     let inside = directory_of(path).filter(|own| *own != directory).map(|own| rules.key(own));
     let name = Name::new(name);
-    rows.push((Key::Module(rules.key(directory), name, implicit).into(), Row::Module { rank, inside }));
-    if !implicit {
-        return;
-    }
+    rows.push((Key::Module(rules.key(directory), name).into(), Row::Module { rank, inside }));
     rows.push((Key::AnyModule(name).into(), Row::Open));
     for each in rules.upwards(directory_of(path).unwrap_or_default()).filter(|each| each.len() > rules.root.len()) {
         let (Some(around), own) = (directory_of(each), rules.key(each)) else { continue };
@@ -153,7 +150,8 @@ impl Row {
             (Key::Path(rules.key(path)).into(), Row::File { language }),
             (Key::Location(file).into(), Row::Location(path.into())),
         ];
-        if let Some(module) = language.and_then(|language| (language.rules().module_name)(path)) {
+        let module = language.and_then(|language| (language.rules().module_name)(path));
+        if let Some(module) = module.filter(|module| module.implicit) {
             module_rows(path, module, rules, &mut rows);
         }
         let directory = rules.key(directory_of(path).unwrap_or_default());
@@ -384,6 +382,9 @@ impl Rows<'_> {
             let is_shared = facts.scopes[import.scope].kind == ScopeKind::Module;
             // An import binds its name in one file. Where files share a unit, a reader takes all imports of a file at once.
             let is_own_unit = self.unit == UnitId::file(self.file);
+            if is_shared && shape.kind == crate::engine::facts::ImportKind::Whole {
+                self.push(Key::Source(self.file, Name::new(&shape.from)), Row::Open);
+            }
             let key = match shape.local {
                 Some(local) if is_shared && is_own_unit => Key::Binding(self.unit, local),
                 _ => Key::Imports(self.file),

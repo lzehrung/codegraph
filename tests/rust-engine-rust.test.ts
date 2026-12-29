@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
 import type { EngineHistory } from "../src/engine/view.js";
 import {
   buildProjectIndex,
@@ -8,6 +9,7 @@ import {
   buildSymbolGraphDetailed,
   findReferences,
   goToDefinition,
+  symbolId,
   type ProjectIndex,
 } from "../src/index.js";
 import { buildDiscoveredProjectIndex } from "../src/indexer/build-index.js";
@@ -419,7 +421,7 @@ it("reads standard holders and slices but not same-named user types", async () =
   expect(await target(index, file, 14, 57)).toBe("not_found");
 });
 
-it("offers only proved local edits, never shorthand keys, captures, or one side of a contract", async () => {
+it("expands shorthand and format captures but refuses conflicting names and outside contracts", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
   vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
   const contents = [
@@ -428,7 +430,8 @@ it("offers only proved local edits, never shorthand keys, captures, or one side 
     "fn make(item: i32) -> Row { Row { item } }",
     'fn text(arg: i32) -> String { format!("{arg}") }',
     "trait Load { fn read(&self); }",
-    "impl Load for Row { fn read(&self) {} }",
+    "impl external::Load for Row { fn read(&self) {} }",
+    "fn pattern(row: Row) { let Row { ref item } = row; consume(item); }",
   ].join("\n");
   const file = "lib.rs";
   const root = await createTempProjectRoot("cg-rust-edits-", [{ path: file, contents }]);
@@ -442,8 +445,183 @@ it("offers only proved local edits, never shorthand keys, captures, or one side 
   expect(await check(1, "value", "taken")).toMatchObject({ safe: false });
   expect(await check(1, "value", "fn")).toMatchObject({ safe: false });
   expect(await check(2, "item")).toMatchObject({ safe: false });
-  expect(await check(3, "item")).toMatchObject({ safe: false });
-  expect(await check(4, "arg")).toMatchObject({ safe: false });
-  expect(await check(5, "read")).toMatchObject({ safe: false });
+  expect(await check(3, "item")).toMatchObject({ safe: true });
+  expect(await check(4, "arg")).toMatchObject({ safe: true });
   expect(await check(6, "read")).toMatchObject({ safe: false });
+  expect(await check(7, "item")).toMatchObject({ safe: false });
+});
+
+it("follows a written trait result through a try, match or iterator and edits its whole private family", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "src/main.rs";
+  const records = "src/records.rs";
+  const root = await createTempProjectRoot("cg-rust-family-", [
+    { path: "Cargo.toml", contents: '[package]\nname = "ledger"\nversion = "0.1.0"\nedition = "2021"\n' },
+    {
+      path: file,
+      contents: [
+        "mod records;",
+        "use records::{Data, Fetch};",
+        "use std::sync::Arc;",
+        "fn run(source: Arc<dyn Fetch>) -> Result<u64, records::Fault> {",
+        "    let first = source.lookup()?;",
+        "    let price = first.price;",
+        "    let rows: Vec<Data> = source.rows();",
+        "    let total = rows.iter().map(|row| row.price).sum::<u64>();",
+        "    match source.lookup() {",
+        '        Ok(row) => println!("{} {total}", row.price),',
+        '        Err(err) => eprintln!("{}", err.message),',
+        "    }",
+        "    Ok(price + total)",
+        "}",
+      ].join("\n"),
+    },
+    {
+      path: records,
+      contents: [
+        "#[derive(Clone)]",
+        "pub struct Data { pub price: u64 }",
+        "pub struct Fault { pub message: String }",
+        "pub trait Fetch {",
+        "    fn rows(&self) -> Vec<Data>;",
+        "    fn lookup(&self) -> Result<Data, Fault>;",
+        "}",
+        "struct Memory { data: Vec<Data> }",
+        "impl Fetch for Memory {",
+        "    fn rows(&self) -> Vec<Data> { self.data.clone() }",
+        "    fn lookup(&self) -> Result<Data, Fault> { self.data.first().cloned().ok_or(Fault { message: String::new() }) }",
+        "}",
+      ].join("\n"),
+    },
+  ]);
+  const snapshot = await coldSnapshot(root, options);
+  const { gotos, renames } = await probeAnswers(root, snapshot, {
+    uses: [
+      { file, line: 6, token: "price", occurrence: 2 },
+      { file, line: 8, token: "price", occurrence: 1 },
+      { file, line: 10, token: "price", occurrence: 1 },
+      { file, line: 11, token: "message", occurrence: 1 },
+      { file, line: 10, token: "total", occurrence: 1 },
+    ],
+    declarations: [
+      { file: records, line: 5, token: "rows" },
+      { file, line: 5, token: "first" },
+      { file, line: 8, token: "total" },
+    ],
+    rename: true,
+    newName: "updated",
+  });
+  expect(gotos).toEqual([
+    "src/records.rs:2:23",
+    "src/records.rs:2:23",
+    "src/records.rs:2:23",
+    "src/records.rs:3:24",
+    "src/main.rs:8:9",
+  ]);
+  expect(renames).toEqual([
+    { safe: true, sites: ["src/main.rs:7:34", "src/records.rs:10:8", "src/records.rs:5:8"] },
+    { safe: true, sites: ["src/main.rs:5:9", "src/main.rs:6:17"] },
+    { safe: true, sites: ["src/main.rs:10:34", "src/main.rs:13:16", "src/main.rs:8:9"] },
+  ]);
+});
+
+it("keeps field shorthand, explicitly labeled patterns and tuple constructors distinct on rename", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "src/main.rs";
+  const contents = [
+    "struct Row { item: i32 }",
+    "struct Limit(i32);",
+    "fn number(row: Row) -> i32 { let Row { item: total } = row; total }",
+    "fn other(row: Row) -> i32 { let Row { item } = row; item }",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-rename-", [{ path: file, contents }]);
+  const snapshot = await coldSnapshot(root, options);
+  const rename = async (line: number, token: string, newName = "changed") => {
+    const references = await findReferences(snapshot.index, {
+      file: path.join(root, file),
+      line,
+      column: contents.split("\n")[line - 1]!.indexOf(token) + 1,
+    });
+    if (references.status !== "ok") throw new Error(references.status);
+    const preview = await previewRenameInSnapshot(snapshot, { root, handle: symbolId(references.definition), newName });
+    return { safe: preview.safe, text: preview.edits.map((edit) => edit.newText).sort() };
+  };
+  expect(await rename(3, "total")).toEqual({ safe: true, text: ["changed", "changed"] });
+  expect(await rename(1, "item")).toEqual({ safe: true, text: ["changed", "changed", "changed: item"] });
+  expect(await rename(3, "row", "Limit")).toMatchObject({ safe: false });
+});
+it("resolves literal path attributes and repeated super prefixes without choosing a decoy file", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const root = await createTempProjectRoot("cg-rust-path-", [
+    {
+      path: "src/lib.rs",
+      contents: [
+        '#[path = "alternate.rs"] mod named;',
+        "pub fn send() {}",
+        "mod a { pub fn send() {} mod b { use super::super::send as action;",
+        "fn call(){ action(); } } }",
+        "fn run(){ named::run(); }",
+      ].join("\n"),
+    },
+    { path: "src/alternate.rs", contents: "pub fn run() {}" },
+    { path: "src/named.rs", contents: "pub fn run() {}" },
+  ]);
+  const file = normalizePath(path.join(root, "src/lib.rs"));
+  const index = await buildDiscoveredProjectIndex(root, options);
+  expect(await target(index, file, 4, 12)).toBe("lib.rs:2");
+  expect(await target(index, file, 5, 18)).toBe("alternate.rs:1");
+});
+
+it("uses an impl Trait argument bound but does not mistake an opaque result for it", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = [
+    "trait Read { fn contents(&self); }",
+    "struct Row; impl Read for Row { fn contents(&self) {} }",
+    "fn make() -> impl Read { Row }",
+    "fn run(arg: impl Read) { arg.contents(); make().contents(); }",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-opaque-", [{ path: "lib.rs", contents }]);
+  const file = normalizePath(path.join(root, "lib.rs"));
+  const index = await buildProjectIndex(root, options);
+  expect(await target(index, file, 4, 30)).toBe("lib.rs:1");
+  expect(await target(index, file, 4, 49)).toBe("not_found");
+});
+
+it("moves a module between Cargo roots without choosing one when both declare it", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const root = await createTempProjectRoot("cg-rust-roots-", [
+    { path: "Cargo.toml", contents: '[package]\nname="app"\nversion="1.0.0"\n' },
+    { path: "src/consumer.rs", contents: "fn call(){crate::run();}" },
+  ]);
+  const file = normalizePath(path.join(root, "src/consumer.rs"));
+  const lib = path.join(root, "src/lib.rs");
+  const main = path.join(root, "src/main.rs");
+  for (const owner of ["lib", "both", "main"]) {
+    await fs.writeFile(lib, `pub fn run(){} ${owner === "main" ? "" : "mod consumer;"}`);
+    await fs.writeFile(main, `fn run(){} ${owner === "lib" ? "" : '#[path="consumer.rs"] mod other;'}`);
+    const index = await buildProjectIndexIncremental(root, { ...options, cache: "disk" });
+    const expected = owner === "both" ? "not_found" : `${owner}.rs:1`;
+    expect(await target(index, file, 1, 18)).toBe(expected);
+    expect(await target(await buildProjectIndex(root, { ...options, cache: "off" }), file, 1, 18)).toBe(expected);
+  }
+});
+
+it("does not pick a conditional field, and follows a constant in a type argument", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = [
+    "const N:usize=1; struct Buf<const M:usize>;",
+    "struct State { #[cfg(unix)] x:u32, #[cfg(not(unix))] x:u32 }",
+    "fn run(a:State,b:Buf<N>){ let _=a.x; }",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-conditions-", [{ path: "lib.rs", contents }]);
+  const file = normalizePath(path.join(root, "lib.rs"));
+  const index = await buildProjectIndex(root, options);
+  expect(await target(index, file, 3, 35)).toBe("not_found");
+  expect(await target(index, file, 3, 22)).toBe("lib.rs:1");
 });

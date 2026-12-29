@@ -51,7 +51,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 
 ### Engines
 
-Two engines read source code. The Rust engine in the native addon reads Go, Python, JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components. The TypeScript engine reads every other language, and in these cases all of them:
+Two engines read source code. The Rust engine in the native addon reads Go, Python, JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components. With `CODEGRAPH_RUST_RUSTLANG=1` it also reads Rust source. The TypeScript engine reads every other language, and in these cases all of them:
 
 - With `--resolve-node-modules`, `--dynamic-import-heuristics`, or a resolution hint.
 - When the native addon has no matching Rust engine, or with `CODEGRAPH_ENGINE=typescript`.
@@ -59,6 +59,8 @@ Two engines read source code. The Rust engine in the native addon reads Go, Pyth
 [`codegraph doctor`](./cli.md#doctor) names the engine of each language family in your project. A limit that starts with "TypeScript engine:" holds only where that engine reads the file.
 
 - Rust engine, Python: identifier lookup uses Unicode-normalized names; `goToDefinition`, symbol listings, and graph IDs may print the normalized spelling instead of the spelling in source. API listings distinguish public exports from names that explicit imports can still reach. Computed `__all__` lists are not inferred.
+- Rust source preview: `store.find(key)?` can lead to the `Item` in a written `Result<Item, Error>`. A custom macro such as `record!(item)` can give `item` a different meaning. Codegraph leaves its reference list partial rather than treating the argument as ordinary code. It does not expand macros or choose a build configuration.
+- A rename can be unsafe even with a complete list. A public library item can have callers outside the project. An implementation of an external trait must keep its method names. Printing a value with `{:?}` can expose field names from `#[derive(Debug)]`. A shorthand pattern such as `Row { ref name }` needs more than a change to one word. The preview refuses these edits.
 
 ### Parsing and formats
 

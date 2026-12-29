@@ -125,7 +125,7 @@ impl<'g> Resolver<'g> {
     }
 
     fn python_module(&self, directory: PathKey, name: Name) -> Option<PythonTarget> {
-        let first = self.reader.modules(directory, name, true).min_by_key(|(_, rank, _)| *rank);
+        let first = self.reader.modules(directory, name).min_by_key(|(_, rank, _)| *rank);
         let file = first.map(|(file, _, inside)| PythonTarget::File(file, inside));
         file.or_else(|| self.reader.space(directory, name).map(PythonTarget::Directory))
     }
