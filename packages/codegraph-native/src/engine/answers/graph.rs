@@ -121,16 +121,17 @@ impl<'g> FileGraph<'g> {
                 Resolution::Target(symbol) => symbol.file == self.file,
                 _ => false,
             };
-            let member_access = facts.rules().member_edges == MemberEdges::Accesses
+            let attribute = facts.rules().member_edges == MemberEdges::Accesses
                 && matches!(each.usage, Usage::Read | Usage::Write)
-                && matches!(resolved, Resolution::Local(_) | Resolution::Target(_))
-                && matches!(each.place, Place::Member(receiver) if !is_from_here && each.usage == Usage::Read
-                    || matches!(facts.terms[receiver], Term::Name(base) if matches!(facts.uses[base].place, Place::Member(_))));
+                && matches!(each.place, Place::Member(_));
+            let chained = attribute && matches!(each.place, Place::Member(receiver)
+                if matches!(facts.terms[receiver], Term::Name(base) if matches!(facts.uses[base].place, Place::Member(_))));
             // Most names are neither called nor taken from another file, and leave no edge.
-            if is_from_here && !member_access && !matches!(each.usage, Usage::Call(_) | Usage::Construct(_) | Usage::Decorator) {
+            if is_from_here && !chained && !matches!(each.usage, Usage::Call(_) | Usage::Construct(_) | Usage::Decorator) {
                 continue;
             }
             for target in Declared::all(self.generation, self.file, results, id) {
+                let member_access = chained || attribute && each.usage == Usage::Read && target.file != self.file;
                 self.usage(facts, results, id, target, member_access);
             }
             let is_wanted = self.extent == Extent::All && each.place == Place::Bare;
