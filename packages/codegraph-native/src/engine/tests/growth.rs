@@ -35,7 +35,17 @@ fn file(path: &str, text: impl Into<String>) -> (String, String) {
     (path.into(), text.into())
 }
 
-const SHAPES: [Shape; 30] = [
+const SHAPES: [Shape; 31] = [
+    Shape {
+        name: "Kotlin: names from a package across a star import",
+        edited: "Item1.kt",
+        files: |n| {
+            let types = each(n, |at| (format!("Item{at}.kt"), format!("package lib\nclass Item{at}\n")));
+            let calls = many(n, |at| format!("fun get{at}(x: Item{at}) = x\n"));
+            types.chain([file("Use.kt", format!("package app\nimport lib.*\n{calls}"))]).collect()
+        },
+        faster: &[],
+    },
     Shape {
         name: "Python: names and then imports of all names",
         edited: "main.py",
@@ -370,7 +380,11 @@ fn measure(files: &Files, edited: &str) -> Vec<Counts> {
     let text = &files.iter().find(|(path, _)| path == edited).unwrap().1;
     let first = if edited.ends_with(".go") { text.find("package").unwrap() } else { 0 };
     let comment = format!("{}// new\n{}", &text[..first], &text[first..]);
-    let word = if edited.ends_with(".go") { "func" } else { "export function" };
+    let word = match edited.rsplit_once('.').map(|(_, ext)| ext) {
+        Some("go") => "func",
+        Some("kt") => "fun",
+        _ => "export function",
+    };
     let resolve = |project: &Fixture| {
         let now = project.now();
         graph(&now, now.listed(), Extent::All, 1);

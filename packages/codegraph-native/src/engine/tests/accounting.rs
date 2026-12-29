@@ -188,6 +188,7 @@ fn every_name_in_a_text_is_accounted_for() {
     let files = every_source();
     on_deep_stack(move || {
         let (mut roles, mut excluded, mut open) = (0, 0, 0);
+        let (mut missing, mut invented_names) = (Vec::new(), Vec::new());
         for path in &files {
             let language = path.to_str().and_then(language_of).unwrap();
             let text = std::fs::read_to_string(path).unwrap();
@@ -240,7 +241,7 @@ fn every_name_in_a_text_is_accounted_for() {
                 let is_sign = !word.contains(char::is_alphanumeric);
                 let is_maker = ["add", "init", "remove", "set", "this", "implicit", "true", "false"].contains(&word);
                 if language == Language::Kotlin && word == "this" {
-                    return tree.root_node().descendant_for_byte_range(start, end).is_some_and(|n| n.kind() == "this_expression");
+                    return tree.root_node().descendant_for_byte_range(start, end).is_some_and(|n| n.kind() == "this");
                 }
                 language == Language::CSharp && (is_sign || is_maker)
             };
@@ -248,8 +249,10 @@ fn every_name_in_a_text_is_accounted_for() {
                 is_blank(*start, *end) || is_quoted(*start) || is_text(*start, *end) || makes_value(*start, *end)
             };
             let invented = accounted.difference(&expected).filter(|at| !is_known(at));
-            assert_eq!((show(expected.difference(&accounted).collect()), show(invented.collect())), (vec![], vec![]));
+            missing.extend(show(expected.difference(&accounted).collect()));
+            invented_names.extend(show(invented.collect()));
         }
+        assert_eq!((missing, invented_names), (vec![], vec![]));
         println!("{} files: {roles} roles, {excluded} excluded, {open} open", files.len());
     });
 }

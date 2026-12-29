@@ -13,17 +13,32 @@ use std::ops::Range;
 use tree_sitter::Node;
 
 pub(crate) const NOT_NAMES: &[&str] = &[
-    "number_literal", "character_literal", "escape_sequence", "class_modifier", "function_modifier",
-    "member_modifier", "parameter_modifier", "inheritance_modifier", "property_modifier", "platform_modifier",
-    "reification_modifier", "variance_modifier", "visibility_modifier", "type_modifiers", "use_site_target",
-    "super_expression", "return_expression", "throw_expression", "shebang_line",
+    "number_literal",
+    "character_literal",
+    "escape_sequence",
+    "class_modifier",
+    "function_modifier",
+    "member_modifier",
+    "parameter_modifier",
+    "inheritance_modifier",
+    "property_modifier",
+    "platform_modifier",
+    "reification_modifier",
+    "variance_modifier",
+    "visibility_modifier",
+    "type_modifiers",
+    "use_site_target",
+    "super_expression",
+    "return_expression",
+    "throw_expression",
+    "shebang_line",
 ];
 
 fn spelling(text: &str) -> &str {
     text.strip_prefix('`').and_then(|name| name.strip_suffix('`')).unwrap_or(text)
 }
 
-pub(crate) fn normal(name: Cow<'_,str>) -> Cow<'_,str> {
+pub(crate) fn normal(name: Cow<'_, str>) -> Cow<'_, str> {
     match name {
         Cow::Borrowed(text) => spelling(text).into(),
         Cow::Owned(text) if text.starts_with('`') => spelling(&text).to_owned().into(),
@@ -50,11 +65,24 @@ pub(crate) fn token(node: Node, source: &str) -> Option<Range<usize>> {
     let range = node.byte_range();
     match node.kind() {
         "identifier" if source[range.clone()].starts_with('`') => Some(range),
+        // A combining mark outside backticks can be a separate error node.
+        // Keep the whole word as an open name, not a use of its valid prefix.
+        "identifier" => {
+            let rest = &source[range.end..];
+            if !rest.starts_with(unicode_ident::is_xid_continue) {
+                return None;
+            }
+            let extra = rest.find(|c| !unicode_ident::is_xid_continue(c)).unwrap_or(rest.len());
+            Some(range.start..range.end + extra)
+        }
         "this_expression" if node.named_child_count() == 0 => Some(range),
         "label" if source[range.clone()].ends_with('@') => Some(range.start..range.end - 1),
         "string_content" if node.parent()?.kind() == "string_literal" => {
             let before = node.prev_sibling()?;
-            if before.kind() != "string_content" || before.end_byte() != range.start || &source[before.byte_range()] != "$" {
+            if before.kind() != "string_content"
+                || before.end_byte() != range.start
+                || &source[before.byte_range()] != "$"
+            {
                 return None;
             }
             let name = identifier(&source[range.clone()])?;
@@ -64,13 +92,14 @@ pub(crate) fn token(node: Node, source: &str) -> Option<Range<usize>> {
     }
 }
 
-pub(crate) fn roles<'t>(node: Node<'t>, around: &mut dyn Iterator<Item=Node<'t>>, _: &str) -> Option<Roles> {
-    let property = node.kind() == "identifier" && around.next().is_some_and(|p| p.kind()=="class_parameter" && is_property(p));
+pub(crate) fn roles<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t>>, _: &str) -> Option<Roles> {
+    let property =
+        node.kind() == "identifier" && around.next().is_some_and(|p| p.kind() == "class_parameter" && is_property(p));
     Some(if property { Roles::VALUE | Roles::DECLARES } else { Roles::ANY })
 }
 
 fn is_property(node: Node) -> bool {
-    has(node,"val") || has(node,"var")
+    has(node, "val") || has(node, "var")
 }
 fn is_type(node: Node) -> bool {
     matches!(node.kind(), "user_type" | "nullable_type" | "non_nullable_type" | "function_type" | "parenthesized_type")
@@ -94,7 +123,9 @@ struct Kotlin<'b, 's> {
 }
 
 impl<'s> Lowering<'s> for Kotlin<'_, 's> {
-    fn builder(&mut self) -> &mut Builder<'s> { self.b }
+    fn builder(&mut self) -> &mut Builder<'s> {
+        self.b
+    }
     fn read(&mut self, node: Node) -> TermId {
         match node.kind() {
             "source_file" => self.file(node),
@@ -103,8 +134,14 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
                     self.b.add_use(name, Place::Excluded(Exclusion::PackageClause), Usage::Read);
                 }
             }
+            "file_annotation" => {
+                self.documented(node, self.b.scope());
+                self.children(node);
+            }
             "import" => self.import(node),
-            "class_declaration" | "object_declaration" | "companion_object" | "object_literal" | "type_alias" => self.class(node),
+            "class_declaration" | "object_declaration" | "companion_object" | "object_literal" | "type_alias" => {
+                self.class(node)
+            }
             "class_body" | "enum_class_body" => self.body(node),
             "enum_entry" => self.entry(node),
             "anonymous_initializer" => self.initializer(node),
@@ -113,8 +150,11 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
             "type_parameters" => self.type_parameters(node),
             "type_constraint" => {
                 for part in parts(node) {
-                    if part.kind() == "identifier" { self.b.add_use(part, Place::Bare, Usage::Type); }
-                    else { self.node(part); }
+                    if part.kind() == "identifier" {
+                        self.b.add_use(part, Place::Bare, Usage::Type);
+                    } else {
+                        self.node(part);
+                    }
                 }
             }
             "function_type" => return self.function_type(node),
@@ -123,54 +163,93 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
                 let mut ty = Builder::unknown();
                 for part in parts(node) {
                     let term = self.node(part);
-                    if is_type(part) && ty == Builder::unknown() { ty = term; }
+                    if is_type(part) && ty == Builder::unknown() {
+                        ty = term;
+                    }
                 }
                 return ty;
             }
-            "identifier" => return self.bare(node,Usage::Read),
+            "identifier" => return self.bare(node, Usage::Read),
             "this_expression" => {
-                if node.named_child_count() == 0 { return self.bare(node, Usage::Read); }
-                self.b.add_name(child(node, "identifier"),Place::Key(Builder::unknown()),Usage::Qualifier);
+                if node.named_child_count() == 0 {
+                    return self.bare(node, Usage::Read);
+                }
+                self.b.add_name(child(node, "identifier"), Place::Key(Builder::unknown()), Usage::Qualifier);
             }
             "super_expression" => {
                 for part in parts(node) {
-                    if is_type(part) { self.node(part); }
-                    else { self.b.add_use(part, Place::Key(Builder::unknown()), Usage::Qualifier); }
+                    if is_type(part) {
+                        self.node(part);
+                    } else {
+                        self.b.add_use(part, Place::Key(Builder::unknown()), Usage::Qualifier);
+                    }
                 }
             }
-            "string_content" if token(node,self.b.source).is_some() => return self.bare(node,Usage::Read),
+            "string_content" if token(node, self.b.source).is_some() => return self.bare(node, Usage::Read),
             "navigation_expression" => return self.navigation(node, Usage::Read),
             "call_expression" | "constructor_invocation" | "constructor_delegation_call" => return self.call(node),
             "callable_reference" => {
                 for part in parts(node) {
-                    if part.kind()=="identifier" { self.b.add_use(part,Place::Bare,Usage::ElementName); }
-                    else { self.node(part); }
+                    if part.kind() == "identifier" {
+                        self.b.add_use(part, Place::Bare, Usage::ElementName);
+                    } else {
+                        self.node(part);
+                    }
                 }
             }
             "infix_expression" => {
-                for (i,part) in parts(node).enumerate() {
-                    if i==1 && part.kind()=="identifier" { self.b.add_use(part,Place::Member(Builder::unknown()),Usage::Call(Some(1))); }
-                    else { self.node(part); }
+                for (i, part) in parts(node).enumerate() {
+                    if i == 1 && part.kind() == "identifier" {
+                        self.b.add_use(part, Place::Member(Builder::unknown()), Usage::Call(Some(1)));
+                    } else {
+                        self.node(part);
+                    }
                 }
             }
+            "binary_expression" if self.generic_lambda(node) => {}
             "assignment" => self.assign(node),
             "parenthesized_expression" | "function_body" => return self.content(node),
             "lambda_literal" => return self.lambda(node),
-            "block" | "catch_block" | "for_statement" | "while_statement" | "do_while_statement" | "when_expression" | "labeled_expression" => return self.block(node),
+            "block" | "catch_block" | "for_statement" | "while_statement" | "do_while_statement"
+            | "when_expression" | "labeled_expression" => return self.block(node),
             "when_subject" => self.subject(node),
             "return_expression" => {
                 for part in parts(node) {
-                    if Some(part) == field(node,"label") { self.b.add_use(part,Place::Key(Builder::unknown()),Usage::Qualifier); }
-                    else { self.node(part); }
+                    if Some(part) == field(node, "label") {
+                        self.b.add_use(part, Place::Key(Builder::unknown()), Usage::Qualifier);
+                    } else {
+                        self.node(part);
+                    }
                 }
             }
             "if_expression" | "try_expression" | "when_entry" => return self.alternatives(node),
-            "annotation" | "file_annotation" | "modifiers" | "parameter_modifiers" | "type_parameter_modifiers"
-            | "type_modifiers" | "type_constraints" | "type_arguments" | "property_delegate" | "interpolation"
-            | "string_literal" | "multi_dollar_string_literal" | "multiline_string_literal" | "spread_expression"
-            | "range_expression" | "binary_expression" | "unary_expression" | "in_expression" | "is_expression"
-            | "as_expression" | "range_test" | "type_test" | "index_expression" | "collection_literal" | "annotated_lambda"
-            | "annotated_expression" | "finally_block" | "throw_expression" => self.children(node),
+            "annotation"
+            | "modifiers"
+            | "parameter_modifiers"
+            | "type_parameter_modifiers"
+            | "type_modifiers"
+            | "type_constraints"
+            | "type_arguments"
+            | "property_delegate"
+            | "interpolation"
+            | "string_literal"
+            | "multi_dollar_string_literal"
+            | "multiline_string_literal"
+            | "spread_expression"
+            | "range_expression"
+            | "binary_expression"
+            | "unary_expression"
+            | "in_expression"
+            | "is_expression"
+            | "as_expression"
+            | "range_test"
+            | "type_test"
+            | "index_expression"
+            | "collection_literal"
+            | "annotated_lambda"
+            | "annotated_expression"
+            | "finally_block"
+            | "throw_expression" => self.children(node),
             // Any names in a leaf or an unfamiliar form are left to the accounting walk.
             _ => {}
         }
@@ -182,26 +261,38 @@ impl Kotlin<'_, '_> {
     fn path(&self, node: Node) -> String {
         let mut path = String::new();
         for name in parts(node) {
-            if !path.is_empty() { path.push('.'); }
+            if !path.is_empty() {
+                path.push('.');
+            }
             path.push_str(spelling(self.b.text(name)));
         }
         path
     }
     fn file(&mut self, root: Node) {
         let mut package = ROOT_PATH;
-        if let Some(header) = child(root,"package_header").and_then(first_part) {
+        if let Some(header) = child(root, "package_header").and_then(first_part) {
             let path = self.path(header);
             package = package_path(&path);
             self.b.facts.package = Some(self.b.name(&path));
         }
-        let scope = self.b.enter(ScopeKind::Namespace,self.b.span(root));
+        let scope = self.b.enter(ScopeKind::Namespace, self.b.span(root));
         let space = self.b.term(Term::Space(package));
         self.b.facts.scopes[scope].opening = Some(Opening::MembersOf(space));
         self.b.enter_value(package);
         for part in parts(root) {
             // A loose expression at file scope can be a context parameter list or a
             // backing field parsed as an assignment. Neither is an ordinary call.
-            if matches!(part.kind(), "file_annotation" | "package_header" | "import" | "class_declaration" | "object_declaration" | "function_declaration" | "property_declaration" | "type_alias") {
+            if matches!(
+                part.kind(),
+                "file_annotation"
+                    | "package_header"
+                    | "import"
+                    | "class_declaration"
+                    | "object_declaration"
+                    | "function_declaration"
+                    | "property_declaration"
+                    | "type_alias"
+            ) {
                 self.node(part);
             }
         }
@@ -209,39 +300,72 @@ impl Kotlin<'_, '_> {
         self.b.leave();
     }
     fn import(&mut self, node: Node) {
-        let Some(path) = child(node,"qualified_identifier") else { return };
-        let Some(last) = parts(path).last() else { return };
-        let star = has(node,"*");
-        let alias = child(node,"identifier");
+        let Some(path) = child(node, "qualified_identifier") else {
+            return;
+        };
+        let Some(last) = parts(path).last() else {
+            return;
+        };
+        if token(last, self.b.source).is_some_and(|word| word.end > last.end_byte()) {
+            return;
+        }
+        let star = has(node, "*");
+        let alias = child(node, "identifier");
         let kind = if star { ImportKind::Star } else { ImportKind::Named(self.b.spelled(last).1) };
-        let mut import = Import::new(self.path(path).into(),kind,self.b.scope());
+        let mut import = Import::new(self.path(path).into(), kind, self.b.scope());
         if !star {
             import.imported_span = Some(self.b.span(last));
             import.local = Some(self.b.spelled(alias.unwrap_or(last)).1);
-            import.local_span = alias.map(|name|self.b.span(name));
+            import.local_span = alias.map(|name| self.b.span(name));
         }
         let id = self.b.import(import);
-        let mut prefix = ROOT_PATH;
+        let mut prefix = self.b.term(Term::Space(ROOT_PATH));
         for name in parts(path) {
-            if name==last && !star {
-                self.b.add_use(name, Place::Import(id),Usage::Either);
+            if name == last && !star {
+                self.b.add_use(name, Place::Import(id), Usage::Either);
             } else {
-                let of = self.b.term(Term::Space(prefix));
-                self.b.add_use(name,Place::Key(of),Usage::Type);
-                prefix = path_of(prefix,Name::new(spelling(self.b.text(name))));
+                prefix = self.b.name_term(name, Place::Key(prefix), Usage::Type);
             }
         }
-        self.b.add_name(alias, Place::ImportAlias(id),Usage::Either);
+        // An alias introduces a spelling. Its uses refer to the imported declaration;
+        // the alias token itself is not another reference to that declaration.
+        self.b.add_name(alias, Place::ImportAlias(id), Usage::Listed);
     }
     fn user_type(&mut self, node: Node) -> TermId {
         let mut ty = None;
         for part in parts(node) {
             match part.kind() {
-                "identifier" => ty = Some(self.b.name_term(part,ty.map_or(Place::Bare,Place::Key), Usage::Type)),
-                "type_arguments" => ty = Some(self.applied(Some(part),ty.unwrap_or_else(Builder::unknown))),
-                _ => { self.node(part); }
+                "identifier" => ty = Some(self.b.name_term(part, ty.map_or(Place::Bare, Place::Key), Usage::Type)),
+                "type_arguments" => ty = Some(self.applied(Some(part), ty.unwrap_or_else(Builder::unknown))),
+                _ => {
+                    self.node(part);
+                }
             }
         }
         ty.unwrap_or_else(Builder::unknown)
     }
+}
+
+/// Counterparts of an overloaded function can stand in different orders in the
+/// two files. Never combine two unrelated overloads just because the names agree.
+pub(crate) fn counterparts(left: &FileFacts, a: &Decl, right: &FileFacts, b: &Decl) -> bool {
+    if a.flags.has(Flags::SIGNATURE) == b.flags.has(Flags::SIGNATURE) {
+        return !a.flags.has(Flags::SIGNATURE) && a.stable == b.stable && a.kind != DeclKind::Function;
+    }
+    if a.kind != DeclKind::Function || b.kind != DeclKind::Function {
+        return a.kind == b.kind || a.flags.has(Flags::ALIAS) || b.flags.has(Flags::ALIAS);
+    }
+    let (Some(one), Some(other)) = (a.signature, b.signature) else {
+        return false;
+    };
+    let (one, other) = (&left.signatures[one], &right.signatures[other]);
+    let names = |facts: &FileFacts, term: TermId| name_in(facts, term).map(|id| facts.name(facts.uses[id].name));
+    let same = |x, y| names(left, x).is_some_and(|n| Some(n) == names(right, y));
+    let receiver = match (one.receiver, other.receiver) {
+        (None, None) => true,
+        (Some(x), Some(y)) => same(x, y),
+        _ => false,
+    };
+    let (a, b) = (left.list(one.params), right.list(other.params));
+    receiver && a.len() == b.len() && a.iter().zip(b).all(|(&x, &y)| same(x, y))
 }

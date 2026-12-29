@@ -102,7 +102,7 @@ fn beside(generation: &Generation, target: Declared, found: &mut Related) {
             let (at, own) = (Declared { file, decl: other }, &them.decls[other]);
             match Tie::of(rules, &reader, (target.file, decl.flags), (file, own.flags)) {
                 Tie::Part => found.members.push(at),
-                Tie::Variant if own.stable == decl.stable => variants.push(at),
+                Tie::Variant if (rules.variant)(facts, decl, them, own) => variants.push(at),
                 Tie::Variant | Tie::Apart => {}
                 // Overloads are things of their own, of which each call means one.
                 Tie::Rival

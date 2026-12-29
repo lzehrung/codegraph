@@ -28,6 +28,7 @@ pub(super) static RULES: Rules = Rules {
     sharing: Sharing::Program,
     conditions: |_, _| Vec::new(),
     relation,
+    variant: super::same_position,
     settles: |_, _, _, _| None,
     reaches: |_, _, _| None,
     exposed: Some(|resolver| resolver.csharp_exposed()),

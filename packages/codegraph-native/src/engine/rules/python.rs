@@ -38,6 +38,7 @@ pub(super) static RULES: Rules = Rules {
     sharing: Sharing::File,
     conditions: |_, _| Vec::new(),
     relation: |_, one, other| if one == other { Relation::Together } else { Relation::Separate },
+    variant: super::same_position,
     settles: |resolver, class, name, items| resolver.python_settles(class, name, items),
     reaches: |resolver, one, other| resolver.python_reaches(one, other),
     exposed: None,

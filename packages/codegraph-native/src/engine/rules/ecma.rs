@@ -35,6 +35,7 @@ pub(super) static RULES: Rules = Rules {
     conditions: |_, _| Vec::new(),
     // Which scripts run in one program is written in configuration that nothing here reads.
     relation: |_, one, other| if one == other { Relation::Together } else { Relation::Unknown },
+    variant: super::same_position,
     settles: |_, _, _, _| None,
     reaches: |_, _, _| None,
     exposed: None,

@@ -148,6 +148,8 @@ pub(crate) struct Rules {
     pub conditions: fn(&str, Option<&BuildTag>) -> Vec<BuildTag>,
     /// How do two files of the family stand to each other?
     pub relation: fn(&Reader, FileId, FileId) -> Relation,
+    /// Which same-named declarations from alternative builds share their uses?
+    pub variant: fn(&FileFacts, &Decl, &FileFacts, &Decl) -> bool,
     /// Do these declarations say all that an attribute of a type can hold? Nothing if that is not certain.
     pub settles: for<'g> fn(&Resolver<'g>, ThingKey, Name, &[Item<'g>]) -> Option<bool>,
     /// Does code of the second type run on values of the first: is one below the other, or some type below both?
@@ -227,6 +229,11 @@ pub(crate) struct Rules {
     /// What does a name need below a node of [`Kind::ROLES`], or a string without holes anywhere? Nothing if it spells no
     /// name there. The nodes around it come from the inside out, and the last argument is the whole text.
     pub roles: for<'t> fn(Node<'t>, &mut dyn Iterator<Item = Node<'t>>, &str) -> Option<Roles>,
+}
+
+/// Where an overload cannot move from one build to another, its position in the file's group decides.
+fn same_position(_: &FileFacts, left: &Decl, _: &FileFacts, right: &Decl) -> bool {
+    left.stable == right.stable
 }
 
 impl Rules {

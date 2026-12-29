@@ -1,7 +1,10 @@
 //! Java and Kotlin share the package tables, but not the grammar or the order of lookup.
 use super::{At, Relation, Rules, Sharing};
 use crate::engine::answers::{jvm as names, DoubtKind};
-use crate::engine::facts::{jvm::{self, kotlin}, Kind, Meaning, Roles};
+use crate::engine::facts::{
+    jvm::{self, kotlin},
+    Kind, Meaning, Roles,
+};
 use crate::engine::resolve::{Origin, Reason, Resolution, Ty};
 use crate::engine::tables::Passes;
 
@@ -24,6 +27,7 @@ pub(super) const RULES: Rules = Rules {
     sharing: Sharing::Program,
     conditions: |_, _| Vec::new(),
     relation: |_, _, _| Relation::Together,
+    variant: super::same_position,
     settles: |_, _, _, _| None,
     reaches: |_, _, _| None,
     exposed: Some(|resolver| resolver.jvm_exposed()),
@@ -84,12 +88,14 @@ pub(crate) static KOTLIN: Rules = Rules {
         (Kind::DECLARATOR, &["variable_declaration"]),
         (Kind::STRING, &["string_content", "identifier", "label", "this_expression"]),
         (Kind::TEXT, &["string_content"]),
+        (Kind::HOLES, &["multi_dollar_string_literal"]),
         (Kind::ROLES, &["class_parameter"]),
     ],
     normal: Some(kotlin::normal),
     quoted: kotlin::token,
     documented: Some(kotlin::names_in_comment),
     roles: kotlin::roles,
+    variant: kotlin::counterparts,
     reach: &[],
     renames_imports: true,
     import_target: |resolver, id, from| resolver.kotlin_import(id, from),
