@@ -1,0 +1,1 @@
+Callable class field signatures contribute to detailed symbol graph membership.

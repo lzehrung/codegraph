@@ -208,9 +208,10 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
             }
             listed += 1;
             let [least, most] = decl.signature.map_or([0, 0], |id| arity(facts, id));
+            let callable_field = decl.flags.has(Flags::MEMBER) && decl.flags.has(Flags::CALLABLE) && least != 0;
             let owner = match receivers.get(&(id.index() as u32)) {
                 Some(receiver) => strings.add(receiver) + 1,
-                None if decl.kind == DeclKind::Function && facts.rules().has_overloads => {
+                None if (decl.kind == DeclKind::Function || callable_field) && facts.rules().has_overloads => {
                     strings.add_owned(container(facts, decl)) + 1
                 }
                 None => 0,

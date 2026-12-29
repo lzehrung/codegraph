@@ -406,13 +406,14 @@ function decodeDeclaration(
   const kind = KINDS[words[at + 2]!]!;
   const range = readRange(words, at + 4);
   const def: SymbolDef = { file, localName, kind, range, lineSpan: 1 };
-  if (kind === SymbolKind.Function) {
+  const isFunction = kind === SymbolKind.Function;
+  const callableField = !!(flags & FLAG.member) && !!(flags & FLAG.callable) && !!words[at + 10];
+  if (isFunction || callableField) {
     if (isEcma) def.callable = decodeEcmaCallable(words, at, strings, def);
     else if (isPython) def.callable = decodePythonCallable(words, at, def);
     else def.callable = decodeCallable(words, at, strings, def);
-    def.complexity = 1;
   }
-  if (kind === SymbolKind.Class) def.complexity = 1;
+  if (isFunction || kind === SymbolKind.Class) def.complexity = 1;
   // The index marks the members of a type, but among Go's only the methods of an interface.
   if (flags & FLAG.member && (isEcma || isPython || flags & FLAG.signature)) def.isMember = true;
   if (flags & FLAG.structural) def.structuralProperty = true;
