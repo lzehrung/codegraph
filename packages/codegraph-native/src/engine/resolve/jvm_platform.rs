@@ -403,6 +403,9 @@ impl<'g> Resolver<'g> {
                     if takes("toList toUnmodifiableList") {
                         return platform("List", [each]);
                     }
+                    if takes("toCollection") {
+                        return platform("Collection", [each]);
+                    }
                     if takes("toSet toUnmodifiableSet") {
                         return platform("Set", [each]);
                     }

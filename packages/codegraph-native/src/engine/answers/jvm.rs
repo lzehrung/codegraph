@@ -102,14 +102,21 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
                 found.obstacles.push(Doubt { kind: DoubtKind::Framework, file, at: Some(site) });
             }
         }
-        if !d.flags.has(Flags::CALLABLE)
-            && (d.kind != DeclKind::Function || d.flags.has(Flags::PRIVATE | Flags::STATIC))
-        {
+        let is_static = d.flags.has(Flags::STATIC);
+        let skipped = d.flags.has(Flags::PRIVATE) || is_static && new.is_none();
+        if !d.flags.has(Flags::CALLABLE) && (d.kind != DeclKind::Function || skipped) {
             continue;
         }
         kin.enter((at.file, d.container), true);
         while let Some((file, path)) = kin.next_below(&mut found.doubts) {
             let Some(f) = g.facts(file) else { continue };
+            // Static methods have no overrides, but their new name can collide in a subclass.
+            if is_static {
+                if let Some(other) = new.and_then(|next| f.declared_in(path, next).next()) {
+                    found.obstacles.push(Doubt { kind: DoubtKind::Taken, file, at: f.declaring_use(other) });
+                }
+                continue;
+            }
             // A constant body extends its enum without writing the name of its base.
             if f.first_with_path(path).is_some_and(|decl| f.decls[decl].kind == DeclKind::Enum) {
                 for base in &f.bases {

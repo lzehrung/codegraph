@@ -793,6 +793,9 @@ fn a_static_or_private_method_cannot_hide_an_inherited_name() {
         renamed(&code, "void |go", "run", 0);
         renamed(&code, "void |go", "walk", 1);
     }
+    let code = "class Base { public static int go(){return 1;} } class Sub extends Base { int run(){return 2;} }";
+    renamed(code, "int |go", "run", 0);
+    renamed(code, "int |go", "step", 1);
 }
 #[test]
 fn immediate_platform_factories_and_stream_operations_preserve_written_element_types() {
@@ -807,8 +810,9 @@ class Use { void read(Item value, List<Item> list, Map<String, Item> map) {
     map.computeIfPresent("k",(key,i)->{i.fee++;return i;});
     list.stream().reduce((j,k)->j.fee>k.fee?j:k);
     list.stream().collect(Collectors.groupingBy(l->l.fee));
+    list.stream().collect(Collectors.toCollection(ArrayList::new)).forEach(m->log(m.fee));
 } }"#;
-    for s in ["a.", "b.", "c.", "d.", "e.", "f.", "get(0).", "g.", "i.", "j.", "k.", "l."] {
+    for s in ["a.", "b.", "c.", "d.", "e.", "f.", "get(0).", "g.", "i.", "j.", "k.", "l.", "m."] {
         check(&[], code, &[(&format!("{s}|fee"), "Item { int |fee")]);
     }
 }
