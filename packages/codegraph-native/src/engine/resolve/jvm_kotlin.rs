@@ -3,6 +3,10 @@
 use super::jvm::{MANY, MISSING, OPEN};
 use super::*;
 use crate::engine::facts::{jvm::package_path, path_of, Unnamed, ROOT_PATH};
+mod dispatch;
+mod platform;
+use dispatch::Dispatch;
+use crate::engine::tables::Candidates;
 
 /// Conventional Gradle layout. A custom hierarchy cannot be recovered from a
 /// build script without running it. In particular, two actuals are not rivals
@@ -69,32 +73,8 @@ impl<'g> Resolver<'g> {
         if hits.found.is_empty() {
             return MISSING;
         }
-        let mut unsure = false;
-        let mut conditional = false;
-        hits.found.retain(|hit| {
-            let file = hit.symbol.file;
-            if hit.flags.has(Flags::PRIVATE) && file != from && usage != Usage::Either {
-                return false;
-            }
-            if !hit.flags.has(Flags::CONDITIONAL) {
-                return true;
-            }
-            conditional = true;
-            let visible = here(self.reader.path_of(from), self.reader.path_of(file), hit.flags.has(Flags::SIGNATURE));
-            // Top-level overload imports can expose a common declaration
-            // together with its implementation in a shared intermediate set.
-            if usage == Usage::Either
-                && !hit.flags.has(Flags::MEMBER)
-                && hit.kind == DeclKind::Function
-                && hit.flags.has(Flags::SIGNATURE)
-                && visible.is_some()
-            {
-                return true;
-            }
-            unsure |= visible.is_none();
-            visible == Some(true)
-        });
-        if unsure || hits.found.is_empty() && conditional {
+        self.kt_visible(&mut hits,usage,from);
+        if hits.is_open {
             return OPEN;
         }
         if !all {
@@ -122,7 +102,7 @@ impl<'g> Resolver<'g> {
         match hits.found.as_slice() {
             [] => MISSING,
             [one] => self.found(one),
-            several if all && several.iter().all(|hit| hit.kind == DeclKind::Function) => {
+            several if (all||matches!(usage,Usage::Call(_))) && several.iter().all(|hit| hit.kind == DeclKind::Function) => {
                 self.several(several.iter().map(|hit| Target::Declaration(hit.symbol)), None).unwrap_or(OPEN)
             }
             _ => MANY,
@@ -184,10 +164,44 @@ impl<'g> Resolver<'g> {
         }
         missing
     }
+    fn kt_visible(&self,hits:&mut Candidates,usage:Usage,from:FileId){
+        let mut unsure = false;
+        let mut conditional = false;
+        hits.found.retain(|hit| {
+            let file = hit.symbol.file;
+            if hit.flags.has(Flags::PRIVATE) && file != from && usage != Usage::Either {
+                return false;
+            }
+            if !hit.flags.has(Flags::CONDITIONAL) {
+                return true;
+            }
+            conditional = true;
+            let visible = here(self.reader.path_of(from), self.reader.path_of(file), hit.flags.has(Flags::SIGNATURE));
+            // Top-level overload imports can expose a common declaration
+            // together with its implementation in a shared intermediate set.
+            if usage == Usage::Either
+                && !hit.flags.has(Flags::MEMBER)
+                && hit.kind == DeclKind::Function
+                && hit.flags.has(Flags::SIGNATURE)
+                && visible.is_some()
+            {
+                return true;
+            }
+            unsure |= visible.is_none();
+            visible == Some(true)
+        });
+        hits.is_open|=unsure || hits.found.is_empty() && conditional;
+    }
     pub(crate) fn kotlin_member(&self, of: &Ty<'g>, name: Name, usage: Usage, from: FileId) -> Resolution {
+        let runtime=matches!(usage,Usage::Read|Usage::Write|Usage::Call(_));
+        if runtime && matches!(of,Ty::Pointer(_)) {return MISSING;}
+        if runtime && matches!(of, Ty::Plain|Ty::Outside(_)|Ty::Applied(..)|Ty::Function(..)) {
+            return Dispatch(self,usage,from).members(of,name);
+        }
         let Some((key, symbol)) = of.clone().value().unapplied().thing() else {
             return if matches!(usage, Usage::Type | Usage::ElementName) { MISSING } else { OPEN };
         };
+        if symbol.is_some() && runtime {return Dispatch(self,usage,from).members(of,name);}
         let own = self.kt_named(key, name, usage, from);
         if let Some(symbol) = symbol {
             if own == MISSING && usage == Usage::ElementName {
@@ -202,11 +216,6 @@ impl<'g> Resolver<'g> {
             return own;
         }
         let mut found = MISSING;
-        // A star can bring in a function, but cannot establish the absence
-        // of a closer overload from another file of the caller's package.
-        if matches!(usage, Usage::Call(_)) {
-            return OPEN;
-        }
         let foreign;
         let stars = || {
             self.reader
@@ -244,6 +253,7 @@ impl<'g> Resolver<'g> {
             }
             found = candidate;
         }
+        if found==MISSING && usage==Usage::Type && platform::known(name){return Resolution::External;}
         found
     }
 
@@ -296,6 +306,16 @@ impl<'g> Resolver<'g> {
 
     pub(crate) fn kotlin_pick(&self, id: UseId, found: Resolution) -> Resolution {
         let each = &self.facts.uses[id];
+        let dispatch=Dispatch(self,each.usage,self.file);
+        if let Place::Member(of)=each.place {
+            let found=if found.is_missing() {
+                let receiver=self.eval(self.own(of));
+                let name=self.name_of(id);
+                let extended=dispatch.extension(id,&receiver,name);
+                if extended==MISSING && matches!(receiver,Ty::Pointer(_)) {dispatch.members(&receiver.dereferenced(),name)}else{extended}
+            } else {found};
+            return dispatch.pick_call(id,found);
+        }
         if each.place != Place::Bare {
             return found;
         }
@@ -303,6 +323,23 @@ impl<'g> Resolver<'g> {
             return OPEN;
         }
         let name = self.name_of(id);
+        let mut found=found;
+        if matches!(each.usage,Usage::Call(_)) && matches!(found,Resolution::Local(_)) {
+            let ty=self.type_of(found);
+            if !matches!(ty,Ty::Function(..)) && !dispatch.members(&ty,Name::new("invoke")).is_found() {
+                for (_,scope) in self.facts.scopes_from(each.scope) {
+                    let Some(Opening::MembersOf(term))=scope.opening else {continue;};
+                    let member=dispatch.members(&self.eval(self.own(term)),name);
+                    if member.is_found(){found=member; break;}
+                }
+            }
+        }
+        if found==OPEN && matches!(each.lexical,Lexical::Free) && name!=Name::new("it") {
+            let package=self.facts.package.map_or(ROOT_PATH,|id|package_path(self.facts.text(id)));
+            let next=self.kt_named(self.kt_key(package),name,each.usage,self.file);
+            if next.is_found() {found=next;}
+        }
+        let found=dispatch.pick_call(id,found);
         if each.usage == Usage::ElementName && self.facts.scopes[each.scope].is_discarded {
             if matches!(found, Resolution::Local(_)) {
                 return found;
@@ -325,8 +362,8 @@ impl<'g> Resolver<'g> {
         if let Resolution::Local(id) = found {
             let local = &self.facts.decls[id];
             if matches!(each.usage, Usage::Call(_)) && local.kind == DeclKind::Variable {
-                let callable =
-                    matches!(local.typing, Typing::Written(t) if matches!(self.facts.terms[t],Term::Function(_)));
+                let ty=self.type_of(found);
+                let callable=matches!(ty,Ty::Function(..)) || dispatch.members(&ty,Name::new("invoke")).is_found();
                 if !callable {
                     return OPEN;
                 }
@@ -367,7 +404,7 @@ impl<'g> Resolver<'g> {
                 }
                 let recursive = own_function
                     .is_some_and(|id| target.file == self.file && self.facts.decls[id].stable == target.stable);
-                if (recursive || !item.flags.has(Flags::MEMBER)) && !self.bases(self.kt_key(scope.container)).is_empty()
+                if (recursive || !item.flags.has(Flags::MEMBER)) && self.bases(self.kt_key(scope.container)).iter().any(|base|matches!(self.eval_value(base.written),Ty::Unknown))
                 {
                     return OPEN;
                 }

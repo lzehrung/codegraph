@@ -1,7 +1,58 @@
-//! A receiver expression is read even when its member cannot be named yet.
+//! Receivers, argument lists and expressions that produce values.
 use super::*;
 
 impl Kotlin<'_, '_> {
+    pub(super) fn builtin(&mut self, name:&str)->TermId {
+        let name=self.b.name(name);
+        let ty=self.b.term(Term::BuiltIn(name));
+        self.b.term(Term::Cast(ty))
+    }
+    pub(super) fn literal(&mut self,node:Node)->TermId {
+        self.children(node);
+        let value=self.b.text(node);
+        self.builtin(match node.kind(){
+            "character_literal"=>"Char",
+            "number_literal" if value.ends_with('L')=>"Long",
+            "number_literal" if value.ends_with(['u','U'])=>"UInt",
+            "number_literal" if value.starts_with("0x") || value.starts_with("0X")=>"Int",
+            "number_literal" if value.ends_with(['f','F'])=>"Float",
+            "number_literal" if value.contains(['.','e','E'])=>"Double",
+            "number_literal"=>"Int",
+            _=>"String",
+        })
+    }
+    pub(super) fn unary(&mut self,node:Node)->TermId {
+        let term=self.content(node);
+        if has(node,"++")||has(node,"--") { self.b.set_usage(term,Usage::Write); }
+        if has(node,"!!") { return self.b.term(Term::Dereference(term)); }
+        if has(node,"!") {self.builtin("Boolean")} else {term}
+    }
+    pub(super) fn infix(&mut self,node:Node)->TermId {
+        let mut items=parts(node);
+        let (Some(a),Some(name),Some(b))=(items.next(),items.next(),items.next()) else {return Builder::unknown()};
+        let of=self.node(a);
+        let callee=self.b.name_term(name, Place::Member(of),Usage::Call(Some(1)));
+        let value=self.node(b);
+        let args=self.b.list(&[value]);
+        self.b.term(Term::Call{callee,args})
+    }
+    pub(super) fn receiver(&mut self,node:Node)->TermId {
+        let label=child(node,"identifier");
+        let name=label.map(|label|self.b.spelled(label).1);
+        if let Some(label)=label {
+            self.b.add_use(label,Place::Key(Builder::unknown()),Usage::Qualifier);
+        } else {
+            self.bare(node,Usage::Read);
+        }
+        for (id,scope) in self.b.facts.scopes_from(self.b.scope()) {
+            if !matches!(scope.kind,ScopeKind::Function|ScopeKind::Type) {continue;}
+            let Some(Opening::MembersOf(term))=scope.opening else {continue;};
+            let owner=scope.decl.map(|decl|self.b.facts.decls[decl].name);
+            let lambda=||self.lambdas.iter().rev().find(|(block,_,_)|*block==id).and_then(|(_,name,_)|*name);
+            if name.is_none()||owner.or_else(lambda)==name {return term;}
+        }
+        Builder::unknown()
+    }
     pub(super) fn bare(&mut self, node: Node, usage: Usage) -> TermId {
         if node.kind() == "identifier" && token(node, self.b.source).is_some_and(|word| word.end > node.end_byte()) {
             return Builder::unknown();
@@ -11,7 +62,19 @@ impl Kotlin<'_, '_> {
             "null" | "true" | "false" | "break" | "continue" => Place::Excluded(Exclusion::Description),
             _ => Place::Bare,
         };
-        self.b.name_term(node, place, usage)
+        let term = self.b.name_term(node, place, usage);
+        if matches!(text, "true" | "false") { return self.builtin("Boolean"); }
+        if usage != Usage::Read { return term; }
+        if text == "it" {
+            if let Some((scope,_,Some(input))) = self.lambdas.last() {
+                let binding = self.b.declaring_scope("it");
+                if !self.b.facts.scopes_from(self.b.scope()).take_while(|(id,_)| id!=scope).any(|(id,_)|Some(id)==binding) {
+                    if let Term::Name(id)=self.b.facts.terms[term] {self.b.facts.uses[id].place=Place::Key(Builder::unknown());}
+                    return *input;
+                }
+            }
+        }
+        self.refined(term).unwrap_or(term)
     }
     pub(super) fn content(&mut self, node: Node) -> TermId {
         let mut items = parts(node);
@@ -30,15 +93,15 @@ impl Kotlin<'_, '_> {
             return Builder::unknown();
         };
         // The grammar puts the prefix of `!a.f(x)` on `a` rather than the call.
-        if first.kind() == "unary_expression" && has(first, "!") {
-            self.content(first);
+        let mut term = if first.kind() == "unary_expression" && has(first, "!") {
+            self.content(first)
         } else {
-            self.node(first);
-        }
-        let mut term = Builder::unknown();
+            self.node(first)
+        };
+        if has(node,"?.") {term=self.b.term(Term::Dereference(term));}
         for part in parts {
             if part.kind() == "identifier" {
-                term = self.b.name_term(part, Place::Member(Builder::unknown()), usage);
+                term = self.b.name_term(part, Place::Member(term), usage);
             } else {
                 self.node(part);
             }
@@ -65,6 +128,9 @@ impl Kotlin<'_, '_> {
         }
     }
     pub(super) fn arguments(&mut self, args: Node, list: &mut Vec<(TermId, Tag)>, names: &mut Vec<UseId>) {
+        self.call_arguments(args, list, names, Builder::unknown());
+    }
+    fn call_arguments(&mut self, args: Node, list: &mut Vec<(TermId, Tag)>, names: &mut Vec<UseId>, callee: TermId) {
         for arg in parts(args) {
             let mut tag = Tag::default();
             let mut value = Builder::unknown();
@@ -78,6 +144,7 @@ impl Kotlin<'_, '_> {
                     if part.kind() == "spread_expression" {
                         tag.marks = Marks::MANY;
                     }
+                    if part.kind()=="lambda_literal" { self.callback = Some((callee,list.len() as u32)); }
                     value = self.node(part);
                 }
             }
@@ -103,6 +170,7 @@ impl Kotlin<'_, '_> {
         let head =
             if head.kind() == "unary_expression" && has(head, "!") { first_part(head).unwrap_or(head) } else { head };
         let mut callee = match head.kind() {
+            "identifier" => self.bare(head,Usage::Call(None)),
             "navigation_expression" => self.navigation(head, Usage::Call(None)),
             "value_arguments" => Builder::unknown(),
             _ => self.node(head),
@@ -112,7 +180,7 @@ impl Kotlin<'_, '_> {
         let mut names = Vec::new();
         for part in Some(head).filter(|p| p.kind() == "value_arguments").into_iter().chain(parts) {
             match part.kind() {
-                "value_arguments" => self.arguments(part, &mut list, &mut names),
+                "value_arguments" => self.call_arguments(part, &mut list, &mut names, original),
                 "type_arguments" => callee = self.applied(Some(part), callee),
                 "annotated_lambda" => {}
                 _ => {
@@ -121,7 +189,9 @@ impl Kotlin<'_, '_> {
             }
         }
         if let Some(lambda) = trailing {
+            self.callback = Some((original,list.len() as u32));
             let value = self.content(lambda);
+            self.callback = None;
             list.push((value, Tag { marks: Marks::BEHIND, ..Tag::default() }));
         }
         let count = (!list.iter().any(|(_, tag)| tag.marks.has(Marks::MANY))).then_some(list.len() as u16);
@@ -174,46 +244,69 @@ impl Kotlin<'_, '_> {
     pub(super) fn lambda(&mut self, node: Node) -> TermId {
         let scope = self.b.enter(ScopeKind::Function, self.b.span(node));
         self.b.facts.scopes[scope].unnamed = Unnamed::Lambda;
+        let (callee, index) = self.callback.take().unwrap_or((Builder::unknown(),0));
+        let label = name_in(&self.b.facts,callee).map(|id|self.b.facts.uses[id].name);
+        let argument = self.b.term(Term::Element { of: callee, part: Part::Nth(index) });
+        let receiver = self.b.term(Term::Element { of: argument, part: Part::Key });
+        self.b.facts.scopes[scope].opening = Some(Opening::MembersOf(receiver));
+        let implicit = child(node,"lambda_parameters").is_none().then(||self.b.term(Term::Element{of:argument,part:Part::Nth(0)}));
+        self.lambdas.push((scope,label,implicit));
+        let mut result = Builder::unknown();
+        let start = self.flow.guards.len();
         let mut parameters = Vec::new();
         let mut body = None;
         for part in parts(node) {
             if part.kind() == "lambda_parameters" {
                 for each in parts(part) {
-                    self.binding(each, Flags::PARAMETER, 0, scope);
-                    parameters.push(Builder::unknown());
+                    let input=self.b.term(Term::Element{of:argument,part:Part::Nth(parameters.len() as u32)});
+                    if let Some(id) = self.binding(each, Flags::PARAMETER, 0, scope) {
+                        if self.b.facts.decls[id].typing == Typing::Unknown {
+                            self.b.facts.decls[id].typing = Typing::Value(input);
+                        }
+                    }
+                    parameters.push(input);
                 }
             } else {
                 if body.is_none() {
                     body = Some(self.b.enter(ScopeKind::Block, self.b.span(node)));
                 }
-                self.node(part);
+                result = self.node(part);
             }
         }
         if body.is_some() {
             self.b.leave();
         }
         self.b.leave();
+        self.flow.guards.truncate(start);
+        self.lambdas.pop();
         let count = parameters.len() as u16;
         let params = self.b.list(&parameters);
-        let signature = Signature { params, min_args: count, max_args: Some(count), ..Signature::default() };
+        let results = self.b.list(&[result]);
+        let signature = Signature { params, results, min_args: count, max_args: Some(count), ..Signature::default() };
         let id = self.b.facts.signatures.push(signature);
         self.b.term(Term::Function(id))
     }
 
-    pub(super) fn subject(&mut self, node: Node) {
+    pub(super) fn subject(&mut self, node: Node) -> Option<DeclId> {
+        let mut binding = None;
+        let mut value = Builder::unknown();
         for part in parts(node) {
             if is_binding(part) {
-                self.binding(part, Flags::LOCAL, self.b.span(node).end, self.b.scope());
-            } else {
-                self.node(part);
-            }
+                binding = self.binding(part, Flags::LOCAL, self.b.span(node).end, self.b.scope());
+            } else { value = self.node(part); }
         }
+        if let Some(id) = binding {
+            if self.b.facts.decls[id].typing == Typing::Unknown {self.b.facts.decls[id].typing=Typing::Value(value);}
+        }
+        binding.or_else(||self.local(value))
     }
     pub(super) fn block(&mut self, node: Node) -> TermId {
         if node.kind() == "when_expression" && node.has_error() {
             return Builder::unknown();
         }
         let scope = self.b.enter(ScopeKind::Block, self.b.span(node));
+        let start = self.flow.guards.len();
+        let mut subject = None;
         let mut result = Builder::unknown();
         let mut choices = Vec::new();
         let mut caught = None;
@@ -244,7 +337,16 @@ impl Kotlin<'_, '_> {
                 ("for_statement", _) if is_binding(part) => {
                     let input = parts(node).skip_while(|p| *p != part).nth(1);
                     let starts = input.map_or(self.b.span(node).end, |expr| self.b.span(expr).end);
-                    self.binding(part, Flags::LOCAL | Flags::OPEN_USES, starts, scope);
+                    let variable = self.binding(part, Flags::LOCAL | Flags::OPEN_USES, starts, scope);
+                    if let Some(input) = contents.next() {
+                        let of = self.node(input);
+                        if let Some(id) = variable {
+                            if self.b.facts.decls[id].typing==Typing::Unknown {
+                                let each=self.b.term(Term::Element{of,part:Part::Each});
+                                self.b.facts.decls[id].typing=Typing::Value(each);
+                            }
+                        }
+                    }
                 }
                 (_, "label") if matches!(self.b.text(part), "break@" | "continue@") => {}
                 (_, "label") => {
@@ -255,10 +357,12 @@ impl Kotlin<'_, '_> {
                 {
                     self.b.add_use(part, Place::Label, Usage::Read);
                 }
-                (_, "when_entry") => choices.push(self.node(part)),
-                _ => result = self.node(part),
+                (_,"when_subject") => subject = self.subject(part),
+                (_, "when_entry") => choices.push(self.entry_result(part, subject)),
+                _ => result = self.statement(part),
             }
         }
+        self.flow.guards.truncate(start);
         self.b.leave();
         if choices.is_empty() {
             result
@@ -266,25 +370,16 @@ impl Kotlin<'_, '_> {
             self.options(&choices)
         }
     }
-    fn options(&mut self, choices: &[TermId]) -> TermId {
+    pub(super) fn options(&mut self, choices: &[TermId]) -> TermId {
         let list = self.b.list(choices);
         self.b.term(Term::OneOf(list))
     }
     pub(super) fn alternatives(&mut self, node: Node) -> TermId {
-        let mut values = Vec::new();
-        let mut last = Builder::unknown();
-        for (i, part) in parts(node).enumerate() {
-            last = self.node(part);
-            if node.kind() == "if_expression" && i != 0
-                || node.kind() == "try_expression" && part.kind() != "finally_block"
-            {
-                values.push(last);
-            }
+        let mut values=Vec::new();
+        for part in parts(node) {
+            let value=self.node(part);
+            if part.kind()!="finally_block" {values.push(value);}
         }
-        if node.kind() == "when_entry" {
-            last
-        } else {
-            self.options(&values)
-        }
+        self.options(&values)
     }
 }

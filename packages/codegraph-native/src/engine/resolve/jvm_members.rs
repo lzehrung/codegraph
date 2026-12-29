@@ -15,6 +15,8 @@ pub(crate) struct Memory {
     calls: OnceCell<HashedMap<UseId, TermId>>,
     pub(super) stars: OnceCell<Vec<TypePath>>,
     pub(super) incomplete: OnceCell<HashSet<TypePath>>,
+    pub(super) singles: OnceCell<HashedMap<Name,Vec<(TypePath,Name)>>>,
+    pub(super) locals: OnceCell<HashedMap<(ScopeId,Name),Vec<DeclId>>>,
 }
 
 pub(super) struct Java<'a, 'g>(pub &'a Resolver<'g>, pub Usage);

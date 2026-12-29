@@ -54,6 +54,9 @@ impl Kotlin<'_, '_> {
 
     pub(super) fn class(&mut self, node: Node) {
         let mut flags = self.flags(node);
+        if matches!(node.kind(), "object_declaration" | "companion_object" | "object_literal") {
+            flags |= Flags::VALUE_TYPE;
+        }
         let kind = match node.kind() {
             "type_alias" => {
                 flags |= Flags::ALIAS;
@@ -84,9 +87,11 @@ impl Kotlin<'_, '_> {
         } else {
             self.b.path_or_unnamed(decl)
         };
-        if implicit {
+        if node.kind() == "companion_object" {
             if let Some(owner) = self.b.facts.scopes[around].decl {
                 self.b.facts.decls[owner].flags |= Flags::STATIC;
+                let object = self.b.term(Term::Inline(path));
+                self.b.facts.decls[owner].typing = Typing::Value(object);
             }
         }
         let outer = self.variant;
@@ -124,7 +129,7 @@ impl Kotlin<'_, '_> {
                     self.b.stand_in(ty);
                 }
                 "delegation_specifiers" => {
-                    self.b.stand_in(ctor);
+                    self.b.stand_in(if node.kind()=="object_literal" {around} else {ctor});
                     for spec in parts(part).filter_map(first_part) {
                         let base = match spec.kind() {
                             "constructor_invocation" => {
@@ -147,6 +152,7 @@ impl Kotlin<'_, '_> {
                     self.b.stand_in(head);
                     let base = self.node(part);
                     if kind == DeclKind::Type && is_type(part) {
+                        if let Some(decl) = decl { self.b.facts.decls[decl].typing = Typing::Written(base); }
                         self.b.base(path, BaseKind::Same, base, Some(self.b.span(part)));
                     }
                     self.b.stand_in(ty);
@@ -239,7 +245,10 @@ impl Kotlin<'_, '_> {
             flags |= Flags::EXTENSION;
         }
         let around = self.b.scope();
+        // The receiver type is read outside the opening that depends on it.
+        let head = receiver.map(|_|self.b.enter(ScopeKind::Head,self.b.span(node)));
         let scope = self.b.enter(ScopeKind::Function, self.b.span(node));
+        if let Some(head)=head {self.b.stand_in(head);}
         self.b.facts.scopes[scope].opening = None;
         self.documented(node, scope);
         let mut recv = None;
@@ -259,9 +268,11 @@ impl Kotlin<'_, '_> {
         self.b.stand_in(scope);
         self.b.facts.scopes[scope].container = path;
         self.b.facts.scopes[scope].decl = decl;
-        if receiver.is_some() {
+        if let Some(head)=head {self.b.facts.scopes[head].decl=decl;}
+        if let Some(receiver) = recv {
             // Default arguments are evaluated with the extension receiver, too.
-            self.b.facts.scopes[scope].opening = Some(Opening::Unsaid);
+            let value = self.b.term(Term::Cast(receiver));
+            self.b.facts.scopes[scope].opening = Some(Opening::MembersOf(value));
         }
         let mut signature = Signature::default();
         let mut result = None;
@@ -272,7 +283,10 @@ impl Kotlin<'_, '_> {
                 "function_value_parameters" => signature = self.parameters(part, None),
                 "function_body" | "block" => {
                     self.b.facts.scopes[scope].body = self.b.span(part).start;
-                    self.node(part);
+                    let body = self.node(part);
+                    if result.is_none() && has(part, "=") {
+                        result = Some(body);
+                    }
                 }
                 _ if is_type(part) => result = Some(self.node(part)),
                 _ => {
@@ -288,6 +302,7 @@ impl Kotlin<'_, '_> {
             self.b.facts.decls[decl].signature = Some(id);
         }
         self.b.leave();
+        if head.is_some() { self.b.leave(); }
         self.b.leave_container();
         self.b.term(Term::Function(id))
     }
@@ -329,8 +344,9 @@ impl Kotlin<'_, '_> {
                     ty = term;
                 }
             }
+            let value = if spread {self.b.term(Term::Sequence(ty))} else {ty};
             if let Some(field) = property {
-                self.b.facts.decls[field].typing = Typing::Written(ty);
+                self.b.facts.decls[field].typing = Typing::Written(value);
             }
             let is_function = ty == Builder::unknown() || matches!(self.b.facts.terms[ty], Term::Function(_));
             let local = &mut self.b.facts.decls[parameter];
@@ -339,7 +355,7 @@ impl Kotlin<'_, '_> {
                 // A parameter of receiver function type can also stand behind a dot.
                 local.flags |= Flags::OPEN_USES;
             }
-            local.typing = Typing::Written(ty);
+            local.typing = Typing::Written(value);
             let marks = if spread {
                 Marks::MANY
             } else if default {
@@ -409,31 +425,40 @@ impl Kotlin<'_, '_> {
         };
         let around = self.b.scope();
         let mut flags = self.flags(node);
-        if parts(node).any(is_type) {
-            flags |= Flags::EXTENSION;
-        }
+        let mut receiver = None;
         let head = self.b.enter(ScopeKind::Head, self.b.span(node));
         self.documented(node, head);
         for part in parts(node).take_while(|p| *p != binding) {
-            self.node(part);
+            let term = self.node(part);
+            if is_type(part) {
+                receiver = Some(term);
+                flags |= Flags::EXTENSION;
+            }
         }
         self.b.stand_in(around);
         let local = matches!(self.b.facts.scopes[around].kind, ScopeKind::Function | ScopeKind::Block);
         let start = if local { self.b.span(node).end } else { 0 };
-        self.binding(binding, flags, start, head);
+        let field = self.binding(binding, flags, start, head);
+        if let (Some(decl), Some(ty)) = (field, receiver) {
+            let signature = Signature { receiver: Some(ty), ..Signature::default() };
+            self.b.facts.decls[decl].signature = Some(self.b.facts.signatures.push(signature));
+        }
+        let mutable = has(node,"var");
+        let mut value = None;
         self.b.stand_in(head);
         for part in parts(node).skip_while(|p| *p != binding).skip(1) {
             if matches!(part.kind(), "getter" | "setter") {
                 let scope = self.b.enter(ScopeKind::Function, self.b.span(part));
-                if !flags.has(Flags::EXTENSION) {
-                    self.b.facts.scopes[scope].opening = None;
-                }
+                self.b.facts.scopes[scope].opening = receiver.map(|ty| Opening::MembersOf(self.b.term(Term::Cast(ty))));
                 for p in parts(part) {
                     if p.kind() == "identifier" {
                         let id = self.b.declare(p, DeclKind::Variable, Flags::PARAMETER);
                         self.b.facts.decls[id].outline_hidden = true;
                     } else {
-                        self.node(p);
+                        let term = self.node(p);
+                        if part.kind() == "getter" && p.kind() == "function_body" && has(p,"=") {
+                            value = Some(term);
+                        }
                     }
                 }
                 self.b.leave();
@@ -443,23 +468,29 @@ impl Kotlin<'_, '_> {
                         self.b.stand_in(init);
                     }
                 }
-                self.node(part);
+                let term = self.node(part);
+                if part.kind() != "property_delegate" { value = Some(term); }
                 self.b.stand_in(head);
+            }
+        }
+        if let Some(id) = field {
+            let item = &mut self.b.facts.decls[id];
+            if mutable && local { self.flow.mutable.insert(id); }
+            if item.typing == Typing::Unknown && !flags.has(Flags::OVERRIDABLE) && (!mutable || local) {
+                if let Some(term) = value { item.typing = Typing::Value(term); }
             }
         }
         self.b.leave();
     }
 
-    pub(super) fn binding(&mut self, node: Node, flags: Flags, start: u32, written: ScopeId) {
+    pub(super) fn binding(&mut self, node: Node, flags: Flags, start: u32, written: ScopeId) -> Option<DeclId> {
         if node.kind() == "multi_variable_declaration" {
             for each in parts(node) {
                 self.binding(each, flags, start, written);
             }
-            return;
+            return None;
         }
-        let Some(name) = child(node, "identifier") else {
-            return;
-        };
+        let name = child(node, "identifier")?;
         let mut pieces = parts(node);
         for part in pieces.by_ref().take_while(|p| *p != name) {
             self.node(part);
@@ -475,5 +506,6 @@ impl Kotlin<'_, '_> {
             }
         }
         self.b.stand_in(scope);
+        Some(decl)
     }
 }

@@ -110,7 +110,7 @@ fn calls_labels_receiver_types_and_negation() {
             ("!|a.", "run(|a:"),
             ("a.|ok", ""),
             ("|block(b", "|block:"),
-            ("b.|size", ""),
+            ("b.|size", "val |size"),
         ],
     );
 }
@@ -381,3 +381,89 @@ fn file_facades_are_import_dependencies_not_source_declarations() {
     p.edit("factory.kt", Some(named));
     check(&p, 1);
 }
+
+#[test]
+fn member_precedes_extension_and_nearer_extension_precedes_star() {
+    let files = [("Lib.kt", "package lib\nopen class Base { fun show(n: Int) = n }\nclass Child : Base()\nfun Base.show(n: Int) = 0\nfun Base.save() = 1"), ("Tools.kt", "package tools\nimport lib.Base\nfun Base.save() = 2\nval Base.total: Int get() = show(1)")];
+    let source = "package app\nimport lib.*\nimport tools.save\nimport tools.total as amount\nfun f(x: Child) { x.show(3); x.save(); print(x.amount) }";
+    check(&files, source, &[("x.|show", "Lib.kt#fun |show"), ("x.|save", "Tools.kt#Base.|save"), ("x.|amount", "Tools.kt#Base.|total")]);
+    let text = "package app\nimport lib.*\nfun f(x: Child) { fun Child.save() = 3\n x.save() }";
+    check(&files,text,&[("x.|save", "Child.|save")]);
+}
+
+#[test]
+fn labels_defaults_and_overloads_select_the_same_function_and_result() {
+    let text="class A(val first: Int)\nclass B(val second: Int)\nfun choose(value: Int, tag: Int = 0) = A(value)\nfun choose(value: String) = B(1)\nfun f() { val a = choose(tag = 3, value = 2); val b = choose(\"b\"); print(a.first + b.second) }";
+    check(&[], text, &[("a = |choose", "fun |choose(value: Int"), ("3, |value =", "choose(|value: Int"), ("b = |choose", "fun |choose(value: String"), ("a.|first", "val |first"), ("b.|second", "val |second")]);
+}
+
+#[test]
+fn receiver_and_lambda_results_keep_their_owners() {
+    let text = "class Box(val key: Int) { fun copy() = this }\nfun Box.runIt(block: Box.() -> Box) = block()\nfun f(b: Box) { val first = b.let { it.copy() }; val second = with(b) { copy() }; b.runIt { copy() }; b.run { key }; b.apply { key }.also { value -> print(value.key) }; b.use { it.key }; print(first.key + second.key) }";
+    check(&[], text, &[("it.|copy", "fun |copy"), ("with(b) { |copy", "fun |copy"), ("runIt { |copy", "fun |copy"), ("run { |key", "val |key"), ("apply { |key", "val |key"), ("value.|key", "val |key"), ("it.|key", "val |key"), ("first.|key", "val |key"), ("second.|key", "val |key")]);
+}
+
+#[test]
+fn implicit_receivers_negation_and_qualified_this_are_not_the_same() {
+    let text = "class A(val key: Int) { fun f(b: B) = b.run { key + this@A.key } }\nclass B(val key: Int) { fun ok(n: Int) = true }\nfun B.f() = !ok(1) && !this.ok(2)";
+    check(&[],text,&[("run { |key","B(val |key"),("@A.|key","A(val |key"),("!|ok", "fun |ok"),("this.|ok", "fun |ok")]);
+}
+
+#[test]
+fn companion_and_invoke_give_the_result_of_their_call() {
+    let text="class Box(val n: Int) { companion object Factory { fun make() = Box(7) }\n operator fun invoke() = this }\nfun f(b: Box) = Box.make().n + b().n";
+    check(&[],text,&[("Box.|make", "fun |make"),("make().|n", "val |n"),("+ |b()", "f(|b"),("b().|n", "val |n")]);
+}
+
+#[test]
+fn collections_need_written_elements_and_a_var_can_change() {
+    let text = "class Item(val code: Int)\nfun run(items: List<Item>) { for (x in items) print(x.code); items.forEach { print(it.code) }; print(items.first().code + items[0].code); val a = mutableListOf(Item(0)); print(a[0].code); var b = Item(0); b = other(); print(b.code) }";
+    check(&[],text,&[("x.|code", "val |code"), ("it.|code", "val |code"), ("first().|code", "val |code"),("items[0].|code", "val |code"),("a[0].|code", ""), ("b.|code", "")]);
+}
+
+#[test]
+fn casts_follow_control_flow_and_stop_at_unstable_writes() {
+    let text="class Ready(val quote: Int)\nfun f(x: Any, y: Any, z: Any) { if (x is Ready) print(x.quote); print(x.quote); when (y) { is Ready -> print(y.quote); else -> return }; require(z is Ready); print(z.quote); if (x !is Ready) return; use(x.quote) }\nfun changed() { var r: Any = Ready(1); if (r is Ready) { r = other(); print(r.quote) } }";
+    check(&[],text,&[("Ready) print(x.|quote", "val |quote"), ("; print(x.|quote", ""), ("print(y.|quote", "val |quote"),("print(z.|quote", "val |quote"), ("use(x.|quote", "val |quote"), ("r.|quote", "")]);
+}
+
+#[test]
+fn changing_a_factory_result_invalidates_readers_including_after_reopen() {
+    let client = "package lib\nfun read() = newBox().tag";
+    let mut p=Fixture::new(&[("Use.kt",client), ("Lib.kt","package lib\nclass A(val tag: Int)\nclass B(val tag: Int)\nfun newBox() = A(1)")]);
+    for (name, line) in [("A",2), ("B",3)] {
+        let text = format!("package lib\nclass A(val tag: Int)\nclass B(val tag: Int)\nfun newBox() = {name}(1)");
+        p.edit("Lib.kt",Some(&text));
+        let g=p.now();
+        assert!(ask(&g,"Use.kt",client,"().|tag")[0].starts_with(&format!("Lib.kt:{line}:")));
+        assert_eq!(everything(&g),everything(&p.fresh()));
+        let (restored,stale)=reopen(&p,&kept(&g));
+        assert!(stale.is_empty());
+        assert_eq!(everything(&g),everything(&restored));
+    }
+}
+
+#[test]
+fn nullable_receivers_need_a_guard_or_safe_access_for_instance_members() {
+    let text="class Value { fun read() = 1 }\nfun Value?.read() = 2\nfun f(x: Value?) { x.read(); x?.read(); if (x != null) x.read(); if (x == null) return; print(x.read()) }";
+    check(&[],text,&[("{ x.|read", "Value?.|read"),("x?.|read", "fun |read"),("null) x.|read", "fun |read"),("print(x.|read","fun |read")]);
+}
+
+#[test]
+fn a_local_value_does_not_hide_a_method_call_after_a_test() {
+    let source="class Writer { fun value(n: Int) = n\n fun value(s: String) = s\n fun write(value: Any) { when(value){ is Int -> value(value) } } }";
+    check(&[],source,&[("-> |value", "fun |value(n"),("-> value(|value", "write(|value")]);
+}
+
+#[test]
+fn an_anonymous_objects_base_constructor_reads_the_outer_arguments() {
+    let source="open class Parent(val data: Int)\nfun f(data: Int) = object : Parent(data = data) { fun answer() = data }";
+    check(&[],source,&[("data = |data", "f(|data"),("answer() = |data", "val |data")]);
+}
+
+#[test]
+fn a_vararg_value_is_an_array_not_its_element() {
+    let source="class Entry(val size: Int)\nfun total(vararg items: Entry) = items.size + items[0].size";
+    check(&[],source,&[("items.|size",""),("items[0].|size","val |size")]);
+}
+

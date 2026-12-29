@@ -3,6 +3,7 @@
 mod declarations;
 mod documentation;
 mod expressions;
+mod flow;
 
 use super::{child, field, has, package_path};
 use crate::engine::facts::lowering::Lowering;
@@ -112,14 +113,18 @@ fn modified(node: Node, b: &Builder, word: &str) -> bool {
 }
 
 pub(crate) fn lower(root: Node, b: &mut Builder) {
-    let mut kotlin = Kotlin { b, init: None, variant: Flags::default() };
+    let mut kotlin = Kotlin { b, init: None, variant: Flags::default(), callback: None, lambdas: Vec::new(), flow: flow::Flow::default() };
     kotlin.node(root);
+    kotlin.finish_writes();
 }
 struct Kotlin<'b, 's> {
     b: &'b mut Builder<'s>,
     /// Only initializers, delegation and the primary constructor see its non-property parameters.
     init: Option<ScopeId>,
     variant: Flags,
+    callback: Option<(TermId, u32)>,
+    lambdas: Vec<(ScopeId, Option<NameId>, Option<TermId>)>,
+    flow: flow::Flow,
 }
 
 impl<'s> Lowering<'s> for Kotlin<'_, 's> {
@@ -167,15 +172,23 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
                         ty = term;
                     }
                 }
+                // A nullable receiver is one indirection away from its members.
+                if node.kind()=="nullable_type" {return self.b.term(Term::Pointer(ty));}
                 return ty;
             }
             "identifier" => return self.bare(node, Usage::Read),
-            "this_expression" => {
-                if node.named_child_count() == 0 {
-                    return self.bare(node, Usage::Read);
-                }
-                self.b.add_name(child(node, "identifier"), Place::Key(Builder::unknown()), Usage::Qualifier);
+            "this_expression" => return self.receiver(node),
+            "number_literal" | "character_literal" | "string_literal" | "multi_dollar_string_literal"
+            | "multiline_string_literal" => return self.literal(node),
+            "index_expression" => {
+                let of = self.content(node);
+                return self.b.term(Term::Element { of, part: Part::Value });
             }
+            "as_expression" => {
+                let ty = parts(node).map(|part| self.node(part)).last().unwrap_or_else(Builder::unknown);
+                return self.b.term(Term::Cast(ty));
+            }
+            "unary_expression" => return self.unary(node),
             "super_expression" => {
                 for part in parts(node) {
                     if is_type(part) {
@@ -197,22 +210,16 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
                     }
                 }
             }
-            "infix_expression" => {
-                for (i, part) in parts(node).enumerate() {
-                    if i == 1 && part.kind() == "identifier" {
-                        self.b.add_use(part, Place::Member(Builder::unknown()), Usage::Call(Some(1)));
-                    } else {
-                        self.node(part);
-                    }
-                }
-            }
+            "infix_expression" => return self.infix(node),
             "binary_expression" if self.generic_lambda(node) => {}
+            "binary_expression" => return self.binary(node),
             "assignment" => self.assign(node),
             "parenthesized_expression" | "function_body" => return self.content(node),
             "lambda_literal" => return self.lambda(node),
             "block" | "catch_block" | "for_statement" | "while_statement" | "do_while_statement"
             | "when_expression" | "labeled_expression" => return self.block(node),
-            "when_subject" => self.subject(node),
+            "when_subject" => {self.subject(node);}
+            "is_expression" => return self.test(node,None),
             "return_expression" => {
                 for part in parts(node) {
                     if Some(part) == field(node, "label") {
@@ -222,7 +229,9 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
                     }
                 }
             }
-            "if_expression" | "try_expression" | "when_entry" => return self.alternatives(node),
+            "if_expression" => return self.conditional(node),
+            "try_expression" => return self.alternatives(node),
+            "when_entry" => return self.entry_result(node,None),
             "annotation"
             | "modifiers"
             | "parameter_modifiers"
@@ -232,19 +241,11 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
             | "type_arguments"
             | "property_delegate"
             | "interpolation"
-            | "string_literal"
-            | "multi_dollar_string_literal"
-            | "multiline_string_literal"
             | "spread_expression"
             | "range_expression"
-            | "binary_expression"
-            | "unary_expression"
             | "in_expression"
-            | "is_expression"
-            | "as_expression"
             | "range_test"
             | "type_test"
-            | "index_expression"
             | "collection_literal"
             | "annotated_lambda"
             | "annotated_expression"
