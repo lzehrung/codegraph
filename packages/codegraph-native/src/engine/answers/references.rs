@@ -71,6 +71,8 @@ pub(crate) enum DoubtKind {
     Exported,
     /// The settings of a project have the name in them.
     Configured,
+    /// A package gets to see the type of the member here, and can find the member by its name.
+    Exposed,
 }
 
 impl DoubtKind {
@@ -104,6 +106,7 @@ impl DoubtKind {
             Self::Tag => 15,
             Self::Exported => 16,
             Self::Configured => 17,
+            Self::Exposed => 18,
             Self::OpenUse(reason) => 32 + reason as u32,
         }
     }

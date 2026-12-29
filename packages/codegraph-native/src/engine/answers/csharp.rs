@@ -24,6 +24,7 @@ use crate::engine::facts::{
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
+use crate::engine::resolve::csharp_exposed::is_found_by_name;
 use crate::engine::resolve::csharp_slots::{csharp_is_of_object, csharp_slots, csharp_stands_for};
 use crate::engine::resolve::Resolution;
 use crate::engine::tables::{FileId, Symbol, ThingKey};
@@ -139,6 +140,12 @@ pub(crate) fn related(
             }
         }
     }
+    let mut all = targets.iter().chain(&found.members).filter_map(known);
+    let seen = all.find_map(|(at, facts, decl)| {
+        let holder = || Some(ThingKey::new(generation.unit(at.file)?, at.file, decl.container));
+        is_found_by_name(facts, decl).then(holder)?.and_then(|holder| generation.exposed(threads).get(&holder).copied())
+    });
+    found.obstacles.extend(seen.map(|(file, at)| Doubt { kind: DoubtKind::Exposed, file, at: Some(at) }));
     found
 }
 

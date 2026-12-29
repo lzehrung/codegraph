@@ -1,3 +1,7 @@
+const JSON = "using System.Text.Json;";
+/** The text of an object with a fee, which does not spell the name of the property in one piece. */
+const FEE = '"{\\"F" + "ee\\":7}"';
+
 // One declaration/receiver form crossed with each holder or expression form.
 // Each program has a value worth preserving, including its observable nameof.
 const MEMBERS = [
@@ -231,6 +235,79 @@ const MEMBERS = [
     source: "class Shelf<T> { public T Fee = default!; public T Price(T most) => most; } class Quote : Shelf<int> { }",
     setup: "var quote = new Quote { Fee = 3 };",
     value: "quote.Fee + quote.Price(most: 4)",
+    named: "Quote.Fee",
+  },
+  // A package finds these by their names. No text here equals one, so nothing but the type of the value says so.
+  {
+    id: "value from JSON",
+    source: "class Quote { public int Fee { get; set; } }",
+    using: JSON,
+    value: `JsonSerializer.Deserialize<Quote>(${FEE})!.Fee`,
+    named: "Quote.Fee",
+  },
+  {
+    id: "value inside of one from JSON",
+    source: "class Quote { public int Fee { get; set; } } class Page { public Quote[] Lines { get; set; } = []; }",
+    using: JSON,
+    value: `JsonSerializer.Deserialize<Page>("{\\"Lin" + "es\\":[" + ${FEE} + "]}")!.Lines.Single().Fee`,
+    named: "Quote.Fee",
+  },
+  {
+    id: "JSON for a class below",
+    source: "class Paid { public int Fee { get; set; } } class Quote : Paid { }",
+    using: JSON,
+    value: `JsonSerializer.Deserialize<Quote>(${FEE})!.Fee`,
+    named: "Quote.Fee",
+  },
+  {
+    id: "JSON of a class below",
+    source: "class Paid { } class Quote : Paid { public int Fee => 7; }",
+    using: JSON,
+    setup: "Paid paid = new Quote(); var text = JsonSerializer.SerializeToElement(paid, paid.GetType());",
+    value: 'text.GetProperty("F" + "ee").GetInt32()',
+    named: "Quote.Fee",
+  },
+  {
+    id: "JSON through a function of the project",
+    source: "class Quote { public int Fee { get; set; } }",
+    part: `${JSON} static class Texts { public static T Read<T>(string text) => JsonSerializer.Deserialize<T>(text)!; }`,
+    value: `Texts.Read<Quote>(${FEE}).Fee`,
+    named: "Quote.Fee",
+  },
+  {
+    id: "JSON of a value behind object",
+    source: "class Quote { public int Fee => 7; } record Reply(object Body);",
+    using: JSON,
+    setup: "var text = JsonSerializer.SerializeToElement(new Reply(new Quote()));",
+    value: 'text.GetProperty("Bo" + "dy").GetProperty("F" + "ee").GetInt32()',
+    named: "Quote.Fee",
+  },
+  {
+    id: "JSON of a value without a type",
+    source: "class Quote { public int Fee => 7; }",
+    using: JSON,
+    setup: "var text = JsonSerializer.SerializeToElement(new { Body = new[] { new Quote() } });",
+    value: 'text.GetProperty("Bo" + "dy")[0].GetProperty("F" + "ee").GetInt32()',
+    named: "Quote.Fee",
+  },
+  {
+    id: "name of an enum from text",
+    source: "enum Quote { Price, Fee = 7 }",
+    value: '(int)System.Enum.Parse<Quote>("F" + "ee")',
+    named: "Quote.Fee",
+  },
+  {
+    id: "property by reflection",
+    source: "class Quote { public int Fee => 7; }",
+    value: '(int)typeof(Quote).GetProperty("F" + "ee")!.GetValue(new Quote())!',
+    named: "Quote.Fee",
+  },
+  {
+    id: "grid of a package",
+    source: "class Quote { public int Fee => 7; }",
+    using: "using System.ComponentModel;",
+    setup: "object quote = new Quote(); var parts = TypeDescriptor.GetProperties(new Quote());",
+    value: '(int)parts["F" + "ee"]!.GetValue(quote)!',
     named: "Quote.Fee",
   },
 ];

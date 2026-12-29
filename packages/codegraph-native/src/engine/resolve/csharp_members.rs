@@ -844,6 +844,42 @@ impl<'g> Resolver<'g> {
         types.into_iter().flatten().chain(others).any(is_told)
     }
 
+    /// The declarations that a name can mean.
+    pub(super) fn items_behind(&self, found: Resolution) -> Vec<Item<'g>> {
+        let targets = self.parted(std::iter::once(found)).0;
+        targets.into_iter().filter_map(|target| self.item_behind(target.into())).collect()
+    }
+
+    /// What a call gives to code of the project that takes it for something else, such as `Send(object value)` and
+    /// `ToJson<T>(T value)`, and what stands for that code.
+    pub(super) fn csharp_lost(&self, id: UseId) -> Vec<(ThingKey, TermId)> {
+        let Some(call) = self.csharp_call(id) else { return Vec::new() };
+        let Use { place, usage, .. } = self.facts.uses[id];
+        let mut lost = Vec::new();
+        for item in self.items_behind(self.resolve(id)) {
+            let item = if is_type(item.kind) {
+                self.csharp_constructor(&self.type_of(Resolution::Target(item.symbol)).value(), usage)
+            } else {
+                Some(item).filter(|item| item.kind == DeclKind::Function)
+            };
+            let Some((item, inside)) = item.and_then(|item| Some((item, self.put_into(&item)?))) else { continue };
+            let (params, first) = (self.params_of(&item), item.first_type_parameter());
+            let own = first..first + item.type_parameters();
+            let is_lost = |param: Option<&(Tag<Name, u64>, Written<'g>)>| {
+                let ty = param.map(|(_, ty)| self.eval_value(*ty));
+                ty.is_some_and(|ty| self.csharp_hides(&ty) || own.clone().any(|number| mentions(&ty, number)))
+            };
+            let is_taken = !self.csharp_before(id, &item).is_empty();
+            if let (Place::Member(of), true) = (place, is_taken && is_lost(params.first())) {
+                lost.push((inside, of));
+            }
+            let params = &params[usize::from(is_taken).min(params.len())..];
+            let args = call.args.iter().enumerate().filter(|(at, (tag, _))| is_lost(param_for(params, *at, tag)));
+            lost.extend(args.map(|(_, (_, arg))| (inside, arg.id().2)));
+        }
+        lost
+    }
+
     /// The value before the dot, if the method takes it as its first argument.
     fn csharp_before(&self, id: UseId, item: &Item<'g>) -> Vec<Ty<'g>> {
         let Place::Member(of) = self.facts.uses[id].place else { return Vec::new() };

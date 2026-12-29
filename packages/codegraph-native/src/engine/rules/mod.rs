@@ -149,6 +149,9 @@ pub(crate) struct Rules {
     pub settles: for<'g> fn(&Resolver<'g>, ThingKey, Name, &[Item<'g>]) -> Option<bool>,
     /// Does code of the second type run on values of the first: is one below the other, or some type below both?
     pub reaches: fn(&Resolver, ThingKey, ThingKey) -> Option<bool>,
+    /// What does a file show to packages, which can find the members of a type by their names? Nothing where nobody asks
+    /// for that.
+    pub exposed: Option<fn(&Resolver) -> resolve::exposed::Exposed>,
     /// Which member runs when code calls a type? Nobody asks where a call cannot name a parameter.
     pub constructor: Option<&'static str>,
     /// How many declarations of one name in a file say all that a lookup needs? One if they make one thing, two if a

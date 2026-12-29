@@ -103,6 +103,10 @@ const OBSTACLES: Readonly<Record<number, Pick<RenameObstacle, "reason" | "messag
   13: { reason: "dynamic_access", message: "A type makes other names out of this one." },
   14: { reason: "unaccounted_occurrence", message: "A string equals this name, and code can look for a member by it." },
   17: { reason: "unaccounted_occurrence", message: "A project file has this name." },
+  18: {
+    reason: "dynamic_access",
+    message: "A package gets to see the type of this property here, and can look for the property by its name.",
+  },
 };
 
 /** By the kind of a doubt: why the new name itself does not fit. */

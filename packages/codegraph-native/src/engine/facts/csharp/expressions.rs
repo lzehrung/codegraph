@@ -113,8 +113,8 @@ impl CSharp<'_, '_> {
                     None => self.node(left),
                 });
                 self.b.set_usage(left, Usage::Write);
-                node.child_by_field_name("right").map(|right| self.wanting(apart.unwrap_or(left), right));
-                left
+                let right = node.child_by_field_name("right").map(|right| self.wanting(apart.unwrap_or(left), right));
+                right.map_or(left, |right| self.b.term(Term::Either(left, right)))
             }
             "tuple_expression" => {
                 // Whoever asks for a type gives the parts their names. A call can also take them over from here.
@@ -175,7 +175,11 @@ impl CSharp<'_, '_> {
             "typeof_expression" | "sizeof_expression" | "default_expression" => {
                 let ty = node.child_by_field_name("type").map(|ty| self.ty(ty));
                 match node.kind() {
-                    "typeof_expression" => self.value_of("Type"),
+                    "typeof_expression" => {
+                        // Whoever gets the value knows the type.
+                        ty.map(|ty| self.holding("Type", &[ty]));
+                        self.value_of("Type")
+                    }
                     "sizeof_expression" => self.value_of("int"),
                     _ => self.b.term(Term::Cast(ty.unwrap_or(wanted))),
                 }
@@ -490,7 +494,8 @@ impl CSharp<'_, '_> {
             if right.kind() == "initializer_expression" {
                 self.initializer(right, key);
             } else {
-                self.wanting(key, right);
+                let value = self.wanting(key, right);
+                self.b.term(Term::Either(key, value));
             }
         }
     }
