@@ -7,6 +7,36 @@ const use = (id, kinds, wrap) => ({ id, kinds: kinds.split(" "), wrap });
 const java = {
   holders: [
     form(
+      "class literal",
+      "MEMBER_SELECT METHOD",
+      'class Quote { String getName(){ return "bad"; } static int score(Quote q){return 0;} static int score(Class<?> c){return c.getName().equals(Quote.class.getName()) ? 7 : 0;} }',
+      "Quote.score(Quote.class)",
+    ),
+    form(
+      "qualified super",
+      "MEMBER_SELECT METHOD",
+      "class Price { int fee=3; int pay(){return 4;} } class Quote extends Price { int fee=2; int pay(){return 5;} class Part { int read(){return Quote.super.fee + Quote.super.pay();} } }",
+      "new Quote().new Part().read()",
+    ),
+    form(
+      "delegating record constructor",
+      "RECORD VARIABLE",
+      "record Quote(int fee) { Quote(String fee){this(fee.length());} }",
+      'new Quote("1234567").fee()',
+    ),
+    {
+      ...form(
+        "package access",
+        "PACKAGE METHOD",
+        "class Quote extends combo.base.Price { public int fee(){return 5;} }",
+        "new Quote().total() + new Quote().fee()",
+      ),
+      extra: {
+        "base/Price.java":
+          "package combo.base; public class Price { int fee(){return 2;} public int total(){return fee();} }",
+      },
+    },
+    form(
       "override",
       "METHOD CLASS",
       "class Price { int fee() { return 1; } } class Quote extends Price { @Override int fee() { return 7; } }",
@@ -312,6 +342,7 @@ function* programs(language) {
       const files =
         language === "java"
           ? {
+              ...holder.extra,
               "Quote.java": `package combo;\n${holder.source}\n`,
               "Entry.java": `package combo;\n${holder.imports}\npublic class Entry { public static void main(String[] args) { ${statement} } }\nrecord QuoteValue(int read) {}\n`,
             }

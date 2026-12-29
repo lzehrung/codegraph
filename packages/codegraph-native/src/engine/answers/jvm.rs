@@ -3,44 +3,19 @@ use super::members::{of_token, Kin, Related};
 use super::references::{Doubt, DoubtKind, Site};
 use super::{is_type, Declared};
 use crate::engine::facts::{
-    jvm::{property, CONSTRUCTOR, QUERIES},
-    of_values, Decl, DeclKind, Family, FileFacts, Flags, ScopeKind, Term, Unnamed,
+    jvm::{property, CONSTRUCTOR},
+    of_values, tags_in, Decl, DeclKind, Family, FileFacts, Flags, Marks, ScopeKind, Term, Unnamed,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
-use crate::engine::resolve::jvm_slots::slots;
+use crate::engine::resolve::jvm_slots::Contracts;
 use crate::engine::tables::{Symbol, ThingKey};
 use std::collections::{HashMap, HashSet};
 
 fn fixed(name: &str) -> bool {
-    matches!(
-        name,
-        "main"
-            | "serialVersionUID"
-            | "serialPersistentFields"
-            | "readObject"
-            | "readObjectNoData"
-            | "writeObject"
-            | "readResolve"
-            | "writeReplace"
-            | "readExternal"
-            | "writeExternal"
-            | "equals"
-            | "hashCode"
-            | "toString"
-            | "wait"
-            | "notify"
-            | "notifyAll"
-            | "finalize"
-            | "clone"
-            | "getClass"
-            | "setUp"
-            | "tearDown"
-            | "suite"
-            | "values"
-            | "valueOf"
-    ) || name.starts_with("test")
+    let reserved="main serialVersionUID serialPersistentFields readObject readObjectNoData writeObject readResolve writeReplace readExternal writeExternal equals hashCode toString wait notify notifyAll finalize clone getClass values valueOf";
+    reserved.split_ascii_whitespace().any(|word| word == name)
 }
 pub(crate) fn unproven(_: &Generation, facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
     let text = facts.text(decl.name);
@@ -63,27 +38,23 @@ pub(crate) fn unproven(_: &Generation, facts: &FileFacts, decl: &Decl) -> Option
 /// An explicit canonical constructor must repeat the names, unlike an unrelated overload.
 fn component(g: &Generation, target: Declared, decl: &Decl, name: Name, open: &mut Vec<Declared>) {
     let Some(facts) = g.facts(target.file) else { return };
-    let method = |decl: &Decl| facts.scopes[decl.scope].decl.map(|d| &facts.decls[d]);
-    let owner = if decl.flags.has(Flags::PARAMETER) {
-        let Some(ctor) = method(decl).filter(|m| facts.name(m.name) == Name::new(CONSTRUCTOR)) else { return };
-        ctor.container
-    } else if decl.flags.has(Flags::CALLABLE) {
+    let canonical = |d: &Decl| {
+        let ctor = &facts.decls[facts.scopes[d.scope].decl?];
+        let params = facts.signatures[ctor.signature?].params;
+        tags_in(&facts.tags, params).first()?.1.marks.has(Marks::REPEATS).then_some(ctor.container)
+    };
+    let owner = if decl.flags.has(Flags::CALLABLE) {
         decl.container
+    } else if let Some(owner) = canonical(decl).filter(|_| decl.flags.has(Flags::PARAMETER)) {
+        owner
     } else {
         return;
     };
-    let parts = |d: &Decl| d.container == owner && d.flags.has(Flags::CALLABLE);
-    let fields = || facts.decls.iter().filter(|(_, d)| parts(d));
-    let Some((field, _)) = fields().find(|(_, d)| facts.name(d.name) == name) else { return };
-    let count = fields().count();
-    open.extend(of_token(facts, field).map(|decl| Declared { decl, ..target }));
-    for (id, param) in facts.decls.iter().filter(|(_, d)| d.flags.has(Flags::PARAMETER) && facts.name(d.name) == name) {
-        if let Some(ctor) =
-            method(param).filter(|m| m.container == owner && facts.name(m.name) == Name::new(CONSTRUCTOR))
-        {
-            if ctor.signature.is_some_and(|sig| facts.signatures[sig].params.range().len() == count) {
-                open.push(Declared { decl: id, ..target });
-            }
+    for (id, other) in facts.decls.iter().filter(|(_, d)| facts.name(d.name) == name) {
+        if other.flags.has(Flags::CALLABLE) && other.container == owner {
+            open.extend(of_token(facts, id).map(|decl| Declared { decl, ..target }));
+        } else if other.flags.has(Flags::PARAMETER) && canonical(other) == Some(owner) {
+            open.push(Declared { decl: id, ..target });
         }
     }
 }
@@ -94,6 +65,7 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
     let mut known = HashSet::new();
     let mut ties: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
     let mut outside = HashSet::new();
+    let mut contracts = Contracts::default();
     let mut kin = Kin::new(g, Family::Jvm).with(threads);
     while let Some(at) = open.pop() {
         if !known.insert(at) {
@@ -113,7 +85,9 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
             continue;
         }
         let text = facts.text(d.name);
-        let property = property(text, &["get", "set", "is"]);
+        let arity = d.signature.and_then(|id| facts.signatures[id].max_args);
+        let accessor = arity == Some(if text.starts_with("set") { 1 } else { 0 });
+        let property = property(text, &["get", "set", "is"]).filter(|_| accessor);
         if let Some(key) = property.as_deref().map(Name::new) {
             let quoted = g.mentions().of([About::Name(key)]).into_iter().find(|&file| {
                 g.facts(file).is_some_and(|f| {
@@ -122,20 +96,27 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
             });
             found.obstacles.extend(quoted.map(|file| Doubt { kind: DoubtKind::Framework, file, at: None }));
         }
-        if property.is_some() || d.kind == DeclKind::Variable {
+        if !d.flags.has(Flags::STATIC) && (property.is_some() || d.kind == DeclKind::Variable) {
             let holder = g.unit(at.file).map(|unit| ThingKey::new(unit, at.file, of_values(d.container)));
             if let Some(&(file, site)) = holder.and_then(|k| g.exposed(threads).get(&k)) {
                 found.obstacles.push(Doubt { kind: DoubtKind::Framework, file, at: Some(site) });
             }
         }
-        if !d.flags.has(Flags::CALLABLE)
-            && (d.kind != DeclKind::Function || d.flags.has(Flags::PRIVATE | Flags::STATIC))
-        {
+        let is_static = d.flags.has(Flags::STATIC);
+        let skipped = d.flags.has(Flags::PRIVATE) || is_static && new.is_none();
+        if !d.flags.has(Flags::CALLABLE) && (d.kind != DeclKind::Function || skipped) {
             continue;
         }
         kin.enter((at.file, d.container), true);
         while let Some((file, path)) = kin.next_below(&mut found.doubts) {
             let Some(f) = g.facts(file) else { continue };
+            // Static methods have no overrides, but their new name can collide in a subclass.
+            if is_static {
+                if let Some(other) = new.and_then(|next| f.declared_in(path, next).next()) {
+                    found.obstacles.push(Doubt { kind: DoubtKind::Taken, file, at: f.declaring_use(other) });
+                }
+                continue;
+            }
             // A constant body extends its enum without writing the name of its base.
             if f.first_with_path(path).is_some_and(|decl| f.decls[decl].kind == DeclKind::Enum) {
                 for base in &f.bases {
@@ -144,7 +125,7 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
                     }
                 }
             }
-            let part = slots(file, f, g.reader(), path, name, new);
+            let part = contracts.slots(file, f, g.reader(), path, name, new);
             outside.extend(part.outside);
             for (one, other) in part.unknown {
                 outside.extend([one, other]);
@@ -178,7 +159,11 @@ pub(crate) fn new_name_obstacle(
     let enumeration = || facts.scopes[d.scope].decl.is_some_and(|id| facts.decls[id].kind == DeclKind::Enum);
     let enum_method =
         matches!(next, "ordinal" | "name" | "compareTo" | "getDeclaringClass" | "describeConstable") && enumeration();
-    let taken = member && (fixed(next) || enum_method || property(next, QUERIES).is_some());
+    let hidden = member
+        && d.kind == DeclKind::Function
+        && d.flags.has(Flags::STATIC | Flags::PRIVATE)
+        && super::super::resolve::jvm_slots::inherited(at.file, facts, g.reader(), d.container, Name::new(next));
+    let taken = member && (fixed(next) || enum_method || hidden);
     let local = || {
         let function = |d: &Decl| {
             facts

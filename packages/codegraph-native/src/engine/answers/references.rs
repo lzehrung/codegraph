@@ -757,6 +757,9 @@ impl Search<'_> {
                 // One of several bindings can keep the old name, or belong to an alias.
                 let is_one = matches!(each.lexical, Lexical::Among(_));
                 let is_more = is_one || results.set(id).is_some_and(|set| set.rest.is_some());
+                if open == Some(Reason::MayBeHidden) {
+                    found.doubts.push(doubt(DoubtKind::OpenUse(Reason::MayBeHidden)));
+                }
                 match self.other_name(file, facts, id) {
                     _ if is_shared || is_more => found.obstacles.push(doubt(DoubtKind::SharedToken)),
                     Some(OtherName::Tied) => found.obstacles.push(doubt(DoubtKind::SharedToken)),

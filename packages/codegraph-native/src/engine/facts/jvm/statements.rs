@@ -79,12 +79,15 @@ impl Java<'_, '_> {
         } else {
             self.written(node)
         };
-        if is_name(name) {
-            let id = self.local(name, Flags::default(), ty);
-            let ty = self.array(ty, field(node, "dimensions"));
-            self.b.facts.decls[id].typing = Typing::Written(ty);
+        let local = is_name(name).then(|| self.local(name, Flags::default(), ty));
+        let value = self.field(node, "value");
+        if let Some(id) = local {
+            let inferred = field(node, "type").is_some_and(|n| self.b.text(n) == "var");
+            self.b.facts.decls[id].typing = match value {
+                Some(value) if inferred => Typing::Value(value),
+                _ => Typing::Written(self.array(ty, field(node, "dimensions"))),
+            };
         }
-        self.field(node, "value");
     }
     pub(super) fn pattern(&mut self, node: Node) {
         let mut ty = Builder::unknown();

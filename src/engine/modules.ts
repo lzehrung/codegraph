@@ -48,6 +48,11 @@ const REPLACED_BYTES = 7;
 const LOADED = 4;
 const AROUND = 5;
 
+/** Program import marks in binding/columns.rs; zero also marks inferred dependencies. */
+const MEMBER_IMPORT = 2;
+const PACKAGE_IMPORT = 4;
+const SAME_PACKAGE = 8;
+
 const FILE_WORDS = 7;
 const IMPORT_WORDS = 19;
 const DECLARED_WORDS = 4;
@@ -68,6 +73,8 @@ export const FLAG = {
   outlineHidden: 1 << 21,
   extension: 1 << 25,
   static: 1 << 26,
+  internal: 1 << 31,
+  guarded: 1 << 18,
   inFunction: 1 << 30,
 } as const;
 
@@ -194,7 +201,15 @@ export function decodeModules(
       if (kind === LOADED) loadedModule = target;
       const decode = isPython ? decodePythonImport : decodeOther;
       const binding = decode(columns.imports, importAt, strings, target, loadedModule);
-      if (isProgram && !aliases && binding?.kind === "star") binding.isExpanded = true;
+      if (isProgram && !aliases && (binding?.kind === "star" || binding?.kind === "named")) {
+        const visibility = columns.imports[importAt + 6]!;
+        if (visibility & SAME_PACKAGE) binding.jvmSamePackage = true;
+        if (binding.kind === "star") {
+          if (visibility & MEMBER_IMPORT) binding.jvmStaticWildcardName = from.slice(from.lastIndexOf(".") + 1);
+          else if (visibility & PACKAGE_IMPORT && typeof target === "string") binding.jvmPackageFiles = [target];
+          else binding.isExpanded = true;
+        }
+      }
       imports.push(binding ?? undefined);
       if (!isEcma && !isPython && !isProgram) {
         // A name of its own stands before the path.
@@ -449,6 +464,14 @@ function decodeDeclaration(
   if (kind === SymbolKind.Class) def.complexity = 1;
   // The index marks the members of a type, but among Go's only the methods of an interface.
   if (flags & FLAG.member && (isEcma || isPython || isProgram || flags & FLAG.signature)) def.isMember = true;
+  if (isProgram && flags & FLAG.static) {
+    const owner = strings[words[at + 12]! - 1];
+    if (owner?.startsWith("member:")) {
+      def.jvmStaticMember = true;
+      def.jvmTypeOwnerStartIndex = Number(owner.slice(7));
+      if (flags & (FLAG.internal | FLAG.guarded)) def.javaPackagePrivate = true;
+    }
+  }
   if (flags & FLAG.structural) def.structuralProperty = true;
   if (flags & FLAG.typeParameter) def.typeParameter = true;
   if (flags & FLAG.inFunction) def.functionScoped = true;

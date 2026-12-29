@@ -58,25 +58,17 @@ pub(crate) const CONSTRUCTOR: &str = "<init>";
 pub(crate) const QUERIES: &[&str] =
     &["findBy", "findAllBy", "getBy", "readBy", "countBy", "deleteBy", "existsBy", "queryBy", "removeBy"];
 
-/// A diagnostic text is not a key. Keep strings in annotations, ordinary calls and constants.
+/// A diagnostic text is not a key. Only arguments of calls can be lookups.
 pub(crate) fn is_message(call: Node, source: &str) -> bool {
     let get = |key| field(call, key).map(|node| &source[node.byte_range()]).unwrap_or_default();
     if call.kind() == "object_creation_expression" {
         return get("type").ends_with("Exception") || get("type").ends_with("Error");
     }
     let method = get("name");
-    matches!(
-        method,
-        "check"
-            | "checkState"
-            | "checkArgument"
-            | "checkNotNull"
-            | "requireNonNull"
-            | "assertTrue"
-            | "assertFalse"
-            | "assertEquals"
-    ) || matches!(get("object"), "log" | "logger" | "LOG" | "LOGGER" | "System.err" | "System.out")
-        && matches!(method, "info" | "debug" | "warn" | "error" | "trace" | "log" | "print" | "println")
+    let guards = "check checkState checkArgument checkNotNull requireNonNull assertTrue assertFalse assertEquals";
+    guards.split_ascii_whitespace().any(|word| word == method)
+        || matches!(get("object"), "log" | "logger" | "LOG" | "LOGGER" | "System.err" | "System.out")
+            && matches!(method, "info" | "debug" | "warn" | "error" | "trace" | "log" | "print" | "println")
 }
 pub(crate) fn lower(root: Node, b: &mut Builder) {
     let mut java = Java { b, components: Vec::new(), selector: Builder::unknown() };
@@ -136,14 +128,17 @@ impl<'s> Lowering<'s> for Java<'_, 's> {
             "identifier" => return self.b.name_term(node, Place::Bare, Usage::Read),
             "type_identifier" | "scoped_type_identifier" | "scoped_identifier" => return self.path(node, Usage::Type),
             "annotation" | "marker_annotation" => {
-                if let Some(name) = field(node, "name") {
-                    self.path(name, Usage::Type);
+                let ty = field(node, "name").map_or(unknown, |name| self.path(name, Usage::Type));
+                if let Some(args) = field(node, "arguments") {
+                    for arg in parts(args) {
+                        if arg.kind() == "element_value_pair" {
+                            self.b.add_name(field(arg, "key"), Place::Key(ty), Usage::Read);
+                            self.field(arg, "value");
+                        } else {
+                            self.node(arg);
+                        }
+                    }
                 }
-                self.field(node, "arguments");
-            }
-            "element_value_pair" => {
-                self.b.add_name(field(node, "key"), Place::Member(unknown), Usage::Read);
-                self.field(node, "value");
             }
             "generic_type" => {
                 let base = self.content(node);
@@ -198,7 +193,15 @@ impl<'s> Lowering<'s> for Java<'_, 's> {
                 return self.call(node)
             }
             "method_reference" => return self.method_reference(node, unknown),
-            "parenthesized_expression" | "class_literal" => return self.content(node),
+            "parenthesized_expression" => return self.content(node),
+            "class_literal" => {
+                let ty = self.content(node);
+                let class = self.b.name("Class");
+                let base = self.b.term(Term::BuiltIn(class));
+                let args = self.b.list(&[ty]);
+                let literal = self.b.term(Term::Applied { base, args });
+                return self.b.term(Term::Cast(literal));
+            }
             "return_statement" => {
                 let owner = self.b.facts.scopes_from(self.b.scope()).find(|(_, s)| s.kind == ScopeKind::Function);
                 let method = owner.and_then(|(_, scope)| scope.decl);
@@ -256,24 +259,7 @@ impl<'s> Lowering<'s> for Java<'_, 's> {
             "decimal_floating_point_literal" | "hex_floating_point_literal" => {
                 return self.literal(if self.b.text(node).ends_with(['f', 'F']) { "float" } else { "double" })
             }
-            "super" => {
-                let class = self
-                    .b
-                    .facts
-                    .scopes_from(self.b.scope())
-                    .find(|(_, s)| s.kind == ScopeKind::Type)
-                    .map(|(_, s)| s.container);
-                if let Some(base) = self
-                    .b
-                    .facts
-                    .bases
-                    .iter()
-                    .rev()
-                    .find(|base| Some(base.of) == class && base.kind == BaseKind::Extends)
-                {
-                    return base.term;
-                }
-            }
+            "super" => return self.superclass(None),
             "this" => {
                 let class = self
                     .b
@@ -472,8 +458,32 @@ impl Java<'_, '_> {
         }
         self.node(node)
     }
+    // T.super names the superclass of an enclosing class T, but the default methods
+    // of T itself for a superinterface. Both qualifiers are types, never local values.
+    fn superclass(&self, qualifier: Option<TermId>) -> TermId {
+        let facts = &self.b.facts;
+        let name = qualifier.and_then(|term| name_in(facts, term)).map(|id| facts.name(facts.uses[id].name));
+        let class = facts.scopes_from(self.b.scope()).find(|(_, s)| {
+            s.kind == ScopeKind::Type
+                && name.is_none_or(|n| s.decl.is_some_and(|id| facts.name(facts.decls[id].name) == n))
+        });
+        let Some((_, class)) = class else { return qualifier.unwrap_or_else(Builder::unknown) };
+        facts
+            .bases
+            .iter()
+            .rev()
+            .find(|b| b.of == class.container && b.kind == BaseKind::Extends)
+            .map_or_else(Builder::unknown, |b| b.term)
+    }
+    fn object(&mut self, node: Node, head: Node) -> TermId {
+        if head.kind() != "super" && child(node, "super").is_some() {
+            let of = self.path(head, Usage::Type);
+            return self.superclass(Some(of));
+        }
+        self.receiver(head)
+    }
     fn access(&mut self, node: Node, usage: Usage) -> TermId {
-        let of = field(node, "object").map_or_else(Builder::unknown, |head| self.receiver(head));
+        let of = field(node, "object").map_or_else(Builder::unknown, |head| self.object(node, head));
         if field(node, "field").is_some_and(|p| p.kind() == "this") {
             return self.b.term(Term::Cast(of));
         }
@@ -511,6 +521,7 @@ impl Java<'_, '_> {
         let mut of = None;
         let mut callee = unknown;
         let mut args = List::default();
+        let mut body = None;
         let mut types = None;
         let construct = node.kind() == "object_creation_expression";
         for part in parts(node) {
@@ -534,22 +545,28 @@ impl Java<'_, '_> {
                     callee = self.b.term(Term::Applied { base: callee, args });
                 }
             } else if Some(part) == field(node, "type") {
-                callee = self.node(part);
+                callee = match of {
+                    Some(owner) if is_name(part) => self.b.name_term(part, Place::Member(owner), Usage::Type),
+                    _ => self.node(part),
+                };
             } else if part.kind() == "class_body" {
-                let class = self.anonymous(part, callee);
-                return self.b.term(Term::This { class, instance: true });
+                body = Some(part);
             } else if part.kind() == "type_arguments" {
                 let args: Vec<_> = parts(part).map(|arg| self.node(arg)).collect();
                 types = Some(self.b.list(&args));
             } else if is_annotation(part) {
                 self.node(part);
             } else if part.kind() != "super" || of.is_none() {
-                of = Some(self.receiver(part));
+                of = Some(self.object(node, part));
             }
         }
         let n = count(args.len as usize);
         if let Some(name) = name_in(&self.b.facts, callee) {
             self.b.facts.uses[name].usage = if construct { Usage::Construct(n) } else { Usage::Call(n) };
+        }
+        if let Some(body) = body {
+            let class = self.anonymous(body, callee, None);
+            return self.b.term(Term::This { class, instance: true });
         }
         if construct {
             return self.b.term(Term::Construct(callee, args));

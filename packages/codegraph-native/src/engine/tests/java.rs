@@ -519,10 +519,10 @@ fn rename_respects_string_lookups_and_generated_accessors() {
     for text in [
         "@Entity class Use { int size; }",
         "@Data class Use { int size; }",
-        "class Use { @Column(name=\"size\") int size; }",
+
         "class Use { int size; void run(){mapper.read(\"size\");} }",
         "class Use { int size; void run(){mapper.write(this);} }",
-        "class Use { int size; } interface UseRepository { Use findBySize(int s); }",
+        "import org.springframework.data.jpa.repository.JpaRepository; class Use { int size; } interface UseRepository extends JpaRepository<Use,Integer> { Use findBySize(int s); }",
     ] {
         renamed(text, "int |size", "length", 0);
     }
@@ -536,7 +536,7 @@ fn rename_respects_string_lookups_and_generated_accessors() {
         "getLength",
         0,
     );
-    renamed("interface PetRepository { int findByLastName(String s); }", "int |findByLastName", "read", 0);
+    renamed("import org.springframework.data.repository.Repository; interface PetRepository extends Repository<Pet,Integer> { int findByLastName(String s); }", "int |findByLastName", "read", 0);
     renamed("class Use { private int size; int getSize(){return size;} }", "int |size", "length", 2);
 }
 
@@ -622,5 +622,197 @@ fn inaccessible_imports_and_calls_do_not_prove_a_rename() {
     for quote in ["int |secret", "class |Hidden", "int |read"] {
         let list = rename_references(&g, declared_in(&g, "Api.java", api, quote), "updated", 1);
         assert!(!list.is_complete() || !list.obstacles.is_empty(), "{quote}");
+    }
+}
+
+#[test]
+fn class_literals_are_not_instances() {
+    let code = "class Row { String getName(){return null;} void put(Row n){} void put(Class<?> c){} void f(){put(this); put(Row.class); Row.class.getName(); this.getName();} }";
+    check(
+        &[],
+        code,
+        &[("|put(this)", "|put(Row n)"), ("|put(Row.class)", "|put(Class"), ("this.|getName", "String |getName")],
+    );
+    let g = Fixture::new(&[("Use.java", code)]).now();
+    let get = declared_in(&g, "Use.java", code, "String |getName");
+    assert_eq!(references(&g, get, Purpose::Read, 1).sites.len(), 1);
+    renamed(code, "String |getName", "label", 2);
+}
+#[test]
+fn qualified_super_uses_the_enclosing_superclass_or_the_named_interface() {
+    let parent = "class Base { int n; int run(){return n;} } interface Task { default int run(){return 0;} }";
+    let code = "class Child extends Base implements Task { int n; public int run(){return Task.super.run();} class Inner { int f(){return Child.super.n + Child.this.n + Child.super.run();} } }";
+    check(
+        &[("Base.java", parent)],
+        code,
+        &[
+            ("Child.super.|run", "Base.java:int |run"),
+            ("Child.super.|n", "Base.java:int |n"),
+            ("Child.this.|n", "Task { int |n"),
+            ("Task.super.|run", "Base.java:default int |run"),
+        ],
+    );
+}
+#[test]
+fn delegating_parameter_is_not_a_record_component_even_at_equal_arity() {
+    let code="record Row(int n, int m) { Row(int n){this(n,0);} Row(String n, int m){this(n.length(),m);} Row(int n, int m){this.n=n;this.m=m;} } class Use { int read(Row r){return r.n();} }";
+    renamed(code, "Row(int |n)", "count", 2);
+    renamed(code, "String |n", "count", 2);
+    renamed(code, "record Row(int |n", "count", 5);
+}
+#[test]
+fn package_access_ends_at_the_package_boundary() {
+    let base = "package p; public class Base { int run(){return 1;} int call(){return run();} }";
+    let child =
+        "package q; public class Child extends p.Base { public int run(){return 2;} int call(){return run();} }";
+    let peer = "package p; class Peer extends Base { public int run(){return 3;} }";
+    let g = Fixture::new(&[("Base.java", base), ("Child.java", child), ("Peer.java", peer)]).now();
+    let target = declared_in(&g, "Base.java", base, "int |run");
+    let uses = references(&g, target, Purpose::Read, 1);
+    assert_eq!(listed_as(&g, &uses), ["Base.java:1:71 run"]);
+    let answer = rename_references(&g, target, "step", 1);
+    assert!(answer.is_complete() && answer.obstacles.is_empty());
+    assert_eq!(answer.twins, vec![declared_in(&g, "Peer.java", peer, "int |run")]);
+}
+
+#[test]
+fn named_annotation_elements_belong_only_to_the_annotation() {
+    let code = r#"@interface Audit { String label(); } @Audit(label="x") @Other(label="z") class Use { int label; }"#;
+    check(&[], code, &[("Audit(|label", "String |label")]);
+    renamed(code, "int |label", "caption", 1);
+    renamed(code, "String |label", "caption", 2);
+}
+#[test]
+fn a_project_method_of_an_external_subtype_and_a_generic_contract() {
+    let code="interface Repo extends External<Item> { Item byName(Integer n); } class Item { int key; int read(Repo r){return r.byName(7).key;} }";
+    check(&[], code, &[("(7).|key", "int |key")]);
+    let g = Fixture::new(&[("Use.java", code)]).now();
+    let site = ask(&g, "Use.java", code, "r.|byName");
+    let target = ask(&g, "Use.java", code, "Item |byName");
+    assert_eq!(site[0], format!("{} + Ambiguous(MayBeHidden)", target[0]));
+    let list = references(&g, declared_in(&g, "Use.java", code, "Item |byName"), Purpose::Read, 1);
+    assert_eq!(list.sites.len(), 1);
+    assert!(!list.is_complete());
+    renamed(code, "Item |byName", "lookup", 0);
+    let code="abstract class Base<T> { abstract T read(int i); } class Item extends Base<Item> { Item read(int i){return this;} Item get(Base<Item> b){return b.read(0);} }";
+    renamed(code, "T |read", "lookup", 3);
+}
+#[test]
+fn graph_includes_anonymous_construction_enum_owners_and_foreign_fields() {
+    use crate::engine::answers::{graph, Declared, Extent};
+    let code="interface Task { void run(); } class Job { Task make(){return new Task(){ public void run(){int k=Else.KEY;} };} } enum State { OPEN { int step(){return 1;} }; abstract int step(); }";
+    let g = Fixture::new(&[("Use.java", code), ("Else.java", "class Else {static int KEY;}")]).now();
+    let name = |at: Declared| {
+        let facts = g.facts(at.file).unwrap();
+        facts.text(facts.decls[at.decl].name)
+    };
+    let graph = graph(&g, g.listed(), Extent::All, 1);
+    let edges: Vec<_> = graph.edges.iter().map(|e| format!("{} {:?} {}", name(e.from), e.label, name(e.to))).collect();
+    for (expected, n) in
+        [("make Instantiates Task", 1), ("step MemberOf State", 2), ("run Uses KEY", 1), ("run MemberOf Job", 0)]
+    {
+        assert_eq!(edges.iter().filter(|e| e.as_str() == expected).count(), n, "{expected}: {edges:?}");
+    }
+}
+
+#[test]
+fn a_framework_must_use_the_name_to_keep_it() {
+    renamed("class Use { @Column(name=\"size\") int size; }", "int |size", "length", 1);
+    for annotation in ["@Test", "@BeforeEach", "@GetMapping", "@Bean(\"item\")"] {
+        let text = format!("class Use {{ int cost; {annotation} void testConnection() {{}} }}");
+        renamed(&text, "void |testConnection", "verify", 1);
+        renamed(&text, "int |cost", "price", 1);
+    }
+    for annotation in ["RequestParam", "PathVariable", "Param"] {
+        for (argument, n) in
+            [("", 0), ("(\"id\")", 2), ("(value=\"id\")", 2), ("(name=\"id\")", 2), ("(required=false)", 0)]
+        {
+            let text = format!("class Use {{ int read(@{annotation}{argument} int id) {{return id;}} }}");
+            renamed(&text, "int |id", "key", n);
+        }
+    }
+    renamed("class Use { @Bean Object reader(){return null;} }", "Object |reader", "source", 0);
+    renamed("class Use { @Value int key; @JsonIgnore int test; }", "int |key", "other", 1);
+    renamed("import lombok.Value; @Value class Use { int key; }", "int |key", "other", 0);
+    renamed("class Use { @JsonProperty(\"key\") int key; }", "int |key", "other", 1);
+    renamed("class Use { @JsonProperty int key; }", "int |key", "other", 0);
+    renamed(
+        "import junit.framework.TestCase; class Use extends TestCase { public void testRead(){} }",
+        "void |testRead",
+        "other",
+        0,
+    );
+}
+#[test]
+fn only_a_name_lookup_or_a_package_exposes_a_bean() {
+    let text = r#"import java.util.*; class Item { int size; String label="size"; static void add(List<Item> items, Item it){Objects.requireNonNull(it);items.add(it);items.stream().forEach(i->{});} }"#;
+    renamed(text, "int |size", "count", 1);
+    renamed(r#"class Item { int size; void f(){Item.class.getDeclaredField("size");} }"#, "int |size", "count", 0);
+    renamed("@Entity class Item { static int size; int getCost(int by){ return by; } }", "int |size", "count", 1);
+    renamed("@Entity class Item { int getCost(int by){ return by; } }", "int |getCost", "read", 1);
+    renamed("interface Cache { int getByKey(String key); } class Entry { int key; }", "int |getByKey", "load", 1);
+    renamed("interface Cache { int getByKey(String key); } class Entry { int key; }", "int |key;", "id", 1);
+}
+
+#[test]
+fn override_rename_work_tracks_the_number_of_classes() {
+    use crate::engine::work::counted;
+    let cost = |n: usize| {
+        let mut files = vec![("D0.java".to_owned(), "class D0 { public int step() {return 1;} }".to_owned())];
+        for i in 1..n {
+            let text = format!("class D{i} extends D{} {{ public int step() {{return super.step()+1;}} }}", i - 1);
+            files.push((format!("D{i}.java"), text));
+        }
+        let refs = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect::<Vec<_>>();
+        let g = Fixture::new(&refs).now();
+        let target = declared_in(&g, refs[0].0, refs[0].1, "int |step");
+        let (answer, work) = counted(|| rename_references(&g, target, "advance", 1));
+        assert_eq!(answer.twins.len(), n - 1);
+        assert_eq!(answer.sites.len(), n - 1);
+        assert!(answer.is_complete() && answer.obstacles.is_empty());
+        work.values().sum::<usize>()
+    };
+    let (small, big) = (cost(12), cost(24));
+    assert!(big * 10 <= small * 23, "{small} -> {big}");
+}
+
+#[test]
+fn resources_and_qualified_constructions_have_the_type_of_the_expression() {
+    let code="class Outer { class Inner { int fee; } } class Inner { int fee; } class Use { Outer.Inner open(){return null;} int read(Outer o){ try(var item=open()){return item.fee+o.new Inner().fee;} } }";
+    check(
+        &[],
+        code,
+        &[("item.|fee", "Inner { int |fee"), ("new |Inner", "Outer { class |Inner"), ("().|fee", "Inner { int |fee")],
+    );
+}
+#[test]
+fn a_static_or_private_method_cannot_hide_an_inherited_name() {
+    for keyword in ["private", "static"] {
+        let code =
+            format!("class Base {{ public void run(){{}} }} class Sub extends Base {{ {keyword} void go(){{}} }}");
+        renamed(&code, "void |go", "run", 0);
+        renamed(&code, "void |go", "walk", 1);
+    }
+    let code = "class Base { public static int go(){return 1;} } class Sub extends Base { int run(){return 2;} }";
+    renamed(code, "int |go", "run", 0);
+    renamed(code, "int |go", "step", 1);
+}
+#[test]
+fn immediate_platform_factories_and_stream_operations_preserve_written_element_types() {
+    let code = r#"import java.util.*; import java.util.stream.*;
+class Item { int fee; } class Other { int fee; }
+class Use { void read(Item value, List<Item> list, Map<String, Item> map) {
+    list.stream().takeWhile(a -> a.fee>0).sorted((b,c)->b.fee-c.fee).mapToInt(d->d.fee).sum();
+    Optional.ofNullable(value).ifPresentOrElse(e->log(e.fee), ()->{});
+    List.of(value).stream().map(f->f.fee).count();
+    Stream.of(value).collect(Collectors.toList()).get(0).fee++;
+    list.stream().collect(Collectors.toMap(g->g.fee,h->h));
+    map.computeIfPresent("k",(key,i)->{i.fee++;return i;});
+    list.stream().reduce((j,k)->j.fee>k.fee?j:k);
+    list.stream().collect(Collectors.groupingBy(l->l.fee));
+    list.stream().collect(Collectors.toCollection(ArrayList::new)).forEach(m->log(m.fee));
+} }"#;
+    for s in ["a.", "b.", "c.", "d.", "e.", "f.", "get(0).", "g.", "i.", "j.", "k.", "l.", "m."] {
+        check(&[], code, &[(&format!("{s}|fee"), "Item { int |fee")]);
     }
 }

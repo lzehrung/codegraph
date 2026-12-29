@@ -19,6 +19,7 @@ import {
   goToDefinition,
   getUnresolvedImports,
   resolveExport,
+  resolveSymbolTarget,
   symbolId,
   type BuildOptions,
   type BuildReport,
@@ -109,10 +110,32 @@ describe("the files of the Rust engine", () => {
     expect(count.safe).toBe(true);
     const ctor = await preview("Box.java", java.indexOf("Box(") + 1);
     expect(ctor.target.localName).toBe("Box");
+    expect(resolveSymbolTarget(snapshot.index, "Box.java::Box")).toMatchObject({
+      status: "exact",
+      target: { definition: { range: { start: { column: java.indexOf("Box") + 1 } } } },
+    });
     const request = { root, handle: amount.target.handle, newName: "fresh" };
     expect((await previewRenameInSnapshot(snapshot, request)).edits).toEqual(amount.edits);
     await fsp.writeFile(at(root, "Box.java"), "class Box { Box() {} }");
     await expect(previewRenameInSnapshot(await load(), request)).rejects.toThrow(/stale or missing/);
+  });
+
+  it("renames one Java overload without taking a different signature along", async () => {
+    const root = await project({
+      "Use.java":
+        'class Use { int read(int n){return n;} int read(String s){return 0;} int go(){return read(1)+read("x");} }',
+    });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
+    const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
+    const snapshot = await session.loadProject();
+    const result = await previewRenameInSnapshot(snapshot, {
+      root,
+      handle: symbolId(declared(snapshot.index, "read")),
+      newName: "load",
+    });
+    expect(result.safe).toBe(true);
+    expect(result.edits.map((e) => e.range.start.column).sort((a, b) => a - b)).toEqual([17, 86]);
   });
 
   it("previews Java overrides together and explains runtime and source-file names", async () => {
@@ -162,9 +185,9 @@ describe("the files of the Rust engine", () => {
   it("keeps named and wildcard Java dependencies and the members of imported files", async () => {
     const root = await project({
       "Factory.java":
-        "package clinic; public class Factory { public static int make() { return next(); } private static int next() { return 1; } }",
+        "package clinic; public class Factory { public static int make() { return next(); } static int count; private static int next() { return 1; } }",
       "Use.java": "package app; import static clinic.Factory.make; class Use { int run() { return make(); } }",
-      "Peer.java": "package clinic; public class Peer {}",
+      "Peer.java": "package clinic; import static clinic.Factory.count; public class Peer { int value = count; }",
       "One.java": "package app; import clinic.Peer; class One { Peer peer() { return new Peer(); } }",
       "All.java": "package app; import clinic.*; class All { Peer peer; }",
       "Static.java": "package app; import static clinic.Factory.*; class Static { int get() { return make(); } }",
@@ -186,6 +209,16 @@ describe("the files of the Rust engine", () => {
         "peer member_of One",
       ]),
     );
+    const basic = await buildSymbolGraph(index);
+    const imported = basic.edges.filter(({ from }) => basic.nodes.get(from)?.file === at(root, "Static.java"));
+    expect(imported.map(({ to }) => basic.nodes.get(to)?.name)).toEqual(["make"]);
+    const targets = (file: string) =>
+      basic.edges
+        .filter(({ from }) => basic.nodes.get(from)?.file === at(root, file))
+        .map(({ to }) => basic.nodes.get(to)?.name)
+        .sort();
+    expect(targets("All.java")).toEqual(["Factory", "Peer"]);
+    expect(targets("Peer.java")).toEqual(["count"]);
     const dependencies = (file: string) =>
       index.graph.edges
         .filter(({ from }) => from === at(root, file))

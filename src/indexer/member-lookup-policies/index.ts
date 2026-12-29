@@ -221,7 +221,11 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
       qualified: jvmQualifiedOwner("java"),
       nonInheritedStaticOwners: { nodeTypes: { interface_declaration: true }, graphKinds: { interface: true } },
     },
-    renameCompanions: externalSupertypeRenames.java,
+    renameCompanions(args) {
+      if (engineFileOf(args.index, args.target.file)) return Promise.resolve(undefined);
+      return externalSupertypeRenames.java(args);
+    },
+    engineFindsRelatives: true,
     graph: graphRulesFor("java"),
     receiverDeclaredTypeSurvivesAssignment: true,
     membersBeforeFileExports: true,

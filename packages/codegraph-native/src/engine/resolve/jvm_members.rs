@@ -15,8 +15,10 @@ pub(crate) struct Memory {
     calls: OnceCell<HashedMap<UseId, TermId>>,
     pub(super) stars: OnceCell<Vec<TypePath>>,
     pub(super) incomplete: OnceCell<HashSet<TypePath>>,
-    pub(super) singles: OnceCell<HashedMap<Name,Vec<(TypePath,Name)>>>,
-    pub(super) locals: OnceCell<HashedMap<(ScopeId,Name),Vec<DeclId>>>,
+    pub(super) singles: OnceCell<HashedMap<Name, Vec<(TypePath, Name)>>>,
+    pub(super) locals: OnceCell<HashedMap<(ScopeId, Name), Vec<DeclId>>>,
+    pub(super) parents: OnceCell<HashedMap<UseId, TermId>>,
+    pub(super) assigned: OnceCell<HashSet<UseId>>,
 }
 
 pub(super) struct Java<'a, 'g>(pub &'a Resolver<'g>, pub Usage);
@@ -74,6 +76,18 @@ impl<'g> Inheritance<'g> for Java<'_, 'g> {
     fn takes(&self, value: &Ty<'g>, wanted: &Ty<'g>, _: bool) -> Fit {
         if value.is_same(wanted) {
             return Fit::Same;
+        }
+        let class = |ty: &Ty| matches!(ty.clone().unapplied(),Ty::Outside(Origin::Named(n)) if n==Name::new("Class"));
+        if class(value) {
+            if class(wanted) {
+                return Fit::Yes;
+            }
+            if wanted.thing().is_some() {
+                return Fit::No;
+            }
+        }
+        if class(wanted) && value.thing().is_some() {
+            return Fit::No;
         }
         if let Some(((key, _), (other, _))) = value.thing().zip(wanted.thing()) {
             let above = self.above(value);
@@ -191,6 +205,18 @@ impl<'g> Overloads<'g> for Java<'_, 'g> {
 impl<'g> Java<'_, 'g> {
     fn members(&self, key: ThingKey, name: Name) -> Hits {
         let meaning = if self.1 == Usage::Type { Meaning::TYPE } else { Meaning::VALUE };
+        // A fixed method with no parameters beats every inherited varargs method.
+        // A superclass cannot add a second, different zero-parameter signature.
+        if self.1 == Usage::Call(Some(0)) {
+            let here = self.declared(key, name, meaning);
+            let exact = |item: &Found| {
+                self.item_of(item.symbol)
+                    .is_some_and(|m| m.signature.is_some_and(|sig| m.place.signature(sig).max_args == Some(0)))
+            };
+            if !here.is_open && here.found.iter().any(exact) {
+                return Hits { each: here.found.into_iter().map(|f| (0, f)).collect(), ..Hits::default() };
+            }
+        }
         let mut hits = self.hits(key, name, meaning);
         if !matches!(self.1, Usage::Type | Usage::Call(_)) && hits.each.len() > 1 {
             let has_field = hits.each.iter().any(|(_, f)| !is_function(f));
@@ -318,6 +344,12 @@ impl<'g> Resolver<'g> {
         if !matches!(each.usage, Usage::Call(_)) {
             return found;
         }
+        if let Place::Member(of) = each.place {
+            if matches!(self.eval_value(self.own(of)).unapplied(), Ty::Outside(Origin::Named(n)) if n==Name::new("Class"))
+            {
+                return Resolution::External;
+            }
+        }
         let java = Java(self, each.usage);
         let mut hits = java.for_call(id, self.name_of(id));
         if hits.is_empty() || hits.is_unclear {
@@ -332,6 +364,18 @@ impl<'g> Resolver<'g> {
         let choices = hits.each.iter().filter_map(|(_, found)| java.choice(&call, 0, *found, false)).collect();
         let given = |item: &Item<'g>| java.given(id, item, &call, &[], false);
         match java.choose(choices, &call, given, &hits, true) {
+            // A package can supply an overload. Open the unique applicable project
+            // declaration, but retain the open alternative for reference and rename.
+            Some(Resolution::OneOf(set)) if hits.is_open => {
+                let target = match *self.sets.borrow()[set as usize].targets {
+                    [Target::Declaration(symbol)] => symbol,
+                    _ => return MANY,
+                };
+                match self.jvm_accessible(Resolution::Target(target)) {
+                    Resolution::Target(_) => Resolution::Several(set),
+                    other => other,
+                }
+            }
             Some(Resolution::OneOf(_)) => MANY,
             Some(found) => found,
             None => OPEN,

@@ -81,7 +81,16 @@ export function resolveSymbolTarget(index: ProjectIndex, input: string): SymbolT
   const qualified = parseQualifiedSymbolPath(input);
   if (qualified) {
     const file = resolveIndexedFile(index, qualified.file);
-    const definitions = file ? findLocalSymbolDefinitions(index, file, qualified.name) : [];
+    if (!file) return resolutionForDefinitions(input, []);
+    const definitions = findLocalSymbolDefinitions(index, file, qualified.name);
+    // A constructor has an exact position, but is not a second meaning of the type's path.
+    if (definitions.length > 1) {
+      const engine = engineFileOf(index, file);
+      if (engine) {
+        const visible = engine.module.locals.filter((def) => def.localName === qualified.name && isDeclaredSymbol(def));
+        if (visible.length) return resolutionForDefinitions(input, visible);
+      }
+    }
     return resolutionForDefinitions(input, definitions);
   }
 

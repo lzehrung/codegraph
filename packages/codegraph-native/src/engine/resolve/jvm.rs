@@ -21,6 +21,12 @@ impl<'g> Resolver<'g> {
         if item.flags.has(Flags::PRIVATE) && !item.flags.has(Flags::CALLABLE) {
             return OPEN;
         }
+        if item.flags.has(Flags::INTERNAL)
+            && item.kind == DeclKind::Function
+            && self.reader.package_of(symbol.file) != self.reader.package_of(self.file)
+        {
+            return OPEN;
+        }
         if item.flags.has(Flags::INTERNAL) && !item.flags.has(Flags::MEMBER) {
             let package = self.facts.package.map_or(ROOT_PATH, |id| package_path(self.facts.text(id)));
             if item.container != package {
@@ -150,6 +156,13 @@ impl<'g> Resolver<'g> {
         let each = &self.facts.uses[id];
         if let Term::WithTarget { value, target } = self.facts.terms[of] {
             return Java(self, Usage::Call(None)).reference(value, target, name);
+        }
+        // A key belongs to its annotation, never to another type with a field of that name.
+        if each.usage == Usage::Read && each.place == Place::Key(of) {
+            let ty = self.eval_value(self.own(of));
+            return ty
+                .thing()
+                .map_or(Resolution::External, |(key, _)| Java(self, Usage::Call(Some(0))).named(key, name));
         }
         // A link starting with '#' names a member of the documented type, even before its body.
         if each.usage == Usage::Either && matches!(self.facts.terms[of], Term::Unknown) {

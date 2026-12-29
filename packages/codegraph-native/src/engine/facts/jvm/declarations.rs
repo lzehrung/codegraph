@@ -2,7 +2,9 @@
 use super::*;
 
 fn flags(node: Node, b: &Builder) -> Flags {
-    let mut flags = Flags::INTERNAL;
+    let implicit = node.parent().is_some_and(|p| matches!(p.kind(), "interface_body" | "annotation_type_body"))
+        || node.kind() == "enum_constant";
+    let mut flags = if implicit { Flags::default() } else { Flags::INTERNAL };
     if node.kind() == "constant_declaration" {
         flags |= Flags::STATIC;
     }
@@ -12,27 +14,35 @@ fn flags(node: Node, b: &Builder) -> Flags {
         }
         for annotation in parts(modifiers).filter(|a| is_annotation(*a)) {
             let Some(name) = field(annotation, "name") else { continue };
-            match b.text(field(name, "name").unwrap_or(name)) {
-                "Data" | "Getter" | "Setter" | "Builder" | "Value" | "With" | "SuperBuilder" | "Accessors" => {
+            let key = b.text(field(name, "name").unwrap_or(name));
+            let named = || {
+                field(annotation, "arguments").is_some_and(|args| {
+                    parts(args).any(|arg| {
+                        let value = if arg.kind() == "element_value_pair" {
+                            if !field(arg, "key").is_some_and(|k| matches!(b.text(k), "name" | "value")) {
+                                return false;
+                            }
+                            field(arg, "value")
+                        } else {
+                            Some(arg)
+                        };
+                        value.is_some_and(|v| v.kind() == "string_literal" && b.text(v).len() > 2)
+                    })
+                })
+            };
+            let lombok = || {
+                b.text(name) == "lombok.Value"
+                    || b.facts.imports.iter().any(|(_, i)| matches!(i.from.as_ref(), "lombok.Value" | "lombok"))
+            };
+            match key {
+                "Data" | "Getter" | "Setter" | "Builder" | "With" | "SuperBuilder" | "Accessors" => {
                     flags |= Flags::GENERATED
                 }
-                "Entity"
-                | "Table"
-                | "ConfigurationProperties"
-                | "Embeddable"
-                | "MappedSuperclass"
-                | "Document"
-                | "Serializable"
-                | "XmlRootElement"
-                | "Column"
-                | "Id"
-                | "Bean"
-                | "Test"
-                | "ParameterizedTest"
-                | "TestFactory"
-                | "RequestParam"
-                | "PathVariable" => flags |= Flags::MAPPED,
-                key if key.starts_with("Json") || key.ends_with("Mapping") => flags |= Flags::MAPPED,
+                "Value" if lombok() && node.kind() == "class_declaration" => flags |= Flags::GENERATED,
+                name if "Entity Table ConfigurationProperties Embeddable MappedSuperclass Document Serializable XmlRootElement Id JsonTypeInfo JsonRootName JsonAutoDetect".split_ascii_whitespace().any(|marker|marker==name)=>flags|=Flags::MAPPED,
+                "Column" | "JsonProperty" | "Bean" | "Param" | "RequestParam" | "PathVariable" if !named() => {
+                    flags |= Flags::MAPPED
+                }
                 _ => {}
             }
         }
@@ -46,7 +56,7 @@ fn flags(node: Node, b: &Builder) -> Flags {
             flags |= Flags::OVERRIDABLE;
         }
         if has(modifiers, "static") {
-            flags |= Flags::STATIC;
+            flags |= Flags::STATIC | Flags::EXPORTED;
         }
     }
     flags
@@ -147,10 +157,10 @@ impl Java<'_, '_> {
             self.b.facts.decls[decl].signature = Some(signature);
         }
     }
-    pub(super) fn anonymous(&mut self, body: Node, base: TermId) -> TypePath {
+    pub(super) fn anonymous(&mut self, body: Node, base: TermId, owner: Option<DeclId>) -> TypePath {
         let path = self.b.unnamed_path();
         self.b.base(path, BaseKind::Extends, base, None);
-        self.open_type(body, path, None);
+        self.open_type(body, path, owner);
         self.node(body);
         self.b.leave_container();
         self.b.leave();
@@ -159,14 +169,15 @@ impl Java<'_, '_> {
     pub(super) fn constant(&mut self, node: Node) {
         self.documented(node, self.b.scope());
         self.modifiers(node);
-        if let Some(id) = self.member(node, DeclKind::Variable, Flags::STATIC) {
+        if let Some(id) = self.member(node, DeclKind::Variable, Flags::STATIC | Flags::EXPORTED) {
             let ty = self.b.term(Term::This { class: self.b.container(), instance: true });
             self.b.facts.decls[id].typing = Typing::Written(ty);
         }
         self.field(node, "arguments");
         if let Some(body) = field(node, "body") {
             let base = self.b.term(Term::This { class: self.b.container(), instance: false });
-            self.anonymous(body, base);
+            let owner = self.b.facts.scopes[self.b.scope()].decl;
+            self.anonymous(body, base, owner);
         }
     }
     fn type_parameters(&mut self, node: Node) {
@@ -202,7 +213,7 @@ impl Java<'_, '_> {
                 let id = if local {
                     self.local(name, Flags::default(), ty)
                 } else {
-                    self.b.declare(name, DeclKind::Variable, flags(node, self.b) | Flags::MEMBER)
+                    self.b.declare(name, DeclKind::Variable, flags(node, self.b) | Flags::MEMBER | Flags::EXPORTED)
                 };
                 let ty = self.array(ty, dims);
                 let value = field(part, "value").map(|v| self.supplied(v, ty));
@@ -314,6 +325,17 @@ impl Java<'_, '_> {
                 }
             }
         }
+        // JLS 8.10.4: every noncanonical record constructor must delegate with this(...).
+        // A constructor that initializes all components itself must repeat all their types and names.
+        if node.kind() == "constructor_declaration"
+            && !self.components.is_empty()
+            && params.len() == self.components.len()
+            && field(node, "body").is_some_and(|body| child(body, "explicit_constructor_invocation").is_none())
+        {
+            for (_, tag) in &mut params {
+                tag.marks = tag.marks | Marks::REPEATS;
+            }
+        }
         let results = self.b.list(result.as_slice());
         let params = self.b.tagged(&params);
         let min_args = count(params.len as usize - usize::from(many)).unwrap_or(u16::MAX);
@@ -344,16 +366,6 @@ impl Java<'_, '_> {
             && field(node, "name").is_some_and(|part| self.b.text(part) == "value")
         {
             own |= Flags::MAPPED;
-        }
-        if let Some(name) = field(node, "name").filter(|_| {
-            self.b.facts.scopes[parent].decl.is_some_and(|d| self.b.facts.decls[d].kind == DeclKind::Interface)
-        }) {
-            if let Some(property) = property(self.b.text(name), QUERIES) {
-                own |= Flags::MAPPED;
-                let key = self.b.name(&property);
-                let span = self.b.span(name);
-                self.b.facts.quotes.push((key, span));
-            }
         }
         let decl = field(node, "name").map(|name| {
             let known = if own.has(Flags::UNLISTED) {
