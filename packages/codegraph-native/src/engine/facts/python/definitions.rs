@@ -268,7 +268,7 @@ impl<'s> Python<'_, 's> {
         class: Option<(TypePath, bool)>,
     ) -> (TermId, Tag) {
         let container = self.b.container();
-        let decl = self.b.declare_in(name, DeclKind::Variable, Flags::PARAMETER, scope, container);
+        let decl = self.b.declare_in(name, DeclKind::Variable, Flags::PARAMETER | Flags::UNLISTED, scope, container);
         let spot = (scope, self.name_at(name));
         self.variables.insert(spot, decl);
         let ty = node.child_by_field_name("type").map(|ty| self.annotation(ty));

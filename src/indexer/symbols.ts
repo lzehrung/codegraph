@@ -17,6 +17,7 @@ import { isDeclaredSymbol } from "./declarations.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
 import { isGraphOnlyLanguage } from "../document-links/language-ids.js";
 import { compareStrings } from "../util/strings.js";
+import { engineFileOf } from "../engine/view.js";
 
 export function symbolId(def: SymbolDef): SymbolHandle {
   const index = def?.range?.start?.index ?? 0;
@@ -89,6 +90,14 @@ export function resolveSymbolTarget(index: ProjectIndex, input: string): SymbolT
       if (location.column !== undefined && definition.range.start.column !== location.column) return false;
       return true;
     });
+    if (!definitions.length && location.line !== undefined && location.column !== undefined) {
+      const owned = engineFileOf(index, file);
+      const answer = owned?.view.generation.definition(owned.number, location.line, location.column);
+      const def = answer?.declares ? owned?.view.declarationsOf(owned.number).at(answer.declares - 1) : undefined;
+      if (def?.range.start.line === location.line && def.range.start.column === location.column) {
+        return resolutionForDefinitions(input, [def]);
+      }
+    }
     return resolutionForDefinitions(input, definitions);
   }
 
@@ -116,11 +125,20 @@ function resolveExactSymbolHandle(index: ProjectIndex, input: string): ResolvedS
   if (!file) return null;
   const name = parts[1] ?? "";
   const startIndex = Number(parts[2]);
-  const definition = index.byFile
-    .get(fileIdentityKey(file))
-    ?.locals.find((candidate) => candidate.localName === name && (candidate.range.start.index ?? 0) === startIndex);
+  const definition = exactLocal(index, file, name, startIndex);
   if (!definition) return null;
   return { handle: symbolId(definition), definition };
+}
+
+function exactLocal(index: ProjectIndex, file: string, name: string, start: number): SymbolDef | undefined {
+  const owned = engineFileOf(index, file);
+  const declarations = owned?.view.declarationsOf(owned.number);
+  const number = declarations?.numberOf(name, start);
+  return number === undefined
+    ? index.byFile
+        .get(fileIdentityKey(file))
+        ?.locals.find((def) => def.localName === name && (def.range.start.index ?? 0) === start)
+    : declarations?.at(number);
 }
 
 function resolutionForDefinitions(input: string, definitions: readonly SymbolDef[]): SymbolTargetResolution {
@@ -153,7 +171,7 @@ export function defFromSymbolId(index: ProjectIndex, id: SymbolHandle): SymbolDe
   const startIndex = Number(startStr);
   const mod = index.byFile.get(fileIdentityKey(file));
   if (!mod) return null;
-  const exact = mod.locals.find((def) => def.localName === localName && (def.range?.start?.index ?? 0) === startIndex);
+  const exact = exactLocal(index, file, localName, startIndex);
   if (exact) return exact;
   const byName = mod.locals.find((def) => def.localName === localName);
   return byName ?? null;

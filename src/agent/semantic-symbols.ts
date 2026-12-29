@@ -24,7 +24,9 @@ export function resolveSemanticSymbol(snapshot: AgentProjectSnapshot, handle: st
     if (def.range.start.line !== parsed.line || def.range.start.column !== parsed.column) continue;
     return { id, def };
   }
-  return null;
+  const target = resolveSymbolTarget(snapshot.index, `${file}:${parsed.line}:${parsed.column}`);
+  if (target.status !== "exact" || target.target.definition.localName !== parsed.name) return null;
+  return { id: target.target.handle, def: target.target.definition };
 }
 
 function looksLikeLegacyDefNodeId(input: string): boolean {
