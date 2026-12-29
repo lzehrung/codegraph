@@ -54,7 +54,11 @@ const available = new Map(projects(pinned, only).map((project) => [project.id, p
 const selected = manifest.sets.filter(({ id }) => available.has(id));
 if (!selected.length || selected.length !== available.size)
   throw new Error("The manifest does not cover the selected JVM projects.");
+const checkout = path.dirname(path.resolve(dist));
+const engineRevision = git(checkout, "rev-parse", "HEAD");
 const engine = await openEngine(dist);
+if (git(checkout, "rev-parse", "HEAD") !== engineRevision)
+  throw new Error("The engine checkout moved during verification.");
 const reports = [];
 const pending = [];
 const started = performance.now();
@@ -139,7 +143,7 @@ for (const { set, data, deferred, finish, requests, results } of pending) {
 }
 writeReport(output, {
   version: FORMAT_VERSION,
-  engine: git(path.dirname(path.resolve(dist)), "rev-parse", "HEAD"),
+  engine: engineRevision,
   reports,
 });
 console.log(`${reports.length} projects scored in ${((performance.now() - started) / 1000).toFixed(1)} s`);

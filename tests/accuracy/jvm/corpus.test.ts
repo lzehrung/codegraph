@@ -102,4 +102,15 @@ describe("independent JVM source answers", () => {
     expect(uses.get(positionKey(ctor))).toEqual([construction]);
     expect(lookup(at(client, "Service service", "Service"))?.targets).toEqual([type]);
   });
+
+  it("binds a bodyless enum constant without picking the same name in a sibling enum", () => {
+    const { at, lookup, uses } = fixture("sample-java");
+    const declarations = "pkg/ScopedEnums.java";
+    const primary = at(declarations, "PrimaryMode {\n    Ready", "Ready");
+    const secondary = at(declarations, "SecondaryMode {\n    Ready", "Ready");
+    const read = at("EnumMemberAccess.java", "ScopedEnums.SecondaryMode.Ready", "Ready");
+    expect(lookup(read)?.targets).toEqual([secondary]);
+    expect(uses.get(positionKey(secondary))).toEqual([read]);
+    expect(uses.get(positionKey(primary))).toBeUndefined();
+  });
 });

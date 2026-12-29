@@ -2,7 +2,7 @@
   "version": 1,
   "jdk": 21,
   "kotlin": "2.5.0",
-  "judgeSha256": "7923fcdaf999de2f6cdd94ba3bb80417095fa9ee4acefa123d28a81d3b07accb",
+  "judgeSha256": "110f42052bb2ef87bad52af209734640a5eb39af7720f9a91bb4da5a93843e22",
   "sets": [
     {
       "id": "applications",
@@ -26,10 +26,10 @@
       "url": "https://github.com/apache/commons-csv.git",
       "license": "Apache-2.0",
       "inputSha256": "e006dd1b5ab66147fa9f25a80ad989ee3d4455413a046ff6a52f64bd383843a9",
-      "answerSha256": "71c1b6ba3a5e234f2c70eca04c8693db871d90f3fee3a607cdba1d3e7fece258",
+      "answerSha256": "8ffc519f95de871f2c7e9b063334df2df860a9650ad92853b42b19f66d9eb252",
       "files": 13,
       "bytes": 306487,
-      "identifiers": 7396,
+      "identifiers": 7409,
       "unknown": {
         "java": 171,
         "kotlin": 0
@@ -5504,10 +5504,10 @@
       "group": "small",
       "commit": "3ed71eb72ea2c39ad6f8aff85376f712483cabba",
       "inputSha256": "b2fb2824e94c8ef9a448800edd3ae9bd113075503ad0ae441c74a858821a064f",
-      "answerSha256": "8e6b29c9833497fa2f39db4caa663538395143e9c01021a819db6f0edb4368a9",
+      "answerSha256": "6eec94d131071cb2403264c0e4ff9692d1ed08267b218a549005a2b07ad23bc9",
       "files": 19,
       "bytes": 2614,
-      "identifiers": 147,
+      "identifiers": 151,
       "unknown": {
         "java": 3,
         "kotlin": 0
