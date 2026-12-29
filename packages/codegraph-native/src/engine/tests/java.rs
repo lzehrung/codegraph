@@ -65,11 +65,7 @@ class Use { A a; B b; Item i; A.Item j; second.A k; }",
         ],
     );
     check(&files, "package here; import missing.A; class Use { A a; }", &[("|A a", "")]);
-    check(
-        &files,
-        "import first.*; import second.*; class Use { A a; B b; }",
-        &[("|A a", ""), ("|B b", "B.java:class |B")],
-    );
+    check(&files, "import first.*; import second.*; class Use { A a; B b; }", &[("|A a", ""), ("|B b", "")]);
 }
 
 #[test]
@@ -167,7 +163,7 @@ fn an_edit_reopens_only_files_that_asked_for_the_name() {
     project.edit("More.java", Some("package kit; class More {}"));
     assert_eq!(project.last.dropped_results, 0);
     compare(&project);
-    let later = "package kit; class Later {}";
+    let later = "package kit; public class Later {}";
     project.edit("More.java", Some(later));
     // The edited file and the reader of Later, but not the reader of Tool.
     assert_eq!(project.last.dropped_results, 2);
@@ -604,4 +600,27 @@ fn references_include_imports_and_documentation_but_do_not_close_constructor_cal
     assert!(method.is_complete(), "{:?}", listed_as(&g, &method));
     assert_eq!(method.sites.len(), 2, "{:?}", listed_as(&g, &method));
     assert!(!read("public |Box()").is_complete());
+}
+
+#[test]
+fn inaccessible_imports_and_calls_do_not_prove_a_rename() {
+    let api = "package p; public class Api { private static int secret(){return 1;} public static int visible(){return secret();} } class Hidden { public int read(){ return 1; } }";
+    let text = "package q; import p.Hidden; import static p.Api.secret; import static p.Api.visible; class Use {int run(){return new Hidden().read()+secret()+visible();}}";
+    check(
+        &[("Api.java", api)],
+        text,
+        &[
+            ("import p.|Hidden", ""),
+            ("Api.|secret", ""),
+            ("new |Hidden", ""),
+            (".|read()", ""),
+            ("+|secret()", ""),
+            ("+|visible()", "Api.java:int |visible"),
+        ],
+    );
+    let g = Fixture::new(&[("Api.java", api), ("Use.java", text)]).now();
+    for quote in ["int |secret", "class |Hidden", "int |read"] {
+        let list = rename_references(&g, declared_in(&g, "Api.java", api, quote), "updated", 1);
+        assert!(!list.is_complete() || !list.obstacles.is_empty(), "{quote}");
+    }
 }

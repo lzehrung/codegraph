@@ -10,6 +10,25 @@ pub(super) const OPEN: Resolution = Resolution::Unresolved(Reason::Unsupported);
 pub(super) const MANY: Resolution = Resolution::Ambiguous(Reason::SeveralMembers);
 
 impl<'g> Resolver<'g> {
+    /// Apply access after selection: a hidden declaration is not evidence for a fallback.
+    pub(crate) fn jvm_accessible(&self, found: Resolution) -> Resolution {
+        let Resolution::Target(symbol) = found else { return found };
+        if symbol.file == self.file {
+            return found;
+        }
+        let Some(item) = self.item_of(symbol) else { return OPEN };
+        // A record component is private storage, but its generated accessor is public.
+        if item.flags.has(Flags::PRIVATE) && !item.flags.has(Flags::CALLABLE) {
+            return OPEN;
+        }
+        if item.flags.has(Flags::INTERNAL) && !item.flags.has(Flags::MEMBER) {
+            let package = self.facts.package.map_or(ROOT_PATH, |id| package_path(self.facts.text(id)));
+            if item.container != package {
+                return OPEN;
+            }
+        }
+        found
+    }
     /// A static import names its owner even if there are several overloads. A package
     /// wildcard brings in every file of that package, not just the first one used.
     pub(crate) fn jvm_import(&self, id: Option<ImportId>, from: &str) -> Lead<ImportTarget> {

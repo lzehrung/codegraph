@@ -39,9 +39,9 @@ pub(super) static RULES: Rules = Rules {
     free: |resolver, id, name, usage| resolver.jvm_free(id, name, usage),
     outer: |_, _, _, _| Resolution::Unresolved(Reason::UnknownName),
     member: |resolver, of, name, usage, from| resolver.jvm_member(of, name, usage, from),
-    picks: Some(|resolver, id, found| resolver.jvm_picked(id, found)),
+    picks: Some(|resolver, id, found| resolver.jvm_accessible(resolver.jvm_picked(id, found))),
     element: Some(|resolver, at, of, part| resolver.jvm_element(at, of, part)),
-    key: |resolver, id, name, of| resolver.jvm_qualified(id, name, of),
+    key: |resolver, id, name, of| resolver.jvm_accessible(resolver.jvm_qualified(id, name, of)),
     outside: |_, at, id, _, given| {
         let ty = Ty::Outside(Origin::Named(at.name(id).name));
         if given.is_empty() {
