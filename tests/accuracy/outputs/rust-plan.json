@@ -1,0 +1,14 @@
+{
+  "edit": {
+    "file": "src/lib.rs",
+    "before": "record.read()",
+    "after": "record.read() + 1"
+  },
+  "views": ["src/lib.rs", "src/model.rs"],
+  "paths": [["src/lib.rs", "src/model.rs"]],
+  "queries": ["execute", "Record"],
+  "hierarchy": {
+    "callers": ["src/model.rs::read"],
+    "callees": ["src/lib.rs::execute"]
+  }
+}
