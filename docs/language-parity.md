@@ -551,6 +551,7 @@ The members of a class with a base from outside the project, such as `class AppE
 ## Java
 
 - In `previewRename`, `@Override` without a matching indexed declaration and instance methods that may implement or override a written outside type are unsafe. `Object`, `Serializable`, and `Cloneable` alone do not block unmarked methods.
+- Known limits: In Java and Kotlin, renaming an enum constant can change the text returned by `name()` or `toString()` and what printing the constant shows. A safe preview does not promise unchanged output.
 - A Java record component resolves in its record body, compact constructor, and inner classes after a nearer binding. A component named like its type is not bound; an explicit accessor reads the method.
 - Pattern variables in a proven `if` condition, its `&&` right side and body, and a switch rule bind to their declarations; other flow shapes can stay unresolved with partial coverage. A positive-only `instanceof` does not hide a field in its `else` branch, and the consequence of a negated pattern ternary can read a field. Patterns do not escape their lambda, conditional operand, block, or enclosing member.
 - Implicit and explicit lambda parameters bind in their own lambda. A basic `for` initializer variable stays in its loop; an enhanced-`for` variable binds only in its body. A `catch` parameter stays in its clause, and a try-with-resources variable reaches the try block and later resources, so a field or outer variable of the same name never types them.

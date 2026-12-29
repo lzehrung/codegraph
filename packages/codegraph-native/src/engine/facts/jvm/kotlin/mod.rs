@@ -6,7 +6,7 @@ mod documentation;
 mod expressions;
 mod flow;
 
-use super::{child, field, has, package_path};
+use super::{child, enum_reader, field, has, package_path};
 use crate::engine::facts::lowering::Lowering;
 use crate::engine::facts::*;
 pub(crate) use documentation::names_in_comment;
@@ -121,6 +121,7 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
         companion_of: None,
         parent: None,
         callback: None,
+        enum_aliases: Vec::new(),
         lambdas: Vec::new(),
         flow: flow::Flow::default(),
     };
@@ -142,6 +143,7 @@ struct Kotlin<'b, 's> {
     companion_of: Option<TypePath>,
     parent: Option<TermId>,
     callback: Option<(TermId, u32)>,
+    enum_aliases: Vec<(NameId, NameId)>,
     lambdas: Vec<Lambda>,
     flow: flow::Flow,
 }
@@ -232,14 +234,16 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
                 for part in parts(node) {
                     if part.kind() == "identifier" {
                         let place = receiver.map_or(Place::Bare, Place::Member);
-                        return self.b.name_term(part, place, Usage::ElementName);
+                        let value = self.b.name_term(part, place, Usage::ElementName);
+                        enum_reader(self.b, value, List::default(), &self.enum_aliases, || None);
+                        return value;
                     }
                     let ty = self.node(part);
                     receiver = Some(self.b.term(Term::Cast(ty)));
                 }
             }
             "infix_expression" => return self.infix(node),
-            "binary_expression" if self.generic_lambda(node) => {}
+            "binary_expression" if self.generic_call(node) => {}
             "binary_expression" => return self.binary(node),
             "assignment" => self.assign(node),
             "parenthesized_expression" | "function_body" => return self.content(node),
@@ -366,6 +370,11 @@ impl Kotlin<'_, '_> {
             import.local = Some(self.b.spelled(alias.unwrap_or(last)).1);
             import.local_span = Some(self.b.span(alias.unwrap_or(last)));
         }
+        if let (Some(_), Some(local), ImportKind::Named(word)) = (alias, import.local, import.kind) {
+            if matches!(self.b.facts.text(word), "valueOf" | "enumValueOf") {
+                self.enum_aliases.push((local, word));
+            }
+        }
         let id = self.b.import(import);
         let mut prefix = self.b.term(Term::Space(ROOT_PATH));
         for name in parts(path) {
@@ -383,6 +392,7 @@ impl Kotlin<'_, '_> {
         let mut ty = None;
         for part in parts(node) {
             match part.kind() {
+                "navigation_expression" => ty = Some(self.user_type(part)),
                 "identifier" => ty = Some(self.b.name_term(part, ty.map_or(Place::Bare, Place::Key), Usage::Type)),
                 "type_arguments" => ty = Some(self.applied(Some(part), ty.unwrap_or_else(Builder::unknown))),
                 _ => {

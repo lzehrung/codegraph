@@ -44,7 +44,7 @@ pub(crate) enum About<'a> {
     HandsOut(FileId),
     /// It imports something under a specifier that leads to no file.
     TakesFromOutside(&'a str),
-    /// It belongs to the family, and one of its types makes names out of those of members.
+    /// One of its types supplies member names for a computed name or lookup.
     Derives(Family),
     /// It belongs to the family, and one of its classes has a base that is made when the code runs.
     Makes(Family),

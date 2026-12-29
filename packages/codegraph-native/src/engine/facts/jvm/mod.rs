@@ -502,6 +502,9 @@ impl Java<'_, '_> {
         let value = self.receiver(receiver);
         for name in items {
             if is_name(name) {
+                if self.b.text(name) == "valueOf" {
+                    self.b.facts.derived.push(value);
+                }
                 let key = self.b.term(Term::WithTarget { value, target });
                 return self.b.name_term(name, Place::Key(key), Usage::Read);
             }
@@ -578,8 +581,78 @@ impl Java<'_, '_> {
         if construct {
             return self.b.term(Term::Construct(callee, args));
         }
+        enum_reader(self.b, callee, args, &[], || field(node, "arguments").and_then(|a| parts(a).last()));
         self.b.term(Term::Call { callee, args })
     }
+}
+
+/// A string literal is checked by spelling. A name from input can select any
+/// constant of the receiving enum, including through an imported reader.
+fn enum_reader<'t>(
+    b: &mut Builder,
+    callee: TermId,
+    args: List,
+    alias: &[(NameId, NameId)],
+    argument: impl FnOnce() -> Option<Node<'t>>,
+) {
+    if args.len > 2 {
+        return;
+    }
+    let Some(id) = name_in(&b.facts, callee) else { return };
+    let site = &b.facts.uses[id];
+    let name = site.name;
+    let real = alias.iter().find(|(local, _)| *local == name).map_or(name, |(_, imported)| *imported);
+    let word = b.facts.text(real);
+    if !matches!(word, "valueOf" | "enumValueOf") {
+        return;
+    }
+    if let Some(text) = argument() {
+        if matches!(text.kind(), "string_literal" | "multiline_string_literal") && !b.text(text).contains(['$', '\\']) {
+            return;
+        }
+    }
+    let owner = match (word, b.facts.list(args)) {
+        ("enumValueOf", [_]) => {
+            let Term::Applied { args, .. } = b.facts.terms[callee] else { return };
+            b.facts.list(args).first().copied()
+        }
+        ("valueOf", [class, _]) => {
+            let Term::Cast(ty) = b.facts.terms[*class] else { return };
+            let Term::Applied { args, .. } = b.facts.terms[ty] else { return };
+            b.facts.list(args).first().copied()
+        }
+        ("valueOf", [_] | []) => match site.place {
+            Place::Member(of) => Some(match b.facts.terms[of] {
+                Term::Cast(ty) => ty,
+                _ => of,
+            }),
+            Place::Bare => {
+                // Generated methods have no declaration to resolve. A static import
+                // still gives the full path of the enum that owns the reader.
+                let here = b.facts.scopes_from(site.scope).find_map(|(_, scope)| {
+                    let ty = &b.facts.decls[scope.decl?];
+                    (ty.kind == DeclKind::Enum).then_some(ty.path)
+                });
+                let facts = &mut b.facts;
+                for (_, import) in facts.imports.iter() {
+                    let path = match import.kind {
+                        ImportKind::Star if !import.type_only && name == real => &*import.from,
+                        ImportKind::Named(id) if id == real && import.local.unwrap_or(id) == name => {
+                            let Some((path, _)) = import.from.rsplit_once('.') else { continue };
+                            path
+                        }
+                        _ => continue,
+                    };
+                    let ty = facts.details.terms.push(Term::Space(of_name(package_path(path))));
+                    facts.details.derived.push(ty);
+                }
+                here.map(|path| b.term(Term::Space(path)))
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    b.facts.derived.extend(owner);
 }
 
 /// A package and a nested type contribute their names in the same order to the path of a type.

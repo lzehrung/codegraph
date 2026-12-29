@@ -955,6 +955,53 @@ fn generated_enum_accessors_are_not_writable_enum_names() {
 }
 
 #[test]
+fn reading_an_enum_name_from_input_puts_only_that_enum_at_risk() {
+    let java = ("api/Suit.java", "package api; public enum Suit { HEARTS, SPADES }");
+    let kotlin = ("api/Suit.kt", "package api\nenum class Suit { HEARTS, SPADES }");
+    for (suit, path, code) in [
+        (java, "Use.java", "import api.Suit; class Use { Object read(String s) { return Suit.valueOf(s); } }"),
+        (
+            java,
+            "Use.java",
+            "import api.Suit; class Use { Object read(String s) { return Enum.valueOf(Suit.class, s); } }",
+        ),
+        (
+            java,
+            "Use.java",
+            "import static api.Suit.valueOf; class Use { Object read(String s) { return valueOf(s); } }",
+        ),
+        (java, "Use.java", "import static api.Suit.*; class Use { Object read(String s) { return valueOf(s); } }"),
+        (
+            java,
+            "Use.java",
+            "import api.Suit; class Use { java.util.function.Function<String, Suit> read = Suit::valueOf; }",
+        ),
+        (kotlin, "Use.kt", "import api.Suit\nfun read(s: String) = Suit.valueOf(s)"),
+        (kotlin, "Use.kt", "import api.Suit\nfun read(s: String) = enumValueOf<Suit>(s)"),
+        (kotlin, "Use.kt", "fun read(s: String) = kotlin.enumValueOf<api.Suit>(s)"),
+        (kotlin, "Use.kt", "import api.Suit\nimport kotlin.enumValueOf as parse\nfun read(s: String) = parse<Suit>(s)"),
+        (kotlin, "Use.kt", "import api.Suit\nfun read(s: String) = Suit.valueOf(\"${s}\")"),
+        (kotlin, "Use.kt", "import api.Suit.valueOf as parse\nfun read(s: String) = parse(s)"),
+        (kotlin, "Use.kt", "import api.Suit\nval read: (String) -> Suit = Suit::valueOf"),
+    ] {
+        let other = ("Other.java", "enum Other { NORTH, SOUTH }");
+        let files = [suit, (path, code), other];
+        renamed(&files, 0, "{ |HEARTS", "RED", &[]);
+        renamed(&files, 0, ", |SPADES", "BLACK", &[]);
+        renamed(&files, 2, "{ |NORTH", "UP", &[(2, "{ |NORTH")]);
+    }
+    for (suit, use_file) in [
+        (java, ("Use.java", "import api.Suit; class Use { String name = Suit.valueOf(\"HEARTS\").name(); }")),
+        (kotlin, ("Use.kt", "import api.Suit\nval name = enumValueOf<Suit>(\"HEARTS\").toString()")),
+        (kotlin, ("Use.kt", "import api.Suit\nval named = enumValueOf<Suit>(\"HEARTS\")")),
+    ] {
+        let files = [suit, use_file];
+        renamed(&files, 0, "{ |HEARTS", "RED", &[]);
+        renamed(&files, 0, ", |SPADES", "BLACK", &[(0, ", |SPADES")]);
+    }
+}
+
+#[test]
 fn an_implicit_receiver_can_reach_an_outer_class_across_an_anonymous_object() {
     let text = "class Channel { fun input() = object { fun close() = this@Channel.done() }\n fun done() {} }";
     let files = [("Use.kt", text)];

@@ -188,6 +188,9 @@ impl Kotlin<'_, '_> {
         for part in parts {
             if part.kind() == "identifier" {
                 term = self.b.name_term(part, Place::Member(term), usage);
+                if usage == Usage::ElementName {
+                    enum_reader(self.b, term, List::default(), &self.enum_aliases, || None);
+                }
             } else {
                 self.node(part);
             }
@@ -295,6 +298,10 @@ impl Kotlin<'_, '_> {
             self.b.set_usage(original, Usage::Call(count));
         }
         let args = self.b.tagged(&list);
+        enum_reader(self.b, callee, args, &self.enum_aliases, || {
+            let last = crate::engine::facts::parts(child(call, "value_arguments")?).last()?;
+            crate::engine::facts::parts(last).last()
+        });
         let call = self.b.term(Term::Call { callee, args });
         let copy = !names.is_empty()
             && name_in(&self.b.facts, callee).is_some_and(|id| self.b.facts.text(self.b.facts.uses[id].name) == "copy");
@@ -308,26 +315,43 @@ impl Kotlin<'_, '_> {
         }
     }
 
-    /// The grammar also reads `get<Page> { ... }` as two nested comparisons.
-    /// Only a tightly joined type argument followed by a lambda has this shape.
-    pub(super) fn generic_lambda(&mut self, node: Node) -> bool {
+    /// The grammar can read `get<Page> { ... }` and `enumValueOf<Suit>(s)`
+    /// as nested comparisons. Require joined brackets to distinguish them.
+    pub(super) fn generic_call(&mut self, node: Node) -> bool {
         let Some(left) = first_part(node).filter(|p| p.kind() == "binary_expression") else {
             return false;
         };
-        let Some(body) = child(node, "lambda_literal") else {
+        let Some(body) =
+            parts(node).nth(1).filter(|p| matches!(p.kind(), "lambda_literal" | "parenthesized_expression"))
+        else {
             return false;
         };
         let mut operands = parts(left);
         let (Some(head), Some(arg)) = (operands.next(), operands.next()) else {
             return false;
         };
-        if arg.kind() != "identifier" || &self.b.source[head.end_byte()..arg.start_byte()] != "<" || !has(node, ">") {
+        let parenthesized = body.kind() == "parenthesized_expression";
+        if !matches!(arg.kind(), "identifier" | "navigation_expression")
+            || &self.b.source[head.end_byte()..arg.start_byte()] != "<"
+            || !has(node, ">")
+            || parenthesized && &self.b.source[arg.end_byte()..body.start_byte()] != ">"
+        {
             return false;
         }
         let callee = self.node(head);
         self.b.set_usage(callee, Usage::Call(Some(1)));
-        self.b.add_use(arg, Place::Bare, Usage::Type);
-        self.node(body);
+        let ty = if arg.kind() == "identifier" {
+            self.b.name_term(arg, Place::Bare, Usage::Type)
+        } else {
+            self.user_type(arg)
+        };
+        let value = self.node(body);
+        if parenthesized {
+            let types = self.b.list(&[ty]);
+            let applied = self.b.term(Term::Applied { base: callee, args: types });
+            let args = self.b.list(&[value]);
+            enum_reader(self.b, applied, args, &self.enum_aliases, || first_part(body));
+        }
         true
     }
 

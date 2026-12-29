@@ -4,7 +4,7 @@ use super::references::{Doubt, DoubtKind, Site};
 use super::{is_type, Declared};
 use crate::engine::facts::{
     jvm::{property, CONSTRUCTOR},
-    tags_in, Decl, DeclKind, Family, FileFacts, Flags, Language, Marks, ScopeKind, Term, Unnamed,
+    name_in, tags_in, Decl, DeclKind, Family, FileFacts, Flags, Language, Marks, ScopeKind, Term, Unnamed,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
@@ -101,6 +101,34 @@ fn bean(g: &Generation, at: Declared, facts: &FileFacts, d: &Decl, found: &mut R
     }
 }
 
+/// A name read back from text is different from a printed name. Only visit
+/// files that actually contain a computed lookup, never all users of the enum.
+fn enum_lookup(g: &Generation, facts: &FileFacts, d: &Decl) -> Option<Doubt> {
+    let owner = facts.scopes[d.scope].decl?;
+    let ty = &facts.decls[owner];
+    if ty.kind != DeclKind::Enum {
+        return None;
+    }
+    g.mentions().of([About::Derives(Family::Jvm)]).into_iter().find_map(|file| {
+        let f = g.facts(file)?;
+        for &term in &f.derived {
+            let at = name_in(f, term);
+            let matches = match f.terms[term] {
+                Term::Space(path) => path == ty.path,
+                _ => {
+                    let Some(id) = at else { continue };
+                    Declared::all(g, file, g.results(file)?, id)
+                        .any(|t| t.get(g).is_some_and(|d| d.kind == DeclKind::Enum && d.path == ty.path))
+                }
+            };
+            if matches {
+                return Some(Doubt { kind: DoubtKind::Exposed, file, at });
+            }
+        }
+        None
+    })
+}
+
 pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, threads: usize) -> Related {
     let mut found = Related::default();
     let kotlin = g.facts(targets[0].file).is_some_and(|f| f.language == Language::Kotlin);
@@ -124,6 +152,9 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
             }
         }
         let is_static = d.flags.has(Flags::STATIC);
+        if new.is_some() && is_static && d.kind == DeclKind::Variable {
+            found.obstacles.extend(enum_lookup(g, facts, d));
+        }
         if kotlin {
             // An ordinary override is already linked by its slot. Only platform
             // variants and constructor parameters can have another declaration.

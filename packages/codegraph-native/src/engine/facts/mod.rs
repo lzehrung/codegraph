@@ -1159,7 +1159,7 @@ pub(crate) struct Details {
     /// The names that code gives a value for an object that nobody here knows, or that no scope declares:
     /// `window.app = new App()`.
     pub given: Vec<NameId>,
-    /// The types from whose member names a type puts other names together: `on${Capitalize<keyof Model>}`.
+    /// Types whose member names feed computed names or lookups.
     pub derived: Vec<TermId>,
     /// Declarations that the tables can lead to, by their stable identity.
     pub(super) by_stable: Vec<(u64, DeclId)>,
