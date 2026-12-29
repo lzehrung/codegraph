@@ -332,6 +332,18 @@ const kotlin = {
       ),
       extra: { "Ui.kt": "package combo.ui\nfun Screen(n: Int) = n" },
     },
+    {
+      ...form(
+        "shared classifier import",
+        "",
+        "import combo.ui.Theme\nfun fee() = Theme(true) + Theme.number",
+        "fee()",
+        "",
+      ),
+      extra: {
+        "Ui.kt": "package combo.ui\nfun Theme(dark:Boolean) = if (dark) 5 else 0\nobject Theme { val number=2 }",
+      },
+    },
   ],
   uses: [
     use(

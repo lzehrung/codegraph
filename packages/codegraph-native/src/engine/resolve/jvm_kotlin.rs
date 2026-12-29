@@ -63,7 +63,14 @@ impl<'g> Resolver<'g> {
         let typed = usage == Usage::Type;
         let all = matches!(usage, Usage::Either | Usage::ElementName);
         let mut hits = self.reader.members(key, if typed { Meaning::TYPE } else { Meaning::VALUE }, name);
-        if !typed && (hits.found.is_empty() || all || hits.found.iter().any(|hit| hit.flags.has(Flags::CONDITIONAL))) {
+        let want_classifier = matches!(usage, Usage::Read | Usage::Qualifier)
+            && hits.found.iter().any(|hit| hit.kind == DeclKind::Function);
+        if !typed
+            && (hits.found.is_empty()
+                || all
+                || want_classifier
+                || hits.found.iter().any(|hit| hit.flags.has(Flags::CONDITIONAL)))
+        {
             let types = self.reader.members(key, Meaning::TYPE, name);
             hits.is_open |= types.is_open;
             for hit in types.found {
@@ -100,6 +107,24 @@ impl<'g> Resolver<'g> {
                 hits.found.retain(|hit| hit.kind != DeclKind::Function);
             }
         }
+        if hits.found.len() > 1 && hits.found.iter().any(|hit| hit.kind == DeclKind::Function) {
+            // An import brings in a factory and its namesake classifier. Only
+            // the factory is callable without construction or an invoke method.
+            if matches!(usage, Usage::Call(_)) {
+                hits.found.retain(|hit| {
+                    if hit.kind == DeclKind::Interface {
+                        return hit.flags.has(Flags::OPEN_USES);
+                    }
+                    if !hit.flags.has(Flags::VALUE_TYPE) {
+                        return true;
+                    }
+                    let invoke = self.reader.members(hit.ty, Meaning::VALUE, Name::new("invoke"));
+                    invoke.is_open || !invoke.found.is_empty() || !self.bases(hit.ty).is_empty()
+                });
+            } else if usage == Usage::Qualifier {
+                hits.found.retain(|h| is_type(h.kind));
+            }
+        }
         if usage == Usage::ElementName
             && hits.found.len() > 1
             && hits.found.iter().any(|h| h.kind == DeclKind::Function)
@@ -111,7 +136,8 @@ impl<'g> Resolver<'g> {
             [one] => self.found(one),
             several
                 if (all || matches!(usage, Usage::Call(_)))
-                    && several.iter().all(|hit| hit.kind == DeclKind::Function) =>
+                    && several.iter().any(|hit| hit.kind == DeclKind::Function)
+                    && several.iter().all(|hit| hit.kind == DeclKind::Function || all && is_type(hit.kind)) =>
             {
                 self.several(several.iter().map(|hit| Target::Declaration(hit.symbol)), None).unwrap_or(OPEN)
             }
@@ -176,7 +202,19 @@ impl<'g> Resolver<'g> {
         }
         let found = self.kotlin_imported(self.own(TermId::new(0)), id, Usage::Either);
         if let Some(symbol) = self.first_target(found) {
-            return Lead::only(ImportTarget::File(symbol.file));
+            let target = ImportTarget::File(symbol.file);
+            if !matches!(found, Resolution::Several(_)) {
+                return Lead::only(target);
+            }
+            let mut others = Vec::new();
+            for item in self.parted(std::iter::once(found)).0 {
+                let Target::Declaration(other) = item else { continue };
+                let file = ImportTarget::File(other.file);
+                if other.file != symbol.file && !others.contains(&file) {
+                    others.push(file)
+                }
+            }
+            return Lead { target, others: (!others.is_empty()).then(|| others.into()) };
         }
         missing
     }

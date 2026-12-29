@@ -1175,3 +1175,21 @@ fn an_import_inside_an_external_callback_depends_on_visible_receiver_candidates(
         assert_eq!(everything(&g), everything(&f.fresh()));
     }
 }
+
+#[test]
+fn imported_factory_and_object_share_a_name_not_a_use() {
+    for (kind, source) in [
+        ("object", "object Theme { val fee = 7 }"),
+        ("interface", "interface Theme { companion object { val fee = 7 } }"),
+    ] {
+        let lib = format!("package ui\nfun Theme(dark:Boolean)=7\n{source}");
+        let text = "package app\nimport ui.Theme\nfun run() = Theme(true) + Theme.fee";
+        let files = [("Lib.kt", lib.as_str()), ("Use.kt", text)];
+        let g = Fixture::new(&files).now();
+        assert_eq!(ask(&g, "Use.kt", text, "= |Theme"), ask(&g, "Lib.kt", &lib, "fun |Theme"));
+        assert_eq!(ask(&g, "Use.kt", text, "+ |Theme"), ask(&g, "Lib.kt", &lib, &format!("{kind} |Theme")));
+        assert_eq!(ask(&g, "Use.kt", text, "Theme.|fee"), ask(&g, "Lib.kt", &lib, "val |fee"));
+        renamed(&files, 0, "fun |Theme", "Page", &[]);
+        renamed(&files, 0, &format!("{kind} |Theme"), "Page", &[]);
+    }
+}
