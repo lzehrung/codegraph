@@ -457,11 +457,11 @@ declaration_flags! {
     EXPRESSION_LOCAL = 27,
     /// A member of the type, not an instance; a static method has no implicit receiver.
     STATIC = 28,
+    /// Column projection only: the declaration is inside a function.
+    IN_FUNCTION = 30,
     ;
     // C# and JVM: a function available on a type that does not declare it.
     EXTENSION = 29,
-    // Column projection only: the declaration is inside a function.
-    IN_FUNCTION = 30,
     // C# and JVM: the text marks a name with a prefix that is not part of its spelling.
     MARKED = 32,
     // C# and JVM: a value type that needs a different type to represent absence.

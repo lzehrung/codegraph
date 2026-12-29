@@ -63,10 +63,6 @@ pub struct GraphColumns {
     pub calls: Uint32Array,
 }
 
-/// Set beside the bits of [`Flags`] for what stands inside a function. That is narrower than a local declaration, which
-/// can also belong to a block or to the head of a type.
-const IN_FUNCTION: u32 = 1 << 30;
-
 /// Each distinct string once.
 struct Strings<'g> {
     list: Vec<String>,
@@ -251,7 +247,10 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
             if decl.container == EXPORTS_PATH && !facts.is_untyped {
                 flags.remove(Flags::MEMBER);
             }
-            let flags = flags.bits() as u32 | if is_inside { IN_FUNCTION } else { 0 };
+            if is_inside {
+                flags |= Flags::IN_FUNCTION;
+            }
+            let flags = flags.bits() as u32;
             decls.extend([id.index() as u32, strings.add(facts.text(decl.name)), decl.kind as u32, flags]);
             decls.extend(range(facts, decl.span));
             // The implementation answers for its overloads, which stand before it, also with the words above the first.
@@ -619,41 +618,4 @@ pub fn engine_edge_labels() -> Vec<String> {
     };
     let all = [Calls, Uses, Instantiates, MemberOf, Extends, Implements, Decorates];
     all.map(|each| label(each).to_string()).to_vec()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn declaration_flag_bits_are_distinct_and_match_node() {
-        let mut seen = 0_u64;
-        let mut wire_bit = None;
-        for &(name, bit) in Flags::DECLARED_BITS {
-            assert!(bit < Flags::WIDTH, "{name} exceeds the declaration flag width");
-            let mask = 1_u64 << bit;
-            assert_eq!(seen & mask, 0, "{name} shares bit {bit}");
-            seen |= mask;
-            if name == "IN_FUNCTION" {
-                wire_bit = Some(bit);
-            }
-        }
-        assert_eq!(wire_bit, Some(IN_FUNCTION.trailing_zeros()));
-
-        let modules = include_str!("../../../../../src/engine/modules.ts");
-        let (_, node_flags) = modules.split_once("export const FLAG = {").unwrap();
-        let (node_flags, _) = node_flags.split_once("} as const;").unwrap();
-        for entry in node_flags.lines().map(str::trim).filter(|line| !line.is_empty()) {
-            let (node_name, mask) = entry.split_once(": 1 << ").unwrap();
-            let bit = mask.trim_end_matches(',').parse::<u32>().unwrap();
-            let mut rust_name = String::new();
-            for letter in node_name.chars() {
-                if letter.is_ascii_uppercase() {
-                    rust_name.push('_');
-                }
-                rust_name.push(letter.to_ascii_uppercase());
-            }
-            assert!(bit < u32::BITS && Flags::DECLARED_BITS.contains(&(rust_name.as_str(), bit)), "{entry}");
-        }
-    }
 }

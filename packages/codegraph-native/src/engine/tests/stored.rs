@@ -25,6 +25,33 @@ fn flag_storage_keeps_all_48_bits() {
     assert_eq!(<(Flags, u32)>::take(&mut bytes.as_slice()), Some((flags, 41)));
 }
 
+#[test]
+fn declaration_flag_bits_are_distinct_and_match_node() {
+    let mut seen = 0_u64;
+    for &(name, bit) in Flags::DECLARED_BITS {
+        assert!(bit < Flags::WIDTH, "{name} exceeds the declaration flag width");
+        let mask = 1_u64 << bit;
+        assert_eq!(seen & mask, 0, "{name} shares bit {bit}");
+        seen |= mask;
+    }
+
+    let modules = include_str!("../../../../../src/engine/modules.ts");
+    let (_, node_flags) = modules.split_once("export const FLAG = {").unwrap();
+    let (node_flags, _) = node_flags.split_once("} as const;").unwrap();
+    for entry in node_flags.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        let (node_name, mask) = entry.split_once(": 1 << ").unwrap();
+        let bit = mask.trim_end_matches(',').parse::<u32>().unwrap();
+        let mut rust_name = String::new();
+        for letter in node_name.chars() {
+            if letter.is_ascii_uppercase() {
+                rust_name.push('_');
+            }
+            rust_name.push(letter.to_ascii_uppercase());
+        }
+        assert!(bit < u32::BITS && Flags::DECLARED_BITS.contains(&(rust_name.as_str(), bit)), "{entry}");
+    }
+}
+
 /// The bytes that a store would have for each listed file, in the order of the listing.
 pub(super) fn kept(generation: &Generation) -> Vec<Option<Vec<u8>>> {
     generation.listed().iter().map(|id| generation.file(*id).to_bytes()).collect()

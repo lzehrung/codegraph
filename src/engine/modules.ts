@@ -54,7 +54,7 @@ const DECLARED_WORDS = 4;
 const DECL_WORDS = 14;
 const EXPORT_WORDS = 8;
 
-/** The bits of `Flags` in `engine/facts` that the index shows, and `IN_FUNCTION` of `engine/binding/columns.rs`. */
+/** The bits of `Flags` in `engine/facts` that the index reads. */
 export const FLAG = {
   member: 1 << 1,
   method: 1 << 2,
