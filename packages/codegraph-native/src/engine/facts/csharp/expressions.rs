@@ -573,7 +573,36 @@ impl CSharp<'_, '_> {
         self.one_of(&values)
     }
 
+    /// The grammar takes `(int)kit.Get<Box>(1)` for two comparisons. No program can have such a pair of them.
+    fn call_behind_cast(&mut self, node: Node) -> Option<TermId> {
+        let compares = |node: Node, word| node.child_by_field_name("operator").is_some_and(|own| own.kind() == word);
+        let inner = node.child_by_field_name("left").filter(|inner| compares(node, ">") && compares(*inner, "<"))?;
+        let cast = inner.child_by_field_name("left").filter(|cast| cast.kind() == "cast_expression")?;
+        let is_list = |list: &Node| matches!(list.kind(), "parenthesized_expression" | "tuple_expression");
+        let list = node.child_by_field_name("right").filter(is_list)?;
+        let given = inner.child_by_field_name("right")?;
+        let given = Some(given).filter(|given| matches!(given.kind(), "generic_name" | "identifier"))?;
+        let (ty, function) = cast.child_by_field_name("type").zip(cast.child_by_field_name("value"))?;
+        let (ty, call) = (self.ty(ty), self.b.term(Term::Unknown));
+        let usage = Usage::Call(count(parts(list).count()));
+        let place = self.place();
+        let base = match function.kind() {
+            "identifier" => self.method_name(function, place, usage),
+            "member_access_expression" => self.behind_dot(function, usage, false),
+            _ => self.node(function),
+        };
+        let given = self.ty(given);
+        let args = self.b.list(&[given]);
+        let callee = self.b.term(Term::Applied { base, args });
+        let args = self.arguments(Some(list), call, callee);
+        self.b.facts.terms[call] = Term::Call { callee, args };
+        Some(self.b.term(Term::Cast(ty)))
+    }
+
     fn binary(&mut self, node: Node, wanted: TermId) -> TermId {
+        if let Some(call) = self.call_behind_cast(node) {
+            return call;
+        }
         let operator = node.child_by_field_name("operator").map_or("", |operator| operator.kind());
         let left = self.field(node, "left").unwrap_or(Builder::unknown());
         let is_choice = operator == "??";

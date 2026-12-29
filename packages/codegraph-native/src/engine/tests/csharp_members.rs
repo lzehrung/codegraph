@@ -706,3 +706,31 @@ class User { void Go(Rules rules, ITop<Lid> top, Mode mode) { rules.|Check(mode)
     ];
     assert_eq!(meant(&[BOXES], user), expected);
 }
+
+/// The grammar takes such a call for two comparisons.
+#[test]
+fn a_cast_can_stand_before_a_generic_call() {
+    let user = "class Kit { public static object Get<T>(int size) => null; public static object Get<T>(string name, Box box) => null; }
+class User { Box box; static object Make<T>(T of) => of; void Go() { var one = (Box)Kit.|Get<|Box>(1); var two = (Lid)Kit.|Get<|Lid>(\"a\", |box);
+one.|Size = two.|Size; var three = (|Lid)|Make<|Lid>(two.|Inner); bool less = one.|Size < two.|Size && two.|Size > (one.|Size); } }";
+    let (of_box, of_lid, size, lid_size) =
+        ("class |Box", "class |Lid", "Box { public int |Size", "Lid { public int |Size");
+    let expected = [
+        "object |Get<T>(int",
+        of_box,
+        "object |Get<T>(string",
+        of_lid,
+        "Box |box;",
+        size,
+        lid_size,
+        of_lid,
+        "object |Make",
+        of_lid,
+        "public Lid |Inner",
+        size,
+        lid_size,
+        lid_size,
+        size,
+    ];
+    check_members(&[BOXES], user, &expected);
+}
