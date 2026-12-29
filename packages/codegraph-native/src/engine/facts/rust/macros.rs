@@ -19,10 +19,6 @@ impl Rust<'_, '_> {
                 .then(|| name(path)).flatten()
         });
         let Some(tokens) = child(node, "token_tree") else { return };
-        // On failure, equality assertions print both operands through Debug.
-        if word.is_some_and(|id| matches!(self.b.text(id), "dbg" | "assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne")) {
-            self.b.facts.derived.push(Builder::unknown());
-        }
         if !word.is_some_and(|id| self.arguments(self.b.text(id), tokens)) {
             self.opaque(tokens);
         }
@@ -96,9 +92,6 @@ impl Rust<'_, '_> {
 
     fn content_words(&mut self, node: Node, format: bool) {
         let text = self.b.text(node);
-        if format && text.contains("?") && text.contains('{') {
-            self.b.facts.derived.push(Builder::unknown());
-        }
         if text.contains('{') {
             for mut word in spelling::words(text) {
                 // Rust's width$ and precision$ exclude the dollar from the name.

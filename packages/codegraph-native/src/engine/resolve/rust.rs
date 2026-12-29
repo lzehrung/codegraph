@@ -3,8 +3,10 @@
 
 mod holders;
 
+use std::cell::LazyCell;
+
 use super::*;
-use crate::engine::facts::{DeclKind, Language};
+use crate::engine::facts::{Builder, Decl, DeclKind, Language, ROOT_PATH};
 use crate::engine::name::HashedSet;
 use crate::engine::rules::ModuleName;
 use crate::engine::tables::{directory_of, join, Clause, Key, Manifest, Stars};
@@ -43,6 +45,77 @@ fn module(file: FileId) -> Resolution {
 fn unique(mut entries: impl Iterator<Item = Resolution>) -> Resolution {
     let Some(first) = entries.next() else { return UNKNOWN };
     if entries.all(|other| other == first) { first } else { Resolution::Ambiguous(Reason::SeveralMembers) }
+}
+
+/// A binding cannot take the name of a visible constant, static or constructor.
+/// Read the current generation at preview time: the new spelling need never
+/// have appeared in the file whose binding is being renamed.
+pub(crate) fn pattern_taken<'g>(
+    file: FileId,
+    scope: ScopeId,
+    name: Name,
+    capital: bool,
+    reader: Reader<'g>,
+    load: impl Fn(FileId) -> Option<&'g FileFacts>,
+) -> bool {
+    let Some(facts) = load(file) else { return true };
+    let r = LazyCell::new(|| Resolver::new(file, facts, reader));
+    let mut pending = Vec::new();
+    for (id, each) in facts.scopes_from(scope) {
+        if let Some(opening) = each.opening {
+            let Opening::MembersOf(term) = opening else { return true };
+            let Term::Name(word) = facts.terms[term] else { return true };
+            let Place::Import(import) = facts.uses[word].place else { return true };
+            pending.push(r.rust_path(file, &facts.imports[import].from));
+        }
+        if matches!(each.kind, ScopeKind::Module | ScopeKind::Namespace) {
+            for (_, import) in facts.imports.iter() {
+                if import.scope == id && import.kind == ImportKind::Star {
+                    pending.push(r.rust_path(file, &import.from));
+                }
+            }
+            break;
+        }
+    }
+    let mut seen = HashedSet::default();
+    let blocks = |decl: &Decl| {
+        decl.flags.has(Flags::STATIC) || decl.kind == DeclKind::Class && decl.meaning.overlaps(Meaning::VALUE)
+    };
+    while let Some(owner) = pending.pop() {
+        if !seen.insert(owner) { continue; }
+        let (source, parent) = match owner {
+            Resolution::Module(Module::File(source)) => (source, None),
+            Resolution::Target(symbol) => (symbol.file, Some(symbol.stable)),
+            Resolution::Local(id) => (file, Some(facts.decls[id].stable)),
+            Resolution::Unresolved(Reason::UnknownName | Reason::MissingModule) | Resolution::External => {
+                if capital { return true; }
+                continue;
+            }
+            _ => return true,
+        };
+        let Some(other) = load(source) else { return true };
+        let parent = parent.and_then(|stable| other.decl_with_stable(stable));
+        let path = parent.map_or(ROOT_PATH, |id| other.decls[id].path);
+        if other.declared_in(path, name).any(|id| blocks(&other.decls[id])) { return true; }
+        for (_, import) in other.imports.iter() {
+            let here = match parent {
+                Some(id) => other.scopes[import.scope].decl == Some(id),
+                None => import.scope == Builder::module_scope(),
+            };
+            if !here { continue; }
+            if import.kind == ImportKind::Star {
+                pending.push(r.rust_path(source, &import.from));
+            } else if import.local.is_some_and(|id| other.name(id) == name) {
+                let found = r.rust_taken(source, &import.from, import.kind.shared(other));
+                if matches!(found, Resolution::Module(_)) { continue; }
+                let Some(item) = r.item_behind(found) else { return true };
+                let Some(imported) = load(item.symbol.file) else { return true };
+                let Some(id) = imported.decl_with_stable(item.symbol.stable) else { return true };
+                if blocks(&imported.decls[id]) { return true; }
+            }
+        }
+    }
+    false
 }
 
 impl<'g> Resolver<'g> {

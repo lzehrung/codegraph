@@ -465,8 +465,6 @@ declaration_flags! {
     OPEN_USES = 37,
     /// A derive or other attribute consumes the spelling.
     OBSERVABLE = 40,
-    /// A debug formatter can print the name.
-    DEBUG_NAME = 41,
     /// The kind printed in a list can differ from how the name is resolved.
     LIST_CLASS = 43,
     LIST_VARIABLE = 44,

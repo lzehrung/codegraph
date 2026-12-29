@@ -76,7 +76,7 @@ pub(super) fn related(g: &Generation, targets: &[Declared], _: Option<Name>, _: 
     related
 }
 
-pub(super) fn unproven(g: &Generation, facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
+pub(super) fn unproven(_: &Generation, facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
     let name = facts.text(decl.name);
     let fixed = decl.flags.has(Flags::UNLISTED) || name.starts_with('\'') || decl.meaning == Meaning::NAMESPACE;
     if fixed || name == "main" && decl.kind == DeclKind::Function {
@@ -86,9 +86,6 @@ pub(super) fn unproven(g: &Generation, facts: &FileFacts, decl: &Decl) -> Option
         return Some(DoubtKind::SharedToken);
     }
     if decl.flags.has(Flags::OBSERVABLE) {
-        return Some(DoubtKind::Derived);
-    }
-    if decl.flags.has(Flags::DEBUG_NAME) && !g.mentions().of([About::Derives(facts.language.family())]).is_empty() {
         return Some(DoubtKind::Derived);
     }
     None

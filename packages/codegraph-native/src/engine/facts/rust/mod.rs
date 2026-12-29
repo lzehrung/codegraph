@@ -387,6 +387,15 @@ impl Rust<'_, '_> {
         }
     }
 
+    // A conditional derive can add implementations, not remove the annotated item.
+    fn conditional_derive<'a>(&self, args: Node<'a>) -> Option<Node<'a>> {
+        let tail = args.named_child_count().checked_sub(2)? as u32;
+        if self.b.text(args.named_child(tail)?) != "derive" { return None; }
+        let list = args.named_child(tail + 1)?;
+        let only = args.children(&mut args.walk()).filter(|part| part.kind() == ",").count() == 1;
+        (only && list.kind() == "token_tree").then_some(list)
+    }
+
     fn body(&mut self, node: Node) {
         let mut unknown = false;
         let mut fenced = false;
@@ -407,14 +416,8 @@ impl Rust<'_, '_> {
                         tokens.next().map(|word| self.b.text(word)),
                         Some("test")
                     ) && tokens.next().is_none();
-                    // A conditional derive can add implementations, not remove the annotated item.
-                    let derives = || {
-                        let tail = args.named_child_count().saturating_sub(2) as u32;
-                        args.named_child(tail).is_some_and(|word| self.b.text(word) == "derive")
-                            && args.named_child(tail + 1).is_some_and(|part| part.kind() == "token_tree")
-                            && args.children(&mut args.walk()).filter(|part| part.kind() == ",").count() == 1
-                    };
-                    unknown |= directive == Some("cfg_attr") && !derives() || directive == Some("cfg") && !known;
+                    unknown |= directive == Some("cfg_attr") && self.conditional_derive(args).is_none()
+                        || directive == Some("cfg") && !known;
                 }
             } else if !std::mem::take(&mut unknown) {
                 fenced = false;
@@ -664,35 +667,33 @@ impl Rust<'_, '_> {
         }
     }
 
-    // Debug writes the type, variant and field names when a value is printed.
-    // Serialization and arbitrary derive code can observe them without a format.
+    // A data format or arbitrary derive can depend on the old spelling.
     fn observability(&self, mut node: Node) -> Flags {
         let foreign = || node.parent().and_then(|list| list.parent()).is_some_and(|parent| parent.kind() == "foreign_mod_item");
         if child(node, "function_modifiers").and_then(|mods| child(mods, "extern_modifier")).is_some() || foreign() {
             return Flags::OBSERVABLE;
         }
-        let mut flags = Flags::default();
         while let Some(previous) = node.prev_named_sibling() {
             node = previous;
             if node.is_extra() { continue; }
             if node.kind() != "attribute_item" { break; }
             let Some(attr) = first_part(node) else { continue };
             let Some(key) = first_part(attr) else { continue };
-            match self.b.text(key) {
-                "derive" => {
-                    for name in field(attr, "arguments").into_iter().flat_map(parts) {
-                        match self.b.text(name) {
-                            "Clone" | "Copy" | "Default" | "PartialEq" | "Eq" | "PartialOrd" | "Ord" | "Hash" => {}
-                            "Debug" => flags |= Flags::DEBUG_NAME,
-                            _ => flags |= Flags::OBSERVABLE,
-                        }
-                    }
+            let derives = match self.b.text(key) {
+                "derive" => field(attr, "arguments"),
+                "cfg_attr" => field(attr, "arguments").and_then(|args| self.conditional_derive(args)),
+                "no_mangle" | "export_name" | "unsafe" | "proc_macro" => return Flags::OBSERVABLE,
+                _ => continue,
+            };
+            let Some(derives) = derives else { return Flags::OBSERVABLE };
+            for name in parts(derives) {
+                match self.b.text(name) {
+                    "Debug" | "Clone" | "Copy" | "Default" | "PartialEq" | "Eq" | "PartialOrd" | "Ord" | "Hash" => {}
+                    _ => return Flags::OBSERVABLE,
                 }
-                "cfg_attr" | "no_mangle" | "export_name" | "unsafe" | "proc_macro" => flags |= Flags::OBSERVABLE,
-                _ => {}
             }
         }
-        flags
+        Flags::default()
     }
 
     fn item(&mut self, node: Node, kind: DeclKind) {
@@ -818,7 +819,6 @@ impl Rust<'_, '_> {
             }));
             self.associated = Flags::MEMBER;
             if flags.has(Flags::OBSERVABLE) { self.associated |= Flags::OBSERVABLE; }
-            if flags.has(Flags::DEBUG_NAME) { self.associated |= Flags::DEBUG_NAME; }
             if kind != DeclKind::Class && flags.has(Flags::EXPORTED) { self.associated |= Flags::EXPORTED; }
             if kind == DeclKind::Interface {
                 self.associated |= Flags::OVERRIDABLE;

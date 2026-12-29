@@ -885,13 +885,16 @@ describe("Rust method reference boundaries", () => {
         rename: true,
       });
       expect(result.renames).toEqual([
-        expect.objectContaining({ safe: false }),
+        expect.objectContaining({ safe: RUST_SOURCE_ENGINE }),
         expect.objectContaining({ safe: RUST_SOURCE_ENGINE }),
       ]);
+      if (RUST_SOURCE_ENGINE) {
+        expect(result.renames[0]).toMatchObject({ sites: [`${file}:1:44`, `${file}:2:41`, `${file}:3:46`] });
+      }
     });
   });
 
-  it("keeps enum variant paths inside macro tokens unsafe to rename", async () => {
+  it("allows Debug variant edits but refuses a variant inside unparsed macro tokens", async () => {
     const sources = {
       "Cargo.toml": manifest,
       [file]: [
@@ -917,10 +920,13 @@ describe("Rust method reference boundaries", () => {
         rename: true,
       });
       expect(result.renames).toEqual([
+        expect.objectContaining({ safe: RUST_SOURCE_ENGINE }),
         expect.objectContaining({ safe: false }),
-        expect.objectContaining({ safe: false }),
-        expect.objectContaining({ safe: !RUST_SOURCE_ENGINE }),
+        expect.objectContaining({ safe: true }),
       ]);
+      if (RUST_SOURCE_ENGINE) {
+        expect(result.renames[0]).toMatchObject({ sites: [`${file}:1:41`, `${file}:3:27`, `${file}:4:38`] });
+      }
     });
   });
 

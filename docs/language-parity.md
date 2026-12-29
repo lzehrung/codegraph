@@ -61,7 +61,9 @@ Two engines read source code. The Rust engine in the native addon reads Go, Pyth
 - Rust engine, Python: identifier lookup uses Unicode-normalized names; `goToDefinition`, symbol listings, and graph IDs may print the normalized spelling instead of the spelling in source. API listings distinguish public exports from names that explicit imports can still reach. Computed `__all__` lists are not inferred.
 - Rust source preview: `store.find(key)?` can lead to the `Item` in a written `Result<Item, Error>`. A custom macro such as `record!(item)` can give `item` a different meaning. Codegraph leaves its reference list partial rather than treating the argument as ordinary code. It does not expand macros or choose a build configuration.
 - Like the other languages, the Rust source preview leaves out `uses` links just for naming a type in the same module. A tuple constructor such as `Pair(1, 2)` is a call.
-- A rename can be unsafe even with a complete list. A public library item can have callers outside the project. An implementation of an external trait must keep its method names. Printing a value with `{:?}` can expose field names from `#[derive(Debug)]`. A shorthand pattern such as `Row { ref name }` needs more than a change to one word. The preview refuses these edits.
+- A safe Rust rename covers the indexed project, not callers in other projects. Codegraph can rename a public item, but refuses a method required by an external trait or a field used by a derive such as `Serialize` or `Deserialize`. A pattern such as `Row { ref name }` also needs more than a one-word edit.
+- Renaming a type, variant or field can change what `#[derive(Debug)]` prints. The preview allows that change.
+- For a glob import from outside the project, such as `use std::io::prelude::*;`, the preview treats a capitalized name as a possible constant. An unusual lowercase constant there can make a renamed binding fail to compile.
 
 ### Parsing and formats
 

@@ -15,7 +15,7 @@ import {
 import { buildDiscoveredProjectIndex } from "../src/indexer/build-index.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { everything } from "./helpers/engine-answers.js";
-import { coldSnapshot, probeAnswers } from "./helpers/warm-builds.js";
+import { coldSnapshot, probeAnswers, REOPENED, snapshotOf, warmBuildsWith } from "./helpers/warm-builds.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
 const options = { logLevel: "silent", threads: 1, useNativeWorkers: false } as const;
@@ -926,4 +926,97 @@ it("renames a public library item within the index but refuses ABI names and une
   });
   expect(answer.renames[0]).toEqual({ safe: true, sites: ["src/lib.rs:1:8", "src/lib.rs:2:16"] });
   expect(answer.renames.slice(1)).toMatchObject([{ safe: false }, { safe: false }, { safe: false }, { safe: false }]);
+});
+
+it("lets Debug print renamed variants and fields but preserves names consumed by other derives", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "main.rs";
+  const contents = [
+    "#[derive(Debug)] enum Kind { Heavy { weight: u32 } }",
+    "#[derive(Debug, Serialize)] struct Wire { amount: u32 }",
+    "#[derive(Deserialize)] struct Input { count: u32 }",
+    "#[derive(Custom)] struct Other { size: u32 }",
+    'fn main() { let item = Kind::Heavy { weight: 3 }; println!("{:?}", item); }',
+    "#[cfg_attr(unix, derive(Debug))] struct Local { color: u32 }",
+    "#[cfg_attr(unix, derive(Serialize))] struct Message { quota: u32 }",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-debug-", [{ path: file, contents }]);
+  const declarations = [
+    { file, line: 1, token: "Heavy" },
+    { file, line: 1, token: "weight" },
+    { file, line: 2, token: "amount" },
+    { file, line: 3, token: "count" },
+    { file, line: 4, token: "size" },
+    { file, line: 6, token: "color" },
+    { file, line: 7, token: "quota" },
+  ];
+  const result = await probeAnswers(root, await coldSnapshot(root, options), { uses: [], declarations, rename: true });
+  expect(result.renames).toMatchObject([
+    { safe: true, sites: ["main.rs:1:30", "main.rs:5:30"] },
+    { safe: true, sites: ["main.rs:1:38", "main.rs:5:38"] },
+    { safe: false },
+    { safe: false },
+    { safe: false },
+    { safe: true },
+    { safe: false },
+  ]);
+});
+
+it("checks only glob bindings that can replace the renamed pattern", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "consumer.rs";
+  const contents = [
+    "use super::*;",
+    "fn read(value: i32) -> i32 { value }",
+    "mod other { use std::io::prelude::*; fn run(input: i32) -> i32 { input } }",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-glob-name-", [
+    { path: file, contents },
+    { path: "lib.rs", contents: "mod consumer;\nmod items;\npub use items::*;\nuse items::CACHE as saved;" },
+    {
+      path: "items.rs",
+      contents: [
+        "pub const limit: i32 = 1;",
+        "pub static CACHE: i32 = 2;",
+        "pub struct Unit;",
+        "pub struct Tuple(i32);",
+        "pub struct Record { pub n: i32 }",
+        "pub fn helper() {}",
+      ].join("\n"),
+    },
+  ]);
+  const snapshot = await coldSnapshot(root, options);
+  const check = async (newName: string, safe: boolean, line = 2, token = "value") => {
+    const declarations = [{ file, line, token }];
+    const answer = await probeAnswers(root, snapshot, { uses: [], declarations, rename: true, newName });
+    expect(answer.renames[0], newName).toMatchObject({ safe });
+  };
+  for (const name of ["limit", "CACHE", "saved", "Unit", "Tuple", "read"]) await check(name, false);
+  for (const name of ["Record", "helper", "items", "Fresh", "fresh"]) await check(name, true);
+  await check("lower", true, 3, "input");
+  await check("Upper", false, 3, "input");
+});
+
+it("rechecks a pattern rename after adding or removing a constant behind a glob", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "consumer.rs";
+  const source = "mod consumer;\n";
+  const root = await createTempProjectRoot("cg-rust-star-cache-", [
+    { path: "lib.rs", contents: source },
+    { path: file, contents: "use super::*;\nfn run(value: i32) -> i32 { value }" },
+  ]);
+  const declarations = [{ file, line: 2, token: "value" }];
+  const probe = { uses: [], declarations, rename: true, newName: "limit" };
+  for (const build of [...warmBuildsWith(options), REOPENED]) {
+    for (const added of [false, true, false]) {
+      await fs.writeFile(path.join(root, "lib.rs"), source + (added ? "const limit: i32 = 3;" : ""));
+      const cold = await probeAnswers(root, await coldSnapshot(root, options), probe);
+      expect(cold.renames[0]).toMatchObject({ safe: !added });
+      const warm = await snapshotOf(root, await build.build(root, { timings: {} }));
+      expect(await probeAnswers(root, warm, probe), build.name).toEqual(cold);
+    }
+  }
 });

@@ -84,8 +84,11 @@ pub(super) static RULES: Rules = Rules {
         let constant = || {
             let facts = g.facts(target.file).unwrap();
             let name = Name::new(&facts.rules().spelled(text.into()));
-            let visible = facts.names.iter().any(|(_, word)| word == name);
-            visible || facts.imports.iter().any(|(_, i)| i.kind == crate::engine::facts::ImportKind::Star)
+            if facts.names.iter().any(|(_, word)| word == name) {
+                return true;
+            }
+            let capital = text.starts_with(char::is_uppercase);
+            paths::pattern_taken(target.file, decl.scope, name, capital, g.reader(), |file| g.facts(file))
         };
         let taken = (pattern || constructor) && constant();
         (special || taken).then_some(Doubt { kind: DoubtKind::Taken, file: target.file, at: None })
