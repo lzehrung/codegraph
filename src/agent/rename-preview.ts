@@ -619,7 +619,8 @@ export async function previewRenameInSnapshot(
       oldText !== resolved.def.localName &&
       // An access such as PHP `$this->size` names the property `$size` without its sigil.
       !(sigilProperty && sigil + oldText === resolved.def.localName) &&
-      (!targetSupport?.renameMatchesNormalizedIdentifiers ||
+      (!targetSupport ||
+        (!spellsName && !targetSupport.renameMatchesNormalizedIdentifiers) ||
         targetSupport.normalizeIdentifier(oldText) !== targetSupport.normalizeIdentifier(resolved.def.localName))
     ) {
       unsafeSites.push({

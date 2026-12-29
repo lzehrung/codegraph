@@ -152,6 +152,5 @@ export const KOTLIN_DEF: LanguageDefinition = {
   membersAreImplicitlyInScope: true,
   exportScopeBlockers: ["function_body", "lambda_literal", "anonymous_function"],
   normalizeIdentifier: normalizeKotlinIdentifier,
-  renameMatchesNormalizedIdentifiers: true,
 };
 registerLanguage(KOTLIN_DEF);
