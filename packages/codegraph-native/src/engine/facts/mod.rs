@@ -412,6 +412,8 @@ impl Flags {
     pub(crate) const NOMINAL: Self = Self(1 << 19);
     /// Written with `?`, so that a value of the type can lack it.
     pub(crate) const OPTIONAL: Self = Self(1 << 20);
+    /// An anonymous signature or shape's name is navigable but not part of a module outline.
+    pub(crate) const OUTLINE_HIDDEN: Self = Self(1 << 21);
     /// Nobody outside finds it by its name: a later binding certainly takes its place before the scope ends, or the
     /// language itself starts it, like `init` in Go.
     pub(crate) const REPLACED: Self = Self(1 << 22);
@@ -420,6 +422,10 @@ impl Flags {
     pub(crate) const PART: Self = Self(1 << 23);
     /// Another declaration with the same path can stand in its place: both arms of an `if` or of a `#if`.
     pub(crate) const VARIANT: Self = Self(1 << 24);
+    /// The head scope of this method owns the uses of its computed key, but not its calls.
+    pub(crate) const COMPUTED_KEY: Self = Self(1 << 25);
+    /// The type of a field can prove it callable after name resolution.
+    pub(crate) const CHECK_CALLABLE: Self = Self(1 << 26);
 
     pub(crate) fn has(self, flag: Self) -> bool {
         self.0 & flag.0 != 0
@@ -726,6 +732,8 @@ pub(crate) enum Term {
     },
     /// `new T()`. A class from outside can hand on what it is given: `new Map([["app", app]])`.
     Construct(TermId, List),
+    /// An instance `super` reaches prototype methods, not per-instance fields.
+    InstanceSuper(TermId),
     /// A value of the written type: a cast, an assertion, a composite literal.
     Cast(TermId),
     Element {
@@ -778,6 +786,7 @@ pub(crate) struct Signature {
     pub params: List,
     pub results: List,
     pub min_args: u16,
+    pub construct_only: bool,
     /// Nothing for a variadic function.
     pub max_args: Option<u16>,
 }
@@ -1177,12 +1186,14 @@ impl FileFacts {
         (first..uses.len()).take_while(move |&index| Some(uses[index].span) == span).map(Id::new)
     }
 
-    /// The named function around a scope. Code of an unnamed function belongs to the named one around it.
-    pub(crate) fn enclosing_function(&self, scope: ScopeId) -> Option<DeclId> {
+    /// The named function around a scope. A computed key is evaluated before the method runs.
+    pub(crate) fn enclosing_function(&self, scope: ScopeId, include_key: bool) -> Option<DeclId> {
         self.scopes_from(scope).find_map(|(_, each)| match each.kind {
             ScopeKind::Function => each.decl,
-            // What stands in front of the code of a function belongs to it.
-            ScopeKind::Head => each.decl.filter(|decl| self.decls[*decl].kind == DeclKind::Function),
+            ScopeKind::Head => each.decl.filter(|&id| {
+                let decl = &self.decls[id];
+                decl.kind == DeclKind::Function && (include_key || !decl.flags.has(Flags::COMPUTED_KEY))
+            }),
             _ => None,
         })
     }

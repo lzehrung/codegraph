@@ -1,0 +1,14 @@
+{
+  "impact.clusters": {
+    "reason": "The Go receiver proves the Run target; impact confidence and severity increase without a different impacted file or site.",
+    "after": "caeec32d3ec56d0098aefa6f181aafbbbcdc8fd56f580fb980fad48644145305"
+  },
+  "impact.impacted": {
+    "reason": "The Go receiver proves the Run target; impact confidence and severity increase without a different impacted file or site.",
+    "after": "86d986613295c3810d64a777aee0d8b198240c1d8621a76b8cad37c0b19588aa"
+  },
+  "impact.topImpacts": {
+    "reason": "The Go receiver proves the Run target; impact confidence and severity increase without a different impacted file or site.",
+    "after": "86d986613295c3810d64a777aee0d8b198240c1d8621a76b8cad37c0b19588aa"
+  }
+}

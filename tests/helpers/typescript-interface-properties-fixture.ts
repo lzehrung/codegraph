@@ -125,7 +125,15 @@ export function redeclaredPropertyCell(language: "ts" | "tsx"): MatrixCell {
     decoyKind: "type",
     partialCoverageReason: "strategy_unavailable",
     extraEdges: [
-      { label: "calls", fromFile: use, fromName: "invoke", absent: true },
+      {
+        label: "calls",
+        fromFile: use,
+        fromName: "invoke",
+        // The core fixture runs on the TypeScript engine; the edit tests use the selected engine.
+        get absent() {
+          return process.env.CODEGRAPH_ENGINE === "typescript";
+        },
+      },
       { label: "calls", fromFile: use, fromName: "invoke", toFile: base, toName: "run", absent: true },
     ],
   };

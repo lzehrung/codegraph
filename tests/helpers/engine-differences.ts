@@ -55,41 +55,6 @@ export const ENGINE_DIFFERENCES = table({
       calls: ["box.ts:over -> box.ts:target @box.ts:3:24"],
     },
   },
-  "a call through a property": {
-    why: "A property can hold any of several functions, so a call through it names the property and calls none of its own.",
-    files: {
-      "router.ts":
-        'export function route(value: string) { return value; }\nexport class Router {\n  match: typeof route = route;\n}\nexport function run(router: Router) { return router.match("a"); }\n',
-    },
-    uses: [
-      {
-        file: "router.ts",
-        line: 5,
-        token: "match",
-      },
-    ],
-    declarations: [
-      {
-        file: "router.ts",
-        line: 3,
-        token: "match",
-      },
-    ],
-    typescript: {
-      gotos: ["router.ts:3:3"],
-      kinds: ["variable"],
-      references: ["complete router.ts:3:3 router.ts:5:53"],
-      safe: [true],
-      calls: ["router.ts:run -> router.ts:match @router.ts:5:53"],
-    },
-    rust: {
-      gotos: ["router.ts:3:3"],
-      kinds: ["variable"],
-      references: ["complete router.ts:3:3 router.ts:5:53"],
-      safe: [true],
-      calls: [],
-    },
-  },
   "an outside Go package": {
     why: "The import path starts with no module of the project, so its names are none of the project.",
     files: {
@@ -1467,6 +1432,30 @@ export const ENGINE_DIFFERENCES = table({
       references: ["complete lib.ts:1:18 use.ts:1:10"],
       safe: [true],
       calls: [],
+    },
+  },
+  "a call to a function-typed interface property": {
+    why: "The call goes through the property that supplies the function, so the graph names the same property as goto.",
+    files: {
+      "contract.ts": "export interface Handler { run: () => void }\n",
+      "go.ts":
+        'import type { Handler } from "./contract";\nexport function invoke(value: Handler) { return value.run(); }\n',
+    },
+    uses: [{ file: "go.ts", line: 2, token: "run" }],
+    declarations: [{ file: "contract.ts", line: 1, token: "run" }],
+    typescript: {
+      gotos: ["contract.ts:1:28"],
+      kinds: ["variable"],
+      references: ["complete contract.ts:1:28 go.ts:2:55"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["contract.ts:1:28"],
+      kinds: ["variable"],
+      references: ["complete contract.ts:1:28 go.ts:2:55"],
+      safe: [true],
+      calls: ["go.ts:invoke -> contract.ts:run @go.ts:2:55"],
     },
   },
   "a property without a type": {

@@ -48,8 +48,8 @@ pub struct DeclarationColumns {
     pub exports: Uint32Array,
 }
 
-/// `edges`: [from file, from declaration, to file, to declaration, label, overridable, range of the site], with a line of
-/// 0 when the edge has no site. A 1 for overridable marks a method that others stand behind.
+/// `edges`: [from file, from declaration, to file, to declaration, label, flags, range of the site], with a line of
+/// 0 when the edge has no site. Flags: 1 for overridable, 2 for a callable field (the target of a call or the member).
 /// `calls`: [file, range of the origin, origin, to file, to declaration, range of the call] for calls outside any named
 /// function. The origin is the module, a function or an arrow function.
 ///
@@ -208,9 +208,10 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
             }
             listed += 1;
             let [least, most] = decl.signature.map_or([0, 0], |id| arity(facts, id));
+            let callable_field = decl.flags.has(Flags::MEMBER) && decl.flags.has(Flags::CALLABLE) && least != 0;
             let owner = match receivers.get(&(id.index() as u32)) {
                 Some(receiver) => strings.add(receiver) + 1,
-                None if decl.kind == DeclKind::Function && facts.rules().has_overloads => {
+                None if (decl.kind == DeclKind::Function || callable_field) && facts.rules().has_overloads => {
                     strings.add_owned(container(facts, decl)) + 1
                 }
                 None => 0,
@@ -436,7 +437,8 @@ pub(super) fn graph(generation: &Generation, graph: &Graph) -> GraphColumns {
     let mut edges = Vec::with_capacity(graph.edges.len() * 12);
     for edge in &graph.edges {
         edges.extend([edge.from.file.0, edge.from.decl.index() as u32, edge.to.file.0, edge.to.decl.index() as u32]);
-        edges.extend([edge.label as u32, u32::from(edge.is_overridable)]);
+        let flags = u32::from(edge.is_overridable) | u32::from(edge.field_is_callable) << 1;
+        edges.extend([edge.label as u32, flags]);
         let site = edge.site.zip(generation.head(edge.from.file)).map(|(span, facts)| range(facts, span));
         edges.extend(site.unwrap_or_default());
     }
@@ -509,7 +511,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    17
+    19
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

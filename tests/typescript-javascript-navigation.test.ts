@@ -162,6 +162,7 @@ describe("TypeScript and JavaScript navigation", () => {
       };
       const baseSite = `base.${extension}:2`;
       const otherSite = `base.${extension}:3`;
+      const propertyCalls = byEngine("a call to a function-typed interface property", false, true);
       const stages = [
         [without, "", baseSite],
         [withProperty, "", `${fileName}:3`],
@@ -172,6 +173,7 @@ describe("TypeScript and JavaScript navigation", () => {
         const answers = [];
         for (const [text, property, target] of stages) {
           const shadowed = target !== baseSite;
+          const callsDeclaredMember = !shadowed || propertyCalls;
           await writeFile(fixture.file(fileName), text);
           await writeFile(fixture.file(midFile), mid.replace("SHADOW", property));
           const cold = await buildProjectIndex(fixture.root, { cache: "off", threads: 1 });
@@ -189,14 +191,20 @@ describe("TypeScript and JavaScript navigation", () => {
             otherSite,
           ]);
           expect(expected.calls).toEqual([
-            ...(!shadowed ? [["alias", `${fileName}:7`]] : []),
+            ...(callsDeclaredMember ? [["alias", `${fileName}:${shadowed ? 8 : 7}`]] : []),
             ["base", baseSite],
-            ...(!shadowed ? [["child", baseSite]] : []),
+            ...(callsDeclaredMember ? [["child", target]] : []),
             ["classField", `${fileName}:13`],
-            ...(!shadowed ? [["deep", baseSite]] : []),
+            ...(callsDeclaredMember ? [["deep", target]] : []),
             ["inherited", otherSite],
-            ...(!shadowed ? [["merged", baseSite]] : []),
+            ...(callsDeclaredMember ? [["merged", shadowed ? `${fileName}:5` : baseSite]] : []),
             ["ownMethod", `${fileName}:11`],
+            ...(propertyCalls
+              ? [
+                  ["plain", `${fileName}:9`],
+                  ["plainAlias", `${fileName}:10`],
+                ]
+              : []),
           ]);
           memorySession.invalidate();
           const warm = await memorySession.loadProject();
@@ -256,12 +264,13 @@ describe("TypeScript and JavaScript navigation", () => {
       const fixture = await project({ [baseFile]: base, [file]: text });
       try {
         const graph = await buildSymbolGraphDetailed(fixture.index);
+        const propertyCalls = byEngine("a call to a function-typed interface property", false, true);
         const cases = [
-          ["optional", file, 2, "run?", false],
+          ["optional", file, 2, "run?", propertyCalls],
           ["optionalKeep", baseFile, 1, "run?", true],
-          ["overloaded", file, 3, "run:", false],
+          ["overloaded", file, 3, "run:", propertyCalls],
           ["overloadedKeep", baseFile, 2, "run(value", true],
-          ["generic", file, 4, "run:", false],
+          ["generic", file, 4, "run:", propertyCalls],
           ["genericKeep", baseFile, 3, "run(", true],
           ["implemented", file, 5, "run =", true],
         ] as const;
