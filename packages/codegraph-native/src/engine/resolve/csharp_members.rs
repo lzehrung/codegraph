@@ -12,7 +12,7 @@ use super::inheritance::{is_function, is_shown, Hits, Inheritance};
 use super::overloads::{Call, Choice, Fit, Overloads};
 use super::*;
 use crate::engine::answers::is_type;
-use crate::engine::facts::{name_in, DeclKind, Scope, SignatureId};
+use crate::engine::facts::{DeclKind, Scope, SignatureId};
 use crate::engine::tables::Item;
 
 impl<'g> Overloads<'g> for Csharp<'_, 'g> {
@@ -42,25 +42,20 @@ impl<'g> Overloads<'g> for Csharp<'_, 'g> {
         function_type(ty)
     }
 
-    fn wants_static(&self, call: &Call<'g>) -> Option<bool> {
-        let id = name_in(self.facts, call.callee)?;
-        let Place::Member(before) = self.facts.uses[id].place else { return self.has_no_value(id).then_some(true) };
-        let (receiver, thing) = self.receiver(id)?;
-        let is_name = matches!(receiver, Ty::TypeName(_));
-        let of = thing.and_then(|(_, symbol)| symbol);
-        (!self.is_value_and_type(before, of, is_name)).then_some(is_name)
-    }
-
     fn prefer(&self, call: &Call<'g>, left: &mut Vec<&Choice<'g>>) {
+        // Only the place tells which of these can run, and nobody looks at that.
+        let is_static = |choice: &&Choice<'g>| choice.found.flags.has(Flags::STATIC);
+        if left.iter().any(is_static) && !left.iter().all(is_static) {
+            return;
+        }
         // Whatever else is passed over: a method with exactly these types comes first, then one that is written with them
         // and not with a type parameter, then one without further parameters.
         let is_plain = |choice: &&Choice<'g>| {
             choice.params.iter().all(|(_, ty)| !matches!(self.eval_value(*ty), Ty::Parameter { .. }))
         };
         let is_whole = |choice: &&Choice<'g>| choice.params.len() == call.args.len();
-        let is_exact = |choice: &&Choice<'g>| choice.fit == Fit::Same;
-        for is_better in [&is_exact as &dyn Fn(&&Choice<'g>) -> bool, &is_plain, &is_whole] {
-            if left.len() > 1 && left.iter().any(|choice| choice.fit == Fit::Same && is_better(choice)) {
+        for is_better in [&|_: &&Choice<'g>| true, &is_plain as &dyn Fn(&&Choice<'g>) -> bool, &is_whole] {
+            if left.iter().any(|choice| choice.fit == Fit::Same && is_better(choice)) {
                 left.retain(|choice| choice.fit == Fit::Same && is_better(choice));
             }
         }
@@ -217,7 +212,6 @@ impl<'g> Resolver<'g> {
             Usage::Call(_) => self.csharp_run(id, found),
             // What documentation says about a function names its parameters.
             Usage::Read if Csharp(self).call(id).is_some() => self.csharp_run(id, found),
-            Usage::Read if self.wrong_type_arity(id, found) => LOST,
             Usage::Read => self.member_or_type(id, self.checked_access(id, found)),
             _ => self.checked_access(id, found),
         }
@@ -225,12 +219,6 @@ impl<'g> Resolver<'g> {
 
     fn leads_to_type(&self, found: Resolution) -> bool {
         self.first_target(found).and_then(|symbol| self.item_of(symbol)).is_some_and(|item| is_type(item.kind))
-    }
-
-    fn wrong_type_arity(&self, id: UseId, found: Resolution) -> bool {
-        let Some(item) = self.item_behind(found).filter(|item| is_type(item.kind)) else { return false };
-        let Some(&term) = self.csharp_terms().get(&id) else { return false };
-        matches!(self.facts.terms[term], Term::Applied { args, .. } if args.range().len() != item.type_parameters())
     }
 
     /// Whether a name stands where a pattern has a type or a constant.
@@ -460,23 +448,6 @@ impl<'g> Resolver<'g> {
         Some((receiver, thing))
     }
 
-    /// Whether a name before a dot means the type and also a value of it: `Color.Of()` beside a property `Color`.
-    fn is_value_and_type(&self, before: TermId, of: Option<Symbol>, is_name: bool) -> bool {
-        let Term::Name(before) = self.facts.terms[before] else { return false };
-        let name = self.name_of(before);
-        let is_same = of.and_then(|of| self.item_of(of)).is_some_and(|of| of.name == name);
-        let has_value = || self.csharp_around(before, name).each.iter().any(|(_, found)| !is_type(found.kind));
-        is_same && self.facts.uses[before].place == Place::Bare && (!is_name || has_value())
-    }
-
-    /// Whether a bare name stands where no `this` is at hand: in something static, or in what a field gets first.
-    fn has_no_value(&self, id: UseId) -> bool {
-        let around = self.facts.scopes_from(self.facts.uses[id].scope).map(|(_, scope)| scope);
-        let mut members = around.take_while(|scope| scope.kind != ScopeKind::Type).filter_map(|scope| scope.decl);
-        let member = members.find(|own| self.facts.decls[*own].flags.has(Flags::MEMBER));
-        member.is_none_or(|own| self.facts.decls[own].flags.has(Flags::STATIC))
-    }
-
     /// What the nearest type around a name has, or what `using static` brings.
     fn csharp_around(&self, id: UseId, name: Name) -> Rc<Hits> {
         for block in self.csharp_blocks(id) {
@@ -548,8 +519,7 @@ impl<'g> Resolver<'g> {
                     let own = choice.item.place.list(list).next()?;
                     let given = Csharp(self).given(id, &choice.item, call, std::slice::from_ref(value), false);
                     let wanted = self.eval_value(own).with_each(&given);
-                    let is_plain = self.is_plain_form(value, &wanted);
-                    choice.fit = if is_plain { Fit::Same } else { self.csharp_takes(value, &wanted, true) };
+                    choice.fit = self.csharp_takes(value, &wanted, true);
                     // A type of a package can have a method of the name itself, which comes first. Nobody writes a
                     // function that such a method hides, but a new name can be the one of a method.
                     let is_new = self.reader.renamed.is_some_and(|renamed| renamed.new == name);

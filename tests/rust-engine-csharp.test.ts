@@ -7,6 +7,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
+import { type AgentProjectSnapshot } from "../src/agent/session.js";
 import { type EngineHistory } from "../src/engine/view.js";
 import {
   buildProjectIndex,
@@ -101,7 +102,7 @@ public class Caller {
     expect(methods).toEqual([
       ["Twice", "static-method", 1],
       ["Size", "instance-method", 0],
-      ["Width", "instance-method", 1],
+      ["Width", "instance-method", 0],
       ["Read", "instance-method", 0],
     ]);
     const graph = await buildSymbolGraphDetailed(index);
@@ -304,15 +305,10 @@ public class Caller {
       "public class Order { public Line Line { get; set; } }\npublic class Line { public int Fee { get; set; } }\n",
     );
     await write(
-      "Kept.cs",
-      "public class Kept { public int Fee { get; set; } }\npublic class Keeps { List<Kept> all; }\n",
-    );
-    await write(
       "Read.cs",
       "using System.Text.Json;\nclass Read { Order Get(string text) => JsonSerializer.Deserialize<Order>(text); }\n",
     );
-    const snapshot = await coldSnapshot(root);
-    const refusals = async (file: string, line: number): Promise<string[]> => {
+    const refusals = async (snapshot: AgentProjectSnapshot, file: string, line: number): Promise<string[]> => {
       const found = await goToDefinition(snapshot.index, await requestAt(root, { file, line, token: "Fee" }));
       if (found.status !== "ok") throw new Error(found.reason);
       const handle = symbolId(found.definition);
@@ -322,10 +318,11 @@ public class Caller {
         return `${location.file}:${location.range.start.line} ${provenance.reason}`;
       });
     };
-    expect(await refusals("Order.cs", 2)).toEqual([
-      "Read.cs:2 A package gets to see the type of this property here, and can look for the property by its name.",
+    expect(await refusals(await coldSnapshot(root), "Order.cs", 2)).toEqual([
+      "Read.cs:1 The project finds members by their names here, as a serializer, a mapper or ASP.NET does.",
     ]);
-    expect(await refusals("Kept.cs", 1)).toEqual([]);
+    await fsp.rm(at("Read.cs"));
+    expect(await refusals(await coldSnapshot(root), "Order.cs", 2)).toEqual([]);
   });
 
   it.each(["rust", "typescript"])("doubts what markup spells, with the engine %s", async (engine) => {
@@ -384,7 +381,7 @@ public class Caller {
     await write("all.props", USING('Include="Kit"'));
     await write("App.csproj", `<?xml version="1.0"?>\n<Project>${inside}</Project>\n`);
     const [project] = await readCsharpManifests(root, [at("src/Main.cs")], undefined, readManifestTexts);
-    expect(project).toEqual({ path: at(".csproj"), text: expected ? `!assembly App\n${expected}` : "!assembly App" });
+    expect(project).toEqual({ path: at(".csproj"), text: expected });
   });
 
   it("reads the nearest build props and targets independently in SDK import order", async () => {
@@ -394,7 +391,7 @@ public class Caller {
     await write("src/Directory.Build.targets", USING('Remove="Three"'));
     await write("src/App.csproj", `<Project>${ITEM('Remove="One"')}${ITEM('Include="Three"')}</Project>`);
     const [project] = await readCsharpManifests(root, [at("src/Main.cs")], undefined, readManifestTexts);
-    expect(project).toEqual({ path: at("src/.csproj"), text: "!assembly App\nTwo" });
+    expect(project).toEqual({ path: at("src/.csproj"), text: "Two" });
   });
 
   it("at most doubles manifest path work when projects under shared props double", async () => {
@@ -417,7 +414,7 @@ public class Caller {
         const entries = await readCsharpManifests(root, sources.slice(0, size), undefined, read);
         const steps = dirname.mock.calls.length;
         expect(entries).toHaveLength(size);
-        expect(entries.every(({ text }) => text === "!assembly App\nKit\nTools")).toBe(true);
+        expect(entries.every(({ text }) => text === "Kit\nTools")).toBe(true);
         expect(read.mock.calls.filter(([[file]]) => file === at("shared.props"))).toHaveLength(1);
         work.push(steps);
       }

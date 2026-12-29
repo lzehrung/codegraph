@@ -166,20 +166,12 @@ impl CSharp<'_, '_> {
             }
             rest = after;
         }
-        let mut types = vec![Vec::new(); count.unwrap_or_default()];
-        for word in words(params) {
-            let of = types.get_mut(arguments(&params[1..word.end]).wrapping_sub(1));
-            if KEYWORDS.contains(&&params[word.clone()]) {
-                let ty = self.built_in(&params[word.clone()]);
-                of.into_iter().for_each(|of| of.push(ty));
-                continue;
-            }
+        for word in words(params).filter(|word| !KEYWORDS.contains(&&params[word.clone()])) {
             let (own, before) = (&params[word.clone()], params[..word.start].ends_with('.'));
+            let at = range.start + end + word.start..range.start + end + word.end;
             if !before && made.contains(&own) {
                 let name = self.b.name(own);
-                let at = range.start + end + word.start..range.start + end + word.end;
                 self.word(at, name, Place::Excluded(Exclusion::Description), Usage::Type);
-                of.into_iter().for_each(|of| of.push(Builder::unknown()));
                 continue;
             }
             // Behind a dot, only the names before it would say what it is.
@@ -187,20 +179,11 @@ impl CSharp<'_, '_> {
             let is_qualifier = params[word.end..].starts_with('.');
             let arity = between(&params[word.end..]).map_or(0, arguments);
             let name = if arity == 0 { self.b.name(own) } else { self.b.name_as(&format!("{own}`{arity}"), own) };
-            let at = range.start + end + word.start..range.start + end + word.end;
-            let id = self.word(at, name, place, if is_qualifier { Usage::Qualifier } else { Usage::Type });
-            let ty = self.b.term(Term::Name(id));
-            of.into_iter().for_each(|of| of.push(ty));
+            self.word(at, name, place, if is_qualifier { Usage::Qualifier } else { Usage::Type });
         }
-        if count.is_some() {
-            // The types tell apart the functions of the name, as the arguments of a call do.
-            let is_plain = |list: &str| !list.contains(['{', '<', '[', '?', '*', '.']);
-            let each = types.iter().map(|types| match types[..] {
-                [only] if is_plain(params) => self.b.term(Term::Cast(only)),
-                _ => Builder::unknown(),
-            });
-            let each: Vec<_> = each.collect();
-            let args = self.b.list(&each);
+        if let Some(count) = count {
+            // Only their number tells the functions of the name apart.
+            let args = self.b.list(&vec![Builder::unknown(); count]);
             self.b.term(Term::Call { callee, args });
         }
     }

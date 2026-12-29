@@ -191,14 +191,6 @@ pub(super) trait Collections<'g>: std::ops::Deref<Target = Resolver<'g>> {
         }
     }
 
-    fn folded(&self, each: Ty<'g>, start: Option<Ty<'g>>) -> Ty<'g> {
-        platform(Self::ACTION, [start.unwrap_or_else(|| each.clone()), each])
-    }
-
-    fn paired(&self, each: Ty<'g>, other: &Ty<'g>) -> Ty<'g> {
-        platform(Self::ACTION, [each, self.each(other)])
-    }
-
     fn mapped(&self, each: Ty<'g>, is_one: bool) -> Ty<'g> {
         if is_one {
             each

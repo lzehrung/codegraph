@@ -372,7 +372,6 @@ impl Rows<'_> {
             let key = match base.kind {
                 BaseKind::Opens => Key::Opened,
                 BaseKind::ReceiverUse(name) => Key::ReceiverUse(facts.name(name)),
-                BaseKind::Grants => Key::Grants(self.unit),
                 _ => Key::Bases(of),
             };
             self.push(key, Row::Base(told));

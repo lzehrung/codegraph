@@ -260,44 +260,13 @@ impl<'g> Resolver<'g> {
         own.is_some()
     }
 
+    /// Whether the code of this file sees what a file only shows to its project. Nobody reads which projects let others in.
     pub(super) fn csharp_assembly(&self, file: FileId) -> Fit {
         if self.is_of_project(file) {
-            return Fit::Yes;
+            Fit::Yes
+        } else {
+            Fit::Unknown
         }
-        let Some((_, grantor)) = project(&self.reader, file) else { return Fit::Unknown };
-        let Some((_, caller)) = project(&self.reader, self.file) else { return Fit::Unknown };
-        let assembly = caller
-            .iter()
-            .rev()
-            .find_map(|line| {
-                let assembly = line.trim_start_matches('?').strip_prefix("!assembly ")?;
-                Some((!line.starts_with('?') && !assembly.is_empty()).then_some(assembly))
-            })
-            .flatten();
-        let name = assembly.map(|name| Name::new(&name.to_ascii_lowercase()));
-        let compare = |friend| match (name, friend) {
-            (Some(own), Some(friend)) if own == friend => Fit::Yes,
-            (Some(_), Some(_)) => Fit::No,
-            _ => Fit::Unknown,
-        };
-        let settings = grantor.iter().filter_map(|line| {
-            if line.as_ref() == "?" {
-                return Some(Fit::Unknown);
-            }
-            let friend = line.trim_start_matches('?').strip_prefix("!friend ")?;
-            let friend =
-                (!line.starts_with('?') && !friend.is_empty()).then(|| Name::new(&friend.to_ascii_lowercase()));
-            Some(compare(friend))
-        });
-        let source = self
-            .reader
-            .grants(self.unit)
-            .filter(|grant| relation(&self.reader, grant.written.file(), file) == Relation::Together)
-            .map(|grant| match grant.written.term() {
-                Term::BuiltIn(word) => compare(Some(grant.written.spelling(word))),
-                _ => Fit::Unknown,
-            });
-        settings.chain(source).max().unwrap_or(Fit::No)
     }
 
     /// Runs a lookup once for each name.

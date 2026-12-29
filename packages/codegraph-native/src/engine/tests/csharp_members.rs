@@ -180,13 +180,12 @@ box.|Set(\"a\"); box.|Set(1); plain.|Set(\"a\"); box.|Run(1); box.|Take(it => it
         ],
     );
     // The method of the nearest type counts, even if the one above it fits better.
-    let near = "class Up { public void Go(int size) { } } class Low : Up { public void Go(long size) { } void All() { |Go(1); base.|Go(1); } }";
-    check_members(&[], near, &["Low : Up { public void |Go(long", "Up { public void |Go(int"]);
-    // Which numbers can stand for others is no guess, except for a constant that a smaller type can hold.
-    let numbers = "class Sum { int Add(int one, int two) => 1; double Add(double one, double two) => 1; void Put(byte one) { } void Put(string one) { } void Put(long one) { }
-  void All(long most, short least) { |Add(1, 2); |Add(1, 2.5); |Add(most, 1); |Add(least, 1f); |Put(most); } }";
-    let (whole, real) = ("int |Add(int", "double |Add(double");
-    check_members(&[], numbers, &[whole, real, real, real, "void |Put(long"]);
+    let near = "class Up { public void Go(string size) { } } class Low : Up { public void Go(object size) { } void All() { |Go(\"a\"); base.|Go(\"a\"); } }";
+    check_members(&[], near, &["Low : Up { public void |Go(object", "Up { public void |Go(string"]);
+    // Nobody looks up which numbers can stand for others.
+    let numbers = "class Sum { int Add(int one) => 1; double Add(double one) => 1; void Put(string one) { } void Put(long one) { } void All(short least) { |Add(1); |Add(least); |Put(1); } }";
+    let both = "one of a.cs:1:17 Add + a.cs:1:43 Add";
+    assert_eq!(meant(&[], numbers), ["a.cs:1:17 Add", both, "a.cs:1:95 Put"]);
     // An argument of a type that nobody knows leaves both open.
     let open = "class Box { void Go(int size) { } void Go(string name) { } void All(Missing it) { |Go(it.Size); |Go(it, 1); } }";
     let both = "one of a.cs:1:18 Go + a.cs:1:40 Go".to_string();
@@ -345,7 +344,7 @@ enum Color { Red, Blue }
     let text = "using System; class User { void Go(string name, string[] names, Range part, DateTime day, decimal price, int count, Color color, char[] marks) {
 name[0].|Say(); name[1..].|Say(); name[part].|Say(); names[0].|Say(); names[..^1].|Say(); names[^1].|Say(); names[count].|Say(); var few = 1..3; names[few].|Say();
 name.Trim().ToLower().|Say(); name.Split(' ').|Say(); string.Join(\",\", names).|Say(); name.Length.|Say(); name.IndexOf('a').|Say(); DateTime.Now.AddDays(1).|Say(); day.Year.|Say(); string.Empty.|Say();
-(name + \" \").|Say(); marks[0].|Say(); (price > 1 ? price : 1.5m).|Say(); 1.5.|Say(); (name == null).|Say();
+(name + \" \").|Say(); marks[0].|Say(); (price > 1 ? price : 1.5m).|Say(); 1.5.|Say();
 Enum.Parse<Color>(name).|Say(); Enum.GetValues<Color>()[0].|Say(); if (int.TryParse(name, out var size)) size.|Say(); if (Enum.TryParse<Color>(name, out var found)) found.|Say();
 } }";
     let [text_, whole, exact, date, letter, many, color, real] = [
@@ -359,9 +358,9 @@ Enum.Parse<Color>(name).|Say(); Enum.GetValues<Color>()[0].|Say(); if (int.TryPa
         "this double it",
     ]
     .map(|it| format!("string |Say({it}"));
-    let expected: [&str; 25] = [
+    let expected: [&str; 24] = [
         &letter, &text_, &text_, &text_, &many, &text_, &text_, &many, &text_, &many, &text_, &whole, &whole, &date,
-        &whole, &text_, &text_, &letter, &exact, &real, "External", &color, &color, &whole, &color,
+        &whole, &text_, &text_, &letter, &exact, &real, &color, &color, &whole, &color,
     ];
     check_members(&[("kit.cs", kit)], text, &expected);
 }
@@ -646,22 +645,12 @@ fn only_what_a_place_allows_is_meant() {
 fn overloads_are_filtered_by_access_before_arguments() {
     let lib = "public class Quote { internal int Fee(int x) => 1; public int Fee(long x) => 2; }";
     let caller = "class Caller { int Read() => new Quote().Fee(4); }";
-    for (grant, chosen) in
-        [("", "long"), ("[assembly:System.Runtime.CompilerServices.InternalsVisibleTo(\"App\")]", "int")]
-    {
-        let lib = format!("{grant}\n{lib}");
-        let now = Fixture::new(&[
-            ("lib/.csproj", "!assembly Lib"),
-            ("lib/Quote.cs", &lib),
-            ("app/.csproj", "!assembly App"),
-            ("app/Caller.cs", caller),
-        ])
-        .now();
-        assert_eq!(
-            ask(&now, "app/Caller.cs", caller, ".|Fee(4)"),
-            [at("lib/Quote.cs", &lib, &format!("|Fee({chosen} x)"))],
-        );
-    }
+    let files = [("lib/.csproj", ""), ("lib/Quote.cs", lib), ("app/.csproj", ""), ("app/Caller.cs", caller)];
+    // Another project does not see the internal one, unless the first one lets it in.
+    let both = "one of lib/Quote.cs:1:35 Fee + lib/Quote.cs:1:63 Fee";
+    assert_eq!(ask(&Fixture::new(&files).now(), "app/Caller.cs", caller, ".|Fee(4)"), [both]);
+    let own = [("Quote.cs", lib), ("Caller.cs", caller)];
+    assert_eq!(ask(&Fixture::new(&own).now(), "Caller.cs", caller, ".|Fee(4)"), ["Quote.cs:1:35 Fee"]);
     check_members(
         &[("quote.cs", "class Quote { protected int Fee(int x) => 1; public int Fee(long x) => 2; }")],
         "class Derived : Quote { int Read() => base.|Fee(4) + new Quote().|Fee(4) + new Derived().|Fee(4); }",
@@ -796,18 +785,18 @@ var size = _next!.|Size + _last?.|Size; if (_last == null) return; _last.|Size =
     assert_eq!(meant(&[BOXES], user), [SIZE; 4]);
 }
 
-/// Where a type has static methods and others of a name, the place says which of them can run.
+/// Where a type has static methods and others of a name that both take the arguments, only the place says which can run.
 #[test]
-fn a_call_runs_a_method_of_the_right_kind() {
+fn a_call_does_not_choose_between_static_methods_and_others() {
     let mix = "namespace Kit; public class Mix { public static int Of(long by) => 1; public int Of(int by) => 2;
 public static int Own() => |Of(1); public int Both() => |Of(1); public int First = |Of(1); class Inner { static int Go() => |Of(1); } }
 class Held { Mix Mix = new Mix(); int Go() => Mix.|Of(1) + this.Mix.|Of(1); }";
-    let (of_type, of_value) = ("a.cs:1:53 Of", "a.cs:1:82 Of");
-    assert_eq!(meant(&[], mix), [of_type, of_value, of_type, of_type, of_value, of_value]);
+    assert_eq!(meant(&[], mix), ["one of a.cs:1:53 Of + a.cs:1:82 Of"; 6]);
     let kit = ("kit.cs", "namespace Kit; public class Mix { public static int Of(long by) => 1; public int Of(int by) => 2; public int Own(int by) => 3; }");
     let user = "using Kit; using static Kit.Mix; class User { int Go(Mix mix) => Kit.Mix.|Of(1) + mix.|Of(1) + |Of(1) + |Of(1, 2); }";
     let (of_type, of_value) = ("kit.cs:1:53 Of", "kit.cs:1:82 Of");
-    assert_eq!(meant(&[kit], user), [of_type, of_value, of_type, of_type]);
+    let both = "one of kit.cs:1:53 Of + kit.cs:1:82 Of";
+    assert_eq!(meant(&[kit], user), [both, both, of_type, of_type]);
     // Only the one of a value takes a text. The compiler names it as well, and says that a value is missing.
     let text = (
         "kit.cs",

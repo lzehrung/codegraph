@@ -21,7 +21,7 @@ use super::*;
 use crate::engine::name::HashedMap;
 
 /// Forms that only stand around others, each of which keeps its meaning inside.
-const TRANSPARENT: [&str; 42] = [
+const TRANSPARENT: [&str; 40] = [
     "accessor_list",
     "argument_list",
     "array_rank_specifier",
@@ -43,7 +43,6 @@ const TRANSPARENT: [&str; 42] = [
     "interpolation",
     "interpolation_alignment_clause",
     "local_declaration_statement",
-    "makeref_expression",
     "order_by_clause",
     "positional_pattern_clause",
     "preproc_else",
@@ -51,7 +50,6 @@ const TRANSPARENT: [&str; 42] = [
     "preproc_if",
     "preproc_if_in_attribute_list",
     "property_pattern_clause",
-    "reftype_expression",
     "relational_pattern",
     "select_clause",
     "switch_statement",

@@ -930,8 +930,6 @@ pub(crate) enum BaseKind {
     Opens,
     /// A member taken as a value or called with an explicit receiver.
     ReceiverUse(NameId),
-    /// An assembly whose code can use the internal members of this program.
-    Grants,
 }
 
 #[derive(Clone, Debug)]

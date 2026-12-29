@@ -626,10 +626,6 @@ impl<'s> CSharp<'_, 's> {
     }
 
     fn declare_parameter(&mut self, name: Node, ty: TermId, marks: Marks, found: &mut Parameters) {
-        if self.b.text(name) == "__arglist" {
-            self.describe(name);
-            return found.each.push((ty, Tag { marks: Marks::MANY, ..Tag::default() }));
-        }
         if found.has_blanks && self.b.text(name) == "_" {
             self.describe(name);
             return found.each.push((ty, Tag { marks, ..Tag::default() }));

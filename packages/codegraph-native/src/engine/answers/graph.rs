@@ -137,9 +137,8 @@ impl<'g> FileGraph<'g> {
             };
             let targets = || Declared::all(self.generation, self.file, results, id);
             // An alias stands for something else, mostly from another file.
-            let is_alias = |target: Declared| {
-                target.file == self.file && facts.stands_for(&facts.decls[target.decl]).is_some()
-            };
+            let is_alias =
+                |target: Declared| target.file == self.file && facts.stands_for(&facts.decls[target.decl]).is_some();
             let attribute = facts.rules().member_edges == MemberEdges::Accesses
                 && matches!(each.usage, Usage::Read | Usage::Write)
                 && matches!(each.place, Place::Member(_));

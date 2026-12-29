@@ -49,19 +49,6 @@ const KINDS: [(Kind, &str); 16] = [
 /// Those that hold others and are values themselves.
 const VALUES: [&str; 5] = ["ImmutableArray`1", "Nullable`1", "ReadOnlySpan`1", "Span`1", "ValueTask`1"];
 
-/// The bits of the whole numbers, and whether they go below zero.
-const WHOLE: [(&str, u8, bool); 9] = [
-    ("byte", 8, false),
-    ("char", 16, false),
-    ("int", 32, true),
-    ("long", 64, true),
-    ("sbyte", 8, true),
-    ("short", 16, true),
-    ("uint", 32, false),
-    ("ulong", 64, false),
-    ("ushort", 16, false),
-];
-
 /// The other names of the types that are words of the language.
 const WORDS: [(&str, &str); 16] = [
     ("Boolean", "bool"),
@@ -101,9 +88,6 @@ const MAKERS: [(&str, &str, Gives); 7] = [
     ("JsonConvert", "DeserializeObject", Gives::One),
     ("JsonSerializer", "Deserialize", Gives::One),
 ];
-
-/// Types that are one of the plain type of their name, whatever they are given.
-const PLAIN: [(&str, &str); 3] = [("IEnumerable`1", "IEnumerable"), ("ILogger`1", "ILogger"), ("Task`1", "Task")];
 
 /// Whatever the collections have themselves, one or the other. A function of the project never runs in place of these.
 const OF_COLLECTIONS: &str =
@@ -205,31 +189,6 @@ fn is(name: Name, words: &[&str]) -> bool {
 
 fn is_among(name: Name, words: &str) -> bool {
     words.split(' ').any(|word| Name::new(word) == name)
-}
-
-/// Whether a number can stand where another type of number is asked for.
-fn number_fit(value: Name, wanted: Name) -> Fit {
-    let whole =
-        |name| WHOLE.iter().find(|(word, ..)| Name::new(word) == name).map(|(_, bits, is_signed)| (*bits, *is_signed));
-    let fits = match (whole(value), whole(wanted)) {
-        _ if is(value, &["nint", "nuint"]) || is(wanted, &["nint", "nuint"]) => return Fit::Unknown,
-        _ if is(wanted, &["char"]) => false,
-        (Some((bits, is_signed)), Some((others, is_other))) => {
-            let is_wider = bits < others && (is_other || !is_signed);
-            // `1` can stand for a smaller one, but no variable can.
-            if !is_wider && is(value, &["int", "long"]) && (bits == 32 || !is_other) {
-                return Fit::Unknown;
-            }
-            is_wider
-        }
-        (Some(_), None) => true,
-        (None, _) => is(value, &["float"]) && is(wanted, &["double"]),
-    };
-    if fits {
-        Fit::Yes
-    } else {
-        Fit::No
-    }
 }
 
 /// What is known about a type, and the types that it was given.
@@ -415,22 +374,10 @@ impl<'g> Resolver<'g> {
             (value, Ty::Pointer(of)) if !is_receiver => self.csharp_takes(value, of, false).min(Fit::Yes),
             (value, Ty::Pointer(_)) => unless(self.is_value_type(value).is_some()),
             (Ty::Pointer(_), wanted) => unless(self.is_value_type(wanted) == Some(true)),
-            (Ty::Outside(Origin::Named(one)), Ty::Outside(Origin::Named(other)))
-                if is_basic(value) && is_basic(wanted) =>
-            {
+            (value, wanted) if is_basic(value) && is_basic(wanted) => {
+                // Which numbers can stand for another one is a table of its own.
                 let is_number = |ty| matches!(kind(ty), Some((Kind::Number, _)));
-                if !is_receiver && is_number(value) && is_number(wanted) {
-                    number_fit(*one, *other)
-                } else {
-                    Fit::No
-                }
-            }
-            // No number holds anything.
-            (value, wanted)
-                if matches!(kind(value), Some((Kind::Number | Kind::Value, _)))
-                    && (matches!(wanted, Ty::Sequence(_)) || Csharp(self).is_list(wanted)) =>
-            {
-                Fit::No
+                unless(is_receiver || !is_number(value) || !is_number(wanted))
             }
             (value, wanted) if Csharp(self).is_list(wanted) => {
                 let each = Csharp(self).each(value);
@@ -446,16 +393,9 @@ impl<'g> Resolver<'g> {
                     _ => Fit::Unknown,
                 }
             }
-            (Ty::Sequence(value), Ty::Sequence(wanted)) => match self.csharp_takes(value, wanted, true) {
-                Fit::Yes if self.is_value_type(value) == Some(false) => Fit::Yes,
-                fit => fit.min(Fit::Unknown),
-            },
-            // `Box<Square>` is no `Box<Shape>`, but an interface can say that it takes the one for the other.
-            (Ty::Applied(of, given), Ty::Applied(other, asked)) if of.is_same(other) && of.thing().is_some() => {
-                let mut each = given.iter().zip(asked.iter());
-                let is_open = each.any(|(one, other)| self.csharp_takes(one, other, true) == Fit::Unknown);
-                unless(!is_open && matches!(**of, Ty::Named { kind: DeclKind::Class, .. }))
-            }
+            // `Square[]` can stand for `Shape[]`, and `IBox<Square>` for `IBox<Shape>` if the interface says so.
+            (Ty::Sequence(_), Ty::Sequence(_)) => Fit::Unknown,
+            (Ty::Applied(of, _), Ty::Applied(other, _)) if of.is_same(other) && of.thing().is_some() => Fit::Unknown,
             _ => return None,
         })
     }
@@ -479,14 +419,10 @@ impl<'g> Resolver<'g> {
             let own = self.takes_itself(&base, wanted, true);
             own.unwrap_or(if is_of_project(&base) { Fit::No } else { outside })
         });
-        // Nothing extends a number, a text, an array or a function type.
-        let is_last = matches!(kind(wanted), Some((Kind::Number | Kind::Value | Kind::Text, _)))
-            || matches!(wanted, Ty::Sequence(_))
-            || taken_count(wanted).is_some();
         match fits.max() {
             Some(Fit::Same | Fit::Yes) => Fit::Yes,
             // A type of a package that stands above it can extend any other one there.
-            Some(Fit::Unknown) if !is_last => Fit::Unknown,
+            Some(Fit::Unknown) => Fit::Unknown,
             _ if is_receiver => Fit::No,
             _ => Fit::Unknown,
         }
@@ -529,13 +465,6 @@ impl<'g> Resolver<'g> {
         } else {
             Fit::No
         }
-    }
-
-    /// Whether the value is one of a plain type of the platform by its name: `ILogger<Shop>` is an `ILogger`.
-    pub(super) fn is_plain_form(&self, value: &Ty<'g>, wanted: &Ty<'g>) -> bool {
-        let named = |ty: &Ty| if let Ty::Outside(Origin::Named(name)) = ty { Some(*name) } else { None };
-        let (Some(of), Some(plain)) = (named(&value.clone().unapplied()), named(wanted)) else { return false };
-        PLAIN.iter().any(|(one, other)| Name::new(one) == of && Name::new(other) == plain)
     }
 
     /// What a text, a number or a date has under a name, or its type.
@@ -747,9 +676,6 @@ impl<'g> Resolver<'g> {
         if let (true, [only]) = (is(name, &["GetRequiredService", "GetService"]), types) {
             return only.clone();
         }
-        if let (true, [only], None) = (is(name, &["FromResult"]), args, &value) {
-            return platform("Task`1", [self.eval_value(*only)]);
-        }
         let each = value.as_ref().map(|value| Csharp(self).each(value)).filter(|each| !matches!(each, Ty::Unknown));
         if let Some((each, (gives, is_async))) = each.zip(METHOD_OF.get(&name)) {
             let ty = Csharp(self).produced(each, *gives, args);
@@ -777,14 +703,6 @@ impl<'g> Resolver<'g> {
         if let Some(value) = &value {
             let each = Csharp(self).each(value);
             let is_known = !matches!(each, Ty::Unknown);
-            if is_known && is(name, &["Aggregate"]) {
-                // It hands on what it has so far, which starts with the first value or with another one in front.
-                let start = if place == 0 { None } else { Csharp(self).argument(id, 0) };
-                return Csharp(self).folded(each, start);
-            }
-            if let (true, 1, Some(other)) = (is_known && is(name, &["Zip"]), place, Csharp(self).argument(id, 0)) {
-                return Csharp(self).paired(each, &other);
-            }
             if is_known && METHOD_OF.contains_key(&name) {
                 let is_one = is(name, &["Append", "Contains", "IndexOf", "Prepend", "Remove"]);
                 return Csharp(self).mapped(each, is_one);

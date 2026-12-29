@@ -48,17 +48,6 @@ pub(super) trait Overloads<'g>: Inheritance<'g> + Collections<'g> {
     }
     fn function_type<'t>(&self, ty: &'t Ty<'g>) -> Option<(&'t Ty<'g>, &'t [Ty<'g>])>;
     fn prefer(&self, call: &Call<'g>, left: &mut Vec<&Choice<'g>>);
-    /// Whether only static methods run here, or only others. Nothing if nobody can tell, or if the language does not ask.
-    fn wants_static(&self, _: &Call<'g>) -> Option<bool> {
-        None
-    }
-
-    /// The type of an argument of a call.
-    fn argument(&self, id: UseId, place: usize) -> Option<Ty<'g>> {
-        let call = self.call(id)?;
-        call.args.get(place).map(|(_, arg)| self.eval_value(*arg))
-    }
-
     /// The types that code writes behind the name of the method that it calls.
     fn given_types(&self, id: UseId) -> Vec<Ty<'g>> {
         let callee = self.call(id).map(|call| self.own(call.callee));
@@ -102,12 +91,6 @@ pub(super) trait Overloads<'g>: Inheritance<'g> + Collections<'g> {
                 choice.fit = choice.fit.min(self.fit(call, choice, &given)).min(self.is_allowed(&choice.item, &given));
             }
             choices.retain(|choice| choice.fit != Fit::No);
-        }
-        // What does not take the arguments is no choice, also if it is the only one of the right kind.
-        let is_static = |choice: &Choice| choice.found.flags.has(Flags::STATIC);
-        if choices.iter().any(is_static) && !choices.iter().all(is_static) {
-            let wanted = self.wants_static(call);
-            choices.retain(|choice| wanted.is_none_or(|wanted| is_static(choice) == wanted));
         }
         let is_near = |choice: &&Choice| {
             !choices.iter().any(|other| hits.above.get(other.level).is_some_and(|above| above.contains(&choice.level)))
