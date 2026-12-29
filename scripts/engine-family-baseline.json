@@ -15,15 +15,10 @@
       "reaches": "`class Own < Base`, and both give `@near` a value."
     },
     "kotlin": {
-      "conditions": "A source set decides which files a build has.",
-      "element": "`for ((name, size) in boxes)` takes a data class apart."
+      "conditions": "A source set decides which files a build has."
     },
     "cpp": {
       "symbols": "`#ifdef DEBUG` leaves out what a build does not have."
-    },
-    "java": {
-      "documented": "`{@link Box#open}` names a method.",
-      "picks": "`show(1)` runs one of several methods."
     }
   },
   "sites": []
