@@ -99,6 +99,60 @@ it.each(["rust", "typescript"])("separates Go method calls from module uses (%s)
   );
 });
 
+it("preserves Go method values and CommonJS module uses across an edit", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  const root = await project("go");
+  const file = path.join(root, "main.go");
+  await fs.writeFile(
+    file,
+    `${await fs.readFile(file, "utf8")}
+func Values(task *service.Task) { take(task.Run); take((*service.Task).Run) }
+func Mixed(task *service.Task) { take(task.Run); task.Run(1) }
+func take[T any](value T) {}
+`,
+  );
+  await fs.writeFile(path.join(root, "dep.js"), "exports.run = () => 1;\nexports.limit = 3;\n");
+  await fs.writeFile(path.join(root, "decoy.js"), "exports.run = () => 2;\nexports.limit = 4;\n");
+  await fs.writeFile(
+    path.join(root, "use.js"),
+    `
+exports.lazy = async function lazy() { return (await import("./dep.js")).run; }
+exports.inline = function inline() { return require("./dep").limit; }
+`,
+  );
+  await exercise(
+    root,
+    async (session, edited) => {
+      const { symbolGraph: graph } = await session.loadProject();
+      const sources = ["Values", "Mixed", "Execute", "CallPackage", "lazy", "inline"];
+      const edges = graph.edges.flatMap(({ from, label, to }) => {
+        if (label !== "uses" && label !== "calls") return [];
+        const source = graph.nodes.get(from)?.name;
+        if (!source || !sources.includes(source)) return [];
+        const target = graph.nodes.get(to)!;
+        return [`${source} ${label} ${path.basename(target.file)}::${target.name}`];
+      });
+      expect(edges).toEqual(
+        expect.arrayContaining([
+          "Values uses task.go::Run",
+          "Mixed uses task.go::Run",
+          "Mixed calls task.go::Run",
+          "CallPackage uses task.go::Free",
+          `lazy uses ${edited ? "decoy.js" : "dep.js"}::run`,
+          "inline uses dep.js::limit",
+        ]),
+      );
+      expect(edges).not.toContain("Execute uses task.go::Run");
+      expect(edges).not.toContain(`lazy uses ${edited ? "dep.js" : "decoy.js"}::run`);
+      expect(edges).not.toContain("inline uses decoy.js::limit");
+    },
+    async () => {
+      const use = path.join(root, "use.js");
+      await fs.writeFile(use, (await fs.readFile(use, "utf8")).replace('import("./dep.js")', 'import("./decoy.js")'));
+    },
+  );
+});
+
 it("keeps TypeScript outlines, implementations, callers and merged types correct after an edit", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
   const root = await project("typescript");
@@ -200,7 +254,7 @@ it("keeps TypeScript outlines, implementations, callers and merged types correct
       const explain = await explainCodegraphTargetWithSession(session, { root, target: portable });
       const packet = await getCodegraphPacketWithSession(session, { root, target: portable });
       for (const response of [explain, packet.packet]) {
-        expect(response.target).toMatchObject({ kind: "symbol", handle: portable, range: def.range });
+        expect(response).toMatchObject({ target: { kind: "symbol", handle: portable, range: def.range } });
       }
       const references = await findReferences(index, { def: definition.definition });
       expect(

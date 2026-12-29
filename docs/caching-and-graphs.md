@@ -270,7 +270,7 @@ All files live in the [cache directory](#cache-location). SQLite files use WAL m
 
 ### Detailed symbol graph
 
-An imported package or module function can have both a `uses` edge for the imported name and a `calls` edge for the invocation. A receiver method is not a package-level name just because it is declared at the file's top level.
+An imported package or module function can have both a `uses` edge for the imported name and a `calls` edge for the invocation. A Go receiver method call contributes only a `calls` edge at that site; taking the method as a value still contributes a `uses` edge.
 
 One-shot commands load `detailed-symbol-graph.bin` when its snapshot identity matches, or build in full. Any change to the snapshot identity invalidates the binary file, so every file edit rebuilds it on one-shot runs.
 

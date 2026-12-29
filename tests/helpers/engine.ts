@@ -121,6 +121,7 @@ type DifferenceAfterEdit =
   | "a Go package file known only by its words"
   | "Go interface satisfaction without a textual reference"
   | "a TypeScript member reached through a known value"
+  | "an instance super field call"
   | "a proven member without a confidence discount";
 
 /** What a test expects of the engine that answers in this run. */

@@ -196,7 +196,7 @@ export declare function extractLanguage(source: string, querySetId: number): Nat
 
 /**
  * `edges`: [from file, from declaration, to file, to declaration, label, flags, range of the site], with a line of
- * 0 when the edge has no site. Flags: 1 for overridable, 2 for a field whose resolved type is callable.
+ * 0 when the edge has no site. Flags: 1 for overridable, 2 for a callable field (the target of a call or the member).
  * `calls`: [file, range of the origin, origin, to file, to declaration, range of the call] for calls outside any named
  * function. The origin is the module, a function or an arrow function.
  *
