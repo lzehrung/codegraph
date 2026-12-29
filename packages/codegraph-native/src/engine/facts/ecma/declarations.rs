@@ -282,14 +282,20 @@ impl Ecma<'_, '_> {
         let mut signature = Signature { max_args: Some(0), ..Signature::default() };
         let mut params = Vec::new();
         let mut handed = self.handed.take().filter(|(function, _)| *function == node.id()).map(|(_, value)| value);
+        let mut param_flags = Flags::PARAMETER;
+        if matches!(node.kind(), "function_type" | "constructor_type" | "call_signature" | "construct_signature")
+            || decl.is_some_and(|id| self.b.facts.decls[id].flags.has(Flags::OUTLINE_HIDDEN))
+        {
+            param_flags |= Flags::OUTLINE_HIDDEN;
+        }
         if let Some(single) = node.child_by_field_name("parameter") {
-            let binding = Binding { flags: Flags::PARAMETER, scope };
+            let binding = Binding { flags: param_flags, scope };
             self.pattern(single, handed.unwrap_or(Builder::unknown()), Some(binding));
             params.push(Builder::unknown());
             (signature.min_args, signature.max_args) = (1, Some(1));
         }
         for parameter in node.child_by_field_name("parameters").into_iter().flat_map(parts) {
-            params.extend(self.parameter(parameter, handed.take(), &mut signature));
+            params.extend(self.parameter(parameter, handed.take(), &mut signature, param_flags));
         }
         // Without a written type nothing is claimed about the result.
         let result = self.field(node, "return_type").or_else(|| self.field(node, "type"));
@@ -315,7 +321,9 @@ impl Ecma<'_, '_> {
 
     /// Declares a parameter that gets the value `handed`, counts it and returns its type. `this` is not one that a caller
     /// passes.
-    fn parameter(&mut self, node: Node, handed: Option<TermId>, signature: &mut Signature) -> Option<TermId> {
+    fn parameter(
+        &mut self, node: Node, handed: Option<TermId>, signature: &mut Signature, mut flags: Flags,
+    ) -> Option<TermId> {
         for decorator in parts_of(node, "decorator") {
             self.node(decorator);
         }
@@ -342,8 +350,10 @@ impl Ecma<'_, '_> {
             let field = self.b.declare_in(pattern, DeclKind::Variable, flags, body, path);
             self.b.facts.decls[field].typing = Typing::Value(source);
         }
-        let listed = if class.is_some() { Flags::PARAMETER | Flags::UNLISTED } else { Flags::PARAMETER };
-        self.pattern(pattern, source, Some(Binding { flags: listed, scope }));
+        if class.is_some() {
+            flags |= Flags::UNLISTED;
+        }
+        self.pattern(pattern, source, Some(Binding { flags, scope }));
         let written = self.field(node, "type");
         let value = node.child_by_field_name("value");
         let is_rest = pattern.kind() == "rest_pattern";
@@ -512,6 +522,11 @@ impl Ecma<'_, '_> {
     /// What the words around the name of a member say about it: `private name?`.
     fn modifiers(&self, member: Node) -> Flags {
         let mut flags = Flags::default();
+        let anonymous = member.parent().is_some_and(|body| body.kind() == "object_type")
+            && self.b.facts.scopes[self.b.scope()].decl.is_none();
+        if anonymous {
+            flags |= Flags::OUTLINE_HIDDEN;
+        }
         let mut cursor = member.walk();
         for word in member.children(&mut cursor) {
             match word.kind() {

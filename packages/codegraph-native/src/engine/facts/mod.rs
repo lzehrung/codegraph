@@ -412,6 +412,8 @@ impl Flags {
     pub(crate) const NOMINAL: Self = Self(1 << 19);
     /// Written with `?`, so that a value of the type can lack it.
     pub(crate) const OPTIONAL: Self = Self(1 << 20);
+    /// An anonymous signature or shape's name is navigable but not part of a module outline.
+    pub(crate) const OUTLINE_HIDDEN: Self = Self(1 << 21);
     /// Nobody outside finds it by its name: a later binding certainly takes its place before the scope ends, or the
     /// language itself starts it, like `init` in Go.
     pub(crate) const REPLACED: Self = Self(1 << 22);
