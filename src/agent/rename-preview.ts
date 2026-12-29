@@ -226,15 +226,20 @@ export async function previewRenameInSnapshot(
   }
   const maxEdits = normalizeMaxEdits(request.maxEdits);
   const provenance = semanticRenameProvenance(snapshot);
-  const conflicts = validateNewName(snapshot, resolved.def, request.newName);
-  const semanticDefinitions = new Map<string, SymbolDef>([[resolved.id, resolved.def]]);
   const targetSupport = supportForFileWithoutHeaderSample(resolved.def.file, snapshot.index.languageExtensions);
+  const validation = targetSupport?.identifierValidation;
+  const spellsName = validation?.engineSpelling && engineFileOf(snapshot.index, resolved.def.file);
+  const requested = spellsName && targetSupport ? targetSupport.normalizeIdentifier(request.newName) : request.newName;
+  const written = spellsName ? validation.engineSpelling?.(requested) : undefined;
+  const conflicts = validateNewName(snapshot, resolved.def, requested, spellsName ? !!written : undefined);
+  const semanticDefinitions = new Map<string, SymbolDef>([[resolved.id, resolved.def]]);
+
   const targetLanguage = targetSupport?.id ?? "";
   // SCSS and PHP edits keep the declared sigil (`$y` for a request of `y`), so the scope checks and the textual
   // edits use that spelling.
   const sigil = declaredSigil(targetSupport?.identifierValidation, resolved.def);
   const sigilProperty = !!sigil && !!resolved.def.isMember;
-  const bareName = withoutSigil(request.newName, sigil);
+  const bareName = withoutSigil(requested, sigil);
   const newName = isScssFile(snapshot.index, resolved.def.file)
     ? scssRenamedName(resolved.def.localName, request.newName)
     : sigil + bareName;
@@ -579,6 +584,19 @@ export async function previewRenameInSnapshot(
       continue;
     }
     let newText = sigil && !oldText.startsWith(sigil) ? bareName : newName;
+    if (written && written !== newName) {
+      const language = supportForFileWithoutHeaderSample(candidate.file, snapshot.index.languageExtensions);
+      if (language?.id !== targetLanguage) {
+        conflicts.push({
+          file: loaded.displayPath,
+          location: { file: loaded.displayPath, range: candidate.range },
+          reason: "invalid_identifier",
+          message: `The spelling "${written}" is not shared by both languages.`,
+        });
+        continue;
+      }
+      newText = written;
+    }
     if (isScssFile(snapshot.index, resolved.def.file)) {
       const replaced = scssReplacementText(resolved.def.localName, oldText, request.newName);
       if (replaced === null) {
@@ -644,7 +662,9 @@ export async function previewRenameInSnapshot(
     });
   }
   // A name that is not a plain identifier (`operator+`, `~V`, `"my-key"`) has uses written in other forms.
-  const declarationPlain = isPlainName(targetSupport, resolved.def, resolved.def.localName);
+  const declarationPlain =
+    isPlainName(targetSupport, resolved.def, resolved.def.localName) ||
+    !!(spellsName && validation.engineSpelling?.(resolved.def.localName));
   const unplainEdit = declarationPlain && edits.find((edit) => !isPlainName(targetSupport, resolved.def, edit.oldText));
   if (sigilProperty || !declarationPlain || unplainEdit) {
     const text = unplainEdit ? unplainEdit.oldText : resolved.def.localName;
@@ -684,7 +704,7 @@ export async function previewRenameInSnapshot(
   const ownRules = isTerraformFile(snapshot.index, resolved.def.file) || isScssFile(snapshot.index, resolved.def.file);
   if (!ownRules && !sigilProperty && !conflicts.length) {
     const code = normalizedEdits.filter((edit) => edit.kind !== "comment" && edit.kind !== "string");
-    const found = newNameConflicts(snapshot, resolved.def, newName, code, isVariable);
+    const found = newNameConflicts(snapshot, resolved.def, written ?? newName, code, isVariable);
     for await (const conflict of found) conflicts.push(conflict);
   }
   let limitReason = "Textual candidate scan exceeded the requested edit limit.";
@@ -877,7 +897,12 @@ function addExportDeclarationConflicts(
   }
 }
 
-function validateNewName(snapshot: AgentProjectSnapshot, def: SymbolDef, newName: string): RenameConflict[] {
+function validateNewName(
+  snapshot: AgentProjectSnapshot,
+  def: SymbolDef,
+  newName: string,
+  validSpelling?: boolean,
+): RenameConflict[] {
   const file = normalizeAgentFilePath(snapshot.root, def.file);
   const conflicts: RenameConflict[] = [];
   const invalidPathCharacters = newName.includes("/") || newName.includes("\\") || newName.includes("\0");
@@ -896,7 +921,7 @@ function validateNewName(snapshot: AgentProjectSnapshot, def: SymbolDef, newName
     invalidPathCharacters ||
     missingPrivatePrefix ||
     reservedPrivateName ||
-    !namePattern(validation, def).test(identifier)
+    !(validSpelling ?? namePattern(validation, def).test(identifier))
   ) {
     const displaySupport = supportForFile(def.file, snapshot.index.languageExtensions);
     conflicts.push({

@@ -311,6 +311,7 @@ const kotlin = {
       "open class Price { open fun fee() = 3 }\ninterface Charge { fun fee()=4 }\nclass Quote: Price(), Charge { override fun fee()=super<Price>.fee()+super<Charge>.fee() }",
       "Quote().fee()",
     ),
+    form("quoted method", "FUN", "class Quote { fun `base fee`() = 7 }", "Quote().`base fee`()"),
   ],
   uses: [
     use(

@@ -161,40 +161,8 @@ pub(crate) fn new_name_obstacle(
     let facts = g.facts(at.file)?;
     let d = at.get(g)?;
     let key = Name::new(next);
-    let reserved = matches!(
-        next,
-        "field"
-            | "it"
-            | "_"
-            | "this"
-            | "super"
-            | "when"
-            | "class"
-            | "object"
-            | "val"
-            | "var"
-            | "fun"
-            | "is"
-            | "in"
-            | "as"
-            | "return"
-            | "break"
-            | "continue"
-            | "throw"
-            | "if"
-            | "else"
-            | "while"
-            | "do"
-            | "try"
-            | "for"
-            | "package"
-            | "interface"
-            | "typealias"
-            | "typeof"
-            | "null"
-            | "true"
-            | "false"
-    );
+    // The editor quotes keywords. These names can also denote implicit bindings.
+    let reserved = matches!(next, "field" | "it" | "_");
     let protocol = next == "copy" || next.strip_prefix("component").is_some_and(|n| n.parse::<u32>().is_ok());
     let collision = targets.iter().any(|t| {
         let Some((facts, d)) = g.facts(t.file).zip(t.get(g)) else { return false };

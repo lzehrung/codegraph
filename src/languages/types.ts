@@ -81,6 +81,8 @@ export type IdentifierValidation = Readonly<{
   sigil?: string;
   /** A wider spelling a declared name may have; it does not widen the new names a rename accepts. */
   writtenPattern?: RegExp;
+  /** Source spelling of a normalized rename in an engine-owned file, or undefined for an illegal name. */
+  engineSpelling?(name: string): string | undefined;
   /** The spelling of a function or method name where it is wider than `pattern` (Ruby `ready?`, `save!`). */
   callablePattern?: RegExp;
   /** Words that cannot name a declaration. A member is tested as `.name`, which some languages allow for any word. */

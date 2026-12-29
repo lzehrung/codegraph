@@ -372,6 +372,29 @@ describe("the files of the Rust engine", () => {
     expect((await previewRenameInSnapshot(snapshot, { root, handle, newName: "text" })).safe).toBe(false);
   });
 
+  it("quotes Kotlin replacements only where the new identifier needs it", async () => {
+    const root = await project({ "Test.kt": "class Spec { fun `adds two`() = 2\n fun run() = `adds two`() }" });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    vi.stubEnv("CODEGRAPH_RUST_KOTLIN", "1");
+    const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
+    const snapshot = await session.loadProject();
+    const handle = symbolId(declared(snapshot.index, "adds two"));
+    const preview = (newName: string) => previewRenameInSnapshot(snapshot, { root, handle, newName });
+    for (const [name, written] of [
+      ["sums", "sums"],
+      ["sums two", "`sums two`"],
+      ["`when`", "`when`"],
+    ] as const) {
+      const result = await preview(name);
+      expect(result.safe, name).toBe(true);
+      expect(result.edits.map((e) => [e.oldText, e.newText])).toEqual([
+        ["`adds two`", written],
+        ["`adds two`", written],
+      ]);
+    }
+    for (const name of ["`run`", "bad.name", "bad`name"]) expect((await preview(name)).safe).toBe(false);
+  });
+
   it("belong to families that it reads as a whole", () => {
     const ported = new Map<string, Set<boolean>>();
     for (const { id, rustEngineManifests } of getAllLanguages()) {
