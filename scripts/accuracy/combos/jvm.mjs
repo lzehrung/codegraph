@@ -397,20 +397,126 @@ const mixedForms = [
     "data class Rates(val fee: Int)",
     "Quote.read()",
   ],
+  ["Java constant", "class Quote { static final int FEE = 7; }", "", "Quote.FEE"],
+  ["Java nested class", "class Quote { static class Price { int fee() { return 7; } } }", "", "Quote.Price().fee()"],
+  ["Java enum", "enum Quote { PAID; int fee() { return 7; } }", "", "Quote.PAID.fee()"],
+  [
+    "Java boolean property",
+    "class Quote { public boolean isPaid() { return true; } }",
+    "",
+    "if (Quote().isPaid) 7 else 0",
+  ],
+  [
+    "Java static overloads",
+    "class Quote { static int read(int n) { return n; } static int read(String s) { return 0; } }",
+    "",
+    "Quote.read(7)",
+  ],
+  [
+    "Java default method",
+    "interface Price { default int fee() { return 7; } } class Quote implements Price {}",
+    "",
+    "Quote().fee()",
+  ],
+  [
+    "Java exception",
+    "class Quote extends Exception { int fee() { return 7; } }",
+    "",
+    "try { throw Quote() } catch (q: Quote) { q.fee() }",
+  ],
+  ["Java annotation", "@interface Quote { int fee(); }", "", "Quote(fee = 7).fee"],
+  [
+    "Java SAM member",
+    "class Quote { interface Rate { int get(Quote row); } int fee() {return 7;} static int pay(Rate rate) { return rate.get(new Quote()); } }",
+    "",
+    "Quote.pay { it.fee() }",
+  ],
+  ["Java inherited field", "class Price { int fee = 7; } class Quote extends Price {}", "", "Quote().fee"],
+  [
+    "Java static import",
+    "class Quote { public static int fee() { return 7; } }",
+    "",
+    "fee()",
+    "import combo.Quote.fee",
+  ],
+  ["Java aliased class", "class Quote { int fee() { return 7; } }", "", "Rate().fee()", "import combo.Quote as Rate"],
+  [
+    "Kotlin field",
+    "class Quote { static int read() { return Rates.fee; } }",
+    "object Rates { @JvmField val fee = 7 }",
+    "Quote.read()",
+  ],
+  [
+    "Kotlin overloaded function",
+    "class Quote { static int read() { return RatesKt.cost(); } }",
+    "@JvmOverloads fun cost(fee: Int = 7) = fee",
+    "Quote.read()",
+  ],
+  [
+    "Kotlin setter",
+    "class Quote { static int read() { var r = new Rates(); r.setFee(7); return r.getFee(); } }",
+    "class Rates { var fee = 0 }",
+    "Quote.read()",
+  ],
+  [
+    "Kotlin constant",
+    "class Quote { static int read() { return Rates.FEE; } }",
+    "class Rates { companion object { const val FEE = 7 } }",
+    "Quote.read()",
+  ],
+  [
+    "Kotlin named getter",
+    "class Quote { static int read() { return new Rates().paid(); } }",
+    'class Rates { @get:JvmName("paid") val fee = 7 }',
+    "Quote.read()",
+  ],
+  [
+    "Kotlin nullable overload",
+    "class Quote { static int read() { return RatesKt.cost(Integer.valueOf(7)); } }",
+    "fun cost(fee: Int?) = fee ?: 0\nfun cost(fee: Int) = 0",
+    "Quote.read()",
+  ],
+  [
+    "Kotlin import",
+    "import static combo.RatesKt.cost; class Quote { static int read() { return cost(); } }",
+    "fun cost() = 7",
+    "Quote.read()",
+  ],
+  [
+    "Kotlin annotation",
+    "@Rates(fee = 7) class Quote { static int read() { return Quote.class.getAnnotation(Rates.class).fee(); } }",
+    "annotation class Rates(val fee: Int)",
+    "Quote.read()",
+  ],
+  [
+    "Kotlin internal member",
+    "class Quote { static int read() { return new Rates().cost$main(); } }",
+    "class Rates { internal fun cost() = 7 }",
+    "Quote.read()",
+  ],
 ];
 
 export function* mixedJvmPrograms() {
-  for (const [id, java, kotlin, value] of mixedForms) {
+  for (const [id, java, kotlin, value, imports = ""] of mixedForms) {
     for (const [use, statement] of [
       ["direct", `print(${value})`],
       ["receiver", `print(Unit.run { ${value} })`],
+      ["lazy", `val price by lazy { ${value} }; print(price)`],
+      ["closure", `val cost = { ${value} }; print(cost())`],
     ]) {
       const files = {
         "Quote.java": `package combo;\n${java}\n`,
-        "Entry.kt": `package combo\nfun main() { ${statement} }\n`,
+        "Entry.kt": `package combo\n${imports}\nfun main() { ${statement} }\n`,
       };
       if (kotlin) files["Rates.kt"] = `${kotlin.startsWith("@file:") ? "" : "package combo\n"}${kotlin}\n`;
-      yield { language: "kotlin", id: `${id} | ${use}`, files, names: ["Renamed", "fee"], runner: "main", prints: "7" };
+      yield {
+        language: "kotlin",
+        id: `${id} | ${use}`,
+        files,
+        names: ["Renamed", "fee", "cost"],
+        runner: "main",
+        prints: "7",
+      };
     }
   }
 }
