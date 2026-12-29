@@ -26,7 +26,11 @@ it("keeps Python parameters out of file symbols but available by position and ha
   const root = await createTempProjectRoot("cg-python-parameter-outline-", [{ path: "example.py", contents: "" }]);
   const file = path.join(root, "example.py");
   const verify = async (index: ProjectIndex, parameter: string) => {
-    expect(listSymbols(index, { file }).map(({ name }) => name).sort()).toEqual(["neighbour", "work"]);
+    expect(
+      listSymbols(index, { file })
+        .map(({ name }) => name)
+        .sort(),
+    ).toEqual(["neighbour", "work"]);
     const found = await goToDefinition(index, { file, line: 2, column: 12 });
     if (found.status !== "ok") throw new Error("Missing parameter target");
     expect(found.definition).toMatchObject({ localName: parameter, range: { start: { line: 1 } } });
