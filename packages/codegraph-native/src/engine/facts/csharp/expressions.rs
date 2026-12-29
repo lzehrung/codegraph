@@ -94,6 +94,10 @@ impl CSharp<'_, '_> {
                 }
                 of
             }
+            // `(one < two, three >= four)`
+            "assignment_expression" if first_part(node).is_some_and(|left| left.kind() == "generic_name") => {
+                self.factor(node)
+            }
             "assignment_expression" => {
                 let left = node.child_by_field_name("left");
                 // `(size, name) = box` names no part of anything.
@@ -106,11 +110,7 @@ impl CSharp<'_, '_> {
                 let right = node.child_by_field_name("right").map(|right| self.wanting(apart.unwrap_or(left), right));
                 right.map_or(left, |right| self.b.term(Term::Either(left, right)))
             }
-            "tuple_expression" => {
-                // Whoever asks for a type gives the parts their names. A call can also take them over from here.
-                let is_asked = wanted != Builder::unknown();
-                self.tuple(node, !is_asked || matches!(self.b.facts.terms[wanted], Term::Element { .. }))
-            }
+            "tuple_expression" => self.tuple(node, wanted),
             "declaration_expression" => {
                 let mut ty = node.child_by_field_name("type").map_or(Builder::unknown(), |ty| self.ty(ty));
                 if ty == Builder::unknown() {
@@ -153,6 +153,10 @@ impl CSharp<'_, '_> {
                 }
             }
             "cast_expression" => {
+                if let Some((left, operator, right)) = self.split_cast(node) {
+                    let (left, right) = (self.factor(left), self.node(right));
+                    return self.combined(operator, left, right);
+                }
                 let ty = node.child_by_field_name("type").map_or(Builder::unknown(), |ty| self.ty(ty));
                 self.field(node, "value");
                 self.b.term(Term::Cast(ty))
@@ -247,6 +251,7 @@ impl CSharp<'_, '_> {
     /// Reads what stands before a dot, where only a type can have type arguments.
     fn before_dot(&mut self, node: Node) -> TermId {
         self.tested = None;
+        let node = unsigned(node);
         match node.kind() {
             "generic_name" => self.path(node, Usage::Type),
             // `global::Shapes.Box`
@@ -327,7 +332,7 @@ impl CSharp<'_, '_> {
     fn before_question(&mut self, node: Node) -> TermId {
         let (operator, last) = match node.kind() {
             "binary_expression" => (node.child_by_field_name("operator"), node.child_by_field_name("right")),
-            "cast_expression" => (Some(node), node.child_by_field_name("value")),
+            "cast_expression" if self.split_cast(node).is_none() => (Some(node), node.child_by_field_name("value")),
             "await_expression" => (Some(node), first_part(node)),
             "prefix_unary_expression" => (node.child(0), first_part(node)),
             _ => return self.before_dot(node),
@@ -337,6 +342,16 @@ impl CSharp<'_, '_> {
         let operator = operator.map_or(String::new(), |operator| operator.kind().to_string());
         self.before.push((operator, left.unwrap_or(Builder::unknown())));
         last.map_or(Builder::unknown(), |last| self.before_question(last))
+    }
+
+    /// The two values and the operator in `(size) - 1`, which the grammar takes for a cast. For C# it never is one if a name
+    /// or `sizes[0]` stands between the brackets and such an operator behind them.
+    fn split_cast<'t>(&self, node: Node<'t>) -> Option<(Node<'t>, &'static str, Node<'t>)> {
+        let is_value = |ty: &Node| matches!(ty.kind(), "array_type" | "identifier" | "qualified_name");
+        let left = node.child_by_field_name("type").filter(is_value)?;
+        let value = node.child_by_field_name("value")?;
+        let operator = ["-", "+", "*", "&"].into_iter().find(|sign| self.b.text(value).starts_with(sign))?;
+        Some((left, operator, unsigned(value)))
     }
 
     /// What an operator makes of two values, or of one behind it.
@@ -368,8 +383,7 @@ impl CSharp<'_, '_> {
             return self.value_of("string");
         }
         let call = self.b.term(Term::Unknown);
-        let usage = Usage::Call(count(list.map_or(0, |list| parts(list).count())));
-        let place = self.place();
+        let (usage, place, function) = (Usage::Call(count_of(list)), self.place(), unsigned(function));
         let callee = match function.kind() {
             "identifier" | "generic_name" => self.method_name(function, place, usage),
             "member_access_expression" => self.behind_dot(function, usage, false),
@@ -402,6 +416,7 @@ impl CSharp<'_, '_> {
             let value = parts(each).last().filter(|value| of != Builder::unknown() && ASKING.contains(&value.kind()));
             let wanted = value.map(|_| self.b.term(Term::Element { of, part: Part::Nth(at as u32) }));
             args.push(self.argument(each, call, wanted.unwrap_or(Builder::unknown())));
+            args.extend((0..hidden(each)).map(|_| (Builder::unknown(), Tag::default())));
         }
         self.b.tagged(&args)
     }
@@ -442,8 +457,8 @@ impl CSharp<'_, '_> {
             if field == "name" {
                 let id = self.b.add_use(part, Place::Argument(call), Usage::Read);
                 tag.label = Some(self.b.facts.uses[id].name);
-            } else if is_product(node, part) {
-                value = self.product(part);
+            } else if undeclared(node, false) == Some(part) {
+                value = self.factor(part);
             } else {
                 value = self.wanting(wanted, part);
             }
@@ -451,18 +466,20 @@ impl CSharp<'_, '_> {
         (value, tag)
     }
 
-    /// Reads `width * height`, which the grammar takes for the declaration of a pointer behind a bracket or a comma.
-    fn product(&mut self, node: Node) -> TermId {
-        for part in parts(node) {
-            self.factor(part);
-        }
-        Builder::unknown()
-    }
-
+    /// Reads values that the grammar takes for a type or for the declaration of one.
     fn factor(&mut self, node: Node) -> TermId {
-        match node.kind() {
-            "pointer_type" => first_part(node).map_or(Builder::unknown(), |part| self.factor(part)),
-            "qualified_name" => self.path(node, Usage::Read),
+        match (node.kind(), node.child_by_field_name("qualifier"), node.child_by_field_name("name")) {
+            ("qualified_name", Some(before), Some(name)) => {
+                let of = self.factor(before);
+                self.method_name(name, Place::Member(of), Usage::Read)
+            }
+            ("array_rank_specifier" | "array_type" | "assignment_expression" | "declaration_expression", ..)
+            | ("generic_name" | "pointer_type" | "type_argument_list", ..) => {
+                for part in parts(node) {
+                    self.factor(part);
+                }
+                Builder::unknown()
+            }
             _ => self.node(node),
         }
     }
@@ -483,7 +500,7 @@ impl CSharp<'_, '_> {
     fn creation(&mut self, node: Node) -> TermId {
         let call = self.b.term(Term::Unknown);
         let list = node.child_by_field_name("arguments");
-        let usage = Usage::Construct(count(list.map_or(0, |list| parts(list).count())));
+        let usage = Usage::Construct(count_of(list));
         let of = node.child_by_field_name("type").map_or(Builder::unknown(), |ty| match ty.kind() {
             "identifier" | "generic_name" | "qualified_name" | "alias_qualified_name" => self.path(ty, usage),
             _ => self.ty(ty),
@@ -549,19 +566,19 @@ impl CSharp<'_, '_> {
     }
 
     /// `(width: 1, box.Height)`, where the last name of a value is the name of the part as well.
-    fn tuple(&mut self, node: Node, gives_names: bool) -> TermId {
+    fn tuple(&mut self, node: Node, wanted: TermId) -> TermId {
+        let is_apart = wanted == self.value_of("object");
+        // Whoever asks for a type gives the parts their names. A call can also take them over from here.
+        let gives_names = wanted == Builder::unknown() || matches!(self.b.facts.terms[wanted], Term::Element { .. });
         let inside = self.b.unnamed_path();
         let (mut each, mut has_names) = (Vec::new(), false);
         for argument in parts(node) {
             let (mut value, mut named) = (Builder::unknown(), None);
-            if has_word(argument, "this") {
-                value = self.this();
-            }
             for (field, part) in fields(argument) {
                 if field == "name" {
                     named = Some(self.item_of(inside, part, each.len() + 1));
-                } else if is_product(argument, part) {
-                    value = self.product(part);
+                } else if undeclared(argument, is_apart) == Some(part) {
+                    value = self.factor(part);
                 } else if gives_names {
                     value = self.node(part);
                     let last = last_name(part).filter(|name| self.b.text(*name) != "_");
@@ -732,10 +749,28 @@ fn type_of_number(text: &str, is_real: bool) -> &'static str {
     }
 }
 
-/// Whether what the grammar takes for the declaration of a pointer is the product of two values.
-fn is_product(argument: Node, value: Node) -> bool {
-    let is_pointer = value.child_by_field_name("type").is_some_and(|ty| ty.kind() == "pointer_type");
-    value.kind() == "declaration_expression" && is_pointer && !has_word(argument, "out")
+/// What the grammar takes for a declaration, although an argument only declares something behind `out`, and a tuple only
+/// where it is taken apart: `width * height`, or the two arguments `one < two, three > four`.
+fn undeclared(argument: Node, is_apart: bool) -> Option<Node> {
+    let value = parts(argument).last().filter(|_| !has_word(argument, "out"))?;
+    let is_one = matches!(value.kind(), "assignment_expression" | "declaration_expression");
+    let ty = first_part(value).filter(|_| is_one)?;
+    (ty.kind() == "pointer_type" || ty.kind() == "generic_name" && !is_apart).then_some(value)
+}
+
+/// How many more arguments stand in what the grammar takes for one.
+fn hidden(argument: Node) -> usize {
+    let types = undeclared(argument, false).and_then(first_part).and_then(generic);
+    types.map_or(0, |(_, list)| parts(list).count() - 1)
+}
+
+fn count_of(list: Option<Node>) -> Option<u16> {
+    count(list.into_iter().flat_map(parts).map(|argument| 1 + hidden(argument)).sum())
+}
+
+/// What stands behind the sign in `* box.Size`, which belongs to all of it and not to `box` alone.
+fn unsigned(node: Node) -> Node {
+    first_part(node).filter(|_| node.kind() == "prefix_unary_expression").unwrap_or(node)
 }
 
 /// Without parentheses or an initializer, `new Type < ...` is the start of a split type argument list.
