@@ -10,7 +10,8 @@ use crate::engine::facts::{
 };
 use crate::engine::generation::Generation;
 use crate::engine::name::Name;
-use crate::engine::resolve::jvm_kotlin::{inherited, slots, source_set};
+use crate::engine::resolve::jvm_kotlin::{inherited, source_set};
+use crate::engine::resolve::jvm_slots::Contracts;
 use crate::engine::resolve::Reason;
 use crate::engine::tables::{Symbol, ThingKey};
 use std::collections::{HashMap, HashSet};
@@ -76,6 +77,7 @@ fn contract(g: &Generation, targets: &[Declared], found: &mut Related) {
 pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, threads: usize) -> Related {
     let mut found = Related::default();
     let mut kin = Kin::new(g, Family::Jvm).with(threads);
+    let mut contracts = Contracts::default();
     let mut open = targets.to_vec();
     let mut seen = HashSet::new();
     let mut ties: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
@@ -93,7 +95,9 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
                 found.obstacles.push(Doubt { kind: DoubtKind::Fixed, file: at.file, at: facts.declaring_use(at.decl) });
             }
         }
-        if d.flags.has(Flags::VARIANT | Flags::PARAMETER) || !targets.contains(&at) {
+        // An ordinary override is already linked by its slot. Only platform
+        // variants and constructor parameters can have another declaration.
+        if d.flags.has(Flags::VARIANT | Flags::PARAMETER) {
             let others = same(g, at);
             open.extend(others.members);
             found.doubts.extend(others.doubts);
@@ -133,7 +137,7 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
             {
                 found.obstacles.push(obstacle(DoubtKind::Fixed));
             }
-            let part = slots(file, f, g.reader(), path, facts.name(d.name), new);
+            let part = contracts.slots(file, f, g.reader(), path, facts.name(d.name), new);
             outside.extend(part.outside);
             for (one, other) in part.unknown {
                 outside.extend([one, other]);

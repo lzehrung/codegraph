@@ -157,7 +157,9 @@ impl<'g> Resolver<'g> {
                 return value;
             }
         }
-        if typed {
+        // A common type such as an annotation need not walk every base of
+        // every class if no type of that name is nested anywhere in the unit.
+        if typed && self.reader.has_nested_type(self.unit, name) {
             Java(self, Usage::Type).named(key, name)
         } else {
             MISSING

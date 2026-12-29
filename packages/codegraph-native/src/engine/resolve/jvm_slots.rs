@@ -1,5 +1,5 @@
-//! A Java method shares its name with all matching contracts seen by a subtype, including
-//! one where a superclass supplies the implementation of a previously unrelated interface.
+//! A Java or Kotlin declaration can implement several inherited contracts.
+//! Cache the distinct signatures left at each class, not every override of them.
 use super::collections::Collections;
 use super::exposed::{Exposed, Link};
 use super::inheritance::{Inheritance, Slots};
@@ -11,7 +11,7 @@ use crate::engine::facts::{name_in, of_values};
 /// The methods still distinct after each class. For one lookup only: the two
 /// names do not change, and only a class in the same package reuses a result.
 #[derive(Default)]
-pub(crate) struct Contracts(std::collections::HashMap<(ThingKey, Option<Name>), (Vec<Found>, bool)>);
+pub(crate) struct Contracts(std::collections::HashMap<(ThingKey, Option<Name>, bool), (Vec<Found>, bool, bool)>);
 
 impl Contracts {
     pub(crate) fn slots(
@@ -23,11 +23,24 @@ impl Contracts {
         name: Name,
         new: Option<Name>,
     ) -> Slots {
-        if facts.language == crate::engine::facts::Language::Kotlin {
-            return super::jvm_kotlin::slots(file, facts, reader, path, name, new);
-        }
         let resolver = Resolver::new(file, facts, reader);
-        let java = Java(&resolver, Usage::Either);
+        if facts.language == crate::engine::facts::Language::Kotlin {
+            return self.kotlin_slots(&resolver, path, name, new);
+        }
+        self.collect(&Java(&resolver, Usage::Either), path, name, new, false)
+    }
+
+    pub(super) fn collect<'g>(
+        &mut self,
+        family: &(impl Inheritance<'g> + Collections<'g>),
+        path: TypePath,
+        name: Name,
+        new: Option<Name>,
+        kotlin: bool,
+    ) -> Slots {
+        let resolver = &**family;
+        let file = resolver.file;
+        let facts = resolver.facts;
         let mut slots = Slots::default();
         let Some(own) = resolver.type_at(file, path) else { return slots };
         let package = resolver.reader.package_of(file);
@@ -35,6 +48,7 @@ impl Contracts {
         let mut seen = HashSet::new();
         let mut methods = vec![];
         let mut outside = false;
+        let mut taken = false;
         while let Some((ty, finish)) = open.pop() {
             let Some((key, _)) = ty.clone().unapplied().thing() else {
                 let Ty::Outside(origin) = ty.unapplied() else {
@@ -44,30 +58,36 @@ impl Contracts {
                 let named =
                     |key| facts.names.iter().find_map(|(id, n)| (n == key).then(|| facts.text(id))).unwrap_or("");
                 let lookup = |key| required(origin, key, named(key));
-                outside |= !known_base(origin) || lookup(name) || new.is_some_and(lookup);
+                outside |= !known_base(origin) || !kotlin && (lookup(name) || new.is_some_and(lookup));
                 continue;
             };
-            let cache = (key, package);
-            let Some((start, prior)) = finish else {
-                if let Some((base, blocked)) = self.0.get(&cache) {
+            let cache = (key, package, kotlin);
+            let Some((start, prior, prior_taken)) = finish else {
+                if let Some((base, blocked, collision)) = self.0.get(&cache) {
                     methods.extend_from_slice(base);
                     outside |= *blocked;
+                    taken |= *collision;
                     continue;
                 }
                 if !seen.insert(key) {
                     outside = true;
                     continue;
                 }
-                let bases = java.above(&ty);
-                open.push((ty, Some((methods.len(), outside))));
+                let bases = family.above(&ty);
+                open.push((ty, Some((methods.len(), outside, taken))));
                 outside = false;
+                taken = false;
                 open.extend(bases.into_iter().map(|ty| (ty, None)));
                 continue;
             };
             seen.remove(&key);
-            let found = java.declared(key, name, Meaning::VALUE);
-            outside |= found.is_open || new.is_some_and(|n| !java.declared(key, n, Meaning::VALUE).found.is_empty());
+            let found = family.declared(key, name, Meaning::VALUE);
+            outside |= found.is_open;
+            taken |= new.is_some_and(|n| !family.declared(key, n, Meaning::VALUE).found.is_empty());
             methods.extend(found.found.into_iter().filter(|m| {
+                if kotlin {
+                    return !is_type(m.kind) && !m.flags.has(Flags::PRIVATE | Flags::STATIC);
+                }
                 let inherited = !m.flags.has(Flags::INTERNAL) || package == resolver.reader.package_of(m.symbol.file);
                 m.flags.has(Flags::CALLABLE)
                     || inherited && m.kind == DeclKind::Function && !m.flags.has(Flags::STATIC | Flags::PRIVATE)
@@ -75,12 +95,12 @@ impl Contracts {
             let mut index = start;
             while index < methods.len() {
                 let one = methods[index];
-                if outside {
+                if taken || outside && (!kotlin || one.flags.has(Flags::OVERRIDABLE | Flags::OVERRIDES)) {
                     slots.outside.push(one.symbol)
                 }
                 let mut duplicate = false;
                 for other in &methods[start..index] {
-                    let component = one.flags.has(Flags::CALLABLE) || other.flags.has(Flags::CALLABLE);
+                    let component = !kotlin && (one.flags.has(Flags::CALLABLE) || other.flags.has(Flags::CALLABLE));
                     let same = if component {
                         let (accessor, method) =
                             if one.flags.has(Flags::CALLABLE) { (&one, other) } else { (other, &one) };
@@ -93,7 +113,7 @@ impl Contracts {
                                 .and_then(|item| Some(item.place.signature(item.signature?).max_args == Some(0)))
                         }
                     } else {
-                        java.is_alike(Some(&ty), &one, other)
+                        family.is_alike(Some(&ty), &one, other)
                     };
                     let pair = (one.symbol, other.symbol);
                     match same {
@@ -109,13 +129,17 @@ impl Contracts {
                 if duplicate {
                     methods.swap_remove(index);
                 } else {
+                    if kotlin && one.flags.has(Flags::OVERRIDES) {
+                        slots.outside.push(one.symbol);
+                    }
                     index += 1;
                 }
             }
             if !matches!(ty, Ty::Applied(..)) {
-                self.0.insert(cache, (methods[start..].to_vec(), outside));
+                self.0.insert(cache, (methods[start..].to_vec(), outside, taken));
             }
             outside |= prior;
+            taken |= prior_taken;
         }
         slots
     }

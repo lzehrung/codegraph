@@ -83,6 +83,8 @@ pub(crate) enum Key {
     Extension(UnitId, Name),
     /// A callable that a receiver of unknown type could bring into scope.
     Method(UnitId, Name),
+    /// A nested type with this name in any class of the unit.
+    Nested(UnitId, Name),
     /// The first part of a namespace that another one holds.
     Namespace(ThingKey, Name),
     /// Kind, written type and signature of a declaration.

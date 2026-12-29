@@ -325,7 +325,7 @@ const kotlin = {
     {
       ...form(
         "callback import",
-        "",
+        "IMPORT_DIRECTIVE LAMBDA_ARGUMENT",
         "import combo.ui.Screen\nfun fee() = runCatching { Screen(7) }.getOrThrow()",
         "fee()",
         "",
@@ -335,7 +335,7 @@ const kotlin = {
     {
       ...form(
         "shared classifier import",
-        "",
+        "IMPORT_DIRECTIVE DOT_QUALIFIED_EXPRESSION",
         "import combo.ui.Theme\nfun fee() = Theme(true) + Theme.number",
         "fee()",
         "",
@@ -345,38 +345,55 @@ const kotlin = {
       },
     },
     {
-      ...form("imported extension", "", 'import combo.ui.shout\nfun fee() = "1234567".shout()', "fee()", ""),
+      ...form(
+        "imported extension",
+        "IMPORT_DIRECTIVE DOT_QUALIFIED_EXPRESSION",
+        'import combo.ui.shout\nfun fee() = "1234567".shout()',
+        "fee()",
+        "",
+      ),
       extra: { "Ui.kt": "package combo.ui\nfun String.shout() = length" },
     },
     form(
       "fixed method and property",
-      "",
+      "ANNOTATION_ENTRY",
       'class Price { @JvmName("readNumber") fun number()=7\n@get:JvmName("version") val label=number() }\nfun fee()=Price().label',
       "fee()",
     ),
     form(
       "anonymous parent",
-      "",
+      "OBJECT_LITERAL",
       "interface Rate { fun amount(): Int }\nfun fee() = object : Rate { override fun amount()=7 }.amount()",
       "fee()",
     ),
     form(
       "nullable result",
-      "",
+      "SAFE_ACCESS_EXPRESSION NULLABLE_TYPE",
       'class Leaf(val n:Int)\nclass Holder(val leaf:Leaf) { fun read()=leaf }\nfun Leaf.cost()=0\n@JvmName("nullableCost") fun Leaf?.cost()=4\nfun price(x:Leaf)=0\n@JvmName("nullablePrice") fun price(x:Leaf?)=3\nfun total(h:Holder?)=h?.leaf.cost()+price(h?.read())\nfun fee()=total(null)',
       "fee()",
     ),
     form(
       "implicit labels",
-      "",
+      "LABEL_QUALIFIER RETURN",
       "class Box(val n:Int)\nfun build(box:Box, f:Box.()->Int)=box.f()\nfun fee()=build(Box(7)) { return@build this@build.n }",
       "fee()",
     ),
-    form("explicit label", "", "fun each(block:()->Int)=block()\nfun fee()=each each@{ return@each 7 }", "fee()"),
+    form(
+      "explicit label",
+      "LABEL LABELED_EXPRESSION",
+      "fun each(block:()->Int)=block()\nfun fee()=each each@{ return@each 7 }",
+      "fee()",
+    ),
     form(
       "private inherited name",
-      "",
+      "FUN",
       "open class Rate { open fun read()=0 }\nclass Price : Rate() { private fun cost()=7\nfun amount()=cost() }\nfun fee()=Price().amount()",
+      "fee()",
+    ),
+    form(
+      "overridden overload",
+      "FUN",
+      'open class Price { open fun cost(n:Int)=0 }\nclass Rate : Price() { override fun cost(n:Int)=n\nfun cost(s:String)=0 }\nfun fee()=Rate().cost(7) + Rate().cost("a")',
       "fee()",
     ),
   ],
@@ -440,6 +457,12 @@ export const javaPrograms = () => programs("java");
 export const kotlinPrograms = () => programs("kotlin");
 
 const mixedForms = [
+  [
+    "override chain",
+    "public class Quote extends Price { @Override public int cost(){return 7;} }",
+    "open class Price { open fun cost()=0 }\nclass Final:Quote() { override fun cost()=super.cost() }",
+    "Final().cost()",
+  ],
   [
     "named accessor",
     "class Quote { static int read(){ Custom c=new Custom(); c.writeSpecial(7); return c.readSpecial()+c.runRenamed()-Bridge.fee(); } }",

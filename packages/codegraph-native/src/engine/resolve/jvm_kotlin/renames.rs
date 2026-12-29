@@ -1,10 +1,8 @@
 //! Compare declarations with the types supplied by the implementing class.
 use super::*;
 use crate::engine::facts::{name_in, of_values};
-use crate::engine::resolve::collections::Collections;
 use crate::engine::resolve::exposed::{Exposed, Link};
 use crate::engine::resolve::inheritance::{Inheritance, Slots};
-use crate::engine::resolve::jvm_platform::known_base;
 
 pub(crate) fn inherited(file: FileId, facts: &FileFacts, reader: Reader, path: TypePath, name: Name) -> bool {
     let resolver = Resolver::new(file, facts, reader);
@@ -12,59 +10,16 @@ pub(crate) fn inherited(file: FileId, facts: &FileFacts, reader: Reader, path: T
     let Some(key) = resolver.type_key(file, path) else { return true };
     family.hits(key, name, Meaning::VALUE).each.iter().any(|(_, member)| !member.flags.has(Flags::PRIVATE))
 }
-pub(crate) fn slots(
-    file: FileId,
-    facts: &FileFacts,
-    reader: Reader,
-    path: TypePath,
-    name: Name,
-    new: Option<Name>,
-) -> Slots {
-    let resolver = Resolver::new(file, facts, reader);
-    let family = Dispatch(&resolver, Usage::Call(None), file);
-    let mut result = Slots::default();
-    let Some(own) = resolver.type_at(file, path) else { return result };
-    let mut open = vec![own.clone()];
-    let mut seen = HashSet::new();
-    let mut members = Vec::new();
-    let mut outside = false;
-    let mut taken = false;
-    while let Some(ty) = open.pop() {
-        let Some((key, _)) = ty.clone().unapplied().thing() else {
-            outside |= !matches!(ty,Ty::Outside(origin) if known_base(origin));
-            continue;
-        };
-        if !seen.insert(key) {
-            continue;
-        }
-        open.extend(family.above(&ty));
-        let found = family.declared(key, name, Meaning::VALUE);
-        outside |= found.is_open;
-        taken |= new.is_some_and(|word| !family.declared(key, word, Meaning::VALUE).found.is_empty());
-        members.extend(
-            found.found.into_iter().filter(|m| !is_type(m.kind) && !m.flags.has(Flags::PRIVATE | Flags::STATIC)),
-        );
+impl crate::engine::resolve::jvm_slots::Contracts {
+    pub(in crate::engine::resolve) fn kotlin_slots(
+        &mut self,
+        resolver: &Resolver,
+        path: TypePath,
+        name: Name,
+        new: Option<Name>,
+    ) -> Slots {
+        self.collect(&Dispatch(resolver, Usage::Call(None), resolver.file), path, name, new, true)
     }
-    for (i, member) in members.iter().enumerate() {
-        let mut linked = false;
-        for other in &members[i + 1..] {
-            let pair = (member.symbol, other.symbol);
-            match family.is_alike(Some(&own), member, other) {
-                Some(true) => {
-                    result.tied.push(pair);
-                    linked = true;
-                }
-                None => result.unknown.push(pair),
-                _ => {}
-            }
-        }
-        let missing =
-            member.flags.has(Flags::OVERRIDES) && !linked && !result.tied.iter().any(|pair| pair.1 == member.symbol);
-        if taken || missing || outside && member.flags.has(Flags::OVERRIDABLE | Flags::OVERRIDES) {
-            result.outside.push(member.symbol);
-        }
-    }
-    result
 }
 
 fn types(ty: &Ty, add: &mut impl FnMut(ThingKey)) {

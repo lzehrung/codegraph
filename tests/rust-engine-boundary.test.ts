@@ -381,6 +381,24 @@ describe("the files of the Rust engine", () => {
     expect((await previewRenameInSnapshot(snapshot, { root, handle, newName: "text" })).safe).toBe(false);
   });
 
+  it("renames just the selected Kotlin overload through the engine", async () => {
+    const root = await project({
+      "Print.kt":
+        'class Printer { fun show(n:Int)=n\nfun show(s:String)=s }\nfun run(p:Printer)=p.show(1).toString()+p.show("a")',
+    });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    vi.stubEnv("CODEGRAPH_RUST_KOTLIN", "1");
+    const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
+    const snapshot = await session.loadProject();
+    const handle = symbolId(declared(snapshot.index, "show"));
+    const result = await previewRenameInSnapshot(snapshot, { root, handle, newName: "display" });
+    expect(result.safe).toBe(true);
+    expect(result.edits.map(({ range }) => [range.start.line, range.start.column]).sort()).toEqual([
+      [1, 21],
+      [3, 22],
+    ]);
+  });
+
   it("quotes Kotlin replacements only where the new identifier needs it", async () => {
     const root = await project({ "Test.kt": "class Spec { fun `adds two`() = 2\n fun run() = `adds two`() }" });
     vi.stubEnv("CODEGRAPH_ENGINE", "rust");

@@ -160,6 +160,9 @@ impl<'g> Reader<'g> {
     pub(crate) fn has_method(&self, unit: UnitId, name: Name) -> bool {
         self.rows(Key::Method(unit, name)).next().is_some()
     }
+    pub(crate) fn has_nested_type(&self, unit: UnitId, name: Name) -> bool {
+        self.renamed.is_some() || self.rows(Key::Nested(unit, name)).next().is_some()
+    }
 
     /// The functions of a name that can stand behind the dot of a value of another type.
     pub(crate) fn extensions(&self, unit: UnitId, name: Name) -> Candidates {

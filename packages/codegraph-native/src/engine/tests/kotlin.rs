@@ -1300,3 +1300,58 @@ fn named_jvm_names_cover_file_declaration_getter_and_setter() {
     }
     renamed(&files, 0, "var |special", "total", &[(0, "var |special")]);
 }
+
+#[test]
+fn contract_renames_visit_each_level_once_even_across_languages() {
+    use crate::engine::work::counted;
+    fn cost(depth: usize, mixed: bool) -> usize {
+        let mut classes =
+            vec![("C0.kt".to_owned(), "package demo\nopen class C0 { open fun step(): Int = 0 }".to_owned())];
+        for i in 1..depth {
+            let prev = i - 1;
+            let item = if mixed && i % 2 == 1 {
+                (format!("C{i}.java"),format!("package demo; public class C{i} extends C{prev} {{ @Override public int step() {{ return {i}; }} }}"))
+            } else {
+                (
+                    format!("C{i}.kt"),
+                    format!("package demo\nopen class C{i} : C{prev}() {{ override fun step(): Int = {i} }}"),
+                )
+            };
+            classes.push(item);
+        }
+        let files = classes.iter().map(|(file, body)| (file.as_str(), body.as_str())).collect::<Vec<_>>();
+        let g = Fixture::new(&files).now();
+        let target = declared_in(&g, files[0].0, files[0].1, "fun |step");
+        let (found, counts) = counted(|| rename_references(&g, target, "advance", 1));
+        assert!(found.is_complete() && found.obstacles.is_empty(), "{mixed} {depth}: {:?}", listed_as(&g, &found));
+        assert_eq!(found.twins.len() + 1, depth);
+        counts.values().sum()
+    }
+    for mixed in [false, true] {
+        let (a, b) = (cost(20, mixed), cost(40, mixed));
+        eprintln!("mixed={mixed} 20: {a}, 40: {b}");
+        assert!(b * 10 <= a * 21, "mixed={mixed}: {a} -> {b}");
+    }
+}
+
+#[test]
+fn inherited_nested_annotation_can_replace_a_package_name_and_disappear_again() {
+    let outer = "package demo; @interface Tag {}";
+    let owner = "package demo; class Base {}";
+    let nested = "package demo; class Base { public @interface Tag {} }";
+    let usage = "package demo; class Use extends Base { @Tag void run(){} }";
+    let mut f = Fixture::new(&[("Tag.java", outer), ("Base.java", owner), ("Use.java", usage)]);
+    let check = |g: &crate::engine::generation::Generation, path: &str| {
+        assert!(ask(g, "Use.java", usage, "@|Tag")[0].starts_with(path))
+    };
+    check(&f.now(), "Tag.java");
+    for (edited, path) in [(nested, "Base.java"), (owner, "Tag.java")] {
+        let g = f.edit("Base.java", Some(edited));
+        check(&g, path);
+        let fresh = everything(&f.fresh());
+        assert_eq!(everything(&g), fresh);
+        let (restored, stale) = reopen(&f, &kept(&g));
+        assert!(stale.is_empty());
+        assert_eq!(everything(&restored), fresh);
+    }
+}

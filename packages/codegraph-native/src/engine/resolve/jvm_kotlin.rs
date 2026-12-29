@@ -8,7 +8,7 @@ mod platform;
 mod renames;
 use crate::engine::tables::Candidates;
 use dispatch::Dispatch;
-pub(crate) use renames::{inherited, slots};
+pub(crate) use renames::inherited;
 
 /// Conventional Gradle layout. A custom hierarchy cannot be recovered from a
 /// build script without running it. In particular, two actuals are not rivals

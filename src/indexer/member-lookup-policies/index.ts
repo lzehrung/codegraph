@@ -197,7 +197,11 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
       memberHidden: jvmCrossFileMemberHidden,
       qualified: jvmQualifiedOwner("kotlin"),
     },
-    renameCompanions: externalSupertypeRenames.kotlin,
+    renameCompanions(args) {
+      if (engineFileOf(args.index, args.target.file)) return Promise.resolve(undefined);
+      return externalSupertypeRenames.kotlin(args);
+    },
+    engineFindsRelatives: true,
     graph: graphRulesFor("kotlin"),
   },
   java: {
