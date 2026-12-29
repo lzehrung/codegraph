@@ -125,8 +125,14 @@ private class Collector(private val root: Path) {
                         val at = Anchor(fileName, name.textOffset)
                         site(at, name.text, "decl", listOf(at), "project")
                         if (multiplatform && (element is KtClassOrObject || element is KtNamedFunction ||
-                                element is KtProperty || element is KtTypeAlias)) {
-                            val symbol = element.symbol
+                                element is KtProperty || element is KtTypeAlias ||
+                                element is KtParameter && element.hasValOrVar())) {
+                            // `actual class A(actual val x: Int)` implements the expected
+                            // property, not a parameter of the expected constructor.
+                            val declared = element.symbol
+                            val symbol = if (declared is KaValueParameterSymbol) {
+                                declared.primaryConstructorProperty ?: continue
+                            } else declared
                             if (!symbol.isActual) continue
                             val expected = anchor(symbol.getExpectsForActual().singleOrNull()?.psi) ?: continue
                             println(listOf("A", b64(expected.file), expected.offset, b64(fileName), at.offset).joinToString("\t"))

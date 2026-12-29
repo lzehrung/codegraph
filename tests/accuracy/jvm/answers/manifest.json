@@ -2,7 +2,7 @@
   "version": 1,
   "jdk": 21,
   "kotlin": "2.5.0",
-  "judgeSha256": "28b60976ed88528c991529cb144bb7bad2e9842e8371bf879b4d2b7d2edc6d93",
+  "judgeSha256": "f79a02e3ecc953bb442d0ef6cb8af8f9bdf255811bb09c73219c833431f24d58",
   "sets": [
     {
       "id": "applications",
@@ -5394,7 +5394,7 @@
       "url": "https://github.com/square/okio.git",
       "license": "Apache-2.0",
       "inputSha256": "bb51ef39a31312412246d92905d2e9eee6917db6b22074a42786d64d9fc225e4",
-      "answerSha256": "7d6e9f1c1d2a00ca15835ebaefd8db9e0a43af00404ed0a4dfc16411c9767ed3",
+      "answerSha256": "2fae87c8f6b7bd18d0f1425e701105e0ecaaf17190ed4ff653aa1e51337bb121",
       "files": 96,
       "bytes": 578919,
       "identifiers": 22458,
