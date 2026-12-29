@@ -277,6 +277,7 @@ impl<'g> FileGraph<'g> {
         let label = match each.usage {
             // What is called by the name of a type only converts to it, and no function runs, unless a member says what does.
             Usage::Call(_) if is_type(decl.kind) => facts.rules().constructor.map(|_| EdgeLabel::Instantiates),
+            Usage::Call(_) if results.unfit.binary_search_by_key(&id.index(), |unfit| unfit.index()).is_ok() => None,
             // A bare name or the one of a module's export that is called is a function or holds one.
             Usage::Call(_) if is_callable(decl.kind, decl.flags) || is_sole => Some(EdgeLabel::Calls),
             // What stands behind `new` is a class or holds one.

@@ -49,6 +49,8 @@ struct Call<'g> {
     /// The number of written type arguments, if it has any.
     types: Option<usize>,
     callee: TermId,
+    /// Whether only static methods run here, or only others. Nothing if nobody can tell, or if no type has both.
+    is_static: Option<bool>,
 }
 
 /// A method that the number of arguments, their labels and the type arguments of a call allow.
@@ -382,7 +384,12 @@ impl<'g> Resolver<'g> {
         let (Term::Call { callee, args } | Term::Construct(callee, args)) = self.facts.terms[term] else { return None };
         let place = self.own(callee);
         let types = if let Term::Applied { args, .. } = place.term() { Some(args.range().len()) } else { None };
-        Some(Call { args: tagged(place, args).into_iter().zip(place.list(args)).collect(), types, callee })
+        Some(Call {
+            args: tagged(place, args).into_iter().zip(place.list(args)).collect(),
+            types,
+            callee,
+            is_static: None,
+        })
     }
 
     /// The type of an argument of a call.
@@ -407,7 +414,7 @@ impl<'g> Resolver<'g> {
     /// The method that a call runs.
     fn csharp_run(&self, id: UseId, found: Resolution) -> Resolution {
         let each = &self.facts.uses[id];
-        let (name, Some(call)) = (self.name_of(id), self.csharp_call(id)) else { return found };
+        let (name, Some(mut call)) = (self.name_of(id), self.csharp_call(id)) else { return found };
         let is_bare = !matches!(each.place, Place::Member(_));
         // The scopes of the file came upon something else, or upon what nobody understands.
         if is_bare && !matches!(found, Resolution::Target(_) | Resolution::Several(_) | Resolution::OneOf(_)) {
@@ -443,9 +450,12 @@ impl<'g> Resolver<'g> {
         if let Some((_, first)) = callable.peek().filter(|(_, first)| !is_function(first)) {
             return self.found(first);
         }
+        let functions: Vec<_> = callable.filter(|(_, found)| is_function(found)).collect();
+        let is_static = |(_, found): &&(usize, Found)| found.flags.has(Flags::STATIC);
+        if functions.iter().any(is_static) && !functions.iter().all(is_static) {
+            call.is_static = self.wants_static(id, of, matches!(receiver, Some(Ty::TypeName(_))));
+        }
         let given = |item: &Item<'g>| self.csharp_given(id, item, &call, &[], false);
-        let functions = callable.filter(|(_, found)| is_function(found)).collect();
-        let functions = self.of_kind(id, of, matches!(receiver, Some(Ty::TypeName(_))), functions);
         let choices = functions.iter();
         let choices = choices.filter_map(|(level, found)| self.csharp_choice(&call, *level, *found, false)).collect();
         let value = receiver.filter(|receiver| !matches!(receiver, Ty::TypeName(_)));
@@ -487,7 +497,10 @@ impl<'g> Resolver<'g> {
             // The type from the package has the one that fits.
             _ if hits.is_open => Resolution::External,
             // Nothing else can be meant: the method changed, and this call did not follow yet.
-            [(_, only)] if !has_value || !self.can_be_extended(id) => self.found(only),
+            [(_, only)] if !has_value || !self.can_be_extended(id) => {
+                self.unfit.borrow_mut().push(id);
+                self.found(only)
+            }
             [(_, only)] => self.at_most(std::iter::once(only.symbol), Reason::MayBeHidden),
             _ => self.at_most(left.iter().map(|(_, found)| found.symbol), Reason::SeveralMembers),
         }
@@ -500,23 +513,12 @@ impl<'g> Resolver<'g> {
         brought.any(|brought| brought.is_open || brought.is_lost || brought.perhaps.is_some())
     }
 
-    /// The methods of a name that run where a type has static ones and others. `of` is the type before the dot.
-    fn of_kind<'h>(
-        &self,
-        id: UseId,
-        of: Option<Symbol>,
-        is_name: bool,
-        mut all: Vec<&'h (usize, Found)>,
-    ) -> Vec<&'h (usize, Found)> {
-        let is_static = |(_, found): &&(usize, Found)| found.flags.has(Flags::STATIC);
-        if all.iter().any(is_static) && !all.iter().all(is_static) {
-            let wanted = match self.facts.uses[id].place {
-                Place::Member(before) => (!self.is_value_and_type(before, of, is_name)).then_some(is_name),
-                _ => self.has_no_value(id).then_some(true),
-            };
-            all.retain(|each| wanted.is_none_or(|wanted| is_static(each) == wanted));
+    /// See [`Call::is_static`]. `of` is the type before the dot, and `is_name` says that its name stands there.
+    fn wants_static(&self, id: UseId, of: Option<Symbol>, is_name: bool) -> Option<bool> {
+        match self.facts.uses[id].place {
+            Place::Member(before) => (!self.is_value_and_type(before, of, is_name)).then_some(is_name),
+            _ => self.has_no_value(id).then_some(true),
         }
-        all
     }
 
     /// Whether a name before a dot means the type and also a value of it: `Color.Of()` beside a property `Color`.
@@ -610,6 +612,11 @@ impl<'g> Resolver<'g> {
                     choice.fit.min(self.csharp_fit(call, choice, &given)).min(self.is_allowed(&choice.item, &given));
             }
             choices.retain(|choice| choice.fit != Fit::No);
+        }
+        // What does not take the arguments is no choice, also if it is the only one of the right kind.
+        let is_wanted = |choice: &Choice| Some(choice.found.flags.has(Flags::STATIC)) == call.is_static;
+        if choices.iter().any(is_wanted) {
+            choices.retain(is_wanted);
         }
         let is_near = |choice: &&Choice| {
             !choices.iter().any(|other| hits.above.get(other.level).is_some_and(|above| above.contains(&choice.level)))

@@ -179,6 +179,8 @@ pub(crate) struct FileResults {
     /// The owner of each member that is declared outside the body of its type, such as a Go method, and behind each type its
     /// parts in other places. Sorted by declaration.
     pub owners: Box<[(DeclId, Symbol)]>,
+    /// The calls whose function does not take the arguments, as after a changed signature. Nothing runs there. Sorted.
+    pub unfit: Box<[UseId]>,
     /// ECMAScript modules that the file uses as values and not only for one of their names: `const all = module`. The
     /// global object is one as well.
     pub handed_on: Box<[(UseId, Module)]>,
@@ -354,6 +356,8 @@ pub(crate) struct Resolver<'g> {
     /// What the file itself writes about where its types get further members from.
     own_bases: OnceCell<HashedMap<ThingKey, Vec<&'g Base>>>,
     depth: Cell<u32>,
+    /// See [`FileResults::unfit`].
+    unfit: RefCell<Vec<UseId>>,
 }
 
 /// How far a chain of types and aliases is followed. Ordinary code needs a handful of steps.
@@ -387,7 +391,10 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> F
     imports.sort_unstable_by_key(|(id, _)| id.index());
     let (sets, imports) = (sets.into_inner().into(), imports.into());
     let reads = reader.into_reads();
-    let mut found = FileResults { sets, uses, imports, owners, handed_on: Box::default(), exposed, reads };
+    let mut unfit = resolver.unfit.take();
+    unfit.sort_unstable_by_key(|id| id.index());
+    let unfit = unfit.into();
+    let mut found = FileResults { sets, uses, imports, owners, unfit, handed_on: Box::default(), exposed, reads };
     found.handed_on = handed_on(facts, &found).into();
     found
 }
@@ -541,6 +548,7 @@ impl<'g> Resolver<'g> {
             uses: RefCell::default(),
             terms: RefCell::default(),
             calls: RefCell::default(),
+            unfit: RefCell::default(),
             memory: Memory::default(),
             sought: RefCell::default(),
             reached: RefCell::default(),

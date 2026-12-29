@@ -602,3 +602,16 @@ fn a_member_belongs_to_each_part_of_its_type() {
     project.edit("c.cs", None);
     assert_eq!(members(&project.now()), two);
 }
+
+/// Somebody changed the parameters. The old calls still lead to the method, but nothing runs there.
+#[test]
+fn a_call_with_wrong_arguments_is_no_call() {
+    let user =
+        "class Box { void Fill(int by) { } void Two(int by) { } void Go(Box box) { Fill(); box.Fill(); box.Two(1); } }";
+    let now = Fixture::new(&[("a.cs", user)]).now();
+    let graph = graph(&now, now.listed(), Extent::All, 1);
+    let calls = graph.edges.iter().filter(|edge| edge.label == EdgeLabel::Calls);
+    let called: Vec<_> = calls.map(|edge| edge.to.get(&now).unwrap().span.start as usize).collect();
+    assert_eq!(called, [user.find("Two").unwrap()]);
+    assert_eq!(uses_of(&now, "a.cs", user, "void |Fill", Purpose::Read), ["a.cs:1:75 Fill", "a.cs:1:87 Fill"]);
+}

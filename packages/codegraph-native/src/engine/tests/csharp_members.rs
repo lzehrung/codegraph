@@ -758,6 +758,12 @@ class Held { Mix Mix = new Mix(); int Go() => Mix.|Of(1) + this.Mix.|Of(1); }";
     let user = "using Kit; using static Kit.Mix; class User { int Go(Mix mix) => Kit.Mix.|Of(1) + mix.|Of(1) + |Of(1) + |Of(1, 2); }";
     let (of_type, of_value) = ("kit.cs:1:53 Of", "kit.cs:1:82 Of");
     assert_eq!(meant(&[kit], user), [of_type, of_value, of_type, of_type]);
+    // Only the one of a value takes a text. The compiler names it as well, and says that a value is missing.
+    let text = (
+        "kit.cs",
+        "namespace Kit; public class Mix { public static int Of(long by) => 1; public int Of(string by) => 2; }",
+    );
+    assert_eq!(meant(&[text], "using Kit; class User { int Go() => Mix.|Of(\"a\"); }"), [of_value]);
     // `using static` brings nothing that needs a value.
     assert_eq!(meant(&[kit], "using static Kit.Mix; class User { int Go() => |Own(1); }"), ["External"]);
 }
