@@ -8,14 +8,14 @@ file .regressions/unicode_nfc_def.py language=python identifiers=1 declarations=
 file .regressions/unicode_nfd_consumer.py language=python identifiers=3 declarations=0 syntax=available
 file .regressions/unicode_nfd_def.py language=python identifiers=1 declarations=1 syntax=available
 file __init__.py language=python identifiers=6 declarations=1 syntax=available
-file helpers.py language=python identifiers=13 declarations=6 syntax=available
+file helpers.py language=python identifiers=13 declarations=9 syntax=available
 file main.py language=python identifiers=42 declarations=8 syntax=available
-file match_patterns.py language=python identifiers=21 declarations=7 syntax=available
+file match_patterns.py language=python identifiers=21 declarations=11 syntax=available
 file package_consumer.py language=python identifiers=5 declarations=1 syntax=available
 file package_exports/__init__.py language=python identifiers=4 declarations=1 syntax=available
 file package_exports/values.py language=python identifiers=2 declarations=1 syntax=available
 file relative-imports.py language=python identifiers=8 declarations=1 syntax=available
-file utils.py language=python identifiers=34 declarations=12 syntax=available
+file utils.py language=python identifiers=34 declarations=20 syntax=available
 goto .regressions/unicode_consumer.py:1:26 "cr\u{e9}er" -> ok .regressions/unicode_def.py:2:5-2:10 function "cr\u{e9}er" via={"exportedName":"cr\u{e9}er","importedFrom":".regressions/unicode_def.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto .regressions/unicode_consumer.py:1:7 "unicode_def" -> ok .regressions/unicode_def.py:1:1-1:1 module "unicode_def" prov={"backend":"native","confidence":"high","resolution":"import"}
 goto .regressions/unicode_consumer.py:3:1 "cr\u{e9}er" -> ok .regressions/unicode_def.py:2:5-2:10 function "cr\u{e9}er" via={"exportedName":"cr\u{e9}er","importedFrom":".regressions/unicode_def.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
@@ -164,7 +164,7 @@ goto utils.py:8:9 "__init__" -> ok utils.py:8:9-8:17 function "__init__" prov={"
 goto utils.py:9:14 "value" -> ok utils.py:9:14-9:19 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.py:9:22 "value" -> ok utils.py:8:24-8:29 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.py:9:9 "self" -> ok utils.py:8:18-8:22 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
-project tests/samples/python files=15 goto=148 declarations=42 referenceTargets=64
+project tests/samples/python files=15 goto=148 declarations=57 referenceTargets=64
 ref .regressions/unicode_def.py:1:1-1:1 module "unicode_def" -> .regressions/unicode_consumer.py:1:7-1:18 order=0 prov={"backend":"native","confidence":"high","resolution":"import"}
 ref .regressions/unicode_def.py:1:1-1:2 variable "x" -> .regressions/unicode_def.py:1:1-1:2 order=0
 ref .regressions/unicode_def.py:2:5-2:10 function "cr\u{e9}er" -> .regressions/unicode_consumer.py:1:26-1:31 order=0 via={"import":{"from":".unicode_def","imported":"cr\u{e9}er","importedRange":"1:26-1:31@25:30","kind":"named","local":"cr\u{e9}er","localRange":"1:26-1:31@25:30","mechanism":"python","resolved":".regressions/unicode_def.py","typeOnly":false},"importBinding":"imported"}

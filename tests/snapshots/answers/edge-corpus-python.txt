@@ -3,58 +3,58 @@
 # Unique identifier and PHP new positions; references for declarations and deduplicated goto targets. 1-based, end-exclusive.
 file absolute-import-roots/pkg/__init__.py language=python identifiers=0 declarations=0 syntax=available
 file absolute-import-roots/pkg/fallback.py language=python identifiers=6 declarations=0 syntax=available
-file absolute-import-roots/pkg/logging.py language=python identifiers=7 declarations=2 syntax=available
+file absolute-import-roots/pkg/logging.py language=python identifiers=7 declarations=3 syntax=available
 file absolute-import-roots/pkg/no_init/config.py language=python identifiers=4 declarations=1 syntax=available
 file absolute-import-roots/pkg/palettes.py language=python identifiers=1 declarations=1 syntax=available
 file absolute-import-roots/pkg/runtime_helper.py language=python identifiers=1 declarations=1 syntax=available
 file absolute-import-roots/pkg/runtime_roots.py language=python identifiers=16 declarations=1 syntax=available
 file absolute-import-roots/scripts/helper.py language=python identifiers=1 declarations=1 syntax=available
 file absolute-import-roots/scripts/run.py language=python identifiers=4 declarations=1 syntax=available
-file attribute-defaults/models.py language=python identifiers=28 declarations=14 syntax=available
+file attribute-defaults/models.py language=python identifiers=28 declarations=19 syntax=available
 file attribute-defaults/uses.py language=python identifiers=20 declarations=3 syntax=available
-file attribute-receivers/attr_models.py language=python identifiers=12 declarations=6 syntax=available
-file attribute-receivers/attr_users.py language=python identifiers=225 declarations=49 syntax=available
-file cross-file-receivers/main.py language=python identifiers=70 declarations=17 syntax=available
-file cross-file-receivers/other.py language=python identifiers=8 declarations=4 syntax=available
-file cross-file-receivers/repo.py language=python identifiers=9 declarations=4 syntax=available
+file attribute-receivers/attr_models.py language=python identifiers=12 declarations=8 syntax=available
+file attribute-receivers/attr_users.py language=python identifiers=225 declarations=70 syntax=available
+file cross-file-receivers/main.py language=python identifiers=70 declarations=30 syntax=available
+file cross-file-receivers/other.py language=python identifiers=8 declarations=6 syntax=available
+file cross-file-receivers/repo.py language=python identifiers=9 declarations=6 syntax=available
 file imports/pkg/__init__.py language=python identifiers=4 declarations=1 syntax=available
 file imports/pkg/child.py language=python identifiers=1 declarations=1 syntax=available
 file imports/pkg/exported_value.py language=python identifiers=1 declarations=1 syntax=available
 file imports/pkg/models.py language=python identifiers=1 declarations=1 syntax=available
 file imports/pkg/source.py language=python identifiers=3 declarations=3 syntax=available
 file imports/pkg/sub/__init__.py language=python identifiers=0 declarations=0 syntax=available
-file imports/pkg/sub/consumer.py language=python identifiers=59 declarations=7 syntax=available
+file imports/pkg/sub/consumer.py language=python identifiers=59 declarations=8 syntax=available
 file imports/pkg/sub/same_name_alias.py language=python identifiers=5 declarations=1 syntax=available
 file imports/pkg/sub/unimported_child.py language=python identifiers=5 declarations=1 syntax=available
-file outside-supertype/worker.py language=python identifiers=6 declarations=2 syntax=available
+file outside-supertype/worker.py language=python identifiers=6 declarations=3 syntax=available
 file package-star-child/helper.py language=python identifiers=1 declarations=1 syntax=available
 file package-star-child/pkg/__init__.py language=python identifiers=10 declarations=2 syntax=available
 file package-star-child/pkg/alpha.py language=python identifiers=3 declarations=2 syntax=available
 file package-star-child/pkg/helper.py language=python identifiers=1 declarations=1 syntax=available
 file parameter-annotations/decoy.py language=python identifiers=1 declarations=1 syntax=available
-file parameter-annotations/params.py language=python identifiers=81 declarations=22 syntax=available
+file parameter-annotations/params.py language=python identifiers=81 declarations=42 syntax=available
 file parameter-annotations/repo.py language=python identifiers=1 declarations=1 syntax=available
 file receiver-guards/annotation-binds-as-param/decoy.py language=python identifiers=1 declarations=1 syntax=available
-file receiver-guards/annotation-binds-as-param/guard41_repo.py language=python identifiers=3 declarations=2 syntax=available
-file receiver-guards/annotation-binds-as-param/main.py language=python identifiers=11 declarations=2 syntax=available
-file receiver-guards/init-attr-reassigned-in-method/guard38_repo.py language=python identifiers=3 declarations=2 syntax=available
-file receiver-guards/init-attr-reassigned-in-method/main.py language=python identifiers=20 declarations=6 syntax=available
-file receiver-guards/param-reassigned-to-other/guard36_repo.py language=python identifiers=6 declarations=4 syntax=available
-file receiver-guards/param-reassigned-to-other/main.py language=python identifiers=10 declarations=1 syntax=available
-file receiver-guards/param-reassigned-unknown/guard37_repo.py language=python identifiers=3 declarations=2 syntax=available
-file receiver-guards/param-reassigned-unknown/main.py language=python identifiers=10 declarations=2 syntax=available
-file receiver-guards/property-descriptor-beats-init/guard39_repo.py language=python identifiers=6 declarations=4 syntax=available
-file receiver-guards/property-descriptor-beats-init/main.py language=python identifiers=29 declarations=8 syntax=available
-file receiver-guards/subclass-overrides-init-attr/guard40_repo.py language=python identifiers=6 declarations=4 syntax=available
-file receiver-guards/subclass-overrides-init-attr/main.py language=python identifiers=22 declarations=7 syntax=available
+file receiver-guards/annotation-binds-as-param/guard41_repo.py language=python identifiers=3 declarations=3 syntax=available
+file receiver-guards/annotation-binds-as-param/main.py language=python identifiers=11 declarations=4 syntax=available
+file receiver-guards/init-attr-reassigned-in-method/guard38_repo.py language=python identifiers=3 declarations=3 syntax=available
+file receiver-guards/init-attr-reassigned-in-method/main.py language=python identifiers=20 declarations=9 syntax=available
+file receiver-guards/param-reassigned-to-other/guard36_repo.py language=python identifiers=6 declarations=6 syntax=available
+file receiver-guards/param-reassigned-to-other/main.py language=python identifiers=10 declarations=2 syntax=available
+file receiver-guards/param-reassigned-unknown/guard37_repo.py language=python identifiers=3 declarations=3 syntax=available
+file receiver-guards/param-reassigned-unknown/main.py language=python identifiers=10 declarations=3 syntax=available
+file receiver-guards/property-descriptor-beats-init/guard39_repo.py language=python identifiers=6 declarations=6 syntax=available
+file receiver-guards/property-descriptor-beats-init/main.py language=python identifiers=29 declarations=13 syntax=available
+file receiver-guards/subclass-overrides-init-attr/guard40_repo.py language=python identifiers=6 declarations=6 syntax=available
+file receiver-guards/subclass-overrides-init-attr/main.py language=python identifiers=22 declarations=10 syntax=available
 file scopes/api.py language=python identifiers=1 declarations=1 syntax=available
 file scopes/closure_fallback.py language=python identifiers=1 declarations=1 syntax=available
-file scopes/closure_limits.py language=python identifiers=55 declarations=22 syntax=available
-file scopes/docstrings.py language=python identifiers=3 declarations=1 syntax=available
+file scopes/closure_limits.py language=python identifiers=55 declarations=26 syntax=available
+file scopes/docstrings.py language=python identifiers=3 declarations=2 syntax=available
 file scopes/rebinding.py language=python identifiers=9 declarations=1 syntax=available
-file scopes/scope.py language=python identifiers=59 declarations=18 syntax=available
-file signatures/repo.py language=python identifiers=4 declarations=3 syntax=available
-file signatures/use.py language=python identifiers=25 declarations=5 syntax=available
+file scopes/scope.py language=python identifiers=59 declarations=29 syntax=available
+file signatures/repo.py language=python identifiers=4 declarations=4 syntax=available
+file signatures/use.py language=python identifiers=25 declarations=9 syntax=available
 goto absolute-import-roots/pkg/fallback.py:2:11 "palettes" -> ok absolute-import-roots/pkg/palettes.py:1:1-1:1 module "palettes" prov={"backend":"native","confidence":"high","resolution":"import"}
 goto absolute-import-roots/pkg/fallback.py:2:27 "paint" -> ok absolute-import-roots/pkg/palettes.py:1:5-1:10 function "paint" via={"exportedName":"paint","importedFrom":"absolute-import-roots/pkg/palettes.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto absolute-import-roots/pkg/fallback.py:3:8 "ImportError" -> not_found "Declared outside the project"
@@ -937,17 +937,17 @@ goto signatures/use.py:5:5 "r" -> ok signatures/use.py:4:9-4:10 variable "r" pro
 goto signatures/use.py:5:7 "save" -> ok signatures/repo.py:2:9-2:13 function "save" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto signatures/use.py:6:12 "Repo" -> ok signatures/repo.py:1:7-1:11 class "Repo" via={"exportedName":"Repo","importedFrom":"signatures/repo.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto signatures/use.py:9:5 "next" -> ok signatures/use.py:9:5-9:9 function "next" prov={"backend":"native","confidence":"high","resolution":"exact"}
-project tests/edge-corpus/python/absolute-import-roots files=9 goto=40 declarations=8 referenceTargets=11
-project tests/edge-corpus/python/attribute-defaults files=2 goto=48 declarations=17 referenceTargets=23
-project tests/edge-corpus/python/attribute-receivers files=2 goto=237 declarations=55 referenceTargets=79
-project tests/edge-corpus/python/cross-file-receivers files=3 goto=87 declarations=25 referenceTargets=43
-project tests/edge-corpus/python/imports files=9 goto=79 declarations=16 referenceTargets=21
-project tests/edge-corpus/python/outside-supertype files=1 goto=6 declarations=2 referenceTargets=3
+project tests/edge-corpus/python/absolute-import-roots files=9 goto=40 declarations=9 referenceTargets=11
+project tests/edge-corpus/python/attribute-defaults files=2 goto=48 declarations=22 referenceTargets=23
+project tests/edge-corpus/python/attribute-receivers files=2 goto=237 declarations=78 referenceTargets=79
+project tests/edge-corpus/python/cross-file-receivers files=3 goto=87 declarations=42 referenceTargets=43
+project tests/edge-corpus/python/imports files=9 goto=79 declarations=17 referenceTargets=21
+project tests/edge-corpus/python/outside-supertype files=1 goto=6 declarations=3 referenceTargets=3
 project tests/edge-corpus/python/package-star-child files=4 goto=15 declarations=6 referenceTargets=9
-project tests/edge-corpus/python/parameter-annotations files=3 goto=83 declarations=24 referenceTargets=46
-project tests/edge-corpus/python/receiver-guards files=13 goto=130 declarations=45 referenceTargets=75
-project tests/edge-corpus/python/scopes files=6 goto=128 declarations=44 referenceTargets=62
-project tests/edge-corpus/python/signatures files=2 goto=29 declarations=8 referenceTargets=14
+project tests/edge-corpus/python/parameter-annotations files=3 goto=83 declarations=44 referenceTargets=46
+project tests/edge-corpus/python/receiver-guards files=13 goto=130 declarations=69 referenceTargets=75
+project tests/edge-corpus/python/scopes files=6 goto=128 declarations=60 referenceTargets=62
+project tests/edge-corpus/python/signatures files=2 goto=29 declarations=13 referenceTargets=14
 ref absolute-import-roots/pkg/logging.py:4:15-4:19 variable "name" -> absolute-import-roots/pkg/logging.py:4:15-4:19 order=0
 ref absolute-import-roots/pkg/logging.py:4:15-4:19 variable "name" -> absolute-import-roots/pkg/logging.py:5:12-5:16 order=1
 ref absolute-import-roots/pkg/logging.py:4:5-4:14 function "getLogger" -> absolute-import-roots/pkg/logging.py:4:5-4:14 order=0
