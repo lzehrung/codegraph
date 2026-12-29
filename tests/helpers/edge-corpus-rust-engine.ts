@@ -103,10 +103,4 @@ export const RUST_ENGINE_MARKERS: Readonly<Record<string, readonly string[]>> = 
     "python/imports/pkg/sub/unimported_child.py:4 @not-ref childValue: expected no reference, observed 1",
     "python/package-star-child/pkg/__init__.py:6 @goto not_found=x: expected not_found, observed packageHelper",
   ],
-  "A Python value of another class counts more than the written type, and nobody says which one a reader meets.": [
-    "python/receiver-guards/param-reassigned-to-other/main.py:4 @goto param_reassigned_to_other: expected tests/edge-corpus/python/receiver-guards/param-reassigned-to-other/guard36_repo.py:4, observed not_found",
-  ],
-  "A Python parameter with a written type keeps it, whatever a function without one gives back.": [
-    "python/receiver-guards/param-reassigned-unknown/main.py:6 @goto not_found=save: expected not_found, observed param_reassigned_unknown_forbidden1",
-  ],
 };
