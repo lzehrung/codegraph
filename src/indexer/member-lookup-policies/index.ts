@@ -256,6 +256,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
   },
   ruby: { ...rubyMemberLookupPolicy, renameCompanions: externalSupertypeRenames.ruby, graph: graphRulesFor("ruby") },
   rust: {
+    engineFindsRelatives: true,
     receiverResolution: {
       access: { moduleNamedImports: true },
       syntax: rustReceiverSyntax,

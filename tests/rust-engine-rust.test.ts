@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
-import type { EngineHistory } from "../src/engine/view.js";
+import { engineViewOf, type EngineHistory } from "../src/engine/view.js";
 import {
   buildProjectIndex,
   buildProjectIndexIncremental,
@@ -1393,4 +1393,43 @@ it("keeps configuration-dependent method receivers and declarations inside alter
   expect(answer.gotos).toEqual(["not_found", "lib.rs:1:4", "not_found"]);
   expect(answer.references[0]).toMatchObject({ coverage: "partial" });
   expect(answer.renames[0]).toMatchObject({ safe: false });
+});
+
+it("visits a trait family once when renaming across 150 and 300 implementations", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  async function work(count: number) {
+    const implementations = Array.from(
+      { length: count },
+      (_, i) => `struct S${i}; impl Worker for S${i} { fn work(&self) {} } fn run${i}() { S${i}.work(); }`,
+    );
+    const contents = ["trait Worker { fn work(&self); }", ...implementations].join("\n");
+    const root = await createTempProjectRoot("cg-rust-rename-cost-", [{ path: "lib.rs", contents }]);
+    const snapshot = await coldSnapshot(root, options);
+    const generation = engineViewOf(snapshot.index)!.generation;
+    const calls = vi.spyOn(generation, "references");
+    try {
+      const file = normalizePath(path.join(root, "lib.rs"));
+      const declared = await goToDefinition(snapshot.index, { file, line: 1, column: 19 });
+      if (declared.status !== "ok") throw new Error(declared.reason);
+      const rename = await previewRenameInSnapshot(snapshot, {
+        root,
+        handle: symbolId(declared.definition),
+        newName: "compute",
+        maxEdits: 10_000,
+      });
+      expect(rename.unsafeSites).toEqual([]);
+      expect(rename.safe).toBe(true);
+      expect(rename.edits).toHaveLength(2 * count + 1);
+      return calls.mock.results.reduce((seen, result) => {
+        if (result.type !== "return") throw new Error("No reference answer");
+        return seen + result.value.sites.length + result.value.twins.length;
+      }, 0);
+    } finally {
+      calls.mockRestore();
+    }
+  }
+  const small = await work(150);
+  expect(small).toBeGreaterThan(150);
+  expect(await work(300)).toBeLessThanOrEqual(2 * small);
 });
