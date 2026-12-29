@@ -66,6 +66,8 @@ pub struct GraphColumns {
 /// Set beside the bits of [`Flags`] for what stands inside a function. That is narrower than a local declaration, which
 /// can also belong to a block or to the head of a type.
 const IN_FUNCTION: u32 = 1 << 30;
+/// The spelling already includes any leading mark, so its bit can distinguish outline-only hiding.
+const OUTLINE_HIDDEN: u32 = 1 << 21;
 
 /// Each distinct string once.
 #[derive(Default)]
@@ -229,7 +231,13 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
             let is_inside = facts.scopes_from(decl.scope).any(|(_, scope)| scope.kind == ScopeKind::Function);
             // No import finds a member, so what a TypeScript module exports without a declaration is none.
             let published = u32::from(decl.container == EXPORTS_PATH && !facts.is_untyped) * Flags::MEMBER.0;
-            let flags = decl.flags.0 & !(published | IN_FUNCTION) | if is_inside { IN_FUNCTION } else { 0 };
+            let mut flags = decl.flags.0 & !(published | IN_FUNCTION | OUTLINE_HIDDEN);
+            if is_inside {
+                flags |= IN_FUNCTION;
+            }
+            if decl.outline_hidden {
+                flags = flags & !Flags::UNLISTED.0 | OUTLINE_HIDDEN;
+            }
             decls.extend([id.index() as u32, shown(facts, decl, &mut strings), decl.kind as u32, flags]);
             decls.extend(range(facts, decl.span));
             // The implementation answers for its overloads, which stand before it, also with the words above the first.
@@ -543,7 +551,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    20
+    21
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

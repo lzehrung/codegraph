@@ -65,6 +65,7 @@ export const FLAG = {
   callable: 1 << 12,
   unlisted: 1 << 13,
   overridable: 1 << 14,
+  outlineHidden: 1 << 21,
   extension: 1 << 25,
   static: 1 << 26,
   inFunction: 1 << 30,
@@ -305,7 +306,7 @@ export class EngineDeclarations {
     if (!this.listed) {
       const listed: SymbolDef[] = [];
       for (let place = 0; place < this.length; place += 1) {
-        if (!this.has(place, FLAG.unlisted)) listed.push(this.make(place));
+        if (!this.has(place, FLAG.unlisted | FLAG.outlineHidden)) listed.push(this.make(place));
       }
       this.listed = listed;
     }
@@ -326,7 +327,8 @@ export class EngineDeclarations {
   /** Includes declarations hidden only from outline and symbol enumeration. */
   *explicitLocals(name?: string): Iterable<SymbolDef> {
     for (let place = 0; place < this.length; place += 1) {
-      if (name === undefined || this.nameAt(place) === name) yield this.look(place);
+      if (!this.has(place, FLAG.unlisted) && (name === undefined || this.nameAt(place) === name))
+        yield this.look(place);
     }
   }
 
@@ -373,7 +375,8 @@ export function visitLocals(
     return;
   }
   for (let place = 0; place < unread.length; place += 1) {
-    if (!unread.has(place, FLAG.unlisted) && isWanted(unread.nameAt(place))) show(unread.look(place), place);
+    if (!unread.has(place, FLAG.unlisted | FLAG.outlineHidden) && isWanted(unread.nameAt(place)))
+      show(unread.look(place), place);
   }
 }
 
@@ -388,7 +391,8 @@ export function localsNamed(module: ModuleIndex, normalize: (name: string) => st
   const unread = unreadDeclarations(module);
   if (unread) {
     for (let place = 0; place < unread.length; place += 1) {
-      if (!unread.has(place, FLAG.unlisted)) appendToArrayMap(places, normalize(unread.nameAt(place)), place);
+      if (!unread.has(place, FLAG.unlisted | FLAG.outlineHidden))
+        appendToArrayMap(places, normalize(unread.nameAt(place)), place);
     }
     return (name) => (places.get(name) ?? []).map((place) => unread.make(place));
   }

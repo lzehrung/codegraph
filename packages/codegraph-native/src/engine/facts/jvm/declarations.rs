@@ -175,7 +175,9 @@ impl Java<'_, '_> {
             let mut declared = None;
             for item in parts(param) {
                 if item.kind() == "type_identifier" {
-                    declared = Some(self.b.declare(item, DeclKind::Type, Flags::TYPE_PARAMETER | Flags::UNLISTED));
+                    let id = self.b.declare(item, DeclKind::Type, Flags::TYPE_PARAMETER | Flags::UNLISTED);
+                    self.b.facts.decls[id].outline_hidden = true;
+                    declared = Some(id);
                 } else if item.kind() == "type_bound" {
                     let bounds: Vec<_> = parts(item).map(|part| self.node(part)).collect();
                     if let (Some(id), [ty]) = (declared, bounds.as_slice()) {
@@ -287,6 +289,7 @@ impl Java<'_, '_> {
             return Some((param, ty));
         }
         let decl = self.local(name, Flags::PARAMETER | Flags::UNLISTED | flags(node, self.b), ty);
+        self.b.facts.decls[decl].outline_hidden = true;
         let ty = self.array(ty, field(node, "dimensions"));
         self.b.facts.decls[decl].typing = Typing::Written(ty);
         Some((decl, ty))
@@ -366,6 +369,7 @@ impl Java<'_, '_> {
         let sig = self.signature(node, result);
         if let Some(decl) = decl {
             self.b.facts.decls[decl].signature = Some(sig);
+            self.b.facts.decls[decl].outline_hidden = own.has(Flags::UNLISTED);
         }
         self.field(node, "dimensions");
         if let Some(throws) = child(node, "throws") {

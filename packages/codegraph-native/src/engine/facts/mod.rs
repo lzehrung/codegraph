@@ -501,6 +501,8 @@ pub(crate) struct Decl {
     pub kind: DeclKind,
     pub meaning: Meaning,
     pub flags: Flags,
+    /// An unlisted declaration whose written name can still be selected by an exact handle.
+    pub outline_hidden: bool,
     pub scope: ScopeId,
     /// The path of the named declaration around it: for a member, its type.
     pub container: TypePath,
