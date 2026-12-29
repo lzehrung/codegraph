@@ -1283,3 +1283,20 @@ fn a_kotlin_property_implemented_by_a_java_bean_cannot_be_detached() {
     renamed(&files, 0, "val |fee", "amount", &[]);
     renamed(&files, 1, "int |getFee", "getAmount", &[]);
 }
+
+#[test]
+fn named_jvm_names_cover_file_declaration_getter_and_setter() {
+    let kt="@file:JvmName(name=\"Bridge\")\npackage api\nfun fee()=7\nclass Custom { @JvmName(name=\"runRenamed\") fun execute()=fee()\nvar special=7\n@JvmName(\"readSpecial\") get()=field\n@JvmName(name=\"writeSpecial\") set(value) {field=value} }";
+    let java="package api; class Main { int run(Custom c){ c.writeSpecial(7); return c.runRenamed()+c.readSpecial()+Bridge.fee(); } }";
+    let files = [("Custom.kt", kt), ("Main.java", java)];
+    let g = Fixture::new(&files).now();
+    for (site, decl) in [
+        ("c.|runRenamed", "fun |execute"),
+        ("c.|readSpecial", "var |special"),
+        ("c.|writeSpecial", "var |special"),
+        ("Bridge.|fee", "fun |fee"),
+    ] {
+        assert_eq!(ask(&g, "Main.java", java, site), ask(&g, "Custom.kt", kt, decl), "{site}");
+    }
+    renamed(&files, 0, "var |special", "total", &[(0, "var |special")]);
+}

@@ -441,6 +441,12 @@ export const kotlinPrograms = () => programs("kotlin");
 
 const mixedForms = [
   [
+    "named accessor",
+    "class Quote { static int read(){ Custom c=new Custom(); c.writeSpecial(7); return c.readSpecial()+c.runRenamed()-Bridge.fee(); } }",
+    '@file:JvmName(name="Bridge")\npackage combo\nfun fee()=7\nclass Custom { @JvmName(name="runRenamed") fun execute()=fee()\nvar special=7\n@JvmName("readSpecial") get()=field\n@JvmName(name="writeSpecial") set(value){field=value} }',
+    "Quote.read()",
+  ],
+  [
     "implemented property",
     "class Quote implements Rate { public int getFee(){return 7;} }",
     "interface Rate { val fee:Int }\nfun cost(r:Rate)=r.fee",

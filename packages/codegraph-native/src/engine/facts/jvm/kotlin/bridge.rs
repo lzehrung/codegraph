@@ -1,6 +1,15 @@
 //! Spellings and owners the JVM exposes, separate from Kotlin's own scopes.
 use super::*;
 
+pub(super) fn jvm_name(call: Node) -> Option<Node> {
+    let arg = child(call, "value_arguments").and_then(first_part)?;
+    let literal = child(arg, "string_literal")?;
+    if literal.named_child_count() != 1 {
+        return None;
+    }
+    child(literal, "string_content")
+}
+
 impl Kotlin<'_, '_> {
     pub(super) fn project(&mut self, decl: DeclId, node: Node) {
         let d = &self.b.facts.decls[decl];
@@ -15,22 +24,30 @@ impl Kotlin<'_, '_> {
         let mut write = None;
         let mut field = node.kind() == "enum_entry" || modified(node, self.b, "const");
         let mut forward = false;
-        for a in child(node, "modifiers").into_iter().flat_map(parts).filter(|a| a.kind() == "annotation") {
+        // The grammar can put a second accessor's annotations in an ERROR
+        // immediately before the setter after an expression-bodied getter.
+        let holders = std::iter::once(node).chain(parts(node).filter(|p| matches!(p.kind(), "setter" | "getter")));
+        for (holder, a) in holders.flat_map(|h| {
+            let modifiers = child(h, "modifiers").or_else(|| {
+                if h.kind() == "setter" {
+                    h.prev_named_sibling().filter(|s| s.is_error())
+                } else {
+                    None
+                }
+            });
+            modifiers.into_iter().flat_map(parts).filter(|a| a.kind() == "annotation").map(move |a| (h, a))
+        }) {
             let call = child(a, "constructor_invocation").unwrap_or(a);
             let Some(ty) = child(call, "user_type").and_then(|t| parts(t).last()) else { continue };
             match self.b.text(ty) {
                 "JvmName" => {
-                    let Some(value) = child(call, "value_arguments")
-                        .and_then(first_part)
-                        .and_then(first_part)
-                        .filter(|n| n.kind() == "string_literal" && n.named_child_count() == 1)
-                        .and_then(first_part)
-                        .filter(|n| n.kind() == "string_content")
-                    else {
+                    let Some(value) = jvm_name(call) else {
                         return;
                     };
                     let value = Some(self.b.text(value));
-                    if child(a, "use_site_target").is_some_and(|t| self.b.text(t) == "set:") {
+                    if holder.kind() == "setter"
+                        || child(a, "use_site_target").is_some_and(|t| self.b.text(t) == "set:")
+                    {
                         write = value;
                     } else {
                         read = value;

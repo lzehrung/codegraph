@@ -333,11 +333,7 @@ impl Kotlin<'_, '_> {
                         if !matches!(self.b.text(ty), "JvmName" | "kotlin.jvm.JvmName") {
                             continue;
                         }
-                        let arg = child(call, "value_arguments").and_then(first_part).and_then(first_part);
-                        let name = arg
-                            .filter(|n| n.kind() == "string_literal" && n.named_child_count() == 1)
-                            .and_then(first_part)
-                            .filter(|n| n.kind() == "string_content");
+                        let name = bridge::jvm_name(call);
                         facade = Some(self.b.name(name.map_or("", |n| self.b.text(n))));
                     }
                 }
