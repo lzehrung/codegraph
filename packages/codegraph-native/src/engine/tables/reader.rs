@@ -154,6 +154,13 @@ impl<'g> Reader<'g> {
         self.named(name, |name| Key::Member(ty, meaning, name))
     }
 
+    pub(crate) fn member_names(&self, ty: ThingKey) -> impl Iterator<Item = (Meaning, Name)> + use<'g> {
+        self.rows(Key::MemberNames(ty)).filter_map(|(_, row)| match *row {
+            Row::MemberName(meaning, name) => Some((meaning, name)),
+            _ => None,
+        })
+    }
+
     /// The functions of a name that can stand behind the dot of a value of another type.
     pub(crate) fn extensions(&self, unit: UnitId, name: Name) -> Candidates {
         self.named(name, |name| Key::Extension(unit, name))

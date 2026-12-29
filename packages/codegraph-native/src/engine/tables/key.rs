@@ -75,6 +75,8 @@ pub(crate) enum Key {
     Binding(UnitId, Name),
     /// A member written in, or attached to, a type.
     Member(ThingKey, Meaning, Name),
+    /// The names that a type declares, without its members' signatures.
+    MemberNames(ThingKey),
     /// Where else a type gets members.
     Bases(ThingKey),
     /// The blocks that add to a type or a namespace of this name, wherever it stands.

@@ -552,11 +552,10 @@ impl<'g> Resolver<'g> {
                 (key, true) => self.csharp_hits(key, name, Meaning::VALUE),
                 (key, false) => {
                     let mut all = Hits::default();
-                    for (at, ty) in self.brought(key).types.iter().enumerate() {
+                    for (at, ty) in self.static_holders(&self.brought(key), name, Meaning::VALUE).iter().enumerate() {
                         let known = self.csharp_declared(*ty, name, Meaning::VALUE);
                         let shown = known.found.into_iter().filter(is_brought);
                         all.each.extend(shown.map(|found| (at, found)));
-                        all.above.push(Vec::new());
                         all.is_unclear |= known.is_open;
                     }
                     Rc::new(all)

@@ -35,6 +35,7 @@ pub(super) struct Brought {
     pub spaces: Vec<ThingKey>,
     /// The types that a type extends, or whose inner types and static members a `using` brings.
     pub types: Vec<ThingKey>,
+    statics: OnceCell<HashedMap<(Meaning, Name), Vec<ThingKey>>>,
     /// The types of the namespaces of the platform that a `using` brings.
     pub(super) known: Vec<&'static HashedSet<Name>>,
     /// Whether something from a package is among them.
@@ -271,6 +272,10 @@ impl<'g> Resolver<'g> {
             };
             self.add_brought(found, kind, path.split('.').fold(top, behind).value());
         }
+        dedup_types(&mut found.types);
+        if let Some(perhaps) = &mut found.perhaps {
+            dedup_types(&mut perhaps.types);
+        }
         let found = Rc::new(found);
         self.memory.csharp.brought.borrow_mut().insert(key, found.clone());
         found
@@ -282,9 +287,7 @@ impl<'g> Resolver<'g> {
             Ty::Named { key, kind: DeclKind::Namespace, .. } => found.spaces.push(key),
             // The name of a base looks like that of an interface, but the project says what it is.
             Ty::Named { key, kind: of, symbol } if kind == BaseKind::Extends || of == DeclKind::Class => {
-                if !found.types.contains(&key) {
-                    found.types.push(key);
-                }
+                found.types.push(key);
                 found.is_partial |= self.item_of(symbol).is_some_and(|item| item.flags.has(Flags::PART));
             }
             Ty::Named { .. } => {}
@@ -342,10 +345,32 @@ impl<'g> Resolver<'g> {
         })
     }
 
+    pub(super) fn static_holders<'b>(&self, brought: &'b Brought, name: Name, meaning: Meaning) -> &'b [ThingKey] {
+        let known = brought.statics.get_or_init(|| {
+            let mut names = HashedMap::<_, Vec<_>>::default();
+            for &holder in &brought.types {
+                for (meaning, name) in self.reader.member_names(holder) {
+                    let mut add = |name| {
+                        let holders = names.entry((meaning, name)).or_default();
+                        if holders.last() != Some(&holder) {
+                            holders.push(holder);
+                        }
+                    };
+                    add(name);
+                    if let Some(edit) = self.reader.renamed.filter(|edit| edit.old == name) {
+                        add(edit.new);
+                    }
+                }
+            }
+            names
+        });
+        known.get(&(meaning, name)).map_or(&[], Vec::as_slice)
+    }
+
     /// What each `using` of a block brings under a name.
     fn csharp_brought(&self, brought: &Brought, name: Name, meaning: Meaning) -> Resolution {
         // `using static` only brings what a type declares itself, and nothing from those above it.
-        let each = brought.spaces.iter().chain(&brought.types).map(|holder| {
+        let each = brought.spaces.iter().chain(self.static_holders(brought, name, meaning)).map(|holder| {
             let mut known = self.csharp_declared(*holder, name, meaning);
             known.found.retain(is_brought);
             let found = self.thing(&known.found, Reason::SeveralMembers);
@@ -368,5 +393,12 @@ impl<'g> Resolver<'g> {
             // The program does not compile, or something is read that no build has.
             _ => self.unless_hidden(self.whichever(found.into_iter()).unwrap_or(HIDDEN)),
         }
+    }
+}
+
+fn dedup_types(types: &mut Vec<ThingKey>) {
+    if types.len() > 1 {
+        let mut seen = HashedSet::default();
+        types.retain(|key| seen.insert(*key));
     }
 }

@@ -42,6 +42,7 @@ pub(crate) enum Row {
         flags: Flags,
         ty: ThingKey,
     },
+    MemberName(Meaning, Name),
     /// Something that nobody understood stands where a declaration could: a name, or a whole file.
     Open,
     Item(Told),
@@ -277,7 +278,11 @@ impl Rows<'_> {
             let is_inner = |scope: &&Scope| matches!(scope.kind, ScopeKind::Block | ScopeKind::Function);
             for scope in around.filter(|scope| !is_inner(scope)) {
                 for meaning in Usage::Either.meaning(facts.rules()).each() {
-                    let key = self.key_of(scope.kind, scope.container, meaning, facts.name(each.name));
+                    let name = facts.name(each.name);
+                    let key = self.key_of(scope.kind, scope.container, meaning, name);
+                    if scope.kind == ScopeKind::Type && facts.rules().sharing == Sharing::Program {
+                        self.push(Key::MemberNames(self.type_key(scope.container)), Row::MemberName(meaning, name));
+                    }
                     keys.insert(KeyHash::from(key));
                 }
             }
@@ -312,6 +317,9 @@ impl Rows<'_> {
             }
             for meaning in decl.meaning.each().filter(|_| !is_replaced && !is_private && !is_space) {
                 let key = KeyHash::from(self.key_of(scope, decl.container, meaning, name));
+                if member && facts.rules().sharing == Sharing::Program {
+                    self.push(Key::MemberNames(self.type_key(decl.container)), Row::MemberName(meaning, name));
+                }
                 if decl.flags.has(Flags::VARIANT) && decl.flags.has(Flags::LOOSE) {
                     // Nobody knows what has the name in the end.
                     self.rows.push((key, Row::Open));
