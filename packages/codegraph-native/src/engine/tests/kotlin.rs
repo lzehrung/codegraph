@@ -1259,3 +1259,18 @@ fn a_private_rename_cannot_hide_a_visible_super_member() {
     renamed(&files, 0, "val |fee", "value", &[]);
     renamed(&files, 0, "fun |helper", "local", &[(0, "fun |helper"), (0, "=|helper")]);
 }
+
+#[test]
+fn a_boolean_property_write_protects_the_java_setter() {
+    let java = "package api; class Flag { public boolean isActive(){return true;} public void setActive(boolean b){} }";
+    let kt = "package api\nfun use(f: Flag) { f.isActive = true }";
+    let files = [("Flag.java", java), ("Use.kt", kt)];
+    renamed(&files, 0, "void |setActive", "setEnabled", &[]);
+    renamed(
+        &[files[0], ("Use.kt", "package api\nfun use(f: Flag)=f.isActive")],
+        0,
+        "void |setActive",
+        "setEnabled",
+        &[(0, "void |setActive")],
+    );
+}

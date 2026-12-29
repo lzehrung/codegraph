@@ -441,6 +441,12 @@ export const kotlinPrograms = () => programs("kotlin");
 
 const mixedForms = [
   [
+    "boolean bean write",
+    "class Quote { private boolean active; public boolean isActive(){return active;} public void setActive(boolean b){active=b;} }",
+    "fun fee():Int { val q=Quote(); q.isActive=true; return if(q.isActive) 7 else 0 }",
+    "fee()",
+  ],
+  [
     "lateinit field",
     'class Quote { static int read(){ Rates r=new Rates(); r.token="123"; r.setToken(r.token+"4567"); return r.getToken().length(); } }',
     "class Rates { lateinit var token: String }",

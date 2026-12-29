@@ -89,13 +89,17 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
         let accessor = arity == Some(if text.starts_with("set") { 1 } else { 0 });
         let property = property(text, &["get", "set", "is"]).filter(|_| accessor);
         if let Some(key) = property.as_deref().map(Name::new) {
-            let quoted = g.mentions().of([About::Name(key)]).into_iter().find(|&file| {
+            // A Java setter can pair with getReady (ready) or isReady (isReady).
+            let boolean = text.strip_prefix("set").map(|suffix| Name::new(&format!("is{suffix}")));
+            let names = std::iter::once(key).chain(boolean).map(About::Name);
+            let quoted = g.mentions().of(names).into_iter().find(|&file| {
                 g.facts(file).is_some_and(|f| {
                     let setter = text.starts_with("set") && f.language == crate::engine::facts::Language::Kotlin;
                     let assigned = setter
-                        && f.uses
-                            .iter()
-                            .any(|(_, u)| u.usage == crate::engine::facts::Usage::Write && f.name(u.name) == key);
+                        && f.uses.iter().any(|(_, u)| {
+                            u.usage == crate::engine::facts::Usage::Write
+                                && (f.name(u.name) == key || Some(f.name(u.name)) == boolean)
+                        });
                     assigned || f.language.family() == Family::Jvm && f.quotes.iter().any(|(id, _)| f.name(*id) == key)
                 })
             });
