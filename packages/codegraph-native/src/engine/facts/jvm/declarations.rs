@@ -48,7 +48,7 @@ fn flags(node: Node, b: &Builder) -> Flags {
             flags |= Flags::OVERRIDABLE;
         }
         if has(modifiers, "static") {
-            flags |= Flags::STATIC;
+            flags |= Flags::STATIC | Flags::EXPORTED;
         }
     }
     flags
@@ -149,10 +149,10 @@ impl Java<'_, '_> {
             self.b.facts.decls[decl].signature = Some(signature);
         }
     }
-    pub(super) fn anonymous(&mut self, body: Node, base: TermId) -> TypePath {
+    pub(super) fn anonymous(&mut self, body: Node, base: TermId, owner: Option<DeclId>) -> TypePath {
         let path = self.b.unnamed_path();
         self.b.base(path, BaseKind::Extends, base, None);
-        self.open_type(body, path, None);
+        self.open_type(body, path, owner);
         self.node(body);
         self.b.leave_container();
         self.b.leave();
@@ -161,14 +161,15 @@ impl Java<'_, '_> {
     pub(super) fn constant(&mut self, node: Node) {
         self.documented(node, self.b.scope());
         self.modifiers(node);
-        if let Some(id) = self.member(node, DeclKind::Variable, Flags::STATIC) {
+        if let Some(id) = self.member(node, DeclKind::Variable, Flags::STATIC | Flags::EXPORTED) {
             let ty = self.b.term(Term::This { class: self.b.container(), instance: true });
             self.b.facts.decls[id].typing = Typing::Written(ty);
         }
         self.field(node, "arguments");
         if let Some(body) = field(node, "body") {
             let base = self.b.term(Term::This { class: self.b.container(), instance: false });
-            self.anonymous(body, base);
+            let owner = self.b.facts.scopes[self.b.scope()].decl;
+            self.anonymous(body, base, owner);
         }
     }
     fn type_parameters(&mut self, node: Node) {
@@ -204,7 +205,7 @@ impl Java<'_, '_> {
                 let id = if local {
                     self.local(name, Flags::default(), ty)
                 } else {
-                    self.b.declare(name, DeclKind::Variable, flags(node, self.b) | Flags::MEMBER)
+                    self.b.declare(name, DeclKind::Variable, flags(node, self.b) | Flags::MEMBER | Flags::EXPORTED)
                 };
                 let ty = self.array(ty, dims);
                 let value = field(part, "value").map(|v| self.supplied(v, ty));

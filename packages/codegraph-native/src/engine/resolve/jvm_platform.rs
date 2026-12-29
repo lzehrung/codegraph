@@ -188,13 +188,20 @@ impl<'g> Java<'_, 'g> {
     }
 }
 impl<'g> Resolver<'g> {
+    fn jvm_callee(&self, id: UseId) -> Option<crate::engine::tables::Item<'g>> {
+        let found = self.resolve(id);
+        match found {
+            Resolution::Several(_) => self.item_of(self.first_target(found)?),
+            _ => self.item_behind(found),
+        }
+    }
     pub(crate) fn jvm_element(&self, at: Written<'g>, of: &Ty<'g>, part: Part) -> Ty<'g> {
         let java = Java(self, Usage::Read);
         let ty = of.clone().value();
         if let (Part::Nth(i), Term::Name(id), true) = (part, at.term(), at.is_own()) {
             let name = at.name(id);
             if matches!(name.usage, Usage::Call(_)) {
-                if let Some(item) = self.item_behind(self.resolve(id)) {
+                if let Some(item) = self.jvm_callee(id) {
                     return java.asked(id, &item, i as usize);
                 }
                 if let Some(receiver) = name.of {
@@ -223,7 +230,7 @@ impl<'g> Resolver<'g> {
         let Some(id) = name_in(self.facts, callee) else { return Ty::Unknown };
         let name = at.name(id);
         let java = Java(self, name.usage);
-        if let Some(item) = self.item_behind(self.resolve(id)) {
+        if let Some(item) = self.jvm_callee(id) {
             if item.flags.has(Flags::CALLABLE) {
                 return self.eval_value(at.at(callee));
             }

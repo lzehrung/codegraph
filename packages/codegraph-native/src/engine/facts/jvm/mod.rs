@@ -135,14 +135,17 @@ impl<'s> Lowering<'s> for Java<'_, 's> {
             "identifier" => return self.b.name_term(node, Place::Bare, Usage::Read),
             "type_identifier" | "scoped_type_identifier" | "scoped_identifier" => return self.path(node, Usage::Type),
             "annotation" | "marker_annotation" => {
-                if let Some(name) = field(node, "name") {
-                    self.path(name, Usage::Type);
+                let ty = field(node, "name").map_or(unknown, |name| self.path(name, Usage::Type));
+                if let Some(args) = field(node, "arguments") {
+                    for arg in parts(args) {
+                        if arg.kind() == "element_value_pair" {
+                            self.b.add_name(field(arg, "key"), Place::Key(ty), Usage::Read);
+                            self.field(arg, "value");
+                        } else {
+                            self.node(arg);
+                        }
+                    }
                 }
-                self.field(node, "arguments");
-            }
-            "element_value_pair" => {
-                self.b.add_name(field(node, "key"), Place::Member(unknown), Usage::Read);
-                self.field(node, "value");
             }
             "generic_type" => {
                 let base = self.content(node);
@@ -525,6 +528,7 @@ impl Java<'_, '_> {
         let mut of = None;
         let mut callee = unknown;
         let mut args = List::default();
+        let mut body = None;
         let mut types = None;
         let construct = node.kind() == "object_creation_expression";
         for part in parts(node) {
@@ -550,8 +554,7 @@ impl Java<'_, '_> {
             } else if Some(part) == field(node, "type") {
                 callee = self.node(part);
             } else if part.kind() == "class_body" {
-                let class = self.anonymous(part, callee);
-                return self.b.term(Term::This { class, instance: true });
+                body = Some(part);
             } else if part.kind() == "type_arguments" {
                 let args: Vec<_> = parts(part).map(|arg| self.node(arg)).collect();
                 types = Some(self.b.list(&args));
@@ -564,6 +567,10 @@ impl Java<'_, '_> {
         let n = count(args.len as usize);
         if let Some(name) = name_in(&self.b.facts, callee) {
             self.b.facts.uses[name].usage = if construct { Usage::Construct(n) } else { Usage::Call(n) };
+        }
+        if let Some(body) = body {
+            let class = self.anonymous(body, callee, None);
+            return self.b.term(Term::This { class, instance: true });
         }
         if construct {
             return self.b.term(Term::Construct(callee, args));

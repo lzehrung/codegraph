@@ -151,6 +151,13 @@ impl<'g> Resolver<'g> {
         if let Term::WithTarget { value, target } = self.facts.terms[of] {
             return Java(self, Usage::Call(None)).reference(value, target, name);
         }
+        // A key belongs to its annotation, never to another type with a field of that name.
+        if each.usage == Usage::Read && each.place == Place::Key(of) {
+            let ty = self.eval_value(self.own(of));
+            return ty
+                .thing()
+                .map_or(Resolution::External, |(key, _)| Java(self, Usage::Call(Some(0))).named(key, name));
+        }
         // A link starting with '#' names a member of the documented type, even before its body.
         if each.usage == Usage::Either && matches!(self.facts.terms[of], Term::Unknown) {
             for (_, scope) in self.facts.scopes_from(each.scope) {

@@ -305,7 +305,9 @@ impl<'g> FileGraph<'g> {
         // What a function takes from another module is a relation of its own; names of its own file are not.
         let is_alias = each.place == Place::Bare && Through::of(facts, results, id).is_some();
         // Where files share their names, nobody writes where a type comes from.
-        let is_shared = facts.rules().sharing == Sharing::Program && is_type(decl.kind) && !is_unrun(facts, each.scope);
+        let shared = is_type(decl.kind)
+            || decl.kind == DeclKind::Variable && decl.flags.has(Flags::MEMBER) && decl.flags.has(Flags::EXPORTED);
+        let is_shared = facts.rules().sharing == Sharing::Program && shared && !is_unrun(facts, each.scope);
         let is_wanted = is_behind_module || (is_alias || is_shared) && self.extent == Extent::All;
         if is_wanted && target.file != self.file {
             self.push(caller, target, EdgeLabel::Uses, None);

@@ -19,6 +19,7 @@ import {
   goToDefinition,
   getUnresolvedImports,
   resolveExport,
+  resolveSymbolTarget,
   symbolId,
   type BuildOptions,
   type BuildReport,
@@ -109,6 +110,10 @@ describe("the files of the Rust engine", () => {
     expect(count.safe).toBe(true);
     const ctor = await preview("Box.java", java.indexOf("Box(") + 1);
     expect(ctor.target.localName).toBe("Box");
+    expect(resolveSymbolTarget(snapshot.index, "Box.java::Box")).toMatchObject({
+      status: "exact",
+      target: { definition: { range: { start: { column: java.indexOf("Box") + 1 } } } },
+    });
     const request = { root, handle: amount.target.handle, newName: "fresh" };
     expect((await previewRenameInSnapshot(snapshot, request)).edits).toEqual(amount.edits);
     await fsp.writeFile(at(root, "Box.java"), "class Box { Box() {} }");
@@ -186,6 +191,9 @@ describe("the files of the Rust engine", () => {
         "peer member_of One",
       ]),
     );
+    const basic = await buildSymbolGraph(index);
+    const imported = basic.edges.filter(({ from }) => basic.nodes.get(from)?.file === at(root, "Static.java"));
+    expect(imported.map(({ to }) => basic.nodes.get(to)?.name)).toEqual(["make"]);
     const dependencies = (file: string) =>
       index.graph.edges
         .filter(({ from }) => from === at(root, file))

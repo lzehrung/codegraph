@@ -346,6 +346,18 @@ impl<'g> Resolver<'g> {
         let choices = hits.each.iter().filter_map(|(_, found)| java.choice(&call, 0, *found, false)).collect();
         let given = |item: &Item<'g>| java.given(id, item, &call, &[], false);
         match java.choose(choices, &call, given, &hits, true) {
+            // A package can supply an overload. Open the unique applicable project
+            // declaration, but retain the open alternative for reference and rename.
+            Some(Resolution::OneOf(set)) if hits.is_open => {
+                let target = match *self.sets.borrow()[set as usize].targets {
+                    [Target::Declaration(symbol)] => symbol,
+                    _ => return MANY,
+                };
+                match self.jvm_accessible(Resolution::Target(target)) {
+                    Resolution::Target(_) => Resolution::Several(set),
+                    other => other,
+                }
+            }
             Some(Resolution::OneOf(_)) => MANY,
             Some(found) => found,
             None => OPEN,

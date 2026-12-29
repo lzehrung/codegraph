@@ -26,7 +26,7 @@ pub(crate) fn slots(
     let mut outside = false;
     let mut taken = false;
     while let Some(ty) = open.pop() {
-        let Some((key, _)) = ty.thing() else {
+        let Some((key, _)) = ty.clone().unapplied().thing() else {
             outside |= !matches!(ty,Ty::Outside(origin) if known_base(origin)&&!required(origin,name)&&new.is_none_or(|n|!required(origin,n)));
             continue;
         };

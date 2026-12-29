@@ -141,7 +141,20 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
             let imported = imported.map_or(0, |name| strings.add(facts.text(name)) + 1);
             imports.extend([kind, strings.add(&import.from), local, imported]);
             imports.extend(target(targets.targets[id.index()]));
-            imports.push(u32::from(import.type_only && !is_program(facts)));
+            // A wildcard on a type imports its static members. Two and three
+            // distinguish another package from the importer's own package.
+            let member_star = is_program(facts) && import.kind == ImportKind::Star && !import.type_only;
+            let same_package = || match targets.targets[id.index()] {
+                ImportTarget::File(file) => generation
+                    .head(file)
+                    .is_some_and(|other| facts.package.map(|n| facts.name(n)) == other.package.map(|n| other.name(n))),
+                _ => false,
+            };
+            imports.push(if member_star {
+                2 + u32::from(same_package())
+            } else {
+                u32::from(import.type_only && !is_program(facts))
+            });
             imports.extend(optional_range(facts, import.local_span.or(name.map(|decl| decl.span))));
             imports.extend(optional_range(facts, import.imported_span));
         }
@@ -223,6 +236,15 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
             let [least, most] = decl.signature.map_or([0, 0], |id| arity(facts, id));
             let owner = match receivers.get(&(id.index() as u32)) {
                 Some(receiver) => strings.add(receiver) + 1,
+                None if is_program(facts)
+                    && decl.flags.has(Flags::MEMBER)
+                    && decl.flags.has(Flags::EXPORTED)
+                    && decl.flags.has(Flags::STATIC) =>
+                {
+                    facts.scopes[decl.scope]
+                        .decl
+                        .map_or(0, |owner| strings.add_owned(format!("member:{}", facts.decls[owner].span.start)) + 1)
+                }
                 None if decl.kind == DeclKind::Function && facts.rules().has_overloads => {
                     strings.add_owned(container(facts, decl)) + 1
                 }
@@ -551,7 +573,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    21
+    22
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

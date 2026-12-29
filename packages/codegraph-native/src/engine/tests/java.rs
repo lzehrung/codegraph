@@ -674,3 +674,43 @@ fn package_access_ends_at_the_package_boundary() {
     assert!(answer.is_complete() && answer.obstacles.is_empty());
     assert_eq!(answer.twins, vec![declared_in(&g, "Peer.java", peer, "int |run")]);
 }
+
+#[test]
+fn named_annotation_elements_belong_only_to_the_annotation() {
+    let code = r#"@interface Audit { String label(); } @Audit(label="x") @Other(label="z") class Use { int label; }"#;
+    check(&[], code, &[("Audit(|label", "String |label")]);
+    renamed(code, "int |label", "caption", 1);
+    renamed(code, "String |label", "caption", 2);
+}
+#[test]
+fn a_project_method_of_an_external_subtype_and_a_generic_contract() {
+    let code="interface Repo extends External<Item> { Item byName(Integer n); } class Item { int key; int read(Repo r){return r.byName(7).key;} }";
+    check(&[], code, &[("(7).|key", "int |key")]);
+    let g = Fixture::new(&[("Use.java", code)]).now();
+    let site = ask(&g, "Use.java", code, "r.|byName");
+    let target = ask(&g, "Use.java", code, "Item |byName");
+    assert_eq!(site[0], format!("{} + Ambiguous(MayBeHidden)", target[0]));
+    let list = references(&g, declared_in(&g, "Use.java", code, "Item |byName"), Purpose::Read, 1);
+    assert_eq!(list.sites.len(), 1);
+    assert!(!list.is_complete());
+    renamed(code, "Item |byName", "lookup", 0);
+    let code="abstract class Base<T> { abstract T read(int i); } class Item extends Base<Item> { Item read(int i){return this;} Item get(Base<Item> b){return b.read(0);} }";
+    renamed(code, "T |read", "lookup", 3);
+}
+#[test]
+fn graph_includes_anonymous_construction_enum_owners_and_foreign_fields() {
+    use crate::engine::answers::{graph, Declared, Extent};
+    let code="interface Task { void run(); } class Job { Task make(){return new Task(){ public void run(){int k=Else.KEY;} };} } enum State { OPEN { int step(){return 1;} }; abstract int step(); }";
+    let g = Fixture::new(&[("Use.java", code), ("Else.java", "class Else {static int KEY;}")]).now();
+    let name = |at: Declared| {
+        let facts = g.facts(at.file).unwrap();
+        facts.text(facts.decls[at.decl].name)
+    };
+    let graph = graph(&g, g.listed(), Extent::All, 1);
+    let edges: Vec<_> = graph.edges.iter().map(|e| format!("{} {:?} {}", name(e.from), e.label, name(e.to))).collect();
+    for (expected, n) in
+        [("make Instantiates Task", 1), ("step MemberOf State", 2), ("run Uses KEY", 1), ("run MemberOf Job", 0)]
+    {
+        assert_eq!(edges.iter().filter(|e| e.as_str() == expected).count(), n, "{expected}: {edges:?}");
+    }
+}
