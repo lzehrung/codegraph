@@ -1,0 +1,214 @@
+{
+  "analysis": [
+    [
+      "org.jetbrains.kotlin",
+      "kotlin-analysis-api",
+      "2.5.0",
+      "ab1f476acb597c5f8ad3ed71294ab063aadea087ff6c49d3cc48e90b3df94930"
+    ],
+    [
+      "org.jetbrains.kotlin",
+      "kotlin-analysis-api-surface",
+      "2.5.0",
+      "963ea0f6bedd15bb8f0df964d9b4c53e62319293dade076768ee3518e662ef64"
+    ],
+    [
+      "org.jetbrains.kotlin",
+      "kotlin-analysis-api-intellij-api-surface-components",
+      "2.5.0",
+      "69950288f3f210a62822a60725ba232f862969de31a5c6baa87151d495cc91e8"
+    ],
+    [
+      "org.jetbrains.kotlin",
+      "kotlin-stdlib",
+      "2.3.21",
+      "6f64eac736db9434dd6925b4a518b9d1d17177652320c37916cf9ba3ce7d7d7a"
+    ],
+    ["org.jetbrains", "annotations", "13.0", "ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478"],
+    [
+      "org.jetbrains.kotlin",
+      "kotlin-analysis-api-standalone-surface",
+      "2.5.0",
+      "9dff373a6804d5facc17d17cb29645d7e0f48e7a5da0ccaafc3ff3316e276083"
+    ],
+    [
+      "org.jetbrains.kotlin",
+      "kotlin-analysis-api-implementation",
+      "2.5.0",
+      "d59c1b37e453d0af0e03a368c2dc7270556d6ac84b30e5d98f7ce6b814254c36"
+    ],
+    [
+      "org.jetbrains.kotlin",
+      "kotlin-analysis-api-platform-interface",
+      "2.5.0",
+      "fc38b9308879eb1a27b2670f5d510db8a2338e13a196207342dba21c0fdbfefa"
+    ],
+    [
+      "com.github.ben-manes.caffeine",
+      "caffeine",
+      "2.9.3",
+      "1e0a7bbef1dd791653143f3f05d0e489934bf5481e58a87c9e619cd46b68729b"
+    ],
+    [
+      "org.checkerframework",
+      "checker-qual",
+      "3.19.0",
+      "a827c49183f3a632277d27a0a4673686cb341507447b9d570261094bd748aa68"
+    ],
+    [
+      "com.google.errorprone",
+      "error_prone_annotations",
+      "2.10.0",
+      "a249d4d25dfb86d41e6c82fc335df580189f0c9feeabdc53233fc1e5060724a1"
+    ],
+    [
+      "io.opentelemetry",
+      "opentelemetry-api",
+      "1.41.0",
+      "9336668f388de68a0a2c3e114154febd29db19a7644f27c4eba548f5de852258"
+    ],
+    [
+      "io.opentelemetry",
+      "opentelemetry-context",
+      "1.41.0",
+      "5e3432a4464a432abfdab73be7142e516d25a84aa8426fce1192ffb0532faa35"
+    ],
+    [
+      "org.jetbrains.kotlin",
+      "kotlin-analysis-api-intellij-implementation-components",
+      "2.5.0",
+      "dfd5f80781ca38acab93bf5a69a6d551e3e490ee5855cdd2e5cb6d7b1b0031d1"
+    ],
+    [
+      "org.jetbrains.kotlin",
+      "kotlin-reflect",
+      "2.3.21",
+      "33e37d9dfa86c7a29ab34e975b5f4a1287b458878611051f3485652220c1a2cb"
+    ],
+    [
+      "org.jetbrains.kotlinx",
+      "kotlinx-serialization-json",
+      "1.9.0",
+      "f0d4643605362ab158c11b20f6c8be1726023bb931b9ead5ffa5a14e2338dfde"
+    ],
+    [
+      "org.jetbrains.kotlinx",
+      "kotlinx-serialization-json-jvm",
+      "1.9.0",
+      "d94cc34cae39246a1af74fda63f9c4812ce12216ef641d5fa3bbbb539a6922d8"
+    ],
+    [
+      "org.jetbrains.kotlinx",
+      "kotlinx-serialization-core-jvm",
+      "1.9.0",
+      "1f0afa172110e45a7231ef1b44ae8fd84c1ebaff96f3fc3ad68ef8c48120b59c"
+    ],
+    ["javax.inject", "javax.inject", "1", "91c77044a50c481636c32d916fd89c9118a72195390452c81065080f957de7ff"],
+    ["org.fusesource.jansi", "jansi", "2.4.0", "6cd91991323dd7b2fb28ca93d7ac12af5a86a2f53279e2b35827b30313fd0b9f"],
+    ["com.google.code.findbugs", "jsr305", "1.3.9", "905721a0eea90a81534abb7ee6ef4ea2e5e645fa1def0a5cd88402df1b46c9ed"],
+    [
+      "org.jetbrains.kotlinx",
+      "kotlinx-collections-immutable-jvm",
+      "0.5.1",
+      "d5e4bb25d6e90f7471662b3500259e247523a410e6a820dcc4000d386b0c248c"
+    ],
+    ["org.lz4", "lz4-java", "1.7.1", "f1167a45d4b8002053670ef6991ca66d1bab9dcc03e4ef00183674d2f3fb9cac"],
+    ["com.fasterxml", "aalto-xml", "1.3.0", "aa7cf475448404b1f48a5667454edf83b60b9671191415cef9baa89ead5b0b1e"],
+    ["org.codehaus.woodstox", "stax2-api", "4.2", "badf6081a0bb526fd2c01951dfefad91b6846b6dd0eb0048587e30d1dd334e68"],
+    ["oro", "oro", "2.0.8", "e00ccdad5df7eb43fdee44232ef64602bf63807c2d133a7be83ba09fd49af26e"],
+    ["one.util", "streamex", "0.7.2", "2ee26418e492a618dcdeeca33218aaf8c88e4129999d75be3a25d2153a7eb5d2"],
+    ["io.vavr", "vavr", "0.10.4", "12622deeea2618b59b284051a9484f1def8ccbebc847c350358f12d325ba9dd5"],
+    ["com.google.guava", "guava", "33.3.1-jre", "4bf0e2c5af8e4525c96e8fde17a4f7307f97f8478f11c4c8e35a0e3298ae4e90"],
+    ["com.google.guava", "failureaccess", "1.0.2", "8a8f81cf9b359e3f6dfa691a1e776985c061ef2f223c9b2c80753e1b458e8064"],
+    [
+      "com.google.guava",
+      "listenablefuture",
+      "9999.0-empty-to-avoid-conflict-with-guava",
+      "b372a037d4230aa57fbeffdef30fd6123f9c0c2db85d0aced00c91b974f33f99"
+    ],
+    [
+      "com.google.auto.value",
+      "auto-value-annotations",
+      "1.11.0",
+      "5a055ce4255333b3346e1a8703da5bf8ff049532286fdcd31712d624abe111dd"
+    ],
+    [
+      "org.jetbrains.kotlin",
+      "kotlin-analysis-api-fir-diagnostics",
+      "2.5.0",
+      "d6a5c325b5f8d4b499bae344efd1369f90d8e27d748e413f3dbd9598dce7e290"
+    ],
+    [
+      "org.jetbrains.kotlinx",
+      "kotlinx-serialization-core",
+      "1.9.0",
+      "79ca59dee563f9cfc05e6673bd40c3c940209fc6b050067ef7e6d9da3eebb256"
+    ],
+    ["org.antlr", "antlr4-runtime", "4.13.2", "dd3e8a13a2d669bf84fb8d834de35ce4875f27157698d206241ec8488aadcaf7"],
+    [
+      "org.jetbrains.kotlin",
+      "kotlin-analysis-api-standalone-implementation",
+      "2.5.0",
+      "cc522610245bfd90525b5a17ec3cbee55dbce7b0bf915215c88bee859ad5416f"
+    ]
+  ],
+  "compiler": [
+    [
+      "org.jetbrains.kotlin",
+      "kotlin-compiler",
+      "2.5.0",
+      "44a42f73196008f43d58e64b66899bf5eec932108d21b7c09f78064991c44348"
+    ],
+    [
+      "org.jetbrains.kotlin",
+      "kotlin-stdlib-jdk8",
+      "2.5.0",
+      "5888f9397d15cae80fb7b94cc7486c434a76b73beae7629b383b1cd0d1f1a30d"
+    ],
+    [
+      "org.jetbrains.kotlin",
+      "kotlin-stdlib",
+      "2.5.0",
+      "6163cdd7e635d01bf9f0329f9b4e7f67bb46454497c235e82d129fee470183a7"
+    ],
+    ["org.jetbrains", "annotations", "13.0", "ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478"],
+    [
+      "org.jetbrains.kotlin",
+      "kotlin-stdlib-jdk7",
+      "2.5.0",
+      "4095127543765c779f2b73cfc1db3c03c3aa82c6dd300f4b49b5079edd6a6c69"
+    ],
+    [
+      "org.jetbrains.kotlin",
+      "kotlin-reflect",
+      "1.6.10",
+      "3277ac102ae17aad10a55abec75ff5696c8d109790396434b496e75087854203"
+    ],
+    [
+      "org.jetbrains.kotlinx",
+      "kotlinx-coroutines-core-jvm",
+      "1.8.0",
+      "9860906a1937490bf5f3b06d2f0e10ef451e65b95b269f22daf68a3d1f5065c5"
+    ],
+    [
+      "org.jetbrains.kotlin",
+      "kotlin-build-tools-api",
+      "2.5.0",
+      "68077e48da6fe8ebcaf03371eb7e0b0103e75256e8a37f57b60fd8e48d3e6b7a"
+    ]
+  ],
+  "projectDependencies": [
+    ["com.squareup.okio", "okio-jvm", "3.17.0", "3b13dcc3e1573047c2d507fc4f7fcb0bb0cbcd9d395da21d20e09406e2cd6a73"],
+    ["com.google.code.findbugs", "jsr305", "3.0.2", "766ad2a0783f2687962c8ad74ceecc38a28b9f72a2d085ee438b7813e928d0c7"],
+    [
+      "com.willowtreeapps.assertk",
+      "assertk-jvm",
+      "0.28.1",
+      "0f8ec47cd657d47e36675d2e7f1e3a6ffc242399c1c6f2a6cd03fafb22fef3e3"
+    ],
+    ["junit", "junit", "4.13.2", "8e495b634469d64fb8acfa3495a065cbacc8a0fff55ce1e31007be4c16dc57d3"],
+    ["org.hamcrest", "hamcrest-core", "1.3", "66fdef91e9739348df7a096aa384a5685f4e875584cce89386a7a47251c4d8e9"],
+    ["com.google.truth", "truth", "1.4.5", "a6409e90fdd6b31f239b0c02065c43b53e1b09c72f2e08c3a86d04fe5910cf4b"],
+    ["org.opentest4j", "opentest4j", "1.3.0", "48e2df636cab6563ced64dcdff8abb2355627cb236ef0bf37598682ddf742f1b"]
+  ]
+}
