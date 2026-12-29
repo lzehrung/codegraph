@@ -77,17 +77,18 @@ function nodeIds(
   return (file, decl, unit) => {
     let ids = known.get(file);
     if (!ids) known.set(file, (ids = []));
-    const target = isPartial ? unit : undefined;
-    if (ids[decl] !== undefined && !target) return ids[decl];
+    const cached = ids[decl];
+    if (cached !== undefined && (!unit || nodes.has(cached))) return cached;
     const declared = view.files.has(file) ? view.declarationsOf(file) : undefined;
     const place = declared?.placeOf(decl);
     const def = declared && place !== undefined ? declared.look(place) : dataIn(index, view.generation.path(file));
     if (!def) return undefined;
     const id = (ids[decl] ??= nodes.get(defNodeId(def))?.id ?? defNodeId(def));
-    if (target && !nodes.has(id) && !target.newNodes?.has(id)) {
+    const hidden = place !== undefined && declared?.has(place, FLAG.outlineHidden);
+    if (unit && (isPartial || hidden) && !nodes.has(id) && !unit.newNodes?.has(id)) {
       const node = nodeForDef(def);
       if (declared && place !== undefined && declared.has(place, FLAG.callable)) node.callable = true;
-      (target.newNodes ??= new Map()).set(id, node);
+      (unit.newNodes ??= new Map()).set(id, node);
     }
     return id;
   };
@@ -103,7 +104,7 @@ function addEdges(
 ): void {
   for (let at = 0; at < words.length; at += EDGE_WORDS) {
     const unit = units.get(words[at]!);
-    const from = idOf(words[at]!, words[at + 1]!);
+    const from = idOf(words[at]!, words[at + 1]!, unit);
     const to = from && idOf(words[at + 2]!, words[at + 3]!, unit);
     if (!unit || !from || !to) continue;
     const label = labels[words[at + 4]!]!;
@@ -112,7 +113,7 @@ function addEdges(
     unit.edgeLabel.push(label);
     unit.edgeSite.push(words[at + 6] ? { file: unit.file, range: readRange(words, at + 6) } : undefined);
     if (label !== "member_of") continue;
-    const node = nodes.get(from);
+    const node = nodes.get(from) ?? unit.newNodes?.get(from);
     const flags = words[at + 5]!;
     if (node && flags & 2) node.callable = true;
     markMember(node, view.declarationsOf(words[at]!), words[at + 1]!, !!(flags & 1));
@@ -120,11 +121,7 @@ function addEdges(
 }
 
 /** Calls outside any named function hang on the place where they run instead of on a node. */
-function addOuterCalls(
-  words: Uint32Array,
-  units: ReadonlyMap<number, FileUnit>,
-  idOf: NodeIds,
-): void {
+function addOuterCalls(words: Uint32Array, units: ReadonlyMap<number, FileUnit>, idOf: NodeIds): void {
   let places = new Map<number, CallerContextOrigin>();
   let last: FileUnit | undefined;
   for (let at = 0; at < words.length; at += CALL_WORDS) {

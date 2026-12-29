@@ -893,12 +893,8 @@ impl<'g> Resolver<'g> {
     }
 
     fn field_is_callable(&self, decl: DeclId) -> bool {
-        let ty = self.type_of_item(super::tables::Item::own(self.file, self.facts, decl));
-        let mut target = &ty;
-        while let Ty::Applied(base, _) = target {
-            target = base;
-        }
-        matches!(target, Ty::Function(at, id, _) if !at.signature(*id).construct_only)
+        let ty = self.type_of_item(super::tables::Item::own(self.file, self.facts, decl)).unapplied();
+        matches!(ty, Ty::Function(at, id, _) if !at.signature(id).construct_only)
     }
 
     /// Runs `step` unless the chain that led here is already too long.

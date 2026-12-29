@@ -276,7 +276,6 @@ export class EngineDeclarations {
     return (this.word(place, 3) & flag) !== 0;
   }
 
-
   get locals(): SymbolDef[] {
     if (!this.listed) {
       const listed: SymbolDef[] = [];
@@ -302,7 +301,8 @@ export class EngineDeclarations {
   /** Includes declarations hidden only from outline and symbol enumeration. */
   *explicitLocals(name?: string): Iterable<SymbolDef> {
     for (let place = 0; place < this.length; place += 1) {
-      if (!this.has(place, FLAG.unlisted) && (name === undefined || this.nameAt(place) === name)) yield this.look(place);
+      if (!this.has(place, FLAG.unlisted) && (name === undefined || this.nameAt(place) === name))
+        yield this.look(place);
     }
   }
 

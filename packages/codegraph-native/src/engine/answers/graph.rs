@@ -145,9 +145,6 @@ impl<'g> FileGraph<'g> {
     fn memberships(&mut self, facts: &FileFacts, results: &FileResults) {
         let owners: HashMap<_, _> = results.owners.iter().map(|(method, owner)| (*method, *owner)).collect();
         for (id, decl) in facts.decls.iter() {
-            if decl.flags.has(Flags::OUTLINE_HIDDEN) {
-                continue;
-            }
             let from = Declared { file: self.file, decl: id };
             let owner = match owners.get(&id) {
                 Some(owner) => Declared::of_symbol(self.generation, *owner),
@@ -229,7 +226,7 @@ impl<'g> FileGraph<'g> {
             && !named.flags.has(Flags::MEMBER);
         let target = self.behind_property(target).fitting(self.generation, each.usage);
         let Some(decl) = target.get(self.generation) else { return };
-        if decl.flags.has(Flags::UNLISTED | Flags::OUTLINE_HIDDEN) {
+        if decl.flags.has(Flags::UNLISTED) {
             // It is no node.
             return;
         }

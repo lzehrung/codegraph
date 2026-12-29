@@ -425,7 +425,7 @@ nativeDescribe("receiver method call edges", () => {
         ["viaClass", fieldId(5), 3],
         ["viaThis", fieldId(4), 11],
       ];
-      expect(calls).toEqual(byEngine("a call through a property", throughFields, []));
+      expect(calls).toEqual(throughFields);
     } finally {
       await disposeConsumerAgreementFixture(fixture);
     }

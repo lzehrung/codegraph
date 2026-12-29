@@ -283,10 +283,9 @@ impl Ecma<'_, '_> {
         let mut signature = Signature { max_args: Some(0), construct_only, ..Signature::default() };
         let mut params = Vec::new();
         let mut handed = self.handed.take().filter(|(function, _)| *function == node.id()).map(|(_, value)| value);
+        let body = node.child_by_field_name("body");
         let mut param_flags = Flags::PARAMETER;
-        if matches!(node.kind(), "function_type" | "constructor_type" | "call_signature" | "construct_signature")
-            || decl.is_some_and(|id| self.b.facts.decls[id].flags.has(Flags::OUTLINE_HIDDEN))
-        {
+        if body.is_none() {
             param_flags |= Flags::OUTLINE_HIDDEN;
         }
         if let Some(single) = node.child_by_field_name("parameter") {
@@ -303,7 +302,7 @@ impl Ecma<'_, '_> {
         let result = result.unwrap_or(Builder::unknown());
         signature.params = self.b.list(&params);
         signature.results = self.b.list(&[result]);
-        match node.child_by_field_name("body") {
+        match body {
             Some(block) if block.kind() == "statement_block" => self.children(block),
             Some(value) => {
                 self.node(value);
@@ -323,7 +322,11 @@ impl Ecma<'_, '_> {
     /// Declares a parameter that gets the value `handed`, counts it and returns its type. `this` is not one that a caller
     /// passes.
     fn parameter(
-        &mut self, node: Node, handed: Option<TermId>, signature: &mut Signature, mut flags: Flags,
+        &mut self,
+        node: Node,
+        handed: Option<TermId>,
+        signature: &mut Signature,
+        mut flags: Flags,
     ) -> Option<TermId> {
         for decorator in parts_of(node, "decorator") {
             self.node(decorator);
@@ -509,10 +512,7 @@ impl Ecma<'_, '_> {
         let Some(name) = key_name(key) else {
             // `[Symbol.iterator]() {}`: nobody finds it by a name, but it has code of its own.
             let head = kind == DeclKind::Function && key.kind() == "computed_property_name";
-            let mut flags = Flags::MEMBER | self.modifiers(node);
-            if head {
-                flags |= Flags::COMPUTED_KEY;
-            }
+            let flags = Flags::MEMBER | self.modifiers(node);
             let decl = self.b.declare_in(key, kind, flags, self.b.scope(), self.b.container());
             if head {
                 let scope = self.b.enter(ScopeKind::Head, self.b.span(key));
