@@ -461,6 +461,7 @@ describe("Agent Tools", () => {
         "export const unrelated = 1;",
       ].join("\n"),
     );
+    await fsp.writeFile(path.join(root, "other.ts"), "export const marker = 2;\nexport const unrelated = 3;");
     const index = await codegraph.buildProjectIndex(root, { cache: "off", logLevel: "silent" });
     const first = await tool_findSymbol(root, "success", { index });
     expect(first.matches?.map(({ name, line, exported, matchKind }) => [name, line, exported, matchKind])).toEqual([
@@ -471,13 +472,19 @@ describe("Agent Tools", () => {
 
     const decoded: string[] = [];
     const look = EngineDeclarations.prototype.look;
-    const spy = vi
-      .spyOn(EngineDeclarations.prototype, "look")
-      .mockImplementation(function (this: EngineDeclarations, place) {
-        decoded.push(this.nameAt(place));
-        return look.call(this, place);
-      });
+    const spy = vi.spyOn(EngineDeclarations.prototype, "look").mockImplementation(function (
+      this: EngineDeclarations,
+      place,
+    ) {
+      decoded.push(this.nameAt(place));
+      return look.call(this, place);
+    });
     try {
+      expect((await tool_findSymbol(root, "marker", { index })).matches).toMatchObject([
+        { file: "other.ts", name: "marker", exported: true },
+      ]);
+      expect(decoded).toEqual(["marker"]);
+      decoded.length = 0;
       expect(await tool_findSymbol(root, "SUCCESS", { index })).toEqual(first);
       expect(decoded.sort()).toEqual(["onSuccess", "success", "success"]);
     } finally {

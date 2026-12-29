@@ -288,6 +288,18 @@ export class EngineDeclarations {
     return this.listed;
   }
 
+  /** The places of exported declarations, without decoding their names, ranges or signatures. */
+  localExportPlaces(): ReadonlySet<number> | undefined {
+    if (this.given) return undefined;
+    const places = new Set<number>();
+    for (let at = 0; at < this.exported.length; at += EXPORT_WORDS) {
+      if (this.exported[at] !== 0 || !this.exported[at + 1]) continue;
+      const place = this.placeOf(this.exported[at + 2]! - 1);
+      if (place !== undefined) places.add(place);
+    }
+    return places;
+  }
+
   get exports(): ExportEntry[] {
     if (!this.given) {
       this.given = [];
@@ -358,6 +370,12 @@ export function visitLocals(
 /** The definition at the place where {@link visitLocals} has just shown it, as the lists of the module hold it. */
 export function localAt(module: ModuleIndex, place: number): SymbolDef {
   return unreadDeclarations(module)?.make(place) ?? module.locals[place]!;
+}
+
+/** Exported places in {@link visitLocals} when both lists still come from the engine's columns. */
+export function localExportPlaces(module: ModuleIndex): ReadonlySet<number> | undefined {
+  if (Object.getOwnPropertyDescriptor(module, "exports")?.get !== LISTS.exports.get) return undefined;
+  return unreadDeclarations(module)?.localExportPlaces();
 }
 
 /** Finds the locals of a module by name, in a form that both names get, and makes an object only for those it finds. */

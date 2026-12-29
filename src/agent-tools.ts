@@ -1,4 +1,4 @@
-import { visitLocals } from "./engine/modules.js";
+import { localExportPlaces, visitLocals } from "./engine/modules.js";
 import { isDeclaredSymbol } from "./indexer/declarations.js";
 import { loadCurrentProjectIndex } from "./indexer/load-current-index.js";
 import { listSymbols, symbolId } from "./indexer/symbols.js";
@@ -6,6 +6,7 @@ import { goToDefinition, findReferences } from "./indexer/navigation.js";
 import type {
   BuildOptions,
   ImportBinding,
+  ModuleIndex,
   ProjectIndex,
   Reference,
   ReferenceCoverage,
@@ -493,13 +494,13 @@ export async function tool_findSymbol(
   try {
     const index = options.index ?? (await getToolIndex(root, options));
     const q = query.toLowerCase();
-    const matches: (Omit<ToolSymbolMatch, "exported"> & { moduleFile: string })[] = [];
+    const matches: (Omit<ToolSymbolMatch, "exported"> & { module: ModuleIndex; place: number })[] = [];
     const wantsName = (name: string) => name.toLowerCase().includes(q);
     for (const mod of index.byFile.values()) {
       let file: string | undefined;
       visitLocals(
         mod,
-        (def) => {
+        (def, place) => {
           if (!isDeclaredSymbol(def)) return;
           const exactMatch = def.localName.toLowerCase() === q;
           matches.push({
@@ -511,7 +512,8 @@ export async function tool_findSymbol(
             line: def.range.start.line,
             exactMatch,
             matchKind: exactMatch ? "exact" : "substring",
-            moduleFile: mod.file,
+            module: mod,
+            place,
           });
         },
         wantsName,
@@ -528,13 +530,15 @@ export async function tool_findSymbol(
       return a.line - b.line;
     });
 
-    const exportedDefinitionsByFile = new Map<string, Set<string>>();
+    const exportedByModule = new Map<ModuleIndex, ReadonlySet<string | number>>();
     const limitedMatches = boundAgentList(matches, getToolDefaultedLimit(options.maxResults, 20)).items.map(
-      ({ moduleFile, exactMatch, matchKind, ...match }) => {
-        const exportedDefinitions =
-          exportedDefinitionsByFile.get(moduleFile) ?? getExportedSymbolIdsForFile(index, moduleFile);
-        exportedDefinitionsByFile.set(moduleFile, exportedDefinitions);
-        return { ...match, exported: exportedDefinitions.has(match.id), exactMatch, matchKind };
+      ({ module, place, exactMatch, matchKind, ...match }) => {
+        let exports = exportedByModule.get(module);
+        if (!exports) {
+          exports = localExportPlaces(module) ?? getExportedSymbolIdsForFile(index, module.file);
+          exportedByModule.set(module, exports);
+        }
+        return { ...match, exported: exports.has(place) || exports.has(match.id), exactMatch, matchKind };
       },
     );
 
