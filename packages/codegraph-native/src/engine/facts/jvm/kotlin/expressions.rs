@@ -223,6 +223,14 @@ impl Kotlin<'_, '_> {
                 contents.next();
                 continue;
             }
+            // A statement can have its own KDoc. Declarations below attach
+            // theirs to a new scope that also knows their type and value parameters.
+            if !matches!(
+                part.kind(),
+                "class_declaration" | "object_declaration" | "type_alias" | "function_declaration" | "property_declaration"
+            ) {
+                self.documented(part, scope);
+            }
             match (node.kind(), part.kind()) {
                 ("catch_block", "identifier") => {
                     caught = Some(self.b.declare(part, DeclKind::Variable, Flags::LOCAL));

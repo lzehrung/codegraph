@@ -221,6 +221,12 @@ fn documentation_prefers_its_own_overload_and_skips_code_spans() {
 }
 
 #[test]
+fn a_link_on_a_statement_uses_the_enclosing_scope() {
+    let text = "class Page\nfun routes() {\n /** Show [Page]. */\n get<Page> { }\n}";
+    check(&[], text, &[("[|Page]", "class |Page"), ("get<|Page", "class |Page")]);
+}
+
+#[test]
 fn companion_imports_and_generic_calls_with_trailing_blocks() {
     let lib = "package lib\nclass Key { companion object { fun make() = Key() } }";
     let text = "import lib.Key\nimport lib.Key.Companion.make\nfun call() { get<Key> { make() } }";
