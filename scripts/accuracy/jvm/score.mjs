@@ -6,7 +6,8 @@ import { openEngine, withEngine } from "../shared/engine.mjs";
 import { readPacked, writeReport } from "../shared/files.mjs";
 import { git, textDigest } from "../shared/projects.mjs";
 import { positionKey } from "../shared/scorer.mjs";
-import { prepareViewScore } from "../shared/view-scorer.mjs";
+import { prepareViewScore, scoreView } from "../shared/view-scorer.mjs";
+import { hiddenPackages, packageNames, visibleAnswers } from "./views.mjs";
 import { judgeSha, runJudge } from "./judge.mjs";
 import { applyPreview, comparePreview } from "./model.mjs";
 import { ANSWERS, inputSha, projects, withSource } from "./projects.mjs";
@@ -18,10 +19,10 @@ if (sampleArg && (!Number.isSafeInteger(sampleStride) || sampleStride < 2))
   throw new Error("Invalid rename sample stride.");
 const [dist, toolchain, pinned, output, only, directory = ANSWERS, ...extra] = process.argv
   .slice(2)
-  .filter((arg) => arg !== SAMPLE && arg !== sampleArg);
+  .filter((arg) => arg !== "--hidden" && arg !== SAMPLE && arg !== sampleArg);
 if (!dist || !toolchain || !pinned || !output || extra.length) {
   throw new Error(
-    "Usage: node scripts/accuracy/jvm/score.mjs <dist> <toolchain> <pinned-corpora> <report.json.gz> [project-id|small] [answers] [--sample-renames[=<stride>]]",
+    "Usage: node scripts/accuracy/jvm/score.mjs <dist> <toolchain> <pinned-corpora> <report.json.gz> [project-id|small] [answers] [--hidden] [--sample-renames[=<stride>]]",
   );
 }
 
@@ -73,6 +74,28 @@ for (const set of selected) {
   const text = readPacked(path.join(directory, `${set.id}.json.gz`), ANSWER_LIMIT);
   if (set.answerSha256 !== textDigest(text)) throw new Error(`Answer bytes changed for ${set.id}.`);
   const data = decodeAnswers(text);
+  if (process.argv.includes("--hidden")) {
+    const packages = await packageNames(dist, project.files);
+    await withSource(project, async (root) => {
+      for (const hidden of hiddenPackages(data, packages)) {
+        const visible = data.files.filter((_, i) => !hidden.has(i));
+        const view = visibleAnswers(data, hidden);
+        const score = await withEngine(engine, root, { table: data.files, files: visible, support: [] }, (probe) =>
+          scoreView(view, { ...probe, rename: () => null }),
+        );
+        const id = set.id + ":" + [...hidden].sort((a, b) => a - b).join(",");
+        reports.push({
+          project: id,
+          group: set.group,
+          commit: set.commit,
+          languages: splitByLanguage(view, score, []),
+          ...score,
+        });
+        console.log(id, score.counts, score.refCounts);
+      }
+    });
+    continue;
+  }
   const files = Object.keys(project.files);
   const deferred = Promise.withResolvers();
   let requests;

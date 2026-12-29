@@ -81,4 +81,6 @@ node node_modules/vitest/vitest.mjs run tests/accuracy --maxWorkers=2
 
 Generation and scoring accept a single project ID or `small`. `--sample-renames` selects a fixed subset of rename questions in large pinned projects before querying the engine; `--sample-renames=<stride>` selects about one in that many. Every safe offer is still checked. Use the same projects and rename-question selections on both sides of the claim gate. Compare Moshi to its own ledger, not the original JVM ledger.
 
+`--hidden` scores definitions and reference lists with whole packages removed, including the packages they depend on. It keeps at least 30 percent of the files. A missing dependency can provide a package, but removing just one file of a project package would turn a same-package call into a different program with a star-imported target. Java and Kotlin share a package even when their files are in different folders. The ordinary run still includes both package-over-wildcard controls. Hidden views do not offer rename checks because they are not complete programs.
+
 The runtime generator uses the live JDK and Kotlin node-kind inventories and rejects kinds without a program form or an explicit reason. It compiles and runs each original and every safe preview against the same expected output. Only repository-generated programs run. Heavy jobs use the shared maintainer lock.

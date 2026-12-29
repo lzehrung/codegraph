@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { hiddenPackages } from "../../../scripts/accuracy/jvm/views.mjs";
 import { answers as collect, applyPreview, comparePreview } from "../../../scripts/accuracy/jvm/model.mjs";
 import { compareClaims } from "../../../scripts/accuracy/shared/gate.mjs";
 import { scoreView } from "../../../scripts/accuracy/shared/view-scorer.mjs";
@@ -259,5 +260,24 @@ it("counts infix spellings and aliases but checks implicit operators only on ren
   expect(comparePreview(original, changed, request, applyPreview(input, request))).toMatchObject({
     verdict: "falseSafe",
     changedAt: [file, 4, 3],
+  });
+});
+
+describe("JVM source views", () => {
+  it("takes the whole package across languages, including dependencies of its peers", () => {
+    const table = ["A.kt", "B.kt", "C.java", "D.java", "E.kt"];
+    const data = { files: table, sites: [site([0, 2, 13], [[2, 1, 27]]), site([1, 3, 16], [[3, 1, 28]])] };
+    expect(
+      hiddenPackages(
+        data,
+        new Map([
+          ["A.kt", "client"],
+          ["B.kt", "api"],
+          ["C.java", "api"],
+          ["D.java", "base"],
+          ["E.kt", "client"],
+        ]),
+      ).map((view) => [...view].sort()),
+    ).toEqual([[3], [1, 2, 3]]);
   });
 });
