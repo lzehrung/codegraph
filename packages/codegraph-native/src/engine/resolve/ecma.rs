@@ -426,6 +426,11 @@ impl<'g> Resolver<'g> {
 
     pub(crate) fn ecma_member(&self, receiver: &Ty<'g>, name: Name, usage: Usage) -> Resolution {
         let found = self.each_meaning(usage, |meaning| self.member_of(receiver, name, meaning, &mut Seen::default()));
+        // A class we cannot read might supply the member, but a subclass in the project can also write it.
+        let is_instance = receiver.thing().is_some();
+        if found == Resolution::External && is_instance && self.facts.is_untyped && self.reader.is_receiver_write(name) {
+            return Resolution::Unresolved(Reason::UnknownReceiver);
+        }
         self.taking(found, usage).unwrap_or(found)
     }
 

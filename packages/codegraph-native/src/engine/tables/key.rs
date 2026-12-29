@@ -111,6 +111,8 @@ pub(crate) enum Key {
     Factory(Name, bool),
     /// The written constraint of a parameter of this type, by its position.
     Constraint(Symbol, u32),
+    /// Code writes this member on the receiver of a method.
+    ReceiverWrite(Name),
 }
 
 /// A key as stored. 64 bits keep the index and the read sets small; at ten million keys the chance of one collision is
