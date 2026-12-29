@@ -138,6 +138,8 @@ export type InheritedMethodOwnerFact = {
 export type ModuleIndex = {
   file: FileId;
   exports: ExportEntry[];
+  /** The module's public export list could not be proven. */
+  exportsUnchecked?: boolean;
   imports: ImportBinding[];
   locals: SymbolDef[];
   /** The written Python __all__: absent, unproven, or the exact names in source order. */
@@ -581,6 +583,7 @@ export type SymbolListItem = {
 /** Export-oriented view of the indexed public API surface. */
 export type ApiSurface = Array<{
   file: FileId;
+  coverage?: "partial";
   exports: Array<{
     name: string;
     kind: string;

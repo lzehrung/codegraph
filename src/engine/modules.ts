@@ -164,6 +164,7 @@ export function decodeModules(
       module.nativeOutcome = "used";
       module.docstringsChecked = true;
     }
+    if (marks & 8) module.exportsUnchecked = true;
     const imports: (ImportBinding | undefined)[] = [];
     const packages: SymbolDef[] = [];
     const edges: Edge[] = [];

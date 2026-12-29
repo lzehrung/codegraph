@@ -86,6 +86,7 @@ Queries reuse the disk index automatically; `init`, `index`, and `sync` are not 
 ## Other commands
 
 - `inspect`, `hotspots`, `cycles`, `unresolved`, `apisurface`: architecture and export checks.
+- `apisurface` reports partial coverage when the Rust engine cannot prove a Python `__all__` list.
 - `duplicates`: duplicate code.
 - `links`: local Markdown links.
 - `grep`: regex or Tree-sitter queries.

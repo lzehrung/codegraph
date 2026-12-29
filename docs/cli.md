@@ -692,6 +692,8 @@ Usage: `codegraph apisurface [project-root] [--undocumented] [shared options]`
 
 `--undocumented --json` returns `{ symbols, coverage: { state: "complete" | "partial", uncheckedFiles? } }`. Unused exports have no report; treat results as leads because runtime-loaded files can escape static indexing.
 
+With the Rust engine, Python `apisurface` honors a literal `__all__`. Otherwise it shows public declarations and explicit re-exports, including local package re-exports. A computed export list reports partial coverage instead of an empty API.
+
 ### Review, impact, and drift
 
 #### `review`

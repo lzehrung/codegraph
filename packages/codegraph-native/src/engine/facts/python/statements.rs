@@ -53,7 +53,7 @@ impl<'s> Python<'_, 's> {
         let is_alias = ty.is_some_and(|(ty, _)| self.b.text(ty).ends_with("TypeAlias"));
         let value = match right {
             Some(right) if right.kind() == "assignment" => self.assignment(right),
-            Some(right) if is_name && self.is_list(left) => self.list(right),
+            Some(right) if is_name && self.is_list(left) => self.list(right, true),
             Some(right) if is_alias => self.within(Strings::Types, |python| python.node(right)),
             Some(right) => self.node(right),
             None => Builder::unknown(),
@@ -105,7 +105,7 @@ impl<'s> Python<'_, 's> {
         }
         let (written, held) = self.held(|python| python.write(left));
         if self.is_list(left) {
-            self.list(right)
+            self.list(right, false)
         } else {
             self.node(right)
         };
@@ -406,7 +406,11 @@ impl<'s> Python<'_, 's> {
             self.b.term(Term::Call { callee: class, args })
         };
         if let Some(alias) = node.child_by_field_name("alias") {
+            let start = self.b.facts.decls.len();
             self.target(alias, source);
+            for decl in self.b.facts.decls.as_mut_slice().iter_mut().skip(start) {
+                decl.flags |= Flags::IMPLICIT_PRIVATE;
+            }
         }
     }
 

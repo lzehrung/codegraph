@@ -244,6 +244,7 @@ impl<'s> Python<'_, 's> {
         let scope =
             if is_global { Builder::module_scope() } else { self.outer.get(&spot).copied().unwrap_or(Some(own))? };
         let (container, flags) = match self.b.facts.scopes[scope].kind {
+            ScopeKind::Module if self.is_for_types => (ROOT_PATH, Flags::EXPORTED | Flags::IMPLICIT_PRIVATE),
             ScopeKind::Module => (ROOT_PATH, Flags::EXPORTED),
             ScopeKind::Type => {
                 let class = self.b.container();

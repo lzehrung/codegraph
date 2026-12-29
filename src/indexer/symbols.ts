@@ -327,8 +327,8 @@ export function getApiSurface(index: ProjectIndex): ApiSurface {
         target: { file: entry.fromModule, name: "*" },
       };
     });
-    if (exports.length) {
-      out.push({ file: mod.file, exports });
+    if (exports.length || mod.exportsUnchecked) {
+      out.push({ file: mod.file, exports, ...(mod.exportsUnchecked ? { coverage: "partial" } : {}) });
     }
   }
   return out;
@@ -339,7 +339,7 @@ export function getUndocumentedApiSurface(index: ProjectIndex): UndocumentedApiS
   const items: UndocumentedApiSymbol[] = [];
   const uncheckedFiles = new Set<string>();
   for (const mod of index.byFile.values()) {
-    if (!mod.docstringsChecked) {
+    if (mod.exportsUnchecked || !mod.docstringsChecked) {
       const support = supportForFileWithoutHeaderSample(mod.file, index.languageExtensions);
       if (!support || isGraphOnlyLanguage(support.id)) continue;
       // Languages without docstring capture contribute nothing checkable when

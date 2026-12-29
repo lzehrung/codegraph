@@ -429,6 +429,8 @@ impl Flags {
     pub(crate) const PART: Self = Self(1 << 23);
     /// Another declaration with the same path can stand in its place: both arms of an `if` or of a `#if`.
     pub(crate) const VARIANT: Self = Self(1 << 24);
+    /// A binding that names can still reach but that an implicit public surface leaves out.
+    pub(crate) const IMPLICIT_PRIVATE: Self = Self(1 << 25);
 
     pub(crate) fn has(self, flag: Self) -> bool {
         self.0 & flag.0 != 0
@@ -886,6 +888,8 @@ pub(crate) struct Import {
     pub local_span: Option<Span>,
     pub imported_span: Option<Span>,
     pub type_only: bool,
+    /// The import explicitly presents its binding as part of the module's public surface.
+    pub is_public: bool,
     /// Written with `require`, which can lead to another file of a package.
     pub by_require: bool,
     /// Where the local name is known: the module, or the function around a `require`.
@@ -902,8 +906,8 @@ impl Import {
     /// An import that binds nothing yet. [`Builder::import`] says where it stands.
     pub(crate) fn new(from: Box<str>, kind: ImportKind, scope: ScopeId) -> Self {
         let (local, local_span, imported_span) = (None, None, None);
-        let (type_only, by_require, is_rebound, standing, place) = (false, false, false, Standing::Sole, 0);
-        Self { from, kind, local, local_span, imported_span, type_only, by_require, scope, is_rebound, standing, place }
+        let (type_only, is_public, by_require, is_rebound, standing, place) = (false, false, false, false, Standing::Sole, 0);
+        Self { from, kind, local, local_span, imported_span, type_only, is_public, by_require, scope, is_rebound, standing, place }
     }
 }
 

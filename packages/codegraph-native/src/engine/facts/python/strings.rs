@@ -249,14 +249,19 @@ impl Python<'_, '_> {
 
     /// `__all__ = ["name", *other.__all__]`: each string is a use of what has the name. This also says in the facts whether
     /// all entries are known.
-    pub(super) fn list(&mut self, value: Node) -> TermId {
+    pub(super) fn list(&mut self, value: Node, resets: bool) -> TermId {
+        let start = self.b.facts.exports.len();
         let is_closed = self.entries(value);
         self.end_list(is_closed);
+        let is_sequence = matches!(value.kind(), "list" | "tuple" | "expression_list" | "parenthesized_expression")
+            || value.child_by_field_name("operator").is_some_and(|op| op.kind() == "+");
+        self.mark_list(value.parent(), start, is_closed && is_sequence, resets);
         Builder::unknown()
     }
 
     /// `__all__.append("name")`, `__all__.extend(["name"])` and `__all__.remove("name")`
     pub(super) fn extend_list(&mut self, method: Node, given: Node) -> TermId {
+        let start = self.b.facts.exports.len();
         let name = last_name(self.b, method);
         let is_known = matches!(name, "append" | "extend");
         let is_closed = parts(given).fold(true, |all, entry| self.entries(entry) && all);
@@ -265,7 +270,20 @@ impl Python<'_, '_> {
             self.b.facts.exports = Default::default();
         }
         self.end_list(is_closed && is_known);
+        let call = method.parent();
+        self.mark_list(call, start, is_known && is_closed, false);
         Builder::unknown()
+    }
+
+    /// Which list entries are proven for the API report, independent of the star and rename facts.
+    fn mark_list(&mut self, change: Option<Node>, start: usize, known: bool, resets: bool) {
+        let direct = change.and_then(|change| change.parent()?.parent()).is_some_and(|site| site.kind() == "module");
+        let entries = self.b.facts.exports.as_mut_slice();
+        let (before, now) = entries.split_at_mut(start.min(entries.len()));
+        let depends_on_list = now.iter().any(|row| matches!(row.target, ExportTarget::Local(name) if row.name != Some(name)));
+        let closed = known && direct && !depends_on_list && (resets || before.last().is_some_and(|row| row.is_kept));
+        if resets || !closed { before.iter_mut().for_each(|row| row.is_kept = false); }
+        now.iter_mut().for_each(|row| row.is_kept = closed);
     }
 
     fn end_list(&mut self, is_closed: bool) {

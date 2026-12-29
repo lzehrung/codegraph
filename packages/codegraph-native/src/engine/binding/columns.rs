@@ -188,6 +188,9 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
         let is_spelled = facts.names.iter().any(|(_, name)| name == word);
         let marks = u32::from(facts.rules().exported.is_some()) | u32::from(is_spelled) << 1;
         let marks = marks | u32::from(facts.rules().renames_imports) << 2;
+        let unchecked = facts.rules().exported.is_none()
+            && facts.rules().renames_imports && facts.exports.as_slice().last().is_some_and(|row| !row.is_kept);
+        let marks = marks | u32::from(unchecked) << 3;
         let note = facts.note.as_deref().map_or(0, |note| strings.add(note) + 1);
         heads.extend([tag.map_or(0, |tag| tag + 1), marks, note]);
     }
@@ -253,7 +256,7 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
             decls.extend([least, most, owner, doc]);
         }
         let before = exports.len();
-        exported(facts, targets, &mut strings, exports);
+        exported(file, facts, targets, &mut strings, exports);
         let count = ((exports.len() - before) / 8) as u32;
         let marks = u32::from(facts.rules().exported.is_some()) | u32::from(facts.rules().renames_imports) << 1;
         heads.extend([file.0, listed, count, marks]);
@@ -291,9 +294,11 @@ fn arity(facts: &FileFacts, id: SignatureId) -> [u32; 2] {
     [u32::from(signature.min_args) + 1, signature.max_args.map_or(0, |most| u32::from(most) + 1)]
 }
 
-fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strings<'g>, rows: &mut Vec<u32>) {
+fn exported<'g>(
+    file: FileId, facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strings<'g>, rows: &mut Vec<u32>,
+) {
     if facts.rules().exported.is_none() && facts.rules().renames_imports {
-        return given_away(facts, leads, strings, rows);
+        return given_away(file, facts, leads, strings, rows);
     }
     if facts.rules().exported.is_none() {
         // Every package-level name and method can be reached from other files of the package.
@@ -371,22 +376,48 @@ fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strin
     }
 }
 
-/// All names at the top of a file that others can take from it without a clause: what it declares and what it imports.
-fn given_away<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strings<'g>, rows: &mut Vec<u32>) {
+/// The public surface of a module whose own bindings are not export clauses.
+fn given_away<'g>(
+    file: FileId, facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strings<'g>, rows: &mut Vec<u32>,
+) {
+    if facts.exports.as_slice().last().is_some_and(|row| !row.is_kept) { return; }
+    let explicit = !facts.exports.as_slice().is_empty();
+    let listed: HashedSet<_> = facts.exports.iter().filter_map(|(_, row)| match row.target {
+        ExportTarget::Local(name) if row.is_kept && row.name == Some(name) => Some(facts.name(name)),
+        _ => None,
+    }).collect();
+    let public = |name: Name| if explicit { listed.contains(&name) } else { !name.is_underscored() };
     let is_top = |scope: Id<_>| scope == Builder::module_scope();
-    let is_given = |decl: &Decl| {
-        is_top(decl.scope)
-            && !decl.flags.has(Flags::MEMBER | Flags::REPLACED | Flags::SIGNATURE)
-            && decl.narrows.is_none()
-    };
-    for (id, decl) in facts.decls.iter().filter(|(_, decl)| is_given(decl)) {
-        rows.extend([0, strings.add(facts.text(decl.name)) + 1, id.index() as u32 + 1, 0, 0, 0, 0, 0]);
+    let path = strings.reader.path_of(file);
+    let directory = crate::engine::tables::directory_of(path);
+    let package = directory.filter(|directory| (facts.rules().module_name)(path).is_some_and(|module| module.directory != *directory));
+    let mut bound = HashedSet::default();
+    for (id, decl) in facts.decls.iter().filter(|(_, decl)| is_top(decl.scope) && decl.narrows.is_none()) {
+        if decl.flags.has(Flags::MEMBER | Flags::REPLACED | Flags::SIGNATURE) { continue; }
+        let name = facts.name(decl.name);
+        if package.is_some() { bound.insert(name); }
+        if public(name) && (explicit || !decl.flags.has(Flags::IMPLICIT_PRIVATE)) {
+            rows.extend([0, strings.add(facts.text(decl.name)) + 1, id.index() as u32 + 1, 0, 0, 0, 0, 0]);
+        }
     }
-    for (id, import) in facts.imports.iter().filter(|(_, import)| is_top(import.scope)) {
+    let imports = || facts.imports.iter().filter(|(_, import)| {
+        is_top(import.scope) && !import.type_only && import.standing != Standing::Replaced
+    });
+    for (id, import) in imports() {
         let lead = leads.targets[id.index()];
+        let internal = matches!(lead, ImportTarget::File(_));
+        let package_binding = package.is_some() && internal;
+        if let Some(local) = import.local {
+            let name = facts.name(local);
+            if package.is_some() { bound.insert(name); }
+            if !public(name) || !explicit && !import.is_public && !package_binding {
+                continue;
+            }
+        } else if explicit || !package_binding || import.kind != ImportKind::Star {
+            continue;
+        }
         let is_module = || leads.holds.iter().any(|(own, module)| *own == id && ImportTarget::File(*module) == lead);
         let (kind, imported) = match import.kind {
-            _ if import.standing == Standing::Replaced => continue,
             ImportKind::Named(name) if !is_module() => (2, strings.add(facts.text(name)) + 1),
             ImportKind::Named(_) | ImportKind::Namespace => (3, 0),
             ImportKind::Star => (4, 0),
@@ -395,7 +426,17 @@ fn given_away<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Str
         let name = import.local.map_or(0, |name| strings.add(facts.text(name)) + 1);
         rows.extend([kind, name, 0, strings.add(&import.from) + 1, imported]);
         rows.extend(strings.target(lead));
-        rows.push(u32::from(import.type_only));
+        rows.push(0);
+    }
+    let Some(package) = package else { return };
+    for (id, import) in imports() {
+        let ImportTarget::File(target) = leads.targets[id.index()] else { continue };
+        let Some(child) = (facts.rules().module_name)(strings.reader.path_of(target)) else { continue };
+        if child.directory != package { continue; }
+        let name = Name::new(child.name);
+        if public(name) && bound.insert(name) {
+            rows.extend([3, strings.add(child.name) + 1, 0, strings.add(&import.from) + 1, 0, 1, target.0, 0]);
+        }
     }
 }
 
