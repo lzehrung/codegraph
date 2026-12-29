@@ -76,7 +76,7 @@ pub(crate) fn token(node: Node, source: &str) -> Option<Range<usize>> {
             let extra = rest.find(|c| !unicode_ident::is_xid_continue(c)).unwrap_or(rest.len());
             Some(range.start..range.end + extra)
         }
-        "this_expression" if node.named_child_count() == 0 => Some(range),
+        "this_expression" => Some(range.start..range.start + 4),
         "label" if source[range.clone()].ends_with('@') => Some(range.start..range.end - 1),
         "string_content" if node.parent()?.kind() == "string_literal" => {
             let before = node.prev_sibling()?;
@@ -113,7 +113,14 @@ fn modified(node: Node, b: &Builder, word: &str) -> bool {
 }
 
 pub(crate) fn lower(root: Node, b: &mut Builder) {
-    let mut kotlin = Kotlin { b, init: None, variant: Flags::default(), callback: None, lambdas: Vec::new(), flow: flow::Flow::default() };
+    let mut kotlin = Kotlin {
+        b,
+        init: None,
+        variant: Flags::default(),
+        callback: None,
+        lambdas: Vec::new(),
+        flow: flow::Flow::default(),
+    };
     kotlin.node(root);
     kotlin.finish_writes();
 }
@@ -173,12 +180,17 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
                     }
                 }
                 // A nullable receiver is one indirection away from its members.
-                if node.kind()=="nullable_type" {return self.b.term(Term::Pointer(ty));}
+                if node.kind() == "nullable_type" {
+                    return self.b.term(Term::Pointer(ty));
+                }
                 return ty;
             }
             "identifier" => return self.bare(node, Usage::Read),
             "this_expression" => return self.receiver(node),
-            "number_literal" | "character_literal" | "string_literal" | "multi_dollar_string_literal"
+            "number_literal"
+            | "character_literal"
+            | "string_literal"
+            | "multi_dollar_string_literal"
             | "multiline_string_literal" => return self.literal(node),
             "index_expression" => {
                 let of = self.content(node);
@@ -218,8 +230,10 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
             "lambda_literal" => return self.lambda(node),
             "block" | "catch_block" | "for_statement" | "while_statement" | "do_while_statement"
             | "when_expression" | "labeled_expression" => return self.block(node),
-            "when_subject" => {self.subject(node);}
-            "is_expression" => return self.test(node,None),
+            "when_subject" => {
+                self.subject(node);
+            }
+            "is_expression" => return self.test(node, None),
             "return_expression" => {
                 for part in parts(node) {
                     if Some(part) == field(node, "label") {
@@ -231,7 +245,7 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
             }
             "if_expression" => return self.conditional(node),
             "try_expression" => return self.alternatives(node),
-            "when_entry" => return self.entry_result(node,None),
+            "when_entry" => return self.entry_result(node, None),
             "annotation"
             | "modifiers"
             | "parameter_modifiers"

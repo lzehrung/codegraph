@@ -5,8 +5,8 @@ use super::*;
 use crate::engine::facts::{jvm::package_path, path_of, Unnamed, ROOT_PATH};
 mod dispatch;
 mod platform;
-use dispatch::Dispatch;
 use crate::engine::tables::Candidates;
+use dispatch::Dispatch;
 
 /// Conventional Gradle layout. A custom hierarchy cannot be recovered from a
 /// build script without running it. In particular, two actuals are not rivals
@@ -61,7 +61,7 @@ impl<'g> Resolver<'g> {
         let typed = usage == Usage::Type;
         let all = matches!(usage, Usage::Either | Usage::ElementName);
         let mut hits = self.reader.members(key, if typed { Meaning::TYPE } else { Meaning::VALUE }, name);
-        if !typed && (hits.found.is_empty() || all) {
+        if !typed && (hits.found.is_empty() || all || hits.found.iter().any(|hit| hit.flags.has(Flags::CONDITIONAL))) {
             let types = self.reader.members(key, Meaning::TYPE, name);
             hits.is_open |= types.is_open;
             hits.found
@@ -73,7 +73,7 @@ impl<'g> Resolver<'g> {
         if hits.found.is_empty() {
             return MISSING;
         }
-        self.kt_visible(&mut hits,usage,from);
+        self.kt_visible(&mut hits, usage, from);
         if hits.is_open {
             return OPEN;
         }
@@ -102,7 +102,10 @@ impl<'g> Resolver<'g> {
         match hits.found.as_slice() {
             [] => MISSING,
             [one] => self.found(one),
-            several if (all||matches!(usage,Usage::Call(_))) && several.iter().all(|hit| hit.kind == DeclKind::Function) => {
+            several
+                if (all || matches!(usage, Usage::Call(_)))
+                    && several.iter().all(|hit| hit.kind == DeclKind::Function) =>
+            {
                 self.several(several.iter().map(|hit| Target::Declaration(hit.symbol)), None).unwrap_or(OPEN)
             }
             _ => MANY,
@@ -116,6 +119,9 @@ impl<'g> Resolver<'g> {
         };
         let role = if usage == Usage::Listed { Usage::Either } else { usage };
         let found = self.kt_named(self.kt_key(owner(path)), name, role, at.file());
+        if found == MISSING && role == Usage::Type && platform::imported(path, name) {
+            return Resolution::External;
+        }
         if at.is_own()
             && matches!(usage, Usage::Call(_))
             && self.item_behind(found).is_some_and(|it| it.kind == DeclKind::Function)
@@ -164,7 +170,7 @@ impl<'g> Resolver<'g> {
         }
         missing
     }
-    fn kt_visible(&self,hits:&mut Candidates,usage:Usage,from:FileId){
+    fn kt_visible(&self, hits: &mut Candidates, usage: Usage, from: FileId) {
         let mut unsure = false;
         let mut conditional = false;
         hits.found.retain(|hit| {
@@ -190,18 +196,25 @@ impl<'g> Resolver<'g> {
             unsure |= visible.is_none();
             visible == Some(true)
         });
-        hits.is_open|=unsure || hits.found.is_empty() && conditional;
+        hits.is_open |= unsure || hits.found.is_empty() && conditional;
     }
     pub(crate) fn kotlin_member(&self, of: &Ty<'g>, name: Name, usage: Usage, from: FileId) -> Resolution {
-        let runtime=matches!(usage,Usage::Read|Usage::Write|Usage::Call(_));
-        if runtime && matches!(of,Ty::Pointer(_)) {return MISSING;}
-        if runtime && matches!(of, Ty::Plain|Ty::Outside(_)|Ty::Applied(..)|Ty::Function(..)) {
-            return Dispatch(self,usage,from).members(of,name);
+        let runtime = matches!(usage, Usage::Read | Usage::Write | Usage::Call(_));
+        if runtime && platform::owns(of, name) {
+            return OPEN;
+        }
+        if runtime && matches!(of, Ty::Pointer(_)) {
+            return MISSING;
+        }
+        if runtime && matches!(of, Ty::Plain | Ty::Outside(_) | Ty::Applied(..) | Ty::Function(..)) {
+            return Dispatch(self, usage, from).members(of, name);
         }
         let Some((key, symbol)) = of.clone().value().unapplied().thing() else {
             return if matches!(usage, Usage::Type | Usage::ElementName) { MISSING } else { OPEN };
         };
-        if symbol.is_some() && runtime {return Dispatch(self,usage,from).members(of,name);}
+        if symbol.is_some() && runtime {
+            return Dispatch(self, usage, from).members(of, name);
+        }
         let own = self.kt_named(key, name, usage, from);
         if let Some(symbol) = symbol {
             if own == MISSING && usage == Usage::ElementName {
@@ -241,6 +254,13 @@ impl<'g> Resolver<'g> {
             found = candidate;
         }
         if found != MISSING {
+            // An unqualified function may belong to an unseen file of this
+            // package, before any star. A named import has no such rival.
+            if matches!(usage, Usage::Call(_))
+                && self.item_behind(found).is_some_and(|item| item.kind == DeclKind::Function)
+            {
+                return OPEN;
+            }
             return found;
         }
         for path in defaults() {
@@ -253,7 +273,9 @@ impl<'g> Resolver<'g> {
             }
             found = candidate;
         }
-        if found==MISSING && usage==Usage::Type && platform::known(name){return Resolution::External;}
+        if found == MISSING && usage == Usage::Type && platform::known(name) {
+            return Resolution::External;
+        }
         found
     }
 
@@ -306,15 +328,21 @@ impl<'g> Resolver<'g> {
 
     pub(crate) fn kotlin_pick(&self, id: UseId, found: Resolution) -> Resolution {
         let each = &self.facts.uses[id];
-        let dispatch=Dispatch(self,each.usage,self.file);
-        if let Place::Member(of)=each.place {
-            let found=if found.is_missing() {
-                let receiver=self.eval(self.own(of));
-                let name=self.name_of(id);
-                let extended=dispatch.extension(id,&receiver,name);
-                if extended==MISSING && matches!(receiver,Ty::Pointer(_)) {dispatch.members(&receiver.dereferenced(),name)}else{extended}
-            } else {found};
-            return dispatch.pick_call(id,found);
+        let dispatch = Dispatch(self, each.usage, self.file);
+        if let Place::Member(of) = each.place {
+            let found = if found.is_missing() || dispatch.rejects(id, found) {
+                let receiver = self.eval(self.own(of));
+                let name = self.name_of(id);
+                let extended = dispatch.extension(id, &receiver, name);
+                if extended == MISSING && matches!(receiver, Ty::Pointer(_)) {
+                    dispatch.members(&receiver.dereferenced(), name)
+                } else {
+                    extended
+                }
+            } else {
+                found
+            };
+            return dispatch.pick_call(id, found);
         }
         if each.place != Place::Bare {
             return found;
@@ -323,23 +351,53 @@ impl<'g> Resolver<'g> {
             return OPEN;
         }
         let name = self.name_of(id);
-        let mut found=found;
-        if matches!(each.usage,Usage::Call(_)) && matches!(found,Resolution::Local(_)) {
-            let ty=self.type_of(found);
-            if !matches!(ty,Ty::Function(..)) && !dispatch.members(&ty,Name::new("invoke")).is_found() {
-                for (_,scope) in self.facts.scopes_from(each.scope) {
-                    let Some(Opening::MembersOf(term))=scope.opening else {continue;};
-                    let member=dispatch.members(&self.eval(self.own(term)),name);
-                    if member.is_found(){found=member; break;}
+        let mut found = found;
+        let value = matches!(each.usage, Usage::Read | Usage::Write | Usage::Call(_));
+        if value && (found.is_missing() || found == OPEN) {
+            for (kind, opening) in self.facts.openings(id) {
+                let Opening::MembersOf(term) = opening else {
+                    continue;
+                };
+                if kind == ScopeKind::Namespace {
+                    break;
+                }
+                let receiver = self.eval(self.own(term));
+                if platform::owns(&receiver, name) {
+                    return OPEN;
+                }
+                if matches!(receiver, Ty::Unknown | Ty::Plain) {
+                    continue;
+                }
+                let candidate = dispatch.extension(id, &receiver, name);
+                if candidate != MISSING {
+                    found = candidate;
+                    break;
                 }
             }
         }
-        if found==OPEN && matches!(each.lexical,Lexical::Free) && name!=Name::new("it") {
-            let package=self.facts.package.map_or(ROOT_PATH,|id|package_path(self.facts.text(id)));
-            let next=self.kt_named(self.kt_key(package),name,each.usage,self.file);
-            if next.is_found() {found=next;}
+        if matches!(each.usage, Usage::Call(_)) && matches!(found, Resolution::Local(_)) {
+            let ty = self.type_of(found);
+            if !matches!(ty, Ty::Function(..)) && !dispatch.members(&ty, Name::new("invoke")).is_found() {
+                for (_, scope) in self.facts.scopes_from(each.scope) {
+                    let Some(Opening::MembersOf(term)) = scope.opening else {
+                        continue;
+                    };
+                    let member = dispatch.members(&self.eval(self.own(term)), name);
+                    if member.is_found() {
+                        found = member;
+                        break;
+                    }
+                }
+            }
         }
-        let found=dispatch.pick_call(id,found);
+        if found == OPEN && matches!(each.lexical, Lexical::Free) && name != Name::new("it") {
+            let package = self.facts.package.map_or(ROOT_PATH, |id| package_path(self.facts.text(id)));
+            let next = self.kt_named(self.kt_key(package), name, each.usage, self.file);
+            if next.is_found() {
+                found = next;
+            }
+        }
+        let found = dispatch.pick_call(id, found);
         if each.usage == Usage::ElementName && self.facts.scopes[each.scope].is_discarded {
             if matches!(found, Resolution::Local(_)) {
                 return found;
@@ -362,8 +420,8 @@ impl<'g> Resolver<'g> {
         if let Resolution::Local(id) = found {
             let local = &self.facts.decls[id];
             if matches!(each.usage, Usage::Call(_)) && local.kind == DeclKind::Variable {
-                let ty=self.type_of(found);
-                let callable=matches!(ty,Ty::Function(..)) || dispatch.members(&ty,Name::new("invoke")).is_found();
+                let ty = self.type_of(found);
+                let callable = matches!(ty, Ty::Function(..)) || dispatch.members(&ty, Name::new("invoke")).is_found();
                 if !callable {
                     return OPEN;
                 }
@@ -375,9 +433,15 @@ impl<'g> Resolver<'g> {
                 if scope.kind == ScopeKind::Type {
                     return scope.decl.map_or(OPEN, |id| self.declared(id));
                 }
+                if scope.kind == ScopeKind::Function && scope.unnamed == Unnamed::Lambda {
+                    if matches!(scope.opening,Some(Opening::MembersOf(receiver)) if matches!(self.eval(self.own(receiver)),Ty::Plain))
+                    {
+                        continue;
+                    }
+                    return OPEN;
+                }
                 if scope.kind == ScopeKind::Function
-                    && (scope.unnamed == Unnamed::Lambda
-                        || scope.decl.is_some_and(|id| self.facts.decls[id].flags.has(Flags::EXTENSION)))
+                    && scope.decl.is_some_and(|id| self.facts.decls[id].flags.has(Flags::EXTENSION))
                 {
                     return OPEN;
                 }
@@ -404,7 +468,11 @@ impl<'g> Resolver<'g> {
                 }
                 let recursive = own_function
                     .is_some_and(|id| target.file == self.file && self.facts.decls[id].stable == target.stable);
-                if (recursive || !item.flags.has(Flags::MEMBER)) && self.bases(self.kt_key(scope.container)).iter().any(|base|matches!(self.eval_value(base.written),Ty::Unknown))
+                if (recursive || !item.flags.has(Flags::MEMBER))
+                    && self
+                        .bases(self.kt_key(scope.container))
+                        .iter()
+                        .any(|base| matches!(self.eval_value(base.written), Ty::Unknown))
                 {
                     return OPEN;
                 }

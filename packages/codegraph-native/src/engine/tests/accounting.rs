@@ -144,6 +144,13 @@ fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize
         if language == Language::Kotlin && leaf.kind() == "label" {
             return true;
         }
+        // The anonymous token at the start of this@Owner also names a
+        // receiver. Require its own account, separate from the label.
+        if language == Language::Kotlin && &text[word.clone()] == "this"
+            && around.clone().take(2).any(|node| node.kind() == "this_expression")
+        {
+            return true;
+        }
         // An identifier followed by a rejected combining mark spans a parent
         // expression. Require an account for the whole word even inside a call.
         if language == Language::Kotlin && leaf.has_error() {
@@ -248,9 +255,6 @@ fn every_name_in_a_text_is_accounted_for() {
                 let word = &text[start..end];
                 let is_sign = !word.contains(char::is_alphanumeric);
                 let is_maker = ["add", "init", "remove", "set", "this", "implicit", "true", "false"].contains(&word);
-                if language == Language::Kotlin && word == "this" {
-                    return tree.root_node().descendant_for_byte_range(start, end).is_some_and(|n| n.kind() == "this");
-                }
                 language == Language::CSharp && (is_sign || is_maker)
             };
             let is_known = |(start, end): &&(usize, usize)| {

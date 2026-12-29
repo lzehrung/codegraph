@@ -108,7 +108,12 @@ impl Kotlin<'_, '_> {
         self.b.facts.scopes[ty].opening = Some(Opening::MembersOf(value));
         // A nested class only captures the instance of its outer class when marked `inner`.
         if flags.has(Flags::MEMBER) && !modified(node, self.b, "inner") {
-            self.b.facts.scopes[head].opening = Some(Opening::Unsaid);
+            // Keep the outer classifier available to written types, including
+            // signatures read from another file, but not its instance members.
+            let class = self.b.facts.scopes[around].container;
+            let outer = self.b.term(Term::This { class, instance: false });
+            self.b.facts.scopes[head].parent = self.b.facts.scopes[around].parent;
+            self.b.facts.scopes[head].opening = Some(Opening::MembersOf(outer));
         }
         self.init = Some(ctor);
         for part in parts(node) {
@@ -129,7 +134,7 @@ impl Kotlin<'_, '_> {
                     self.b.stand_in(ty);
                 }
                 "delegation_specifiers" => {
-                    self.b.stand_in(if node.kind()=="object_literal" {around} else {ctor});
+                    self.b.stand_in(if node.kind() == "object_literal" { around } else { ctor });
                     for spec in parts(part).filter_map(first_part) {
                         let base = match spec.kind() {
                             "constructor_invocation" => {
@@ -152,7 +157,9 @@ impl Kotlin<'_, '_> {
                     self.b.stand_in(head);
                     let base = self.node(part);
                     if kind == DeclKind::Type && is_type(part) {
-                        if let Some(decl) = decl { self.b.facts.decls[decl].typing = Typing::Written(base); }
+                        if let Some(decl) = decl {
+                            self.b.facts.decls[decl].typing = Typing::Written(base);
+                        }
                         self.b.base(path, BaseKind::Same, base, Some(self.b.span(part)));
                     }
                     self.b.stand_in(ty);
@@ -161,7 +168,7 @@ impl Kotlin<'_, '_> {
         }
         self.b.leave();
         self.b.leave_container();
-        self.b.leave();
+        self.b.stand_in(around);
         self.init = init;
         self.variant = outer;
     }
@@ -246,9 +253,11 @@ impl Kotlin<'_, '_> {
         }
         let around = self.b.scope();
         // The receiver type is read outside the opening that depends on it.
-        let head = receiver.map(|_|self.b.enter(ScopeKind::Head,self.b.span(node)));
+        let head = receiver.map(|_| self.b.enter(ScopeKind::Head, self.b.span(node)));
         let scope = self.b.enter(ScopeKind::Function, self.b.span(node));
-        if let Some(head)=head {self.b.stand_in(head);}
+        if let Some(head) = head {
+            self.b.stand_in(head);
+        }
         self.b.facts.scopes[scope].opening = None;
         self.documented(node, scope);
         let mut recv = None;
@@ -268,7 +277,9 @@ impl Kotlin<'_, '_> {
         self.b.stand_in(scope);
         self.b.facts.scopes[scope].container = path;
         self.b.facts.scopes[scope].decl = decl;
-        if let Some(head)=head {self.b.facts.scopes[head].decl=decl;}
+        if let Some(head) = head {
+            self.b.facts.scopes[head].decl = decl;
+        }
         if let Some(receiver) = recv {
             // Default arguments are evaluated with the extension receiver, too.
             let value = self.b.term(Term::Cast(receiver));
@@ -302,7 +313,9 @@ impl Kotlin<'_, '_> {
             self.b.facts.decls[decl].signature = Some(id);
         }
         self.b.leave();
-        if head.is_some() { self.b.leave(); }
+        if head.is_some() {
+            self.b.leave();
+        }
         self.b.leave_container();
         self.b.term(Term::Function(id))
     }
@@ -344,7 +357,7 @@ impl Kotlin<'_, '_> {
                     ty = term;
                 }
             }
-            let value = if spread {self.b.term(Term::Sequence(ty))} else {ty};
+            let value = if spread { self.b.term(Term::Sequence(ty)) } else { ty };
             if let Some(field) = property {
                 self.b.facts.decls[field].typing = Typing::Written(value);
             }
@@ -443,7 +456,7 @@ impl Kotlin<'_, '_> {
             let signature = Signature { receiver: Some(ty), ..Signature::default() };
             self.b.facts.decls[decl].signature = Some(self.b.facts.signatures.push(signature));
         }
-        let mutable = has(node,"var");
+        let mutable = has(node, "var");
         let mut value = None;
         self.b.stand_in(head);
         for part in parts(node).skip_while(|p| *p != binding).skip(1) {
@@ -456,7 +469,7 @@ impl Kotlin<'_, '_> {
                         self.b.facts.decls[id].outline_hidden = true;
                     } else {
                         let term = self.node(p);
-                        if part.kind() == "getter" && p.kind() == "function_body" && has(p,"=") {
+                        if part.kind() == "getter" && p.kind() == "function_body" && has(p, "=") {
                             value = Some(term);
                         }
                     }
@@ -469,15 +482,21 @@ impl Kotlin<'_, '_> {
                     }
                 }
                 let term = self.node(part);
-                if part.kind() != "property_delegate" { value = Some(term); }
+                if part.kind() != "property_delegate" {
+                    value = Some(term);
+                }
                 self.b.stand_in(head);
             }
         }
         if let Some(id) = field {
             let item = &mut self.b.facts.decls[id];
-            if mutable && local { self.flow.mutable.insert(id); }
+            if mutable && local {
+                self.flow.mutable.insert(id);
+            }
             if item.typing == Typing::Unknown && !flags.has(Flags::OVERRIDABLE) && (!mutable || local) {
-                if let Some(term) = value { item.typing = Typing::Value(term); }
+                if let Some(term) = value {
+                    item.typing = Typing::Value(term);
+                }
             }
         }
         self.b.leave();

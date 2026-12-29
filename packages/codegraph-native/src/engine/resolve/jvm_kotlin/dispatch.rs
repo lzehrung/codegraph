@@ -2,223 +2,417 @@
 //! it ask for an extension, from the innermost available scope outwards.
 use super::*;
 use crate::engine::facts::{Marks, SignatureId};
-use crate::engine::tables::{Candidates, Item};
 use crate::engine::resolve::collections::Collections;
 use crate::engine::resolve::inheritance::{Hits, Inheritance};
 use crate::engine::resolve::overloads::{Call, Choice, Fit, Overloads};
+use crate::engine::tables::{Candidates, Item};
 
-pub(super) struct Dispatch<'a,'g>(pub &'a Resolver<'g>,pub Usage,pub FileId);
-impl<'g> std::ops::Deref for Dispatch<'_,'g> {
-    type Target=Resolver<'g>;
-    fn deref(&self)->&Self::Target { self.0 }
+pub(super) struct Dispatch<'a, 'g>(pub &'a Resolver<'g>, pub Usage, pub FileId);
+impl<'g> std::ops::Deref for Dispatch<'_, 'g> {
+    type Target = Resolver<'g>;
+    fn deref(&self) -> &Self::Target {
+        self.0
+    }
 }
 
-impl<'g> Inheritance<'g> for Dispatch<'_,'g> {
-    fn declared(&self,key:ThingKey,name:Name,meaning:Meaning)->Candidates {
-        let mut hits=self.reader.members(key,meaning,name);
-        hits.found.retain(|hit| !hit.flags.has(Flags::EXTENSION) && match self.1 {
-            Usage::Call(_) => true,
-            _ => hit.kind!=DeclKind::Function,
+impl<'g> Inheritance<'g> for Dispatch<'_, 'g> {
+    fn declared(&self, key: ThingKey, name: Name, meaning: Meaning) -> Candidates {
+        let mut hits = self.reader.members(key, meaning, name);
+        hits.found.retain(|hit| {
+            !hit.flags.has(Flags::EXTENSION)
+                && match self.1 {
+                    Usage::Call(_) => true,
+                    _ => hit.kind != DeclKind::Function,
+                }
         });
-        self.kt_visible(&mut hits,self.1,self.2);
+        self.kt_visible(&mut hits, self.1, self.2);
         hits
     }
-    fn inherit(&self,key:ThingKey,hits:&mut Hits,types:&mut Vec<ThingKey>) {
-        let mut next=Vec::new();
+    fn inherit(&self, key: ThingKey, hits: &mut Hits, types: &mut Vec<ThingKey>) {
+        let mut next = Vec::new();
         for base in self.bases(key) {
-            let value=self.eval_value(base.written).unapplied();
-            if let Some((key,_))=value.thing() {next.push(key)} else {hits.is_open=true;}
+            let value = self.eval_value(base.written).unapplied();
+            if let Some((key, _)) = value.thing() {
+                next.push(key)
+            } else {
+                hits.is_open = true;
+            }
         }
-        hits.include(types,&next);
+        hits.include(types, &next);
     }
-    fn counts(&self,_:&Found,_:&Found,_:&Cell<bool>)->bool {true}
-    fn shares_level(&self,_:&Found,_:&Found)->bool {false}
-    fn overrides(&self,near:&Found)->bool {near.flags.has(Flags::OVERRIDES)}
-    fn is_harmless(&self,origin:Origin)->bool {matches!(origin,Origin::Named(_))}
-    fn can_ask(&self,_:Option<Name>,_:Name)->bool {true}
-    fn takes(&self,value:&Ty<'g>,wanted:&Ty<'g>,receiver:bool)->Fit {
-        if matches!(value,Ty::Unknown|Ty::Plain) || matches!(wanted,Ty::Unknown) {return Fit::Unknown;}
-        if value.is_same(wanted) {return Fit::Same;}
-        if let Ty::Pointer(inner)=wanted {
-            return self.takes(&value.clone().dereferenced(),inner,receiver).min(Fit::Yes);
+    fn counts(&self, _: &Found, _: &Found, _: &Cell<bool>) -> bool {
+        true
+    }
+    fn shares_level(&self, _: &Found, _: &Found) -> bool {
+        false
+    }
+    fn overrides(&self, near: &Found) -> bool {
+        near.flags.has(Flags::OVERRIDES)
+    }
+    fn is_harmless(&self, origin: Origin) -> bool {
+        matches!(origin, Origin::Named(_))
+    }
+    fn can_ask(&self, _: Option<Name>, _: Name) -> bool {
+        true
+    }
+    fn takes(&self, value: &Ty<'g>, wanted: &Ty<'g>, receiver: bool) -> Fit {
+        if matches!(value, Ty::Unknown | Ty::Plain) || matches!(wanted, Ty::Unknown) {
+            return Fit::Unknown;
         }
-        if let Ty::Pointer(inner)=value {return self.takes(inner,wanted,receiver).min(Fit::Yes);}
-        if let Ty::Parameter{constraint,..}=wanted {
-            return if matches!(**constraint,Ty::Unknown) { Fit::Yes } else {self.takes(value,constraint,true).min(Fit::Yes)};
+        if value.is_same(wanted) {
+            return Fit::Same;
         }
-        let (v,w)=(value.clone().unapplied(),wanted.clone().unapplied());
-        if matches!(w,Ty::Outside(Origin::Named(n)) if n==Name::new("Any")) {return Fit::Yes;}
-        if let (Ty::Outside(Origin::Named(a)),Ty::Outside(Origin::Named(b)))=(&v,&w) {
-            if a==b {return Fit::Yes;}
-            if self.is_list(value) && self.is_list(wanted) {return Fit::Yes;}
-            return if platform::known(*a)&&platform::known(*b) {Fit::No} else {Fit::Unknown};
+        if let (Ty::Applied(base, args), Ty::Applied(other, params)) = (value, wanted) {
+            if base.is_same(other) {
+                if args.len() != params.len() {
+                    return Fit::Unknown;
+                }
+                // An invariant type argument cannot be erased when deciding
+                // whether an imported extension hides one from this package.
+                return args
+                    .iter()
+                    .zip(params.iter())
+                    .map(|(a, p)| self.takes(a, p, true))
+                    .min()
+                    .unwrap_or(Fit::Unknown);
+            }
         }
-        if let Some((key,_))=v.thing() {
-            if w.thing().is_some_and(|(other,_)|key==other) {return Fit::Same;}
-            let above=self.above(value);
-            return self.bounded(Fit::Unknown,||above.iter().map(|ty|self.takes(ty,wanted,receiver)).max().unwrap_or(Fit::No).min(Fit::Yes));
+        if let Ty::Pointer(inner) = wanted {
+            return self.takes(&value.clone().dereferenced(), inner, receiver).min(Fit::Yes);
         }
-        if matches!(v,Ty::Outside(Origin::Named(name)) if platform::known(name)) && w.thing().is_some() {return Fit::No;}
+        if let Ty::Pointer(inner) = value {
+            return self.takes(inner, wanted, receiver).min(Fit::Yes);
+        }
+        if let Ty::Parameter { constraint, .. } = wanted {
+            return if matches!(**constraint, Ty::Unknown) {
+                Fit::Yes
+            } else {
+                self.takes(value, constraint, true).min(Fit::Yes)
+            };
+        }
+        let (v, w) = (value.clone().unapplied(), wanted.clone().unapplied());
+        if matches!(w,Ty::Outside(Origin::Named(n)) if n==Name::new("Any")) {
+            return Fit::Yes;
+        }
+        if let (Ty::Outside(Origin::Named(a)), Ty::Outside(Origin::Named(b))) = (&v, &w) {
+            if a == b {
+                return Fit::Yes;
+            }
+            if self.is_list(value) && self.is_list(wanted) {
+                return Fit::Yes;
+            }
+            return if platform::known(*a) && platform::known(*b) { Fit::No } else { Fit::Unknown };
+        }
+        if let Some((key, _)) = v.thing() {
+            if w.thing().is_some_and(|(other, _)| key == other) {
+                return Fit::Same;
+            }
+            let above = self.above(value);
+            return self.bounded(Fit::Unknown, || {
+                above.iter().map(|ty| self.takes(ty, wanted, receiver)).max().unwrap_or(Fit::No).min(Fit::Yes)
+            });
+        }
+        if matches!(v,Ty::Outside(Origin::Named(name)) if platform::known(name)) && w.thing().is_some() {
+            return Fit::No;
+        }
         Fit::Unknown
     }
 }
-impl<'g> Overloads<'g> for Dispatch<'_,'g> {
-    fn call(&self,id:UseId)->Option<Call<'g>> { super::super::jvm_members::Java(self.0,self.1).call(id) }
-    fn before(&self,_:UseId,_:&Item<'g>)->Vec<Ty<'g>> {Vec::new()}
-    fn takes_function(&self,literal:SignatureId,wanted:&Ty<'g>)->Fit {
-        let Ty::Function(place,sig,_) = wanted else {return Fit::Unknown;};
-        let count=self.facts.signatures[literal].params.range().len();
-        let required=place.signature(*sig).params.range().len();
-        if count==required||count==0&&required==1 {Fit::Yes} else {Fit::No}
+impl<'g> Overloads<'g> for Dispatch<'_, 'g> {
+    fn call(&self, id: UseId) -> Option<Call<'g>> {
+        super::super::jvm_members::Java(self.0, self.1).call(id)
     }
-    fn function_type<'t>(&self,_:&'t Ty<'g>)->Option<(&'t Ty<'g>,&'t [Ty<'g>])> {None}
-    fn prefer(&self,call:&Call<'g>,left:&mut Vec<&Choice<'g>>) {
-        if left.iter().any(|one|one.fit==Fit::Same) {left.retain(|one|one.fit==Fit::Same);}
-        let cost=|one:&&Choice| (one.params.iter().any(|(tag,_)|tag.marks.has(Marks::MANY)),one.params.len().saturating_sub(call.args.len()));
-        if let Some(best)=left.iter().filter(|one|one.fit>=Fit::Yes).map(cost).min() {
-            left.retain(|one|one.fit<Fit::Yes||cost(one)==best);
+    fn before(&self, _: UseId, _: &Item<'g>) -> Vec<Ty<'g>> {
+        Vec::new()
+    }
+    fn takes_function(&self, literal: SignatureId, wanted: &Ty<'g>) -> Fit {
+        let Ty::Function(place, sig, _) = wanted else {
+            return Fit::Unknown;
+        };
+        let count = self.facts.signatures[literal].params.range().len();
+        let required = place.signature(*sig).params.range().len();
+        if count == required || count == 0 && required == 1 {
+            Fit::Yes
+        } else {
+            Fit::No
+        }
+    }
+    fn function_type<'t>(&self, _: &'t Ty<'g>) -> Option<(&'t Ty<'g>, &'t [Ty<'g>])> {
+        None
+    }
+    fn prefer(&self, call: &Call<'g>, left: &mut Vec<&Choice<'g>>) {
+        if left.iter().any(|one| one.fit == Fit::Same) {
+            left.retain(|one| one.fit == Fit::Same);
+        }
+        let cost = |one: &&Choice| {
+            (
+                one.params.iter().any(|(tag, _)| tag.marks.has(Marks::MANY)),
+                one.params.len().saturating_sub(call.args.len()),
+            )
+        };
+        if let Some(best) = left.iter().filter(|one| one.fit >= Fit::Yes).map(cost).min() {
+            left.retain(|one| one.fit < Fit::Yes || cost(one) == best);
         }
     }
 }
 
-impl<'g> Dispatch<'_,'g> {
+impl<'g> Dispatch<'_, 'g> {
     /// Avoid treating the instance members of a class as static members.
-    pub(super) fn members(&self,of:&Ty<'g>,name:Name)->Resolution {
-        let value=of.clone().value().unapplied();
-        let Some((key,Some(symbol)))=value.thing() else {return MISSING;};
-        let class=self.item_of(symbol);
-        let by_class=matches!(of,Ty::TypeName(_)) && !class.is_some_and(|it|it.flags.has(Flags::VALUE_TYPE));
+    pub(super) fn members(&self, of: &Ty<'g>, name: Name) -> Resolution {
+        let value = of.clone().value().unapplied();
+        let Some((key, Some(symbol))) = value.thing() else {
+            return MISSING;
+        };
+        let class = self.item_of(symbol);
+        let by_class = matches!(of, Ty::TypeName(_)) && !class.is_some_and(|it| it.flags.has(Flags::VALUE_TYPE));
         if !by_class {
-            let hits=self.hits(key,name,Meaning::VALUE);
-            if hits.is_unclear && hits.each.is_empty() {return OPEN;}
-            let found=self.select(hits.each.into_iter().map(|(_,item)|item));
-            if found!=MISSING {return found;}
+            let hits = self.hits(key, name, Meaning::VALUE);
+            if hits.is_unclear && hits.each.is_empty() {
+                return OPEN;
+            }
+            let found = self.select(hits.each.into_iter().map(|(_, item)| item));
+            if found != MISSING {
+                return found;
+            }
         } else {
-            let own=self.declared(key,name,Meaning::VALUE);
-            let found=self.select(own.found.into_iter().filter(|it|is_type(it.kind)||it.flags.has(Flags::STATIC)));
-            if found!=MISSING {return found;}
+            let own = self.declared(key, name, Meaning::VALUE);
+            let found = self.select(own.found.into_iter().filter(|it| is_type(it.kind) || it.flags.has(Flags::STATIC)));
+            if found != MISSING {
+                return found;
+            }
         }
-        if let Some(class)=class.filter(|it|it.flags.has(Flags::STATIC)) {
-            if let Typing::Value(term)=class.typing {
-                let receiver=self.eval_value(class.written(term));
-                if let Some((key,_))=receiver.thing(){return self.kt_named(key,name,self.1,self.2); }
+        if let Some(class) = class.filter(|it| it.flags.has(Flags::STATIC)) {
+            if let Typing::Value(term) = class.typing {
+                let receiver = self.eval_value(class.written(term));
+                if let Some((key, _)) = receiver.thing() {
+                    return self.kt_named(key, name, self.1, self.2);
+                }
             }
         }
         MISSING
     }
-    pub(super) fn select(&self,all: impl Iterator<Item=Found>)->Resolution {
-        let mut found=Vec::new();
+    pub(super) fn select(&self, all: impl Iterator<Item = Found>) -> Resolution {
+        let mut found = Vec::new();
         for hit in all {
-            if let Usage::Call(Some(n))=self.1 {
-                if hit.kind==DeclKind::Function {
-                    let Some(item)=self.item_of(hit.symbol) else {return OPEN};
-                    if !item.signature.is_some_and(|id|item.place.signature(id).takes(n)) {continue;}
+            if let Usage::Call(Some(n)) = self.1 {
+                if hit.kind == DeclKind::Function {
+                    let Some(item) = self.item_of(hit.symbol) else { return OPEN };
+                    if !item.signature.is_some_and(|id| item.place.signature(id).takes(n)) {
+                        continue;
+                    }
                 }
             }
             found.push(hit);
         }
-        if matches!(self.1,Usage::Call(_)) && found.iter().any(|it|it.kind==DeclKind::Function) {found.retain(|it|it.kind==DeclKind::Function);}
-        match found.as_slice(){
-            []=>MISSING,
-            [one]=>self.found(one),
-            _ if matches!(self.1, Usage::Call(_))=>self.several(found.iter().map(|f|Target::Declaration(f.symbol)),None).unwrap_or(OPEN),
-            _=>MANY,
+        if matches!(self.1, Usage::Call(_)) && found.iter().any(|it| it.kind == DeclKind::Function) {
+            found.retain(|it| it.kind == DeclKind::Function);
+        }
+        match found.as_slice() {
+            [] => MISSING,
+            [one] => self.found(one),
+            _ if matches!(self.1, Usage::Call(_)) => {
+                self.several(found.iter().map(|f| Target::Declaration(f.symbol)), None).unwrap_or(OPEN)
+            }
+            _ => MANY,
         }
     }
-    pub(super) fn pick_call(&self,id:UseId,found:Resolution)->Resolution {
-        if !matches!(self.1,Usage::Call(_)) {return found;}
-        let overload=matches!(found,Resolution::Several(_));
-        let competing=platform::competes(self.name_of(id));
-        if !overload && !competing {return found;}
-        if !overload && self.item_behind(found).is_none_or(|item|item.kind!=DeclKind::Function){return found;}
-        let Some(call)=self.call(id) else {return MANY;};
-        let targets=self.parted(std::iter::once(found)).0;
-        let choices=targets.iter().filter_map(|target|{
-            let Target::Declaration(symbol)=*target else {return None};
-            let item=self.item_of(symbol)?;
-            if item.kind!=DeclKind::Function {return None;}
-            let f=Found{symbol,kind:item.kind,flags:item.flags,ty:self.kt_key(item.path)};
-            self.choice(&call,0,f,false)
-        }).collect();
-        let given=|item:&Item<'g>|self.given(id,item,&call,&[],false);
-        match self.choose(choices,&call,given,&Hits::default(),!competing){
-            Some(Resolution::OneOf(_))=>MANY,
-            Some(found)=>found,
-            None=>OPEN,
+    pub(super) fn rejects(&self, id: UseId, found: Resolution) -> bool {
+        let Resolution::Target(symbol) = found else {
+            return false;
+        };
+        if !matches!(self.1,Usage::Call(Some(n)) if n!=0) {
+            return false;
+        }
+        let Some(item) = self.item_of(symbol).filter(|it| it.kind == DeclKind::Function) else {
+            return false;
+        };
+        let Some(call) = self.call(id) else {
+            return false;
+        };
+        let f = Found { symbol, kind: item.kind, flags: item.flags, ty: self.kt_key(item.path) };
+        self.choice(&call, 0, f, false).is_none_or(|choice| self.fit(&call, &choice, &[]) == Fit::No)
+    }
+    pub(super) fn pick_call(&self, id: UseId, found: Resolution) -> Resolution {
+        if !matches!(self.1, Usage::Call(_)) {
+            return found;
+        }
+        // A spread argument needs a variadic parameter even when the only
+        // declaration left in the project has the right name.
+        if self.1 == Usage::Call(None) {
+            let variadic = self.item_behind(found).is_some_and(|item| {
+                item.signature.is_some_and(|sig| item.place.signature(sig).max_args.is_none())
+            });
+            if !variadic {
+                return OPEN;
+            }
+        }
+        // Losing a method must not redirect its calls to a plain property.
+        if self.item_behind(found).is_some_and(|item| item.kind == DeclKind::Variable && item.flags.has(Flags::MEMBER)) {
+            let ty = self.type_of(found);
+            if !matches!(ty, Ty::Function(..)) && !self.members(&ty, Name::new("invoke")).is_found() {
+                return OPEN;
+            }
+        }
+        let overload = matches!(found, Resolution::Several(_));
+        let competing = platform::competes(self.name_of(id));
+        if !overload && !competing {
+            return found;
+        }
+        if !overload && self.item_behind(found).is_none_or(|item| item.kind != DeclKind::Function) {
+            return found;
+        }
+        let Some(call) = self.call(id) else {
+            return MANY;
+        };
+        let targets = self.parted(std::iter::once(found)).0;
+        let choices = targets
+            .iter()
+            .filter_map(|target| {
+                let Target::Declaration(symbol) = *target else { return None };
+                let item = self.item_of(symbol)?;
+                if item.kind != DeclKind::Function {
+                    return None;
+                }
+                let f = Found { symbol, kind: item.kind, flags: item.flags, ty: self.kt_key(item.path) };
+                self.choice(&call, 0, f, false)
+            })
+            .collect();
+        let given = |item: &Item<'g>| self.given(id, item, &call, &[], false);
+        match self.choose(choices, &call, given, &Hits::default(), !competing) {
+            Some(Resolution::OneOf(_)) => MANY,
+            Some(found) => found,
+            None => OPEN,
         }
     }
 }
 
-impl<'g> Dispatch<'_,'g> {
+impl<'g> Dispatch<'_, 'g> {
     /// Extension search differs from ordinary imports: a name may bring in
     /// several overloads, only some of which accept this receiver.
-    fn applicable(&self, item:&Item<'g>, receiver:&Ty<'g>)->Fit {
-        let Some(sig)=item.signature else {return Fit::No;};
-        let sig=item.place.signature(sig);
-        if let Usage::Call(Some(n))=self.1 {
-            if item.kind!=DeclKind::Function || !sig.takes(n) { return Fit::No; }
-        } else if item.kind==DeclKind::Function {return Fit::No;}
-        let Some(written)=sig.receiver else {return Fit::No;};
-        self.takes(receiver,&self.eval_value(item.written(written)),true)
+    fn applicable(&self, item: &Item<'g>, receiver: &Ty<'g>) -> Fit {
+        let Some(sig) = item.signature else {
+            return Fit::No;
+        };
+        let sig = item.place.signature(sig);
+        if let Usage::Call(Some(n)) = self.1 {
+            if item.kind != DeclKind::Function || !sig.takes(n) {
+                return Fit::No;
+            }
+        } else if item.kind == DeclKind::Function {
+            return Fit::No;
+        }
+        let Some(written) = sig.receiver else {
+            return Fit::No;
+        };
+        self.takes(receiver, &self.eval_value(item.written(written)), true)
     }
-    fn extended(&self,keys:impl Iterator<Item=(TypePath,Name)>,receiver:&Ty<'g>)->Resolution {
-        let mut best=Fit::Unknown;
-        let mut found=Vec::new();
-        for (path,name) in keys {
-            let mut hits=self.reader.members(self.kt_key(path),Meaning::VALUE,name);
-            hits.found.retain(|it|it.flags.has(Flags::EXTENSION));
-            self.kt_visible(&mut hits,self.1,self.2);
-            if hits.is_open {return OPEN;}
+    fn extended(&self, id: UseId, keys: impl Iterator<Item = (TypePath, Name)>, receiver: &Ty<'g>) -> Resolution {
+        let mut best = Fit::Unknown;
+        let mut found = Vec::new();
+        for (path, name) in keys {
+            let mut hits = self.reader.members(self.kt_key(path), Meaning::VALUE, name);
+            hits.found.retain(|it| it.flags.has(Flags::EXTENSION));
+            self.kt_visible(&mut hits, self.1, self.2);
+            if hits.is_open {
+                return OPEN;
+            }
+            let overloaded = hits.found.len() > 1;
             for hit in hits.found {
-                let Some(item)=self.item_of(hit.symbol) else {continue;};
-                let fit=self.applicable(&item,receiver);
-                if fit<Fit::Yes || fit<best {continue;}
-                if fit>best {best=fit; found.clear();}
+                let Some(item) = self.item_of(hit.symbol) else {
+                    continue;
+                };
+                let fit = self.applicable(&item, receiver);
+                if fit < Fit::Yes {
+                    continue;
+                }
+                // A more specific receiver has priority only among overloads
+                // whose parameters accept this call (including its labels).
+                if item.kind == DeclKind::Function && matches!(self.1, Usage::Call(Some(_))) {
+                    if let Some(call) = self.call(id) {
+                        let Some(choice) = self.choice(&call, 0, hit, false) else {
+                            continue;
+                        };
+                        match self.fit(&call, &choice, &[]) {
+                            Fit::No => continue,
+                            // An unknown argument can still exclude the nearest
+                            // receiver. Do not silently promote it over a base.
+                            Fit::Unknown if overloaded => return MANY,
+                            _ => {}
+                        }
+                    }
+                }
+                if fit < best {
+                    continue;
+                }
+                if fit > best {
+                    best = fit;
+                    found.clear();
+                }
                 found.push(hit);
             }
         }
         self.select(found.into_iter())
     }
-    pub(super) fn extension(&self,id:UseId,of:&Ty<'g>,name:Name)->Resolution {
-        let receiver=of.clone().value();
-        if matches!(receiver,Ty::Unknown|Ty::Plain) {return OPEN;}
-        let memory=&self.memory.jvm;
-        let locals=memory.locals.get_or_init(|| {
-            let mut by_scope=HashedMap::<_,Vec<_>>::default();
-            for (id,decl) in self.facts.decls.iter() {
+    pub(super) fn extension(&self, id: UseId, of: &Ty<'g>, name: Name) -> Resolution {
+        let receiver = of.clone().value();
+        if matches!(receiver, Ty::Unknown | Ty::Plain) {
+            return OPEN;
+        }
+        let memory = &self.memory.jvm;
+        let locals = memory.locals.get_or_init(|| {
+            let mut by_scope = HashedMap::<_, Vec<_>>::default();
+            for (id, decl) in self.facts.decls.iter() {
                 if decl.flags.has(Flags::EXTENSION) && decl.flags.has(Flags::LOCAL) {
-                    by_scope.entry((decl.scope,self.facts.name(decl.name))).or_default().push(id);
+                    by_scope.entry((decl.scope, self.facts.name(decl.name))).or_default().push(id);
                 }
             }
             by_scope
         });
-        let each=&self.facts.uses[id];
-        for (scope,around) in self.facts.scopes_from(each.scope) {
-            if let Some(local)=locals.get(&(scope,name)) {
-                let mut found=local.iter().copied().filter(|&decl|self.facts.decls[decl].span.start<each.span.start && self.applicable(&Item::own(self.file,self.facts,decl),&receiver)>=Fit::Yes);
-                if let Some(first)=found.next(){return if found.next().is_none(){self.0.declared(first)}else{MANY};}
+        let each = &self.facts.uses[id];
+        for (scope, around) in self.facts.scopes_from(each.scope) {
+            if let Some(local) = locals.get(&(scope, name)) {
+                let mut found = local.iter().copied().filter(|&decl| {
+                    self.facts.decls[decl].span.start < each.span.start
+                        && self.applicable(&Item::own(self.file, self.facts, decl), &receiver) >= Fit::Yes
+                });
+                if let Some(first) = found.next() {
+                    return if found.next().is_none() { self.0.declared(first) } else { MANY };
+                }
             }
-            if around.kind==ScopeKind::Type {
-                let own=self.extended(std::iter::once((around.container,name)),&receiver);
-                if own!=MISSING{return own;}
+            if around.kind == ScopeKind::Type {
+                let own = self.extended(id, std::iter::once((around.container, name)), &receiver);
+                if own != MISSING {
+                    return own;
+                }
             }
         }
-        let single=memory.singles.get_or_init(|| {
-            let mut by_name=HashedMap::<_,Vec<_>>::default();
-            for (_,imp) in self.facts.imports.iter() {
-                if let (ImportKind::Named(name),Some(local))=(imp.kind,imp.local) {
-                    by_name.entry(self.facts.name(local)).or_default().push((owner(&imp.from),self.facts.name(name)));
+        let single = memory.singles.get_or_init(|| {
+            let mut by_name = HashedMap::<_, Vec<_>>::default();
+            for (_, imp) in self.facts.imports.iter() {
+                if let (ImportKind::Named(name), Some(local)) = (imp.kind, imp.local) {
+                    by_name.entry(self.facts.name(local)).or_default().push((owner(&imp.from), self.facts.name(name)));
                 }
             }
             by_name
         });
-        if let Some(imports)=single.get(&name) {
-            return self.extended(imports.iter().copied(),&receiver);
+        if let Some(imports) = single.get(&name) {
+            let named = self.extended(id, imports.iter().copied(), &receiver);
+            if named != MISSING {
+                return named;
+            }
         }
-        let package=self.facts.package.map_or(ROOT_PATH,|id|package_path(self.facts.text(id)));
-        let own=self.extended(std::iter::once((package,name)),&receiver);
-        if own!=MISSING{return own;}
-        let stars=memory.stars.get_or_init(||self.reader.imports(self.file).filter(|imp|imp.kind==ImportKind::Star).map(|imp|package_path(&imp.from)).collect());
-        self.extended(stars.iter().map(|path|(*path,name)),&receiver)
+        let package = self.facts.package.map_or(ROOT_PATH, |id| package_path(self.facts.text(id)));
+        let own = self.extended(id, std::iter::once((package, name)), &receiver);
+        if own != MISSING {
+            return own;
+        }
+        let stars = memory.stars.get_or_init(|| {
+            self.reader
+                .imports(self.file)
+                .filter(|imp| imp.kind == ImportKind::Star)
+                .map(|imp| package_path(&imp.from))
+                .collect()
+        });
+        self.extended(id, stars.iter().map(|path| (*path, name)), &receiver)
     }
 }

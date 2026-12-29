@@ -208,8 +208,8 @@ fn iteration_and_lambda_bindings_shadow_only_in_their_body() {
 
 #[test]
 fn a_non_callable_variable_does_not_answer_a_call() {
-    let text = "class Writer { fun value(value: Int) = value(value) }";
-    check(&[], text, &[("= |value(", ""), ("= value(|value", "fun value(|value")]);
+    let text = "class Writer { fun value(value: Int): Int = value(value) }";
+    check(&[], text, &[("= |value(", "fun |value"), ("= value(|value", "fun value(|value")]);
 }
 
 #[test]
@@ -386,84 +386,276 @@ fn file_facades_are_import_dependencies_not_source_declarations() {
 fn member_precedes_extension_and_nearer_extension_precedes_star() {
     let files = [("Lib.kt", "package lib\nopen class Base { fun show(n: Int) = n }\nclass Child : Base()\nfun Base.show(n: Int) = 0\nfun Base.save() = 1"), ("Tools.kt", "package tools\nimport lib.Base\nfun Base.save() = 2\nval Base.total: Int get() = show(1)")];
     let source = "package app\nimport lib.*\nimport tools.save\nimport tools.total as amount\nfun f(x: Child) { x.show(3); x.save(); print(x.amount) }";
-    check(&files, source, &[("x.|show", "Lib.kt#fun |show"), ("x.|save", "Tools.kt#Base.|save"), ("x.|amount", "Tools.kt#Base.|total")]);
+    check(
+        &files,
+        source,
+        &[("x.|show", "Lib.kt#fun |show"), ("x.|save", "Tools.kt#Base.|save"), ("x.|amount", "Tools.kt#Base.|total")],
+    );
     let text = "package app\nimport lib.*\nfun f(x: Child) { fun Child.save() = 3\n x.save() }";
-    check(&files,text,&[("x.|save", "Child.|save")]);
+    check(&files, text, &[("x.|save", "Child.|save")]);
 }
 
 #[test]
 fn labels_defaults_and_overloads_select_the_same_function_and_result() {
     let text="class A(val first: Int)\nclass B(val second: Int)\nfun choose(value: Int, tag: Int = 0) = A(value)\nfun choose(value: String) = B(1)\nfun f() { val a = choose(tag = 3, value = 2); val b = choose(\"b\"); print(a.first + b.second) }";
-    check(&[], text, &[("a = |choose", "fun |choose(value: Int"), ("3, |value =", "choose(|value: Int"), ("b = |choose", "fun |choose(value: String"), ("a.|first", "val |first"), ("b.|second", "val |second")]);
+    check(
+        &[],
+        text,
+        &[
+            ("a = |choose", "fun |choose(value: Int"),
+            ("3, |value =", "choose(|value: Int"),
+            ("b = |choose", "fun |choose(value: String"),
+            ("a.|first", "val |first"),
+            ("b.|second", "val |second"),
+        ],
+    );
 }
 
 #[test]
 fn receiver_and_lambda_results_keep_their_owners() {
     let text = "class Box(val key: Int) { fun copy() = this }\nfun Box.runIt(block: Box.() -> Box) = block()\nfun f(b: Box) { val first = b.let { it.copy() }; val second = with(b) { copy() }; b.runIt { copy() }; b.run { key }; b.apply { key }.also { value -> print(value.key) }; b.use { it.key }; print(first.key + second.key) }";
-    check(&[], text, &[("it.|copy", "fun |copy"), ("with(b) { |copy", "fun |copy"), ("runIt { |copy", "fun |copy"), ("run { |key", "val |key"), ("apply { |key", "val |key"), ("value.|key", "val |key"), ("it.|key", "val |key"), ("first.|key", "val |key"), ("second.|key", "val |key")]);
+    check(
+        &[],
+        text,
+        &[
+            ("it.|copy", "fun |copy"),
+            ("with(b) { |copy", "fun |copy"),
+            ("runIt { |copy", "fun |copy"),
+            ("run { |key", "val |key"),
+            ("apply { |key", "val |key"),
+            ("value.|key", "val |key"),
+            ("it.|key", "val |key"),
+            ("first.|key", "val |key"),
+            ("second.|key", "val |key"),
+        ],
+    );
 }
 
 #[test]
 fn implicit_receivers_negation_and_qualified_this_are_not_the_same() {
     let text = "class A(val key: Int) { fun f(b: B) = b.run { key + this@A.key } }\nclass B(val key: Int) { fun ok(n: Int) = true }\nfun B.f() = !ok(1) && !this.ok(2)";
-    check(&[],text,&[("run { |key","B(val |key"),("@A.|key","A(val |key"),("!|ok", "fun |ok"),("this.|ok", "fun |ok")]);
+    check(
+        &[],
+        text,
+        &[("run { |key", "B(val |key"), ("@A.|key", "A(val |key"), ("!|ok", "fun |ok"), ("this.|ok", "fun |ok")],
+    );
 }
 
 #[test]
 fn companion_and_invoke_give_the_result_of_their_call() {
     let text="class Box(val n: Int) { companion object Factory { fun make() = Box(7) }\n operator fun invoke() = this }\nfun f(b: Box) = Box.make().n + b().n";
-    check(&[],text,&[("Box.|make", "fun |make"),("make().|n", "val |n"),("+ |b()", "f(|b"),("b().|n", "val |n")]);
+    check(&[], text, &[("Box.|make", "fun |make"), ("make().|n", "val |n"), ("+ |b()", "f(|b"), ("b().|n", "val |n")]);
 }
 
 #[test]
 fn collections_need_written_elements_and_a_var_can_change() {
     let text = "class Item(val code: Int)\nfun run(items: List<Item>) { for (x in items) print(x.code); items.forEach { print(it.code) }; print(items.first().code + items[0].code); val a = mutableListOf(Item(0)); print(a[0].code); var b = Item(0); b = other(); print(b.code) }";
-    check(&[],text,&[("x.|code", "val |code"), ("it.|code", "val |code"), ("first().|code", "val |code"),("items[0].|code", "val |code"),("a[0].|code", ""), ("b.|code", "")]);
+    check(
+        &[],
+        text,
+        &[
+            ("x.|code", "val |code"),
+            ("it.|code", "val |code"),
+            ("first().|code", "val |code"),
+            ("items[0].|code", "val |code"),
+            ("a[0].|code", ""),
+            ("b.|code", ""),
+        ],
+    );
 }
 
 #[test]
 fn casts_follow_control_flow_and_stop_at_unstable_writes() {
     let text="class Ready(val quote: Int)\nfun f(x: Any, y: Any, z: Any) { if (x is Ready) print(x.quote); print(x.quote); when (y) { is Ready -> print(y.quote); else -> return }; require(z is Ready); print(z.quote); if (x !is Ready) return; use(x.quote) }\nfun changed() { var r: Any = Ready(1); if (r is Ready) { r = other(); print(r.quote) } }";
-    check(&[],text,&[("Ready) print(x.|quote", "val |quote"), ("; print(x.|quote", ""), ("print(y.|quote", "val |quote"),("print(z.|quote", "val |quote"), ("use(x.|quote", "val |quote"), ("r.|quote", "")]);
+    check(
+        &[],
+        text,
+        &[
+            ("Ready) print(x.|quote", "val |quote"),
+            ("; print(x.|quote", ""),
+            ("print(y.|quote", "val |quote"),
+            ("print(z.|quote", "val |quote"),
+            ("use(x.|quote", "val |quote"),
+            ("r.|quote", ""),
+        ],
+    );
 }
 
 #[test]
 fn changing_a_factory_result_invalidates_readers_including_after_reopen() {
     let client = "package lib\nfun read() = newBox().tag";
-    let mut p=Fixture::new(&[("Use.kt",client), ("Lib.kt","package lib\nclass A(val tag: Int)\nclass B(val tag: Int)\nfun newBox() = A(1)")]);
-    for (name, line) in [("A",2), ("B",3)] {
+    let mut p = Fixture::new(&[
+        ("Use.kt", client),
+        ("Lib.kt", "package lib\nclass A(val tag: Int)\nclass B(val tag: Int)\nfun newBox() = A(1)"),
+    ]);
+    for (name, line) in [("A", 2), ("B", 3)] {
         let text = format!("package lib\nclass A(val tag: Int)\nclass B(val tag: Int)\nfun newBox() = {name}(1)");
-        p.edit("Lib.kt",Some(&text));
-        let g=p.now();
-        assert!(ask(&g,"Use.kt",client,"().|tag")[0].starts_with(&format!("Lib.kt:{line}:")));
-        assert_eq!(everything(&g),everything(&p.fresh()));
-        let (restored,stale)=reopen(&p,&kept(&g));
+        p.edit("Lib.kt", Some(&text));
+        let g = p.now();
+        assert!(ask(&g, "Use.kt", client, "().|tag")[0].starts_with(&format!("Lib.kt:{line}:")));
+        assert_eq!(everything(&g), everything(&p.fresh()));
+        let (restored, stale) = reopen(&p, &kept(&g));
         assert!(stale.is_empty());
-        assert_eq!(everything(&g),everything(&restored));
+        assert_eq!(everything(&g), everything(&restored));
     }
 }
 
 #[test]
 fn nullable_receivers_need_a_guard_or_safe_access_for_instance_members() {
     let text="class Value { fun read() = 1 }\nfun Value?.read() = 2\nfun f(x: Value?) { x.read(); x?.read(); if (x != null) x.read(); if (x == null) return; print(x.read()) }";
-    check(&[],text,&[("{ x.|read", "Value?.|read"),("x?.|read", "fun |read"),("null) x.|read", "fun |read"),("print(x.|read","fun |read")]);
+    check(
+        &[],
+        text,
+        &[
+            ("{ x.|read", "Value?.|read"),
+            ("x?.|read", "fun |read"),
+            ("null) x.|read", "fun |read"),
+            ("print(x.|read", "fun |read"),
+        ],
+    );
 }
 
 #[test]
 fn a_local_value_does_not_hide_a_method_call_after_a_test() {
     let source="class Writer { fun value(n: Int) = n\n fun value(s: String) = s\n fun write(value: Any) { when(value){ is Int -> value(value) } } }";
-    check(&[],source,&[("-> |value", "fun |value(n"),("-> value(|value", "write(|value")]);
+    check(&[], source, &[("-> |value", "fun |value(n"), ("-> value(|value", "write(|value")]);
 }
 
 #[test]
 fn an_anonymous_objects_base_constructor_reads_the_outer_arguments() {
-    let source="open class Parent(val data: Int)\nfun f(data: Int) = object : Parent(data = data) { fun answer() = data }";
-    check(&[],source,&[("data = |data", "f(|data"),("answer() = |data", "val |data")]);
+    let source =
+        "open class Parent(val data: Int)\nfun f(data: Int) = object : Parent(data = data) { fun answer() = data }";
+    check(&[], source, &[("data = |data", "f(|data"), ("answer() = |data", "val |data")]);
 }
 
 #[test]
 fn a_vararg_value_is_an_array_not_its_element() {
-    let source="class Entry(val size: Int)\nfun total(vararg items: Entry) = items.size + items[0].size";
-    check(&[],source,&[("items.|size",""),("items[0].|size","val |size")]);
+    let source = "class Entry(val size: Int)\nfun total(vararg items: Entry) = items.size + items[0].size";
+    check(&[], source, &[("items.|size", ""), ("items[0].|size", "val |size")]);
 }
 
+#[test]
+fn imported_extension_can_lose_on_type_arguments() {
+    let lib = "package lib\nclass Cell<T>\nfun Cell<Int>.item() = 1";
+    let text = "package app\nimport lib.Cell\nimport lib.item\nfun Cell<String>.item() = 2\nfun take(c: Cell<String>) = c.item()";
+    check(&[("Lib.kt", lib)], text, &[("c.|item", "Cell<String>.|item")]);
+}
+
+#[test]
+fn unqualified_extensions_use_the_surrounding_receiver() {
+    let lib = "package lib\nclass Box(val n: Int)\nfun Box.double() = n + n";
+    let text = "package app\nimport lib.*\nfun Box.test() = double()\nfun outside() = double()";
+    check(&[("Lib.kt", lib)], text, &[("test() = |double", "Lib.kt#Box.|double"), ("outside() = |double", "")]);
+}
+
+#[test]
+fn elvis_exit_keeps_the_survivor_and_all_reassignments_must_agree() {
+    let text = "class A(val key: Int, val next: A?)\nfun f(a: A?) { val one = a ?: return; print(one.key); var p = one; p = p.next!!; print(p.key); var q = one; q = next(); print(q.key) }";
+    check(&[], text, &[("one.|key", "val |key"), ("p.|key", "val |key"), ("q.|key", "")]);
+}
+
+#[test]
+fn typealias_actual_replaces_the_expect_class_as_a_value_too() {
+    let common = "src/commonMain/kotlin/Err.kt";
+    let jvm = "src/jvmMain/kotlin/Error.kt";
+    let text = "package test\nactual typealias Failure = java.io.IOException\nfun read() = Failure()";
+    let g = Fixture::new(&[(common, "package test\nexpect class Failure()"), (jvm, text)]).now();
+    assert_eq!(ask(&g, jvm, text, "= |Failure()"), ask(&g, jvm, text, "typealias |Failure"));
+}
+
+#[test]
+fn applicability_precedes_receiver_specificity() {
+    let base = "package lib\ninterface Source\nclass Plain\nclass Wrapped<T>\nfun Source.read(x: Wrapped<Int>) = 2\nfun Fast.read(x: Plain) = 3\nclass Fast : Source";
+    let user = "package app\nimport lib.*\nfun use(s: Fast, x: Wrapped<Int>, y: Plain) = s.read(x) + s.read(y)";
+    check(&[("Lib.kt", base)], user, &[("s.|read(x)", "Lib.kt#Source.|read"), ("s.|read(y)", "Lib.kt#Fast.|read")]);
+}
+
+#[test]
+fn an_unqualified_star_call_can_lose_to_an_absent_package_file() {
+    let text = "package app\nimport lib.*\nfun read() = hit()";
+    let other = ("Lib.kt", "package lib\nfun hit() = 0");
+    check(&[other], text, &[("= |hit", "")]);
+    check(&[other, ("Here.kt", "package app\nfun hit() = 2")], text, &[("= |hit", "Here.kt#fun |hit")]);
+}
+
+#[test]
+fn imported_companion_extension_accepts_literal_receiver() {
+    let lib="package types\nclass Bytes(val data: ByteArray) { companion object { fun String.bytes() = Bytes(ByteArray(1)) } }";
+    let user = "package app\nimport types.Bytes.Companion.bytes\nval data = \"abc\".bytes().data";
+    check(&[("Lib.kt", lib)], user, &[(".|bytes()", "Lib.kt#String.|bytes"), ("().|data", "Lib.kt#val |data")]);
+}
+
+#[test]
+fn array_index_type_selects_the_infix_overload() {
+    let lib = "package types\ninfix fun Byte.and(i: Int) = i\ninfix fun Byte.and(i: Long) = i";
+    let user = "package app\nimport types.and\nfun bits(b: ByteArray) = b[0] and 0xff";
+    check(&[("Lib.kt", lib)], user, &[("] |and", "Lib.kt#Byte.|and(i: Int")]);
+}
+
+#[test]
+fn generic_callback_can_start_a_nullable_traversal() {
+    let src="class Node(val next: Node?, val key: Int)\nfun <T> Node.seek(f: (Node?, Int) -> T): T = f(this, 0)\nfun Node.scan(): Int { seek { p, i -> var p = p ?: return 0; print(p.key); p = p.next!!; print(p.key + i) }; return 1 }";
+    check(&[], src, &[("{ |seek", "Node.|seek"), ("p.|next", "val |next"), ("p.|key +", "val |key")]);
+}
+
+#[test]
+fn conjunction_and_trailing_check_lambda_keep_the_positive_guard() {
+    let src="class Node(val key: Int)\nfun read(value: Any) { require(value is Node && value.key > 0) { \"missing\" }; print(value.key) }";
+    check(&[], src, &[("&& value.|key", "val |key"), ("print(value.|key", "val |key")]);
+}
+
+#[test]
+fn a_non_receiver_callback_inherits_this_but_a_receiver_lambda_hides_it() {
+    let text = "class A(val first: Int) { fun f(b: B) { b.also { print(this.first) }; b.run { print(this@A.first + this.second) } } }\nclass B(val second: Int)";
+    check(
+        &[],
+        text,
+        &[
+            ("print(|this.first", "class |A"),
+            ("this.|first", "val |first"),
+            ("print(|this@A", "class |A"),
+            ("@A.|first", "val |first"),
+            ("this.|second", "val |second"),
+        ],
+    );
+}
+
+#[test]
+fn a_known_platform_base_does_not_hide_the_imported_extension() {
+    let lib = "package lib\nimport app.Packet\nfun Packet.reset() = 1";
+    let src="package app\nimport java.nio.channels.ByteChannel\nimport lib.reset\nabstract class Packet : ByteChannel, Cloneable { fun flush() = reset() }";
+    check(&[("Lib.kt", lib)], src, &[("= |reset", "Lib.kt#Packet.|reset")]);
+}
+
+#[test]
+fn a_mutable_guard_lasts_until_the_first_write_and_never_enters_a_capture() {
+    let text="class A(val key: Int)\nfun f(start: Any) { var x = start; if (x is A) { print(x.key); later { x.key }; x = unknown(); print(1 + x.key) } }";
+    check(&[], text, &[("print(x.|key", "val |key"), ("later { x.|key", ""), ("1 + x.|key", "")]);
+}
+
+#[test]
+fn unqualified_overloads_do_not_hide_extension_arguments() {
+    let text="class Item(val id: Int) { fun save(n: Int) = n }\nfun Item.save(s: String) = id\nfun f(x: Item) = x.save(1) + x.save(\"a\")";
+    check(&[], text, &[("x.|save(1)", "fun |save"), ("x.|save(\"a\")", "Item.|save")]);
+}
+
+#[test]
+fn captured_writes_make_even_earlier_conditional_types_unstable() {
+    let text="class A(val key: Int)\nfun f(start: Any) { var x = start; if (x is A) { runJob(); print(x.key) }; register { x = other() } }";
+    check(&[], text, &[("print(x.|key", "")]);
+    let text="class A(val key: Int, val next: A)\nfun f(start: A) { var x = start; x = unknown(); x = x.next; print(x.key) }";
+    check(&[], text, &[("= x.|next", ""), ("print(x.|key", "")]);
+}
+
+#[test]
+fn nested_class_keeps_outer_types_but_not_the_outer_instance() {
+    let text="class Host(val key: Int) { class Tag(val id: Int)\n class Nested { fun read(t: Tag) = t.id + key }\n inner class Inner { fun read() = key } }";
+    check(&[], text, &[("t: |Tag", "class |Tag"), ("t.|id", "val |id"), ("id + |key", ""), ("= |key }", "val |key")]);
+}
+
+#[test]
+fn an_unknown_argument_does_not_choose_the_nearest_extension() {
+    let lib = "package lib\ninterface Input\nclass Stream : Input\nclass Box<T>\nclass Plain\nfun Stream.read(x: Plain) = 0\nfun <T> Input.read(x: Box<T>) = 1";
+    let user = "package app\nimport lib.*\nfun use(s: Stream) = s.read(unavailable())";
+    check(&[("Lib.kt", lib)], user, &[("s.|read", "")]);
+}

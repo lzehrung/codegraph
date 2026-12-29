@@ -102,6 +102,7 @@ pub(crate) static KOTLIN: Rules = Rules {
     import_target: |resolver, id, from| resolver.kotlin_import(id, from),
     imported: |resolver, at, id, usage| resolver.kotlin_imported(at, id, usage),
     free: |resolver, _, name, usage| resolver.kotlin_free(name,usage),
+    outer: |resolver, _, name, usage| resolver.kotlin_free(name,usage),
     member: |resolver, of, name, usage, file| resolver.kotlin_member(of, name, usage, file),
     key: |resolver, id, name, of| resolver.kotlin_key(id, name, of),
     picks: Some(|resolver, id, found| resolver.kotlin_pick(id, found)),
