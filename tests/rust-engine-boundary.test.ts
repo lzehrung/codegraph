@@ -265,6 +265,7 @@ describe("the files of the Rust engine", () => {
     const root = await project({
       "Api.kt": "package kit\nclass Item\nfun cost(n: Int) = n",
       "Use.kt": "package app\nimport kit.Item as Entry\nimport kit.cost\nfun read(i: Entry) = cost(n = 3)",
+      "Star.kt": "package app\nimport kit.*\nfun use(i: Item) = cost(4)",
     });
     vi.stubEnv("CODEGRAPH_RUST_KOTLIN", "");
     vi.stubEnv("CODEGRAPH_RUST_JAVA", "");
@@ -275,7 +276,7 @@ describe("the files of the Rust engine", () => {
     const graph = await buildSymbolGraphDetailed(index, { scope: "imported" });
     expect(
       graph.edges.map(({ from, label, to }) => `${graph.nodes.get(from)!.name} ${label} ${graph.nodes.get(to)!.name}`),
-    ).toContain("read calls cost");
+    ).toEqual(expect.arrayContaining(["read calls cost", "Entry Item Item", "Item Item Item", "cost cost cost"]));
     expect(getUnresolvedImports(index.graph, { projectRoot: root })).toEqual([]);
     const found = await goToDefinition(index, { file: at(root, "Use.kt"), line: 4, column: 13 });
     expect(found).toMatchObject({ status: "ok", definition: { file: at(root, "Api.kt"), localName: "Item" } });
@@ -286,6 +287,35 @@ describe("the files of the Rust engine", () => {
     expect(selectEngine(files.toReversed(), BUILD)).toBeUndefined();
     vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
     expect([...selectEngine(files, BUILD)!.languages.keys()]).toEqual(files);
+  });
+
+  it("lists Kotlin parameters once and exports public declarations, not implementation details", async () => {
+    const root = await project({
+      "Api.kt": [
+        "package kit",
+        "class Item(val id: Int) { private fun helper() = id }",
+        "private val hidden = 0",
+        "internal fun inside() = hidden",
+        "fun make(n: Int) = Item(n)",
+      ].join("\n"),
+    });
+    vi.stubEnv("CODEGRAPH_RUST_KOTLIN", "1");
+    const index = await build(root, "rust");
+    const module = index.byFile.get(fileIdentityKey(at(root, "Api.kt")))!;
+    expect(module.locals.map(({ localName }) => localName)).toEqual([
+      "Item",
+      "id",
+      "helper",
+      "hidden",
+      "inside",
+      "make",
+      "n",
+    ]);
+    expect(module.exports.map((entry) => entry.type === "local" && entry.exportedAs).sort()).toEqual(["Item", "make"]);
+    expect(module.locals.find(({ localName }) => localName === "make")?.callable).toMatchObject({
+      kind: "function",
+      owner: "",
+    });
   });
 
   it("belong to families that it reads as a whole", () => {

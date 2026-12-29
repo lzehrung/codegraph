@@ -318,7 +318,7 @@ impl Kotlin<'_, '_> {
                 self.node(part);
             }
             let property = property.map(|scope| {
-                let flags = self.flags(param) | Flags::MEMBER;
+                let flags = self.flags(param) | Flags::MEMBER | Flags::PARAMETER;
                 self.b.declare_in(name, DeclKind::Variable, flags, scope, self.b.container())
             });
             let parameter = self.b.declare(name, DeclKind::Variable, Flags::PARAMETER | Flags::LOCAL);
@@ -334,7 +334,7 @@ impl Kotlin<'_, '_> {
             }
             let is_function = ty == Builder::unknown() || matches!(self.b.facts.terms[ty], Term::Function(_));
             let local = &mut self.b.facts.decls[parameter];
-            local.outline_hidden = true;
+            local.outline_hidden = property.is_some();
             if is_function {
                 // A parameter of receiver function type can also stand behind a dot.
                 local.flags |= Flags::OPEN_USES;

@@ -122,9 +122,15 @@ struct Rows<'a> {
     rows: Vec<(KeyHash, Row)>,
 }
 
-/// Under which name the directories around a file give it to imports, and those around them the directories.
+/// Under which name a directory or package gives this file to imports.
 fn module_rows(path: &str, module: ModuleName, rules: &PathRules, rows: &mut Vec<(KeyHash, Row)>) {
-    let ModuleName { directory, name, rank } = module;
+    let (directory, name, rank) = match module {
+        ModuleName::Directory { directory, name, rank } => (directory, name, rank),
+        ModuleName::Qualified(name) => {
+            rows.push((Key::QualifiedModule(name).into(), Row::Open));
+            return;
+        }
+    };
     let inside = directory_of(path).filter(|own| *own != directory).map(|own| rules.key(own));
     let name = Name::new(name);
     rows.push((Key::Module(rules.key(directory), name).into(), Row::Module { rank, inside }));
@@ -155,7 +161,7 @@ impl Row {
             (Key::Path(rules.key(path)).into(), Row::File { language }),
             (Key::Location(file).into(), Row::Location(path.into())),
         ];
-        if let Some(module) = language.and_then(|language| (language.rules().module_name)(path)) {
+        if let Some(module) = language.and_then(|language| (language.rules().module_name)(path, facts)) {
             module_rows(path, module, rules, &mut rows);
         }
         let directory = rules.key(directory_of(path).unwrap_or_default());

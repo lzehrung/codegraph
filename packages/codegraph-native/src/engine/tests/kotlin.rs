@@ -357,3 +357,27 @@ fn a_truncated_identifier_cannot_name_the_shorter_declaration() {
     let source = "import lib.Cafe\u{301}\nfun run() = Cafe\u{301}()";
     check(&[("Lib.kt", "package lib\nclass Cafe")], source, &[("lib.|Cafe", ""), ("= |Cafe", "")]);
 }
+
+#[test]
+fn file_facades_are_import_dependencies_not_source_declarations() {
+    let file = "package lib\nfun make() = 1";
+    let named = "@file:JvmName(\"Tools\")\npackage lib\nfun make() = 1";
+    let client = "import lib.FactoryKt;\nimport static lib.Tools.make;\nimport lib.OtherKt;\nclass Use {}";
+    let mut p = Fixture::new(&[("factory.kt", file), ("Other.kt", "package lib\nclass Other"), ("Use.java", client)]);
+    let check = |p: &Fixture, at: usize| {
+        use super::support::file_id;
+        use crate::engine::resolve::ImportTarget;
+        let now = p.now();
+        let lines = everything(&now);
+        let mut expected = [ImportTarget::Missing; 3];
+        expected[at] = ImportTarget::File(file_id(&now, "factory.kt"));
+        assert_eq!(now.imports(file_id(&now, "Use.java")).unwrap().targets.as_ref(), &expected);
+        assert_eq!(lines, everything(&p.fresh()));
+        let (restored, stale) = reopen(p, &kept(&now));
+        assert!(stale.is_empty());
+        assert_eq!(lines, everything(&restored));
+    };
+    check(&p, 0);
+    p.edit("factory.kt", Some(named));
+    check(&p, 1);
+}

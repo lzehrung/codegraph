@@ -88,9 +88,9 @@ pub(crate) fn module_name(path: &str) -> Option<ModuleName<'_>> {
     };
     if stem == "__init__" {
         let (directory, name) = directory.rsplit_once('/')?;
-        return Some(ModuleName { directory, name, rank: u8::from(is_stub) });
+        return Some(ModuleName::Directory { directory, name, rank: u8::from(is_stub) });
     }
-    Some(ModuleName { directory, name: stem, rank: 2 + u8::from(is_stub) })
+    Some(ModuleName::Directory { directory, name: stem, rank: 2 + u8::from(is_stub) })
 }
 
 impl<'g> Resolver<'g> {
@@ -141,7 +141,7 @@ impl<'g> Resolver<'g> {
     /// What a file is for the names behind it.
     pub(super) fn python_file(&self, file: FileId) -> PythonTarget {
         let path = self.reader.path_of(file);
-        let is_package = module_name(path).is_some_and(|module| module.rank < 2);
+        let is_package = matches!(module_name(path), Some(ModuleName::Directory { rank: 0 | 1, .. }));
         let inside = directory_of(path).filter(|_| is_package).map(|directory| self.reader.rules().key(directory));
         PythonTarget::File(file, inside)
     }

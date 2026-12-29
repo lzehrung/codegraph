@@ -60,12 +60,12 @@ pub(crate) enum Sharing {
     File,
 }
 
-/// Under which name a directory gives a file to imports.
-pub(crate) struct ModuleName<'p> {
-    pub directory: &'p str,
-    pub name: &'p str,
-    /// Of two files with one name, the lower one counts.
-    pub rank: u8,
+/// The address of a file that code can import by name.
+pub(crate) enum ModuleName<'p> {
+    /// In a directory. Of two files with one name the lower rank counts.
+    Directory { directory: &'p str, name: &'p str, rank: u8 },
+    /// The fully qualified name of a file in its package.
+    Qualified(Name),
 }
 
 /// How two files stand to each other that declare one name in one place.
@@ -168,8 +168,8 @@ pub(crate) struct Rules {
     pub imported: for<'g> fn(&Resolver<'g>, Written<'g>, ImportId, Usage) -> Resolution,
     /// What does a name mean that an import of all names brings along? Nothing if it certainly brings none of that name.
     pub brought: fn(&Resolver, ImportId, Name) -> Option<Resolution>,
-    /// Under which name does a directory give the file at a path to imports? Nothing if imports name files or packages.
-    pub module_name: fn(&str) -> Option<ModuleName>,
+    /// Which name can an import use for the file itself?
+    pub module_name: for<'p> fn(&'p str, Option<&FileFacts>) -> Option<ModuleName<'p>>,
     /// Which modules does an import bind that takes a name? Nothing where only a path can name one.
     pub holds: Option<fn(&Resolver, ImportId) -> Vec<FileId>>,
     /// What does a file give to others, and which of it comes from elsewhere?

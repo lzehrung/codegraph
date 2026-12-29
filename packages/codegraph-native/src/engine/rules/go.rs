@@ -39,7 +39,7 @@ pub(super) static RULES: Rules = Rules {
     imported: |resolver, at, import, _| resolver.go_import(at, import),
     // No order decides between the file and a dot import, so nobody asks.
     brought: |_, _, _| None,
-    module_name: |_| None,
+    module_name: |_, _| None,
     holds: None,
     // A package gives away nothing but its own declarations.
     passes: |_| Passes::NOTHING,

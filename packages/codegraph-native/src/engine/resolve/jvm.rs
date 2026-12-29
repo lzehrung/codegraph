@@ -45,6 +45,12 @@ impl<'g> Resolver<'g> {
             if let Resolution::Target(owner) = self.jvm_in(package_path(prefix), Name::new(name)) {
                 return Lead::only(ImportTarget::File(owner.file));
             }
+            if !star || !import.type_only {
+                let mut owners = self.reader.qualified_module(Name::new(path));
+                if let Some(file) = owners.next().filter(|_| owners.next().is_none()) {
+                    return Lead::only(ImportTarget::File(file));
+                }
+            }
         }
         if star && import.type_only {
             let mut files = self.reader.in_package(self.unit, Name::new(from)).map(ImportTarget::File);

@@ -279,6 +279,8 @@ impl Kotlin<'_, '_> {
         let space = self.b.term(Term::Space(package));
         self.b.facts.scopes[scope].opening = Some(Opening::MembersOf(space));
         self.b.enter_value(package);
+        let mut has_facade = false;
+        let mut facade = None;
         for part in parts(root) {
             // A loose expression at file scope can be a context parameter list or a
             // backing field parsed as an assignment. Neither is an ordinary call.
@@ -293,8 +295,27 @@ impl Kotlin<'_, '_> {
                     | "property_declaration"
                     | "type_alias"
             ) {
+                has_facade |= matches!(part.kind(), "function_declaration" | "property_declaration");
+                if part.kind() == "file_annotation" {
+                    for call in parts(part).filter(|part| part.kind() == "constructor_invocation") {
+                        let Some(ty) = child(call, "user_type") else { continue };
+                        if !matches!(self.b.text(ty), "JvmName" | "kotlin.jvm.JvmName") {
+                            continue;
+                        }
+                        let arg = child(call, "value_arguments").and_then(first_part).and_then(first_part);
+                        let name = arg
+                            .filter(|n| n.kind() == "string_literal" && n.named_child_count() == 1)
+                            .and_then(first_part)
+                            .filter(|n| n.kind() == "string_content");
+                        facade = Some(self.b.name(name.map_or("", |n| self.b.text(n))));
+                    }
+                }
                 self.node(part);
             }
+        }
+        if has_facade {
+            let target = ExportTarget::Namespace { from: "".into() };
+            self.b.facts.exports.push(Export { name: facade, target, type_only: false, is_kept: true });
         }
         self.b.leave_container();
         self.b.leave();
@@ -344,6 +365,37 @@ impl Kotlin<'_, '_> {
         }
         ty.unwrap_or_else(Builder::unknown)
     }
+}
+
+/// A file of top-level callables is a class to a Java import. It has no
+/// declaration token. Only the dependency, not a definition, leads to the file.
+pub(crate) fn facade<'p>(path: &'p str, facts: Option<&FileFacts>) -> Option<crate::engine::rules::ModuleName<'p>> {
+    use crate::engine::name::Name;
+    let facts = facts?;
+    let (_, export) = facts.exports.iter().next()?;
+    let mut name = String::new();
+    if let Some(package) = facts.package {
+        name.push_str(facts.text(package));
+        name.push('.');
+    }
+    if let Some(id) = export.name {
+        let explicit = facts.text(id);
+        if explicit.is_empty() {
+            return None;
+        }
+        name.push_str(explicit);
+    } else {
+        let file = path.rsplit('/').next()?.strip_suffix(".kt")?;
+        let mut chars = file.chars().map(|c| if c.is_alphanumeric() { c } else { '_' });
+        let first = chars.next()?;
+        if first.is_numeric() {
+            name.push('_');
+        }
+        name.push(first.to_ascii_uppercase());
+        name.extend(chars);
+        name.push_str("Kt");
+    }
+    Some(crate::engine::rules::ModuleName::Qualified(Name::new(&name)))
 }
 
 /// Counterparts of an overloaded function can stand in different orders in the

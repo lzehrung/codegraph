@@ -221,7 +221,9 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
             }
             listed += 1;
             let [least, most] = decl.signature.map_or([0, 0], |id| arity(facts, id));
+            let top = is_program(facts) && !decl.flags.has(Flags::MEMBER) && facts.scopes[decl.scope].kind == ScopeKind::Namespace;
             let owner = match receivers.get(&(id.index() as u32)) {
+                _ if top => 0,
                 Some(receiver) => strings.add(receiver) + 1,
                 None if decl.kind == DeclKind::Function && facts.rules().has_overloads => {
                     strings.add_owned(container(facts, decl)) + 1
@@ -258,7 +260,7 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
         let before = exports.len();
         exported(facts, targets, &mut strings, exports);
         let count = ((exports.len() - before) / 8) as u32;
-        let marks = u32::from(facts.rules().exported.is_some()) | u32::from(facts.rules().renames_imports) << 1;
+        let marks = u32::from(facts.rules().exported.is_some()) | u32::from(imports_publish(facts)) << 1;
         let marks = marks | u32::from(is_program(facts)) << 2;
         heads.extend([file.0, listed, count, marks]);
     }
@@ -301,6 +303,11 @@ fn is_program(facts: &FileFacts) -> bool {
     facts.rules().sharing == Sharing::Program
 }
 
+/// A program can bind imported aliases without publishing them again.
+fn imports_publish(facts: &FileFacts) -> bool {
+    facts.rules().renames_imports && !is_program(facts)
+}
+
 fn is_type_only(decl: &Decl) -> bool {
     matches!(decl.kind, DeclKind::Interface | DeclKind::Type)
 }
@@ -311,7 +318,7 @@ fn arity(facts: &FileFacts, id: SignatureId) -> [u32; 2] {
 }
 
 fn exported<'g>(facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strings<'g>, rows: &mut Vec<u32>) {
-    if facts.rules().exported.is_none() && facts.rules().renames_imports {
+    if facts.rules().exported.is_none() && imports_publish(facts) {
         return given_away(facts, leads, strings, rows);
     }
     if facts.rules().exported.is_none() {

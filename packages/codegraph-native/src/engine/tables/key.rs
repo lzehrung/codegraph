@@ -128,6 +128,8 @@ pub(crate) enum Key {
     Constraint(Symbol, u32),
     /// The files whose written package an import can open as a whole.
     Package(UnitId, Name),
+    /// The name of a single file in a package, not a declaration of the file.
+    QualifiedModule(Name),
 }
 
 /// A key as stored. 64 bits keep the index and the read sets small; at ten million keys the chance of one collision is

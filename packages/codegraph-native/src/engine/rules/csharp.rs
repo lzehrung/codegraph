@@ -39,7 +39,7 @@ pub(super) static RULES: Rules = Rules {
     import_target: |_, _, _| Lead::only(ImportTarget::Missing),
     imported: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
     brought: |_, _, _| None,
-    module_name: |_| None,
+    module_name: |_, _| None,
     holds: None,
     passes: |_| Passes::NOTHING,
     exported: None,

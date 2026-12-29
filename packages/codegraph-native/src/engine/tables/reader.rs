@@ -341,6 +341,10 @@ impl<'g> Reader<'g> {
         self.rows(Key::Package(unit, package)).map(|(file, _)| file)
     }
 
+    pub(crate) fn qualified_module(&self, name: Name) -> impl Iterator<Item = FileId> + use<'g> {
+        self.rows(Key::QualifiedModule(name)).map(|(file, _)| file)
+    }
+
     /// Whether imports can have this name for anything in the project.
     pub(crate) fn has_module(&self, name: Name) -> bool {
         self.rows(Key::AnyModule(name)).next().is_some()

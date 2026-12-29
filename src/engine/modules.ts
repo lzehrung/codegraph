@@ -156,10 +156,11 @@ export function decodeModules(
     const failure = FAILURES[code];
     const marks = files[at + 5]!;
     const isEcma = (marks & 1) !== 0;
-    // Python has no clauses that export a name, and its imports can give one.
-    const isPython = !isEcma && (marks & 4) !== 0;
+    const aliases = (marks & 4) !== 0;
     // Nobody imports a file, so what its names lead to stands here as if somebody had.
     const isProgram = (marks & 8) !== 0;
+    // Only a module without export clauses publishes its imported aliases again.
+    const isPython = !isProgram && !isEcma && aliases;
     const hasAngular = isEcma && (marks & 2) !== 0;
     const eager: Omit<ModuleIndex, ModuleList> = { file, imports: [], parseErrorRanges: [] };
     const module = Object.defineProperties(eager, LISTS) as ModuleIndex;
@@ -193,7 +194,7 @@ export function decodeModules(
       if (kind === LOADED) loadedModule = target;
       const decode = isPython ? decodePythonImport : decodeOther;
       const binding = decode(columns.imports, importAt, strings, target, loadedModule);
-      if (isProgram && binding?.kind === "star") binding.isExpanded = true;
+      if (isProgram && !aliases && binding?.kind === "star") binding.isExpanded = true;
       imports.push(binding ?? undefined);
       if (!isEcma && !isPython && !isProgram) {
         // A name of its own stands before the path.
@@ -525,9 +526,11 @@ function decodeImport(
     case 0:
       return { kind: "namespace", localNS: packageName(words, at, strings), from, resolved };
     case 1: {
-      const local = strings[words[at + 3]! - 1]!;
+      const imported = strings[words[at + 3]! - 1]!;
+      const local = words[at + 2] ? strings[words[at + 2]! - 1]! : imported;
       const importedRange = readRange(words, at + 13);
-      return { kind: "named", local, imported: local, from, resolved, importedRange, localRange: importedRange };
+      const localRange = words[at + 7] ? readRange(words, at + 7) : importedRange;
+      return { kind: "named", local, imported, from, resolved, importedRange, localRange };
     }
     case 3:
       return { kind: "star", from, resolved };

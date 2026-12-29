@@ -48,7 +48,7 @@ pub(super) static RULES: Rules = Rules {
     import_target: |resolver, import, _| resolver.python_target(import),
     imported: |resolver, at, import, _| resolver.python_import(at, import),
     brought: |resolver, import, name| resolver.python_brought(import, name),
-    module_name: python_modules::module_name,
+    module_name: |path, _| python_modules::module_name(path),
     holds: Some(|resolver, import| resolver.python_holds(import)),
     // A lookup goes from import to import itself, because their order decides.
     passes: |_| Passes::NOTHING,
