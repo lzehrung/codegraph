@@ -75,7 +75,8 @@ fn names(text: &str) -> Vec<(Range<usize>, Role)> {
         let rest = &text[at + 1..];
         let Some(end) = rest.find(char::is_whitespace) else { continue };
         let tag = &rest[..end];
-        let rest = rest[end..].trim_start();
+        // A reference may start after a line break and the leading stars of the next Javadoc line.
+        let rest = rest[end..].trim_start_matches(|c: char| c.is_whitespace() || c == '*');
         let start = text.len() - rest.len();
         let inline = text[..at].ends_with('{');
         if !inline
@@ -119,6 +120,10 @@ impl Java<'_, '_> {
         if words.is_empty() {
             return;
         }
+        // A forgotten @param has to fall inside the declaration's scope as well.
+        let start = self.b.span(comment).start;
+        let span = &mut self.b.facts.scopes[around].span;
+        span.start = span.start.min(start);
         let before = self.b.stand_in(around);
         let scope = self.b.enter(ScopeKind::Block, self.b.span(comment));
         self.b.facts.scopes[scope].is_discarded = true;

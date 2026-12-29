@@ -585,6 +585,15 @@ fn rename_keeps_generated_accessor_overrides_and_enum_constant_bodies() {
     );
 }
 #[test]
+fn a_documentation_link_can_start_on_the_next_line() {
+    let code = "class Box { void check(){} /** See {@link\n * #check}. */ void run(){} }";
+    let g = Fixture::new(&[("Box.java", code)]).now();
+    let read = references(&g, declared_in(&g, "Box.java", code, "void |check"), Purpose::Read, 1);
+    assert!(read.is_complete(), "{:?}", listed_as(&g, &read));
+    assert_eq!(listed_as(&g, &read), ["Box.java:2:5 check"]);
+    renamed(code, "void |check", "verify", 2);
+}
+#[test]
 fn references_include_imports_and_documentation_but_do_not_close_constructor_calls() {
     let primary = "package p; public class Box { public Box(){} public static int make(){return 1;} }";
     let client =
