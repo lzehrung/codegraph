@@ -74,6 +74,11 @@ impl CSharp<'_, '_> {
                 let each = self.one_of(&each);
                 self.b.term(Term::Sequence(each))
             }
+            // `{ Size = 1 }`, where the grammar put the type somewhere else.
+            "initializer_expression" if parts(node).any(|part| part.kind() == "assignment_expression") => {
+                self.initializer(node, Builder::unknown());
+                Builder::unknown()
+            }
             // `{ one, two }` behind the type of an array, and `[one, two]`
             "initializer_expression" | "element_binding_expression" => {
                 let each = self.part_of_all(wanted, Part::Value);
@@ -157,7 +162,14 @@ impl CSharp<'_, '_> {
                     let (left, right) = (self.factor(left), self.node(right));
                     return self.combined(operator, left, right);
                 }
-                let ty = node.child_by_field_name("type").map_or(Builder::unknown(), |ty| self.ty(ty));
+                let (ty, value) = (node.child_by_field_name("type"), node.child_by_field_name("value"));
+                // `new Map<Box, Lid>(all) { .. }`, of which only the end stands here.
+                if let Some(rest) = value.filter(|value| self.b.text(*value).starts_with(['{', '['])) {
+                    ty.map(|given| self.factor(given));
+                    self.node(rest);
+                    return Builder::unknown();
+                }
+                let ty = ty.map_or(Builder::unknown(), |ty| self.ty(ty));
                 self.field(node, "value");
                 self.b.term(Term::Cast(ty))
             }
@@ -397,22 +409,12 @@ impl CSharp<'_, '_> {
 
     /// Reads the arguments of the call that is the term, or of a construction. `of` is what it calls or constructs.
     fn arguments(&mut self, list: Option<Node>, call: TermId, of: TermId) -> List {
-        let mut split_type = false;
         let mut args = Vec::new();
-        for (at, each) in list.into_iter().flat_map(parts).enumerate() {
-            if let Some(value) = parts(each).last() {
-                if let Some((head, first)) = split_construction(value) {
-                    self.b.add_use(head, Place::Unplaced, Usage::Type);
-                    self.ty(first);
-                    split_type = true;
-                    args.push((Builder::unknown(), Tag::default()));
-                    continue;
-                }
-                if split_type {
-                    split_type = self.split_type_argument(value);
-                    continue;
-                }
-            }
+        for (at, joined) in grouped(list).into_iter().enumerate() {
+            let [each] = joined[..] else {
+                args.push(self.joined(&joined, call));
+                continue;
+            };
             let value = parts(each).last().filter(|value| of != Builder::unknown() && ASKING.contains(&value.kind()));
             let wanted = value.map(|_| self.b.term(Term::Element { of, part: Part::Nth(at as u32) }));
             args.push(self.argument(each, call, wanted.unwrap_or(Builder::unknown())));
@@ -421,27 +423,42 @@ impl CSharp<'_, '_> {
         self.b.tagged(&args)
     }
 
-    fn split_type_argument(&mut self, node: Node) -> bool {
-        let compares = |node: Node, kind| node.child_by_field_name("operator").is_some_and(|op| op.kind() == kind);
-        if let Some((left, right)) = node.child_by_field_name("left").zip(node.child_by_field_name("right")) {
-            if compares(node, "<") && left.kind() == "identifier" {
-                let tuple = right.child_by_field_name("left").filter(|part| part.kind() == "tuple_expression");
-                if compares(right, ">>") && tuple.is_some() {
-                    let (known, place) = (self.known_as(left, 1), self.place());
-                    self.b.add_use_as(left, known, place, Usage::Type);
-                } else {
-                    self.b.add_use(left, Place::Unplaced, Usage::Type);
-                }
-                self.children(right);
-            } else {
-                self.ty(left);
-                self.node(right);
+    /// Reads one argument of which the grammar made several.
+    fn joined(&mut self, each: &[Node], call: TermId) -> (TermId, Tag) {
+        let mut tag = Tag::default();
+        for (at, part) in each.iter().enumerate() {
+            if let Some(label) = part.child_by_field_name("name") {
+                let id = self.b.add_use(label, Place::Argument(call), Usage::Read);
+                tag.label = Some(self.b.facts.uses[id].name);
             }
-            false
-        } else {
-            self.ty(node);
-            true
+            let Some(value) = parts(*part).last() else { continue };
+            let sides = value.child_by_field_name("left").zip(value.child_by_field_name("right"));
+            match sides {
+                None => {
+                    self.ty(value);
+                }
+                Some((made, first)) if at == 0 => {
+                    self.node(made);
+                    self.ty(first);
+                }
+                // The last type argument has some of its own: `Map<Box, Shelf<Lid>>(all)`.
+                Some((last, rest)) if compares(value, "<") => {
+                    let is_one = rest.child_by_field_name("left").is_some_and(|own| own.kind() == "tuple_expression");
+                    if compares(rest, ">>") && is_one {
+                        let (known, place) = (self.known_as(last, 1), self.place());
+                        self.b.add_use_as(last, known, place, Usage::Type);
+                    } else {
+                        self.b.add_use(last, Place::Unplaced, Usage::Type);
+                    }
+                    self.children(rest);
+                }
+                Some((last, rest)) => {
+                    self.ty(last);
+                    self.node(rest);
+                }
+            }
         }
+        (Builder::unknown(), tag)
     }
 
     fn argument(&mut self, node: Node, call: TermId, wanted: TermId) -> (TermId, Tag) {
@@ -499,18 +516,49 @@ impl CSharp<'_, '_> {
 
     fn creation(&mut self, node: Node) -> TermId {
         let call = self.b.term(Term::Unknown);
-        let list = node.child_by_field_name("arguments");
+        let (list, initializer) = (node.child_by_field_name("arguments"), node.child_by_field_name("initializer"));
+        let ty = node.child_by_field_name("type");
+        if let Some(ty) = ty.filter(|_| is_unfinished(node)) {
+            // The grammar took the rest for something else: `new Map<Box, Lid>(all) { .. }`.
+            ty.child_by_field_name("qualifier").map(|before| self.path(before, Usage::Qualifier));
+            self.b.add_use(ty.child_by_field_name("name").unwrap_or(ty), Place::Unplaced, Usage::Type);
+            return Builder::unknown();
+        }
         let usage = Usage::Construct(count_of(list));
-        let of = node.child_by_field_name("type").map_or(Builder::unknown(), |ty| match ty.kind() {
+        let of = ty.map_or(Builder::unknown(), |ty| match ty.kind() {
             "identifier" | "generic_name" | "qualified_name" | "alias_qualified_name" => self.path(ty, usage),
             _ => self.ty(ty),
         });
         let args = self.arguments(list, call, of);
         self.b.facts.terms[call] = Term::Construct(of, args);
-        if let Some(initializer) = node.child_by_field_name("initializer") {
+        if let Some(initializer) = initializer {
             self.initializer(initializer, of);
         }
         call
+    }
+
+    /// Reads `new Box<Lid>(size) { Width = 1 }`, where the grammar sees two comparisons and a cast.
+    fn split_creation(&mut self, node: Node) -> Option<TermId> {
+        let [made, given, cast] = split_brackets(node)?;
+        let ty = made.child_by_field_name("type").filter(|_| made.kind() == "object_creation_expression")?;
+        let (arg, rest) = cast.child_by_field_name("type").zip(cast.child_by_field_name("value"))?;
+        if rest.kind() != "initializer_expression" {
+            return None;
+        }
+        let place = match ty.child_by_field_name("qualifier") {
+            Some(before) => Place::Member(self.path(before, Usage::Qualifier)),
+            None => self.place(),
+        };
+        let name = ty.child_by_field_name("name").unwrap_or(ty);
+        let known = self.known_as(name, 1);
+        let id = self.b.add_use_as(name, known, place, Usage::Construct(Some(1)));
+        let (base, given) = (self.b.term(Term::Name(id)), self.ty(given));
+        let args = self.b.list(&[given]);
+        let of = self.b.term(Term::Applied { base, args });
+        let arg = self.factor(arg);
+        let args = self.b.tagged(&[(arg, Tag::default())]);
+        self.initializer(rest, of);
+        Some(self.b.term(Term::Construct(of, args)))
     }
 
     /// `{ Size = 1, Inner = { Size = 2 } }`, where the names are members of the type that is the term. Other parts are
@@ -572,7 +620,11 @@ impl CSharp<'_, '_> {
         let gives_names = wanted == Builder::unknown() || matches!(self.b.facts.terms[wanted], Term::Element { .. });
         let inside = self.b.unnamed_path();
         let (mut each, mut has_names) = (Vec::new(), false);
-        for argument in parts(node) {
+        for joined in grouped(Some(node)) {
+            let [argument] = joined[..] else {
+                each.push(self.joined(&joined, Builder::unknown()).0);
+                continue;
+            };
             let (mut value, mut named) = (Builder::unknown(), None);
             for (field, part) in fields(argument) {
                 if field == "name" {
@@ -619,13 +671,11 @@ impl CSharp<'_, '_> {
 
     /// The grammar takes `(int)kit.Get<Box>(1)` for two comparisons. No program can have such a pair of them.
     fn call_behind_cast(&mut self, node: Node) -> Option<TermId> {
-        let compares = |node: Node, word| node.child_by_field_name("operator").is_some_and(|own| own.kind() == word);
-        let inner = node.child_by_field_name("left").filter(|inner| compares(node, ">") && compares(*inner, "<"))?;
-        let cast = inner.child_by_field_name("left").filter(|cast| cast.kind() == "cast_expression")?;
-        let is_list = |list: &Node| matches!(list.kind(), "parenthesized_expression" | "tuple_expression");
-        let list = node.child_by_field_name("right").filter(is_list)?;
-        let given = inner.child_by_field_name("right")?;
-        let given = Some(given).filter(|given| matches!(given.kind(), "generic_name" | "identifier"))?;
+        let [cast, given, list] = split_brackets(node)?;
+        let is_list = matches!(list.kind(), "parenthesized_expression" | "tuple_expression");
+        if cast.kind() != "cast_expression" || !is_list || !matches!(given.kind(), "generic_name" | "identifier") {
+            return None;
+        }
         let (ty, function) = cast.child_by_field_name("type").zip(cast.child_by_field_name("value"))?;
         let (ty, call) = (self.ty(ty), self.b.term(Term::Unknown));
         let usage = Usage::Call(count(parts(list).count()));
@@ -644,7 +694,7 @@ impl CSharp<'_, '_> {
     }
 
     fn binary(&mut self, node: Node, wanted: TermId) -> TermId {
-        if let Some(call) = self.call_behind_cast(node) {
+        if let Some(call) = self.call_behind_cast(node).or_else(|| self.split_creation(node)) {
             return call;
         }
         let operator = node.child_by_field_name("operator").map_or("", |operator| operator.kind());
@@ -655,6 +705,11 @@ impl CSharp<'_, '_> {
         let right = right.map_or(Builder::unknown(), |right| {
             self.wanting(if is_choice { wanted } else { Builder::unknown() }, right)
         });
+        // C# compares no truth values, so this is something else: `Make<Shelf<Box>>(all)[0]`.
+        let is_split = |node: Node| compares(node, "<") || compares(node, ">");
+        if is_split(node) && node.child_by_field_name("left").is_some_and(is_split) {
+            return Builder::unknown();
+        }
         self.combined(operator, left, right)
     }
 
@@ -765,7 +820,51 @@ fn hidden(argument: Node) -> usize {
 }
 
 fn count_of(list: Option<Node>) -> Option<u16> {
-    count(list.into_iter().flat_map(parts).map(|argument| 1 + hidden(argument)).sum())
+    count(grouped(list).iter().map(|each| if let [one] = each[..] { 1 + hidden(one) } else { 1 }).sum())
+}
+
+/// Whether a node compares or shifts with this operator.
+fn compares(node: Node, operator: &str) -> bool {
+    node.child_by_field_name("operator").is_some_and(|own| own.kind() == operator)
+}
+
+/// The arguments of a list, or the parts of a tuple. The grammar can make several of one: `Make<Box, Lid>(size)` gives the
+/// comparisons `Make < Box` and `Lid > (size)`. For C# these are one if a bracket follows and only types stand between.
+fn grouped(list: Option<Node>) -> Vec<Vec<Node>> {
+    let is_type = |ty: Node| {
+        let is_name = matches!(ty.kind(), "generic_name" | "identifier" | "member_access_expression");
+        is_name || matches!(ty.kind(), "predefined_type" | "tuple_expression")
+    };
+    let is_list = |rest: Node| {
+        let first = std::iter::successors(Some(rest), |node| node.child(0)).last();
+        first.is_some_and(|first| first.kind() == "(")
+    };
+    let all: Vec<_> = list.into_iter().flat_map(parts).collect();
+    let mut found = Vec::new();
+    let mut left = &all[..];
+    while let Some(first) = left.first().copied().map(parts).and_then(Iterator::last).or(left.first().copied()) {
+        let made = first.child_by_field_name("left").filter(|_| compares(first, "<"));
+        let is_creation = made.is_some_and(is_unfinished);
+        let is_start = is_creation || made.is_some() && first.child_by_field_name("right").is_some_and(is_type);
+        let mut behind = left[1..].iter().filter_map(|part| parts(*part).last());
+        // The first one that is no type has to end them.
+        let end = behind.position(|part| part.kind() == "binary_expression" || !is_creation && !is_type(part));
+        let end = end.filter(|end| {
+            let last = left.get(end + 1).and_then(|part| parts(*part).last());
+            let rest =
+                last.and_then(|last| last.child_by_field_name("right").filter(|_| compares(last, ">") || is_creation));
+            is_start && rest.is_some_and(|rest| is_creation || is_list(rest))
+        });
+        let (own, others) = left.split_at(end.map_or(1, |end| end + 2));
+        found.push(own.to_vec());
+        left = others;
+    }
+    found
+}
+
+/// Whether the rest of a creation stands somewhere else. All others have brackets or braces.
+fn is_unfinished(made: Node) -> bool {
+    made.kind() == "object_creation_expression" && parts(made).count() == 1
 }
 
 /// What stands behind the sign in `* box.Size`, which belongs to all of it and not to `box` alone.
@@ -773,14 +872,8 @@ fn unsigned(node: Node) -> Node {
     first_part(node).filter(|_| node.kind() == "prefix_unary_expression").unwrap_or(node)
 }
 
-/// Without parentheses or an initializer, `new Type < ...` is the start of a split type argument list.
-fn split_construction(node: Node) -> Option<(Node, Node)> {
-    let left = node.child_by_field_name("left")?;
-    let op = node.child_by_field_name("operator")?;
-    let head = left.child_by_field_name("type").filter(|head| head.kind() == "identifier")?;
-    let is_split = op.kind() == "<" && left.kind() == "object_creation_expression" && parts(left).count() == 1;
-    if !is_split {
-        return None;
-    }
-    Some((head, node.child_by_field_name("right")?))
+/// What stands before, between and behind the brackets of `Make<Box>(size)`, if the grammar took them for two comparisons.
+fn split_brackets(node: Node) -> Option<[Node; 3]> {
+    let inner = node.child_by_field_name("left").filter(|inner| compares(node, ">") && compares(*inner, "<"))?;
+    Some([inner.child_by_field_name("left")?, inner.child_by_field_name("right")?, node.child_by_field_name("right")?])
 }

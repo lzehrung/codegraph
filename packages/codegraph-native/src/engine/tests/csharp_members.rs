@@ -925,3 +925,23 @@ Fill((|box.|Size) - |two); Fill((|one) * |box.|Size); Fill(\"a\" + (|sizes[|one]
     let pairs = [check, one, two, three, one, check, one, size, two, one, one, two, three, one];
     check_members(&[], user, &[&sums[..], &pairs[..]].concat());
 }
+
+/// The grammar takes `(one) { .. }` behind type arguments for a cast, the brackets around those for comparisons, and
+/// `Make<Box, Lid>(one)` for two arguments.
+#[test]
+fn a_creation_with_type_arguments_keeps_its_names() {
+    let shelf = "public class Shelf<T> { public Shelf(T one) { } public int Total; public T First; public T this[int at] => First; }
+public class Map<K, V> { public Map(K one) { } }";
+    let user = "class User { void Set(object it) { } void Set(int by, object it) { } static V Make<K, V>(K it) => default;
+Shelf<Box> Go(Box one) { return new |Shelf<|Box>(|one) { |Total = one.|Size }; }
+object All(Box[] all, Box one, Lid two) { |Set(new |Shelf<Lid>(|two) { Total = 1 }); |Set(it: new |Map<|Box, |Lid>(|one) { });
+var both = (|Make<Box, Lid>(|one), one); both.Item2.|Size = 1; |Set(Make<Box, Lid>(one)); |Set((|all)[0].|Size);
+return all.Length > 1 ? null : new |Shelf<Box>(|one)[0].|Size; } }";
+    let (of_box, one, set) = ("Shelf<Box> Go(Box |one", "Box[] all, Box |one", "void |Set(object it");
+    let (of_shelf, open) = ("class |Shelf<T>", "Unresolved(Unsupported)");
+    let made = [of_shelf, "class |Box", of_box, "int |Total", "Box { public int |Size"];
+    let given = [set, of_shelf, "Lid |two", set, open, "class |Box", "class |Lid", one];
+    let rest = ["static V |Make", one, "Box { public int |Size", set, set, "Box[] |all", "Unresolved(UnknownReceiver)"];
+    let last = [open, one, "Unresolved(UnknownReceiver)"];
+    check_members(&[BOXES, ("shelf.cs", shelf)], user, &[&made[..], &given, &rest, &last].concat());
+}
