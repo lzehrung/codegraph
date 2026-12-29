@@ -185,6 +185,8 @@ pub(crate) struct FileResults {
     /// The owner of each member that is declared outside the body of its type, such as a Go method, and behind each type its
     /// parts in other places. Sorted by declaration.
     pub owners: Box<[(DeclId, Symbol)]>,
+    /// Names resolved in an outer scope past another one whose members are unknown. Sorted.
+    hidden: Box<[UseId]>,
     /// The calls whose function does not take the arguments, as after a changed signature. Nothing runs there. Sorted.
     pub unfit: Box<[UseId]>,
     /// ECMAScript modules that the file uses as values and not only for one of their names: `const all = module`. The
@@ -245,6 +247,12 @@ impl FileResults {
 
     /// Why a token can mean something that nobody found, or nothing.
     pub(crate) fn open(&self, id: UseId) -> Option<Reason> {
+        if !self.hidden.is_empty()
+            && self.of(id).is_found()
+            && self.hidden.binary_search_by_key(&id.index(), |site| site.index()).is_ok()
+        {
+            return Some(Reason::MayBeHidden);
+        }
         let undecided = match self.undecided(id) {
             Resolution::OneOf(set) => self.sets[set as usize].rest?,
             other => other,
@@ -361,6 +369,7 @@ pub(crate) struct Resolver<'g> {
     own_bases: OnceCell<HashedMap<ThingKey, Vec<&'g Base>>>,
     depth: Cell<u32>,
     /// See [`FileResults::unfit`].
+    hidden: RefCell<Vec<UseId>>,
     unfit: RefCell<Vec<UseId>>,
 }
 
@@ -397,7 +406,10 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> F
     let mut unfit = resolver.unfit.take();
     unfit.sort_unstable_by_key(|id| id.index());
     let unfit = unfit.into();
-    let mut found = FileResults { sets, uses, imports, owners, unfit, handed_on: Box::default(), reads };
+    let mut hidden = resolver.hidden.take();
+    hidden.sort_unstable_by_key(|id| id.index());
+    let mut found =
+        FileResults { sets, uses, imports, owners, unfit, hidden: hidden.into(), handed_on: Box::default(), reads };
     found.handed_on = handed_on(facts, &found).into();
     found
 }
@@ -567,6 +579,7 @@ impl<'g> Resolver<'g> {
             uses: RefCell::default(),
             terms: RefCell::default(),
             calls: RefCell::default(),
+            hidden: RefCell::default(),
             unfit: RefCell::default(),
             memory: Memory::default(),
             sought: RefCell::default(),

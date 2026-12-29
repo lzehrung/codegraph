@@ -42,9 +42,16 @@ impl Kotlin<'_, '_> {
 
     pub(super) fn type_parameters(&mut self, node: Node) {
         for param in parts(node) {
+            let mut parameter = None;
             for part in parts(param) {
                 if part.kind() == "identifier" {
-                    self.b.declare(part, DeclKind::Type, Flags::TYPE_PARAMETER | Flags::OUTLINE_HIDDEN);
+                    parameter =
+                        Some(self.b.declare(part, DeclKind::Type, Flags::TYPE_PARAMETER | Flags::OUTLINE_HIDDEN));
+                } else if is_type(part) {
+                    let bound = self.node(part);
+                    if let Some(decl) = parameter {
+                        self.b.facts.decls[decl].typing = Typing::Written(bound);
+                    }
                 } else {
                     self.node(part);
                 }

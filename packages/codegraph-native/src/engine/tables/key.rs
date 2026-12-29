@@ -133,8 +133,6 @@ pub(crate) enum Key {
     SpacePath(PathKey),
     /// A site that may supply its own receiver to this method.
     ReceiverUse(Name),
-    /// A callable that a receiver of unknown type could bring into scope.
-    Method(UnitId, Name),
     /// A nested type with this name in any class of the unit.
     Nested(UnitId, Name),
     /// The files whose written package an import can open as a whole.

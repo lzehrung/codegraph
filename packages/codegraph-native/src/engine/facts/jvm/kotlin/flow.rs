@@ -158,6 +158,12 @@ impl Kotlin<'_, '_> {
             if part.kind() == "type_test" && !has(node, ",") {
                 self.test(part, subject);
                 self.assume(self.flow.test, true);
+            } else if matches!(part.kind(), "binary_expression" | "is_expression")
+                && !has(node, ",")
+                && part.next_named_sibling().is_some()
+            {
+                self.node(part);
+                self.assume(self.flow.test, true);
             } else {
                 value = self.node(part);
             }

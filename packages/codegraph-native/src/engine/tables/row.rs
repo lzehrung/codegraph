@@ -324,13 +324,6 @@ impl Rows<'_> {
                 continue;
             }
             let name = facts.name(decl.name);
-            if member
-                && decl.flags.has(Flags::METHOD)
-                && !decl.flags.has(Flags::PRIVATE | Flags::STATIC)
-                && facts.rules().sharing == Sharing::Program
-            {
-                self.push(Key::Method(self.unit, name), Row::Open);
-            }
             // Nobody finds a declaration by its name that is replaced or inside a function, but an export can mean it, or a
             // term that was written before.
             let is_replaced = decl.flags.has(Flags::REPLACED)

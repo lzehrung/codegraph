@@ -12,7 +12,9 @@ pub(super) fn known(name: Name) -> bool {
     kind(name).is_some()
 }
 pub(super) fn imported(path: &str, name: Name) -> bool {
-    path.rsplit_once('.').is_some_and(|(prefix, _)| super::super::jvm_platform::platform_type(prefix, name))
+    path.rsplit_once('.').is_some_and(|(prefix, _)| {
+        prefix == "kotlin" && known(name) || super::super::jvm_platform::platform_type(prefix, name)
+    })
 }
 fn primitive_element(name: Name) -> Option<&'static str> {
     [("ByteArray", "Byte"), ("IntArray", "Int")]
@@ -108,6 +110,9 @@ impl<'g> Resolver<'g> {
         let key = part == Part::Key;
         let receiver = || name.of.map_or(Ty::Unknown, |of| self.eval_value(at.at(of)));
         let is = |words| among(name.name, words);
+        if key && name.of.is_none() && is("run") {
+            return Ty::Plain;
+        }
         if key && is("apply run") {
             return receiver();
         }
@@ -134,6 +139,9 @@ impl<'g> Resolver<'g> {
         }
         if key && is("require check requireNotNull checkNotNull synchronized lazy runCatching withLock repeat") {
             return Ty::Plain;
+        }
+        if key && !matches!(found, Resolution::Ambiguous(_) | Resolution::Several(_) | Resolution::OneOf(_)) {
+            return Ty::Outside(Origin::Unread);
         }
         Ty::Unknown
     }

@@ -252,7 +252,7 @@ impl<'g> Resolver<'g> {
         if runtime && platform::owns(of, name) {
             return OPEN;
         }
-        if runtime && matches!(of, Ty::Pointer(_)) {
+        if runtime && matches!(of, Ty::Pointer(_) | Ty::Unknown) {
             return MISSING;
         }
         if runtime && matches!(of, Ty::Plain | Ty::Outside(_) | Ty::Applied(..) | Ty::Function(..)) {
@@ -384,6 +384,70 @@ impl<'g> Resolver<'g> {
         self.kt_named(key, name, usage, self.file)
     }
 
+    /// Local callables precede the implicit receivers. For each receiver, try
+    /// the same candidate sets as for a dotted call before moving outwards.
+    fn implicit(&self, id: UseId, dispatch: &Dispatch<'_, 'g>, name: Name, fallback: Resolution) -> Resolution {
+        let each = &self.facts.uses[id];
+        if let Lexical::Local(decl) = each.lexical {
+            let flags = self.facts.decls[decl].flags;
+            let captured_by_object = self.facts.openings(id).any(|(kind, _)| kind == ScopeKind::Type);
+            if !captured_by_object && name != Name::new("it") && flags.has(Flags::LOCAL) && !flags.has(Flags::EXTENSION)
+            {
+                return self.declared(decl);
+            }
+        }
+        let mut unread = false;
+        for (kind, opening) in self.facts.openings(id) {
+            let Opening::MembersOf(term) = opening else { continue };
+            if kind == ScopeKind::Namespace {
+                break;
+            }
+            let ty = self.seen_from(each.scope, self.eval(self.own(term)));
+            unread |= matches!(ty, Ty::Unknown | Ty::Outside(Origin::Unread));
+            if let Ty::Outside(Origin::Named(origin)) = ty {
+                unread |= !platform::known(origin);
+            }
+            if matches!(ty, Ty::Plain | Ty::Unknown | Ty::TypeName(_)) {
+                continue;
+            }
+            if platform::owns(&ty, name) {
+                return OPEN;
+            }
+            let member = self.kotlin_member(&ty, name, each.usage, self.file);
+            if !member.is_missing() && !dispatch.rejects(id, member) {
+                if unread {
+                    self.may_hide(id, member);
+                }
+                return member;
+            }
+            if let Some((key, _)) = ty.thing() {
+                unread |= self
+                    .bases(key)
+                    .iter()
+                    .any(|base| matches!(self.eval_value(base.written), Ty::Unknown | Ty::Outside(Origin::Unread)));
+            }
+            let extension = dispatch.extension(id, &ty, name);
+            if extension != MISSING {
+                if unread {
+                    self.may_hide(id, extension);
+                }
+                return extension;
+            }
+        }
+        if unread {
+            self.may_hide(id, fallback);
+        }
+        fallback
+    }
+
+    fn may_hide(&self, id: UseId, found: Resolution) {
+        if matches!(self.facts.uses[id].lexical, Lexical::Import(_)) {
+            return;
+        }
+        if self.item_behind(found).is_some_and(|item| !is_type(item.kind) && !item.flags.has(Flags::LOCAL)) {
+            self.hidden.borrow_mut().push(id);
+        }
+    }
     pub(crate) fn kotlin_pick(&self, id: UseId, found: Resolution) -> Resolution {
         let each = &self.facts.uses[id];
         let dispatch = Dispatch(self, each.usage, self.file);
@@ -411,27 +475,8 @@ impl<'g> Resolver<'g> {
         let name = self.name_of(id);
         let mut found = found;
         let value = matches!(each.usage, Usage::Read | Usage::Write | Usage::Call(_));
-        if value && (found.is_missing() || found == OPEN) {
-            for (kind, opening) in self.facts.openings(id) {
-                let Opening::MembersOf(term) = opening else {
-                    continue;
-                };
-                if kind == ScopeKind::Namespace {
-                    break;
-                }
-                let receiver = self.eval(self.own(term));
-                if platform::owns(&receiver, name) {
-                    return OPEN;
-                }
-                if matches!(receiver, Ty::Unknown | Ty::Plain) {
-                    continue;
-                }
-                let candidate = dispatch.extension(id, &receiver, name);
-                if candidate != MISSING {
-                    found = candidate;
-                    break;
-                }
-            }
+        if value {
+            found = self.implicit(id, &dispatch, name, found);
         }
         // A variable holding a callable reference invokes it directly. The
         // member named by ::read need not itself return a function.
@@ -455,26 +500,6 @@ impl<'g> Resolver<'g> {
                         break;
                     }
                 }
-            }
-        }
-        // A missing callback type does not erase an explicit function import.
-        // A method of an implicit receiver would win, so watch that name too.
-        if found == OPEN && matches!(each.usage, Usage::Call(_)) {
-            if let Lexical::Import(import) = each.lexical {
-                let callback = self.facts.scopes_from(each.scope).any(|(_, scope)| scope.unnamed == Unnamed::Lambda);
-                if callback && !self.reader.has_method(self.unit, name) {
-                    let next = self.kotlin_imported(self.own(TermId::new(0)), import, each.usage);
-                    if self.item_behind(next).is_some_and(|it| it.kind == DeclKind::Function) {
-                        found = next;
-                    }
-                }
-            }
-        }
-        if found == OPEN && matches!(each.lexical, Lexical::Free) && name != Name::new("it") {
-            let package = self.facts.package.map_or(ROOT_PATH, |id| package_path(self.facts.text(id)));
-            let next = self.kt_named(self.kt_key(package), name, each.usage, self.file);
-            if next.is_found() {
-                found = next;
             }
         }
         let found = dispatch.pick_call(id, found);
@@ -530,34 +555,6 @@ impl<'g> Resolver<'g> {
         }
         if text == "it" && !matches!(found, Resolution::Local(_)) {
             return OPEN;
-        }
-        if let (Usage::Call(_), Resolution::Target(target)) = (each.usage, found) {
-            let mut own_function = None;
-            for (_, scope) in self.facts.scopes_from(each.scope) {
-                if scope.kind == ScopeKind::Function && own_function.is_none() {
-                    own_function = scope.decl;
-                }
-                if scope.kind != ScopeKind::Type {
-                    continue;
-                }
-                let Some(item) = self.item_of(target) else {
-                    return OPEN;
-                };
-                if item.kind != DeclKind::Function {
-                    break;
-                }
-                let recursive = own_function
-                    .is_some_and(|id| target.file == self.file && self.facts.decls[id].stable == target.stable);
-                if (recursive || !item.flags.has(Flags::MEMBER))
-                    && self
-                        .bases(self.kt_key(scope.container))
-                        .iter()
-                        .any(|base| matches!(self.eval_value(base.written), Ty::Unknown))
-                {
-                    return OPEN;
-                }
-                break;
-            }
         }
         found
     }

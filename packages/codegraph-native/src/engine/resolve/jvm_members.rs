@@ -379,8 +379,11 @@ impl<'g> Java<'_, 'g> {
         for (_, scope) in self.facts.scopes_from(each.scope).filter(|(_, scope)| scope.kind == ScopeKind::Type) {
             let key = ThingKey::new(self.unit, self.file, scope.container);
             let hits = self.members(key, name);
-            if !hits.is_empty() || hits.is_open || object_method(name) {
+            if !hits.is_empty() || object_method(name) {
                 return hits;
+            }
+            if hits.is_open {
+                self.hidden.borrow_mut().push(id);
             }
         }
         self.imports(name)
@@ -394,6 +397,20 @@ impl<'g> Resolver<'g> {
             (each.usage, each.place, found)
         {
             return self.jvm_qualified(id, self.name_of(id), of);
+        }
+        if found == OPEN && each.place == Place::Bare && matches!(each.usage, Usage::Read | Usage::Write) {
+            let access = Java(self, each.usage);
+            let name = self.name_of(id);
+            for (_, scope) in self.facts.scopes_from(each.scope).filter(|(_, scope)| scope.kind == ScopeKind::Type) {
+                let hits = access.members(ThingKey::new(self.unit, self.file, scope.container), name);
+                if !hits.is_empty() || hits.is_unclear {
+                    return access.unique(&hits);
+                }
+                if hits.is_open {
+                    self.hidden.borrow_mut().push(id);
+                }
+            }
+            return access.imported(name);
         }
         if !matches!(each.usage, Usage::Call(_)) {
             return found;

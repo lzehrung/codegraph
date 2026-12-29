@@ -24,6 +24,74 @@ fn check(others: &[(&str, &str)], text: &str, sites: &[(&str, &str)]) {
 }
 
 #[test]
+fn non_null_guard_in_when_selects_the_non_null_overload() {
+    let text = "import kotlin.Boolean\nclass Box { fun value(v: Boolean) = 1\nfun value(v: Boolean?): Int = when { v != null -> value(v); else -> 0 } }";
+    check(&[], text, &[("-> |value", "fun |value(v: Boolean)")]);
+}
+#[test]
+fn imported_builtin_and_default_are_the_same_in_an_override() {
+    let base = ("Base.kt", "package app\nopen class Base { open fun name(s: String) = 0 }");
+    let text = "package app\nimport kotlin.String\nclass Child : Base() { override fun name(s: String) = 1\nfun write(n: Int) = apply { name(n.toString()) } }";
+    check(&[base], text, &[("apply { |name", "fun |name")]);
+}
+
+#[test]
+fn implicit_receivers_try_members_then_extensions_before_the_next_receiver() {
+    let files = [
+        ("Lib.kt", "package lib\nimport app.Box\nfun Box.hit() = 1\nfun Box.win() = 1"),
+        ("Star.kt", "package star\nimport app.Box\nfun Box.hit() = 2\nfun Box.tick() = 2\nfun Box.last() = 2"),
+    ];
+    let text = "package app\nimport lib.hit\nimport lib.win\nimport star.*\nopen class Box { fun win() = 3 }\nfun hit() = 0\nfun Box.hit() = 4\nfun Box.tick() = 4\nfun last() = 0\nfun <T : Box> T.probe() = hit() + tick() + last() + win()\nclass Outer {\n fun hit() = 0\n fun Box.hit() = 5\n fun go(box: Box) = with(box) { hit() }\n fun Box.inner() = run { hit() }\n}";
+    check(
+        &files,
+        text,
+        &[
+            ("probe() = |hit", "Lib.kt#Box.|hit"),
+            ("+ |tick()", "Box.|tick"),
+            ("+ |last()", "Star.kt#Box.|last"),
+            ("+ |win()", "fun |win()"),
+            ("with(box) { |hit", "Box.|hit() = 5"),
+            ("run { |hit", "Box.|hit() = 5"),
+        ],
+    );
+    check(&[], "package app\nimport java.io.File as Subject\nfun Subject.probe() = 1\nfun probe() = 0\nfun use(file: Subject) = file.apply { probe() }", &[("apply { |probe", "Subject.|probe")]);
+}
+
+#[test]
+fn an_outside_callback_does_not_erase_names_in_known_scopes() {
+    let data = "package data\nobject Prices { fun all() = 1 }\nclass Row(val n: Int)\nfun loadRows() = 2";
+    let text = "package shop\nimport data.Prices\nimport data.Row\nimport data.loadRows\nimport external.route\nclass Service { fun count() = 1 }\nfun helper() = 2\nclass Shop(private val service: Service) { fun routes() { val limit = 3\nroute { route { val p = Prices.all(); val r = Row(4); val rows = loadRows(); val c = service.count(); val h = helper(); println(limit) } } } }";
+    check(
+        &[("Data.kt", data)],
+        text,
+        &[
+            ("p = |Prices", "Data.kt#object |Prices"),
+            ("Prices.|all", "Data.kt#fun |all"),
+            ("r = |Row", "Data.kt#class |Row"),
+            ("rows = |loadRows", "Data.kt#fun |loadRows"),
+            ("c = |service", "val |service"),
+            ("service.|count", "fun |count"),
+            ("h = |helper", "fun |helper"),
+            ("println(|limit", "val |limit"),
+        ],
+    );
+    let g = Fixture::new(&[("Use.kt", text), ("Data.kt", data)]).now();
+    for (file, source, marker, complete) in [
+        ("Data.kt", data, "object |Prices", true),
+        ("Data.kt", data, "class |Row", true),
+        ("Data.kt", data, "fun |loadRows", true),
+        ("Use.kt", text, "val |limit", true),
+        ("Use.kt", text, "fun |helper", false),
+        ("Use.kt", text, "val |service", false),
+    ] {
+        let target = declared_in(&g, file, source, marker);
+        let answer = references(&g, target, Purpose::Read, 1);
+        assert_eq!(answer.is_complete(), complete, "{marker}: {:?}", answer.doubts);
+        assert!(!answer.sites.is_empty(), "{marker}");
+    }
+}
+
+#[test]
 fn aliases_explicit_imports_package_and_stars_in_order() {
     let files = [
         ("A.kt", "package lib\nclass Item { class Key }\ntypealias Id = Item\nprivate class Mine"),
@@ -242,9 +310,9 @@ fn companion_imports_and_generic_calls_with_trailing_blocks() {
 }
 
 #[test]
-fn a_local_function_cannot_borrow_a_missing_base_method() {
+fn an_unread_base_does_not_hide_a_package_function() {
     let text = "fun run() = 0\nclass Example : Unknown() { fun f() = run() }";
-    check(&[], text, &[("f() = |run", "")]);
+    check(&[], text, &[("f() = |run", "fun |run")]);
 }
 
 #[test]
@@ -1239,7 +1307,7 @@ fn lateinit_exposes_the_field_without_hiding_its_accessors() {
 }
 
 #[test]
-fn an_import_inside_an_external_callback_depends_on_visible_receiver_candidates() {
+fn an_explicit_import_inside_an_external_callback_ignores_unrelated_methods() {
     let lib = ("Lib.kt", "package ui\nfun Screen(dark: Boolean)=1");
     let text = "package app\nimport ui.Screen\nimport outside.setContent\nfun run(){ setContent { Screen(true) } }";
     let files = [lib, ("Use.kt", text)];
@@ -1248,7 +1316,7 @@ fn an_import_inside_an_external_callback_depends_on_visible_receiver_candidates(
     let mut f = Fixture::new(&files);
     for source in [Some("class Receiver { fun Screen(dark:Boolean)=1 }"), None] {
         let g = f.edit("Receiver.kt", source);
-        assert_eq!(ask(&g, "Use.kt", text, "{ |Screen")[0].starts_with("Unresolved"), source.is_some());
+        assert_eq!(ask(&g, "Use.kt", text, "{ |Screen"), ask(&g, "Lib.kt", lib.1, "fun |Screen"));
         assert_eq!(everything(&g), everything(&f.fresh()));
     }
 }

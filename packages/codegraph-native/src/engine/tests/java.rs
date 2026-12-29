@@ -23,6 +23,23 @@ fn check(files: &[(&str, &str)], source: &str, sites: &[(&str, &str)]) {
     }
 }
 #[test]
+fn an_unread_base_does_not_erase_outer_members() {
+    for (base, complete) in [("Runnable", true), ("Unknown", false)] {
+        let source = format!(
+            "class Screen {{ private static final int LIMIT = 3; int n; private void load(int n) {{}}
+void open() {{ new {base}() {{ public void run() {{ load(LIMIT + n); }} }}; }} }}"
+        );
+        check(&[], &source, &[("run() { |load", "void |load"), ("load(|LIMIT", "int |LIMIT"), ("+ |n", "int |n;")]);
+        let g = Fixture::new(&[("Use.java", &source)]).now();
+        for marker in ["void |load", "int |LIMIT", "int |n;"] {
+            let target = declared_in(&g, "Use.java", &source, marker);
+            let read = references(&g, target, Purpose::Read, 1);
+            assert_eq!(read.sites.len(), 1, "{base}: {marker}");
+            assert_eq!(read.is_complete(), complete, "{base}: {marker}");
+        }
+    }
+}
+#[test]
 fn javadoc_labels_must_be_separated_from_the_reference() {
     let text = "class Box { int price(){return 0;}
 /** @see #price(); */ void bad(){}
@@ -495,7 +512,16 @@ fn unresolved_formals_and_bases_do_not_leave_a_certain_winner() {
    void parse(String s){} void parse(Unknown source){}
    int run(){ parse("file"); return value + calc(); }
  }"#;
-    check(&files, source, &[("|parse(\"file", ""), ("return |value", ""), ("+ |calc", "")]);
+    check(
+        &files,
+        source,
+        &[("|parse(\"file", ""), ("return |value", "Api.java:int |value"), ("+ |calc", "Api.java:int |calc")],
+    );
+    let g = Fixture::new(&[files[0], ("Use.java", source)]).now();
+    for name in ["int |value", "int |calc"] {
+        let target = declared_in(&g, "Api.java", files[0].1, name);
+        assert!(!references(&g, target, Purpose::Read, 1).is_complete());
+    }
 }
 #[test]
 fn constructors_and_static_imports_follow_the_full_written_path() {
