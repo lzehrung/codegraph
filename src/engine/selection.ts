@@ -6,7 +6,7 @@ import { engineChoice, type EngineChoice } from "./choice.js";
 import type { EngineBinding } from "./contracts.js";
 
 /** The version of the column layouts that `modules.ts`, `graph.ts` and `navigation.ts` read. */
-const ENGINE_LAYOUT = 19;
+const ENGINE_LAYOUT = 22;
 
 /** The Rust engine with the files of one project that it indexes. */
 export type EngineSelection = {
@@ -62,7 +62,7 @@ export function selectEngine(
     const support = supportForFileWithoutHeaderSample(file, opts?.languageExtensions);
     if (!support) continue;
     const family = dependencyFamilyOfLanguage(support.id);
-    const isPorted = !!support.rustEngineManifests && (choice.hasTrials || !support.isOnTrial);
+    const isPorted = !!support.rustEngineManifests;
     found.set(family, { files: (found.get(family)?.files ?? 0) + 1, isPorted });
     if (isPorted && choice.isRust && !redirects) languages.set(file, support.id);
   }

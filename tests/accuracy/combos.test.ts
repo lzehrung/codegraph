@@ -50,7 +50,6 @@ describe("every combination of forms", { timeout: 120_000 }, () => {
     ["python", proven],
   ] as const)("offers no rename that changes a %s program", async (language, run) => {
     vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-    vi.stubEnv("CODEGRAPH_RUST_PYTHON", "1");
     const wanted = new Set<string>(sample[language]);
     const all: (Program | undefined)[] = [...LANGUAGES[language].programs()];
     const chosen = all.filter((program) => program !== undefined).filter(({ id }) => wanted.has(id));

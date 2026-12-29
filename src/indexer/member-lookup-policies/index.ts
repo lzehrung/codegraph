@@ -4,6 +4,7 @@
  * language id inside a consumer, so go-to-definition, references, and the graph answer the same way. A language
  * without special rules has an empty policy.
  */
+import { engineFileOf } from "../../engine/view.js";
 import { cFieldArgumentUnproven, cFieldReferenceSyntax } from "./c-references.js";
 import { resolveCFieldAccess } from "./c-receiver.js";
 import { cppUnprovenDeclarationCounterpart } from "../navigation-cpp.js";
@@ -162,6 +163,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     separateMemberScopes: true,
     ownerResolution: javascriptOwnerResolution,
     renameCompanions: externalSupertypeRenames.ts,
+    engineFindsRelatives: true,
   },
   ts: {
     ...typescriptPropertyReferences,
@@ -169,6 +171,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     receiverResolution: { syntax: typescriptReceiverSyntax },
     ownerResolution: typescriptOwnerResolution,
     renameCompanions: externalSupertypeRenames.ts,
+    engineFindsRelatives: true,
     graph: graphRulesFor("ts"),
   },
   tsx: {
@@ -177,6 +180,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     receiverResolution: { syntax: typescriptReceiverSyntax },
     ownerResolution: typescriptOwnerResolution,
     renameCompanions: externalSupertypeRenames.ts,
+    engineFindsRelatives: true,
     graph: graphRulesFor("tsx"),
   },
   kotlin: {
@@ -243,7 +247,12 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     ownerResolution: { qualified: pythonQualifiedOwner, scopedBaseNames: true },
     referenceFamilyUnproven: pythonAttributeFamilyUnproven,
     findUnprovenReferenceFile: pythonAttributePartner,
-    renameCompanions: (args) => (args.target.isMember ? externalSupertypeRenames.python(args) : pythonAllRename(args)),
+    renameCompanions(args) {
+      // The Rust engine renames an override and a name in `__all__` along, and says itself what it refuses.
+      if (engineFileOf(args.index, args.target.file)) return Promise.resolve(undefined);
+      return args.target.isMember ? externalSupertypeRenames.python(args) : pythonAllRename(args);
+    },
+    engineFindsRelatives: true,
   },
   ruby: { ...rubyMemberLookupPolicy, renameCompanions: externalSupertypeRenames.ruby, graph: graphRulesFor("ruby") },
   rust: {

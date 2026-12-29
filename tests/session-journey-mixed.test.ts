@@ -97,11 +97,11 @@ it("Mixed: staged callers, refused reads, case and old timestamps", async () => 
       "caller.ts": source("caller", "target"),
       "peer.ts": source("peer", "target"),
       "decoy.ts": "export function decoy() { const joined = 7; return joined; }\n",
-      "notes.py": "def script_note():\n    return 1\n\nscript_note()\n",
+      "notes.rb": "def script_note\n  1\nend\n\nscript_note\n",
       "go.mod": "module example.test/mixed\n\ngo 1.22\n",
       "helper.go": "package mixed\n\nfunc Help() int { return 1 }\nfunc Use() int { return Help() }\n",
     },
-    families: { js: { files: 4 }, python: { files: 1, fallback: "unported-family" }, go: { files: 1 } },
+    families: { js: { files: 4 }, ruby: { files: 1, fallback: "unported-family" }, go: { files: 1 } },
     steps: [
       {
         name: "initial graph",
@@ -110,7 +110,7 @@ it("Mixed: staged callers, refused reads, case and old timestamps", async () => 
         ask: [
           ...joined("target.ts", 1, false),
           ask("goto", "helper.go:4:25", "function Help @ helper.go:3:6"),
-          ask("goto", "notes.py:4:1", "function script_note @ notes.py:1:5"),
+          ask("goto", "notes.rb:5:1", "function script_note @ notes.rb:1:5"),
         ],
       },
       {

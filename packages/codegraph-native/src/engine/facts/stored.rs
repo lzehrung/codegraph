@@ -40,26 +40,43 @@ impl Stored for u8 {
 }
 
 /// Seven bits in each byte, because most numbers are small.
+fn put_varint(mut left: u64, out: &mut Vec<u8>) {
+    while left > 0x7F {
+        out.push(left as u8 | 0x80);
+        left >>= 7;
+    }
+    out.push(left as u8);
+}
+
+fn take_varint(from: &mut &[u8], width: u32) -> Option<u64> {
+    let mut value = 0;
+    for shift in (0..width).step_by(7) {
+        let byte = u8::take(from)?;
+        value |= u64::from(byte & 0x7F) << shift;
+        if byte <= 0x7F {
+            return (value >> width == 0).then_some(value);
+        }
+    }
+    None
+}
+
 impl Stored for u32 {
     fn put(&self, out: &mut Vec<u8>) {
-        let mut left = *self;
-        while left > 0x7F {
-            out.push(left as u8 | 0x80);
-            left >>= 7;
-        }
-        out.push(left as u8);
+        put_varint(u64::from(*self), out);
     }
 
     fn take(from: &mut &[u8]) -> Option<Self> {
-        let mut value = 0;
-        for shift in (0..Self::BITS).step_by(7) {
-            let byte = u8::take(from)?;
-            value |= Self::from(byte & 0x7F) << shift;
-            if byte <= 0x7F {
-                return Some(value);
-            }
-        }
-        None
+        take_varint(from, Self::BITS).map(|value| value as u32)
+    }
+}
+
+impl Stored for Flags {
+    fn put(&self, out: &mut Vec<u8>) {
+        put_varint(self.bits(), out);
+    }
+
+    fn take(from: &mut &[u8]) -> Option<Self> {
+        take_varint(from, Self::WIDTH).map(Self::from_bits)
     }
 }
 
@@ -100,7 +117,6 @@ stored_as! {
         Some(Self { start, end: start.checked_add(len)? })
     };
     LineStarts as (Vec<u32>, u32): |lines| lines.parts(), |(starts, len)| Some(Self::from_parts(starts, len));
-    Flags as u32: |flags| flags.0, |bits| Some(Self(bits));
     Language as Box<str>: |language| language.id().into(), |id| Self::from_id(&id);
     Meaning as u8: |meaning| meaning.0, |bits| Some(Self(bits));
     Marks as u8: |marks| marks.0, |bits| Some(Self(bits));
@@ -439,8 +455,8 @@ stored_rows! {
     }
     Scope after last {
         parent, kind, body;
-        container = last.map_or(ROOT_PATH, |last| last.container), decl = None, is_arrow = false, opening = None,
-        is_discarded = false
+        container = last.map_or(ROOT_PATH, |last| last.container), decl = None,
+        unnamed = Unnamed::Function, opening = None, is_discarded = false
     }
 }
 
@@ -457,7 +473,7 @@ stored_fields! {
     Export { name, target, type_only, is_kept }
     // The details come first, so that everybody knows where they start.
     FileFacts {
-        details, language, lines, names, bases, imports, exports, errors, package, build_tag, is_module, is_opaque,
+        details, language, lines, names, bases, imports, exports, public_api, errors, package, build_tag, is_module, is_opaque,
         passes_on, is_untyped, shares, note
     }
     Details {
@@ -467,7 +483,9 @@ stored_fields! {
 }
 
 stored_variants! {
+    PublicApi { 0 Implicit, 1 Unchecked, 2 Listed(names) }
     ScopeKind { 0 Module, 1 Namespace, 2 Function, 3 Block, 4 Head, 5 Type }
+    Unnamed { 0 Function, 1 Arrow, 2 Lambda }
     Opening { 0 MembersOf(term), 1 ReceiverOfArgument { call, argument }, 2 Unsaid }
     DeclKind { 0 Function, 1 Class, 2 Interface, 3 Type, 4 Enum, 5 Namespace, 6 Variable, 7 Label }
     Typing { 0 Unknown, 1 Written(term), 2 Value(term) }
@@ -476,10 +494,10 @@ stored_variants! {
         6 ExportAlias(export), 7 ReExport(export), 8 Label, 9 Excluded(why), 10 Unplaced,
         11 KeyOrName(term), 12 Argument(term), 13 Also(term), 14 Address(import)
     }
-    Binder { 0 Decl(decl), 1 Import(import), 2 Star(import), 3 MaybeStar(import) }
+    Binder { 0 Decl(decl), 1 Import(import), 2 Stars { from, sure, to } }
     Standing { 0 Sole, 1 Shared, 2 Replaced }
     Exclusion { 0 Blank, 1 PackageClause, 2 Description, 3 LoaderOption }
-    Usage { 0 Read, 1 Write, 2 Call(args), 3 Construct(args), 4 Type, 5 Qualifier, 6 Either, 7 ElementName, 8 Perhaps, 9 Listed }
+    Usage { 0 Read, 1 Write, 2 Call(args), 3 Construct(args), 4 Type, 5 Qualifier, 6 Either, 7 ElementName, 8 Perhaps, 9 Listed, 10 Decorator }
     Lexical { 0 Free, 1 Local(decl), 2 Import(import), 3 Unsure, 4 Among(among) }
     Literal { 0 String, 1 Number, 2 Bool, 3 Nothing, 4 Other }
     Part { 0 Key, 1 Value, 2 Each, 3 Nth(at) }
@@ -489,9 +507,9 @@ stored_variants! {
         10 Dereference(term), 11 Either(left, right), 12 Await(term), 13 Function(signature), 14 Inline(path),
         15 Pointer(term), 16 Sequence(term), 17 Channel(term), 18 Map(key, value), 19 Union(list),
         20 Applied { base, args }, 21 TypeOf(term), 22 Loaded(import), 23 Exports, 24 OneOf(list),
-        25 ConstraintOf { base, index }, 26 InstanceSuper(base)
+        25 ConstraintOf { base, index }, 26 Receiver { method, value }, 27 InstanceSuper(base)
     }
-    BaseKind { 0 Embeds, 1 Extends, 2 Implements, 3 Same, 4 Defines, 5 Joins, 6 Adds }
+    BaseKind { 0 Embeds, 1 Extends, 2 Implements, 3 Same, 4 Defines, 5 Joins, 6 Adds, 7 Opens, 8 ReceiverUse(name) }
     ImportKind { 0 Namespace, 1 Named(name), 2 Default, 3 Whole, 4 Star, 5 Effect, 6 Dynamic, 7 Around }
     ExportTarget { 0 Local(name), 1 From { from, imported }, 2 Namespace { from }, 3 Star { from }, 4 Own(decl), 5 Open }
     BuildTag { 0 Is(tag), 1 Not(tag), 2 Other(tag), 3 Test }

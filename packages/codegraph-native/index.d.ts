@@ -198,7 +198,7 @@ export declare function extractLanguage(source: string, querySetId: number): Nat
  * `edges`: [from file, from declaration, to file, to declaration, label, flags, range of the site], with a line of
  * 0 when the edge has no site. Flags: 1 for overridable, 2 for a callable field (the target of a call or the member).
  * `calls`: [file, range of the origin, origin, to file, to declaration, range of the call] for calls outside any named
- * function. The origin is the module, a function or an arrow function.
+ * function. The origin is 0 for the module, or the kind of a function without a name plus one.
  *
  * A range is [line, column, index] of its start and then of its end.
  */
@@ -208,19 +208,22 @@ export interface GraphColumns {
 }
 
 /**
- * `files`: [file, outcome, imports, errors, build tag, marks, note]. The marks are 1 for a file with export clauses, and 2
- * for one that spells the given word. The note is what TypeScript gave with the script of the file.
- * `imports`: [kind, from, local, imported, target kind, target file, type only, local range, imported range]. The kind 5
- * is a package around another import, on which the file does not depend by itself. What
- * other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
- * `errors`: [start, end]. A string, a count or a declaration that may be missing is stored plus one. A range is that
- * of [`GraphColumns`], with a line of 0 when the name is missing.
+ * `files`: [file, outcome, imports, errors, build tag, marks, note, public-name count]. The marks are 1 for a file with
+ * export clauses, 2 if it spells the given word, 4 for renameable imports, 8 for an unchecked list, 16 for a literal one.
+ * `imports`: [kind, from, local, imported, target kind, target file or path string, type only, local range,
+ * imported range]. The kind 5 is a package around another import, on which the file does not depend by itself.
+ * What other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
+ * `errors`: [start, end].
+ * `public_names`: the names of each literal list, as string numbers.
+ * A string, a count or a declaration that may be missing is stored plus one. A range is that of [`GraphColumns`],
+ * with a line of 0 when the name is missing.
  */
 export interface ModuleColumns {
   strings: Array<string>
   files: Uint32Array
   imports: Uint32Array
   errors: Uint32Array
+  publicNames: Uint32Array
 }
 
 export interface NativeCapture {

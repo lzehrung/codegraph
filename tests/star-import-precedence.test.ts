@@ -7,6 +7,7 @@ import { buildProjectIndex, findReferences, goToDefinition } from "../src/index.
 import { STAR_IMPORT_PRECEDENCE } from "../src/indexer/star-import-precedence.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
 import { fileIdentityKey } from "../src/util/paths.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots: string[] = [];
 
@@ -197,6 +198,7 @@ describe("star-import precedence", () => {
   });
 
   it("lets the later Python star import rebind a shared name", async () => {
+    useTypeScriptEngine("a Python name with several bindings");
     const earlier = "def helper():\n    return 1\n";
     const later = "def helper():\n    return 2\n";
     const main = "from zzz import *\nfrom aaa import *\n\ndef run():\n    helper()\n";

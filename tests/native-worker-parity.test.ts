@@ -56,7 +56,7 @@ nativeDescribe("native worker parity", () => {
 
   for (const { name, dir } of fixtureRoots) {
     it(`produces identical output for ${name} fixtures`, async () => {
-      if (name === "typescript" || name === "go") useTypeScriptEngine("native workers");
+      if (["typescript", "go", "python"].includes(name)) useTypeScriptEngine("native workers");
       const files = await listProjectFiles(dir);
       expect(files.length).toBeGreaterThan(0);
 

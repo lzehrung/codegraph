@@ -11,7 +11,7 @@ mod eval;
 pub(crate) mod go;
 mod go_builtins;
 mod go_imports;
-mod python;
+pub(crate) mod python;
 pub(crate) mod python_members;
 pub(crate) mod python_modules;
 pub(crate) mod python_names;
@@ -24,14 +24,17 @@ use std::rc::Rc;
 use super::arena::Id;
 use super::facts::{
     Among, AmongId, Base, BaseKind, Binder, DeclId, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind,
-    Lexical, Meaning, NameShape, Opening, Place, ScopeId, ScopeKind, Term, TermId, TypePath, Typing, Usage, Use, UseId,
+    Lexical, Meaning, NameShape, Opening, Place, ScopeId, ScopeKind, Standing, Term, TermId, TypePath, Typing, Usage,
+    Use, UseId,
 };
 use super::name::{hash_of, HashedMap, Name};
 use super::rules::{Memory, Relation, Rules};
-use super::tables::{FileId, Found, KeyHash, Passes, Reader, Reads, Symbol, ThingKey, UnitId, Written};
+use super::tables::{FileId, Found, KeyHash, Passes, PathKey, Reader, Reads, Symbol, ThingKey, UnitId, Written};
 use super::work::{count, Work};
 #[cfg(test)]
 pub(crate) use calls::fit;
+#[cfg(test)]
+pub(crate) use eval::MAX_GIVERS;
 pub(crate) use ty::{Module, Origin, Ty};
 
 /// What an identifier refers to. Every token of a file gets exactly one per role.
@@ -107,6 +110,7 @@ pub(crate) enum Reason {
 pub(crate) enum ImportTarget {
     /// For a Go package, its first file in path order.
     File(FileId),
+    Directory(PathKey),
     Outside,
     Missing,
 }
@@ -582,6 +586,7 @@ impl<'g> Resolver<'g> {
                 let lead = (self.rules.import_target)(self, import, self.facts.text(each.name));
                 self.each_build(lead.each().map(|target| match target {
                     ImportTarget::File(file) => Resolution::Module(Module::File(file)),
+                    ImportTarget::Directory(path) => Resolution::Module(Module::Directory(path)),
                     ImportTarget::Outside => Resolution::External,
                     ImportTarget::Missing => Resolution::Unresolved(Reason::MissingModule),
                 }))
@@ -803,7 +808,7 @@ impl<'g> Resolver<'g> {
         match binder {
             Binder::Decl(decl) => self.declared(decl),
             Binder::Import(import) => (self.rules.imported)(self, self.own(TermId::new(0)), import, usage),
-            Binder::Star(_) | Binder::MaybeStar(_) => Resolution::Unresolved(Reason::Unsupported),
+            Binder::Stars { .. } => Resolution::Unresolved(Reason::Unsupported),
         }
     }
 
@@ -812,10 +817,6 @@ impl<'g> Resolver<'g> {
         let unknown = Resolution::Ambiguous(Reason::SeveralMembers);
         let (each, is_open) = self.each_of(id, name, usage);
         let results = each.into_iter().map(|found| match found {
-            // A set names the declarations of this file as other files do.
-            Resolution::Local(decl) => {
-                Resolution::Target(Symbol { file: self.file, stable: self.facts.decls[decl].stable })
-            }
             // It has room for a file, and not for a whole package.
             Resolution::Module(module) if !matches!(module, Module::File(_)) => unknown,
             other => other,
@@ -837,16 +838,23 @@ impl<'g> Resolver<'g> {
         let Among { each, is_open } = &self.facts.among[id];
         let mut found = Vec::with_capacity(each.len());
         for binder in each {
-            let (Binder::Star(star) | Binder::MaybeStar(star)) = *binder else {
+            let Binder::Stars { from, sure, to } = *binder else {
                 found.push(self.bound(*binder, usage));
                 continue;
             };
-            let Some(brought) = (self.rules.brought)(self, star, name) else { continue };
-            // Of a module that nobody here has read, nobody knows whether it has the name.
-            if matches!(binder, Binder::Star(_)) && self.is_certain(brought) {
-                found.clear();
+            let mut all = Vec::new();
+            for at in (from..to).rev().map(|at| ImportId::new(at as usize)) {
+                let import = &self.facts.imports[at];
+                let brought = (import.kind == ImportKind::Star).then(|| (self.rules.brought)(self, at, name)).flatten();
+                all.extend(brought);
+                // Of a module that nobody here has read, nobody knows whether it has the name.
+                let is_last = import.standing == Standing::Sole && at.index() >= sure as usize;
+                if is_last && brought.is_some_and(|brought| self.is_certain(brought)) {
+                    found.clear();
+                    break;
+                }
             }
-            found.push(brought);
+            found.extend(all.into_iter().rev());
         }
         (found, *is_open)
     }
@@ -854,7 +862,18 @@ impl<'g> Resolver<'g> {
     /// The result for a token that can mean each of these, or nothing without any. Whatever is not known counts more than
     /// something outside the project.
     fn whichever(&self, results: impl Iterator<Item = Resolution>) -> Option<Resolution> {
-        let (symbols, others) = self.parted(results);
+        let results: Vec<_> = results.collect();
+        // Only a single one can keep its local identity.
+        if results.iter().all(|each| *each == results[0]) {
+            return results.first().copied();
+        }
+        // A set names the declarations of this file as other files do.
+        let (symbols, others) = self.parted(results.into_iter().map(|each| match each {
+            Resolution::Local(decl) => {
+                Resolution::Target(Symbol { file: self.file, stable: self.facts.decls[decl].stable })
+            }
+            other => other,
+        }));
         let rest = others.iter().find(|other| **other != Resolution::External).or(others.first()).copied();
         self.several(symbols.into_iter(), rest).or(rest)
     }

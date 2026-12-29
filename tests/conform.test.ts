@@ -114,6 +114,7 @@ describe("engine conformance", () => {
   });
 
   it("flags only the documented cold answer for judgment without accepting unrelated changes", async () => {
+    useTypeScriptEngine("a Python module that Git ignores");
     const root = await mkTmpDir("cg-record-gap-");
     fs.mkdirSync(path.join(root, "pkg"));
     fs.writeFileSync(path.join(root, ".gitignore"), "pkg/hidden.py\n");

@@ -6,15 +6,17 @@ use super::members::{self, Related};
 use super::new_names::uses_of;
 use super::{Declared, Doubt, DoubtKind, How, Site};
 use crate::engine::facts::{
-    python, Binder, Builder, Decl, DeclKind, FileFacts, Flags, ImportKind, Lexical, Place, ScopeKind, Use, UseId,
+    python, Builder, Decl, DeclKind, FileFacts, Flags, Import, ImportKind, Lexical, Place, ScopeKind, Usage, Use,
+    UseId, ROOT_PATH,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedSet, Name};
-use crate::engine::resolve::python_members::has_other_names;
+use crate::engine::resolve::python::has_name;
+use crate::engine::resolve::python_members::can_be_set;
 use crate::engine::resolve::python_names::BUILTINS;
 use crate::engine::resolve::{ImportTarget, Module};
-use crate::engine::tables::FileId;
+use crate::engine::tables::{FileId, Symbol};
 use crate::engine::work::{count, Work};
 
 /// Python looks for some names itself, and nothing says yet who else has a member.
@@ -49,7 +51,44 @@ pub(crate) fn related(
     if targets.iter().any(|target| is_private(target) == Some(true)) {
         return Related::default();
     }
-    members::related(generation, targets, new_name, threads)
+    let mut found = members::related(generation, targets, new_name, threads);
+    found.obstacles.extend(targets.iter().filter_map(|target| {
+        let (file, facts, decl) = (target.file, generation.facts(target.file)?, target.get(generation)?);
+        let is_attribute = decl.kind == DeclKind::Variable && decl.flags.has(Flags::MEMBER);
+        let can_be_set = || can_be_set(file, facts, generation.reader(), decl.container, facts.name(decl.name));
+        (is_attribute && can_be_set()).then(|| Doubt { kind: DoubtKind::Quoted(decl.span), file, at: None })
+    }));
+    found.obstacles.extend(targets.iter().find_map(|target| in_text(generation, *target)));
+    found
+}
+
+/// A text by which code finds something: `patch("kit.Row.save")`, `run("main:app")`, or `ForeignKey("Row")` for a class. A
+/// member stands behind its class there, and anything else behind a module, which can also be one that only hands it on.
+/// `"{0.name}"` spells a member, and a variable only if the code in its scope hands on all of them: `locals()`.
+fn in_text(generation: &Generation, target: Declared) -> Option<Doubt> {
+    let (facts, decl) = (generation.facts(target.file)?, target.get(generation)?);
+    let (name, is_member) = (facts.text(decl.name), decl.flags.has(Flags::MEMBER));
+    let is_inner = !is_member && decl.scope != Builder::module_scope();
+    let shows = ["globals", "locals", "vars"].map(Name::new);
+    let is_all = |each: &Use| each.usage == Usage::Call(Some(0)) && shows.contains(&facts.name(each.name));
+    let mut inside = facts.uses.iter().filter(|(_, each)| facts.scopes[decl.scope].span.contains(each.span));
+    let is_shown = !is_member && inside.any(|(_, each)| is_all(each));
+    let class = facts.scopes[decl.scope].decl.filter(|_| is_member);
+    let class = class.map(|class| facts.text(facts.decls[class].name));
+    let reader = generation.reader();
+    let is_way = |outer: &str| Some(outer) == class || !is_member && reader.has_module(Name::new(outer));
+    let is_it = |file, text: &str| match text.split_once('.') {
+        Some((outer, last)) => !is_inner && last == name && is_way(outer),
+        None if is_shown && file == target.file => text.strip_prefix('{').unwrap_or(text) == name,
+        None if is_member => text.strip_prefix('{') == Some(name),
+        None => !is_inner && decl.kind == DeclKind::Class && text == name,
+    };
+    let keys = ["", ".", "{"].map(|mark| About::Name(Name::new(&format!("{mark}{name}"))));
+    generation.mentions().of(keys).into_iter().find_map(|file| {
+        let facts = generation.facts(file)?;
+        let (_, at) = facts.quotes.iter().find(|(text, _)| is_it(file, facts.text(*text)))?;
+        Some(Doubt { kind: DoubtKind::Quoted(*at), file, at: None })
+    })
 }
 
 /// A member of another class with the name, if one of the two stands in a `Protocol`, for which every value with the same
@@ -86,33 +125,15 @@ pub(crate) fn new_name_obstacle(
         python::behind_class(name).map(|_| Doubt { kind: DoubtKind::Captured, file: target.file, at })
     };
     let found = brought_along(generation, target, sites, name).or_else(|| mangled(generation, target)).or_else(spells);
+    let found = found.or_else(|| apart(generation, targets, sites, name)).or_else(|| shown(generation, target, sites));
     let found = found.or_else(|| in_class_bodies(generation, targets, sites, Name::new(name)));
-    let found = found.or_else(|| {
-        // A class above, of which nobody knows the names, can have the new one.
-        let mut each: Vec<_> = targets.iter().filter_map(|each| Some((*each, each.get(generation)?))).collect();
-        each.sort_unstable_by_key(|(each, _)| (each.file, each.decl.index()));
-        each.into_iter().filter(|(_, decl)| decl.flags.has(Flags::MEMBER)).find_map(|(each, decl)| {
-            let facts = generation.facts(each.file)?;
-            let at = facts.declaring_use(each.decl);
-            has_other_names(each.file, facts, generation.reader(), decl.container).then_some(Doubt {
-                kind: DoubtKind::Outside,
-                file: each.file,
-                at,
-            })
-        })
-    });
+    let found = found.or_else(|| beside(generation, targets, sites));
     let is_unbound = |site: &&Site| {
         let Some(facts) = generation.facts(site.file) else { return false };
         let each = &facts.uses[site.at];
         let is_open = match each.lexical {
             Lexical::Free => true,
-            // Such an import only runs for a type checker.
-            Lexical::Import(import) => facts.imports[import].type_only,
-            Lexical::Among(among) => {
-                let among = &facts.among[among];
-                // Such an import may have nothing of the name.
-                among.is_open || among.each.iter().any(|each| matches!(each, Binder::Star(_) | Binder::MaybeStar(_)))
-            }
+            Lexical::Among(among) => facts.among[among].is_open,
             _ => false,
         };
         is_open && each.place == Place::Bare
@@ -120,6 +141,77 @@ pub(crate) fn new_name_obstacle(
     // Where nothing has bound the name yet, one of the language would answer in its place.
     let taken = || sites.iter().find(is_unbound).filter(|_| BUILTINS.contains(&Name::new(name)));
     found.or_else(|| taken().map(|site| Doubt { kind: DoubtKind::Captured, file: site.file, at: Some(site.at) }))
+}
+
+/// A use for which a private name would be another one, because the class around the code decides which it is. And `_` is
+/// no name in a pattern, so nothing can use it.
+fn apart(generation: &Generation, targets: &HashSet<Declared>, sites: &[Site], name: &str) -> Option<Doubt> {
+    let class_around = |file, scope| {
+        let mut around = generation.facts(file)?.scopes_from(scope);
+        Some((file, around.find(|(_, scope)| scope.kind == ScopeKind::Type)?.1.decl))
+    };
+    let of_use = |site: &Site| class_around(site.file, generation.facts(site.file)?.uses[site.at].scope);
+    let mut own = targets.iter().map(|each| class_around(each.file, each.get(generation)?.scope));
+    let first = own.next()?;
+    let is_split = python::is_private(name) && own.any(|other| other != first);
+    let is_use = |site: &Site| {
+        let place = generation.facts(site.file).map(|facts| facts.uses[site.at].place);
+        !matches!(place, Some(Place::Declaration(_)))
+    };
+    let is_apart =
+        |site: &&Site| name == "_" && is_use(site) || python::is_private(name) && (is_split || of_use(site) != first);
+    let site = sites.iter().find(is_apart)?;
+    Some(Doubt { kind: DoubtKind::Captured, file: site.file, at: Some(site.at) })
+}
+
+/// A use in `f"{name=}"`, which prints the name.
+fn shown(generation: &Generation, target: Declared, sites: &[Site]) -> Option<Doubt> {
+    let old = generation.facts(target.file)?.name(target.get(generation)?.name);
+    sites.chunk_by(|one, other| one.file == other.file).find_map(|sites| {
+        let (file, facts) = (sites[0].file, generation.facts(sites[0].file)?);
+        let mut quotes = facts.quotes.iter().filter(|(name, _)| facts.name(*name) == old).map(|(_, span)| *span);
+        let at = quotes.find(|span| sites.iter().any(|site| facts.uses[site.at].span == *span))?;
+        Some(Doubt { kind: DoubtKind::Quoted(at), file, at: None })
+    })
+}
+
+/// The same thing in the stub beside a source, or in the source beside a stub, declared there or taken from a third
+/// module. A type checker reads only the stub, and the program only the source.
+fn beside(generation: &Generation, targets: &HashSet<Declared>, sites: &[Site]) -> Option<Doubt> {
+    let declared = targets.iter().filter_map(|each| {
+        let (facts, decl) = (generation.facts(each.file)?, each.get(generation)?);
+        Some((each.file, decl.container, facts.name(decl.name)))
+    });
+    // `from shared import name` hands the name on, and has the new one then.
+    let handed_on: Vec<_> = sites
+        .iter()
+        .filter_map(|site| {
+            let facts = generation.facts(site.file)?;
+            let Place::Import(import) = facts.uses[site.at].place else { return None };
+            let Import { scope, local_span, imported_span, .. } = facts.imports[import];
+            let is_handed_on = scope == Builder::module_scope() && local_span == imported_span;
+            is_handed_on.then(|| (site.file, ROOT_PATH, facts.name(facts.uses[site.at].name)))
+        })
+        .collect();
+    let mut each: Vec<_> = declared.chain(handed_on.iter().copied()).collect();
+    each.sort_by_key(|(file, ..)| *file);
+    each.into_iter().find_map(|(file, container, name)| {
+        let path = &generation.file(file).path;
+        let other = path.strip_suffix(".pyi").map_or_else(|| format!("{path}i"), |stem| format!("{stem}.py"));
+        let (file, _) = generation.reader().file_at(&other)?;
+        let facts = generation.facts(file)?;
+        let same = facts.declared_in(container, name).next();
+        let brings = |import: &Import| {
+            let is_it = import.local.is_some_and(|local| facts.name(local) == name);
+            import.scope == Builder::module_scope() && (is_it || import.kind == ImportKind::Star)
+        };
+        let is_taken = || container == ROOT_PATH && facts.imports.iter().any(|(_, import)| brings(import));
+        let is_along = || handed_on.iter().any(|(along, ..)| *along == file);
+        let inherits = || container != ROOT_PATH && generation.has_member(file, container, name);
+        let is_there = same.is_some() || is_taken() && !is_along() || inherits();
+        let at = same.and_then(|same| facts.declaring_use(same));
+        is_there.then_some(Doubt { kind: DoubtKind::Linked, file, at })
+    })
 }
 
 /// What code directly in the body of a class means by a bare name, before it asks the file: the names of the class. No
@@ -185,20 +277,31 @@ fn brought_along(generation: &Generation, target: Declared, sites: &[Site], name
     if let Some(site) = starred {
         return Some(Doubt { kind: DoubtKind::Captured, file: site.file, at: Some(site.at) });
     }
-    let wanted = Name::new(name);
+    let symbol = Symbol { file: target.file, stable: decl.stable };
+    let (wanted, old) = (Name::new(name), generation.facts(target.file)?.name(decl.name));
     let mut modules = vec![target.file];
     let mut at = 0;
     while let Some(module) = modules.get(at).copied() {
         at += 1;
         for file in generation.mentions().of([About::Takes(module)]) {
             let (facts, leads) = (generation.facts(file)?, generation.imports(file)?);
-            let is_star = |id| leads.targets_of(id).any(|lead| lead == ImportTarget::File(module));
-            let mut stars = facts.imports.iter().filter(|(_, import)| import.kind == ImportKind::Star);
-            if !stars.any(|(id, _)| is_star(id)) || modules.contains(&file) {
+            let leads_there = |id| leads.targets_of(id).any(|lead| lead == ImportTarget::File(module));
+            let taken = || facts.imports.iter().filter(|(id, _)| leads_there(*id)).map(|(_, import)| import);
+            let is_star = taken().any(|import| import.kind == ImportKind::Star);
+            // `from module import name` gives the file the new name as well, which another star takes from there.
+            let is_old = |name| facts.name(name) == old;
+            let is_named = |import: &Import| matches!(import.kind, ImportKind::Named(name) if is_old(name));
+            let is_kept = |import: &Import| is_named(import) && import.local.is_some_and(is_old);
+            if !is_star && !taken().any(is_kept) || modules.contains(&file) {
                 continue;
             }
             modules.push(file);
-            let own = facts.uses.iter().find(|(_, each)| facts.name(each.name) == wanted);
+            let has = |name| has_name(file, facts, generation.reader(), name, symbol);
+            if is_star && has(old).1 && has(wanted).0 {
+                // The order of the imports decides which of the two others get.
+                return Some(Doubt { kind: DoubtKind::Exported, file, at: None });
+            }
+            let own = facts.uses.iter().find(|(_, each)| is_star && facts.name(each.name) == wanted);
             if let Some((id, _)) = own {
                 return Some(Doubt { kind: DoubtKind::Captured, file, at: Some(UseId::new(id.index())) });
             }
@@ -236,10 +339,33 @@ pub(crate) fn held(generation: &Generation, own: &[FileId], names: &HashedSet<Na
     }
     let holding = mentions.of(ways.iter().map(|way| About::Holds(*way)));
     generation.resolve(&holding, 1);
-    holding.into_iter().find_map(|file| {
+    let found = holding.into_iter().find_map(|file| {
         let mut handed_on = generation.results(file)?.handed_on.iter();
         let is_way = |module: &Module| matches!(module, Module::File(file) if ways.contains(file));
         let (at, _) = handed_on.find(|(_, module)| is_way(module))?;
         Some(Doubt { kind: DoubtKind::HandedOn, file, at: Some(*at) })
+    });
+    found.or_else(|| loaded(generation, names))
+}
+
+/// A use of one of these names behind something unknown, or a string of the name, in a project that loads modules by what
+/// they are called: `import_module(name).run()`. It can be any module.
+fn loaded(generation: &Generation, names: &HashedSet<Name>) -> Option<Doubt> {
+    let mentions = generation.mentions();
+    if mentions.of(["__import__", "import_module"].map(|name| About::Name(Name::new(name)))).is_empty() {
+        return None;
+    }
+    let files = mentions.of(names.iter().map(|name| About::Name(*name)));
+    generation.resolve(&files, 1);
+    files.into_iter().find_map(|file| {
+        let (facts, results) = generation.facts(file).zip(generation.results(file))?;
+        count(Work::UsesSeen, facts.uses.len());
+        if let Some((_, at)) = facts.quotes.iter().find(|(name, _)| names.contains(&facts.name(*name))) {
+            return Some(Doubt { kind: DoubtKind::Quoted(*at), file, at: None });
+        }
+        let named = facts.uses.iter().filter(|(_, each)| names.contains(&facts.name(each.name)));
+        let mut behind_dot = named.filter(|(_, each)| matches!(each.place, Place::Member(_)));
+        let (at, _) = behind_dot.find(|(id, _)| results.open(*id).is_some())?;
+        Some(Doubt { kind: DoubtKind::HandedOn, file, at: Some(at) })
     })
 }

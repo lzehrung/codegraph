@@ -9,6 +9,7 @@ import { DETAILED_GRAPH_SHADOW_COMPARE_FLAG, detailedGraphRecords } from "../src
 import type { DetailedGraphShadowRecord } from "../src/graphs/detailed-graph-shadow-record.js";
 import { dependencyRecording } from "../src/indexer/dependency-recorder.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const temps = createTempRootRegistry();
 
@@ -37,6 +38,7 @@ describe("detailed graph dependency recording", () => {
   });
 
   it("serves the incremental graph after it matched a full build, across edits, a rename back, and a restore", async () => {
+    useTypeScriptEngine("detailed graph units");
     process.env[DETAILED_GRAPH_SHADOW_COMPARE_FLAG] = "1";
     const root = await temps.create("codegraph-shadow-on-");
     fs.cpSync(path.resolve("tests/samples/python"), root, { recursive: true });

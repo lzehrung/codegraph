@@ -157,7 +157,7 @@ describe("parse-error reference coverage", () => {
       expect(result.status).toBe("ok");
       if (result.status !== "ok") return;
       expect(parseErrorRanges.length).toBeGreaterThan(0);
-      const isNamed = language.name === "TypeScript" && byEngine("the place of a doubt", false, true);
+      const isNamed = ["TypeScript", "Python"].includes(language.name) && byEngine("the place of a doubt", false, true);
       const place = { file: consumerFile, range: expect.anything() };
       expect(result.referenceCoverage).toEqual({
         scope: "indexed_candidates",

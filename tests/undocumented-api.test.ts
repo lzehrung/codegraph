@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildProjectIndexFromFiles, getUndocumentedApiSurface } from "../src/index.js";
 import { captureCli } from "./helpers/cli.js";
-import { byEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 
 const fixtures = [
   {
@@ -114,6 +114,7 @@ const fixtures = [
 
 describe("undocumented public API", () => {
   it.each(fixtures)("classifies $language exports", async (fixture) => {
+    useTypeScriptEngine("the documentation of a Python name", /\bpython\b/);
     const { extension, source, captures } = fixture;
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-undocumented-"));
     try {
@@ -186,6 +187,7 @@ describe("undocumented public API", () => {
   });
 
   it("does not mislabel Python triple-quoted docstrings", async () => {
+    useTypeScriptEngine("the documentation of a Python name");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-undocumented-python-"));
     try {
       const file = path.join(root, "api.py");

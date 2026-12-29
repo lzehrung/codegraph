@@ -37,6 +37,15 @@
   },
   {
     "family": "python",
+    "id": "httpx",
+    "url": "https://github.com/encode/httpx.git",
+    "commit": "26d48e0634e6ee9cdc0533996db289ce4b430177",
+    "include": ["httpx/**/*.py"],
+    "touchExtension": ".py",
+    "comment": "#"
+  },
+  {
+    "family": "python",
     "id": "cpython",
     "url": "https://github.com/python/cpython.git",
     "commit": "627894459a84be3488a1789919679c997056a03c",

@@ -86,11 +86,19 @@ function toSnapshotUnresolved(
   };
 }
 
-function toSnapshotPublicApi(root: string, index: Parameters<typeof getApiSurface>[0]): ArchitecturePublicApiSymbol[] {
+function toSnapshotPublicApi(
+  root: string,
+  index: Parameters<typeof getApiSurface>[0],
+): Pick<ArchitectureSnapshot, "publicApi" | "partialPublicApiFiles"> {
   const symbols: ArchitecturePublicApiSymbol[] = [];
+  const partial: string[] = [];
   for (const item of getApiSurface(index)) {
     const file = toProjectDisplayPath(root, item.file);
+    if (item.coverage === "partial") partial.push(file);
+    const forwarded = item.starNames && !item.coverage ? new Set(item.starNames) : undefined;
     for (const exp of item.exports) {
+      if (forwarded && exp.kind === "exportStar") continue;
+      forwarded?.delete(exp.exportedAs);
       symbols.push({
         id: `${file}#${exp.exportedAs}:${exp.kind}`,
         file,
@@ -98,8 +106,14 @@ function toSnapshotPublicApi(root: string, index: Parameters<typeof getApiSurfac
         kind: exp.kind,
       });
     }
+    if (forwarded) {
+      for (const name of forwarded) symbols.push({ id: `${file}#${name}:reexport`, file, name, kind: "reexport" });
+    }
   }
-  return symbols.sort((left, right) => compareStrings(left.id, right.id));
+  return {
+    publicApi: symbols.sort((left, right) => compareStrings(left.id, right.id)),
+    ...(partial.length ? { partialPublicApiFiles: partial.sort(compareStrings) } : {}),
+  };
 }
 
 /**
@@ -173,7 +187,7 @@ export async function buildArchitectureSnapshot(
     hotspots: toSnapshotHotspots(root, getHotspots(index.graph, { includeRoots })),
     cycles: toSnapshotCycles(root, findDetailedCycles(index.graph)),
     unresolved: toSnapshotUnresolved(root, index.graph),
-    publicApi: toSnapshotPublicApi(root, index),
+    ...toSnapshotPublicApi(root, index),
     duplicates: await duplicateSummary(index, options.duplicateLimit ?? DEFAULT_DUPLICATE_LIMIT),
     graphEdges: toSnapshotEdges(root, index.graph.edges),
   };

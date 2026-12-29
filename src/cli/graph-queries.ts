@@ -333,7 +333,7 @@ async function handleApiSurfaceCommand(context: GraphQueryCommandContext): Promi
       );
     }
     if (uncheckedFiles?.length) {
-      context.writeStdoutLine("Coverage partial: docstrings could not be checked in these files:");
+      context.writeStdoutLine("Coverage partial: public exports or docstrings could not be checked in these files:");
       for (const file of uncheckedFiles) context.writeStdoutLine(`  - ${file}`);
     }
     return;
@@ -348,6 +348,7 @@ async function handleApiSurfaceCommand(context: GraphQueryCommandContext): Promi
   context.writeStdoutLine(`API Surface for ${context.projectRootAbs}:`);
   for (const item of apiSurface) {
     context.writeStdoutLine(`  ${toProjectDisplayPath(context.projectRootFs, item.file)}:`);
+    if (item.coverage === "partial") context.writeStdoutLine("    Public exports could not be determined.");
     for (const exp of item.exports) {
       context.writeStdoutLine(`    - ${exp.exportedAs} (${exp.kind})`);
     }

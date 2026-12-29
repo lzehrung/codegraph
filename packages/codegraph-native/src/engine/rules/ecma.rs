@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use super::{At, Reach, Relation, Rules, Sharing};
+use super::{At, MemberEdges, Reach, Relation, Rules, Sharing};
 use crate::engine::answers::{self, Declared, Doubt, DoubtKind, Site};
 use crate::engine::facts::{ecma, Decl, Flags, Kind, Usage};
 use crate::engine::generation::Generation;
@@ -33,6 +33,8 @@ pub(super) static RULES: Rules = Rules {
     conditions: |_, _| Vec::new(),
     // Which scripts run in one program is written in configuration that nothing here reads.
     relation: |_, one, other| if one == other { Relation::Together } else { Relation::Unknown },
+    settles: |_, _, _, _| None,
+    reaches: |_, _, _| None,
     constructor: None,
     telling_decls: 1,
     import_target: |resolver, import, from| resolver.ecma_import_target(import, from),
@@ -54,7 +56,7 @@ pub(super) static RULES: Rules = Rules {
     },
     built_in_call: |_, _, _, _| None,
     // A property may hold any of several functions.
-    calls_fields: false,
+    member_edges: MemberEdges::None,
     renames_imports: true,
     reach: &[
         (At::Bare, &[Reach::Shown, Reach::Hidden, Reach::Global]),

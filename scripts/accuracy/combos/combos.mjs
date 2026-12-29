@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Applies every rename that an engine calls safe in small programs that combine all forms of giving a name away, taking it
 // and passing it on, and runs each program before and after. A rename is wrong if the program does something else then.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { text } from "node:stream/consumers";
@@ -13,6 +13,8 @@ import { REPO, textDigest, withTempTree } from "../shared/projects.mjs";
 import { goPrograms } from "./go.mjs";
 import { javascriptPrograms } from "./javascript.mjs";
 import { pythonPrograms } from "./python.mjs";
+import { LISTED, unusedForms } from "./python-library.mjs";
+import { WRITTEN_SYNTAX } from "./python-written.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SAMPLE = path.join(REPO, "tests/accuracy/combos.json");
@@ -26,8 +28,7 @@ const SHOWN = 20;
 /** Hands the items to processes that run a script of this directory, and gives all of their answers in order. */
 async function inProcesses(script, args, items, engine = ENGINES[0], command = process.execPath) {
   const answers = [];
-  // The Rust engine only reads Python where somebody asks for that.
-  const env = { ...process.env, NODE_NO_WARNINGS: "1", CODEGRAPH_ENGINE: engine, CODEGRAPH_RUST_PYTHON: "1" };
+  const env = { ...process.env, NODE_NO_WARNINGS: "1", CODEGRAPH_ENGINE: engine };
   let next = 0;
   async function work() {
     while (next < items.length) {
@@ -53,6 +54,18 @@ const runJavascript = (programs) => inProcesses("run-javascript.mjs", [], progra
 async function runPython(programs) {
   const said = await inProcesses("run-python.py", [], programs, undefined, "python3");
   return said.map((printed) => printed ?? undefined);
+}
+
+/** Stops a run that would leave out something that Python can do with a container or an attribute. */
+export function checkPython(programs) {
+  const { status, stderr } = spawnSync("python3", [path.join(HERE, "python-names.py")], {
+    input: JSON.stringify({ ...LISTED, written: WRITTEN_SYNTAX }),
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  if (status) throw new Error(`The tables of Python forms do not fit:\n${stderr}`);
+  const unused = unusedForms(programs.map(({ id }) => id));
+  if (unused.length) throw new Error(`No program that runs has these forms: ${unused.join(", ")}`);
 }
 
 /** Nothing for a program that does not compile. */
@@ -84,7 +97,7 @@ function runGo(programs) {
 export const LANGUAGES = {
   javascript: { programs: javascriptPrograms, run: runJavascript },
   go: { programs: goPrograms, run: runGo },
-  python: { programs: pythonPrograms, run: runPython },
+  python: { programs: pythonPrograms, run: runPython, check: checkPython },
 };
 
 /**
@@ -133,12 +146,13 @@ async function main() {
   }
   const sample = readSample();
   const reports = [];
-  for (const [language, { programs, run }] of Object.entries(LANGUAGES)) {
+  for (const [language, { programs, run, check }] of Object.entries(LANGUAGES)) {
     if ((values.language ?? language) !== language) continue;
     let turn = 0;
     const isWanted = ({ id }) =>
       values.sample ? sample[language].includes(id) : turn++ % Number(values.every ?? 1) === 0;
     const running = await runningPrograms({ programs, run }, isWanted);
+    if (!values.sample && !values.every) check?.(running);
     for (const engine of engines) {
       const ask = (all) => inProcesses("ask.mjs", [path.resolve(dist)], all, engine);
       const { asked, right, wrong } = await judge(ask, running, run);

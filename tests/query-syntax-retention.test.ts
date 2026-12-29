@@ -366,6 +366,7 @@ describe("bounded query syntax retention", () => {
   });
 
   it("preserves built-in and shadowed Python super calls when scopes are evicted", async () => {
+    useTypeScriptEngine("a Python member of a known value");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-super-"));
     try {
       await fsp.writeFile(

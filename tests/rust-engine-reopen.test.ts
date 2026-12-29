@@ -37,8 +37,8 @@ const FILES: Readonly<Record<string, string>> = {
   "web/api.ts": "/** Sends. */\nexport function send(): void {}\n",
   "web/page.ts": 'import { send } from "./api";\nimport data from "./data.json";\nsend();\ndata;\n',
   "web/data.json": '{ "a": 1 }\n',
-  "notes.py": "from tools import *\n\nrun()\n",
-  "tools.py": "def run():\n    pass\n",
+  "notes.rb": 'require_relative "tools"\n\nrun\n',
+  "tools.rb": "def run\nend\n",
 };
 
 const COMPONENT = '<script>\nimport { send } from "./web/api";\nsend();\n</script>\n';
@@ -155,7 +155,7 @@ describe("a project that the Rust engine opens again", () => {
       ["its markup", () => write("App.vue", `${COMPONENT}<template>{{ send }}</template>\n`), ["App.vue"]],
       ["its script", () => write("App.vue", COMPONENT.replace("</script>", "send();\n</script>")), ["App.vue"]],
       ["no component", () => fsp.rm(at("App.vue")), []],
-      ["a file of the other engine", () => write("tools.py", "def walk():\n    pass\n"), []],
+      ["a file of the other engine", () => write("tools.rb", "def walk\nend\n"), []],
     ];
     for (const [label, change, read, always = []] of steps) {
       await change();

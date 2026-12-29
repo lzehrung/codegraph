@@ -48,16 +48,17 @@ const REPLACED_BYTES = 7;
 const LOADED = 4;
 const AROUND = 5;
 
-const FILE_WORDS = 7;
+const FILE_WORDS = 8;
 const IMPORT_WORDS = 19;
 const DECLARED_WORDS = 4;
 const DECL_WORDS = 14;
 const EXPORT_WORDS = 8;
 
-/** The bits of `Flags` in `engine/facts` that the index shows, and `IN_FUNCTION` of `engine/binding/columns.rs`. */
+/** The bits of `Flags` in `engine/facts` that the index reads. */
 export const FLAG = {
   member: 1 << 1,
   method: 1 << 2,
+  classMethod: 1 << 5,
   typeParameter: 1 << 4,
   signature: 1 << 9,
   structural: 1 << 10,
@@ -65,6 +66,7 @@ export const FLAG = {
   unlisted: 1 << 13,
   overridable: 1 << 14,
   outlineHidden: 1 << 21,
+  static: 1 << 28,
   inFunction: 1 << 30,
 } as const;
 
@@ -144,6 +146,7 @@ export function decodeModules(
   const { strings, files } = columns;
   let importAt = 0;
   let errorAt = 0;
+  let publicNameAt = 0;
   for (let at = 0; at < files.length; at += FILE_WORDS) {
     const number = files[at]!;
     const file = pathOf(number);
@@ -166,6 +169,15 @@ export function decodeModules(
       module.nativeOutcome = "used";
       module.docstringsChecked = true;
     }
+    if (marks & 8) {
+      module.exportsUnchecked = true;
+      module.pythonStarNames = "dynamic";
+    } else if (marks & 16) {
+      const end = publicNameAt + files[at + 7]!;
+      const names = new Set<string>();
+      for (; publicNameAt < end; publicNameAt++) names.add(strings[columns.publicNames[publicNameAt]!]!);
+      module.pythonStarNames = [...names];
+    }
     const imports: (ImportBinding | undefined)[] = [];
     const packages: SymbolDef[] = [];
     const edges: Edge[] = [];
@@ -180,7 +192,7 @@ export function decodeModules(
     };
     for (const end = importAt + files[at + 2]! * IMPORT_WORDS; importAt < end; importAt += IMPORT_WORDS) {
       const from = strings[columns.imports[importAt + 1]!]!;
-      const target = decodeTarget(columns.imports, importAt + 4, from, pathOf);
+      const target = decodeTarget(columns.imports, importAt + 4, from, pathOf, strings);
       const kind = columns.imports[importAt]!;
       // The clause of a module comes before the names that it takes from there.
       if (kind === LOADED) loadedModule = target;
@@ -197,8 +209,30 @@ export function decodeModules(
           range,
         });
       }
+      const next = importAt + IMPORT_WORDS;
+      if (isPython && binding?.kind === "namespace" && (kind === 0 || kind === AROUND)) {
+        let last = importAt;
+        for (let part = next; part < end && columns.imports[part + 2] === 0; part += IMPORT_WORDS) {
+          const dotted = strings[columns.imports[part + 1]!]!;
+          if (!dotted.startsWith(`${binding.from}.`)) break;
+          binding.from = dotted;
+          last = part;
+        }
+        if (last !== importAt) {
+          const resolved = decodeTarget(columns.imports, last + 4, binding.from, pathOf, strings);
+          if (typeof binding.resolved !== "string") binding.resolved = resolved;
+          else if (typeof resolved === "string") binding.loadedModule = resolved;
+        }
+      }
       if (binding) module.imports.push(binding);
-      if (kind !== AROUND) addEdge(from, target, columns.imports[importAt + 6] === 1);
+      // Of an outside `a.b`, only the last part says what the file needs.
+      const isPart = isPython && typeof target !== "string" && next < end && columns.imports[next + 2] === 0;
+      const isAround = isPart && strings[columns.imports[next + 1]!]!.startsWith(`${from}.`);
+      const relativePackage = isPython && /^\.+$/.test(from);
+      if (relativePackage && target === file) continue;
+      const raw =
+        relativePackage && binding?.kind === "namespace" ? from + strings[columns.imports[importAt + 3]! - 1]! : from;
+      if (kind !== AROUND && !isAround) addEdge(raw, target, columns.imports[importAt + 6] === 1);
     }
     for (const end = errorAt + files[at + 3]! * 2; errorAt < end; errorAt += 2) {
       const [startIndex, endIndex] = [columns.errors[errorAt]!, columns.errors[errorAt + 1]!];
@@ -473,7 +507,10 @@ function decodeArity(words: Uint32Array, at: number): CallableIdentity["arity"] 
 function decodePythonCallable(words: Uint32Array, at: number, { file, localName, range }: SymbolDef): CallableIdentity {
   const arity = decodeArity(words, at);
   const key = `${file}\0${localName}\0${range.start.index}\0${range.end.index}`;
-  if (!(words[at + 3]! & FLAG.method) || !arity) return { kind: "function", arity, owner: "", key };
+  const flags = words[at + 3]!;
+  if (flags & FLAG.static) return { kind: "static-method", arity, owner: "", key };
+  if (flags & FLAG.classMethod) return { kind: "class-method", arity, owner: "", key };
+  if (!(flags & FLAG.method) || !arity) return { kind: "function", arity, owner: "", key };
   const bound = { minArgs: Math.max(arity.minArgs - 1, 0), maxArgs: arity.maxArgs && arity.maxArgs - 1 };
   return { kind: "instance-method", arity: bound, unboundArity: arity, owner: "", key };
 }
@@ -491,8 +528,16 @@ function decodeEcmaCallable(
 
 type ImportTarget = string | { external: string };
 
-function decodeTarget(words: Uint32Array, at: number, from: string, pathOf: (file: number) => string): ImportTarget {
-  return words[at] === 1 ? pathOf(words[at + 1]!) : { external: from };
+function decodeTarget(
+  words: Uint32Array,
+  at: number,
+  from: string,
+  pathOf: (file: number) => string,
+  strings: readonly string[],
+): ImportTarget {
+  const value = words[at + 1]!;
+  if (words[at] === 3) return strings[value]!;
+  return words[at] === 1 ? pathOf(value) : { external: from };
 }
 
 /** The name that an import gives a package, or else the last part of its path. */
@@ -530,7 +575,9 @@ function decodeEcmaImport(
   if (!local) return null;
   const localRange = readRange(words, at + 7);
   const typeOnly = words[at + 6] === 1;
-  if (words[at] === 0) return { kind: "namespace", localNS: local, from, localRange, resolved, typeOnly };
+  if (words[at] === 0 || words[at] === AROUND) {
+    return { kind: "namespace", localNS: local, from, localRange, resolved, typeOnly };
+  }
   if (words[at] === 2) return { kind: "default", local, from, localRange, resolved, typeOnly };
   const imported = strings[words[at + 3]! - 1]!;
   const importedRange = readRange(words, at + 13);
@@ -599,7 +646,7 @@ function decodeExport(
     return { type: "namespaceReexport", exportedAs: unknown, fromModule: unknown };
   }
   const moduleSpecifier = strings[words[at + 3]! - 1]!;
-  const resolved = decodeTarget(words, at + 5, moduleSpecifier, pathOf);
+  const resolved = decodeTarget(words, at + 5, moduleSpecifier, pathOf, strings);
   const fromModule = typeof resolved === "string" ? resolved : moduleSpecifier;
   const typeOnly = !!(words[at + 7]! & TYPE_ONLY);
   const ofTypes = typeOnly ? { typeOnly } : {};

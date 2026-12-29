@@ -134,14 +134,6 @@ impl Ecma<'_, '_> {
         }
     }
 
-    /// What a name holds that gets the value. Nothing written says what code puts into an array later.
-    pub(super) fn held(&mut self, value: TermId) -> TermId {
-        match self.b.facts.terms[value] {
-            Term::Sequence(_) if self.b.facts.is_untyped => self.b.term(Term::Sequence(Builder::unknown())),
-            _ => value,
-        }
-    }
-
     /// Settles what the names of the file hold, once all values are known that the file gives them.
     pub(super) fn settle_values(&mut self) {
         let mut values = BTreeMap::<usize, Vec<TermId>>::new();
@@ -181,7 +173,7 @@ impl Ecma<'_, '_> {
         if kind != DeclKind::Variable || !is_empty && !is_untyped {
             return;
         }
-        let values: Vec<_> = values.into_iter().map(|value| self.held(value)).collect();
+        let values: Vec<_> = values.into_iter().map(|value| self.b.kept(value)).collect();
         let terms = &self.b.facts.terms;
         let is_value = |value: &&TermId| terms[**value] != Term::Literal(Literal::Nothing);
         let is_checked = !is_untyped || is_empty && values.iter().filter(is_value).count() <= 1;
@@ -248,7 +240,7 @@ impl Ecma<'_, '_> {
         match (written, value) {
             (Some(ty), _) => Term::Cast(ty),
             (None, Some(value)) => {
-                let value = self.held(value);
+                let value = self.b.kept(value);
                 self.b.facts.terms[value]
             }
             (None, None) => Term::Unknown,
@@ -276,7 +268,9 @@ impl Ecma<'_, '_> {
             self.loaders.push(scope);
         }
         self.b.facts.scopes[scope].decl = holder.or(decl);
-        self.b.facts.scopes[scope].is_arrow = node.kind() == "arrow_function";
+        if node.kind() == "arrow_function" {
+            self.b.facts.scopes[scope].unnamed = Unnamed::Arrow;
+        }
         self.b.enter_value(decl.map_or(self.b.container(), |decl| self.b.facts.decls[decl].path));
         self.type_parameters(node);
         let construct_only = matches!(node.kind(), "constructor_type" | "construct_signature");

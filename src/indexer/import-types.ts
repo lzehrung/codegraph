@@ -79,6 +79,8 @@ type LanguageImportBinding =
       /** UTF-16 range of the namespace binding token. */
       localRange?: Range;
       resolved?: FileId | { external: string };
+      /** The child loaded by a dotted import when its local name still binds the parent package. */
+      loadedModule?: FileId;
       typeOnly?: boolean;
       mechanism?: "es" | "cjs" | "python" | "php";
       /** Whether this Python import is declared at the module's top level. */

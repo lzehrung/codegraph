@@ -305,8 +305,6 @@ export interface LanguageDefinition {
    * call a list of uses complete although another file uses the name too.
    */
   rustEngineManifests?: "go-module" | "node-package" | "python-project";
-  /** The Rust engine still learns the language, and reads it only where a test or a judge of the answers asks for that. */
-  isOnTrial?: boolean;
 
   /** Mark files whose identifier spellings cannot be ruled out by a single normalized Bloom probe. */
   bloomUnprobeableIdentifiers?: boolean;

@@ -12,6 +12,7 @@ pub(crate) enum Answer<'g> {
     Module(ModuleName, Option<Taken<'g>>),
     /// The name stands for all that a file without code holds, such as JSON.
     Data(FileId),
+    Directory,
     External,
     /// There is no identifier, or one that never names anything.
     Nothing,
@@ -86,6 +87,9 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
         return Answer::Module(module, taken(generation, file, facts, id).filter(is_way));
     }
     match results.of(id) {
+        Resolution::Module(Module::Directory(path)) if generation.reader().space_path(path).is_some() => {
+            Answer::Directory
+        }
         Resolution::External | Resolution::Module(_) => {
             data_behind(generation, file, facts, id).map_or(Answer::External, |data| Answer::Data(data.file))
         }

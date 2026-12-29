@@ -5,9 +5,9 @@
 file javascript/spread-base.js language=js identifiers=4 declarations=1 syntax=available
 file javascript/spread-consumer.js language=js identifiers=5 declarations=0 syntax=available
 file javascript/spread-exports.js language=js identifiers=12 declarations=3 syntax=available
-file python/match_bindings.py language=python identifiers=10 declarations=5 syntax=available
+file python/match_bindings.py language=python identifiers=10 declarations=6 syntax=available
 file python/stub_consumer.py language=python identifiers=4 declarations=1 syntax=available
-file python/stubs.pyi language=python identifiers=8 declarations=3 syntax=available
+file python/stubs.pyi language=python identifiers=8 declarations=5 syntax=available
 goto javascript/spread-base.js:1:10 "baseFunction" -> ok javascript/spread-base.js:1:10-1:22 function "baseFunction" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto javascript/spread-base.js:5:1 "exports" -> not_found "Declared outside the project"
 goto javascript/spread-base.js:5:24 "baseFunction" -> ok javascript/spread-base.js:1:10-1:22 function "baseFunction" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -40,18 +40,18 @@ goto python/match_bindings.py:5:14 "v" -> ok python/match_bindings.py:5:14-5:15 
 goto python/match_bindings.py:5:19 "w" -> ok python/match_bindings.py:5:19-5:20 variable "w" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto python/match_bindings.py:6:20 "w" -> ok python/match_bindings.py:5:19-5:20 variable "w" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto python/stub_consumer.py:1:19 "stub_function" -> ok python/stubs.pyi:5:5-5:18 function "stub_function" via={"exportedName":"stub_function","importedFrom":"python/stubs.pyi"} prov={"backend":"native","confidence":"high","resolution":"import"}
-goto python/stub_consumer.py:1:6 "stubs" -> not_found "A selector or argument label does not name a lexical value"
+goto python/stub_consumer.py:1:6 "stubs" -> ok python/stubs.pyi:1:1-1:1 module "stubs" prov={"backend":"native","confidence":"high","resolution":"import"}
 goto python/stub_consumer.py:4:1 "result" -> ok python/stub_consumer.py:4:1-4:7 variable "result" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto python/stub_consumer.py:4:10 "stub_function" -> ok python/stubs.pyi:5:5-5:18 function "stub_function" via={"exportedName":"stub_function","importedFrom":"python/stubs.pyi"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto python/stubs.pyi:1:7 "StubType" -> ok python/stubs.pyi:1:7-1:15 class "StubType" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto python/stubs.pyi:2:16 "self" -> ok python/stubs.pyi:2:16-2:20 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto python/stubs.pyi:2:25 "str" -> not_found "No matching local or imported definition"
+goto python/stubs.pyi:2:25 "str" -> not_found "Declared outside the project"
 goto python/stubs.pyi:2:9 "render" -> ok python/stubs.pyi:2:9-2:15 function "render" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto python/stubs.pyi:5:19 "value" -> ok python/stubs.pyi:5:19-5:24 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto python/stubs.pyi:5:26 "int" -> not_found "No matching local or imported definition"
-goto python/stubs.pyi:5:34 "str" -> not_found "No matching local or imported definition"
+goto python/stubs.pyi:5:26 "int" -> not_found "Declared outside the project"
+goto python/stubs.pyi:5:34 "str" -> not_found "Declared outside the project"
 goto python/stubs.pyi:5:5 "stub_function" -> ok python/stubs.pyi:5:5-5:18 function "stub_function" prov={"backend":"native","confidence":"high","resolution":"exact"}
-project tests/samples/language-regressions files=6 goto=43 declarations=13 referenceTargets=18
+project tests/samples/language-regressions files=6 goto=43 declarations=16 referenceTargets=19
 ref javascript/spread-base.js:1:1-1:1 module "spread-base" -> javascript/spread-exports.js:10:23-10:27 order=2 via={"import":{"from":"./spread-base","kind":"namespace","localNS":"base","localRange":"1:7-1:11@6:10","resolved":"javascript/spread-base.js","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref javascript/spread-base.js:1:1-1:1 module "spread-base" -> javascript/spread-exports.js:1:23-1:36 order=1 prov={"backend":"native","confidence":"high","resolution":"import"}
 ref javascript/spread-base.js:1:1-1:1 module "spread-base" -> javascript/spread-exports.js:1:7-1:11 order=0 via={"import":{"from":"./spread-base","kind":"namespace","localNS":"base","localRange":"1:7-1:11@6:10","resolved":"javascript/spread-base.js","typeOnly":false},"importBinding":"local"}
@@ -80,12 +80,13 @@ ref python/match_bindings.py:5:14-5:15 variable "v" -> python/match_bindings.py:
 ref python/match_bindings.py:5:19-5:20 variable "w" -> python/match_bindings.py:5:19-5:20 order=0
 ref python/match_bindings.py:5:19-5:20 variable "w" -> python/match_bindings.py:6:20-6:21 order=1
 ref python/stub_consumer.py:4:1-4:7 variable "result" -> python/stub_consumer.py:4:1-4:7 order=0
+ref python/stubs.pyi:1:1-1:1 module "stubs" -> python/stub_consumer.py:1:6-1:11 order=0 prov={"backend":"native","confidence":"high","resolution":"import"}
 ref python/stubs.pyi:1:7-1:15 class "StubType" -> python/stubs.pyi:1:7-1:15 order=0
 ref python/stubs.pyi:2:16-2:20 variable "self" -> python/stubs.pyi:2:16-2:20 order=0
 ref python/stubs.pyi:2:9-2:15 function "render" -> python/stubs.pyi:2:9-2:15 order=0
 ref python/stubs.pyi:5:19-5:24 variable "value" -> python/stubs.pyi:5:19-5:24 order=0
-ref python/stubs.pyi:5:5-5:18 function "stub_function" -> python/stub_consumer.py:1:19-1:32 order=0 via={"import":{"from":"stubs","imported":"stub_function","importedRange":"1:19-1:32@18:31","kind":"named","local":"stub_function","localRange":"1:19-1:32@18:31","mechanism":"python","moduleLevel":true,"resolved":"python/stubs.pyi"},"importBinding":"imported"}
-ref python/stubs.pyi:5:5-5:18 function "stub_function" -> python/stub_consumer.py:4:10-4:23 order=1 via={"import":{"from":"stubs","imported":"stub_function","importedRange":"1:19-1:32@18:31","kind":"named","local":"stub_function","localRange":"1:19-1:32@18:31","mechanism":"python","moduleLevel":true,"resolved":"python/stubs.pyi"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref python/stubs.pyi:5:5-5:18 function "stub_function" -> python/stub_consumer.py:1:19-1:32 order=0 via={"import":{"from":"stubs","imported":"stub_function","importedRange":"1:19-1:32@18:31","kind":"named","local":"stub_function","localRange":"1:19-1:32@18:31","mechanism":"python","resolved":"python/stubs.pyi","typeOnly":false},"importBinding":"imported"}
+ref python/stubs.pyi:5:5-5:18 function "stub_function" -> python/stub_consumer.py:4:10-4:23 order=1 via={"import":{"from":"stubs","imported":"stub_function","importedRange":"1:19-1:32@18:31","kind":"named","local":"stub_function","localRange":"1:19-1:32@18:31","mechanism":"python","resolved":"python/stubs.pyi","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref python/stubs.pyi:5:5-5:18 function "stub_function" -> python/stubs.pyi:5:5-5:18 order=2
 refs javascript/spread-base.js:1:1-1:1 module "spread-base" -> ok javascript/spread-base.js:1:1-1:1 module "spread-base" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs javascript/spread-base.js:1:10-1:22 function "baseFunction" -> ok javascript/spread-base.js:1:10-1:22 function "baseFunction" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -100,6 +101,7 @@ refs python/match_bindings.py:3:18-3:19 variable "y" -> ok python/match_bindings
 refs python/match_bindings.py:5:14-5:15 variable "v" -> ok python/match_bindings.py:5:14-5:15 variable "v" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs python/match_bindings.py:5:19-5:20 variable "w" -> ok python/match_bindings.py:5:19-5:20 variable "w" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs python/stub_consumer.py:4:1-4:7 variable "result" -> ok python/stub_consumer.py:4:1-4:7 variable "result" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs python/stubs.pyi:1:1-1:1 module "stubs" -> ok python/stubs.pyi:1:1-1:1 module "stubs" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs python/stubs.pyi:1:7-1:15 class "StubType" -> ok python/stubs.pyi:1:7-1:15 class "StubType" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs python/stubs.pyi:2:16-2:20 variable "self" -> ok python/stubs.pyi:2:16-2:20 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs python/stubs.pyi:2:9-2:15 function "render" -> ok python/stubs.pyi:2:9-2:15 function "render" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

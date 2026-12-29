@@ -1,7 +1,7 @@
 //! What names and imports mean in Python projects, and that an update gives what a fresh build gives.
 
-use super::support::{ask, everything, uses_of, Fixture};
-use crate::engine::answers::Purpose;
+use super::support::{ask, declared_in, everything, listed_as, uses_of, Fixture};
+use crate::engine::answers::{rename_references, Purpose};
 
 const RUN: &str = "def run(): pass\n";
 
@@ -67,6 +67,18 @@ fn an_import_binds_what_the_name_is_when_the_module_has_run() {
     assert_eq!(at("import kit.tools\nkit.start()\n", ".|start"), "kit/tools.py:1:5 run");
     assert_eq!(at("import kit\nkit.os.path\n", ".|path"), "External");
     assert_eq!(at("import kit\nkit.none\n", ".|none"), "Unresolved(NoSuchMember)");
+    // `import kit.size` gives the package another value under the name, and so does `from kit import size` without one.
+    assert_eq!(at("import kit.size\nkit.size\n", "\nkit.|size"), "kit/__init__.py:4:1 size + module kit/size.py");
+    let maybe = [("kit/__init__.py", "if c:\n    deep = 1\n"), ("kit/deep.py", "")];
+    let found = meant(&maybe, "from kit import deep\ndeep\n", "\n|deep");
+    assert_eq!(found, "kit/__init__.py:2:5 deep + module kit/deep.py");
+    // The package itself takes the module, whatever else it calls so.
+    let text = "try:\n    from . import fast\nexcept ImportError:\n    fast = None\nelse:\n    fast.run()\n";
+    let now = Fixture::new(&[("kit/__init__.py", text), ("kit/fast.py", RUN)]).now();
+    assert_eq!(ask(&now, "kit/__init__.py", text, "fast.|run"), ["kit/fast.py:1:5 run"]);
+    assert_eq!(ask(&now, "kit/__init__.py", text, "import |fast"), ["module kit/fast.py"]);
+    // What one of our modules hands on is still what it was.
+    assert_eq!(at("from kit import os as own\nown.getcwd().size\n", ".|size"), "External");
 }
 
 #[test]
@@ -75,16 +87,26 @@ fn the_last_import_of_all_names_that_brings_one_counts() {
         ("a.py", "def run(): pass\ndef _own(): pass\ndef both(): pass\n"),
         ("b.py", "__all__ = [\"both\", \"_own\"]\ndef run(): pass\ndef _own(): pass\ndef both(): pass\n"),
         ("c.py", "__all__ = [name for name in dir()]\ndef both(): pass\n"),
+        ("d.py", "__all__ = [\"both\"]\n__all__.remove(\"both\")\ndef both(): pass\n"),
     ];
     let at = |user: &str, name: &str| meant(&kit, &format!("{user}\n{name}\n"), &format!("\n|{name}\n"));
     assert_eq!(at("from b import *\nfrom a import *", "both"), "a.py:3:5 both");
     assert_eq!(at("from a import *\nfrom b import *", "both"), "b.py:4:5 both");
+    // One from a package that nobody has read can have the name as well.
+    assert_eq!(at("from a import *\nfrom lib import *", "run"), "one of a.py:1:5 run");
+    assert_eq!(at("from lib import *\nfrom a import *", "run"), "a.py:1:5 run");
     // The list leaves one out, and takes a private one along.
     assert_eq!(at("from a import *\nfrom b import *", "run"), "a.py:1:5 run");
     assert_eq!(at("from b import *", "_own"), "b.py:3:5 _own");
+    assert_eq!(at("from d import *", "both"), "one of d.py:3:5 both");
+    assert_eq!(at("from a import *\nfrom d import *", "both"), "a.py:3:5 both + one of d.py:3:5 both");
     assert_eq!(at("from a import *", "_own"), "External");
     assert_eq!(at("def run(): pass\nfrom a import *", "run"), "a.py:1:5 run");
     assert_eq!(at("from a import *\ndef run(): pass", "run"), "app/user.py:2:5 run");
+    // A private name counts only if a list has it, whatever stood for it before.
+    assert_eq!(at("def _own(): pass\nfrom a import *", "_own"), "app/user.py:1:5 _own");
+    assert_eq!(at("def _own(): pass\nfrom b import *", "_own"), "b.py:3:5 _own");
+    assert_eq!(at("from a import both as _own\nfrom b import *\nfrom a import *", "_own"), "b.py:3:5 _own");
     // Each of them runs in some program.
     let either = "if there:\n    from a import *\nelse:\n    from b import *";
     assert_eq!(at(either, "both"), "b.py:4:5 both + a.py:3:5 both");
@@ -149,6 +171,225 @@ fn a_list_says_what_can_still_use_the_name() {
     assert_eq!(against, ["user.py:1:22 stop", "HandedOn user.py:6:26 kit"]);
 }
 
+/// A type checker reads only the stub, so a new name for one of the two alone breaks whoever imports it.
+#[test]
+fn a_name_in_a_stub_and_in_its_source_is_one() {
+    let source = "class Box:\n    def run(self): pass\ndef go(): pass\ndef own(): pass\n";
+    let stub = "class Box:\n    def run(self) -> None: ...\ndef go() -> None: ...\n";
+    let now = Fixture::new(&[("kit.py", source), ("kit.pyi", stub)]).now();
+    for (path, text, quote, is_refused) in [
+        ("kit.py", source, "|go", true),
+        ("kit.pyi", stub, "|go", true),
+        ("kit.py", source, "def |run", true),
+        ("kit.py", source, "|own", false),
+    ] {
+        let found = rename_references(&now, declared_in(&now, path, text, quote), "fresh", 1);
+        let found = listed_as(&now, &found);
+        assert_eq!(found.iter().any(|line| line.starts_with("Linked")), is_refused, "{path} {quote} {found:?}");
+    }
+    // One of the two can also have the name from a third module.
+    let own = "def go(): pass\n";
+    for (kit, stub, path, is_refused) in [
+        (own, "from far import go as go\n", "kit.py", true),
+        (own, "from far import *\n", "kit.py", true),
+        (own, "from far import other\n", "kit.py", false),
+        (own, "from far import go\n", "far.py", true),
+        (own, "from far import go as go\n", "far.py", true),
+        (own, "from far import go as run\n", "far.py", false),
+        ("from far import go\n", "from far import go\n", "far.py", false),
+    ] {
+        let now = Fixture::new(&[("kit.py", kit), ("kit.pyi", stub), ("far.py", own)]).now();
+        let found = listed_as(&now, &rename_references(&now, declared_in(&now, path, own, "|go"), "fresh", 1));
+        let has_doubt = found.iter().any(|line| line.starts_with("Linked"));
+        assert_eq!(has_doubt, is_refused, "{kit}{stub}{path} {found:?}");
+    }
+}
+
+/// The other places that a rename changes, or `refused`. The first `|` in the files marks the declaration.
+fn renamed(files: &[(&str, &str)]) -> String {
+    let (path, marked) = files.iter().find(|(_, text)| text.contains('|')).unwrap();
+    let plain: Vec<_> = files.iter().map(|(path, text)| (*path, text.replacen('|', "", 1))).collect();
+    let plain: Vec<_> = plain.iter().map(|(path, text)| (*path, &**text)).collect();
+    let line = marked.lines().find(|line| line.contains('|')).unwrap();
+    let text = marked.replacen('|', "", 1);
+    let found = uses_of(&Fixture::new(&plain).now(), path, &text, line, Purpose::Rename);
+    let is_doubt = |line: &String| line.split(' ').next().is_some_and(|word| !word.contains(':'));
+    if found.iter().any(is_doubt) {
+        return "refused".into();
+    }
+    let places = found.iter().map(|line| line.rsplit_once(' ').unwrap().0.rsplit_once(':').unwrap().0);
+    places.collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn a_module_of_a_package_competes_with_what_the_package_binds() {
+    let hit = ("pkg/child.py", "def |hit(): pass\n");
+    let user = |text| ("user.py", text);
+    let cases: [(&[(&str, &str)], &str); 8] = [
+        // The import gives `child` a new value.
+        (&[hit, ("pkg/__init__.py", "def child(): pass\nfrom .child import hit\nchild.hit()\n")], "refused"),
+        (&[hit, ("pkg/__init__.py", "from .child import hit\nif c:\n    child = 2\nchild.hit()\n")], "refused"),
+        // `child` is the module if there is no other one.
+        (
+            &[
+                hit,
+                ("pkg/__init__.py", "from .child import hit\ntry:\n    import other as child\nexcept E:\n    pass\n"),
+                user("import pkg\npkg.child.hit()\n"),
+            ],
+            "refused",
+        ),
+        (&[hit, ("pkg/__init__.py", "from .child import hit\n"), user("from pkg import *\nchild.hit()\n")], "refused"),
+        // The usual forms are certain.
+        (
+            &[hit, ("pkg/__init__.py", "from .child import hit\n"), user("import pkg.child\npkg.child.hit()\n")],
+            "pkg/__init__.py:1 user.py:2",
+        ),
+        (&[hit, ("pkg/__init__.py", "from .child import hit as child\nchild()\n")], "pkg/__init__.py:1"),
+        // A star before the use gives the name, and one behind it does not.
+        (&[("kit.py", "def |open(): pass\n"), user("from kit import *\nopen()\n")], "user.py:2"),
+        (&[("kit.py", "def |open(): pass\n"), user("open()\nfrom kit import *\n")], "refused"),
+    ];
+    for (files, expected) in cases {
+        assert_eq!(renamed(files), expected, "{files:?}");
+    }
+}
+
+#[test]
+fn a_package_does_not_pass_on_the_list_of_another() {
+    let inner = ("pkg/inner.py", "__all__ = ['run', '_hidden']\ndef run(): pass\n_hidden = 1\n");
+    let files = [("pkg/__init__.py", "from .inner import *\n"), inner];
+    assert_eq!(meant(&files, "from pkg import *\nrun()\n", "|run()"), "pkg/inner.py:2:5 run");
+}
+
+#[test]
+fn a_name_belongs_to_the_scope_that_python_gives_it() {
+    let cases = [
+        // `:=` in what a parameter is set to writes the variable around.
+        ("|size = 0\ndef f():\n    global size\n    def g(a=(size := 1)): pass\n", "a.py:3 a.py:4"),
+        // A type can name a class that the body declares later, and no variable.
+        ("class A:\n    def f(self, a: 'Row'): pass\n    class |Row: pass\n", "a.py:2"),
+        ("class |Row: pass\nclass A:\n    def f(self, a: Row): pass\n    Row = 1\n", "a.py:3"),
+        // What a parameter is set to does not see the type parameters.
+        ("class |T: pass\ndef f[T](a: T, b=T): pass\n", "a.py:2"),
+        ("class |T: pass\ndef f[T](a: T): pass\n", ""),
+        // Only the `super` of the language leads to the classes above.
+        ("class A:\n    def |go(self): pass\nclass B(A):\n    def f(self): super().go()\n", "a.py:4"),
+        ("class A:\n    def |go(self): pass\nclass B(A):\n    def f(self, super): super().go()\n", "refused"),
+        (
+            "from k import super\nclass A:\n    def |go(self): pass\nclass B(A):\n    def f(self): super().go()\n",
+            "refused",
+        ),
+    ];
+    for (text, expected) in cases {
+        assert_eq!(renamed(&[("a.py", text)]), expected, "{text}");
+    }
+}
+
+/// A text can name something with what it stands in, and a class alone.
+#[test]
+fn a_text_that_spells_the_way_to_a_name_keeps_it() {
+    let own = "__all__ = ['Row']\nclass Row:\n    def save(self): pass\ndef go(): pass\n";
+    for (user, quote, is_refused) in [
+        ("patch('shop.kit.Row.save')", "def |save", true),
+        ("patch('shop.kit.Row.save')", "|Row:", true),
+        ("patch('shop.kit.Row.save')", "|go", false),
+        ("patch('kit.go')", "|go", true),
+        ("run('kit:go')", "|go", true),
+        ("ForeignKey('shop.Row')", "|Row:", true),
+        ("ForeignKey('Row')", "|Row:", true),
+        ("patch('other.go')", "|go", false),
+        ("print('go')", "|go", false),
+        ("print('kit. go')", "|go", false),
+    ] {
+        let now = Fixture::new(&[("shop/kit.py", own), ("app.py", user)]).now();
+        let target = declared_in(&now, "shop/kit.py", own, quote);
+        let found = listed_as(&now, &rename_references(&now, target, "fresh", 1));
+        assert_eq!(found.iter().any(|line| line.starts_with("Quoted")), is_refused, "{user} {quote} {found:?}");
+    }
+}
+
+/// The fields of a text to format are attributes and entries, and variables where code hands those on by their names.
+#[test]
+fn a_field_of_a_text_keeps_the_name_of_what_it_shows() {
+    let own = "class Row:\n    def __init__(self, size): self.size = size\n";
+    let member = |text: &str| (format!("{own}{text}\n"), "self.|size", true);
+    let free = |text: &str| (format!("{own}{text}\n"), "self.|size", false);
+    let local =
+        |text: &str, is_refused| (format!("def f(it):\n    size = it\n    return {text}\n"), "|size =", is_refused);
+    let cases = [
+        member("'{0.size}'.format(it)"),
+        member("'{.size!r:>9}'.format(it)"),
+        member("'a {it.rows[0].size:>{wide}} b'.format(it=it)"),
+        member("'{size}'.format(**vars(it))"),
+        member("'{0[size]}\\n'.format(vars(it))"),
+        member("'%(size)s and %(more)s' % vars(it)"),
+        free("'{ size: 1 }'"),
+        free("'{\"size\": 1}'"),
+        free("'size {0} %s (size)'.format(it)"),
+        local("'{size}'.format(**locals())", true),
+        local("'%(size)s' % vars()", true),
+        local("locals()['size']", true),
+        local("'{size}'.format(size=size)", false),
+        local("'{size}', 'size'", false),
+        local("'{size}'.format(**vars(it))", false),
+        local("'{size}'\ndef g(): return locals()", false),
+    ];
+    for (text, quote, is_refused) in cases {
+        let now = Fixture::new(&[("a.py", &text)]).now();
+        let found = listed_as(&now, &rename_references(&now, declared_in(&now, "a.py", &text, quote), "fresh", 1));
+        assert_eq!(found.iter().any(|line| line.starts_with("Quoted")), is_refused, "{text} {found:?}");
+    }
+}
+
+/// `def __getattr__(name)` at the top of a module can give each name that the module lacks.
+#[test]
+fn a_module_that_works_its_names_out_can_give_anything() {
+    let lazy = ("lazy.py", "def __getattr__(name): return names[name]\n");
+    assert_eq!(meant(&[lazy], "from lazy import Row\nRow().save\n", ".|save"), "Unresolved(UnknownReceiver)");
+}
+
+/// The order of two imports of all names decides whose name others get.
+#[test]
+fn a_new_name_does_not_hide_that_of_another_import_of_all_names() {
+    let own = "def go(): pass\n";
+    for (kit, is_refused) in [("from far import *\nfrom own import *\n", true), ("from own import *\n", false)] {
+        let far = "def fresh(): pass\n";
+        let files = [("own.py", own), ("far.py", far), ("kit.py", kit), ("app.py", "import kit\nkit.fresh()\n")];
+        let now = Fixture::new(&files).now();
+        let found = listed_as(&now, &rename_references(&now, declared_in(&now, "own.py", own, "|go"), "fresh", 1));
+        assert_eq!(found.iter().any(|line| line.starts_with("Exported")), is_refused, "{kit} {found:?}");
+    }
+}
+
+/// The texts of a `Literal` are values and say nothing about a function of the name.
+#[test]
+fn a_text_that_is_a_value_in_a_type_is_no_use() {
+    let own = "def go(): pass\n";
+    for user in ["Kind = Literal['go']", "def f(it: Literal['go']): pass", "Size = Annotated[int, 'go']"] {
+        let now = Fixture::new(&[("kit.py", own), ("app.py", &format!("from typing import *\n{user}\n"))]).now();
+        assert_eq!(uses_of(&now, "kit.py", own, "|go", Purpose::Read), [""; 0], "{user}");
+    }
+}
+
+/// Whoever loads a module by its name can have any of them.
+#[test]
+fn a_module_that_code_loads_by_its_name_keeps_its_names() {
+    let (own, load) = ("def go(): pass\n", "from importlib import import_module\n");
+    for (user, is_refused) in [
+        ("import_module('kit').go()\n", true),
+        ("it = import_module(name)\nit.go()\n", true),
+        ("getattr(import_module(name), 'go')()\n", true),
+        ("import_module('kit').stop()\n", false),
+        ("import kit\nkit.go()\n", false),
+    ] {
+        let user = format!("{load}{user}");
+        let now = Fixture::new(&[("kit.py", own), ("app.py", &user)]).now();
+        let found = listed_as(&now, &rename_references(&now, declared_in(&now, "kit.py", own, "|go"), "fresh", 1));
+        let has_doubt = found.iter().any(|line| line.starts_with(char::is_uppercase));
+        assert_eq!(has_doubt, is_refused, "{user} {found:?}");
+    }
+}
+
 /// Each change of the files gives the answers of an engine that never saw another state.
 #[test]
 fn an_update_gives_what_a_fresh_build_gives() {
@@ -176,7 +417,9 @@ fn an_update_gives_what_a_fresh_build_gives() {
         ("helper.py", Some("from kit.tools import run\n")),
         ("kit.py", Some(RUN)),
     ];
-    let mut project = Fixture::new(&files);
+    // No file stays open, so each question reads what it needs from the bytes that an update has left.
+    let mut project = Fixture::with_room(&files, false, 0);
+    assert_eq!(everything(&project.now()), everything(&Fixture::new(&files).now()));
     for (path, text) in steps {
         let old = everything(&project.now());
         let now = project.edit(path, text);

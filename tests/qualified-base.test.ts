@@ -7,6 +7,7 @@ import { findReferences, goToDefinition } from "../src/indexer/navigation.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { QUALIFIED_BASE_FIXTURES, expectQualifiedBases, lines, positionOf } from "./helpers/qualified-base-fixture.js";
 import { writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots: string[] = [];
 
@@ -18,6 +19,7 @@ describe("Qualified base classes resolve through their qualifier", () => {
   it.each(QUALIFIED_BASE_FIXTURES)(
     "binds $language bases by qualifier, never by a same-named decoy or the qualifier itself",
     async (fixture) => {
+      useTypeScriptEngine("a base that a Python function returns", /\bPython\b/);
       const root = await mkTmpDir("cg-qualified-base-");
       roots.push(root);
       await writeFixtureFiles(root, fixture.files);

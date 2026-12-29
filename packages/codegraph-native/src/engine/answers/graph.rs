@@ -7,12 +7,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use super::definition::data_behind;
 use super::{is_type, name_in, qualifier, Declared, Through};
 use crate::engine::facts::{
-    BaseKind, Builder, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Typing, Usage, UseId, EXPORTS_PATH,
+    BaseKind, Builder, DeclId, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Typing, Unnamed, Usage,
+    UseId, EXPORTS_PATH,
 };
 use crate::engine::generation::Generation;
 use crate::engine::name::HashedSet;
 use crate::engine::parallel;
 use crate::engine::resolve::{FileResults, Resolution};
+use crate::engine::rules::MemberEdges;
 use crate::engine::tables::FileId;
 use crate::engine::text::Span;
 use crate::engine::work::{count, Work};
@@ -25,6 +27,7 @@ pub(crate) enum EdgeLabel {
     MemberOf,
     Extends,
     Implements,
+    Decorates,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,8 +46,7 @@ pub(crate) struct Edge {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Origin {
     Module,
-    /// The range of the function, and whether it is an arrow function.
-    Anonymous(Span, bool),
+    Anonymous(Span, Unnamed),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,17 +116,28 @@ impl<'g> FileGraph<'g> {
         self.memberships(facts, results);
         self.bases(facts, results);
         for (id, each) in facts.uses.iter() {
-            let is_from_here = match results.of(id) {
+            let resolved = results.of(id);
+            let is_from_here = match resolved {
                 Resolution::Local(_) => true,
                 Resolution::Target(symbol) => symbol.file == self.file,
                 _ => false,
             };
+            let attribute = facts.rules().member_edges == MemberEdges::Accesses
+                && matches!(each.usage, Usage::Read | Usage::Write)
+                && matches!(each.place, Place::Member(_));
+            let chained = attribute
+                && matches!(each.place, Place::Member(receiver)
+                if matches!(facts.terms[receiver], Term::Name(base) if matches!(facts.uses[base].place, Place::Member(_))));
             // Most names are neither called nor taken from another file, and leave no edge.
-            if is_from_here && !matches!(each.usage, Usage::Call(_) | Usage::Construct(_)) {
+            if is_from_here
+                && !chained
+                && !matches!(each.usage, Usage::Call(_) | Usage::Construct(_) | Usage::Decorator)
+            {
                 continue;
             }
             for target in Declared::all(self.generation, self.file, results, id) {
-                self.usage(facts, results, id, target);
+                let member_access = chained || attribute && each.usage == Usage::Read && target.file != self.file;
+                self.usage(facts, results, id, target, member_access);
             }
             let is_wanted = self.extent == Extent::All && each.place == Place::Bare;
             let data = is_wanted.then(|| data_behind(self.generation, self.file, facts, id)).flatten();
@@ -151,10 +164,11 @@ impl<'g> FileGraph<'g> {
                 && self.generation.field_is_callable(self.file, id);
             let owner = match owners.get(&id) {
                 Some(owner) => Declared::of_symbol(self.generation, *owner),
-                None if decl.flags.has(Flags::METHOD | Flags::STRUCTURAL | Flags::CALLABLE) || callable => {
-                    self.enclosing_type(facts, decl.scope)
+                None => {
+                    let member_function = decl.kind == DeclKind::Function && decl.flags.has(Flags::MEMBER);
+                    let owned = decl.flags.has(Flags::METHOD | Flags::STRUCTURAL | Flags::CALLABLE) || callable;
+                    (member_function || owned).then(|| self.enclosing_type(facts, decl.scope)).flatten()
                 }
-                None => None,
             };
             if let Some(owner) = owner {
                 self.push(from, owner, EdgeLabel::MemberOf, None, callable);
@@ -219,7 +233,7 @@ impl<'g> FileGraph<'g> {
         std::iter::successors(Some(target), repeated).take(16).last().unwrap_or(target)
     }
 
-    fn usage(&mut self, facts: &FileFacts, results: &FileResults, id: UseId, target: Declared) {
+    fn usage(&mut self, facts: &FileFacts, results: &FileResults, id: UseId, target: Declared, member_access: bool) {
         let each = &facts.uses[id];
         let Some(named) = target.get(self.generation) else { return };
         let at_module = named.scope == Builder::module_scope();
@@ -233,8 +247,9 @@ impl<'g> FileGraph<'g> {
         let qualifier = qualifier(facts, results, id).map(|module| &facts.uses[module]);
         // `(await import("./module")).name` needs no import that binds the module.
         let is_behind_module = qualifier.is_some() || is_public && matches!(each.place, Place::Member(_));
-        let is_sole =
-            each.place == Place::Bare || is_behind_module && !is_receiver_method || facts.rules().calls_fields;
+        let is_sole = each.place == Place::Bare
+            || is_behind_module && !is_receiver_method
+            || facts.rules().member_edges == MemberEdges::Calls;
         let instance_super =
             matches!(each.place, Place::Member(of) if matches!(facts.terms[of], Term::InstanceSuper(_)));
         let callable = matches!(each.usage, Usage::Call(_))
@@ -256,6 +271,14 @@ impl<'g> FileGraph<'g> {
         // `package.Name` is one site.
         let mut method_call = false;
         let at = Span { start: qualifier.map_or(each.span.start, |package| package.span.start), end: each.span.end };
+        if each.usage == Usage::Decorator {
+            let behind = facts.decls.as_slice().partition_point(|decl| decl.span.start < each.span.start);
+            let is_it = |id: &DeclId| facts.decls[*id].scope == each.scope;
+            if let Some(decl) = facts.decls.ids().skip(behind).find(is_it) {
+                self.push(Declared { file: self.file, decl }, target, EdgeLabel::Decorates, Some(at), false);
+            }
+            return;
+        }
         if let Some(label) = label {
             if let Some(caller) = self.caller(facts, each.scope, false) {
                 self.push(caller, target, label, Some(at), callable && decl.kind == DeclKind::Variable);
@@ -265,15 +288,17 @@ impl<'g> FileGraph<'g> {
                     return;
                 }
                 let function = facts.unnamed_function(each.scope);
-                let origin = function.map_or(Origin::Module, |each| Origin::Anonymous(each.span, each.is_arrow));
+                let origin = function.map_or(Origin::Module, |each| Origin::Anonymous(each.span, each.unnamed));
                 self.graph.outer_calls.push(OuterCall { file: self.file, origin, to: target, at });
             }
         }
         // What a function takes from another module is a relation of its own; names of its own file are not.
         let is_alias = each.place == Place::Bare && Through::of(facts, results, id).is_some();
         let is_wanted = is_behind_module || is_alias && self.extent == Extent::All;
-        if is_wanted && !method_call && target.file != self.file {
-            if let Some(caller) = self.caller(facts, each.scope, true) {
+        if let Some(caller) = self.caller(facts, each.scope, true) {
+            if member_access && named.flags.has(Flags::MEMBER) {
+                self.push(caller, target, EdgeLabel::Uses, Some(at), false);
+            } else if is_wanted && !method_call && target.file != self.file {
                 self.push(caller, target, EdgeLabel::Uses, None, false);
             }
         }

@@ -332,7 +332,7 @@ impl Ecma<'_, '_> {
             let decl = &mut self.b.facts.decls[own];
             decl.flags |= Flags::EXPORTED;
             if !stands_for {
-                decl.flags.0 &= !Flags::UNLISTED.0;
+                decl.flags.remove(Flags::UNLISTED);
             }
             if let Some(Term::Function(signature)) = term {
                 (decl.kind, decl.signature, decl.typing) = (DeclKind::Function, Some(signature), Typing::Unknown);

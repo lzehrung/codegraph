@@ -24,6 +24,7 @@ impl Python<'_, '_> {
             self.b.add_use(*word, Place::Address(Some(id)), Usage::Read);
             if let Some(alias) = alias.filter(|_| at == last) {
                 self.b.add_use(alias, Place::ImportAlias(id), Usage::Either);
+                self.beside_child(alias);
             }
         }
     }
@@ -44,8 +45,7 @@ impl Python<'_, '_> {
                 // Code can take the names of one module here and those of another one elsewhere.
                 let is_certain = node.parent().is_none_or(|around| around.kind() == "module");
                 self.b.facts.imports[id].standing = if is_certain { Standing::Sole } else { Standing::Shared };
-                // `import *` leaves private names out, unless the module lists them.
-                self.b.bring_along(id, |name| !name.starts_with('_'));
+                self.b.bring_along(id);
                 continue;
             }
             let alias = part.child_by_field_name("alias");
@@ -58,6 +58,7 @@ impl Python<'_, '_> {
             let id = self.bind_import(&from, kind, alias.unwrap_or(name), if is_same { alias } else { Some(name) });
             self.b.add_use(name, Place::Import(id), Usage::Either);
             self.b.add_name(alias, if is_same { Place::Import(id) } else { Place::ImportAlias(id) }, Usage::Either);
+            self.beside_child(alias.unwrap_or(name));
         }
     }
 
@@ -74,6 +75,14 @@ impl Python<'_, '_> {
             let kind = if at + 1 == words.len() { ImportKind::Effect } else { ImportKind::Around };
             let id = self.load(&from, kind, words[at]);
             self.b.add_use(words[at], Place::Address(Some(id)), Usage::Read);
+            if at == 0 && dots == "." {
+                // In a package, `from .child import name` gives `child` a new value. Nobody here knows whether this is one.
+                let name = self.b.spelled(words[at]).1;
+                self.children.insert(name);
+                if self.b.has_declared(path_of(ROOT_PATH, self.b.facts.name(name))) {
+                    self.b.add_use(words[at], Place::Unplaced, Usage::Read);
+                }
+            }
         }
         if words.is_empty() {
             self.load(&dots, ImportKind::Effect, node);
@@ -103,9 +112,16 @@ impl Python<'_, '_> {
         let (span, name) = self.b.spelled(local);
         let home = self.home(name);
         let scope = home.map_or(self.b.scope(), |home| home.scope);
-        let is_copying = |name: NameId| COPYING.contains(&self.b.facts.text(name));
-        if COPYING_MODULES.contains(&from) && !matches!(kind, ImportKind::Named(name) if !is_copying(name)) {
-            self.copying.insert(name);
+        if KNOWN_MODULES.contains(&from) {
+            let known = if let ImportKind::Named(name) = kind {
+                let is_it = |each: &&str| **each == *self.b.facts.text(name);
+                known_names().find(is_it).map(Some)
+            } else {
+                Some(None)
+            };
+            if let Some(known) = known {
+                self.known.insert(name, known);
+            }
         }
         self.b.import(Import {
             local: Some(name),

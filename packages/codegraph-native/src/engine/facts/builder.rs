@@ -70,7 +70,7 @@ impl<'s> Builder<'s> {
             span: Span { start: 0, end: lines.len() },
             kind: ScopeKind::Module,
             container: ROOT_PATH,
-            is_arrow: false,
+            unnamed: Unnamed::Function,
             is_discarded: false,
             body: 0,
             decl: None,
@@ -88,6 +88,7 @@ impl<'s> Builder<'s> {
                 bases: Vec::new(),
                 imports: Arena::default(),
                 exports: Arena::default(),
+                public_api: PublicApi::Implicit,
                 errors: Vec::new(),
                 package: None,
                 build_tag: None,
@@ -190,13 +191,18 @@ impl<'s> Builder<'s> {
             span,
             kind,
             container,
-            is_arrow: false,
+            unnamed: Unnamed::Function,
             is_discarded: false,
             decl: None,
             body,
             opening: is_open.then_some(Opening::Unsaid),
         };
         self.facts.scopes.push(scope)
+    }
+
+    /// Goes on in a scope around the current one or back in it, and says where the code stood.
+    pub(super) fn stand_in(&mut self, scope: ScopeId) -> ScopeId {
+        std::mem::replace(&mut self.scope, scope)
     }
 
     pub(crate) fn step_into(&mut self, scope: ScopeId) {
@@ -318,8 +324,10 @@ impl<'s> Builder<'s> {
         }
         if flags.has(Flags::TYPE_PARAMETER) || self.is_inside_code(scope) {
             // Only something that exports it from there can give it to others.
-            let shown = if flags.has(Flags::MEMBER) { 0 } else { Flags::EXPORTED.0 };
-            flags = Flags(flags.0 & !shown) | Flags::LOCAL;
+            if !flags.has(Flags::MEMBER) {
+                flags.remove(Flags::EXPORTED);
+            }
+            flags |= Flags::LOCAL;
         }
         let path = kind.side(path_of(container, self.facts.name(name)));
         // Names inside code are counted apart, so that no body changes the identity of what others can name.
@@ -388,7 +396,7 @@ impl<'s> Builder<'s> {
         let key = (scope, self.facts.name(name));
         self.bindings.entry(key).or_insert_with(|| Chain::new(binder)).add(binder);
         if self.flow.is_on {
-            self.follow(key, binder);
+            self.follow(key, binder, None);
         }
     }
 
@@ -439,6 +447,24 @@ impl<'s> Builder<'s> {
         scopes.any(|(_, each)| matches!(each.kind, ScopeKind::Function | ScopeKind::Block))
     }
 
+    /// What a name or another value keeps of one that it gets. Nothing written says what code puts into a list or a map later,
+    /// so whatever is in there says something only as long as nothing holds it: `[new A()][0]`.
+    pub(crate) fn kept(&mut self, value: TermId) -> TermId {
+        let unknown = Self::unknown();
+        let kept = match self.facts.terms[value] {
+            _ if !self.facts.is_untyped => return value,
+            Term::Sequence(_) => Term::Sequence(unknown),
+            Term::Map(..) => Term::Map(unknown, unknown),
+            Term::OneOf(list) => {
+                let each = self.facts.list(list).to_vec();
+                let each: Vec<_> = each.into_iter().map(|one| self.kept(one)).collect();
+                Term::OneOf(self.list(&each))
+            }
+            _ => return value,
+        };
+        self.term(kept)
+    }
+
     /// The range and the one spelling of the name at `node`, which can also be written as a string.
     pub(crate) fn spelled(&mut self, node: Node) -> (Span, NameId) {
         let range = (self.facts.rules().quoted)(node).unwrap_or(node.byte_range());
@@ -455,6 +481,11 @@ impl<'s> Builder<'s> {
     pub(crate) fn add_use(&mut self, node: Node, place: Place, usage: Usage) -> UseId {
         let (span, name) = self.spelled(node);
         self.push_use(name, span, place, usage)
+    }
+
+    /// Whether the text up to here declares something with this path.
+    pub(super) fn has_declared(&self, path: TypePath) -> bool {
+        [of_values(path), of_name(path)].iter().any(|side| self.path_counts.contains_key(side))
     }
 
     /// [`Self::add_use`] for a name that a form can leave out.
@@ -531,6 +562,7 @@ impl<'s> Builder<'s> {
             self.flow.finish(&mut self.facts, &self.bindings);
         }
         lexical::link(&mut self.facts, self.bindings, self.flow.is_on.then_some(&self.flow));
+        self.flow.refine_reads(&mut self.facts);
         own_parameters(&mut self.facts);
         // A set names its declarations as other files do, and so does a call the parameters.
         let in_sets = self.facts.among.iter().flat_map(|(_, among)| among.each.iter().copied());

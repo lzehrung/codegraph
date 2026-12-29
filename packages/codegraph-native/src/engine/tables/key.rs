@@ -78,6 +78,12 @@ pub(crate) enum Key {
     Item(Symbol),
     /// Whether code gives a value to a name spelled like this, for an object or a scope that nobody knows.
     Given(Name),
+    /// Whether some string or label spells the name, so that code can work it out.
+    Quoted(Name),
+    /// The types whose values some code can give any attribute.
+    Opened,
+    /// The classes that extend several others.
+    Meeting,
     Export(FileId, Name),
     Imports(FileId),
     /// The unit a file belongs to, and the conditions for building the file.
@@ -111,6 +117,10 @@ pub(crate) enum Key {
     Factory(Name, bool),
     /// The written constraint of a parameter of this type, by its position.
     Constraint(Symbol, u32),
+    /// The source spelling of a namespace directory.
+    SpacePath(PathKey),
+    /// A site that may supply its own receiver to this method.
+    ReceiverUse(Name),
 }
 
 /// A key as stored. 64 bits keep the index and the read sets small; at ten million keys the chance of one collision is

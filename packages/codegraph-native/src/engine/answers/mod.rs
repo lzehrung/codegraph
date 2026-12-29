@@ -6,6 +6,7 @@ pub(crate) mod ecma;
 pub(crate) mod go;
 pub(crate) mod go_structs;
 mod graph;
+mod labels;
 pub(crate) mod members;
 mod modules;
 mod new_names;

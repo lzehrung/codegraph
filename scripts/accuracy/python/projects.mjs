@@ -22,6 +22,8 @@ const SCENARIOS = [
 ];
 const PINNED = [
   { id: "flask", roots: ["src"] },
+  // Typed application code: most attributes get their class from a parameter or a call.
+  { id: "httpx", roots: [""] },
   // mypy needs its own stubs of these modules: the stubs of others build on them.
   { id: "cpython", roots: ["Lib"], aside: ["codecs", "os", "typing"] },
 ];

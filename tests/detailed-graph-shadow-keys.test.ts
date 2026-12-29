@@ -192,6 +192,7 @@ function expectReusedAndMatched(record: DetailedGraphShadowRecord | undefined): 
 
 describe("detailed graph shadow compare: one fixture per dependency key kind", () => {
   it("name key: a Python instance receiver is resolved again when another file adds or removes a function of its name", async () => {
+    useTypeScriptEngine("detailed graph units");
     const tools = "def other():\n    return 2\n";
     const steps = await shadowSteps(
       {

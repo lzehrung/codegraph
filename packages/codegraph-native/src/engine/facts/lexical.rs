@@ -204,14 +204,18 @@ impl Linker<'_> {
                 if self.open.contains(&spot) {
                     return Lexical::Unsure;
                 }
-                if let Some(set) = flow.seen(&spot, scope.kind, wanted.span.start, function) {
+                // A written type can name a class that the body declares later. A variable of the name is not in force yet.
+                let is_type = |binder: &Binder| matches!(binder, Binder::Decl(id) if self.facts.decls[*id].kind == DeclKind::Class);
+                let late = flow.ends.get(&spot).filter(|_| is_class && wanted.usage == Usage::Type);
+                let late = late.filter(|set| set.each.iter().all(is_type));
+                let set = flow.seen(&spot, scope.kind, wanted.span.start, function);
+                if let Some(set) = set.or_else(|| late.cloned()) {
                     // A name with one binding is that or nothing, whatever leads here. Only a class asks further out.
-                    let is_replaced =
-                        set.each.iter().any(|binder| matches!(binder, Binder::Star(_) | Binder::MaybeStar(_)));
-                    let is_sole = |chain: &&Chain| chain.others.is_empty() && !is_class && !is_replaced;
+                    let stars = set.stars();
+                    let is_sole = |chain: &&Chain| chain.others.is_empty() && !is_class && stars.is_none();
                     let only = self.bindings.get(&spot).filter(is_sole);
                     let each = only.map_or(&*set.each, |chain| std::slice::from_ref(&chain.first));
-                    return self.one_of(each, only.is_none() && set.is_open);
+                    return self.one_of(each, stars, only.is_none() && set.is_open);
                 }
                 // For a name that it binds only later, the body of a class asks the file and never a function around it.
                 asks_file |= is_class && flow.ends.contains_key(&spot);
@@ -223,12 +227,15 @@ impl Linker<'_> {
         Lexical::Free
     }
 
-    fn one_of(&self, each: &[Binder], is_open: bool) -> Lexical {
-        match each {
-            [Binder::Decl(id)] if !is_open => Lexical::Local(*id),
-            [Binder::Import(id)] if !is_open => Lexical::Import(*id),
-            [] => Lexical::Unsure,
-            _ => Lexical::Among(self.sets.borrow_mut().push(Among { each: each.to_vec(), is_open })),
+    fn one_of(&self, each: &[Binder], stars: Option<Binder>, is_open: bool) -> Lexical {
+        match (each, stars) {
+            ([Binder::Decl(id)], None) if !is_open => Lexical::Local(*id),
+            ([Binder::Import(id)], None) if !is_open => Lexical::Import(*id),
+            ([], None) => Lexical::Unsure,
+            _ => {
+                let each = each.iter().copied().chain(stars).collect();
+                Lexical::Among(self.sets.borrow_mut().push(Among { each, is_open }))
+            }
         }
     }
 }

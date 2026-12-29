@@ -230,7 +230,7 @@ Native:
 
 `Available: yes` means the native parser loaded, and the list names the languages it can parse. Full output also shows the version, cache and file locations, and the update status.
 
-In a project, the `Engine:` lines name the language families that the Rust engine reads (`go`, and `js` for JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components) and those of the TypeScript engine, with the reason: `not in the Rust engine` is normal for every other language. See [Native runtime](#native-runtime) for the way back.
+In a project, the `Engine:` lines name the language families that the Rust engine reads (`go`, `python`, and `js` for JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components) and those of the TypeScript engine, with the reason: `not in the Rust engine` is normal for every other language. See [Native runtime](#native-runtime) for the way back.
 
 Key JSON fields:
 
@@ -671,6 +671,7 @@ Scoped runs (positional roots, `--include-glob`, or `--ignore-glob`) build fresh
 #### `unresolved`
 
 Lists unresolved source imports while skipping graph-only document links, runtime builtins, standard library imports, URLs, and declared manifest dependencies.
+Each unresolved module lists a given file only once, even if the file imports it in several places.
 
 Usage: `codegraph unresolved [project-root] [--verbose] [shared options]`
 
@@ -691,6 +692,8 @@ Usage: `codegraph apisurface [project-root] [--undocumented] [shared options]`
 | `--undocumented` | List checkable local exports without captured docstrings (re-exports omitted). | off     |
 
 `--undocumented --json` returns `{ symbols, coverage: { state: "complete" | "partial", uncheckedFiles? } }`. Unused exports have no report; treat results as leads because runtime-loaded files can escape static indexing.
+
+With the default Python analyzer, `apisurface` follows a literal `__all__`, including names brought in by `from .module import *`. The JSON field `starNames`, when present, limits the names that pass through the listed star re-exports. If the list cannot be checked, the report keeps the public names it can see and marks the file as partial.
 
 ### Review, impact, and drift
 
@@ -841,6 +844,7 @@ JSON returns `schemaVersion: 1`, `changedFiles`, `affectedTests`, and `omittedCo
 #### `drift`
 
 Compares structural architecture signals (cycles, hotspots, unresolved imports, public API, duplicates, graph edges) between two Git refs or a baseline artifact. Does not accept cache flags (exits `2`).
+If either revision has only a partial list of a file's public API, `drift` does not report API additions or removals for that file.
 
 Usage: `codegraph drift [roots...] (--base <ref> | --base-artifact <dir>) [options]` (no cache flags)
 
@@ -1324,7 +1328,7 @@ Commands that scan a project read `codegraph.config.json` from `--root` when pre
 
 The CLI requires `@lzehrung/codegraph-native` for source parsing; there is no reduced mode. The `--native` flag is removed. If the addon cannot load, the command fails.
 
-The addon also holds the Rust engine, which reads Go, JavaScript, and TypeScript; [Engines](./language-parity.md#engines) says when the TypeScript engine reads them instead. To compare an answer, or to go back, set `CODEGRAPH_ENGINE=typescript`. Unset and `rust` mean the default, and any other value is an error. Stop a running [shared server](#mcp) after you change it.
+The addon also holds the Rust engine, which reads Go, Python, JavaScript, and TypeScript; [Engines](./language-parity.md#engines) says when the TypeScript engine reads them instead. To compare an answer, or to go back, set `CODEGRAPH_ENGINE=typescript`. Unset and `rust` mean the default, and any other value is an error. Stop a running [shared server](#mcp) after you change it.
 
 Oversized source files appear as `sourceTooLarge` in backend reports (`backend.native.byLanguage`), and failed native queries appear as `queryFailure` with no regex fallback. Graph-only document and stylesheet formats keep their supported extractors.
 

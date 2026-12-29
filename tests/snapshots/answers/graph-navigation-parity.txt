@@ -72,10 +72,10 @@ file kotlin-unrelated-member-over-package/q/Other.kt language=kotlin identifiers
 file py-module-binding-call/main.py language=python identifiers=7 declarations=2 syntax=available
 file py-module-binding-call/pkg/__init__.py language=python identifiers=0 declarations=0 syntax=available
 file py-module-binding-call/pkg/name.py language=python identifiers=2 declarations=2 syntax=available
-file py-shadowed-scope/class_scope.py language=python identifiers=5 declarations=3 syntax=available
+file py-shadowed-scope/class_scope.py language=python identifiers=5 declarations=4 syntax=available
 file py-shadowed-scope/module_scope.py language=python identifiers=3 declarations=2 syntax=available
 file py-star-import-blocked/main.py language=python identifiers=6 declarations=1 syntax=available
-file py-star-import-blocked/published.py language=python identifiers=3 declarations=2 syntax=available
+file py-star-import-blocked/published.py language=python identifiers=3 declarations=3 syntax=available
 file rust-macro-calls/src/lib.rs language=rust identifiers=14 declarations=4 syntax=available
 file rust-macro-comment-separators/Cargo.toml language=unsupported identifiers=0 declarations=0 syntax=unsupported UnsupportedParserInputError "Unsupported file extension: rust-macro-comment-separators/Cargo.toml"
 file rust-macro-comment-separators/src/lib.rs language=rust identifiers=16 declarations=7 syntax=available
@@ -677,29 +677,29 @@ goto kotlin-unrelated-member-over-package/p/Use.kt:7:9 "own" -> ok kotlin-unrela
 goto kotlin-unrelated-member-over-package/q/Other.kt:1:9 "q" -> not_found "No matching local or imported definition"
 goto kotlin-unrelated-member-over-package/q/Other.kt:3:12 "Int" -> not_found "No matching local or imported definition"
 goto kotlin-unrelated-member-over-package/q/Other.kt:3:5 "hit" -> ok kotlin-unrelated-member-over-package/q/Other.kt:3:5-3:8 function "hit" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto py-module-binding-call/main.py:1:17 "name" -> ok py-module-binding-call/pkg/name.py:1:5-1:9 function "name" via={"exportedName":"name"} prov={"backend":"native","confidence":"medium","resolution":"namespace"}
-goto py-module-binding-call/main.py:1:6 "pkg" -> not_found "A selector or argument label does not name a lexical value"
+goto py-module-binding-call/main.py:1:17 "name" -> ok py-module-binding-call/pkg/name.py:1:1-1:1 module "name" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto py-module-binding-call/main.py:1:6 "pkg" -> ok py-module-binding-call/pkg/__init__.py:1:1-1:1 module "__init__" prov={"backend":"native","confidence":"high","resolution":"import"}
 goto py-module-binding-call/main.py:4:5 "run" -> ok py-module-binding-call/main.py:4:5-4:8 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto py-module-binding-call/main.py:5:12 "name" -> not_found "No callable definition for a Python module binding"
+goto py-module-binding-call/main.py:5:12 "name" -> ok py-module-binding-call/pkg/name.py:1:1-1:1 module "name" prov={"backend":"native","confidence":"high","resolution":"import"}
 goto py-module-binding-call/main.py:8:5 "use" -> ok py-module-binding-call/main.py:8:5-8:8 function "use" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto py-module-binding-call/main.py:9:12 "name" -> ok py-module-binding-call/pkg/name.py:1:5-1:9 function "name" via={"exportedName":"name"} prov={"backend":"native","confidence":"medium","resolution":"namespace"}
-goto py-module-binding-call/main.py:9:17 "value" -> ok py-module-binding-call/pkg/name.py:5:5-5:10 function "value" via={"exportedName":"value"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto py-module-binding-call/main.py:9:12 "name" -> ok py-module-binding-call/pkg/name.py:1:1-1:1 module "name" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto py-module-binding-call/main.py:9:17 "value" -> ok py-module-binding-call/pkg/name.py:5:5-5:10 function "value" via={"exportedName":"value","importedFrom":"py-module-binding-call/pkg/name.py"} prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto py-module-binding-call/pkg/name.py:1:5 "name" -> ok py-module-binding-call/pkg/name.py:1:5-1:9 function "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto py-module-binding-call/pkg/name.py:5:5 "value" -> ok py-module-binding-call/pkg/name.py:5:5-5:10 function "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto py-shadowed-scope/class_scope.py:1:7 "Box" -> ok py-shadowed-scope/class_scope.py:1:7-1:10 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto py-shadowed-scope/class_scope.py:2:5 "helper" -> ok py-shadowed-scope/class_scope.py:2:5-2:11 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto py-shadowed-scope/class_scope.py:4:13 "self" -> ok py-shadowed-scope/class_scope.py:4:13-4:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto py-shadowed-scope/class_scope.py:4:9 "run" -> ok py-shadowed-scope/class_scope.py:4:9-4:12 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto py-shadowed-scope/class_scope.py:5:16 "helper" -> not_found "No matching local or imported definition"
+goto py-shadowed-scope/class_scope.py:5:16 "helper" -> not_found "Declared outside the project"
 goto py-shadowed-scope/module_scope.py:1:1 "helper" -> ok py-shadowed-scope/module_scope.py:1:1-1:7 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto py-shadowed-scope/module_scope.py:4:5 "run" -> ok py-shadowed-scope/module_scope.py:4:5-4:8 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto py-shadowed-scope/module_scope.py:5:12 "helper" -> ok py-shadowed-scope/module_scope.py:1:1-1:7 variable "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto py-star-import-blocked/main.py:1:6 "published" -> not_found "A selector or argument label does not name a lexical value"
-goto py-star-import-blocked/main.py:2:21 "Thing" -> not_found "No matching local or imported definition"
-goto py-star-import-blocked/main.py:2:6 "missing" -> not_found "A selector or argument label does not name a lexical value"
+goto py-star-import-blocked/main.py:1:6 "published" -> ok py-star-import-blocked/published.py:1:1-1:1 module "published" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto py-star-import-blocked/main.py:2:21 "Thing" -> not_found "Declared outside the project"
+goto py-star-import-blocked/main.py:2:6 "missing" -> not_found "Declared outside the project"
 goto py-star-import-blocked/main.py:5:5 "run" -> ok py-star-import-blocked/main.py:5:5-5:8 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto py-star-import-blocked/main.py:6:12 "Thing" -> not_found "No matching local or imported definition"
-goto py-star-import-blocked/main.py:6:20 "hit" -> not_found "No matching receiver member definition"
+goto py-star-import-blocked/main.py:6:12 "Thing" -> not_found "Declared outside the project"
+goto py-star-import-blocked/main.py:6:20 "hit" -> not_found "Declared outside the project"
 goto py-star-import-blocked/published.py:1:7 "Thing" -> ok py-star-import-blocked/published.py:1:7-1:12 class "Thing" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto py-star-import-blocked/published.py:2:13 "self" -> ok py-star-import-blocked/published.py:2:13-2:17 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto py-star-import-blocked/published.py:2:9 "hit" -> ok py-star-import-blocked/published.py:2:9-2:12 function "hit" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1208,7 +1208,7 @@ goto zig-bare-member/self.zig:1:7 "Self" -> ok zig-bare-member/self.zig:1:7-1:11
 goto zig-bare-member/self.zig:2:12 "helper" -> ok zig-bare-member/self.zig:2:12-2:18 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/self.zig:3:12 "caller" -> ok zig-bare-member/self.zig:3:12-3:18 function "caller" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/self.zig:3:28 "helper" -> not_found "No matching local or imported definition"
-project tests/samples/graph-navigation-parity files=118 goto=1088 declarations=506 referenceTargets=521
+project tests/samples/graph-navigation-parity files=118 goto=1088 declarations=508 referenceTargets=524
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:18-1:24 order=0
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:61-1:67 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:95-1:101 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
@@ -1738,8 +1738,12 @@ ref kotlin-unrelated-member-over-package/p/Use.kt:7:9-7:12 function "own" -> kot
 ref kotlin-unrelated-member-over-package/q/Other.kt:3:5-3:8 function "hit" -> kotlin-unrelated-member-over-package/q/Other.kt:3:5-3:8 order=0
 ref py-module-binding-call/main.py:4:5-4:8 function "run" -> py-module-binding-call/main.py:4:5-4:8 order=0
 ref py-module-binding-call/main.py:8:5-8:8 function "use" -> py-module-binding-call/main.py:8:5-8:8 order=0
+ref py-module-binding-call/pkg/__init__.py:1:1-1:1 module "__init__" -> py-module-binding-call/main.py:1:6-1:9 order=0 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref py-module-binding-call/pkg/name.py:1:1-1:1 module "name" -> py-module-binding-call/main.py:1:17-1:21 order=0 via={"import":{"from":"pkg","kind":"namespace","localNS":"name","localRange":"1:17-1:21@16:20","mechanism":"python","resolved":"py-module-binding-call/pkg/name.py"},"importBinding":"imported"}
+ref py-module-binding-call/pkg/name.py:1:1-1:1 module "name" -> py-module-binding-call/main.py:5:12-5:16 order=1 via={"import":{"from":"pkg","kind":"namespace","localNS":"name","localRange":"1:17-1:21@16:20","mechanism":"python","resolved":"py-module-binding-call/pkg/name.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref py-module-binding-call/pkg/name.py:1:1-1:1 module "name" -> py-module-binding-call/main.py:9:12-9:16 order=2 via={"import":{"from":"pkg","kind":"namespace","localNS":"name","localRange":"1:17-1:21@16:20","mechanism":"python","resolved":"py-module-binding-call/pkg/name.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref py-module-binding-call/pkg/name.py:1:5-1:9 function "name" -> py-module-binding-call/pkg/name.py:1:5-1:9 order=0
-ref py-module-binding-call/pkg/name.py:5:5-5:10 function "value" -> py-module-binding-call/main.py:9:17-9:22 order=0 via={"import":{"from":"pkg","kind":"namespace","localNS":"name","mechanism":"python","moduleLevel":true,"resolved":"py-module-binding-call/pkg/name.py"},"namespaceMember":"value"}
+ref py-module-binding-call/pkg/name.py:5:5-5:10 function "value" -> py-module-binding-call/main.py:9:17-9:22 order=0 via={"import":{"from":"pkg","kind":"namespace","localNS":"name","localRange":"1:17-1:21@16:20","mechanism":"python","resolved":"py-module-binding-call/pkg/name.py"},"namespaceMember":"value"}
 ref py-module-binding-call/pkg/name.py:5:5-5:10 function "value" -> py-module-binding-call/pkg/name.py:5:5-5:10 order=1
 ref py-shadowed-scope/class_scope.py:1:7-1:10 class "Box" -> py-shadowed-scope/class_scope.py:1:7-1:10 order=0
 ref py-shadowed-scope/class_scope.py:2:5-2:11 variable "helper" -> py-shadowed-scope/class_scope.py:2:5-2:11 order=0
@@ -1749,6 +1753,7 @@ ref py-shadowed-scope/module_scope.py:1:1-1:7 variable "helper" -> py-shadowed-s
 ref py-shadowed-scope/module_scope.py:1:1-1:7 variable "helper" -> py-shadowed-scope/module_scope.py:5:12-5:18 order=1
 ref py-shadowed-scope/module_scope.py:4:5-4:8 function "run" -> py-shadowed-scope/module_scope.py:4:5-4:8 order=0
 ref py-star-import-blocked/main.py:5:5-5:8 function "run" -> py-star-import-blocked/main.py:5:5-5:8 order=0
+ref py-star-import-blocked/published.py:1:1-1:1 module "published" -> py-star-import-blocked/main.py:1:6-1:15 order=0 prov={"backend":"native","confidence":"high","resolution":"import"}
 ref py-star-import-blocked/published.py:1:7-1:12 class "Thing" -> py-star-import-blocked/published.py:1:7-1:12 order=0
 ref py-star-import-blocked/published.py:2:13-2:17 variable "self" -> py-star-import-blocked/published.py:2:13-2:17 order=0
 ref py-star-import-blocked/published.py:2:9-2:12 function "hit" -> py-star-import-blocked/published.py:2:9-2:12 order=0
@@ -2459,18 +2464,21 @@ refs kotlin-unrelated-member-over-package/p/Use.kt:7:9-7:12 function "own" -> ok
 refs kotlin-unrelated-member-over-package/q/Other.kt:3:5-3:8 function "hit" -> ok kotlin-unrelated-member-over-package/q/Other.kt:3:5-3:8 function "hit" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs py-module-binding-call/main.py:4:5-4:8 function "run" -> ok py-module-binding-call/main.py:4:5-4:8 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs py-module-binding-call/main.py:8:5-8:8 function "use" -> ok py-module-binding-call/main.py:8:5-8:8 function "use" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs py-module-binding-call/pkg/name.py:1:5-1:9 function "name" -> ok py-module-binding-call/pkg/name.py:1:5-1:9 function "name" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=py-module-binding-call/main.py:1:17-1:21 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs py-module-binding-call/pkg/__init__.py:1:1-1:1 module "__init__" -> ok py-module-binding-call/pkg/__init__.py:1:1-1:1 module "__init__" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs py-module-binding-call/pkg/name.py:1:1-1:1 module "name" -> ok py-module-binding-call/pkg/name.py:1:1-1:1 module "name" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs py-module-binding-call/pkg/name.py:1:5-1:9 function "name" -> ok py-module-binding-call/pkg/name.py:1:5-1:9 function "name" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs py-module-binding-call/pkg/name.py:5:5-5:10 function "value" -> ok py-module-binding-call/pkg/name.py:5:5-5:10 function "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs py-shadowed-scope/class_scope.py:1:7-1:10 class "Box" -> ok py-shadowed-scope/class_scope.py:1:7-1:10 class "Box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs py-shadowed-scope/class_scope.py:2:5-2:11 variable "helper" -> ok py-shadowed-scope/class_scope.py:2:5-2:11 variable "helper" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["ts-ambiguous/calls.ts"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs py-shadowed-scope/class_scope.py:2:5-2:11 variable "helper" -> ok py-shadowed-scope/class_scope.py:2:5-2:11 variable "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs py-shadowed-scope/class_scope.py:4:13-4:17 variable "self" -> ok py-shadowed-scope/class_scope.py:4:13-4:17 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs py-shadowed-scope/class_scope.py:4:9-4:12 function "run" -> ok py-shadowed-scope/class_scope.py:4:9-4:12 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs py-shadowed-scope/module_scope.py:1:1-1:7 variable "helper" -> ok py-shadowed-scope/module_scope.py:1:1-1:7 variable "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=py-shadowed-scope/class_scope.py:5:16-5:22 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs py-shadowed-scope/module_scope.py:1:1-1:7 variable "helper" -> ok py-shadowed-scope/module_scope.py:1:1-1:7 variable "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs py-shadowed-scope/module_scope.py:4:5-4:8 function "run" -> ok py-shadowed-scope/module_scope.py:4:5-4:8 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs py-star-import-blocked/main.py:5:5-5:8 function "run" -> ok py-star-import-blocked/main.py:5:5-5:8 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs py-star-import-blocked/published.py:1:7-1:12 class "Thing" -> ok py-star-import-blocked/published.py:1:7-1:12 class "Thing" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=py-star-import-blocked/main.py:2:21-2:26 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs py-star-import-blocked/published.py:1:1-1:1 module "published" -> ok py-star-import-blocked/published.py:1:1-1:1 module "published" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs py-star-import-blocked/published.py:1:7-1:12 class "Thing" -> ok py-star-import-blocked/published.py:1:7-1:12 class "Thing" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs py-star-import-blocked/published.py:2:13-2:17 variable "self" -> ok py-star-import-blocked/published.py:2:13-2:17 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs py-star-import-blocked/published.py:2:9-2:12 function "hit" -> ok py-star-import-blocked/published.py:2:9-2:12 function "hit" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["py-star-import-blocked/main.py"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs py-star-import-blocked/published.py:2:9-2:12 function "hit" -> ok py-star-import-blocked/published.py:2:9-2:12 function "hit" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs rust-macro-calls/src/lib.rs:11:8-11:11 function "run" -> ok rust-macro-calls/src/lib.rs:11:8-11:11 function "run" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=rust-macro-comment-separators/src/lib.rs:7:65-7:68 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs rust-macro-calls/src/lib.rs:15:8-15:14 function "scoped" -> ok rust-macro-calls/src/lib.rs:15:8-15:14 function "scoped" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs rust-macro-calls/src/lib.rs:1:5-1:10 class "decoy" -> ok rust-macro-calls/src/lib.rs:1:5-1:10 class "decoy" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

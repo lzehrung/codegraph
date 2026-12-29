@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 use unicode_normalization::UnicodeNormalization;
 
-use super::{At, Reach, Relation, Rules, Sharing};
+use super::{At, MemberEdges, Reach, Relation, Rules, Sharing};
 use crate::engine::answers;
 use crate::engine::facts::{python, Kind};
 use crate::engine::name::HashedSet;
@@ -36,6 +36,8 @@ pub(super) static RULES: Rules = Rules {
     sharing: Sharing::File,
     conditions: |_, _| Vec::new(),
     relation: |_, one, other| if one == other { Relation::Together } else { Relation::Separate },
+    settles: |resolver, class, name, items| resolver.python_settles(class, name, items),
+    reaches: |resolver, one, other| resolver.python_reaches(one, other),
     constructor: Some("__init__"),
     // Each definition of a name is one of its own.
     telling_decls: usize::MAX,
@@ -54,7 +56,7 @@ pub(super) static RULES: Rules = Rules {
     key: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
     outside: |resolver, at, id, receiver, args| resolver.python_outside(at, id, receiver, args),
     built_in_call: |resolver, at, callee, args| resolver.python_built_in_call(at, callee, args),
-    calls_fields: false,
+    member_edges: MemberEdges::Accesses,
     renames_imports: true,
     reach: &[
         // Where nobody knows what `import *` brings along.

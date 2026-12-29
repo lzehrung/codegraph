@@ -3,8 +3,7 @@
 use super::*;
 
 /// Forms with a value of which nobody asks for more than its parts.
-const PLAIN: [(&str, Literal); 9] = [
-    ("comparison_operator", Literal::Bool),
+const PLAIN: [(&str, Literal); 7] = [
     ("ellipsis", Literal::Other),
     ("false", Literal::Bool),
     ("float", Literal::Number),
@@ -12,53 +11,32 @@ const PLAIN: [(&str, Literal); 9] = [
     ("none", Literal::Nothing),
     ("not_operator", Literal::Bool),
     ("true", Literal::Bool),
-    ("unary_operator", Literal::Number),
 ];
 
 /// What takes types between brackets wherever it stands.
-const TYPE_FORMS: [&str; 30] = [
-    "Annotated",
-    "AsyncGenerator",
-    "AsyncIterable",
-    "AsyncIterator",
-    "Awaitable",
-    "Callable",
-    "ClassVar",
-    "Coroutine",
-    "Dict",
-    "Final",
-    "FrozenSet",
-    "Generator",
-    "Iterable",
-    "Iterator",
-    "List",
-    "Literal",
-    "Mapping",
-    "MutableMapping",
-    "Optional",
-    "Sequence",
-    "Set",
-    "Tuple",
-    "Type",
-    "Union",
-    "dict",
-    "frozenset",
-    "list",
-    "set",
-    "tuple",
-    "type",
-];
+const TYPE_FORMS: &str = "Annotated AsyncGenerator AsyncIterable AsyncIterator Awaitable Callable ClassVar Coroutine Dict Final \
+                          FrozenSet Generator Iterable Iterator List Literal Mapping MutableMapping Optional Sequence Set Tuple \
+                          Type Union dict frozenset list set tuple type";
+
+/// Others that hold what code gives them.
+const HOLDING: &str =
+    "Collection ContextVar DefaultDict Deque Namespace OrderedDict Queue SimpleNamespace defaultdict deque";
+
+/// What sets or deletes an attribute by its name.
+const SETTERS: [&str; 4] = ["__delattr__", "__setattr__", "delattr", "setattr"];
+
+/// Methods that say what a copy of a value is, or what somebody stores and loads of it.
+pub(crate) const COPY_HOOKS: &str = "__copy__ __deepcopy__ __getnewargs__ __getnewargs_ex__ __getstate__ __reduce__ \
+                                  __reduce_ex__ __replace__ __setstate__";
 
 impl<'s> Python<'_, 's> {
     pub(super) fn expression(&mut self, node: Node) -> TermId {
         let term = match node.kind() {
             "identifier" => {
                 let usage = if self.strings == Strings::Types { Usage::Type } else { Usage::Read };
+                self.reflects(node, node, None);
                 let name = self.b.name_term(node, Place::Bare, usage);
-                match self.class.filter(|_| usage == Usage::Type && self.b.text(node) == "Self") {
-                    Some(class) => Term::This { class, instance: true },
-                    None => return name,
-                }
+                return self.own_class(node).unwrap_or_else(|| self.of_anything(node, name));
             }
             "attribute" => return self.attribute(node),
             "call" => return self.call(node),
@@ -80,47 +58,46 @@ impl<'s> Python<'_, 's> {
             "named_expression" => return self.walrus(node),
             "lambda" => return self.lambda(node),
             "list_comprehension" | "set_comprehension" | "generator_expression" => {
-                Term::Sequence(self.comprehension(node))
+                let each = self.comprehension(node);
+                Term::Sequence(self.b.kept(each))
             }
             "dictionary_comprehension" => {
                 self.comprehension(node);
                 Term::Map(Builder::unknown(), Builder::unknown())
             }
             "list" | "set" | "tuple" | "expression_list" => {
-                let each: Vec<_> = parts(node).map(|part| self.node(part)).collect();
-                let list = Term::Sequence(self.held_by(&each));
-                if each.len() < 2 || matches!(node.kind(), "list" | "set") {
+                let each: Vec<_> = parts(node).map(|part| self.part(part)).collect();
+                let list = Term::Sequence(self.any(&each));
+                if each.is_empty() || matches!(node.kind(), "list" | "set") {
                     list
                 } else {
-                    // Each place has a value of its own.
+                    // Each place has a value of its own, and nothing can change which one that is.
                     Term::Applied { base: self.b.term(list), args: self.b.list(&each) }
                 }
             }
             "dictionary" => {
                 let (mut keys, mut values) = (Vec::new(), Vec::new());
                 for part in parts(node) {
-                    let [key, value] = ["key", "value"].map(|side| self.field(part, side));
-                    if key.is_none() {
+                    let [key, value] = ["key", "value"].map(|side| part.child_by_field_name(side));
+                    // `**others`
+                    let Some((key, value)) = key.zip(value) else {
+                        keys.push(Builder::unknown());
+                        values.push(Builder::unknown());
                         self.node(part);
-                    }
-                    keys.push(key.unwrap_or(Builder::unknown()));
-                    values.push(value.unwrap_or(Builder::unknown()));
+                        continue;
+                    };
+                    keys.push(self.part(key));
+                    values.push(self.part(value));
                 }
-                Term::Map(self.held_by(&keys), self.held_by(&values))
+                Term::Map(self.any(&keys), self.any(&values))
             }
             "binary_operator" if self.strings == Strings::Types => self.union(node),
-            "binary_operator" => {
+            // A class can say what each operator gives for its values.
+            "binary_operator" | "unary_operator" | "comparison_operator" => {
                 self.children(node);
-                // What a class says about its operators takes a look at its members.
-                let is_text = first_part(node).is_some_and(|left| left.kind().ends_with("string"));
-                if is_text {
-                    Term::Literal(Literal::String)
-                } else {
-                    Term::Unknown
-                }
+                Term::Unknown
             }
-            "boolean_operator" => self.alternatives(node, 1),
-            "conditional_expression" => return self.conditional(node),
+            "boolean_operator" | "conditional_expression" => self.alternatives(node),
             "await" => Term::Await(self.content(node)),
             kind => {
                 let Some((_, literal)) = PLAIN.iter().find(|(plain, _)| *plain == kind) else {
@@ -134,13 +111,10 @@ impl<'s> Python<'_, 's> {
         self.b.term(term)
     }
 
-    /// What a list or a map holds. Code can add to an empty one whatever it likes.
-    fn held_by(&mut self, each: &[TermId]) -> TermId {
-        if each.is_empty() {
-            Builder::unknown()
-        } else {
-            self.any(each)
-        }
+    /// A value inside of another one.
+    fn part(&mut self, node: Node) -> TermId {
+        let value = self.node(node);
+        self.b.kept(value)
     }
 
     fn attribute(&mut self, node: Node) -> TermId {
@@ -149,16 +123,54 @@ impl<'s> Python<'_, 's> {
         let of = self.before_dot(object, name);
         let usage = if self.strings == Strings::Types { Usage::Type } else { Usage::Read };
         let term = self.b.name_term(name, Place::Member(of), usage);
-        // `typing.Self`
-        match self.class.filter(|_| usage == Usage::Type && self.b.text(name) == "Self") {
-            Some(class) => self.b.term(Term::This { class, instance: true }),
-            None => term,
+        if usage == Usage::Read && !self.is_direct_callee(node) {
+            self.receiver_use(term, None);
         }
+        self.own_class(name).unwrap_or_else(|| self.of_anything(name, term))
+    }
+
+    fn is_direct_callee(&self, mut node: Node) -> bool {
+        while let Some(parent) = node.parent() {
+            if parent.kind() != "parenthesized_expression" {
+                return parent.child_by_field_name("function") == Some(node);
+            }
+            node = parent;
+        }
+        false
+    }
+
+    /// Keep the syntax of a potential unbound method use, not an answer about the class it names.
+    fn receiver_use(&mut self, callee: TermId, argument: Option<TermId>) {
+        let Term::Name(id) = self.b.facts.terms[callee] else { return };
+        let Use { place: Place::Member(_), name, .. } = self.b.facts.uses[id] else { return };
+        let term = argument.map_or(callee, |arg| {
+            let args = self.b.list(&[arg]);
+            self.b.term(Term::Call { callee, args })
+        });
+        self.b.base(ROOT_PATH, BaseKind::ReceiverUse(name), term, None);
+    }
+
+    /// The class around the code, if a written type stands for it: `Self`, or `T` where the method has `self: T`.
+    fn own_class(&mut self, name: Node) -> Option<TermId> {
+        let name = Some(self.b.text(name)).filter(|_| self.strings == Strings::Types)?;
+        let class = self.class.filter(|_| name == "Self" || self.own_variable == Some(name))?;
+        Some(self.b.term(Term::This { class, instance: true }))
+    }
+
+    /// `list` as a written type is one of anything: `list[Any]`.
+    fn of_anything(&mut self, name: Node, term: TermId) -> TermId {
+        let name = self.b.text(name);
+        if self.strings != Strings::Types || !has_word(TYPE_FORMS, name) && !has_word(HOLDING, name) {
+            return term;
+        }
+        let args = self.b.list(&[Builder::unknown()]);
+        self.b.term(Term::Applied { base: term, args })
     }
 
     /// Reads what stands before the dot of a name.
     pub(super) fn before_dot(&mut self, object: Node, name: Node) -> TermId {
         let of = self.node(object);
+        self.reflects(name.parent().unwrap_or(name), name, Some(of));
         if behind_class(self.b.text(name)).is_some() {
             // Whose member it is says the name, and nobody here looks a class up by its text.
             return Builder::unknown();
@@ -198,17 +210,11 @@ impl<'s> Python<'_, 's> {
         Term::Union(self.b.list(&each))
     }
 
-    /// Reads parts of which those behind the first `certain` ones need not run.
-    fn alternatives(&mut self, node: Node, certain: usize) -> Term {
-        let mut values = Vec::new();
-        for (index, part) in parts(node).enumerate() {
-            let branch = (self.has_walrus && index >= certain).then(|| self.b.flow.branch());
-            values.push(self.node(part));
-            if let Some(mut branch) = branch {
-                self.b.flow.end_way(&mut branch);
-                self.b.flow.join(branch, false);
-            }
-        }
+    /// Parts of which one is the value.
+    fn alternatives(&mut self, node: Node) -> Term {
+        let before = std::mem::replace(&mut self.b.flow.without_values, true);
+        let values: Vec<_> = parts(node).map(|part| self.node(part)).collect();
+        self.b.flow.without_values = before;
         // The test of `one if test else other` is no value of it.
         if let [first, _, last] | [first, last] = values[..] {
             Term::OneOf(self.b.list(&[first, last]))
@@ -217,30 +223,16 @@ impl<'s> Python<'_, 's> {
         }
     }
 
-    /// `one if test else other`
-    fn conditional(&mut self, node: Node) -> TermId {
-        let all: Vec<_> = parts(node).collect();
-        let value = self.alternatives(node, 0);
-        // The test always runs, although the text has it in the middle.
-        if let Some(name) = all.get(1).filter(|test| self.has_walrus && test.kind() == "named_expression") {
-            if let Some(target) = name.child_by_field_name("name") {
-                let name = self.b.spelled(target).1;
-                let known = self.home(name).and_then(|home| {
-                    let spot = (home.scope, self.b.facts.name(name));
-                    Some((home.scope, *self.variables.get(&spot)?))
-                });
-                known.into_iter().for_each(|(scope, variable)| self.b.bind_in(scope, variable));
-            }
-        }
-        self.b.term(value)
-    }
-
     /// `name := value`
     fn walrus(&mut self, node: Node) -> TermId {
         let Some(name) = node.child_by_field_name("name") else { return Builder::unknown() };
         let source = self.b.term(Term::Unknown);
         let (_, held) = self.held(|python| python.target(name, source));
-        let value = self.field(node, "value").unwrap_or(Builder::unknown());
+        let right = node.child_by_field_name("value");
+        let value = right.map_or(Builder::unknown(), |right| {
+            let value = self.node(right);
+            self.b.kept(value)
+        });
         self.b.facts.terms[source] = self.b.facts.terms[value];
         self.b.release(held);
         value
@@ -248,6 +240,7 @@ impl<'s> Python<'_, 's> {
 
     /// The values that it goes through, except those of its first loop, are worked out in a scope of its own.
     fn comprehension(&mut self, node: Node) -> TermId {
+        let before = std::mem::replace(&mut self.b.flow.without_values, true);
         let outer = self.b.scope();
         let own = self.b.enter(ScopeKind::Block, self.b.span(node));
         let element = self.field(node, "body").unwrap_or(Builder::unknown());
@@ -269,6 +262,7 @@ impl<'s> Python<'_, 's> {
             self.b.facts.terms[source] = Term::Element { of, part: Part::Each };
         }
         self.b.leave();
+        self.b.flow.without_values = before;
         element
     }
 
@@ -280,12 +274,12 @@ impl<'s> Python<'_, 's> {
                 self.write_known(node, known);
                 return self.b.bind_in(own, known);
             }
-            let decl = self.b.declare(node, DeclKind::Variable, Flags::default());
+            let decl = self.b.declare(node, DeclKind::Variable, Flags::EXPRESSION_LOCAL);
             self.variables.insert(spot, decl);
             return self.typing(decl, Typing::Value(source));
         }
         if !node.kind().contains("pattern") && !matches!(node.kind(), "tuple" | "list" | "list_splat") {
-            self.node(node);
+            self.target(node, source);
             return;
         }
         for (index, part) in (0..).zip(parts(node)) {
@@ -303,11 +297,15 @@ impl<'s> Python<'_, 's> {
         }
         let of = self.node(value);
         let args = parts_of(node, "subscript");
-        if TYPE_FORMS.contains(&last_name(self.b, value)) {
+        if value.kind() != "call" && has_word(TYPE_FORMS, last_name(self.b, value)) {
             // `Handler = Callable[["Request"], None]` is a written type as well.
             return self.within(Strings::Types, |python| python.type_arguments(value, of, args));
         }
+        let is_slice = args.first().is_some_and(|arg| arg.kind() == "slice");
         self.each(args);
+        if is_slice {
+            return Builder::unknown();
+        }
         self.b.term(Term::Element { of, part: Part::Value })
     }
 
@@ -332,6 +330,7 @@ impl<'s> Python<'_, 's> {
         let args = args.into_iter().filter(|arg| source[arg.byte_range()] != *"...");
         let read = |(index, arg): (usize, Node)| self.within(context(index), |python| python.node(arg));
         let args: Vec<_> = args.enumerate().map(read).collect();
+        let base = if let Term::Applied { base, .. } = self.b.facts.terms[base] { base } else { base };
         let args = self.b.list(&args);
         self.b.term(Term::Applied { base, args })
     }
@@ -366,6 +365,32 @@ impl<'s> Python<'_, 's> {
             let args = python.b.tagged(&args);
             let above = python.above(function, &given);
             python.b.facts.terms[call] = above.unwrap_or(Term::Call { callee, args });
+            let first = python.b.facts.list(args).first().copied();
+            if function.kind() == "identifier" {
+                let scope = python.b.scope();
+                if matches!(form, "exec" | "locals") || form == "vars" && first.is_none() {
+                    python.b.flow.dynamic_scopes.insert(scope);
+                }
+                if matches!(form, "exec" | "globals") {
+                    python.b.flow.dynamic_scopes.insert(Builder::module_scope());
+                }
+            }
+            python.receiver_use(callee, Some(first.unwrap_or_else(Builder::unknown)));
+            // Outside of a class, `locals()` has no attributes.
+            if matches!(form, "locals" | "vars") && (first.is_some() || python.class.is_some()) {
+                python.sets(first, None);
+            } else if SETTERS.contains(&form) {
+                // `setattr(box, name, value)`, `box.__setattr__(name, value)` or `object.__setattr__(box, name, value)`
+                let behind = if form.contains("set") { 2 } else { 1 };
+                let place = if let Term::Name(id) = python.b.facts.terms[callee] {
+                    python.b.facts.uses[id].place
+                } else {
+                    Place::Bare
+                };
+                let own = if let Place::Member(of) = place { Some(of) } else { None };
+                let object = own.filter(|_| given.len() <= behind).or(first);
+                python.sets(object, given.len().checked_sub(behind).map(|at| given[at]));
+            }
             if let ("isinstance" | "issubclass", Some(asked)) = (form, given.first()) {
                 python.narrowed.push(python.b.text(*asked));
             }
@@ -373,20 +398,56 @@ impl<'s> Python<'_, 's> {
         })
     }
 
+    /// Takes note of an attribute that code sets by a string, or by a name that it works out, for an object or for one
+    /// that nobody knows.
+    pub(super) fn sets(&mut self, object: Option<TermId>, name: Option<Node>) {
+        if let Some(name) = name.and_then(quoted) {
+            let name = self.b.name(&self.b.source[name]);
+            return self.given.push((name, Builder::unknown()));
+        }
+        let facts = &self.b.facts;
+        let is_copying = |decl: DeclId| has_word(COPY_HOOKS, facts.text(facts.decls[decl].name));
+        // What a copy holds is up to whoever makes one.
+        if facts.scopes_from(self.b.scope()).filter_map(|(_, scope)| scope.decl).any(is_copying) {
+            return;
+        }
+        let term = object.map_or(Term::Unknown, |object| self.outward(object, 0));
+        // `super()` stands for the same value.
+        let own = self.receiver.filter(|_| object.is_none() || matches!(term, Term::This { .. }));
+        if let Some(Receiver { class, .. }) = own {
+            self.opens(Term::This { class, instance: true });
+        }
+        if own.is_none() || object.is_none() {
+            self.opens(term);
+        }
+    }
+
+    /// Takes note that some code can give the values of a type any attribute.
+    pub(super) fn opens(&mut self, of: Term) {
+        let (path, term) = (self.b.unnamed_path(), self.b.term(of));
+        self.b.base(path, BaseKind::Opens, term, None);
+    }
+
+    /// `box.__dict__`, or `setattr` where nobody calls it: whoever gets one of them can set any attribute.
+    fn reflects(&mut self, node: Node, name: Node, of: Option<TermId>) {
+        let up = |field: &str| node.parent().and_then(|up| up.child_by_field_name(field));
+        let is_read =
+            || up("attribute").is_some_and(|name| matches!(self.b.text(name), "get" | "items" | "keys" | "values"));
+        let is_setter = || SETTERS.contains(&self.b.text(name)) && up("function") != Some(node);
+        if self.b.text(name) == "__dict__" && !is_read() || is_setter() {
+            self.sets(of, None);
+        }
+    }
+
     /// The value that a call copies with other fields: `row._replace(size=1)`, or the first argument of `replace(row, size=1)`,
     /// which nobody has read yet. Nothing for any other call.
     fn copied(&self, function: Node, callee: TermId) -> Option<Option<TermId>> {
-        let is_known = |node: Node| {
-            node.kind() == "identifier"
-                && self.b.known(self.b.text(node)).is_some_and(|name| self.copying.contains(&name))
-        };
-        let Some(object) = function.child_by_field_name("object") else { return is_known(function).then_some(None) };
         match (last_name(self.b, function), self.b.facts.terms[callee]) {
             ("_replace", Term::Name(id)) => match self.b.facts.uses[id].place {
                 Place::Member(of) => Some(Some(of)),
                 _ => None,
             },
-            (name, _) => (COPYING.contains(&name) && is_known(object)).then_some(None),
+            _ => self.known_as(function).filter(|name| COPYING.contains(name)).map(|_| None),
         }
     }
 
@@ -399,10 +460,21 @@ impl<'s> Python<'_, 's> {
             let is_own = given.first().is_some_and(|first| self.b.known(self.b.text(*first)) == Some(receiver.name));
             return is_own.then_some(Term::This { class: receiver.class, instance: true });
         }
-        let class = self.receiver.filter(|_| self.b.text(function) == "super")?.class;
+        let class = self.receiver.filter(|_| self.b.text(function) == "super" && !self.has_other_super())?.class;
         let name = self.classes.get(&class)?.name;
         let is_own = given.is_empty() || matches!(given, [first, _] if self.b.text(*first) == name);
         is_own.then(|| self.super_of(class))
+    }
+
+    /// Whether the text gives `super` a meaning of its own.
+    fn has_other_super(&self) -> bool {
+        let Some(id) = self.b.known("super") else { return false };
+        let name = self.b.facts.name(id);
+        // A method does not see the names of its class.
+        let around = self.b.facts.scopes_from(self.b.scope()).filter(|(_, scope)| scope.kind != ScopeKind::Type);
+        around.map(|(scope, _)| scope).any(|scope| self.variables.contains_key(&(scope, name)))
+            || self.b.has_declared(path_of(ROOT_PATH, name))
+            || self.b.facts.imports.iter().any(|(_, import)| import.local == Some(id))
     }
 
     /// A value that only has what a class gets from others.
@@ -432,7 +504,12 @@ impl<'s> Python<'_, 's> {
                     return (Builder::unknown(), Tag::default());
                 };
                 let id = self.b.add_use(name, label, Usage::Read);
-                let label = Some(self.b.facts.uses[id].name);
+                let Use { name: label, span, .. } = self.b.facts.uses[id];
+                if matches!(form, "dict" | "update") {
+                    // It is a key, which code can have as a string: `vars(box).update(size=1)`.
+                    self.b.facts.quotes.push((label, span));
+                }
+                let label = Some(label);
                 let context = context(self.b.text(name));
                 (self.within(context, |python| python.node(value)), Tag { label, ..Tag::default() })
             }

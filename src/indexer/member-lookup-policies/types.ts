@@ -865,6 +865,9 @@ export type MemberLookupPolicy = {
     newName: string,
     references: readonly Reference[],
   ): AsyncIterable<{ file: FileId; range: Range }>;
+  /** The Rust engine finds the members of related types itself and hands them out with the references. */
+  engineFindsRelatives?: true;
+
   /**
    * The declarations the language requires to share `target`'s name (the witnesses of a protocol requirement), and why
    * one of them cannot be proven. A rename edits every definition returned with the uses `usesOf` proves for each;

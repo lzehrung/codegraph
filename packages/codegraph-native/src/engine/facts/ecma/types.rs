@@ -120,7 +120,7 @@ impl Ecma<'_, '_> {
             self.node(part);
             let is_private = is_code && part.kind() != "export_statement";
             let own = self.b.facts.decls.as_mut_slice()[first..].iter_mut();
-            own.filter(|decl| is_private && decl.scope == scope).for_each(|decl| decl.flags.0 &= !Flags::EXPORTED.0);
+            own.filter(|decl| is_private && decl.scope == scope).for_each(|decl| decl.flags.remove(Flags::EXPORTED));
         }
     }
 

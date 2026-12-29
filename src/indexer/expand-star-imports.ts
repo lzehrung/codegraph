@@ -57,6 +57,7 @@ function symbolsForStarImport(
   if (
     localExports.length ||
     rules?.localFallback === "exports-only" ||
+    (Array.isArray(target.pythonStarNames) && !target.pythonStarNames.length) ||
     packageOnly ||
     typeOwnerStartIndex !== undefined
   )
