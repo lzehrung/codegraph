@@ -844,6 +844,7 @@ JSON returns `schemaVersion: 1`, `changedFiles`, `affectedTests`, and `omittedCo
 #### `drift`
 
 Compares structural architecture signals (cycles, hotspots, unresolved imports, public API, duplicates, graph edges) between two Git refs or a baseline artifact. Does not accept cache flags (exits `2`).
+If either revision has only a partial list of a file's public API, `drift` does not report API additions or removals for that file.
 
 Usage: `codegraph drift [roots...] (--base <ref> | --base-artifact <dir>) [options]` (no cache flags)
 
