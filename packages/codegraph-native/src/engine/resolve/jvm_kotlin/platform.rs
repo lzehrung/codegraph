@@ -1,58 +1,23 @@
 //! Written collection elements, function parameters and the results of calls.
+use super::super::jvm_platform::among;
 use super::*;
 use crate::engine::facts::{List, Part};
 use crate::engine::resolve::collections::{platform, Collections, Gives, Kind};
 use crate::engine::resolve::overloads::Overloads;
 
-fn one(name: Name, words: &[&str]) -> bool {
-    words.iter().any(|word| name == Name::new(word))
-}
 fn kind(name: Name) -> Option<Kind> {
-    Some(if one(name, &["List", "Array", "MutableList", "Set", "MutableSet", "ArrayList", "Sequence"]) {
-        Kind::List
-    } else if one(name, &["Iterable", "Collection", "MutableCollection"]) {
-        Kind::Lists
-    } else if one(name, &["Map", "MutableMap", "HashMap", "LinkedHashMap"]) {
-        Kind::Map
-    } else if one(name, &["Pair", "Triple"]) {
-        Kind::Pair
-    } else if one(name, &["String", "CharSequence"]) {
-        Kind::Text
-    } else if one(name, &["Int", "Long", "Byte", "Double", "Short", "Float", "UInt", "ULong"]) {
-        Kind::Number
-    } else if primitive_element(name).is_some()
-        || one(name, &["Boolean", "Char", "Unit", "Throwable", "Exception", "Comparable", "Cloneable"])
-    {
-        Kind::Value
-    } else if name == Name::new("Any") {
-        Kind::Any
-    } else {
-        return None;
-    })
+    super::super::jvm_platform::kotlin_kind(name).or_else(|| primitive_element(name).map(|_| Kind::Value))
 }
 pub(super) fn known(name: Name) -> bool {
     kind(name).is_some()
 }
 pub(super) fn imported(path: &str, name: Name) -> bool {
-    path.rsplit_once('.').is_some_and(|(prefix, _)| {
-        super::super::jvm_platform::platform_type(prefix, name)
-            || prefix == "java.nio.channels"
-                && one(name, &["ByteChannel", "ReadableByteChannel", "WritableByteChannel", "Channel"])
-    })
+    path.rsplit_once('.').is_some_and(|(prefix, _)| super::super::jvm_platform::platform_type(prefix, name))
 }
 fn primitive_element(name: Name) -> Option<&'static str> {
-    [
-        ("ByteArray", "Byte"),
-        ("IntArray", "Int"),
-        ("LongArray", "Long"),
-        ("ShortArray", "Short"),
-        ("BooleanArray", "Boolean"),
-        ("CharArray", "Char"),
-        ("DoubleArray", "Double"),
-        ("FloatArray", "Float"),
-    ]
-    .into_iter()
-    .find_map(|(array, element)| (name == Name::new(array)).then_some(element))
+    [("ByteArray", "Byte"), ("IntArray", "Int")]
+        .into_iter()
+        .find_map(|(array, element)| (name == Name::new(array)).then_some(element))
 }
 
 /// These members are not extension points. In a receiver scope they also
@@ -142,14 +107,14 @@ impl<'g> Resolver<'g> {
         }
         let key = part == Part::Key;
         let receiver = || name.of.map_or(Ty::Unknown, |of| self.eval_value(at.at(of)));
-        let is = |words: &[&str]| one(name.name, words);
-        if key && is(&["apply", "run"]) {
+        let is = |words| among(name.name, words);
+        if key && is("apply run") {
             return receiver();
         }
-        if key && is(&["with"]) && slot == 1 && at.is_own() {
+        if key && is("with") && slot == 1 && at.is_own() {
             return dispatch.argument(id, 0).unwrap_or(Ty::Unknown);
         }
-        if is(&["use", "let", "also", "takeUnless", "takeIf"]) {
+        if is("use let also takeUnless takeIf") {
             return if key {
                 Ty::Plain
             } else if part == Part::Nth(0) {
@@ -158,47 +123,16 @@ impl<'g> Resolver<'g> {
                 Ty::Unknown
             };
         }
-        if is(&[
-            "forEach",
-            "map",
-            "mapNotNull",
-            "flatMap",
-            "filter",
-            "filterNot",
-            "find",
-            "first",
-            "any",
-            "all",
-            "none",
-            "onEach",
-            "sortedBy",
-            "groupBy",
-            "associateBy",
-            "firstOrNull",
-            "forEachIndexed",
-            "mapIndexed",
-        ]) {
+        if is("forEach map mapNotNull flatMap filter filterNot find first any all none onEach sortedBy groupBy associateBy firstOrNull forEachIndexed mapIndexed") {
             if key {
                 return Ty::Plain;
             }
-            if part == Part::Nth(0) && is(&["forEachIndexed", "mapIndexed"]) {
+            if part == Part::Nth(0) && is("forEachIndexed mapIndexed") {
                 return platform("Int", []);
             }
             return dispatch.each(&receiver());
         }
-        if key
-            && is(&[
-                "require",
-                "check",
-                "requireNotNull",
-                "checkNotNull",
-                "synchronized",
-                "lazy",
-                "runCatching",
-                "withLock",
-                "repeat",
-            ])
-        {
+        if key && is("require check requireNotNull checkNotNull synchronized lazy runCatching withLock repeat") {
             return Ty::Plain;
         }
         Ty::Unknown
@@ -233,24 +167,24 @@ impl<'g> Resolver<'g> {
         if matches!(found, Resolution::Several(_) | Resolution::OneOf(_) | Resolution::Ambiguous(_)) {
             return Some(Ty::Unknown);
         }
-        let is = |words: &[&str]| one(name.name, words);
+        let is = |words| among(name.name, words);
         let receiver = || name.of.map(|of| self.eval_value(at.at(of)));
-        if is(&["copy"]) && found.is_missing() {
+        if is("copy") && found.is_missing() {
             return receiver().filter(|ty| self.data_class(ty).is_some());
         }
-        if is(&["let", "run", "with", "use", "synchronized", "withLock"]) {
+        if is("let run with use synchronized withLock") {
             let block = at.list(args).last()?;
             if let Ty::Function(place, sig, _) = self.eval_value(block) {
                 return Some(self.results(place, sig));
             }
         }
-        if is(&["apply", "also", "takeIf", "takeUnless"]) {
+        if is("apply also takeIf takeUnless") {
             return receiver();
         }
-        if is(&["requireNotNull", "checkNotNull"]) {
+        if is("requireNotNull checkNotNull") {
             return Some(self.eval_value(at.list(args).next()?).dereferenced());
         }
-        if is(&["toLong", "toInt", "toShort", "toByte", "toChar", "toDouble", "toFloat", "toString"]) {
+        if is("toLong toInt toShort toByte toChar toDouble toFloat toString") {
             return ["Long", "Int", "Short", "Byte", "Char", "Double", "Float", "String"]
                 .into_iter()
                 .find(|ty| name.name == Name::new(&format!("to{ty}")))
@@ -260,26 +194,15 @@ impl<'g> Resolver<'g> {
         if dispatch.kind(&ty).is_none() {
             return None;
         }
-        let gives = if is(&[
-            "first",
-            "last",
-            "get",
-            "elementAt",
-            "firstOrNull",
-            "lastOrNull",
-            "single",
-            "singleOrNull",
-            "find",
-        ]) {
+        let gives = if is("first last get elementAt firstOrNull lastOrNull single singleOrNull find") {
             Gives::One
-        } else if is(&["toList", "asSequence", "filter", "filterNot", "sorted", "sortedBy", "take", "drop", "reversed"])
-        {
+        } else if is("toList asSequence filter filterNot sorted sortedBy take drop reversed") {
             Gives::All
-        } else if is(&["map", "mapNotNull"]) {
+        } else if is("map mapNotNull") {
             Gives::Results
-        } else if is(&["flatMap"]) {
+        } else if is("flatMap") {
             Gives::Inner
-        } else if is(&["associateBy"]) {
+        } else if is("associateBy") {
             Gives::Map
         } else {
             return None;
@@ -291,5 +214,5 @@ impl<'g> Resolver<'g> {
 
 /// A single declaration in the project can still lose to a standard overload.
 pub(super) fn competes(name: Name) -> bool {
-    one(name, &["minOf", "maxOf", "and", "or", "xor", "plus", "minus", "times", "div", "rem", "compareTo"])
+    among(name, "minOf maxOf and or xor plus minus times div rem compareTo")
 }

@@ -6,7 +6,6 @@ use super::jvm_members::Java;
 use super::overloads::Overloads;
 use super::*;
 use crate::engine::facts::{name_in, Decl, List, Part};
-use crate::engine::name::HashedSet;
 use std::sync::LazyLock;
 
 const NUMBERS: [(&str, &str); 8] = [
@@ -19,64 +18,94 @@ const NUMBERS: [(&str, &str); 8] = [
     ("float", "Float"),
     ("double", "Double"),
 ];
-fn among(name: Name, set: &str) -> bool {
+pub(super) fn among(name: Name, set: &str) -> bool {
     set.split_ascii_whitespace().any(|s| Name::new(s) == name)
 }
-static KINDS: LazyLock<HashedMap<Name, Kind>> = LazyLock::new(|| {
-    let classes = [
-        (Kind::List, "List ArrayList LinkedList Set HashSet LinkedHashSet TreeSet SortedSet NavigableSet"),
-        (Kind::List, "Deque ArrayDeque Queue PriorityQueue"),
-        (Kind::Lists, "Collection Iterable Iterator ListIterator Stream"),
-        (Kind::Holder, "Optional"),
-        (Kind::Map, "Map HashMap LinkedHashMap SortedMap NavigableMap TreeMap ConcurrentMap ConcurrentHashMap"),
-        (Kind::Pair, "Entry"),
-        (Kind::Function, "Function BiFunction Supplier"),
-        (Kind::Test, "Predicate BiPredicate"),
-        (Kind::Action, "Consumer BiConsumer"),
-        (Kind::Comparison, "Comparator UnaryOperator BinaryOperator"),
-    ];
-    classes
-        .into_iter()
-        .flat_map(|(kind, names)| names.split_ascii_whitespace().map(move |n| (Name::new(n), kind)))
-        .collect()
-});
-
-/// Only names from their defining package, never an arbitrary class called List.
-pub(super) fn qualified_platform(path: TypePath, name: Name) -> bool {
-    static PACKAGES: LazyLock<HashedMap<TypePath, &str>> = LazyLock::new(|| {
-        "java.lang java.io java.nio.file java.nio.charset java.sql java.net java.util java.util.Map java.util.stream java.util.concurrent java.util.function".split_ascii_whitespace().map(|p|(crate::engine::facts::jvm::package_path(p),p)).collect()
+/// A simple name can have a Java package, a collection role in either language,
+/// and a known contract as a base. None of those imply any of the others.
+struct Library {
+    package: &'static str,
+    path: TypePath,
+    java: Option<Kind>,
+    kotlin: Option<Kind>,
+    methods: Option<&'static str>,
+}
+const DATA: &str = "org.springframework.data.";
+fn library(name: Name) -> Option<&'static Library> {
+    static TABLE: LazyLock<HashedMap<Name, Library>> = LazyLock::new(|| {
+        use Kind::*;
+        let rows = [
+            ("", "Any", None, Some(Any), None),
+            ("", "Array MutableList MutableSet Sequence", None, Some(List), None),
+            ("", "MutableMap", None, Some(Map), None),
+            ("", "Int", None, Some(Number), None),
+            ("", "Pair", None, Some(Pair), None),
+            ("java.io", "Serializable", None, None, Some("")),
+            ("java.io", "Closeable", None, None, Some("close")),
+            ("java.io", "Flushable", None, None, Some("flush")),
+            ("java.io", "BufferedReader File InputStream InputStreamReader OutputStream Reader StringReader", None, None, None),
+            ("java.lang", "Iterable", Some(Lists), Some(Lists), Some("iterator spliterator forEach")),
+            ("java.lang", "Byte Double Float Long Short", None, Some(Number), None),
+            ("java.lang", "CharSequence String", None, Some(Text), None),
+            ("java.lang", "Cloneable", None, Some(Value), Some("")),
+            ("java.lang", "Comparable", None, Some(Value), Some("compareTo")),
+            ("java.lang", "Boolean", None, Some(Value), None),
+            ("java.lang", "Object", None, None, Some("")),
+            ("java.lang", "AutoCloseable", None, None, Some("close")),
+            ("java.lang", "Appendable Character Class Integer Number StringBuilder System", None, None, None),
+            ("java.net", "URL", None, None, None),
+            ("java.nio.channels", "ByteChannel", None, None, None),
+            ("java.nio.charset", "Charset CharsetEncoder", None, None, None),
+            ("java.nio.file", "Path", None, None, None),
+            ("java.sql", "ResultSet ResultSetMetaData", None, None, None),
+            ("java.util.function", "Consumer BiConsumer", Some(Action), None, None),
+            ("java.util.function", "Supplier", Some(Function), None, Some("get")),
+            ("java.util.function", "Function BiFunction", Some(Function), None, None),
+            ("java.util.function", "Predicate", Some(Test), None, None),
+            ("java.util.Map", "Entry", Some(Pair), None, None),
+            ("java.util.stream", "Stream", Some(Lists), None, None),
+            ("java.util.stream", "Collectors", None, None, None),
+            ("java.util", "Optional", Some(Holder), None, None),
+            ("java.util", "List", Some(List), Some(List), Some("add addAll clear contains containsAll get indexOf isEmpty iterator lastIndexOf listIterator of copyOf remove removeAll replaceAll retainAll set size sort spliterator subList toArray stream parallelStream forEach removeIf reversed getFirst getLast addFirst addLast removeFirst removeLast")),
+            ("java.util", "ArrayList Set", Some(List), Some(List), None),
+            ("java.util", "Collection", Some(Lists), Some(Lists), None),
+            ("java.util", "Iterator", Some(Lists), None, Some("hasNext next remove forEachRemaining")),
+            ("java.util", "Map HashMap LinkedHashMap", Some(Map), Some(Map), None),
+            ("java.util", "Arrays Collections", None, None, None),
+            (DATA, "JpaRepository Repository", None, None, Some("save saveAll findAll findById existsById findAllById count delete deleteAll deleteById deleteAllById flush saveAndFlush saveAllAndFlush getReferenceById getOne getById")),
+        ];
+        rows.into_iter()
+            .flat_map(|(package, words, java, kotlin, methods)| {
+                let path = crate::engine::facts::jvm::package_path(package);
+                words
+                    .split_ascii_whitespace()
+                    .map(move |word| (Name::new(word), Library { package, path, java, kotlin, methods }))
+            })
+            .collect()
     });
-    PACKAGES.get(&path).is_some_and(|p| platform_type(p, name))
+    TABLE.get(&name)
+}
+pub(super) fn kotlin_kind(name: Name) -> Option<Kind> {
+    library(name)?.kotlin
+}
+pub(super) fn qualified_platform(path: TypePath, name: Name) -> bool {
+    library(name).is_some_and(|ty| !ty.package.is_empty() && ty.path == path)
 }
 pub(super) fn platform_type(prefix: &str, name: Name) -> bool {
-    let names=match prefix {
-        "java.lang" => return LANG.contains(&name),
-        "java.io" => "Serializable Closeable Flushable IOException File InputStream OutputStream Reader Writer InputStreamReader StringReader BufferedReader",
-        "java.nio.file" => "Path Files",
-        "java.nio.charset" => "Charset CharsetEncoder CharsetDecoder",
-        "java.sql" => "ResultSet ResultSetMetaData SQLException",
-        "java.net" => "URL URI",
-        "junit.framework" => "TestCase",
-        p if p.starts_with("org.springframework.data.") => "Repository JpaRepository CrudRepository ListCrudRepository PagingAndSortingRepository ReactiveCrudRepository MongoRepository",
-        "java.util" => return among(name,"Objects Arrays Collections EnumSet UUID") || KINDS.contains_key(&name) && !among(name, "Iterable Entry Stream ConcurrentMap ConcurrentHashMap Function BiFunction Supplier Predicate BiPredicate Consumer BiConsumer UnaryOperator BinaryOperator"),
-        "java.util.Map" => "Entry",
-        "java.util.stream" => "Stream Collectors IntStream LongStream DoubleStream",
-        "java.util.concurrent" => "ConcurrentMap ConcurrentHashMap",
-        "java.util.function" => "Function BiFunction Supplier Predicate BiPredicate Consumer BiConsumer UnaryOperator BinaryOperator",
-        _ => return false,
-    };
-    among(name, names)
-}
-static LANG: LazyLock<HashedSet<Name>> = LazyLock::new(|| {
-    let basic="Object String StringBuilder StringBuffer System Appendable CharSequence Number Comparable Runnable AutoCloseable Iterable Cloneable Class Enum Exception RuntimeException Throwable";
-    basic.split_ascii_whitespace().chain(NUMBERS.iter().map(|(_, boxed)| *boxed)).map(Name::new).collect()
-});
-pub(super) fn repository(origin: Origin) -> bool {
-    matches!(origin,Origin::Named(n) if among(n,"Repository JpaRepository CrudRepository ListCrudRepository PagingAndSortingRepository ReactiveCrudRepository MongoRepository"))
+    library(name).is_some_and(|ty| {
+        !ty.package.is_empty() && (ty.package == prefix || ty.package == DATA && prefix.starts_with(DATA))
+    })
 }
 pub(super) fn known_base(origin: Origin) -> bool {
-    repository(origin)
-        || matches!(origin,Origin::Named(name) if among(name,"TestCase List Object Comparable AutoCloseable Serializable Closeable Cloneable Iterable Iterator Supplier Runnable Flushable"))
+    matches!(origin, Origin::Named(name) if library(name).is_some_and(|ty| ty.methods.is_some()))
+}
+pub(super) fn required(origin: Origin, name: Name, text: &str) -> bool {
+    let Origin::Named(interface) = origin else { return true };
+    let Some(base) = library(interface) else { return true };
+    if base.package == DATA && crate::engine::facts::jvm::property(text, crate::engine::facts::jvm::QUERIES).is_some() {
+        return true;
+    }
+    object_method(name) || base.methods.is_none_or(|methods| among(name, methods))
 }
 pub(super) fn object_method(name: Name) -> bool {
     among(name, "toString hashCode equals wait notify notifyAll getClass clone finalize")
@@ -148,8 +177,7 @@ pub(super) fn conversion(value: &Ty, wanted: &Ty) -> Option<Round> {
     }
     let Ty::Outside(Origin::Named(from)) = value else { return None };
     let Some((a, boxed)) = primitive(*from) else {
-        let text =
-            among(*from, "String StringBuilder StringBuffer") && among(*to, "CharSequence Comparable Serializable");
+        let text = among(*from, "String StringBuilder") && among(*to, "CharSequence Comparable Serializable");
         let reader = among(*from, "StringReader InputStreamReader BufferedReader") && *to == Name::new("Reader");
         if text || reader {
             return Some(Strict);
@@ -187,7 +215,7 @@ impl<'g> Collections<'g> for Java<'_, 'g> {
     fn kind<'t>(&self, ty: &'t Ty<'g>) -> Option<(Kind, &'t [Ty<'g>])> {
         let Ty::Applied(base, args) = ty else { return None };
         let Ty::Outside(Origin::Named(name)) = base.as_ref() else { return None };
-        Some((*KINDS.get(name)?, args))
+        Some((library(*name)?.java?, args))
     }
     fn part(&self, of: &Ty<'g>, part: Part) -> Ty<'g> {
         if let Ty::Sequence(ty) = of {
@@ -242,11 +270,11 @@ impl<'g> Resolver<'g> {
                     let value = self.eval_value(at.at(receiver));
                     let on_elements =
                         "filter forEach forEachOrdered map flatMap peek anyMatch allMatch noneMatch ifPresent removeIf ifPresentOrElse takeWhile dropWhile replaceAll mapToInt mapToLong mapToDouble flatMapToInt flatMapToLong flatMapToDouble mapToObj mapMulti";
-                    if matches!(value,Ty::Outside(Origin::Named(n)) if among(n,"Comparator Collectors")) {
+                    if matches!(value,Ty::Outside(Origin::Named(n)) if n == Name::new("Collectors")) {
                         let parent = |(_, term): (_, &Term)| {
                             let Term::Call { callee, args } = *term else { return None };
                             let outer = at.name(name_in(self.facts, callee)?);
-                            if !among(outer.name, "collect sorted sort min max") {
+                            if outer.name != Name::new("collect") {
                                 return None;
                             }
                             let Term::Call { callee, .. } = self.facts.terms[*self.facts.list(args).first()?] else {
@@ -331,11 +359,10 @@ impl<'g> Resolver<'g> {
                 ("List", "of", "List"),
                 ("Set", "of", "Set"),
                 ("Map", "of", "Map"),
-                ("Stream", "of concat iterate generate empty", "Stream"),
+                ("Stream", "of", "Stream"),
                 ("Optional", "of ofNullable empty", "Optional"),
                 ("Collections", "singleton emptySet", "Set"),
                 ("Collections", "singletonList emptyList unmodifiableList", "List"),
-                ("Collections", "emptyMap", "Map"),
             ];
             if let Some((_, _, kind)) = factories.into_iter().find(|(owner, names, _)| is(owner, names)) {
                 let inferred = |d: &Decl| {
@@ -355,29 +382,15 @@ impl<'g> Resolver<'g> {
                 if is("Map", "of") {
                     return if values.len() <= 2 { platform("Map", [element, arg(1)]) } else { Ty::Unknown };
                 }
-                if is("Collections", "emptyMap") {
-                    return platform("Map", [Ty::Unknown, Ty::Unknown]);
-                }
-                if is("Stream", "concat") || is("Collections", "unmodifiableList") {
-                    element = java.each(&element);
-                    if is("Stream", "concat") && !element.is_same(&java.each(&arg(1))) {
-                        return Ty::Unknown;
-                    }
-                } else if is("Stream", "generate") && values.len() == 1 {
-                    return java.produced(Ty::Unknown, Gives::Results, &[at.at(values[0])]);
-                } else if is("Arrays", "stream")
+                if is("Collections", "unmodifiableList")
+                    || is("Arrays", "stream")
                     || matches!(element, Ty::Sequence(_)) && !is("Optional", "of ofNullable")
                 {
-                    element = java.each(&element)
-                } else if !is("Stream", "iterate") && (1..values.len()).any(|n| !element.is_same(&arg(n))) {
+                    element = java.each(&element);
+                } else if (1..values.len()).any(|n| !element.is_same(&arg(n))) {
                     return Ty::Unknown;
                 }
                 return platform(kind, [element]);
-            }
-            for (class, word) in [("IntStream", "int"), ("LongStream", "long"), ("DoubleStream", "double")] {
-                if is(class, "range rangeClosed of empty iterate generate") {
-                    return platform("Stream", [platform(word, [])]);
-                }
             }
             for (class, names, word) in [
                 ("System", "lineSeparator", "String"),
@@ -422,11 +435,15 @@ impl<'g> Resolver<'g> {
                 let each = item.clone();
 
                 if is("collect") && args.range().len() == 1 {
-                    let Term::Call { callee, args } = self.facts.terms[self.facts.list(args)[0]] else {
+                    let Term::Call { callee, .. } = self.facts.terms[self.facts.list(args)[0]] else {
                         return Ty::Unknown;
                     };
                     let Some(factory) = name_in(self.facts, callee).map(|id| at.name(id)) else { return Ty::Unknown };
-                    if !factory.of.is_some_and(|of|matches!(self.eval_value(at.at(of)),Ty::Outside(Origin::Named(n)) if n==Name::new("Collectors"))){return Ty::Unknown}
+                    let Some(owner) = factory.of else { return Ty::Unknown };
+                    if !matches!(self.eval_value(at.at(owner)), Ty::Outside(Origin::Named(n)) if n == Name::new("Collectors"))
+                    {
+                        return Ty::Unknown;
+                    }
                     let takes = |names| among(factory.name, names);
                     if takes("toList toUnmodifiableList") {
                         return platform("List", [each]);
@@ -437,61 +454,12 @@ impl<'g> Resolver<'g> {
                     if takes("toSet toUnmodifiableSet") {
                         return platform("Set", [each]);
                     }
-                    for (names, word) in
-                        [("joining", "String"), ("counting summingLong", "Long"), ("summingInt", "Integer")]
-                    {
-                        if takes(names) {
-                            return platform(word, []);
-                        }
-                    }
-                    let given = at.list(args).collect::<Vec<_>>();
-                    if takes("toMap toUnmodifiableMap") && given.len() >= 2 {
-                        return java.produced(each, Gives::Map, &given);
-                    }
-                    if takes("groupingBy partitioningBy") && given.len() == 1 {
-                        let k = if takes("partitioningBy") {
-                            platform("Boolean", [])
-                        } else {
-                            java.each(&java.produced(Ty::Unknown, Gives::Results, &given))
-                        };
-                        return platform("Map", [k, platform("List", [each])]);
-                    }
                 }
                 if is("count") {
                     return platform("long", []);
                 }
                 if is("isPresent isEmpty anyMatch allMatch noneMatch") {
                     return platform("boolean", []);
-                }
-                if is("toArray") {
-                    return Ty::Sequence(Rc::new(if args.range().is_empty() {
-                        platform("Object", [])
-                    } else {
-                        Ty::Unknown
-                    }));
-                }
-                if is("sum average boxed summaryStatistics") {
-                    let Ty::Outside(Origin::Named(n)) = each else { return Ty::Unknown };
-                    let Some((i, _)) = primitive(n) else { return Ty::Unknown };
-                    if is("boxed") {
-                        return platform("Stream", [platform(NUMBERS[i].1, [])]);
-                    }
-                    if is("average") {
-                        return platform("OptionalDouble", []);
-                    }
-                    if is("sum") {
-                        return each;
-                    }
-                    return Ty::Outside(Origin::Closed);
-                }
-                for (names, ty) in [
-                    ("mapToInt flatMapToInt", "int"),
-                    ("mapToLong flatMapToLong asLongStream", "long"),
-                    ("mapToDouble flatMapToDouble asDoubleStream", "double"),
-                ] {
-                    if is(names) {
-                        return platform("Stream", [platform(ty, [])]);
-                    }
                 }
                 let element = "get next previous poll pop pollFirst pollLast removeFirst removeLast getFirst getLast orElse orElseGet orElseThrow element set";
                 if is("reduce") && args.range().len() == 2 || is(element) || is("peek") && args.range().is_empty() {
