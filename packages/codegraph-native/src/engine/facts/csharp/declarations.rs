@@ -25,6 +25,15 @@ const DECLARATIONS: [&str; 18] = [
     "record_declaration",
 ];
 
+/// Attributes for the compiler, the debugger and tools that never look for the name of the member.
+const QUIET: &str = "AllowNull Browsable Category CompilerGenerated Conditional DebuggerBrowsable DebuggerDisplay DebuggerHidden \
+    DebuggerNonUserCode DebuggerStepThrough DefaultValue Description DisallowNull DoesNotReturn DynamicDependency DynamicallyAccessedMembers \
+    EditorBrowsable ExcludeFromCodeCoverage FieldOffset MarshalAs MaybeNull MemberNotNull MemberNotNullWhen MethodImpl \
+    NonSerialized NotNull NotNullIfNotNull Obsolete Pure RequiresDynamicCode RequiresUnreferencedCode SkipLocalsInit \
+    StringSyntax SuppressMessage SupportedOSPlatform ThreadStatic UnconditionalSuppressMessage UnsupportedOSPlatform";
+
+const TYPES: [&str; 3] = ["class_declaration", "record_declaration", "struct_declaration"];
+
 /// The parameters of a function as its callers see them.
 #[derive(Default)]
 struct Parameters {
@@ -101,9 +110,41 @@ impl<'s> CSharp<'_, 's> {
             };
         }
         if is_private {
-            said | Flags::PRIVATE
-        } else {
-            said
+            said |= Flags::PRIVATE;
+        }
+        if self.is_mapped(node, &words) {
+            said |= Flags::MAPPED;
+        }
+        said
+    }
+
+    /// Whether something outside finds the member by its name, as an attribute in front of it says. A tool that writes parts
+    /// of a type reads those of its functions as well: `[RelayCommand] void Save()` makes a `SaveCommand`.
+    fn is_mapped(&self, node: Node, words: &[&str]) -> bool {
+        let lists: Vec<_> = parts(node).filter(|part| part.kind() == "attribute_list").collect();
+        if lists.is_empty() {
+            return false;
+        }
+        let named = |attribute: Node| {
+            let written = attribute.child_by_field_name("name")?;
+            let name = self.b.text(written.child_by_field_name("name").unwrap_or(written));
+            Some(name.strip_suffix("Attribute").unwrap_or(name))
+        };
+        let names: Vec<_> = lists.iter().flat_map(|list| parts(*list)).filter_map(named).collect();
+        if names.iter().any(|name| matches!(*name, "DllImport" | "LibraryImport")) {
+            return !lists.iter().any(|list| self.b.text(*list).contains("EntryPoint"));
+        }
+        let is_loud = names.iter().any(|name| !QUIET.split(' ').any(|quiet| quiet == *name));
+        match node.kind() {
+            "field_declaration" | "property_declaration" => is_loud,
+            "method_declaration" if is_loud && !words.contains(&"partial") => {
+                let mut around = std::iter::successors(node.parent(), |up| up.parent());
+                let ty = around.find(|up| TYPES.contains(&up.kind()));
+                let is_part =
+                    |ty: Node| parts(ty).any(|part| part.kind() == "modifier" && self.b.text(part) == "partial");
+                ty.is_some_and(is_part)
+            }
+            _ => false,
         }
     }
 

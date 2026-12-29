@@ -481,13 +481,13 @@ declaration_flags! {
     OVERRIDES = 35,
     /// This declaration is not visible from other projects.
     INTERNAL = 36,
+    /// Something outside of the project finds this member by its name.
+    MAPPED = 39,
     ;
     // JVM: not every form that can name this declaration is modeled.
     OPEN_USES = 37,
     // JVM: a code generator can derive names from this declaration.
     GENERATED = 38,
-    // JVM: a framework reads the declaration's name or properties.
-    MAPPED = 39,
 }
 
 impl Flags {

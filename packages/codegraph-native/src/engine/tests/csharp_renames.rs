@@ -251,6 +251,35 @@ public static int All; public void Go() { } public Color Tone; }";
     assert_eq!(made("(|Size: 1, Wide: 2)"), [""; 0]);
 }
 
+/// An attribute says that a tool or a package reads the member: Unity stores a field under its name, and the MVVM toolkit makes
+/// `Title` from `_title`.
+#[test]
+fn an_attribute_keeps_the_name_of_its_member() {
+    let refuses = |text: &str| {
+        let told = refused(&[("a.cs", text)], "Fresh");
+        assert!(told.iter().all(|each| each.starts_with("Exposed")), "{told:?}");
+        !told.is_empty()
+    };
+    for text in [
+        "class Mover { [SerializeField] private float |speed; }",
+        "class Mover { [field: SerializeField] float |Speed { get; set; } }",
+        "partial class Page { [Toolkit.ObservableProperty] private string |_title; }",
+        "partial class Page { [RelayCommand] private void |Save() { } }",
+        "class Clock { [DllImport(\"kernel32\")] static extern int |GetTickCount(); }",
+    ] {
+        assert!(refuses(text), "{text}");
+    }
+    for text in [
+        "class Mover { private float |speed; [SerializeField] float other; }",
+        "class Mover { [System.Obsolete, NonSerialized] public float |speed; }",
+        "class Tests { [Fact] public void |Adds() { } }",
+        "partial class Words { [GeneratedRegex(\"a\")] private static partial Regex |Word(); }",
+        "class Clock { [DllImport(\"kernel32\", EntryPoint = \"GetTickCount\")] static extern int |Ticks(); }",
+    ] {
+        assert!(!refuses(text), "{text}");
+    }
+}
+
 #[test]
 fn a_new_name_must_not_mean_something_already() {
     // Only what kind of doubt it is: each has a place, but of either name.

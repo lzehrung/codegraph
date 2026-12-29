@@ -133,19 +133,20 @@ pub(crate) fn related(
     let is_hidden = |decl: &Decl| decl.flags.has(Flags::PRIVATE) && !decl.flags.has(Flags::REPLACED);
     let is_open = |decl: &Decl| decl.flags.has(Flags::MEMBER) && !is_type(decl.kind) && !is_hidden(decl);
     let mut open: Vec<_> = targets.iter().filter_map(known).filter(|(.., decl)| is_open(decl)).collect();
-    let Some((_, facts, decl)) = open.first().copied() else { return found };
-    let mut slots = Slotted::new(generation, facts.name(decl.name), new_name, threads);
-    let mut seen: HashSet<_> = targets.iter().copied().collect();
-    while let Some((target, _, decl)) = open.pop() {
-        for other in slots.tied(target, decl, &mut found) {
-            if !seen.insert(other) {
-                continue;
-            }
-            // A record makes a property and a parameter of one name.
-            for part in std::iter::once(other).chain(same(generation, other).members) {
-                if seen.insert(part) || part == other {
-                    found.members.push(part);
-                    open.extend(known(&part).filter(|(.., decl)| is_open(decl)));
+    if let Some((_, facts, decl)) = open.first().copied() {
+        let mut slots = Slotted::new(generation, facts.name(decl.name), new_name, threads);
+        let mut seen: HashSet<_> = targets.iter().copied().collect();
+        while let Some((target, _, decl)) = open.pop() {
+            for other in slots.tied(target, decl, &mut found) {
+                if !seen.insert(other) {
+                    continue;
+                }
+                // A record makes a property and a parameter of one name.
+                for part in std::iter::once(other).chain(same(generation, other).members) {
+                    if seen.insert(part) || part == other {
+                        found.members.push(part);
+                        open.extend(known(&part).filter(|(.., decl)| is_open(decl)));
+                    }
                 }
             }
         }
@@ -157,6 +158,10 @@ pub(crate) fn related(
 
 /// Where something can look for a public property or field, or for a name of an enum, without spelling it.
 fn looked_up(generation: &Generation, at: Declared, facts: &FileFacts, decl: &Decl) -> Option<Doubt> {
+    let own = || Some(Doubt { kind: DoubtKind::Exposed, file: at.file, at: facts.declaring_use(at.decl) });
+    if decl.flags.has(Flags::MAPPED) {
+        return own();
+    }
     let hidden = Flags::PRIVATE | Flags::GUARDED | Flags::INTERNAL | Flags::REPLACED;
     let is_open = decl.kind == DeclKind::Variable && decl.flags.has(Flags::MEMBER) && !decl.flags.has(hidden);
     let is_of_enum = facts.scopes[decl.scope].decl.is_some_and(|owner| facts.decls[owner].kind == DeclKind::Enum);
@@ -178,7 +183,7 @@ fn looked_up(generation: &Generation, at: Declared, facts: &FileFacts, decl: &De
         return Some(Doubt { kind: DoubtKind::Exposed, file, at: Some(id) });
     }
     let is_in_settings = names.any(|name| generation.reader().is_in_settings(name));
-    is_in_settings.then(|| Doubt { kind: DoubtKind::Exposed, file: at.file, at: facts.declaring_use(at.decl) })
+    own().filter(|_| is_in_settings)
 }
 
 /// The other half of a partial method around a parameter. A label is looked for in the half without a body, and the code uses
