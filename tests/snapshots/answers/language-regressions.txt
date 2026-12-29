@@ -5,9 +5,9 @@
 file javascript/spread-base.js language=js identifiers=4 declarations=1 syntax=available
 file javascript/spread-consumer.js language=js identifiers=5 declarations=0 syntax=available
 file javascript/spread-exports.js language=js identifiers=12 declarations=3 syntax=available
-file python/match_bindings.py language=python identifiers=10 declarations=6 syntax=available
+file python/match_bindings.py language=python identifiers=10 declarations=5 syntax=available
 file python/stub_consumer.py language=python identifiers=4 declarations=1 syntax=available
-file python/stubs.pyi language=python identifiers=8 declarations=5 syntax=available
+file python/stubs.pyi language=python identifiers=8 declarations=3 syntax=available
 goto javascript/spread-base.js:1:10 "baseFunction" -> ok javascript/spread-base.js:1:10-1:22 function "baseFunction" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto javascript/spread-base.js:5:1 "exports" -> not_found "Declared outside the project"
 goto javascript/spread-base.js:5:24 "baseFunction" -> ok javascript/spread-base.js:1:10-1:22 function "baseFunction" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -51,7 +51,7 @@ goto python/stubs.pyi:5:19 "value" -> ok python/stubs.pyi:5:19-5:24 variable "va
 goto python/stubs.pyi:5:26 "int" -> not_found "Declared outside the project"
 goto python/stubs.pyi:5:34 "str" -> not_found "Declared outside the project"
 goto python/stubs.pyi:5:5 "stub_function" -> ok python/stubs.pyi:5:5-5:18 function "stub_function" prov={"backend":"native","confidence":"high","resolution":"exact"}
-project tests/samples/language-regressions files=6 goto=43 declarations=16 referenceTargets=19
+project tests/samples/language-regressions files=6 goto=43 declarations=13 referenceTargets=19
 ref javascript/spread-base.js:1:1-1:1 module "spread-base" -> javascript/spread-exports.js:10:23-10:27 order=2 via={"import":{"from":"./spread-base","kind":"namespace","localNS":"base","localRange":"1:7-1:11@6:10","resolved":"javascript/spread-base.js","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref javascript/spread-base.js:1:1-1:1 module "spread-base" -> javascript/spread-exports.js:1:23-1:36 order=1 prov={"backend":"native","confidence":"high","resolution":"import"}
 ref javascript/spread-base.js:1:1-1:1 module "spread-base" -> javascript/spread-exports.js:1:7-1:11 order=0 via={"import":{"from":"./spread-base","kind":"namespace","localNS":"base","localRange":"1:7-1:11@6:10","resolved":"javascript/spread-base.js","typeOnly":false},"importBinding":"local"}

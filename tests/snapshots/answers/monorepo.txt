@@ -15,7 +15,7 @@ file packages/pkg-ts-consumer/src/util.ts language=ts identifiers=1 declarations
 file packages/pkg-ts-consumer/tsconfig.json language=unsupported identifiers=0 declarations=0 syntax=unsupported UnsupportedParserInputError "Unsupported file extension: packages/pkg-ts-consumer/tsconfig.json"
 file packages/py-app/__init__.py language=python identifiers=4 declarations=1 syntax=available
 file packages/py-app/main.py language=python identifiers=12 declarations=2 syntax=available
-file packages/py-app/utils.py language=python identifiers=12 declarations=8 syntax=available
+file packages/py-app/utils.py language=python identifiers=12 declarations=5 syntax=available
 goto packages/pkg-a/src/extra.ts:1:17 "extraUtil" -> ok packages/pkg-a/src/extra.ts:1:17-1:26 function "extraUtil" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/pkg-a/src/index.ts:10:3 "getValue" -> ok packages/pkg-a/src/index.ts:10:3-10:11 function "getValue" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/pkg-a/src/index.ts:11:17 "value" -> ok packages/pkg-a/src/index.ts:6:11-6:16 variable "value" prov={"backend":"native","confidence":"high","resolution":"member-access"}
@@ -92,7 +92,7 @@ goto packages/py-app/utils.py:7:22 "value" -> ok packages/py-app/utils.py:6:24-6
 goto packages/py-app/utils.py:7:9 "self" -> ok packages/py-app/utils.py:6:18-6:22 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/py-app/utils.py:9:19 "self" -> ok packages/py-app/utils.py:9:19-9:23 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/py-app/utils.py:9:9 "get_value" -> ok packages/py-app/utils.py:9:9-9:18 function "get_value" prov={"backend":"native","confidence":"high","resolution":"exact"}
-project tests/samples/monorepo files=14 goto=76 declarations=28 referenceTargets=30
+project tests/samples/monorepo files=14 goto=76 declarations=25 referenceTargets=30
 ref packages/pkg-a/src/extra.ts:1:17-1:26 function "extraUtil" -> packages/pkg-a/src/extra.ts:1:17-1:26 order=0
 ref packages/pkg-a/src/index.ts:10:3-10:11 function "getValue" -> packages/pkg-a/src/index.ts:10:3-10:11 order=0
 ref packages/pkg-a/src/index.ts:15:14-15:21 variable "A_CONST" -> packages/pkg-a/src/index.ts:15:14-15:21 order=0

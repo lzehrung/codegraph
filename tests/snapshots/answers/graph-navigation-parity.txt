@@ -72,10 +72,10 @@ file kotlin-unrelated-member-over-package/q/Other.kt language=kotlin identifiers
 file py-module-binding-call/main.py language=python identifiers=7 declarations=2 syntax=available
 file py-module-binding-call/pkg/__init__.py language=python identifiers=0 declarations=0 syntax=available
 file py-module-binding-call/pkg/name.py language=python identifiers=2 declarations=2 syntax=available
-file py-shadowed-scope/class_scope.py language=python identifiers=5 declarations=4 syntax=available
+file py-shadowed-scope/class_scope.py language=python identifiers=5 declarations=3 syntax=available
 file py-shadowed-scope/module_scope.py language=python identifiers=3 declarations=2 syntax=available
 file py-star-import-blocked/main.py language=python identifiers=6 declarations=1 syntax=available
-file py-star-import-blocked/published.py language=python identifiers=3 declarations=3 syntax=available
+file py-star-import-blocked/published.py language=python identifiers=3 declarations=2 syntax=available
 file rust-macro-calls/src/lib.rs language=rust identifiers=14 declarations=4 syntax=available
 file rust-macro-comment-separators/Cargo.toml language=unsupported identifiers=0 declarations=0 syntax=unsupported UnsupportedParserInputError "Unsupported file extension: rust-macro-comment-separators/Cargo.toml"
 file rust-macro-comment-separators/src/lib.rs language=rust identifiers=16 declarations=7 syntax=available
@@ -1208,7 +1208,7 @@ goto zig-bare-member/self.zig:1:7 "Self" -> ok zig-bare-member/self.zig:1:7-1:11
 goto zig-bare-member/self.zig:2:12 "helper" -> ok zig-bare-member/self.zig:2:12-2:18 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/self.zig:3:12 "caller" -> ok zig-bare-member/self.zig:3:12-3:18 function "caller" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/self.zig:3:28 "helper" -> not_found "No matching local or imported definition"
-project tests/samples/graph-navigation-parity files=118 goto=1088 declarations=508 referenceTargets=524
+project tests/samples/graph-navigation-parity files=118 goto=1088 declarations=506 referenceTargets=524
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:18-1:24 order=0
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:61-1:67 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:95-1:101 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
