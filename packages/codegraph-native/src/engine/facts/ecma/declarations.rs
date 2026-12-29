@@ -507,9 +507,20 @@ impl Ecma<'_, '_> {
         }
         let Some(name) = key_name(key) else {
             // `[Symbol.iterator]() {}`: nobody finds it by a name, but it has code of its own.
-            let flags = Flags::MEMBER | self.modifiers(node);
+            let head = kind == DeclKind::Function && key.kind() == "computed_property_name";
+            let mut flags = Flags::MEMBER | self.modifiers(node);
+            if head {
+                flags |= Flags::COMPUTED_KEY;
+            }
             let decl = self.b.declare_in(key, kind, flags, self.b.scope(), self.b.container());
+            if head {
+                let scope = self.b.enter(ScopeKind::Head, self.b.span(key));
+                self.b.facts.scopes[scope].decl = Some(decl);
+            }
             self.naming(MEMBER, |ecma| ecma.children(key));
+            if head {
+                self.b.leave();
+            }
             return Some(decl);
         };
         // A private name is read through the class around the code, which does not tell static ones apart.

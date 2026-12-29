@@ -127,7 +127,7 @@ impl<'g> FileGraph<'g> {
             }
             let is_wanted = self.extent == Extent::All && each.place == Place::Bare;
             let data = is_wanted.then(|| data_behind(self.generation, self.file, facts, id)).flatten();
-            if let Some((data, caller)) = data.and_then(|data| Some((data, self.caller(facts, each.scope)?))) {
+            if let Some((data, caller)) = data.and_then(|data| Some((data, self.caller(facts, each.scope, true)?))) {
                 self.push(caller, data, EdgeLabel::Uses, None);
             }
         }
@@ -202,8 +202,9 @@ impl<'g> FileGraph<'g> {
     }
 
     /// The function around a scope. The types in the signature of an overload are taken by the one that it belongs to.
-    fn caller(&self, facts: &FileFacts, scope: ScopeId) -> Option<Declared> {
-        facts.enclosing_function(scope).map(|decl| Declared { file: self.file, decl: facts.meant(decl) })
+    fn caller(&self, facts: &FileFacts, scope: ScopeId, include_key: bool) -> Option<Declared> {
+        let decl = facts.enclosing_function(scope, include_key)?;
+        Some(Declared { file: self.file, decl: facts.meant(decl) })
     }
 
     /// What a property only repeats that a module publishes. `module.exports = { run: go }` hands out the function `go`,
@@ -246,8 +247,10 @@ impl<'g> FileGraph<'g> {
         };
         // `package.Name` is one site.
         let at = Span { start: qualifier.map_or(each.span.start, |package| package.span.start), end: each.span.end };
-        let Some(caller) = self.caller(facts, each.scope) else {
-            if label == Some(EdgeLabel::Calls) && self.extent == Extent::All {
+        if let Some(label) = label {
+            if let Some(caller) = self.caller(facts, each.scope, false) {
+                self.push(caller, target, label, Some(at));
+            } else if label == EdgeLabel::Calls && self.extent == Extent::All {
                 if facts.scopes_from(each.scope).any(|(_, scope)| scope.is_discarded) {
                     return;
                 }
@@ -255,16 +258,14 @@ impl<'g> FileGraph<'g> {
                 let origin = function.map_or(Origin::Module, |each| Origin::Anonymous(each.span, each.is_arrow));
                 self.graph.outer_calls.push(OuterCall { file: self.file, origin, to: target, at });
             }
-            return;
-        };
-        if let Some(label) = label {
-            self.push(caller, target, label, Some(at));
         }
         // What a function takes from another module is a relation of its own; names of its own file are not.
         let is_alias = each.place == Place::Bare && Through::of(facts, results, id).is_some();
         let is_wanted = is_behind_module || is_alias && self.extent == Extent::All;
         if is_wanted && target.file != self.file {
-            self.push(caller, target, EdgeLabel::Uses, None);
+            if let Some(caller) = self.caller(facts, each.scope, true) {
+                self.push(caller, target, EdgeLabel::Uses, None);
+            }
         }
     }
 }

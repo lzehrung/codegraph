@@ -422,6 +422,8 @@ impl Flags {
     pub(crate) const PART: Self = Self(1 << 23);
     /// Another declaration with the same path can stand in its place: both arms of an `if` or of a `#if`.
     pub(crate) const VARIANT: Self = Self(1 << 24);
+    /// The declaration's key is evaluated outside its body.
+    pub(crate) const COMPUTED_KEY: Self = Self(1 << 25);
 
     pub(crate) fn has(self, flag: Self) -> bool {
         self.0 & flag.0 != 0
@@ -1180,11 +1182,14 @@ impl FileFacts {
     }
 
     /// The named function around a scope. Code of an unnamed function belongs to the named one around it.
-    pub(crate) fn enclosing_function(&self, scope: ScopeId) -> Option<DeclId> {
+    pub(crate) fn enclosing_function(&self, scope: ScopeId, include_key: bool) -> Option<DeclId> {
         self.scopes_from(scope).find_map(|(_, each)| match each.kind {
             ScopeKind::Function => each.decl,
             // What stands in front of the code of a function belongs to it.
-            ScopeKind::Head => each.decl.filter(|decl| self.decls[*decl].kind == DeclKind::Function),
+            ScopeKind::Head => each.decl.filter(|decl| {
+                let decl = &self.decls[*decl];
+                decl.kind == DeclKind::Function && (include_key || !decl.flags.has(Flags::COMPUTED_KEY))
+            }),
             _ => None,
         })
     }
