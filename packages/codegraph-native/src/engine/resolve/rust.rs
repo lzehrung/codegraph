@@ -275,6 +275,11 @@ impl<'g> Resolver<'g> {
         let candidates = |block| {
             let members = Meaning::ANY.each().flat_map(move |part| self.reader.members(block, part, name).found);
             let fits = move |m: &Found| {
+                // `Self::Output` names the associated type on the trait, not the
+                // alias in an implementation that supplies its value.
+                if block != key && m.kind == DeclKind::Type {
+                    return false;
+                }
                 if namespace || by_type || usage == Usage::Either {
                     return true;
                 }

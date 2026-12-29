@@ -254,3 +254,86 @@ it("resolves a block glob before a file binding without leaking out of the block
   expect(await target(index, file, 5, 29)).toBe("lib.rs:2");
   expect(await target(index, file, 6, 6)).toBe("lib.rs:1");
 });
+
+it("keeps paths in alternative patterns and unrelated uses outside a guarded body", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = [
+    "enum Mode { First, Last }",
+    "fn read(m: Mode) {",
+    "    match m { Mode::First | Mode::Last => {} }",
+    '    #[cfg(feature = "extra")]',
+    "    consume(Mode::Last);",
+    "    let end = Mode::First;",
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-", [{ path: "lib.rs", contents }]);
+  const file = normalizePath(path.join(root, "lib.rs"));
+  const index = await buildProjectIndex(root, options);
+  expect(await target(index, file, 2, 13)).toBe("lib.rs:1");
+  expect(await target(index, file, 3, 21)).toBe("lib.rs:1");
+  expect(await target(index, file, 3, 30)).toBe("lib.rs:1");
+  expect(await target(index, file, 5, 15)).toBe("not_found");
+  expect(await target(index, file, 6, 22)).toBe("lib.rs:1");
+});
+
+it("keeps the item when only a derive is conditional and separates an index from its operand", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = [
+    '#[cfg_attr(feature = "checks", derive(Debug))]',
+    "struct Entry;",
+    "fn take(items: &[Entry], index: usize) {",
+    "    let _ = items[index];",
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-", [{ path: "lib.rs", contents }]);
+  const file = normalizePath(path.join(root, "lib.rs"));
+  const index = await buildProjectIndex(root, options);
+  expect(await target(index, file, 3, 18)).toBe("lib.rs:2");
+  expect(await target(index, file, 4, 18)).toBe("not_found");
+  expect(await target(index, file, 4, 19)).toBe("lib.rs:3");
+});
+
+it("rechecks the implementation behind a method after trait edits and reopening", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const source = "mod model;\nuse model::{View, Row};\nfn read(row: Row) { row.view(); }";
+  const model = "pub struct Row;\npub trait View { fn view(&self); }\n";
+  const implementation = "impl View for Row { fn view(&self) {} }\n";
+  const root = await createTempProjectRoot("cg-rust-impl-", [
+    { path: "lib.rs", contents: source },
+    { path: "model.rs", contents: model },
+  ]);
+  const file = normalizePath(path.join(root, "lib.rs"));
+  const engineHistory: EngineHistory = { newest: undefined };
+  const inspect = async (index: ProjectIndex) =>
+    everything(root, index, await buildSymbolGraphDetailed(index, options));
+  for (const block of ["", implementation, "", implementation]) {
+    await fs.writeFile(path.join(root, "model.rs"), model + block);
+    const cold = await buildProjectIndex(root, options);
+    expect(await target(cold, file, 3, 25)).toBe(block ? "model.rs:3" : "not_found");
+    const expected = await inspect(cold);
+    expect(await inspect(await buildDiscoveredProjectIndex(root, options, { engineHistory }))).toEqual(expected);
+    for (const mode of ["disk", "reopened"]) {
+      const step = await buildProjectIndexIncremental(root, { ...options, cache: "disk" });
+      expect(await inspect(step), mode).toEqual(expected);
+    }
+  }
+});
+
+it("does not mistake an implementation alias for the associated type of its trait", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = [
+    "struct Input;",
+    "impl std::str::FromStr for Input {",
+    "    type Err = ();",
+    "    fn from_str(_: &str) -> Result<Self, Self::Err> { loop {} }",
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-", [{ path: "lib.rs", contents }]);
+  const file = normalizePath(path.join(root, "lib.rs"));
+  const index = await buildProjectIndex(root, options);
+  expect(await target(index, file, 4, 48)).toBe("not_found");
+});

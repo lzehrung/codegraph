@@ -142,7 +142,9 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                 if let Some(word) = field(node, "macro").filter(|n| n.kind() == "identifier") {
                     self.b.add_use(word, Place::Bare, Usage::Qualifier);
                 }
-                self.opaque(node);
+                if let Some(tokens) = child(node, "token_tree") {
+                    self.opaque(tokens);
+                }
             }
             "index_expression" | "try_expression" => {
                 let mut cursor = node.walk();
@@ -294,10 +296,10 @@ impl Rust<'_, '_> {
     fn opaque(&mut self, node: Node) {
         for part in parts(node) {
             match part.kind() {
-                "identifier" | "type_identifier" | "self" if Some(part) != field(node, "macro") => {
+                "identifier" | "type_identifier" | "field_identifier" | "crate" | "super" | "self" => {
                     self.b.add_use(part, Place::Unplaced, Usage::Perhaps);
                 }
-                "token_tree" => self.opaque(part),
+                _ if part.named_child_count() != 0 => self.opaque(part),
                 _ => {}
             }
         }
@@ -323,12 +325,20 @@ impl Rust<'_, '_> {
             } else if part.kind() == "attribute_item" {
                 if let Some(attr) = first_part(part) {
                     let directive = first_part(attr).map(|word| self.b.text(word));
-                    let mut tokens = field(attr, "arguments").into_iter().flat_map(parts);
+                    let Some(args) = field(attr, "arguments") else { continue };
+                    let mut tokens = parts(args);
                     let known = matches!(
                         tokens.next().map(|word| self.b.text(word)),
                         Some("test" | "unix")
                     ) && tokens.next().is_none();
-                    unknown |= directive == Some("cfg_attr") || directive == Some("cfg") && !known;
+                    // A conditional derive can add implementations, not remove the annotated item.
+                    let derives = || {
+                        let tail = args.named_child_count().saturating_sub(2) as u32;
+                        args.named_child(tail).is_some_and(|word| self.b.text(word) == "derive")
+                            && args.named_child(tail + 1).is_some_and(|part| part.kind() == "token_tree")
+                            && args.children(&mut args.walk()).filter(|part| part.kind() == ",").count() == 1
+                    };
+                    unknown |= directive == Some("cfg_attr") && !derives() || directive == Some("cfg") && !known;
                 }
             } else if !std::mem::take(&mut unknown) {
                 let before = self.b.facts.imports.len();
@@ -339,6 +349,14 @@ impl Rust<'_, '_> {
                     if self.b.facts.scopes[scope].kind == ScopeKind::Block {
                         self.b.facts.scopes[scope].opening = Some(Opening::Unsaid);
                     }
+                }
+            } else if part.kind() == "expression_statement" {
+                // Its names can be references, but do not declare anything in this scope.
+                self.opaque(part);
+            } else if part.kind() == "function_item" {
+                // Keep the conditional function's name open. Its body has its own scope.
+                if let Some(body) = field(part, "body") {
+                    self.opaque(body);
                 }
             }
         }
@@ -468,7 +486,17 @@ impl Rust<'_, '_> {
             "scoped_identifier" | "range_pattern" | "macro_invocation" => {
                 self.node(node);
             }
-            "or_pattern" => {}
+            "or_pattern" => {
+                // The same binding must be made on both sides. Read the constructors
+                // without inventing either of the two bindings as a unique declaration.
+                for part in parts(node) {
+                    match part.kind() {
+                        "or_pattern" => self.pattern(part, from, flags),
+                        "scoped_identifier" => { self.node(part); }
+                        _ => { self.field(part, "type"); }
+                    }
+                }
+            }
             _ => {
                 for part in parts(node) {
                     if Some(part) == field(node, "type") || Some(part) == field(node, "condition") {

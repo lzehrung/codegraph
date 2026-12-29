@@ -894,8 +894,9 @@ impl<'g> Resolver<'g> {
             let is_space = kind == ScopeKind::Namespace;
             let opens_all = matches!(kind, ScopeKind::Function | ScopeKind::Block);
             let is_name = |flags: Flags| opens_all || flags.has(Flags::MEMBER) != is_space;
-            // A block opening can hide an outer declaration even when its source is incomplete.
-            if kind == ScopeKind::Block && found.is_missing() {
+            // A module can be incomplete. An enum, in contrast, lists its variants in one place.
+            let closed = matches!(&ty, Ty::TypeName(t) if matches!(**t, Ty::Named { kind: super::facts::DeclKind::Enum, .. }));
+            if kind == ScopeKind::Block && !closed && found.is_missing() {
                 return Some(Resolution::Unresolved(Reason::Unsupported));
             }
             if !found.is_missing() && self.item_behind(found).is_none_or(|item| is_name(item.flags)) {

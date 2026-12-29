@@ -1301,9 +1301,12 @@ impl FileFacts {
         let is_text = |span: Span| span.start < span.end;
         let on = near().filter(|(_, each)| is_text(each.span) && each.span.start <= offset && offset <= each.span.end);
         let before = || near().find(|(_, each)| each.is_spaced && offset + 1 == each.span.start);
-        // An operator can be a use in its own right. It wins over the end of the word before it.
-        let exact = |each: &Use| each.span.start == offset && each.place == Place::Unplaced && each.usage == Usage::Perhaps;
-        let found = on.min_by_key(|(_, each)| (!exact(each), each.span.end - each.span.start)).or_else(before);
+        // A punctuation token can be a use in its own right. Neither adjacent word is that operator.
+        let priority = |each: &Use| {
+            let operator = each.place == Place::Unplaced && each.usage == Usage::Perhaps;
+            (operator && offset == each.span.end, !(operator && offset == each.span.start), each.span.end - each.span.start)
+        };
+        let found = on.min_by_key(|(_, each)| priority(each)).or_else(before);
         let (first, span) = found.map_or((uses.len(), None), |(at, each)| (from + at, Some(each.span)));
         (first..uses.len()).take_while(move |&index| Some(uses[index].span) == span).map(Id::new)
     }

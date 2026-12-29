@@ -2,14 +2,14 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { compareOutputs } from "../../../scripts/accuracy/outputs/compare.mjs";
+import { readsRustSources } from "../../../src/engine/choice.js";
 
 type Delta = { digest: string; removed: number; added: number };
 type Reviewed = Record<string, { reason: string; before?: string; after?: string }>;
 
 const routes = {
   go: ["go", "rust"],
-  // Until Rust source is ported, both modes use the TypeScript implementation.
-  rust: ["rust", "typescript"],
+  rust: ["rust", readsRustSources() ? "rust" : "typescript"],
   typescript: ["js", "rust"],
 } as const;
 
@@ -19,13 +19,14 @@ it.each(["go", "rust", "typescript"] as const)(
     const dist = fileURLToPath(new URL("../../../dist/", import.meta.url));
     const root = fileURLToPath(new URL(`./cases/${project}/`, import.meta.url));
     const plan = JSON.parse(fs.readFileSync(new URL(`./${project}-plan.json`, import.meta.url), "utf8"));
-    const reviewed: Reviewed = JSON.parse(
-      fs.readFileSync(new URL(`./${project}-reviewed.json`, import.meta.url), "utf8"),
-    );
+    const [family, rustModeOwner] = routes[project];
+    const reviewed: Reviewed =
+      rustModeOwner === "rust"
+        ? JSON.parse(fs.readFileSync(new URL(`./${project}-reviewed.json`, import.meta.url), "utf8"))
+        : {};
     const output = await compareOutputs(root, plan, { dist, engine: "typescript" }, { dist, engine: "rust" });
     expect(output.warm).toEqual([{}, {}]);
     expect(output.disk).toEqual([{}, {}]);
-    const [family, rustModeOwner] = routes[project];
     expect(output.engines.map((route) => route[family]?.engine)).toEqual(["typescript", rustModeOwner]);
     for (const phase of ["before", "after"] as const) {
       const actual: Record<string, Delta> = output[phase];
