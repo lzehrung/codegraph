@@ -6,15 +6,19 @@
 //! Approved as a text scanner for `#if` alone, also of C, C++ and Swift: the grammar cannot read an arm that cuts a statement.
 //! Nothing else may be built on it without asking the maintainer again.
 
+use std::collections::HashMap;
+
 use tree_sitter::Node;
 
 use super::lower::Beside;
 use super::spelling::words;
 use crate::engine::text::{Span, Utf16Offsets};
 
+/// How deep the parts of a condition can stand in each other. Nobody here can tell whether a deeper one holds.
+const MAX_DEPTH: u32 = 64;
+
 /// The text of the build that has the symbols, and the words that it leaves out. Nothing for a text that is all one build.
 pub(super) fn active(source: &str, root: Node, has: fn(&str) -> bool) -> Option<(String, Vec<Beside>)> {
-    let directive = |line: &str| line.trim_start().strip_prefix('#').map(|rest| rest.trim().to_string());
     if !source.lines().any(|line| directive(line).is_some_and(|rest| rest.starts_with("if"))) {
         return None;
     }
@@ -24,32 +28,40 @@ pub(super) fn active(source: &str, root: Node, has: fn(&str) -> bool) -> Option<
         token.is_some_and(|token| token.child_count() == 0 && token.start_byte() < at)
     };
     let offsets = Utf16Offsets::new(source);
-    let (mut text, mut left_out, mut own) = (String::with_capacity(source.len()), Vec::new(), Vec::new());
-    // For each `#if` around the line: whether its current arm counts, and whether one of them has counted.
+    let (mut text, mut left_out) = (String::with_capacity(source.len()), Vec::new());
+    // What the text itself says about symbols.
+    let mut own = HashMap::new();
+    // For each `#if` around the line: whether its current arm is read, and whether no later one can be.
     let mut arms: Vec<(bool, bool)> = Vec::new();
+    let is_read = |arms: &[(bool, bool)]| arms.last().is_none_or(|(is_read, _)| *is_read);
     let mut at = 0;
     for line in source.split_inclusive('\n') {
-        let start = at + (line.len() - line.trim_start().len());
-        let rest = directive(line).filter(|_| !is_text(start)).unwrap_or_default();
+        let rest = directive(line).filter(|_| !is_text(at + line.find('#').unwrap_or_default())).unwrap_or_default();
         let (word, condition) = rest.split_at(rest.find(|each: char| !each.is_alphabetic()).unwrap_or(rest.len()));
-        let is_on = arms.iter().all(|(is_on, _)| *is_on);
-        let holds = || holds(condition, &|symbol| has(symbol) || own.iter().any(|defined| defined == symbol));
-        let is_arm = match (word, arms.last().copied()) {
-            ("if", _) => {
-                let holds = holds();
-                arms.push((holds, holds));
+        let is_on = is_read(&arms);
+        let holds = |own: &HashMap<&str, bool>| {
+            holds(condition, &|symbol| own.get(symbol).copied().unwrap_or_else(|| has(symbol)))
+        };
+        let is_arm = match word {
+            "if" => {
+                let holds = holds(&own);
+                arms.push((is_on && holds == Some(true), holds != Some(false)));
                 true
             }
-            ("elif" | "else", Some((_, was_on))) => {
-                let is_next = !was_on && (word == "else" || holds());
-                *arms.last_mut()? = (is_next, was_on || is_next);
+            "elif" | "else" => arms.pop().is_some_and(|(_, is_done)| {
+                let holds = match word {
+                    _ if is_done => Some(false),
+                    "else" => Some(true),
+                    _ => holds(&own),
+                };
+                arms.push((is_read(&arms) && holds == Some(true), is_done || holds != Some(false)));
                 true
-            }
-            ("endif", Some(_)) => arms.pop().is_some(),
+            }),
+            "endif" => arms.pop().is_some(),
             _ => false,
         };
-        if word == "define" && is_on {
-            own.push(condition.trim().to_string());
+        if is_on && matches!(word, "define" | "undef") {
+            own.insert(condition.trim(), word == "define");
         }
         if is_arm || !is_on {
             text.extend(line.chars().map(|each| {
@@ -65,12 +77,9 @@ pub(super) fn active(source: &str, root: Node, has: fn(&str) -> bool) -> Option<
         if !is_arm && !is_on {
             left_out.extend(words(line).map(|word| {
                 let span = Span { start: offsets.at(at + word.start), end: offsets.at(at + word.end) };
-                let behind = source[at + word.end..].trim_start();
-                // `box.Size`, `{ Size = 1 }`, `{ Size: 1 }`, and `Fill(size: 1)` for a parameter.
-                let is_key = behind.starts_with(':');
-                let is_member =
-                    is_key || behind.starts_with('=') || source[..at + word.start].trim_end().ends_with('.');
-                Beside { is_bare: true, is_member, is_key, ..Beside::new(&line[word], span) }
+                // `Fill(size: 1)` can name the parameter of any function.
+                let is_key = source[at + word.end..].trim_start().starts_with(':');
+                Beside { is_left_out: true, is_key, ..Beside::new(&line[word], span) }
             }));
         }
         at += line.len();
@@ -78,11 +87,16 @@ pub(super) fn active(source: &str, root: Node, has: fn(&str) -> bool) -> Option<
     Some((text, left_out))
 }
 
-/// Whether a condition holds: `A && (!B || C == true)`.
-fn holds(condition: &str, has: &dyn Fn(&str) -> bool) -> bool {
-    let condition = condition.split("//").next().unwrap_or_default();
-    let mut rest = condition;
-    either(&mut rest, has)
+/// What stands behind the `#` of a line. A byte order mark can stand in front of the first one.
+fn directive(line: &str) -> Option<&str> {
+    let is_blank = |each: char| each.is_whitespace() || each == '\u{feff}';
+    line.trim_start_matches(is_blank).strip_prefix('#').map(str::trim)
+}
+
+/// Whether a condition holds: `A && (!B || C == true)`. Nothing if nobody can tell.
+fn holds(condition: &str, has: &dyn Fn(&str) -> bool) -> Option<bool> {
+    let mut rest = condition.split("//").next().unwrap_or_default();
+    either(&mut rest, has, MAX_DEPTH)
 }
 
 fn take(rest: &mut &str, sign: &str) -> bool {
@@ -90,39 +104,40 @@ fn take(rest: &mut &str, sign: &str) -> bool {
     after.map(|after| *rest = after).is_some()
 }
 
-fn either(rest: &mut &str, has: &dyn Fn(&str) -> bool) -> bool {
-    let mut found = both(rest, has);
+fn either(rest: &mut &str, has: &dyn Fn(&str) -> bool, room: u32) -> Option<bool> {
+    let mut found = both(rest, has, room)?;
     while take(rest, "||") {
-        found |= both(rest, has);
+        found |= both(rest, has, room)?;
     }
-    found
+    Some(found)
 }
 
-fn both(rest: &mut &str, has: &dyn Fn(&str) -> bool) -> bool {
-    let mut found = equal(rest, has);
+fn both(rest: &mut &str, has: &dyn Fn(&str) -> bool, room: u32) -> Option<bool> {
+    let mut found = equal(rest, has, room)?;
     while take(rest, "&&") {
-        found &= equal(rest, has);
+        found &= equal(rest, has, room)?;
     }
-    found
+    Some(found)
 }
 
-fn equal(rest: &mut &str, has: &dyn Fn(&str) -> bool) -> bool {
-    let left = single(rest, has);
+fn equal(rest: &mut &str, has: &dyn Fn(&str) -> bool, room: u32) -> Option<bool> {
+    let left = single(rest, has, room)?;
     if take(rest, "==") {
-        left == single(rest, has)
+        Some(left == single(rest, has, room)?)
     } else if take(rest, "!=") {
-        left != single(rest, has)
+        Some(left != single(rest, has, room)?)
     } else {
-        left
+        Some(left)
     }
 }
 
-fn single(rest: &mut &str, has: &dyn Fn(&str) -> bool) -> bool {
+fn single(rest: &mut &str, has: &dyn Fn(&str) -> bool, room: u32) -> Option<bool> {
+    let room = room.checked_sub(1)?;
     if !rest.trim_start().starts_with("!=") && take(rest, "!") {
-        return !single(rest, has);
+        return single(rest, has, room).map(|found| !found);
     }
     if take(rest, "(") {
-        let found = either(rest, has);
+        let found = either(rest, has, room);
         take(rest, ")");
         return found;
     }
@@ -130,7 +145,7 @@ fn single(rest: &mut &str, has: &dyn Fn(&str) -> bool) -> bool {
     let end = start.find(|each: char| !each.is_alphanumeric() && each != '_').unwrap_or(start.len());
     let (symbol, after) = start.split_at(end);
     *rest = after;
-    symbol == "true" || symbol != "false" && has(symbol)
+    Some(symbol == "true" || symbol != "false" && has(symbol))
 }
 
 #[cfg(test)]
@@ -142,10 +157,14 @@ mod tests {
         let has = |symbol: &str| matches!(symbol, "NET" | "NET8_0");
         let holds = |condition: &str| holds(condition, &has);
         for condition in ["NET", " NET && NET8_0 // both", "!DEBUG", "(DEBUG || NET) && !DEBUG", "DEBUG == false"] {
-            assert!(holds(condition), "{condition}");
+            assert_eq!(holds(condition), Some(true), "{condition}");
         }
         for condition in ["DEBUG", "!NET", "NET && DEBUG", "!(DEBUG || NET)", "NET != true", "false", ""] {
-            assert!(!holds(condition), "{condition}");
+            assert_eq!(holds(condition), Some(false), "{condition}");
+        }
+        // One that nobody would write must not end the process.
+        for sign in ["(", "!", "!("] {
+            assert_eq!(holds(&format!("{}NET", sign.repeat(100_000))), None, "{sign}");
         }
     }
 }

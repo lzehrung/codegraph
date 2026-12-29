@@ -818,7 +818,7 @@ impl Search<'_> {
             };
             let is_among = matches!(each.lexical, Lexical::Among(id) if facts.among[id].is_open);
             let is_open = has_no_role || each.lexical == Lexical::Unsure || each.opened.is_some() || is_among || is_key;
-            let is_label = has_no_role || matches!(each.place, Place::Argument(_));
+            let is_label = each.can_declare() || matches!(each.place, Place::Argument(_));
             let is_confined = !is_label || rules.confines(decl) || self.is_other_call(facts, each);
             return is_confined && (!is_open || !self.is_in_scope(decl, file, facts, each));
         }

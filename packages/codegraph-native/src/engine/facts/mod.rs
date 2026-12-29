@@ -632,7 +632,7 @@ pub(crate) enum Usage {
     /// Put around the next declaration of the scope: `@name`.
     Decorator,
     /// What may be a use of the name: a string that can hold another one, as in `object[flag ? "one" : "two"]`, or a name
-    /// in the text around a script.
+    /// in the text around a script or in a part that only another build reads.
     Perhaps,
 }
 
@@ -700,6 +700,13 @@ pub(crate) struct Use {
     pub opened: Option<ScopeId>,
     /// Whether a space, a tab or a quote stands directly before the token. Its first role says so.
     pub is_spaced: bool,
+}
+
+impl Use {
+    /// Whether nobody knows what the name is, so that it can also declare something here.
+    pub(crate) fn can_declare(&self) -> bool {
+        self.place == Place::Unplaced && self.usage != Usage::Perhaps
+    }
 }
 
 /// A run of terms in [`FileFacts::lists`].
@@ -865,7 +872,10 @@ pub(crate) enum Term {
     /// The object that holds the exports of the module itself.
     Exports,
     /// A method parameter whose usual value is only known if the method keeps its receiver.
-    Receiver { method: DeclId, value: TermId },
+    Receiver {
+        method: DeclId,
+        value: TermId,
+    },
     /// The namespace with this path, in whichever files its parts stand.
     Space(TypePath),
     /// A type that is a word of the language: `int`.

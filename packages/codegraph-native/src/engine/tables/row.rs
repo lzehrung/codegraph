@@ -272,7 +272,7 @@ impl Rows<'_> {
     fn open_names(&mut self) {
         let facts = self.facts;
         let mut keys = HashedSet::default();
-        for (_, each) in facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced) {
+        for (_, each) in facts.uses.iter().filter(|(_, each)| each.can_declare()) {
             // It can declare something in any scope around it, as `constructor(private name)` does inside a function.
             let around = facts.scopes_from(each.scope).map(|(_, scope)| scope);
             let is_inner = |scope: &&Scope| matches!(scope.kind, ScopeKind::Block | ScopeKind::Function);

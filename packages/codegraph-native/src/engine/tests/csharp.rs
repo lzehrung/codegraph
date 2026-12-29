@@ -274,6 +274,33 @@ class Use {
     assert!(["a.cs:6:3", "a.cs:9:3"].iter().all(|at| lid.iter().any(|doubt| doubt.contains(at))), "{lid:?}");
 }
 
+/// So it is where the arm also has what makes the name known, or a sign in front of it.
+#[test]
+fn no_word_of_an_unread_part_is_settled() {
+    let kit =
+        "namespace App.Old { public static class Kit { public static int Run() => 1; public static int @event; } }";
+    let uses = |user: &str, quote: &str| {
+        let now = Fixture::new(&[("kit.cs", kit), ("user.cs", user)]).now();
+        uses_of(&now, "kit.cs", kit, quote, Purpose::Read)
+    };
+    let user = "#if NETFRAMEWORK\nusing App.Old;\nclass User { int Go() => Kit.Run() + it.@event; }\n#endif\n";
+    for (quote, at) in [("class |Kit", "3:26 Kit"), ("|Run", "3:30 Run"), ("|@event", "3:42 event")] {
+        assert_eq!(uses(user, quote), [format!("OpenUse(Unsupported) user.cs:{at}")], "{quote}");
+    }
+    // Nobody can tell which arm counts, so none of them does.
+    let deep = format!(
+        "#if {}NET\nclass One {{ int it = Kit.Run(); }}\n#else\nclass Two : Kit {{ }}\n#endif\n",
+        "(".repeat(99)
+    );
+    let own = uses(&deep, "class |Kit");
+    assert_eq!(own, ["OpenUse(Unsupported) user.cs:2:22 Kit", "OpenUse(Unsupported) user.cs:4:13 Kit"]);
+    // What the text says about a symbol itself comes first, also behind a byte order mark.
+    let user = "#define OLD\n#undef NET\n#if NET || !OLD\nusing Gone;\n#else\nusing App.Old;\n#endif\nclass User { int Go() => Kit.Run(); }\n";
+    assert_eq!(uses(user, "|Run"), ["user.cs:8:30 Run"]);
+    let marked = "\u{feff}#if NET\nclass User { int Go() => App.Old.Kit.Run(); }\n#else\nclass User { int Go() => Run(); }\n#endif\n";
+    assert_eq!(uses(marked, "|Run"), ["user.cs:2:38 Run", "OpenUse(Unsupported) user.cs:4:26 Run"]);
+}
+
 const FIRST: &str = "using Kit; namespace App; partial class Box { Tool tool; Lid lid; }";
 const KIT: &str = "namespace Kit; public class Tool { }";
 

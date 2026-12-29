@@ -66,7 +66,18 @@ fn script_in(path: &str, source: &str) -> Option<Script> {
             let is_own_key = word.ends_with('/');
             if !name.is_empty() {
                 let name = name.to_string();
-                beside.push(Beside { name, span, is_bare, is_member, is_key, is_own_key, is_set, is_stored });
+                let is_left_out = false;
+                beside.push(Beside {
+                    name,
+                    span,
+                    is_bare,
+                    is_member,
+                    is_key,
+                    is_own_key,
+                    is_set,
+                    is_stored,
+                    is_left_out,
+                });
             }
             before = word.chars().last().unwrap();
             at += word.len() as u32;

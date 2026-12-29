@@ -102,7 +102,7 @@ struct Linker<'f> {
 }
 
 fn open_names(facts: &FileFacts) -> HashSet<(ScopeId, Name)> {
-    let unplaced = facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced);
+    let unplaced = facts.uses.iter().filter(|(_, each)| each.can_declare());
     let around =
         |each: &Use| facts.scopes_from(each.scope).map(|(id, _)| (id, facts.name(each.name))).collect::<Vec<_>>();
     unplaced.flat_map(|(_, each)| around(each)).collect()
