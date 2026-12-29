@@ -370,7 +370,10 @@ impl CSharp<'_, '_> {
     fn combined(&mut self, operator: &str, left: TermId, right: TermId) -> TermId {
         let text = self.value_of("string");
         match operator {
-            "??" => self.one_of(&[left, right]),
+            "??" if left != Builder::unknown() => {
+                let left = self.b.term(Term::Dereference(left));
+                self.one_of(&[left, right])
+            }
             "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||" | "!" => self.value_of("bool"),
             "+" if [left, right].contains(&text) => text,
             "cast_expression" => self.b.term(Term::Cast(left)),

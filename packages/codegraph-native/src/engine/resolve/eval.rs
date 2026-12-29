@@ -607,8 +607,9 @@ impl<'g> Resolver<'g> {
             (_, Ty::Plain) => Some(all),
             (Ty::Plain, _) => Some(next),
             _ if self.is_same(&all, &next) => Some(all),
-            // `first ?? second`
-            (Ty::Pointer(of), other) | (other, Ty::Pointer(of)) if self.is_same(of, other) => Some(next.dereferenced()),
+            // `isKnown ? size : null` can lack a value, as soon as one of the two can.
+            (Ty::Pointer(of), other) if self.is_same(of, other) => Some(all),
+            (other, Ty::Pointer(of)) if self.is_same(of, other) => Some(next),
             _ if [&all, &next].iter().any(|ty| matches!(ty, Ty::Outside(Origin::Unread) | Ty::Applied(..))) => None,
             _ if all.is_of_platform() && next.is_of_platform() => Some(Ty::Outside(Origin::Carrier)),
             _ => None,

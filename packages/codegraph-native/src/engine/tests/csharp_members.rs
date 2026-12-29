@@ -945,3 +945,13 @@ return all.Length > 1 ? null : new |Shelf<Box>(|one)[0].|Size; } }";
     let last = [open, one, "Unresolved(UnknownReceiver)"];
     check_members(&[BOXES, ("shelf.cs", shelf)], user, &[&made[..], &given, &rest, &last].concat());
 }
+
+/// `??` takes the place of nothing, and `? :` keeps it.
+#[test]
+fn a_choice_can_lack_a_value() {
+    let user = "class User { void Put(System.DateTime? at) { } void Put(System.DateTime at) { }
+void Go(object any, System.DateTime? one, System.DateTime two) { |Put(any == null ? (System.DateTime?)null : (System.DateTime)any);
+|Put(any == null ? two : one); |Put(one ?? two); |Put(one ?? one); |Put(two); } }";
+    let (lacks, has) = ("void |Put(System.DateTime? at", "void |Put(System.DateTime at");
+    check_members(&[], user, &[lacks, lacks, has, lacks, has]);
+}
