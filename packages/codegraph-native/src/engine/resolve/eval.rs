@@ -350,7 +350,7 @@ impl<'g> Resolver<'g> {
             if found.written.is_own() || found.written.file() != self.file {
                 return Some(found);
             }
-            own.next().map(|base| FoundBase { kind: base.kind, written: self.own(base.term) })
+            own.next().map(|base| FoundBase { kind: base.kind, of: base.of, written: self.own(base.term) })
         };
         let mut found: Vec<_> = self.reader.bases(ty).filter_map(known).collect();
         // A namespace in a block has what one of the project has to which it adds, and nothing that a class extends.

@@ -13,8 +13,9 @@ use super::csharp_members::is_brought;
 use super::inheritance::Hits;
 use super::overloads::Fit;
 use super::*;
+use crate::engine::answers::is_type;
 use crate::engine::facts::csharp::{CONSTRUCTOR, TOP};
-use crate::engine::facts::DeclKind;
+use crate::engine::facts::{of_values, DeclKind};
 use crate::engine::name::HashedSet;
 use crate::engine::tables::{directory_of, Candidates, FoundBase, Item, Manifest, Written};
 
@@ -36,6 +37,10 @@ pub(crate) struct Memory {
     pub(super) hits: RefCell<HashedMap<(ThingKey, Meaning, Name), Rc<Hits>>>,
     /// The call of each name that is called or constructed, and the pattern of each name that one starts with.
     pub(super) terms: OnceCell<HashedMap<UseId, TermId>>,
+    /// Whether other files belong to the project of this one.
+    own_files: RefCell<HashedMap<FileId, bool>>,
+    /// Whether that project has types itself that another one has as well.
+    own_types: RefCell<HashedMap<ThingKey, bool>>,
 }
 
 /// Where a type or a block of a namespace has names from that it does not declare itself.
@@ -235,7 +240,22 @@ impl<'g> Resolver<'g> {
     }
 
     fn is_of_project(&self, file: FileId) -> bool {
-        relation(&self.reader, self.file, file) == Relation::Together
+        let is_own = || relation(&self.reader, self.file, file) == Relation::Together;
+        *self.memory.csharp.own_files.borrow_mut().entry(file).or_insert_with(is_own)
+    }
+
+    /// Whether the project of this file has a type itself of which a file of another project declares one as well.
+    fn has_own(&self, key: ThingKey, other: FileId, path: TypePath) -> bool {
+        if let Some(known) = self.memory.csharp.own_types.borrow().get(&key) {
+            return *known;
+        }
+        let symbol = Symbol { file: other, stable: FileFacts::first_stable(of_values(path)) };
+        let own = self.item_of(symbol).filter(|ty| is_type(ty.kind)).and_then(|ty| {
+            let known = self.reader.members(self.type_key(other, ty.container)?, Meaning::TYPE, ty.name);
+            known.found.into_iter().find(|each| self.is_of_project(each.symbol.file))
+        });
+        self.memory.csharp.own_types.borrow_mut().insert(key, own.is_some());
+        own.is_some()
     }
 
     pub(super) fn csharp_assembly(&self, file: FileId) -> Fit {
@@ -296,13 +316,18 @@ impl<'g> Resolver<'g> {
         // Whoever comes back here while it is being worked out must not run in a circle.
         self.memory.csharp.brought.borrow_mut().insert(key, Rc::default());
         let (mut found, mut bases) = (Brought::default(), self.bases(key));
+        let is_own = |base: &FoundBase| self.is_of_project(base.written.file());
+        let other = bases.iter().find(|base| !is_own(base)).map(|base| (base.written.file(), base.of));
+        if other.is_some_and(|(file, path)| bases.iter().any(is_own) || self.has_own(key, file, path)) {
+            bases.retain(is_own);
+        }
         let is_top = bases.iter().any(|base| base.written.term() == Term::Space(TOP));
         if is_top {
             // A `global using` holds for every file of its project.
             let global = self.bases(self.csharp_top()).into_iter();
             bases.extend(global.filter(|base| self.is_of_project(base.written.file())));
         }
-        for FoundBase { kind, written } in bases {
+        for FoundBase { kind, written, .. } in bases {
             let ty = self.eval_value(written);
             let known = if kind == BaseKind::Embeds { types_in(written) } else { None };
             found.known.extend(known);
@@ -369,10 +394,17 @@ impl<'g> Resolver<'g> {
     /// What a namespace or a type declares under a name itself.
     pub(super) fn csharp_declared(&self, key: ThingKey, name: Name, meaning: Meaning) -> Candidates {
         let mut known = self.reader.members(key, meaning, name);
+        let is_own = |each: &Found| self.is_of_project(each.symbol.file);
         // A `global using` gives a name to the files of its project, and any other type of the name counts there first.
-        known.found.retain(|each| !each.flags.has(Flags::ALIAS) || self.is_of_project(each.symbol.file));
-        if known.found.len() > 1 && known.found.iter().any(|each| self.is_of_project(each.symbol.file)) {
-            known.found.retain(|each| self.is_of_project(each.symbol.file));
+        known.found.retain(|each| !each.flags.has(Flags::ALIAS) || is_own(each));
+        // The same goes for a type that two projects have: the other one can have members that the own one lacks.
+        let other = known.found.iter().find(|each| !is_own(each)).map(|each| each.symbol);
+        let is_twice = |other: Symbol| {
+            let path = || self.item_of(other).map(|item| item.container);
+            known.found.iter().any(is_own) || path().is_some_and(|path| self.has_own(key, other.file, path))
+        };
+        if other.is_some_and(is_twice) {
+            known.found.retain(is_own);
         }
         // A field in another part comes before a parameter of the type.
         let is_member = |each: &Found| !each.flags.has(Flags::PARAMETER);

@@ -93,6 +93,8 @@ pub(crate) enum Standing {
 #[derive(Clone, Copy)]
 pub(crate) struct FoundBase<'g> {
     pub kind: BaseKind,
+    /// The type or the block that says so.
+    pub of: TypePath,
     pub written: Written<'g>,
 }
 
@@ -201,7 +203,8 @@ impl<'g> Reader<'g> {
         self.rows(key).filter_map(move |(file, row)| {
             let Row::Base(told) = row else { return None };
             let written = Self::told(modules, file, told, |facts| facts.bases[told.at as usize].term);
-            Some(FoundBase { kind: written.facts.bases[told.at as usize].kind, written })
+            let base = &written.facts.bases[told.at as usize];
+            Some(FoundBase { kind: base.kind, of: base.of, written })
         })
     }
 

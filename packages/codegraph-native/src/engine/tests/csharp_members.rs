@@ -831,3 +831,19 @@ fn static_imports_bring_extensions_only_for_receiver_calls() {
         static int Here() => |Twice(2); class Nested { int Run() => |Twice(2); } }";
     check_members(&[], own, &["int |Twice(this", "int |Twice(this"]);
 }
+
+/// Two projects can each have a type of one name. What only the other one has is no member here.
+#[test]
+fn a_type_of_another_project_lends_no_members() {
+    let other =
+        "namespace Shared; public class Up { public static int Deep; } public class Other { public static int Only; }
+public class Config : Up { public static int Secret; public class Inner { public static int Low; } }";
+    let files = [
+        (".csproj", ""),
+        ("own.cs", "namespace Shared; public class Config { public static int Open; public class Inner { } }"),
+        ("b/.csproj", ""),
+        ("b/config.cs", other),
+    ];
+    let user = "using Shared; class Use { int Go() => Config.|Open + Config.|Secret + Config.|Deep + Config.Inner.|Low + Other.|Only; }";
+    check_members(&files, user, &["int |Open", "External", "External", "External", "int |Only"]);
+}
