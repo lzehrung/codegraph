@@ -2,6 +2,7 @@
 //! and only on the arm that matched. Uses are emitted in source order, including a guard.
 
 mod imports;
+mod macros;
 
 use super::lexical::Chain;
 use super::lowering::Lowering;
@@ -34,6 +35,7 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
         owner: None,
         associated: Flags::default(),
         namespace: String::new(),
+        in_fragment: false,
     }
     .body(root);
     // In `let x = x;`, the initializer still reads the previous x. Give the lexical linker
@@ -61,6 +63,7 @@ struct Rust<'b, 's> {
     owner: Option<TermId>,
     associated: Flags,
     namespace: String,
+    in_fragment: bool,
 }
 
 fn field<'a>(node: Node<'a>, key: &str) -> Option<Node<'a>> {
@@ -138,14 +141,7 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                     self.b.declare(node, DeclKind::Variable, Flags::LOCAL);
                 }
             }
-            "macro_invocation" => {
-                if let Some(word) = field(node, "macro").filter(|n| n.kind() == "identifier") {
-                    self.b.add_use(word, Place::Bare, Usage::Qualifier);
-                }
-                if let Some(tokens) = child(node, "token_tree") {
-                    self.opaque(tokens);
-                }
-            }
+            "macro_invocation" => self.invocation(node),
             "index_expression" | "try_expression" => {
                 let mut cursor = node.walk();
                 for part in node.children(&mut cursor) {

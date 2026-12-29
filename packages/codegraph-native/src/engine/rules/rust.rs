@@ -11,13 +11,13 @@ pub(super) static RULES: Rules = Rules {
     skim: |_, _| {},
     kinds: &[
         (Kind::NO_NAME, rust::NOT_NAMES),
-        (Kind::STRING, &["lifetime", "label"]),
+        (Kind::STRING, &["lifetime", "label", "string_content"]),
         (Kind::HOLES, &["line_comment", "block_comment", "raw_string_literal"]),
         (Kind::ROLES, &["field_pattern", "shorthand_field_initializer"]),
         (Kind::TEXT, &["string_content"]),
         (Kind::OF_PARENT, &["identifier", "type_identifier", "field_identifier"]),
     ],
-    quoted: |node| matches!(node.kind(), "lifetime" | "label").then(|| node.byte_range()),
+    quoted: |node| Some(node.byte_range()),
     normal: Some(|name| {
         let raw = name.strip_prefix("r#");
         if name.is_ascii() && raw.is_none() {
@@ -63,7 +63,13 @@ pub(super) static RULES: Rules = Rules {
     held: None,
     global_objects: None,
     given_names: |_| &[],
-    roles: |node, _, _| Some(match node.kind() {
+    roles: |node, around, source| Some(match node.kind() {
+        // Even if we cannot parse a macro or its enclosing block, a format
+        // capture in a token tree still prevents an exhaustive list.
+        "string_content" => {
+            let macro_text = around.nth(1).is_some_and(|parent| parent.kind() == "token_tree");
+            return (macro_text && source[node.byte_range()].contains('{')).then_some(Roles::WORDS);
+        }
         "identifier" | "shorthand_field_identifier" => Roles::KEY | Roles::VALUE,
         _ => Roles::ANY,
     }),

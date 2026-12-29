@@ -366,3 +366,25 @@ it("resolves repeated super from an inline module through either layout", async 
   expect(await target(index, file, 1, 31)).toBe("mod.rs:1");
   expect(await target(index, file, 1, 53)).toBe("mod.rs:1");
 });
+
+it("reads standard macro expressions but not labels or shadowed macro arguments", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = [
+    "fn run(value: i32) {",
+    "    assert_eq!(value, 2);",
+    "    let _ = vec![value; 2];",
+    "    let _ = format!(\"{label}\", label = value);",
+    "    macro_rules! assert { ($x:ident) => {} }",
+    "    assert!(value);",
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-", [{ path: "lib.rs", contents }]);
+  const file = normalizePath(path.join(root, "lib.rs"));
+  const index = await buildProjectIndex(root, options);
+  expect(await target(index, file, 2, 16)).toBe("lib.rs:1");
+  expect(await target(index, file, 3, 18)).toBe("lib.rs:1");
+  expect(await target(index, file, 4, 32)).toBe("not_found");
+  expect(await target(index, file, 4, 40)).toBe("lib.rs:1");
+  expect(await target(index, file, 6, 13)).toBe("not_found");
+});
