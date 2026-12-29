@@ -261,6 +261,7 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
             let [least, most] = decl.signature.map_or([0, 0], |id| arity(facts, id));
             let top = is_program(facts) && !decl.flags.has(Flags::MEMBER) && facts.scopes[decl.scope].kind == ScopeKind::Namespace;
             let callable_field = decl.flags.has(Flags::MEMBER) && decl.flags.has(Flags::CALLABLE) && least != 0;
+            let mut flags = decl.flags;
             let owner = match receivers.get(&(id.index() as u32)) {
                 _ if top => 0,
                 Some(receiver) => strings.add(receiver) + 1,
@@ -269,6 +270,10 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
                     && decl.flags.has(Flags::EXPORTED)
                     && decl.flags.has(Flags::STATIC) =>
                 {
+                    // Both visibilities keep a static member inside its package for imports.
+                    if flags.has(Flags::INTERNAL) {
+                        flags |= Flags::GUARDED;
+                    }
                     facts.scopes[decl.scope]
                         .decl
                         .map_or(0, |owner| strings.add_owned(format!("member:{}", facts.decls[owner].span.start)) + 1)
@@ -281,7 +286,6 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
             let is_inside = decl.flags.has(Flags::EXPRESSION_LOCAL)
                 || facts.scopes_from(decl.scope).any(|(_, scope)| scope.kind == ScopeKind::Function);
             // No import finds a member, so what a TypeScript module exports without a declaration is none.
-            let mut flags = decl.flags;
             if decl.container == EXPORTS_PATH && !facts.is_untyped {
                 flags.remove(Flags::MEMBER);
             }
@@ -291,10 +295,6 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
             if decl.outline_hidden {
                 flags.remove(Flags::UNLISTED);
                 flags |= Flags::OUTLINE_HIDDEN;
-            }
-            // Both visibilities keep a static member inside its package for imports.
-            if flags.has(Flags::INTERNAL) {
-                flags |= Flags::GUARDED;
             }
             let flags = flags.bits() as u32;
             decls.extend([id.index() as u32, shown(facts, decl, &mut strings), decl.kind as u32, flags]);
