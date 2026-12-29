@@ -1,7 +1,10 @@
 {
   "edit": { "file": "Order.cs", "before": "return 7", "after": "return 8" },
   "views": ["Order.cs", "Order.Currency.cs", "Checkout.cs"],
-  "paths": [["Checkout.cs", "Order.cs"], ["Checkout.cs", "Order.Currency.cs"]],
+  "paths": [
+    ["Checkout.cs", "Order.cs"],
+    ["Checkout.cs", "Order.Currency.cs"]
+  ],
   "queries": ["Order", "Total"],
   "hierarchy": {
     "subtypes": ["Order.cs::IOrder"],
