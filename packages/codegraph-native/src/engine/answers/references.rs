@@ -10,8 +10,8 @@ use super::renames::{new_name_obstacles, obstacles};
 use super::things::{block_name, keep_way, other_names, same, together};
 use super::{is_type, name_in, qualifier, Declared, How, Through};
 use crate::engine::facts::{
-    is_inner, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Term, Usage, Use,
-    UseId, EXPORTS_PATH, WHOLE,
+    is_inner, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, ProjectedSpelling,
+    Term, Usage, Use, UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
@@ -261,8 +261,10 @@ fn find(
         targets.extend(others);
         for each in &targets {
             let Some(source) = generation.facts(each.file) else { continue };
-            for view in source.projections.iter().filter(|p| p.decl == each.decl && p.fixed) {
-                fixed.push((source.language, source.name(view.name)));
+            for view in
+                source.projections.iter().filter(|p| p.decl == each.decl && p.spelling != ProjectedSpelling::Source)
+            {
+                fixed.push((source.language, source.name(view.name), view.spelling));
             }
         }
         if facts.rules().renames_imports && !one_file {
@@ -281,7 +283,7 @@ fn find(
     let files = if one_file {
         vec![target.file]
     } else {
-        let names = known_as.iter().copied().chain(fixed.iter().map(|&(_, word)| word));
+        let names = known_as.iter().copied().chain(fixed.iter().map(|&(_, word, _)| word));
         let mut files = generation.mentions().of(names.map(About::Name));
         files.retain(|file| generation.facts(*file).is_some_and(|other| other.language.family() == family));
         // The index leaves out what a file keeps to itself, also a parameter that a call elsewhere can name.
@@ -574,7 +576,7 @@ struct Search<'g> {
     known_as: HashedSet<Name>,
     /// A use from another language can be bound but not editable, even if
     /// the two spellings happen to coincide before the edit.
-    fixed: Vec<(crate::engine::facts::Language, Name)>,
+    fixed: Vec<(crate::engine::facts::Language, Name, ProjectedSpelling)>,
     /// Without those that only an import gives it, which no other file knows.
     public: HashedSet<Name>,
     target: Declared,
@@ -693,7 +695,7 @@ impl Search<'_> {
         // Looking up each name once is much faster than looking up every use.
         let known = |(_, name)| {
             self.known_as.contains(&name)
-                || self.fixed.iter().any(|&(from, word)| from != facts.language && word == name)
+                || self.fixed.iter().any(|&(from, word, _)| from != facts.language && word == name)
         };
         let mut is_known: Vec<_> = facts.names.iter().map(known).collect();
         for &(word, other) in &facts.use_names {
@@ -769,6 +771,13 @@ impl Search<'_> {
             let open = results.open(id).or(is_held.then_some(Reason::UnknownReceiver));
             if meant.is_some() {
                 gathered.is_kept |= is_keeping && matches!(each.place, Place::Bare | Place::ExportAlias(_));
+                if is_rename
+                    && self.fixed.iter().any(|&(from, word, spelling)| {
+                        from != facts.language && word == facts.name(each.name) && spelling == ProjectedSpelling::Pinned
+                    })
+                {
+                    continue;
+                }
                 if is_rename && self.fixed_spelling(facts, each) {
                     found.obstacles.push(doubt(DoubtKind::Fixed));
                 }
@@ -825,7 +834,7 @@ impl Search<'_> {
     /// be applied to them. An unknown receiver may still denote the target.
     fn fixed_spelling(&self, facts: &FileFacts, each: &Use) -> bool {
         let name = facts.name(each.name);
-        self.fixed.iter().any(|&(from, word)| from != facts.language && word == name)
+        self.fixed.iter().any(|&(from, word, _)| from != facts.language && word == name)
             || name != self.name && facts.use_names.iter().any(|(word, _)| *word == each.name)
     }
 

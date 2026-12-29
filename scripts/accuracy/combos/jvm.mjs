@@ -348,6 +348,12 @@ const kotlin = {
       ...form("imported extension", "", 'import combo.ui.shout\nfun fee() = "1234567".shout()', "fee()", ""),
       extra: { "Ui.kt": "package combo.ui\nfun String.shout() = length" },
     },
+    form(
+      "fixed method and property",
+      "",
+      'class Price { @JvmName("readNumber") fun number()=7\n@get:JvmName("version") val label=number() }\nfun fee()=Price().label',
+      "fee()",
+    ),
   ],
   uses: [
     use(

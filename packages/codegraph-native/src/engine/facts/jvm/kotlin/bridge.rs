@@ -67,7 +67,7 @@ impl Kotlin<'_, '_> {
                 name,
                 usage: Usage::Either,
                 flags: if singleton || outer.is_some() { flags | Flags::STATIC } else { flags },
-                fixed: false,
+                spelling: ProjectedSpelling::Source,
             });
         }
         let source = self.b.facts.text(name).trim_matches('`').to_owned();
@@ -79,8 +79,15 @@ impl Kotlin<'_, '_> {
                 .is_some_and(|n| modified(n, self.b, "annotation"));
         let mut add = |name: &str, usage| {
             let name = self.b.name(name);
-            let fixed = read.is_some() || usage != Usage::Either;
-            let view = Projection { decl, owner, name, usage, flags, fixed };
+            let pinned = if usage == Usage::Call(Some(1)) { write.is_some() } else { read.is_some() };
+            let spelling = if pinned {
+                ProjectedSpelling::Pinned
+            } else if usage == Usage::Either {
+                ProjectedSpelling::Source
+            } else {
+                ProjectedSpelling::Derived
+            };
+            let view = Projection { decl, owner, name, usage, flags, spelling };
             if let Some(ty) = outer.filter(|_| forward || field) {
                 self.b.facts.projections.push(Projection { owner: Some(ty), flags: flags | Flags::STATIC, ..view });
             }

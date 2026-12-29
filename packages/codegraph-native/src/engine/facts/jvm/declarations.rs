@@ -398,7 +398,7 @@ impl Java<'_, '_> {
                         name,
                         usage: Usage::Read,
                         flags: own,
-                        fixed: true,
+                        spelling: ProjectedSpelling::Derived,
                     });
                 }
             }

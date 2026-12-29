@@ -115,7 +115,7 @@ impl Kotlin<'_, '_> {
                 name,
                 usage: Usage::Either,
                 flags: Flags::STATIC,
-                fixed: true,
+                spelling: ProjectedSpelling::Derived,
             });
         }
         if node.kind() == "companion_object" {
@@ -130,7 +130,7 @@ impl Kotlin<'_, '_> {
                         name,
                         usage: Usage::Either,
                         flags: Flags::STATIC,
-                        fixed: true,
+                        spelling: ProjectedSpelling::Derived,
                     });
                 }
                 let object = self.b.term(Term::Inline(path));

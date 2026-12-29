@@ -1040,6 +1040,15 @@ pub(crate) struct FileFacts {
     pub(super) details: Later,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ProjectedSpelling {
+    Source,
+    /// A generated spelling that would change with the source name.
+    Derived,
+    /// An independent, explicitly assigned name.
+    Pinned,
+}
+
 /// Another surface of a declaration, visible only through a projected lookup.
 /// Without a container it belongs to the file's qualified module.
 #[derive(Debug)]
@@ -1049,8 +1058,7 @@ pub(crate) struct Projection {
     pub name: NameId,
     pub usage: Usage,
     pub flags: Flags,
-    /// Changing the declaration's spelling does not carry this name with it.
-    pub fixed: bool,
+    pub spelling: ProjectedSpelling,
 }
 
 /// The rest of the facts, and most of them: what only questions about the code of the file need.

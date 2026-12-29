@@ -981,7 +981,7 @@ fn mixed_java_can_use_static_imports_accessors_and_the_class_of_a_file() {
         assert_eq!(ask(&g, "Use.java", user, site)[0], ask(&g, "Lib.kt", lib, decl)[0], "{site}");
     }
     renamed(&files, 0, "var |fee", "cost", &[]);
-    renamed(&files, 0, "fun |quote", "request", &[]);
+    renamed(&files, 0, "fun |quote", "request", &[(0, "fun |quote")]);
     renamed(&files, 0, "fun |rate", "charge", &[(0, "fun |rate"), (1, "Bill.|rate")]);
 }
 
@@ -1207,4 +1207,14 @@ fn imported_extension_keeps_its_binding_in_the_renamed_view() {
     );
     let alias = "package app\nimport ui.shout as say\nfun use()=\"abc\".say()";
     renamed(&[lib, ("Use.kt", alias)], 0, "String.|shout", "yell", &[(0, "String.|shout"), (1, "ui.|shout")]);
+}
+
+#[test]
+fn pinned_method_and_property_names_leave_foreign_calls_in_place() {
+    let kt =
+        "package api\nclass Custom { @JvmName(\"run\") fun execute()=7\n@get:JvmName(\"version\") val tag=execute() }";
+    let java = "package api; class J { int read(Custom c){ return c.run()+c.version(); } }";
+    let files = [("Custom.kt", kt), ("J.java", java)];
+    renamed(&files, 0, "fun |execute", "process", &[(0, "fun |execute"), (0, "tag=|execute")]);
+    renamed(&files, 0, "val |tag", "label", &[(0, "val |tag")]);
 }
