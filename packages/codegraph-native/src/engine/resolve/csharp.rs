@@ -315,8 +315,10 @@ impl<'g> Resolver<'g> {
         if let Some(known) = self.memory.csharp.brought.borrow().get(&key) {
             return known.clone();
         }
-        // Whoever comes back here while it is being worked out must not run in a circle.
-        self.memory.csharp.brought.borrow_mut().insert(key, Rc::default());
+        // Whoever comes back here while it is being worked out must not run in a circle. In a program that compiles, that is
+        // `class Box : IHolder<Box.Lid>`, which only asks for what `Box` declares itself.
+        let open = Rc::new(Brought { is_lost: true, ..Brought::default() });
+        self.memory.csharp.brought.borrow_mut().insert(key, open);
         let (mut found, mut bases) = (Brought::default(), self.bases(key));
         let is_own = |base: &FoundBase| self.is_of_project(base.written.file());
         let other = bases.iter().find(|base| !is_own(base)).map(|base| (base.written.file(), base.of));

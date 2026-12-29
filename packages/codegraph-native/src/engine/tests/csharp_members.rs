@@ -860,6 +860,18 @@ fn a_file_without_a_text_leaves_names_open() {
     assert_eq!(listed(&files, &user.replace('|', ""), "class |Box"), ["a.cs:1:22 Box", "UnreadableFile gone.cs"]);
 }
 
+/// The bases of a type can ask for what it holds.
+#[test]
+fn a_type_can_stand_in_what_it_extends() {
+    let user = "class Up { public class Deep { public int Size; } } interface IRule<T> { }
+class Low : Up, IRule<Low.|Lid> { public class Lid { public int Size; } int Go(Low.|Lid one, Low.|Deep two) => one.|Size + two.|Size; }";
+    let expected = ["class |Lid", "class |Lid", "class |Deep", "Lid { public int |Size", "Deep { public int |Size"];
+    check_members(&[], user, &expected);
+    // This one does not compile, so nobody has to know what it means. Only no name may be called one of a package.
+    let round = "class One : Two.|Inner { public class Other { } } class Two : One.|Other { public class Inner { } }";
+    assert!(meant(&[], round).iter().all(|found| found != "External"));
+}
+
 /// Many ways can lead to one type. Each is looked at once, also in a circle, which does not compile.
 #[test]
 fn a_type_above_counts_once() {
