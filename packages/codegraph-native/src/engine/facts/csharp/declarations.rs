@@ -641,12 +641,16 @@ impl<'s> CSharp<'_, 's> {
                 }
             }
         });
-        for (at, (ty, tag)) in parameters.each.iter().enumerate() {
-            let Some(decl) = tag.parameter.filter(|_| *ty == Builder::unknown() && wanted != Builder::unknown()) else {
-                continue;
-            };
-            let taken = self.b.term(Term::Element { of: wanted, part: Part::Nth(at as u32) });
-            self.typing(decl, Typing::Value(taken));
+        for (at, (ty, tag)) in parameters.each.iter_mut().enumerate() {
+            let Some(decl) = tag.parameter else { continue };
+            if *ty == Builder::unknown() && wanted != Builder::unknown() {
+                let taken = self.b.term(Term::Element { of: wanted, part: Part::Nth(at as u32) });
+                self.typing(decl, Typing::Value(taken));
+            } else if let Term::BuiltIn(_) = self.b.facts.terms[*ty] {
+                // All places of `int` share a term. One of its own leads from the parameter to the function.
+                *ty = self.b.term(self.b.facts.terms[*ty]);
+                self.typing(decl, Typing::Written(*ty));
+            }
         }
         // No call can name what a lambda takes.
         parameters.each.iter_mut().for_each(|(_, tag)| *tag = Tag { marks: tag.marks, ..Tag::default() });

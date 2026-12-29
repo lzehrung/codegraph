@@ -195,6 +195,10 @@ fn what_others_look_for_by_its_name_keeps_it() {
     // A string can say the name of a parameter to the compiler.
     let named = "class Box { [return: NotNullIfNotNull(\"text\")] string Go(string |text) => text; void Say(string text2) { var it = \"text2\"; } }";
     assert_eq!(one(named), ["Quoted "]);
+    // A package looks for the value by the name of the parameter: `"/box/{id}"`. The first function here takes a number too.
+    let route = "class Kit { int Add(int one, int two) => one; void Go() { Web.Map((int |id) => id); } }";
+    assert_eq!(one(route), ["Outside Map"]);
+    assert_eq!(one(&format!("{route} class Web {{ public static void Map(object it) {{ }} }}")), [""; 0]);
     // The name of an anonymous property comes from here.
     assert_eq!(one("class Box { int |Size; object Go() => new { Size }; }"), ["SharedToken Size"]);
     // The file of a project has it.
