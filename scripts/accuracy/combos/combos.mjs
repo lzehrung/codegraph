@@ -16,6 +16,7 @@ import { javascriptPrograms } from "./javascript.mjs";
 import { pythonPrograms } from "./python.mjs";
 import { LISTED, unusedForms } from "./python-library.mjs";
 import { WRITTEN_SYNTAX } from "./python-written.mjs";
+import { checkRust, runRust, rustPrograms } from "./rust.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SAMPLE = path.join(REPO, "tests/accuracy/combos.json");
@@ -100,6 +101,7 @@ export const LANGUAGES = {
   go: { programs: goPrograms, run: runGo },
   python: { programs: pythonPrograms, run: runPython, check: checkPython },
   csharp: { programs: csharpPrograms, run: runCsharp, requireAll: true },
+  rust: { programs: rustPrograms, run: runRust, check: checkRust, requireAll: true },
 };
 
 /**
@@ -151,7 +153,7 @@ async function main() {
   const engines = ENGINES.filter((each) => (values.engine ?? each) === each);
   if (!dist || !output || extra.length || !engines.length) {
     throw new Error(
-      "Usage: node scripts/accuracy/combos/combos.mjs <dist> <report.json[.gz]> [--language javascript|go|python|csharp]\n" +
+      "Usage: node scripts/accuracy/combos/combos.mjs <dist> <report.json[.gz]> [--language javascript|go|python|csharp|rust]\n" +
         "  [--engine rust|typescript] [--every <n>] [--sample]\n" +
         "--sample only judges the programs of the test, and stores which renames of those in Go and Python are proven.",
     );

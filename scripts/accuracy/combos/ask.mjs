@@ -26,10 +26,12 @@ function edited(files, table, edits) {
  *
  * @param engine what `openEngine` gives
  * @param {{ files: Record<string, string>, names: string[], runner?: string }} program
+ * @returns {Promise<{ asked: number, safe: { at: string, name: string, next: string, files: Record<string, string> }[] }>}
  */
 export function safeRenames(engine, { files, names, runner }) {
   const table = Object.keys(files);
-  const isSupport = (file) => file === "go.mod" || file.startsWith("node_modules/");
+  const isSupport = (file) =>
+    file === "go.mod" || file === "Cargo.toml" || file.endsWith("/Cargo.toml") || file.startsWith("node_modules/");
   const support = table.filter(isSupport);
   const sources = table.filter((file) => !isSupport(file));
   return withTempTree(async (root) => {
