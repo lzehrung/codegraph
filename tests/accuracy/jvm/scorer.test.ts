@@ -233,3 +233,31 @@ describe("JVM claim gate", () => {
     expect(engine.reports[0].renameCounts.exact).toBe(1);
   });
 });
+
+it("counts infix spellings and aliases but checks implicit operators only on rename", () => {
+  const file = "Use.kt";
+  const input = { files: { [file]: "contains\na contains b\na holds b\nb in a\nb !in a\n" } };
+  const token = (offset: number, name: string, role = "operator") => ({
+    ...raw(offset, name, role, 0),
+    file,
+    targets: [[file, 0]],
+  });
+  const original = {
+    errors: [],
+    sites: [token(0, "contains", "decl"), token(11, "contains"), token(24, "holds"), token(34, "in"), token(41, "!in")],
+  };
+  const recorded = collect(input, original);
+  expect(recorded.sites.map(({ name }: { name: string }) => name)).toEqual(["contains", "contains", "holds"]);
+  const next = "includes";
+  const request = {
+    at: field,
+    name: "contains",
+    next,
+    edits: [{ start: field, end: [0, 1, 9], before: "contains", after: next }],
+  };
+  const changed = { errors: [], sites: [token(0, next, "decl"), ...original.sites.slice(1, 3), token(41, "!in")] };
+  expect(comparePreview(original, changed, request, applyPreview(input, request))).toMatchObject({
+    verdict: "falseSafe",
+    changedAt: [file, 4, 3],
+  });
+});

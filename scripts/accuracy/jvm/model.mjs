@@ -71,7 +71,13 @@ export function answers(project, result) {
       code,
     }))
     .sort((a, b) => byText(JSON.stringify(a), JSON.stringify(b)));
-  const compilerSites = normalize(result.sites).filter(({ name, role }) => isName(name) && role !== "operator");
+  // K2 calls an infix identifier (including an import alias) an operator.
+  // Only the keywords and punctuation have no written callable name. Keep
+  // those in the raw bindings that comparePreview checks after a rename.
+  const compilerSites = normalize(result.sites).filter(({ name, role }) => {
+    if (!isName(name)) return false;
+    return role !== "operator" || !["in", "is", "as"].includes(name);
+  });
   const sites = compilerSites.map(({ file, offset, role, name, status, targets }) => ({
     at: places.at(file, offset),
     name,

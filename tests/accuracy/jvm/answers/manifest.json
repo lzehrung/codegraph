@@ -2,7 +2,7 @@
   "version": 1,
   "jdk": 21,
   "kotlin": "2.5.0",
-  "judgeSha256": "f79a02e3ecc953bb442d0ef6cb8af8f9bdf255811bb09c73219c833431f24d58",
+  "judgeSha256": "aaf367e62ba178bfa24c56db59368887579df15c0cd3e154e4b3ec071350c0a1",
   "sets": [
     {
       "id": "applications",
@@ -1487,13 +1487,13 @@
       "url": "https://github.com/ktorio/ktor-samples.git",
       "license": "Apache-2.0",
       "inputSha256": "4574670416e36a17909bf71021d648417896d6b8d835c1f9ab5625b0df3c3e3e",
-      "answerSha256": "17958b648b83341f17dfea2da4bfce494a6a6b26bec3b2efb0698196cdc067aa",
+      "answerSha256": "22a8886fb7f64bcb38812c3927c76ec2790b98b85feb83ac7199dcc1c5c1e054",
       "files": 15,
       "bytes": 35128,
-      "identifiers": 2017,
+      "identifiers": 2034,
       "unknown": {
         "java": 0,
-        "kotlin": 671
+        "kotlin": 674
       },
       "diagnostics": [
         {
@@ -5377,10 +5377,10 @@
       "url": "https://github.com/square/moshi.git",
       "license": "Apache-2.0",
       "inputSha256": "03fd8715900d28e869ba1de12c997f90f5535c4f0612e7aa7aa68e4cb487b0cf",
-      "answerSha256": "b36149b01707c50be9ef8f6c86f85abf7da7c384ebbdd022013fe5f94b7ac47e",
+      "answerSha256": "e36ebd1c42c6011b78e70601c3dab0b94a09952e3c60b7f70da3c3c62387b84a",
       "files": 64,
       "bytes": 682526,
-      "identifiers": 35082,
+      "identifiers": 35118,
       "unknown": {
         "java": 0,
         "kotlin": 3
@@ -5394,10 +5394,10 @@
       "url": "https://github.com/square/okio.git",
       "license": "Apache-2.0",
       "inputSha256": "bb51ef39a31312412246d92905d2e9eee6917db6b22074a42786d64d9fc225e4",
-      "answerSha256": "2fae87c8f6b7bd18d0f1425e701105e0ecaaf17190ed4ff653aa1e51337bb121",
+      "answerSha256": "39f409cfac326602ecc08b926d8df40126e9682507a6e8cf7b2b0972ff7a510d",
       "files": 96,
       "bytes": 578919,
-      "identifiers": 22458,
+      "identifiers": 22902,
       "unknown": {
         "java": 0,
         "kotlin": 71
