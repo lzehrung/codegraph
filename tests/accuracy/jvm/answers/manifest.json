@@ -2,7 +2,7 @@
   "version": 1,
   "jdk": 21,
   "kotlin": "2.5.0",
-  "judgeSha256": "b27a4682fd7d8e4ef940de5ccc1c2eda377873af643f636df126d49936e36c6a",
+  "judgeSha256": "ca039d27354d09d7ae108754c76fb01bec55abc5bf0c33d88b6e4a1f6b6641a8",
   "sets": [
     {"id":"applications","group":"applications","view":"fixture","inputSha256":"32ca7329e2715b8753100f358c1d40af756058c8843f56d0fa54e77fc991fe22","answerSha256":"dbde0874375c73a6937ff643a14846403793cb353cd3a5b1a75be0dffa1001f0","file":"applications.json.gz","files":12,"bytes":3196,"identifiers":219,"unknown":{"java":0,"kotlin":0},"diagnostics":0},
     {"id":"commons-csv","commit":"9b5eaf2acd645cd24d5a7cfa509cc3b87b76832b","group":"commons-csv","view":"production","inputSha256":"e006dd1b5ab66147fa9f25a80ad989ee3d4455413a046ff6a52f64bd383843a9","answerSha256":"8ffc519f95de871f2c7e9b063334df2df860a9650ad92853b42b19f66d9eb252","files":13,"bytes":306487,"identifiers":7409,"unknown":{"java":171,"kotlin":0},"diagnostics":104},

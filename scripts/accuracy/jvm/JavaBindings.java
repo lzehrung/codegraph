@@ -126,6 +126,16 @@ public final class JavaBindings {
         // A package can have a package-info.java, but its name is a namespace,
         // not an identifier declaration associated with that particular file.
         if (element == null || element instanceof PackageElement || element instanceof ModuleElement) return null;
+        // A compact constructor has no parameter tokens. Its implicit parameters
+        // take their names from the header, unlike a written canonical constructor.
+        if (element.getKind() == ElementKind.PARAMETER
+                && element.getEnclosingElement() instanceof com.sun.tools.javac.code.Symbol.MethodSymbol ctor
+                && (ctor.flags() & com.sun.tools.javac.code.Flags.COMPACT_RECORD_CONSTRUCTOR) != 0
+                && ctor.getEnclosingElement() instanceof TypeElement record) {
+            for (var component : record.getRecordComponents()) {
+                if (component.getSimpleName().equals(element.getSimpleName())) return target(component);
+            }
+        }
         var tree = trees.getPath(element);
         if (tree != null && !(tree.getLeaf() instanceof CompilationUnitTree)) {
             var place = definition(tree);
