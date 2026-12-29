@@ -1,0 +1,13 @@
+{
+  "edit": { "file": "types.ts", "before": "return String(value)", "after": "return String(value + 1)" },
+  "views": ["types.ts", "workers.ts", "augment.ts", "field.ts", "callable.js"],
+  "paths": [["workers.ts", "types.ts"]],
+  "queries": ["Worker"],
+  "hierarchy": {
+    "implementations": ["types.ts::run"],
+    "subtypes": ["types.ts::Context"],
+    "supertypes": ["types.ts::Derived"],
+    "callers": ["field.ts::run", "field.ts::flag", "callable.js::arrow"],
+    "callees": ["field.ts::caller"]
+  }
+}
