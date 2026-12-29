@@ -13,6 +13,8 @@ use crate::engine::tables::{Candidates, Item};
 #[derive(Default)]
 pub(crate) struct Memory {
     calls: OnceCell<HashedMap<UseId, TermId>>,
+    pub(super) parents: OnceCell<HashedMap<UseId, TermId>>,
+    pub(super) assigned: OnceCell<HashSet<UseId>>,
 }
 
 pub(super) struct Java<'a, 'g>(pub &'a Resolver<'g>, pub Usage);

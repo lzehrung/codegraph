@@ -39,18 +39,7 @@ fn flags(node: Node, b: &Builder) -> Flags {
                     flags |= Flags::GENERATED
                 }
                 "Value" if lombok() && node.kind() == "class_declaration" => flags |= Flags::GENERATED,
-                "Entity"
-                | "Table"
-                | "ConfigurationProperties"
-                | "Embeddable"
-                | "MappedSuperclass"
-                | "Document"
-                | "Serializable"
-                | "XmlRootElement"
-                | "Id"
-                | "JsonTypeInfo"
-                | "JsonRootName"
-                | "JsonAutoDetect" => flags |= Flags::MAPPED,
+                name if "Entity Table ConfigurationProperties Embeddable MappedSuperclass Document Serializable XmlRootElement Id JsonTypeInfo JsonRootName JsonAutoDetect".split_ascii_whitespace().any(|marker|marker==name)=>flags|=Flags::MAPPED,
                 "Column" | "JsonProperty" | "Bean" | "Param" | "RequestParam" | "PathVariable" if !named() => {
                     flags |= Flags::MAPPED
                 }

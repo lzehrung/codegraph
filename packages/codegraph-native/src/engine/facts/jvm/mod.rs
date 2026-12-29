@@ -64,18 +64,10 @@ pub(crate) fn is_message(call: Node, source: &str) -> bool {
         return get("type").ends_with("Exception") || get("type").ends_with("Error");
     }
     let method = get("name");
-    matches!(
-        method,
-        "check"
-            | "checkState"
-            | "checkArgument"
-            | "checkNotNull"
-            | "requireNonNull"
-            | "assertTrue"
-            | "assertFalse"
-            | "assertEquals"
-    ) || matches!(get("object"), "log" | "logger" | "LOG" | "LOGGER" | "System.err" | "System.out")
-        && matches!(method, "info" | "debug" | "warn" | "error" | "trace" | "log" | "print" | "println")
+    let guards = "check checkState checkArgument checkNotNull requireNonNull assertTrue assertFalse assertEquals";
+    guards.split_ascii_whitespace().any(|word| word == method)
+        || matches!(get("object"), "log" | "logger" | "LOG" | "LOGGER" | "System.err" | "System.out")
+            && matches!(method, "info" | "debug" | "warn" | "error" | "trace" | "log" | "print" | "println")
 }
 pub(crate) fn lower(root: Node, b: &mut Builder) {
     let mut java = Java { b, components: Vec::new(), selector: Builder::unknown() };
@@ -552,7 +544,10 @@ impl Java<'_, '_> {
                     callee = self.b.term(Term::Applied { base: callee, args });
                 }
             } else if Some(part) == field(node, "type") {
-                callee = self.node(part);
+                callee = match of {
+                    Some(owner) if is_name(part) => self.b.name_term(part, Place::Member(owner), Usage::Type),
+                    _ => self.node(part),
+                };
             } else if part.kind() == "class_body" {
                 body = Some(part);
             } else if part.kind() == "type_arguments" {

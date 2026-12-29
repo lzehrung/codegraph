@@ -111,6 +111,11 @@ impl Contracts {
         slots
     }
 }
+pub(crate) fn inherited(file: FileId, facts: &FileFacts, reader: Reader, path: TypePath, name: Name) -> bool {
+    let resolver = Resolver::new(file, facts, reader);
+    let java = Java(&resolver, Usage::Either);
+    resolver.type_key(file, path).is_some_and(|key| !java.hits(key, name, Meaning::VALUE).is_empty())
+}
 fn required(origin: Origin, name: Name, text: &str) -> bool {
     let Origin::Named(interface) = origin else { return true };
     if repository(origin) && crate::engine::facts::jvm::property(text, crate::engine::facts::jvm::QUERIES).is_some() {
@@ -186,7 +191,7 @@ impl Resolver<'_> {
         for (id, decl) in facts.decls.iter() {
             let Some(owner) = self.type_key(self.file, of_values(decl.container)) else { continue };
             if decl.flags.has(Flags::MAPPED) && is_type(decl.kind) {
-                let key = if is_type(decl.kind) { self.type_key(self.file, of_values(decl.path)) } else { Some(owner) };
+                let key = self.type_key(self.file, of_values(decl.path));
                 if let Some(pair) = key.zip(facts.declaring_use(id)) {
                     shown.push(pair);
                 }

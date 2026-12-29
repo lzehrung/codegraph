@@ -120,6 +120,24 @@ describe("the files of the Rust engine", () => {
     await expect(previewRenameInSnapshot(await load(), request)).rejects.toThrow(/stale or missing/);
   });
 
+  it("renames one Java overload without taking a different signature along", async () => {
+    const root = await project({
+      "Use.java":
+        'class Use { int read(int n){return n;} int read(String s){return 0;} int go(){return read(1)+read("x");} }',
+    });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
+    const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
+    const snapshot = await session.loadProject();
+    const result = await previewRenameInSnapshot(snapshot, {
+      root,
+      handle: symbolId(declared(snapshot.index, "read")),
+      newName: "load",
+    });
+    expect(result.safe).toBe(true);
+    expect(result.edits.map((e) => e.range.start.column).sort((a, b) => a - b)).toEqual([17, 86]);
+  });
+
   it("previews Java overrides together and explains runtime and source-file names", async () => {
     const root = await project({
       "Api.java": "package example; public interface Api { int quote(); }",

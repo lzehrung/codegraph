@@ -775,3 +775,40 @@ fn override_rename_work_tracks_the_number_of_classes() {
     let (small, big) = (cost(12), cost(24));
     assert!(big * 10 <= small * 23, "{small} -> {big}");
 }
+
+#[test]
+fn resources_and_qualified_constructions_have_the_type_of_the_expression() {
+    let code="class Outer { class Inner { int fee; } } class Inner { int fee; } class Use { Outer.Inner open(){return null;} int read(Outer o){ try(var item=open()){return item.fee+o.new Inner().fee;} } }";
+    check(
+        &[],
+        code,
+        &[("item.|fee", "Inner { int |fee"), ("new |Inner", "Outer { class |Inner"), ("().|fee", "Inner { int |fee")],
+    );
+}
+#[test]
+fn a_static_or_private_method_cannot_hide_an_inherited_name() {
+    for keyword in ["private", "static"] {
+        let code =
+            format!("class Base {{ public void run(){{}} }} class Sub extends Base {{ {keyword} void go(){{}} }}");
+        renamed(&code, "void |go", "run", 0);
+        renamed(&code, "void |go", "walk", 1);
+    }
+}
+#[test]
+fn immediate_platform_factories_and_stream_operations_preserve_written_element_types() {
+    let code = r#"import java.util.*; import java.util.stream.*;
+class Item { int fee; } class Other { int fee; }
+class Use { void read(Item value, List<Item> list, Map<String, Item> map) {
+    list.stream().takeWhile(a -> a.fee>0).sorted((b,c)->b.fee-c.fee).mapToInt(d->d.fee).sum();
+    Optional.ofNullable(value).ifPresentOrElse(e->log(e.fee), ()->{});
+    List.of(value).stream().map(f->f.fee).count();
+    Stream.of(value).collect(Collectors.toList()).get(0).fee++;
+    list.stream().collect(Collectors.toMap(g->g.fee,h->h));
+    map.computeIfPresent("k",(key,i)->{i.fee++;return i;});
+    list.stream().reduce((j,k)->j.fee>k.fee?j:k);
+    list.stream().collect(Collectors.groupingBy(l->l.fee));
+} }"#;
+    for s in ["a.", "b.", "c.", "d.", "e.", "f.", "get(0).", "g.", "i.", "j.", "k.", "l."] {
+        check(&[], code, &[(&format!("{s}|fee"), "Item { int |fee")]);
+    }
+}

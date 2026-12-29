@@ -14,30 +14,8 @@ use crate::engine::tables::{Symbol, ThingKey};
 use std::collections::{HashMap, HashSet};
 
 fn fixed(name: &str) -> bool {
-    matches!(
-        name,
-        "main"
-            | "serialVersionUID"
-            | "serialPersistentFields"
-            | "readObject"
-            | "readObjectNoData"
-            | "writeObject"
-            | "readResolve"
-            | "writeReplace"
-            | "readExternal"
-            | "writeExternal"
-            | "equals"
-            | "hashCode"
-            | "toString"
-            | "wait"
-            | "notify"
-            | "notifyAll"
-            | "finalize"
-            | "clone"
-            | "getClass"
-            | "values"
-            | "valueOf"
-    )
+    let reserved="main serialVersionUID serialPersistentFields readObject readObjectNoData writeObject readResolve writeReplace readExternal writeExternal equals hashCode toString wait notify notifyAll finalize clone getClass values valueOf";
+    reserved.split_ascii_whitespace().any(|word| word == name)
 }
 pub(crate) fn unproven(_: &Generation, facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
     let text = facts.text(decl.name);
@@ -174,7 +152,11 @@ pub(crate) fn new_name_obstacle(
     let enumeration = || facts.scopes[d.scope].decl.is_some_and(|id| facts.decls[id].kind == DeclKind::Enum);
     let enum_method =
         matches!(next, "ordinal" | "name" | "compareTo" | "getDeclaringClass" | "describeConstable") && enumeration();
-    let taken = member && (fixed(next) || enum_method);
+    let hidden = member
+        && d.kind == DeclKind::Function
+        && d.flags.has(Flags::STATIC | Flags::PRIVATE)
+        && super::super::resolve::jvm_slots::inherited(at.file, facts, g.reader(), d.container, Name::new(next));
+    let taken = member && (fixed(next) || enum_method || hidden);
     let local = || {
         let function = |d: &Decl| {
             facts
