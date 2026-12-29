@@ -174,6 +174,9 @@ impl<'g> FileGraph<'g> {
             }
         }
         for base in &facts.bases {
+            if base.kind == BaseKind::Adds {
+                continue;
+            }
             let (Some(parts), Some(at)) = (owners.get(&base.of), base.at) else { continue };
             // A type can have several parts, and the clause belongs to the one that it stands in.
             let before = parts.partition_point(|(_, decl)| {
