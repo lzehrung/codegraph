@@ -865,14 +865,15 @@ impl Search<'_> {
     fn is_ruled_out(&self, decl: &Decl, file: FileId, facts: &FileFacts, each: &Use) -> bool {
         let (rules, has_no_role) = (facts.rules(), each.place == Place::Unplaced);
         if is_inner(decl) {
-            // The scopes of its own file find an inner declaration, unless a name in them is not understood, something
-            // between the two can have a member of the name, or the use is a key that means this variable if it is no field.
-            let is_key = match (each.place, each.lexical) {
-                (Place::KeyOrName(_), Lexical::Local(id)) => self.targets.contains(&Declared { file, decl: id }),
-                _ => false,
-            };
+            // An unresolved call may invoke its local binding or a same-name
+            // method. A key may denote a variable if it is not a field.
+            let may_name_local = matches!(each.place, Place::KeyOrName(_))
+                || each.place == Place::Bare && matches!(each.usage, Usage::Call(_));
+            let is_binding = may_name_local
+                && matches!(each.lexical, Lexical::Local(id) if self.targets.contains(&Declared { file, decl: id }));
             let is_among = matches!(each.lexical, Lexical::Among(id) if facts.among[id].is_open);
-            let is_open = has_no_role || each.lexical == Lexical::Unsure || each.opened.is_some() || is_among || is_key;
+            let is_open =
+                has_no_role || each.lexical == Lexical::Unsure || each.opened.is_some() || is_among || is_binding;
             let is_label = has_no_role || matches!(each.place, Place::Argument(_));
             let is_confined = !is_label || rules.confines(decl) || self.is_other_call(facts, each);
             return is_confined && (!is_open || !self.is_in_scope(decl, file, facts, each));

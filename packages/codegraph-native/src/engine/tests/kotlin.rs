@@ -1355,3 +1355,14 @@ fn inherited_nested_annotation_can_replace_a_package_name_and_disappear_again() 
         assert_eq!(everything(&restored), fresh);
     }
 }
+
+#[test]
+fn an_unresolved_callable_can_still_name_the_loop_binding_or_package_function() {
+    let text = "fun item()=1\nfun run(items: Outside) { for (item in items) { print(item()) } }";
+    let g = Fixture::new(&[("Use.kt", text)]).now();
+    for target in ["for (|item", "fun |item"] {
+        let decl = declared_in(&g, "Use.kt", text, target);
+        assert!(!references(&g, decl, Purpose::Read, 1).is_complete(), "{target}");
+        renamed(&[("Use.kt", text)], 0, target, "other", &[]);
+    }
+}
