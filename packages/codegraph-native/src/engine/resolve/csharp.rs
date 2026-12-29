@@ -9,12 +9,24 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use super::csharp_members::{is_brought, Fit, Hits};
+use super::csharp_members::is_brought;
+use super::inheritance::Hits;
+use super::overloads::Fit;
 use super::*;
 use crate::engine::facts::csharp::{CONSTRUCTOR, TOP};
 use crate::engine::facts::DeclKind;
 use crate::engine::name::HashedSet;
 use crate::engine::tables::{directory_of, Candidates, FoundBase, Item, Manifest, Written};
+
+/// The policy used when C# asks about methods, inherited members or collection elements.
+pub(super) struct Csharp<'a, 'g>(pub &'a Resolver<'g>);
+
+impl<'g> std::ops::Deref for Csharp<'_, 'g> {
+    type Target = Resolver<'g>;
+    fn deref(&self) -> &Self::Target {
+        self.0
+    }
+}
 
 /// What is kept while one file is resolved.
 #[derive(Default)]
@@ -232,10 +244,14 @@ impl<'g> Resolver<'g> {
         }
         let Some((_, grantor)) = project(&self.reader, file) else { return Fit::Unknown };
         let Some((_, caller)) = project(&self.reader, self.file) else { return Fit::Unknown };
-        let assembly = caller.iter().rev().find_map(|line| {
-            let assembly = line.trim_start_matches('?').strip_prefix("!assembly ")?;
-            Some((!line.starts_with('?') && !assembly.is_empty()).then_some(assembly))
-        }).flatten();
+        let assembly = caller
+            .iter()
+            .rev()
+            .find_map(|line| {
+                let assembly = line.trim_start_matches('?').strip_prefix("!assembly ")?;
+                Some((!line.starts_with('?') && !assembly.is_empty()).then_some(assembly))
+            })
+            .flatten();
         let name = assembly.map(|name| Name::new(&name.to_ascii_lowercase()));
         let compare = |friend| match (name, friend) {
             (Some(own), Some(friend)) if own == friend => Fit::Yes,
@@ -247,7 +263,8 @@ impl<'g> Resolver<'g> {
                 return Some(Fit::Unknown);
             }
             let friend = line.trim_start_matches('?').strip_prefix("!friend ")?;
-            let friend = (!line.starts_with('?') && !friend.is_empty()).then(|| Name::new(&friend.to_ascii_lowercase()));
+            let friend =
+                (!line.starts_with('?') && !friend.is_empty()).then(|| Name::new(&friend.to_ascii_lowercase()));
             Some(compare(friend))
         });
         let source = self

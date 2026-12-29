@@ -12,9 +12,9 @@
 
 use std::collections::HashSet;
 
-use super::csharp_members::is_shown;
 use super::csharp_platform::{is_nameless, OF_OBJECT};
 use super::exposed::{Exposed, Link};
+use super::inheritance::is_shown;
 use super::*;
 use crate::engine::facts::{name_in, of_values, BaseKind, Decl, DeclKind, List};
 use crate::engine::tables::Item;

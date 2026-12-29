@@ -4,46 +4,14 @@
 
 use std::sync::LazyLock;
 
-use super::csharp_members::Fit;
+use super::collections::{lost_in, platform, Collections, Gives, Kind};
+use super::csharp::Csharp;
+use super::overloads::{Fit, Overloads};
 use super::*;
 use crate::engine::facts::csharp::{CONSTRUCTOR, CONVERSION, INDEXER};
 use crate::engine::facts::{name_in, DeclKind, List, Part, SignatureId};
 use crate::engine::name::HashedSet;
 use crate::engine::tables::Item;
-
-/// What is known about a type by its name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    /// Anything can stand for it.
-    Any,
-    /// Another number can stand for it in some places.
-    Number,
-    /// No value of another type of the platform can.
-    Value,
-    Text,
-    /// Holds many values of the type that it was given.
-    List,
-    /// What every list is.
-    Lists,
-    Map,
-    Pair,
-    /// Holds many values of the second type.
-    Group,
-    /// Holds one value.
-    Holder,
-    /// A function that takes all types but the last, which it gives back.
-    Function,
-    /// A function that takes all types that it was given.
-    Action,
-    /// The same with a truth value to give back.
-    Test,
-    /// A function that takes two values of the type.
-    Comparison,
-    /// A function that takes whoever calls it and a value of the type.
-    Handler,
-    /// Stands for the function type that it was given.
-    Quoted,
-}
 
 /// Their names, with the number of the types that they are given.
 const KINDS: [(Kind, &str); 16] = [
@@ -194,28 +162,6 @@ const HARMLESS: &str =
     EqualityComparer`1 EventArgs Exception FormatException IOException InvalidOperationException NotSupportedException \
     SystemException object";
 
-/// What a method of every sequence gives back.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Gives {
-    /// A sequence of the same values.
-    All,
-    /// One of them.
-    One,
-    Truth,
-    Count,
-    /// A sequence of what the function that it takes gives.
-    Results,
-    /// A sequence of what is in the sequences that the function gives.
-    Inner,
-    /// Sequences of the values, each with what the function gives for it.
-    Groups,
-    /// The values, or what the second function gives for each, by what the first one gives.
-    Map,
-    Array,
-    /// Something else. The function that it takes gets the values all the same.
-    Other,
-}
-
 /// Each can end in `Async`, and is then a promise of the same.
 const METHODS: [(Gives, &str); 9] = [
     (Gives::All, "Append AsEnumerable AsNoTracking AsQueryable Concat DefaultIfEmpty Distinct DistinctBy Except FindAll Include \
@@ -299,31 +245,11 @@ fn number_fit(value: Name, wanted: Name) -> Fit {
     }
 }
 
-/// A type of the platform with a name, for these types.
-fn platform<'g>(name: &str, given: impl IntoIterator<Item = Ty<'g>>) -> Ty<'g> {
-    let of = Ty::Outside(Origin::Named(Name::new(name)));
-    let given: Rc<[_]> = given.into_iter().collect();
-    if given.is_empty() {
-        of
-    } else {
-        Ty::Applied(Rc::new(of), given)
-    }
-}
-
 /// What is known about a type, and the types that it was given.
 fn kind<'t, 'g>(ty: &'t Ty<'g>) -> Option<(Kind, &'t [Ty<'g>])> {
     let (of, given) = if let Ty::Applied(of, given) = ty { (of.as_ref(), &given[..]) } else { (ty, &[][..]) };
     let Ty::Outside(Origin::Named(name)) = of else { return None };
     Some((*KIND_OF.get(name)?, given))
-}
-
-/// What nobody knows about something from a package, unless nothing of the project can be behind it.
-fn lost_in<'g>(ty: &Ty<'g>) -> Ty<'g> {
-    if ty.touches_project() {
-        Ty::Unknown
-    } else {
-        Ty::Outside(Origin::Closed)
-    }
 }
 
 /// Whether a type of the platform is a collection without a member of this name.
@@ -386,6 +312,49 @@ fn taken_count(ty: &Ty) -> Option<usize> {
     }
 }
 
+impl<'g> Collections<'g> for Csharp<'_, 'g> {
+    const SEQUENCE: &'static str = "IEnumerable`1";
+    const GROUP: &'static str = "IGrouping`2";
+    const MAP: &'static str = "Dictionary`2";
+    const COUNT: &'static str = "int";
+    const TRUTH: &'static str = "bool";
+    const PAIR: &'static str = "KeyValuePair`2";
+    const ACTION: &'static str = "Action`2";
+    const OBJECT: &'static str = "object";
+
+    fn kind<'t>(&self, ty: &'t Ty<'g>) -> Option<(Kind, &'t [Ty<'g>])> {
+        kind(ty)
+    }
+
+    fn part(&self, of: &Ty<'g>, part: Part) -> Ty<'g> {
+        let ty = self.csharp_plain(&of.clone().value());
+        if let Some((kind, given)) = kind(&ty) {
+            let at = |index: usize| given.get(index).cloned().unwrap_or(Ty::Unknown);
+            return match (kind, part) {
+                (Kind::Text, _) => platform("char", []),
+                (Kind::Quoted, _) => self.part(&at(0), part),
+                _ => self.held(kind, given, part).unwrap_or_else(|| lost_in(&ty)),
+            };
+        }
+        match &ty {
+            Ty::Sequence(each) if !matches!(part, Part::Nth(_)) => each.as_ref().clone(),
+            Ty::Applied(of, given) if matches!(**of, Ty::Sequence(_) | Ty::Inline(_, None)) => match part {
+                Part::Nth(index) => given.get(index as usize).cloned().unwrap_or(Ty::Unknown),
+                _ => Ty::Unknown,
+            },
+            _ => match (ty.clone().unapplied().thing(), part) {
+                (None, _) => lost_in(&ty),
+                (Some((_, Some(symbol))), Part::Nth(index)) => self.taken_by(&ty, symbol, index as usize),
+                (Some((key, _)), Part::Value) => match self.csharp_inside(key, Name::new(INDEXER), Meaning::VALUE) {
+                    Resolution::Target(symbol) => self.of_member(&ty, symbol),
+                    _ => self.part_above(&ty, part),
+                },
+                _ => self.part_above(&ty, part),
+            },
+        }
+    }
+}
+
 impl<'g> Resolver<'g> {
     /// A type without its `?`, which only makes another type of a value type.
     pub(super) fn csharp_plain(&self, ty: &Ty<'g>) -> Ty<'g> {
@@ -417,16 +386,6 @@ impl<'g> Resolver<'g> {
             Ty::Pointer(_) => Some(true),
             _ => None,
         }
-    }
-
-    /// The types directly above one, for the types that it was given itself.
-    pub(super) fn csharp_above(&self, ty: &Ty<'g>) -> Vec<Ty<'g>> {
-        let (of, given) = if let Ty::Applied(of, given) = ty { (of.as_ref(), Some(given)) } else { (ty, None) };
-        let Some((key, symbol)) = of.thing() else { return Vec::new() };
-        let first = || symbol.and_then(|symbol| self.item_of(symbol)).map(|item| item.first_type_parameter());
-        let given: Vec<_> = given.and_then(|given| Some((first()?, given.clone()))).into_iter().collect();
-        let bases = self.bases(key).into_iter().filter(|base| base.kind != BaseKind::Embeds);
-        bases.map(|base| self.eval_value(base.written).with_each(&given)).collect()
     }
 
     /// Whether a value of a type can stand where another one is asked for. What stands before a dot is not converted.
@@ -477,12 +436,12 @@ impl<'g> Resolver<'g> {
             // No number holds anything.
             (value, wanted)
                 if matches!(kind(value), Some((Kind::Number | Kind::Value, _)))
-                    && (matches!(wanted, Ty::Sequence(_)) || self.csharp_is_list(wanted)) =>
+                    && (matches!(wanted, Ty::Sequence(_)) || Csharp(self).is_list(wanted)) =>
             {
                 Fit::No
             }
-            (value, wanted) if self.csharp_is_list(wanted) => {
-                let each = self.csharp_each(value);
+            (value, wanted) if Csharp(self).is_list(wanted) => {
+                let each = Csharp(self).each(value);
                 let is_list =
                     kind(value).is_some_and(|(kind, _)| kind != Kind::Text) || matches!(value, Ty::Sequence(_));
                 let fit = match wanted {
@@ -524,7 +483,7 @@ impl<'g> Resolver<'g> {
                 Fit::Unknown
             };
         }
-        let above = self.csharp_above(value);
+        let above = Csharp(self).above(value);
         let fits = above.iter().map(|base| self.bounded(Fit::Unknown, || self.csharp_takes(base, wanted, true)));
         // Nothing extends a number, a text, an array or a function type.
         let is_last = matches!(kind(wanted), Some((Kind::Number | Kind::Value | Kind::Text, _)))
@@ -618,15 +577,6 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    pub(super) fn csharp_is_list(&self, ty: &Ty<'g>) -> bool {
-        matches!(kind(ty), Some((Kind::List | Kind::Lists, [_])))
-    }
-
-    /// What a loop over a value gives.
-    pub(super) fn csharp_each(&self, ty: &Ty<'g>) -> Ty<'g> {
-        self.csharp_part(ty, Part::Each)
-    }
-
     /// What stands at a place in something: in a collection, in a tuple, or among what a function asks for.
     pub(crate) fn csharp_element(&self, at: Written<'g>, of: &Ty<'g>, part: Part) -> Ty<'g> {
         let callee = match at.term() {
@@ -637,22 +587,24 @@ impl<'g> Resolver<'g> {
             },
             _ => None,
         };
-        let (Part::Nth(place), Some(id), true) = (part, callee, at.is_own()) else { return self.csharp_part(of, part) };
+        let (Part::Nth(place), Some(id), true) = (part, callee, at.is_own()) else {
+            return Csharp(self).part(of, part);
+        };
         let NameShape { name, usage, of: before, .. } = at.name(id);
         match usage {
             Usage::Construct(_) => {
                 let Some(item) = self.csharp_constructor(&of.clone().value(), usage) else { return Ty::Unknown };
-                self.csharp_asked(id, &item, place as usize)
+                Csharp(self).asked(id, &item, place as usize)
             }
             Usage::Call(_) => match self.meaning(at, id) {
                 Resolution::External => self.asked_outside(id, name, before.map(|of| self.eval(at.at(of))), place),
                 found => match self.item_behind(found) {
-                    Some(item) if item.kind == DeclKind::Function => self.csharp_asked(id, &item, place as usize),
-                    Some(_) => self.csharp_part(of, part),
+                    Some(item) if item.kind == DeclKind::Function => Csharp(self).asked(id, &item, place as usize),
+                    Some(_) => Csharp(self).part(of, part),
                     None => Ty::Unknown,
                 },
             },
-            _ => self.csharp_part(of, part),
+            _ => Csharp(self).part(of, part),
         }
     }
 
@@ -702,51 +654,6 @@ impl<'g> Resolver<'g> {
         matches!(ty, Ty::Unknown) || !ty.touches_project() && !is_basic
     }
 
-    fn csharp_part(&self, of: &Ty<'g>, part: Part) -> Ty<'g> {
-        let ty = self.csharp_plain(&of.clone().value());
-        if let Some((kind, given)) = kind(&ty) {
-            let at = |index: usize| given.get(index).cloned().unwrap_or(Ty::Unknown);
-            return match (kind, part) {
-                (Kind::Text, _) => platform("char", []),
-                (Kind::List | Kind::Lists | Kind::Holder, Part::Each | Part::Value) => at(0),
-                (Kind::Map, Part::Each) => platform("KeyValuePair`2", given.iter().cloned()),
-                (Kind::Map, Part::Value) | (Kind::Group, Part::Each) => at(1),
-                (Kind::Pair, Part::Nth(index)) => at(index as usize),
-                (Kind::Function, Part::Nth(index)) if index as usize + 1 < given.len() => at(index as usize),
-                (Kind::Action | Kind::Test, Part::Nth(index)) => at(index as usize),
-                (Kind::Comparison, Part::Nth(_)) | (Kind::Handler, Part::Nth(1)) => at(0),
-                (Kind::Handler, Part::Nth(_)) => platform("object", []),
-                (Kind::Quoted, _) => self.csharp_part(&at(0), part),
-                _ => lost_in(&ty),
-            };
-        }
-        match &ty {
-            Ty::Sequence(each) if !matches!(part, Part::Nth(_)) => each.as_ref().clone(),
-            Ty::Applied(of, given) if matches!(**of, Ty::Sequence(_) | Ty::Inline(_, None)) => match part {
-                Part::Nth(index) => given.get(index as usize).cloned().unwrap_or(Ty::Unknown),
-                _ => Ty::Unknown,
-            },
-            _ => match (ty.clone().unapplied().thing(), part) {
-                (None, _) => lost_in(&ty),
-                (Some((_, Some(symbol))), Part::Nth(index)) => self.taken_by(&ty, symbol, index as usize),
-                (Some((key, _)), Part::Value) => match self.csharp_inside(key, Name::new(INDEXER), Meaning::VALUE) {
-                    Resolution::Target(symbol) => self.of_member(&ty, symbol),
-                    _ => self.part_above(&ty, part),
-                },
-                _ => self.part_above(&ty, part),
-            },
-        }
-    }
-
-    /// A type of the project holds what the collection holds that it extends.
-    fn part_above(&self, ty: &Ty<'g>, part: Part) -> Ty<'g> {
-        let above = self.csharp_above(ty);
-        let known = above.iter().find(|base| matches!(kind(base), Some((Kind::List | Kind::Lists | Kind::Map, _))));
-        known
-            .or(above.iter().find(|base| base.touches_project()))
-            .map_or(Ty::Unknown, |base| self.bounded(Ty::Unknown, || self.csharp_part(base, part)))
-    }
-
     /// What a function type of the project takes at a place, or what a record gives there when code takes it apart.
     fn taken_by(&self, ty: &Ty<'g>, symbol: Symbol, index: usize) -> Ty<'g> {
         let Some((item, id)) = self.item_of(symbol).and_then(|item| Some((item, item.signature?))) else {
@@ -759,22 +666,7 @@ impl<'g> Resolver<'g> {
             return Ty::Unknown;
         }
         let written = item.place.list(item.place.signature(id).params).nth(index);
-        written.map_or(Ty::Unknown, |written| self.for_owner(ty, &item, self.eval_value(written)))
-    }
-
-    /// The type of a member of a type, for what that one was given.
-    fn of_member(&self, ty: &Ty<'g>, symbol: Symbol) -> Ty<'g> {
-        let Some(item) = self.item_of(symbol) else { return Ty::Unknown };
-        let given: Vec<_> = self.arguments(ty, &item).into_iter().collect();
-        self.type_of_item(item).with_each(&given)
-    }
-
-    /// A type that the declaration of another one writes, for what that one was given.
-    fn for_owner(&self, owner: &Ty<'g>, item: &Item<'g>, ty: Ty<'g>) -> Ty<'g> {
-        match owner {
-            Ty::Applied(_, given) => ty.with_each(&[(item.first_type_parameter(), given.clone())]),
-            _ => ty,
-        }
+        written.map_or(Ty::Unknown, |written| Csharp(self).for_owner(ty, &item, self.eval_value(written)))
     }
 
     /// Whether a value of the type can be called like a function.
@@ -802,7 +694,7 @@ impl<'g> Resolver<'g> {
             (None, Some((_, Some(symbol)))) => {
                 match self.item_of(symbol).and_then(|item| Some((item, item.signature?))) {
                     Some((item, id)) if item.kind == DeclKind::Type => {
-                        self.for_owner(&ty, &item, self.results(item.place, id))
+                        Csharp(self).for_owner(&ty, &item, self.results(item.place, id))
                     }
                     _ => Ty::Unknown,
                 }
@@ -816,7 +708,7 @@ impl<'g> Resolver<'g> {
         // A query over anything but a collection can run a `Select` of the project, which gives whatever it likes.
         if let Term::BuiltIn(_) = at.at(callee).term() {
             let mut each = at.list(args).map(|value| self.eval_value(value));
-            let is_known = |of: &Ty<'g>| self.csharp_is_list(of) || !matches!(self.csharp_each(of), Ty::Unknown);
+            let is_known = |of: &Ty<'g>| Csharp(self).is_list(of) || !matches!(Csharp(self).each(of), Ty::Unknown);
             return each.next().filter(is_known).and(each.next()).unwrap_or(Ty::Unknown);
         }
         let (of, types) = match at.at(callee).term() {
@@ -829,7 +721,7 @@ impl<'g> Resolver<'g> {
         let NameShape { name, of: before, .. } = at.name(id);
         let found = self.meaning(at, id);
         let result = |item: Item<'g>| match item.kind {
-            DeclKind::Function => self.csharp_result(id, &item),
+            DeclKind::Function => Csharp(self).result(id, &item),
             _ => self.given_by(&self.eval_value(at.at(of))),
         };
         match found {
@@ -896,27 +788,9 @@ impl<'g> Resolver<'g> {
         if let (true, [only], None) = (is(name, &["FromResult"]), args, &value) {
             return platform("Task`1", [self.eval_value(*only)]);
         }
-        let each = value.as_ref().map(|value| self.csharp_each(value)).filter(|each| !matches!(each, Ty::Unknown));
+        let each = value.as_ref().map(|value| Csharp(self).each(value)).filter(|each| !matches!(each, Ty::Unknown));
         if let Some((each, (gives, is_async))) = each.zip(METHOD_OF.get(&name)) {
-            let many = |ty: Ty<'g>| platform("IEnumerable`1", [ty]);
-            // What a function that it takes makes of each value.
-            let made_by = |at: usize| match args.get(at).map(|arg| self.eval_value(*arg)) {
-                Some(Ty::Function(place, id, _)) => self.results(place, id),
-                _ => Ty::Unknown,
-            };
-            let made = || made_by(0);
-            let ty = match gives {
-                Gives::All => many(each),
-                Gives::One => each,
-                Gives::Truth => platform("bool", []),
-                Gives::Count => platform("int", []),
-                Gives::Results if args.len() == 1 => many(made()),
-                Gives::Inner if args.len() == 1 => many(self.csharp_each(&made())),
-                Gives::Groups if args.len() == 1 => many(platform("IGrouping`2", [made(), each])),
-                Gives::Map if args.len() == 1 => platform("Dictionary`2", [made(), each]),
-                Gives::Map => platform("Dictionary`2", [made(), made_by(1)]),
-                _ => Ty::Unknown,
-            };
+            let ty = Csharp(self).produced(each, *gives, args);
             return if *is_async { platform("Task`1", [ty]) } else { ty };
         }
         let is_told =
@@ -935,23 +809,23 @@ impl<'g> Resolver<'g> {
         let value = Some(self.csharp_plain(&before)).filter(|value| !matches!(value, Ty::TypeName(_)));
         if let (Ty::TypeName(ty), true) = (&before, place > 0 && is(name, &["TryParse"])) {
             // `Enum.TryParse<Color>(text, out var color)`, `int.TryParse(text, out var size)`
-            let types = self.given_types(id);
+            let types = Csharp(self).given_types(id);
             return types.first().cloned().unwrap_or_else(|| ty.as_ref().clone());
         }
         if let Some(value) = &value {
-            let each = self.csharp_each(value);
+            let each = Csharp(self).each(value);
             let is_known = !matches!(each, Ty::Unknown);
             if is_known && is(name, &["Aggregate"]) {
                 // It hands on what it has so far, which starts with the first value or with another one in front.
-                let start = if place == 0 { None } else { self.csharp_argument(id, 0) };
-                return platform("Action`2", [start.unwrap_or_else(|| each.clone()), each]);
+                let start = if place == 0 { None } else { Csharp(self).argument(id, 0) };
+                return Csharp(self).folded(each, start);
             }
-            if let (true, 1, Some(other)) = (is_known && is(name, &["Zip"]), place, self.csharp_argument(id, 0)) {
-                return platform("Action`2", [each, self.csharp_each(&other)]);
+            if let (true, 1, Some(other)) = (is_known && is(name, &["Zip"]), place, Csharp(self).argument(id, 0)) {
+                return Csharp(self).paired(each, &other);
             }
             if is_known && METHOD_OF.contains_key(&name) {
                 let is_one = is(name, &["Append", "Contains", "IndexOf", "Prepend", "Remove"]);
-                return if is_one { each } else { platform("Action`2", [each, platform("int", [])]) };
+                return Csharp(self).mapped(each, is_one);
             }
             match (kind(value), place) {
                 (Some((Kind::Map, [_, held])), 1) if is(name, &["Add", "TryAdd", "TryGetValue", "TryRemove"]) => {
@@ -973,7 +847,7 @@ impl<'g> Resolver<'g> {
             }
         }
         // Another argument can say what this one gets.
-        if before.touches_project() || self.has_told_others(id, place as usize) {
+        if before.touches_project() || Csharp(self).has_told_others(id, place as usize) {
             Ty::Unknown
         } else {
             Ty::Outside(Origin::Closed)
