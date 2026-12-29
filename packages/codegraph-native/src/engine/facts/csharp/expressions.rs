@@ -137,11 +137,20 @@ impl CSharp<'_, '_> {
             "switch_expression" => self.switch(node, wanted),
             "conditional_expression" => {
                 self.field(node, "condition");
-                let each = ["consequence", "alternative"].map(|field| {
-                    let arm = node.child_by_field_name(field);
-                    arm.map_or(Builder::unknown(), |arm| self.wanting(wanted, arm))
-                });
-                self.one_of(&each)
+                let arms = ["consequence", "alternative"].map(|field| node.child_by_field_name(field));
+                // `isNew ? new() : box` makes what the other arm is, whatever the place asks for.
+                let is_made = |arm: Node| arm.kind() == "implicit_object_creation_expression";
+                let says_nothing = ["default_expression", "null_literal", "throw_expression"];
+                let is_told = |other: Option<Node>| {
+                    other.is_some_and(|other| !is_made(other) && !says_nothing.contains(&other.kind()))
+                };
+                let second = self.b.term(Term::Unknown);
+                let asked = if arms[0].is_some_and(is_made) && is_told(arms[1]) { second } else { wanted };
+                let first = arms[0].map_or(Builder::unknown(), |arm| self.wanting(asked, arm));
+                let asked = if arms[1].is_some_and(is_made) && is_told(arms[0]) { first } else { wanted };
+                let other = arms[1].map_or(Builder::unknown(), |arm| self.wanting(asked, arm));
+                self.b.facts.terms[second] = self.b.facts.terms[other];
+                self.one_of(&[first, other])
             }
             "is_pattern_expression" => {
                 let input = self.field(node, "expression").unwrap_or(Builder::unknown());
@@ -703,7 +712,8 @@ impl CSharp<'_, '_> {
         let operator = node.child_by_field_name("operator").map_or("", |operator| operator.kind());
         let left = self.field(node, "left").unwrap_or(Builder::unknown());
         let is_choice = operator == "??";
-        let wanted = if is_choice && wanted == Builder::unknown() { left } else { wanted };
+        // `box ?? new()` makes what stands before it, whatever the place asks for.
+        let wanted = if is_choice && left != Builder::unknown() { left } else { wanted };
         let right = node.child_by_field_name("right");
         let right = right.map_or(Builder::unknown(), |right| {
             self.wanting(if is_choice { wanted } else { Builder::unknown() }, right)

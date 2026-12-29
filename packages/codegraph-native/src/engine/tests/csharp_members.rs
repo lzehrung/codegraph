@@ -976,3 +976,12 @@ all.GroupBy(box => box.|Size, (size, group) => group.Sum(box => box.|Size)); all
         ("Box[] |All", "Box { public int |Size", "public Box |Inner", "Unresolved(UnknownReceiver)");
     check_members(&[BOXES], user, &[all, all, open, size, inner, size, open, size, inner]);
 }
+
+/// The other arm or the value before `??` says what `new()` makes, not the place.
+#[test]
+fn a_creation_without_a_type_takes_that_of_the_other_arm() {
+    let user = "class User { void Go(bool isNew, Box box) { object any = isNew ? new() { |Size = 1 } : box; any = isNew ? box : new() { |Size = 1 };
+any = box ?? new() { |Size = 1 }; Lid lid = isNew ? new() { |Size = 1 } : null; } }";
+    let size = "Box { public int |Size";
+    check_members(&[BOXES], user, &[size, size, size, "Lid { public int |Size"]);
+}
