@@ -34,20 +34,32 @@ pub(super) const RULES: Rules = Rules {
     constructor: None,
     telling_decls: usize::MAX,
     import_target: |resolver, id, from| resolver.jvm_import(id, from),
-    imported: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
+    imported: |resolver, at, id, usage| {
+        if resolver.reads_kotlin(at.file()) {
+            resolver.kotlin_imported(at, id, usage)
+        } else {
+            Resolution::Unresolved(Reason::Unsupported)
+        }
+    },
     brought: |_, _, _| None,
     module_name: |_, _| None,
     holds: None,
     passes: |_| Passes::NOTHING,
     exported: None,
     free: |resolver, id, name, usage| resolver.jvm_free(id, name, usage),
-    outer: |_, _, _, _| Resolution::Unresolved(Reason::UnknownName),
+    outer: |resolver, file, name, usage| {
+        if resolver.reads_kotlin(file) {
+            resolver.kotlin_free(name, usage)
+        } else {
+            Resolution::Unresolved(Reason::UnknownName)
+        }
+    },
     member: |resolver, of, name, usage, from| resolver.jvm_member(of, name, usage, from),
     picks: Some(|resolver, id, found| resolver.jvm_accessible(resolver.jvm_picked(id, found))),
     element: Some(|resolver, at, of, part| resolver.jvm_element(at, of, part)),
     key: |resolver, id, name, of| resolver.jvm_accessible(resolver.jvm_qualified(id, name, of)),
-    outside: |_, at, id, _, given| {
-        let ty = Ty::Outside(Origin::Named(at.name(id).name));
+    outside: |resolver, at, id, _, given| {
+        let ty = Ty::Outside(Origin::Named(resolver.java_spelling(at.file(), at.name(id).name)));
         if given.is_empty() {
             ty.type_name()
         } else {
@@ -100,13 +112,13 @@ pub(crate) static KOTLIN: Rules = Rules {
     module_name: kotlin::facade,
     import_target: |resolver, id, from| resolver.kotlin_import(id, from),
     imported: |resolver, at, id, usage| resolver.kotlin_imported(at, id, usage),
-    free: |resolver, _, name, usage| resolver.kotlin_free(name,usage),
-    outer: |resolver, _, name, usage| resolver.kotlin_free(name,usage),
+    free: |resolver, _, name, usage| resolver.kotlin_free(name, usage),
+    outer: |resolver, _, name, usage| resolver.kotlin_free(name, usage),
     member: |resolver, of, name, usage, file| resolver.kotlin_member(of, name, usage, file),
     key: |resolver, id, name, of| resolver.kotlin_key(id, name, of),
     picks: Some(|resolver, id, found| resolver.kotlin_pick(id, found)),
     element: Some(|resolver, at, of, part| resolver.kotlin_element(at, of, part)),
-    built_in_call: |resolver, at, callee, args| resolver.kotlin_called(at,callee,args),
+    built_in_call: |resolver, at, callee, args| resolver.kotlin_called(at, callee, args),
     constructor: Some(jvm::CONSTRUCTOR),
     unproven: kotlin_names::unproven,
     related: Some(kotlin_names::related),

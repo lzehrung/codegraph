@@ -130,6 +130,8 @@ pub(crate) enum Key {
     Package(UnitId, Name),
     /// The name of a single file in a package, not a declaration of the file.
     QualifiedModule(Name),
+    /// A name available through another surface of the same family.
+    Projected(ThingKey, Name, crate::engine::facts::Usage),
 }
 
 /// A key as stored. 64 bits keep the index and the read sets small; at ten million keys the chance of one collision is

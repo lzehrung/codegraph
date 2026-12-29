@@ -26,6 +26,11 @@ impl<'g> Inheritance<'g> for Dispatch<'_, 'g> {
                 }
         });
         self.kt_visible(&mut hits, self.1, self.2);
+        if hits.found.is_empty() && matches!(self.1, Usage::Read | Usage::Write) {
+            let mut bean = self.reader.projected(key, name, Usage::Read);
+            self.kt_visible(&mut bean, self.1, self.2);
+            return bean;
+        }
         hits
     }
     fn inherit(&self, key: ThingKey, hits: &mut Hits, types: &mut Vec<ThingKey>) {
@@ -61,6 +66,12 @@ impl<'g> Inheritance<'g> for Dispatch<'_, 'g> {
         }
         if value.is_same(wanted) {
             return Fit::Same;
+        }
+        if let (Ty::Outside(Origin::Named(a)), Ty::Outside(Origin::Named(b))) = (value, wanted) {
+            use super::super::jvm_platform::kotlin_primitive;
+            if kotlin_primitive(*a) == Some(*b) || kotlin_primitive(*b) == Some(*a) {
+                return Fit::Same;
+            }
         }
         if let (Ty::Applied(base, args), Ty::Applied(other, params)) = (value, wanted) {
             if base.is_same(other) {
@@ -179,6 +190,11 @@ impl<'g> Dispatch<'_, 'g> {
             let found = self.select(own.found.into_iter().filter(|it| is_type(it.kind) || it.flags.has(Flags::STATIC)));
             if found != MISSING {
                 return found;
+            }
+            // A nested Java classifier has only a type binding, even where
+            // Kotlin calls its constructor without a new-expression.
+            if self.reader.language(symbol.file) == Some(crate::engine::facts::Language::Java) {
+                return self.kt_named(key, name, Usage::Type, self.2);
             }
         }
         if let Some(class) = class.filter(|it| it.flags.has(Flags::STATIC)) {

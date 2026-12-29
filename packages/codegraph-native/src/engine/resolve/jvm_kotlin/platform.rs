@@ -126,6 +126,11 @@ impl<'g> Resolver<'g> {
                 return Ty::Unknown;
             }
             let wanted = dispatch.asked(id, &item, slot as usize);
+            if let Part::Nth(index) = part {
+                if let Some(inputs) = crate::engine::resolve::jvm_members::Java(self, Usage::Read).inputs(&wanted) {
+                    return inputs.into_iter().nth(index as usize).unwrap_or(Ty::Unknown);
+                }
+            }
             let Ty::Function(place, sig, _) = wanted.clone().unapplied() else { return Ty::Unknown };
             let sig = place.signature(sig);
             let value = match part {

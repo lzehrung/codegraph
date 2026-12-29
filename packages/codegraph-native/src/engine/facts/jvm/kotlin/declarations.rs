@@ -107,14 +107,39 @@ impl Kotlin<'_, '_> {
         } else {
             self.b.path_or_unnamed(decl)
         };
+        if let Some(id) = decl.filter(|_| node.kind() == "object_declaration") {
+            let name = self.b.name("INSTANCE");
+            self.b.facts.projections.push(Projection {
+                decl: id,
+                owner: Some(path),
+                name,
+                usage: Usage::Either,
+                flags: Flags::STATIC,
+                fixed: true,
+            });
+        }
         if node.kind() == "companion_object" {
             if let Some(owner) = self.b.facts.scopes[around].decl {
                 self.b.facts.decls[owner].flags |= Flags::STATIC;
+                if implicit {
+                    let name = self.b.name("Companion");
+                    let owner_path = self.b.facts.decls[owner].path;
+                    self.b.facts.projections.push(Projection {
+                        decl: owner,
+                        owner: Some(owner_path),
+                        name,
+                        usage: Usage::Either,
+                        flags: Flags::STATIC,
+                        fixed: true,
+                    });
+                }
                 let object = self.b.term(Term::Inline(path));
                 self.b.facts.decls[owner].typing = Typing::Value(object);
             }
         }
         let outer = self.variant;
+        let parent = self.companion_of;
+        self.companion_of = (node.kind() == "companion_object").then(|| self.b.container());
         let init = self.init.take();
         self.variant = Flags(flags.0 & (Flags::CONDITIONAL | Flags::SIGNATURE).0);
         self.b.stand_in(head);
@@ -191,6 +216,7 @@ impl Kotlin<'_, '_> {
         self.b.stand_in(around);
         self.init = init;
         self.variant = outer;
+        self.companion_of = parent;
     }
 
     pub(super) fn body(&mut self, node: Node) {
@@ -230,6 +256,7 @@ impl Kotlin<'_, '_> {
             self.node(modifiers);
         }
         let id = self.b.declare(name, DeclKind::Variable, Flags::MEMBER | Flags::STATIC);
+        self.project(id, node);
         for part in parts(node) {
             match part.kind() {
                 "identifier" | "modifiers" => {}
@@ -341,6 +368,7 @@ impl Kotlin<'_, '_> {
         let id = self.b.facts.signatures.push(signature);
         if let Some(decl) = decl {
             self.b.facts.decls[decl].signature = Some(id);
+            self.project(decl, node);
         }
         self.b.leave();
         if head.is_some() {
@@ -399,6 +427,7 @@ impl Kotlin<'_, '_> {
             let value = if spread { self.b.term(Term::Sequence(ty)) } else { ty };
             if let Some(field) = property {
                 self.b.facts.decls[field].typing = Typing::Written(value);
+                self.project(field, param);
             }
             let is_function = ty == Builder::unknown() || matches!(self.b.facts.terms[ty], Term::Function(_));
             let local = &mut self.b.facts.decls[parameter];
@@ -528,6 +557,9 @@ impl Kotlin<'_, '_> {
             }
         }
         if let Some(id) = field {
+            if !local {
+                self.project(id, node);
+            }
             let item = &mut self.b.facts.decls[id];
             if mutable && local {
                 self.flow.mutable.insert(id);

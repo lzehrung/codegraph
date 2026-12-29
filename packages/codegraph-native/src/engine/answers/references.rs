@@ -217,6 +217,7 @@ fn find(
     let name = facts.name(facts.decls[target.decl].name);
     let new_name = new_name.filter(|proposed| Name::new(proposed) != name);
     let family = facts.language.family();
+    let mut fixed = Vec::new();
     let (mut targets, decls, one_file, known_as, public, way, ways) = {
         let mut one = same(generation, target);
         let way = if purpose == Purpose::Read { keep_way(generation, target, &mut one.members) } else { None };
@@ -258,6 +259,12 @@ fn find(
         let spelled = |each: &Declared| Some(generation.facts(each.file)?.name(each.get(generation)?.name));
         known_as.extend(others.iter().filter_map(spelled));
         targets.extend(others);
+        for each in &targets {
+            let Some(source) = generation.facts(each.file) else { continue };
+            for view in source.projections.iter().filter(|p| p.decl == each.decl && p.fixed) {
+                fixed.push((source.language, source.name(view.name)));
+            }
+        }
         if facts.rules().renames_imports && !one_file {
             let modules = targets.iter().map(|each| each.file).collect();
             spellings(generation, name, modules, &mut known_as, &mut public);
@@ -274,7 +281,8 @@ fn find(
     let files = if one_file {
         vec![target.file]
     } else {
-        let mut files = generation.mentions().of(known_as.iter().map(|name| About::Name(*name)));
+        let names = known_as.iter().copied().chain(fixed.iter().map(|&(_, word)| word));
+        let mut files = generation.mentions().of(names.map(About::Name));
         files.retain(|file| generation.facts(*file).is_some_and(|other| other.language.family() == family));
         // The index leaves out what a file keeps to itself, also a parameter that a call elsewhere can name.
         if !files.contains(&target.file) {
@@ -304,6 +312,7 @@ fn find(
         unlike,
         name,
         known_as,
+        fixed,
         public,
         target,
         is_global,
@@ -563,6 +572,9 @@ struct Search<'g> {
     unlike: Vec<&'g Decl>,
     name: Name,
     known_as: HashedSet<Name>,
+    /// A use from another language can be bound but not editable, even if
+    /// the two spellings happen to coincide before the edit.
+    fixed: Vec<(crate::engine::facts::Language, Name)>,
     /// Without those that only an import gives it, which no other file knows.
     public: HashedSet<Name>,
     target: Declared,
@@ -679,7 +691,16 @@ impl Search<'_> {
         let (Some(facts), Some(results)) = (self.generation.facts(file), self.generation.results(file)) else { return };
         count(Work::UsesSeen, facts.uses.len());
         // Looking up each name once is much faster than looking up every use.
-        let is_known: Vec<_> = facts.names.iter().map(|(_, name)| self.known_as.contains(&name)).collect();
+        let known = |(_, name)| {
+            self.known_as.contains(&name)
+                || self.fixed.iter().any(|&(from, word)| from != facts.language && word == name)
+        };
+        let mut is_known: Vec<_> = facts.names.iter().map(known).collect();
+        for &(word, other) in &facts.use_names {
+            if is_known[other.index()] {
+                is_known[word.index()] = true;
+            }
+        }
         let mut named = facts.uses.iter().filter(|(_, each)| is_known[each.name.index()]);
         if facts.is_opaque {
             let first = named.next().map(|(id, _)| Doubt { kind: DoubtKind::UnreadableFile, file, at: Some(id) });
@@ -748,6 +769,9 @@ impl Search<'_> {
             let open = results.open(id).or(is_held.then_some(Reason::UnknownReceiver));
             if meant.is_some() {
                 gathered.is_kept |= is_keeping && matches!(each.place, Place::Bare | Place::ExportAlias(_));
+                if is_rename && self.fixed_spelling(facts, each) {
+                    found.obstacles.push(doubt(DoubtKind::Fixed));
+                }
                 let is_renamed = !is_rename || self.takes_new_name(facts, each);
                 let Some(reached) = meant.filter(|_| is_renamed) else { continue };
                 if !matches!(each.place, Place::Declaration(_)) {
@@ -795,6 +819,14 @@ impl Search<'_> {
             }
             found.doubts.push(doubt(DoubtKind::of(reason)));
         }
+    }
+
+    /// These spellings are visible to other files, but a source rename cannot
+    /// be applied to them. An unknown receiver may still denote the target.
+    fn fixed_spelling(&self, facts: &FileFacts, each: &Use) -> bool {
+        let name = facts.name(each.name);
+        self.fixed.iter().any(|&(from, word)| from != facts.language && word == name)
+            || name != self.name && facts.use_names.iter().any(|(word, _)| *word == each.name)
     }
 
     /// Whether a use changes with the name of the declaration. One that goes through an alias keeps its spelling, also
@@ -850,7 +882,9 @@ impl Search<'_> {
         };
         let at = match each.place {
             // A module or the global object only has names that somebody gives away.
-            Place::Member(_) if !self.public.contains(&facts.name(each.name)) => return true,
+            Place::Member(_) if !self.public.contains(&facts.name(each.name)) && !self.fixed_spelling(facts, each) => {
+                return true;
+            }
             Place::Member(_) => At::Dot,
             Place::Key(_) => At::Key,
             Place::Address(_) => return true,

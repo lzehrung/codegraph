@@ -154,6 +154,10 @@ impl<'g> Reader<'g> {
         self.named(name, |name| Key::Member(ty, meaning, name))
     }
 
+    pub(crate) fn projected(&self, owner: ThingKey, name: Name, usage: crate::engine::facts::Usage) -> Candidates {
+        self.named(name, |name| Key::Projected(owner, name, usage))
+    }
+
     /// The functions of a name that can stand behind the dot of a value of another type.
     pub(crate) fn extensions(&self, unit: UnitId, name: Name) -> Candidates {
         self.named(name, |name| Key::Extension(unit, name))
@@ -275,6 +279,13 @@ impl<'g> Reader<'g> {
     pub(crate) fn package_of(&self, file: FileId) -> Option<Name> {
         self.rows(Key::Unit(file)).find_map(|(_, row)| match row {
             Row::Unit { package, .. } => *package,
+            _ => None,
+        })
+    }
+
+    pub(crate) fn language(&self, file: FileId) -> Option<Language> {
+        self.rows(Key::Unit(file)).find_map(|(_, row)| match row {
+            Row::Unit { language, .. } => Some(*language),
             _ => None,
         })
     }

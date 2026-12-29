@@ -1,8 +1,8 @@
 //! Java syntax. The package and its imports belong to the file, while the members of each type
 //! live under the same path in every file. Only a local declaration binds a bare name directly.
 mod comments;
-pub(crate) mod kotlin;
 mod declarations;
+pub(crate) mod kotlin;
 mod statements;
 
 use super::lowering::Lowering;
@@ -541,6 +541,13 @@ impl Java<'_, '_> {
             } else if Some(part) == field(node, "name") {
                 let place = of.map_or(Place::Bare, Place::Member);
                 callee = self.b.name_term(part, place, Usage::Call(None));
+                if let Some((prefix, _)) =
+                    self.b.text(part).rsplit_once('$').filter(|(p, s)| !p.is_empty() && !s.is_empty())
+                {
+                    let full = self.b.name(self.b.text(part));
+                    let base = self.b.name(prefix);
+                    self.b.facts.use_names.push((full, base));
+                }
                 if let Some(args) = types {
                     callee = self.b.term(Term::Applied { base: callee, args });
                 }

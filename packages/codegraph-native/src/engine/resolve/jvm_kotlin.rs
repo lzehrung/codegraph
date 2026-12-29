@@ -66,8 +66,13 @@ impl<'g> Resolver<'g> {
         if !typed && (hits.found.is_empty() || all || hits.found.iter().any(|hit| hit.flags.has(Flags::CONDITIONAL))) {
             let types = self.reader.members(key, Meaning::TYPE, name);
             hits.is_open |= types.is_open;
-            hits.found
-                .extend(types.found.into_iter().filter(|hit| matches!(hit.kind, DeclKind::Type | DeclKind::Interface)));
+            for hit in types.found {
+                let classifier = matches!(hit.kind, DeclKind::Type | DeclKind::Interface);
+                let foreign = self.reader.language(hit.symbol.file) != Some(self.facts.language);
+                if (classifier || foreign && is_type(hit.kind)) && !hits.found.contains(&hit) {
+                    hits.found.push(hit);
+                }
+            }
         }
         if hits.is_open {
             return OPEN;
@@ -121,7 +126,10 @@ impl<'g> Resolver<'g> {
         };
         let role = if usage == Usage::Listed { Usage::Either } else { usage };
         let found = self.kt_named(self.kt_key(owner(path)), name, role, at.file());
-        if found == MISSING && role == Usage::Type && platform::imported(path, name) {
+        // The explicit import also supplies a nominal JVM parameter type when
+        // callers see only the signature, not that type's library.
+        let signature = self.facts.language == crate::engine::facts::Language::Java && !at.is_own();
+        if found == MISSING && role == Usage::Type && (signature || platform::imported(path, name)) {
             return Resolution::External;
         }
         if at.is_own()
@@ -177,7 +185,17 @@ impl<'g> Resolver<'g> {
         let mut conditional = false;
         hits.found.retain(|hit| {
             let file = hit.symbol.file;
-            if hit.flags.has(Flags::PRIVATE) && file != from && usage != Usage::Either {
+            if hit.flags.has(Flags::INTERNAL)
+                && self.reader.language(file) == Some(crate::engine::facts::Language::Java)
+                && self.reader.package_of(file) != self.reader.package_of(from)
+            {
+                return false;
+            }
+            if hit.flags.has(Flags::PRIVATE)
+                && !hit.flags.has(Flags::CALLABLE)
+                && file != from
+                && usage != Usage::Either
+            {
                 return false;
             }
             if !hit.flags.has(Flags::CONDITIONAL) {

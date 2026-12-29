@@ -382,6 +382,26 @@ impl Java<'_, '_> {
         if let Some(decl) = decl {
             self.b.facts.decls[decl].signature = Some(sig);
             self.b.facts.decls[decl].outline_hidden = own.has(Flags::UNLISTED);
+            // Kotlin's synthetic property denotes the getter, including on a write.
+            if !own.has(Flags::STATIC | Flags::PRIVATE) && self.b.facts.signatures[sig].max_args == Some(0) {
+                let text = self.b.facts.text(self.b.facts.decls[decl].name);
+                let bean = if node.kind() == "annotation_type_element_declaration" {
+                    Some(text.to_owned())
+                } else {
+                    property(text, &["get"]).or_else(|| property(text, &["is"]).map(|_| text.to_owned()))
+                };
+                if let Some(bean) = bean.filter(|_| field(node, "type").is_some_and(|n| n.kind() != "void_type")) {
+                    let name = self.b.name(&bean);
+                    self.b.facts.projections.push(Projection {
+                        decl,
+                        owner: Some(container),
+                        name,
+                        usage: Usage::Read,
+                        flags: own,
+                        fixed: true,
+                    });
+                }
+            }
         }
         self.field(node, "dimensions");
         if let Some(throws) = child(node, "throws") {

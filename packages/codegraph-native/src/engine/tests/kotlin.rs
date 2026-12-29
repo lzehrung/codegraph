@@ -930,3 +930,174 @@ fn an_implicit_receiver_can_reach_an_outer_class_across_an_anonymous_object() {
     renamed(&files, 0, "class |Channel", "Pipe", &[]);
     renamed(&files, 0, "fun |done", "finish", &[(0, "fun |done"), (0, "Channel.|done")]);
 }
+
+#[test]
+fn mixed_java_properties_records_and_sam_parameters_are_not_local_decoys() {
+    let source = "package api; public class Bill { public int getFee(){return 1;} public void setFee(int n){} public record Row(int cost){} public interface Entry { int map(Row row); } public static int apply(Entry e){return 0;} private int secret; }";
+    let use_ = "package api\nfun read(b: Bill) { b.fee = 7; println(b.fee); println(b.secret); Bill.apply { row -> row.cost } }";
+    let files = [("Bill.java", source), ("Use.kt", use_)];
+    check(
+        &files[..1],
+        use_,
+        &[
+            // K2 binds even a synthetic property write to its getter.
+            ("b.|fee =", "Bill.java#int |getFee"),
+            ("println(b.|fee)", "Bill.java#int |getFee"),
+            ("b.|secret", ""),
+            ("Bill.|apply", "Bill.java#int |apply"),
+            ("row.|cost", "Bill.java#int |cost"),
+        ],
+    );
+    renamed(&files, 0, "int |getFee", "amount", &[]);
+    renamed(&files, 0, "int |cost", "price", &[(0, "int |cost"), (1, "row.|cost")]);
+}
+
+#[test]
+fn mixed_java_can_use_static_imports_accessors_and_the_class_of_a_file() {
+    let lib="@file:JvmName(\"Bills\")\npackage api\nclass Bill(var fee: Int) { companion object { @JvmStatic fun rate() = 1; fun offer() = 2 } }\n@JvmName(\"quoted\") fun quote() = 2\nfun total() = 3";
+    let user="package app; import static api.Bills.total; import api.Bills; import api.Bill; class Use { int f(Bill b){b.setFee(2); return b.getFee()+Bill.rate()+Bill.Companion.offer()+Bills.quoted()+total();} }";
+    let files = [("Lib.kt", lib), ("Use.java", user)];
+    let g = Fixture::new(&files).now();
+    for (site, decl) in [
+        ("b.|setFee", "var |fee"),
+        ("b.|getFee", "var |fee"),
+        ("Bill.|rate", "fun |rate"),
+        ("Companion.|offer", "fun |offer"),
+        ("Bills.|quoted", "fun |quote"),
+        ("+|total()", "fun |total"),
+    ] {
+        assert_eq!(ask(&g, "Use.java", user, site)[0], ask(&g, "Lib.kt", lib, decl)[0], "{site}");
+    }
+    renamed(&files, 0, "var |fee", "cost", &[]);
+    renamed(&files, 0, "fun |quote", "request", &[]);
+    renamed(&files, 0, "fun |rate", "charge", &[(0, "fun |rate"), (1, "Bill.|rate")]);
+}
+
+#[test]
+fn mixed_jvm_names_and_java_getters_invalidate_uses_after_reopen() {
+    let lib="package api\nobject App { @JvmField val origin = 3; @JvmOverloads fun cost(n:Int=2)=n }\nfun amount()=Item().fee";
+    let java =
+        "package api; public class Item { public int getFee(){return App.origin+App.INSTANCE.cost()+LibKt.amount();} }";
+    let files = [("Lib.kt", lib), ("Item.java", java)];
+    let mut p = Fixture::new(&files);
+    for (site, decl) in
+        [("App.|origin", "val |origin"), ("INSTANCE.|cost", "fun |cost"), ("LibKt.|amount", "fun |amount")]
+    {
+        assert_eq!(ask(&p.now(), "Item.java", java, site)[0], ask(&p.now(), "Lib.kt", lib, decl)[0], "{site}");
+    }
+    let g = p.edit("Lib.kt", Some(&lib.replace("fun amount", "@JvmName(\"sum\") fun amount")));
+    assert!(ask(&g, "Item.java", java, "LibKt.|amount")[0].starts_with("Unresolved"));
+    assert_eq!(everything(&g), everything(&p.fresh()));
+    let (restored, stale) = reopen(&p, &kept(&g));
+    assert!(stale.is_empty());
+    assert_eq!(everything(&g), everything(&restored));
+    let g = p.edit("Item.java", Some(&java.replace("getFee", "getCharge")));
+    assert!(ask(&g, "Lib.kt", &lib.replace("fun amount", "@JvmName(\"sum\") fun amount"), "().|fee")[0]
+        .starts_with("Unresolved"));
+    assert_eq!(everything(&g), everything(&p.fresh()));
+}
+
+#[test]
+fn mixed_written_types_keep_their_own_imports_and_java_boxing_rules() {
+    let lib="package api\nimport java.lang.reflect.Type\nclass Reply { fun code() = 7 }\nclass Api { fun parse(s: String?): Reply = Reply()\n fun parse(n: Int): Reply = Reply()\n fun parse(n: Int?): Reply = Reply()\n fun parse(c: Class<*>): Reply = Reply()\n fun parse(t: Type): Reply = Reply()\n enum class Status { PAID, OPEN } }";
+    let user="package api; class Use { int f(Api a, Integer n) { Api.Status s = Api.Status.PAID; return a.parse(n).code()+a.parse(1).code()+a.parse(\"paid\").code()+a.parse(String.class).code(); } }";
+    let g = Fixture::new(&[("Api.kt", lib), ("Use.java", user)]).now();
+    for (use_, decl) in [
+        ("Status.|PAID", "|PAID"),
+        ("a.|parse(n)", "|parse(n: Int?)"),
+        ("a.|parse(1)", "|parse(n: Int)"),
+        ("a.|parse(\"", "|parse(s:"),
+        ("parse(n).|code", "|code()"),
+    ] {
+        assert_eq!(ask(&g, "Use.java", user, use_)[0], ask(&g, "Api.kt", lib, decl)[0], "{use_}");
+    }
+    // Without the classpath we do not rank Class<*> above java.lang.reflect.Type.
+    assert!(ask(&g, "Use.java", user, "a.|parse(String")[0].starts_with("Ambiguous("));
+}
+
+#[test]
+fn mixed_synthetic_writes_and_mangled_calls_reject_spelling_changes() {
+    let java = "package api; class Bill { public int getFee(){return 7;} public void setFee(int v){} int pay(Rate r){return r.cost$module();} }";
+    let kt = "package api\nclass Rate { internal fun cost() = 7 }\nfun collect(b: Bill) { b.fee = 2 }";
+    let files = [("Bill.java", java), ("Rate.kt", kt)];
+    renamed(&files, 0, "void |setFee", "adjust", &[]);
+    renamed(&files, 1, "fun |cost", "charge", &[]);
+    let g = Fixture::new(&files).now();
+    assert_eq!(ask(&g, "Bill.java", java, "r.|cost$")[0], ask(&g, "Rate.kt", kt, "fun |cost")[0]);
+}
+
+#[test]
+fn mixed_property_reader_tracks_renames_deletions_and_restores() {
+    let java = "package api; class Use { int read(Price p){ return p.getFee(); } }";
+    let kt = "package api\nclass Price(val fee: Int)";
+    let renamed = kt.replace("fee", "cost");
+    let mut p = Fixture::new(&[("Use.java", java), ("Price.kt", kt)]);
+    let mut target = ask(&p.now(), "Price.kt", kt, "val |fee");
+    // The parameter and the property share one token.
+    target.dedup();
+    assert_eq!(ask(&p.now(), "Use.java", java, "p.|getFee"), target);
+    for edit in [Some(renamed.as_str()), None, Some(kt)] {
+        let g = p.edit("Price.kt", edit);
+        let result = ask(&g, "Use.java", java, "p.|getFee");
+        if edit == Some(kt) {
+            assert_eq!(result, target);
+        } else {
+            assert!(result[0].starts_with("Unresolved"), "{result:?}");
+        }
+        let expected = everything(&p.fresh());
+        assert_eq!(everything(&g), expected);
+        let (restored, stale) = reopen(&p, &kept(&g));
+        assert!(stale.is_empty());
+        assert_eq!(everything(&restored), expected);
+    }
+}
+
+#[test]
+fn mixed_nested_constructor_and_boolean_property_do_not_lose_their_callers() {
+    let java = "package api; class Quote { static class Price { public boolean isPaid() { return true; } } }";
+    let kt = "package api\nfun read() = Quote.Price().isPaid";
+    let files = [("Quote.java", java), ("Read.kt", kt)];
+    check(
+        &files[..1],
+        kt,
+        &[("Quote.|Price", "Quote.java#class |Price"), ("().|isPaid", "Quote.java#boolean |isPaid")],
+    );
+    renamed(&files, 0, "boolean |isPaid", "done", &[]);
+    renamed(&files, 0, "class |Price", "Rate", &[(0, "class |Price"), (1, "Quote.|Price")]);
+}
+
+#[test]
+fn mixed_java_contract_and_kotlin_override_share_a_signature_not_a_target() {
+    let api = "package demo; public interface Api { int price(int count); }";
+    let store = "package demo\nclass Store : Api { override fun price(count: Int) = count }";
+    let use_ = "package demo\nfun charge(store: Store, api: Api, n: Int) = store.price(n) + api.price(n)";
+    let files = [("Api.java", api), ("Store.kt", store), ("Use.kt", use_)];
+    check(&files[..2], use_, &[("store.|price", "Store.kt#fun |price"), ("api.|price", "Api.java#int |price")]);
+    let sites = [(0, "int |price"), (1, "fun |price"), (2, "store.|price"), (2, "api.|price")];
+    renamed(&files, 0, "int |price", "cost", &sites);
+    renamed(&files, 1, "fun |price", "cost", &sites);
+}
+
+#[test]
+fn mixed_kotlin_contract_and_java_override_change_together() {
+    let api = "package demo\ninterface Api { fun price(count: Int): Int }";
+    let store = "package demo; class Store implements Api { public int price(int count) { return count; } }";
+    let use_ = "package demo\nfun charge(store: Store, api: Api, n: Int) = store.price(n) + api.price(n)";
+    let files = [("Api.kt", api), ("Store.java", store), ("Use.kt", use_)];
+    check(&files[..2], use_, &[("store.|price", "Store.java#int |price"), ("api.|price", "Api.kt#fun |price")]);
+    let sites = [(0, "fun |price"), (1, "int |price"), (2, "store.|price"), (2, "api.|price")];
+    renamed(&files, 0, "fun |price", "cost", &sites);
+    renamed(&files, 1, "int |price", "cost", &sites);
+}
+
+#[test]
+fn unknown_receivers_leave_doubts_under_the_callers_spelling() {
+    let java =
+        "package demo; class Gift { public int getPrice() { return 7; } int read(Unknown x) { return x.getFee(); } }";
+    let kt = "package demo\nclass Bill(val fee: Int)\nfun read(x: Unknown) = x.price";
+    let g = Fixture::new(&[("Gift.java", java), ("Bill.kt", kt)]).now();
+    for (file, source, quote) in [("Gift.java", java, "int |getPrice"), ("Bill.kt", kt, "val |fee")] {
+        let target = declared_in(&g, file, source, quote);
+        assert!(!references(&g, target, Purpose::Read, 1).is_complete(), "{quote}");
+    }
+}

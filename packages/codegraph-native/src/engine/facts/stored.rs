@@ -451,6 +451,7 @@ stored_rows! {
 }
 
 stored_fields! {
+    Projection { decl, owner, name, usage, flags, fixed }
     List { start, len }
     Signature { receiver, params, results, min_args, max_args }
     Base { of, kind, term, at, scope, place }
@@ -468,7 +469,7 @@ stored_fields! {
     }
     Details {
         scopes, decls, uses, terms, lists, tags, among, signatures, constraints, documented, quotes, also, given, derived,
-        by_stable
+        projections, use_names, by_stable
     }
 }
 

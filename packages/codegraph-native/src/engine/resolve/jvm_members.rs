@@ -32,6 +32,13 @@ impl<'g> std::ops::Deref for Java<'_, 'g> {
 impl<'g> Inheritance<'g> for Java<'_, 'g> {
     fn declared(&self, key: ThingKey, name: Name, meaning: Meaning) -> Candidates {
         let mut found = self.reader.members(key, meaning, name);
+        if meaning == Meaning::VALUE {
+            found.found.retain(|f| {
+                is_type(f.kind) || self.reader.language(f.symbol.file) != Some(crate::engine::facts::Language::Kotlin)
+            });
+            let views = self.reader.projected(key, name, Usage::Either);
+            found.found.extend(views.found);
+        }
         found.found.retain(|f| {
             !f.flags.has(Flags::UNLISTED)
                 && match self.1 {
@@ -40,6 +47,18 @@ impl<'g> Inheritance<'g> for Java<'_, 'g> {
                     _ => !is_function(f),
                 }
         });
+        if matches!(self.1, Usage::Call(Some(0 | 1)) | Usage::Either) {
+            for n in [0, 1] {
+                let usage = Usage::Call(Some(n));
+                if self.1 == Usage::Either || self.1 == usage {
+                    let mut views = self.reader.projected(key, name, usage);
+                    for hit in &mut views.found {
+                        hit.flags |= Flags::CALLABLE;
+                    }
+                    found.found.extend(views.found);
+                }
+            }
+        }
         found
     }
     fn inherit(&self, key: ThingKey, hits: &mut Hits, types: &mut Vec<ThingKey>) {
@@ -74,6 +93,9 @@ impl<'g> Inheritance<'g> for Java<'_, 'g> {
         interface.is_none_or(|i| !known_base(Origin::Named(i)) || object_method(name))
     }
     fn takes(&self, value: &Ty<'g>, wanted: &Ty<'g>, _: bool) -> Fit {
+        if let Ty::Pointer(inner) = wanted {
+            return self.takes(value, &super::jvm_platform::boxed(inner), false);
+        }
         if value.is_same(wanted) {
             return Fit::Same;
         }
@@ -316,11 +338,45 @@ impl<'g> Java<'_, 'g> {
         });
         self.unique(&hits)
     }
+    // A file facade has no source declaration. Never bind the qualifier
+    // itself to one of its functions, or replace a local of the same name.
+    fn facade(&self, of: TermId) -> Option<ThingKey> {
+        let Term::Name(id) = self.facts.terms[of] else { return None };
+        if self.facts.uses[id].place != Place::Bare || self.resolve(id).is_found() {
+            return None;
+        }
+        let name = self.name_of(id);
+        let explicit =
+            self.facts.imports.iter().find(|(_, i)| matches!(i.kind,ImportKind::Named(n) if self.facts.name(n)==name));
+        let path = if let Some((_, i)) = explicit {
+            package_path(&i.from)
+        } else {
+            let package =
+                self.facts.package.map_or(crate::engine::facts::ROOT_PATH, |id| package_path(self.facts.text(id)));
+            crate::engine::facts::path_of(package, name)
+        };
+        Some(ThingKey::new(self.unit, self.file, path))
+    }
     fn for_call(&self, id: UseId, name: Name) -> Hits {
         let each = &self.facts.uses[id];
         if let Place::Member(of) = each.place {
             let ty = self.seen_from(each.scope, self.eval_value(self.own(of))).unapplied();
-            return ty.thing().map_or_else(Hits::default, |(key, _)| self.members(key, name));
+            if let Some((key, symbol)) = ty.thing() {
+                if let Term::Name(prefix) = self.facts.terms[of] {
+                    if self.name_of(prefix) == Name::new("Companion") {
+                        if let Some(item) = symbol.and_then(|s| self.item_of(s)).filter(|i| i.flags.has(Flags::STATIC))
+                        {
+                            if let Typing::Value(term) = item.typing {
+                                if let Some((inner, _)) = self.eval_value(item.written(term)).thing() {
+                                    return self.members(inner, name);
+                                }
+                            }
+                        }
+                    }
+                }
+                return self.members(key, name);
+            }
+            return self.facade(of).map_or_else(Hits::default, |key| self.members(key, name));
         }
         for (_, scope) in self.facts.scopes_from(each.scope).filter(|(_, scope)| scope.kind == ScopeKind::Type) {
             let key = ThingKey::new(self.unit, self.file, scope.container);
@@ -352,15 +408,41 @@ impl<'g> Resolver<'g> {
         }
         let java = Java(self, each.usage);
         let mut hits = java.for_call(id, self.name_of(id));
+        if hits.is_empty() {
+            if let Some((stem, _)) = self.facts.text(each.name).rsplit_once('$') {
+                hits = java.for_call(id, Name::new(stem));
+                hits.each.retain(|(_, f)| f.flags.has(Flags::INTERNAL) && self.reads_kotlin(f.symbol.file));
+            }
+        }
         if hits.is_empty() || hits.is_unclear {
             return OPEN;
         }
         let Some(call) = java.call(id) else { return java.unique(&hits) };
-        if call.args.is_empty() && hits.each.len() == 1 && hits.each[0].1.flags.has(Flags::CALLABLE) {
+        if hits.each.len() == 1
+            && hits.each[0].1.flags.has(Flags::CALLABLE)
+            && (call.args.is_empty()
+                || self.reader.language(hits.each[0].1.symbol.file) == Some(crate::engine::facts::Language::Kotlin))
+        {
             return java.unique(&hits);
         }
         // In Java, depth resolves overrides, not overloads. All surviving methods compete together.
         hits.above.clear();
+        hits.each.retain(|(_, f)| {
+            if self.reader.language(f.symbol.file) != Some(crate::engine::facts::Language::Kotlin) {
+                return true;
+            }
+            let Some(item) = self.item_of(f.symbol) else { return false };
+            let Some(sig) = item.signature else { return false };
+            let sig = item.place.signature(sig);
+            sig.max_args.is_none()
+                || f.flags.has(Flags::OPTIONAL)
+                || sig.params.range().len() + usize::from(sig.receiver.is_some()) == call.args.len()
+        });
+        if let [(_, one)] = hits.each.as_slice() {
+            if one.flags.has(Flags::EXTENSION) {
+                return java.unique(&hits);
+            }
+        }
         let choices = hits.each.iter().filter_map(|(_, found)| java.choice(&call, 0, *found, false)).collect();
         let given = |item: &Item<'g>| java.given(id, item, &call, &[], false);
         match java.choose(choices, &call, given, &hits, true) {

@@ -23,6 +23,9 @@ impl Contracts {
         name: Name,
         new: Option<Name>,
     ) -> Slots {
+        if facts.language == crate::engine::facts::Language::Kotlin {
+            return super::jvm_kotlin::slots(file, facts, reader, path, name, new);
+        }
         let resolver = Resolver::new(file, facts, reader);
         let java = Java(&resolver, Usage::Either);
         let mut slots = Slots::default();

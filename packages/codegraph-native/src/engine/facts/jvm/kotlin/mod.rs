@@ -1,5 +1,6 @@
 //! Kotlin source files. A package opens declarations from every file of the package;
 //! parameters, type parameters and locals are bindings of a particular scope instead.
+mod bridge;
 mod declarations;
 mod documentation;
 mod expressions;
@@ -117,6 +118,7 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
         b,
         init: None,
         variant: Flags::default(),
+        companion_of: None,
         callback: None,
         lambdas: Vec::new(),
         flow: flow::Flow::default(),
@@ -129,6 +131,7 @@ struct Kotlin<'b, 's> {
     /// Only initializers, delegation and the primary constructor see its non-property parameters.
     init: Option<ScopeId>,
     variant: Flags,
+    companion_of: Option<TypePath>,
     callback: Option<(TermId, u32)>,
     lambdas: Vec<(ScopeId, Option<NameId>, Option<TermId>)>,
     flow: flow::Flow,
@@ -412,7 +415,7 @@ pub(crate) fn facade<'p>(path: &'p str, facts: Option<&FileFacts>) -> Option<cra
         name.extend(chars);
         name.push_str("Kt");
     }
-    Some(crate::engine::rules::ModuleName::Qualified(Name::new(&name)))
+    Some(crate::engine::rules::ModuleName::Qualified(Name::new(&name), package_path(&name)))
 }
 
 /// Counterparts of an overloaded function can stand in different orders in the

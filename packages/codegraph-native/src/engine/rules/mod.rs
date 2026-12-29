@@ -65,7 +65,7 @@ pub(crate) enum ModuleName<'p> {
     /// In a directory. Of two files with one name the lower rank counts.
     Directory { directory: &'p str, name: &'p str, rank: u8 },
     /// The fully qualified name of a file in its package.
-    Qualified(Name),
+    Qualified(Name, crate::engine::facts::TypePath),
 }
 
 /// How two files stand to each other that declare one name in one place.

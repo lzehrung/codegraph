@@ -58,6 +58,7 @@ pub(crate) enum Row {
     Unit {
         unit: UnitId,
         package: Option<Name>,
+        language: Language,
     },
     /// What must hold for a file to be built. Files that every build has do not say so.
     Conditions(Arc<[BuildTag]>),
@@ -126,7 +127,7 @@ struct Rows<'a> {
 fn module_rows(path: &str, module: ModuleName, rules: &PathRules, rows: &mut Vec<(KeyHash, Row)>) {
     let (directory, name, rank) = match module {
         ModuleName::Directory { directory, name, rank } => (directory, name, rank),
-        ModuleName::Qualified(name) => {
+        ModuleName::Qualified(name, _) => {
             rows.push((Key::QualifiedModule(name).into(), Row::Open));
             return;
         }
@@ -161,7 +162,11 @@ impl Row {
             (Key::Path(rules.key(path)).into(), Row::File { language }),
             (Key::Location(file).into(), Row::Location(path.into())),
         ];
+        let mut module_type = None;
         if let Some(module) = language.and_then(|language| (language.rules().module_name)(path, facts)) {
+            if let ModuleName::Qualified(_, ty) = module {
+                module_type = Some(ty);
+            }
             module_rows(path, module, rules, &mut rows);
         }
         let directory = rules.key(directory_of(path).unwrap_or_default());
@@ -186,6 +191,14 @@ impl Row {
         let mut contribution = Rows { file, facts, unit, conditions, rows };
         contribution.unit_rows(package);
         contribution.declarations();
+        for view in &facts.projections {
+            let Some(owner) = view.owner.or(module_type) else { continue };
+            let decl = &facts.decls[view.decl];
+            let key = Key::Projected(contribution.type_key(owner), facts.name(view.name), view.usage);
+            let ty = contribution.type_key(decl.path);
+            let row = Row::Decl { stable: decl.stable, kind: decl.kind, flags: view.flags, ty };
+            contribution.push(key, row);
+        }
         contribution.open_names();
         contribution.bases();
         contribution.constraints();
@@ -251,7 +264,7 @@ impl Rows<'_> {
     }
 
     fn unit_rows(&mut self, package: Option<Name>) {
-        self.push(Key::Unit(self.file), Row::Unit { unit: self.unit, package });
+        self.push(Key::Unit(self.file), Row::Unit { unit: self.unit, package, language: self.facts.language });
         if !self.conditions.is_empty() {
             self.push(Key::Unit(self.file), Row::Conditions(self.conditions.as_slice().into()));
         }

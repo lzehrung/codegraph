@@ -1040,6 +1040,19 @@ pub(crate) struct FileFacts {
     pub(super) details: Later,
 }
 
+/// Another surface of a declaration, visible only through a projected lookup.
+/// Without a container it belongs to the file's qualified module.
+#[derive(Debug)]
+pub(crate) struct Projection {
+    pub decl: DeclId,
+    pub owner: Option<TypePath>,
+    pub name: NameId,
+    pub usage: Usage,
+    pub flags: Flags,
+    /// Changing the declaration's spelling does not carry this name with it.
+    pub fixed: bool,
+}
+
 /// The rest of the facts, and most of them: what only questions about the code of the file need.
 #[derive(Debug, Default)]
 pub(crate) struct Details {
@@ -1060,6 +1073,9 @@ pub(crate) struct Details {
     pub quotes: Vec<(NameId, Span)>,
     /// Other words that code can write for a declaration. Of a word that nobody understood, no more is known.
     pub also: Vec<(DeclId, NameId)>,
+    pub projections: Vec<Projection>,
+    /// A use can have an extra spelling when another source language names it.
+    pub use_names: Vec<(NameId, NameId)>,
     /// The names that code gives a value for an object that nobody here knows, or that no scope declares:
     /// `window.app = new App()`.
     pub given: Vec<NameId>,

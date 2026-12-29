@@ -21,6 +21,9 @@ impl<'g> Resolver<'g> {
         if item.flags.has(Flags::PRIVATE) && !item.flags.has(Flags::CALLABLE) {
             return OPEN;
         }
+        if self.reader.language(symbol.file) == Some(crate::engine::facts::Language::Kotlin) {
+            return found;
+        }
         if item.flags.has(Flags::INTERNAL)
             && item.kind == DeclKind::Function
             && self.reader.package_of(symbol.file) != self.reader.package_of(self.file)
@@ -116,6 +119,9 @@ impl<'g> Resolver<'g> {
             brought
         }
     }
+    pub(crate) fn reads_kotlin(&self, file: FileId) -> bool {
+        file != self.file && self.reader.language(file) == Some(crate::engine::facts::Language::Kotlin)
+    }
     pub(crate) fn jvm_free(&self, _: UseId, name: Name, usage: Usage) -> Resolution {
         if matches!(usage, Usage::Type | Usage::Construct(_) | Usage::Qualifier | Usage::Call(_)) {
             return MISSING;
@@ -123,6 +129,13 @@ impl<'g> Resolver<'g> {
         Java(self, usage).imported(name)
     }
     pub(crate) fn jvm_member(&self, of: &Ty<'g>, name: Name, usage: Usage, file: FileId) -> Resolution {
+        if self.reads_kotlin(file) {
+            let declared = self.kotlin_member(of, name, usage, file);
+            if declared == MISSING && usage == Usage::Type && platform_type("java.lang", name) {
+                return Resolution::External;
+            }
+            return declared;
+        }
         if matches!(usage, Usage::Qualifier | Usage::Call(_)) {
             return MISSING;
         }

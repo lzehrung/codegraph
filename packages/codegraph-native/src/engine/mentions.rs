@@ -131,7 +131,7 @@ fn names(facts: &FileFacts) -> impl Iterator<Item = Name> + use<'_> {
     for (_, each) in facts.uses.iter() {
         is_open[each.name.index()] |= !facts.is_confined(each);
     }
-    let quoted = facts.quotes.iter().map(|(name, _)| name);
+    let quoted = facts.quotes.iter().map(|(name, _)| name).chain(facts.use_names.iter().map(|(_, name)| name));
     for name in facts.documented.iter().map(|(name, _)| name).chain(quoted) {
         is_open[name.index()] = true;
     }

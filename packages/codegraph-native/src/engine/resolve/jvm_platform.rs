@@ -98,8 +98,36 @@ fn primitive(name: Name) -> Option<(usize, bool)> {
     });
     KINDS.get(&name).copied()
 }
+const KOTLIN_PRIMITIVES: [&str; 8] = ["Boolean", "Byte", "Short", "Char", "Int", "Long", "Float", "Double"];
+pub(super) fn kotlin_primitive(name: Name) -> Option<Name> {
+    let (index, boxed) = primitive(name)?;
+    (!boxed).then(|| Name::new(KOTLIN_PRIMITIVES[index]))
+}
+impl Resolver<'_> {
+    pub(crate) fn java_spelling(&self, file: FileId, name: Name) -> Name {
+        if self.facts.language != crate::engine::facts::Language::Java || !self.reads_kotlin(file) {
+            return name;
+        }
+        if name == Name::new("Any") {
+            return Name::new("Object");
+        }
+        KOTLIN_PRIMITIVES.iter().position(|word| Name::new(word) == name).map_or(name, |i| Name::new(NUMBERS[i].0))
+    }
+}
+// A nullable Kotlin primitive crosses the boundary as its boxed type.
+pub(super) fn boxed<'g>(ty: &Ty<'g>) -> Ty<'g> {
+    if let Ty::Outside(Origin::Named(name)) = ty {
+        if let Some((i, false)) = primitive(*name) {
+            return Ty::Outside(Origin::Named(Name::new(NUMBERS[i].1)));
+        }
+    }
+    ty.clone()
+}
 pub(super) fn conversion(value: &Ty, wanted: &Ty) -> Option<Round> {
     use Round::*;
+    if let Ty::Pointer(inner) = wanted {
+        return conversion(value, &boxed(inner));
+    }
     if value.is_same(wanted) {
         return Some(Strict);
     }
@@ -272,7 +300,7 @@ impl<'g> Resolver<'g> {
         let name = at.name(id);
         let java = Java(self, name.usage);
         if let Some(item) = self.jvm_callee(id) {
-            if item.flags.has(Flags::CALLABLE) {
+            if item.flags.has(Flags::CALLABLE) || item.kind == DeclKind::Variable && args.range().is_empty() {
                 return self.eval_value(at.at(callee));
             }
             let result = java.result(id, &item);
