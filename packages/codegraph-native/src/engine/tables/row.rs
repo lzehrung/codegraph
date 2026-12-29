@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use super::{directory_of, FileId, Key, KeyHash, Manifest, PathKey, PathRules, Symbol, ThingKey, UnitId};
 use crate::engine::facts::{
-    has_parts, is_reachable, BaseKind, BuildTag, DeclKind, ExportTarget, FileFacts, Flags, ImportShape, Language,
-    Meaning, Place, Print, Scope, ScopeKind, Standing, Term, TypePath, Usage, GLOBAL_PATH,
+    has_parts, is_reachable, BaseKind, BuildTag, Decl, DeclKind, ExportTarget, FileFacts, Flags, ImportShape, Language,
+    Meaning, Place, Print, Scope, ScopeKind, Standing, Term, TypePath, Typing, Usage, GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::rules::{ModuleName, Sharing};
@@ -45,6 +45,11 @@ pub(crate) enum Row {
     Open,
     Item(Told),
     Base(Told),
+    /// An attribute that a class gives its own values, by the identity of the declaration.
+    Gives {
+        class: ThingKey,
+        stable: u64,
+    },
     /// A block that adds to something elsewhere, and how it writes that.
     Adds(ThingKey, Told),
     Constraint(Told),
@@ -274,6 +279,8 @@ impl Rows<'_> {
                     keys.insert(KeyHash::from(key));
                 }
             }
+            // It can also give something to a value whose class nobody knows here.
+            keys.extend(self.facts.is_untyped.then(|| KeyHash::from(Key::Given(facts.name(each.name)))));
         }
         self.rows.extend(keys.into_iter().map(|key| (key, Row::Open)));
     }
@@ -343,7 +350,7 @@ impl Rows<'_> {
             if let (BaseKind::Adds, Term::Name(name)) = (base.kind, facts.terms[base.term]) {
                 self.push(Key::Adding(facts.name(facts.uses[name].name)), Row::Adds(of, told));
             }
-            self.push(Key::Bases(of), Row::Base(told));
+            self.push(if base.kind == BaseKind::Opens { Key::Opened } else { Key::Bases(of) }, Row::Base(told));
         }
     }
 
@@ -360,6 +367,31 @@ impl Rows<'_> {
     fn given(&mut self) {
         for name in &self.facts.given {
             self.push(Key::Given(self.facts.name(*name)), Row::Open);
+        }
+        let labels = self.facts.uses.iter().filter(|(_, each)| matches!(each.place, Place::Argument(_)));
+        let quoted = self.facts.quotes.iter().map(|(name, _)| *name).chain(labels.map(|(_, each)| each.name));
+        let quoted: HashedSet<_> = quoted.map(|name| self.facts.name(name)).collect();
+        for name in quoted.into_iter().filter(|_| self.facts.is_untyped) {
+            self.push(Key::Quoted(name), Row::Open);
+        }
+        if self.facts.is_untyped {
+            self.attributes();
+        }
+    }
+
+    /// What each class gives its own values, and the classes that extend several others, where the code of one meets the
+    /// values of another.
+    fn attributes(&mut self) {
+        let facts = self.facts;
+        let is_given = |decl: &&Decl| decl.flags.has(Flags::MEMBER) && decl.typing != Typing::Unknown;
+        for decl in facts.decls.as_slice().iter().filter(is_given) {
+            let row = Row::Gives { class: self.type_key(decl.container), stable: decl.stable };
+            self.push(Key::Given(facts.name(decl.name)), row);
+        }
+        let written = facts.bases.iter().filter(|base| base.kind == BaseKind::Extends && base.at.is_some());
+        let of: Vec<_> = written.map(|base| base.of).collect();
+        for two in of.windows(2).filter(|two| two[0] == two[1]) {
+            self.push(Key::Meeting, Row::Gives { class: self.type_key(two[0]), stable: 0 });
         }
     }
 

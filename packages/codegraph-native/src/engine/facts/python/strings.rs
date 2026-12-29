@@ -36,6 +36,11 @@ const IN_LISTS: [&str; 9] = [
     "tuple",
 ];
 
+fn is_name(word: &&str) -> bool {
+    word.starts_with(|first: char| first == '_' || first.is_alphabetic())
+        && word.chars().all(|each| each == '_' || each.is_alphanumeric())
+}
+
 /// What stands between the quotes of a string without holes.
 pub(crate) fn quoted(node: Node) -> Option<Range<usize>> {
     if node.kind() != "string" {
@@ -58,8 +63,11 @@ pub(crate) fn quoted(node: Node) -> Option<Range<usize>> {
 pub(crate) fn roles<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t>>, source: &str) -> Option<Roles> {
     if node.kind() == "identifier" {
         let of = around.next().filter(|outer| outer.kind() == "attribute");
-        let is_member = of.is_some_and(|of| of.child_by_field_name("attribute") == Some(node));
-        return Some(if is_member { Roles::KEY } else { Roles::ANY });
+        let Some(of) = of.filter(|of| of.child_by_field_name("attribute") == Some(node)) else {
+            return Some(Roles::ANY);
+        };
+        // Whatever gives an attribute a value can also be where the class gets it from.
+        return Some(if is_target(of, around) { Roles::PROPERTY } else { Roles::KEY });
     }
     let (mut is_type, mut is_entry, mut is_first) = (true, true, false);
     for outer in around {
@@ -76,7 +84,12 @@ pub(crate) fn roles<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t
             }
             "call" if outer.child_by_field_name("function").is_some_and(is_listed) => return Some(Roles::VALUE),
             "argument_list" => is_first = first_part(outer) == Some(node),
-            "call" => {}
+            // Whether it is the function of that name shows where the call is read.
+            "call" => {
+                let function = outer.child_by_field_name("function")?;
+                let name = function.child_by_field_name("attribute").unwrap_or(function);
+                is_first &= has_word(NAMING, &source[name.byte_range()]);
+            }
             _ => is_first = false,
         }
         is_type &= IN_TYPES.contains(&kind);
@@ -86,6 +99,35 @@ pub(crate) fn roles<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t
         }
     }
     None
+}
+
+/// Whether the code around a node gives it a value or takes it away.
+fn is_target<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t>>) -> bool {
+    const LISTS: [&str; 9] = [
+        "expression_list",
+        "list",
+        "list_pattern",
+        "list_splat",
+        "list_splat_pattern",
+        "parenthesized_expression",
+        "pattern_list",
+        "tuple",
+        "tuple_pattern",
+    ];
+    let mut inner = node;
+    for outer in around {
+        match outer.kind() {
+            "as_pattern_target" | "delete_statement" => return true,
+            // To the grammar, `type(value).name = 1` is an alias as well.
+            "type" => {}
+            kind if LISTS.contains(&kind) => {}
+            // A sum has a left side as well.
+            kind if kind.ends_with("operator") => return false,
+            _ => return outer.child_by_field_name("left") == Some(inner),
+        }
+        inner = outer;
+    }
+    false
 }
 
 impl Python<'_, '_> {
@@ -100,7 +142,14 @@ impl Python<'_, '_> {
             Strings::Types => return self.quoted_type(node),
             Strings::Words => self.exclude_words(node),
             // A name that code looks up by it is a doubt of its own.
-            Strings::Values => self.b.lacks(node, Roles::KEY),
+            Strings::Values => {
+                self.b.lacks(node, Roles::KEY);
+                self.path_in_text(node);
+                self.fields_in_text(node);
+                if quoted(node).is_some_and(|text| &self.b.source[text] == "__dict__") {
+                    self.sets(None, None);
+                }
+            }
         }
         if let Some((_, decl)) = self.repeated.take_if(|(start, _)| *start == node.start_byte()) {
             let id = self.b.add_use(node, Place::Bare, Usage::Listed);
@@ -108,16 +157,58 @@ impl Python<'_, '_> {
         }
         // The holes of an f-string.
         self.within(Strings::Values, |python| {
-            python.each(parts(node).filter(|part| part.kind() == "interpolation"));
+            for hole in parts(node).filter(|part| part.kind() == "interpolation") {
+                let first = python.b.facts.uses.len();
+                python.node(hole);
+                let mut cursor = hole.walk();
+                if hole.children(&mut cursor).any(|part| part.kind() == "=") {
+                    // `f"{name=}"` prints the name as well.
+                    let shown = &python.b.facts.uses.as_slice()[first..];
+                    let shown: Vec<_> = shown.iter().map(|each| (each.name, each.span)).collect();
+                    python.b.facts.quotes.extend(shown);
+                }
+            }
         });
         self.b.term(term)
+    }
+
+    /// `patch("kit.Row.save")` and `run("main:app")`: takes note of each name together with what it stands in.
+    fn path_in_text(&mut self, node: Node) {
+        let Some(text) = quoted(node).map(|range| &self.b.source[range]) else { return };
+        let words: Vec<_> = text.split(['.', ':']).collect();
+        if words.len() > 1 && words.iter().all(is_name) {
+            let span = self.b.span(node);
+            for pair in words.windows(2) {
+                // By the first one, somebody who only knows the name finds the second one.
+                for name in [format!(".{}", pair[1]), pair.join(".")] {
+                    let name = self.b.name(&name);
+                    self.b.facts.quotes.push((name, span));
+                }
+            }
+        }
+    }
+
+    /// `"{0.name:>9}".format(row)` and `"%(name)s" % vars(row)`: takes note of each name with a brace in front of it.
+    fn fields_in_text(&mut self, node: Node) {
+        let Some(text) = quoted(node).map(|range| &self.b.source[range]) else { return };
+        let braces = text.split('{').skip(1).filter_map(|rest| rest.split_once(['!', ':', '}']));
+        let fields = braces.chain(text.split("%(").skip(1).filter_map(|rest| rest.split_once(')')));
+        let is_part = |each: char| each.is_alphanumeric() || "_.[]".contains(each);
+        let span = self.b.span(node);
+        for (field, _) in fields.filter(|(field, _)| field.chars().all(is_part)) {
+            for word in field.split(['.', '[', ']']).filter(is_name) {
+                let name = self.b.name(&format!("{{{word}"));
+                self.b.facts.quotes.push((name, span));
+            }
+        }
     }
 
     /// Says of each word in a string that it names nothing.
     fn exclude_words(&mut self, node: Node) {
         let Some(range) = quoted(node) else { return };
         for word in words(&self.b.source[range.clone()]) {
-            self.b.lacking.insert(range.start + word.start, Roles::ANY);
+            // To the syntax, `Kind = Literal["name"]` has a string as any other.
+            self.b.lacking.insert(range.start + word.start, Roles::ANY | Roles::KEY);
         }
     }
 
@@ -142,18 +233,9 @@ impl Python<'_, '_> {
             first_part(root).filter(|only| root.named_child_count() == 1 && only.kind() == "expression_statement");
         let ty = statement.and_then(first_part).filter(|ty| !ty.kind().ends_with("assignment"));
         let Some(ty) = ty else { return Builder::unknown() };
-        self.exclude_keywords(ty);
         // The words in it have their own roles now.
         self.b.lacks(node, Roles::KEY);
         self.node(ty)
-    }
-
-    /// The words of the language in such a type are no names, and only the words of the text are known without this.
-    fn exclude_keywords(&mut self, node: Node) {
-        if matches!(node.kind(), "none" | "true" | "false") {
-            self.b.lacks(node, Roles::ANY);
-        }
-        parts(node).for_each(|part| self.exclude_keywords(part));
     }
 
     /// Whether a name is `__all__` at the top of the file, the list of what `import *` takes.
@@ -173,10 +255,15 @@ impl Python<'_, '_> {
         Builder::unknown()
     }
 
-    /// `__all__.append("name")` and `__all__.extend(["name"])`
+    /// `__all__.append("name")`, `__all__.extend(["name"])` and `__all__.remove("name")`
     pub(super) fn extend_list(&mut self, method: Node, given: Node) -> TermId {
-        let is_known = matches!(last_name(self.b, method), "append" | "extend");
+        let name = last_name(self.b, method);
+        let is_known = matches!(name, "append" | "extend");
         let is_closed = parts(given).fold(true, |all, entry| self.entries(entry) && all);
+        if matches!(name, "clear" | "pop" | "remove") {
+            // Nobody works out which entries are left.
+            self.b.facts.exports = Default::default();
+        }
         self.end_list(is_closed && is_known);
         Builder::unknown()
     }
@@ -184,10 +271,10 @@ impl Python<'_, '_> {
     fn end_list(&mut self, is_closed: bool) {
         let own = self.variables.get(&(Builder::module_scope(), Name::new(LIST))).filter(|_| is_closed);
         let target = own.map_or(ExportTarget::Open, |own| ExportTarget::Own(*own));
-        self.give(LIST, target);
+        self.export(LIST, target);
     }
 
-    fn give(&mut self, name: &str, target: ExportTarget) {
+    fn export(&mut self, name: &str, target: ExportTarget) {
         let name = Some(self.b.name(name));
         self.b.facts.exports.push(Export { name, target, type_only: false, is_kept: false });
     }
@@ -219,7 +306,7 @@ impl Python<'_, '_> {
                 self.node(node);
                 let module = node.child_by_field_name("object").filter(|module| module.kind() == "identifier");
                 let Some(module) = module.map(|module| self.b.name(self.b.text(module))) else { return false };
-                self.give(LIST, ExportTarget::Local(module));
+                self.export(LIST, ExportTarget::Local(module));
                 true
             }
             "identifier" => {
@@ -235,7 +322,9 @@ impl Python<'_, '_> {
 
     /// `T = TypeVar("T")`: a type checker wants the string to be the name of the variable. Gives the place of the string.
     pub(super) fn repeating(&self, variable: Node, value: Node, decl: DeclId) -> Option<(usize, DeclId)> {
-        let given = value.child_by_field_name("arguments").filter(|_| value.kind() == "call")?;
+        let function = value.child_by_field_name("function").filter(|_| value.kind() == "call")?;
+        self.known_as(function).filter(|name| has_word(NAMING, name))?;
+        let given = value.child_by_field_name("arguments")?;
         let first = first_part(given)?;
         (self.b.source[quoted(first)?] == *self.b.text(variable)).then(|| (first.start_byte(), decl))
     }

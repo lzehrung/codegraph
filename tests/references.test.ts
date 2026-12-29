@@ -934,6 +934,7 @@ describe("Find References", () => {
   });
 
   it("probes degraded Python files for reachable export names, not names of unrelated imports", async () => {
+    useTypeScriptEngine("syntax tree limits");
     const nested = `nested = ${"[".repeat(600)}0${"]".repeat(600)}\n`;
     const sources = {
       "library.py": "default_repeat = 5\n\ndef main():\n    repeat = default_repeat\n    return repeat\n",
@@ -1068,6 +1069,7 @@ describe("Find References", () => {
   it.each(Object.values(KEYWORD_ARGUMENT_FIXTURES))(
     "excludes $language labels from complete references without dropping values",
     async (fixture) => {
+      useTypeScriptEngine("a Python argument label", /\bpython\b/);
       await withKeywordArgumentProject(fixture, async (root) => {
         await expectKeywordArgumentReferences(root, await buildProjectIndex(root, { cache: "off" }), fixture);
       });
@@ -1365,6 +1367,7 @@ describe("Find References", () => {
   }
 
   it("marks Python property accessors as strategy-unavailable", async () => {
+    useTypeScriptEngine("a Python list that needs no doubt");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-property-references-"));
     try {
       const file = path.join(root, "models.py").replace(/\\/g, "/");
@@ -2988,6 +2991,7 @@ describe("Find References", () => {
 
     for (const testCase of cases) {
       it(`returns import declaration tokens for ${testCase.label}`, async () => {
+        useTypeScriptEngine("a Python list that needs no doubt", /Python same-spelling alias/);
         const root = await fsp.mkdtemp(
           path.join(os.tmpdir(), `cg-xl-import-${testCase.label.toLowerCase().replace(/\s+/g, "-")}-`),
         );
@@ -3953,6 +3957,7 @@ describe("Find References", () => {
     it.each(PYTHON_MODULE_EXPORT_CASES)(
       "finds only the Python module export $declaration.token and its imported uses",
       async ({ declaration, imported, call }) => {
+        useTypeScriptEngine("a Python name with several bindings", /over/);
         await withBatch3Fixture("cg-python-module-export-refs-", PYTHON_MODULE_EXPORT_SOURCES, async (fixture) => {
           const index = await buildProjectIndex(fixture.root, { cache: "off" });
           await expectReferences(fixture, index, declaration, [declaration, imported, call], "complete");
@@ -3968,6 +3973,7 @@ describe("Find References", () => {
     });
 
     it("keeps the real import sites but reports partial Python references for an ambiguous closure", async () => {
+      useTypeScriptEngine("a Python name with several bindings");
       const { sources, decoy, decoySites, candidates } = pythonConditionalClosure(PYTHON_CONDITIONAL_CLOSURES[0]!);
       await withBatch3Fixture("cg-python-conditional-refs-", sources, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
@@ -3977,6 +3983,7 @@ describe("Find References", () => {
     });
 
     it("reports partial Python references for both sites that bind a wrapped closure name", async () => {
+      useTypeScriptEngine("a Python name with several bindings");
       const { sources, def, assignment, rhs, decoy, importSite, controlUse, use } = pythonReboundClosure(
         "wrapped",
         false,
@@ -3993,6 +4000,7 @@ describe("Find References", () => {
     });
 
     it("keeps an eager Python read on its assignment and the RHS on the def, with partial coverage", async () => {
+      useTypeScriptEngine("a Python name with several bindings");
       const { sources, def, assignment, rhs, use } = pythonReboundClosure("wrapped", false, { reader: "eager" });
       await withBatch3Fixture("cg-python-eager-refs-", sources, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
@@ -7866,6 +7874,7 @@ describe("Find References: Python receiver member resolution", () => {
   });
 
   it("does not resolve references for an ambiguous Python inherited member", async () => {
+    useTypeScriptEngine("a Python member of a known value");
     const { root, file, index } = await buildReceiverFixture();
     try {
       await testFindReferences(index, file, 56, columnOf(56, "shared"), 0, "not_found");
@@ -10448,6 +10457,7 @@ describe("Find References: Python formatted property accessors", () => {
       setterLine: 7,
     },
   ])("reports partial coverage for $name setter references", async ({ source, setterLine }) => {
+    useTypeScriptEngine("a Python list that needs no doubt");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-formatted-property-refs-"));
     try {
       const file = path.join(root, "models.py").replace(/\\/g, "/");
@@ -10484,6 +10494,7 @@ describe("Find References: Python runtime import rebinding", () => {
   const otherSource = "def helper():\n    return 2\n";
 
   it("keeps the local declaration and its own call, and attributes the deferred call to the import", async () => {
+    useTypeScriptEngine("a Python name read before its binding");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-runtime-rebinding-refs-"));
     const mainFile = path.join(root, "main.py").replace(/\\/g, "/");
     const otherFile = path.join(root, "other.py").replace(/\\/g, "/");
@@ -10812,6 +10823,7 @@ describe("Find References: Python module-level use before a later local declarat
   const otherSource = "def helper():\n    return 2\n";
 
   it("attributes the module-level call to the import and keeps it off the later local declaration", async () => {
+    useTypeScriptEngine("a Python name read before its binding");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-later-local-refs-"));
     const mainFile = path.join(root, "main.py").replace(/\\/g, "/");
     const otherFile = path.join(root, "other.py").replace(/\\/g, "/");
@@ -11314,6 +11326,7 @@ describe("references to a Kotlin base member called through a class with only se
 });
 
 it("keeps Python signature references on the enclosing declarations, not the same-named parameters", async () => {
+  useTypeScriptEngine("a Python list that needs no doubt");
   await withBatch3Fixture("cg-python-signature-refs-", PYTHON_SIGNATURE_SOURCES, async (fixture) => {
     await expectPythonSignatureReferences(fixture, await buildProjectIndex(fixture.root, { cache: "off" }));
   });
@@ -11323,6 +11336,7 @@ it("finds Python typed attribute calls without including the same-named method",
 
 describe("Python packaged source root references", () => {
   it("collects calls through a re-export and a dotted import without claiming a nested project's call", async () => {
+    useTypeScriptEngine("the name of a Python module");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-src-refs-"));
     try {
       await writeFixtureFiles(root, { ...PYTHON_SRC_LAYOUT_FILES, ...PYTHON_SRC_INSIDE_FILES });
@@ -11350,6 +11364,7 @@ describe("Python packaged source root references", () => {
   });
 
   it("keeps outside uses incomplete for both indexed candidates of a conflicting import", async () => {
+    useTypeScriptEngine("a Python project in another one");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-src-conflicting-references-"));
     try {
       await writeFixtureFiles(root, {
@@ -11377,6 +11392,7 @@ describe("Python packaged source root references", () => {
 
 describe("qualified reopening and dotted import references", () => {
   it("retains lazy package attributes and the proven Ruby and Python targets without decoys", async () => {
+    useTypeScriptEngine("the name of a Python module");
     const ruby = QUALIFIED_BASE_FIXTURES.find((fixture) => fixture.language === "Ruby");
     if (!ruby) throw new Error("Missing Ruby qualified base fixture");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-qualified-binding-refs-"));

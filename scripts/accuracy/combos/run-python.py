@@ -16,7 +16,8 @@ sys.dont_write_bytecode = True
 
 
 def run(root, program):
-    for file, content in program["files"].items():
+    # The engine never sees what stands outside of the project.
+    for file, content in {**program["files"], **program.get("outside", {})}.items():
         path = os.path.join(root, file)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf8", newline="\n") as out:

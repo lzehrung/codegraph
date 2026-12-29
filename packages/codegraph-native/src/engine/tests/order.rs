@@ -5,7 +5,7 @@ use super::growth::grows_faster;
 use super::stored::{kept, reopen};
 use super::support::{everything, uses_of, Fixture};
 use crate::engine::answers::Purpose;
-use crate::engine::facts::{self, Binder, FileFacts, Language, Lexical};
+use crate::engine::facts::{self, Binder, FileFacts, ImportKind, Language, Lexical};
 use crate::engine::generation::Generation;
 use crate::engine::resolve::resolve_file;
 use crate::engine::tables::{FileId, Reader};
@@ -30,11 +30,16 @@ fn seen(source: &str) -> String {
     let (facts, error) = facts::lower(Language::Python, source, None);
     assert_eq!(error, None);
     let line = |binder: &Binder| {
-        let place = match *binder {
-            Binder::Decl(id) => facts.decls[id].span.start,
-            Binder::Import(id) | Binder::Star(id) | Binder::MaybeStar(id) => facts.imports[id].place,
+        let places = match *binder {
+            Binder::Decl(id) => vec![facts.decls[id].span.start],
+            Binder::Import(id) => vec![facts.imports[id].place],
+            Binder::Stars { from, to, .. } => {
+                let among = facts.imports.as_slice()[from as usize..to as usize].iter();
+                among.filter(|import| import.kind == ImportKind::Star).map(|import| import.place).collect()
+            }
         };
-        facts.lines.line_and_column(place).0.to_string()
+        let line = |place: &u32| facts.lines.line_and_column(*place).0.to_string();
+        places.iter().map(line).collect::<Vec<_>>().join(" ")
     };
     let shown = |lexical: Lexical| match lexical {
         Lexical::Local(id) => line(&Binder::Decl(id)),

@@ -1,4 +1,4 @@
-import { byEngine, RUST_ENGINE } from "./helpers/engine.js";
+import { byEngine, RUST_ENGINE, useTypeScriptEngine, withTypeScriptEngine } from "./helpers/engine.js";
 import { findRenameReferences } from "../src/indexer/navigation.js";
 import type { SymbolDef } from "../src/indexer/types.js";
 import {
@@ -1347,6 +1347,7 @@ nativeDescribe("native semantic coverage", () => {
   it.each(Object.values(KEYWORD_ARGUMENT_FIXTURES))(
     "keeps $language argument-label answers identical in cold, warm memory, and reopened disk builds",
     async (fixture) => {
+      useTypeScriptEngine("a Python argument label", /\bpython\b/);
       await expectKeywordArgumentCacheTransitions(fixture);
     },
     // About 30 consumer passes per language. A timed-out case keeps running and clears the shared memory cache,
@@ -2333,7 +2334,9 @@ nativeDescribe("native semantic coverage", () => {
     ];
 
     for (const testCase of cases) {
-      await expectNativeSemantics(testCase);
+      const check = () => expectNativeSemantics(testCase);
+      const isPython = path.basename(testCase.root) === "python";
+      await (isPython ? withTypeScriptEngine("a Python name with several bindings", check) : check());
     }
     // This serial fixture matrix is CPU-bound. Under parallel native CI on Windows,
     // deterministic assertions can exceed 60 seconds, so retain headroom for host variance.
@@ -4140,6 +4143,7 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it("keeps cross-unit peers and shared owners consistent across a disk-cache reload", async () => {
+    useTypeScriptEngine("module rows");
     // #378: implicit package/module peers (Go, Java-like, C#, Swift, Zig) and shared owners
     // (C# partial classes, Swift extensions) must resolve, be referenced, and produce the same
     // detailed call edges before and after a persisted index reload.
@@ -5424,6 +5428,7 @@ nativeDescribe("native semantic coverage", () => {
   it.each(QUALIFIED_BASE_FIXTURES)(
     "keeps $language qualified bases identical across a native disk-cache reload",
     async (fixture) => {
+      useTypeScriptEngine("a base that a Python function returns", /\bPython\b/);
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-qualified-base-"));
       const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-qualified-base-cache-"));
       tempDirs.push(root, cacheDir);
@@ -5558,6 +5563,7 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it("keeps undecorated Python declarations and body bindings distinct after cache reloads", async () => {
+    useTypeScriptEngine("a call of a Python class");
     await withBatch3Fixture("cg-native-python-plain-", PYTHON_PLAIN_DECLARATION_SOURCES, async (fixture) => {
       const { root } = fixture;
       const options = { cacheDir: path.join(root, ".codegraph"), threads: 1 };
@@ -5639,6 +5645,7 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it.each(["memory", "disk"] as const)("keeps Python module export collisions correct with %s cache", async (cache) => {
+    useTypeScriptEngine("a Python name with several bindings");
     await withBatch3Fixture("cg-native-python-module-exports-", PYTHON_MODULE_EXPORT_SOURCES, async (fixture) => {
       const { root, files, sources } = fixture;
       const options = { cacheDir: path.join(root, ".codegraph"), threads: 1 };
@@ -5683,6 +5690,7 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it.each(["memory", "disk"] as const)("keeps Python forward closure bindings correct with %s cache", async (cache) => {
+    useTypeScriptEngine("a Python name with several bindings");
     await withBatch3Fixture("cg-native-python-forward-", PYTHON_FORWARD_SOURCES, async ({ root, files }) => {
       const options = { cache, cacheDir: path.join(root, ".codegraph"), threads: 1, logLevel: "silent" } as const;
       const source = files[EARLY_CALLS.name]!;
@@ -5764,6 +5772,7 @@ nativeDescribe("native semantic coverage", () => {
 
   describe.each(["memory", "disk"] as const)("Python conditional closure %s cache", (cache) => {
     it.each(PYTHON_CONDITIONAL_CLOSURES)("agrees after changing the $shape binding", async (example) => {
+      useTypeScriptEngine("a Python name with several bindings");
       const absent = pythonConditionalClosure(example, "absent");
       await withBatch3Fixture("cg-native-python-conditional-", absent.sources, async ({ root }) => {
         const options = { cache, cacheDir: path.join(root, ".codegraph"), threads: 1, logLevel: "silent" } as const;
@@ -5815,6 +5824,7 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it.each(["memory", "disk"] as const)("keeps Python rebound closure answers correct with %s cache", async (cache) => {
+    useTypeScriptEngine("a Python name with several bindings");
     const decorated = pythonReboundClosure("decorated", false);
     await withBatch3Fixture("cg-native-python-rebound-", decorated.sources, async ({ root }) => {
       const options = { cache, cacheDir: path.join(root, ".codegraph"), threads: 1, logLevel: "silent" } as const;
@@ -5871,6 +5881,7 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it.each(["memory", "disk"] as const)("keeps Python namespace rebindings correct with %s cache", async (cache) => {
+    useTypeScriptEngine("a Python name with several bindings");
     await withBatch3Fixture("cg-native-python-module-rebind-", PYTHON_MODULE_REBIND_SOURCES, async (fixture) => {
       const { root, files } = fixture;
       const { declaration, loop, globalWrite, importedRead, sites } = pythonModuleRebindSites();
@@ -5925,6 +5936,7 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it("gives only the packaged declaration the native call edges for source-root imports", async () => {
+    useTypeScriptEngine("a Python project in another one");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-python-src-layout-"));
     tempDirs.push(root);
     await writeFixtureFiles(root, { ...PYTHON_SRC_LAYOUT_FILES, ...PYTHON_SRC_INSIDE_FILES });
@@ -5941,6 +5953,7 @@ nativeDescribe("native semantic coverage", () => {
   it.each([false, true])(
     "uses the regular packaged child for native calls unless it owns a project (%s)",
     async (nested) => {
+      useTypeScriptEngine("a Python project in another one", /tru/);
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-python-src-child-"));
       tempDirs.push(root);
       await writeFixtureFiles(
@@ -5962,6 +5975,7 @@ nativeDescribe("native semantic coverage", () => {
   );
 
   it("keeps Python dotted import packages identical across a native disk-cache reload", async () => {
+    useTypeScriptEngine("the name of a Python module");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-python-dotted-import-"));
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-python-dotted-import-cache-"));
     tempDirs.push(root, cacheDir);
@@ -6822,6 +6836,7 @@ nativeDescribe("Type-parameter receiver native parity", () => {
   it.each(TYPE_PARAMETER_RECEIVER_ROWS.map((row, position) => ({ row, position })))(
     "keeps goto, references, and graph edges on the class for $row.language row $position",
     async ({ row }) => {
+      useTypeScriptEngine("a Python type parameter", /\bpython\b/);
       await expectTypeParameterReceiverRow(row, "off");
     },
   );

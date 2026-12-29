@@ -68,8 +68,12 @@ pub(crate) struct Memory {
     /// What a module itself has under a name.
     pub(super) names: RefCell<HashedMap<(FileId, Name), Option<Resolution>>>,
     pub(super) orders: RefCell<HashedMap<ThingKey, Rc<[Above]>>>,
+    pub(super) opened: RefCell<HashedMap<ThingKey, (bool, bool)>>,
+    pub(super) meeting: RefCell<HashedMap<ThingKey, Rc<[Rc<[Above]>]>>>,
     /// What each class, or a value of it, has under a name.
     pub(super) members: RefCell<HashMap<(ThingKey, Name, bool), Resolution>>,
+    /// What the imports of all names bring to the file under a name.
+    pub(super) starred: RefCell<HashedMap<Name, Option<(Resolution, Option<ImportId>)>>>,
     /// Whether every name of the file has a role.
     pub(super) is_clear: OnceCell<bool>,
 }

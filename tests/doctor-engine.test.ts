@@ -14,7 +14,7 @@ const FILES = {
   "main.go": "package main\n",
   "api.ts": "export const one = 1;\n",
   "page.js": "const two = 2;\n",
-  "notes.py": "one = 1\n",
+  "notes.rb": "one = 1\n",
   "README.md": "# Notes\n",
 };
 
@@ -43,20 +43,20 @@ afterEach(() => {
 
 describe("the engine in codegraph doctor", () => {
   it.each<[string, string, Record<string, string>, string[]]>([
-    ["by default", "", {}, ["Rust: go, js", "TypeScript (not in the Rust engine): python"]],
+    ["by default", "", {}, ["Rust: go, js", "TypeScript (not in the Rust engine): ruby"]],
     [
       "beside a component",
       "",
       { "App.vue": "<script>\nconst three = 3;\n</script>\n" },
-      ["Rust: go, js", "TypeScript (not in the Rust engine): python"],
+      ["Rust: go, js", "TypeScript (not in the Rust engine): ruby"],
     ],
     [
       "with options that lead imports elsewhere",
       "",
       { "codegraph.config.json": '{ "graph": { "resolutionHints": ["src"] } }' },
-      ["TypeScript (graph.resolutionHints is set): go, js", "TypeScript (not in the Rust engine): python"],
+      ["TypeScript (graph.resolutionHints is set): go, js", "TypeScript (not in the Rust engine): ruby"],
     ],
-    ["on the way back", "typescript", {}, ["TypeScript (CODEGRAPH_ENGINE asks for it): go, js, python"]],
+    ["on the way back", "typescript", {}, ["TypeScript (CODEGRAPH_ENGINE asks for it): go, js, ruby"]],
   ])("is named with a reason %s", async (_, engine, files, expected) => {
     const root = await project({ ...FILES, ...files });
     vi.stubEnv("CODEGRAPH_ENGINE", engine);
@@ -85,7 +85,7 @@ describe("the engine in codegraph doctor", () => {
       families: {
         js: { engine: "rust", files: 2 },
         go: { engine: "rust", files: 1 },
-        python: { engine: "typescript", files: 1, reason: "unported-family" },
+        ruby: { engine: "typescript", files: 1, reason: "unported-family" },
       },
     });
   });

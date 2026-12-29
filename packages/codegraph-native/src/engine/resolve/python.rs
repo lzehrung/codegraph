@@ -8,7 +8,7 @@ use super::python_modules::PythonTarget;
 use super::python_names::{BUILTINS, MODULE_NAMES};
 use super::ty::Module;
 use super::*;
-use crate::engine::facts::Standing;
+use crate::engine::facts::{ImportShape, Standing};
 use crate::engine::tables::ExportRow;
 
 /// The names of modules that a lookup is in the middle of.
@@ -24,6 +24,12 @@ enum Listed {
     Never,
 }
 
+/// Whether a module has a name when it has run, and whether that can be this declaration.
+pub(crate) fn has_name(file: FileId, facts: &FileFacts, reader: Reader, name: Name, of: Symbol) -> (bool, bool) {
+    let found = Resolver::new(file, facts, reader).python_own(file, name, &mut Seen::new());
+    (found.is_some(), found.is_some_and(|found| !matches!(found, Resolution::Target(it) if it != of)))
+}
+
 impl<'g> Resolver<'g> {
     /// Where an import leads. One that takes a module from a package leads to that module.
     pub(crate) fn python_target(&self, import: Option<ImportId>) -> Lead<ImportTarget> {
@@ -32,20 +38,17 @@ impl<'g> Resolver<'g> {
         };
         let module = self.python_lead(self.file, &import.from);
         let taken = match import.kind {
-            ImportKind::Named(name) => self.python_taken(self.file, module, self.facts.name(name)),
+            ImportKind::Named(name) => self.python_taken(module, self.facts.name(name)),
             _ => None,
         };
         Lead::only(taken.unwrap_or(module).file())
     }
 
     /// The module that `from package import name` takes, if the package has nothing else of the name.
-    fn python_taken(&self, file: FileId, package: PythonTarget, name: Name) -> Option<PythonTarget> {
+    fn python_taken(&self, package: PythonTarget, name: Name) -> Option<PythonTarget> {
         let child = self.python_child(package, name)?;
-        // A package that takes a name from itself has not bound it yet.
-        let own = match package {
-            PythonTarget::File(own, _) if own != file => self.python_own(own, name, &mut Seen::new()),
-            _ => None,
-        };
+        let own = if let PythonTarget::File(own, _) = package { Some(own) } else { None };
+        let own = own.and_then(|own| self.python_own(own, name, &mut Seen::new()));
         own.is_none_or(|own| own == child.module()).then_some(child)
     }
 
@@ -91,13 +94,10 @@ impl<'g> Resolver<'g> {
         if let Some(child) = self.python_child(module, name) {
             return child.module();
         }
-        let is_dynamic = |file| self.python_own(file, Name::new("__getattr__"), &mut Seen::new()).is_some();
-        match module {
-            _ if MODULE_NAMES.contains(&name) => Resolution::External,
-            // It answers for each name that the module lacks.
-            PythonTarget::File(file, _) if is_dynamic(file) => Resolution::External,
-            _ => Resolution::Unresolved(Reason::NoSuchMember),
+        if MODULE_NAMES.contains(&name) {
+            return Resolution::External;
         }
+        Resolution::Unresolved(Reason::NoSuchMember)
     }
 
     /// What a module itself has under a name when it has run, or nothing.
@@ -128,13 +128,27 @@ impl<'g> Resolver<'g> {
         let imports: Vec<_> = self.reader.bindings(unit, name).collect();
         let is_sole = match (&own.found[..], &imports[..]) {
             ([], [import]) => import.is_sole,
-            (decls, []) => !decls.is_empty() && !decls.iter().any(|decl| decl.flags.has(Flags::VARIANT)),
+            (decls, []) => {
+                !decls.is_empty() && !decls.iter().any(|decl| decl.flags.has(Flags::VARIANT | Flags::OPTIONAL))
+            }
             _ => false,
         };
         let mut found: Vec<_> = self.thing(&own.found, Reason::SeveralMembers).into_iter().collect();
         found.extend(imports.iter().map(|import| self.python_bound(file, &import.from, import.kind, seen)));
+        let is_bound = !found.is_empty();
+        if let Some(child) = self.python_child(self.python_file(file), name).filter(|_| is_bound) {
+            // Whoever loads a module of a package later gives the package its name. The package itself did so before.
+            let leads_there = |import: &ImportShape| self.python_lead(file, &import.from) == child;
+            let can_be_it = if is_sole {
+                let mut own = self.facts.imports.iter();
+                own.any(|(_, import)| self.python_lead(self.file, &import.from) == child)
+                    && !self.reader.imports(file).any(leads_there)
+            } else {
+                !imports.iter().any(|import| leads_there(import))
+            };
+            found.extend(can_be_it.then(|| child.module()));
+        }
         if !is_sole {
-            let is_bound = !found.is_empty();
             let brought = self.python_starred(file, name, seen).map(|(brought, _)| brought);
             // Of a module that nobody here has read, a name that is bound anyway comes in no list.
             found.extend(brought.filter(|brought| !is_bound || brought.is_found()));
@@ -162,7 +176,8 @@ impl<'g> Resolver<'g> {
             match self.python_brings(file, from, name, seen) {
                 Some(found) if found.is_found() || matches!(found, Resolution::Module(_)) => {
                     some.get_or_insert((Vec::new(), id)).0.push(found);
-                    if is_sole {
+                    // Where nobody knows the whole list, an earlier one can still count.
+                    if is_sole && !matches!(found, Resolution::OneOf(_)) {
                         break;
                     }
                 }
@@ -173,18 +188,29 @@ impl<'g> Resolver<'g> {
             }
         }
         let known = some.and_then(|(all, id)| Some((self.whichever(all.into_iter())?, id)));
-        known.filter(|_| unknown.is_none()).or(unknown)
+        match known {
+            // Nobody here knows whether the other one has the name as well.
+            Some((found, id)) if unknown.is_some() => Some((self.perhaps(found), id)),
+            known => known.or(unknown),
+        }
     }
 
     /// What `from module import *` brings along under a name, or nothing if it certainly does not.
     fn python_brings(&self, file: FileId, from: &str, name: Name, seen: &mut Seen) -> Option<Resolution> {
         let module = self.python_lead(file, from);
         let PythonTarget::File(home, _) = module else { return Some(module.module()) };
-        match self.python_listed(home, name, 0) {
+        if name == Name::new("__all__") {
+            return None;
+        }
+        match self.python_listed(home, name, &mut HashSet::new()) {
             Listed::Yes => Some(self.python_name(module, name, seen)),
             Listed::No => None,
             Listed::Never if name.is_underscored() => None,
-            Listed::Never => self.python_own(home, name, seen),
+            Listed::Never => self.python_own(home, name, seen).or_else(|| {
+                // Nobody here knows whether somebody has loaded the module of the package by then.
+                let child = self.python_child(module, name)?.module();
+                self.whichever([child, Resolution::Unresolved(Reason::Unsupported)].into_iter())
+            }),
             Listed::Perhaps => {
                 let found = self.python_own(home, name, seen)?;
                 Some(self.perhaps(found))
@@ -192,7 +218,9 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    fn python_listed(&self, file: FileId, name: Name, depth: u32) -> Listed {
+    /// Asks each module once, however many ways lead from list to list.
+    fn python_listed(&self, file: FileId, name: Name, seen: &mut HashSet<FileId>) -> Listed {
+        seen.insert(file);
         if self.reader.export(file, name).next().is_some() {
             return Listed::Yes;
         }
@@ -206,13 +234,14 @@ impl<'g> Resolver<'g> {
                 continue;
             };
             let other = match self.python_own(file, *module, &mut Seen::new()) {
-                Some(Resolution::Module(Module::File(other))) if other != file && depth < MAX_STEPS => other,
+                Some(Resolution::Module(Module::File(other))) if seen.contains(&other) => continue,
+                Some(Resolution::Module(Module::File(other))) => other,
                 _ => {
                     is_open = true;
                     continue;
                 }
             };
-            match self.python_listed(other, name, depth + 1) {
+            match self.python_listed(other, name, seen) {
                 Listed::Yes => return Listed::Yes,
                 Listed::No => {}
                 Listed::Perhaps | Listed::Never => is_open = true,
@@ -234,7 +263,21 @@ impl<'g> Resolver<'g> {
     /// A name that nothing before it binds: a later one of the file, one from an import of all names, or one of the language.
     pub(crate) fn python_free(&self, id: UseId, name: Name) -> Resolution {
         let is_builtin = BUILTINS.contains(&name) || MODULE_NAMES.contains(&name);
-        if let Some((found, star)) = self.python_starred(self.file, name, &mut Seen::new()) {
+        let known = self.memory.python.starred.borrow().get(&name).copied();
+        let starred = known.unwrap_or_else(|| {
+            let starred = self.python_starred(self.file, name, &mut Seen::new());
+            self.memory.python.starred.borrow_mut().insert(name, starred);
+            starred
+        });
+        let each = &self.facts.uses[id];
+        let is_early = |star: ImportId| self.facts.imports[star].place > each.span.start;
+        if starred.and_then(|(_, star)| star).is_some_and(is_early)
+            && self.facts.scopes_from(each.scope).all(|(_, scope)| scope.kind != ScopeKind::Function)
+        {
+            // It runs before the import does, and an earlier one can have the name as well.
+            return Resolution::Unresolved(Reason::Unsupported);
+        }
+        if let Some((found, star)) = starred {
             if found.is_found() || matches!(found, Resolution::Module(_)) {
                 star.into_iter().for_each(|star| self.imports.borrow_mut().push((id, star)));
                 return found;
@@ -253,8 +296,9 @@ impl<'g> Resolver<'g> {
         let is_clear = *self.memory.python.is_clear.get_or_init(is_clear);
         let missing = if is_clear { Resolution::External } else { Resolution::Unresolved(Reason::UnknownName) };
         // Whoever imports a module of a package gives the package its name.
-        let child = || Some(self.python_child(self.python_file(self.file), name)?.module());
-        self.python_own(self.file, name, &mut Seen::new()).or_else(child).unwrap_or(missing)
+        let child = self.python_child(self.python_file(self.file), name).map(PythonTarget::module);
+        let own = self.python_own(self.file, name, &mut Seen::new());
+        self.whichever(own.into_iter().chain(child)).unwrap_or(missing)
     }
 
     /// What a name stands for at the top of any file.

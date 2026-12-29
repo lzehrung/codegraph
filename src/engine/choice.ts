@@ -2,7 +2,7 @@
 export type EngineChoice = { isRust: boolean; isByHand: boolean; trials: readonly string[] };
 
 /** Only tests and the judges of the answers set these. Nobody else should find a half of a language. */
-const TRIALS = { CODEGRAPH_RUST_PYTHON: "python", CODEGRAPH_RUST_CSHARP: "csharp" };
+const TRIALS = { CODEGRAPH_RUST_CSHARP: "csharp" };
 
 /**
  * Which engine builds want, and whether somebody has set that by hand. `CODEGRAPH_ENGINE` is read only here. An addon without

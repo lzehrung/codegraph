@@ -445,8 +445,8 @@ stored_rows! {
     }
     Scope after last {
         parent, kind, body;
-        container = last.map_or(ROOT_PATH, |last| last.container), decl = None, is_arrow = false, opening = None,
-        is_discarded = false
+        container = last.map_or(ROOT_PATH, |last| last.container), decl = None,
+        unnamed = Unnamed::Function, opening = None, is_discarded = false
     }
 }
 
@@ -474,6 +474,7 @@ stored_fields! {
 
 stored_variants! {
     ScopeKind { 0 Module, 1 Namespace, 2 Function, 3 Block, 4 Head, 5 Type }
+    Unnamed { 0 Function, 1 Arrow, 2 Lambda }
     Opening { 0 MembersOf(term), 1 ReceiverOfArgument { call, argument }, 2 Unsaid }
     DeclKind { 0 Function, 1 Class, 2 Interface, 3 Type, 4 Enum, 5 Namespace, 6 Variable, 7 Label }
     Typing { 0 Unknown, 1 Written(term), 2 Value(term) }
@@ -482,10 +483,10 @@ stored_variants! {
         6 ExportAlias(export), 7 ReExport(export), 8 Label, 9 Excluded(why), 10 Unplaced,
         11 KeyOrName(term), 12 Argument(term), 13 Also(term), 14 Address(import)
     }
-    Binder { 0 Decl(decl), 1 Import(import), 2 Star(import), 3 MaybeStar(import) }
+    Binder { 0 Decl(decl), 1 Import(import), 2 Stars { from, sure, to } }
     Standing { 0 Sole, 1 Shared, 2 Replaced }
     Exclusion { 0 Blank, 1 PackageClause, 2 Description, 3 LoaderOption }
-    Usage { 0 Read, 1 Write, 2 Call(args), 3 Construct(args), 4 Type, 5 Qualifier, 6 Either, 7 ElementName, 8 Perhaps, 9 Listed }
+    Usage { 0 Read, 1 Write, 2 Call(args), 3 Construct(args), 4 Type, 5 Qualifier, 6 Either, 7 ElementName, 8 Perhaps, 9 Listed, 10 Decorator }
     Lexical { 0 Free, 1 Local(decl), 2 Import(import), 3 Unsure, 4 Among(among) }
     Literal { 0 String, 1 Number, 2 Bool, 3 Nothing, 4 Other }
     Part { 0 Key, 1 Value, 2 Each, 3 Nth(at) }
@@ -497,7 +498,7 @@ stored_variants! {
         20 Applied { base, args }, 21 TypeOf(term), 22 Loaded(import), 23 Exports, 24 OneOf(list),
         25 ConstraintOf { base, index }, 26 Space(path), 27 BuiltIn(name)
     }
-    BaseKind { 0 Embeds, 1 Extends, 2 Implements, 3 Same, 4 Defines, 5 Joins, 6 Adds }
+    BaseKind { 0 Embeds, 1 Extends, 2 Implements, 3 Same, 4 Defines, 5 Joins, 6 Adds, 7 Opens }
     ImportKind { 0 Namespace, 1 Named(name), 2 Default, 3 Whole, 4 Star, 5 Effect, 6 Dynamic, 7 Around }
     ExportTarget { 0 Local(name), 1 From { from, imported }, 2 Namespace { from }, 3 Star { from }, 4 Own(decl), 5 Open }
     BuildTag { 0 Is(tag), 1 Not(tag), 2 Other(tag), 3 Test }

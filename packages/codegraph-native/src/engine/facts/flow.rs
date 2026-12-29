@@ -37,21 +37,20 @@ pub(crate) struct Reaching {
     /// How long the log was when the oldest of them came into force. What is older than a loop can also come from the
     /// round before.
     since: usize,
-}
-
-impl Binder {
-    fn star(self) -> Option<ImportId> {
-        if let Self::Star(id) | Self::MaybeStar(id) = self {
-            Some(id)
-        } else {
-            None
-        }
-    }
+    /// How many imports the last `import *` had behind it when the oldest of them came into force, when the newest did,
+    /// and when the name is read. So a file has one history of them, and no name a list of its own.
+    stars: (u32, u32, u32),
 }
 
 impl Reaching {
     fn nothing(since: usize) -> Self {
-        Self { each: Rc::default(), is_open: false, can_lack: true, since }
+        Self { each: Rc::default(), is_open: false, can_lack: true, since, stars: (0, 0, 0) }
+    }
+
+    /// The imports of all names that can have replaced it.
+    pub(super) fn stars(&self) -> Option<Binder> {
+        let (from, sure, to) = self.stars;
+        (from < to).then_some(Binder::Stars { from, sure, to })
     }
 
     fn open_if(self, is_open: bool) -> Self {
@@ -59,36 +58,28 @@ impl Reaching {
     }
 
     fn is_part_of(&self, other: &Self) -> bool {
-        self.each.iter().all(|binder| binder.star().is_some() || other.each.contains(binder))
+        self.each.iter().all(|binder| other.each.contains(binder))
     }
 
     /// What holds where ways meet. Without any, nobody has said what holds.
     fn join<'r>(sets: impl IntoIterator<Item = &'r Self>) -> Self {
-        let mut all = Self { can_lack: false, ..Self::nothing(usize::MAX) };
-        let (mut each, mut stars) = (Vec::new(), Vec::new());
-        let mut ways = 0;
+        let mut all = Self { can_lack: false, stars: (u32::MAX, 0, 0), ..Self::nothing(usize::MAX) };
+        let mut each = Vec::new();
         for set in sets {
-            ways += 1;
             all.is_open |= set.is_open;
             all.can_lack |= set.can_lack;
             all.since = all.since.min(set.since);
+            let ((from, sure, to), other) = (all.stars, set.stars);
+            all.stars = (from.min(other.0), sure.max(other.1), to.max(other.2));
             for binder in set.each.iter() {
                 count(Work::PartsCompared, 1 + each.len());
-                match binder.star() {
-                    Some(star) => stars.push((star, *binder)),
-                    None if !each.contains(binder) => each.push(*binder),
-                    None => {}
+                if !each.contains(binder) {
+                    each.push(*binder);
                 }
             }
             let is_more = each.len() > MAX_EACH;
             all.is_open |= is_more;
             each.truncate(MAX_EACH);
-        }
-        // They stand behind all others, so one that a way lacks may bring nothing.
-        while let Some(&(star, first)) = stars.first() {
-            let is_sure = stars.iter().filter(|(_, other)| *other == Binder::Star(star)).count() == ways;
-            each.push(if is_sure { first } else { Binder::MaybeStar(star) });
-            stars.retain(|(other, _)| *other != star);
         }
         all.is_open |= each.is_empty() && !all.can_lack;
         all.each = each.into();
@@ -144,6 +135,8 @@ pub(crate) struct Flow {
     /// The scopes around the place, and for a function the loops around it.
     scopes: Vec<(Branch, Option<Vec<Branch>>)>,
     held: Option<Held>,
+    /// How many imports the file had with the last `import *`.
+    stars: u32,
     /// What a bare name was in each scope around it that had bound it, by its start.
     reads: HashMap<(u32, ScopeId), Reaching>,
     /// What holds when a scope has run.
@@ -180,22 +173,25 @@ impl Flow {
         self.undo[undo..].iter().map(|(spot, _)| (*spot, self.now[spot].clone())).collect()
     }
 
-    pub(crate) fn is_bound(&self, spot: &Spot) -> bool {
-        self.now.contains_key(spot)
-    }
-
     pub(crate) fn delete(&mut self, scope: ScopeId, name: Name) {
-        self.set((scope, name), Reaching::nothing(self.log.len() + 1));
+        let stars = (self.stars, self.stars, 0);
+        self.set((scope, name), Reaching { stars, ..Reaching::nothing(self.log.len() + 1) });
     }
 
     /// Takes note of what a bare name can be here.
     pub(super) fn read(&mut self, start: u32, name: Name, scope: ScopeId, facts: &FileFacts) {
         for (id, _) in facts.scopes_from(scope) {
             if let Some(set) = self.now.get(&(id, name)) {
-                self.reads.insert((start, id), set.clone().open_if(self.is_dead));
+                let set = Reaching { stars: self.stars_of(set, id), ..set.clone() };
+                self.reads.insert((start, id), set.open_if(self.is_dead));
             }
         }
         self.loops.last_mut().into_iter().for_each(|around| around.reads.push((name, start, scope)));
+    }
+
+    /// The imports of all names that have run by now and can say what a name is. They only bring names to the file.
+    fn stars_of(&self, set: &Reaching, scope: ScopeId) -> (u32, u32, u32) {
+        (set.stars.0, set.stars.1, if scope == Builder::module_scope() { self.stars } else { 0 })
     }
 
     /// Ends the way here, so that nothing behind it is reached on it.
@@ -335,14 +331,18 @@ impl Flow {
             // `name: Type` says that there is one, and gives it no value.
             let is_note = bound.is_empty();
             let end = Reaching::join(bound);
+            let end = Reaching { stars: self.stars_of(&end, spot.0), ..end };
+            let is_one = end.each.len() == 1 && end.stars().is_none();
             let is_public = spot.0 == file || facts.scopes[spot.0].kind == ScopeKind::Type;
             for binder in chain.iter().filter(|_| is_public) {
                 // The parts of one thing stand beside each other.
                 let is_part = matches!(binder, Binder::Decl(id) if facts.decls[id].flags.has(Flags::PART));
+                // Without what an import brings, a package can still have a module of the name.
+                let is_one = is_one && !(end.can_lack && matches!(binder, Binder::Import(_)));
                 let (standing, flag) = match (end.each.contains(&binder), end.is_open) {
                     _ if is_note => (Standing::Sole, Flags::default()),
                     (_, true) => (Standing::Shared, Flags::VARIANT | Flags::LOOSE),
-                    (is_here, false) if is_here && end.each.len() == 1 || is_part => (Standing::Sole, Flags::default()),
+                    (is_here, false) if is_here && is_one || is_part => (Standing::Sole, Flags::default()),
                     (true, false) => (Standing::Shared, Flags::VARIANT),
                     (false, false) => (Standing::Replaced, Flags::REPLACED),
                 };
@@ -351,8 +351,14 @@ impl Flow {
                         facts.imports[id].standing = standing;
                         facts.imports[id].is_rebound |= end.is_open;
                     }
-                    Binder::Decl(id) => facts.decls[id].flags |= flag,
-                    Binder::Star(_) | Binder::MaybeStar(_) => {}
+                    Binder::Decl(id) => {
+                        let flags = &mut facts.decls[id].flags;
+                        // Of one among several, only this says whether another value can stand for all of them.
+                        let was = if flag.has(Flags::VARIANT) { flags.0 & !Flags::LOOSE.0 } else { flags.0 };
+                        let can_lack = end.can_lack && spot.0 == file;
+                        *flags = Flags(was) | flag | if can_lack { Flags::OPTIONAL } else { Flags::default() };
+                    }
+                    Binder::Stars { .. } => {}
                 }
             }
             self.ends.insert(*spot, end);
@@ -376,7 +382,7 @@ impl Flow {
             let is_replaced = self.replaced.get(spot).is_some_and(|last| *last >= self.defined[&function]);
             return Some(end.open_if(was_other || is_replaced));
         }
-        let here = here.filter(|here| here.is_open || !here.each.is_empty()).map(|here| {
+        let here = here.filter(|here| here.is_open || !here.each.is_empty() || here.stars().is_some()).map(|here| {
             let is_more = self.elsewhere.get(spot).is_some_and(|others| !others.is_part_of(here));
             here.clone().open_if(is_more || kind == ScopeKind::Type && here.can_lack)
         });
@@ -398,9 +404,12 @@ impl Builder<'_> {
         if let Some(held) = &mut flow.held {
             return held.push((spot, binder));
         }
-        let set = Reaching { each: [binder].into(), is_open: false, can_lack: false, since: flow.log.len() + 1 };
+        let (since, stars) = (flow.log.len() + 1, (flow.stars, flow.stars, 0));
+        let set = Reaching { each: [binder].into(), is_open: false, can_lack: false, since, stars };
         let mut inside = self.facts.scopes_from(self.scope).take_while(|(id, _)| *id != spot.0);
         if inside.any(|(_, each)| each.kind == ScopeKind::Function) {
+            // Nobody knows which import of all names runs behind it.
+            let set = Reaching { stars: (0, u32::MAX, 0), ..set };
             let all = Reaching::join(flow.elsewhere.get(&spot).into_iter().chain([&set]));
             flow.elsewhere.insert(spot, all);
         } else {
@@ -408,16 +417,9 @@ impl Builder<'_> {
         }
     }
 
-    /// Lets the names of the file mean what an import of all names brings along under them, if it does. It can bring those
-    /// that `takes` says.
-    pub(crate) fn bring_along(&mut self, star: ImportId, takes: impl Fn(&str) -> bool) {
-        let is_taken = |spot: &Spot| spot.0 == Self::module_scope() && takes(self.facts.text(self.names[&spot.1]));
-        let bound = self.flow.now.iter().filter(|(spot, _)| is_taken(spot));
-        let bound: Vec<_> = bound.map(|(spot, set)| (*spot, set.clone())).collect();
-        for (spot, set) in bound {
-            let each = set.each.iter().copied().chain([Binder::Star(star)]).collect();
-            self.flow.set(spot, Reaching { each, ..set });
-        }
+    /// Lets the names of the file mean what an import of all names brings along under them, if it does.
+    pub(crate) fn bring_along(&mut self, star: ImportId) {
+        self.flow.stars = star.index() as u32 + 1;
     }
 
     /// Keeps bindings back that count only later, because the text writes the name first: `name = value`. What this gives

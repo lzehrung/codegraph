@@ -611,7 +611,8 @@ impl<'s> CSharp<'_, 's> {
     /// Reads a function without a name. `wanted` is the function type that its place asks for.
     pub(super) fn lambda(&mut self, node: Node, wanted: TermId) -> TermId {
         let scope = self.function(node);
-        self.b.facts.scopes[scope].is_arrow = node.kind() == "lambda_expression";
+        let is_lambda = node.kind() == "lambda_expression";
+        self.b.facts.scopes[scope].unnamed = if is_lambda { Unnamed::Lambda } else { Unnamed::Function };
         let (mut parameters, mut result) = (Parameters::default(), Builder::unknown());
         if node.kind() == "anonymous_method_expression" && node.child_by_field_name("parameters").is_none() {
             // `delegate { }` takes whatever it is given.

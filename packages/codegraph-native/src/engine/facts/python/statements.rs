@@ -58,31 +58,60 @@ impl<'s> Python<'_, 's> {
             Some(right) => self.node(right),
             None => Builder::unknown(),
         };
+        let value = self.b.kept(value);
         self.b.facts.terms[source] =
             if left.kind() == "attribute" { self.outward(value, 0) } else { self.b.facts.terms[value] };
         self.b.release(held);
-        if let Some(((decl, _), (written, ty))) = written.zip(ty) {
+        if let Some(((decl, _), right)) = written.zip(right).filter(|_| is_name && ty.is_none()) {
+            self.outgrow(decl, right);
+        }
+        // An alias is what its value says.
+        if let Some(((decl, _), (written, ty))) = written.zip(ty).filter(|_| !is_alias) {
             self.typing(decl, Typing::Written(ty));
             self.field_of_class(decl, (written, ty), right);
         }
         value
     }
 
+    /// Forgets the written type of a variable that gets a value of another class: nothing holds a program to it.
+    fn outgrow(&mut self, decl: DeclId, value: Node) {
+        let Typing::Written(ty) = self.b.facts.decls[decl].typing else { return };
+        let Some(made) = value.child_by_field_name("function").filter(|_| value.kind() == "call") else { return };
+        let made = last_name(self.b, made);
+        if made.starts_with(char::is_uppercase) && !self.names(ty, made) {
+            self.typing(decl, Typing::Value(Builder::unknown()));
+        }
+    }
+
+    /// Whether a written type names a class: `Row`, `Row | None`, `Optional[Row]`.
+    fn names(&self, ty: TermId, class: &str) -> bool {
+        let facts = &self.b.facts;
+        let in_list = |list: List| facts.lists[list.range()].iter().any(|ty| self.names(*ty, class));
+        match facts.terms[ty] {
+            Term::Name(id) => facts.text(facts.uses[id].name) == class,
+            Term::Applied { base, args } => self.names(base, class) || in_list(args),
+            Term::Union(list) | Term::OneOf(list) => in_list(list),
+            _ => false,
+        }
+    }
+
     fn augmented(&mut self, node: Node) {
         let [left, right] = ["left", "right"].map(|field| node.child_by_field_name(field));
         let Some((left, right)) = left.zip(right) else { return };
         if left.kind() != "identifier" {
-            let target = self.node(left);
-            self.b.set_usage(target, Usage::Write);
+            self.change(left, Usage::Write);
             self.node(right);
             return;
         }
-        // What comes out has the type that was there before, as far as anybody can say.
-        let (_, held) = self.held(|python| python.write(left));
+        let (written, held) = self.held(|python| python.write(left));
         if self.is_list(left) {
-            self.list(right);
+            self.list(right)
         } else {
-            self.node(right);
+            self.node(right)
+        };
+        // The class of what was there before says what comes out.
+        if let Some((decl, is_first)) = written {
+            self.gains(decl, Builder::unknown(), is_first);
         }
         self.b.release(held);
     }
@@ -98,7 +127,7 @@ impl<'s> Python<'_, 's> {
                 }
                 return written;
             }
-            "attribute" => return self.attribute_target(node, source),
+            "attribute" => return self.give(node, source, Usage::Write, true),
             "as_pattern_target" | "parenthesized_expression" => {
                 return first_part(node).and_then(|inner| self.target(inner, source));
             }
@@ -123,26 +152,32 @@ impl<'s> Python<'_, 's> {
         None
     }
 
-    /// `self.name = value` in a method declares an attribute of the class, unless the class has it already.
-    fn attribute_target(&mut self, node: Node, source: TermId) -> Option<(DeclId, bool)> {
+    /// Takes note of a value that code gives to an attribute. `self.name = value` in a method declares it for the class, unless
+    /// the class has it already, or the code only changes what is there.
+    fn give(&mut self, node: Node, source: TermId, usage: Usage, declares: bool) -> Option<(DeclId, bool)> {
         let (object, name) = node.child_by_field_name("object").zip(node.child_by_field_name("attribute"))?;
         let of = self.before_dot(object, name);
         let spelled = self.b.spelled(name).1;
-        let is_receiver = |receiver: &Receiver| {
-            object.kind() == "identifier" && self.b.known(self.b.text(object)) == Some(receiver.name)
-        };
-        let Some(Receiver { class, body, is_class, .. }) = self.receiver.filter(is_receiver) else {
-            self.b.add_use(name, Place::Member(of), Usage::Write);
+        let own = self.receiver.filter(|receiver| self.is_receiver(object, receiver));
+        let Some(Receiver { class, body, name: receiver, is_class }) = own else {
+            self.b.add_use(name, Place::Member(of), usage);
+            self.b.lacks(name, Roles::DECLARES);
+            self.given.push((spelled, source));
             return None;
         };
         let spot = (body, self.b.facts.name(spelled));
-        let known = self.attributes.get(&spot).or(self.variables.get(&spot)).copied();
-        if known.is_some() || self.b.binds(body, spot.1) {
-            self.b.add_use(name, Place::Member(of), Usage::Write);
-            known.into_iter().for_each(|known| self.gains(known, source, false));
+        let known = self.attribute_so_far(body, spot.1);
+        if known.is_some() || !declares || self.b.binds(body, spot.1) {
+            self.b.add_use(name, Place::Member(of), usage);
+            self.b.lacks(name, Roles::DECLARES);
+            match known {
+                Some(known) => self.gains(known, source, false),
+                None => self.given.extend((!declares).then_some((spelled, source))),
+            }
             return None;
         }
         // Only the values of the class have it, unless a method gives it to the class.
+        let is_class = is_class || self.b.known(self.b.text(object)) != Some(receiver);
         let flags = if is_class { Flags::MEMBER } else { Flags::MEMBER | Flags::OPTIONAL };
         let decl = self.b.declare_in(name, DeclKind::Variable, flags, body, class);
         self.attributes.insert(spot, decl);
@@ -159,7 +194,7 @@ impl<'s> Python<'_, 's> {
     }
 
     /// A value as other files can read it, which do not know the names inside of a function.
-    fn outward(&mut self, value: TermId, depth: u32) -> Term {
+    pub(super) fn outward(&mut self, value: TermId, depth: u32) -> Term {
         let term = self.b.facts.terms[value];
         let id = match term {
             Term::Name(id) if self.b.facts.uses[id].place == Place::Bare => id,
@@ -194,10 +229,30 @@ impl<'s> Python<'_, 's> {
             "expression_list" | "tuple" | "list" | "parenthesized_expression" => {
                 parts(node).for_each(|part| self.delete(part));
             }
-            _ => {
-                self.node(node);
-            }
+            _ => self.change(node, Usage::Read),
         }
+    }
+
+    /// Reads something of which nobody knows what it holds from here on.
+    fn change(&mut self, node: Node, usage: Usage) {
+        if node.kind() == "attribute" {
+            self.give(node, Builder::unknown(), usage, false);
+        } else {
+            let target = self.node(node);
+            self.b.set_usage(target, usage);
+        }
+    }
+
+    /// Whether the node is `self` or `cls`, or the name of the class in one of its own methods.
+    fn is_receiver(&self, node: Node, receiver: &Receiver) -> bool {
+        let text = self.b.text(node);
+        let is_class = || self.classes.get(&receiver.class).is_some_and(|class| class.name == text);
+        node.kind() == "identifier" && (self.b.known(text) == Some(receiver.name) || is_class())
+    }
+
+    /// The attribute that a class has so far, from its body or from a method.
+    fn attribute_so_far(&self, body: ScopeId, name: Name) -> Option<DeclId> {
+        self.attributes.get(&(body, name)).or(self.variables.get(&(body, name))).copied()
     }
 
     fn global(&mut self, node: Node) {
@@ -317,6 +372,8 @@ impl<'s> Python<'_, 's> {
 
     fn managed(&mut self, node: Node) {
         let mut goes_on = false;
+        let is_async = node.child(0).is_some_and(|word| word.kind() == "async");
+        self.entered_by = if is_async { "async with" } else { "with" };
         for clause in parts(node).filter(|part| part.kind() == "with_clause") {
             self.node(clause);
             let values = parts(clause).filter_map(|item| item.child_by_field_name("value"));
@@ -340,17 +397,15 @@ impl<'s> Python<'_, 's> {
     fn binding(&mut self, node: Node, is_caught: bool) {
         let Some(value) = first_part(node) else { return };
         let class = self.node(value);
-        let source = match (is_caught, value.kind()) {
-            (true, "tuple") => {
-                let Term::Applied { base, .. } = self.b.facts.terms[class] else { return };
-                let Term::Sequence(classes) = self.b.facts.terms[base] else { return };
-                self.b.term(Term::Cast(classes))
-            }
-            (true, _) => self.b.term(Term::Cast(class)),
-            _ => Builder::unknown(),
+        let source = if is_caught {
+            self.b.term(if value.kind() == "tuple" { Term::Unknown } else { Term::Cast(class) })
+        } else {
+            // A call of the method that belongs to these words. No program can have them as a label.
+            let label = Some(self.b.name(self.entered_by));
+            let args = self.b.tagged(&[(Builder::unknown(), Tag { label, ..Tag::default() })]);
+            self.b.term(Term::Call { callee: class, args })
         };
         if let Some(alias) = node.child_by_field_name("alias") {
-            // What a context manager gives takes a look at a member.
             self.target(alias, source);
         }
     }

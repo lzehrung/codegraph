@@ -21,7 +21,7 @@ import * as filePrep from "../src/languages/file-prep.js";
 import { ProjectedSyntaxTree } from "../src/native/projected-tree.js";
 import { getNativeSyntaxTreeExecution, isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { byEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { cppCells } from "./call-form-matrix/languages/cpp.js";
 import { goCells } from "./call-form-matrix/languages/go.js";
 import { phpCells } from "./call-form-matrix/languages/php.js";
@@ -293,6 +293,7 @@ nativeDescribe("receiver proof syntax-site isolation", () => {
   });
 
   it("keeps Python default-expression proof out of a same-named keyword-only parameter's body", async () => {
+    useTypeScriptEngine("a Python argument label");
     const cell = pythonCells.find((candidate) => candidate.id === "python/static-receiver-keyword-only-shadow");
     if (!cell) throw new Error("missing Python keyword-only receiver matrix cell");
     const fixture = await buildConsumerAgreementFixture("cg-receiver-site-default-", cell.files);
@@ -838,6 +839,7 @@ nativeDescribe("receiver method call edge language parity", () => {
     }
   });
   it("does not attribute Python instance-shadowed calls to class methods", async () => {
+    useTypeScriptEngine("a Python member of a known value");
     const files: Record<string, string> = {
       "pyexample.py": [
         "class PyExample:",
@@ -3521,6 +3523,7 @@ nativeDescribe("receiver call arity and callable metadata regressions", () => {
     expect(outgoingCallCount(pyGraph, nodeIn(pyGraph, "box.py", "caller"))).toBe(0);
   });
   it("resolves Python non-callable callees to their bindings without call edges", async () => {
+    useTypeScriptEngine("a call of a Python class");
     const source = [
       "class Box:",
       "    count = 1",

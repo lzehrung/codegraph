@@ -54,7 +54,7 @@ pub struct DeclarationColumns {
 /// `edges`: [from file, from declaration, to file, to declaration, label, overridable, range of the site], with a line of
 /// 0 when the edge has no site. A 1 for overridable marks a method that others stand behind.
 /// `calls`: [file, range of the origin, origin, to file, to declaration, range of the call] for calls outside any named
-/// function. The origin is the module, a function or an arrow function.
+/// function. The origin is 0 for the module, or the kind of a function without a name plus one.
 ///
 /// A range is [line, column, index] of its start and then of its end.
 #[napi(object)]
@@ -478,7 +478,7 @@ pub(super) fn graph(generation: &Generation, graph: &Graph) -> GraphColumns {
         let Some(facts) = generation.head(call.file) else { continue };
         let (span, origin) = match call.origin {
             Origin::Module => (Span { start: 0, end: facts.lines.len() }, 0),
-            Origin::Anonymous(span, is_arrow) => (span, 1 + u32::from(is_arrow)),
+            Origin::Anonymous(span, unnamed) => (span, 1 + unnamed as u32),
         };
         calls.push(call.file.0);
         calls.extend(range(facts, span));
@@ -542,7 +542,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    18
+    19
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].
@@ -556,7 +556,8 @@ pub fn engine_edge_labels() -> Vec<String> {
         MemberOf => "member_of",
         Extends => "extends",
         Implements => "implements",
+        Decorates => "decorates",
     };
-    let all = [Calls, Uses, Instantiates, MemberOf, Extends, Implements];
+    let all = [Calls, Uses, Instantiates, MemberOf, Extends, Implements, Decorates];
     all.map(|each| label(each).to_string()).to_vec()
 }

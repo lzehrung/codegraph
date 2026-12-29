@@ -19,6 +19,7 @@ import {
 } from "./helpers/python-module-export-fixture.js";
 import { editKeys, placeKeys, previewRenameAt } from "./helpers/rename-edits.js";
 import { snapshotOf } from "./helpers/warm-builds.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 afterEach(() => {
   clearMemoryCache();
@@ -162,6 +163,7 @@ const KEYWORD_REBINDS = markedSource("main.py", [
 
 describe("Python keyword labels beside rebound parameters and loop locals", () => {
   it("includes proven recursive labels from either a loop or a starred binding site", async () => {
+    useTypeScriptEngine("a Python argument label");
     const { at } = KEYWORD_REBINDS;
     const cases = [
       {
@@ -194,6 +196,7 @@ describe("Python keyword labels beside rebound parameters and loop locals", () =
   });
 
   it("keeps unproven labels partial and unrelated keyword labels out of loop references", async () => {
+    useTypeScriptEngine("a Python argument label");
     const { at } = KEYWORD_REBINDS;
     const sources = { [KEYWORD_REBINDS.name]: KEYWORD_REBINDS.text };
     const param = at("acc", "def uncertain");
@@ -230,6 +233,7 @@ const IMPORT_PATHS = markedSource("pkg/use.py", [
 ]);
 
 it("keeps dotted import module paths out of same-named loop references and edits", async () => {
+  useTypeScriptEngine("the name of a Python module");
   const { at } = IMPORT_PATHS;
   const module = markedSource("pkg/items.py", ["def emit(value):", "    return value"]);
   const sources = { "pkg/__init__.py": "", [module.name]: module.text, [IMPORT_PATHS.name]: IMPORT_PATHS.text };
@@ -352,6 +356,7 @@ const CLASS_LOOPS = markedSource("class_loops.py", [
 
 describe("Python module and class variable rebindings", () => {
   it.each([2, 3])("answers one variable after %i module loops and del", async (count) => {
+    useTypeScriptEngine("a Python variable that several places write");
     const source = moduleLoops(count);
     const sites = moduleLoopSites(source, count);
     await inEveryIndexMode("cg-py-module-loops-", { [source.name]: source.text }, async (fixture, index) => {
@@ -370,6 +375,7 @@ describe("Python module and class variable rebindings", () => {
   });
 
   it("answers one variable from an assignment, a loop, a global writer and an importing reader", async () => {
+    useTypeScriptEngine("a Python variable that several places write");
     const { declaration, loop, globalWrite, importedRead, sites } = pythonModuleRebindSites();
     await inEveryIndexMode("cg-py-module-rebind-", PYTHON_MODULE_REBIND_SOURCES, async (fixture, index) => {
       await expectGoto(fixture, index, globalWrite, loop);
@@ -391,6 +397,7 @@ describe("Python module and class variable rebindings", () => {
   it.each(["import m", "from m import c as drawn"])(
     "keeps an unproven import of a loop-only name partial and unsafe via %s",
     async (statement) => {
+      useTypeScriptEngine("a Python name with several bindings");
       const module = markedSource("m.py", [
         "for c in (1,):  # first target",
         "    first = c  # first read",
@@ -417,6 +424,7 @@ describe("Python module and class variable rebindings", () => {
   );
 
   it("unites class-body loops without merging a module variable of the same name", async () => {
+    useTypeScriptEngine("a Python name with several bindings");
     const sites = ["first target", "first read", "second target", "second read", "delete"].map((marker) =>
       CLASS_LOOPS.at("c", `# ${marker}`),
     );
@@ -442,6 +450,7 @@ function runPython(root: string, script: string): string {
 it.skipIf(spawnSync("python3", ["--version"], { windowsHide: true, timeout: 5000 }).status !== 0)(
   "Python module and class rename edits preserve execution and leave neither deleted name bound",
   async () => {
+    useTypeScriptEngine("a Python name with several bindings");
     const source = moduleLoops(3);
     const { declaration, loop, globalWrite } = pythonModuleRebindSites();
     const sources = {
@@ -520,6 +529,7 @@ const TYPE_PARAMETERS = markedSource("main.py", [
 
 describe("Python PEP 695 type parameters beside same-named value bindings", () => {
   it("keeps type parameters out of local goto, reference and rename groups", async () => {
+    useTypeScriptEngine("a Python type parameter");
     const at = TYPE_PARAMETERS.at;
     const group = [at("T", "T, = Box"), at("T", "print(T)"), at("T", "T, = Other"), at("T", "# class read")];
     const inner = [at("T", "T = value"), at("T", "# inner read")];
@@ -644,6 +654,7 @@ const STAR = markedSource("star.py", [
 
 describe("Python module names and class members of the same name", () => {
   it("reach the module-level declaration and no class member", async () => {
+    useTypeScriptEngine("a Python list with a doubt");
     const declaration = LIBRARY.at("firstweekday", "module declaration");
     const moduleSites = [
       declaration,

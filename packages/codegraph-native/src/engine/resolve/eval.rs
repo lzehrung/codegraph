@@ -6,7 +6,10 @@ use std::rc::Rc;
 use super::ty::{Origin, Ty};
 use super::*;
 use crate::engine::facts::{of_name, path_of, Bound, DeclKind, List, Part, SignatureId, Term, TypePath, Typing};
-use crate::engine::tables::{FoundBase, Item};
+use crate::engine::tables::{FoundBase, Item, ThingKey};
+
+/// How many classes that give an attribute a value are looked at for one of its name. With more of them, it is in doubt.
+pub(crate) const MAX_GIVERS: usize = 256;
 
 impl<'g> Resolver<'g> {
     pub(super) fn eval(&self, at: Written<'g>) -> Ty<'g> {
@@ -132,6 +135,9 @@ impl<'g> Resolver<'g> {
         if resolution == Resolution::External {
             return (self.rules.outside)(self, at, id, receiver.as_ref(), &[]);
         }
+        if let Some(gained) = receiver.as_ref().and_then(|receiver| self.gained(receiver, name.name, resolution)) {
+            return gained;
+        }
         match (receiver, self.item_behind(resolution)) {
             (Some(receiver), Some(item)) => {
                 let known = || self.member_type(&item, std::iter::once(receiver.clone()));
@@ -146,6 +152,43 @@ impl<'g> Resolver<'g> {
             (None, Some(item)) if item.flags.has(Flags::MEMBER) => self.member_type(&item, self.types_around(at, id)),
             _ => self.type_of(resolution),
         }
+    }
+
+    /// The type of an attribute of which only its values say something: what the class of the receiver and those above and
+    /// below it give it, if they agree. What nobody can rule out, such as a class that extends two others, is a doubt.
+    fn gained(&self, receiver: &Ty<'g>, name: Name, found: Resolution) -> Option<Ty<'g>> {
+        let (targets, others) = self.parted([found].into_iter());
+        let mut items: Vec<_> = targets.into_iter().filter_map(|target| self.item_behind(target.into())).collect();
+        items.iter().find(|item| item.flags.has(Flags::MEMBER) && item.flags.has(Flags::LOOSE))?;
+        if let Some(written) = items.iter().find(|item| matches!(item.typing, Typing::Written(_))) {
+            // Code can put another value in the place of a function that only gives the first one.
+            let is_replaced = written.kind == DeclKind::Function && self.reader.is_given(name);
+            return Some(if is_replaced { Ty::Unknown } else { self.type_of_item(*written) });
+        }
+        let (class, _) = receiver.clone().value().thing()?;
+        let known = (self.rules.settles)(self, class, name, &items);
+        if !others.is_empty() || known == Some(false) {
+            return Some(Ty::Unknown);
+        }
+        let agreed = |items: &[Item<'g>]| {
+            // One that only ever is `None` says nothing.
+            let says = |item: &&Item| item.kind != DeclKind::Variable || item.typing != Typing::Unknown;
+            let types: Vec<_> = items.iter().filter(says).map(|item| self.type_of_item(*item)).collect();
+            let none = if types.is_empty() { Ty::Plain } else { Ty::Unknown };
+            self.common(types.into_iter()).unwrap_or(none)
+        };
+        let ty = agreed(&items);
+        let givers: Vec<_> = self.reader.givers(name).take(MAX_GIVERS).collect();
+        let mut agrees_with = |wanted: Option<bool>| {
+            let met = givers.iter().filter(|(other, _)| (self.rules.reaches)(self, class, *other) == wanted);
+            items.extend(met.filter_map(|(_, symbol)| self.item_of(*symbol)));
+            self.is_same(&ty, &agreed(&items))
+        };
+        if !agrees_with(Some(true)) {
+            return Some(Ty::Unknown);
+        }
+        let is_open = known.is_none() || givers.len() == MAX_GIVERS || !agrees_with(None);
+        Some(if is_open { self.per_build([ty, Ty::Unknown].into()) } else { ty })
     }
 
     /// The types whose members stand open around a name, from the inside out.
@@ -202,7 +245,7 @@ impl<'g> Resolver<'g> {
 
     /// `this` in the type of a member is the type of its receiver, which can be nearer than the class that declares the
     /// member. Nothing if the type does not mention it.
-    fn as_receiver(&self, written: Written<'g>, receiver: &Ty<'g>) -> Option<Ty<'g>> {
+    pub(super) fn as_receiver(&self, written: Written<'g>, receiver: &Ty<'g>) -> Option<Ty<'g>> {
         let is_this = |part: Written<'g>| matches!(part.term(), Term::This { instance: true, .. });
         match written.term() {
             Term::This { instance: true, .. } => Some(receiver.clone()),

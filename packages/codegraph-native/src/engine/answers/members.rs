@@ -5,8 +5,10 @@
 //! | Tie | What says so | A new name |
 //! |---|---|---|
 //! | a type extends or implements another one | the declaration | reaches all of them together |
+//! | a class extends two classes with the member | the declaration | reaches both, because the code of one runs that of the other |
 //! | a value of one type stands for the other | nothing, as long as some file sees both types | is refused |
-//! | a type from outside is extended, or added to | the declaration | is refused |
+//! | a type from outside is extended, also further up, or added to | the declaration | is refused |
+//! | a class has the member and a base that is made when the code runs: `extends make(Base)` | nothing | is refused |
 //! | code finds the member by a string, or makes another name from its name | the string or the type | is refused |
 //!
 //! Values of two classes can stand for each other as well, but only if one class has all public members of the other one.
@@ -20,6 +22,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use super::new_names::uses_of;
 use super::references::{places, references, Doubt, DoubtKind, Purpose, Site};
@@ -111,26 +114,36 @@ pub(crate) fn related(
             // No type but the class itself has it.
             break;
         }
-        for base in bases(facts, path).filter(|base| gives(base, is_static)) {
-            let behind = kin.behind(file, base.term, 0);
+        let given = bases(facts, path).filter(|base| gives(base, is_static));
+        let given: Vec<_> = given.map(|base| (base, kin.behind(file, base.term, 0))).collect();
+        // In a class with two of them, what one says itself can run in place of what the other one says.
+        let is_met =
+            given.iter().filter(|(base, behind)| base.kind == BaseKind::Extends && kin.is_code(behind)).count() > 1;
+        for (base, behind) in given {
             let at = name_in(facts, base.term);
             // A type that only gets the member hands it to whatever it implements, and leaves its other bases alone.
-            let is_tied = is_whole || base.kind == BaseKind::Implements;
-            if is_tied && !is_guarded {
-                found.obstacles.extend(behind.is_outside.then(|| doubt(DoubtKind::Outside, at)));
-                found.doubts.extend(behind.is_open.then(|| doubt(DoubtKind::Linked, at)));
-            }
+            let is_tied = is_whole || is_met || base.kind == BaseKind::Implements;
+            let (mut is_outside, mut is_open) = (behind.is_outside, behind.is_open);
             for ty in behind.types {
                 let known = kin.seen.get(&ty).copied();
-                if is_tied && (known.is_some() || kin.has(ty, name, 0)) {
+                if is_tied && (known.is_some() || kin.has(ty, name)) {
                     let is_other = is_static && known.is_none();
                     found.obstacles.extend(is_other.then(|| doubt(DoubtKind::Linked, at)));
                     if !is_static {
                         kin.enter(ty, true);
                     }
-                } else if known.is_none() && new_name.is_some_and(|name| kin.has(ty, name, 0)) {
-                    found.obstacles.push(doubt(DoubtKind::Taken, at));
+                } else if known.is_none() {
+                    let is_taken = new_name.is_some_and(|name| kin.has(ty, name));
+                    found.obstacles.extend(is_taken.then(|| doubt(DoubtKind::Taken, at)));
+                    // What stands further up can have either name, although this type does not.
+                    let above = kin.above(ty);
+                    is_outside |= above.is_outside;
+                    is_open |= above.is_open;
                 }
+            }
+            if is_tied && !is_guarded {
+                found.obstacles.extend(is_outside.then(|| doubt(DoubtKind::Outside, at)));
+                found.doubts.extend(is_open.then(|| doubt(DoubtKind::Linked, at)));
             }
         }
         if !is_first {
@@ -151,6 +164,7 @@ pub(crate) fn related(
     found.members.dedup();
     if !is_private {
         found.obstacles.extend(kin.derived());
+        found.obstacles.extend(kin.made(&[Some(name), new_name]));
     }
     found
 }
@@ -199,13 +213,13 @@ pub(super) struct Kin<'g> {
     seen: HashMap<Holder, bool>,
     /// The types to look at, and whether it is for the first time.
     open: Vec<(Holder, bool)>,
-    having: RefCell<HashMap<(Holder, Name), bool>>,
+    above: RefCell<HashMap<Holder, Rc<Behind>>>,
 }
 
 impl<'g> Kin<'g> {
     pub(super) fn new(generation: &'g Generation, family: Family) -> Self {
-        let (seen, open, having) = (HashMap::new(), Vec::new(), RefCell::default());
-        Self { generation, family, is_static: false, threads: 1, seen, open, having }
+        let (seen, open, above) = (HashMap::new(), Vec::new(), RefCell::default());
+        Self { generation, family, is_static: false, threads: 1, seen, open, above }
     }
 
     pub(super) fn with(self, threads: usize) -> Self {
@@ -227,24 +241,79 @@ impl<'g> Kin<'g> {
         }
     }
 
-    /// Whether a type declares a member or gets it from another one. Behind too many types it may.
-    fn has(&self, holder: Holder, name: Name, depth: u32) -> bool {
-        let asked = (holder, name);
-        if let Some(&known) = self.having.borrow().get(&asked) {
-            return known;
+    /// Whether a type declares a member or gets it from another one.
+    fn has(&self, holder: Holder, name: Name) -> bool {
+        self.above(holder).types.iter().any(|(file, path)| {
+            let side = if self.is_static { of_name(*path) } else { *path };
+            self.generation.facts(*file).is_some_and(|facts| facts.declared_in(side, name).next().is_some())
+        })
+    }
+
+    /// A type and all that it gets members from, step by step.
+    fn above(&self, holder: Holder) -> Rc<Behind> {
+        if let Some(known) = self.above.borrow().get(&holder) {
+            return known.clone();
         }
-        let (file, path) = holder;
-        let Some(facts) = self.generation.facts(file) else { return false };
-        // Whoever comes back here runs in a circle.
-        self.having.borrow_mut().insert(asked, false);
-        let side = if self.is_static { of_name(path) } else { path };
-        let mut given = bases(facts, path).filter(|base| gives(base, self.is_static));
-        let is_there = depth >= MAX_DEPTH
-            || facts.declared_in(side, name).next().is_some()
-            || given
-                .any(|base| self.behind(file, base.term, 0).types.into_iter().any(|ty| self.has(ty, name, depth + 1)));
-        self.having.borrow_mut().insert(asked, is_there);
-        is_there
+        let (mut all, mut seen) = (Behind { types: vec![holder], ..Behind::default() }, HashSet::from([holder]));
+        let mut at = 0;
+        while let Some(&(file, path)) = all.types.get(at) {
+            at += 1;
+            let Some(facts) = self.generation.facts(file) else { continue };
+            for base in bases(facts, path).filter(|base| gives(base, self.is_static)) {
+                let behind = self.behind(file, base.term, 0);
+                all.types.extend(behind.types.into_iter().filter(|ty| seen.insert(*ty)));
+                all.is_outside |= behind.is_outside;
+                all.is_open |= behind.is_open;
+            }
+        }
+        let all = Rc::new(all);
+        self.above.borrow_mut().insert(holder, all.clone());
+        all
+    }
+
+    /// A class with one of these names and a base that is made when the code runs. That can be any class, so the member of
+    /// this one can stand in place of the one with the name.
+    fn made(&self, names: &[Option<Name>]) -> Option<Doubt> {
+        let mut kin =
+            Kin { is_static: self.is_static, threads: self.threads, ..Kin::new(self.generation, self.family) };
+        for file in self.generation.mentions().of([About::Makes(self.family)]) {
+            let Some(facts) = self.generation.facts(file) else { continue };
+            for base in facts.made_bases().filter(|base| self.is_any(file, facts, base.term)) {
+                kin.enter((file, of_values(base.of)), true);
+            }
+        }
+        while let Some((holder, _)) = kin.open.pop() {
+            if names.iter().flatten().any(|name| kin.has(holder, *name)) {
+                let (file, own) = (holder.0, kin.declarations(holder));
+                let at = own.first().and_then(|own| self.generation.facts(file)?.declaring_use(own.decl));
+                return Some(Doubt { kind: DoubtKind::Linked, file, at });
+            }
+            kin.enter_extending(holder, &mut Vec::new());
+        }
+        None
+    }
+
+    /// Whether a base can be any class of the project. What code from outside makes of nothing from here is not one.
+    fn is_any(&self, file: FileId, facts: &FileFacts, base: TermId) -> bool {
+        let is_foreign = |term| {
+            let behind = self.behind(file, term, 0);
+            behind.types.is_empty() && !behind.is_open
+        };
+        match facts.terms[base] {
+            Term::Call { callee, args } => !is_foreign(callee) || !facts.list(args).iter().all(|arg| is_foreign(*arg)),
+            _ => self.behind(file, base, 0).is_open,
+        }
+    }
+
+    /// Whether a base can bring code along: a class, or what nobody here has read.
+    fn is_code(&self, behind: &Behind) -> bool {
+        let is_class = |(file, path): &Holder| {
+            let facts = self.generation.facts(*file);
+            facts.is_some_and(|facts| {
+                facts.first_with_path(*path).is_some_and(|decl| facts.decls[decl].kind == DeclKind::Class)
+            })
+        };
+        behind.is_open || behind.is_outside || behind.types.iter().any(is_class)
     }
 
     /// What stands behind a term that is written as a type or as the base of a class.

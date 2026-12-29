@@ -10,7 +10,9 @@
     },
     "ruby": {
       "files_behind": "`require_relative \"kit\"` finds `kit.rb`.",
-      "held": "`Kit.public_send(name)`, and a module as a value."
+      "held": "`Kit.public_send(name)`, and a module as a value.",
+      "settles": "`instance_variable_set` can give any `@near` a value.",
+      "reaches": "`class Own < Base`, and both give `@near` a value."
     },
     "kotlin": {
       "conditions": "A source set decides which files a build has.",

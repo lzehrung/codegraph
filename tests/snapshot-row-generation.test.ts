@@ -507,6 +507,7 @@ describe("recovery of published answers", () => {
   });
 
   it("recovers an importer of an ignored Python module after a stopped update", async () => {
+    useTypeScriptEngine("a Python module that Git ignores");
     const user = "from pkg import hidden\nfrom pkg import other\nhidden.run()\nother.run()\n";
     const other = "def run():\n    return 1\n";
     const root = await seededProject(

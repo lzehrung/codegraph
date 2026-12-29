@@ -11,6 +11,7 @@ import { mkTmpDir } from "./helpers/filesystem.js";
 import { coldSnapshot, probeAnswers, requestAt, snapshotOf, writeFiles, type Site } from "./helpers/warm-builds.js";
 import { expectWrittenCalls } from "./helpers/written-receiver.js";
 import { PYTHON_ATTRIBUTE_SOURCES } from "./helpers/python-attribute-fixture.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const edits = [
   {
@@ -130,6 +131,7 @@ it.each(edits)(
 it.each(["memory", "disk"] as const)(
   "keeps Python attribute edits and the incremental graph fresh in %s",
   async (cache) => {
+    useTypeScriptEngine("a Python member of a known value");
     const scratch = await mkTmpDir("cg-python-attribute-edits-");
     const root = path.join(scratch, "source");
     const options = { cache, cacheDir: path.join(scratch, "cache"), threads: 1, logLevel: "silent" } as const;

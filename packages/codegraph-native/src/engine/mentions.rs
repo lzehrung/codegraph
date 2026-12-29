@@ -46,6 +46,8 @@ pub(crate) enum About<'a> {
     TakesFromOutside(&'a str),
     /// It belongs to the family, and one of its types makes names out of those of members.
     Derives(Family),
+    /// It belongs to the family, and one of its classes has a base that is made when the code runs.
+    Makes(Family),
     /// It belongs to the family, and one of its imports leads nowhere.
     Misses(Family),
     /// The same for an import that finds no package, while a relative path at least says where it leads.
@@ -116,6 +118,7 @@ pub(crate) fn said(facts: &FileFacts) -> Arc<[KeyHash]> {
     keys.extend(facts.shares.then(|| KeyHash::from(About::Shares(family))));
     keys.extend(facts.is_opaque.then(|| KeyHash::from(About::Opaque(family))));
     keys.extend((!facts.derived.is_empty()).then(|| KeyHash::from(About::Derives(family))));
+    keys.extend(facts.made_bases().next().map(|_| KeyHash::from(About::Makes(family))));
     keys.extend(renamed_by_itself(facts).map(|(known, ..)| KeyHash::from(About::Renames(known))));
     keys.into()
 }

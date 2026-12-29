@@ -391,15 +391,13 @@ impl Ecma<'_, '_> {
             match part.kind() {
                 "pair" => {
                     let (Some(key), Some(value)) = (part.child_by_field_name("key"), part.child_by_field_name("value"))
-                    else {
-                        continue;
-                    };
+                    else { continue };
                     let (expected, decl) = self.key(key, expected);
                     let documented = self.documented(part);
                     // What a module exports goes by its key.
                     let own = decl.filter(|_| path == EXPORTS_PATH);
                     let value = self.value_of(value, own, Some(documented.unwrap_or(expected)));
-                    let value = documented.unwrap_or_else(|| self.held(value));
+                    let value = documented.unwrap_or_else(|| self.b.kept(value));
                     if let Some(decl) = decl {
                         self.b.facts.decls[decl].typing = Typing::Value(value);
                     }

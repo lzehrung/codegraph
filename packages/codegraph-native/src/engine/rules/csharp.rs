@@ -28,6 +28,8 @@ pub(super) static RULES: Rules = Rules {
     sharing: Sharing::Program,
     conditions: |_, _| Vec::new(),
     relation,
+    settles: |_, _, _, _| None,
+    reaches: |_, _, _| None,
     constructor: Some(csharp::CONSTRUCTOR),
     // Each overload counts.
     telling_decls: usize::MAX,

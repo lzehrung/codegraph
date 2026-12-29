@@ -268,6 +268,7 @@ describe("incremental updates extract importers only for a changed public surfac
 
 describe("incremental updates of star-import and declaration languages", () => {
   it("expands a Python star import again only when the target's names change", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject({
       "pkg/__init__.py": "",
       "pkg/base.py": "def keep():\n    return 1\n\n\ndef drop():\n    return 2\n",
@@ -332,6 +333,7 @@ describe("incremental updates of star-import and declaration languages", () => {
   });
 
   it("extracts the transitive importers of a Python package initializer again", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject({
       "pkg/__init__.py": "from .base import value\n",
       "pkg/base.py": "value = 1\n",

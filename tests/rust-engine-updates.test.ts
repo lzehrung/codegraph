@@ -31,7 +31,7 @@ import { createTempProjectRoot } from "./helpers/filesystem.js";
 const BUILD: BuildOptions = { cache: "memory", threads: 2, useNativeWorkers: false, logLevel: "silent" };
 const LIB = "export function run(): void {}\nexport function walk(): void {}\n";
 const USER = 'import { run, walk } from "./lib";\nrun();\nwalk();\n';
-const NOTES = "def note():\n    pass\n\nnote()\n";
+const NOTES = "def note\nend\n\nnote\n";
 
 let root: string;
 
@@ -40,7 +40,7 @@ beforeEach(async () => {
   root = await createTempProjectRoot("cg-rust-updates-", [
     { path: "lib.ts", contents: LIB },
     { path: "user.ts", contents: USER },
-    { path: "notes.py", contents: NOTES },
+    { path: "notes.rb", contents: NOTES },
   ]);
 });
 
@@ -311,7 +311,7 @@ describe("an update of the Rust engine", () => {
       expect(shown(next)).toEqual(shown(modulesOf(await buildProjectIndex(root, { ...BUILD, cache: "off" }))));
       const news = [...next].filter(([name, module]) => module !== last.get(name)).map(([name]) => name);
       last = next;
-      return news.filter((name) => name !== "notes.py");
+      return news.filter((name) => name !== "notes.rb");
     };
     expect(await update()).toEqual([]);
     await write("lib.ts", `// moved\n${LIB}`);
@@ -342,7 +342,7 @@ describe("an update of the Rust engine", () => {
     await write("lib.ts", `// moved\n${LIB}`);
     const next = await build();
     const kept = next.filter((module) => first.includes(module)).map(({ file }) => path.basename(file));
-    expect(kept).toEqual(["app.js", "notes.py", "user.ts"]);
+    expect(kept).toEqual(["app.js", "notes.rb", "user.ts"]);
     expect(next.find(({ file }) => file.endsWith("app.js"))?.angularJsFacts).toBeDefined();
     expect(plain(next)).toEqual(plain(await modulesOf(buildProjectIndex(root, { ...BUILD, cache: "off" }))));
     expect(plain(first)).toEqual(before);
@@ -420,7 +420,7 @@ describe("an update of the Rust engine", () => {
     );
     // Receiver calls of the other engine compare their names with those of every function.
     await write(
-      "notes.py",
+      "notes.rb",
       "class Store:\n    def get(self):\n        pass\n\n\ndef note(store: Store):\n    store.get()\n",
     );
     const index = await buildProjectIndex(root, BUILD);
@@ -428,7 +428,7 @@ describe("an update of the Rust engine", () => {
     const names = [...nodes.values()].map(({ name, kind }) => `${kind} ${name}`);
     expect(names).toEqual(expect.arrayContaining(["function hidden", "class Store", "function get", "function run"]));
     expect(edges.map(({ label }) => label)).toEqual(expect.arrayContaining(["calls", "member_of"]));
-    expect(readFiles(index)).toEqual(["notes.py"]);
+    expect(readFiles(index)).toEqual(["notes.rb"]);
   });
 
   it("searches without an object for each declaration, and reads one file for a handle", async () => {
@@ -437,7 +437,7 @@ describe("an update of the Rust engine", () => {
     const { results } = await searchCodegraphWithSession(session, { root, query: "run", mode: "symbol" });
     expect(results.map(({ label, file }) => `${label} ${file}`)).toEqual(["run lib.ts", "Store store.ts"]);
     const { index } = await session.loadProject();
-    expect(readFiles(index)).toEqual(["notes.py"]);
+    expect(readFiles(index)).toEqual(["notes.rb"]);
 
     const [{ handle, range }] = results as [AgentSearchResult];
     const { symbols } = await workspaceSymbolsWithSession(session, { root, query: "walk" });
@@ -445,7 +445,7 @@ describe("an update of the Rust engine", () => {
     const resolved = await resolveCodegraphTargetWithSession(session, { target: handle });
     expect(resolved).toMatchObject({ kind: "symbol", label: "run", file: "lib.ts" });
     expect(range?.start).toEqual({ line: 1, column: 17, index: 16 });
-    expect(readFiles(index)).toEqual(["lib.ts", "notes.py"]);
+    expect(readFiles(index)).toEqual(["lib.ts", "notes.rb"]);
     session.invalidate();
   });
 

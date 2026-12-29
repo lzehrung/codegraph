@@ -70,7 +70,7 @@ impl<'s> Builder<'s> {
             span: Span { start: 0, end: lines.len() },
             kind: ScopeKind::Module,
             container: ROOT_PATH,
-            is_arrow: false,
+            unnamed: Unnamed::Function,
             is_discarded: false,
             body: 0,
             decl: None,
@@ -196,13 +196,18 @@ impl<'s> Builder<'s> {
             span,
             kind,
             container,
-            is_arrow: false,
+            unnamed: Unnamed::Function,
             is_discarded: false,
             decl: None,
             body,
             opening: is_open.then_some(Opening::Unsaid),
         };
         self.facts.scopes.push(scope)
+    }
+
+    /// Goes on in a scope around the current one or back in it, and says where the code stood.
+    pub(super) fn stand_in(&mut self, scope: ScopeId) -> ScopeId {
+        std::mem::replace(&mut self.scope, scope)
     }
 
     pub(crate) fn step_into(&mut self, scope: ScopeId) {
@@ -453,6 +458,24 @@ impl<'s> Builder<'s> {
         scopes.any(|(_, each)| matches!(each.kind, ScopeKind::Function | ScopeKind::Block))
     }
 
+    /// What a name or another value keeps of one that it gets. Nothing written says what code puts into a list or a map later,
+    /// so whatever is in there says something only as long as nothing holds it: `[new A()][0]`.
+    pub(crate) fn kept(&mut self, value: TermId) -> TermId {
+        let unknown = Self::unknown();
+        let kept = match self.facts.terms[value] {
+            _ if !self.facts.is_untyped => return value,
+            Term::Sequence(_) => Term::Sequence(unknown),
+            Term::Map(..) => Term::Map(unknown, unknown),
+            Term::OneOf(list) => {
+                let each = self.facts.list(list).to_vec();
+                let each: Vec<_> = each.into_iter().map(|one| self.kept(one)).collect();
+                Term::OneOf(self.list(&each))
+            }
+            _ => return value,
+        };
+        self.term(kept)
+    }
+
     /// The range and the one spelling of the name at `node`, which can also be written as a string.
     pub(crate) fn spelled(&mut self, node: Node) -> (Span, NameId) {
         let range = (self.facts.rules().quoted)(node).unwrap_or(node.byte_range());
@@ -474,6 +497,11 @@ impl<'s> Builder<'s> {
     /// [`Self::add_use`] for a name from [`Self::name_as`].
     pub(crate) fn add_use_as(&mut self, node: Node, name: NameId, place: Place, usage: Usage) -> UseId {
         self.push_use(name, self.spelled_range(node), place, usage)
+    }
+
+    /// Whether the text up to here declares something with this path.
+    pub(super) fn has_declared(&self, path: TypePath) -> bool {
+        [of_values(path), of_name(path)].iter().any(|side| self.path_counts.contains_key(side))
     }
 
     /// [`Self::add_use`] for a name that a form can leave out.

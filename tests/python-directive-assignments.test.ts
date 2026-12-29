@@ -27,6 +27,7 @@ import {
   writeFiles,
   type WarmBuild,
 } from "./helpers/warm-builds.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 
@@ -192,6 +193,7 @@ describe("Python non-loop writes through scope directives", () => {
   });
 
   it("does not replace a star-imported callable with a write under global", async () => {
+    useTypeScriptEngine("a Python variable that several places write");
     const provider = markedSource("lib.py", ["def tool():  # declaration", "    return 1", ""]);
     const writer = markedSource(FILE, [
       "from lib import *",
@@ -234,6 +236,7 @@ describe("Python non-loop writes through scope directives", () => {
   it.each(["other_tool = None", "pass"])(
     "keeps conditional import precedence beside global writes (%s)",
     async (handler) => {
+      useTypeScriptEngine("a Python name with several bindings");
       const provider = markedSource("lib.py", ["def other_tool():  # declaration", "    return 1", ""]);
       const writer = markedSource(FILE, [
         "try:",
@@ -286,6 +289,7 @@ describe("Python non-loop writes through scope directives", () => {
   );
 
   it("anchors a global to the write in the module guard, even when the writer comes first", async () => {
+    useTypeScriptEngine("a Python variable that several places write");
     const source = markedSource(FILE, [
       "def bump():",
       "    global count  # directive",
@@ -312,6 +316,7 @@ describe("Python non-loop writes through scope directives", () => {
   });
 
   it("uses the first global initializer for same-module readers without publishing it as an export", async () => {
+    useTypeScriptEngine("a Python variable that several places write");
     const boot = markedSource(FILE, [
       "__all__ = ('hook', 'pool')",
       "",
@@ -387,6 +392,7 @@ describe("Python non-loop writes through scope directives", () => {
   });
 
   it("collects cross-file references and rename edits from a directed write", async () => {
+    useTypeScriptEngine("the partners of a Python name");
     const owner = MODULE_WRITER.at("hook", "# module declaration");
     const write = MODULE_WRITER.at("hook", "# write");
     const uses = [
@@ -414,6 +420,7 @@ describe("Python non-loop writes through scope directives", () => {
   });
 
   it.each(MODULE_WARM_BUILDS)("follows a module declaration removed and restored ($name)", async (warm) => {
+    useTypeScriptEngine("a Python name read before its binding");
     const root = await roots.create("cg-py-directive-anchor-warm-");
     const withoutModuleDeclaration = MODULE_WRITER.text.replace("hook = int  # module declaration", "# no declaration");
     const probe = {

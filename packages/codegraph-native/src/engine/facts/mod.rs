@@ -28,7 +28,7 @@ use crate::engine::arena::{Arena, Id};
 use crate::engine::name::Name;
 use crate::engine::rules::Rules;
 use crate::engine::text::{LineStarts, Span};
-pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, WHOLE};
+pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, ROOT_PATH, WHOLE};
 pub(crate) use language::{Family, Language, JSON_GRAMMAR, LANGUAGES};
 pub(crate) use lexical::has_parts;
 pub(crate) use lower::{lower, words_of, Beside, LowerError, Script};
@@ -273,6 +273,15 @@ pub(crate) enum ScopeKind {
     Type,
 }
 
+/// The ways to write a function without a name, in the order in which Node knows them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unnamed {
+    Function,
+    /// `() => value`
+    Arrow,
+    Lambda,
+}
+
 #[derive(Debug)]
 pub(crate) struct Scope {
     pub parent: Option<ScopeId>,
@@ -280,8 +289,8 @@ pub(crate) struct Scope {
     pub kind: ScopeKind,
     /// The path that names declared directly in this scope have in front.
     pub container: TypePath,
-    /// Written with `=>`, which callers of the graph are told about functions without a name.
-    pub is_arrow: bool,
+    /// What a function is called that has no name. Callers of the graph are told.
+    pub unnamed: Unnamed,
     /// Checked by the compiler but never run, such as the body of a Go blank function or the names in documentation.
     pub is_discarded: bool,
     /// The function or class this is the body of; nothing for a function literal.
@@ -420,8 +429,8 @@ impl Flags {
     pub(crate) const GUARDED: Self = Self(1 << 18);
     /// A class with such a member or one with a `#`.
     pub(crate) const NOMINAL: Self = Self(1 << 19);
-    /// Written with `?`, so that a value of the type can lack it, or made along by a form that names something else, such as the
-    /// `Size` of `(box.Size, 1)`.
+    /// Written with `?`, so that a value of the type can lack it, bound on some ways only, so that the module can, or made along
+    /// by a form that names something else, such as the `Size` of `(box.Size, 1)`.
     pub(crate) const OPTIONAL: Self = Self(1 << 20);
     /// The text writes a mark in front of the name that is no part of it: `@class` in C#.
     pub(crate) const MARKED: Self = Self(1 << 21);
@@ -569,6 +578,8 @@ pub(crate) enum Usage {
     /// Named in a list of strings that says what the module gives away, or in one that has to repeat the name of its variable.
     /// It takes a new name, and no reader is told about it.
     Listed,
+    /// Put around the next declaration of the scope: `@name`.
+    Decorator,
     /// What may be a use of the name: a string that can hold another one, as in `object[flag ? "one" : "two"]`, or a name
     /// in the text around a script.
     Perhaps,
@@ -606,10 +617,13 @@ pub(crate) enum Lexical {
 pub(crate) enum Binder {
     Decl(DeclId),
     Import(ImportId),
-    /// `from kit import *`. If the module has the name, whatever stood for it before is gone.
-    Star(ImportId),
-    /// The same on some way only.
-    MaybeStar(ImportId),
+    /// The `from kit import *` among these imports, which run behind the others. If a module has the name, whatever stood
+    /// for it before is gone, unless the import runs before `sure` or not on every way.
+    Stars {
+        from: u32,
+        sure: u32,
+        to: u32,
+    },
 }
 
 /// The bindings of one name that can be in force where it is used.
@@ -846,6 +860,8 @@ pub(crate) enum BaseKind {
     Defines,
     /// The other way around: what stands in this block belongs to the written type, as in `impl Type {}`.
     Adds,
+    /// No type at all: some code can give values of the written one any attribute, as in `vars(box).update(more)`.
+    Opens,
 }
 
 #[derive(Clone, Debug)]
@@ -1120,6 +1136,35 @@ impl FileFacts {
     /// The first declaration with a path, if other files can lead to it.
     pub(crate) fn first_with_path(&self, path: TypePath) -> Option<DeclId> {
         self.decl_with_stable(numbered_path(path, 1))
+    }
+
+    /// The bases that are only known when the code runs: `make(Base)`, a parameter, a variable with one of two classes.
+    /// What a literal copies, `{ ...make() }`, is written as no base.
+    pub(crate) fn made_bases(&self) -> impl Iterator<Item = &Base> {
+        let written = self.bases.iter().filter(|base| base.kind == BaseKind::Extends && base.at.is_some());
+        written.filter(|base| self.is_made(base.term, 0))
+    }
+
+    fn is_made(&self, term: TermId, depth: u32) -> bool {
+        let is_made_decl = |decl: DeclId| match self.decls[decl].typing {
+            _ if matches!(self.decls[decl].kind, DeclKind::Class | DeclKind::Interface | DeclKind::Type) => false,
+            // Names can stand for each other in a circle.
+            Typing::Value(value) if depth < 8 => self.is_made(value, depth + 1),
+            _ => true,
+        };
+        let is_bare = |id: &UseId| self.uses[*id].place == Place::Bare;
+        match self.terms[term] {
+            Term::Name(id) => match self.uses[id].lexical {
+                Lexical::Local(decl) if is_bare(&id) => is_made_decl(decl),
+                Lexical::Among(among) => {
+                    self.among[among].each.iter().any(|each| matches!(each, Binder::Decl(decl) if is_made_decl(*decl)))
+                }
+                _ => false,
+            },
+            Term::Applied { base, .. } | Term::Cast(base) | Term::TypeOf(base) => self.is_made(base, depth),
+            Term::Inline(_) | Term::This { .. } | Term::Literal(_) | Term::Sequence(_) => false,
+            _ => true,
+        }
     }
 
     /// The stable identity of the first declaration with a path, in whichever file.
