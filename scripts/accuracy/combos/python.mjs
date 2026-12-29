@@ -2,6 +2,7 @@
 // one choice of each. `fee` is worth 7 and its rival `rate` 20, so code that finds the wrong one prints something else.
 
 import { libraryPrograms } from "./python-library.mjs";
+import { writtenPrograms } from "./python-written.mjs";
 
 const indent = (lines) => lines.map((line) => `    ${line}`);
 const define = (head, body) => [`${head}:`, ...indent(body.length ? body : ["pass"])];
@@ -1082,4 +1083,11 @@ export function* pythonPrograms() {
   yield* each(spelled, SPELLED, SPELLED_WHERE);
   yield* each(privately, PRIVATE_LIST, PRIVATE_BEFORE, PRIVATE_BEHIND);
   yield* libraryPrograms({ program, define });
+  yield* writtenPrograms({
+    program,
+    define,
+    places: Object.entries(PLACED),
+    writers: Object.entries(MEMBER).filter(([name]) => name === "attribute in __init__" || name === "class variable"),
+    uses: Object.entries(USED).filter(([name]) => name === "plain" || name === "through self"),
+  });
 }
