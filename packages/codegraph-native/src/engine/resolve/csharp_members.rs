@@ -9,10 +9,10 @@ use super::calls::tagged;
 use super::csharp::{Csharp, HIDDEN, LOST, MISSING};
 use super::csharp_platform::{basic_has, function_type, is_collection_without, OF_OBJECT};
 use super::inheritance::{is_function, is_shown, Hits, Inheritance};
-use super::overloads::{mentions, param_for, Call, Choice, Fit, Overloads};
+use super::overloads::{Call, Choice, Fit, Overloads};
 use super::*;
 use crate::engine::answers::is_type;
-use crate::engine::facts::{name_in, DeclKind, Scope, SignatureId, Tag};
+use crate::engine::facts::{name_in, DeclKind, Scope, SignatureId};
 use crate::engine::tables::Item;
 
 impl<'g> Overloads<'g> for Csharp<'_, 'g> {
@@ -580,42 +580,6 @@ impl<'g> Resolver<'g> {
             }
         }
         is_lost.then_some(LOST)
-    }
-
-    /// The declarations that a name can mean.
-    pub(super) fn items_behind(&self, found: Resolution) -> Vec<Item<'g>> {
-        let targets = self.parted(std::iter::once(found)).0;
-        targets.into_iter().filter_map(|target| self.item_behind(target.into())).collect()
-    }
-
-    /// What a call gives to code of the project that takes it for something else, such as `Send(object value)` and
-    /// `ToJson<T>(T value)`, and what stands for that code.
-    pub(super) fn csharp_lost(&self, id: UseId) -> Vec<(ThingKey, TermId)> {
-        let Some(call) = Csharp(self).call(id) else { return Vec::new() };
-        let Use { place, usage, .. } = self.facts.uses[id];
-        let mut lost = Vec::new();
-        for item in self.items_behind(self.resolve(id)) {
-            let item = if is_type(item.kind) {
-                self.csharp_constructor(&self.type_of(Resolution::Target(item.symbol)).value(), usage)
-            } else {
-                Some(item).filter(|item| item.kind == DeclKind::Function)
-            };
-            let Some((item, inside)) = item.and_then(|item| Some((item, self.put_into(&item)?))) else { continue };
-            let (params, first) = (Csharp(self).params_of(&item), item.first_type_parameter());
-            let own = first..first + item.type_parameters();
-            let is_lost = |param: Option<&(Tag<Name, u64>, Written<'g>)>| {
-                let ty = param.map(|(_, ty)| self.eval_value(*ty));
-                ty.is_some_and(|ty| self.csharp_hides(&ty) || own.clone().any(|number| mentions(&ty, number)))
-            };
-            let is_taken = !Csharp(self).before(id, &item).is_empty();
-            if let (Place::Member(of), true) = (place, is_taken && is_lost(params.first())) {
-                lost.push((inside, of));
-            }
-            let params = &params[usize::from(is_taken).min(params.len())..];
-            let args = call.args.iter().enumerate().filter(|(at, (tag, _))| is_lost(param_for(params, *at, tag)));
-            lost.extend(args.map(|(_, (_, arg))| (inside, arg.id().2)));
-        }
-        lost
     }
 }
 

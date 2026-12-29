@@ -9,7 +9,7 @@ use super::csharp::Csharp;
 use super::overloads::{Fit, Overloads};
 use super::*;
 use crate::engine::facts::csharp::{CONSTRUCTOR, CONVERSION, INDEXER};
-use crate::engine::facts::{name_in, DeclKind, List, Part, SignatureId};
+use crate::engine::facts::{DeclKind, List, Part, SignatureId};
 use crate::engine::name::HashedSet;
 use crate::engine::tables::Item;
 
@@ -178,19 +178,6 @@ const METHODS: [(Gives, &str); 9] = [
     (Gives::Map, "ToDictionary ToFrozenDictionary ToImmutableDictionary"),
 ];
 
-/// Besides the types above: types of the platform that never look for the name of a member, whatever they are given, and
-/// such functions.
-const NAMELESS: &str =
-    "Aggregate AggregateBy ArgumentException ArgumentNullException ArgumentOutOfRangeException Array Cast Chunk Comparer`1 \
-    Console CountBy Debug Enumerable EqualityComparer`1 ExceptBy GC GroupJoin HasFlag HashCode IComparable`1 IComparer`1 \
-    IEnumerator`1 IEqualityComparer`1 IEquatable`1 ILookup`2 IParsable`1 ISpanParsable`1 Interlocked IntersectBy Invoke Join \
-    KeyValuePair Math Order OrderDescending ReferenceEquals SequenceEqual Task Tuple UnionBy Volatile WeakReference`1 Zip \
-    string";
-static NAMELESS_WORDS: LazyLock<HashedSet<Name>> = LazyLock::new(|| {
-    // A database also makes objects.
-    let kinds = KINDS.iter().flat_map(|(_, names)| names.split(' ')).filter(|name| *name != "DbSet`1");
-    kinds.chain(NAMELESS.split(' ')).map(Name::new).collect()
-});
 static KIND_OF: LazyLock<HashedMap<Name, Kind>> = LazyLock::new(|| {
     KINDS.iter().flat_map(|(kind, names)| names.split(' ').map(|name| (Name::new(name), *kind))).collect()
 });
@@ -278,11 +265,6 @@ pub(super) fn can_ask(interface: Option<Name>, name: Name) -> bool {
     }
     let known = ASKED.iter().find(|(names, _)| is_among(interface, names));
     known.is_none_or(|(_, members)| is_among(name, members))
-}
-
-/// Whether a type from outside never looks for the name of a member, neither of what it is given nor of a class below it.
-pub(super) fn is_nameless(origin: Origin) -> bool {
-    is_harmless(origin) || matches!(origin, Origin::Named(name) if NAMELESS_WORDS.contains(&name))
 }
 
 /// Whether nothing looks for the members of the classes below this one by their names.
@@ -627,38 +609,6 @@ impl<'g> Resolver<'g> {
             }
             _ => None,
         }
-    }
-
-    /// Whether a name from outside is one of the platform that never looks for a name ([`NAMELESS`]).
-    pub(super) fn csharp_is_nameless(&self, id: UseId) -> bool {
-        let name = self.name_of(id);
-        let Use { place, usage, .. } = self.facts.uses[id];
-        let is_word = NAMELESS_WORDS.contains(&name);
-        let is_type = matches!(usage, Usage::Type | Usage::Construct(_));
-        let Place::Member(of) = place else { return is_word };
-        let ty = self.csharp_plain(&self.eval(self.own(of)));
-        let is_of_lists = || is_word || METHOD_OF.contains_key(&name) || ITEMS_OF_COLLECTIONS.contains(&name);
-        match (&ty, kind(&ty)) {
-            (Ty::Sequence(_), _) | (_, Some((Kind::List | Kind::Lists | Kind::Map | Kind::Group, _))) => is_of_lists(),
-            (_, Some((Kind::Number | Kind::Value | Kind::Text | Kind::Any, _))) => basic_has(&ty, name) == Some(true),
-            (_, Some(_)) => true,
-            (Ty::TypeName(of), _) if kind(of).is_some() => true,
-            // LINQ, unless the type can have the method from a class of a package.
-            (Ty::Named { key, .. }, _) if is_word || METHOD_OF.contains_key(&name) => !self.is_run_outside(*key),
-            (Ty::Applied(of, _), _) if matches!(**of, Ty::Outside(origin) if is_nameless(origin)) => true,
-            // `Array.Empty<Box>()`
-            _ => {
-                let class = name_in(self.facts, of).filter(|class| !self.resolve(*class).is_found());
-                is_word && is_type || class.is_some_and(|class| NAMELESS_WORDS.contains(&self.name_of(class)))
-            }
-        }
-    }
-
-    /// Whether a value of the project can stand behind a type that does not name one: `object`, an interface from a package.
-    pub(super) fn csharp_hides(&self, ty: &Ty<'g>) -> bool {
-        let ty = self.csharp_plain(ty);
-        let is_basic = matches!(kind(&ty), Some((Kind::Number | Kind::Value | Kind::Text, _)));
-        matches!(ty, Ty::Unknown) || !ty.touches_project() && !is_basic
     }
 
     /// What a function type of the project takes at a place, or what a record gives there when code takes it apart.

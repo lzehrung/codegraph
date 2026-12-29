@@ -29,7 +29,6 @@ pub(super) static RULES: Rules = Rules {
     relation: |reader, one, other| relation(reader.conditions(one), reader.conditions(other)),
     settles: |_, _, _, _| None,
     reaches: |_, _, _| None,
-    exposed: None,
     constructor: None,
     telling_decls: 2,
     import_target: |resolver, import, _| {

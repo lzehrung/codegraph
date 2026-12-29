@@ -12,7 +12,6 @@ use super::facts::{lower, words_of, AtRest, Bytes, DeclId, FileFacts, Language, 
 use super::mentions::{said, Importers, Mentions, Outdated, Source};
 use super::name::{hash_of, HashedMap, HashedSet, Name};
 use super::parallel;
-use super::resolve::exposed::{follow, Seen};
 use super::resolve::{
     has_member, resolve_field_callability, resolve_file, resolve_imports, FieldCallability, FileResults, ImportResults,
 };
@@ -189,7 +188,6 @@ pub(crate) struct State {
     passed: Passed,
     importers: OnceLock<Importers>,
     mentions: OnceLock<Mentions>,
-    exposed: OnceLock<Seen>,
     /// What an earlier generation had there.
     outdated: Option<Outdated>,
 }
@@ -319,7 +317,6 @@ impl Generation {
             passed: Passed::default(),
             importers: OnceLock::new(),
             mentions: OnceLock::new(),
-            exposed: OnceLock::new(),
             outdated: None,
         };
         Self::new(state, Open::new(0), room)
@@ -399,7 +396,6 @@ impl Generation {
             passed: Passed::default(),
             importers: OnceLock::new(),
             mentions: OnceLock::new(),
-            exposed: OnceLock::new(),
             outdated: None,
         };
         let mut next = Self::new(state, open, self.room);
@@ -496,16 +492,6 @@ impl Generation {
     pub(crate) fn mentions_with(&self, threads: usize) -> &Mentions {
         let source = |file| self.source(file);
         self.mentions.get_or_init(|| Mentions::new(self.outdated.as_ref(), &self.listed, source, threads))
-    }
-
-    /// The types of the project that packages get to see, each with a place that shows it to one.
-    pub(crate) fn exposed(&self, threads: usize) -> &Seen {
-        self.exposed.get_or_init(|| {
-            let has_rule = |file: &FileId| self.head(*file).is_some_and(|facts| facts.rules().exposed.is_some());
-            let files: Vec<_> = self.listed.iter().copied().filter(has_rule).collect();
-            self.resolve(&files, threads);
-            follow(files.iter().filter_map(|file| Some((*file, &self.results(*file)?.exposed))))
-        })
     }
 
     pub(crate) fn rules(&self) -> &PathRules {

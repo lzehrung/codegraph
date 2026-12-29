@@ -106,7 +106,7 @@ const OBSTACLES: Readonly<Record<number, Pick<RenameObstacle, "reason" | "messag
   17: { reason: "unaccounted_occurrence", message: "A project file has this name." },
   18: {
     reason: "dynamic_access",
-    message: "A package gets to see the type of this property here, and can look for the property by its name.",
+    message: "The project finds members by their names here, as a serializer, a mapper or ASP.NET does.",
   },
 };
 

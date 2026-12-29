@@ -71,7 +71,7 @@ pub(crate) enum DoubtKind {
     Exported,
     /// The settings of a project have the name in them.
     Configured,
-    /// A package gets to see the type of the member here, and can find the member by its name.
+    /// Code that finds members by their names, whichever types it is given.
     Exposed,
 }
 

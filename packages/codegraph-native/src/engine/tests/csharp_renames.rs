@@ -207,6 +207,50 @@ fn what_others_look_for_by_its_name_keeps_it() {
     assert_eq!(refused(&project, "Fresh"), ["Configured Box"]);
 }
 
+/// A project with a serializer, ASP.NET or a mapper finds properties by their names, and nothing says which ones.
+#[test]
+fn what_code_can_look_up_keeps_its_name() {
+    let box_ = "public enum Color { Red } public class Box { public int Size { get; set; } public int Wide; int own; internal int near;
+public static int All; public void Go() { } public Color Tone; }";
+    let refuses = |others: &[(&str, &str)]| {
+        let all = ["Size", "Wide", "own", "near", "All", "Go", "Tone", "Red", "Box"];
+        let is_refused = |name: &&str| {
+            let marked = box_.replacen(&format!(" {name}"), &format!(" |{name}"), 1);
+            let files: Vec<_> = [("box.cs", marked.as_str())].into_iter().chain(others.iter().copied()).collect();
+            let told = refused(&files, "Fresh");
+            assert!(told.iter().all(|each| each.starts_with("Exposed")), "{told:?}");
+            !told.is_empty()
+        };
+        all.into_iter().filter(is_refused).collect::<Vec<_>>()
+    };
+    let public = ["Size", "Wide", "Tone", "Red"];
+    assert_eq!(refuses(&[("a.cs", "using System; class Use { }")]), [""; 0]);
+    for code in [
+        "using System.Text.Json; class Use { }",
+        "class Page : Microsoft.AspNetCore.Mvc.ControllerBase { }",
+        "class ShopDb : DbContext { }",
+        "static class Copy { static void To<T>(T it) { foreach (var each in typeof(T).GetProperties()) { } } }",
+        "#if OLD\nusing System.Runtime.Serialization;\n#endif\n",
+    ] {
+        assert_eq!(refuses(&[("a.cs", code)]), public, "{code}");
+    }
+    assert_eq!(refuses(&[(".csproj", "System.Text.Json")]), public);
+    // This only finds the names of enums, and a function of the project can do it for all of them.
+    let parse =
+        "using System; class Texts { static T Of<T>(string text) where T : struct, Enum => Enum.Parse<T>(text); }";
+    assert_eq!(refuses(&[("a.cs", parse)]), ["Red"]);
+    assert_eq!(refuses(&[("a.cs", "class Use { int Of(string text) => int.Parse(text); }")]), [""; 0]);
+    // An object without a type is written for others. The names in a tuple are gone when the code runs.
+    let made = |form: &str| {
+        let text = format!(
+            "using System.Text.Json; class Use {{ string Go() {{ if (true) {{ var it = {form}; }} return null; }} }}"
+        );
+        refused(&[("a.cs", &text)], "Fresh")
+    };
+    assert_eq!(made("new { |Size = 1 }"), ["Exposed Json"]);
+    assert_eq!(made("(|Size: 1, Wide: 2)"), [""; 0]);
+}
+
 #[test]
 fn a_new_name_must_not_mean_something_already() {
     // Only what kind of doubt it is: each has a place, but of either name.

@@ -24,7 +24,6 @@ use crate::engine::facts::{
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
-use crate::engine::resolve::csharp_exposed::is_found_by_name;
 use crate::engine::resolve::csharp_slots::{csharp_is_of_object, csharp_slots, csharp_stands_for};
 use crate::engine::resolve::Resolution;
 use crate::engine::tables::{FileId, Symbol, ThingKey};
@@ -73,6 +72,17 @@ const OF_QUERIES: [&str; 11] = [
     "ThenByDescending",
     "Where",
 ];
+
+/// Names in the code of a project that finds members by their names: a serializer, ASP.NET, settings, a mapper to a database or
+/// to other objects, Unity, and code that goes through the members of a type itself. Which types end up there takes a whole
+/// program to tell, so one such name counts for all of them.
+const LOOKING: &str = "ApiController AspNetCore AutoMapper BeEquivalentTo CsvHelper Dapper DbContext EntityFramework \
+    EntityFrameworkCore GetFields GetFromJsonAsync GetMembers GetProperties GetProperty GetSection IConfiguration IOptions Json \
+    LinqToDB Mapster MessagePack MongoDB Mvc NHibernate PostAsJsonAsync ReadFromJsonAsync Refit Serialization TypeDescriptor \
+    UnityEngine WebApplication YamlDotNet";
+
+/// The same for the names of enums, in a file that has `Enum` as well: `Enum.Parse<Color>(text)`.
+const LOOKING_IN_ENUMS: [&str; 5] = ["GetField", "GetMember", "GetNames", "Parse", "TryParse"];
 
 pub(crate) fn unproven(generation: &Generation, facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
     let text = facts.text(decl.name);
@@ -141,12 +151,34 @@ pub(crate) fn related(
         }
     }
     let mut all = targets.iter().chain(&found.members).filter_map(known);
-    let seen = all.find_map(|(at, facts, decl)| {
-        let holder = || Some(ThingKey::new(generation.unit(at.file)?, at.file, decl.container));
-        is_found_by_name(facts, decl).then(holder)?.and_then(|holder| generation.exposed(threads).get(&holder).copied())
-    });
-    found.obstacles.extend(seen.map(|(file, at)| Doubt { kind: DoubtKind::Exposed, file, at: Some(at) }));
+    found.obstacles.extend(all.find_map(|(at, facts, decl)| looked_up(generation, at, facts, decl)));
     found
+}
+
+/// Where something can look for a public property or field, or for a name of an enum, without spelling it.
+fn looked_up(generation: &Generation, at: Declared, facts: &FileFacts, decl: &Decl) -> Option<Doubt> {
+    let hidden = Flags::PRIVATE | Flags::GUARDED | Flags::INTERNAL | Flags::REPLACED;
+    let is_open = decl.kind == DeclKind::Variable && decl.flags.has(Flags::MEMBER) && !decl.flags.has(hidden);
+    let is_of_enum = facts.scopes[decl.scope].decl.is_some_and(|owner| facts.decls[owner].kind == DeclKind::Enum);
+    // Only the compiler knows the names in a tuple.
+    let is_in_tuple = || facts.also.iter().any(|(own, _)| facts.decls[*own].span == decl.span);
+    if !is_open || decl.flags.has(Flags::STATIC) && !is_of_enum || is_in_tuple() {
+        return None;
+    }
+    let files = |name| generation.mentions().of([About::Name(name)]);
+    let place = |file, name| uses_of(generation.facts(file)?, name).next().map(|id| (file, id));
+    let mut names = LOOKING.split(' ').map(Name::new);
+    let anywhere = names.clone().find_map(|name| place(*files(name).first()?, name));
+    let of_enums = || {
+        let all = files(Name::new("Enum")).into_iter().filter(|_| is_of_enum);
+        all.flat_map(|file| LOOKING_IN_ENUMS.map(|name| (file, Name::new(name))))
+            .find_map(|(file, name)| place(file, name))
+    };
+    if let Some((file, id)) = anywhere.or_else(of_enums) {
+        return Some(Doubt { kind: DoubtKind::Exposed, file, at: Some(id) });
+    }
+    let is_in_settings = names.any(|name| generation.reader().is_in_settings(name));
+    is_in_settings.then(|| Doubt { kind: DoubtKind::Exposed, file: at.file, at: facts.declaring_use(at.decl) })
 }
 
 /// The other half of a partial method around a parameter. A label is looked for in the half without a body, and the code uses
@@ -221,9 +253,12 @@ impl<'g> Slotted<'g> {
         self.kin.enter((target.file, of_values(decl.container)), true);
         let mut has_protocol_pair = false;
         while let Some((file, path)) = self.kin.next_below(&mut found.doubts) {
-            has_protocol_pair |= !has_protocol_pair && FIXED.iter().any(|(name, other)| {
-                !other.is_empty() && Name::new(name) == self.name && self.generation.has_member(file, path, Name::new(other))
-            });
+            has_protocol_pair |= !has_protocol_pair
+                && FIXED.iter().any(|(name, other)| {
+                    !other.is_empty()
+                        && Name::new(name) == self.name
+                        && self.generation.has_member(file, path, Name::new(other))
+                });
             if self.key(file, path).is_some_and(|key| self.looked_at.insert(key)) {
                 self.look(file, path, found);
             }

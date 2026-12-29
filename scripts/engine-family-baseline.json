@@ -23,8 +23,7 @@
     },
     "java": {
       "documented": "`{@link Box#open}` names a method.",
-      "picks": "`show(1)` runs one of several methods.",
-      "exposed": "Jackson and JPA find a field by its name."
+      "picks": "`show(1)` runs one of several methods."
     }
   },
   "sites": []

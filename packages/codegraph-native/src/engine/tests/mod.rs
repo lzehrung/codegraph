@@ -3,7 +3,6 @@
 mod accounting;
 mod calls;
 mod csharp;
-mod csharp_exposed;
 mod csharp_members;
 mod csharp_renames;
 mod ecma;

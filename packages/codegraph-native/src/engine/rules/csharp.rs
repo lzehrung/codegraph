@@ -30,7 +30,6 @@ pub(super) static RULES: Rules = Rules {
     relation,
     settles: |_, _, _, _| None,
     reaches: |_, _, _| None,
-    exposed: Some(|resolver| resolver.csharp_exposed()),
     constructor: Some(csharp::CONSTRUCTOR),
     // Each overload counts.
     telling_decls: usize::MAX,
