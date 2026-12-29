@@ -402,6 +402,14 @@ impl<'g> Resolver<'g> {
     }
 
     pub(crate) fn rust_free(&self, id: UseId, name: Name, usage: Usage) -> Resolution {
+        // The grammar calls `str` an identifier in `str::to_owned`.
+        // A module of that name in a glob does not prove a reference.
+        let primitive = usage == Usage::Type && matches!(self.facts.text(self.facts.uses[id].name),
+            "str" | "bool" | "char" | "f32" | "f64" | "u8" | "u16" | "u32" | "u64" | "u128"
+            | "usize" | "i8" | "i16" | "i32" | "i64" | "i128" | "isize");
+        if primitive {
+            return UNKNOWN;
+        }
         let stars = self.stars();
         let mut inner = false;
         for (scope, each) in self.facts.scopes_from(self.facts.uses[id].scope) {

@@ -1433,3 +1433,31 @@ it("visits a trait family once when renaming across 150 and 300 implementations"
   expect(small).toBeGreaterThan(150);
   expect(await work(300)).toBeLessThanOrEqual(2 * small);
 });
+
+it("reads nested standard macro arguments and keeps a matches guard in its own arm", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "lib.rs";
+  const contents = [
+    "enum Choice { Ready(i32), Other }",
+    "fn f(value: Choice, x: i32) {",
+    "  assert!(matches!(value, Choice::Ready(x) if x > 0,));",
+    "  assert_eq!(vec![vec![x]], vec![]);",
+    "  consume(x);",
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-fragments-", [{ path: file, contents }]);
+  const answer = await probeAnswers(root, await coldSnapshot(root, options), {
+    uses: [
+      { file, line: 3, token: "value" },
+      { file, line: 3, token: "Ready" },
+      { file, line: 3, token: "x", occurrence: 2 },
+      { file, line: 4, token: "x" },
+      { file, line: 5, token: "x" },
+    ],
+    declarations: [{ file, line: 2, token: "x" }],
+    rename: true,
+  });
+  expect(answer.gotos).toEqual(["lib.rs:2:6", "lib.rs:1:15", "lib.rs:3:41", "lib.rs:2:21", "lib.rs:2:21"]);
+  expect(answer.references[0]).toMatchObject({ sites: ["lib.rs:2:21", "lib.rs:4:24", "lib.rs:5:11"] });
+});

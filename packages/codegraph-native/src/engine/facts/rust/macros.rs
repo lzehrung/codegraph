@@ -28,27 +28,53 @@ impl Rust<'_, '_> {
         let array = match name {
             "vec" => true,
             "assert" | "assert_eq" | "assert_ne" | "debug_assert" | "debug_assert_eq" | "debug_assert_ne" | "panic" | "format"
-            | "println" | "print" | "eprintln" | "write" | "writeln" => false,
+            | "println" | "print" | "eprintln" | "write" | "writeln" | "dbg" | "matches" => false,
             _ => return false,
         };
-        if self.in_fragment || tokens.has_error() || self.b.declaring_scope(name).is_some() {
+        // Bound both the stack and how often the same bytes can be reparsed.
+        if self.fragments >= 3 || tokens.has_error() || self.b.declaring_scope(name).is_some() {
             return false;
         }
         let Some(grammar) = language_for_id("rust") else { return false };
         let text = self.b.text(tokens);
         let Some(inside) = text.get(1..text.len().saturating_sub(1)) else { return false };
-        let (before, after) = if array { ("[", "];") } else { ("f(", ");") };
-        let fragment = format!("{before}{inside}{after}");
+        let (before, mut fragment) = match name {
+            "matches" => ("match ", format!("match {inside}")),
+            "vec" => ("[", format!("[{inside}];")),
+            _ => ("f(", format!("f({inside});")),
+        };
+        if name == "matches" {
+            // A top-level comma becomes the opening brace at the same byte.
+            let mut cursor = tokens.walk();
+            let mut commas = tokens.children(&mut cursor).filter(|p| p.kind() == ",");
+            let index = |comma: Node| before.len() + comma.start_byte() - tokens.start_byte() - 1;
+            let Some(split) = commas.next().map(index) else { return false };
+            fragment.replace_range(split..split + 1, "{");
+            if let Some(last) = commas.next() { fragment.replace_range(index(last)..index(last) + 1, " "); }
+            fragment.push_str(" => () }");
+        }
         let Ok(tree) = parse_source(&fragment, "rust", &grammar) else { return false };
         let offset = tokens.start_byte() + 1 - before.len();
         let root = tree.root_node_with_offset(offset, Point::new(0, offset));
         if root.has_error() || !shallow(root) { return false; }
         let Some(expr) = first_part(root).and_then(first_part) else { return false };
+        if name == "matches" {
+            let arm = field(expr, "body").and_then(first_part);
+            let Some(pattern) = arm.and_then(|a| field(a, "pattern")) else { return false };
+            let Some(head) = first_part(pattern) else { return false };
+            self.fragments += 1;
+            self.field(expr, "value");
+            self.b.enter(ScopeKind::Block, self.b.span(pattern));
+            self.pattern(pattern, self.b.span(head).end, Flags::default());
+            self.b.leave();
+            self.fragments -= 1;
+            return true;
+        }
         let args = if array { Some(expr) } else { field(expr, "arguments") };
         let Some(args) = args else { return false };
-        self.in_fragment = true;
+        self.fragments += 1;
         let format = match name {
-            "vec" => None,
+            "vec" | "dbg" => None,
             "write" | "writeln" | "assert" | "debug_assert" => Some(1),
             "assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne" => Some(2),
             _ => Some(0),
@@ -73,7 +99,7 @@ impl Rust<'_, '_> {
                 self.node(arg);
             }
         }
-        self.in_fragment = false;
+        self.fragments -= 1;
         true
     }
 

@@ -35,7 +35,7 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
         owner: None,
         associated: Flags::default(),
         namespace: String::new(),
-        in_fragment: false,
+        fragments: 0,
         match_input: None,
     }
     .body(root);
@@ -64,7 +64,7 @@ struct Rust<'b, 's> {
     owner: Option<TermId>,
     associated: Flags,
     namespace: String,
-    in_fragment: bool,
+    fragments: u8,
     match_input: Option<TermId>,
 }
 
@@ -272,7 +272,7 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                 }
             }
             "use_declaration" | "extern_crate_declaration" => self.imports(node),
-            "string_literal" | "raw_string_literal" if self.in_fragment => self.captures(node),
+            "string_literal" | "raw_string_literal" if self.fragments > 0 => self.captures(node),
             "attribute_item"
             | "inner_attribute_item"
             | "token_tree"
@@ -294,18 +294,8 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
             "crate" | "super" => return self.b.name_term(node, Place::Bare, Usage::Type),
             "scoped_identifier" | "scoped_type_identifier" => {
                 if let Some(head) = field(node, "path") {
-                    // The grammar calls `str` an identifier in `str::to_owned`.
-                    // A module of that name in a glob does not prove a reference.
-                    let primitive = head.kind() == "identifier" && matches!(self.b.text(head),
-                        "str" | "bool" | "char" | "f32" | "f64" | "u8" | "u16" | "u32" | "u64" | "u128"
-                        | "usize" | "i8" | "i16" | "i32" | "i64" | "i128" | "isize");
-                    let base = if primitive {
-                        self.b.name_term(head, Place::Unplaced, Usage::Perhaps)
-                    } else {
-                        let base = self.node(head);
-                        self.b.set_usage(base, Usage::Type);
-                        base
-                    };
+                    let base = self.node(head);
+                    self.b.set_usage(base, Usage::Type);
                     if let Some(tail) = name(node) {
                         let usage = if kind == "scoped_type_identifier" {
                             Usage::Type

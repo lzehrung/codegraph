@@ -894,7 +894,7 @@ describe("Rust method reference boundaries", () => {
     });
   });
 
-  it("allows Debug variant edits but refuses a variant inside unparsed macro tokens", async () => {
+  it("tracks Debug variant edits through readable assertion and matches arguments", async () => {
     const sources = {
       "Cargo.toml": manifest,
       [file]: [
@@ -912,7 +912,8 @@ describe("Rust method reference boundaries", () => {
       const fileSites = [files, { ...files, line: 3 }];
       if (RUST_SOURCE_ENGINE) fileSites.push({ ...files, line: 4 });
       await expectReferences(fixture, index, files, fileSites, RUST_SOURCE_ENGINE ? "complete" : "partial");
-      await expectReferences(fixture, index, types, [types], "partial");
+      const typeSites = RUST_SOURCE_ENGINE ? [types, { ...types, line: 4 }] : [types];
+      await expectReferences(fixture, index, types, typeSites, RUST_SOURCE_ENGINE ? "complete" : "partial");
       await expectReferences(fixture, index, solo, [solo, { file, line: 4, token: "Solo" }], "complete");
       const result = await probeAnswers(fixture.root, await snapshotOf(fixture.root, index), {
         uses: [],
@@ -921,11 +922,12 @@ describe("Rust method reference boundaries", () => {
       });
       expect(result.renames).toEqual([
         expect.objectContaining({ safe: RUST_SOURCE_ENGINE }),
-        expect.objectContaining({ safe: false }),
+        expect.objectContaining({ safe: RUST_SOURCE_ENGINE }),
         expect.objectContaining({ safe: true }),
       ]);
       if (RUST_SOURCE_ENGINE) {
         expect(result.renames[0]).toMatchObject({ sites: [`${file}:1:41`, `${file}:3:27`, `${file}:4:38`] });
+        expect(result.renames[1]).toMatchObject({ sites: [`${file}:1:48`, `${file}:4:77`] });
       }
     });
   });
