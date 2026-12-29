@@ -1218,3 +1218,20 @@ fn pinned_method_and_property_names_leave_foreign_calls_in_place() {
     renamed(&files, 0, "fun |execute", "process", &[(0, "fun |execute"), (0, "tag=|execute")]);
     renamed(&files, 0, "val |tag", "label", &[(0, "val |tag")]);
 }
+
+#[test]
+fn safe_navigation_and_calls_keep_nullable_results_until_proven_otherwise() {
+    let lib=("Leaf.kt","class Leaf(val n:Int)\nclass Holder(val leaf:Leaf){ fun read()=leaf }\nfun Leaf.cost()=0\n@JvmName(\"nullableCost\") fun Leaf?.cost()=1\nfun price(x:Leaf)=0\n@JvmName(\"nullablePrice\") fun price(x:Leaf?)=1");
+    let text="fun use(h:Holder?) { val m=h?.leaf; m.cost(); price(m); price(h?.read()); if(m!=null) { m.cost(); price(m) } }";
+    check(
+        &[lib],
+        text,
+        &[
+            ("; m.|cost", "Leaf.kt#Leaf?.|cost"),
+            ("; |price(m)", "Leaf.kt#) fun |price"),
+            ("; |price(h", "Leaf.kt#) fun |price"),
+            ("{ m.|cost", "Leaf.kt#Leaf.|cost"),
+            ("m.cost(); |price(m) }", "Leaf.kt#\nfun |price"),
+        ],
+    );
+}

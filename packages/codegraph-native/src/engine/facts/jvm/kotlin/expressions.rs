@@ -135,6 +135,11 @@ impl Kotlin<'_, '_> {
         }
         value
     }
+    // A safe call unwraps its receiver, not its result. Flatten T?? to T?.
+    fn nullable(&mut self, term: TermId) -> TermId {
+        let inner = self.b.term(Term::Dereference(term));
+        self.b.term(Term::Pointer(inner))
+    }
     pub(super) fn navigation(&mut self, node: Node, usage: Usage) -> TermId {
         let mut parts = parts(node);
         let Some(first) = parts.next() else {
@@ -159,7 +164,11 @@ impl Kotlin<'_, '_> {
                 self.node(part);
             }
         }
-        term
+        if has(node, "?.") && !matches!(usage, Usage::Call(_)) {
+            self.nullable(term)
+        } else {
+            term
+        }
     }
     pub(super) fn assign(&mut self, node: Node) {
         let mut items = parts(node);
@@ -264,7 +273,11 @@ impl Kotlin<'_, '_> {
         for id in names {
             self.b.facts.uses[id].place = if copy { Place::Key(call) } else { Place::Argument(call) };
         }
-        call
+        if has(head, "?.") {
+            self.nullable(call)
+        } else {
+            call
+        }
     }
 
     /// The grammar also reads `get<Page> { ... }` as two nested comparisons.

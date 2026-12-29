@@ -360,6 +360,12 @@ const kotlin = {
       "interface Rate { fun amount(): Int }\nfun fee() = object : Rate { override fun amount()=7 }.amount()",
       "fee()",
     ),
+    form(
+      "nullable result",
+      "",
+      'class Leaf(val n:Int)\nclass Holder(val leaf:Leaf) { fun read()=leaf }\nfun Leaf.cost()=0\n@JvmName("nullableCost") fun Leaf?.cost()=4\nfun price(x:Leaf)=0\n@JvmName("nullablePrice") fun price(x:Leaf?)=3\nfun total(h:Holder?)=h?.leaf.cost()+price(h?.read())\nfun fee()=total(null)',
+      "fee()",
+    ),
   ],
   uses: [
     use(
