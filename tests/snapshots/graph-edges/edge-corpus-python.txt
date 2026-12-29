@@ -230,12 +230,12 @@ symbol receiver-guards/param-reassigned-to-other/guard36_repo.py::save@2:9 -[mem
 symbol receiver-guards/param-reassigned-to-other/guard36_repo.py::save@4:9 -[member_of]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::B@3:7
 symbol receiver-guards/param-reassigned-to-other/main.py::A@import -[A]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::A@1:7
 symbol receiver-guards/param-reassigned-to-other/main.py::B@import -[B]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::B@3:7
+symbol receiver-guards/param-reassigned-to-other/main.py::run@2:5 -[calls]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::save@4:9 site=4:14
 symbol receiver-guards/param-reassigned-to-other/main.py::run@2:5 -[instantiates]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::B@3:7 site=3:9
 symbol receiver-guards/param-reassigned-to-other/main.py::run@2:5 -[uses]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::A@1:7
 symbol receiver-guards/param-reassigned-to-other/main.py::run@2:5 -[uses]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::B@3:7
 symbol receiver-guards/param-reassigned-unknown/guard37_repo.py::save@2:9 -[member_of]-> receiver-guards/param-reassigned-unknown/guard37_repo.py::A@1:7
 symbol receiver-guards/param-reassigned-unknown/main.py::A@import -[A]-> receiver-guards/param-reassigned-unknown/guard37_repo.py::A@1:7
-symbol receiver-guards/param-reassigned-unknown/main.py::run@3:5 -[calls]-> receiver-guards/param-reassigned-unknown/guard37_repo.py::save@2:9 site=6:14
 symbol receiver-guards/param-reassigned-unknown/main.py::run@3:5 -[calls]-> receiver-guards/param-reassigned-unknown/main.py::make_other@2:5 site=4:9
 symbol receiver-guards/param-reassigned-unknown/main.py::run@3:5 -[uses]-> receiver-guards/param-reassigned-unknown/guard37_repo.py::A@1:7
 symbol receiver-guards/property-descriptor-beats-init/guard39_repo.py::save@2:9 -[member_of]-> receiver-guards/property-descriptor-beats-init/guard39_repo.py::A@1:7
