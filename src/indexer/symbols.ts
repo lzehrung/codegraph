@@ -1,3 +1,4 @@
+import { engineFileOf } from "../engine/view.js";
 import type {
   ApiSurface,
   ExportEntry,
@@ -37,12 +38,16 @@ export function parseQualifiedSymbolPath(value: string): QualifiedSymbolPath | n
 
 /** Return every local definition named `name` in an already-resolved indexed file. */
 export function findLocalSymbolDefinitions(index: ProjectIndex, file: string, name: string): SymbolDef[] {
-  const normalizedFile = normalizePath(file);
-  return (
-    index.byFile
-      .get(fileIdentityKey(normalizedFile))
-      ?.locals.filter((definition) => definition.localName === name && isDeclaredSymbol(definition)) ?? []
+  return [...explicitLocals(index, file, name)].filter(
+    (definition) => definition.localName === name && isDeclaredSymbol(definition),
   );
+}
+
+function explicitLocals(index: ProjectIndex, file: string, name?: string): Iterable<SymbolDef> {
+  const engine = engineFileOf(index, file);
+  return engine
+    ? engine.view.declarationsOf(engine.number).explicitLocals(name)
+    : (index.byFile.get(fileIdentityKey(file))?.locals ?? []);
 }
 
 /** A canonical symbol identity paired with its indexed definition. */
@@ -83,7 +88,7 @@ export function resolveSymbolTarget(index: ProjectIndex, input: string): SymbolT
   const location = parseSourceLocationInput(input);
   const file = resolveIndexedFile(index, location.file);
   if (file) {
-    const definitions = (index.byFile.get(fileIdentityKey(file))?.locals ?? []).filter((definition) => {
+    const definitions = [...explicitLocals(index, file)].filter((definition) => {
       if (!isDeclaredSymbol(definition)) return false;
       if (location.line !== undefined && definition.range.start.line !== location.line) return false;
       if (location.column !== undefined && definition.range.start.column !== location.column) return false;
@@ -116,11 +121,12 @@ function resolveExactSymbolHandle(index: ProjectIndex, input: string): ResolvedS
   if (!file) return null;
   const name = parts[1] ?? "";
   const startIndex = Number(parts[2]);
-  const definition = index.byFile
-    .get(fileIdentityKey(file))
-    ?.locals.find((candidate) => candidate.localName === name && (candidate.range.start.index ?? 0) === startIndex);
-  if (!definition) return null;
-  return { handle: symbolId(definition), definition };
+  for (const definition of explicitLocals(index, file, name)) {
+    if (definition.localName === name && (definition.range.start.index ?? 0) === startIndex) {
+      return { handle: symbolId(definition), definition };
+    }
+  }
+  return null;
 }
 
 function resolutionForDefinitions(input: string, definitions: readonly SymbolDef[]): SymbolTargetResolution {

@@ -83,6 +83,38 @@ const GO = "package main\n\nfunc run() {}\n\nfunc main() { run() }\n";
 const SCRIPT = 'import { send } from "./api";\nsend();\n';
 
 describe("the files of the Rust engine", () => {
+  it("resolves hidden parameter and constructor handles without listing them or retaining deleted names", async () => {
+    const java = "class Box { Box(int amount) { this.value = amount; } int value; }";
+    const csharp = "class Price { int Read(int count) { return count; } }";
+    const root = await project({ "Box.java": java, "Price.cs": csharp });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
+    const load = () => createAgentSession({ root, buildOptions: BUILD }).loadProject();
+    const snapshot = await load();
+    const preview = async (file: string, column: number, listed = false) => {
+      const found = await goToDefinition(snapshot.index, { file: at(root, file), line: 1, column });
+      if (found.status !== "ok") throw new Error(found.reason);
+      const def = found.definition;
+      const { locals } = snapshot.index.byFile.get(fileIdentityKey(def.file))!;
+      expect(locals.some((local) => symbolId(local) === symbolId(def))).toBe(listed);
+      const result = await previewRenameInSnapshot(snapshot, { root, handle: symbolId(def), newName: "fresh" });
+      expect(result.target.location.range.start.column).toBe(column);
+      return result;
+    };
+    const amount = await preview("Box.java", java.indexOf("amount") + 1);
+    expect(amount.safe).toBe(true);
+    expect(amount.edits.map((edit) => edit.oldText)).toEqual(["amount", "amount"]);
+    const count = await preview("Price.cs", csharp.indexOf("count") + 1, true);
+    expect(count.edits.map((edit) => edit.oldText)).toEqual(["count", "count"]);
+    expect(count.safe).toBe(true);
+    const ctor = await preview("Box.java", java.indexOf("Box(") + 1);
+    expect(ctor.target.localName).toBe("Box");
+    const request = { root, handle: amount.target.handle, newName: "fresh" };
+    expect((await previewRenameInSnapshot(snapshot, request)).edits).toEqual(amount.edits);
+    await fsp.writeFile(at(root, "Box.java"), "class Box { Box() {} }");
+    await expect(previewRenameInSnapshot(await load(), request)).rejects.toThrow(/stale or missing/);
+  });
+
   it("previews Java overrides together and explains runtime and source-file names", async () => {
     const root = await project({
       "Api.java": "package example; public interface Api { int quote(); }",

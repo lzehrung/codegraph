@@ -323,6 +323,13 @@ export class EngineDeclarations {
     return this.given;
   }
 
+  /** Includes declarations hidden only from outline and symbol enumeration. */
+  *explicitLocals(name?: string): Iterable<SymbolDef> {
+    for (let place = 0; place < this.length; place += 1) {
+      if (name === undefined || this.nameAt(place) === name) yield this.look(place);
+    }
+  }
+
   /** The declaration at a place in the list, the same object each time. */
   make(place: number): SymbolDef {
     return (this.made[place] ??= this.look(place));
