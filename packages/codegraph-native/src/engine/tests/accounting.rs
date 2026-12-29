@@ -144,6 +144,14 @@ fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize
         if language == Language::Kotlin && leaf.kind() == "label" {
             return true;
         }
+        // An identifier followed by a rejected combining mark spans a parent
+        // expression. Require an account for the whole word even inside a call.
+        if language == Language::Kotlin && leaf.has_error() {
+            let first = leaf.descendant_for_byte_range(word.start, word.start + 1);
+            if first.is_some_and(|part| part.kind() == "identifier" && part.end_byte() < word.end) {
+                return true;
+            }
+        }
         if TEXT.contains(&leaf.kind()) || text[word.clone()].starts_with(|first: char| first.is_numeric()) {
             return false;
         }
