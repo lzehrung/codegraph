@@ -2,7 +2,7 @@
 # Graph edges resolved for tests/samples/python.
 context module .regressions/unicode_consumer.py@1:1-4:1 -[calls]-> .regressions/unicode_def.py::cr\u{e9}er@2:5 site=3:1
 context module .regressions/unicode_nfc_consumer.py@1:1-4:1 -[calls]-> .regressions/unicode_nfc_def.py::caf\u{e9}@1:5 site=3:1
-context module .regressions/unicode_nfd_consumer.py@1:1-4:1 -[calls]-> .regressions/unicode_nfd_def.py::cafe\u{301}@1:5 site=3:1
+context module .regressions/unicode_nfd_consumer.py@1:1-4:1 -[calls]-> .regressions/unicode_nfd_def.py::caf\u{e9}@1:5 site=3:1
 context module main.py@1:1-34:1 -[calls]-> helpers.py::another_helper@5:5 site=19:16
 context module main.py@1:1-34:1 -[calls]-> main.py::main@24:5 site=33:5
 context module main.py@1:1-34:1 -[calls]-> utils.py::get_value@11:9 site=13:14
@@ -24,17 +24,11 @@ file relative-imports.py -> helpers.py raw=.helpers
 file relative-imports.py -> utils.py raw=.utils
 file utils.py -> helpers.py raw=.helpers
 symbol .regressions/unicode_consumer.py::cr\u{e9}er@import -[cr\u{e9}er]-> .regressions/unicode_def.py::cr\u{e9}er@2:5
-symbol .regressions/unicode_nfc_consumer.py::cafe\u{301}@import -[cafe\u{301}]-> .regressions/unicode_nfc_def.py::caf\u{e9}@1:5
-symbol .regressions/unicode_nfd_consumer.py::caf\u{e9}@import -[caf\u{e9}]-> .regressions/unicode_nfd_def.py::cafe\u{301}@1:5
+symbol .regressions/unicode_nfc_consumer.py::caf\u{e9}@import -[caf\u{e9}]-> .regressions/unicode_nfc_def.py::caf\u{e9}@1:5
+symbol .regressions/unicode_nfd_consumer.py::caf\u{e9}@import -[caf\u{e9}]-> .regressions/unicode_nfd_def.py::caf\u{e9}@1:5
 symbol __init__.py::UtilityClass@import -[UtilityClass]-> utils.py::UtilityClass@5:7
 symbol __init__.py::another_helper@import -[another_helper]-> helpers.py::another_helper@5:5
 symbol __init__.py::helper_function@import -[helper_function]-> utils.py::helper_function@1:5
-symbol __init__.py::helpers@import -[HelperInterface]-> helpers.py::HelperInterface@9:7
-symbol __init__.py::helpers@import -[another_helper]-> helpers.py::another_helper@5:5
-symbol __init__.py::helpers@import -[helper_function]-> helpers.py::helper_function@1:5
-symbol __init__.py::utils@import -[CONSTANT_VALUE]-> utils.py::CONSTANT_VALUE@17:1
-symbol __init__.py::utils@import -[UtilityClass]-> utils.py::UtilityClass@5:7
-symbol __init__.py::utils@import -[helper_function]-> utils.py::helper_function@1:5
 symbol helpers.py::__init__@12:9 -[member_of]-> helpers.py::HelperInterface@9:7
 symbol main.py::CONSTANT_VALUE@import -[CONSTANT_VALUE]-> utils.py::CONSTANT_VALUE@17:1
 symbol main.py::UtilityClass@import -[UtilityClass]-> utils.py::UtilityClass@5:7
@@ -43,11 +37,13 @@ symbol main.py::helper_alias@import -[helper_function]-> utils.py::helper_functi
 symbol main.py::helper_function@import -[helper_function]-> utils.py::helper_function@1:5
 symbol main.py::utils@import -[CONSTANT_VALUE]-> utils.py::CONSTANT_VALUE@17:1
 symbol main.py::utils@import -[UtilityClass]-> utils.py::UtilityClass@5:7
+symbol main.py::utils@import -[UtilityType]-> utils.py::UtilityType@19:7
+symbol main.py::utils@import -[__all__]-> utils.py::__all__@27:1
 symbol main.py::utils@import -[helper_function]-> utils.py::helper_function@1:5
+symbol main.py::utils@import -[re_exported_helper]-> helpers.py::helper_function@1:5
 symbol match_patterns.py::__init__@2:9 -[member_of]-> match_patterns.py::Point@1:7
 symbol package_consumer.py::selected_value@import -[public_value]-> package_exports/values.py::source_value@1:5
 symbol package_exports/__init__.py::public_value@import -[source_value]-> package_exports/values.py::source_value@1:5
-symbol package_exports/__init__.py::values@import -[source_value]-> package_exports/values.py::source_value@1:5
 symbol relative-imports.py::another_helper@import -[another_helper]-> helpers.py::another_helper@5:5
 symbol relative-imports.py::helper_alias@import -[helper_function]-> utils.py::helper_function@1:5
 symbol relative-imports.py::use_helpers@6:5 -[calls]-> helpers.py::another_helper@5:5 site=7:28

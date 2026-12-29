@@ -31,6 +31,7 @@ file kotlin-unrelated-member-over-package/p/Use.kt -> jvm-kotlin-package-over-wi
 file kotlin-unrelated-member-over-package/p/Use.kt -> kotlin-other-method-local-over-wildcard/q/Other.kt raw=q
 file kotlin-unrelated-member-over-package/p/Use.kt -> kotlin-unrelated-member-over-package/q/Other.kt raw=q
 file py-module-binding-call/main.py -> py-module-binding-call/pkg/__init__.py raw=pkg
+file py-module-binding-call/main.py -> py-module-binding-call/pkg/name.py raw=pkg
 file py-star-import-blocked/main.py -> external:missing raw=missing
 file py-star-import-blocked/main.py -> py-star-import-blocked/published.py raw=published
 file rust-macro-calls/src/lib.rs -> external:decoy raw=decoy
