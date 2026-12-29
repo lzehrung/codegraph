@@ -28,8 +28,8 @@ it("keeps Python parameters out of file symbols but available by position and ha
   const verify = async (index: ProjectIndex, parameter: string) => {
     expect(listSymbols(index, { file }).map(({ name }) => name).sort()).toEqual(["neighbour", "work"]);
     const found = await goToDefinition(index, { file, line: 2, column: 12 });
-    expect(found).toMatchObject({ status: "ok", definition: { localName: parameter, range: { start: { line: 1 } } } });
     if (found.status !== "ok") throw new Error("Missing parameter target");
+    expect(found.definition).toMatchObject({ localName: parameter, range: { start: { line: 1 } } });
     const refs = await findReferences(index, { def: found.definition });
     expect(refs).toMatchObject({
       status: "ok",
