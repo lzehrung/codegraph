@@ -9,6 +9,23 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 ## [Unreleased]
 
+## [3.16.0] - 2026-12-29
+
+### Changed
+
+- Python answers are more accurate and faster. The code that finds Python definitions, references and callers, and checks whether a rename is safe, is now written in Rust, as it is for Go, JavaScript and TypeScript since 3.14.0. After `self.repo = repo or Repo()`, for example, `self.repo.save()` now opens the method. The name of a module opens its file instead of the first function in it. `codegraph apisurface` follows `__all__` and says "partial" when a program computes that list. More renames are reported as not safe where Python can reach a name in a way that the code does not show, such as `getattr(obj, name)`. If an answer looks wrong, set the environment variable `CODEGRAPH_ENGINE=typescript` to use the older code.
+
+### Fixed
+
+- An MCP call no longer fails with "Retry this call" when the shared background server has crashed or ended just before it. The call starts a new server instead.
+- In TypeScript, a type from outside no longer hides one of the project beside it. With `type Props = Omit<Own, "x"> & HTMLAttributes<HTMLDivElement>`, the rename of a member of `Own` was called safe since 3.14.0, although a use such as `props.save()` kept the old name. A member that one part of such a type declares is now also found if another part cannot be worked out.
+- `codegraph implementations` now includes class fields initialized with arrow functions or function expressions; `codegraph callers` accepts a class field with a proven function type, and the call graph includes calls to function-typed interface properties. `codegraph subtypes` no longer treats a `declare module` block, which adds members to an existing type, as its own type. File outlines leave out function-type parameters and unnamed type members, but you can still find them by name. `codegraph graph --symbols-detailed` now shows imported names used by computed method keys and no longer records a Go receiver call as both a call and a use.
+- In JavaScript and TypeScript, a value that a package gives back can be one that the project handed to it, as in `ctx.app.start()` or `this.props.store.save()`. Since 3.14.0 such a use was taken for a foreign one unless it came from a call, so the list of `start` was called complete and its rename safe. Renaming it then broke the program. This includes a value that a module of the project only passes on (`export { ctx } from "outside"`). The members of a package itself and of its classes stay foreign.
+
+### Internal
+
+- Contributor rules now ask that release notes, docs, help and error messages are written for readers who have never seen the project.
+
 ## [3.15.0] - 2026-12-28
 
 ### Changed
@@ -1535,7 +1552,8 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.15.0...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.16.0...HEAD
+[3.16.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.16.0
 [3.15.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.15.0
 [3.14.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.14.1
 [3.14.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.14.0
