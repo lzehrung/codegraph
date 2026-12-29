@@ -6,6 +6,9 @@ use super::*;
 const DECORATORS: &str =
     "abstractmethod abstractproperty asynccontextmanager cached_property classmethod contextmanager \
                           deleter final getter overload override property setter staticmethod";
+// The shared static callable bit read by the column decoder.
+const STATIC_METHOD: Flags = Flags(1 << 26);
+
 
 /// The same for a class.
 const CLASS_DECORATORS: &str =
@@ -59,6 +62,13 @@ impl<'s> Python<'_, 's> {
         let is_part = accessed.is_some() || is_code_behind || is_overload;
         let is_plain = class.is_some() && !is_static && !is_class;
         let mut flags = if is_plain { Flags::METHOD } else { Flags::default() };
+        if class.is_some() && is_known {
+            if is_static {
+                flags |= STATIC_METHOD;
+            } else if is_class {
+                flags |= Flags::CLASS_METHOD;
+            }
+        }
         if is_part {
             flags |= Flags::PART;
         }

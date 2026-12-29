@@ -58,12 +58,15 @@ const EXPORT_WORDS = 8;
 export const FLAG = {
   member: 1 << 1,
   method: 1 << 2,
+  classMethod: 1 << 5,
   typeParameter: 1 << 4,
   signature: 1 << 9,
   structural: 1 << 10,
   callable: 1 << 12,
   unlisted: 1 << 13,
   overridable: 1 << 14,
+  extension: 1 << 25,
+  static: 1 << 26,
   inFunction: 1 << 30,
 } as const;
 
@@ -185,15 +188,6 @@ export function decodeModules(
       if (kind === LOADED) loadedModule = target;
       const decode = isPython ? decodePythonImport : decodeOther;
       const binding = decode(columns.imports, importAt, strings, target, loadedModule);
-      const next = importAt + IMPORT_WORDS;
-      if (isPython && binding?.kind === "namespace" && (kind === 0 || kind === AROUND)) {
-        for (let part = next; part < end && columns.imports[part + 2] === 0; part += IMPORT_WORDS) {
-          const dotted = strings[columns.imports[part + 1]!]!;
-          if (!dotted.startsWith(`${binding.from}.`)) break;
-          binding.from = dotted;
-        }
-        if (binding.resolved && typeof binding.resolved !== "string") binding.resolved.external = binding.from;
-      }
       imports.push(binding ?? undefined);
       if (!isEcma && !isPython) {
         // A name of its own stands before the path.
@@ -206,6 +200,15 @@ export function decodeModules(
         });
       }
       if (binding) module.imports.push(binding);
+      const next = importAt + IMPORT_WORDS;
+      if (isPython && binding?.kind === "namespace" && (kind === 0 || kind === AROUND)) {
+        for (let part = next; part < end && columns.imports[part + 2] === 0; part += IMPORT_WORDS) {
+          const dotted = strings[columns.imports[part + 1]!]!;
+          if (!dotted.startsWith(`${binding.from}.`)) break;
+          binding.from = dotted;
+        }
+        if (binding.resolved && typeof binding.resolved !== "string") binding.resolved.external = binding.from;
+      }
       // Of an outside `a.b`, only the last part says what the file needs.
       const isPart = isPython && typeof target !== "string" && next < end && columns.imports[next + 2] === 0;
       const isAround = isPart && strings[columns.imports[next + 1]!]!.startsWith(`${from}.`);
@@ -465,7 +468,10 @@ function decodeArity(words: Uint32Array, at: number): CallableIdentity["arity"] 
 function decodePythonCallable(words: Uint32Array, at: number, { file, localName, range }: SymbolDef): CallableIdentity {
   const arity = decodeArity(words, at);
   const key = `${file}\0${localName}\0${range.start.index}\0${range.end.index}`;
-  if (!(words[at + 3]! & FLAG.method) || !arity) return { kind: "function", arity, owner: "", key };
+  const flags = words[at + 3]!;
+  if (flags & FLAG.static) return { kind: "static-method", arity, owner: "", key };
+  if (flags & FLAG.classMethod) return { kind: "class-method", arity, owner: "", key };
+  if (!(flags & FLAG.method) || !arity) return { kind: "function", arity, owner: "", key };
   const bound = { minArgs: Math.max(arity.minArgs - 1, 0), maxArgs: arity.maxArgs && arity.maxArgs - 1 };
   return { kind: "instance-method", arity: bound, unboundArity: arity, owner: "", key };
 }

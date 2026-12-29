@@ -393,6 +393,8 @@ impl Flags {
     /// Inside a function or a block, or a type parameter, so no other file can name it.
     pub(crate) const LOCAL: Self = Self(1 << 3);
     pub(crate) const TYPE_PARAMETER: Self = Self(1 << 4);
+    /// A method whose first parameter is the type around it, not a value.
+    pub(crate) const CLASS_METHOD: Self = Self(1 << 5);
     /// A Go field that also makes the members of its type available.
     pub(crate) const EMBEDDED: Self = Self(1 << 6);
     /// Another name for the same type.
@@ -411,6 +413,8 @@ impl Flags {
     pub(crate) const UNLISTED: Self = Self(1 << 13);
     /// A method that says that another one stands behind it: `abstract`, `override`.
     pub(crate) const OVERRIDABLE: Self = Self(1 << 14);
+    /// A binding that names can still reach but that an implicit public surface leaves out.
+    pub(crate) const IMPLICIT_PRIVATE: Self = Self(1 << 15);
     /// An assignment exports it on a way that nobody follows, so other files can have it unseen.
     pub(crate) const HANDED_OUT: Self = Self(1 << 16);
     /// A class whose name gets another value later, or a variable that every script can give one ([`FileFacts::given`]).
@@ -429,8 +433,6 @@ impl Flags {
     pub(crate) const PART: Self = Self(1 << 23);
     /// Another declaration with the same path can stand in its place: both arms of an `if` or of a `#if`.
     pub(crate) const VARIANT: Self = Self(1 << 24);
-    /// A binding that names can still reach but that an implicit public surface leaves out.
-    pub(crate) const IMPLICIT_PRIVATE: Self = Self(1 << 25);
 
     pub(crate) fn has(self, flag: Self) -> bool {
         self.0 & flag.0 != 0
