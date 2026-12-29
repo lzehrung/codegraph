@@ -107,8 +107,8 @@ impl<'g> Inheritance<'g> for Java<'_, 'g> {
     }
 }
 
-impl<'g> Overloads<'g> for Java<'_, 'g> {
-    fn call(&self, id: UseId) -> Option<Call<'g>> {
+impl Resolver<'_> {
+    pub(super) fn jvm_call(&self, id: UseId) -> Option<(TermId, crate::engine::facts::List, Option<usize>)> {
         let calls = self.memory.jvm.calls.get_or_init(|| {
             self.facts
                 .terms
@@ -120,8 +120,15 @@ impl<'g> Overloads<'g> for Java<'_, 'g> {
                 .collect()
         });
         let Term::Call { callee, args } = self.facts.terms[*calls.get(&id)?] else { return None };
+        let types =
+            if let Term::Applied { args, .. } = self.facts.terms[callee] { Some(args.range().len()) } else { None };
+        Some((callee, args, types))
+    }
+}
+impl<'g> Overloads<'g> for Java<'_, 'g> {
+    fn call(&self, id: UseId) -> Option<Call<'g>> {
+        let (callee, args, types) = self.jvm_call(id)?;
         let place = self.own(callee);
-        let types = if let Term::Applied { args, .. } = place.term() { Some(args.range().len()) } else { None };
         Some(Call { args: tagged(place, args).into_iter().zip(place.list(args)).collect(), types, callee })
     }
     fn takes_function(&self, literal: SignatureId, wanted: &Ty<'g>) -> Fit {

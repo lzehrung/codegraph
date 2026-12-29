@@ -351,6 +351,7 @@ impl Kotlin<'_, '_> {
             let applied = self.b.term(Term::Applied { base: callee, args: types });
             let args = self.b.list(&[value]);
             enum_reader(self.b, applied, args, &self.enum_aliases, || first_part(body));
+            self.b.term(Term::Call { callee: applied, args });
         }
         true
     }

@@ -955,6 +955,14 @@ fn generated_enum_accessors_are_not_writable_enum_names() {
 }
 
 #[test]
+fn explicit_type_arguments_exclude_a_nongeneric_namesake() {
+    let text = "object Factory {\n fun arrayOf(n: Int) = n\n fun <T> keep(t: T) = t\n fun run(n: Int) {\n  val a = arrayOf<Int>(n)\n  val b = arrayOf(n)\n  val c = keep<Int>(n)\n }\n}";
+    let sites = [("a = |arrayOf", ""), ("b = |arrayOf", "fun |arrayOf"), ("c = |keep", "> |keep")];
+    check(&[], text, &sites);
+    check(&[("Peer.java", "class Peer { int copy(int n) { return Factory.INSTANCE.arrayOf(n); } }")], text, &sites);
+}
+
+#[test]
 fn reading_an_enum_name_from_input_puts_only_that_enum_at_risk() {
     let java = ("api/Suit.java", "package api; public enum Suit { HEARTS, SPADES }");
     let kotlin = ("api/Suit.kt", "package api\nenum class Suit { HEARTS, SPADES }");

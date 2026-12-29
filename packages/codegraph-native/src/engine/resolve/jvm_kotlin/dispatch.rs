@@ -229,6 +229,16 @@ impl<'g> Dispatch<'_, 'g> {
         if !matches!(self.1, Usage::Call(_)) {
             return found;
         }
+        // Even a unique function can lose to an outside overload when the
+        // caller supplies type arguments the declaration cannot accept.
+        if let Some((_, _, Some(count))) = self.jvm_call(id) {
+            if self
+                .item_behind(found)
+                .is_some_and(|item| item.kind == DeclKind::Function && item.type_parameters() != count)
+            {
+                return OPEN;
+            }
+        }
         // A spread argument needs a variadic parameter even when the only
         // declaration left in the project has the right name.
         if self.1 == Usage::Call(None) {
