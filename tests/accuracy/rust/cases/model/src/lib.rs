@@ -24,3 +24,16 @@ mod tests {
     #[test]
     fn unit() { assert_eq!(super::/*@enabled*/enabled(), 4); }
 }
+
+fn formats() {
+    let /*#sum*/sum = 7;
+    println!("{sum}"); // @format sum=sum}
+
+    let /*#shown*/shown = "row";
+    let /*#formatWidth*/width = 8;
+    let _ = format!("🦀 {shown:>width$}"); // @format shown=shown: @format formatWidth=width$
+
+    let _ = format!(r#"{sum} {0:x} {{sum}} {shown}"#, 3, shown = "override"); // @format sum=sum} @not-format 0: @not-format x} @not-format sum}} @not-format shown}
+    macro_rules! report { () => { println!("{sum}") }; }
+    report!();
+}
