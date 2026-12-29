@@ -11,6 +11,7 @@ mod ecma_modules;
 mod fit;
 mod go;
 mod growth;
+mod java;
 mod limits;
 mod modules;
 mod order;

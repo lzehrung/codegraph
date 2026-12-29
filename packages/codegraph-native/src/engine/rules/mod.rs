@@ -10,6 +10,7 @@
 mod csharp;
 mod ecma;
 mod go;
+mod jvm;
 mod python;
 
 use std::borrow::Cow;
@@ -40,6 +41,7 @@ impl Family {
             Self::Ecma => &ecma::RULES,
             Self::Python => &python::RULES,
             Self::CSharp => &csharp::RULES,
+            Self::Jvm => &jvm::RULES,
         }
     }
 }

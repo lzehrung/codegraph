@@ -82,6 +82,27 @@ const GO = "package main\n\nfunc run() {}\n\nfunc main() { run() }\n";
 const SCRIPT = 'import { send } from "./api";\nsend();\n';
 
 describe("the files of the Rust engine", () => {
+  it("only gives whole Java-only families to the trial engine, in either listing order", async () => {
+    const java = "package p; class Box { Box peer; int size; void test(Box x) { x.test(x); } }";
+    const root = await project({ "Box.java": java });
+    vi.stubEnv("CODEGRAPH_RUST_JAVA", "");
+    expect(engineViewOf(await build(root, "rust"))).toBeUndefined();
+    vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
+    const index = await build(root, "rust");
+    expect(index.buildReport.engine?.families.jvm?.engine).toBe("rust");
+    expect(await uses(root, index, "Box")).toEqual(["partial", "Box.java:1:24", "Box.java:1:54"]);
+    expect(await uses(root, index, "test")).toEqual(["partial"]);
+    expect(engineViewOf(await build(root, "typescript"))).toBeUndefined();
+    await fsp.writeFile(at(root, "Other.kt"), "package p\nval other = Box()\n");
+    await fsp.writeFile(at(root, "api.ts"), API);
+    const mixed = await build(root, "rust");
+    expect(mixed.buildReport.engine?.families.jvm?.engine).toBe("typescript");
+    expect(mixed.buildReport.engine?.families.js?.engine).toBe("rust");
+    for (const pair of [["Box.java", "Other.kt"], ["Other.kt", "Box.java"]]) {
+      expect(selectEngine(pair, BUILD)).toBeUndefined();
+    }
+  });
+
   it("belong to families that it reads as a whole", () => {
     const ported = new Map<string, Set<boolean>>();
     for (const { id, rustEngineManifests } of getAllLanguages()) {

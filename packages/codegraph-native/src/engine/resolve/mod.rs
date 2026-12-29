@@ -19,6 +19,7 @@ pub(crate) mod go;
 mod go_builtins;
 mod go_imports;
 mod inheritance;
+mod jvm;
 mod overloads;
 pub(crate) mod python;
 pub(crate) mod python_members;

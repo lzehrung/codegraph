@@ -214,6 +214,10 @@ fn find(
         // Whoever asks for one of them asks for all: `constructor(private store: Store)` is a parameter and a field.
         let mut targets: Vec<_> = std::iter::once(target).chain(one.members.iter().copied()).collect();
         (found.twins, found.doubts, found.obstacles) = (one.members, one.doubts, one.obstacles);
+        if facts.decls[target.decl].flags.has(Flags::OPEN_USES) {
+            let kind = DoubtKind::OpenUse(Reason::Unsupported);
+            found.doubts.push(Doubt { kind, file: target.file, at: facts.declaring_use(target.decl) });
+        }
         if purpose == Purpose::Rename {
             let others = together(generation, &targets, new_name.map(Name::new), threads);
             found.twins.extend(&others.members);

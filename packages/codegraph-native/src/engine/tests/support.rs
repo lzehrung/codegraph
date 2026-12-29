@@ -35,6 +35,7 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
         "js" | "jsx" | "mjs" | "cjs" | "part" => Some(Language::JavaScript),
         "py" | "pyi" => Some(Language::Python),
         "cs" => Some(Language::CSharp),
+        "java" => Some(Language::Java),
         _ => None,
     }
 }

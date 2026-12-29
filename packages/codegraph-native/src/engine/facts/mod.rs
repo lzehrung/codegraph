@@ -10,6 +10,7 @@ mod docs;
 pub(crate) mod ecma;
 mod flow;
 pub(crate) mod go;
+pub(crate) mod jvm;
 mod language;
 mod lexical;
 mod lower;
@@ -450,6 +451,8 @@ impl Flags {
     pub(crate) const VALUE_TYPE: Self = Self(1 << 27);
     /// Only code inside of the type that declares it can name it.
     pub(crate) const PRIVATE: Self = Self(1 << 28);
+    /// Other forms of the language can name this declaration, and not all of them are read yet.
+    pub(crate) const OPEN_USES: Self = Self(1 << 30);
     /// Takes the place of a member of a type above: `override`.
     pub(crate) const OVERRIDES: Self = Self(1 << 29);
     /// Other projects do not see it: `internal`.

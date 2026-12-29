@@ -1,0 +1,424 @@
+//! Java syntax. The package and its imports belong to the file, while the members of each type
+//! live under the same path in every file. Only a local declaration binds a bare name directly.
+mod comments;
+mod declarations;
+mod statements;
+
+use super::lowering::Lowering;
+use super::*;
+pub(crate) use comments::names_in_comment;
+use tree_sitter::Node;
+
+pub(crate) const NOT_NAMES: &[&str] = &[
+    "asterisk",
+    "boolean_type",
+    "character_literal",
+    "decimal_floating_point_literal",
+    "decimal_integer_literal",
+    "escape_sequence",
+    "false",
+    "floating_point_type",
+    "hex_floating_point_literal",
+    "hex_integer_literal",
+    "binary_integer_literal",
+    "integral_type",
+    "null_literal",
+    "octal_integer_literal",
+    "requires_modifier",
+    "super",
+    "this",
+    "true",
+    "underscore_pattern",
+    "void_type",
+];
+
+pub(crate) fn lower(root: Node, b: &mut Builder) {
+    let mut java = Java { b, components: Vec::new() };
+    java.node(root);
+}
+
+struct Java<'b, 's> {
+    b: &'b mut Builder<'s>,
+    /// A compact constructor implicitly declares the parameters that the record wrote.
+    components: Vec<DeclId>,
+}
+
+fn has(node: Node, kind: &str) -> bool {
+    (0..node.child_count() as u32).filter_map(|i| node.child(i)).any(|n| n.kind() == kind)
+}
+fn child<'t>(node: Node<'t>, kind: &str) -> Option<Node<'t>> {
+    parts(node).find(|n| n.kind() == kind)
+}
+fn field<'t>(node: Node<'t>, key: &str) -> Option<Node<'t>> {
+    node.child_by_field_name(key)
+}
+fn is_annotation(node: Node) -> bool {
+    matches!(node.kind(), "annotation" | "marker_annotation")
+}
+fn is_name(node: Node) -> bool {
+    matches!(node.kind(), "identifier" | "type_identifier")
+}
+fn is_path(node: Node) -> bool {
+    is_name(node) || matches!(node.kind(), "scoped_identifier" | "scoped_type_identifier")
+}
+
+impl<'s> Lowering<'s> for Java<'_, 's> {
+    fn builder(&mut self) -> &mut Builder<'s> {
+        self.b
+    }
+    fn read(&mut self, node: Node) -> TermId {
+        let unknown = Builder::unknown();
+        match node.kind() {
+            "program" => self.program(node),
+            "package_declaration" => self.package(node),
+            "import_declaration" => self.import(node),
+            "class_declaration"
+            | "interface_declaration"
+            | "record_declaration"
+            | "annotation_type_declaration"
+            | "enum_declaration" => self.named_type(node),
+            "class_body" | "interface_body" | "enum_body" | "annotation_type_body" | "enum_body_declarations" => {
+                self.children(node)
+            }
+            "method_declaration"
+            | "constructor_declaration"
+            | "compact_constructor_declaration"
+            | "annotation_type_element_declaration" => self.method(node),
+            "enum_constant" => self.constant(node),
+            "field_declaration" | "constant_declaration" | "local_variable_declaration" => self.variables(node),
+            "identifier" => return self.b.name_term(node, Place::Bare, Usage::Read),
+            "type_identifier" | "scoped_type_identifier" | "scoped_identifier" => return self.path(node, Usage::Type),
+            "annotation" | "marker_annotation" => {
+                if let Some(name) = field(node, "name") {
+                    self.path(name, Usage::Type);
+                }
+                self.field(node, "arguments");
+            }
+            "element_value_pair" => {
+                self.b.add_name(field(node, "key"), Place::Member(unknown), Usage::Read);
+                self.field(node, "value");
+            }
+            "generic_type" => {
+                let base = self.content(node);
+                return self.applied(child(node, "type_arguments"), base);
+            }
+            "annotated_type" => {
+                let mut ty = unknown;
+                for item in parts(node) {
+                    ty = self.node(item);
+                }
+                return ty;
+            }
+            "integral_type" | "floating_point_type" | "boolean_type" | "void_type" => {
+                let name = self.b.name(self.b.text(node));
+                return self.b.term(Term::BuiltIn(name));
+            }
+            "array_type" => {
+                let ty = self.field(node, "element").unwrap_or(unknown);
+                return self.array(ty, field(node, "dimensions"));
+            }
+            "array_creation_expression" => {
+                let mut ty = unknown;
+                for part in parts(node) {
+                    match part.kind() {
+                        "dimensions" => ty = self.array(ty, Some(part)),
+                        "dimensions_expr" => {
+                            self.children(part);
+                            ty = self.b.term(Term::Sequence(ty));
+                        }
+                        "array_initializer" | "annotation" | "marker_annotation" => {
+                            self.node(part);
+                        }
+                        _ => ty = self.node(part),
+                    }
+                }
+                return self.b.term(Term::Cast(ty));
+            }
+            "array_access" => {
+                let of = self.field(node, "array").unwrap_or(unknown);
+                self.field(node, "index");
+                return self.b.term(Term::Element { of, part: Part::Value });
+            }
+            "cast_expression" => {
+                let ty = self.field(node, "type").unwrap_or(unknown);
+                for each in parts(node).skip(1) {
+                    self.node(each);
+                }
+                return self.b.term(Term::Cast(ty));
+            }
+            "field_access" => return self.access(node, Usage::Read),
+            "method_invocation" | "object_creation_expression" | "explicit_constructor_invocation" => {
+                return self.call(node)
+            }
+            "method_reference" => {
+                let mut items = parts(node);
+                if let Some(receiver) = items.next() {
+                    let of = self.receiver(receiver);
+                    for name in items {
+                        if is_name(name) {
+                            self.b.add_use(name, Place::Member(of), Usage::Call(None));
+                        } else {
+                            self.node(name);
+                        }
+                    }
+                }
+            }
+            "parenthesized_expression" => return self.content(node),
+            "assignment_expression" | "update_expression" => {
+                let mut each = parts(node);
+                if let Some(left) = each.next() {
+                    match left.kind() {
+                        "identifier" => {
+                            self.b.add_use(left, Place::Bare, Usage::Write);
+                        }
+                        "field_access" => {
+                            self.access(left, Usage::Write);
+                        }
+                        _ => {
+                            self.node(left);
+                        }
+                    }
+                }
+                for part in each {
+                    self.node(part);
+                }
+            }
+            "this" => {
+                let class = self
+                    .b
+                    .facts
+                    .scopes_from(self.b.scope())
+                    .find(|(_, s)| s.kind == ScopeKind::Type)
+                    .map(|(_, s)| s.container);
+                if let Some(class) = class {
+                    return self.b.term(Term::This { class, instance: true });
+                }
+            }
+            "lambda_expression" => return self.lambda(node),
+            "block"
+            | "constructor_body"
+            | "switch_block"
+            | "switch_rule"
+            | "switch_block_statement_group"
+            | "catch_clause" => self.scoped(node, |this| this.children(node)),
+            "enhanced_for_statement" | "try_with_resources_statement" => self.header(node),
+            "catch_formal_parameter" | "resource" => self.header_name(node),
+            "if_statement" | "while_statement" | "ternary_expression" | "for_statement" => self.branch(node),
+            "instanceof_expression" | "binary_expression" => {
+                self.condition(node);
+            }
+            "record_pattern" | "type_pattern" | "record_pattern_component" => {
+                self.pattern(node);
+            }
+            "labeled_statement" | "break_statement" | "continue_statement" => self.label(node),
+            "module_declaration" => {
+                for part in parts(node) {
+                    if is_path(part) {
+                        self.describe(part);
+                    } else {
+                        self.node(part);
+                    }
+                }
+            }
+            "exports_module_directive" | "opens_module_directive" | "requires_module_directive" => self.describe(node),
+            "provides_module_directive" | "uses_module_directive" => {
+                for name in parts(node) {
+                    self.path(name, Usage::Type);
+                }
+            }
+            "modifiers"
+            | "argument_list"
+            | "annotation_argument_list"
+            | "array_initializer"
+            | "assert_statement"
+            | "class_literal"
+            | "dimensions"
+            | "dimensions_expr"
+            | "do_statement"
+            | "element_value_array_initializer"
+            | "expression_statement"
+            | "finally_clause"
+            | "guard"
+            | "module_body"
+            | "pattern"
+            | "permits"
+            | "resource_specification"
+            | "return_statement"
+            | "static_initializer"
+            | "string_interpolation"
+            | "string_literal"
+            | "switch_expression"
+            | "switch_label"
+            | "synchronized_statement"
+            | "template_expression"
+            | "throw_statement"
+            | "throws"
+            | "try_statement"
+            | "type_arguments"
+            | "type_bound"
+            | "type_list"
+            | "unary_expression"
+            | "wildcard"
+            | "yield_statement" => self.children(node),
+            // Literals carry no names. Unrecognized syntax stays with the accounting walk.
+            _ => {}
+        }
+        unknown
+    }
+}
+
+impl Java<'_, '_> {
+    fn scoped(&mut self, node: Node, work: impl FnOnce(&mut Self)) {
+        self.b.enter(ScopeKind::Block, self.b.span(node));
+        work(self);
+        self.b.leave();
+    }
+
+    fn describe(&mut self, node: Node) {
+        if is_name(node) {
+            self.b.add_use(node, Place::Excluded(Exclusion::PackageClause), Usage::Read);
+        } else {
+            for part in parts(node) {
+                self.describe(part);
+            }
+        }
+    }
+    fn program(&mut self, node: Node) {
+        let mut package = ROOT_PATH;
+        if let Some(decl) = child(node, "package_declaration") {
+            if let Some(name) = parts(decl).find(|p| is_path(*p)) {
+                let mut text = String::new();
+                self.spelling(name, &mut text);
+                package = package_path(&text);
+                self.b.facts.package = Some(self.b.name(&text));
+            }
+        }
+        self.b.enter(ScopeKind::Namespace, self.b.span(node));
+        self.b.enter_value(package);
+        self.children(node);
+        self.b.leave_container();
+        self.b.leave();
+    }
+    fn package(&mut self, node: Node) {
+        for part in parts(node) {
+            if is_annotation(part) {
+                self.node(part);
+            } else {
+                self.describe(part);
+            }
+        }
+    }
+    fn spelling(&self, node: Node, out: &mut String) {
+        if is_name(node) {
+            if !out.is_empty() {
+                out.push('.');
+            }
+            out.push_str(self.b.text(node));
+        } else {
+            for part in parts(node) {
+                self.spelling(part, out);
+            }
+        }
+    }
+    fn import(&mut self, node: Node) {
+        let Some(path) = parts(node).find(|p| is_path(*p)) else { return };
+        let mut text = String::new();
+        self.spelling(path, &mut text);
+        let star = child(node, "asterisk").is_some();
+        let is_static = has(node, "static");
+        let name = field(path, "name").unwrap_or(path);
+        let kind = if star { ImportKind::Star } else { ImportKind::Named(self.b.spelled(name).1) };
+        let mut import = Import::new(text.into(), kind, self.b.scope());
+        import.type_only = !is_static;
+        import.imported_span = (!star).then(|| self.b.span(name));
+        self.b.import(import);
+        self.absolute(path, ROOT_PATH);
+    }
+    /// In an import a package name starts at the root, never at another import.
+    fn absolute(&mut self, node: Node, mut parent: TypePath) -> TypePath {
+        if is_name(node) {
+            let here = self.b.term(Term::Space(parent));
+            self.b.add_use(node, Place::Key(here), Usage::Type);
+            return path_of(parent, Name::new(self.b.text(node)));
+        }
+        for part in parts(node) {
+            parent = self.absolute(part, parent);
+        }
+        parent
+    }
+    fn path(&mut self, node: Node, usage: Usage) -> TermId {
+        if is_name(node) {
+            return self.b.name_term(node, Place::Bare, usage);
+        }
+        let mut of = None;
+        for part in parts(node) {
+            if is_annotation(part) {
+                self.node(part);
+                continue;
+            }
+            let term = match of {
+                Some(before) if is_name(part) => self.b.name_term(part, Place::Key(before), usage),
+                _ => self.node(part),
+            };
+            of = Some(term);
+        }
+        of.unwrap_or_else(Builder::unknown)
+    }
+    fn array(&mut self, mut ty: TermId, dims: Option<Node>) -> TermId {
+        if let Some(dims) = dims {
+            self.children(dims);
+            for _ in (0..dims.child_count() as u32).filter(|i| dims.child(*i).is_some_and(|n| n.kind() == "[")) {
+                ty = self.b.term(Term::Sequence(ty));
+            }
+        }
+        ty
+    }
+    /// In front of a dot, a value takes precedence over a type of the same name.
+    fn receiver(&mut self, node: Node) -> TermId {
+        if is_name(node) {
+            return self.b.name_term(node, Place::Bare, Usage::ElementName);
+        }
+        if node.kind() == "field_access" {
+            return self.access(node, Usage::ElementName);
+        }
+        self.node(node)
+    }
+    fn access(&mut self, node: Node, usage: Usage) -> TermId {
+        let of = field(node, "object").map_or_else(Builder::unknown, |head| self.receiver(head));
+        let Some(name) = field(node, "field").filter(|n| is_name(*n)) else { return Builder::unknown() };
+        let place = if usage == Usage::ElementName { Place::Key(of) } else { Place::Member(of) };
+        self.b.name_term(name, place, usage)
+    }
+    fn call(&mut self, node: Node) -> TermId {
+        let mut of = Builder::unknown();
+        let mut callee = of;
+        let mut args = List::default();
+        let construct = node.kind() == "object_creation_expression";
+        for part in parts(node) {
+            if Some(part) == field(node, "arguments") {
+                let given: Vec<_> = parts(part).map(|arg| self.node(arg)).collect();
+                args = self.b.list(&given);
+            } else if Some(part) == field(node, "name") {
+                callee = self.b.name_term(part, Place::Member(of), Usage::Call(None));
+            } else if Some(part) == field(node, "type") {
+                callee = self.node(part);
+            } else if part.kind() == "class_body" {
+                self.anonymous(part, callee);
+            } else if is_annotation(part) || part.kind() == "type_arguments" {
+                self.node(part);
+            } else {
+                of = self.receiver(part);
+            }
+        }
+        if construct {
+            return self.b.term(Term::Construct(callee, args));
+        }
+        self.b.set_usage(callee, Usage::Call(count(args.len as usize)));
+        self.b.term(Term::Call { callee, args })
+    }
+}
+
+/// A package and a nested type contribute their names in the same order to the path of a type.
+pub(crate) fn package_path(name: &str) -> TypePath {
+    name.split('.').filter(|part| !part.is_empty()).fold(ROOT_PATH, |path, part| path_of(path, Name::new(part)))
+}

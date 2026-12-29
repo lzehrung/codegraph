@@ -114,7 +114,7 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
         // `undefined` is a name everywhere but in a type.
         Family::Ecma if leaf.kind() == "undefined" => leaf.parent().is_some_and(|up| up.kind() == "literal_type"),
         Family::Ecma => !is_name && RESERVED.contains(&word),
-        Family::Python | Family::CSharp => {
+        Family::Python | Family::CSharp | Family::Jvm => {
             // The parser skipped what stands directly in an error, or in the file itself.
             let is_skipped = leaf.child_count() > 0 && (leaf.is_error() || leaf.parent().is_none());
             !is_name && !is_skipped
@@ -224,7 +224,7 @@ fn every_name_in_a_text_is_accounted_for() {
                 };
                 leaf.is_some_and(|leaf| {
                     let is_part = leaf.parent().is_some_and(is_name);
-                    ["comment", "string_content"].contains(&leaf.kind()) || is_name(leaf) || is_part
+                    ["comment", "block_comment", "string_content"].contains(&leaf.kind()) || is_name(leaf) || is_part
                 })
             };
             let is_blank = |start: usize, end: usize| text[start..end].trim().is_empty();
@@ -273,7 +273,7 @@ fn lists(generation: &Generation, purpose: Purpose) -> BTreeMap<String, (BTreeSe
         let imports: Vec<_> = match facts.language.family() {
             Family::Go => facts.imports.ids().map(Some).collect(),
             Family::Ecma | Family::Python => vec![None],
-            Family::CSharp => Vec::new(),
+            Family::CSharp | Family::Jvm => Vec::new(),
         };
         for import in imports {
             let found = module_references(generation, ModuleName { file, import }, 1);

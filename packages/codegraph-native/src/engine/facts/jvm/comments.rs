@@ -1,0 +1,132 @@
+//! Javadoc tags carry names, unlike ordinary prose. Read the same ranges for accounting and lowering.
+use super::super::spelling::words;
+use super::*;
+use std::ops::Range;
+
+#[derive(Clone, Copy)]
+enum Role {
+    Param,
+    TypeParam,
+    Type,
+    Nested,
+    Member,
+}
+
+/// A single reference, with optional module prefix, member and argument list.
+fn reference(text: &str, at: usize, out: &mut Vec<(Range<usize>, Role)>) {
+    let mut arguments = false;
+    let mut before = None;
+    let mut rest = &text[at..];
+    if let Some((module, after)) = rest.split_once('/') {
+        if module.chars().all(|c| c == '.' || unicode_ident::is_xid_continue(c)) {
+            rest = after;
+        }
+    }
+    while !rest.is_empty() {
+        let Some(c) = rest.chars().next() else { break };
+        match c {
+            '(' => {
+                arguments = true;
+                before = None;
+            }
+            ')' | '}' | '<' | '*' if !arguments => break,
+            ')' => break,
+            '.' | '#' => before = Some(c),
+            ',' | '<' | '>' | '[' | ']' | '?' if arguments => before = None,
+            c if c.is_whitespace() => {
+                if !arguments && !matches!(before, Some('.' | '#')) {
+                    break;
+                }
+            }
+            c if c == '$' || unicode_ident::is_xid_start(c) => {
+                let len = rest.find(|c| c != '$' && !unicode_ident::is_xid_continue(c)).unwrap_or(rest.len());
+                if len == 0 {
+                    break;
+                }
+                let start = text.len() - rest.len();
+                let role = match before {
+                    Some('#') => Role::Member,
+                    Some('.') => Role::Nested,
+                    _ => Role::Type,
+                };
+                out.push((start..start + len, role));
+                rest = &rest[len..];
+                before = None;
+                continue;
+            }
+            _ => break,
+        }
+        rest = &rest[c.len_utf8()..];
+    }
+}
+
+fn names(text: &str) -> Vec<(Range<usize>, Role)> {
+    let mut found = Vec::new();
+    if !text.starts_with("/**") {
+        return found;
+    }
+    for (at, _) in text.match_indices('@') {
+        let rest = &text[at + 1..];
+        let Some(end) = rest.find(char::is_whitespace) else { continue };
+        let tag = &rest[..end];
+        let rest = rest[end..].trim_start();
+        let start = text.len() - rest.len();
+        let inline = text[..at].ends_with('{');
+        if !inline
+            && !text[..at]
+                .rsplit('\n')
+                .next()
+                .unwrap_or_default()
+                .trim_matches(|c: char| c.is_whitespace() || c == '*' || c == '/')
+                .is_empty()
+        {
+            continue;
+        }
+        match (inline, tag) {
+            (false, "param") => {
+                if let Some(range) = words(rest).next() {
+                    let role = if rest.starts_with('<') { Role::TypeParam } else { Role::Param };
+                    found.push((start + range.start..start + range.end, role));
+                }
+            }
+            (true, "link" | "linkplain" | "value") | (false, "throws" | "exception" | "see" | "uses" | "provides") => {
+                reference(text, start, &mut found)
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+pub(crate) fn names_in_comment(text: &str) -> Vec<Range<usize>> {
+    names(text).into_iter().map(|(range, _)| range).collect()
+}
+
+impl Java<'_, '_> {
+    pub(super) fn documented(&mut self, node: Node, around: ScopeId) {
+        let Some(comment) = node.prev_named_sibling().filter(|c| c.kind() == "block_comment") else { return };
+        let words = names(self.b.text(comment));
+        if words.is_empty() {
+            return;
+        }
+        let before = self.b.stand_in(around);
+        let scope = self.b.enter(ScopeKind::Block, self.b.span(comment));
+        self.b.facts.scopes[scope].is_discarded = true;
+        let mut of = Builder::unknown();
+        for (word, role) in words {
+            let start = comment.start_byte();
+            let word = start + word.start..start + word.end;
+            let name = self.b.name(&self.b.source[word.clone()]);
+            let (place, usage) = match role {
+                Role::Param => (Place::Bare, Usage::Read),
+                Role::Type | Role::TypeParam => (Place::Bare, Usage::Type),
+                Role::Nested => (Place::Key(of), Usage::Type),
+                Role::Member => (Place::Member(of), Usage::Read),
+            };
+            let id = self.b.push_use(name, self.b.byte_span(&word), place, usage);
+            of = self.b.term(Term::Name(id));
+        }
+        self.b.leave();
+        self.b.stand_in(before);
+    }
+}
