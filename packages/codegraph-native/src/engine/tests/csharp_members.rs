@@ -878,3 +878,10 @@ public class One : Two { public void Run() { } void Go() { Run(); } } public cla
     let expected = ["void |Take(IRule", "External", "void |Run()"];
     check_members(&[("kit.cs", &text)], user, &expected);
 }
+
+#[test]
+fn the_number_of_type_arguments_tells_types_apart() {
+    let user = "class Box<T> { } class Box<T, U> : Box<T> { } class A { } class B { }
+static class S { static int F(Box<A, B> x) => 1; static int F(Box<A> x) => 2; static int Go(Box<A> one, Box<A, B> two) => |F(one) + |F(two); }";
+    check_members(&[], user, &["int |F(Box<A> x)", "int |F(Box<A, B> x)"]);
+}
