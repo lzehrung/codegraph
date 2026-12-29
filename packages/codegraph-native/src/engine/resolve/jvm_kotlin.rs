@@ -5,13 +5,15 @@ use super::*;
 use crate::engine::facts::{jvm::package_path, path_of, Unnamed, ROOT_PATH};
 mod dispatch;
 mod platform;
+mod renames;
 use crate::engine::tables::Candidates;
 use dispatch::Dispatch;
+pub(crate) use renames::slots;
 
 /// Conventional Gradle layout. A custom hierarchy cannot be recovered from a
 /// build script without running it. In particular, two actuals are not rivals
 /// in the common source set, nor is one an alternative for the other.
-fn source_set(path: &str) -> Option<(&str, &str)> {
+pub(crate) fn source_set(path: &str) -> Option<(&str, &str)> {
     let (root, path) = path.rsplit_once("/src/").or_else(|| path.strip_prefix("src/").map(|p| ("", p)))?;
     let set = path.split_once('/')?.0;
     Some((root, set))
@@ -282,6 +284,23 @@ impl<'g> Resolver<'g> {
     /// A documentation link or written type can name a nested declaration. An
     /// unresolved root is a possible package prefix, but a bound name ends it.
     pub(crate) fn kotlin_key(&self, id: UseId, name: Name, mut of: TermId) -> Resolution {
+        // Labels of a generated copy name the corresponding constructor property.
+        if let Term::Call { callee, .. } = self.facts.terms[of] {
+            if let Some(callee) = crate::engine::facts::name_in(self.facts, callee) {
+                if self.resolve(callee).is_missing() {
+                    if let Place::Member(receiver) = self.facts.uses[callee].place {
+                        let ty = self.eval_value(self.own(receiver));
+                        if let Some(key) = self.data_class(&ty) {
+                            let result = self.kt_named(key, name, Usage::Read, self.file);
+                            if self.item_behind(result).is_some_and(|item| item.flags.has(Flags::PARAMETER)) {
+                                return result;
+                            }
+                        }
+                    }
+                }
+            }
+            return self.parameter(of, name);
+        }
         let usage = self.facts.uses[id].usage;
         let mut path = Vec::new();
         let key = loop {
@@ -372,6 +391,17 @@ impl<'g> Resolver<'g> {
                 if candidate != MISSING {
                     found = candidate;
                     break;
+                }
+            }
+        }
+        // A variable holding a callable reference invokes it directly. The
+        // member named by ::read need not itself return a function.
+        if let (Usage::Call(_), Resolution::Local(local)) = (each.usage, found) {
+            if let Typing::Value(value) = self.facts.decls[local].typing {
+                if let Term::Name(at) = self.facts.terms[value] {
+                    if self.facts.uses[at].usage == Usage::ElementName {
+                        return found;
+                    }
                 }
             }
         }

@@ -9,6 +9,7 @@ pub(crate) mod go;
 pub(crate) mod go_structs;
 mod graph;
 pub(crate) mod jvm;
+pub(crate) mod jvm_kotlin;
 mod labels;
 pub(crate) mod members;
 mod modules;

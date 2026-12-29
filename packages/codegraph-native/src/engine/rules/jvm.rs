@@ -1,6 +1,6 @@
 //! Java and Kotlin share the package tables, but not the grammar or the order of lookup.
 use super::{At, Relation, Rules, Sharing};
-use crate::engine::answers::{jvm as names, DoubtKind};
+use crate::engine::answers::{jvm as names, jvm_kotlin as kotlin_names};
 use crate::engine::facts::{
     jvm::{self, kotlin},
     Kind, Meaning, Roles,
@@ -109,9 +109,9 @@ pub(crate) static KOTLIN: Rules = Rules {
     element: Some(|resolver, at, of, part| resolver.kotlin_element(at, of, part)),
     built_in_call: |resolver, at, callee, args| resolver.kotlin_called(at,callee,args),
     constructor: Some(jvm::CONSTRUCTOR),
-    // The trial does not yet prove all the ways to call or rename a declaration.
-    unproven: |_, _, _| Some(DoubtKind::OpenUse(Reason::Unsupported)),
-    related: None,
-    exposed: None,
+    unproven: kotlin_names::unproven,
+    related: Some(kotlin_names::related),
+    new_name_obstacle: kotlin_names::new_name_obstacle,
+    exposed: Some(|resolver| resolver.kotlin_exposed()),
     ..RULES
 };

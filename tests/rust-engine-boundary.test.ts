@@ -318,6 +318,27 @@ describe("the files of the Rust engine", () => {
     });
   });
 
+  it("edits Kotlin bindings, KDoc and templates while preserving the imported alias", async () => {
+    const root = await project({
+      "Api.kt": 'package kit\n/** [fee] */\nfun fee() = 7\nfun text() = "${fee()}"',
+      "Use.kt": "package app\nimport kit.fee as amount\nfun view() = amount()",
+    });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    vi.stubEnv("CODEGRAPH_RUST_KOTLIN", "1");
+    const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
+    const snapshot = await session.loadProject();
+    const handle = symbolId(declared(snapshot.index, "fee"));
+    const preview = await previewRenameInSnapshot(snapshot, { root, handle, newName: "cost" });
+    expect(preview.safe).toBe(true);
+    expect(preview.edits.map(({ file, range }) => [path.basename(file), range.start.line]).sort()).toEqual([
+      ["Api.kt", 2],
+      ["Api.kt", 3],
+      ["Api.kt", 4],
+      ["Use.kt", 2],
+    ]);
+    expect((await previewRenameInSnapshot(snapshot, { root, handle, newName: "text" })).safe).toBe(false);
+  });
+
   it("belong to families that it reads as a whole", () => {
     const ported = new Map<string, Set<boolean>>();
     for (const { id, rustEngineManifests } of getAllLanguages()) {

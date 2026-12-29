@@ -18,6 +18,8 @@ impl Kotlin<'_, '_> {
                 "protected" => Flags::GUARDED,
                 "override" => Flags::OVERRIDES,
                 "open" | "abstract" => Flags::OVERRIDABLE,
+                "operator" => Flags::OPEN_USES,
+                "data" => Flags::GENERATED,
                 _ => Flags::default(),
             };
         }
@@ -25,16 +27,15 @@ impl Kotlin<'_, '_> {
             flags |= self.variant;
         }
         if flags.has(Flags::CONDITIONAL) {
-            flags |= Flags::VARIANT | Flags::OPEN_USES;
+            flags |= Flags::VARIANT;
         }
         // Additional members in an actual class are visible only in that source
         // set, but they are not counterparts of any declaration in common code.
         if flags.has(Flags::MEMBER) && self.variant.has(Flags::CONDITIONAL) {
             flags |= Flags::CONDITIONAL;
         }
-        if flags.has(Flags::MEMBER) {
-            // Calls through an inherited or synthetic property have no token of this name.
-            flags |= Flags::OPEN_USES;
+        if let Some(modifiers) = child(node, "modifiers") {
+            flags |= framework(self.b, modifiers, false);
         }
         flags
     }
@@ -52,8 +53,28 @@ impl Kotlin<'_, '_> {
         }
     }
 
+    // A reference list for a class also covers this and an unnamed companion.
+    // Inspect the syntax even in a body we do not know how to lower. Stop at
+    // nested owners so every body is inspected at most once.
+    fn implicit_use(node: Node) -> bool {
+        parts(node).any(|part| match part.kind() {
+            "this_expression" => true,
+            "companion_object" => child(part, "identifier").is_none(),
+            "class_declaration" | "object_declaration" | "object_literal" => false,
+            _ => Self::implicit_use(part),
+        })
+    }
+
     pub(super) fn class(&mut self, node: Node) {
         let mut flags = self.flags(node);
+        // Calls to copy or values, SAM construction and super can use the
+        // generated declaration rather than spell the class name.
+        if flags.has(Flags::GENERATED | Flags::OVERRIDABLE)
+            || has(node, "interface") && has(node, "fun")
+            || Self::implicit_use(node)
+        {
+            flags |= Flags::OPEN_USES;
+        }
         if matches!(node.kind(), "object_declaration" | "companion_object" | "object_literal") {
             flags |= Flags::VALUE_TYPE;
         }
@@ -63,13 +84,12 @@ impl Kotlin<'_, '_> {
                 DeclKind::Type
             }
             _ if has(node, "interface") => DeclKind::Interface,
-            _ if modified(node, self.b, "enum") => DeclKind::Enum,
+            _ if modified(node, self.b, "enum") => {
+                flags |= Flags::OPEN_USES;
+                DeclKind::Enum
+            }
             _ => DeclKind::Class,
         };
-        // A receiver can be named by `this`, with no occurrence of the class name.
-        if kind != DeclKind::Type {
-            flags |= Flags::OPEN_USES;
-        }
         let name = child(node, "identifier");
         let around = self.b.scope();
         let head = self.b.enter(ScopeKind::Head, self.b.span(node));
@@ -244,6 +264,16 @@ impl Kotlin<'_, '_> {
         let mut flags = self.flags(node);
         if flags.has(Flags::MEMBER) {
             flags |= Flags::METHOD;
+            // Overriding a Java getter exposes the same declaration as a property.
+            if flags.has(Flags::OVERRIDES)
+                && name.is_some_and(|name| {
+                    ["get", "set", "is"].iter().any(|prefix| {
+                        self.b.text(name).strip_prefix(prefix).is_some_and(|s| s.starts_with(char::is_uppercase))
+                    })
+                })
+            {
+                flags |= Flags::OPEN_USES;
+            }
         }
         let params = child(node, "function_value_parameters");
         let receiver =
@@ -324,9 +354,11 @@ impl Kotlin<'_, '_> {
         let mut entries = Vec::new();
         let mut required = 0;
         let (mut variadic, mut spread) = (false, false);
+        let mut binding = Flags::default();
         for param in parts(node) {
             if param.kind() == "parameter_modifiers" {
                 spread = parts(param).any(|part| self.b.text(part) == "vararg");
+                binding = framework(self.b, param, true);
                 self.children(param);
                 continue;
             }
@@ -346,10 +378,17 @@ impl Kotlin<'_, '_> {
                 self.node(part);
             }
             let property = property.map(|scope| {
-                let flags = self.flags(param) | Flags::MEMBER | Flags::PARAMETER;
+                let mut flags = self.flags(param) | Flags::MEMBER | Flags::PARAMETER;
+                if self.variant.has(Flags::SIGNATURE) {
+                    flags |= self.variant | Flags::VARIANT;
+                }
                 self.b.declare_in(name, DeclKind::Variable, flags, scope, self.b.container())
             });
-            let parameter = self.b.declare(name, DeclKind::Variable, Flags::PARAMETER | Flags::LOCAL);
+            if let Some(modifiers) = child(param, "modifiers") {
+                binding |= framework(self.b, modifiers, true);
+            }
+            let parameter = self.b.declare(name, DeclKind::Variable, Flags::PARAMETER | Flags::LOCAL | binding);
+            binding = Flags::default();
             let mut ty = Builder::unknown();
             for part in pieces {
                 let term = self.node(part);
@@ -527,4 +566,53 @@ impl Kotlin<'_, '_> {
         self.b.stand_in(scope);
         Some(decl)
     }
+}
+
+/// Some annotations promise to use the name of a parameter or field unless
+/// there is a literal key. A route or test name does not make that promise.
+fn framework(b: &Builder, modifiers: Node, parameter: bool) -> Flags {
+    let mut flags = Flags::default();
+    for annotation in parts(modifiers).filter(|n| n.kind() == "annotation") {
+        let ctor = child(annotation, "constructor_invocation").unwrap_or(annotation);
+        let Some(name) = child(ctor, "user_type").and_then(|ty| parts(ty).last()) else { continue };
+        let key = child(ctor, "value_arguments").is_some_and(|args| {
+            parts(args).any(|arg| {
+                let Some(value) = child(arg, "string_literal") else { return false };
+                let named = child(arg, "identifier");
+                named.is_none_or(|key| matches!(b.text(key), "name" | "value"))
+                    && value.named_child_count() == 1
+                    && first_part(value).is_some_and(|v| v.kind() == "string_content" && !b.text(v).is_empty())
+            })
+        });
+        match b.text(name) {
+            "RequestParam" | "PathVariable" | "RequestHeader" | "CookieValue" | "RequestPart" | "Query" | "Path"
+            | "Header" | "QueryParameter" | "PathParameter"
+                if parameter && !key =>
+            {
+                flags |= Flags::MAPPED
+            }
+            "Entity"
+            | "Resource"
+            | "Embeddable"
+            | "MappedSuperclass"
+            | "Serializable"
+            | "JsonClass"
+            | "JsonIgnoreProperties"
+            | "JsonInclude"
+            | "JsonNaming"
+                if !parameter =>
+            {
+                flags |= Flags::MAPPED
+            }
+            "SerialName" | "SerializedName" | "JsonProperty" | "Json" | "ColumnInfo" | "Column" if !parameter => {
+                if key {
+                    flags |= Flags::MAPPED;
+                } else {
+                    flags |= Flags::OPEN_USES;
+                }
+            }
+            _ => {}
+        }
+    }
+    flags
 }

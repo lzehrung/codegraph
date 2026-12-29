@@ -118,6 +118,10 @@ fn beside(generation: &Generation, target: Declared, found: &mut Related) {
             }
         }
     }
+    let open = variants.iter().any(|v| v.get(generation).is_some_and(|d| d.flags.has(Flags::OPEN_USES)));
+    if (variants.is_empty() || open) && decl.flags.has(Flags::VARIANT) && decl.flags.has(Flags::CONDITIONAL) {
+        found.doubts.push(linked(generation, target));
+    }
     found.members.extend(variants);
 }
 
@@ -251,12 +255,15 @@ pub(super) fn together(
 ) -> Related {
     let mut found = Related::default();
     let Some(facts) = targets.first().and_then(|first| generation.facts(first.file)) else { return found };
-    // No build has both a declaration and its variant, so none proves an edit of the two.
+    // Disjoint builds cannot prove an edit across variants. A conditional contract
+    // and its implementations are checked together by their language instead.
     let reader = generation.reader();
     let side = |each: &Declared| Some((each.file, each.get(generation)?.flags));
     let is_variant = |other: &&Declared| {
         let both = side(&targets[0]).zip(side(other));
-        both.is_some_and(|(one, other)| Tie::of(facts.rules(), &reader, one, other) == Tie::Variant)
+        both.is_some_and(|(one, other)| {
+            !one.1.has(Flags::CONDITIONAL) && Tie::of(facts.rules(), &reader, one, other) == Tie::Variant
+        })
     };
     found.obstacles.extend(targets[1..].iter().find(is_variant).map(|variant| linked(generation, *variant)));
     let mut known: HashSet<_> = targets.iter().copied().collect();

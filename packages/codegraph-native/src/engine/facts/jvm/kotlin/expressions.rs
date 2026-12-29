@@ -74,6 +74,11 @@ impl Kotlin<'_, '_> {
         };
         if label.is_some() {
             self.b.facts.uses[use_id].scope = scope;
+            // A labelled receiver can name an outer class through a nested
+            // object. Its implicit this is not an editable class spelling.
+            if let Some(owner) = self.b.facts.scopes[scope].decl {
+                self.b.facts.decls[owner].flags |= Flags::OPEN_USES;
+            }
         }
         if unnamed == Unnamed::Lambda {
             // A plain callback has no receiver of its own. Its this can
@@ -141,6 +146,12 @@ impl Kotlin<'_, '_> {
         if has(node, "?.") {
             term = self.b.term(Term::Dereference(term));
         }
+        let usage = if has(node, "::") {
+            term = self.b.term(Term::Cast(term));
+            Usage::ElementName
+        } else {
+            usage
+        };
         for part in parts {
             if part.kind() == "identifier" {
                 term = self.b.name_term(part, Place::Member(term), usage);
@@ -248,8 +259,10 @@ impl Kotlin<'_, '_> {
         }
         let args = self.b.tagged(&list);
         let call = self.b.term(Term::Call { callee, args });
+        let copy = !names.is_empty()
+            && name_in(&self.b.facts, callee).is_some_and(|id| self.b.facts.text(self.b.facts.uses[id].name) == "copy");
         for id in names {
-            self.b.facts.uses[id].place = Place::Argument(call);
+            self.b.facts.uses[id].place = if copy { Place::Key(call) } else { Place::Argument(call) };
         }
         call
     }

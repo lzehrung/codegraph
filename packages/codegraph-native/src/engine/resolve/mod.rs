@@ -20,7 +20,7 @@ mod go_builtins;
 mod go_imports;
 mod inheritance;
 mod jvm;
-mod jvm_kotlin;
+pub(crate) mod jvm_kotlin;
 pub(crate) mod jvm_members;
 mod jvm_platform;
 pub(crate) mod jvm_slots;

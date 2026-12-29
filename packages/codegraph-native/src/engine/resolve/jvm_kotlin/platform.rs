@@ -198,6 +198,10 @@ impl<'g> Resolver<'g> {
         }
         Ty::Unknown
     }
+    pub(super) fn data_class(&self, ty: &Ty<'g>) -> Option<ThingKey> {
+        let (key, symbol) = ty.clone().unapplied().thing()?;
+        self.item_of(symbol?)?.flags.has(Flags::GENERATED).then_some(key)
+    }
     pub(crate) fn kotlin_called(&self, at: Written<'g>, callee: TermId, args: List) -> Option<Ty<'g>> {
         let head = at.at(callee);
         let base = if let Term::Applied { base, .. } = head.term() { at.at(base) } else { head };
@@ -226,6 +230,9 @@ impl<'g> Resolver<'g> {
         }
         let is = |words: &[&str]| one(name.name, words);
         let receiver = || name.of.map(|of| self.eval_value(at.at(of)));
+        if is(&["copy"]) && found.is_missing() {
+            return receiver().filter(|ty| self.data_class(ty).is_some());
+        }
         if is(&["let", "run", "with", "use", "synchronized", "withLock"]) {
             let block = at.list(args).last()?;
             if let Ty::Function(place, sig, _) = self.eval_value(block) {

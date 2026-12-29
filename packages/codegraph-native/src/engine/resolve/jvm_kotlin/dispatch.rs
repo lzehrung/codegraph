@@ -239,15 +239,16 @@ impl<'g> Dispatch<'_, 'g> {
         // A spread argument needs a variadic parameter even when the only
         // declaration left in the project has the right name.
         if self.1 == Usage::Call(None) {
-            let variadic = self.item_behind(found).is_some_and(|item| {
-                item.signature.is_some_and(|sig| item.place.signature(sig).max_args.is_none())
-            });
+            let variadic = self
+                .item_behind(found)
+                .is_some_and(|item| item.signature.is_some_and(|sig| item.place.signature(sig).max_args.is_none()));
             if !variadic {
                 return OPEN;
             }
         }
         // Losing a method must not redirect its calls to a plain property.
-        if self.item_behind(found).is_some_and(|item| item.kind == DeclKind::Variable && item.flags.has(Flags::MEMBER)) {
+        if self.item_behind(found).is_some_and(|item| item.kind == DeclKind::Variable && item.flags.has(Flags::MEMBER))
+        {
             let ty = self.type_of(found);
             if !matches!(ty, Ty::Function(..)) && !self.members(&ty, Name::new("invoke")).is_found() {
                 return OPEN;

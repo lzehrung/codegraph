@@ -1,7 +1,7 @@
 //! Kotlin declarations, their visibility, and the boundary between source sets.
 use super::stored::{kept, reopen};
-use super::support::{ask, everything, uses_of, Fixture};
-use crate::engine::answers::Purpose;
+use super::support::{ask, declared_in, everything, listed_as, offset_of, uses_of, Fixture};
+use crate::engine::answers::{references, rename_references, Purpose};
 
 fn check(others: &[(&str, &str)], text: &str, sites: &[(&str, &str)]) {
     let files: Vec<_> = others.iter().copied().chain([("Use.kt", text)]).collect();
@@ -658,4 +658,275 @@ fn an_unknown_argument_does_not_choose_the_nearest_extension() {
     let lib = "package lib\ninterface Input\nclass Stream : Input\nclass Box<T>\nclass Plain\nfun Stream.read(x: Plain) = 0\nfun <T> Input.read(x: Box<T>) = 1";
     let user = "package app\nimport lib.*\nfun use(s: Stream) = s.read(unavailable())";
     check(&[("Lib.kt", lib)], user, &[("s.|read", "")]);
+}
+
+fn renamed(files: &[(&str, &str)], from: usize, selected: &str, next: &str, expected: &[(usize, &str)]) {
+    let g = Fixture::new(files).now();
+    let (path, text) = files[from];
+    let target = declared_in(&g, path, text, selected);
+    let answer = rename_references(&g, target, next, 1);
+    let safe = answer.is_complete() && answer.obstacles.is_empty();
+    assert_eq!(safe, !expected.is_empty(), "{selected} -> {next}: {:?} {files:?}", listed_as(&g, &answer));
+    if !safe {
+        return;
+    }
+    let sites = answer.sites.iter().map(|site| (site.file, g.facts(site.file).unwrap().uses[site.at].span.start));
+    let declared = std::iter::once(target).chain(answer.twins).map(|t| (t.file, t.get(&g).unwrap().span.start));
+    let positions = |(file, offset)| (g.file(file).path.to_string(), offset);
+    let actual: std::collections::BTreeSet<_> = sites.chain(declared).map(positions).collect();
+    let desired = expected
+        .iter()
+        .map(|&(i, quote)| {
+            let (file, src) = files[i];
+            (format!("/p/{file}"), offset_of(file, src, quote))
+        })
+        .collect();
+    assert_eq!(actual, desired, "{selected} -> {next}: {files:?}");
+}
+
+#[test]
+fn rename_links_a_whole_contract_but_not_a_same_arity_overload() {
+    let files=[("Api.kt","package lib\ninterface Api<T> { fun fee(n: T): Int }\nabstract class Mid : Api<String> { abstract override fun fee(n: String): Int }") ,("Impl.kt","package lib\nclass Quote : Mid() { override fun fee(n: String) = 7\n fun fee(n: Int) = n }\nfun bill(api: Api<String>, q: Quote) = api.fee(\"s\") + q.fee(\"s\") + q.fee(2)")];
+    let sites =
+        [(0, "fun |fee(n: T"), (0, "override fun |fee"), (1, "override fun |fee"), (1, "api.|fee"), (1, "q.|fee(\"s")];
+    for &(file, quote) in &sites[..3] {
+        renamed(&files, file, quote, "cost", &sites);
+    }
+}
+
+#[test]
+fn rename_property_includes_constructor_label_and_interface_not_backing_field() {
+    let text="interface Has { val size: Int }\nclass Crate(override val size: Int): Has\nfun read(x: Has) = x.size + Crate(size = 1).size";
+    renamed(
+        &[("Use.kt", text)],
+        0,
+        "val |size",
+        "length",
+        &[(0, "val |size"), (0, "override val |size"), (0, "x.|size"), (0, "Crate(|size"), (0, ").|size")],
+    );
+    let text = "class Rates { var fee = 0\n get() = field\n set(n) { field = n }\n fun total() = fee }";
+    renamed(&[("Use.kt", text)], 0, "var |fee", "cost", &[(0, "var |fee"), (0, "= |fee")]);
+    renamed(&[("Use.kt", text)], 0, "var |fee", "field", &[]);
+}
+
+#[test]
+fn rename_expects_all_platforms_and_their_uses() {
+    let common = "package kit\nexpect fun fee(): Int\nfun a() = fee()";
+    let actual = "package kit\nactual fun fee() = 7\nfun b() = fee()";
+    let files = [
+        ("src/commonMain/kotlin/Price.kt", common),
+        ("src/androidMain/kotlin/Price.kt", actual),
+        ("src/jvmMain/kotlin/Price.kt", actual),
+    ];
+    let sites = [(0, "fun |fee"), (1, "fun |fee"), (2, "fun |fee"), (0, "= |fee"), (1, "= |fee"), (2, "= |fee")];
+    for i in 0..3 {
+        renamed(&files, i, "fun |fee", "cost", &sites);
+    }
+    renamed(&files[..1], 0, "fun |fee", "cost", &[]);
+}
+
+#[test]
+fn rename_tracks_imported_names_but_not_a_local_alias() {
+    let lib = "package lib\nclass Quote\ntypealias Rate = Quote\n/** [fee] */\nfun fee() = 7";
+    let app = "package app\nimport lib.fee as local\nimport lib.Rate\nfun read(x: Rate) = local()";
+    let files = [("Lib.kt", lib), ("App.kt", app)];
+    renamed(&files, 0, "fun |fee", "cost", &[(0, "fun |fee"), (0, "[|fee"), (1, "lib.|fee")]);
+    renamed(&files, 0, "typealias |Rate", "Price", &[(0, "typealias |Rate"), (1, "lib.|Rate"), (1, ": |Rate")]);
+    let same = "package app\nimport lib.fee as fee\nfun f() = fee()";
+    renamed(
+        &[("Lib.kt", lib), ("Same.kt", same)],
+        0,
+        "fun |fee",
+        "cost",
+        &[(0, "fun |fee"), (0, "[|fee"), (1, "lib.|fee")],
+    );
+}
+
+#[test]
+fn rename_call_forms_preserve_implicit_protocols_and_avoid_capture() {
+    let text="class Quote { fun rival() = 2\n operator fun invoke() = 5\n operator fun plus(n: Int) = n }\ninfix fun Quote.fee(n: Int) = n\nfun read(q: Quote) = (q fee 2) + q() + (q + 1)";
+    let files = [("Use.kt", text)];
+    renamed(&files, 0, "fun |invoke", "take", &[]);
+    renamed(&files, 0, "fun |plus", "take", &[]);
+    renamed(&files, 0, "Quote.|fee", "cost", &[(0, "Quote.|fee"), (0, "q |fee")]);
+    let text = "class Quote { fun rival() = 2 }\nfun Quote.fee() = 7\nfun use(q: Quote) = q.fee()";
+    renamed(&[("Use.kt", text)], 0, "Quote.|fee", "rival", &[]);
+    let text = "class Quote { fun fee() = 7 }\nfun Quote.rival() = 2\nfun use(q: Quote) = q.rival()";
+    renamed(&[("Use.kt", text)], 0, "fun |fee", "rival", &[]);
+    let text = "class Quote { fun fee() = 7\n fun sum(cost: Int) = fee() + cost }";
+    renamed(&[("Use.kt", text)], 0, "fun |fee", "cost", &[]);
+}
+
+#[test]
+fn rename_data_property_keeps_positional_component_and_copy_names() {
+    let text = "data class Quote(val fee: Int)\nfun total(q: Quote) = q.copy(fee = 7).component1() + Quote(fee=3).fee";
+    renamed(
+        &[("Use.kt", text)],
+        0,
+        "val |fee",
+        "cost",
+        &[(0, "val |fee"), (0, "copy(|fee"), (0, "Quote(|fee"), (0, ").|fee")],
+    );
+}
+
+#[test]
+fn rename_distinguishes_wire_names_from_written_keys_and_routes() {
+    for (ty, annotation) in [
+        ("Serializable", "SerialName"),
+        ("JsonIgnoreProperties", "JsonProperty"),
+        ("JsonClass", "Json"),
+        ("Entity", "ColumnInfo"),
+        ("Entity", "Column"),
+    ] {
+        let input = format!("@{ty} class Row(val cost: Int, @{annotation}(name = \"key\") val fee: Int)");
+        renamed(&[("Use.kt", &input)], 0, "val |cost", "sum", &[]);
+        renamed(&[("Use.kt", &input)], 0, "val |fee", "sum", &[(0, "val |fee")]);
+    }
+    for prefix in ["@Test", "@GetMapping(\"/bill\")", "@Post(\"/bill\")"] {
+        let input = format!("class Endpoints {{ {prefix} fun bill() = 7 }}");
+        renamed(&[("Use.kt", &input)], 0, "fun |bill", "cost", &[(0, "fun |bill")]);
+    }
+    let text = "class Endpoint { fun bill(@RequestParam size: Int, @PathVariable(\"price\") fee: Int) = size + fee }";
+    renamed(&[("Use.kt", text)], 0, "@RequestParam |size", "cost", &[]);
+    renamed(&[("Use.kt", text)], 0, ") |fee", "cost", &[(0, ") |fee"), (0, "+ |fee")]);
+}
+
+#[test]
+fn rename_is_blocked_only_for_observed_properties() {
+    let text="class Quote(val fee: Int)\nclass Other(val fee: Int)\nfun output(q: Quote) { println(q); java.util.Objects.requireNonNull(q); Quote::class.memberProperties }";
+    renamed(&[("Use.kt", text)], 0, "Quote(val |fee", "cost", &[]);
+    renamed(&[("Use.kt", text)], 0, "Other(val |fee", "cost", &[(0, "Other(val |fee")]);
+    for call in
+        ["gson.toJson(q)", "mapper.writeValueAsString(q)", "Quote::fee.name", "moshi.adapter(Quote::class.java)"]
+    {
+        let input = format!("class Quote(val fee: Int)\nfun use(q: Quote) = {call}");
+        renamed(&[("Use.kt", &input)], 0, "val |fee", "cost", &[]);
+    }
+    let text =
+        "class Quote(val fee: Int)\nfun use(q: Quote) { println(q); java.util.Objects.requireNonNull(q); listOf(q) }";
+    renamed(&[("Use.kt", text)], 0, "val |fee", "cost", &[(0, "val |fee")]);
+}
+
+#[test]
+fn rename_avoids_inherited_and_new_implicit_competitors() {
+    let text = "open class Parent { fun cost() = 1 }\nclass Child : Parent() { fun fee() = 2 }";
+    renamed(&[("Use.kt", text)], 0, "fun |fee", "cost", &[]);
+    let text = "class Quote(val n: Int) { companion object Prices { fun fee() = 1 } }\nfun read() = Quote.fee() + Quote.Prices.fee()";
+    renamed(&[("Use.kt", text)], 0, "fun |fee", "cost", &[(0, "fun |fee"), (0, "Quote.|fee"), (0, "Prices.|fee")]);
+    let text = "class Quote(val amount: Int)\nfun use(q: Quote) = with(q) { amount }";
+    renamed(&[("Use.kt", text)], 0, "val |amount", "cost", &[(0, "val |amount"), (0, "{ |amount")]);
+    let text = "fun fee(n: Int) = n\nfun use() = fee(n = 1)";
+    renamed(&[("Use.kt", text)], 0, "fee(|n:", "amount", &[(0, "fee(|n:"), (0, " = |n"), (0, "fee(|n =")]);
+}
+
+#[test]
+fn rename_understands_ktor_and_java_name_readers_and_the_annotation_target() {
+    for text in [
+        "@Resource(\"/items\") class Items(val size: Int)",
+        "class Items(@field:JsonProperty val size: Int)",
+        "@Entity class Items(val size: Int)",
+    ] {
+        renamed(&[("Use.kt", text)], 0, "val |size", "length", &[]);
+    }
+    for text in [
+        "@Resource(\"/items\") class Items(@SerialName(\"count\") val size: Int)",
+        "@Entity class Items(@field:ColumnInfo(name=\"count\") val size: Int)",
+    ] {
+        renamed(&[("Use.kt", text)], 0, "val |size", "length", &[(0, "val |size")]);
+    }
+    let text = "class Row(val size: Int)\nfun read() = Row::class.java.getDeclaredField(\"size\")";
+    renamed(&[("Use.kt", text)], 0, "val |size", "length", &[]);
+    let text = "class Row(val size: Int)\nfun read() { val prop = Row::size; println(prop.name) }";
+    renamed(&[("Use.kt", text)], 0, "val |size", "length", &[]);
+}
+
+#[test]
+fn rename_source_sets_rejects_a_missing_or_unrelated_side() {
+    let common = "package lib\nexpect class Price { fun fee(): Int }";
+    let actual = "package lib\nactual class Price { actual fun fee() = 7 }";
+    let files = [("src/commonMain/kotlin/Price.kt", common), ("src/jvmMain/kotlin/Price.kt", actual)];
+    renamed(&files, 1, "fun |fee", "cost", &[(0, "fun |fee"), (1, "fun |fee")]);
+    let files = [("src/commonMain/kotlin/Price.kt", common), ("src/jvmTest/kotlin/Price.kt", actual)];
+    renamed(&files, 1, "fun |fee", "cost", &[]);
+}
+
+#[test]
+fn rename_keeps_template_spelling_and_every_kdoc_link() {
+    let text = "/** [cost] and [price][cost] */\nfun cost() = 7\nfun output() = \"V: ${cost()}\"";
+    renamed(
+        &[("Use.kt", text)],
+        0,
+        "fun |cost",
+        "fee",
+        &[(0, "fun |cost"), (0, "[|cost] and"), (0, "[price][|cost]"), (0, "{|cost()")],
+    );
+    let text = "class Item(val cost: Int) { fun output() = \"$cost\" }";
+    renamed(&[("Use.kt", text)], 0, "val |cost", "fee", &[(0, "val |cost"), (0, "$|cost")]);
+}
+
+#[test]
+fn implicit_spellings_do_not_allow_an_empty_complete_list() {
+    for (text, selected) in [
+        ("class A { fun f() = this }", "class |A"),
+        ("open class A { fun read() = 1 }\nclass B: A() { fun f() = super.read() }", "class |A"),
+        ("class A { companion object }\nval f = A.Companion", "class |A"),
+        ("data class A(val n: Int)\nfun f(a: A) = a.copy(n=1)", "class |A"),
+        ("class A : Foreign { override fun getPrice() = 1\n fun f() = price }", "fun |getPrice"),
+    ] {
+        let files = [("Use.kt", text)];
+        let g = Fixture::new(&files).now();
+        let decl = declared_in(&g, "Use.kt", text, selected);
+        let found = references(&g, decl, Purpose::Read, 1);
+        assert!(!found.is_complete(), "{text}");
+    }
+    let files = [("src/jvmMain/kotlin/Price.kt", "package lib\nactual fun cost() = 1")];
+    let g = Fixture::new(&files).now();
+    let decl = declared_in(&g, files[0].0, files[0].1, "fun |cost");
+    assert!(!references(&g, decl, Purpose::Read, 1).is_complete());
+}
+
+#[test]
+fn rename_callable_reference_variable_edits_its_call_not_the_method() {
+    let text = "class Value { fun read() = 7 }\nfun use() { val read = Value()::read; print(read()) }";
+    let files = [("Use.kt", text)];
+    renamed(&files, 0, "val |read", "action", &[(0, "val |read"), (0, "print(|read")]);
+    renamed(&files, 0, "fun |read", "send", &[(0, "fun |read"), (0, "::|read")]);
+}
+
+#[test]
+fn implicit_uses_in_an_actual_leave_the_common_class_open_too() {
+    let common = "package p\nexpect class Value { fun use(): Value }";
+    let actual = "package p\nactual class Value { actual fun use() = this }";
+    let files = [("src/commonMain/kotlin/Lib.kt", common), ("src/jvmMain/kotlin/Lib.kt", actual)];
+    let g = Fixture::new(&files).now();
+    for (path, text) in files {
+        let decl = declared_in(&g, path, text, "class |Value");
+        assert!(!references(&g, decl, Purpose::Read, 1).is_complete(), "{path}");
+    }
+}
+
+#[test]
+fn inherited_operator_names_still_count_implicit_uses() {
+    let text = "interface Bill { operator fun plus(n: Int): Int }\nclass Charge : Bill { override fun plus(n: Int) = n }\nfun call(b: Bill) = b + 7";
+    renamed(&[("Use.kt", text)], 0, "override fun |plus", "add", &[]);
+}
+
+#[test]
+fn generated_enum_accessors_are_not_writable_enum_names() {
+    let text = "enum class Mode { START, STOP }\nfun all() = Mode.values()\nfun named() = Mode.valueOf(\"START\")";
+    let g = Fixture::new(&[("Use.kt", text)]).now();
+    let decl = declared_in(&g, "Use.kt", text, "class |Mode");
+    assert!(!references(&g, decl, Purpose::Read, 1).is_complete());
+    renamed(&[("Use.kt", text)], 0, "class |Mode", "Choice", &[]);
+}
+
+#[test]
+fn an_implicit_receiver_can_reach_an_outer_class_across_an_anonymous_object() {
+    let text = "class Channel { fun input() = object { fun close() = this@Channel.done() }\n fun done() {} }";
+    let files = [("Use.kt", text)];
+    let g = Fixture::new(&files).now();
+    let decl = declared_in(&g, "Use.kt", text, "class |Channel");
+    assert!(!references(&g, decl, Purpose::Read, 1).is_complete());
+    renamed(&files, 0, "class |Channel", "Pipe", &[]);
+    renamed(&files, 0, "fun |done", "finish", &[(0, "fun |done"), (0, "Channel.|done")]);
 }

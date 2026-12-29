@@ -214,12 +214,14 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
             "navigation_expression" => return self.navigation(node, Usage::Read),
             "call_expression" | "constructor_invocation" | "constructor_delegation_call" => return self.call(node),
             "callable_reference" => {
+                let mut receiver = None;
                 for part in parts(node) {
                     if part.kind() == "identifier" {
-                        self.b.add_use(part, Place::Bare, Usage::ElementName);
-                    } else {
-                        self.node(part);
+                        let place = receiver.map_or(Place::Bare, Place::Member);
+                        return self.b.name_term(part, place, Usage::ElementName);
                     }
+                    let ty = self.node(part);
+                    receiver = Some(self.b.term(Term::Cast(ty)));
                 }
             }
             "infix_expression" => return self.infix(node),
@@ -352,7 +354,7 @@ impl Kotlin<'_, '_> {
         if !star {
             import.imported_span = Some(self.b.span(last));
             import.local = Some(self.b.spelled(alias.unwrap_or(last)).1);
-            import.local_span = alias.map(|name| self.b.span(name));
+            import.local_span = Some(self.b.span(alias.unwrap_or(last)));
         }
         let id = self.b.import(import);
         let mut prefix = self.b.term(Term::Space(ROOT_PATH));
