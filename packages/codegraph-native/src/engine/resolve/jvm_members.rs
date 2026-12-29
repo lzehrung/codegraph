@@ -379,11 +379,14 @@ impl<'g> Java<'_, 'g> {
         for (_, scope) in self.facts.scopes_from(each.scope).filter(|(_, scope)| scope.kind == ScopeKind::Type) {
             let key = ThingKey::new(self.unit, self.file, scope.container);
             let hits = self.members(key, name);
-            if !hits.is_empty() || object_method(name) {
+            if !hits.is_empty()
+                || object_method(name)
+                || self.bases(key).iter().any(|base| {
+                    let Ty::Outside(origin) = self.eval_value(base.written).unapplied() else { return false };
+                    known_base(origin) && super::jvm_platform::required(origin, name, self.facts.text(each.name))
+                })
+            {
                 return hits;
-            }
-            if hits.is_open {
-                self.hidden.borrow_mut().push(id);
             }
         }
         self.imports(name)
@@ -405,9 +408,6 @@ impl<'g> Resolver<'g> {
                 let hits = access.members(ThingKey::new(self.unit, self.file, scope.container), name);
                 if !hits.is_empty() || hits.is_unclear {
                     return access.unique(&hits);
-                }
-                if hits.is_open {
-                    self.hidden.borrow_mut().push(id);
                 }
             }
             return access.imported(name);

@@ -249,8 +249,8 @@ impl<'g> Resolver<'g> {
     }
     pub(crate) fn kotlin_member(&self, of: &Ty<'g>, name: Name, usage: Usage, from: FileId) -> Resolution {
         let runtime = matches!(usage, Usage::Read | Usage::Write | Usage::Call(_));
-        if runtime && platform::owns(of, name) {
-            return OPEN;
+        if runtime && platform::owns(of, name, usage) {
+            return Resolution::External;
         }
         if runtime && matches!(of, Ty::Pointer(_) | Ty::Unknown) {
             return MISSING;
@@ -396,57 +396,28 @@ impl<'g> Resolver<'g> {
                 return self.declared(decl);
             }
         }
-        let mut unread = false;
         for (kind, opening) in self.facts.openings(id) {
             let Opening::MembersOf(term) = opening else { continue };
             if kind == ScopeKind::Namespace {
                 break;
             }
             let ty = self.seen_from(each.scope, self.eval(self.own(term)));
-            unread |= matches!(ty, Ty::Unknown | Ty::Outside(Origin::Unread));
-            if let Ty::Outside(Origin::Named(origin)) = ty {
-                unread |= !platform::known(origin);
-            }
             if matches!(ty, Ty::Plain | Ty::Unknown | Ty::TypeName(_)) {
                 continue;
             }
-            if platform::owns(&ty, name) {
-                return OPEN;
+            if platform::owns(&ty, name, each.usage) {
+                return Resolution::External;
             }
             let member = self.kotlin_member(&ty, name, each.usage, self.file);
             if !member.is_missing() && !dispatch.rejects(id, member) {
-                if unread {
-                    self.may_hide(id, member);
-                }
                 return member;
-            }
-            if let Some((key, _)) = ty.thing() {
-                unread |= self
-                    .bases(key)
-                    .iter()
-                    .any(|base| matches!(self.eval_value(base.written), Ty::Unknown | Ty::Outside(Origin::Unread)));
             }
             let extension = dispatch.extension(id, &ty, name);
             if extension != MISSING {
-                if unread {
-                    self.may_hide(id, extension);
-                }
                 return extension;
             }
         }
-        if unread {
-            self.may_hide(id, fallback);
-        }
         fallback
-    }
-
-    fn may_hide(&self, id: UseId, found: Resolution) {
-        if matches!(self.facts.uses[id].lexical, Lexical::Import(_)) {
-            return;
-        }
-        if self.item_behind(found).is_some_and(|item| !is_type(item.kind) && !item.flags.has(Flags::LOCAL)) {
-            self.hidden.borrow_mut().push(id);
-        }
     }
     pub(crate) fn kotlin_pick(&self, id: UseId, found: Resolution) -> Resolution {
         let each = &self.facts.uses[id];

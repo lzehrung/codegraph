@@ -8,7 +8,9 @@ fn check(others: &[(&str, &str)], text: &str, sites: &[(&str, &str)]) {
     let g = Fixture::new(&files).now();
     for &(site, target) in sites {
         let found = ask(&g, "Use.kt", text, site);
-        if target.is_empty() {
+        if target == "External" {
+            assert_eq!(found, ["External"], "{site}");
+        } else if target.is_empty() {
             assert!(
                 matches!(&found[..],[one] if one.starts_with("Unresolved(") || one.starts_with("Ambiguous(")),
                 "{site}: {found:?}"
@@ -23,6 +25,23 @@ fn check(others: &[(&str, &str)], text: &str, sites: &[(&str, &str)]) {
     }
 }
 
+#[test]
+fn a_known_library_receiver_hides_only_its_own_names() {
+    let text = "import io.ktor.server.routing.get\nval application = 1\nclass Scope { val call = 2\nfun test() = get(\"/\") { call + application + local() }\nfun local() = 3\nfun elsewhere() = call + application }";
+    check(
+        &[],
+        text,
+        &[
+            ("{ |call +", "External"),
+            ("+ |application +", "External"),
+            ("+ |local()", "fun |local"),
+            ("elsewhere() = |call", "val |call"),
+            ("elsewhere() = call + |application", "val |application"),
+        ],
+    );
+    let other = text.replace("io.ktor.server.routing", "outside");
+    check(&[], &other, &[("{ |call +", "val |call"), ("+ |application +", "val |application")]);
+}
 #[test]
 fn non_null_guard_in_when_selects_the_non_null_overload() {
     let text = "import kotlin.Boolean\nclass Box { fun value(v: Boolean) = 1\nfun value(v: Boolean?): Int = when { v != null -> value(v); else -> 0 } }";
@@ -76,17 +95,17 @@ fn an_outside_callback_does_not_erase_names_in_known_scopes() {
         ],
     );
     let g = Fixture::new(&[("Use.kt", text), ("Data.kt", data)]).now();
-    for (file, source, marker, complete) in [
-        ("Data.kt", data, "object |Prices", true),
-        ("Data.kt", data, "class |Row", true),
-        ("Data.kt", data, "fun |loadRows", true),
-        ("Use.kt", text, "val |limit", true),
-        ("Use.kt", text, "fun |helper", false),
-        ("Use.kt", text, "val |service", false),
+    for (file, source, marker) in [
+        ("Data.kt", data, "object |Prices"),
+        ("Data.kt", data, "class |Row"),
+        ("Data.kt", data, "fun |loadRows"),
+        ("Use.kt", text, "val |limit"),
+        ("Use.kt", text, "fun |helper"),
+        ("Use.kt", text, "val |service"),
     ] {
         let target = declared_in(&g, file, source, marker);
         let answer = references(&g, target, Purpose::Read, 1);
-        assert_eq!(answer.is_complete(), complete, "{marker}: {:?}", answer.doubts);
+        assert!(answer.is_complete(), "{marker}: {:?}", answer.doubts);
         assert!(!answer.sites.is_empty(), "{marker}");
     }
 }
@@ -366,13 +385,13 @@ fn a_template_name_stops_at_its_token_and_obeys_the_string_delimiter() {
 fn receiver_defaults_and_implicit_lambda_parameters_are_not_outer_bindings() {
     let source =
         "val size = 5\nfun ByteArray.take(n: Int = size) = n\nfun run(it: Int, n: Int) = values.map { it + n }";
-    check(&[], source, &[("= |size)", ""), ("= |n\nfun", "take(|n"), ("{ |it", ""), ("+ |n", "Int, |n")]);
+    check(&[], source, &[("= |size)", "External"), ("= |n\nfun", "take(|n"), ("{ |it", ""), ("+ |n", "Int, |n")]);
 }
 
 #[test]
 fn a_receiver_default_cannot_take_a_member_from_the_enclosing_class() {
     let source = "class Outer { val size = 5\n fun ByteArray.first(n: Int = size) = n }";
-    check(&[], source, &[("= |size)", ""), ("= |n }", "first(|n")]);
+    check(&[], source, &[("= |size)", "External"), ("= |n }", "first(|n")]);
 }
 
 #[test]

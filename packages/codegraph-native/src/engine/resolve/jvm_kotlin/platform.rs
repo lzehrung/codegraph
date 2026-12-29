@@ -24,10 +24,25 @@ fn primitive_element(name: Name) -> Option<&'static str> {
 
 /// These members are not extension points. In a receiver scope they also
 /// hide same-named values from an enclosing class or the package.
-pub(super) fn owns(of: &Ty, name: Name) -> bool {
+pub(super) fn owns(of: &Ty, name: Name, usage: Usage) -> bool {
     let Ty::Outside(Origin::Named(owner)) = of.clone().unapplied() else {
         return false;
     };
+    if owner == Name::new("io.ktor.server.routing.RoutingContext") {
+        return usage == Usage::Read && among(name, "call application environment log");
+    }
+    if owner == Name::new("io.kotest.core.spec.style.scopes") {
+        return matches!(usage, Usage::Call(_)) && among(name, "it test describe context");
+    }
+    if matches!(usage, Usage::Call(_)) {
+        return match kind(owner) {
+            Some(Kind::List | Kind::Lists) => {
+                among(name, "contains containsAll isEmpty iterator indexOf lastIndexOf get")
+            }
+            Some(Kind::Map) => among(name, "containsKey containsValue isEmpty get"),
+            _ => false,
+        };
+    }
     name == Name::new("size")
         && (matches!(kind(owner), Some(Kind::List | Kind::Lists | Kind::Map)) || primitive_element(owner).is_some())
         || name == Name::new("length") && matches!(kind(owner), Some(Kind::Text))
@@ -141,6 +156,24 @@ impl<'g> Resolver<'g> {
             return Ty::Plain;
         }
         if key && !matches!(found, Resolution::Ambiguous(_) | Resolution::Several(_) | Resolution::OneOf(_)) {
+            // A handler belongs to a library only with evidence from its imports.
+            if is("get post put delete patch options head handle route describe context it test") {
+                for import in self.reader.imports(at.file()) {
+                    let package = match import.kind {
+                        ImportKind::Star => import.from.as_ref(),
+                        ImportKind::Named(_) if import.local == Some(name.name) => {
+                            import.from.rsplit_once('.').map_or("", |(prefix, _)| prefix)
+                        }
+                        _ => continue,
+                    };
+                    if matches!(package, "io.ktor.server.routing" | "io.ktor.routing") {
+                        return platform("io.ktor.server.routing.RoutingContext", []);
+                    }
+                    if package.starts_with("io.kotest.") {
+                        return platform("io.kotest.core.spec.style.scopes", []);
+                    }
+                }
+            }
             return Ty::Outside(Origin::Unread);
         }
         Ty::Unknown
