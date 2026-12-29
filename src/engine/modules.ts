@@ -184,6 +184,14 @@ export function decodeModules(
       if (kind === LOADED) loadedModule = target;
       const decode = isPython ? decodePythonImport : decodeOther;
       const binding = decode(columns.imports, importAt, strings, target, loadedModule);
+      const next = importAt + IMPORT_WORDS;
+      if (isPython && binding?.kind === "namespace" && (kind === 0 || kind === AROUND)) {
+        for (let part = next; part < end && columns.imports[part + 2] === 0; part += IMPORT_WORDS) {
+          const dotted = strings[columns.imports[part + 1]!]!;
+          if (!dotted.startsWith(`${binding.from}.`)) break;
+          binding.from = dotted;
+        }
+      }
       imports.push(binding ?? undefined);
       if (!isEcma && !isPython) {
         // A name of its own stands before the path.
@@ -197,10 +205,13 @@ export function decodeModules(
       }
       if (binding) module.imports.push(binding);
       // Of an outside `a.b`, only the last part says what the file needs.
-      const next = importAt + IMPORT_WORDS;
       const isPart = isPython && typeof target !== "string" && next < end && columns.imports[next + 2] === 0;
       const isAround = isPart && strings[columns.imports[next + 1]!]!.startsWith(`${from}.`);
-      if (kind !== AROUND && !isAround) addEdge(from, target, columns.imports[importAt + 6] === 1);
+      const relativePackage = isPython && /^\.+$/.test(from);
+      if (relativePackage && target === file) continue;
+      const raw =
+        relativePackage && binding?.kind === "namespace" ? from + strings[columns.imports[importAt + 3]! - 1]! : from;
+      if (kind !== AROUND && !isAround) addEdge(raw, target, columns.imports[importAt + 6] === 1);
     }
     for (const end = errorAt + files[at + 3]! * 2; errorAt < end; errorAt += 2) {
       const [startIndex, endIndex] = [columns.errors[errorAt]!, columns.errors[errorAt + 1]!];
