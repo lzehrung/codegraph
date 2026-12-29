@@ -1,7 +1,8 @@
 //! What names of variables, types and namespaces mean in C#, and that an update gives what a fresh build gives.
 
 use super::support::{ask, everything, file_id, uses_of, Fixture};
-use crate::engine::answers::{dependencies, graph, Declared, Extent, Purpose};
+use crate::engine::answers::{dependencies, graph, Declared, EdgeLabel, Extent, Purpose};
+use crate::engine::generation::Generation;
 use crate::engine::resolve::ImportTarget;
 
 /// Asks what names mean in `a.cs`, beside some other files. Each place is quoted with a `|` in front of its name.
@@ -573,4 +574,31 @@ void Told() { } }";
         "Function Told MemberOf Class User",
     ];
     assert_eq!(edges, expected);
+}
+
+/// A member belongs to every part of its type, also to one that another file adds later.
+#[test]
+fn a_member_belongs_to_each_part_of_its_type() {
+    let part = |name: &str| {
+        format!("namespace Kit; partial class Box {{ void {name}() {{ }} }} class Decoy {{ void {name}() {{ }} }}")
+    };
+    let members = |now: &Generation| {
+        let graph = graph(now, now.listed(), Extent::All, 1);
+        let name = |at: Declared| {
+            let facts = now.facts(at.file).unwrap();
+            format!("{} {}", now.file(at.file).path.trim_start_matches("/p/"), facts.text(facts.decls[at.decl].name))
+        };
+        let of_box =
+            graph.edges.iter().filter(|edge| edge.label == EdgeLabel::MemberOf && name(edge.to).ends_with("Box"));
+        let mut all: Vec<_> = of_box.map(|edge| format!("{} of {}", name(edge.from), name(edge.to))).collect();
+        all.sort();
+        all
+    };
+    let mut project = Fixture::new(&[("a.cs", &part("One")), ("b.cs", &part("Two"))]);
+    let two = ["a.cs One of a.cs Box", "a.cs One of b.cs Box", "b.cs Two of a.cs Box", "b.cs Two of b.cs Box"];
+    assert_eq!(members(&project.now()), two);
+    project.edit("c.cs", Some("namespace Kit; partial class Box { }"));
+    assert_eq!(members(&project.now()).len(), 6);
+    project.edit("c.cs", None);
+    assert_eq!(members(&project.now()), two);
 }

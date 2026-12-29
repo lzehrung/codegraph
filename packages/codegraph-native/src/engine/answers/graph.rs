@@ -160,21 +160,22 @@ impl<'g> FileGraph<'g> {
     }
 
     fn memberships(&mut self, facts: &FileFacts, results: &FileResults) {
-        let owners: HashMap<_, _> = results.owners.iter().map(|(method, owner)| (*method, *owner)).collect();
-        for (id, decl) in facts.decls.iter().filter(|(_, decl)| !is_hidden_function(decl)) {
-            let from = Declared { file: self.file, decl: id };
-            let owner = match owners.get(&id) {
-                Some(owner) => Declared::of_symbol(self.generation, *owner),
-                None if [Flags::METHOD, Flags::STRUCTURAL, Flags::CALLABLE]
-                    .iter()
-                    .any(|flag| decl.flags.has(*flag)) =>
-                {
-                    self.enclosing_type(facts, decl.scope)
+        let owners = |id: DeclId| {
+            let first = results.owners.partition_point(|(owned, _)| owned.index() < id.index());
+            results.owners[first..].iter().take_while(move |(owned, _)| *owned == id).map(|(_, owner)| *owner)
+        };
+        let is_member =
+            |decl: &Decl| [Flags::METHOD, Flags::STRUCTURAL, Flags::CALLABLE].iter().any(|flag| decl.flags.has(*flag));
+        for (id, decl) in facts.decls.iter().filter(|(_, decl)| !is_hidden_function(decl) && !is_type(decl.kind)) {
+            let around = self.enclosing_type(facts, decl.scope).filter(|_| is_member(decl));
+            // Behind a type stand its other parts, and behind a member outside of its type that one.
+            for owner in owners(around.map_or(id, |around| around.decl)) {
+                if let Some(owner) = Declared::of_symbol(self.generation, owner) {
+                    self.push(Declared { file: self.file, decl: id }, owner, EdgeLabel::MemberOf, None);
                 }
-                None => None,
-            };
-            if let Some(owner) = owner {
-                self.push(from, owner, EdgeLabel::MemberOf, None);
+            }
+            if let Some(around) = around {
+                self.push(Declared { file: self.file, decl: id }, around, EdgeLabel::MemberOf, None);
             }
         }
     }

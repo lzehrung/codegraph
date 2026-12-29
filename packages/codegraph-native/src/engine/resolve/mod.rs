@@ -30,12 +30,12 @@ use std::rc::Rc;
 use super::answers::is_type;
 use super::arena::Id;
 use super::facts::{
-    Among, AmongId, Base, BaseKind, Binder, DeclId, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId,
+    Among, AmongId, Base, BaseKind, Binder, Decl, DeclId, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId,
     ImportKind, Lexical, Meaning, NameShape, Opening, Place, ScopeId, ScopeKind, Standing, Term, TermId, TypePath,
     Typing, Usage, Use, UseId, GLOBAL_PATH,
 };
 use super::name::{hash_of, HashedMap, Name};
-use super::rules::{At, Memory, Reach, Relation, Rules};
+use super::rules::{At, Memory, Reach, Relation, Rules, Sharing};
 use super::tables::{FileId, Found, KeyHash, Passes, Reader, Reads, Symbol, ThingKey, UnitId, Written};
 use super::work::{count, Work};
 #[cfg(test)]
@@ -175,7 +175,8 @@ pub(crate) struct FileResults {
     /// The import of each name that only the imported package gives away: a Go package without an alias, or what a dot
     /// import brings along. Of every other one the facts know it ([`Lexical::Import`]). Sorted by use.
     pub imports: Box<[(UseId, ImportId)]>,
-    /// The owner of each member that is declared outside the body of its type, such as a Go method.
+    /// The owner of each member that is declared outside the body of its type, such as a Go method, and behind each type its
+    /// parts in other places. Sorted by declaration.
     pub owners: Box<[(DeclId, Symbol)]>,
     /// ECMAScript modules that the file uses as values and not only for one of their names: `const all = module`. The
     /// global object is one as well.
@@ -356,6 +357,8 @@ pub(crate) struct Resolver<'g> {
 
 /// How far a chain of types and aliases is followed. Ordinary code needs a handful of steps.
 const MAX_STEPS: u32 = 64;
+/// How many other parts of a type its members belong to as well. Generated code can have thousands.
+const MAX_PARTS: usize = 64;
 
 /// How many blocks that add to something of one name are looked at, before nobody knows what a type of the name has.
 /// Every file that misses a member of such a type looks at all of them.
@@ -997,14 +1000,34 @@ impl<'g> Resolver<'g> {
         (self.rules.member)(self, receiver, name, usage, from)
     }
 
-    /// The owners of members that stand outside the body of their type, possibly in another file.
+    /// See [`FileResults::owners`].
     fn owners(&self) -> Box<[(DeclId, Symbol)]> {
-        let owned = self.facts.decls.iter().filter_map(|(id, decl)| {
+        let owner = |decl: &Decl| {
             let receiver = self.facts.signatures[decl.signature?].receiver?;
             let Term::Name(owner) = self.facts.terms[receiver] else { return None };
-            Some((id, self.first_target(self.resolve(owner))?))
-        });
+            self.first_target(self.resolve(owner))
+        };
+        let owned =
+            self.facts.decls.iter().flat_map(|(id, decl)| {
+                owner(decl).into_iter().chain(self.other_parts(decl)).map(move |owner| (id, owner))
+            });
         owned.collect()
+    }
+
+    /// The other parts of a type that several files can declare.
+    fn other_parts(&self, decl: &Decl) -> Vec<Symbol> {
+        if self.rules.sharing != Sharing::Program || !is_type(decl.kind) || !decl.flags.has(Flags::PART) {
+            return Vec::new();
+        }
+        let Some(around) = self.type_key(self.file, decl.container) else { return Vec::new() };
+        let own = Symbol { file: self.file, stable: decl.stable };
+        let side = |symbol: Symbol, flags| (symbol.file, flags);
+        let is_part = |other: &Found| {
+            let tie = || Tie::of(self.rules, &self.reader, side(own, decl.flags), side(other.symbol, other.flags));
+            other.symbol != own && tie() == Tie::Part
+        };
+        let all = self.reader.members(around, Meaning::TYPE, self.facts.name(decl.name)).found;
+        all.into_iter().filter(is_part).take(MAX_PARTS).map(|other| other.symbol).collect()
     }
 
     /// Runs `step` unless the chain that led here is already too long.
