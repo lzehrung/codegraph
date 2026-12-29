@@ -196,6 +196,79 @@ const kotlin = {
       "Quote(Fixed).fee()",
     ),
     form("property delegation", "PROPERTY_DELEGATE", "class Quote { val fee by lazy { 7 } }", "Quote().fee"),
+    form("type alias", "TYPEALIAS", "class Price(val fee: Int)\ntypealias Quote = Price", "Quote(fee = 7).fee"),
+    form("enum entry", "ENUM_ENTRY", "enum class Quote(val fee: Int) { PAID(7), FREE(0) }", "Quote.PAID.fee"),
+    form(
+      "generic",
+      "TYPE_PARAMETER TYPE_PARAMETER_LIST TYPE_ARGUMENT_LIST TYPE_PROJECTION",
+      "class Quote<T>(val fee: T)",
+      "Quote<Int>(7).fee",
+    ),
+    form(
+      "constructor",
+      "SECONDARY_CONSTRUCTOR CONSTRUCTOR_DELEGATION_CALL CONSTRUCTOR_DELEGATION_REFERENCE",
+      "class Quote(val fee: Int) { constructor(): this(7) }",
+      "Quote().fee",
+    ),
+    form("initializer", "CLASS_INITIALIZER", "class Quote { val fee: Int\n init { fee = 7 } }", "Quote().fee"),
+    form(
+      "override chain",
+      "SUPER_TYPE_CALL_ENTRY SUPER_EXPRESSION BINARY_WITH_TYPE PARENTHESIZED",
+      "interface Cost { fun fee(): Int }\nopen class Price: Cost { override fun fee() = 6 }\nclass Quote: Price() { override fun fee() = super.fee() + 1 }",
+      "(Quote() as Cost).fee()",
+    ),
+    form(
+      "constructor property override",
+      "PROPERTY",
+      "interface Cost { val fee: Int }\nclass Quote(override val fee: Int): Cost",
+      "Quote(fee = 7).fee",
+    ),
+    form(
+      "copy and destructure",
+      "DESTRUCTURING_DECLARATION DESTRUCTURING_DECLARATION_ENTRY RETURN",
+      "data class Quote(val fee: Int)\nfun fee(): Int { val (part) = Quote(1).copy(fee = 7); return part }",
+      "fee()",
+    ),
+    form(
+      "receiver",
+      "FUNCTION_TYPE_RECEIVER THIS_EXPRESSION",
+      "class Quote(val fee: Int)\nfun Quote.total(f: Quote.() -> Int) = this.f()",
+      "Quote(7).total { fee }",
+    ),
+    form(
+      "infix",
+      "OPERATION_REFERENCE",
+      "class Quote(val amount: Int)\ninfix fun Quote.fee(n: Int) = amount + n",
+      "(Quote(5) fee 2)",
+    ),
+    form("invoke", "CALL_EXPRESSION", "class Quote { operator fun invoke(fee: Int) = fee }", "Quote()(7)"),
+    form("extension against member", "FUN", "class Quote { fun read() = 1 }\nfun Quote.fee() = 7", "Quote().fee()"),
+    form(
+      "import alias",
+      "IMPORT_ALIAS IMPORT_DIRECTIVE IMPORT_LIST",
+      "fun fee() = 7",
+      "cost()",
+      "import combo.fee as cost",
+    ),
+    form(
+      "object expression",
+      "OBJECT_LITERAL",
+      "interface Cost { val fee: Int }\nfun price(): Cost = object : Cost { override val fee = 7 }",
+      "price().fee",
+    ),
+    form(
+      "annotation property",
+      "ANNOTATION_ENTRY CONSTRUCTOR_CALLEE",
+      "annotation class Price(val fee: Int)\n@Price(fee = 7) class Quote",
+      "Price(fee = 7).fee",
+    ),
+    form("overloads", "FUN", "class Quote { fun fee(n: Int) = n\n fun fee(n: String) = 0 }", "Quote().fee(7)"),
+    form(
+      "backtick and template",
+      "SHORT_STRING_TEMPLATE_ENTRY STRING_TEMPLATE LONG_STRING_TEMPLATE_ENTRY",
+      'fun fee(): Int { val amount = 7; val `total fee` = "$amount"; return "${`total fee`}".toInt() }',
+      "fee()",
+    ),
   ],
   uses: [
     use(
@@ -214,9 +287,22 @@ const kotlin = {
       "CALLABLE_REFERENCE_EXPRESSION",
       (v) => `val read = QuoteValue(${v})::read; print(read())`,
     ),
+    use("receiver closure", "LAMBDA_ARGUMENT", (v) => `print(QuoteValue(1).run { ${v} })`),
   ],
 };
 const families = { java, kotlin };
+
+// One runnable scope contains every rival. Asking each name separately gives
+// the holder x use x rival product without recompiling identical originals.
+const kotlinRivals = [
+  "Renamed", // fresh
+  "fee", // holder or overload
+  "near", // local
+  "Alias", // import
+  "read", // member or callable reference
+  "adjusted", // extension
+  "rival", // top-level overload
+];
 
 function* programs(language) {
   const { holders, uses } = families[language];
@@ -231,9 +317,10 @@ function* programs(language) {
             }
           : {
               "Quote.kt": `package combo\n${holder.source}\n`,
-              "Entry.kt": `package combo\nfun main() { ${statement} }\nclass QuoteValue(val number: Int) { fun read() = number }\n`,
+              "Entry.kt": `package combo\nimport kotlin.collections.ArrayList as Alias\n${holder.imports}\nfun main() { val near = 1; ${statement} }\nclass QuoteValue(val number: Int) { fun read() = number }\nfun Any.adjusted() = 1\nfun rival(n: Int = 1) = n\n`,
             };
-      yield { language, id: `${holder.id} | ${id}`, files, names: ["Renamed", "fee"], runner: "main", prints: "7" };
+      const names = language === "java" ? ["Renamed", "fee"] : kotlinRivals;
+      yield { language, id: `${holder.id} | ${id}`, files, names, runner: "main", prints: "7" };
     }
   }
 }
@@ -404,7 +491,11 @@ public class RunCases {
 export async function runJvm(toolchain, cases) {
   const results = [];
   let batches = [];
-  for (let first = 0; first < cases.length; first += 24) batches.push({ first, cases: cases.slice(first, first + 24) });
+  // A Kotlin compiler startup dominates small batches. Bound the number of
+  // files per invocation while sharing it across independent packages.
+  const size = cases[0]?.language === "kotlin" ? 96 : 24;
+  for (let first = 0; first < cases.length; first += size)
+    batches.push({ first, cases: cases.slice(first, first + size) });
   while (batches.length) {
     const active = batches;
     batches = [];
