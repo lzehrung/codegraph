@@ -1434,6 +1434,30 @@ export const ENGINE_DIFFERENCES = table({
       calls: [],
     },
   },
+  "a call to a function-typed interface property": {
+    why: "The call goes through the property that supplies the function, so the graph names the same property as goto.",
+    files: {
+      "contract.ts": "export interface Handler { run: () => void }\n",
+      "go.ts":
+        'import type { Handler } from "./contract";\nexport function invoke(value: Handler) { return value.run(); }\n',
+    },
+    uses: [{ file: "go.ts", line: 2, token: "run" }],
+    declarations: [{ file: "contract.ts", line: 1, token: "run" }],
+    typescript: {
+      gotos: ["contract.ts:1:28"],
+      kinds: ["variable"],
+      references: ["complete contract.ts:1:28 go.ts:2:55"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["contract.ts:1:28"],
+      kinds: ["variable"],
+      references: ["complete contract.ts:1:28 go.ts:2:55"],
+      safe: [true],
+      calls: ["go.ts:invoke -> contract.ts:run @go.ts:2:55"],
+    },
+  },
   "a property without a type": {
     why: "The nearer type declares the property, also when it says nothing about its type.",
     files: {

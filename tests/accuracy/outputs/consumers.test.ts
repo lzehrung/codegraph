@@ -14,6 +14,7 @@ import {
   previewRenameWithSession,
   searchCodegraphWithSession,
   workspaceSymbolsWithSession,
+  tool_findSymbol,
   type AgentSession,
 } from "../../../src/agent.js";
 import {
@@ -159,6 +160,20 @@ it("keeps TypeScript outlines, implementations, callers and merged types correct
   const file = "types.ts";
   const target = path.join(root, file);
   await fs.writeFile(path.join(root, "decoy.ts"), "export function success() { return true }\n");
+  await fs.writeFile(
+    path.join(root, "operation.ts"),
+    'import { execute } from "./types"; export type Operation = typeof execute;\n',
+  );
+  await fs.writeFile(
+    path.join(root, "callbacks.ts"),
+    [
+      'import type { Operation } from "./operation";',
+      "export interface Callbacks { onRun: Operation; onIdle: Operation }",
+      "export function useCallback(callbacks: Callbacks) { return callbacks.onRun(1); }",
+      "declare const outer: Callbacks;",
+      "outer.onRun(2);",
+    ].join("\n"),
+  );
   await exercise(
     root,
     async (session, edited) => {
@@ -209,6 +224,20 @@ it("keeps TypeScript outlines, implementations, callers and merged types correct
         );
       }
 
+      const interfaceCall = findCallersWithSession(session, { root, handle: "callbacks.ts::onRun" });
+      if (edited) {
+        await expect(interfaceCall).rejects.toThrow(/callable|function/i);
+      } else {
+        const { entries, callerContexts } = await interfaceCall;
+        expect(entries.map(({ symbol }) => symbol.name)).toEqual(["useCallback"]);
+        expect(callerContexts?.map(({ kind, callsites }) => [kind, callsites[0]?.range.start.line])).toEqual([
+          ["module", 5],
+        ]);
+      }
+      await expect(findCallersWithSession(session, { root, handle: "callbacks.ts::onIdle" })).rejects.toThrow(
+        /callable|function/i,
+      );
+
       const view = await getCodegraphFileViewWithSession(session, { root, file, includeGraphContext: true });
       const names = view.graphContext?.symbols.map(({ name }) => name);
       expect(names).toEqual(expect.arrayContaining(["Handler", "Named", "listed", "plain", "result"]));
@@ -249,6 +278,8 @@ it("keeps TypeScript outlines, implementations, callers and merged types correct
       });
       const queried = await workspaceSymbolsWithSession(session, { root, query: "success" });
       expect(queried.symbols.map(({ handle }) => handle).sort()).toEqual([decoy, portable]);
+      const named = await tool_findSymbol(root, "success", { index });
+      expect(named.matches?.map(({ file }) => file)).toEqual(["decoy.ts", "types.ts"]);
       const searched = await searchCodegraphWithSession(session, { root, query: "success", mode: "symbol" });
       expect(searched.results.map(({ handle }) => handle).sort()).toEqual([decoy, portable]);
       const explain = await explainCodegraphTargetWithSession(session, { root, target: portable });

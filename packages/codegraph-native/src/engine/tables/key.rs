@@ -121,8 +121,6 @@ pub(crate) enum Key {
     SpacePath(PathKey),
     /// A site that may supply its own receiver to this method.
     ReceiverUse(Name),
-    /// Code writes this member on the receiver of a method.
-    ReceiverWrite(Name),
 }
 
 /// A key as stored. 64 bits keep the index and the read sets small; at ten million keys the chance of one collision is
