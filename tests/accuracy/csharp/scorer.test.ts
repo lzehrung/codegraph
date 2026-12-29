@@ -4,9 +4,8 @@ import { describe, expect, it } from "vitest";
 import { annotations, contradictions } from "../../../scripts/accuracy/csharp/cases.mjs";
 import { packageSets, withoutFiles } from "../../../scripts/accuracy/csharp/packages.mjs";
 import { ANSWERS, CASES, inputSha, projectInput, projects } from "../../../scripts/accuracy/csharp/projects.mjs";
+import { readVerifiedAnswer } from "../../../scripts/accuracy/shared/answer-cache.mjs";
 import { ANSWER_LIMIT, decodeAnswers, usesByDeclaration } from "../../../scripts/accuracy/shared/answers.mjs";
-import { readPacked } from "../../../scripts/accuracy/shared/files.mjs";
-import { textDigest } from "../../../scripts/accuracy/shared/projects.mjs";
 import { positionKey } from "../../../scripts/accuracy/shared/scorer.mjs";
 
 const manifest = JSON.parse(readFileSync(path.join(ANSWERS, "manifest.json"), "utf8"));
@@ -17,9 +16,7 @@ const inputs = (await projects(undefined, { matrix: false }))
 function load(input: (typeof inputs)[number]) {
   const stored = manifest.sets.find((set: { id: string }) => set.id === input.id);
   expect(stored.inputSha256).toBe(inputSha(input));
-  const text = readPacked(path.join(ANSWERS, `${input.id}.json.gz`), ANSWER_LIMIT);
-  expect(stored.answerSha256).toBe(textDigest(text));
-  return decodeAnswers(text);
+  return decodeAnswers(readVerifiedAnswer(path.join(ANSWERS, stored.file), stored.answerSha256, ANSWER_LIMIT));
 }
 
 type Answers = {
@@ -113,8 +110,8 @@ describe("independent C# compiler answers", () => {
     const active = marks.places.get("release").at;
     const inactive = marks.assertions.find(({ label }) => label === "other-symbol-set")!.at;
     const use = marks.assertions.find(({ kind, label }) => kind === "use" && label === "release")!.at;
-    const set = manifest.sets.find(({ id }: { id: string }) => id === input.id);
-    expect(set.conditionalChanges).toEqual(expect.arrayContaining([active, inactive, use]));
-    expect(set.conditionalChanges).not.toContainEqual(marks.places.get("generated").at);
+    const changes = JSON.parse(readFileSync(path.join(ANSWERS, "sdk-conditional.json"), "utf8"));
+    expect(changes).toEqual(expect.arrayContaining([active, inactive, use]));
+    expect(changes).not.toContainEqual(marks.places.get("generated").at);
   });
 });

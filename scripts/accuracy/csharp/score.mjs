@@ -1,28 +1,36 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import path from "node:path";
+import { parseArgs } from "node:util";
+import { cachedAnswer, DEFAULT_ANSWER_CACHE, readVerifiedAnswer } from "../shared/answer-cache.mjs";
 import { ANSWER_LIMIT, decodeAnswers, FORMAT_VERSION } from "../shared/answers.mjs";
 import { openEngine, withEngine } from "../shared/engine.mjs";
-import { readPacked, writeReport } from "../shared/files.mjs";
-import { git, textDigest } from "../shared/projects.mjs";
+import { writeReport } from "../shared/files.mjs";
+import { git } from "../shared/projects.mjs";
 import { positionKey } from "../shared/scorer.mjs";
 import { prepareViewScore } from "../shared/view-scorer.mjs";
+import { collectAnswers } from "./answers.mjs";
 import { packageSets, withoutFiles } from "./packages.mjs";
 import { BATCH, readPrograms, VIEW } from "./programs.mjs";
 import { ANSWERS, inputSha, judgeSha, projectInput, projects, runJudge, withSource } from "./projects.mjs";
 
-const ALL = "--all-renames";
-const PACKAGES = "--packages";
 /** How many sets of files of a large project play the package. */
 const MOST_SETS = 6;
 /** A container has nine minutes, which is enough for this many checks of a large project. */
 const CHECKS = 300;
-const sampleRenames = !process.argv.includes(ALL);
-const args = process.argv.slice(2).filter((arg) => arg !== ALL && arg !== PACKAGES);
-const [dist, pinned, output, only, answers = ANSWERS, ...extra] = args;
+const { positionals, values } = parseArgs({
+  options: {
+    "all-renames": { type: "boolean" },
+    packages: { type: "boolean" },
+    "cache-dir": { type: "string", default: DEFAULT_ANSWER_CACHE },
+  },
+  allowPositionals: true,
+});
+const sampleRenames = !values["all-renames"];
+const [dist, pinned, output, only, answers = ANSWERS, ...extra] = positionals;
 if (!dist || !pinned || !output || extra.length) {
   throw new Error(
-    "Usage: node scripts/accuracy/csharp/score.mjs <dist> <pinned-corpora> <report.json[.gz]> [project-id|small|repros|programs] [answers] [--all-renames] [--packages]",
+    "Usage: node scripts/accuracy/csharp/score.mjs <dist> <pinned-corpora> <report.json[.gz]> [project-id|small|repros|programs] [answers] [--all-renames] [--packages] [--cache-dir <directory>]",
   );
 }
 const manifest = JSON.parse(fs.readFileSync(path.join(answers, "manifest.json"), "utf8"));
@@ -159,8 +167,8 @@ async function flush() {
   }
 }
 
-/** What is scored: projects with the answers that are stored for them. */
-function* stored() {
+/** What is scored: checked-in controls and compiler answers cached by their manifest digest. */
+async function* stored() {
   if (ofTests) {
     for (const [at, { texts, ...data }] of readPrograms().entries()) {
       const sources = data.files.map((file, index) => ({ file, text: texts[index] }));
@@ -174,13 +182,18 @@ function* stored() {
     if (!project) throw new Error(`No source files for ${set.id}.`);
     const input = projectInput(project);
     if (inputSha(input) !== set.inputSha256) throw new Error(`Source changed for ${set.id}; regenerate the answers.`);
-    const encoded = readPacked(path.join(answers, `${set.id}.json.gz`), ANSWER_LIMIT);
-    if (textDigest(encoded) !== set.answerSha256) throw new Error(`Answers for ${set.id} do not match the manifest.`);
+    const encoded = set.file
+      ? readVerifiedAnswer(path.join(answers, set.file), set.answerSha256, ANSWER_LIMIT)
+      : await cachedAnswer(values["cache-dir"], set.answerSha256, ANSWER_LIMIT, async () => {
+          const result = await collectAnswers([project], [input]);
+          if (manifest.roslyn !== result.roslyn) throw new Error(`The C# compiler differs for ${set.id}.`);
+          return result.answers[0].text;
+        });
     yield { project, input, data: decodeAnswers(encoded), commit: set.commit };
   }
 }
 
-for (const { project, input, data, commit } of stored()) {
+for await (const { project, input, data, commit } of stored()) {
   // There is no identifier at `new` or `[`. Keep their compiler answers for
   // analysis and rename checks, but do not ask the engine to navigate punctuation.
   data.sites = data.sites.filter(({ role }) => role !== "implicit");
@@ -199,7 +212,7 @@ for (const { project, input, data, commit } of stored()) {
       }),
     ),
   );
-  const isJudgedInParts = project.commit && process.argv.includes(PACKAGES);
+  const isJudgedInParts = project.commit && values.packages;
   const packages = isJudgedInParts ? await scorePackages(project, input, data) : undefined;
   pending.push({ input, isApart: project.isApart, deferred, finish, commit, packages });
   if (!ofTests) console.log(`${input.id}: probed engine, ${input.renames.length} isolated compiler checks queued`);
