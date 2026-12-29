@@ -102,7 +102,8 @@ struct Linker<'f> {
 }
 
 fn open_names(facts: &FileFacts) -> HashSet<(ScopeId, Name)> {
-    let unplaced = facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced);
+    // An unproved read, unlike a token without any role, cannot declare a name.
+    let unplaced = facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced && each.usage != Usage::Perhaps);
     let around =
         |each: &Use| facts.scopes_from(each.scope).map(|(id, _)| (id, facts.name(each.name))).collect::<Vec<_>>();
     unplaced.flat_map(|(_, each)| around(each)).collect()

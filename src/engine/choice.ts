@@ -1,4 +1,8 @@
-export type EngineChoice = { isRust: boolean; isByHand: boolean };
+export type EngineChoice = { isRust: boolean; isByHand: boolean; key: string };
+
+export function readsRustSources(): boolean {
+  return process.env.CODEGRAPH_RUST_RUSTLANG === "1";
+}
 
 /**
  * Which engine builds want, and whether somebody has set that by hand. `CODEGRAPH_ENGINE` is read only here. An addon without
@@ -10,5 +14,7 @@ export function engineChoice(): EngineChoice {
   if (value && value !== "rust" && value !== "typescript") {
     throw new Error(`CODEGRAPH_ENGINE must be "rust" or "typescript". Received: "${value}"`);
   }
-  return { isRust: value !== "typescript", isByHand: !!value };
+  const isRust = value !== "typescript";
+  const key = readsRustSources() ? "rust+rustlang" : "rust";
+  return { isRust, isByHand: !!value, key: isRust ? key : "typescript" };
 }

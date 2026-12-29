@@ -140,7 +140,7 @@ export async function getSharedOwnerIdentity(options: ResolvedSharedOwnerOptions
       arch: process.arch,
       compiled: await compiledRuntimeIdentity(packageRoot),
       native: await nativeBinaryIdentity(packageRoot),
-      engine: engineChoice().isRust ? "rust" : "typescript",
+      engine: engineChoice().key,
     },
   };
   return createHash("sha256").update(stableJson(identity)).digest("hex");

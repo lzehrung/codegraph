@@ -1,3 +1,4 @@
+import { readsRustSources } from "../../engine/choice.js";
 import type { LanguageDefinition } from "../types.js";
 import { registerLanguage } from "../registry.js";
 import { classifyByParentType, isNameFieldOnParent, nodeTypeIn } from "./shared.js";
@@ -11,6 +12,9 @@ import {
 
 export const RUST_DEF: LanguageDefinition = {
   id: "rust",
+  get rustEngineManifests(): "cargo" | undefined {
+    return readsRustSources() ? "cargo" : undefined;
+  },
   extensions: [".rs"],
   capturesDocstrings: true,
   usesQueryDrivenLocals: true,

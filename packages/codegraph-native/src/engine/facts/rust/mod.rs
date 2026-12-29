@@ -1,0 +1,354 @@
+//! A module owns items, not its parent's locals. A pattern binds names only after its input,
+//! and only on the arm that matched. Uses are emitted in source order, including a guard.
+
+use super::lexical::Chain;
+use super::lowering::Lowering;
+use super::*;
+use tree_sitter::Node;
+
+pub(crate) const NOT_NAMES: &[&str] = &[
+    "line_comment", "block_comment", "doc_comment", "escape_sequence", "string_literal", "raw_string_literal",
+    "boolean_literal", "char_literal", "float_literal", "integer_literal", "primitive_type", "mutable_specifier",
+    "visibility_modifier", "metavariable", "fragment_specifier", "shebang", "extern_crate_declaration",
+];
+
+pub(crate) fn lower(root: Node, b: &mut Builder) {
+    Rust { b, owner: None, associated: Flags::default() }.body(root);
+    // In `let x = x;`, the initializer still reads the previous x. Give the lexical linker
+    // the newest binding first, with its start of visibility, then each earlier one.
+    for chain in b.bindings.values_mut() {
+        if chain.iter().nth(1).is_none() {
+            continue;
+        }
+        let mut all: Vec<_> = chain.iter().collect();
+        all.sort_by_key(|binder| std::cmp::Reverse(match binder {
+            Binder::Decl(id) => b.facts.decls[*id].visible_from,
+            _ => 0,
+        }));
+        *chain = Chain::new(all[0]);
+        for binder in all.into_iter().skip(1) {
+            chain.add(binder);
+        }
+    }
+}
+
+struct Rust<'b, 's> {
+    b: &'b mut Builder<'s>,
+    owner: Option<TermId>,
+    associated: Flags,
+}
+
+fn field<'a>(node: Node<'a>, key: &str) -> Option<Node<'a>> {
+    node.child_by_field_name(key)
+}
+
+fn name(node: Node) -> Option<Node> {
+    field(node, "name")
+}
+
+fn child<'a>(node: Node<'a>, kind: &str) -> Option<Node<'a>> {
+    parts(node).find(|part| part.kind() == kind)
+}
+
+fn item(kind: &str) -> Option<DeclKind> {
+    Some(match kind {
+        "function_item" | "function_signature_item" | "macro_definition" => DeclKind::Function,
+        "struct_item" | "union_item" | "enum_variant" => DeclKind::Class,
+        "trait_item" => DeclKind::Interface,
+        "enum_item" => DeclKind::Enum,
+        "type_item" | "associated_type" | "type_parameter" | "lifetime_parameter" => DeclKind::Type,
+        "mod_item" => DeclKind::Namespace,
+        "const_item" | "static_item" | "const_parameter" | "field_declaration" => DeclKind::Variable,
+        _ => return None,
+    })
+}
+
+impl<'s> Lowering<'s> for Rust<'_, 's> {
+    fn builder(&mut self) -> &mut Builder<'s> {
+        self.b
+    }
+
+    fn read(&mut self, node: Node) -> TermId {
+        let kind = node.kind();
+        if let Some(declaration) = item(kind) {
+            self.item(node, declaration);
+            return Builder::unknown();
+        }
+        match kind {
+            "impl_item" => self.implementation(node),
+            "declaration_list" | "enum_variant_list" | "field_declaration_list" => self.body(node),
+            "block" | "loop_expression" | "match_arm" | "for_expression" | "while_expression" | "if_expression"
+            | "closure_expression" | "higher_ranked_trait_bound" | "for_lifetimes" => self.scope(node),
+            "parameter" | "let_declaration" | "let_condition" | "closure_parameters" => self.binding(node),
+            "self_parameter" => {
+                for part in parts(node) {
+                    if part.kind() == "self" {
+                        let id = self.b.declare(part, DeclKind::Variable, Flags::PARAMETER);
+                        if let Some(owner) = self.owner {
+                            self.b.facts.decls[id].typing = Typing::Written(owner);
+                        }
+                    } else {
+                        self.node(part);
+                    }
+                }
+            }
+            "label" => {
+                if node.parent().is_some_and(|up| matches!(up.kind(), "break_expression" | "continue_expression")) {
+                    self.b.add_use(node, Place::Bare, Usage::Read);
+                } else {
+                    self.b.declare(node, DeclKind::Variable, Flags::LOCAL);
+                }
+            }
+            "macro_invocation" => {
+                if let Some(word) = field(node, "macro").filter(|n| n.kind() == "identifier") {
+                    self.b.add_use(word, Place::Bare, Usage::Qualifier);
+                }
+                self.opaque(node);
+            }
+            "index_expression" | "try_expression" => {
+                let mut cursor = node.walk();
+                for part in node.children(&mut cursor) {
+                    if matches!(part.kind(), "[" | "?") {
+                        self.b.add_use(part, Place::Unplaced, Usage::Perhaps);
+                    } else if part.is_named() {
+                        self.node(part);
+                    }
+                }
+            }
+            "attribute_item" | "inner_attribute_item" | "token_tree" | "use_declaration" | "extern_crate_declaration"
+            | "visibility_modifier" | "string_literal" | "raw_string_literal" => {}
+            "type_identifier" | "lifetime" => return self.b.name_term(node, Place::Bare, Usage::Type),
+            "identifier" | "self" => return self.b.name_term(node, Place::Bare, Usage::Read),
+            "scoped_identifier" | "scoped_type_identifier" => {
+                if let Some(head) = field(node, "path") {
+                    let base = self.node(head);
+                    self.b.set_usage(base, Usage::Type);
+                }
+            }
+            "field_expression" => {
+                self.field(node, "value");
+                self.b.add_name(field(node, "field"), Place::Member(Builder::unknown()), Usage::Read);
+            }
+            "call_expression" => {
+                let callee = self.field(node, "function");
+                if let Some(args) = field(node, "arguments") {
+                    let values: Vec<_> = parts(args).map(|arg| self.node(arg)).collect();
+                    if let Some(callee) = callee {
+                        self.b.set_usage(callee, Usage::Call(count(values.len())));
+                        let args = self.b.list(&values);
+                        return self.b.term(Term::Call { callee, args });
+                    }
+                }
+            }
+            "generic_type" | "generic_function" | "generic_type_with_turbofish" => {
+                let head = self.content(node);
+                self.field(node, "type_arguments");
+                return head;
+            }
+            _ => self.children(node),
+        }
+        Builder::unknown()
+    }
+}
+
+impl Rust<'_, '_> {
+    fn opaque(&mut self, node: Node) {
+        for part in parts(node) {
+            match part.kind() {
+                "identifier" | "type_identifier" | "self" if Some(part) != field(node, "macro") => {
+                    self.b.add_use(part, Place::Unplaced, Usage::Perhaps);
+                }
+                "token_tree" => self.opaque(part),
+                _ => {}
+            }
+        }
+    }
+
+    fn body(&mut self, node: Node) {
+        let mut unknown = false;
+        for part in parts(node) {
+            if part.kind() == "attribute_item" {
+                if let Some(attr) = first_part(part) {
+                    let directive = first_part(attr).map(|word| self.b.text(word));
+                    let mut tokens = field(attr, "arguments").into_iter().flat_map(parts);
+                    let known = matches!(tokens.next().map(|word| self.b.text(word)), Some("test" | "unix"))
+                        && tokens.next().is_none();
+                    unknown |= directive == Some("cfg_attr") || directive == Some("cfg") && !known;
+                }
+            } else if !std::mem::take(&mut unknown) {
+                self.node(part);
+            }
+        }
+    }
+
+    fn scope(&mut self, node: Node) {
+        let kind = if node.kind() == "closure_expression" { ScopeKind::Function } else { ScopeKind::Block };
+        let scope = self.b.enter(kind, self.b.span(node));
+        if kind == ScopeKind::Function {
+            self.b.facts.scopes[scope].unnamed = Unnamed::Lambda;
+        }
+        if node.kind() == "block" {
+            self.body(node);
+        } else {
+            let pattern = field(node, "pattern");
+            for part in parts(node) {
+                if Some(part) == field(node, "alternative") {
+                    self.b.leave();
+                    self.node(part);
+                    return;
+                }
+                if Some(part) == pattern {
+                    let start = if node.kind() == "match_arm" {
+                        first_part(part).map(|p| self.b.span(p).end)
+                    } else {
+                        field(node, "body").map(|p| self.b.span(p).start)
+                    };
+                    self.pattern(part, start.unwrap_or(self.b.span(part).end), Flags::default());
+                } else {
+                    self.node(part);
+                }
+            }
+        }
+        self.b.leave();
+    }
+
+    fn binding(&mut self, node: Node) {
+        let parameter = matches!(node.kind(), "parameter" | "closure_parameters");
+        let flags = if parameter { Flags::PARAMETER } else { Flags::default() };
+        let from = self.b.span(node).end;
+        for part in parts(node) {
+            let closure = node.kind() == "closure_parameters" && part.kind() != "parameter";
+            if closure || Some(part) == field(node, "pattern") {
+                self.pattern(part, from, flags);
+            } else {
+                self.node(part);
+            }
+        }
+    }
+
+    fn pattern(&mut self, node: Node, from: u32, flags: Flags) {
+        match node.kind() {
+            "identifier" | "shorthand_field_identifier" => {
+                let word = self.b.text(node);
+                if word.chars().next().is_some_and(char::is_uppercase) || self.b.bound_here(word).is_some_and(|d| {
+                    self.b.facts.decls[d].flags.has(Flags::STATIC)
+                }) {
+                    self.node(node);
+                } else {
+                    let decl = self.b.declare(node, DeclKind::Variable, flags);
+                    self.b.facts.decls[decl].visible_from = from;
+                }
+            }
+            "scoped_identifier" | "range_pattern" | "macro_invocation" => {
+                self.node(node);
+            }
+            "or_pattern" => {}
+            _ => {
+                for part in parts(node) {
+                    if Some(part) == field(node, "type") || Some(part) == field(node, "condition") {
+                        self.node(part);
+                    } else {
+                        self.pattern(part, from, flags);
+                    }
+                }
+            }
+        }
+    }
+
+    fn item(&mut self, node: Node, kind: DeclKind) {
+        let Some(word) = name(node) else { return };
+        let syntax = node.kind();
+        if kind == DeclKind::Namespace && field(node, "body").is_none() {
+            return;
+        }
+        let parameter = syntax.ends_with("_parameter");
+        let mut flags = if parameter { Flags::LOCAL } else { self.associated };
+        if syntax == "type_parameter" {
+            flags |= Flags::TYPE_PARAMETER;
+        }
+        if matches!(syntax, "const_item" | "static_item") {
+            flags |= Flags::STATIC;
+        }
+        if child(node, "visibility_modifier").is_some() {
+            flags |= Flags::EXPORTED;
+        }
+        if kind == DeclKind::Function && flags.has(Flags::MEMBER) {
+            flags |= Flags::METHOD;
+        }
+        let id = self.b.declare(word, kind, flags);
+        let decl = &mut self.b.facts.decls[id];
+        if syntax == "macro_definition" {
+            decl.meaning = Meaning::NAMESPACE;
+            decl.visible_from = decl.span.end;
+            return;
+        }
+        if kind == DeclKind::Namespace || kind == DeclKind::Enum {
+            decl.meaning = Meaning::TYPE;
+        }
+        let path = decl.path;
+        let scope_kind = match kind {
+            DeclKind::Function => ScopeKind::Function,
+            DeclKind::Namespace => ScopeKind::Namespace,
+            _ => ScopeKind::Type,
+        };
+        let scope = self.b.enter(scope_kind, self.b.span(node));
+        self.b.facts.scopes[scope].decl = Some(id);
+        self.b.enter_value(path);
+        let old = (self.owner, self.associated);
+        self.associated = Flags::default();
+        if matches!(kind, DeclKind::Class | DeclKind::Interface | DeclKind::Enum) {
+            let key = (scope, Name::new("Self"));
+            self.b.bindings.insert(key, Chain::new(Binder::Decl(id)));
+            self.owner = Some(self.b.term(Term::This { class: path, instance: true }));
+            self.associated = Flags::MEMBER;
+            if kind == DeclKind::Interface {
+                self.associated |= Flags::OPEN_USES;
+            }
+        }
+        for part in parts(node).filter(|p| p.start_byte() >= word.end_byte()) {
+            self.node(part);
+        }
+        (self.owner, self.associated) = old;
+        self.b.leave_container();
+        self.b.leave();
+        if kind == DeclKind::Namespace {
+            self.b.facts.scopes[scope].parent = None;
+        }
+    }
+
+    fn implementation(&mut self, node: Node) {
+        let scope = self.b.enter(ScopeKind::Type, self.b.span(node));
+        let old = (self.owner, self.associated);
+        self.field(node, "type_parameters");
+        self.field(node, "trait");
+        if let Some(ty) = field(node, "type") {
+            let word = if ty.kind() == "generic_type" { first_part(ty).unwrap_or(ty) } else { ty };
+            let term = self.node(word);
+            self.owner = Some(term);
+            if word.kind() == "type_identifier" {
+                let alias = self.b.name("Self");
+                let flags = Flags::UNLISTED | Flags::ALIAS | Flags::LOCAL;
+                let decl = self.b.declare_at(word, alias, DeclKind::Type, flags, scope, self.b.container());
+                self.b.facts.decls[decl].typing = Typing::Written(term);
+                // The type name itself still leads to the type, never to the implicit binding.
+                self.b.facts.uses.as_mut_slice().last_mut().unwrap().place = Place::Excluded(Exclusion::Description);
+            }
+            if ty != word {
+                self.field(ty, "type_arguments");
+            }
+        }
+        if let Some(clause) = child(node, "where_clause") {
+            self.node(clause);
+        }
+        let path = self.b.unnamed_path();
+        self.b.enter_value(path);
+        self.associated = Flags::MEMBER;
+        if field(node, "trait").is_some() {
+            self.associated |= Flags::OPEN_USES;
+        }
+        self.field(node, "body");
+        self.b.leave_container();
+        self.b.leave();
+        (self.owner, self.associated) = old;
+    }
+}

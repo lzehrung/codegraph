@@ -13,6 +13,7 @@ mod lexical;
 mod lower;
 mod lowering;
 pub(crate) mod python;
+pub(crate) mod rust;
 mod shape;
 mod spelling;
 mod stored;
@@ -459,6 +460,8 @@ declaration_flags! {
     STATIC = 28,
     /// Column projection only: the declaration is inside a function.
     IN_FUNCTION = 30,
+    /// Not every form that can name this declaration is modeled.
+    OPEN_USES = 37,
     ;
     // C# and JVM: a function available on a type that does not declare it.
     EXTENSION = 29,
@@ -472,8 +475,6 @@ declaration_flags! {
     OVERRIDES = 35,
     // C# and JVM: this declaration is not visible from other projects.
     INTERNAL = 36,
-    // JVM: not every form that can name this declaration is modeled.
-    OPEN_USES = 37,
     // JVM: a code generator can derive names from this declaration.
     GENERATED = 38,
     // JVM: a framework reads the declaration's name or properties.
@@ -1300,7 +1301,9 @@ impl FileFacts {
         let is_text = |span: Span| span.start < span.end;
         let on = near().filter(|(_, each)| is_text(each.span) && each.span.start <= offset && offset <= each.span.end);
         let before = || near().find(|(_, each)| each.is_spaced && offset + 1 == each.span.start);
-        let found = on.min_by_key(|(_, each)| each.span.end - each.span.start).or_else(before);
+        // An operator can be a use in its own right. It wins over the end of the word before it.
+        let exact = |each: &Use| each.span.start == offset && each.place == Place::Unplaced && each.usage == Usage::Perhaps;
+        let found = on.min_by_key(|(_, each)| (!exact(each), each.span.end - each.span.start)).or_else(before);
         let (first, span) = found.map_or((uses.len(), None), |(at, each)| (from + at, Some(each.span)));
         (first..uses.len()).take_while(move |&index| Some(uses[index].span) == span).map(Id::new)
     }

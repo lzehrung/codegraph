@@ -108,7 +108,8 @@ export function requireEngineReport(report, addon, mode, context, families = [])
     if (!Object.hasOwn(evidence.families, family)) throw new Error(`ENGINE_ROUTE ${context}: missing ${family} route`);
   }
   for (const [family, { engine, files, fallback }] of Object.entries(evidence.families)) {
-    const ported = ["js", "go", "python"].includes(family);
+    const preview = process.env.CODEGRAPH_RUST_RUSTLANG === "1" ? ["rust"] : [];
+    const ported = ["js", "go", "python", ...preview].includes(family);
     const permitted = ported
       ? ["resolver-options", "unported-family"].includes(fallback?.reason)
       : fallback?.reason === "unported-family";

@@ -105,6 +105,7 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
         Family::Ecma if leaf.kind() == "undefined" => leaf.parent().is_some_and(|up| up.kind() == "literal_type"),
         Family::Ecma => !is_name && RESERVED.contains(&word),
         Family::Python => !is_name,
+        Family::Rust => !is_name && !matches!(word, "self" | "crate" | "super"),
     }
 }
 
@@ -241,7 +242,7 @@ fn lists(generation: &Generation, purpose: Purpose) -> BTreeMap<String, (BTreeSe
         }
         let imports: Vec<_> = match facts.language.family() {
             Family::Go => facts.imports.ids().map(Some).collect(),
-            Family::Ecma | Family::Python => vec![None],
+            Family::Ecma | Family::Python | Family::Rust => vec![None],
         };
         for import in imports {
             let found = module_references(generation, ModuleName { file, import }, 1);

@@ -10,6 +10,7 @@
 mod ecma;
 mod go;
 mod python;
+mod rust;
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -38,6 +39,7 @@ impl Family {
             Self::Go => &go::RULES,
             Self::Ecma => &ecma::RULES,
             Self::Python => &python::RULES,
+            Self::Rust => &rust::RULES,
         }
     }
 }
