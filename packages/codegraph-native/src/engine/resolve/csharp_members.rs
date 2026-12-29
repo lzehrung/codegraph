@@ -7,7 +7,7 @@
 
 use super::calls::tagged;
 use super::csharp::{Csharp, HIDDEN, LOST, MISSING};
-use super::csharp_platform::{basic_has, function_type, is_collection_without, OF_OBJECT};
+use super::csharp_platform::{basic_has, function_type, is_collection_without, is_of_every_sequence, OF_OBJECT};
 use super::inheritance::{is_function, is_shown, Hits, Inheritance};
 use super::overloads::{Call, Choice, Fit, Overloads};
 use super::*;
@@ -566,13 +566,21 @@ impl<'g> Resolver<'g> {
                 if choices.is_empty() {
                     continue;
                 }
-                let is_open = choices.iter().all(|choice| choice.fit < Fit::Yes);
+                let mut is_open = choices.iter().all(|choice| choice.fit < Fit::Yes);
                 let given = |item: &Item<'g>| Csharp(self).given(id, item, call, std::slice::from_ref(value), false);
                 // Also the only one has to take the arguments, because a package can have another one.
                 for choice in &mut choices {
                     choice.fit = choice.fit.min(Csharp(self).fit(call, choice, &given(&choice.item)));
                 }
                 choices.retain(|choice| choice.fit != Fit::No);
+                // LINQ has a function of the name as well, which an argument that nobody knows can be for.
+                let is_unknown = |arg: &Written<'g>| match (arg.term(), self.eval_value(*arg)) {
+                    (Term::Function(_), _) | (_, Ty::Outside(Origin::Named(_))) => false,
+                    (_, ty) => matches!(ty, Ty::Unknown | Ty::Outside(_)),
+                };
+                is_open |= is_of_every_sequence(name)
+                    && call.args.iter().any(|(_, arg)| is_unknown(arg))
+                    && choices.iter().all(|choice| choice.fit < Fit::Yes);
                 let hits = Hits { is_open, above: vec![Vec::new()], ..Hits::default() };
                 if let Some(run) = Csharp(self).choose(choices, call, given, &hits, true) {
                     return Some(run);

@@ -239,6 +239,11 @@ fn kind<'t, 'g>(ty: &'t Ty<'g>) -> Option<(Kind, &'t [Ty<'g>])> {
     Some((*KIND_OF.get(name)?, given))
 }
 
+/// Whether LINQ has a method of this name.
+pub(super) fn is_of_every_sequence(name: Name) -> bool {
+    METHOD_OF.contains_key(&name)
+}
+
 /// Whether a type of the platform is a collection without a member of this name.
 pub(super) fn is_collection_without(ty: &Ty, name: Name) -> bool {
     let is_one = matches!(ty, Ty::Sequence(_))

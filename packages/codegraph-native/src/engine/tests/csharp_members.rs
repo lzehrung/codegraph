@@ -905,3 +905,16 @@ fn two_usings_can_bring_one_function() {
     let user = "using Kit; using static Kit.More; class Use { int Go() => 3.|Twice(); }";
     check_members(&[("kit.cs", kit)], user, &["int |Twice"]);
 }
+
+/// A function of the project shares its name with one of LINQ. An argument that nobody knows can be for either.
+#[test]
+fn an_unknown_argument_does_not_choose_between_the_project_and_linq() {
+    let more = "using System; using System.Collections.Generic; static class More { public static int Count(this IEnumerable<int> all, int least) => 1;
+public static int First(this IEnumerable<int> all, Func<int, int, bool> how) => 1; public static int Plain(this IEnumerable<int> all, int least) => 1; }";
+    let user = "using System.Linq; class User { void Go(System.Collections.Generic.IEnumerable<int> all, Missing gone, int own) {
+all.|Count(own); all.|Count(gone.It); all.|Count(x => x > 1); all.|First((x, y) => true); all.|First(gone.It); all.|Plain(gone.It); } }";
+    let (count, first, plain) = ("more.cs:1:87 Count", "more.cs:2:19 First", "more.cs:2:102 Plain");
+    let perhaps = |name: &str| format!("one of {name}");
+    let expected = [count, &perhaps(count), "External", first, &perhaps(first), plain];
+    assert_eq!(meant(&[("more.cs", more)], user), expected);
+}
