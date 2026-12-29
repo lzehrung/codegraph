@@ -116,6 +116,7 @@ pub(crate) struct Memory {
     pub ecma: resolve::ecma_modules::Memory,
     pub python: resolve::python_modules::Memory,
     pub csharp: resolve::csharp::Memory,
+    pub jvm: resolve::jvm_members::Memory,
 }
 
 type NewNameObstacle = fn(&Generation, Declared, &HashSet<Declared>, &[Site], &str) -> Option<Doubt>;

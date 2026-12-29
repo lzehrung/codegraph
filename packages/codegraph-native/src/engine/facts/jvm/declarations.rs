@@ -3,12 +3,18 @@ use super::*;
 
 fn flags(node: Node) -> Flags {
     let mut flags = Flags::default();
+    if node.kind() == "constant_declaration" {
+        flags |= Flags::STATIC;
+    }
     if let Some(modifiers) = child(node, "modifiers") {
         if has(modifiers, "private") {
             flags |= Flags::PRIVATE;
         }
         if has(modifiers, "protected") {
             flags |= Flags::GUARDED;
+        }
+        if has(modifiers, "abstract") {
+            flags |= Flags::OVERRIDABLE;
         }
         if has(modifiers, "static") {
             flags |= Flags::STATIC;
@@ -58,6 +64,7 @@ impl Java<'_, '_> {
             entry.visible_from = start;
         }
         let path = entry.path;
+        self.b.facts.scopes[head].decl = Some(decl);
         self.b.step_into(head);
         self.b.enter_container(path);
         self.type_parameters(node);
@@ -87,7 +94,11 @@ impl Java<'_, '_> {
         }
         if let Some(body) = field(node, "body") {
             self.open_type(body, path, Some(decl));
+            let first = self.b.facts.decls.len();
             self.node(body);
+            if kind == DeclKind::Interface && child(node, "extends_interfaces").is_none() {
+                self.functional_interface(decl, first);
+            }
             self.b.leave_container();
             self.b.leave();
         }
@@ -95,18 +106,34 @@ impl Java<'_, '_> {
         self.b.leave_container();
         self.b.leave();
     }
-    pub(super) fn anonymous(&mut self, body: Node, base: TermId) {
+
+    /// A functional interface inherits no other contract in this case. Store its single
+    /// abstract signature on the type, so an edit to it invalidates its consumers.
+    fn functional_interface(&mut self, decl: DeclId, first: usize) {
+        let scope = self.b.scope();
+        let methods = self.b.facts.decls.as_slice()[first..].iter();
+        let mut abstract_methods = methods.filter(|method| method.scope == scope && method.flags.has(Flags::SIGNATURE));
+        let Some(signature) = abstract_methods.next().and_then(|method| method.signature) else { return };
+        if abstract_methods.next().is_none() {
+            self.b.facts.decls[decl].signature = Some(signature);
+        }
+    }
+    pub(super) fn anonymous(&mut self, body: Node, base: TermId) -> TypePath {
         let path = self.b.unnamed_path();
         self.b.base(path, BaseKind::Extends, base, None);
         self.open_type(body, path, None);
         self.node(body);
         self.b.leave_container();
         self.b.leave();
+        path
     }
     pub(super) fn constant(&mut self, node: Node) {
         self.documented(node, self.b.scope());
         self.modifiers(node);
-        self.member(node, DeclKind::Variable, Flags::STATIC);
+        if let Some(id) = self.member(node, DeclKind::Variable, Flags::STATIC) {
+            let ty = self.b.term(Term::This { class: self.b.container(), instance: true });
+            self.b.facts.decls[id].typing = Typing::Written(ty);
+        }
         self.field(node, "arguments");
         if let Some(body) = field(node, "body") {
             let base = self.b.term(Term::This { class: self.b.container(), instance: false });
@@ -116,9 +143,15 @@ impl Java<'_, '_> {
     fn type_parameters(&mut self, node: Node) {
         let Some(parameters) = field(node, "type_parameters") else { return };
         for param in parts(parameters) {
+            let mut declared = None;
             for item in parts(param) {
                 if item.kind() == "type_identifier" {
-                    self.b.declare(item, DeclKind::Type, Flags::TYPE_PARAMETER | Flags::UNLISTED);
+                    declared = Some(self.b.declare(item, DeclKind::Type, Flags::TYPE_PARAMETER | Flags::UNLISTED));
+                } else if item.kind() == "type_bound" {
+                    let bounds: Vec<_> = parts(item).map(|part| self.node(part)).collect();
+                    if let (Some(id), [ty]) = (declared, bounds.as_slice()) {
+                        self.b.facts.decls[id].typing = Typing::Written(*ty);
+                    }
                 } else {
                     self.node(item);
                 }
@@ -141,9 +174,15 @@ impl Java<'_, '_> {
                     self.b.declare(name, DeclKind::Variable, flags(node) | Flags::MEMBER | Flags::OPEN_USES)
                 };
                 let ty = self.array(ty, dims);
-                self.b.facts.decls[id].typing = Typing::Written(ty);
+                let value = field(part, "value").map(|v| self.supplied(v, ty));
+                let inferred = local && field(node, "type").is_some_and(|n| self.b.text(n) == "var");
+                self.b.facts.decls[id].typing = match value {
+                    Some(value) if inferred => Typing::Value(value),
+                    _ => Typing::Written(ty),
+                };
+            } else {
+                self.field(part, "value");
             }
-            self.field(part, "value");
         }
     }
     pub(super) fn written(&mut self, node: Node) -> TermId {
@@ -200,13 +239,17 @@ impl Java<'_, '_> {
             return None;
         }
         if component {
-            let property = self.b.declare(name, DeclKind::Variable, Flags::MEMBER | Flags::PRIVATE | Flags::OPEN_USES);
+            let property = self.b.declare(
+                name,
+                DeclKind::Variable,
+                Flags::MEMBER | Flags::PRIVATE | Flags::OPEN_USES | Flags::CALLABLE,
+            );
             self.b.facts.decls[property].typing = Typing::Written(ty);
             let own = self.b.open(ScopeKind::Function, self.b.span(node));
             let param = self.b.declare_in(
                 name,
                 DeclKind::Variable,
-                Flags::PARAMETER | Flags::OPEN_USES,
+                Flags::PARAMETER | Flags::UNLISTED | Flags::OPEN_USES,
                 own,
                 self.b.container(),
             );
@@ -214,7 +257,7 @@ impl Java<'_, '_> {
             self.b.facts.decls[param].typing = Typing::Written(ty);
             return Some((param, ty));
         }
-        let decl = self.local(name, Flags::PARAMETER, ty);
+        let decl = self.local(name, Flags::PARAMETER | Flags::UNLISTED, ty);
         let ty = self.array(ty, field(node, "dimensions"));
         self.b.facts.decls[decl].typing = Typing::Written(ty);
         Some((decl, ty))
@@ -258,15 +301,13 @@ impl Java<'_, '_> {
             self.node(part);
         }
         let result = self.field(node, "type");
-        let decl = field(node, "name").map(|name| {
-            self.b.declare_in(
-                name,
-                DeclKind::Function,
-                flags(node) | Flags::METHOD | Flags::MEMBER | Flags::OPEN_USES,
-                parent,
-                container,
-            )
-        });
+        let mut own = flags(node) | Flags::METHOD | Flags::MEMBER | Flags::OPEN_USES;
+        if matches!(node.kind(), "constructor_declaration" | "compact_constructor_declaration") {
+            own |= Flags::UNLISTED;
+        } else if result.is_some() && field(node, "body").is_none() && !own.has(Flags::STATIC) {
+            own |= Flags::SIGNATURE | Flags::OVERRIDABLE;
+        }
+        let decl = field(node, "name").map(|name| self.b.declare_in(name, DeclKind::Function, own, parent, container));
         self.b.facts.scopes[scope].decl = decl;
         let path = self.b.path_or_unnamed(decl);
         self.b.enter_container(path);
@@ -286,12 +327,26 @@ impl Java<'_, '_> {
         self.b.leave_container();
         self.b.leave();
     }
-    pub(super) fn lambda(&mut self, node: Node) -> TermId {
+    pub(super) fn lambda(&mut self, node: Node, wanted: TermId) -> TermId {
         let scope = self.b.enter(ScopeKind::Function, self.b.span(node));
         self.b.facts.scopes[scope].opening = None;
         self.b.facts.scopes[scope].unnamed = Unnamed::Lambda;
         let sig = self.signature(node, None);
-        self.field(node, "body");
+        let params = self.b.facts.signatures[sig].params;
+        let first = self.b.facts.tags.partition_point(|(at, _)| *at < params.start);
+        for i in 0..params.len {
+            let Some(decl) = self.b.facts.tags.get(first + i as usize).and_then(|(_, tag)| tag.parameter) else {
+                continue;
+            };
+            if self.b.facts.decls[decl].typing == Typing::Written(Builder::unknown()) {
+                let ty = self.b.term(Term::Element { of: wanted, part: Part::Nth(i) });
+                self.b.facts.decls[decl].typing = Typing::Written(ty);
+            }
+        }
+        if let Some(body) = self.field(node, "body") {
+            let results = self.b.list(&[body]);
+            self.b.facts.signatures[sig].results = results;
+        }
         self.b.leave();
         self.b.term(Term::Function(sig))
     }

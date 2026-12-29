@@ -2,7 +2,7 @@
 use super::{Relation, Rules, Sharing};
 use crate::engine::answers::DoubtKind;
 use crate::engine::facts::{jvm, Kind, Meaning, Roles};
-use crate::engine::resolve::{ImportTarget, Lead, Reason, Resolution, Ty};
+use crate::engine::resolve::{ImportTarget, Lead, Origin, Reason, Resolution, Ty};
 use crate::engine::tables::Passes;
 
 pub(super) static RULES: Rules = Rules {
@@ -39,12 +39,19 @@ pub(super) static RULES: Rules = Rules {
     exported: None,
     free: |resolver, id, name, usage| resolver.jvm_free(id, name, usage),
     outer: |_, _, _, _| Resolution::Unresolved(Reason::UnknownName),
-    member: |resolver, of, name, usage, _| resolver.jvm_member(of, name, usage),
-    picks: None,
-    element: None,
+    member: |resolver, of, name, usage, from| resolver.jvm_member(of, name, usage, from),
+    picks: Some(|resolver, id, found| resolver.jvm_picked(id, found)),
+    element: Some(|resolver, at, of, part| resolver.jvm_element(at, of, part)),
     key: |resolver, id, name, of| resolver.jvm_qualified(id, name, of),
-    outside: |_, _, _, _, _| Ty::Unknown,
-    built_in_call: |_, _, _, _| None,
+    outside: |_, at, id, _, given| {
+        let ty = Ty::Outside(Origin::Named(at.name(id).name));
+        if given.is_empty() {
+            ty.type_name()
+        } else {
+            Ty::Applied(ty.into(), given.into()).type_name()
+        }
+    },
+    built_in_call: |resolver, at, callee, args| Some(resolver.jvm_called(at, callee, args)),
     calls_fields: false,
     renames_imports: false,
     reach: &[],

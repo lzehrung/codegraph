@@ -20,6 +20,8 @@ mod go_builtins;
 mod go_imports;
 mod inheritance;
 mod jvm;
+pub(crate) mod jvm_members;
+mod jvm_platform;
 mod overloads;
 pub(crate) mod python;
 pub(crate) mod python_members;

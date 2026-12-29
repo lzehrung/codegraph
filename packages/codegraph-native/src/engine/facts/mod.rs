@@ -452,7 +452,7 @@ impl Flags {
     /// Only code inside of the type that declares it can name it.
     pub(crate) const PRIVATE: Self = Self(1 << 28);
     /// Other forms of the language can name this declaration, and not all of them are read yet.
-    pub(crate) const OPEN_USES: Self = Self(1 << 30);
+    pub(crate) const OPEN_USES: Self = Self(1 << 5);
     /// Takes the place of a member of a type above: `override`.
     pub(crate) const OVERRIDES: Self = Self(1 << 29);
     /// Other projects do not see it: `internal`.
@@ -818,6 +818,8 @@ pub(crate) enum Term {
     Space(TypePath),
     /// A type that is a word of the language: `int`.
     BuiltIn(NameId),
+    /// A value whose member is selected in the context of a written function type.
+    WithTarget { value: TermId, target: TermId },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

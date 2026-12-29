@@ -45,7 +45,7 @@ pub(crate) fn normal(name: std::borrow::Cow<'_, str>) -> std::borrow::Cow<'_, st
 }
 
 pub(crate) fn lower(root: Node, b: &mut Builder) {
-    let mut java = Java { b, components: Vec::new() };
+    let mut java = Java { b, components: Vec::new(), selector: Builder::unknown() };
     java.node(root);
 }
 
@@ -53,6 +53,7 @@ struct Java<'b, 's> {
     b: &'b mut Builder<'s>,
     /// A compact constructor implicitly declares the parameters that the record wrote.
     components: Vec<DeclId>,
+    selector: TermId,
 }
 
 fn has(node: Node, kind: &str) -> bool {
@@ -154,7 +155,7 @@ impl<'s> Lowering<'s> for Java<'_, 's> {
             "cast_expression" => {
                 let ty = self.field(node, "type").unwrap_or(unknown);
                 for each in parts(node).skip(1) {
-                    self.node(each);
+                    self.supplied(each, ty);
                 }
                 return self.b.term(Term::Cast(ty));
             }
@@ -162,20 +163,18 @@ impl<'s> Lowering<'s> for Java<'_, 's> {
             "method_invocation" | "object_creation_expression" | "explicit_constructor_invocation" => {
                 return self.call(node)
             }
-            "method_reference" => {
-                let mut items = parts(node);
-                if let Some(receiver) = items.next() {
-                    let of = self.receiver(receiver);
-                    for name in items {
-                        if is_name(name) {
-                            self.b.add_use(name, Place::Member(of), Usage::Call(None));
-                        } else {
-                            self.node(name);
-                        }
-                    }
+            "method_reference" => return self.method_reference(node, unknown),
+            "parenthesized_expression" => return self.content(node),
+            "return_statement" => {
+                let owner = self.b.facts.scopes_from(self.b.scope()).find(|(_, s)| s.kind == ScopeKind::Function);
+                let method = owner.and_then(|(_, scope)| scope.decl);
+                let signature = method.and_then(|decl| self.b.facts.decls[decl].signature);
+                let result =
+                    signature.and_then(|sig| self.b.facts.list(self.b.facts.signatures[sig].results).first().copied());
+                for value in parts(node) {
+                    self.supplied(value, result.unwrap_or(unknown));
                 }
             }
-            "parenthesized_expression" => return self.content(node),
             "assignment_expression" | "update_expression" => {
                 let mut each = parts(node);
                 if let Some(left) = each.next() {
@@ -195,6 +194,52 @@ impl<'s> Lowering<'s> for Java<'_, 's> {
                     self.node(part);
                 }
             }
+            "switch_expression" => {
+                let selector = self.field(node, "condition").unwrap_or(unknown);
+                let old = std::mem::replace(&mut self.selector, selector);
+                self.field(node, "body");
+                self.selector = old;
+            }
+            "switch_label" => {
+                for choice in parts(node) {
+                    if choice.kind() == "identifier" {
+                        self.b.add_use(choice, Place::KeyOrName(self.selector), Usage::Read);
+                    } else {
+                        self.node(choice);
+                    }
+                }
+            }
+            "null_literal" => return self.literal("null"),
+            "true" | "false" => return self.literal("boolean"),
+            "string_literal" => {
+                self.children(node);
+                return self.literal("String");
+            }
+            "character_literal" => return self.literal("char"),
+            "decimal_integer_literal" | "hex_integer_literal" | "octal_integer_literal" | "binary_integer_literal" => {
+                return self.literal(if self.b.text(node).ends_with(['l', 'L']) { "long" } else { "int" })
+            }
+            "decimal_floating_point_literal" | "hex_floating_point_literal" => {
+                return self.literal(if self.b.text(node).ends_with(['f', 'F']) { "float" } else { "double" })
+            }
+            "super" => {
+                let class = self
+                    .b
+                    .facts
+                    .scopes_from(self.b.scope())
+                    .find(|(_, s)| s.kind == ScopeKind::Type)
+                    .map(|(_, s)| s.container);
+                if let Some(base) = self
+                    .b
+                    .facts
+                    .bases
+                    .iter()
+                    .rev()
+                    .find(|base| Some(base.of) == class && base.kind == BaseKind::Extends)
+                {
+                    return base.term;
+                }
+            }
             "this" => {
                 let class = self
                     .b
@@ -206,7 +251,7 @@ impl<'s> Lowering<'s> for Java<'_, 's> {
                     return self.b.term(Term::This { class, instance: true });
                 }
             }
-            "lambda_expression" => return self.lambda(node),
+            "lambda_expression" => return self.lambda(node, unknown),
             "block"
             | "constructor_body"
             | "switch_block"
@@ -255,12 +300,8 @@ impl<'s> Lowering<'s> for Java<'_, 's> {
             | "pattern"
             | "permits"
             | "resource_specification"
-            | "return_statement"
             | "static_initializer"
             | "string_interpolation"
-            | "string_literal"
-            | "switch_expression"
-            | "switch_label"
             | "synchronized_statement"
             | "template_expression"
             | "throw_statement"
@@ -305,7 +346,9 @@ impl Java<'_, '_> {
                 self.b.facts.package = Some(self.b.name(&text));
             }
         }
-        self.b.enter(ScopeKind::Namespace, self.b.span(node));
+        let scope = self.b.enter(ScopeKind::Namespace, self.b.span(node));
+        let space = self.b.term(Term::Space(package));
+        self.b.facts.scopes[scope].opening = Some(Opening::MembersOf(space));
         self.b.enter_value(package);
         self.children(node);
         self.b.leave_container();
@@ -344,17 +387,18 @@ impl Java<'_, '_> {
         import.type_only = !is_static;
         import.imported_span = (!star).then(|| self.b.span(name));
         self.b.import(import);
-        self.absolute(path, ROOT_PATH);
+        self.absolute(path, ROOT_PATH, (is_static && !star).then_some(name));
     }
     /// In an import a package name starts at the root, never at another import.
-    fn absolute(&mut self, node: Node, mut parent: TypePath) -> TypePath {
+    fn absolute(&mut self, node: Node, mut parent: TypePath, member: Option<Node>) -> TypePath {
         if is_name(node) {
             let here = self.b.term(Term::Space(parent));
-            self.b.add_use(node, Place::Key(here), Usage::Type);
+            let usage = if member == Some(node) { Usage::Listed } else { Usage::Type };
+            self.b.add_use(node, Place::Key(here), usage);
             return path_of(parent, Name::new(&normal(self.b.text(node).into())));
         }
         for part in parts(node) {
-            parent = self.absolute(part, parent);
+            parent = self.absolute(part, parent, member);
         }
         parent
     }
@@ -369,7 +413,7 @@ impl Java<'_, '_> {
                 continue;
             }
             let term = match of {
-                Some(before) if is_name(part) => self.b.name_term(part, Place::Key(before), usage),
+                Some(before) if is_name(part) => self.b.name_term(part, Place::Member(before), usage),
                 _ => self.node(part),
             };
             of = Some(term);
@@ -397,35 +441,86 @@ impl Java<'_, '_> {
     }
     fn access(&mut self, node: Node, usage: Usage) -> TermId {
         let of = field(node, "object").map_or_else(Builder::unknown, |head| self.receiver(head));
+        if field(node, "field").is_some_and(|p| p.kind() == "this") {
+            return self.b.term(Term::Cast(of));
+        }
         let Some(name) = field(node, "field").filter(|n| is_name(*n)) else { return Builder::unknown() };
-        let place = if usage == Usage::ElementName { Place::Key(of) } else { Place::Member(of) };
-        self.b.name_term(name, place, usage)
+        self.b.name_term(name, Place::Member(of), usage)
+    }
+    fn literal(&mut self, name: &str) -> TermId {
+        let name = self.b.name(name);
+        let ty = self.b.term(Term::BuiltIn(name));
+        self.b.term(Term::Cast(ty))
+    }
+
+    fn method_reference(&mut self, node: Node, target: TermId) -> TermId {
+        let mut items = parts(node);
+        let Some(receiver) = items.next() else { return Builder::unknown() };
+        let value = self.receiver(receiver);
+        for name in items {
+            if is_name(name) {
+                let key = self.b.term(Term::WithTarget { value, target });
+                return self.b.name_term(name, Place::Key(key), Usage::Read);
+            }
+            self.node(name);
+        }
+        Builder::unknown()
+    }
+    fn supplied(&mut self, node: Node, wanted: TermId) -> TermId {
+        match node.kind() {
+            "lambda_expression" => self.lambda(node, wanted),
+            "method_reference" => self.method_reference(node, wanted),
+            _ => self.node(node),
+        }
     }
     fn call(&mut self, node: Node) -> TermId {
-        let mut of = Builder::unknown();
-        let mut callee = of;
+        let unknown = Builder::unknown();
+        let mut of = None;
+        let mut callee = unknown;
         let mut args = List::default();
+        let mut types = None;
         let construct = node.kind() == "object_creation_expression";
         for part in parts(node) {
             if Some(part) == field(node, "arguments") {
-                let given: Vec<_> = parts(part).map(|arg| self.node(arg)).collect();
+                let given: Vec<_> = parts(part)
+                    .enumerate()
+                    .map(|(i, arg)| {
+                        if matches!(arg.kind(), "lambda_expression" | "method_reference") {
+                            let wanted = self.b.term(Term::Element { of: callee, part: Part::Nth(i as u32) });
+                            self.supplied(arg, wanted)
+                        } else {
+                            self.node(arg)
+                        }
+                    })
+                    .collect();
                 args = self.b.list(&given);
             } else if Some(part) == field(node, "name") {
-                callee = self.b.name_term(part, Place::Member(of), Usage::Call(None));
+                let place = of.map_or(Place::Bare, Place::Member);
+                callee = self.b.name_term(part, place, Usage::Call(None));
+                if let Some(args) = types {
+                    callee = self.b.term(Term::Applied { base: callee, args });
+                }
             } else if Some(part) == field(node, "type") {
                 callee = self.node(part);
             } else if part.kind() == "class_body" {
-                self.anonymous(part, callee);
-            } else if is_annotation(part) || part.kind() == "type_arguments" {
+                let class = self.anonymous(part, callee);
+                return self.b.term(Term::This { class, instance: true });
+            } else if part.kind() == "type_arguments" {
+                let args: Vec<_> = parts(part).map(|arg| self.node(arg)).collect();
+                types = Some(self.b.list(&args));
+            } else if is_annotation(part) {
                 self.node(part);
-            } else {
-                of = self.receiver(part);
+            } else if part.kind() != "super" || of.is_none() {
+                of = Some(self.receiver(part));
             }
+        }
+        let n = count(args.len as usize);
+        if let Some(name) = name_in(&self.b.facts, callee) {
+            self.b.facts.uses[name].usage = if construct { Usage::Construct(n) } else { Usage::Call(n) };
         }
         if construct {
             return self.b.term(Term::Construct(callee, args));
         }
-        self.b.set_usage(callee, Usage::Call(count(args.len as usize)));
         self.b.term(Term::Call { callee, args })
     }
 }

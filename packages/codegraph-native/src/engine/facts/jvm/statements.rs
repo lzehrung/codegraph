@@ -41,13 +41,21 @@ impl Java<'_, '_> {
             self.modifiers(node);
             let ty = self.written(node);
             self.b.step_into(scope);
+            let mut local = None;
             if let Some(name) = field(node, "name").filter(|n| is_name(*n)) {
                 let id = self.local(name, Flags::default(), ty);
                 let ty = self.array(ty, field(node, "dimensions"));
                 self.b.facts.decls[id].typing = Typing::Written(ty);
+                local = Some(id);
             }
             self.b.leave();
-            self.field(node, "value");
+            let value = self.field(node, "value");
+            if let Some((id, of)) =
+                local.zip(value).filter(|_| field(node, "type").is_some_and(|n| self.b.text(n) == "var"))
+            {
+                let ty = self.b.term(Term::Element { of, part: Part::Each });
+                self.b.facts.decls[id].typing = Typing::Written(ty);
+            }
         }
         self.b.step_into(scope);
         self.field(node, "resources");

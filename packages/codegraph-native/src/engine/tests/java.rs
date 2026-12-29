@@ -149,10 +149,10 @@ Color get(int count){ return Color.RED; }
             ("param <|V", "Use<|V"),
             ("require(|value)", "V |value"),
             ("link |Color", "enum |Color"),
-            ("Color#|RED", ""),
+            ("Color#|RED", "{ |RED"),
             ("param |count", "int |count"),
             ("see |Use", "record |Use"),
-            ("Color.|RED", ""),
+            ("Color.|RED", "{ |RED"),
         ],
     );
 }
@@ -166,13 +166,6 @@ fn an_edit_reopens_only_files_that_asked_for_the_name() {
         ("Tool.java", tool),
         ("Other.java", "package app; import kit.*; class Other { Tool t; }"),
     ]);
-    let compare = |p: &Fixture| {
-        let want = everything(&p.fresh());
-        assert_eq!(everything(&p.now()), want);
-        let (restored, stale) = reopen(p, &kept(&p.now()));
-        assert!(stale.is_empty());
-        assert_eq!(everything(&restored), want);
-    };
     compare(&project);
     project.edit("More.java", Some("package kit; class More {}"));
     assert_eq!(project.last.dropped_results, 0);
@@ -189,4 +182,287 @@ fn an_edit_reopens_only_files_that_asked_for_the_name() {
     compare(&project);
     project.edit("Later.java", Some(later));
     compare(&project);
+}
+
+fn compare(p: &Fixture) {
+    let want = everything(&p.fresh());
+    assert_eq!(everything(&p.now()), want);
+    let (restored, stale) = reopen(p, &kept(&p.now()));
+    assert!(stale.is_empty());
+    assert_eq!(everything(&restored), want);
+}
+#[test]
+fn written_results_receivers_bounds_and_generated_record_accessors() {
+    let files=[("Item.java", "package api; public record Item(int id) { public Item next() { return this; } }"),
+ ("Base.java", "package data; import api.Item; public class Base<T> { public Item fetched(){ return null; } public T get(){ return null; } public T field; }")];
+    let text="package app; import data.Base; import api.Item; class Use<T extends Item> extends Base<Item>{
+ Item empty=null;
+ Item start(T entry){var current = fetched(); current.next(); empty.next(); this.get().id(); super.field.next(); return entry.next();}
+ }";
+    check(
+        &files,
+        text,
+        &[
+            ("= |fetched", "Base.java:Item |fetched"),
+            ("current.|next", "Item.java:Item |next"),
+            ("empty.|next", "Item.java:Item |next"),
+            ("this.|get", "Base.java:T |get"),
+            ("get().|id", "Item.java:int |id"),
+            ("super.|field", "Base.java:T |field"),
+            ("field.|next", "Item.java:Item |next"),
+            ("entry.|next", "Item.java:Item |next"),
+        ],
+    );
+}
+#[test]
+fn imported_and_outer_members_survive_anonymous_receivers_and_overrides() {
+    let files=[("Store.java","package api; public class Store { public static int SIZE; public static Store create(){return null;} public int count(){return 1;} }")];
+    let text="package app; import static api.Store.create; import static api.Store.*; interface Tool { default int total(){ return 1; } }
+ class Use implements Tool { int sum(){return total();} class Inner { int read(){ var store=create(); return Use.this.sum()+store.count()+SIZE; }}
+ Tool newTool(){ return new Tool(){ public int total(){return Tool.super.total()+sum();} }; }}";
+    check(
+        &files,
+        text,
+        &[
+            ("Store.|create", "Store.java:Store |create"),
+            ("return |total", "int |total(){ return 1"),
+            ("=|create", "Store.java:Store |create"),
+            ("this.|sum", "int |sum"),
+            ("store.|count", "Store.java:int |count"),
+            ("+|SIZE", "Store.java:int |SIZE"),
+            ("super.|total", "int |total(){ return 1"),
+            ("+|sum", "int |sum"),
+        ],
+    );
+}
+#[test]
+fn exact_then_boxed_then_variable_arguments_and_no_guess_between_unknowns() {
+    let text = r#"class Use { void take(long n){} void take(Integer boxed){} void take(int... more){} void pick(Integer n){} void pick(int... more){} void read(String name){} void read(Integer id){}
+ void test(Integer n){take(1); take(n); take(1,2); pick(3); read("a"); read(missing());} }"#;
+    check(
+        &[],
+        text,
+        &[
+            ("|take(1);", "|take(long"),
+            ("|take(n)", "|take(Integer"),
+            ("|take(1,2)", "|take(int..."),
+            ("|pick(3)", "|pick(Integer"),
+            ("|read(\"a", "|read(String"),
+            ("|read(missing", ""),
+        ],
+    );
+}
+#[test]
+fn streams_take_their_element_from_a_type_not_a_first_value() {
+    let text="import java.util.*; class Item { int id; Item next(){return this;} } class Use { void test(List<Item> items, Map<String,Item> byId) {
+ for(var item:items){ item.next(); } byId.get(null).next(); items.stream().filter(i->i.id>0).map(x->x.next()).findFirst().get().next();
+ items.stream().map(Item::next).forEach(last->last.next()); var guesses=List.of(new Item()); guesses.get(0).next(); } }";
+    check(
+        &[],
+        text,
+        &[
+            ("item.|next", "Item |next"),
+            ("get(null).|next", "Item |next"),
+            ("i.|id", "int |id"),
+            ("x.|next", "Item |next"),
+            ("get().|next", "Item |next"),
+            ("Item::|next", "Item |next"),
+            ("last.|next", "Item |next"),
+            ("get(0).|next", ""),
+        ],
+    );
+}
+#[test]
+fn a_change_to_a_return_type_or_its_import_reopens_a_chained_call() {
+    let code = "package app; import svc.Store; class Use {int f(Store db){return db.get().id;} }";
+    let mut project = Fixture::new(&[
+        ("A.java", "package a; public class A {public int id;}"),
+        ("B.java", "package b; public class A {public int id;}"),
+        ("Store.java", "package svc; import a.A; public class Store {public A get(){return null;}}"),
+        ("Use.java", code),
+    ]);
+    for (pkg, file) in [("a", "A.java"), ("b", "B.java")] {
+        project.edit(
+            "Store.java",
+            Some(&format!("package svc; import {pkg}.A; public class Store {{public A get(){{return null;}}}}")),
+        );
+        assert!(ask(&project.now(), "Use.java", code, "get().|id")[0].starts_with(file));
+        compare(&project);
+    }
+}
+
+#[test]
+fn a_null_argument_fits_only_references_and_a_stream_peek_preserves_the_stream() {
+    check(
+        &[],
+        r#"import java.util.List; class Use {
+       void pick(char c){} void pick(Character c){}
+       void receive(String name){} void receive(Character c){}
+       Use next(){return this;}
+       void go(List<Use> values){pick(null);pick(Character.valueOf('a'));receive(null);
+          values.stream().peek(x -> x.next()).findFirst().get().next();}
+    }"#,
+        &[
+            ("|pick(null)", "|pick(Character"),
+            ("|pick(Character.valueOf", "|pick(Character"),
+            ("|receive(null)", ""),
+            ("x.|next", "Use |next"),
+            ("get().|next", "Use |next"),
+        ],
+    );
+}
+#[test]
+fn an_enum_switch_does_not_choose_the_field_of_the_same_name() {
+    check(&[],"enum Mode { LEFT, RIGHT } class Use { int LEFT; int n(Mode mode) { return switch(mode){case LEFT -> 1; case RIGHT -> 0;}; }}",&[("case |LEFT","Mode { |LEFT"),("case |RIGHT",", |RIGHT")]);
+}
+#[test]
+fn a_package_can_start_a_chain_that_includes_a_generic_field() {
+    check(&[("Box.java","package tools; public class Box<T> {public T content; public static Box<Box<String>> get(){return null;} public void read(){} }")],"class Use { void test(){ tools.Box.get().content.read(); } }", &[("tools.|Box","Box.java:class |Box"),("Box.|get", "Box.java:>> |get"),("content.|read","Box.java:void |read")]);
+}
+
+#[test]
+fn platform_overloads_distinguish_text_from_writers_and_readers() {
+    let text = r#"import java.io.*; import java.nio.file.Path; class Use {
+   void add(CharSequence text,Appendable to){} void add(char c,Appendable to){}
+   void parse(Reader source){} void parse(String source){}
+   void save(File file){} void save(Path path){}
+   void run(Appendable to, char c, File f, StringBuilder text) {
+      add(c,to); add(System.lineSeparator(), to); add(text.substring(1),to);
+      parse(new StringReader("")); save(f.toPath());
+   }
+ }"#;
+    check(
+        &[],
+        text,
+        &[
+            ("|add(c,to)", "|add(char"),
+            ("|add(System", "|add(CharSequence"),
+            ("|add(text.", "|add(CharSequence"),
+            ("|parse(new", "|parse(Reader"),
+            ("|save(f.", "|save(Path"),
+        ],
+    );
+}
+
+#[test]
+fn a_nested_type_of_another_file_supplies_the_switch_labels() {
+    check(
+        &[("Box.java", "class Box { enum State { OPEN, CLOSED } Box.State state; }")],
+        "class Use {void f(Box b){switch(b.state){case OPEN: break; case CLOSED: break;}}}",
+        &[("case |OPEN", "Box.java:{ |OPEN"), ("case |CLOSED", "Box.java:, |CLOSED")],
+    );
+}
+
+#[test]
+fn bare_documentation_members_belong_to_the_type_being_documented() {
+    check(
+        &[],
+        "/** See {@link #count()}. */ class Use { /** Read {@link #value}. */ int count(){return value;} int value; }",
+        &[("#|count", "int |count"), ("#|value", "int |value")],
+    );
+}
+
+#[test]
+fn written_function_targets_supply_lambdas_and_disambiguate_method_references() {
+    let contracts = "interface Visit<T> { int visit(T item); default int level(){return 0;} }";
+    let text = r#"import java.util.function.*;
+ class Item { int count; int key(String id){return 0;} int key(int n){return n;} }
+ class Use { static int key(String id){return 0;} static int key(int n){return n;}
+   void run(Item item){
+    Visit<Item> own = x -> x.count;
+    Function<String,Integer> byText = item::key;
+    Function<String,Integer> staticText = Use::key;
+    BiFunction<Item,Integer,Integer> byInt = Item::key;
+    Consumer<Item> show = x -> print(x.count);
+   }
+ }"#;
+    check(
+        &[("Visit.java", contracts)],
+        text,
+        &[
+            ("x.|count;", "int |count"),
+            ("item::|key", "int |key(String"),
+            ("Use::|key", "static int |key(String"),
+            ("Item::|key", "int |key(int"),
+            ("print(x.|count", "int |count"),
+        ],
+    );
+}
+
+#[test]
+fn a_call_argument_does_not_prove_a_mutable_collection_element() {
+    check(
+        &[],
+        r#"import java.util.List; class Item { int code; } class Use {
+  <T> List<T> wrap(T value) {return null;} List<Item> fixed(Item ignored) {return null;}
+  int run(Item item){ var a=wrap(item); var b=fixed(item); return a.get(0).code + b.get(0).code; }
+ }"#,
+        &[("a.get(0).|code", ""), ("b.get(0).|code", "int |code")],
+    );
+}
+
+#[test]
+fn a_constructor_is_not_a_method_of_the_same_name() {
+    check(
+        &[],
+        "class Use { Use(){} int Use(){return 4;} int run(){return this.Use();} }",
+        &[("this.|Use", "int |Use")],
+    );
+}
+
+#[test]
+fn an_unseen_single_static_import_stands_in_front_of_a_star() {
+    let files = [(
+        "Other.java",
+        "package p; public class Other { public static int flag; public static int read(){return 0;} }",
+    )];
+    check(&files,"import static missing.Api.flag; import static missing.Api.read; import static p.Other.*; class Use { int x = flag + read(); }",&[("Api.|flag",""),("Api.|read",""),("= |flag",""),("+ |read","")]);
+    check(
+        &files,
+        "import static p.Other.*; class Use { int x = flag + read(); }",
+        &[("= |flag", "Other.java:int |flag"), ("+ |read", "Other.java:int |read")],
+    );
+}
+#[test]
+fn a_written_return_or_cast_supplies_a_function_target() {
+    let text = r#"import java.util.function.Function;
+ class Item { int id; int lookup(String key){ return id; } int lookup(int k){return k;} }
+ class Use { Function<Item,Integer> make(){return it -> it.id;}
+  Object pick(Item value){return (Function<String,Integer>) value::lookup;}
+ }"#;
+    check(&[], text, &[("it.|id", "int |id"), ("value::|lookup", "int |lookup(String")]);
+}
+#[test]
+fn a_qualified_collection_type_owns_the_element_but_not_a_conditional_remove() {
+    let text = "class Item { int id; } class Use { void test(java.util.List<Item> items, java.util.Map<String,Item> map) { items.get(0).id++; map.remove(null).id++; map.remove(null, null).id++; } }";
+    check(&[], text, &[("get(0).|id", "int |id"), ("remove(null).|id", "int |id"), ("null, null).|id", "")]);
+}
+
+#[test]
+fn unresolved_formals_and_bases_do_not_leave_a_certain_winner() {
+    let files = [(
+        "Api.java",
+        "package external; public class Api { public static int value; public static int calc(){return 1;} }",
+    )];
+    let source = r#"import static external.Api.*; import missing.Unknown;
+ class Use extends Unknown {
+   void parse(String s){} void parse(Unknown source){}
+   int run(){ parse("file"); return value + calc(); }
+ }"#;
+    check(&files, source, &[("|parse(\"file", ""), ("return |value", ""), ("+ |calc", "")]);
+}
+#[test]
+fn constructors_and_static_imports_follow_the_full_written_path() {
+    let files = [("Tag.java", "package model; public enum Tag { VAL; public int id; }")];
+    check(
+        &files,
+        "import static model.Tag.VAL; class Use { int f() { return VAL.id; } }",
+        &[("Tag.|VAL", "Tag.java:{ |VAL"), ("return |VAL", "Tag.java:{ |VAL")],
+    );
+    let files = [("Box.java", "package model; public class Box { public int id; }")];
+    check(
+        &files,
+        "class Use { int f() { var x = new model.Box(); return x.id; } }",
+        &[("model.|Box", "Box.java:class |Box"), ("x.|id", "Box.java:int |id")],
+    );
 }

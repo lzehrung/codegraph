@@ -12,7 +12,7 @@ enum Role {
     Prefix,
     Root,
     Argument,
-    Member,
+    Member(bool),
 }
 
 /// A single reference, with optional module prefix, member and argument list.
@@ -51,7 +51,7 @@ fn reference(text: &str, at: usize, out: &mut Vec<(Range<usize>, Role)>) {
                     _ if arguments => Role::Argument,
                     Some('.') if rest[len..].starts_with('.') => Role::Prefix,
                     _ if rest[len..].starts_with('.') => Role::Root,
-                    Some('#') => Role::Member,
+                    Some('#') => Role::Member(text[at..start].trim() == "#"),
                     Some('.') => Role::Nested,
                     _ => Role::Type,
                 };
@@ -135,7 +135,8 @@ impl Java<'_, '_> {
                 Role::Root => (Place::Key(Builder::unknown()), Usage::Qualifier),
                 Role::Prefix => (Place::Key(of), Usage::Qualifier),
                 Role::Argument => (Place::Member(Builder::unknown()), Usage::Type),
-                Role::Member => (Place::Member(of), Usage::Read),
+                Role::Member(true) => (Place::Key(Builder::unknown()), Usage::Listed),
+                Role::Member(false) => (Place::Member(of), Usage::Listed),
             };
             let id = self.b.push_use(name, self.b.byte_span(&word), place, usage);
             of = self.b.term(Term::Name(id));

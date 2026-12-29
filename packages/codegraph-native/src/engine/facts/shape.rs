@@ -122,6 +122,15 @@ impl FileFacts {
 
     /// How many type parameters a declaration has that names them directly behind its own name.
     pub(crate) fn type_parameters(&self, id: DeclId) -> usize {
+        // A method may write its type parameters before the result and its name.
+        let before = self.decls.as_slice()[..id.index()].iter().rev();
+        let own = before.take_while(|other| {
+            other.flags.has(Flags::TYPE_PARAMETER) && self.scopes[other.scope].decl == Some(id)
+        });
+        let count = own.count();
+        if count != 0 {
+            return count;
+        }
         let behind = self.decls.as_slice()[id.index() + 1..].iter();
         behind.take_while(|other| other.flags.has(Flags::TYPE_PARAMETER)).count()
     }
@@ -260,7 +269,7 @@ impl<'f> Printer<'f> {
                 self.term(of);
                 self.list(args);
             }
-            Term::Either(one, other) | Term::Map(one, other) => {
+            Term::Either(one, other) | Term::Map(one, other) | Term::WithTarget { value: one, target: other } => {
                 self.term(one);
                 self.term(other);
             }

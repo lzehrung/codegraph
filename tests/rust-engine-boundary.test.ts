@@ -82,6 +82,42 @@ const GO = "package main\n\nfunc run() {}\n\nfunc main() { run() }\n";
 const SCRIPT = 'import { send } from "./api";\nsend();\n';
 
 describe("the files of the Rust engine", () => {
+  it("shows Java methods, implements links and calls without publishing the parameters", async () => {
+    const root = await project({
+      "Task.java": "package p; public interface Task { int work(int input); }",
+      "Job.java":
+        "package p; public class Job implements Task { public Job() {} private int secret; public int work(int count) { return twice(count); } public static int twice(int by) { return 2 * by; } }",
+    });
+    vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
+    const index = await build(root, "rust");
+    const graph = await buildSymbolGraphDetailed(index);
+    const edges = graph.edges.map(
+      ({ from, label, to }) => `${graph.nodes.get(from)!.name} ${label} ${graph.nodes.get(to)!.name}`,
+    );
+    expect(edges).toEqual(
+      expect.arrayContaining([
+        "Job implements Task",
+        "work implements_member work",
+        "work calls twice",
+        "twice member_of Job",
+      ]),
+    );
+    expect(declared(index, "Job").functionScoped).toBeUndefined();
+    const published = [...index.byFile.values()].flatMap(({ exports }) =>
+      exports.map((item) => ("exportedAs" in item ? item.exportedAs : undefined)),
+    );
+    expect(published).toContain("twice");
+    expect(published).not.toContain("secret");
+    const vertices = [...graph.nodes.values()];
+    expect(vertices.filter((node) => node.name === "Job").map((node) => node.kind)).toEqual(["class"]);
+    expect(vertices.find((node) => node.name === "twice")?.memberArity).toBe(1);
+    expect(declared(index, "twice").callable).toMatchObject({
+      kind: "static-method",
+      arity: { minArgs: 1, maxArgs: 1 },
+    });
+    expect([...graph.nodes.values()].map(({ name }) => name)).not.toContain("count");
+  });
+
   it("only gives whole Java-only families to the trial engine, in either listing order", async () => {
     const java = "package p; class Box { Box peer; int size; void test(Box x) { x.test(x); } }";
     const root = await project({ "Box.java": java });
@@ -91,7 +127,7 @@ describe("the files of the Rust engine", () => {
     const index = await build(root, "rust");
     expect(index.buildReport?.engine?.families.jvm?.engine).toBe("rust");
     expect(await uses(root, index, "Box")).toEqual(["partial", "Box.java:1:18", "Box.java:1:24", "Box.java:1:54"]);
-    expect(await uses(root, index, "test")).toEqual(["partial", "Box.java:1:49"]);
+    expect(await uses(root, index, "test")).toEqual(["partial", "Box.java:1:49", "Box.java:1:65"]);
     expect(engineViewOf(await build(root, "typescript"))).toBeUndefined();
     await fsp.writeFile(at(root, "Other.kt"), "package p\nval other = Box()\n");
     await fsp.writeFile(at(root, "api.ts"), API);

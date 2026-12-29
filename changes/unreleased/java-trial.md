@@ -2,4 +2,4 @@
 section: Internal
 ---
 
-Add an opt-in Rust trial for Java declarations, scopes, imports and type references in projects without Kotlin. Member lookup and renames remain unproven.
+In Java projects without Kotlin, the opt-in Rust trial follows calls such as `service.find(key).name()` through written return types, including record accessors. Renames are still refused.

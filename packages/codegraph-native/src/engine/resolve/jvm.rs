@@ -1,37 +1,34 @@
 //! Java types, in lookup order: local and enclosing scopes, single imports, the package,
-//! then imports on demand. Import paths are absolute. A single import from a package that
-//! nobody can read still hides a type of the same name in the current package.
+//! then imports on demand. The opening of the file carries the package of a written type,
+//! including a parameter or result read from another file.
+use super::jvm_members::Java;
+use super::jvm_platform::{platform_type, qualified_platform};
 use super::*;
 use crate::engine::facts::{jvm::package_path, path_of, ROOT_PATH};
+pub(super) const MISSING: Resolution = Resolution::Unresolved(Reason::UnknownName);
+pub(super) const OPEN: Resolution = Resolution::Unresolved(Reason::Unsupported);
+pub(super) const MANY: Resolution = Resolution::Ambiguous(Reason::SeveralMembers);
 
-const MISSING: Resolution = Resolution::Unresolved(Reason::UnknownName);
-const OPEN: Resolution = Resolution::Unresolved(Reason::Unsupported);
-const MANY: Resolution = Resolution::Ambiguous(Reason::SeveralMembers);
-
-impl Resolver<'_> {
+impl<'g> Resolver<'g> {
     fn jvm_in(&self, path: TypePath, name: Name) -> Resolution {
-        let key = ThingKey::new(self.unit, self.file, path);
+        self.jvm_type(ThingKey::new(self.unit, self.file, path), name)
+    }
+    fn jvm_type(&self, key: ThingKey, name: Name) -> Resolution {
         let hits = self.reader.members(key, Meaning::TYPE, name);
         if hits.is_open {
             return OPEN;
         }
         self.thing(&hits.found, Reason::SeveralMembers).unwrap_or(MISSING)
     }
-
-    /// Look at a package only under the key of the name sought. No file enumerates the package.
-    pub(crate) fn jvm_free(&self, _: UseId, name: Name, usage: Usage) -> Resolution {
-        if !matches!(usage, Usage::Type | Usage::ElementName) {
-            return MISSING;
-        }
+    fn jvm_package(&self, file: FileId, key: ThingKey, name: Name) -> Resolution {
         let mut explicit = None;
-        for (_, import) in self.facts.imports.iter() {
-            let ImportKind::Named(id) = import.kind else { continue };
-            if self.facts.name(id) != name {
-                continue;
+        for import in self.reader.imports(file).filter(|i| i.kind == ImportKind::Named(name)) {
+            let Some((prefix, _)) = import.from.rsplit_once('.') else { continue };
+            let mut found = self.jvm_in(package_path(prefix), name);
+            if found == MISSING && platform_type(prefix, name) {
+                found = Resolution::External;
             }
-            let prefix = import.from.rsplit_once('.').map_or("", |(before, _)| before);
-            let found = self.jvm_in(package_path(prefix), name);
-            if explicit.is_some_and(|previous| previous != found) {
+            if explicit.is_some_and(|other| other != found) {
                 return MANY;
             }
             explicit = Some(found);
@@ -39,14 +36,15 @@ impl Resolver<'_> {
         if let Some(single) = explicit {
             return if single == MISSING { OPEN } else { single };
         }
-        let package = self.facts.package.map_or(ROOT_PATH, |id| package_path(self.facts.text(id)));
-        let own = self.jvm_in(package, name);
+        let own = self.jvm_type(key, name);
         if own != MISSING {
             return own;
         }
         let mut brought = self.jvm_in(package_path("java.lang"), name);
-        for (_, import) in self.facts.imports.iter().filter(|(_, import)| import.kind == ImportKind::Star) {
+        let mut known = platform_type("java.lang", name);
+        for import in self.reader.imports(file).filter(|i| i.kind == ImportKind::Star) {
             let other = self.jvm_in(package_path(&import.from), name);
+            known |= platform_type(&import.from, name);
             if other == MISSING {
                 continue;
             }
@@ -55,61 +53,74 @@ impl Resolver<'_> {
             }
             brought = other;
         }
-        brought
+        if known && brought == MISSING {
+            Resolution::External
+        } else {
+            brought
+        }
     }
-
-    /// A field in a class in between blocks a captured local of the name. Even when its
-    /// declaration is known, a member use is left open until member selection is available.
-    pub(crate) fn jvm_member(&self, of: &Ty, name: Name, usage: Usage) -> Resolution {
-        let Ty::TypeName(ty) = of else { return OPEN };
-        let Some((key, _)) = ty.as_ref().clone().unapplied().thing() else { return OPEN };
-        if usage == Usage::Qualifier {
+    pub(crate) fn jvm_free(&self, _: UseId, name: Name, usage: Usage) -> Resolution {
+        if matches!(usage, Usage::Type | Usage::Construct(_) | Usage::Qualifier | Usage::Call(_)) {
             return MISSING;
         }
-        if matches!(usage, Usage::Call(_)) {
-            return OPEN;
-        }
-        let mut seen = HashSet::new();
-        self.jvm_nested(key, name, usage, &mut seen)
+        Java(self, usage).imported(name)
     }
-
-    fn jvm_nested(&self, key: ThingKey, name: Name, usage: Usage, seen: &mut HashSet<ThingKey>) -> Resolution {
-        if !seen.insert(key) {
+    pub(crate) fn jvm_member(&self, of: &Ty<'g>, name: Name, usage: Usage, file: FileId) -> Resolution {
+        if matches!(usage, Usage::Qualifier | Usage::Call(_)) {
             return MISSING;
         }
-        if usage != Usage::Type {
-            let values = self.reader.members(key, Meaning::VALUE, name);
-            if values.found.iter().any(|each| each.kind != DeclKind::Function) {
-                return OPEN;
+        let ty = of.clone().value().unapplied();
+        let Some((key, symbol)) = ty.thing() else { return OPEN };
+        let typed = matches!(usage, Usage::Type | Usage::Construct(_) | Usage::ElementName);
+        if symbol.is_none() {
+            if usage == Usage::ElementName && file == self.file {
+                let imported = Java(self, usage).imported(name);
+                if imported != MISSING {
+                    return imported;
+                }
+            }
+            return if typed { self.jvm_package(file, key, name) } else { MISSING };
+        }
+        if !matches!(usage, Usage::Type | Usage::Construct(_)) {
+            let value = Java(self, usage).named(key, name);
+            if value != MISSING {
+                return value;
             }
         }
-        if matches!(usage, Usage::Type | Usage::ElementName) {
-            let types = self.reader.members(key, Meaning::TYPE, name);
-            if types.is_open {
-                return OPEN;
-            }
-            if let Some(found) = self.thing(&types.found, Reason::SeveralMembers) {
-                return found;
-            }
+        if typed {
+            Java(self, Usage::Type).named(key, name)
+        } else {
+            MISSING
         }
-        let mut above = MISSING;
-        for base in self.bases(key) {
-            let Some((parent, _)) = self.eval_value(base.written).unapplied().thing() else { continue };
-            let inherited = self.bounded(OPEN, || self.jvm_nested(parent, name, usage, seen));
-            if inherited == MISSING {
-                continue;
-            }
-            if above != MISSING && above != inherited {
-                return MANY;
-            }
-            above = inherited;
-        }
-        above
     }
-
     /// A qualifier which names a type stops being a package. Only an entirely unbound
     /// prefix can continue the path of a package.
     pub(crate) fn jvm_qualified(&self, id: UseId, name: Name, of: TermId) -> Resolution {
+        let each = &self.facts.uses[id];
+        if let Term::WithTarget { value, target } = self.facts.terms[of] {
+            return Java(self, Usage::Call(None)).reference(value, target, name);
+        }
+        // A link starting with '#' names a member of the documented type, even before its body.
+        if each.usage == Usage::Listed && matches!(self.facts.terms[of], Term::Unknown) {
+            for (_, scope) in self.facts.scopes_from(each.scope) {
+                let path = match scope.kind {
+                    ScopeKind::Head => scope.decl.map(|decl| self.facts.decls[decl].path),
+                    ScopeKind::Type => Some(scope.container),
+                    _ => continue,
+                };
+                let Some(path) = path else { return OPEN };
+                return Java(self, Usage::Listed).named(ThingKey::new(self.unit, self.file, path), name);
+            }
+            return OPEN;
+        }
+        if matches!(each.place, Place::KeyOrName(_)) {
+            let selector = self.eval_value(self.own(of));
+            return match selector {
+                Ty::Named { key, kind: DeclKind::Enum, .. } => Java(self, Usage::Read).named(key, name),
+                Ty::Outside(Origin::Named(_)) => self.bare(id, name),
+                _ => OPEN,
+            };
+        }
         if self.facts.uses[id].usage == Usage::Qualifier {
             return OPEN;
         }
@@ -117,7 +128,20 @@ impl Resolver<'_> {
         let mut term = of;
         loop {
             match self.facts.terms[term] {
-                Term::Space(space) => return self.jvm_in(space, name),
+                Term::Space(space) => {
+                    if self.facts.uses[id].usage == Usage::Listed {
+                        let key = ThingKey::new(self.unit, self.file, space);
+                        let import = Java(self, Usage::Listed);
+                        let mut other = import.named(key, name);
+                        if other == MISSING {
+                            other = import.named(key.of_name(), name);
+                        }
+                        if other != MISSING {
+                            return other;
+                        }
+                    }
+                    return self.jvm_in(space, name);
+                }
                 Term::Name(before) => {
                     let prefix = &self.facts.uses[before];
                     if prefix.usage == Usage::Qualifier {
@@ -130,7 +154,9 @@ impl Resolver<'_> {
                         }
                         let mut parts = path.into_iter().rev();
                         let first = parts.next().unwrap();
-                        let from = match self.jvm_free(before, first, Usage::Type) {
+                        let package = self.facts.package.map_or(ROOT_PATH, |id| package_path(self.facts.text(id)));
+                        let key = ThingKey::new(self.unit, self.file, package);
+                        let from = match self.jvm_package(self.file, key, first) {
                             MISSING => path_of(ROOT_PATH, first),
                             Resolution::Target(symbol) => {
                                 let Some(item) = self.item_of(symbol) else { return OPEN };
@@ -149,19 +175,22 @@ impl Resolver<'_> {
                     }
                     path.push(self.name_of(before));
                     match self.facts.uses[before].place {
-                        Place::Key(parent) => term = parent,
+                        Place::Key(parent) | Place::Member(parent) => term = parent,
                         Place::Bare => {
                             let space = path.into_iter().rev().fold(ROOT_PATH, path_of);
-                            return self.jvm_in(space, name);
+                            let target = self.jvm_in(space, name);
+                            if target == MISSING && qualified_platform(space, name) {
+                                return Resolution::External;
+                            }
+                            return target;
                         }
                         _ => return OPEN,
                     }
                 }
-                Term::Applied { .. } => break,
-                _ => return OPEN,
+                _ => break,
             }
         }
         let of = self.eval(self.own(of));
-        self.jvm_member(&of, name, self.facts.uses[id].usage)
+        self.jvm_member(&self.seen_from(each.scope, of), name, each.usage, self.file)
     }
 }

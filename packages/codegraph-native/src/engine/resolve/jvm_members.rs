@@ -1,0 +1,336 @@
+//! Java has separate searches for fields and methods. A method competes with inherited
+//! overloads, but not with methods of an enclosing class once the name has been found.
+use super::calls::tagged;
+use super::collections::Collections;
+use super::inheritance::{is_function, Hits, Inheritance};
+use super::jvm::{MANY, MISSING, OPEN};
+use super::jvm_platform::{conversion, known_base, object_method, Round};
+use super::overloads::{Call, Choice, Fit, Overloads};
+use super::*;
+use crate::engine::facts::{jvm::package_path, name_in, Marks, SignatureId};
+use crate::engine::tables::{Candidates, Item};
+
+#[derive(Default)]
+pub(crate) struct Memory {
+    calls: OnceCell<HashedMap<UseId, TermId>>,
+}
+
+pub(super) struct Java<'a, 'g>(pub &'a Resolver<'g>, pub Usage);
+impl<'g> std::ops::Deref for Java<'_, 'g> {
+    type Target = Resolver<'g>;
+    fn deref(&self) -> &Self::Target {
+        self.0
+    }
+}
+
+impl<'g> Inheritance<'g> for Java<'_, 'g> {
+    fn declared(&self, key: ThingKey, name: Name, meaning: Meaning) -> Candidates {
+        let mut found = self.reader.members(key, meaning, name);
+        found.found.retain(|f| {
+            !f.flags.has(Flags::UNLISTED)
+                && match self.1 {
+                    Usage::Call(_) => is_function(f) || f.flags.has(Flags::CALLABLE),
+                    Usage::Listed | Usage::Type => true,
+                    _ => !is_function(f),
+                }
+        });
+        found
+    }
+    fn inherit(&self, key: ThingKey, hits: &mut Hits, types: &mut Vec<ThingKey>) {
+        let mut keys = Vec::new();
+        for base in self.bases(key) {
+            match self.eval_value(base.written).unapplied() {
+                Ty::Outside(origin) if self.is_harmless(origin) => {}
+                ty => {
+                    if let Some((key, _)) = ty.thing() {
+                        keys.push(key)
+                    } else {
+                        hits.is_open = true
+                    }
+                }
+            }
+        }
+        hits.include(types, &keys);
+    }
+    fn counts(&self, _: &Found, _: &Found, _: &Cell<bool>) -> bool {
+        true
+    }
+    fn shares_level(&self, _: &Found, _: &Found) -> bool {
+        false
+    }
+    fn overrides(&self, near: &Found) -> bool {
+        !near.flags.has(Flags::PRIVATE | Flags::STATIC)
+    }
+    fn is_harmless(&self, origin: Origin) -> bool {
+        known_base(origin)
+    }
+    fn can_ask(&self, interface: Option<Name>, name: Name) -> bool {
+        interface.is_none_or(|i| !known_base(Origin::Named(i)) || object_method(name))
+    }
+    fn takes(&self, value: &Ty<'g>, wanted: &Ty<'g>, _: bool) -> Fit {
+        if value.is_same(wanted) {
+            return Fit::Same;
+        }
+        if let Some(((key, _), (other, _))) = value.thing().zip(wanted.thing()) {
+            let above = self.above(value);
+            let fits = self
+                .bounded(Fit::Unknown, || above.iter().map(|ty| self.takes(ty, wanted, true)).max().unwrap_or(Fit::No));
+            return if key == other { Fit::Same } else { fits.min(Fit::Yes) };
+        }
+        conversion(value, wanted)
+            .map_or(Fit::Unknown, |round| if round == Round::Impossible { Fit::No } else { Fit::Yes })
+    }
+}
+
+impl<'g> Overloads<'g> for Java<'_, 'g> {
+    fn call(&self, id: UseId) -> Option<Call<'g>> {
+        let calls = self.memory.jvm.calls.get_or_init(|| {
+            self.facts
+                .terms
+                .iter()
+                .filter_map(|(at, term)| {
+                    let Term::Call { callee, .. } = *term else { return None };
+                    Some((name_in(self.facts, callee)?, at))
+                })
+                .collect()
+        });
+        let Term::Call { callee, args } = self.facts.terms[*calls.get(&id)?] else { return None };
+        let place = self.own(callee);
+        let types = if let Term::Applied { args, .. } = place.term() { Some(args.range().len()) } else { None };
+        Some(Call { args: tagged(place, args).into_iter().zip(place.list(args)).collect(), types, callee })
+    }
+    fn before(&self, _: UseId, _: &Item<'g>) -> Vec<Ty<'g>> {
+        Vec::new()
+    }
+    fn takes_function(&self, literal: SignatureId, wanted: &Ty<'g>) -> Fit {
+        let Some((_, inputs)) = self.function_type(wanted) else { return Fit::Unknown };
+        if inputs.len() == self.facts.signatures[literal].params.range().len() {
+            Fit::Yes
+        } else {
+            Fit::No
+        }
+    }
+    fn function_type<'t>(&self, ty: &'t Ty<'g>) -> Option<(&'t Ty<'g>, &'t [Ty<'g>])> {
+        let (kind, args) = self.kind(ty)?;
+        if kind != super::collections::Kind::Function {
+            return None;
+        }
+        args.split_last()
+    }
+    fn prefer(&self, call: &Call<'g>, left: &mut Vec<&Choice<'g>>) {
+        if left.len() < 2 {
+            return;
+        }
+        // No boxing in the first round. A varargs formal can be passed as an ordinary array.
+        let round = |choice: &&Choice<'g>| {
+            let many = choice.params.last().is_some_and(|(tag, _)| tag.marks.has(Marks::MANY));
+            if many && choice.params.len() != call.args.len() {
+                return Round::Spread;
+            }
+            let mut round = Round::Strict;
+            for ((_, arg), (tag, param)) in call.args.iter().zip(&choice.params) {
+                let (value, ty) = (self.eval_value(*arg), self.eval_value(*param));
+                if tag.marks.has(Marks::MANY) && !matches!(value, Ty::Sequence(_) | Ty::Unknown) {
+                    return Round::Spread;
+                }
+                if conversion(&value, &ty) == Some(Round::Boxed) {
+                    round = Round::Boxed;
+                }
+            }
+            round
+        };
+        if let Some(best) = left.iter().filter(|choice| choice.fit >= Fit::Yes).map(round).min() {
+            left.retain(|choice| round(choice) <= best);
+        }
+        // A missing classpath type can denote the argument itself. Do not let
+        // the known spelling of another formal break a tie with that candidate.
+        if left.iter().any(|choice| {
+            choice.fit == Fit::Unknown
+                && choice.params.iter().any(|(_, ty)| matches!(self.eval_value(*ty).unapplied(), Ty::Unknown))
+        }) {
+            return;
+        }
+        if left.iter().any(|choice| choice.fit == Fit::Same) {
+            left.retain(|choice| choice.fit == Fit::Same);
+        }
+        if left.len() < 2 {
+            return;
+        }
+        let narrower = |one: &&Choice<'g>, other: &&Choice<'g>| {
+            if one.params.len() != other.params.len() || one.fit < Fit::Yes {
+                return false;
+            }
+            let mut strict = false;
+            for ((_, a), (_, b)) in one.params.iter().zip(&other.params) {
+                let (a, b) = (self.eval_value(*a), self.eval_value(*b));
+                if a.is_same(&b) {
+                    continue;
+                }
+                if self.takes(&a, &b, true) < Fit::Yes || conversion(&a, &b) == Some(Round::Boxed) {
+                    return false;
+                }
+                strict = true;
+            }
+            strict
+        };
+        let first = left
+            .iter()
+            .find(|one| left.iter().all(|two| one.found.symbol == two.found.symbol || narrower(one, two)))
+            .copied();
+        if let Some(first) = first {
+            left.clear();
+            left.push(first);
+        }
+    }
+}
+
+impl<'g> Java<'_, 'g> {
+    fn members(&self, key: ThingKey, name: Name) -> Hits {
+        let meaning = if self.1 == Usage::Type { Meaning::TYPE } else { Meaning::VALUE };
+        let mut hits = self.hits(key, name, meaning);
+        if !matches!(self.1, Usage::Type | Usage::Call(_)) && hits.each.len() > 1 {
+            let has_field = hits.each.iter().any(|(_, f)| !is_function(f));
+            if has_field {
+                hits.each.retain(|(_, f)| !is_function(f));
+            }
+        }
+        hits
+    }
+    fn unique(&self, hits: &Hits) -> Resolution {
+        if hits.is_unclear {
+            return OPEN;
+        }
+        match hits.each.as_slice() {
+            [] => MISSING,
+            [(_, one)] => self.found(one),
+            _ => MANY,
+        }
+    }
+    pub(super) fn named(&self, key: ThingKey, name: Name) -> Resolution {
+        let hits = self.members(key, name);
+        if hits.is_empty() && hits.is_open && matches!(self.1, Usage::Read | Usage::Write) {
+            return OPEN;
+        }
+        self.unique(&hits)
+    }
+    fn imports(&self, name: Name) -> Hits {
+        for single in [true, false] {
+            let mut all = Hits::default();
+            for (_, import) in self.facts.imports.iter().filter(|(_, i)| !i.type_only) {
+                let path = match import.kind {
+                    ImportKind::Named(id) if single && self.facts.name(id) == name => {
+                        import.from.rsplit_once('.').map(|p| p.0)
+                    }
+                    ImportKind::Star if !single => Some(import.from.as_ref()),
+                    _ => None,
+                };
+                let Some(path) = path else { continue };
+                let key = ThingKey::new(self.unit, self.file, package_path(path));
+                let mut hits = self.members(key, name);
+                if hits.is_empty() {
+                    hits = self.members(key.of_name(), name);
+                }
+                // A single import is still first when its owner is outside the project.
+                all.is_unclear |= hits.is_unclear || single && hits.is_empty();
+                for (_, item) in hits.each {
+                    if item.flags.has(Flags::STATIC) && !all.each.contains(&(0, item)) {
+                        all.each.push((0, item));
+                    }
+                }
+            }
+            if !all.is_empty() {
+                return all;
+            }
+        }
+        Hits::default()
+    }
+    pub(super) fn imported(&self, name: Name) -> Resolution {
+        self.unique(&self.imports(name))
+    }
+
+    /// A bound reference takes all parameters of the functional type. An unbound
+    /// instance method gets its receiver from the first parameter instead.
+    pub(super) fn reference(&self, value: TermId, target: TermId, name: Name) -> Resolution {
+        let receiver = self.eval(self.own(value));
+        let by_type = matches!(receiver, Ty::TypeName(_));
+        let receiver = receiver.value().unapplied();
+        let Some((key, _)) = receiver.thing() else { return OPEN };
+        let mut hits = self.members(key, name);
+        if !by_type {
+            hits.each.retain(|(_, found)| !found.flags.has(Flags::STATIC));
+        }
+        if hits.each.len() <= 1 {
+            return self.unique(&hits);
+        }
+        let Some(inputs) = self.inputs(&self.eval_value(self.own(target))) else { return MANY };
+        hits.each.retain(|(_, found)| {
+            let Some(item) = self.item_of(found.symbol) else { return true };
+            let Some(signature) = item.signature else { return true };
+            let signature = item.place.signature(signature);
+            let unbound = by_type && !found.flags.has(Flags::STATIC);
+            let args = if unbound {
+                let Some((first, rest)) = inputs.split_first() else { return false };
+                if self.takes(first, &receiver, true) == Fit::No {
+                    return false;
+                }
+                rest
+            } else {
+                inputs.as_slice()
+            };
+            if signature.max_args.is_none() {
+                return true;
+            }
+            let params = item.place.list(signature.params);
+            args.len() == signature.params.range().len()
+                && args.iter().zip(params).all(|(arg, ty)| self.takes(arg, &self.eval_value(ty), false) != Fit::No)
+        });
+        self.unique(&hits)
+    }
+    fn for_call(&self, id: UseId, name: Name) -> Hits {
+        let each = &self.facts.uses[id];
+        if let Place::Member(of) = each.place {
+            let ty = self.seen_from(each.scope, self.eval_value(self.own(of))).unapplied();
+            return ty.thing().map_or_else(Hits::default, |(key, _)| self.members(key, name));
+        }
+        for (_, scope) in self.facts.scopes_from(each.scope).filter(|(_, scope)| scope.kind == ScopeKind::Type) {
+            let key = ThingKey::new(self.unit, self.file, scope.container);
+            let hits = self.members(key, name);
+            if !hits.is_empty() || hits.is_open || object_method(name) {
+                return hits;
+            }
+        }
+        self.imports(name)
+    }
+}
+impl<'g> Resolver<'g> {
+    pub(crate) fn jvm_picked(&self, id: UseId, found: Resolution) -> Resolution {
+        let each = &self.facts.uses[id];
+        // A path of fields may start with a package. Keep the receiver on each field for generic substitution.
+        if let (Usage::ElementName | Usage::Type | Usage::Construct(_), Place::Member(of), OPEN) =
+            (each.usage, each.place, found)
+        {
+            return self.jvm_qualified(id, self.name_of(id), of);
+        }
+        if !matches!(each.usage, Usage::Call(_)) {
+            return found;
+        }
+        let java = Java(self, each.usage);
+        let mut hits = java.for_call(id, self.name_of(id));
+        if hits.is_empty() || hits.is_unclear {
+            return OPEN;
+        }
+        let Some(call) = java.call(id) else { return java.unique(&hits) };
+        if call.args.is_empty() && hits.each.len() == 1 && hits.each[0].1.flags.has(Flags::CALLABLE) {
+            return java.unique(&hits);
+        }
+        // In Java, depth resolves overrides, not overloads. All surviving methods compete together.
+        hits.above.clear();
+        let choices = hits.each.iter().filter_map(|(_, found)| java.choice(&call, 0, *found, false)).collect();
+        let given = |item: &Item<'g>| java.given(id, item, &call, &[], false);
+        match java.choose(choices, &call, given, &hits, true) {
+            Some(Resolution::OneOf(_)) => MANY,
+            Some(found) => found,
+            None => OPEN,
+        }
+    }
+}
