@@ -237,8 +237,14 @@ impl<'g> Resolver<'g> {
             let friend = (!line.starts_with('?') && !friend.is_empty()).then(|| Name::new(&friend.to_ascii_lowercase()));
             Some(compare(friend))
         });
-        let source = self.reader.grants(self.unit).filter(|grant| relation(&self.reader, grant.written.file(), file) == Relation::Together)
-            .map(|grant| compare(if let Term::BuiltIn(word) = grant.written.term() { Some(grant.written.text_name(word)) } else { None }));
+        let source = self
+            .reader
+            .grants(self.unit)
+            .filter(|grant| relation(&self.reader, grant.written.file(), file) == Relation::Together)
+            .map(|grant| match grant.written.term() {
+                Term::BuiltIn(word) => compare(Some(grant.written.spelling(word))),
+                _ => Fit::Unknown,
+            });
         settings.chain(source).max().unwrap_or(Fit::No)
     }
 

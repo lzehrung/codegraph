@@ -59,6 +59,13 @@ impl<'s> Python<'_, 's> {
         let is_part = accessed.is_some() || is_code_behind || is_overload;
         let is_plain = class.is_some() && !is_static && !is_class;
         let mut flags = if is_plain { Flags::METHOD } else { Flags::default() };
+        if class.is_some() && is_known {
+            if is_static {
+                flags |= Flags::STATIC;
+            } else if is_class {
+                flags |= Flags::CLASS_METHOD;
+            }
+        }
         if is_part {
             flags |= Flags::PART;
         }
@@ -108,6 +115,16 @@ impl<'s> Python<'_, 's> {
         }
         if let Some(decl) = decl {
             self.b.facts.decls[decl].signature = Some(signature);
+            if is_plain && !is_property {
+                let params = self.b.facts.signatures[signature].params;
+                if let Some(parameter) = tags_in(&self.b.facts.tags, params).first().and_then(|(_, tag)| tag.parameter)
+                {
+                    if let Typing::Written(value) = self.b.facts.decls[parameter].typing {
+                        let guarded = self.b.term(Term::Receiver { method: decl, value });
+                        self.typing(parameter, Typing::Written(guarded));
+                    }
+                }
+            }
             let of_property = accessed.map(|first| self.b.facts.decls[first].typing);
             if let Some(typing) = of_property.filter(|typing| *typing != Typing::Unknown) {
                 self.typing(decl, typing);
@@ -235,6 +252,7 @@ impl<'s> Python<'_, 's> {
             results: List::default(),
             min_args: count(least).unwrap_or(u16::MAX),
             max_args: count(params.len()).filter(|_| !is_open),
+            construct_only: false,
         }
     }
 
@@ -268,7 +286,8 @@ impl<'s> Python<'_, 's> {
         class: Option<(TypePath, bool)>,
     ) -> (TermId, Tag) {
         let container = self.b.container();
-        let decl = self.b.declare_in(name, DeclKind::Variable, Flags::PARAMETER, scope, container);
+        let decl =
+            self.b.declare_in(name, DeclKind::Variable, Flags::PARAMETER | Flags::OUTLINE_HIDDEN, scope, container);
         let spot = (scope, self.name_at(name));
         self.variables.insert(spot, decl);
         let ty = node.child_by_field_name("type").map(|ty| self.annotation(ty));
@@ -301,6 +320,9 @@ impl<'s> Python<'_, 's> {
                 _ => Typing::Written(ty),
             },
         );
+        if class.is_none() {
+            self.b.written_value(decl, self.b.facts.decls[decl].typing);
+        }
         let label = self.b.facts.decls[decl].name;
         (ty, Tag { label: is_one.then_some(label), parameter: is_one.then_some(decl), marks })
     }
@@ -396,7 +418,7 @@ impl<'s> Python<'_, 's> {
         let least = fields.iter().filter(|(_, tag)| !tag.marks.has(Marks::OPTIONAL)).count();
         let (params, max_args) = (self.b.tagged(&fields), count(fields.len()));
         let min_args = count(least).unwrap_or(u16::MAX);
-        let signature = Signature { receiver: None, params, results: List::default(), min_args, max_args };
+        let signature = Signature { params, min_args, max_args, ..Signature::default() };
         Some(self.b.facts.signatures.push(signature))
     }
 

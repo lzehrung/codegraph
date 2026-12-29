@@ -35,13 +35,22 @@ impl<'g> Resolver<'g> {
             Term::Literal(_) => Ty::Plain,
             Term::Name(id) => self.name_type(at, id),
             Term::This { class, instance } => self.this(at, class, instance),
+            Term::Receiver { method, value } => {
+                if self.receiver_is_borrowed(at, method) {
+                    Ty::Unknown
+                } else {
+                    self.eval(at.at(value))
+                }
+            }
             Term::Call { callee, args } => self.call(at, callee, args),
             Term::Cast(ty) => part(ty),
             // With type arguments, `new List<Box>(boxes)` is exactly what is written.
             Term::Construct(of, _) if self.rules.applies_types => self.constructed(part(of)),
-            Term::Construct(of, args) => match self.constructed(part(of)) {
+            Term::Construct(of, _) | Term::InstanceSuper(of) => match self.constructed(part(of)) {
                 // What a class from outside makes can have what it is given: `new Vue({ methods })`.
-                Ty::Outside(_) | Ty::Applied(..) if self.is_given(at, args) => Ty::Unknown,
+                Ty::Outside(_) | Ty::Applied(..) if matches!(at.term(), Term::Construct(_, args) if self.is_given(at, args)) => {
+                    Ty::Unknown
+                }
                 Ty::Outside(Origin::Handed) => Ty::Outside(Origin::Unread),
                 ty => ty,
             },
@@ -76,7 +85,7 @@ impl<'g> Resolver<'g> {
             Term::TypeOf(value) => self.eval(at.at(value)).as_written(),
             Term::Loaded(import) => self.loaded(at, import),
             Term::Exports => Ty::Module(Module::File(at.file())),
-            Term::BuiltIn(name) => Ty::Outside(Origin::Named(at.text_name(name))).type_name(),
+            Term::BuiltIn(name) => Ty::Outside(Origin::Named(at.spelling(name))).type_name(),
             Term::Space(path) => {
                 self.type_key(at.file(), path).map_or(Ty::Unknown, |key| Ty::Inline(key, None).type_name())
             }

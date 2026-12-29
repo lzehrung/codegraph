@@ -15,7 +15,7 @@ file packages/pkg-ts-consumer/src/util.ts language=ts identifiers=1 declarations
 file packages/pkg-ts-consumer/tsconfig.json language=unsupported identifiers=0 declarations=0 syntax=unsupported UnsupportedParserInputError "Unsupported file extension: packages/pkg-ts-consumer/tsconfig.json"
 file packages/py-app/__init__.py language=python identifiers=4 declarations=1 syntax=available
 file packages/py-app/main.py language=python identifiers=12 declarations=2 syntax=available
-file packages/py-app/utils.py language=python identifiers=12 declarations=5 syntax=available
+file packages/py-app/utils.py language=python identifiers=12 declarations=8 syntax=available
 goto packages/pkg-a/src/extra.ts:1:17 "extraUtil" -> ok packages/pkg-a/src/extra.ts:1:17-1:26 function "extraUtil" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/pkg-a/src/index.ts:10:3 "getValue" -> ok packages/pkg-a/src/index.ts:10:3-10:11 function "getValue" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/pkg-a/src/index.ts:11:17 "value" -> ok packages/pkg-a/src/index.ts:6:11-6:16 variable "value" prov={"backend":"native","confidence":"high","resolution":"member-access"}
@@ -66,33 +66,33 @@ goto packages/pkg-ts-consumer/src/index.ts:5:31 "localUtil" -> ok packages/pkg-t
 goto packages/pkg-ts-consumer/src/util.ts:1:17 "localUtil" -> ok packages/pkg-ts-consumer/src/util.ts:1:17-1:26 function "localUtil" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/py-app/__init__.py:2:20 "helper_function" -> ok packages/py-app/utils.py:1:5-1:20 function "helper_function" via={"exportedName":"helper_function","importedFrom":"packages/py-app/utils.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto packages/py-app/__init__.py:2:37 "Utility" -> ok packages/py-app/utils.py:5:7-5:14 class "Utility" via={"exportedName":"Utility","importedFrom":"packages/py-app/utils.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
-goto packages/py-app/__init__.py:2:7 "utils" -> not_found "A selector or argument label does not name a lexical value"
+goto packages/py-app/__init__.py:2:7 "utils" -> ok packages/py-app/utils.py:1:1-1:1 module "utils" prov={"backend":"native","confidence":"high","resolution":"import"}
 goto packages/py-app/__init__.py:4:1 "__all__" -> ok packages/py-app/__init__.py:4:1-4:8 variable "__all__" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/py-app/main.py:10:11 "main" -> ok packages/py-app/main.py:4:5-4:9 function "main" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto packages/py-app/main.py:10:5 "print" -> not_found "No matching local or imported definition"
+goto packages/py-app/main.py:10:5 "print" -> not_found "Declared outside the project"
 goto packages/py-app/main.py:1:20 "helper_function" -> ok packages/py-app/utils.py:1:5-1:20 function "helper_function" via={"exportedName":"helper_function","importedFrom":"packages/py-app/utils.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto packages/py-app/main.py:1:37 "Utility" -> ok packages/py-app/utils.py:5:7-5:14 class "Utility" via={"exportedName":"Utility","importedFrom":"packages/py-app/utils.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
-goto packages/py-app/main.py:1:7 "utils" -> not_found "A selector or argument label does not name a lexical value"
+goto packages/py-app/main.py:1:7 "utils" -> ok packages/py-app/utils.py:1:1-1:1 module "utils" prov={"backend":"native","confidence":"high","resolution":"import"}
 goto packages/py-app/main.py:4:5 "main" -> ok packages/py-app/main.py:4:5-4:9 function "main" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/py-app/main.py:5:5 "u" -> ok packages/py-app/main.py:5:5-5:6 variable "u" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/py-app/main.py:5:9 "Utility" -> ok packages/py-app/utils.py:5:7-5:14 class "Utility" via={"exportedName":"Utility","importedFrom":"packages/py-app/utils.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto packages/py-app/main.py:6:12 "helper_function" -> ok packages/py-app/utils.py:1:5-1:20 function "helper_function" via={"exportedName":"helper_function","importedFrom":"packages/py-app/utils.py"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto packages/py-app/main.py:6:31 "u" -> ok packages/py-app/main.py:5:5-5:6 variable "u" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto packages/py-app/main.py:6:33 "get_value" -> ok packages/py-app/utils.py:9:9-9:18 function "get_value" via={"exportedName":"get_value"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto packages/py-app/main.py:9:4 "__name__" -> not_found "No matching local or imported definition"
+goto packages/py-app/main.py:6:33 "get_value" -> ok packages/py-app/utils.py:9:9-9:18 function "get_value" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto packages/py-app/main.py:9:4 "__name__" -> not_found "Declared outside the project"
 goto packages/py-app/utils.py:10:16 "self" -> ok packages/py-app/utils.py:9:19-9:23 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto packages/py-app/utils.py:10:21 "value" -> ok packages/py-app/utils.py:7:14-7:19 variable "value" via={"exportedName":"value"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto packages/py-app/utils.py:10:21 "value" -> ok packages/py-app/utils.py:7:14-7:19 variable "value" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto packages/py-app/utils.py:1:5 "helper_function" -> ok packages/py-app/utils.py:1:5-1:20 function "helper_function" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/py-app/utils.py:5:7 "Utility" -> ok packages/py-app/utils.py:5:7-5:14 class "Utility" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/py-app/utils.py:6:18 "self" -> ok packages/py-app/utils.py:6:18-6:22 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/py-app/utils.py:6:24 "value" -> ok packages/py-app/utils.py:6:24-6:29 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/py-app/utils.py:6:9 "__init__" -> ok packages/py-app/utils.py:6:9-6:17 function "__init__" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto packages/py-app/utils.py:7:14 "value" -> ok packages/py-app/utils.py:7:14-7:19 variable "value" via={"exportedName":"value"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto packages/py-app/utils.py:7:14 "value" -> ok packages/py-app/utils.py:7:14-7:19 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/py-app/utils.py:7:22 "value" -> ok packages/py-app/utils.py:6:24-6:29 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/py-app/utils.py:7:9 "self" -> ok packages/py-app/utils.py:6:18-6:22 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/py-app/utils.py:9:19 "self" -> ok packages/py-app/utils.py:9:19-9:23 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/py-app/utils.py:9:9 "get_value" -> ok packages/py-app/utils.py:9:9-9:18 function "get_value" prov={"backend":"native","confidence":"high","resolution":"exact"}
-project tests/samples/monorepo files=14 goto=76 declarations=25 referenceTargets=29
+project tests/samples/monorepo files=14 goto=76 declarations=28 referenceTargets=30
 ref packages/pkg-a/src/extra.ts:1:17-1:26 function "extraUtil" -> packages/pkg-a/src/extra.ts:1:17-1:26 order=0
 ref packages/pkg-a/src/index.ts:10:3-10:11 function "getValue" -> packages/pkg-a/src/index.ts:10:3-10:11 order=0
 ref packages/pkg-a/src/index.ts:15:14-15:21 variable "A_CONST" -> packages/pkg-a/src/index.ts:15:14-15:21 order=0
@@ -151,24 +151,26 @@ ref packages/py-app/main.py:4:5-4:9 function "main" -> packages/py-app/main.py:1
 ref packages/py-app/main.py:4:5-4:9 function "main" -> packages/py-app/main.py:4:5-4:9 order=0
 ref packages/py-app/main.py:5:5-5:6 variable "u" -> packages/py-app/main.py:5:5-5:6 order=0
 ref packages/py-app/main.py:5:5-5:6 variable "u" -> packages/py-app/main.py:6:31-6:32 order=1
-ref packages/py-app/utils.py:1:5-1:20 function "helper_function" -> packages/py-app/__init__.py:2:20-2:35 order=0 via={"import":{"from":".utils","imported":"helper_function","importedRange":"2:20-2:35@45:60","kind":"named","local":"helper_function","localRange":"2:20-2:35@45:60","mechanism":"python","moduleLevel":true,"resolved":"packages/py-app/utils.py"},"importBinding":"imported"}
-ref packages/py-app/utils.py:1:5-1:20 function "helper_function" -> packages/py-app/main.py:1:20-1:35 order=1 via={"import":{"from":".utils","imported":"helper_function","importedRange":"1:20-1:35@19:34","kind":"named","local":"helper_function","localRange":"1:20-1:35@19:34","mechanism":"python","moduleLevel":true,"resolved":"packages/py-app/utils.py"},"importBinding":"imported"}
-ref packages/py-app/utils.py:1:5-1:20 function "helper_function" -> packages/py-app/main.py:6:12-6:27 order=2 via={"import":{"from":".utils","imported":"helper_function","importedRange":"1:20-1:35@19:34","kind":"named","local":"helper_function","localRange":"1:20-1:35@19:34","mechanism":"python","moduleLevel":true,"resolved":"packages/py-app/utils.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref packages/py-app/utils.py:1:1-1:1 module "utils" -> packages/py-app/__init__.py:2:7-2:12 order=0 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref packages/py-app/utils.py:1:1-1:1 module "utils" -> packages/py-app/main.py:1:7-1:12 order=1 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref packages/py-app/utils.py:1:5-1:20 function "helper_function" -> packages/py-app/__init__.py:2:20-2:35 order=0 via={"import":{"from":".utils","imported":"helper_function","importedRange":"2:20-2:35@45:60","kind":"named","local":"helper_function","localRange":"2:20-2:35@45:60","mechanism":"python","resolved":"packages/py-app/utils.py","typeOnly":false},"importBinding":"imported"}
+ref packages/py-app/utils.py:1:5-1:20 function "helper_function" -> packages/py-app/main.py:1:20-1:35 order=1 via={"import":{"from":".utils","imported":"helper_function","importedRange":"1:20-1:35@19:34","kind":"named","local":"helper_function","localRange":"1:20-1:35@19:34","mechanism":"python","resolved":"packages/py-app/utils.py","typeOnly":false},"importBinding":"imported"}
+ref packages/py-app/utils.py:1:5-1:20 function "helper_function" -> packages/py-app/main.py:6:12-6:27 order=2 via={"import":{"from":".utils","imported":"helper_function","importedRange":"1:20-1:35@19:34","kind":"named","local":"helper_function","localRange":"1:20-1:35@19:34","mechanism":"python","resolved":"packages/py-app/utils.py","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref packages/py-app/utils.py:1:5-1:20 function "helper_function" -> packages/py-app/utils.py:1:5-1:20 order=3
-ref packages/py-app/utils.py:5:7-5:14 class "Utility" -> packages/py-app/__init__.py:2:37-2:44 order=0 via={"import":{"from":".utils","imported":"Utility","importedRange":"2:37-2:44@62:69","kind":"named","local":"Utility","localRange":"2:37-2:44@62:69","mechanism":"python","moduleLevel":true,"resolved":"packages/py-app/utils.py"},"importBinding":"imported"}
-ref packages/py-app/utils.py:5:7-5:14 class "Utility" -> packages/py-app/main.py:1:37-1:44 order=1 via={"import":{"from":".utils","imported":"Utility","importedRange":"1:37-1:44@36:43","kind":"named","local":"Utility","localRange":"1:37-1:44@36:43","mechanism":"python","moduleLevel":true,"resolved":"packages/py-app/utils.py"},"importBinding":"imported"}
-ref packages/py-app/utils.py:5:7-5:14 class "Utility" -> packages/py-app/main.py:5:9-5:16 order=2 via={"import":{"from":".utils","imported":"Utility","importedRange":"1:37-1:44@36:43","kind":"named","local":"Utility","localRange":"1:37-1:44@36:43","mechanism":"python","moduleLevel":true,"resolved":"packages/py-app/utils.py"}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref packages/py-app/utils.py:5:7-5:14 class "Utility" -> packages/py-app/__init__.py:2:37-2:44 order=0 via={"import":{"from":".utils","imported":"Utility","importedRange":"2:37-2:44@62:69","kind":"named","local":"Utility","localRange":"2:37-2:44@62:69","mechanism":"python","resolved":"packages/py-app/utils.py","typeOnly":false},"importBinding":"imported"}
+ref packages/py-app/utils.py:5:7-5:14 class "Utility" -> packages/py-app/main.py:1:37-1:44 order=1 via={"import":{"from":".utils","imported":"Utility","importedRange":"1:37-1:44@36:43","kind":"named","local":"Utility","localRange":"1:37-1:44@36:43","mechanism":"python","resolved":"packages/py-app/utils.py","typeOnly":false},"importBinding":"imported"}
+ref packages/py-app/utils.py:5:7-5:14 class "Utility" -> packages/py-app/main.py:5:9-5:16 order=2 via={"import":{"from":".utils","imported":"Utility","importedRange":"1:37-1:44@36:43","kind":"named","local":"Utility","localRange":"1:37-1:44@36:43","mechanism":"python","resolved":"packages/py-app/utils.py","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref packages/py-app/utils.py:5:7-5:14 class "Utility" -> packages/py-app/utils.py:5:7-5:14 order=3
 ref packages/py-app/utils.py:6:18-6:22 variable "self" -> packages/py-app/utils.py:6:18-6:22 order=0
 ref packages/py-app/utils.py:6:18-6:22 variable "self" -> packages/py-app/utils.py:7:9-7:13 order=1
 ref packages/py-app/utils.py:6:24-6:29 variable "value" -> packages/py-app/utils.py:6:24-6:29 order=0
 ref packages/py-app/utils.py:6:24-6:29 variable "value" -> packages/py-app/utils.py:7:22-7:27 order=1
 ref packages/py-app/utils.py:6:9-6:17 function "__init__" -> packages/py-app/utils.py:6:9-6:17 order=0
-ref packages/py-app/utils.py:7:14-7:19 variable "value" -> packages/py-app/utils.py:10:21-10:26 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref packages/py-app/utils.py:7:14-7:19 variable "value" -> packages/py-app/utils.py:10:21-10:26 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref packages/py-app/utils.py:7:14-7:19 variable "value" -> packages/py-app/utils.py:7:14-7:19 order=0
 ref packages/py-app/utils.py:9:19-9:23 variable "self" -> packages/py-app/utils.py:10:16-10:20 order=1
 ref packages/py-app/utils.py:9:19-9:23 variable "self" -> packages/py-app/utils.py:9:19-9:23 order=0
-ref packages/py-app/utils.py:9:9-9:18 function "get_value" -> packages/py-app/main.py:6:33-6:42 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref packages/py-app/utils.py:9:9-9:18 function "get_value" -> packages/py-app/main.py:6:33-6:42 order=0 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref packages/py-app/utils.py:9:9-9:18 function "get_value" -> packages/py-app/utils.py:9:9-9:18 order=1
 refs packages/pkg-a/src/extra.ts:1:17-1:26 function "extraUtil" -> ok packages/pkg-a/src/extra.ts:1:17-1:26 function "extraUtil" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/pkg-a/src/index.ts:10:3-10:11 function "getValue" -> ok packages/pkg-a/src/index.ts:10:3-10:11 function "getValue" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -191,11 +193,12 @@ refs packages/pkg-ts-consumer/src/util.ts:1:17-1:26 function "localUtil" -> ok p
 refs packages/py-app/__init__.py:4:1-4:8 variable "__all__" -> ok packages/py-app/__init__.py:4:1-4:8 variable "__all__" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/py-app/main.py:4:5-4:9 function "main" -> ok packages/py-app/main.py:4:5-4:9 function "main" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/py-app/main.py:5:5-5:6 variable "u" -> ok packages/py-app/main.py:5:5-5:6 variable "u" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs packages/py-app/utils.py:1:1-1:1 module "utils" -> ok packages/py-app/utils.py:1:1-1:1 module "utils" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/py-app/utils.py:1:5-1:20 function "helper_function" -> ok packages/py-app/utils.py:1:5-1:20 function "helper_function" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/py-app/utils.py:5:7-5:14 class "Utility" -> ok packages/py-app/utils.py:5:7-5:14 class "Utility" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/py-app/utils.py:6:18-6:22 variable "self" -> ok packages/py-app/utils.py:6:18-6:22 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/py-app/utils.py:6:24-6:29 variable "value" -> ok packages/py-app/utils.py:6:24-6:29 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/py-app/utils.py:6:9-6:17 function "__init__" -> ok packages/py-app/utils.py:6:9-6:17 function "__init__" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs packages/py-app/utils.py:7:14-7:19 variable "value" -> ok packages/py-app/utils.py:7:14-7:19 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+refs packages/py-app/utils.py:7:14-7:19 variable "value" -> ok packages/py-app/utils.py:7:14-7:19 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/py-app/utils.py:9:19-9:23 variable "self" -> ok packages/py-app/utils.py:9:19-9:23 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/py-app/utils.py:9:9-9:18 function "get_value" -> ok packages/py-app/utils.py:9:9-9:18 function "get_value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

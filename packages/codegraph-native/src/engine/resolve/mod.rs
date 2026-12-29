@@ -399,6 +399,22 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> F
     found
 }
 
+pub(crate) struct FieldCallability {
+    pub callable: bool,
+    pub reads: Reads,
+}
+
+pub(crate) fn resolve_field_callability(
+    file: FileId,
+    facts: &FileFacts,
+    reader: Reader,
+    id: DeclId,
+) -> FieldCallability {
+    let resolver = Resolver::new(file, facts, reader);
+    let callable = resolver.field_is_callable(id);
+    FieldCallability { callable, reads: resolver.reader.into_reads() }
+}
+
 /// The uses by which code has a module or the global object itself, and not only one of its names.
 fn handed_on(facts: &FileFacts, results: &FileResults) -> Vec<(UseId, Module)> {
     let mut found = Vec::new();
@@ -1038,6 +1054,11 @@ impl<'g> Resolver<'g> {
         };
         let all = self.reader.members(around, Meaning::TYPE, self.facts.name(decl.name)).found;
         all.into_iter().filter(is_part).take(MAX_PARTS).map(|other| other.symbol).collect()
+    }
+
+    fn field_is_callable(&self, decl: DeclId) -> bool {
+        let ty = self.type_of_item(super::tables::Item::own(self.file, self.facts, decl)).unapplied();
+        matches!(ty, Ty::Function(at, id, _) if !at.signature(id).construct_only)
     }
 
     /// Runs `step` unless the chain that led here is already too long.

@@ -131,6 +131,8 @@ pub(crate) enum Key {
     Constraint(Symbol, u32),
     /// The source spelling of a namespace directory.
     SpacePath(PathKey),
+    /// A site that may supply its own receiver to this method.
+    ReceiverUse(Name),
 }
 
 /// A key as stored. 64 bits keep the index and the read sets small; at ten million keys the chance of one collision is

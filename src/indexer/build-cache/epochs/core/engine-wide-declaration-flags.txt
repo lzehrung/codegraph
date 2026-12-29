@@ -1,0 +1,1 @@
+Native declaration flags use a wider layout, and Python parameters remain available to explicit symbol lookups without appearing in outlines.

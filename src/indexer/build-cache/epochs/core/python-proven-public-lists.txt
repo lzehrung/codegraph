@@ -1,0 +1,1 @@
+Python public API lists follow literal export lists and indexed imports without changing lexical lookup.

@@ -85,12 +85,12 @@ Queries reuse the disk index automatically; `init`, `index`, and `sync` are not 
 
 ## Other commands
 
-- `inspect`, `hotspots`, `cycles`, `unresolved`, `apisurface`: architecture and export checks.
+- `inspect`, `hotspots`, `cycles`, `unresolved`, `apisurface`: architecture and export checks. If Python `apisurface` reports partial coverage, its list does not prove that names are absent.
 - `duplicates`: duplicate code.
 - `links`: local Markdown links.
 - `grep`: regex or Tree-sitter queries.
 - `chunk` / `dumpmod`: embedding chunks or one indexed module.
-- `drift` / `graph-delta`: architecture drift across Git refs, or edge changes since last disk build.
+- `drift` / `graph-delta`: architecture drift across Git refs, or edge changes since last disk build. `drift` skips API additions and removals for files with partial API lists.
 - `graph` / `artifact` (`artifact_build`): Mermaid, JSON, DOT, SQLite exports, or artifact bundles.
 - `sql` / `query_sqlite`: read-only SQLite queries.
 - `workspace_projects` (MCP): list repos in workspace mode.

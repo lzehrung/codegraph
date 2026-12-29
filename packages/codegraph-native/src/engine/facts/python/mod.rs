@@ -75,6 +75,7 @@ pub(crate) const NOT_NAMES: [&str; 23] = [
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
     builder.follow_order();
     builder.facts.is_untyped = true;
+    builder.facts.public_api = strings::public_api(root, builder);
     let mut python = Python {
         b: builder,
         variables: HashedMap::default(),
@@ -98,9 +99,8 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     };
     python.children(root);
     python.settle_attributes();
-    // A number or `None` has no members that anybody asks for.
     let given = std::mem::take(&mut python.given);
-    let given = given.into_iter().filter(|(_, value)| !matches!(python.b.facts.terms[*value], Term::Literal(_)));
+    let given = given.into_iter().filter(|(_, value)| python.has_value(*value));
     let mut given: Vec<_> = given.map(|(name, _)| name).collect();
     given.sort_unstable_by_key(|name| name.index());
     given.dedup();
@@ -244,6 +244,7 @@ impl<'s> Python<'_, 's> {
         let scope =
             if is_global { Builder::module_scope() } else { self.outer.get(&spot).copied().unwrap_or(Some(own))? };
         let (container, flags) = match self.b.facts.scopes[scope].kind {
+            ScopeKind::Module if self.is_for_types || own != scope => (ROOT_PATH, Flags::EXPORTED | Flags::IMPLICIT_PRIVATE),
             ScopeKind::Module => (ROOT_PATH, Flags::EXPORTED),
             ScopeKind::Type => {
                 let class = self.b.container();
@@ -296,7 +297,11 @@ impl<'s> Python<'_, 's> {
             return Some((decl, true));
         };
         self.write_known(node, known);
+        if self.b.scope() == scope && scope == Builder::module_scope() && !self.is_for_types {
+            self.b.facts.decls[known].flags.remove(Flags::IMPLICIT_PRIVATE);
+        }
         self.b.bind_in(scope, known);
+        self.b.flow.reassigned.insert(known);
         Some((known, false))
     }
 
@@ -399,8 +404,7 @@ impl<'s> Python<'_, 's> {
             let mut values = Vec::new();
             self.values_of(value, &mut values);
             let is_literal = |value: &TermId| matches!(self.b.facts.terms[*value], Term::Literal(_));
-            let is_nothing = |value: &TermId| self.b.facts.terms[*value] == Term::Literal(Literal::Nothing);
-            let others: Vec<_> = values.iter().copied().filter(|value| !is_nothing(value)).collect();
+            let others: Vec<_> = values.iter().copied().filter(|value| self.has_value(*value)).collect();
             let is_mixed = others.iter().any(is_literal) && !others.iter().all(is_literal);
             let is_open = self.classes.get(&container).is_some_and(|class| class.is_open);
             let is_member = flags.has(Flags::MEMBER);
@@ -414,6 +418,15 @@ impl<'s> Python<'_, 's> {
                 _ => Typing::Value(if let [only] = others[..] { only } else { self.any(&others) }),
             };
             self.typing(id, known);
+        }
+    }
+
+    /// Only `None` says nothing about the members that a write can introduce.
+    fn has_value(&self, value: TermId) -> bool {
+        match self.b.facts.terms[value] {
+            Term::Literal(Literal::Nothing) => false,
+            Term::OneOf(list) => self.b.facts.list(list).iter().any(|&value| self.has_value(value)),
+            _ => true,
         }
     }
 

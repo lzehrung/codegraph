@@ -162,7 +162,7 @@ impl<'s> CSharp<'_, 's> {
                 }
                 (_, "type_parameter_list") => {
                     let first = self.b.facts.decls.len();
-                    let is_part = Flags(said.0 & Flags::PART.0);
+                    let is_part = if said.has(Flags::PART) { Flags::PART } else { Flags::default() };
                     self.of_type(head, path, |csharp| csharp.type_parameters(part, is_part));
                     // They count before what the type holds or gets from others.
                     (first..self.b.facts.decls.len()).for_each(|at| self.b.bind_in(body, DeclId::new(at)));
@@ -175,7 +175,8 @@ impl<'s> CSharp<'_, 's> {
                     // The other parts of the type see them like private members.
                     for decl in signature.decls.iter().filter(|_| said.has(Flags::PART)) {
                         let flags = &mut self.b.facts.decls[*decl].flags;
-                        *flags = Flags(flags.0 & !Flags::LOCAL.0) | Flags::MEMBER | Flags::PRIVATE | Flags::UNLISTED;
+                        flags.remove(Flags::LOCAL);
+                        *flags |= Flags::MEMBER | Flags::PRIVATE | Flags::UNLISTED;
                     }
                 }
                 ("type", _) => result = self.of_type(head, path, |csharp| csharp.ty(part)),
@@ -530,6 +531,7 @@ impl<'s> CSharp<'_, 's> {
             results: self.b.list(&[result]),
             min_args: count(least).unwrap_or(u16::MAX),
             max_args: count(parameters.each.len()).filter(|_| !is_open),
+            construct_only: false,
         };
         self.b.facts.signatures.push(signature)
     }

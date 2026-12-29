@@ -47,6 +47,7 @@ function summarize(snapshot: ArchitectureSnapshot): ArchitectureSnapshotSummary 
     cycles: snapshot.cycles,
     unresolved: snapshot.unresolved,
     publicApi: snapshot.publicApi,
+    ...(snapshot.partialPublicApiFiles ? { partialPublicApiFiles: snapshot.partialPublicApiFiles } : {}),
     duplicates: snapshot.duplicates,
   };
 }
@@ -181,20 +182,22 @@ function pushPublicApi(
 
 function comparePublicApi(
   findings: ArchitectureDriftFinding[],
-  base: readonly ArchitecturePublicApiSymbol[],
-  head: readonly ArchitecturePublicApiSymbol[],
+  base: ArchitectureSnapshot,
+  head: ArchitectureSnapshot,
   mode: ArchitectureDriftPublicApiMode,
 ): void {
   if (mode === "off") return;
-  const baseById = byId(base);
-  const headById = byId(head);
+  const baseById = byId(base.publicApi);
+  const headById = byId(head.publicApi);
+  const unchecked = new Set([...(base.partialPublicApiFiles ?? []), ...(head.partialPublicApiFiles ?? [])]);
   if (mode === "all") {
     for (const symbol of headById.values()) {
-      if (!baseById.has(symbol.id)) pushPublicApi(findings, "public-api-addition", symbol);
+      if (!unchecked.has(symbol.file) && !baseById.has(symbol.id))
+        pushPublicApi(findings, "public-api-addition", symbol);
     }
   }
   for (const symbol of baseById.values()) {
-    if (!headById.has(symbol.id)) pushPublicApi(findings, "public-api-removal", symbol);
+    if (!unchecked.has(symbol.file) && !headById.has(symbol.id)) pushPublicApi(findings, "public-api-removal", symbol);
   }
 }
 
@@ -412,7 +415,7 @@ export function compareArchitectureSnapshots(
     compareUnresolved(findings, base.unresolved.imports, head.unresolved.imports);
   }
   if (signalEnabled(base, "publicApi") && signalEnabled(head, "publicApi")) {
-    comparePublicApi(findings, base.publicApi, head.publicApi, effectivePublicApiMode(options));
+    comparePublicApi(findings, base, head, effectivePublicApiMode(options));
   }
   if (signalEnabled(base, "duplicates") && signalEnabled(head, "duplicates")) {
     compareDuplicates(findings, base, head);

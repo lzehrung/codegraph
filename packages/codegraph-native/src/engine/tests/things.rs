@@ -127,7 +127,7 @@ fn a_block_adds_to_a_type_of_another_module() {
     // The token declares a part first, and names what the part belongs to.
     assert_eq!(ask(&now, "more.ts", MORE, "interface |User"), ["more.ts:2:13 User", "user.ts:1:18 User"]);
     let edge = "more.ts:2:13 User Extends user.ts:1:18 User";
-    assert!(everything(&now).iter().any(|line| line == edge));
+    assert!(!everything(&now).iter().any(|line| line == edge));
     // Neither token stands for two things that a rename would have to spell out.
     let more = file_id(&now, "more.ts");
     for decl in now.facts(more).unwrap().decls.ids() {

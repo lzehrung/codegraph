@@ -1,6 +1,6 @@
 //! What C# answers.
 
-use super::{At, Reach, Rules, Sharing};
+use super::{At, MemberEdges, Reach, Rules, Sharing};
 use crate::engine::answers;
 use crate::engine::facts::{csharp, Kind, Meaning};
 use crate::engine::resolve::csharp::relation;
@@ -51,7 +51,7 @@ pub(super) static RULES: Rules = Rules {
     key: |resolver, id, name, of| resolver.csharp_key(id, name, of),
     outside: |resolver, at, id, before, given| resolver.csharp_outside(at, id, before, given),
     built_in_call: |resolver, at, callee, args| Some(resolver.csharp_called(at, callee, args)),
-    calls_fields: false,
+    member_edges: MemberEdges::None,
     renames_imports: false,
     reach: &[(At::Key, &[Reach::Member]), (At::Label, &[Reach::Parameter])],
     related: Some(answers::csharp::related),

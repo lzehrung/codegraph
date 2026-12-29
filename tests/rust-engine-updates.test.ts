@@ -266,6 +266,39 @@ describe("an update of the Rust engine", () => {
     session.invalidate();
   });
 
+  it("keeps other files' name results when a field alias changes", async () => {
+    const alias = "export type Handler = (value: string) => void;\n";
+    await write("alias.ts", alias);
+    for (let at = 0; at < 10; at += 1) {
+      await write(
+        `reader${at}.ts`,
+        'import type { Handler } from "./alias";\nexport class Reader { handle!: Handler }\n',
+      );
+    }
+    const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "auto" } });
+    const members = ({ nodes }: Awaited<ReturnType<typeof buildSymbolGraphDetailed>>) =>
+      [...nodes.values()]
+        .filter((node) => node.name === "handle" && node.callable)
+        .map((node) => node.file)
+        .sort();
+    const before = await session.loadProject();
+    expect(members(before.symbolGraph)).toHaveLength(10);
+    for (const [text, count] of [
+      [alias.replace("value: string", "value: string, retry: number"), 10],
+      ["export type Handler = string;\n", 0],
+      [alias, 10],
+    ] as const) {
+      await write("alias.ts", text);
+      session.markChanged!();
+      expect(await session.checkFreshness!()).toMatchObject({ state: "refreshed" });
+      const update = await session.loadProject();
+      expect(engineViewOf(update.index)!.generation.work().droppedResults).toBe(1);
+      expect(members(update.symbolGraph)).toHaveLength(count);
+      const cold = await buildProjectIndex(root, { ...BUILD, cache: "off" });
+      expect(members(update.symbolGraph)).toEqual(members(await buildSymbolGraphDetailed(cold)));
+    }
+  });
+
   it("shows the lists of a module as they were, whenever somebody first reads them", async () => {
     const engineHistory: EngineHistory = { newest: undefined };
     const build = async (): Promise<ProjectIndex> => await buildDiscoveredProjectIndex(root, BUILD, { engineHistory });

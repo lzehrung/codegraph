@@ -58,6 +58,14 @@ pub(crate) enum Sharing {
     File,
 }
 
+/// Extra graph edges for member expressions beyond module-qualified uses and calls to declared functions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MemberEdges {
+    None,
+    Calls,
+    Accesses,
+}
+
 /// Under which name a directory gives a file to imports.
 pub(crate) struct ModuleName<'p> {
     pub directory: &'p str,
@@ -191,8 +199,7 @@ pub(crate) struct Rules {
     pub outside: for<'g> fn(&Resolver<'g>, Written<'g>, UseId, Option<&Ty<'g>>, &[Ty<'g>]) -> Ty<'g>,
     /// What does a call of a function of the language itself give? Nothing if the callee is another one.
     pub built_in_call: for<'g> fn(&Resolver<'g>, Written<'g>, TermId, List) -> Option<Ty<'g>>,
-    /// Does the graph count the call of what a field holds as a call of the field, and not only as a use?
-    pub calls_fields: bool,
+    pub member_edges: MemberEdges,
     /// Can an import or an export give a declaration another name?
     pub renames_imports: bool,
     /// What can a name lead to because of where it stands? A place that is not listed can lead to anything. A bare name

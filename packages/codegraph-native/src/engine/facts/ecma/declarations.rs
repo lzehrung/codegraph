@@ -273,24 +273,30 @@ impl Ecma<'_, '_> {
         }
         self.b.enter_value(decl.map_or(self.b.container(), |decl| self.b.facts.decls[decl].path));
         self.type_parameters(node);
-        let mut signature = Signature { max_args: Some(0), ..Signature::default() };
+        let construct_only = matches!(node.kind(), "constructor_type" | "construct_signature");
+        let mut signature = Signature { max_args: Some(0), construct_only, ..Signature::default() };
         let mut params = Vec::new();
         let mut handed = self.handed.take().filter(|(function, _)| *function == node.id()).map(|(_, value)| value);
+        let body = node.child_by_field_name("body");
+        let mut param_flags = Flags::PARAMETER;
+        if body.is_none() {
+            param_flags |= Flags::OUTLINE_HIDDEN;
+        }
         if let Some(single) = node.child_by_field_name("parameter") {
-            let binding = Binding { flags: Flags::PARAMETER, scope };
+            let binding = Binding { flags: param_flags, scope };
             self.pattern(single, handed.unwrap_or(Builder::unknown()), Some(binding));
             params.push(Builder::unknown());
             (signature.min_args, signature.max_args) = (1, Some(1));
         }
         for parameter in node.child_by_field_name("parameters").into_iter().flat_map(parts) {
-            params.extend(self.parameter(parameter, handed.take(), &mut signature));
+            params.extend(self.parameter(parameter, handed.take(), &mut signature, param_flags));
         }
         // Without a written type nothing is claimed about the result.
         let result = self.field(node, "return_type").or_else(|| self.field(node, "type"));
         let result = result.unwrap_or(Builder::unknown());
         signature.params = self.b.list(&params);
         signature.results = self.b.list(&[result]);
-        match node.child_by_field_name("body") {
+        match body {
             Some(block) if block.kind() == "statement_block" => self.children(block),
             Some(value) => {
                 self.node(value);
@@ -309,7 +315,13 @@ impl Ecma<'_, '_> {
 
     /// Declares a parameter that gets the value `handed`, counts it and returns its type. `this` is not one that a caller
     /// passes.
-    fn parameter(&mut self, node: Node, handed: Option<TermId>, signature: &mut Signature) -> Option<TermId> {
+    fn parameter(
+        &mut self,
+        node: Node,
+        handed: Option<TermId>,
+        signature: &mut Signature,
+        mut flags: Flags,
+    ) -> Option<TermId> {
         for decorator in parts_of(node, "decorator") {
             self.node(decorator);
         }
@@ -336,8 +348,10 @@ impl Ecma<'_, '_> {
             let field = self.b.declare_in(pattern, DeclKind::Variable, flags, body, path);
             self.b.facts.decls[field].typing = Typing::Value(source);
         }
-        let listed = if class.is_some() { Flags::PARAMETER | Flags::UNLISTED } else { Flags::PARAMETER };
-        self.pattern(pattern, source, Some(Binding { flags: listed, scope }));
+        if class.is_some() {
+            flags |= Flags::UNLISTED;
+        }
+        self.pattern(pattern, source, Some(Binding { flags, scope }));
         let written = self.field(node, "type");
         let value = node.child_by_field_name("value");
         let is_rest = pattern.kind() == "rest_pattern";
@@ -491,9 +505,20 @@ impl Ecma<'_, '_> {
         }
         let Some(name) = key_name(key) else {
             // `[Symbol.iterator]() {}`: nobody finds it by a name, but it has code of its own.
-            let flags = Flags::MEMBER | self.modifiers(node);
+            let head = kind == DeclKind::Function && key.kind() == "computed_property_name";
+            let mut flags = Flags::MEMBER | self.modifiers(node);
+            if head {
+                flags |= Flags::COMPUTED_KEY;
+            }
             let decl = self.b.declare_in(key, kind, flags, self.b.scope(), self.b.container());
+            if head {
+                let scope = self.b.enter(ScopeKind::Head, self.b.span(key));
+                self.b.facts.scopes[scope].decl = Some(decl);
+            }
             self.naming(MEMBER, |ecma| ecma.children(key));
+            if head {
+                self.b.leave();
+            }
             return Some(decl);
         };
         // A private name is read through the class around the code, which does not tell static ones apart.
@@ -506,6 +531,11 @@ impl Ecma<'_, '_> {
     /// What the words around the name of a member say about it: `private name?`.
     fn modifiers(&self, member: Node) -> Flags {
         let mut flags = Flags::default();
+        let anonymous = member.parent().is_some_and(|body| body.kind() == "object_type")
+            && self.b.facts.scopes[self.b.scope()].decl.is_none();
+        if anonymous {
+            flags |= Flags::OUTLINE_HIDDEN;
+        }
         let mut cursor = member.walk();
         for word in member.children(&mut cursor) {
             match word.kind() {
@@ -560,6 +590,9 @@ impl Ecma<'_, '_> {
         let source = self.b.term(typed);
         let decl = &mut self.b.facts.decls[decl];
         decl.typing = if typed == Term::Unknown { Typing::Unknown } else { Typing::Value(source) };
+        if matches!(typed, Term::Cast(_) | Term::Name(_) | Term::Applied { .. }) && !decl.flags.has(Flags::CALLABLE) {
+            decl.flags |= Flags::CHECK_CALLABLE;
+        }
         if node.kind() == "property_signature" {
             decl.flags |= Flags::STRUCTURAL | Flags::PART;
         }

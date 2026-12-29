@@ -220,11 +220,11 @@ fn every_name_in_a_text_is_accounted_for() {
                 let leaf = tree.root_node().descendant_for_byte_range(start, end);
                 // A word that means something in other places stands inside of the name that it is here.
                 let is_name = |node: Node| {
-                    ["identifier", "implicit_parameter"].contains(&node.kind()) && node.byte_range() == (start..end)
+                    matches!(node.kind(), "identifier" | "implicit_parameter" | "computed_property_name")
+                        && node.byte_range() == (start..end)
                 };
                 leaf.is_some_and(|leaf| {
-                    let is_part = leaf.parent().is_some_and(is_name);
-                    ["comment", "string_content"].contains(&leaf.kind()) || is_name(leaf) || is_part
+                    matches!(leaf.kind(), "comment" | "string_content") || is_name(leaf) || leaf.parent().is_some_and(is_name)
                 })
             };
             let is_blank = |start: usize, end: usize| text[start..end].trim().is_empty();

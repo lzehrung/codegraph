@@ -240,7 +240,12 @@ function localCandidates(
     );
   };
   const isNamed = query.qualified && query.lowerText.startsWith(file.lowerQualifiedPrefix ?? "");
-  visitLocals(module, add, (name) => isNamed || mayMatch(name, query) || aliased.has(name));
+  visitLocals(
+    module,
+    add,
+    (name) => isNamed || mayMatch(name, query) || aliased.has(name),
+    query.text ? "all" : "outline",
+  );
   return candidates;
 }
 

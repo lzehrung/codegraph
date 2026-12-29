@@ -16,7 +16,6 @@
     },
     "kotlin": {
       "conditions": "A source set decides which files a build has.",
-      "calls_fields": "A property with a function type runs when it is called.",
       "element": "`for ((name, size) in boxes)` takes a data class apart."
     },
     "cpp": {

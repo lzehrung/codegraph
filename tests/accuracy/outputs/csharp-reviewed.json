@@ -1,0 +1,271 @@
+{
+  "callees.Checkout.cs::Run.entries": {
+    "reason": "Checkout.Run calls the Double extension through its Order receiver.",
+    "before": "2129c5b27f00bfbc6fc33ded0e96348d43c31511171918fac9ef60b854344c61",
+    "after": "2129c5b27f00bfbc6fc33ded0e96348d43c31511171918fac9ef60b854344c61"
+  },
+  "deps": {
+    "reason": "Order.Currency.cs depends on Order.cs through the partial type and uses of Order.",
+    "before": "8897db868bc690dac14e09518042ab6869bd1ceb5283d0b0a90b6ba23c66cde3",
+    "after": "8897db868bc690dac14e09518042ab6869bd1ceb5283d0b0a90b6ba23c66cde3"
+  },
+  "explain.Order.Currency.cs.dependencies": {
+    "reason": "Order.Currency.cs depends on Order.cs through the partial type and uses of Order.",
+    "before": "3dee18160ee0b60f8686e5252e611abc04aa8c86b964f748a802069c2d02c92e",
+    "after": "3dee18160ee0b60f8686e5252e611abc04aa8c86b964f748a802069c2d02c92e"
+  },
+  "explain.Order.Currency.cs.hotspots": {
+    "reason": "Order.Currency.cs depends on Order.cs through the partial type and uses of Order.",
+    "before": "186359381f860191ac89b5d801d7131f7caea83447c83b798ec72884faaec822",
+    "after": "186359381f860191ac89b5d801d7131f7caea83447c83b798ec72884faaec822"
+  },
+  "explain.Order.Currency.cs.summary": {
+    "reason": "Order.Currency.cs depends on Order.cs through the partial type and uses of Order.",
+    "before": "ade8b868417754ac91455200ccfd64f1703d491ffcee7043be8646dcb0e6df67",
+    "after": "ade8b868417754ac91455200ccfd64f1703d491ffcee7043be8646dcb0e6df67"
+  },
+  "explain.Order.cs.hotspots": {
+    "reason": "Order.Currency.cs depends on Order.cs through the partial type and uses of Order.",
+    "before": "d352cdd02069155e13d68b43e4d9ab89f3dd15753dec9f66f52e96ccf3ddfb8e",
+    "after": "d352cdd02069155e13d68b43e4d9ab89f3dd15753dec9f66f52e96ccf3ddfb8e"
+  },
+  "explain.Order.cs.reverseDependencies": {
+    "reason": "Order.Currency.cs depends on Order.cs through the partial type and uses of Order.",
+    "before": "cb2d0488b76e961e41f3ea8f496969c2151d6751f1a1c0c5e82581766a2b5ac4",
+    "after": "cb2d0488b76e961e41f3ea8f496969c2151d6751f1a1c0c5e82581766a2b5ac4"
+  },
+  "explain.Order.cs.summary": {
+    "reason": "Order.Currency.cs depends on Order.cs through the partial type and uses of Order.",
+    "before": "2b0949aa42931467b778fdb40d0fa875f9d1a2ee5a4bbf2d1aade32a9506847f",
+    "after": "2b0949aa42931467b778fdb40d0fa875f9d1a2ee5a4bbf2d1aade32a9506847f"
+  },
+  "explore.Order.anchors": {
+    "reason": "The same symbols have graph context from the additional Order dependency and cross-part edges.",
+    "before": "1bccae5235269283de2a8a98f25e168405e04d7c7e2d85d8aec24db6abd87c67",
+    "after": "1bccae5235269283de2a8a98f25e168405e04d7c7e2d85d8aec24db6abd87c67"
+  },
+  "explore.Order.blastRadius": {
+    "reason": "The same symbols have graph context from the additional Order dependency and cross-part edges.",
+    "before": "041b2be5df829479d3563bfefb6bce61546a5279bfeb8bf69c07b17d93a2d8ef",
+    "after": "041b2be5df829479d3563bfefb6bce61546a5279bfeb8bf69c07b17d93a2d8ef"
+  },
+  "explore.Order.summary": {
+    "reason": "The same symbols have graph context from the additional Order dependency and cross-part edges.",
+    "before": "32aa12abede9cd560ad0d8f8da104090e52790be4370ee967206a8e2078b10c5",
+    "after": "32aa12abede9cd560ad0d8f8da104090e52790be4370ee967206a8e2078b10c5"
+  },
+  "explore.Total.anchors": {
+    "reason": "The same symbols have graph context from the additional Order dependency and cross-part edges.",
+    "before": "af867d99aaecf9b1b0cc1289469bd5e8b7e63eb77ef2d698643371cf160c7afe",
+    "after": "af867d99aaecf9b1b0cc1289469bd5e8b7e63eb77ef2d698643371cf160c7afe"
+  },
+  "explore.Total.blastRadius": {
+    "reason": "The same symbols have graph context from the additional Order dependency and cross-part edges.",
+    "before": "041b2be5df829479d3563bfefb6bce61546a5279bfeb8bf69c07b17d93a2d8ef",
+    "after": "041b2be5df829479d3563bfefb6bce61546a5279bfeb8bf69c07b17d93a2d8ef"
+  },
+  "explore.Total.summary": {
+    "reason": "The same symbols have graph context from the additional Order dependency and cross-part edges.",
+    "before": "32aa12abede9cd560ad0d8f8da104090e52790be4370ee967206a8e2078b10c5",
+    "after": "32aa12abede9cd560ad0d8f8da104090e52790be4370ee967206a8e2078b10c5"
+  },
+  "file.Checkout.cs.graphContext.imports": {
+    "reason": "Order.Currency.cs depends on Order.cs through the partial type and uses of Order.",
+    "before": "536e1c26abb5d596c17a2024a5dc8db6a399899d6a14529b18edff34597c798c",
+    "after": "536e1c26abb5d596c17a2024a5dc8db6a399899d6a14529b18edff34597c798c"
+  },
+  "file.Order.cs.graphContext.usedBy": {
+    "reason": "Order.Currency.cs depends on Order.cs through the partial type and uses of Order.",
+    "before": "536e1c26abb5d596c17a2024a5dc8db6a399899d6a14529b18edff34597c798c",
+    "after": "536e1c26abb5d596c17a2024a5dc8db6a399899d6a14529b18edff34597c798c"
+  },
+  "fileGraph.indexed.file": {
+    "reason": "Order.Currency.cs depends on Order.cs through the partial type and uses of Order.",
+    "before": "564e11ae5b182276d4c91da99dde359dc217ab897f00d8eb719b3d59f7568f35",
+    "after": "564e11ae5b182276d4c91da99dde359dc217ab897f00d8eb719b3d59f7568f35"
+  },
+  "hotspots": {
+    "reason": "Order.Currency.cs depends on Order.cs through the partial type and uses of Order.",
+    "before": "950462dcf7c8f11e9d4c8f5d90a112495ce7740d59f4cb610eec5d51a7d81ade",
+    "after": "950462dcf7c8f11e9d4c8f5d90a112495ce7740d59f4cb610eec5d51a7d81ade"
+  },
+  "impact.clusters": {
+    "reason": "The edit has the same affected source files, with more type and dependency evidence across Order parts.",
+    "after": "d3b093ac1b2a5e5a9597f1d6b2e9ac98aa44787fad51372161ded35e3138e3a0"
+  },
+  "impact.graph.fileEdges": {
+    "reason": "The edit has the same affected source files, with more type and dependency evidence across Order parts.",
+    "after": "b133588f18eef8681874c9c19a10cbfdf8e6b6d2a7410a248d6376066ca491d9"
+  },
+  "impact.impacted": {
+    "reason": "The edit has the same affected source files, with more type and dependency evidence across Order parts.",
+    "after": "f71ade488b935e7e0870c15e9c70eb7ba90fd0a56c238e524164be46ea972762"
+  },
+  "impact.surfaceArea.files": {
+    "reason": "The edit has the same affected source files, with more type and dependency evidence across Order parts.",
+    "after": "f2bbb385d6386daa92b13d5977ecf273d3396c19fcbede57a3cde79c00740e02"
+  },
+  "impact.topImpacts": {
+    "reason": "The edit has the same affected source files, with more type and dependency evidence across Order parts.",
+    "after": "f71ade488b935e7e0870c15e9c70eb7ba90fd0a56c238e524164be46ea972762"
+  },
+  "orient.focus": {
+    "reason": "Order.Currency.cs depends on Order.cs through the partial type and uses of Order.",
+    "before": "5b320f20030def9d21a68db8027dabddf9aaa99933d7a04fd3afdf5980134940",
+    "after": "5b320f20030def9d21a68db8027dabddf9aaa99933d7a04fd3afdf5980134940"
+  },
+  "packet.Order.Currency.cs.packet.dependencies": {
+    "reason": "Order.Currency.cs depends on Order.cs through the partial type and uses of Order.",
+    "before": "3dee18160ee0b60f8686e5252e611abc04aa8c86b964f748a802069c2d02c92e",
+    "after": "3dee18160ee0b60f8686e5252e611abc04aa8c86b964f748a802069c2d02c92e"
+  },
+  "packet.Order.Currency.cs.packet.hotspots": {
+    "reason": "Order.Currency.cs depends on Order.cs through the partial type and uses of Order.",
+    "before": "186359381f860191ac89b5d801d7131f7caea83447c83b798ec72884faaec822",
+    "after": "186359381f860191ac89b5d801d7131f7caea83447c83b798ec72884faaec822"
+  },
+  "packet.Order.Currency.cs.packet.summary": {
+    "reason": "Order.Currency.cs depends on Order.cs through the partial type and uses of Order.",
+    "before": "ade8b868417754ac91455200ccfd64f1703d491ffcee7043be8646dcb0e6df67",
+    "after": "ade8b868417754ac91455200ccfd64f1703d491ffcee7043be8646dcb0e6df67"
+  },
+  "packet.Order.cs.packet.hotspots": {
+    "reason": "Order.Currency.cs depends on Order.cs through the partial type and uses of Order.",
+    "before": "d352cdd02069155e13d68b43e4d9ab89f3dd15753dec9f66f52e96ccf3ddfb8e",
+    "after": "d352cdd02069155e13d68b43e4d9ab89f3dd15753dec9f66f52e96ccf3ddfb8e"
+  },
+  "packet.Order.cs.packet.reverseDependencies": {
+    "reason": "Order.Currency.cs depends on Order.cs through the partial type and uses of Order.",
+    "before": "cb2d0488b76e961e41f3ea8f496969c2151d6751f1a1c0c5e82581766a2b5ac4",
+    "after": "cb2d0488b76e961e41f3ea8f496969c2151d6751f1a1c0c5e82581766a2b5ac4"
+  },
+  "packet.Order.cs.packet.summary": {
+    "reason": "Order.Currency.cs depends on Order.cs through the partial type and uses of Order.",
+    "before": "2b0949aa42931467b778fdb40d0fa875f9d1a2ee5a4bbf2d1aade32a9506847f",
+    "after": "2b0949aa42931467b778fdb40d0fa875f9d1a2ee5a4bbf2d1aade32a9506847f"
+  },
+  "rdeps": {
+    "reason": "Order.Currency.cs depends on Order.cs through the partial type and uses of Order.",
+    "before": "4947e97f1cb217266c1ccd3430ae4495810e4b20afb20c9eb1a96c578fa67b63",
+    "after": "4947e97f1cb217266c1ccd3430ae4495810e4b20afb20c9eb1a96c578fa67b63"
+  },
+  "review.changedFiles": {
+    "reason": "The edit has the same affected source files, with more type and dependency evidence across Order parts.",
+    "after": "4d21234f73ab15ea2fdc8ee25a16130e19bec9408f71c0ff45e8f8306d9765fd"
+  },
+  "search.Order.results": {
+    "reason": "The same symbols have graph context from the additional Order dependency and cross-part edges.",
+    "before": "2c7817f26262ffce3279972067300301ec5ca6a5dd7a490cfb553f156d6d8265",
+    "after": "2c7817f26262ffce3279972067300301ec5ca6a5dd7a490cfb553f156d6d8265"
+  },
+  "search.Total.results": {
+    "reason": "The same symbols have graph context from the additional Order dependency and cross-part edges.",
+    "before": "af867d99aaecf9b1b0cc1289469bd5e8b7e63eb77ef2d698643371cf160c7afe",
+    "after": "af867d99aaecf9b1b0cc1289469bd5e8b7e63eb77ef2d698643371cf160c7afe"
+  },
+  "symbolGraph.basic.IOrder": {
+    "reason": "Using clauses do not import declarations into C# files, so there are no synthetic import edges.",
+    "before": "53003003cb86ce6fbb1c77bc2e33cc32eea7a138af93da662c7de7e105d36061",
+    "after": "53003003cb86ce6fbb1c77bc2e33cc32eea7a138af93da662c7de7e105d36061"
+  },
+  "symbolGraph.basic.Order": {
+    "reason": "Using clauses do not import declarations into C# files, so there are no synthetic import edges.",
+    "before": "2797222106c05e4856f7b3d7e86bbf76bd473a2bd157a19683209870807555fe",
+    "after": "2797222106c05e4856f7b3d7e86bbf76bd473a2bd157a19683209870807555fe"
+  },
+  "symbolGraph.basic.nodes": {
+    "reason": "Using clauses no longer make synthetic import nodes; Double takes no argument when its receiver is bound.",
+    "before": "497ef188d97c8ab0295142d87db95addaee13e33a37947a392b5e8c3d7aeb468",
+    "after": "497ef188d97c8ab0295142d87db95addaee13e33a37947a392b5e8c3d7aeb468"
+  },
+  "symbolGraph.detailed.IOrder": {
+    "reason": "Using clauses do not import declarations into C# files, so there are no synthetic import edges.",
+    "before": "53003003cb86ce6fbb1c77bc2e33cc32eea7a138af93da662c7de7e105d36061",
+    "after": "53003003cb86ce6fbb1c77bc2e33cc32eea7a138af93da662c7de7e105d36061"
+  },
+  "symbolGraph.detailed.Order": {
+    "reason": "Using clauses do not import declarations into C# files, so there are no synthetic import edges.",
+    "before": "2797222106c05e4856f7b3d7e86bbf76bd473a2bd157a19683209870807555fe",
+    "after": "2797222106c05e4856f7b3d7e86bbf76bd473a2bd157a19683209870807555fe"
+  },
+  "symbolGraph.detailed.calls": {
+    "reason": "The graph follows the static factory, each Total overload, and the Double extension.",
+    "before": "499f9f8c4b4b737b2d4f303fd2833f8ba431968e3cff37f5b64b78dbb5cea11e",
+    "after": "499f9f8c4b4b737b2d4f303fd2833f8ba431968e3cff37f5b64b78dbb5cea11e"
+  },
+  "symbolGraph.detailed.instantiates": {
+    "reason": "Create constructs Order; the graph can point to either partial declaration.",
+    "before": "5c0f9d40079b15a1c5727887d14ba8dd828cf2dd4db84a2dde749e1527284034",
+    "after": "5c0f9d40079b15a1c5727887d14ba8dd828cf2dd4db84a2dde749e1527284034"
+  },
+  "symbolGraph.detailed.nodes": {
+    "reason": "Using clauses no longer make synthetic import nodes; Double takes no argument when its receiver is bound.",
+    "before": "090fa39b7b47d5c5704202d9605c96607509243f61de44dde541cc914dbb89f0",
+    "after": "090fa39b7b47d5c5704202d9605c96607509243f61de44dde541cc914dbb89f0"
+  },
+  "symbolGraph.detailed.uses": {
+    "reason": "Uses follow the Order alias and the type in Create and the Double receiver.",
+    "before": "2b8c40b8525a0741909b0acef4c8c71b5c9bb4b195f6e684dcf82f12b775d311",
+    "after": "2b8c40b8525a0741909b0acef4c8c71b5c9bb4b195f6e684dcf82f12b775d311"
+  },
+  "symbolGraph.imported.IOrder": {
+    "reason": "Using clauses do not import declarations into C# files, so there are no synthetic import edges.",
+    "before": "53003003cb86ce6fbb1c77bc2e33cc32eea7a138af93da662c7de7e105d36061",
+    "after": "53003003cb86ce6fbb1c77bc2e33cc32eea7a138af93da662c7de7e105d36061"
+  },
+  "symbolGraph.imported.Order": {
+    "reason": "Using clauses do not import declarations into C# files, so there are no synthetic import edges.",
+    "before": "2797222106c05e4856f7b3d7e86bbf76bd473a2bd157a19683209870807555fe",
+    "after": "2797222106c05e4856f7b3d7e86bbf76bd473a2bd157a19683209870807555fe"
+  },
+  "symbolGraph.imported.calls": {
+    "reason": "The graph follows the static factory, each Total overload, and the Double extension.",
+    "before": "d7336854ca03d6e185c7ab713de66f2aa1d68ff9fa09e1f5b27818af139d2c44",
+    "after": "d7336854ca03d6e185c7ab713de66f2aa1d68ff9fa09e1f5b27818af139d2c44"
+  },
+  "symbolGraph.imported.instantiates": {
+    "reason": "Create constructs Order; the graph can point to either partial declaration.",
+    "before": "454f85123144e6f260f57b0dfe0b1b0ebd43edb784b01ee5afa55a2d91c87121",
+    "after": "454f85123144e6f260f57b0dfe0b1b0ebd43edb784b01ee5afa55a2d91c87121"
+  },
+  "symbolGraph.imported.member_of": {
+    "reason": "Methods belong to both parts of Order, or to the static class that declares an extension.",
+    "before": "ab3d07a53b6dd4ffb9fc1e613e71fccb40c5ab9819af7c8d9b3b40aca4557db0",
+    "after": "ab3d07a53b6dd4ffb9fc1e613e71fccb40c5ab9819af7c8d9b3b40aca4557db0"
+  },
+  "symbolGraph.imported.nodes": {
+    "reason": "Using clauses no longer make synthetic import nodes; Double takes no argument when its receiver is bound.",
+    "before": "6287e8c81b3354f9bbcb1fdf9594ec7daf2cb920423a759f31187ae23698dd4d",
+    "after": "6287e8c81b3354f9bbcb1fdf9594ec7daf2cb920423a759f31187ae23698dd4d"
+  },
+  "symbolGraph.imported.uses": {
+    "reason": "Uses follow the Order alias and the type in Create and the Double receiver.",
+    "before": "2b8c40b8525a0741909b0acef4c8c71b5c9bb4b195f6e684dcf82f12b775d311",
+    "after": "2b8c40b8525a0741909b0acef4c8c71b5c9bb4b195f6e684dcf82f12b775d311"
+  },
+  "symbolGraph.members.IOrder": {
+    "reason": "Using clauses do not import declarations into C# files, so there are no synthetic import edges.",
+    "before": "53003003cb86ce6fbb1c77bc2e33cc32eea7a138af93da662c7de7e105d36061",
+    "after": "53003003cb86ce6fbb1c77bc2e33cc32eea7a138af93da662c7de7e105d36061"
+  },
+  "symbolGraph.members.Order": {
+    "reason": "Using clauses do not import declarations into C# files, so there are no synthetic import edges.",
+    "before": "2797222106c05e4856f7b3d7e86bbf76bd473a2bd157a19683209870807555fe",
+    "after": "2797222106c05e4856f7b3d7e86bbf76bd473a2bd157a19683209870807555fe"
+  },
+  "symbolGraph.members.calls": {
+    "reason": "The graph follows the static factory, each Total overload, and the Double extension.",
+    "before": "499f9f8c4b4b737b2d4f303fd2833f8ba431968e3cff37f5b64b78dbb5cea11e",
+    "after": "499f9f8c4b4b737b2d4f303fd2833f8ba431968e3cff37f5b64b78dbb5cea11e"
+  },
+  "symbolGraph.members.instantiates": {
+    "reason": "Create constructs Order; the graph can point to either partial declaration.",
+    "before": "5c0f9d40079b15a1c5727887d14ba8dd828cf2dd4db84a2dde749e1527284034",
+    "after": "5c0f9d40079b15a1c5727887d14ba8dd828cf2dd4db84a2dde749e1527284034"
+  },
+  "symbolGraph.members.nodes": {
+    "reason": "Using clauses no longer make synthetic import nodes; Double takes no argument when its receiver is bound.",
+    "before": "090fa39b7b47d5c5704202d9605c96607509243f61de44dde541cc914dbb89f0",
+    "after": "090fa39b7b47d5c5704202d9605c96607509243f61de44dde541cc914dbb89f0"
+  }
+}

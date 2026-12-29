@@ -1,6 +1,6 @@
 //! What Go answers.
 
-use super::{At, Reach, Rules, Sharing};
+use super::{At, MemberEdges, Reach, Rules, Sharing};
 use crate::engine::answers;
 use crate::engine::facts::{go, Kind};
 use crate::engine::resolve::{ImportTarget, Lead, Origin, Ty};
@@ -54,7 +54,7 @@ pub(super) static RULES: Rules = Rules {
         _ => Ty::Outside(Origin::Carrier),
     },
     built_in_call: |resolver, at, callee, args| resolver.go_built_in_call(at, callee, args),
-    calls_fields: true,
+    member_edges: MemberEdges::Calls,
     renames_imports: false,
     reach: &[
         (At::Bare, &[Reach::Shown, Reach::Hidden, Reach::Global]),

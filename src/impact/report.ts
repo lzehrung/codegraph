@@ -216,8 +216,9 @@ function buildImpactCycles(
 
 type ReexportEdge = {
   exporter: FileId;
-  type: "reexport" | "exportStar" | "namespaceReexport";
   sourceSpecifier?: string;
+  exportedAs?: string;
+  starNames?: readonly string[];
 };
 
 const REEXPORT_CHAIN_MAX_DEPTH = 3;
@@ -244,12 +245,12 @@ function buildReexportChains(
       const sourceFile = normalizePath(resolvedSourcePath);
       const sourceKey = fileIdentityKey(sourceFile);
       const edges = reexportsBySource.get(sourceKey) ?? [];
-      const edge: ReexportEdge = {
-        exporter: file,
-        type: entry.type,
-      };
+      const edge: ReexportEdge = { exporter: file };
       if (entry.type === "reexport") {
         edge.sourceSpecifier = entry.sourceSpecifier;
+        edge.exportedAs = entry.exportedAs;
+      } else if (entry.type === "exportStar" && Array.isArray(mod.pythonStarNames)) {
+        edge.starNames = mod.pythonStarNames;
       }
       edges.push(edge);
       reexportsBySource.set(sourceKey, edges);
@@ -262,12 +263,14 @@ function buildReexportChains(
     const seenPaths = new Set<string>();
     const stack: Array<{
       file: FileId;
+      name: string;
       path: FileId[];
       pathSet: Set<FileId>;
       depth: number;
     }> = [
       {
         file: symbol.file,
+        name: symbol.name,
         path: [symbol.file],
         pathSet: new Set([symbol.file]),
         depth: 0,
@@ -278,9 +281,10 @@ function buildReexportChains(
       const current = stack.pop()!;
       const edges = reexportsBySource.get(fileIdentityKey(current.file)) ?? [];
       for (const edge of edges) {
-        // Only filter named re-exports by symbol name. Export-star and namespace
-        // re-exports include all symbols from the source module.
-        if (edge.type === "reexport" && edge.sourceSpecifier !== symbol.name) {
+        if (edge.sourceSpecifier !== undefined && edge.sourceSpecifier !== current.name) {
+          continue;
+        }
+        if (edge.starNames && !edge.starNames.includes(current.name)) {
           continue;
         }
         if (current.pathSet.has(edge.exporter)) {
@@ -297,6 +301,7 @@ function buildReexportChains(
         if (current.depth + 1 < maxDepth) {
           stack.push({
             file: edge.exporter,
+            name: edge.exportedAs ?? current.name,
             path: nextPath,
             pathSet: nextPathSet,
             depth: current.depth + 1,

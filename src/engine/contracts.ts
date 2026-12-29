@@ -31,6 +31,7 @@ export type EngineModuleColumns = {
   files: Uint32Array;
   imports: Uint32Array;
   errors: Uint32Array;
+  publicNames: Uint32Array;
 };
 
 export type EngineDeclarationColumns = {

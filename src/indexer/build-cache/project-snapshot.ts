@@ -1803,7 +1803,11 @@ function isImportBinding(value: unknown): value is ImportBinding {
     );
   }
   if (binding.kind === "namespace") {
-    return typeof binding.localNS === "string" && isOptionalRange(binding.localRange);
+    return (
+      typeof binding.localNS === "string" &&
+      isOptionalRange(binding.localRange) &&
+      (binding.loadedModule === undefined || typeof binding.loadedModule === "string")
+    );
   }
   return (
     binding.kind === "star" &&

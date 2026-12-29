@@ -68,6 +68,9 @@ impl<'s> Python<'_, 's> {
         // An alias is what its value says.
         if let Some(((decl, _), (written, ty))) = written.zip(ty).filter(|_| !is_alias) {
             self.typing(decl, Typing::Written(ty));
+            if is_name && right.is_some() {
+                self.b.written_value(decl, Typing::Written(ty));
+            }
             self.field_of_class(decl, (written, ty), right);
         }
         value
@@ -103,7 +106,13 @@ impl<'s> Python<'_, 's> {
             self.node(right);
             return;
         }
-        let (written, held) = self.held(|python| python.write(left));
+        let (written, held) = self.held(|python| {
+            let written = python.write(left);
+            if let Some((decl, _)) = written {
+                python.b.written_value(decl, Typing::Unknown);
+            }
+            written
+        });
         if self.is_list(left) {
             self.list(right)
         } else {
@@ -123,6 +132,7 @@ impl<'s> Python<'_, 's> {
             "identifier" => {
                 let written = self.write(node);
                 if let Some((decl, is_first)) = written {
+                    self.b.written_value(decl, Typing::Value(source));
                     self.gains(decl, source, is_first);
                 }
                 return written;
@@ -258,6 +268,7 @@ impl<'s> Python<'_, 's> {
     fn global(&mut self, node: Node) {
         let name = self.name_at(node);
         self.b.flow.globals.insert((self.b.scope(), name));
+        self.b.flow.unstable.insert((Builder::module_scope(), name));
         self.b.add_use(node, Place::Bare, Usage::Read);
     }
 
@@ -270,6 +281,7 @@ impl<'s> Python<'_, 's> {
         // The only one around has the name, also if it binds it later in the text.
         let home = bound.or(functions.first().copied().filter(|_| functions.len() == 1));
         self.outer.insert((own, name), home);
+        self.b.flow.unstable.extend(functions.into_iter().map(|scope| (scope, name)));
         if home.is_some() {
             self.b.add_use(node, Place::Bare, Usage::Read);
         }
@@ -374,15 +386,19 @@ impl<'s> Python<'_, 's> {
         let mut goes_on = false;
         let is_async = node.child(0).is_some_and(|word| word.kind() == "async");
         self.entered_by = if is_async { "async with" } else { "with" };
+        let before = self.b.flow.without_values;
         for clause in parts(node).filter(|part| part.kind() == "with_clause") {
+            self.b.flow.without_values = before || parts(clause).nth(1).is_some();
             self.node(clause);
             let values = parts(clause).filter_map(|item| item.child_by_field_name("value"));
             let values = values.map(|value| if value.kind() == "as_pattern" { first_part(value) } else { Some(value) });
             // The one common context manager that goes on after a mistake.
             goes_on |= values.flatten().any(|value| last_name(self.b, value) == "suppress");
         }
+        self.b.flow.without_values = true;
         if !goes_on {
             self.field(node, "body");
+            self.b.flow.without_values = before;
             return;
         }
         let mut branch = self.b.flow.branch();
@@ -391,6 +407,7 @@ impl<'s> Python<'_, 's> {
         self.b.flow.stop_anywhere(&branch, false);
         self.b.flow.end_way(&mut branch);
         self.b.flow.join(branch, true);
+        self.b.flow.without_values = before;
     }
 
     /// `value as name`
@@ -406,7 +423,17 @@ impl<'s> Python<'_, 's> {
             self.b.term(Term::Call { callee: class, args })
         };
         if let Some(alias) = node.child_by_field_name("alias") {
+            let start = self.b.facts.decls.len();
             self.target(alias, source);
+            for at in start..self.b.facts.decls.len() {
+                let id = DeclId::new(at);
+                let name = self.b.facts.decls[id].name;
+                let listed = !is_caught
+                    && matches!(&self.b.facts.public_api, PublicApi::Listed(names) if names.contains(&name));
+                if !listed {
+                    self.b.facts.decls[id].flags |= Flags::IMPLICIT_PRIVATE;
+                }
+            }
         }
     }
 

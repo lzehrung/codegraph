@@ -15,6 +15,7 @@ import { goPrograms } from "./go.mjs";
 import { javascriptPrograms } from "./javascript.mjs";
 import { pythonPrograms } from "./python.mjs";
 import { LISTED, unusedForms } from "./python-library.mjs";
+import { WRITTEN_SYNTAX } from "./python-written.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SAMPLE = path.join(REPO, "tests/accuracy/combos.json");
@@ -59,11 +60,11 @@ async function runPython(programs) {
 /** Stops a run that would leave out something that Python can do with a container or an attribute. */
 export function checkPython(programs) {
   const { status, stderr } = spawnSync("python3", [path.join(HERE, "python-names.py")], {
-    input: JSON.stringify(LISTED),
+    input: JSON.stringify({ ...LISTED, written: WRITTEN_SYNTAX }),
     encoding: "utf8",
     windowsHide: true,
   });
-  if (status) throw new Error(`The tables of python-library.mjs do not fit:\n${stderr}`);
+  if (status) throw new Error(`The tables of Python forms do not fit:\n${stderr}`);
   const unused = unusedForms(programs.map(({ id }) => id));
   if (unused.length) throw new Error(`No program that runs has these forms: ${unused.join(", ")}`);
 }

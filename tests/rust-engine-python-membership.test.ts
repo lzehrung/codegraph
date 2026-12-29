@@ -54,14 +54,14 @@ it("owns the Python class's declared functions without treating static and class
       expect(memberships.sort()).toEqual(
         [method, "factory", "prop", "wrapped", "ordinary"].map((name) => `${name}->Owner`).sort(),
       );
-      for (const [line, name] of [
-        [2, method],
-        [3, "factory"],
+      for (const [line, name, kind] of [
+        [2, method, "static-method"],
+        [3, "factory", "class-method"],
       ] as const) {
         const found = await goToDefinition(index, { file: useFile, line, column: 7 });
         expect(found).toMatchObject({
           status: "ok",
-          definition: { localName: name, callable: { kind: "function", arity: { minArgs: 1, maxArgs: 1 } } },
+          definition: { localName: name, callable: { kind, arity: { minArgs: 1, maxArgs: 1 } } },
         });
       }
     }

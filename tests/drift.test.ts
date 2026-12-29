@@ -1,13 +1,13 @@
 import path from "node:path";
 import fsp from "node:fs/promises";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildArchitectureSnapshot,
   compareArchitectureSnapshots,
   renderArchitectureDriftReport,
   type ArchitectureSnapshot,
 } from "../src/drift/index.js";
-import { mkTmpDir } from "./helpers/filesystem.js";
+import { createTempProjectRoot, mkTmpDir } from "./helpers/filesystem.js";
 
 async function writeFile(root: string, file: string, content: string): Promise<void> {
   const fullPath = path.join(root, file);
@@ -96,6 +96,46 @@ describe("architecture drift", () => {
     const report = compareArchitectureSnapshots(base, head, { failOn: [] });
 
     expect(report.findings).toContainEqual(expect.objectContaining({ kind: "public-api-removal", severity: "error" }));
+  });
+
+  it("suppresses API drift only for files with partial lists on either side", async () => {
+    const root = await createTempProjectRoot("cg-python-partial-drift-", [
+      { path: "api.py", contents: 'from origin import *\n__all__ = ["before", "keep"]\n' },
+      { path: "origin.py", contents: "def before(): pass\ndef after(): pass\ndef keep(): pass\n" },
+      { path: "neighbour.py", contents: "def keep(): pass\n" },
+    ]);
+    const snapshot = (cache: "disk" | "off" = "disk") =>
+      buildArchitectureSnapshot(root, { index: { logLevel: "silent", threads: 1, cache } });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    try {
+      const base = await snapshot();
+      await writeFile(root, "api.py", "__all__ = computed()\ndef after(): pass\n");
+      await writeFile(root, "neighbour.py", "def changed(): pass\n");
+      const head = await snapshot();
+      expect(head.partialPublicApiFiles).toEqual(["api.py"]);
+      expect(head.publicApi).toEqual((await snapshot("off")).publicApi);
+      for (const [old, next] of [
+        [base, head],
+        [head, base],
+      ] as const) {
+        const changes = compareArchitectureSnapshots(old, next, { publicApi: "all" }).findings.filter(
+          ({ kind }) => kind === "public-api-addition" || kind === "public-api-removal",
+        );
+        expect(changes.map(({ file }) => file)).toEqual(["neighbour.py", "neighbour.py"]);
+      }
+      await writeFile(root, "api.py", 'from origin import *\n__all__ = ["after", "keep"]\n');
+      const proven = await snapshot();
+      expect(proven.publicApi).toEqual((await snapshot("off")).publicApi);
+      const changes = compareArchitectureSnapshots(base, proven, { publicApi: "all" }).findings.filter(
+        ({ file }) => file === "api.py",
+      );
+      expect(changes.map(({ kind, key }) => [kind, key]).sort()).toEqual([
+        ["public-api-addition", "api.py#after:reexport"],
+        ["public-api-removal", "api.py#before:reexport"],
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("compares duplicate group counts and stable top group keys", () => {

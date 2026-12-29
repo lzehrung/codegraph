@@ -329,6 +329,7 @@ impl Go<'_, '_> {
             results: self.b.list(&results.terms),
             min_args: count - u16::from(params.variadic),
             max_args: (!params.variadic).then_some(count),
+            construct_only: false,
         };
         self.b.facts.signatures.push(signature)
     }

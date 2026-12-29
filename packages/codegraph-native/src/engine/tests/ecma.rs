@@ -1138,31 +1138,30 @@ fn drawn(files: &[(&str, &str)], user: &str) -> Vec<String> {
 fn a_call_of_a_published_property_is_one_of_what_it_repeats() {
     let user = "const { run } = require('./lib')\nrun()\nfunction inside() { run() }\nmodule.exports = inside\n";
     let whole = "const lib = require('./lib')\nlib.run()\nfunction inside() { lib.run() }\nmodule.exports = inside\n";
-    let to = |target: &str| {
-        [
-            format!("a.js:3:10 inside Calls {target}"),
-            format!("a.js:3:10 inside Uses {target}"),
-            format!("Module calls {target}"),
-        ]
+    let to = |target: &str, callable: bool| {
+        let mut edges = vec![format!("a.js:3:10 inside Calls {target}"), format!("a.js:3:10 inside Uses {target}")];
+        if callable {
+            edges.push(format!("Module calls {target}"));
+        }
+        edges
     };
     let deep = ("deep.js", "exports.run = function () {}\n");
-    for (lib, target) in [
-        ("function run() {}\nmodule.exports = { run }\n", "lib.js:1:10 run"),
-        ("function run() {}\nmodule.exports = { run: run }\n", "lib.js:1:10 run"),
-        ("function go() {}\nmodule.exports = { run: go }\n", "lib.js:1:10 go"),
-        ("function go() {}\nexports.run = go\n", "lib.js:1:10 go"),
-        ("const go = () => 1\nmodule.exports = { run: go }\n", "lib.js:1:7 go"),
-        ("const deep = require('./deep')\nmodule.exports = { run: deep.run }\n", "deep.js:1:9 run"),
-        ("exports.run = require('./deep').run\n", "deep.js:1:9 run"),
-        // These hold a function of their own, or nobody knows which.
-        ("module.exports = { run: () => 1 }\n", "lib.js:1:20 run"),
-        ("function set(run) { module.exports = { run: run } }\n", "lib.js:1:40 run"),
-        ("function a() {}\nfunction b() {}\nmodule.exports = { run: true ? a : b }\n", "lib.js:3:20 run"),
-        // Two modules that take the property from each other.
-        ("exports.run = require('./lib').run\n", "lib.js:1:9 run"),
+    for (lib, target, callable) in [
+        ("function run() {}\nmodule.exports = { run }\n", "lib.js:1:10 run", true),
+        ("function run() {}\nmodule.exports = { run: run }\n", "lib.js:1:10 run", true),
+        ("function go() {}\nmodule.exports = { run: go }\n", "lib.js:1:10 go", true),
+        ("function go() {}\nexports.run = go\n", "lib.js:1:10 go", true),
+        ("const go = () => 1\nmodule.exports = { run: go }\n", "lib.js:1:7 go", true),
+        ("const deep = require('./deep')\nmodule.exports = { run: deep.run }\n", "deep.js:1:9 run", true),
+        ("exports.run = require('./deep').run\n", "deep.js:1:9 run", true),
+        ("module.exports = { run: () => 1 }\n", "lib.js:1:20 run", true),
+        // Legacy named edges retain the calls, but caller contexts require proof of a callable value.
+        ("function set(run) { module.exports = { run: run } }\n", "lib.js:1:40 run", false),
+        ("function a() {}\nfunction b() {}\nmodule.exports = { run: true ? a : b }\n", "lib.js:3:20 run", false),
+        ("exports.run = require('./lib').run\n", "lib.js:1:9 run", false),
     ] {
         for user in [user, whole] {
-            assert_eq!(drawn(&[("lib.js", lib), deep, ("a.js", user)], "a.js"), to(target), "{lib}{user}");
+            assert_eq!(drawn(&[("lib.js", lib), deep, ("a.js", user)], "a.js"), to(target, callable), "{lib}{user}");
         }
     }
 }
@@ -1183,12 +1182,11 @@ fn a_variable_can_hold_what_code_makes_or_calls() {
         ("function f() { run() }", "a.ts:3:10 f Calls lib.ts:3:14 run"),
         ("function f() { lib.run() }", "a.ts:3:10 f Calls lib.ts:3:14 run"),
         ("async function f() { (await import('./lib')).run() }", "a.ts:3:16 f Calls lib.ts:3:14 run"),
+        ("function f(deps: Deps) { deps.load() }", "a.ts:3:10 f Calls lib.ts:5:25 load"),
     ] {
         assert_eq!(at(body), [edge], "{body}");
     }
-    for body in
-        ["function f() { api.run() }", "function f(deps: Deps) { deps.load() }", "function f() { Kit; lib.Kit }"]
-    {
+    for body in ["function f() { api.run() }", "function f() { Kit; lib.Kit }"] {
         assert!(at(body).is_empty(), "{body}");
     }
 }

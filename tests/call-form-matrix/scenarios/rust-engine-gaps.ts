@@ -13,7 +13,6 @@ export const RUST_ENGINE_CELLS: Readonly<Record<string, Parameters<typeof useTyp
   "go/unproven-local-named-like-type": "a local value",
   "go/inherited-member-unreadable-peer": "a file with a syntax error",
   "go/external-qualified-construction": "an outside Go package",
-  "ts/constructed-callable-field": "a call through a property",
   "ts/interface-property-read": "an implemented interface",
   "ts/redeclared-interface-property-call": "an implemented interface",
   "tsx/interface-property-read": "an implemented interface",

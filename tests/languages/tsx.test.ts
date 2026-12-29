@@ -355,8 +355,7 @@ describe("TSX named function expression self-binding", () => {
         .map((symbol) => symbol.name)
         .filter((name) => ["inner", "gen", "refresh", "anonymous", "arrow"].includes(name))
         .sort();
-      const ownNames = byEngine("a name for a value", [], ["refresh"]);
-      expect(selfBindingNames).toEqual(["anonymous", "arrow", "gen", "inner", "refresh", ...ownNames]);
+      expect(selfBindingNames).toEqual(["anonymous", "arrow", "gen", "inner", "refresh"]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

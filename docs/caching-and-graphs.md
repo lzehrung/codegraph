@@ -270,6 +270,8 @@ All files live in the [cache directory](#cache-location). SQLite files use WAL m
 
 ### Detailed symbol graph
 
+An imported package or module function can have both a `uses` edge for the imported name and a `calls` edge for the invocation. A Go receiver method call contributes only a `calls` edge at that site; taking the method as a value still contributes a `uses` edge.
+
 One-shot commands load `detailed-symbol-graph.bin` when its snapshot identity matches, or build in full. Any change to the snapshot identity invalidates the binary file, so every file edit rebuilds it on one-shot runs.
 
 Long-lived sessions (`createAgentSession`, `mcp serve`, `server start`) with `memory` or `disk` cache keep per-file parts in memory and rebuild only affected parts when every indexed file is TypeScript, TSX, JavaScript, Vue, Svelte, or Python (skipped doc/style/SQL/JSON/Terraform files do not count). Sessions fall back to a full build on the first build (including after loading `detailed-symbol-graph.bin`), after manifest or config changes, on any other language, on `export *` cycles, or after a failed incremental build. Kept parts use about 50-60 MiB on Django (~3,500 files).
