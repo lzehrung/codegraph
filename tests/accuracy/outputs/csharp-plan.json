@@ -1,15 +1,15 @@
 {
   "edit": { "file": "Order.cs", "before": "return 7", "after": "return 8" },
-  "views": ["Order.cs", "Order.Currency.cs", "Checkout.cs"],
+  "views": ["Order.cs", "Order.Amounts.cs", "Checkout.cs"],
   "paths": [
     ["Checkout.cs", "Order.cs"],
-    ["Checkout.cs", "Order.Currency.cs"]
+    ["Checkout.cs", "Order.Amounts.cs"]
   ],
   "queries": ["Order", "Total"],
   "hierarchy": {
     "subtypes": ["Order.cs::IOrder"],
     "supertypes": ["Order.cs::Order"],
-    "callers": ["Order.cs::Total", "Order.Currency.cs::Total"],
+    "callers": ["Order.cs::Total", "Order.Amounts.cs::Total"],
     "callees": ["Checkout.cs::Run"]
   }
 }
