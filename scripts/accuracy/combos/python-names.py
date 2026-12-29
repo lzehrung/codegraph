@@ -18,6 +18,9 @@ import types
 # Whoever writes a special method finds its name in one of these.
 ASKING = [copy, copyreg, dataclasses, functools, inspect, pickle]
 
+# Only the C code of `object.__reduce_ex__` asks for these.
+ASKED_IN_C = {"__getnewargs__", "__getnewargs_ex__"}
+
 # They say something about a class, and nothing of what one of its values holds.
 OF_CLASSES = {
     "__abstractmethods__",
@@ -50,7 +53,7 @@ def functions(module):
 
 def special():
     found = {name for has in (object, type, special, types) for name in dir(has)}
-    found.update(*(re.findall(r"\b__[a-z_0-9]+__\b", inspect.getsource(module)) for module in ASKING))
+    found.update(ASKED_IN_C, *(re.findall(r"\b__[a-z_0-9]+__\b", inspect.getsource(module)) for module in ASKING))
     return {name for name in found if name.startswith("__") and name.endswith("__")}
 
 
