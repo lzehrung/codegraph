@@ -21,8 +21,7 @@
       "has_overloads": "`Show(int)` and `Show(string)`."
     },
     "kotlin": {
-      "conditions": "A source set decides which files a build has.",
-      "calls_fields": "A property with a function type runs when it is called."
+      "conditions": "A source set decides which files a build has."
     }
   },
   "sites": []
