@@ -89,7 +89,6 @@ describe("the files of the Rust engine", () => {
   it("finds method parameters after another reader has listed the module's declarations", async () => {
     const root = await project({ "Child.java": "class Child { int find(int keyword) { return keyword; } }" });
     vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-    vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
     const session = createAgentSession({ root, buildOptions: BUILD });
     const { index } = await session.loadProject({ symbolGraph: "basic" });
     const file = at(root, "Child.java");
@@ -103,7 +102,6 @@ describe("the files of the Rust engine", () => {
 
   it("keeps a parameter as a candidate when its name also belongs to a class", async () => {
     const root = await project({ "Item.java": "class Item { Item() {} int read(int Item) { return Item; } }" });
-    vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
     const index = await build(root, "rust");
     const result = resolveSymbolTarget(index, "Item.java::Item");
     if (result.status !== "ambiguous") throw new Error(result.status);
@@ -115,7 +113,6 @@ describe("the files of the Rust engine", () => {
     const csharp = "class Price { int Read(int count) { return count; } }";
     const root = await project({ "Box.java": java, "Price.cs": csharp });
     vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-    vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
     const load = () => createAgentSession({ root, buildOptions: BUILD }).loadProject();
     const snapshot = await load();
     const preview = async (file: string, column: number, listed = false) => {
@@ -152,7 +149,6 @@ describe("the files of the Rust engine", () => {
         'class Use { int read(int n){return n;} int read(String s){return 0;} int go(){return read(1)+read("x");} }',
     });
     vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-    vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
     const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
     const snapshot = await session.loadProject();
     const result = await previewRenameInSnapshot(snapshot, {
@@ -178,7 +174,6 @@ describe("the files of the Rust engine", () => {
       ].join("\n"),
     });
     vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-    vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
     const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
     const snapshot = await session.loadProject();
     const rename = (name: string) =>
@@ -220,7 +215,6 @@ describe("the files of the Rust engine", () => {
       "Other.java": "package other; public class Factory {}",
       "Missing.java": "package app; import clinic.Missing; class Broken {}",
     });
-    vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
     const index = await build(root, "rust");
     const graph = await buildSymbolGraphDetailed(index, { scope: "imported" });
     const edges = graph.edges.map(
@@ -265,7 +259,6 @@ describe("the files of the Rust engine", () => {
       "Job.java":
         "package p; public class Job implements Task { public Job() {} private int secret; public int work(int count) { return twice(count); } public static int twice(int by) { return 2 * by; } }",
     });
-    vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
     const index = await build(root, "rust");
     const graph = await buildSymbolGraphDetailed(index);
     const edges = graph.edges.map(
@@ -299,51 +292,39 @@ describe("the files of the Rust engine", () => {
     expect(outline.map(({ name }) => name)).not.toContain("count");
   });
 
-  it("only gives whole Java-only families to the trial engine, in either listing order", async () => {
+  it("uses Rust by default for Java and calls into Java from Kotlin", async () => {
     const java = "package p; class Box { Box peer; int size; void test(Box x) { x.test(x); } }";
     const root = await project({ "Box.java": java });
-    vi.stubEnv("CODEGRAPH_RUST_JAVA", "");
-    vi.stubEnv("CODEGRAPH_RUST_KOTLIN", "");
-    expect(engineViewOf(await build(root, "rust"))).toBeUndefined();
-    vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
-    const index = await build(root, "rust");
+    const index = await build(root, "");
     expect(index.buildReport?.engine?.families.jvm?.engine).toBe("rust");
     expect(await uses(root, index, "Box")).toEqual(["complete", "Box.java:1:18", "Box.java:1:24", "Box.java:1:54"]);
     expect(await uses(root, index, "test")).toEqual(["complete", "Box.java:1:49", "Box.java:1:65"]);
     expect(engineViewOf(await build(root, "typescript"))).toBeUndefined();
     await fsp.writeFile(at(root, "Other.kt"), "package p\nval other = Box()\n");
     await fsp.writeFile(at(root, "api.ts"), API);
-    const mixed = await build(root, "rust");
-    expect(mixed.buildReport?.engine?.families.jvm?.engine).toBe("typescript");
+    const mixed = await build(root, "");
+    expect(mixed.buildReport?.engine?.families.jvm).toEqual({ engine: "rust", files: 2 });
     expect(mixed.buildReport?.engine?.families.js?.engine).toBe("rust");
-    for (const pair of [
-      ["Box.java", "Other.kt"],
-      ["Other.kt", "Box.java"],
-    ]) {
-      expect(selectEngine(pair, BUILD)).toBeUndefined();
-    }
+    const use = await goToDefinition(mixed, { file: at(root, "Other.kt"), line: 2, column: 13 });
+    expect(use).toMatchObject({ status: "ok", definition: { file: at(root, "Box.java"), localName: "Box" } });
+    expect(engineViewOf(await build(root, "typescript"))).toBeUndefined();
   });
 
   it("keeps an anonymous object's supertype out of unresolved imports", async () => {
     const root = await project({
       "Host.kt": "package app\nimport external.View\nfun create() = object : View.Listener() { fun tick() = 1 }",
     });
-    vi.stubEnv("CODEGRAPH_RUST_KOTLIN", "1");
     const index = await build(root, "rust");
     expect(getUnresolvedImports(index.graph, { projectRoot: root }).map(({ name }) => name)).toEqual(["external.View"]);
   });
 
-  it("keeps mixed projects together and gives Kotlin its own trial", async () => {
+  it("uses Rust by default for Kotlin imports, aliases and named arguments", async () => {
     const root = await project({
       "Api.kt": "package kit\nclass Item\nfun cost(n: Int) = n",
       "Use.kt": "package app\nimport kit.Item as Entry\nimport kit.cost\nfun read(i: Entry) = cost(n = 3)",
       "Star.kt": "package app\nimport kit.*\nfun use(i: Item) = cost(4)",
     });
-    vi.stubEnv("CODEGRAPH_RUST_KOTLIN", "");
-    vi.stubEnv("CODEGRAPH_RUST_JAVA", "");
-    expect(engineViewOf(await build(root, "rust"))).toBeUndefined();
-    vi.stubEnv("CODEGRAPH_RUST_KOTLIN", "1");
-    const index = await build(root, "rust");
+    const index = await build(root, "");
     expect(index.buildReport?.engine?.families.jvm?.engine).toBe("rust");
     const graph = await buildSymbolGraphDetailed(index, { scope: "imported" });
     expect(
@@ -353,12 +334,6 @@ describe("the files of the Rust engine", () => {
     const found = await goToDefinition(index, { file: at(root, "Use.kt"), line: 4, column: 13 });
     expect(found).toMatchObject({ status: "ok", definition: { file: at(root, "Api.kt"), localName: "Item" } });
     expect(engineViewOf(await build(root, "typescript"))).toBeUndefined();
-    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-    const files = ["Api.kt", "Other.java"];
-    expect(selectEngine(files, BUILD)).toBeUndefined();
-    expect(selectEngine(files.toReversed(), BUILD)).toBeUndefined();
-    vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
-    expect([...selectEngine(files, BUILD)!.languages.keys()]).toEqual(files);
   });
 
   it("lists Kotlin parameters once and exports public declarations, not implementation details", async () => {
@@ -371,7 +346,6 @@ describe("the files of the Rust engine", () => {
         "fun make(n: Int) = Item(n)",
       ].join("\n"),
     });
-    vi.stubEnv("CODEGRAPH_RUST_KOTLIN", "1");
     const index = await build(root, "rust");
     const module = index.byFile.get(fileIdentityKey(at(root, "Api.kt")))!;
     expect(module.locals.map(({ localName }) => localName)).toEqual([
@@ -396,7 +370,6 @@ describe("the files of the Rust engine", () => {
       "Use.kt": "package app\nimport kit.fee as amount\nfun view() = amount()",
     });
     vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-    vi.stubEnv("CODEGRAPH_RUST_KOTLIN", "1");
     const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
     const snapshot = await session.loadProject();
     const handle = symbolId(declared(snapshot.index, "fee"));
@@ -417,7 +390,6 @@ describe("the files of the Rust engine", () => {
         'class Printer { fun show(n:Int)=n\nfun show(s:String)=s }\nfun run(p:Printer)=p.show(1).toString()+p.show("a")',
     });
     vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-    vi.stubEnv("CODEGRAPH_RUST_KOTLIN", "1");
     const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
     const snapshot = await session.loadProject();
     const handle = symbolId(declared(snapshot.index, "show"));
@@ -432,7 +404,6 @@ describe("the files of the Rust engine", () => {
   it("quotes Kotlin replacements only where the new identifier needs it", async () => {
     const root = await project({ "Test.kt": "class Spec { fun `adds two`() = 2\n fun run() = `adds two`() }" });
     vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-    vi.stubEnv("CODEGRAPH_RUST_KOTLIN", "1");
     const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
     const snapshot = await session.loadProject();
     const handle = symbolId(declared(snapshot.index, "adds two"));
@@ -463,6 +434,7 @@ describe("the files of the Rust engine", () => {
       "js",
       "python",
       "go",
+      "jvm",
       "csharp",
     ]);
   });

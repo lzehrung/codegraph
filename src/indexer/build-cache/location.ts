@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 
 import type { BuildOptions } from "../types.js";
-import { engineName } from "../../engine/choice.js";
+import { engineChoice } from "../../engine/choice.js";
 import { fileIdentityKey, isForbiddenAnchor } from "../../util/paths.js";
 import { findRepositoryAnchor, isWritableDirectory } from "../../util/repository-anchor.js";
 
@@ -116,9 +116,8 @@ function migrateLegacyProjectCache(
 export function resolveCacheLocation(projectRoot: string, opts?: BuildOptions, migrateLegacy = true) {
   const location = resolveProjectCacheLocation(projectRoot, opts, migrateLegacy);
   // What one engine stored is no state of the other one. With one folder, two processes would rebuild it in turns.
-  const engine = engineName();
-  if (engine === "rust") return location;
-  return { ...location, path: path.join(location.path, engine) };
+  if (engineChoice().isRust) return location;
+  return { ...location, path: path.join(location.path, "typescript") };
 }
 
 /** The folder of a project that holds the index of either engine. */

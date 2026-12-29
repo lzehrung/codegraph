@@ -1,5 +1,5 @@
 /**
- * The Rust engine answers for Go, JavaScript, TypeScript and Python unless `CODEGRAPH_ENGINE=typescript` asks for the
+ * The Rust engine answers for its supported languages unless `CODEGRAPH_ENGINE=typescript` asks for the
  * other one. The same tests run with both (`npm test` and `npm run test:engine:off`), and here stands everything that
  * keeps a test from asking both for the same.
  */

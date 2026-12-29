@@ -1,6 +1,5 @@
 // If go-to-definition opens D from a use, a complete list for D must include that use.
 // Usage: node scripts/accuracy/shared/two-ways.mjs <dist> <project> [...project]
-// For JVM projects set both CODEGRAPH_RUST_JAVA=1 and CODEGRAPH_RUST_KOTLIN=1.
 import fs from "node:fs";
 import path from "node:path";
 import { openEngine } from "./engine.mjs";
