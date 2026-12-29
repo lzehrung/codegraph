@@ -3,7 +3,7 @@
 use super::{At, MemberEdges, Reach, Relation, Rules, Sharing};
 use crate::engine::answers::DoubtKind;
 use crate::engine::facts::{rust, Kind, Roles};
-use crate::engine::resolve::{rust as paths, Reason, Resolution, Ty};
+use crate::engine::resolve::{rust as paths, Ty};
 use unicode_normalization::UnicodeNormalization;
 
 pub(super) static RULES: Rules = Rules {
@@ -11,11 +11,12 @@ pub(super) static RULES: Rules = Rules {
     skim: |_, _| {},
     kinds: &[
         (Kind::NO_NAME, rust::NOT_NAMES),
-        (Kind::STRING, &["lifetime", "label", "doc_comment"]),
+        (Kind::STRING, &["lifetime", "label"]),
+        (Kind::NO_NAME, &["crate", "super"]),
         (Kind::TEXT, &["string_content"]),
         (Kind::OF_PARENT, &["identifier", "type_identifier", "field_identifier"]),
     ],
-    quoted: |node| matches!(node.kind(), "lifetime" | "label" | "doc_comment").then(|| node.byte_range()),
+    quoted: |node| matches!(node.kind(), "lifetime" | "label").then(|| node.byte_range()),
     normal: Some(|name| {
         let raw = name.strip_prefix("r#");
         if name.is_ascii() && raw.is_none() {
@@ -42,7 +43,7 @@ pub(super) static RULES: Rules = Rules {
     free: |r, id, name, usage| r.rust_free(id, name, usage),
     outer: |r, file, name, usage| r.rust_outer(file, name, usage),
     member: |r, ty, name, usage, _| r.rust_member(ty, name, usage),
-    key: |_, _, _, _| Resolution::Unresolved(Reason::UnknownReceiver),
+    key: |r, _, name, ty| r.rust_key(name, ty),
     outside: |_, _, _, _, _| Ty::Unknown,
     built_in_call: |_, _, _, _| None,
     member_edges: MemberEdges::Accesses,
@@ -61,10 +62,5 @@ pub(super) static RULES: Rules = Rules {
     held: None,
     global_objects: None,
     given_names: |_| &[],
-    roles: |node, _, source| {
-        if node.kind() == "doc_comment" {
-            return source[node.byte_range()].contains('[').then_some(Roles::WORDS);
-        }
-        Some(Roles::ANY)
-    },
+    roles: |_, _, _| Some(Roles::ANY),
 };

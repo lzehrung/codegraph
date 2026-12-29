@@ -111,3 +111,33 @@ it("retargets renamed dependencies, module declarations, glob re-exports and ali
     }
   }
 });
+
+it("distinguishes written receivers, literal fields, methods and bounded parameters", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = [
+    "struct Boxed { value: usize }",
+    "struct Other { value: usize }",
+    "impl Boxed { fn pick(&self) -> usize { self.value } }",
+    "impl Other { fn pick(&self) -> usize { self.value } }",
+    "trait Show { fn show(&self); }",
+    "fn display<T: Show>(x: &T) { x.show(); }",
+    "fn run(b: &Boxed, other: Other) {",
+    "    let item = Boxed { value: b.value };",
+    "    item.pick();",
+    "    other.pick();",
+    "    unknown.pick();",
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-members-", [{ path: "lib.rs", contents }]);
+  const file = normalizePath(path.join(root, "lib.rs"));
+  const index = await buildProjectIndex(root, options);
+  expect(await target(index, file, 3, 45)).toBe("lib.rs:1");
+  expect(await target(index, file, 4, 45)).toBe("lib.rs:2");
+  expect(await target(index, file, 6, 32)).toBe("lib.rs:5");
+  expect(await target(index, file, 8, 24)).toBe("lib.rs:1");
+  expect(await target(index, file, 8, 33)).toBe("lib.rs:1");
+  expect(await target(index, file, 9, 10)).toBe("lib.rs:3");
+  expect(await target(index, file, 10, 11)).toBe("lib.rs:4");
+  expect(await target(index, file, 11, 13)).toBe("not_found");
+});

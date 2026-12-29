@@ -2,7 +2,7 @@
 //! The same table reads (even a miss) make adding or losing a module invalidate the answer.
 
 use super::*;
-use crate::engine::facts::Language;
+use crate::engine::facts::{DeclKind, Language};
 use crate::engine::rules::ModuleName;
 use crate::engine::tables::{directory_of, Clause, Manifest, Stars};
 
@@ -12,9 +12,10 @@ const CYCLE: Resolution = Resolution::Unresolved(Reason::TooFar);
 
 #[derive(Default)]
 pub(crate) struct Memory {
-    names: RefCell<HashedMap<(FileId, Name), Resolution>>,
+    names: RefCell<HashedMap<(FileId, Name, Meaning), Resolution>>,
     roots: RefCell<HashedMap<FileId, Option<FileId>>>,
     stars: OnceCell<HashedMap<ScopeId, Vec<ImportId>>>,
+    implementations: RefCell<HashedMap<ThingKey, Rc<[ThingKey]>>>,
 }
 
 pub(crate) fn module_name(path: &str) -> Option<ModuleName<'_>> {
@@ -129,15 +130,15 @@ impl<'g> Resolver<'g> {
             at = self.rust_outer(file, first, Usage::Type);
         }
         for word in words {
-            at = self.rust_in(at, Name::new(word));
+            at = self.rust_in(at, Name::new(word), Usage::Type);
         }
         at
     }
 
-    fn rust_in(&self, owner: Resolution, name: Name) -> Resolution {
+    fn rust_in(&self, owner: Resolution, name: Name, usage: Usage) -> Resolution {
         match owner {
-            Resolution::Module(Module::File(file)) => self.rust_outer(file, name, Usage::Either),
-            Resolution::Target(_) => self.rust_member(&self.type_of(owner), name, Usage::Either),
+            Resolution::Module(Module::File(file)) => self.rust_outer(file, name, usage),
+            Resolution::Target(_) => self.rust_member(&self.type_of(owner), name, usage),
             _ => MISSING,
         }
     }
@@ -147,30 +148,44 @@ impl<'g> Resolver<'g> {
             if from.is_empty() {
                 return self.crate_name(file, name);
             }
-            return self.rust_in(self.rust_path(file, from), name);
+            return self.rust_in(self.rust_path(file, from), name, Usage::Either);
         }
         self.rust_path(file, from)
     }
 
-    pub(crate) fn rust_outer(&self, file: FileId, name: Name, _: Usage) -> Resolution {
+    pub(crate) fn rust_outer(&self, file: FileId, name: Name, usage: Usage) -> Resolution {
+        let meaning = usage.meaning(self.rules);
         let cache = &self.memory.rust.names;
-        if let Some(known) = cache.borrow().get(&(file, name)) {
+        if let Some(known) = cache.borrow().get(&(file, name, meaning)) {
             return *known;
         }
-        cache.borrow_mut().insert((file, name), CYCLE);
+        cache.borrow_mut().insert((file, name, meaning), CYCLE);
         let answer = self.bounded(CYCLE, || {
             let unit = UnitId::file(file);
-            let own = Meaning::ANY.each().flat_map(|part| self.reader.names(unit, part, name).found);
+            // `mod parse; pub use parse::parse;` binds both a module and a function.
+            // Asking for the path prefix must not enter the function's own import.
+            if meaning == Meaning::TYPE {
+                let modules = self.reader.bindings(unit, name).filter(|i| i.kind == ImportKind::Namespace);
+                let direct = unique(modules.map(|i| self.rust_path(file, &i.from)));
+                if direct != UNKNOWN {
+                    return direct;
+                }
+            }
+            let own = meaning.each().flat_map(|part| self.reader.names(unit, part, name).found);
             let bound = self.reader.bindings(unit, name).map(|i| self.rust_taken(file, &i.from, i.kind));
+            let bound = bound.filter(|found| match found {
+                Resolution::Module(_) => meaning.overlaps(Meaning::TYPE),
+                _ => self.item_behind(*found).is_none_or(|item| item.kind.meaning(self.rules).overlaps(meaning)),
+            });
             let local = unique(own.map(|found| self.found(&found)).chain(bound));
             if local != UNKNOWN {
                 return local;
             }
             let stars = self.reader.imports(file).filter(|i| i.kind == ImportKind::Star);
-            let all = stars.map(|i| self.rust_in(self.rust_path(file, &i.from), name));
+            let all = stars.map(|i| self.rust_in(self.rust_path(file, &i.from), name, usage));
             unique(all.filter(|found| !found.is_missing()))
         });
-        cache.borrow_mut().insert((file, name), answer);
+        cache.borrow_mut().insert((file, name, meaning), answer);
         answer
     }
 
@@ -197,20 +212,84 @@ impl<'g> Resolver<'g> {
         }
         if usage == Usage::Qualifier {
             if let Some(root) = self.rust_root(self.file).filter(|root| *root != self.file) {
-                return self.rust_outer(root, name, usage);
+                let local = self.rust_outer(root, name, usage);
+                if local != UNKNOWN {
+                    return local;
+                }
+                let opened = self.reader.imports(root).filter(|import| import.kind == ImportKind::Effect);
+                let named = opened.map(|i| self.rust_in(self.rust_path(root, &i.from), name, usage));
+                return unique(named.filter(|result| *result != UNKNOWN));
             }
         }
         self.crate_name(self.file, name)
     }
 
+    pub(crate) fn rust_key(&self, name: Name, ty: TermId) -> Resolution {
+        self.rust_member(&self.eval_value(self.own(ty)), name, Usage::Write)
+    }
+
+    /// Index by the written owner name, then require the same declaration. Never search by method name alone.
+    fn rust_implementations(&self, key: ThingKey, owner: Symbol) -> Rc<[ThingKey]> {
+        let blocks = &self.memory.rust.implementations;
+        if let Some(known) = blocks.borrow().get(&key) {
+            return known.clone();
+        }
+        let Some(item) = self.item_of(owner) else { return Rc::default() };
+        blocks.borrow_mut().insert(key, Rc::default());
+        let found: Rc<[_]> = self.reader.adding(item.name).filter_map(|(block, of)| {
+            let (actual, _) = self.eval_value(of).thing()?;
+            // Trait type arguments can select between distinct contracts, including blanket impls.
+            let generic = self.reader.bases(block).any(|base| {
+                base.kind == BaseKind::Implements && matches!(base.written.term(), Term::Applied { .. })
+            });
+            if generic {
+                return None;
+            }
+            (actual == key).then_some(block)
+        }).collect();
+        blocks.borrow_mut().insert(key, found.clone());
+        found
+    }
+
     pub(crate) fn rust_member(&self, ty: &Ty<'g>, name: Name, usage: Usage) -> Resolution {
-        let ty = if let Ty::TypeName(ty) = ty { ty.as_ref() } else { ty };
-        if let Ty::Module(Module::File(file)) = ty {
+        let by_type = matches!(ty, Ty::TypeName(_));
+        let ty = ty.clone().value().unapplied();
+        if let Ty::Module(Module::File(file)) = &ty {
             return self.rust_outer(*file, name, usage);
         }
-        let Some((key, _)) = ty.thing() else { return Resolution::Unresolved(Reason::UnknownReceiver) };
-        let members = Meaning::ANY.each().flat_map(|part| self.reader.members(key, part, name).found);
-        unique(members.map(|found| self.found(&found)))
+        let Some((key, Some(symbol))) = ty.thing() else { return Resolution::Unresolved(Reason::UnknownReceiver) };
+        let called = matches!(usage, Usage::Call(_));
+        let namespace = matches!(ty, Ty::Named { kind: DeclKind::Namespace, .. });
+        let candidates = |block| {
+            let members = Meaning::ANY.each().flat_map(move |part| self.reader.members(block, part, name).found);
+            let fits = move |m: &Found| {
+                if namespace || by_type || usage == Usage::Either {
+                    return true;
+                }
+                if called {
+                    return m.flags.has(Flags::METHOD);
+                }
+                m.kind == DeclKind::Variable && !m.flags.has(Flags::STATIC)
+            };
+            members.filter(fits).map(|found| self.found(&found))
+        };
+        let direct = unique(candidates(key));
+        if direct != UNKNOWN || namespace || usage == Usage::Write {
+            return direct;
+        }
+        self.bounded(CYCLE, || {
+            let blocks = self.rust_implementations(key, symbol);
+            let result = unique(blocks.iter().copied().flat_map(candidates));
+            if result != UNKNOWN {
+                return result;
+            }
+            let contracts = blocks.iter().flat_map(|&block| self.reader.bases(block));
+            let inherited = contracts.filter(|base| base.kind == BaseKind::Implements).filter_map(|base| {
+                let (key, _) = self.eval_value(base.written).unapplied().thing()?;
+                Some(key)
+            });
+            unique(inherited.flat_map(candidates))
+        })
     }
 
     pub(crate) fn rust_import(&self, at: Written<'g>, id: ImportId, _: Usage) -> Resolution {
@@ -220,7 +299,7 @@ impl<'g> Resolver<'g> {
 
     pub(crate) fn rust_glob(&self, id: ImportId, name: Name) -> Option<Resolution> {
         let path = self.rust_path(self.file, &self.facts.imports[id].from);
-        let found = self.rust_in(path, name);
+        let found = self.rust_in(path, name, Usage::Either);
         (!found.is_missing()).then_some(found)
     }
 

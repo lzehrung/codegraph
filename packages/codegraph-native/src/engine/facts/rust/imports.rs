@@ -6,6 +6,16 @@ impl Rust<'_, '_> {
     pub(super) fn module(&mut self, node: Node, word: Node) {
         let (span, name) = self.b.spelled(word);
         let from = format!("mod {}{}", self.namespace, self.b.facts.text(name));
+        let attribute = node.prev_named_sibling().filter(|part| part.kind() == "attribute_item");
+        if let Some(attr) = attribute.and_then(first_part).and_then(first_part) {
+            match self.b.text(attr) {
+                "macro_use" => {
+                    self.b.import(Import::new(from.as_str().into(), ImportKind::Effect, self.b.scope()));
+                }
+                "path" => return,
+                _ => {}
+            }
+        }
         let id = self.b.import(Import {
             local: Some(name),
             local_span: Some(span),

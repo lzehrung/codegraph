@@ -118,6 +118,64 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                     }
                 }
             }
+            "parenthesized_expression" | "bracketed_type" | "unary_expression" => return self.content(node),
+            "qualified_type" => {
+                self.field(node, "type");
+                return self.field(node, "alias").unwrap_or_else(Builder::unknown);
+            }
+            "reference_expression" => return self.field(node, "value").unwrap_or_else(Builder::unknown),
+            "reference_type" | "dynamic_type" | "abstract_type" => {
+                let mut ty = Builder::unknown();
+                for part in parts(node) {
+                    ty = self.node(part);
+                }
+                return ty;
+            }
+            "trait_bounds" => {
+                let mut bound = None;
+                for part in parts(node) {
+                    let term = self.node(part);
+                    if part.kind() != "lifetime" {
+                        bound = Some(if bound.is_some() { Builder::unknown() } else { term });
+                    }
+                }
+                return bound.unwrap_or_else(Builder::unknown);
+            }
+            "where_predicate" => {
+                if let Some(left) = field(node, "left") {
+                    self.node(left);
+                    if let Some(bound) = self.field(node, "bounds") {
+                        if let Some(id) = self.b.bound_here(self.b.text(left)) {
+                            let decl = &mut self.b.facts.decls[id];
+                            if decl.flags.has(Flags::TYPE_PARAMETER) {
+                                decl.typing = Typing::Written(bound);
+                            }
+                        }
+                    }
+                }
+            }
+            "struct_expression" => return self.literal(node),
+            "ordered_field_declaration_list" => {
+                let mut visibility = None;
+                let mut index = 0;
+                for part in parts(node) {
+                    if part.kind() == "visibility_modifier" {
+                        visibility = Some(part);
+                        continue;
+                    }
+                    let start = visibility.take().unwrap_or(part);
+                    let slot = self.b.name(&index.to_string());
+                    let flags = Flags::MEMBER | Flags::UNLISTED | Flags::OPEN_USES;
+                    index += 1;
+                    let id = self.b.declare_at(start, slot, DeclKind::Variable, flags, self.b.scope(), self.b.container());
+                    let uses = self.b.facts.uses.as_mut_slice();
+                    let declaration = uses.last_mut().unwrap();
+                    declaration.place = Place::Excluded(Exclusion::Description);
+                    declaration.span.end = declaration.span.start;
+                    let ty = self.node(part);
+                    self.b.facts.decls[id].typing = Typing::Written(ty);
+                }
+            }
             "use_declaration" | "extern_crate_declaration" => self.imports(node),
             "attribute_item" | "inner_attribute_item" | "token_tree"
             | "visibility_modifier" | "string_literal" | "raw_string_literal" => {}
@@ -135,8 +193,9 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                 }
             }
             "field_expression" => {
-                self.field(node, "value");
-                self.b.add_name(field(node, "field"), Place::Member(Builder::unknown()), Usage::Read);
+                if let (Some(receiver), Some(word)) = (self.field(node, "value"), field(node, "field")) {
+                    return self.b.name_term(word, Place::Member(receiver), Usage::Read);
+                }
             }
             "call_expression" => {
                 let callee = self.field(node, "function");
@@ -151,8 +210,7 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
             }
             "generic_type" | "generic_function" | "generic_type_with_turbofish" => {
                 let head = self.content(node);
-                self.field(node, "type_arguments");
-                return head;
+                return self.applied(field(node, "type_arguments"), head);
             }
             _ => self.children(node),
         }
@@ -175,8 +233,20 @@ impl Rust<'_, '_> {
 
     fn body(&mut self, node: Node) {
         let mut unknown = false;
-        for part in parts(node) {
-            if part.kind() == "attribute_item" {
+        for part in node.named_children(&mut node.walk()) {
+            if part.is_extra() {
+                // A doc link is a possible read, not an unknown declaration in the surrounding scope.
+                for doc in parts(part).filter(|part| part.kind() == "doc_comment") {
+                    let text = self.b.text(doc);
+                    if text.contains('[') {
+                        for word in spelling::words(text) {
+                            let name = self.b.name(&text[word.clone()]);
+                            let span = self.b.byte_span(&(doc.start_byte() + word.start..doc.start_byte() + word.end));
+                            self.b.push_use(name, span, Place::Unplaced, Usage::Perhaps);
+                        }
+                    }
+                }
+            } else if part.kind() == "attribute_item" {
                 if let Some(attr) = first_part(part) {
                     let directive = first_part(attr).map(|word| self.b.text(word));
                     let mut tokens = field(attr, "arguments").into_iter().flat_map(parts);
@@ -221,16 +291,49 @@ impl Rust<'_, '_> {
         self.b.leave();
     }
 
+    fn literal(&mut self, node: Node) -> TermId {
+        let ty = self.field(node, "name").unwrap_or_else(Builder::unknown);
+        for part in field(node, "body").into_iter().flat_map(parts) {
+            match part.kind() {
+                "field_initializer" => {
+                    self.b.add_name(field(part, "field"), Place::Key(ty), Usage::Read);
+                    self.field(part, "value");
+                }
+                "shorthand_field_initializer" => {
+                    if let Some(word) = first_part(part) {
+                        self.b.add_use(word, Place::Bare, Usage::Read);
+                        self.b.add_use(word, Place::Key(ty), Usage::Read);
+                    }
+                }
+                _ => self.children(part),
+            }
+        }
+        self.b.term(Term::Cast(ty))
+    }
+
     fn binding(&mut self, node: Node) {
         let parameter = matches!(node.kind(), "parameter" | "closure_parameters");
         let flags = if parameter { Flags::PARAMETER } else { Flags::default() };
         let from = self.b.span(node).end;
+        let mut local = None;
         for part in parts(node) {
             let closure = node.kind() == "closure_parameters" && part.kind() != "parameter";
             if closure || Some(part) == field(node, "pattern") {
+                let first = self.b.facts.decls.len();
                 self.pattern(part, from, flags);
+                if part.kind() == "identifier" && self.b.facts.decls.len() > first {
+                    local = Some(DeclId::new(first));
+                }
             } else {
-                self.node(part);
+                let term = self.node(part);
+                if let Some(id) = local {
+                    let decl = &mut self.b.facts.decls[id];
+                    if Some(part) == field(node, "type") {
+                        decl.typing = Typing::Written(term);
+                    } else if Some(part) == field(node, "value") && decl.typing == Typing::Unknown {
+                        decl.typing = Typing::Value(term);
+                    }
+                }
             }
         }
     }
@@ -267,6 +370,11 @@ impl Rust<'_, '_> {
     fn item(&mut self, node: Node, kind: DeclKind) {
         let Some(word) = name(node) else { return };
         let syntax = node.kind();
+        if let Some(visibility) = child(node, "visibility_modifier") {
+            if let Some(root) = child(visibility, "crate") {
+                self.node(root);
+            }
+        }
         if kind == DeclKind::Namespace && field(node, "body").is_none() {
             self.module(node, word);
             return;
@@ -281,6 +389,9 @@ impl Rust<'_, '_> {
         }
         if child(node, "visibility_modifier").is_some() {
             flags |= Flags::EXPORTED;
+        }
+        if syntax == "type_item" {
+            flags |= Flags::ALIAS;
         }
         if kind == DeclKind::Function && flags.has(Flags::MEMBER) {
             flags |= Flags::METHOD;
@@ -323,7 +434,10 @@ impl Rust<'_, '_> {
             }
         }
         for part in parts(node).filter(|p| p.start_byte() >= word.end_byte()) {
-            self.node(part);
+            let term = self.node(part);
+            if Some(part) == field(node, "type") || Some(part) == field(node, "bounds") {
+                self.b.facts.decls[id].typing = Typing::Written(term);
+            }
         }
         (self.owner, self.associated) = old;
         self.b.leave_container();
@@ -338,19 +452,27 @@ impl Rust<'_, '_> {
         let scope = self.b.enter(ScopeKind::Type, self.b.span(node));
         let old = (self.owner, self.associated);
         self.field(node, "type_parameters");
-        self.field(node, "trait");
+        let contract = self.field(node, "trait");
         if let Some(ty) = field(node, "type") {
+            let written = self.b.span(ty);
+            let mut ty = ty;
+            while ty.kind() == "reference_type" {
+                let Some(inner) = field(ty, "type") else { break };
+                for part in parts(ty).take_while(|part| *part != inner) {
+                    self.node(part);
+                }
+                ty = inner;
+            }
             let word = if ty.kind() == "generic_type" { first_part(ty).unwrap_or(ty) } else { ty };
             let term = self.node(word);
             self.owner = Some(term);
-            if word.kind() == "type_identifier" {
-                let alias = self.b.name("Self");
-                let flags = Flags::UNLISTED | Flags::ALIAS | Flags::LOCAL;
-                let decl = self.b.declare_at(word, alias, DeclKind::Type, flags, scope, self.b.container());
-                self.b.facts.decls[decl].typing = Typing::Written(term);
-                // The type name itself still leads to the type, never to the implicit binding.
-                self.b.facts.uses.as_mut_slice().last_mut().unwrap().place = Place::Excluded(Exclusion::Description);
-            }
+            let alias = self.b.name("Self");
+            let flags = Flags::UNLISTED | Flags::ALIAS | Flags::LOCAL;
+            let decl = self.b.declare_at(word, alias, DeclKind::Type, flags, scope, self.b.container());
+            // The implicit name points at the whole written type, including a reference prefix.
+            self.b.facts.decls[decl].span = written;
+            self.b.facts.uses.as_mut_slice().last_mut().unwrap().place = Place::Excluded(Exclusion::Description);
+            self.b.facts.decls[decl].typing = Typing::Written(term);
             if ty != word {
                 self.field(ty, "type_arguments");
             }
@@ -359,6 +481,12 @@ impl Rust<'_, '_> {
             self.node(clause);
         }
         let path = self.b.unnamed_path();
+        if let Some(owner) = self.owner {
+            self.b.base(path, BaseKind::Adds, owner, None);
+            if let Some(contract) = contract {
+                self.b.base(path, BaseKind::Implements, contract, None);
+            }
+        }
         self.b.enter_value(path);
         self.associated = Flags::MEMBER;
         if field(node, "trait").is_some() {
