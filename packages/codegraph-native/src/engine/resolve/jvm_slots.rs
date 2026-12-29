@@ -8,73 +8,109 @@ use super::jvm_platform::{known_base, object_method, repository};
 use super::*;
 use crate::engine::facts::{name_in, of_values};
 
-pub(crate) fn slots(
-    file: FileId,
-    facts: &FileFacts,
-    reader: Reader,
-    path: TypePath,
-    name: Name,
-    new: Option<Name>,
-) -> Slots {
-    let resolver = Resolver::new(file, facts, reader);
-    let java = Java(&resolver, Usage::Either);
-    let mut slots = Slots::default();
-    let Some(own) = resolver.type_at(file, path) else { return slots };
-    let mut open = vec![own.clone()];
-    let mut seen = HashSet::new();
-    let mut methods = Vec::new();
-    let mut outside = false;
-    let mut taken = false;
-    while let Some(ty) = open.pop() {
-        let Some((key, _)) = ty.clone().unapplied().thing() else {
-            let Ty::Outside(origin) = ty.unapplied() else {
-                outside = true;
+/// The methods still distinct after each class. For one lookup only: the two
+/// names do not change, and only a class in the same package reuses a result.
+#[derive(Default)]
+pub(crate) struct Contracts(std::collections::HashMap<(ThingKey, Option<Name>), (Vec<Found>, bool)>);
+
+impl Contracts {
+    pub(crate) fn slots(
+        &mut self,
+        file: FileId,
+        facts: &FileFacts,
+        reader: Reader,
+        path: TypePath,
+        name: Name,
+        new: Option<Name>,
+    ) -> Slots {
+        let resolver = Resolver::new(file, facts, reader);
+        let java = Java(&resolver, Usage::Either);
+        let mut slots = Slots::default();
+        let Some(own) = resolver.type_at(file, path) else { return slots };
+        let package = resolver.reader.package_of(file);
+        let mut open = vec![(own, None)];
+        let mut seen = HashSet::new();
+        let mut methods = vec![];
+        let mut outside = false;
+        while let Some((ty, finish)) = open.pop() {
+            let Some((key, _)) = ty.clone().unapplied().thing() else {
+                let Ty::Outside(origin) = ty.unapplied() else {
+                    outside = true;
+                    continue;
+                };
+                let named =
+                    |key| facts.names.iter().find_map(|(id, n)| (n == key).then(|| facts.text(id))).unwrap_or("");
+                let lookup = |key| required(origin, key, named(key));
+                outside |= !known_base(origin) || lookup(name) || new.is_some_and(lookup);
                 continue;
             };
-            let named = |key| facts.names.iter().find_map(|(id, n)| (n == key).then(|| facts.text(id))).unwrap_or("");
-            let lookup = |key| required(origin, key, named(key));
-            outside |= !known_base(origin) || lookup(name) || new.is_some_and(lookup);
-            continue;
-        };
-        if !seen.insert(key) {
-            continue;
-        }
-        open.extend(java.above(&ty));
-        let found = java.declared(key, name, Meaning::VALUE);
-        outside |= found.is_open;
-        taken |= new.is_some_and(|n| !java.declared(key, n, Meaning::VALUE).found.is_empty());
-        methods.extend(found.found.into_iter().filter(|m| {
-            let inherited = !m.flags.has(Flags::INTERNAL)
-                || resolver.reader.package_of(file) == resolver.reader.package_of(m.symbol.file);
-            m.flags.has(Flags::CALLABLE)
-                || inherited && m.kind == DeclKind::Function && !m.flags.has(Flags::STATIC | Flags::PRIVATE)
-        }));
-    }
-    for (index, one) in methods.iter().enumerate() {
-        if outside || taken {
-            slots.outside.push(one.symbol);
-        }
-        for other in &methods[..index] {
-            let component = one.flags.has(Flags::CALLABLE) || other.flags.has(Flags::CALLABLE);
-            let same = if component {
-                let method = if one.flags.has(Flags::CALLABLE) { other } else { one };
-                resolver
-                    .item_of(method.symbol)
-                    .and_then(|item| Some(item.place.signature(item.signature?).max_args == Some(0)))
-            } else {
-                java.is_alike(Some(&own), one, other)
+            let cache = (key, package);
+            let Some((start, prior)) = finish else {
+                if let Some((base, blocked)) = self.0.get(&cache) {
+                    methods.extend_from_slice(base);
+                    outside |= *blocked;
+                    continue;
+                }
+                if !seen.insert(key) {
+                    outside = true;
+                    continue;
+                }
+                let bases = java.above(&ty);
+                open.push((ty, Some((methods.len(), outside))));
+                outside = false;
+                open.extend(bases.into_iter().map(|ty| (ty, None)));
+                continue;
             };
-            let pair = (one.symbol, other.symbol);
-            match same {
-                Some(true) => slots.tied.push(pair),
-                None => slots.unknown.push(pair),
-                Some(false) => {}
+            seen.remove(&key);
+            let found = java.declared(key, name, Meaning::VALUE);
+            outside |= found.is_open || new.is_some_and(|n| !java.declared(key, n, Meaning::VALUE).found.is_empty());
+            methods.extend(found.found.into_iter().filter(|m| {
+                let inherited = !m.flags.has(Flags::INTERNAL) || package == resolver.reader.package_of(m.symbol.file);
+                m.flags.has(Flags::CALLABLE)
+                    || inherited && m.kind == DeclKind::Function && !m.flags.has(Flags::STATIC | Flags::PRIVATE)
+            }));
+            let mut index = start;
+            while index < methods.len() {
+                let one = methods[index];
+                if outside {
+                    slots.outside.push(one.symbol)
+                }
+                let mut duplicate = false;
+                for other in &methods[start..index] {
+                    let component = one.flags.has(Flags::CALLABLE) || other.flags.has(Flags::CALLABLE);
+                    let same = if component {
+                        let method = if one.flags.has(Flags::CALLABLE) { other } else { &one };
+                        resolver
+                            .item_of(method.symbol)
+                            .and_then(|item| Some(item.place.signature(item.signature?).max_args == Some(0)))
+                    } else {
+                        java.is_alike(Some(&ty), &one, other)
+                    };
+                    let pair = (one.symbol, other.symbol);
+                    match same {
+                        Some(true) => {
+                            slots.tied.push(pair);
+                            duplicate = true;
+                            break;
+                        }
+                        None => slots.unknown.push(pair),
+                        Some(false) => {}
+                    }
+                }
+                if duplicate {
+                    methods.swap_remove(index);
+                } else {
+                    index += 1;
+                }
             }
+            if !matches!(ty, Ty::Applied(..)) {
+                self.0.insert(cache, (methods[start..].to_vec(), outside));
+            }
+            outside |= prior;
         }
+        slots
     }
-    slots
 }
-
 fn required(origin: Origin, name: Name, text: &str) -> bool {
     let Origin::Named(interface) = origin else { return true };
     if repository(origin) && crate::engine::facts::jvm::property(text, crate::engine::facts::jvm::QUERIES).is_some() {

@@ -9,7 +9,7 @@ use crate::engine::facts::{
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
-use crate::engine::resolve::jvm_slots::slots;
+use crate::engine::resolve::jvm_slots::Contracts;
 use crate::engine::tables::{Symbol, ThingKey};
 use std::collections::{HashMap, HashSet};
 
@@ -87,6 +87,7 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
     let mut known = HashSet::new();
     let mut ties: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
     let mut outside = HashSet::new();
+    let mut contracts = Contracts::default();
     let mut kin = Kin::new(g, Family::Jvm).with(threads);
     while let Some(at) = open.pop() {
         if !known.insert(at) {
@@ -139,7 +140,7 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
                     }
                 }
             }
-            let part = slots(file, f, g.reader(), path, name, new);
+            let part = contracts.slots(file, f, g.reader(), path, name, new);
             outside.extend(part.outside);
             for (one, other) in part.unknown {
                 outside.extend([one, other]);

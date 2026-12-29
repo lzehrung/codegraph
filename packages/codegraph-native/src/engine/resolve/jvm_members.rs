@@ -199,6 +199,18 @@ impl<'g> Overloads<'g> for Java<'_, 'g> {
 impl<'g> Java<'_, 'g> {
     fn members(&self, key: ThingKey, name: Name) -> Hits {
         let meaning = if self.1 == Usage::Type { Meaning::TYPE } else { Meaning::VALUE };
+        // A fixed method with no parameters beats every inherited varargs method.
+        // A superclass cannot add a second, different zero-parameter signature.
+        if self.1 == Usage::Call(Some(0)) {
+            let here = self.declared(key, name, meaning);
+            let exact = |item: &Found| {
+                self.item_of(item.symbol)
+                    .is_some_and(|m| m.signature.is_some_and(|sig| m.place.signature(sig).max_args == Some(0)))
+            };
+            if !here.is_open && here.found.iter().any(exact) {
+                return Hits { each: here.found.into_iter().map(|f| (0, f)).collect(), ..Hits::default() };
+            }
+        }
         let mut hits = self.hits(key, name, meaning);
         if !matches!(self.1, Usage::Type | Usage::Call(_)) && hits.each.len() > 1 {
             let has_field = hits.each.iter().any(|(_, f)| !is_function(f));

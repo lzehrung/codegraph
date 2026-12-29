@@ -753,3 +753,25 @@ fn only_a_name_lookup_or_a_package_exposes_a_bean() {
     renamed("interface Cache { int getByKey(String key); } class Entry { int key; }", "int |getByKey", "load", 1);
     renamed("interface Cache { int getByKey(String key); } class Entry { int key; }", "int |key;", "id", 1);
 }
+
+#[test]
+fn override_rename_work_tracks_the_number_of_classes() {
+    use crate::engine::work::counted;
+    let cost = |n: usize| {
+        let mut files = vec![("D0.java".to_owned(), "class D0 { public int step() {return 1;} }".to_owned())];
+        for i in 1..n {
+            let text = format!("class D{i} extends D{} {{ public int step() {{return super.step()+1;}} }}", i - 1);
+            files.push((format!("D{i}.java"), text));
+        }
+        let refs = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect::<Vec<_>>();
+        let g = Fixture::new(&refs).now();
+        let target = declared_in(&g, refs[0].0, refs[0].1, "int |step");
+        let (answer, work) = counted(|| rename_references(&g, target, "advance", 1));
+        assert_eq!(answer.twins.len(), n - 1);
+        assert_eq!(answer.sites.len(), n - 1);
+        assert!(answer.is_complete() && answer.obstacles.is_empty());
+        work.values().sum::<usize>()
+    };
+    let (small, big) = (cost(12), cost(24));
+    assert!(big * 10 <= small * 23, "{small} -> {big}");
+}
