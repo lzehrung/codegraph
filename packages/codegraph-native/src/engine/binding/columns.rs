@@ -139,7 +139,7 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
             let imported = imported.map_or(0, |name| strings.add(facts.text(name)) + 1);
             imports.extend([kind, strings.add(&import.from), local, imported]);
             imports.extend(target(targets.targets[id.index()]));
-            imports.push(u32::from(import.type_only));
+            imports.push(u32::from(import.type_only && !is_program(facts)));
             imports.extend(optional_range(facts, import.local_span.or(name.map(|decl| decl.span))));
             imports.extend(optional_range(facts, import.imported_span));
         }
@@ -160,7 +160,8 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
         let mut loads = facts.imports.len() as u32;
         for (from, other, type_only) in others.chain(passed_on).chain(exported) {
             loads += 1;
-            imports.extend([4, strings.add(from), 0, 0]);
+            let kind = if is_program(facts) { 3 } else { 4 };
+            imports.extend([kind, strings.add(from), 0, 0]);
             imports.extend(target(other));
             imports.push(u32::from(type_only));
             imports.extend([0; 12]);

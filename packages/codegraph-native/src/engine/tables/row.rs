@@ -186,6 +186,7 @@ impl Row {
         contribution.given();
         contribution.imports_and_exports();
         match (facts.rules().sharing, package) {
+            (Sharing::Program, Some(package)) => contribution.push(Key::Package(unit, package), Row::Open),
             // Nobody can import what is only there for tests.
             (Sharing::Package, Some(package)) if !contribution.conditions.contains(&BuildTag::Test) => {
                 let is_conditional = !contribution.conditions.is_empty();

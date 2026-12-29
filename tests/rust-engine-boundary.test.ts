@@ -17,6 +17,7 @@ import {
   buildSymbolGraphDetailed,
   findReferences,
   goToDefinition,
+  getUnresolvedImports,
   resolveExport,
   symbolId,
   type BuildOptions,
@@ -82,6 +83,47 @@ const GO = "package main\n\nfunc run() {}\n\nfunc main() { run() }\n";
 const SCRIPT = 'import { send } from "./api";\nsend();\n';
 
 describe("the files of the Rust engine", () => {
+  it("keeps named and wildcard Java dependencies and the members of imported files", async () => {
+    const root = await project({
+      "Factory.java":
+        "package clinic; public class Factory { public static int make() { return next(); } private static int next() { return 1; } }",
+      "Use.java": "package app; import static clinic.Factory.make; class Use { int run() { return make(); } }",
+      "Peer.java": "package clinic; public class Peer {}",
+      "One.java": "package app; import clinic.Peer; class One { Peer peer() { return new Peer(); } }",
+      "All.java": "package app; import clinic.*; class All { Peer peer; }",
+      "Static.java": "package app; import static clinic.Factory.*; class Static { int get() { return make(); } }",
+      "Other.java": "package other; public class Factory {}",
+      "Missing.java": "package app; import clinic.Missing; class Broken {}",
+    });
+    vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
+    const index = await build(root, "rust");
+    const graph = await buildSymbolGraphDetailed(index, { scope: "imported" });
+    const edges = graph.edges.map(
+      ({ from, label, to }) => `${graph.nodes.get(from)!.name} ${label} ${graph.nodes.get(to)!.name}`,
+    );
+    expect(edges).toEqual(
+      expect.arrayContaining([
+        "run calls make",
+        "make calls next",
+        "next member_of Factory",
+        "get calls make",
+        "peer member_of One",
+      ]),
+    );
+    const dependencies = (file: string) =>
+      index.graph.edges
+        .filter(({ from }) => from === at(root, file))
+        .flatMap(({ to }) => (to.type === "file" ? [path.basename(to.path)] : []))
+        .sort();
+    expect(dependencies("Use.java")).toEqual(["Factory.java"]);
+    expect(dependencies("One.java")).toEqual(["Peer.java"]);
+    expect(dependencies("All.java")).toEqual(["Factory.java", "Peer.java"]);
+    expect(dependencies("Static.java")).toEqual(["Factory.java"]);
+    expect(getUnresolvedImports(index.graph, { projectRoot: root }).map(({ name }) => name)).toEqual([
+      "clinic.Missing",
+    ]);
+  });
+
   it("shows Java methods, implements links and calls without publishing the parameters", async () => {
     const root = await project({
       "Task.java": "package p; public interface Task { int work(int input); }",

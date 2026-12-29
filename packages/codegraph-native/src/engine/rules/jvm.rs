@@ -2,7 +2,7 @@
 use super::{Relation, Rules, Sharing};
 use crate::engine::answers::DoubtKind;
 use crate::engine::facts::{jvm, Kind, Meaning, Roles};
-use crate::engine::resolve::{ImportTarget, Lead, Origin, Reason, Resolution, Ty};
+use crate::engine::resolve::{Origin, Reason, Resolution, Ty};
 use crate::engine::tables::Passes;
 
 pub(super) static RULES: Rules = Rules {
@@ -29,8 +29,7 @@ pub(super) static RULES: Rules = Rules {
     exposed: None,
     constructor: None,
     telling_decls: usize::MAX,
-    // A Java import names a path of packages and types, not a module.
-    import_target: |_, _, _| Lead::only(ImportTarget::Missing),
+    import_target: |resolver, id, from| resolver.jvm_import(id, from),
     imported: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
     brought: |_, _, _| None,
     module_name: |_| None,

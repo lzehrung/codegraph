@@ -513,6 +513,11 @@ function decodeImport(
   switch (words[at]) {
     case 0:
       return { kind: "namespace", localNS: packageName(words, at, strings), from, resolved };
+    case 1: {
+      const local = strings[words[at + 3]! - 1]!;
+      const importedRange = readRange(words, at + 13);
+      return { kind: "named", local, imported: local, from, resolved, importedRange, localRange: importedRange };
+    }
     case 3:
       return { kind: "star", from, resolved };
     default:

@@ -10,6 +10,32 @@ pub(super) const OPEN: Resolution = Resolution::Unresolved(Reason::Unsupported);
 pub(super) const MANY: Resolution = Resolution::Ambiguous(Reason::SeveralMembers);
 
 impl<'g> Resolver<'g> {
+    /// A static import names its owner even if there are several overloads. A package
+    /// wildcard brings in every file of that package, not just the first one used.
+    pub(crate) fn jvm_import(&self, id: Option<ImportId>, from: &str) -> Lead<ImportTarget> {
+        let missing = Lead::only(ImportTarget::Missing);
+        let Some(import) = id.map(|id| &self.facts.imports[id]) else { return missing };
+        let star = import.kind == ImportKind::Star;
+        let path = if star || import.type_only {
+            from
+        } else {
+            let Some((owner, _)) = from.rsplit_once('.') else { return missing };
+            owner
+        };
+        if let Some((prefix, name)) = path.rsplit_once('.') {
+            if let Resolution::Target(owner) = self.jvm_in(package_path(prefix), Name::new(name)) {
+                return Lead::only(ImportTarget::File(owner.file));
+            }
+        }
+        if star && import.type_only {
+            let mut files = self.reader.in_package(self.unit, Name::new(from)).map(ImportTarget::File);
+            if let Some(target) = files.next() {
+                let others: Vec<_> = files.collect();
+                return Lead { target, others: (!others.is_empty()).then(|| others.into()) };
+            }
+        }
+        missing
+    }
     fn jvm_in(&self, path: TypePath, name: Name) -> Resolution {
         self.jvm_type(ThingKey::new(self.unit, self.file, path), name)
     }

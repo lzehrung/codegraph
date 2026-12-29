@@ -51,6 +51,14 @@ fn of_file(generation: &Generation, file: FileId) -> Option<Vec<Dependency>> {
     let spaces = facts.scopes.iter().filter(|(_, scope)| scope.kind == ScopeKind::Namespace);
     let around: HashSet<_> = spaces.map(|(id, _)| space_of(facts, id)).collect();
     let mut known = HashSet::from([file]);
+    // An explicit import already contributes these edges to the module.
+    if let Some(imports) = generation.imports(file) {
+        for target in imports.targets.iter().chain(imports.other_targets.iter().map(|(_, target)| target)) {
+            if let ImportTarget::File(file) = target {
+                known.insert(*file);
+            }
+        }
+    }
     for (id, each) in facts.uses.iter() {
         let (one, several) = match results.of(id) {
             Resolution::Target(symbol) => (Some(Target::Declaration(symbol)), &[][..]),
