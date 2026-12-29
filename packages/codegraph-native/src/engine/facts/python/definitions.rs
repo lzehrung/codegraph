@@ -118,6 +118,16 @@ impl<'s> Python<'_, 's> {
         }
         if let Some(decl) = decl {
             self.b.facts.decls[decl].signature = Some(signature);
+            if is_plain && !is_property {
+                let params = self.b.facts.signatures[signature].params;
+                if let Some(parameter) = tags_in(&self.b.facts.tags, params).first().and_then(|(_, tag)| tag.parameter)
+                {
+                    if let Typing::Written(value) = self.b.facts.decls[parameter].typing {
+                        let guarded = self.b.term(Term::Receiver { method: decl, value });
+                        self.typing(parameter, Typing::Written(guarded));
+                    }
+                }
+            }
             let of_property = accessed.map(|first| self.b.facts.decls[first].typing);
             if let Some(typing) = of_property.filter(|typing| *typing != Typing::Unknown) {
                 self.typing(decl, typing);
@@ -311,6 +321,9 @@ impl<'s> Python<'_, 's> {
                 _ => Typing::Written(ty),
             },
         );
+        if class.is_none() {
+            self.b.written_value(decl, self.b.facts.decls[decl].typing);
+        }
         let label = self.b.facts.decls[decl].name;
         (ty, Tag { label: is_one.then_some(label), parameter: is_one.then_some(decl), marks })
     }

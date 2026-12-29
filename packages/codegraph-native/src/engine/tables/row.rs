@@ -324,7 +324,12 @@ impl Rows<'_> {
             if let (BaseKind::Adds, Term::Name(name)) = (base.kind, facts.terms[base.term]) {
                 self.push(Key::Adding(facts.name(facts.uses[name].name)), Row::Adds(of, told));
             }
-            self.push(if base.kind == BaseKind::Opens { Key::Opened } else { Key::Bases(of) }, Row::Base(told));
+            let key = match base.kind {
+                BaseKind::Opens => Key::Opened,
+                BaseKind::ReceiverUse(name) => Key::ReceiverUse(facts.name(name)),
+                _ => Key::Bases(of),
+            };
+            self.push(key, Row::Base(told));
         }
     }
 

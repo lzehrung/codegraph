@@ -35,6 +35,13 @@ impl<'g> Resolver<'g> {
             Term::Literal(_) => Ty::Plain,
             Term::Name(id) => self.name_type(at, id),
             Term::This { class, instance } => self.this(at, class, instance),
+            Term::Receiver { method, value } => {
+                if self.receiver_is_borrowed(at, method) {
+                    Ty::Unknown
+                } else {
+                    self.eval(at.at(value))
+                }
+            }
             Term::Call { callee, args } => self.call(at, callee, args),
             Term::Cast(ty) => part(ty),
             Term::Construct(of, args) => match self.constructed(part(of)) {

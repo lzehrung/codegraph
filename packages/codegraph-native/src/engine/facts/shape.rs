@@ -70,7 +70,19 @@ impl FileFacts {
     }
 
     pub(crate) fn base_print(&self, base: &Base) -> Print {
-        self.term_print(base.kind, base.term)
+        let mut printer = Printer::new(self, base.kind);
+        printer.term(base.term);
+        if matches!(base.kind, BaseKind::ReceiverUse(_)) {
+            if let Term::Call { args, .. } = self.terms[base.term] {
+                if let Some(&first) = self.list(args).first() {
+                    let receiver = self.receiver_argument(first);
+                    if receiver != first {
+                        printer.term(receiver);
+                    }
+                }
+            }
+        }
+        printer.finish()
     }
 
     /// `role` is what else there is to say about the term.
@@ -124,6 +136,16 @@ impl FileFacts {
             _ => Bound::Inside,
         };
         NameShape { name: self.name(each.name), of, usage: each.usage, bound }
+    }
+
+    /// An explicit receiver that is itself the receiver parameter of a method.
+    pub(crate) fn receiver_argument(&self, term: TermId) -> TermId {
+        let Term::Name(id) = self.terms[term] else { return term };
+        let Use { place: Place::Bare, lexical: Lexical::Local(decl), .. } = self.uses[id] else { return term };
+        match self.decls[decl].typing {
+            Typing::Written(value) if matches!(self.terms[value], Term::Receiver { .. }) => value,
+            _ => term,
+        }
     }
 }
 
@@ -209,6 +231,11 @@ impl<'f> Printer<'f> {
             Term::Name(name) => self.name(name),
             Term::Loaded(import) => self.add(self.facts.import_shape(import)),
             Term::This { class, instance } => self.add((class, instance)),
+            Term::Receiver { method, value } => {
+                let method = &self.facts.decls[method];
+                self.add((method.container, self.facts.name(method.name), method.stable));
+                self.term(value);
+            }
             Term::Literal(literal) => self.add(literal),
             Term::Inline(path) => self.add(path),
             Term::Function(signature) => self.signature(signature),

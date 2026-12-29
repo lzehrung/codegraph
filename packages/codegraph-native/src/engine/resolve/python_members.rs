@@ -17,11 +17,12 @@ use super::python_names::*;
 use super::ty::{Module, Origin, Ty};
 use super::*;
 use crate::engine::facts::python::COPY_HOOKS;
-use crate::engine::facts::{Bound, DeclKind, List, Marks, NameShape, Part, Typing};
+use crate::engine::facts::{Bound, DeclId, DeclKind, List, Marks, NameShape, Part, Typing};
 use crate::engine::tables::{Found, Item};
 
 /// How many classes one can stand behind.
 const MAX_CLASSES: usize = 64;
+const MAX_BORROWS: usize = 2048;
 
 /// A class in the order in which Python looks for a name.
 #[derive(Clone, Copy, PartialEq)]
@@ -115,6 +116,56 @@ impl<'g> Resolver<'g> {
             Ty::Plain | Ty::Sequence(_) | Ty::Map(..) => Resolution::External,
             _ => unknown,
         }
+    }
+
+    pub(super) fn receiver_is_borrowed(&self, at: Written<'g>, method: DeclId) -> bool {
+        let method = at.decl(method);
+        let (owner, name) = (method.container, at.spelling(method.name));
+        let symbol = Symbol { file: at.file(), stable: method.stable };
+        if let Some(known) = self.memory.python.borrowed.borrow().get(&symbol) {
+            return *known;
+        }
+        let Some(owner) = self.type_key(at.file(), owner) else { return true };
+        self.memory.python.borrowed.borrow_mut().insert(symbol, true);
+        let mut sites = self.reader.receiver_uses(name);
+        let borrowed = sites.by_ref().take(MAX_BORROWS).any(|site| self.can_borrow(site, name, symbol, owner))
+            || sites.next().is_some();
+        self.memory.python.borrowed.borrow_mut().insert(symbol, borrowed);
+        borrowed
+    }
+
+    fn can_borrow(&self, site: Written<'g>, name: Name, symbol: Symbol, owner: ThingKey) -> bool {
+        let (callee, arg) = match site.term() {
+            Term::Call { callee, args } => (site.at(callee), site.list(args).next()),
+            Term::Name(_) => (site, None),
+            _ => return true,
+        };
+        let Term::Name(id) = callee.term() else { return true };
+        let Some(of) = callee.name(id).of else { return false };
+        let Ty::TypeName(class) = self.eval(callee.at(of)) else { return false };
+        let Some(class) = class_of(&class) else { return false };
+        let found = self.python_of_class(class, name, false);
+        let (targets, _) = self.parted([found].into_iter());
+        let is_method = targets.into_iter().filter_map(|target| self.item_behind(target.into()))
+            .any(|item| item.symbol == symbol);
+        if !is_method {
+            return false;
+        }
+        let value = |arg: Written<'g>| {
+            let arg = arg.receiver_argument();
+            if let Term::Receiver { method, value } = arg.term() {
+                if arg.file() == symbol.file && arg.decl(method).stable == symbol.stable {
+                    // This call passes along the same receiver; it does not introduce another one.
+                    return self.eval(arg.at(value));
+                }
+            }
+            self.eval(arg)
+        };
+        let is_own = arg.map(value).is_some_and(|value| {
+            !matches!(value, Ty::TypeName(_))
+                && class_of(&value).is_some_and(|class| self.python_order(class).contains(&Above::Own(owner)))
+        });
+        !is_own
     }
 
     /// The classes that one takes its names from, itself first.
