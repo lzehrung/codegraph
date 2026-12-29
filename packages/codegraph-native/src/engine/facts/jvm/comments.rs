@@ -12,7 +12,7 @@ enum Role {
     Prefix,
     Root,
     Argument,
-    Member(bool),
+    Member(bool, Usage),
 }
 
 /// A single reference, with optional module prefix, member and argument list.
@@ -51,7 +51,10 @@ fn reference(text: &str, at: usize, out: &mut Vec<(Range<usize>, Role)>) {
                     _ if arguments => Role::Argument,
                     Some('.') if rest[len..].starts_with('.') => Role::Prefix,
                     _ if rest[len..].starts_with('.') => Role::Root,
-                    Some('#') => Role::Member(text[at..start].trim() == "#"),
+                    Some('#') => {
+                        let usage = if rest[len..].starts_with('(') { Usage::Call(None) } else { Usage::Either };
+                        Role::Member(text[at..start].trim() == "#", usage)
+                    }
                     Some('.') => Role::Nested,
                     _ => Role::Type,
                 };
@@ -140,8 +143,8 @@ impl Java<'_, '_> {
                 Role::Root => (Place::Key(Builder::unknown()), Usage::Qualifier),
                 Role::Prefix => (Place::Key(of), Usage::Qualifier),
                 Role::Argument => (Place::Member(Builder::unknown()), Usage::Type),
-                Role::Member(true) => (Place::Key(Builder::unknown()), Usage::Either),
-                Role::Member(false) => (Place::Member(of), Usage::Either),
+                Role::Member(true, usage) => (Place::Key(Builder::unknown()), usage),
+                Role::Member(false, usage) => (Place::Member(of), usage),
             };
             let id = self.b.push_use(name, self.b.byte_span(&word), place, usage);
             of = self.b.term(Term::Name(id));

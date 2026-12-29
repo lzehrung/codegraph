@@ -826,3 +826,20 @@ fn a_star_from_a_missing_package_does_not_displace_the_only_known_class_or_stati
         &[("|Prices p", "Prices.java:class |Prices"), ("= |fee", "Prices.java:int |fee")],
     );
 }
+
+#[test]
+fn links_with_a_signature_never_open_the_field_of_the_same_name() {
+    let text = "class Parent { int cost(){return 0;} }
+/** See {@link #cost()} and {@link #cost}. */ class Use extends Parent { int cost;
+/** See {@link Use#cost()} and {@link Use#amount(int)}. */ int amount; int amount(int x){return x;} }";
+    check(
+        &[],
+        text,
+        &[
+            ("#|cost()}", "int |cost()"),
+            ("#|cost}.", "int |cost;"),
+            ("Use#|cost", "int |cost()"),
+            ("Use#|amount", "int |amount(int"),
+        ],
+    );
+}

@@ -180,7 +180,7 @@ impl<'g> Resolver<'g> {
                 .map_or(Resolution::External, |(key, _)| Java(self, Usage::Call(Some(0))).named(key, name));
         }
         // A link starting with '#' names a member of the documented type, even before its body.
-        if each.usage == Usage::Either && matches!(self.facts.terms[of], Term::Unknown) {
+        if matches!(each.usage, Usage::Either | Usage::Call(_)) && matches!(self.facts.terms[of], Term::Unknown) {
             for (_, scope) in self.facts.scopes_from(each.scope) {
                 let path = match scope.kind {
                     ScopeKind::Head => scope.decl.map(|decl| self.facts.decls[decl].path),
@@ -188,7 +188,7 @@ impl<'g> Resolver<'g> {
                     _ => continue,
                 };
                 let Some(path) = path else { return OPEN };
-                return Java(self, Usage::Either).named(ThingKey::new(self.unit, self.file, path), name);
+                return Java(self, each.usage).named(ThingKey::new(self.unit, self.file, path), name);
             }
             return OPEN;
         }
