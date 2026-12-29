@@ -391,18 +391,23 @@ impl<'g> Resolver<'g> {
     /// Whether a value of a type can stand where another one is asked for. What stands before a dot is not converted.
     pub(super) fn csharp_takes(&self, value: &Ty<'g>, wanted: &Ty<'g>, is_receiver: bool) -> Fit {
         let (value, wanted) = (&self.csharp_plain(value), &self.csharp_plain(wanted));
+        let own = self.takes_itself(value, wanted, is_receiver);
+        own.unwrap_or_else(|| self.takes_above(value, wanted, is_receiver))
+    }
+
+    /// The same by the two types alone. Nothing if what stands above the type of the value decides.
+    fn takes_itself(&self, value: &Ty<'g>, wanted: &Ty<'g>, is_receiver: bool) -> Option<Fit> {
         if self.is_one_type(value, wanted) {
-            return Fit::Same;
+            return Some(Fit::Same);
         }
         // `where T : struct`
         if matches!(wanted, Ty::Outside(Origin::Named(name)) if *name == *ANY_VALUE) {
-            return self
-                .is_value_type(value)
-                .map_or(Fit::Unknown, |is_value| if is_value { Fit::Yes } else { Fit::No });
+            let is_value = self.is_value_type(value);
+            return Some(is_value.map_or(Fit::Unknown, |is_value| if is_value { Fit::Yes } else { Fit::No }));
         }
         let unless = |is_no: bool| if is_no { Fit::No } else { Fit::Unknown };
         let is_basic = |ty: &Ty| matches!(kind(ty), Some((Kind::Number | Kind::Value | Kind::Text, _)));
-        match (value, wanted) {
+        Some(match (value, wanted) {
             (Ty::Unknown | Ty::Function(..), _) | (_, Ty::Unknown | Ty::Parameter { .. }) => Fit::Unknown,
             (_, wanted) if matches!(kind(wanted), Some((Kind::Any, _))) => Fit::Yes,
             (Ty::Plain, Ty::Pointer(_)) => Fit::Yes,
@@ -446,7 +451,7 @@ impl<'g> Resolver<'g> {
                     kind(value).is_some_and(|(kind, _)| kind != Kind::Text) || matches!(value, Ty::Sequence(_));
                 let fit = match wanted {
                     Ty::Applied(of, args) if is_list => (of, self.csharp_takes(&each, &args[0], true)),
-                    _ => return self.takes_above(value, wanted, is_receiver),
+                    _ => return None,
                 };
                 match fit {
                     (_, Fit::No) => Fit::No,
@@ -464,8 +469,8 @@ impl<'g> Resolver<'g> {
                 let is_open = each.any(|(one, other)| self.csharp_takes(one, other, true) == Fit::Unknown);
                 unless(!is_open && matches!(**of, Ty::Named { kind: DeclKind::Class, .. }))
             }
-            _ => self.takes_above(value, wanted, is_receiver),
-        }
+            _ => return None,
+        })
     }
 
     /// The same by what stands above the type of the value.
@@ -473,18 +478,20 @@ impl<'g> Resolver<'g> {
         // The project can say how to convert values of its types.
         let is_converted = !is_receiver && [value, wanted].into_iter().any(|ty| self.can_convert(ty));
         let is_receiver = !is_converted;
-        if value.clone().unapplied().thing().is_none() {
-            // No type of a package extends one of the project. `0` stands for a value of any enum.
+        // No type of a package extends one of the project.
+        let is_of_project = |ty: &Ty<'g>| ty.clone().unapplied().thing().is_some();
+        let outside = if is_of_project(wanted) { Fit::No } else { Fit::Unknown };
+        if !is_of_project(value) {
+            // `0` stands for a value of any enum.
             let is_zero = matches!(wanted, Ty::Named { kind: DeclKind::Enum, .. })
                 && matches!(kind(value), Some((Kind::Number, _)));
-            return if is_receiver && !is_zero && wanted.clone().unapplied().thing().is_some() {
-                Fit::No
-            } else {
-                Fit::Unknown
-            };
+            return if is_receiver && !is_zero { outside } else { Fit::Unknown };
         }
-        let above = Csharp(self).above(value);
-        let fits = above.iter().map(|base| self.bounded(Fit::Unknown, || self.csharp_takes(base, wanted, true)));
+        let above = Csharp(self).further_above(value);
+        let fits = above.iter().map(|base| self.csharp_plain(base)).map(|base| {
+            let own = self.takes_itself(&base, wanted, true);
+            own.unwrap_or(if is_of_project(&base) { Fit::No } else { outside })
+        });
         // Nothing extends a number, a text, an array or a function type.
         let is_last = matches!(kind(wanted), Some((Kind::Number | Kind::Value | Kind::Text, _)))
             || matches!(wanted, Ty::Sequence(_))

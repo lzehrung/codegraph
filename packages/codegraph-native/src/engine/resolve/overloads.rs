@@ -292,8 +292,9 @@ pub(super) trait Overloads<'g>: Inheritance<'g> + Collections<'g> {
             }
             // `IRule<T>` asks for what the type above gives it: `class Rules : IRule<Box>`.
             (Ty::Applied(of, _), value) if of.thing().is_some() => {
-                let above = self.above(value);
-                self.bounded((), || above.iter().for_each(|base| self.infer(wanted, base, first, found)));
+                let above = self.further_above(value);
+                let same = above.iter().filter(|base| matches!(base, Ty::Applied(other, _) if of.is_same(other)));
+                same.for_each(|base| self.infer(wanted, base, first, found));
             }
             _ => {}
         }

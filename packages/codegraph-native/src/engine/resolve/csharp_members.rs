@@ -77,6 +77,7 @@ impl<'g> Resolver<'g> {
         self.memory.csharp.hits.borrow_mut().insert(asked, hits.clone());
         hits
     }
+
     /// What a type has under a name: a type inside of it, or the members of which one is meant.
     pub(super) fn csharp_inside(&self, ty: ThingKey, name: Name, meaning: Meaning) -> Resolution {
         let hits = self.csharp_hits(ty, name, meaning);
@@ -177,14 +178,20 @@ impl<'g> Resolver<'g> {
     }
 
     fn derives(&self, key: ThingKey, base: ThingKey) -> Fit {
-        if key == base {
-            return Fit::Yes;
+        let (mut above, mut at, mut found) = (vec![key], 0, Fit::No);
+        while let Some(next) = above.get(at).copied() {
+            if next == base {
+                return Fit::Yes;
+            }
+            let brought = self.brought(next);
+            if brought.is_open || brought.is_lost {
+                found = Fit::Unknown;
+            }
+            let further: Vec<_> = brought.types.iter().filter(|each| !above.contains(each)).copied().collect();
+            above.extend(further);
+            at += 1;
         }
-        self.bounded(Fit::Unknown, || {
-            let brought = self.brought(key);
-            let outside = if brought.is_open || brought.is_lost { Fit::Unknown } else { Fit::No };
-            brought.types.iter().fold(outside, |best, key| best.max(self.derives(*key, base)))
-        })
+        found
     }
 
     fn checked_access(&self, id: UseId, found: Resolution) -> Resolution {

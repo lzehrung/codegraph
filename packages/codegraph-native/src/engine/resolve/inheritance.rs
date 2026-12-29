@@ -98,8 +98,9 @@ pub(super) trait Inheritance<'g>: std::ops::Deref<Target = Resolver<'g>> {
             let mut next = 0;
             while let Some(base) = hits.above[at].get(next).copied() {
                 next += 1;
-                let further: Vec<_> =
-                    hits.above[base].iter().filter(|each| !hits.above[at].contains(each)).copied().collect();
+                // In a program that does not compile, a type can stand above itself. It hides nothing of its own.
+                let is_new = |each: &&usize| **each != at && !hits.above[at].contains(each);
+                let further: Vec<_> = hits.above[base].iter().filter(is_new).copied().collect();
                 hits.above[at].extend(further);
             }
         }

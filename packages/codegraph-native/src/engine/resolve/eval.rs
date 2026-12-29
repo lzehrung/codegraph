@@ -213,6 +213,16 @@ impl<'g> Resolver<'g> {
     /// takes the first one. They can also stand in what the type of the receiver extends. What it only promotes belongs to
     /// another declaration.
     pub(super) fn arguments(&self, receiver: &Ty<'g>, member: &Item<'g>) -> Option<(usize, Rc<[Ty<'g>]>)> {
+        self.arguments_above(receiver, member, &mut Vec::new())
+    }
+
+    /// `seen` holds the types that somebody has asked already, because several ways can lead to one.
+    fn arguments_above(
+        &self,
+        receiver: &Ty<'g>,
+        member: &Item<'g>,
+        seen: &mut Vec<ThingKey>,
+    ) -> Option<(usize, Rc<[Ty<'g>]>)> {
         let receiver = receiver.clone().dereferenced();
         let (of, args) = if let Ty::Applied(of, args) = &receiver { (&**of, Some(args)) } else { (&receiver, None) };
         let (key, symbol) = of.thing()?;
@@ -224,15 +234,16 @@ impl<'g> Resolver<'g> {
             }
         }
         // Nothing above gives arguments to a member that stands in no generic type.
-        if member.first_type_parameter() == 0 {
+        if member.first_type_parameter() == 0 || seen.contains(&key) {
             return None;
         }
+        seen.push(key);
         let is_above = |base: &FoundBase| matches!(base.kind, BaseKind::Extends | BaseKind::Implements);
         let mut above = self.bases(key).into_iter().filter(is_above);
         above.find_map(|base| {
             let ty = self.eval_value(base.written);
             let ty = args.map_or(ty.clone(), |args| ty.with(args));
-            self.bounded(None, || self.arguments(&ty, member))
+            self.bounded(None, || self.arguments_above(&ty, member, seen))
         })
     }
 

@@ -4,6 +4,9 @@ use super::*;
 use crate::engine::facts::Part;
 use crate::engine::tables::Item;
 
+/// How many types above one are looked at. `class Box<T> : Lid<Box<Box<T>>>` has no end of them.
+const MOST_ABOVE: usize = 256;
+
 /// What is known about a type by its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -100,6 +103,20 @@ pub(super) trait Collections<'g>: std::ops::Deref<Target = Resolver<'g>> {
         let given: Vec<_> = given.and_then(|given| Some((first()?, given.clone()))).into_iter().collect();
         let bases = self.bases(key).into_iter().filter(|base| base.kind != BaseKind::Embeds);
         bases.map(|base| self.eval_value(base.written).with_each(&given)).collect()
+    }
+
+    /// All types above one, each once, the nearest first.
+    fn further_above(&self, ty: &Ty<'g>) -> Vec<Ty<'g>> {
+        let (mut all, mut at) = (self.above(ty), 0);
+        while let Some(next) = all.get(at).filter(|_| all.len() < MOST_ABOVE).cloned() {
+            for base in self.above(&next) {
+                if !all.iter().any(|known| known.is_same(&base)) {
+                    all.push(base);
+                }
+            }
+            at += 1;
+        }
+        all
     }
 
     fn is_list(&self, ty: &Ty<'g>) -> bool {

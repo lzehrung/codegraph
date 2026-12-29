@@ -859,3 +859,22 @@ fn a_file_without_a_text_leaves_names_open() {
     let files = [kit, ("gone.cs", UNREAD)];
     assert_eq!(listed(&files, &user.replace('|', ""), "class |Box"), ["a.cs:1:22 Box", "UnreadableFile gone.cs"]);
 }
+
+/// Many ways can lead to one type. Each is looked at once, also in a circle, which does not compile.
+#[test]
+fn a_type_above_counts_once() {
+    let mut text = String::from("public class Low : I0a { } public class Other { }\n");
+    for at in 0..40 {
+        for side in ["a", "b"] {
+            text += &format!("public interface I{at}{side} : I{next}a, I{next}b {{ }}\n", next = at + 1);
+        }
+    }
+    text += "public interface I40a : IRule<Low> { } public interface I40b { } public interface IRule<T> { }
+public class Kit { public void Take(Other it) { } public void Take(IRule<Low> it) { } public void Take(string it) { }
+  public T Put<T>(IRule<T> it) => default; public int Size; }
+public class One : Two { public void Run() { } void Go() { Run(); } } public class Two : One { }";
+    let user =
+        "class Use { void Go(Low low, Kit kit, One one) { kit.|Take(low); kit.Put(low).|Size = 1; one.|Run(); } }";
+    let expected = ["void |Take(IRule", "External", "void |Run()"];
+    check_members(&[("kit.cs", &text)], user, &expected);
+}
