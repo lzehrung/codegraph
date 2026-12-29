@@ -45,3 +45,32 @@ it("reports written dotted and relative child imports, not their package prefixe
     await verify(await buildProjectIndex(root, { ...build, cache: "off" }), leaf, child);
   }
 });
+
+it("reports the loaded child of an internal dotted import after an update", async () => {
+  const root = await createTempProjectRoot("cg-python-dotted-dependency-", [
+    { path: "pkg/__init__.py", contents: "" },
+    { path: "pkg/first.py", contents: "def work(): pass\n" },
+    { path: "pkg/second.py", contents: "def work(): pass\n" },
+    { path: "consumer.py", contents: "" },
+  ]);
+  const file = path.join(root, "consumer.py");
+  for (const child of ["first", "second", "first"]) {
+    await fs.writeFile(file, `import os\nimport pkg.${child}\n`);
+    for (const index of [
+      await buildProjectIndexIncremental(root, { ...build, cache: "disk" }),
+      await buildProjectIndex(root, { ...build, cache: "off" }),
+    ]) {
+      const module = index.byFile.get(fileIdentityKey(file));
+      expect(module?.imports[1]).toMatchObject({
+        kind: "namespace",
+        from: `pkg.${child}`,
+        localNS: "pkg",
+        resolved: expect.stringMatching(new RegExp(`/pkg/${child}\\.py$`)),
+      });
+      const context = buildFileGraphContext(await snapshotOf(root, index), file);
+      expect(context?.imports).toContain(`pkg/${child}.py`);
+      expect(context?.imports).not.toContain("pkg/__init__.py");
+      expect(context?.imports).toContain("os");
+    }
+  }
+});
