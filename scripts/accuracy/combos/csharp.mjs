@@ -341,6 +341,30 @@ export function* csharpPrograms() {
       };
     }
   }
+  const readers = {
+    local: ["", "dynamic x = new First(); x = new Second();", "x"],
+    field: ["static dynamic Field = new First();", "Field = new Second();", "Field"],
+    property: ["static dynamic Property { get; set; } = new First();", "Property = new Second();", "Property"],
+    parameter: ["static string Read(dynamic x) => x.Fee().ToString();", "", null],
+    result: ["static dynamic Read() => new Second();", "", "Read()"],
+    array: ["", "dynamic[] x = { new First() }; x[0] = new Second();", "x[0]"],
+    foreach: ["", 'string result = ""; foreach (dynamic x in new[] { new Second() }) result = x.Fee().ToString();', "result"],
+    tuple: ["", "(dynamic Item, int Count) x = (new First(), 1); x.Item = new Second();", "x.Item"],
+  };
+  for (const [kind, [member, setup, receiver]] of Object.entries(readers)) {
+    let result = "Read(new Second())";
+    if (receiver !== null) result = kind === "foreach" ? receiver : `${receiver}.Fee().ToString()`;
+    yield {
+      id: `dynamic | ${kind}`,
+      files: {
+        "Quote.cs": "public class First { public int Fee() => 1; } public class Second { public int Fee() => 2; }",
+        "Entry.cs": `public static class Entry { ${member} public static string RunCase() { ${setup} return ${result}; } }`,
+      },
+      names: ["Fee"],
+      runner: "RunCase",
+      prints: "2",
+    };
+  }
 }
 
 export async function runCsharp(programs) {

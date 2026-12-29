@@ -142,9 +142,9 @@ impl CSharp<'_, '_> {
     pub(super) fn type_name(&mut self, node: Node, place: Place, usage: Usage) -> TermId {
         let Some((name, list)) = generic(node) else {
             let term = self.b.name_term(node, place, usage);
-            // Values of this type can have any member.
-            let is_any = usage == Usage::Type && place == Place::Bare && self.b.text(node) == "dynamic";
-            return if is_any { Builder::unknown() } else { term };
+            // A written dynamic is unknown, but unlike var it cannot take the initializer's type.
+            let is_dynamic = usage == Usage::Type && place == Place::Bare && self.b.text(node) == "dynamic";
+            return if is_dynamic { self.b.term(Term::Unknown) } else { term };
         };
         // `typeof(Map<,>)` has nothing but the commas, and those inside of another list are none of this one.
         let commas = (0..list.child_count() as u32).filter_map(|at| list.child(at)).filter(|each| each.kind() == ",");
