@@ -84,6 +84,25 @@ private class Collector(private val root: Path) {
         site(at, spelling, role, targets, status, ids.joinToString(";"))
     }
 
+    // K2 resolves an implicit label to an unnamed lambda, not to the name
+    // that a caller must edit. Follow that exact lambda to its argument and
+    // ask K2 which declaration the call names. A labeled expression between
+    // the two means the source declares a separate label instead.
+    context(session: KaSession)
+    private fun bindings(name: KtSimpleNameExpression): Collection<KaSymbol> {
+        val symbols = name.resolveSuccessfulSymbols()
+        if (name !is KtLabelReferenceExpression) return symbols
+        val lambda = when (val psi = symbols.singleOrNull()?.psi) {
+            is KtFunctionLiteral -> psi.parent
+            is KtLambdaExpression -> psi
+            else -> return symbols
+        }
+        val argument = lambda.parent as? KtValueArgument ?: return symbols
+        val call = PsiTreeUtil.getParentOfType(argument, KtCallExpression::class.java) ?: return symbols
+        val callee = call.calleeExpression as? KtSimpleNameExpression ?: return symbols
+        return callee.resolveSuccessfulSymbols()
+    }
+
     private fun bridge(key: String, target: Anchor?) {
         if (target == null) return
         val previous = bridge.putIfAbsent(key, target)
@@ -152,7 +171,7 @@ private class Collector(private val root: Path) {
                             PsiTreeUtil.getParentOfType(element, KtImportDirective::class.java) != null -> "import"
                             else -> "name"
                         }
-                        val symbols = element.resolveSuccessfulSymbols()
+                        val symbols = bindings(element)
                         reference(Anchor(fileName, token.textOffset), token.text, role, symbols)
                     }
                     is KDocName -> {

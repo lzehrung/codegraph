@@ -193,6 +193,13 @@ function newDiagnostics(before, after, { name, next }, moved) {
   return changed.filter(unmatched);
 }
 
+// Kotlin source may need backticks even though the requested identifier is plain.
+function spells(site, name) {
+  if (!site) return false;
+  if (site.name === name) return true;
+  return site.file.endsWith(".kt") && site.name.startsWith("`") && site.name === `\`${name}\``;
+}
+
 /** Compilation alone misses silent capture and, in particular, old-spelling uses. */
 export function comparePreview(original, changed, request, applied) {
   const { moved, places, edits } = applied;
@@ -218,14 +225,14 @@ export function comparePreview(original, changed, request, applied) {
   const site = declaration && originalSites.find((each) => identity(each) === identity(declaration));
   if (!site || site.role !== "decl") return { verdict: "unknown", why: "no compiler declaration" };
   const renamed = byPlace(site.file, site.offset);
-  if (renamed?.name !== request.next || renamed.role !== "decl")
+  if (!spells(renamed, request.next) || renamed.role !== "decl")
     return { verdict: "falseSafe", why: "declaration was not renamed" };
   const named = [[site.file, moved(site.file, site.offset)]];
   for (const pair of counterparts(original)) {
     if (!pair.some(([file, offset]) => file === site.file && offset === site.offset)) continue;
     const shifted = pair.map(([file, offset]) => [file, moved(file, offset)]);
     const retained = counterparts(changed).some((other) => JSON.stringify(other) === JSON.stringify(shifted));
-    if (!retained || pair.some(([file, offset]) => byPlace(file, offset)?.name !== request.next))
+    if (!retained || pair.some(([file, offset]) => !spells(byPlace(file, offset), request.next)))
       return { verdict: "falseSafe", why: "expect and actual were not renamed together" };
     named.push(...shifted);
   }
@@ -233,7 +240,7 @@ export function comparePreview(original, changed, request, applied) {
   for (const before of originalSites) {
     const after = byPlace(before.file, before.offset);
     if (before.status === "unresolved") {
-      if (before.name === request.name || before.name === request.next) doubt = true;
+      if (spells(before, request.name) || spells(before, request.next)) doubt = true;
       continue;
     }
     const targets = before.targets.map(([file, offset]) => [file, moved(file, offset)]);
@@ -253,7 +260,7 @@ export function comparePreview(original, changed, request, applied) {
     };
   }
   for (const after of newSites.values()) {
-    if (after.name !== request.next || after.role === "decl") continue;
+    if (!spells(after, request.next) || after.role === "decl") continue;
     if (!after.targets.some(([file, offset]) => named.some(([f, pos]) => f === file && pos === offset))) {
       return { verdict: "falseSafe", why: "new spelling does not bind to the renamed declaration" };
     }

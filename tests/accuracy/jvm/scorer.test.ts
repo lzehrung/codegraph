@@ -137,6 +137,22 @@ describe("Kotlin multiplatform answers", () => {
     expect(wrong.refCounts.falseComplete).toBe(2);
   });
 
+  it("compares Kotlin declarations by the requested name, not its required backticks", () => {
+    const file = "Name.kt";
+    const input = { files: { [file]: "value\nvalue\n" } };
+    const initial = { sites: sides(file), errors: [] };
+    const check = (written: string) => {
+      const request = { at: field, name: "value", next: "when", edits: [edit(field, written), edit(real, written)] };
+      const changed = {
+        sites: sides(file, written).map((site, i) => ({ ...site, offset: i * (written.length + 1) })),
+        errors: [],
+      };
+      return comparePreview(initial, changed, request, applyPreview(input, request)).verdict;
+    };
+    expect(check("`when`")).toBe("equivalent");
+    expect(check("`what`")).toBe("falseSafe");
+  });
+
   it("rejects a rename that silently detaches the platform side", () => {
     const next = "price";
     const request = { at: field, name: "value", next, edits: [edit(field, next), edit(real, next)] };
