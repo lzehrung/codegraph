@@ -534,8 +534,11 @@ impl<'g> Resolver<'g> {
             let groups = [(None, true), (Some(brought.as_ref()), true)];
             let conditional = brought.perhaps.as_deref().map(|imports| (Some(imports), false));
             for (imports, is_certain) in groups.into_iter().chain(conditional) {
-                let seen = known.iter().filter(|each| imports.map_or(each.ty == own, |b| b.imports_extension(each.ty)));
-                let choices = seen.filter_map(|found| {
+                let seen = |each: &&Found| imports.map_or(each.ty == own, |all| all.imports_extension(each.ty));
+                let mut seen: Vec<_> = known.iter().filter(seen).collect();
+                // `using Kit;` and `using static Kit.More;` can bring the same one.
+                seen.dedup_by_key(|each| each.symbol);
+                let choices = seen.into_iter().filter_map(|found| {
                     let mut choice = Csharp(self).choice(call, 0, *found, true)?;
                     choice.access = self.access(id, found.symbol, found.flags, None);
                     if choice.access == Fit::No {

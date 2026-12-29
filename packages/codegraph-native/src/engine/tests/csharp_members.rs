@@ -885,3 +885,11 @@ fn the_number_of_type_arguments_tells_types_apart() {
 static class S { static int F(Box<A, B> x) => 1; static int F(Box<A> x) => 2; static int Go(Box<A> one, Box<A, B> two) => |F(one) + |F(two); }";
     check_members(&[], user, &["int |F(Box<A> x)", "int |F(Box<A, B> x)"]);
 }
+
+/// `using Kit;` and `using static Kit.More;` bring one function, and not two.
+#[test]
+fn two_usings_can_bring_one_function() {
+    let kit = "namespace Kit; public static class More { public static int Twice(this int it) => it * 2; }";
+    let user = "using Kit; using static Kit.More; class Use { int Go() => 3.|Twice(); }";
+    check_members(&[("kit.cs", kit)], user, &["int |Twice"]);
+}
