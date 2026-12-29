@@ -4,7 +4,7 @@
 # Unique identifier and PHP new positions; references for declarations and deduplicated goto targets. 1-based, end-exclusive.
 file stores/Counter.svelte language=svelte identifiers=34 declarations=14 syntax=available
 file stores/Row.svelte language=svelte identifiers=5 declarations=2 syntax=available
-file stores/model.ts language=ts identifiers=13 declarations=10 syntax=available
+file stores/model.ts language=ts identifiers=13 declarations=9 syntax=available
 goto stores/Counter.svelte:10:21 "doubled" -> ok stores/Counter.svelte:5:5-5:12 variable "doubled" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto stores/Counter.svelte:10:7 "doubledCopy" -> ok stores/Counter.svelte:10:7-10:18 variable "doubledCopy" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto stores/Counter.svelte:11:13 "Row" -> ok stores/Row.svelte:1:1-1:1 module "Row" prov={"backend":"native","confidence":"high","resolution":"import"}
@@ -57,7 +57,7 @@ goto stores/model.ts:3:99 "run" -> ok stores/model.ts:3:65-3:68 variable "run" p
 goto stores/model.ts:4:17 "scale" -> ok stores/model.ts:4:17-4:22 function "scale" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto stores/model.ts:4:23 "value" -> ok stores/model.ts:4:23-4:28 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto stores/model.ts:4:47 "value" -> ok stores/model.ts:4:23-4:28 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
-project tests/edge-corpus/svelte/stores files=3 goto=52 declarations=26 referenceTargets=27
+project tests/edge-corpus/svelte/stores files=3 goto=52 declarations=25 referenceTargets=27
 ref stores/Counter.svelte:10:7-10:18 variable "doubledCopy" -> stores/Counter.svelte:10:7-10:18 order=0
 ref stores/Counter.svelte:11:7-11:10 variable "row" -> stores/Counter.svelte:11:7-11:10 order=0
 ref stores/Counter.svelte:11:7-11:10 variable "row" -> stores/Counter.svelte:12:18-12:21 order=1
