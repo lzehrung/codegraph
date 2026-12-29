@@ -154,6 +154,9 @@ impl<'g> Resolver<'g> {
     }
 
     pub(crate) fn rust_outer(&self, file: FileId, name: Name, usage: Usage) -> Resolution {
+        if name == Name::new("super") {
+            return self.crate_name(file, name);
+        }
         let meaning = usage.meaning(self.rules);
         let cache = &self.memory.rust.names;
         if let Some(known) = cache.borrow().get(&(file, name, meaning)) {

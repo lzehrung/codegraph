@@ -337,3 +337,32 @@ it("does not mistake an implementation alias for the associated type of its trai
   const index = await buildProjectIndex(root, options);
   expect(await target(index, file, 4, 48)).toBe("not_found");
 });
+
+it("keeps tuple slot names separate from the type they contain", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = [
+    "struct Row;",
+    "struct Pair(Row, Row);",
+    "struct Wrap(Row);",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-", [{ path: "lib.rs", contents }]);
+  const file = normalizePath(path.join(root, "lib.rs"));
+  const index = await buildProjectIndex(root, options);
+  expect(await target(index, file, 2, 13)).toBe("lib.rs:1");
+  expect(await target(index, file, 2, 18)).toBe("lib.rs:1");
+  expect(await target(index, file, 3, 13)).toBe("lib.rs:1");
+});
+it("resolves repeated super from an inline module through either layout", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const root = await createTempProjectRoot("cg-rust-super-", [
+    { path: "lib.rs", contents: "mod outer; pub struct Row;" },
+    { path: "outer/mod.rs", contents: "pub struct Row; mod checks;" },
+    { path: "outer/checks.rs", contents: "mod inner { use super::super::Row as R; fn check(_: R) {} }" },
+  ]);
+  const index = await buildProjectIndex(root, options);
+  const file = normalizePath(path.join(root, "outer/checks.rs"));
+  expect(await target(index, file, 1, 31)).toBe("mod.rs:1");
+  expect(await target(index, file, 1, 53)).toBe("mod.rs:1");
+});

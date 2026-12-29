@@ -382,7 +382,8 @@ impl Builder<'_> {
             let is_spaced = self.source[..range.start].ends_with([' ', '\t', '"', '\'', '`']);
             let Details { uses, decls, .. } = &mut *self.facts.details;
             let uses = uses.as_mut_slice();
-            next += uses[next..].iter().take_while(|each| each.span.start < span.start).count();
+            // A nameless slot can have a zero-width declaration at the start of its written type.
+            next += uses[next..].iter().take_while(|each| (each.span.start, each.span.end) < (span.start, span.end)).count();
             let own = uses[next..].iter().take_while(|each| each.span == span);
             let served = own.fold(Roles::default(), |all, each| all | Roles::of(each.place, decls));
             if served != Roles::default() {
