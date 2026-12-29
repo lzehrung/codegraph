@@ -551,8 +551,9 @@ impl<'g> Resolver<'g> {
             })
     }
 
-    /// Whether a function literal can stand for a type, by the number of its parameters.
-    pub(super) fn takes_function(&self, literal: SignatureId, wanted: &Ty<'g>) -> Fit {
+    /// Whether a function literal or method group can stand for a type.
+    pub(super) fn takes_function(&self, literal: Option<SignatureId>, wanted: &Ty<'g>) -> Fit {
+        let most = literal.and_then(|id| self.facts.signatures[id].max_args);
         let wanted = self.csharp_plain(wanted);
         let of_project = || {
             let (_, symbol) = wanted.clone().unapplied().thing()?;
@@ -560,10 +561,11 @@ impl<'g> Resolver<'g> {
             let signature = item.signature.filter(|_| item.kind == DeclKind::Type)?;
             Some(item.place.list(item.place.signature(signature).params).count())
         };
-        let (Some(count), most) = (taken_count(&wanted).or_else(of_project), self.facts.signatures[literal].max_args)
-        else {
-            let is_known = kind(&wanted).is_some_and(|(kind, _)| kind != Kind::Any);
-            return if is_known || wanted.unapplied().thing().is_some() { Fit::No } else { Fit::Unknown };
+        let Some(count) = taken_count(&wanted).or_else(of_project) else {
+            let is_known = kind(&wanted).is_some_and(|(kind, _)| kind != Kind::Any)
+                || matches!(wanted, Ty::Sequence(_))
+                || wanted.unapplied().thing().is_some();
+            return if is_known { Fit::No } else { Fit::Unknown };
         };
         if most.is_none_or(|most| most as usize == count) {
             Fit::Unknown

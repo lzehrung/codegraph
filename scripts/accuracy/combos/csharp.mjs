@@ -365,6 +365,36 @@ export function* csharpPrograms() {
       prints: "2",
     };
   }
+  const argumentsByKind = { lambda: "(int n) => n", "method group": "Identity", null: "null" };
+  const parameters = {
+    number: ["int", []],
+    nullable: ["int?", ["null"]],
+    sequence: ["System.Collections.Generic.IEnumerable<int>", ["null"]],
+    array: ["int[]", ["null"]],
+    delegate: ["System.Func<int, int>", Object.keys(argumentsByKind)],
+    "delegate array": ["params System.Func<int, int>[]", Object.keys(argumentsByKind)],
+    object: ["object", Object.keys(argumentsByKind)],
+  };
+  for (const [kind, [type, accepted]] of Object.entries(parameters)) {
+    for (const [argumentKind, value] of Object.entries(argumentsByKind)) {
+      const alternative = argumentKind === "null" ? "object" : "System.Func<int, int>";
+      yield {
+        id: `extension | ${argumentKind} | ${kind}`,
+        files: {
+          "Quote.cs": `namespace Local { public class Quote {} public static class Own {
+            public static int Fee(this Quote quote, ${type} value) => 7; } }
+            namespace Fallback { public static class Other {
+            public static int Fee(this Local.Quote quote, ${alternative} value) => 9; } }`,
+          "Entry.cs": `namespace Local { using Fallback; public static class Entry {
+            static int Identity(int n) => n;
+            public static string RunCase() => new Quote().Fee(${value}).ToString(); } }`,
+        },
+        names: ["Fee"],
+        runner: "RunCase",
+        prints: accepted.includes(argumentKind) ? "7" : "9",
+      };
+    }
+  }
 }
 
 export async function runCsharp(programs) {

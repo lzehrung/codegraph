@@ -36,7 +36,7 @@ pub(super) struct Brought {
     /// The types that a type extends, or whose inner types and static members a `using` brings.
     pub types: Vec<ThingKey>,
     /// The types of the namespaces of the platform that a `using` brings.
-    known: Vec<&'static HashedSet<Name>>,
+    pub(super) known: Vec<&'static HashedSet<Name>>,
     /// Whether something from a package is among them.
     pub is_open: bool,
     /// Whether a tool can have written a part of one of them.

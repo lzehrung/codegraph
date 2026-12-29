@@ -468,7 +468,7 @@ impl<'g> Resolver<'g> {
             others.retain(|each| self.can_extend(each.symbol, value));
             others
         });
-        match self.csharp_choose(choices, &call, given, &hits, others.is_empty()) {
+        match self.csharp_choose(choices, &call, given, &hits, others.is_empty(), false) {
             Some(Resolution::OneOf(set)) if !others.is_empty() => {
                 let own = self.sets.borrow()[set as usize].targets.clone();
                 let own = own.iter().filter_map(|target| match target {
@@ -603,9 +603,10 @@ impl<'g> Resolver<'g> {
         given: impl Fn(&Item<'g>) -> Vec<(usize, Rc<[Ty<'g>]>)>,
         hits: &Hits,
         is_alone: bool,
+        is_added: bool,
     ) -> Option<Resolution> {
         let is_sure = !hits.is_open && !hits.is_lost;
-        if choices.len() > 1 || !is_sure || !is_alone {
+        if is_added || choices.len() > 1 || !is_sure || !is_alone {
             for choice in &mut choices {
                 let given = given(&choice.item);
                 choice.fit =
@@ -672,23 +673,26 @@ impl<'g> Resolver<'g> {
         let args = call.args.iter().zip(&choice.taken).map(|((tag, arg), at)| {
             let Some((param, ty)) = at.map(|at| &choice.params[at]) else { return Fit::Unknown };
             let is_place = tag.marks.has(Marks::PLACE);
-            if let Term::Function(literal) = arg.term() {
-                let is_many = param.marks.has(Marks::MANY);
-                return if is_many {
-                    Fit::Unknown
-                } else {
-                    self.takes_function(literal, &self.eval_value(*ty).with_each(given))
-                };
+            let wanted = || self.eval_value(*ty).with_each(given);
+            let group = matches!(arg.term(), Term::Name(id) if self.item_behind(self.meaning(*arg, id))
+                .is_some_and(|item| item.kind == DeclKind::Function));
+            let literal = if let Term::Function(id) = arg.term() { Some(id) } else { None };
+            if group || literal.is_some() {
+                let wanted = wanted();
+                if let (true, Ty::Sequence(each)) = (param.marks.has(Marks::MANY), &wanted) {
+                    return self.takes_function(literal, each);
+                }
+                return self.takes_function(literal, &wanted);
             }
             if self.asks_callee(arg.id().2, call.callee) {
                 // `out var size` has the type of the parameter.
                 return if is_place { Fit::Yes } else { Fit::Unknown };
             }
-            let (value, wanted) = (self.eval_value(*arg), self.eval_value(*ty).with_each(given));
+            let (value, wanted) = (self.eval_value(*arg), wanted());
             let fit = self.csharp_takes(&value, &wanted, false);
             match &wanted {
                 Ty::Sequence(each) if param.marks.has(Marks::MANY) && fit != Fit::Same => {
-                    self.csharp_takes(&value, each, false).min(Fit::Yes)
+                    fit.max(self.csharp_takes(&value, each, false).min(Fit::Yes))
                 }
                 // What takes a variable takes no other type.
                 _ if is_place && fit != Fit::Same => fit.min(Fit::Unknown),
@@ -755,7 +759,8 @@ impl<'g> Resolver<'g> {
                 let is_open = choices.iter().all(|choice| choice.fit < Fit::Yes);
                 let given = |item: &Item<'g>| self.csharp_given(id, item, call, std::slice::from_ref(value), false);
                 let hits = Hits { is_open, above: vec![Vec::new()], ..Hits::default() };
-                if let Some(run) = self.csharp_choose(choices, call, given, &hits, true) {
+                let is_alone = !self.can_be_extended(id) && brought.known.is_empty();
+                if let Some(run) = self.csharp_choose(choices, call, given, &hits, is_alone, true) {
                     return Some(run);
                 }
             }
