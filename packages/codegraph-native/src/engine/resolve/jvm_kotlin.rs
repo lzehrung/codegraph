@@ -274,13 +274,7 @@ impl<'g> Resolver<'g> {
             found = candidate;
         }
         if found != MISSING {
-            // An unqualified function may belong to an unseen file of this
-            // package, before any star. A named import has no such rival.
-            if matches!(usage, Usage::Call(_))
-                && self.item_behind(found).is_some_and(|item| item.kind == DeclKind::Function)
-            {
-                return OPEN;
-            }
+            // The project owns its package. Only a written star competes at this rank.
             return found;
         }
         for path in defaults() {

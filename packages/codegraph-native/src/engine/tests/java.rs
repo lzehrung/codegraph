@@ -816,3 +816,13 @@ class Use { void read(Item value, List<Item> list, Map<String, Item> map) {
         check(&[], code, &[(&format!("{s}|fee"), "Item { int |fee")]);
     }
 }
+
+#[test]
+fn a_star_from_a_missing_package_does_not_displace_the_only_known_class_or_static_call() {
+    let files = [("Prices.java", "package lib; public class Prices { public static int fee() { return 7; } }")];
+    check(
+        &files,
+        "import lib.*; import other.*; import static lib.Prices.*; class Use { Prices p; int n = fee(); }",
+        &[("|Prices p", "Prices.java:class |Prices"), ("= |fee", "Prices.java:int |fee")],
+    );
+}

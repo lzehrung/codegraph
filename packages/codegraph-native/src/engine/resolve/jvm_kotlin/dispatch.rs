@@ -271,7 +271,15 @@ impl<'g> Dispatch<'_, 'g> {
             }
         }
         let overload = matches!(found, Resolution::Several(_));
-        let competing = platform::competes(self.name_of(id));
+        // A written star is below a package declaration, but above the defaults.
+        // The package is complete. Another star can provide a rival overload,
+        // so require a positive argument match even for one project function.
+        let star = matches!(self.facts.uses[id].lexical, Lexical::Free)
+            && self.facts.uses[id].place == Place::Bare
+            && self.memory.jvm.stars.get().is_some_and(|paths| {
+                !paths.is_empty() && self.item_behind(found).is_some_and(|it| paths.contains(&it.container))
+            });
+        let competing = star || platform::competes(self.name_of(id));
         if !overload && !competing {
             return found;
         }

@@ -750,6 +750,7 @@ These rules and limits hold where [that engine](#engines) reads the file.
 
 ## Kotlin
 
+- Star imports assume the project contains its whole package. A library that adds declarations to that same package (a split package) can change which name wins.
 - `previewRename` blocks marked `override` methods and properties when no indexed supertype declares the member. An unmarked member does not override a Kotlin slot.
 - A primary-constructor parameter without `val` or `var` declares no property: the class header, property initializers and delegates, and `init` blocks read it, while a function, accessor, or nested type body does not, so a same-named inherited or outer declaration answers there instead.
 - Member accesses use the written type of a property (including a `val` or `var` constructor property or `lateinit`), parameter, local or typed loop variable. `Repo?` reaches `Repo` through `?.` and `!!.`; a plain dot does not prove a member on a nullable value. A local or property initialized with `Repo()` can supply `Repo` without an annotation. A getter or delegate does not prove the type.

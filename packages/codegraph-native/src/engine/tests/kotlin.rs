@@ -571,11 +571,23 @@ fn applicability_precedes_receiver_specificity() {
 }
 
 #[test]
-fn an_unqualified_star_call_can_lose_to_an_absent_package_file() {
-    let text = "package app\nimport lib.*\nfun read() = hit()";
+fn a_peer_package_declaration_displaces_a_star_until_removed() {
+    let text = "package app\nimport lib.*\nimport outside.*\nfun read() = hit()";
     let other = ("Lib.kt", "package lib\nfun hit() = 0");
-    check(&[other], text, &[("= |hit", "")]);
-    check(&[other, ("Here.kt", "package app\nfun hit() = 2")], text, &[("= |hit", "Here.kt#fun |hit")]);
+    let files = [other, ("Use.kt", text)];
+    renamed(&files, 0, "fun |hit", "cost", &[(0, "fun |hit"), (1, "= |hit")]);
+    let mut f = Fixture::new(&files);
+    for (peer, expected) in [(Some("package app\nfun hit() = 2"), "Peer.kt"), (None, "Lib.kt")] {
+        let g = f.edit("Peer.kt", peer);
+        assert!(ask(&g, "Use.kt", text, "= |hit")[0].starts_with(expected));
+        let fresh = everything(&f.fresh());
+        assert_eq!(everything(&g), fresh);
+        let (restored, stale) = reopen(&f, &kept(&g));
+        assert!(stale.is_empty());
+        assert_eq!(everything(&restored), fresh);
+    }
+    let lib = ("Lib.kt", "package lib\nclass Price\nfun price(x: Int) = x");
+    check(&[lib],"package app\nimport lib.*\nimport unknown.*\nfun test(z: Unknown, p: Price) = price(1) + price(z) + price(\"bad\")",&[(": |Price","Lib.kt#class |Price"),("= |price","Lib.kt#fun |price"),("+ |price(z)",""),("+ |price(\"","")]);
 }
 
 #[test]
@@ -1126,4 +1138,12 @@ class Both:A(),B{ override fun cost()=super<A>.cost()+super<B>.cost() }";
             ("super<B>.|cost", "Use.kt#B { fun |cost"),
         ],
     );
+}
+
+#[test]
+fn single_star_call_does_not_hide_an_explicit_ambiguity() {
+    let code = "package client\nimport lib.*\nimport rival.*\nfun run() = makeA()";
+    let library = ("Lib.kt", "package lib\nfun makeA() = 1");
+    check(&[library, ("Rival.kt", "package rival\nfun makeA() = 2")], code, &[("= |makeA", "")]);
+    check(&[library, ("Rival.kt", "package rival\nfun makeB() = 2")], code, &[("= |makeA", "Lib.kt#fun |makeA")]);
 }

@@ -312,6 +312,16 @@ const kotlin = {
       "Quote().fee()",
     ),
     form("quoted method", "FUN", "class Quote { fun `base fee`() = 7 }", "Quote().`base fee`()"),
+    {
+      ...form(
+        "star callable",
+        "IMPORT_DIRECTIVE FUN",
+        "fun fee() = 2",
+        "cost(5)",
+        "import combo.rates.*\nimport kotlin.math.*",
+      ),
+      extra: { "rates/Price.kt": "package combo.rates\nfun cost(x: Int) = x + 2" },
+    },
   ],
   uses: [
     use(
@@ -361,6 +371,7 @@ function* programs(language) {
             }
           : {
               "Quote.kt": `package combo\n${holder.source}\n`,
+              ...holder.extra,
               "Entry.kt": `package combo\nimport kotlin.collections.ArrayList as Alias\n${holder.imports}\nfun main() { val near = 1; ${statement} }\nclass QuoteValue(val number: Int) { fun read() = number }\nfun Any.adjusted() = 1\nfun rival(n: Int = 1) = n\n`,
             };
       const names = language === "java" ? ["Renamed", "fee"] : kotlinRivals;
