@@ -1,0 +1,16 @@
+[
+  {
+    "id": "csv",
+    "language": "rust",
+    "url": "https://github.com/BurntSushi/rust-csv.git",
+    "commit": "4a3997e91d668ea1d8595bdef15625a77cf2308a",
+    "license": "MIT OR Unlicense"
+  },
+  {
+    "id": "ripgrep",
+    "language": "rust",
+    "url": "https://github.com/BurntSushi/ripgrep.git",
+    "commit": "178cc027e283fd965cb72d0a7395b219eada170c",
+    "license": "MIT OR Unlicense"
+  }
+]

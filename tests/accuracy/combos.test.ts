@@ -61,3 +61,18 @@ describe("every combination of forms", { timeout: 120_000 }, () => {
     expect(right.length / asked).toBeGreaterThan(0.3);
   });
 });
+
+it("renames a Rust program while retaining its Cargo manifest and the decoy type", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  try {
+    const program = [...LANGUAGES.rust.programs()].find(({ id }) => id === "local-method")!;
+    const { safe } = await safeRenames(engine, { ...program, names: ["renamed"] });
+    const offer = safe.find(({ name }) => name === "decoy");
+    expect(offer?.files["Cargo.toml"]).toBe(program.files["Cargo.toml"]);
+    expect(offer?.files["src/main.rs"]).toContain("let renamed = Decoy { item: 3 };");
+    expect(offer?.files["src/main.rs"]).toContain("renamed.read()");
+    expect(offer?.files["src/main.rs"]).toContain("struct Decoy");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

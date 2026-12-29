@@ -1,0 +1,8 @@
+[package]
+name = "truth_model"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = ["ordinary"]
+ordinary = []

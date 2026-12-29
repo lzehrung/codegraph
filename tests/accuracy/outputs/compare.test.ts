@@ -6,7 +6,14 @@ import { compareOutputs } from "../../../scripts/accuracy/outputs/compare.mjs";
 type Delta = { digest: string; removed: number; added: number };
 type Reviewed = Record<string, { reason: string; before?: string; after?: string }>;
 
-it.each(["go", "typescript"])(
+const routes = {
+  go: ["go", "rust"],
+  // Until Rust source is ported, both modes use the TypeScript implementation.
+  rust: ["rust", "typescript"],
+  typescript: ["js", "rust"],
+} as const;
+
+it.each(["go", "rust", "typescript"] as const)(
   "compares reviewed %s outputs before and after an edit",
   async (project) => {
     const dist = fileURLToPath(new URL("../../../dist/", import.meta.url));
@@ -18,8 +25,8 @@ it.each(["go", "typescript"])(
     const output = await compareOutputs(root, plan, { dist, engine: "typescript" }, { dist, engine: "rust" });
     expect(output.warm).toEqual([{}, {}]);
     expect(output.disk).toEqual([{}, {}]);
-    const family = project === "go" ? "go" : "js";
-    expect(output.engines.map((route) => route[family]?.engine)).toEqual(["typescript", "rust"]);
+    const [family, rustModeOwner] = routes[project];
+    expect(output.engines.map((route) => route[family]?.engine)).toEqual(["typescript", rustModeOwner]);
     for (const phase of ["before", "after"] as const) {
       const actual: Record<string, Delta> = output[phase];
       expect(Object.keys(actual)).toEqual(Object.keys(reviewed).filter((key) => reviewed[key][phase]));
