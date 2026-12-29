@@ -45,21 +45,6 @@ impl<'g> Inheritance<'g> for Dispatch<'_, 'g> {
         }
         hits.include(types, &next);
     }
-    fn counts(&self, _: &Found, _: &Found, _: &Cell<bool>) -> bool {
-        true
-    }
-    fn shares_level(&self, _: &Found, _: &Found) -> bool {
-        false
-    }
-    fn overrides(&self, near: &Found) -> bool {
-        near.flags.has(Flags::OVERRIDES)
-    }
-    fn is_harmless(&self, origin: Origin) -> bool {
-        matches!(origin, Origin::Named(_))
-    }
-    fn can_ask(&self, _: Option<Name>, _: Name) -> bool {
-        true
-    }
     fn takes(&self, value: &Ty<'g>, wanted: &Ty<'g>, receiver: bool) -> Fit {
         if matches!(value, Ty::Unknown | Ty::Plain) || matches!(wanted, Ty::Unknown) {
             return Fit::Unknown;
@@ -132,9 +117,6 @@ impl<'g> Inheritance<'g> for Dispatch<'_, 'g> {
 impl<'g> Overloads<'g> for Dispatch<'_, 'g> {
     fn call(&self, id: UseId) -> Option<Call<'g>> {
         super::super::jvm_members::Java(self.0, self.1).call(id)
-    }
-    fn before(&self, _: UseId, _: &Item<'g>) -> Vec<Ty<'g>> {
-        Vec::new()
     }
     fn takes_function(&self, literal: SignatureId, wanted: &Ty<'g>) -> Fit {
         let Ty::Function(place, sig, _) = wanted else {

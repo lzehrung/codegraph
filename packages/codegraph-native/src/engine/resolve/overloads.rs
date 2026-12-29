@@ -40,7 +40,9 @@ pub(super) struct Choice<'g> {
 
 pub(super) trait Overloads<'g>: Inheritance<'g> + Collections<'g> {
     fn call(&self, id: UseId) -> Option<Call<'g>>;
-    fn before(&self, id: UseId, item: &Item<'g>) -> Vec<Ty<'g>>;
+    fn before(&self, _: UseId, _: &Item<'g>) -> Vec<Ty<'g>> {
+        Vec::new()
+    }
     fn takes_function(&self, literal: SignatureId, wanted: &Ty<'g>) -> Fit;
     /// The same for a function that code passes by its name.
     fn takes_group(&self, _: &Ty<'g>) -> Fit {

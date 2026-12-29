@@ -65,7 +65,7 @@ impl<'g> Inheritance<'g> for Java<'_, 'g> {
         let mut keys = Vec::new();
         for base in self.bases(key) {
             match self.eval_value(base.written).unapplied() {
-                Ty::Outside(origin) if self.is_harmless(origin) => {}
+                Ty::Outside(origin) if known_base(origin) => {}
                 ty => {
                     if let Some((key, _)) = ty.thing() {
                         keys.push(key)
@@ -76,21 +76,6 @@ impl<'g> Inheritance<'g> for Java<'_, 'g> {
             }
         }
         hits.include(types, &keys);
-    }
-    fn counts(&self, _: &Found, _: &Found, _: &Cell<bool>) -> bool {
-        true
-    }
-    fn shares_level(&self, _: &Found, _: &Found) -> bool {
-        false
-    }
-    fn overrides(&self, near: &Found) -> bool {
-        !near.flags.has(Flags::PRIVATE | Flags::STATIC)
-    }
-    fn is_harmless(&self, origin: Origin) -> bool {
-        known_base(origin)
-    }
-    fn can_ask(&self, interface: Option<Name>, name: Name) -> bool {
-        interface.is_none_or(|i| !known_base(Origin::Named(i)) || object_method(name))
     }
     fn takes(&self, value: &Ty<'g>, wanted: &Ty<'g>, _: bool) -> Fit {
         if let Ty::Pointer(inner) = wanted {
@@ -138,9 +123,6 @@ impl<'g> Overloads<'g> for Java<'_, 'g> {
         let place = self.own(callee);
         let types = if let Term::Applied { args, .. } = place.term() { Some(args.range().len()) } else { None };
         Some(Call { args: tagged(place, args).into_iter().zip(place.list(args)).collect(), types, callee })
-    }
-    fn before(&self, _: UseId, _: &Item<'g>) -> Vec<Ty<'g>> {
-        Vec::new()
     }
     fn takes_function(&self, literal: SignatureId, wanted: &Ty<'g>) -> Fit {
         let Some((_, inputs)) = self.function_type(wanted) else { return Fit::Unknown };
