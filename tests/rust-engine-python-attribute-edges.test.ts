@@ -45,6 +45,7 @@ it("links proven Python attribute uses without treating calls or direct local fi
           "write uses name 11",
           "write_level uses level 12",
           "nested uses local_level 15",
+          "conditional uses title 22",
         ].sort(),
       );
     }
@@ -67,6 +68,13 @@ class Consumer:
     def own(self): return self.app
     def unknown(self, other): return other.name
     def nested(self): return self.local.local_level
+try:
+    from outside import Parent
+except ImportError:
+    from owner import App as Parent
+class Derived(Parent): pass
+def conditional(value: Derived):
+    return value.title
 `,
     );
     await verify(await buildProjectIndexIncremental(root, { ...build, cache: "disk" }), member);
