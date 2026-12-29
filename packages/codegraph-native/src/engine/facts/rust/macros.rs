@@ -63,6 +63,19 @@ impl Rust<'_, '_> {
         self.in_fragment = false;
         true
     }
+
+    // These words may read bindings, but they cannot introduce them. Say so
+    // explicitly so a name in a message cannot hide an earlier declaration.
+    pub(super) fn captures(&mut self, node: Node) {
+        let text = self.b.text(node);
+        if text.contains('{') {
+            for word in spelling::words(text) {
+                let name = self.b.name(&text[word.clone()]);
+                let span = self.b.byte_span(&(node.start_byte() + word.start..node.start_byte() + word.end));
+                self.b.push_use(name, span, Place::Unplaced, Usage::Perhaps);
+            }
+        }
+    }
 }
 
 // The original grammar bounds the depth of token trees, not of expressions inside them.

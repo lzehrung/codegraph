@@ -240,6 +240,7 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                 }
             }
             "use_declaration" | "extern_crate_declaration" => self.imports(node),
+            "string_literal" | "raw_string_literal" if self.in_fragment => self.captures(node),
             "attribute_item"
             | "inner_attribute_item"
             | "token_tree"
@@ -306,6 +307,7 @@ impl Rust<'_, '_> {
                 "identifier" | "type_identifier" | "field_identifier" | "crate" | "super" | "self" => {
                     self.b.add_use(part, Place::Unplaced, Usage::Perhaps);
                 }
+                "string_literal" | "raw_string_literal" => self.captures(part),
                 _ if part.named_child_count() != 0 => self.opaque(part),
                 _ => {}
             }

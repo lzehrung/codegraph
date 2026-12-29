@@ -13,6 +13,7 @@ import {
 import { buildDiscoveredProjectIndex } from "../src/indexer/build-index.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { everything } from "./helpers/engine-answers.js";
+import { coldSnapshot, probeAnswers } from "./helpers/warm-builds.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
 const options = { logLevel: "silent", threads: 1, useNativeWorkers: false } as const;
@@ -341,11 +342,7 @@ it("does not mistake an implementation alias for the associated type of its trai
 it("keeps tuple slot names separate from the type they contain", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
   vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
-  const contents = [
-    "struct Row;",
-    "struct Pair(Row, Row);",
-    "struct Wrap(Row);",
-  ].join("\n");
+  const contents = ["struct Row;", "struct Pair(Row, Row);", "struct Wrap(Row);"].join("\n");
   const root = await createTempProjectRoot("cg-rust-", [{ path: "lib.rs", contents }]);
   const file = normalizePath(path.join(root, "lib.rs"));
   const index = await buildProjectIndex(root, options);
@@ -374,7 +371,7 @@ it("reads standard macro expressions but not labels or shadowed macro arguments"
     "fn run(value: i32) {",
     "    assert_eq!(value, 2);",
     "    let _ = vec![value; 2];",
-    "    let _ = format!(\"{label}\", label = value);",
+    '    let _ = format!("{label}", label = value);',
     "    macro_rules! assert { ($x:ident) => {} }",
     "    assert!(value);",
     "}",
@@ -420,4 +417,33 @@ it("reads standard holders and slices but not same-named user types", async () =
   expect(await target(index, file, 9, 11)).toBe("lib.rs:1");
   expect(await target(index, file, 10, 13)).toBe("lib.rs:1");
   expect(await target(index, file, 14, 57)).toBe("not_found");
+});
+
+it("offers only proved local edits, never shorthand keys, captures, or one side of a contract", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = [
+    "fn add(value: i32, taken: i32) -> i32 { value + taken }",
+    "struct Row { item: i32 }",
+    "fn make(item: i32) -> Row { Row { item } }",
+    'fn text(arg: i32) -> String { format!("{arg}") }',
+    "trait Load { fn read(&self); }",
+    "impl Load for Row { fn read(&self) {} }",
+  ].join("\n");
+  const file = "lib.rs";
+  const root = await createTempProjectRoot("cg-rust-edits-", [{ path: file, contents }]);
+  const snapshot = await coldSnapshot(root, options);
+  const check = async (line: number, token: string, newName = "freshName") => {
+    const declarations = [{ file, line, token }];
+    const { renames } = await probeAnswers(root, snapshot, { uses: [], declarations, rename: true, newName });
+    return renames[0];
+  };
+  expect(await check(1, "value")).toEqual({ safe: true, sites: ["lib.rs:1:41", "lib.rs:1:8"] });
+  expect(await check(1, "value", "taken")).toMatchObject({ safe: false });
+  expect(await check(1, "value", "fn")).toMatchObject({ safe: false });
+  expect(await check(2, "item")).toMatchObject({ safe: false });
+  expect(await check(3, "item")).toMatchObject({ safe: false });
+  expect(await check(4, "arg")).toMatchObject({ safe: false });
+  expect(await check(5, "read")).toMatchObject({ safe: false });
+  expect(await check(6, "read")).toMatchObject({ safe: false });
 });

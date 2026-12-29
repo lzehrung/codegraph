@@ -1,8 +1,9 @@
 //! Rust has separate namespaces for types, expressions and macros.
 
 use super::{At, MemberEdges, Reach, Relation, Rules, Sharing};
-use crate::engine::answers::DoubtKind;
-use crate::engine::facts::{rust, Kind, Roles};
+use crate::engine::answers::{Doubt, DoubtKind};
+use crate::engine::facts::{is_inner, rust, DeclKind, Flags, ImportKind, Kind, Roles};
+use crate::engine::name::Name;
 use crate::engine::resolve::rust as paths;
 use unicode_normalization::UnicodeNormalization;
 
@@ -56,8 +57,34 @@ pub(super) static RULES: Rules = Rules {
         (At::Label, &[]),
     ],
     related: None,
-    unproven: |_, _, _| Some(DoubtKind::Outside),
-    new_name_obstacle: |_, _, _, _, _| None,
+    // Only local bindings are private by construction. An item can be reached
+    // through a re-export, a derive, or the other side of a trait contract.
+    unproven: |_, facts, decl| {
+        let private = decl.kind == DeclKind::Variable && is_inner(decl);
+        let fixed = decl.flags.has(Flags::STATIC | Flags::UNLISTED) || facts.text(decl.name).starts_with('\'');
+        if !private || fixed {
+            return Some(DoubtKind::Outside);
+        }
+        let shared = facts.uses_at(decl.span.start).nth(1).is_some();
+        shared.then_some(DoubtKind::SharedToken)
+    },
+    new_name_obstacle: |generation, target, _, sites, text| {
+        let facts = generation.facts(target.file)?;
+        for site in sites {
+            let owner = generation.facts(site.file)?;
+            let span = owner.uses[site.at].span;
+            if owner.uses_at(span.start).any(|id| id != site.at && owner.uses[id].span == span) {
+                return Some(Doubt { kind: DoubtKind::SharedToken, file: site.file, at: Some(site.at) });
+            }
+        }
+        let name = Name::new(&facts.rules().spelled(text.into()));
+        // A fresh spelling cannot capture another use. A glob can introduce
+        // a constant without putting its spelling anywhere in this file.
+        let taken = facts.names.iter().any(|(_, other)| name == other);
+        let open = facts.imports.iter().any(|(_, import)| import.kind == ImportKind::Star);
+        let special = matches!(text, "_" | "None" | "Some" | "Ok" | "Err") || text.starts_with("r#");
+        (taken || open || special).then_some(Doubt { kind: DoubtKind::Taken, file: target.file, at: None })
+    },
     parted: None,
     has_overloads: false,
     files_behind: |_, _, _| Vec::new(),
