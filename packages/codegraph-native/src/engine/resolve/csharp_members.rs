@@ -316,10 +316,13 @@ impl<'g> Resolver<'g> {
             return if is_lost { LOST } else { found };
         };
         let each = &self.facts.uses[id];
+        // `this.Color` is no type.
+        if each.place != Place::Bare {
+            return found;
+        }
         // What a field gets first sees no other member of the object: `Color Color { get; } = Color.Red;`
         let mut around = self.facts.scopes_from(each.scope).map(|(_, scope)| scope.kind);
-        let is_first =
-            each.place == Place::Bare && around.find(|kind| *kind != ScopeKind::Block) == Some(ScopeKind::Type);
+        let is_first = around.find(|kind| *kind != ScopeKind::Block) == Some(ScopeKind::Type);
         if is_first && !member.flags.has(Flags::STATIC) {
             return ty.map_or(nothing, |(_, symbol)| symbol.map_or(found, Resolution::Target));
         }
@@ -425,6 +428,7 @@ impl<'g> Resolver<'g> {
             Some(value) => self.csharp_plain(value).unapplied().thing(),
             None => None,
         };
+        let of = hits.and_then(|(_, symbol)| symbol);
         let hits = match hits {
             Some((key, _)) => self.csharp_hits(key, name, Meaning::VALUE),
             None if is_bare => self.csharp_around(id, name),
@@ -440,7 +444,9 @@ impl<'g> Resolver<'g> {
             return self.found(first);
         }
         let given = |item: &Item<'g>| self.csharp_given(id, item, &call, &[], false);
-        let choices = callable.filter(|(_, found)| is_function(found));
+        let functions = callable.filter(|(_, found)| is_function(found)).collect();
+        let functions = self.of_kind(id, of, matches!(receiver, Some(Ty::TypeName(_))), functions);
+        let choices = functions.iter();
         let choices = choices.filter_map(|(level, found)| self.csharp_choice(&call, *level, *found, false)).collect();
         let value = receiver.filter(|receiver| !matches!(receiver, Ty::TypeName(_)));
         // If the method does not take the arguments, a function for such values can.
@@ -474,15 +480,60 @@ impl<'g> Resolver<'g> {
                 return Resolution::External;
             }
         }
-        match () {
-            _ if hits.each.is_empty() => found,
+        let left: Vec<_> = if functions.is_empty() { hits.each.iter().collect() } else { functions };
+        match left[..] {
+            [] => found,
             _ if hits.is_lost => LOST,
             // The type from the package has the one that fits.
             _ if hits.is_open => Resolution::External,
             // Nothing else can be meant: the method changed, and this call did not follow yet.
-            _ if hits.each.len() == 1 && !has_value => self.found(&hits.each[0].1),
-            _ => self.at_most(hits.each.iter().map(|(_, found)| found.symbol), Reason::SeveralMembers),
+            [(_, only)] if !has_value || !self.can_be_extended(id) => self.found(only),
+            [(_, only)] => self.at_most(std::iter::once(only.symbol), Reason::MayBeHidden),
+            _ => self.at_most(left.iter().map(|(_, found)| found.symbol), Reason::SeveralMembers),
         }
+    }
+
+    /// Whether a package can have a function for any value here, because some `using` around opens a namespace of it.
+    fn can_be_extended(&self, id: UseId) -> bool {
+        let spaces = self.csharp_blocks(id).into_iter().filter(|(_, is_type)| !is_type);
+        let mut brought = spaces.map(|(key, _)| self.brought(key));
+        brought.any(|brought| brought.is_open || brought.is_lost || brought.perhaps.is_some())
+    }
+
+    /// The methods of a name that run where a type has static ones and others. `of` is the type before the dot.
+    fn of_kind<'h>(
+        &self,
+        id: UseId,
+        of: Option<Symbol>,
+        is_name: bool,
+        mut all: Vec<&'h (usize, Found)>,
+    ) -> Vec<&'h (usize, Found)> {
+        let is_static = |(_, found): &&(usize, Found)| found.flags.has(Flags::STATIC);
+        if all.iter().any(is_static) && !all.iter().all(is_static) {
+            let wanted = match self.facts.uses[id].place {
+                Place::Member(before) => (!self.is_value_and_type(before, of, is_name)).then_some(is_name),
+                _ => self.has_no_value(id).then_some(true),
+            };
+            all.retain(|each| wanted.is_none_or(|wanted| is_static(each) == wanted));
+        }
+        all
+    }
+
+    /// Whether a name before a dot means the type and also a value of it: `Color.Of()` beside a property `Color`.
+    fn is_value_and_type(&self, before: TermId, of: Option<Symbol>, is_name: bool) -> bool {
+        let Term::Name(before) = self.facts.terms[before] else { return false };
+        let name = self.name_of(before);
+        let is_same = of.and_then(|of| self.item_of(of)).is_some_and(|of| of.name == name);
+        let has_value = || self.csharp_around(before, name).each.iter().any(|(_, found)| !is_type(found.kind));
+        is_same && self.facts.uses[before].place == Place::Bare && (!is_name || has_value())
+    }
+
+    /// Whether a bare name stands where no `this` is at hand: in something static, or in what a field gets first.
+    fn has_no_value(&self, id: UseId) -> bool {
+        let around = self.facts.scopes_from(self.facts.uses[id].scope).map(|(_, scope)| scope);
+        let mut members = around.take_while(|scope| scope.kind != ScopeKind::Type).filter_map(|scope| scope.decl);
+        let member = members.find(|own| self.facts.decls[*own].flags.has(Flags::MEMBER));
+        member.is_none_or(|own| self.facts.decls[own].flags.has(Flags::STATIC))
     }
 
     /// What the nearest type around a name has, or what `using static` brings.
@@ -494,7 +545,7 @@ impl<'g> Resolver<'g> {
                     let mut all = Hits::default();
                     for (at, ty) in self.brought(key).types.iter().enumerate() {
                         let known = self.csharp_declared(*ty, name, Meaning::VALUE);
-                        let shown = known.found.into_iter().filter(|found| is_shown(found.flags));
+                        let shown = known.found.into_iter().filter(is_brought);
                         all.each.extend(shown.map(|found| (at, found)));
                         all.above.push(Vec::new());
                         all.is_unclear |= known.is_open;
@@ -909,6 +960,12 @@ fn mentions(ty: &Ty, number: usize) -> bool {
         Ty::Applied(of, given) => mentions(of, number) || given.iter().any(|ty| mentions(ty, number)),
         _ => false,
     }
+}
+
+/// Whether `using static` brings a member of a type: only what needs no value.
+pub(super) fn is_brought(found: &Found) -> bool {
+    let is_free = found.flags.has(Flags::STATIC) || is_type(found.kind) || found.kind == DeclKind::Namespace;
+    is_shown(found.flags) && is_free
 }
 
 fn is_function(found: &Found) -> bool {

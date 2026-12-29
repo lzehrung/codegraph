@@ -649,8 +649,11 @@ fn a_call_that_fits_nothing_means_the_only_method() {
     let user = "class Box { public Box(int size) { } public static void Fill(int by, int most) { } public void Two(int by) { } public void Two(string by) { } public void One(int by) { } }
 class User { void Go(Box box) { Box.|Fill(1); new |Box(); box.|One(); box.|Two(); } }";
     let two = "one of a.cs:1:96 Two + a.cs:1:124 Two";
-    let expected = ["a.cs:1:57 Fill", "a.cs:1:7 Box", "one of a.cs:1:155 One", two];
+    let expected = ["a.cs:1:57 Fill", "a.cs:1:7 Box", "a.cs:1:155 One", two];
     assert_eq!(meant(&[], user), expected);
+    assert_eq!(meant(&[], &format!("using System.Linq; {user}"))[2], "a.cs:1:174 One");
+    // A package can have a function for any value.
+    assert_eq!(meant(&[], &format!("using Some.Package; {user}"))[2], "one of a.cs:1:175 One");
 }
 
 /// A `using` inside of a namespace comes before the namespaces around it. What the platform has there is known, and a package
@@ -741,4 +744,20 @@ fn a_field_that_starts_as_nothing_has_its_written_type() {
     let user = "class Tree { private Box? _next; private Box? _last = null; void Go() { _next = null; _last = null; \
 var size = _next!.|Size + _last?.|Size; if (_last == null) return; _last.|Size = 1; var it = _next; it.|Size = 1; } }";
     assert_eq!(meant(&[BOXES], user), [SIZE; 4]);
+}
+
+/// Where a type has static methods and others of a name, the place says which of them can run.
+#[test]
+fn a_call_runs_a_method_of_the_right_kind() {
+    let mix = "namespace Kit; public class Mix { public static int Of(long by) => 1; public int Of(int by) => 2;
+public static int Own() => |Of(1); public int Both() => |Of(1); public int First = |Of(1); class Inner { static int Go() => |Of(1); } }
+class Held { Mix Mix = new Mix(); int Go() => Mix.|Of(1) + this.Mix.|Of(1); }";
+    let (of_type, of_value) = ("a.cs:1:53 Of", "a.cs:1:82 Of");
+    assert_eq!(meant(&[], mix), [of_type, of_value, of_type, of_type, of_value, of_value]);
+    let kit = ("kit.cs", "namespace Kit; public class Mix { public static int Of(long by) => 1; public int Of(int by) => 2; public int Own(int by) => 3; }");
+    let user = "using Kit; using static Kit.Mix; class User { int Go(Mix mix) => Kit.Mix.|Of(1) + mix.|Of(1) + |Of(1) + |Of(1, 2); }";
+    let (of_type, of_value) = ("kit.cs:1:53 Of", "kit.cs:1:82 Of");
+    assert_eq!(meant(&[kit], user), [of_type, of_value, of_type, of_type]);
+    // `using static` brings nothing that needs a value.
+    assert_eq!(meant(&[kit], "using static Kit.Mix; class User { int Go() => |Own(1); }"), ["External"]);
 }

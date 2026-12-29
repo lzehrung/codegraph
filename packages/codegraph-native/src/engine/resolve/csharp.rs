@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use super::csharp_members::{is_shown, Hits};
+use super::csharp_members::{is_brought, Hits};
 use super::*;
 use crate::engine::facts::csharp::{CONSTRUCTOR, TOP};
 use crate::engine::facts::DeclKind;
@@ -73,7 +73,12 @@ static OF_PLATFORM: LazyLock<HashMap<Vec<Name>, HashedSet<Name>>> = LazyLock::ne
 fn types_in(space: Written) -> Option<&'static HashedSet<Name>> {
     let (mut path, mut next) = (Vec::new(), Some(space));
     while let Some(at) = next {
-        let Term::Name(id) = at.term() else { return None };
+        let id = match at.term() {
+            Term::Name(id) => id,
+            // Before every namespace, `using System;` means `global::System`.
+            Term::Space(TOP) if !path.is_empty() => break,
+            _ => return None,
+        };
         let shape = at.name(id);
         path.push(shape.name);
         next = shape.of.map(|of| at.at(of));
@@ -342,7 +347,7 @@ impl<'g> Resolver<'g> {
         // `using static` only brings what a type declares itself, and nothing from those above it.
         let each = brought.spaces.iter().chain(&brought.types).map(|holder| {
             let mut known = self.csharp_declared(*holder, name, meaning);
-            known.found.retain(|each| is_shown(each.flags));
+            known.found.retain(is_brought);
             let found = self.thing(&known.found, Reason::SeveralMembers);
             found.unwrap_or(if known.is_open { LOST } else { MISSING })
         });
