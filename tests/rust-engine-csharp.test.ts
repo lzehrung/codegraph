@@ -2,7 +2,7 @@
  * C# in the Rust engine. The rules for names have their tests in
  * `engine/tests/csharp.rs`. Here stands what a build does with them: the switch, project files, markup, and what is kept.
  */
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -59,6 +59,11 @@ const at = (file: string): string => normalizePath(path.join(root, file));
 async function write(file: string, text: string): Promise<void> {
   await fsp.mkdir(path.dirname(at(file)), { recursive: true });
   await fsp.writeFile(at(file), text);
+}
+
+async function readManifestTexts(files: string[]): Promise<{ path: string; text: string }[]> {
+  const known = files.filter((file) => existsSync(file));
+  return await Promise.all(known.map(async (file) => ({ path: file, text: await fsp.readFile(file, "utf8") })));
 }
 
 /** Where the types of the variables of `src/Main.cs` are declared. */
@@ -346,12 +351,50 @@ describe("C# in the Rust engine", () => {
   ])("reads %s in a project file", async (_name, inside, expected) => {
     await write("all.props", USING('Include="Kit"'));
     await write("App.csproj", `<?xml version="1.0"?>\n<Project>${inside}</Project>\n`);
-    const read = async (files: string[]): Promise<{ path: string; text: string }[]> => {
-      const known = files.filter((file) => existsSync(file));
-      return await Promise.all(known.map(async (file) => ({ path: file, text: await fsp.readFile(file, "utf8") })));
-    };
-    const [project] = await readCsharpManifests(root, [at("src/Main.cs")], undefined, read);
+    const [project] = await readCsharpManifests(root, [at("src/Main.cs")], undefined, readManifestTexts);
     expect(project).toEqual({ path: at(".csproj"), text: expected ? `!assembly App\n${expected}` : "!assembly App" });
+  });
+
+  it("reads the nearest build props and targets independently in SDK import order", async () => {
+    await write("Directory.Build.props", USING('Include="One;Two"'));
+    await write("Directory.Build.targets", USING('Include="Outer"'));
+    await write("Directory.Packages.props", USING('Include="Packages"'));
+    await write("src/Directory.Build.targets", USING('Remove="Three"'));
+    await write("src/App.csproj", `<Project>${ITEM('Remove="One"')}${ITEM('Include="Three"')}</Project>`);
+    const [project] = await readCsharpManifests(root, [at("src/Main.cs")], undefined, readManifestTexts);
+    expect(project).toEqual({ path: at("src/.csproj"), text: "!assembly App\nTwo" });
+  });
+
+  it("at most doubles manifest path work when projects under shared props double", async () => {
+    await write("Directory.Build.props", '<Project><Import Project="shared.props" /></Project>');
+    await write("shared.props", USING('Include="Kit"'));
+    const folders = Array.from({ length: 80 }, (_, n) => `group/app${n}`);
+    for (const folder of folders) {
+      await write(`${folder}/App.csproj`, "<Project />");
+      await write(`${folder}/Directory.Build.targets`, USING('Include="Tools"'));
+    }
+    const sources = folders.map((folder) => at(`${folder}/Main.cs`));
+    const read = vi.fn(readManifestTexts);
+    const realpath = vi.spyOn(realpathSync, "native");
+    const dirname = vi.spyOn(path, "dirname");
+    try {
+      const work: number[] = [];
+      for (const size of [40, 80]) {
+        read.mockClear();
+        dirname.mockClear();
+        const entries = await readCsharpManifests(root, sources.slice(0, size), undefined, read);
+        const steps = dirname.mock.calls.length;
+        expect(entries).toHaveLength(size);
+        expect(entries.every(({ text }) => text === "!assembly App\nKit\nTools")).toBe(true);
+        expect(read.mock.calls.filter(([[file]]) => file === at("shared.props"))).toHaveLength(1);
+        work.push(steps);
+      }
+      expect(realpath).not.toHaveBeenCalled();
+      expect(work[1]).toBeLessThanOrEqual(2 * work[0]!);
+    } finally {
+      dirname.mockRestore();
+      realpath.mockRestore();
+    }
   });
 
   it("gives after each change what a build without a memory gives", async () => {
@@ -370,6 +413,7 @@ describe("C# in the Rust engine", () => {
       ["another file for it", async () => await write("lib/Saw.cs", "namespace Tools { public class Saw { } }\n")],
       ["another project file", async () => await write("App.csproj", USING('Include="Light"'))],
       ["what all projects use", async () => await write("Directory.Build.props", USING('Include="Kit"'))],
+      ["what the targets take away", async () => await write("Directory.Build.targets", USING('Remove="Kit"'))],
       ["no using for all files", async () => await fsp.rm(at("src/Usings.cs"))],
       [
         "a file that the project imports",
