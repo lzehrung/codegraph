@@ -671,6 +671,7 @@ Scoped runs (positional roots, `--include-glob`, or `--ignore-glob`) build fresh
 #### `unresolved`
 
 Lists unresolved source imports while skipping graph-only document links, runtime builtins, standard library imports, URLs, and declared manifest dependencies.
+Each unresolved module lists a given file only once, even if the file imports it in several places.
 
 Usage: `codegraph unresolved [project-root] [--verbose] [shared options]`
 

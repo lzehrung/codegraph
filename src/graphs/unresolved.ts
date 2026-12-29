@@ -2,6 +2,7 @@ import { builtinModules } from "node:module";
 import { isGraphOnlyLanguage } from "../document-links.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
 import type { FileId, Graph } from "../types.js";
+import { fileIdentityKey } from "../util/paths.js";
 import {
   classifyExternalSpecifier,
   type ExternalSpecifierClassification,
@@ -33,7 +34,7 @@ export function getUnresolvedImports(
   name: string;
   importers: Array<{ file: FileId; raw: string }>;
 }> {
-  const unresolved = new Map<string, Array<{ file: FileId; raw: string }>>();
+  const unresolved = new Map<string, Map<FileId, { file: FileId; raw: string }>>();
   const classificationCache = new Map<string, ExternalSpecifierClassification>();
   const graphOnlyImporterCache = new Map<FileId, boolean>();
   for (const edge of graph.edges) {
@@ -59,11 +60,12 @@ export function getUnresolvedImports(
       classificationCache.set(classificationKey, classification);
     }
     if (classification.status !== "unresolved") continue;
-    const importers = unresolved.get(edge.to.name) ?? [];
-    importers.push({ file: edge.from, raw: edge.raw });
-    unresolved.set(edge.to.name, importers);
+    let importers = unresolved.get(edge.to.name);
+    if (!importers) unresolved.set(edge.to.name, (importers = new Map()));
+    const file = fileIdentityKey(edge.from);
+    if (!importers.has(file)) importers.set(file, { file: edge.from, raw: edge.raw });
   }
   return Array.from(unresolved.entries())
-    .map(([name, importers]) => ({ name, importers }))
+    .map(([name, importers]) => ({ name, importers: [...importers.values()] }))
     .sort((left, right) => right.importers.length - left.importers.length);
 }
