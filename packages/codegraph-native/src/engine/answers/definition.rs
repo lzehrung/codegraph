@@ -12,6 +12,7 @@ pub(crate) enum Answer<'g> {
     Module(ModuleName, Option<Taken<'g>>),
     /// The name stands for all that a file without code holds, such as JSON.
     Data(FileId),
+    Directory,
     External,
     /// There is no identifier, or one that never names anything.
     Nothing,
@@ -83,7 +84,9 @@ fn role_at(facts: &FileFacts, results: &FileResults, line: u32, column: u32) -> 
 pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, column: u32) -> Answer<'_> {
     let outcome = generation.file(file).outcome;
     let (Outcome::Read, Some((facts, results))) = (outcome, generation.facts(file).zip(generation.results(file)))
-    else { return Answer::Unavailable(outcome) };
+    else {
+        return Answer::Unavailable(outcome);
+    };
     let Some(id) = role_at(facts, results, line, column) else { return Answer::Nothing };
     let shown = results.set(id).and_then(|set| set.targets.first());
     let module = ModuleName::all(file, facts, results, id).first().copied();
@@ -92,6 +95,9 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
         return Answer::Module(module, taken(generation, file, facts, id).filter(is_way));
     }
     match results.of(id) {
+        Resolution::Module(Module::Directory(path)) if generation.reader().space_path(path).is_some() => {
+            Answer::Directory
+        }
         Resolution::External | Resolution::Module(_) => {
             data_behind(generation, file, facts, id).map_or(Answer::External, |data| Answer::Data(data.file))
         }

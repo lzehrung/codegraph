@@ -1,8 +1,10 @@
+import { localAt, visitLocals } from "../engine/modules.js";
 import { engineFileOf } from "../engine/view.js";
 import type {
   ApiSurface,
   ExportEntry,
   GoToResult,
+  ModuleIndex,
   ProjectIndex,
   SymbolDef,
   SymbolHandle,
@@ -38,8 +40,19 @@ export function parseQualifiedSymbolPath(value: string): QualifiedSymbolPath | n
 
 /** Return every local definition named `name` in an already-resolved indexed file. */
 export function findLocalSymbolDefinitions(index: ProjectIndex, file: string, name: string): SymbolDef[] {
-  return [...explicitLocals(index, file, name)].filter(
-    (definition) => definition.localName === name && isDeclaredSymbol(definition),
+  const mod = index.byFile.get(fileIdentityKey(file));
+  const definitions: SymbolDef[] = [];
+  if (mod) collectNamedLocals(mod, name, definitions);
+  return definitions;
+}
+
+function collectNamedLocals(mod: ModuleIndex, name: string, definitions: SymbolDef[]): void {
+  visitLocals(
+    mod,
+    (def, at) => {
+      if (isDeclaredSymbol(def)) definitions.push(localAt(mod, at));
+    },
+    (localName) => localName === name,
   );
 }
 
@@ -108,9 +121,7 @@ export function resolveSymbolTarget(index: ProjectIndex, input: string): SymbolT
 
   const definitions: SymbolDef[] = [];
   for (const module of index.byFile.values()) {
-    for (const definition of module.locals) {
-      if (definition.localName === input && isDeclaredSymbol(definition)) definitions.push(definition);
-    }
+    collectNamedLocals(module, input, definitions);
   }
   return resolutionForDefinitions(input, definitions);
 }
@@ -255,17 +266,22 @@ export function listSymbols(index: ProjectIndex, opts?: { file?: string; include
     const mod = index.byFile.get(fileIdentityKey(file));
     if (!mod) continue;
     const displayFile = mod.file;
-    for (const def of mod.locals) {
-      if (!isDeclaredSymbol(def)) continue;
-      out.push({
-        id: symbolId(def),
-        file: displayFile,
-        name: def.localName,
-        kind: def.kind,
-        range: def.range,
-        ...(def.docstring ? { docstring: def.docstring } : {}),
-      });
-    }
+    visitLocals(
+      mod,
+      (def) => {
+        if (!isDeclaredSymbol(def)) return;
+        out.push({
+          id: symbolId(def),
+          file: displayFile,
+          name: def.localName,
+          kind: def.kind,
+          range: def.range,
+          ...(def.docstring ? { docstring: def.docstring } : {}),
+        });
+      },
+      undefined,
+      "outline",
+    );
     if (opts?.includeImports) {
       for (const imp of mod.imports) {
         if (imp.kind === "named" || imp.kind === "default") {
@@ -288,6 +304,65 @@ export function listSymbols(index: ProjectIndex, opts?: { file?: string; include
   }
 
   return out;
+}
+
+/** Whether a public name can be traced through the current index, including through another barrel. */
+function hasPublicName(index: ProjectIndex, mod: ModuleIndex, name: string, seen: Set<string>): boolean {
+  const key = fileIdentityKey(mod.file);
+  if (seen.has(key)) return false;
+  seen.add(key);
+  for (const entry of mod.exports) {
+    if (entry.type !== "exportStar") {
+      if (entry.exportedAs === name) return true;
+      continue;
+    }
+    const target = index.byFile.get(fileIdentityKey(entry.fromModule));
+    if (!target) continue;
+    const names = target.pythonStarNames;
+    if (names === "dynamic") continue;
+    if (Array.isArray(names) ? !names.includes(name) : name.startsWith("_")) continue;
+    if (hasPublicName(index, target, name, seen)) return true;
+  }
+  return false;
+}
+
+function hasPartialPublicApi(index: ProjectIndex, mod: ModuleIndex): boolean {
+  if (mod.exportsUnchecked) return true;
+  const names = mod.pythonStarNames;
+  if (names === undefined) {
+    // A star with no literal list of its own cannot be checked if any source has an unknown list.
+    if (!mod.imports.some((imp) => imp.kind === "star" && imp.mechanism === "python")) return false;
+    if (!engineFileOf(index, mod.file)) return false;
+    return hasUncheckedStar(index, mod);
+  }
+  if (!Array.isArray(names) || !names.length || !engineFileOf(index, mod.file)) return false;
+  return hasUnexplainedPublicName(index, mod, names);
+}
+
+function hasUnexplainedPublicName(index: ProjectIndex, mod: ModuleIndex, names: readonly string[]): boolean {
+  const direct = new Set<string>();
+  for (const entry of mod.exports) if (entry.type !== "exportStar") direct.add(entry.exportedAs);
+  return names.some((name) => !direct.has(name) && !hasPublicName(index, mod, name, new Set()));
+}
+
+function hasUncheckedStar(index: ProjectIndex, mod: ModuleIndex): boolean {
+  const todo = [mod];
+  const seen = new Set<string>();
+  while (todo.length) {
+    const current = todo.pop()!;
+    const key = fileIdentityKey(current.file);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    for (const entry of current.exports) {
+      if (entry.type !== "exportStar") continue;
+      const target = index.byFile.get(fileIdentityKey(entry.fromModule));
+      if (!target || target.exportsUnchecked || target.parserDegraded) return true;
+      const names = target.pythonStarNames;
+      if (names === undefined) todo.push(target);
+      else if (names === "dynamic" || hasUnexplainedPublicName(index, target, names)) return true;
+    }
+  }
+  return false;
 }
 
 export function getApiSurface(index: ProjectIndex): ApiSurface {
@@ -324,8 +399,17 @@ export function getApiSurface(index: ProjectIndex): ApiSurface {
         target: { file: entry.fromModule, name: "*" },
       };
     });
-    if (exports.length) {
-      out.push({ file: mod.file, exports });
+    const partial = hasPartialPublicApi(index, mod);
+    if (exports.length || partial) {
+      const names = mod.pythonStarNames;
+      const starNames =
+        Array.isArray(names) && exports.some((entry) => entry.kind === "exportStar") ? names : undefined;
+      out.push({
+        file: mod.file,
+        exports,
+        ...(partial ? { coverage: "partial" } : {}),
+        ...(starNames ? { starNames } : {}),
+      });
     }
   }
   return out;
@@ -336,7 +420,8 @@ export function getUndocumentedApiSurface(index: ProjectIndex): UndocumentedApiS
   const items: UndocumentedApiSymbol[] = [];
   const uncheckedFiles = new Set<string>();
   for (const mod of index.byFile.values()) {
-    if (!mod.docstringsChecked) {
+    const partial = hasPartialPublicApi(index, mod);
+    if (partial || !mod.docstringsChecked) {
       const support = supportForFileWithoutHeaderSample(mod.file, index.languageExtensions);
       if (!support || isGraphOnlyLanguage(support.id)) continue;
       // Languages without docstring capture contribute nothing checkable when
@@ -345,9 +430,8 @@ export function getUndocumentedApiSurface(index: ProjectIndex): UndocumentedApiS
       // their own. Re-exports are excluded too: they have no local declaration
       // to check. Languages WITH capture always count as unchecked — without
       // a parse we cannot know whether exports exist (reduced mode).
-      if (!support.capturesDocstrings && !mod.exports.some((entry) => entry.type === "local")) {
-        continue;
-      }
+      const mightHaveExports = partial || support.capturesDocstrings;
+      if (!mightHaveExports && !mod.exports.some((entry) => entry.type === "local")) continue;
       uncheckedFiles.add(mod.file);
       continue;
     }

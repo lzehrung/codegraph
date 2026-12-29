@@ -79,7 +79,7 @@ impl CSharp<'_, '_> {
     /// A name that no parameter has is a mistake and means nothing.
     fn parameter_name(&mut self, range: Range<usize>, is_type: bool, of: Node) {
         let text = &self.b.source[range.clone()];
-        let kind = |node: &Node| if is_type { "type_parameter_list" } else { "parameter_list" } == node.kind();
+        let kind = |node: &Node| node.kind().ends_with("parameter_list") && node.kind().starts_with("type") == is_type;
         let is_named = |node: Node| {
             let own = node
                 .child_by_field_name("name")
@@ -97,111 +97,67 @@ impl CSharp<'_, '_> {
     /// `Box{T}.Size`, `Box.Open(Lid, int)`. Nothing binds `M:Box.Open`, which names it for other programs.
     fn reference(&mut self, range: Range<usize>) {
         let text = &self.b.source[range.clone()];
-        if is_for_others(text) {
+        // Nobody reads `Box&lt;T&gt;`, so its names stay open.
+        if is_for_others(text) || text.contains('&') {
             return;
         }
-        // Behind `this`, `operator +` and `explicit operator Box` stand only types.
+        // Behind a bracket, `this`, `operator +` and `explicit operator Box` stand only types.
         let nameless = words(text).find(|word| NAMELESS.contains(&&text[word.clone()])).map(|word| word.start);
-        let (path, params) = text.split_at(nameless.or(text.find('(')).unwrap_or(text.len()));
-        let end = path.len();
-        let count = (nameless.is_none() && !params.is_empty()).then(|| arguments(&params[1..]));
-        let (mut of, mut rest, mut callee, mut last) = (None, 0, Builder::unknown(), None);
-        let mut made = Vec::new();
-        while let Some(word) = words(&path[rest..]).next() {
-            let word = rest + word.start..rest + word.end;
-            rest = word.end;
-            let own = &path[word.clone()];
-            let at = |word: &Range<usize>| range.start + word.start..range.start + word.end;
-            if of.is_none() && path[rest..].starts_with("::") {
+        let params = text.find('(').into_iter().chain(nameless).min().unwrap_or(text.len());
+        let count = text[params..].strip_prefix('(').map(arguments).and_then(|count| count.try_into().ok());
+        let (mut last, mut made): (Option<(&str, NameId, TermId)>, Vec<&str>) = (None, Vec::new());
+        let is_name = |word: &Range<usize>| match &text[word.clone()] {
+            own if word.start < params => own != "global",
+            own => !KEYWORDS.contains(&own),
+        };
+        for word in words(text).filter(is_name) {
+            let (before, own, behind) = (&text[..word.start], &text[word.clone()], &text[word.end..]);
+            let at = range.start + word.start..range.start + word.end;
+            let is_path = word.start < params;
+            // The names between the braces of a path are made up on the spot, and its parameters can have them.
+            if is_path && before.matches(['{', '<']).count() > before.matches(['}', '>']).count() {
+                made.push(own);
+            }
+            if made.contains(&own) && !before.ends_with('.') {
                 let name = self.b.name(own);
-                of = Some(if own == "global" {
-                    self.word(at(&word), name, Place::Excluded(Exclusion::Description), Usage::Read);
-                    self.b.term(Term::Space(TOP))
-                } else {
-                    let id = self.word(at(&word), name, Place::Bare, Usage::Qualifier);
-                    self.b.term(Term::Name(id))
-                });
+                self.word(at, name, Place::Excluded(Exclusion::Description), Usage::Read);
                 continue;
             }
-            // The names between the braces are made up on the spot.
-            let types = between(&path[rest..]).map(|types| rest + 1..rest + 1 + types.len());
-            let arity = types.as_ref().map_or(0, |types| arguments(&path[types.clone()]));
-            let after = types.as_ref().map_or(rest, |types| types.end + 1);
-            let is_last = !path[after..].contains('.');
-            let usage = if is_last { Usage::Read } else { Usage::Qualifier };
-            // Only a type is known by the number of its type parameters, and only a function has brackets behind them.
-            let is_type = arity > 0 && !(is_last && count.is_some());
-            let plain = self.b.name(own);
-            let name = if is_type { self.b.name_as(&format!("{own}`{arity}"), own) } else { plain };
-            let place = of.map_or(Place::Bare, Place::Member);
-            // `Box.Box(int)` is what `new Box(int)` runs.
-            let constructed = last.replace((own, name)).filter(|(before, _)| is_last && *before == own);
-            let id = if let Some((_, of_type)) = constructed {
-                let usage = Usage::Construct(count.and_then(|count| count.try_into().ok()));
-                let known = self.b.name_as(CONSTRUCTOR, own);
-                let id = self.word(at(&word), known, place, usage);
-                // A new name of the type has to find it as well.
-                self.word(at(&word), of_type, place, usage);
-                id
+            // What stands before the dot is only followed in the path.
+            let of = last.take().filter(|_| is_path);
+            let place = if before.ends_with(['.', ':']) {
+                Place::Member(of.map_or(Builder::unknown(), |(.., term)| term))
             } else {
-                self.word(at(&word), name, place, usage)
+                Place::Bare
             };
-            let named = self.b.term(Term::Name(id));
-            of = Some(named);
-            if is_last {
-                let types = self.b.list(&vec![Builder::unknown(); arity]);
-                callee = self.b.term(Term::Applied { base: named, args: types });
-            }
-            if is_type && is_last {
+            let types = between(behind);
+            let arity = types.map_or(0, arguments);
+            let after = &behind[types.map_or(0, |types| types.len() + 2)..];
+            let is_last = !after.starts_with(['.', ':']);
+            let plain = self.b.name(own);
+            // Only a type is known by the number of its type parameters.
+            let is_type = arity > 0 && !(is_path && after.starts_with('('));
+            let usage = match is_last {
+                false => Usage::Qualifier,
+                true if is_path && !is_type => Usage::Read,
+                true => Usage::Type,
+            };
+            let name = if is_type { self.b.name_as(&format!("{own}`{arity}"), own) } else { plain };
+            let id = match of.filter(|(of, ..)| is_path && is_last && *of == own) {
+                // `Box.Box(int)` is what `new Box(int)` runs, and a new name of the type has to find it as well.
+                Some((_, of_type, _)) => {
+                    let known = self.b.name_as(CONSTRUCTOR, own);
+                    let id = self.word(at.clone(), known, place, Usage::Construct(count));
+                    self.word(at.clone(), of_type, place, Usage::Construct(count));
+                    id
+                }
+                None => self.word(at.clone(), name, place, usage),
+            };
+            if is_type && is_path && is_last {
                 // It can be a function all the same.
-                let place = if place == Place::Bare { place } else { Place::Member(Builder::unknown()) };
-                self.word(at(&word), plain, place, Usage::Call(None));
+                self.word(at, plain, place, Usage::Call(None));
             }
-            for inside in types.clone().into_iter().flat_map(|types| {
-                words(&path[types.clone()]).map(move |word| types.start + word.start..types.start + word.end)
-            }) {
-                made.push(&path[inside.clone()]);
-                let name = self.b.name(&path[inside.clone()]);
-                self.word(at(&inside), name, Place::Excluded(Exclusion::Description), Usage::Read);
-            }
-            rest = after;
-        }
-        let mut types = vec![Vec::new(); count.unwrap_or_default()];
-        for word in words(params) {
-            let of = types.get_mut(arguments(&params[1..word.end]).wrapping_sub(1));
-            if KEYWORDS.contains(&&params[word.clone()]) {
-                let ty = self.built_in(&params[word.clone()]);
-                of.into_iter().for_each(|of| of.push(ty));
-                continue;
-            }
-            let (own, before) = (&params[word.clone()], params[..word.start].ends_with('.'));
-            if !before && made.contains(&own) {
-                let name = self.b.name(own);
-                let at = range.start + end + word.start..range.start + end + word.end;
-                self.word(at, name, Place::Excluded(Exclusion::Description), Usage::Type);
-                of.into_iter().for_each(|of| of.push(Builder::unknown()));
-                continue;
-            }
-            // Behind a dot, only the names before it would say what it is.
-            let place = if before { Place::Member(Builder::unknown()) } else { Place::Bare };
-            let is_qualifier = params[word.end..].starts_with('.');
-            let arity = between(&params[word.end..]).map_or(0, arguments);
-            let name = if arity == 0 { self.b.name(own) } else { self.b.name_as(&format!("{own}`{arity}"), own) };
-            let at = range.start + end + word.start..range.start + end + word.end;
-            let id = self.word(at, name, place, if is_qualifier { Usage::Qualifier } else { Usage::Type });
-            let ty = self.b.term(Term::Name(id));
-            of.into_iter().for_each(|of| of.push(ty));
-        }
-        if count.is_some() {
-            // The types tell apart the functions of the name, as the arguments of a call do.
-            let is_plain = |list: &str| !list.contains(['{', '<', '[', '?', '*', '.']);
-            let each = types.iter().map(|types| match types[..] {
-                [only] if is_plain(params) => self.b.term(Term::Cast(only)),
-                _ => Builder::unknown(),
-            });
-            let each: Vec<_> = each.collect();
-            let args = self.b.list(&each);
-            self.b.term(Term::Call { callee, args });
+            last = Some((own, name, self.b.term(Term::Name(id))));
         }
     }
 }

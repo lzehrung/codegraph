@@ -341,6 +341,120 @@ export function* csharpPrograms() {
       };
     }
   }
+  const readers = {
+    local: ["", "dynamic x = new First(); x = new Second();", "x"],
+    field: ["static dynamic Field = new First();", "Field = new Second();", "Field"],
+    property: ["static dynamic Property { get; set; } = new First();", "Property = new Second();", "Property"],
+    parameter: ["static string Read(dynamic x) => x.Fee().ToString();", "", null],
+    result: ["static dynamic Read() => new Second();", "", "Read()"],
+    array: ["", "dynamic[] x = { new First() }; x[0] = new Second();", "x[0]"],
+    foreach: [
+      "",
+      'string result = ""; foreach (dynamic x in new[] { new Second() }) result = x.Fee().ToString();',
+      "result",
+    ],
+    tuple: ["", "(dynamic Item, int Count) x = (new First(), 1); x.Item = new Second();", "x.Item"],
+  };
+  for (const [kind, [member, setup, receiver]] of Object.entries(readers)) {
+    let result = "Read(new Second())";
+    if (receiver !== null) result = kind === "foreach" ? receiver : `${receiver}.Fee().ToString()`;
+    yield {
+      id: `dynamic | ${kind}`,
+      files: {
+        "Quote.cs": "public class First { public int Fee() => 1; } public class Second { public int Fee() => 2; }",
+        "Entry.cs": `public static class Entry { ${member} public static string RunCase() { ${setup} return ${result}; } }`,
+      },
+      names: ["Fee"],
+      runner: "RunCase",
+      prints: "2",
+    };
+  }
+  const argumentsByKind = { lambda: "(int n) => n", "method group": "Identity", null: "null" };
+  const parameters = {
+    number: ["int", []],
+    nullable: ["int?", ["null"]],
+    sequence: ["System.Collections.Generic.IEnumerable<int>", ["null"]],
+    array: ["int[]", ["null"]],
+    delegate: ["System.Func<int, int>", Object.keys(argumentsByKind)],
+    expression: ["System.Linq.Expressions.Expression<System.Func<int, int>>", ["lambda", "null"]],
+    "custom delegate": ["Calculation", Object.keys(argumentsByKind)],
+    "delegate array": ["params System.Func<int, int>[]", Object.keys(argumentsByKind)],
+    object: ["object", Object.keys(argumentsByKind)],
+  };
+  for (const [kind, [type, accepted]] of Object.entries(parameters)) {
+    for (const [argumentKind, value] of Object.entries(argumentsByKind)) {
+      const alternative = argumentKind === "null" ? "object" : "System.Func<int, int>";
+      yield {
+        id: `extension | ${argumentKind} | ${kind}`,
+        files: {
+          "Quote.cs": `namespace Local { public class Quote {} public delegate int Calculation(int x);
+            public static class Own { public static int Fee(this Quote quote, ${type} value) => 7; } }
+            namespace Fallback { public static class Other {
+            public static int Fee(this Local.Quote quote, ${alternative} value) => 9; } }`,
+          "Entry.cs": `namespace Local { using Fallback; public static class Caller {
+            static int Identity(int n) => n;
+            public static string Run() => new Quote().Fee(${value}).ToString(); } }
+            public static class Entry { public static string RunCase() => Local.Caller.Run(); }`,
+        },
+        names: ["Fee"],
+        runner: "RunCase",
+        prints: accepted.includes(argumentKind) ? "7" : "9",
+      };
+    }
+  }
+  for (const [arity, head] of ["Fee", "Fee<T>", "Fee<T, U>"].entries()) {
+    for (const recovered of [false, true]) {
+      const input = recovered ? head : `Nest.${head}`;
+      const output = recovered ? "Fee<(T First,U Second)>" : input;
+      const method = `static ${output} Pick<T,U>(${input} value, IObservable<U> other) => null;`;
+      yield {
+        id: `arity | ${arity} | ${recovered ? "recovered" : "nested"}`,
+        files: {
+          "Quote.cs": `public class Fee {} public class Fee<T> {} public class Fee<T,U> {}
+            public class Nest { public class Fee {} public class Fee<T> {} public class Fee<T,U> {} }`,
+          "Entry.cs": `using System; public static class Entry {
+            ${method}
+            static string Map<T>(string text) => text;
+            static string Call(object unused, System.Reflection.MethodInfo info) => "7";
+            static string Read<T,U>() => Map<(T First,U Second)>(
+              Call(null,new Func<${input},IObservable<U>,${output}>(Pick<T,U>).Method));
+            public static string RunCase() => Read<int,long>(); }`,
+        },
+        names: ["Fee", "Charge"],
+        runner: "RunCase",
+        prints: "7",
+      };
+    }
+  }
+  const visibilities = ["public", "private", "protected", "internal", "protected internal", "private protected"];
+  for (const visibility of visibilities) {
+    for (const place of ["outside", "nested", "derived", "base receiver"]) {
+      for (const rival of ["overload", "extension"]) {
+        const receiver = place === "derived" ? "new Derived()" : "new Quote()";
+        const run = `public static string RunCase() => ${receiver}.Fee(1).ToString();`;
+        const nested = place === "nested" ? `public class Entry { ${run} }` : "";
+        const derived = place === "derived" || place === "base receiver";
+        const outside = derived ? `public class Derived : Quote { ${run} }` : `public class Entry { ${run} }`;
+        const overload = rival === "overload" ? "public int Fee(long x) => 9;" : "";
+        const extension =
+          rival === "extension" ? "public static class Added { public static int Fee(this Quote q, int x) => 9; }" : "";
+        const canReach =
+          ["public", "internal", "protected internal"].includes(visibility) ||
+          place === "nested" ||
+          (place === "derived" && visibility !== "private");
+        yield {
+          id: `access | ${visibility} | ${place} | ${rival}`,
+          files: {
+            "Quote.cs": `public class Quote { ${visibility} int Fee(int x) => 7; ${overload} ${nested} }\n${extension}`,
+            "Entry.cs": nested ? "" : outside,
+          },
+          names: ["Fee", "Charge"],
+          runner: "RunCase",
+          prints: canReach ? "7" : "9",
+        };
+      }
+    }
+  }
 }
 
 export async function runCsharp(programs) {

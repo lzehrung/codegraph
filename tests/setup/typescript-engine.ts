@@ -14,8 +14,9 @@ import { askTypeScriptEngine } from "../helpers/engine.js";
 
 type Listed = Readonly<Record<string, Readonly<Record<"answers" | "parts", readonly string[]>>>>;
 
-const TESTS = fileURLToPath(new URL("..", import.meta.url));
-const LISTED: Listed = JSON.parse(readFileSync(new URL("./typescript-engine.json", import.meta.url), "utf8"));
+const SETUP = path.dirname(fileURLToPath(import.meta.url));
+const TESTS = path.dirname(SETUP);
+const LISTED: Listed = JSON.parse(readFileSync(path.join(SETUP, "typescript-engine.json"), "utf8"));
 
 beforeEach(() => {
   const { testPath, currentTestName } = expect.getState();

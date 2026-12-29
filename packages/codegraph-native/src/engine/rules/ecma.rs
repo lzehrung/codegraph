@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use super::{At, Reach, Relation, Rules, Sharing};
+use super::{At, MemberEdges, Reach, Relation, Rules, Sharing};
 use crate::engine::answers::{self, Declared, Doubt, DoubtKind, Site};
 use crate::engine::facts::{ecma, Decl, Flags, Kind, Meaning, Usage};
 use crate::engine::generation::Generation;
@@ -62,7 +62,7 @@ pub(super) static RULES: Rules = Rules {
     },
     built_in_call: |_, _, _, _| None,
     // A property may hold any of several functions.
-    calls_fields: false,
+    member_edges: MemberEdges::None,
     renames_imports: true,
     reach: &[
         (At::Bare, &[Reach::Shown, Reach::Hidden, Reach::Global]),

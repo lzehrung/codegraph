@@ -41,7 +41,7 @@ impl<'g> Resolver<'g> {
             ImportKind::Named(name) => self.python_taken(module, self.facts.name(name)),
             _ => None,
         };
-        Lead::only(taken.unwrap_or(module).file())
+        Lead::only(taken.unwrap_or(module).file(&self.reader))
     }
 
     /// The module that `from package import name` takes, if the package has nothing else of the name.

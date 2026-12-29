@@ -1,57 +1,65 @@
 #!/usr/bin/env node
-import { encodeAnswers, FORMAT_VERSION } from "../shared/answers.mjs";
+import path from "node:path";
+import { parseArgs } from "node:util";
+import { DEFAULT_ANSWER_CACHE, storeCachedAnswer } from "../shared/answer-cache.mjs";
+import { FORMAT_VERSION } from "../shared/answers.mjs";
 import { packText, writeChanged } from "../shared/files.mjs";
-import { inputRevision, textDigest } from "../shared/projects.mjs";
+import { textDigest } from "../shared/projects.mjs";
+import { encodeJvmAnswers } from "./answers.mjs";
 import { judgeSha, runJudge, tools } from "./judge.mjs";
 import { answers } from "./model.mjs";
 import { ANSWERS, inputSha, projects } from "./projects.mjs";
 
-const [toolchain, pinned, destination = ANSWERS, only, ...extra] = process.argv.slice(2);
-if (!toolchain || !pinned || extra.length) {
+// CI reads only these source controls, without Git corpora, a JDK or Docker.
+const IN_GIT = new Set(["applications", "interop", "java-navigation", "missing-packages", "sample-java"]);
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: { "cache-dir": { type: "string", default: DEFAULT_ANSWER_CACHE } },
+});
+const [toolchain, pinned, output, only, ...extra] = positionals;
+if (!toolchain || !pinned || !output || extra.length) {
   throw new Error(
-    "Usage: node scripts/accuracy/jvm/generate.mjs <toolchain> <pinned-corpora> [answers] [project-id|small]",
+    "Usage: node scripts/accuracy/jvm/generate.mjs <toolchain> <pinned-corpora> <output-directory> [project-id|small] [--cache-dir DIR]",
   );
 }
+if (path.resolve(output) === path.resolve(ANSWERS)) throw new Error("Generate JVM answers in scratch, not in Git.");
 const selected = projects(pinned, only);
 if (!selected.length) throw new Error("No matching JVM projects.");
 const start = performance.now();
 const fingerprint = judgeSha();
 const result = await runJudge(toolchain, "collect", selected);
-const output = new Map();
+if (judgeSha() !== fingerprint) throw new Error("The JVM judge changed while generating answers.");
+const outputs = [];
 const sets = selected.map((project, index) => {
-  const { id, group, files, license, url } = project;
+  const { id, commit, group, view, files } = project;
   const data = answers(project, result[index]);
-  const text = encodeAnswers({ ...data, tools });
-  output.set(`${id}.json.gz`, packText(text));
-  const sizes = Object.values(files).reduce((count, source) => count + Buffer.byteLength(source), 0);
+  const text = encodeJvmAnswers(data);
+  const file = IN_GIT.has(id) ? `${id}.json.gz` : undefined;
+  const answerSha256 = file ? textDigest(text) : storeCachedAnswer(values["cache-dir"], text);
+  if (file) outputs.push([file, packText(text)]);
   const unknown = { java: 0, kotlin: 0 };
   for (const { at, unknown: unresolved } of data.sites) {
     if (unresolved) unknown[data.files[at[0]].endsWith(".java") ? "java" : "kotlin"]++;
   }
-  console.log(
-    `${id}: ${data.files.length} files, ${data.sites.length} identifiers, unresolved ${JSON.stringify(unknown)}, ${data.diagnostics.length} errors`,
-  );
   return {
     id,
+    commit,
     group,
-    commit: inputRevision(project),
-    url,
-    license,
+    view: view ?? (commit ? "production" : "fixture"),
     inputSha256: inputSha(project),
-    answerSha256: textDigest(text),
+    answerSha256,
+    file,
     files: data.files.length,
-    bytes: sizes,
+    bytes: Object.values(files).reduce((count, source) => count + Buffer.byteLength(source), 0),
     identifiers: data.sites.length,
     unknown,
-    diagnostics: data.diagnostics,
+    diagnostics: data.diagnostics.length,
   };
 });
-if (judgeSha() !== fingerprint) throw new Error("The JVM judge changed while generating answers.");
-output.set(
-  "manifest.json",
-  Buffer.from(`${JSON.stringify({ version: FORMAT_VERSION, ...tools, judgeSha256: fingerprint, sets }, null, 2)}\n`),
-);
-const { changed, bytes } = writeChanged(destination, output);
+const header = JSON.stringify({ version: FORMAT_VERSION, ...tools, judgeSha256: fingerprint }, null, 2).slice(0, -2);
+const rows = sets.map((set) => `    ${JSON.stringify(set)}`).join(",\n");
+outputs.push(["manifest.json", Buffer.from(`${header},\n  "sets": [\n${rows}\n  ]\n}\n`)]);
+const { changed, bytes } = writeChanged(path.resolve(output), outputs);
 console.log(
-  `${output.size} outputs (${changed} changed, ${bytes} bytes), ${((performance.now() - start) / 1000).toFixed(1)} s`,
+  `${sets.length} JVM sets; ${bytes} output bytes (${changed} files changed) in ${((performance.now() - start) / 1000).toFixed(1)} s`,
 );

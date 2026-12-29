@@ -1,0 +1,1 @@
+Python member lookups account for methods taken without their original receiver.

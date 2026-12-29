@@ -107,8 +107,6 @@ type DifferenceAfterEdit =
   | "the order of declarations"
   /** The list for a rename holds every edit, also the one in the export clause of another file. */
   | "the list of a rename"
-  /** The index lists what a function expression or an assignment names. */
-  | "a name for a value"
   /** The scripts of a project share their names, also those of the other language. */
   | "a script beside a script"
   /** A question on one of several declarations of a variable answers with that one. */
@@ -129,6 +127,7 @@ type DifferenceAfterEdit =
   | "a Go package file known only by its words"
   | "Go interface satisfaction without a textual reference"
   | "a TypeScript member reached through a known value"
+  | "an instance super field call"
   | "a proven member without a confidence discount"
   /** No build follows an import into a module that Git ignores, so a warm and a cold build agree. */
   | "a Python module that Git ignores"

@@ -104,8 +104,11 @@ symbol declarations/AliasShadowed.cs::Qualified@15:24 -[uses]-> declarations/Cor
 symbol declarations/AliasShadowed.cs::Qualified@7:24 -[member_of]-> declarations/AliasShadowed.cs::ShadowedConsumer@5:18
 symbol declarations/AliasShadowed.cs::Qualified@7:24 -[uses]-> declarations/AliasShadowedNamespace.cs::Point@3:18
 symbol declarations/Box.Part.cs::Echo@8:18 -[member_of]-> declarations/Box.Part.cs::Box@5:26
+symbol declarations/Box.Part.cs::Echo@8:18 -[member_of]-> declarations/Core.cs::Box@13:22
 symbol declarations/Box.Part.cs::Echo@9:18 -[member_of]-> declarations/Box.Part.cs::Box@5:26
+symbol declarations/Box.Part.cs::Echo@9:18 -[member_of]-> declarations/Core.cs::Box@13:22
 symbol declarations/Box.Part.cs::Shadow@10:18 -[member_of]-> declarations/Box.Part.cs::Box@5:26
+symbol declarations/Box.Part.cs::Shadow@10:18 -[member_of]-> declarations/Core.cs::Box@13:22
 symbol declarations/Consumer.cs::Run@10:20 -[calls]-> declarations/Box.Part.cs::Echo@9:18 site=24:30
 symbol declarations/Consumer.cs::Run@10:20 -[calls]-> declarations/Core.cs::Build@5:23 site=17:25
 symbol declarations/Consumer.cs::Run@10:20 -[calls]-> declarations/Core.cs::Build@5:23 site=18:25
@@ -120,10 +123,12 @@ symbol declarations/Consumer.cs::Run@10:20 -[uses]-> declarations/Box.Part.cs::B
 symbol declarations/Consumer.cs::Run@10:20 -[uses]-> declarations/Core.cs::@class@31:14
 symbol declarations/Consumer.cs::Run@10:20 -[uses]-> declarations/Core.cs::Node@20:18
 symbol declarations/Core.cs::Build@5:23 -[member_of]-> declarations/Core.cs::Helpers@3:21
+symbol declarations/Core.cs::Reveal@17:14 -[member_of]-> declarations/Box.Part.cs::Box@5:26
 symbol declarations/Core.cs::Reveal@17:14 -[member_of]-> declarations/Core.cs::Box@13:22
 symbol declarations/Core.cs::Tag@28:26 -[member_of]-> declarations/Core.cs::BoxExtensions@26:21
 symbol declarations/Core.cs::Tag@28:26 -[uses]-> declarations/Box.Part.cs::Box@5:26
 symbol declarations/Core.cs::Two@10:23 -[member_of]-> declarations/Core.cs::PartialHelpers@8:29
+symbol declarations/Core.cs::Two@10:23 -[member_of]-> declarations/Helpers.Part.cs::PartialHelpers@3:29
 symbol declarations/Decoy.cs::Build@10:23 -[member_of]-> declarations/Decoy.cs::Helpers@8:21
 symbol declarations/EscapedNamespace.cs::Read@10:23 -[member_of]-> declarations/EscapedNamespace.cs::Consumer@8:18
 symbol declarations/FieldTypes.cs::Find@13:20 -[member_of]-> declarations/FieldTypes.cs::Repo@11:18
@@ -141,13 +146,13 @@ symbol declarations/GlobalUsingConsumer.cs::Qualified@8:16 -[calls]-> declaratio
 symbol declarations/GlobalUsingConsumer.cs::Qualified@8:16 -[member_of]-> declarations/GlobalUsingConsumer.cs::GlobalUsingConsumer@3:14
 symbol declarations/GlobalUsingConsumer.cs::Qualified@8:16 -[uses]-> declarations/GlobalUsings.cs::GlobalTools@9:21
 symbol declarations/GlobalUsings.cs::GlobalCall@11:23 -[member_of]-> declarations/GlobalUsings.cs::GlobalTools@9:21
+symbol declarations/Helpers.Part.cs::Two@5:23 -[member_of]-> declarations/Core.cs::PartialHelpers@8:29
 symbol declarations/Helpers.Part.cs::Two@5:23 -[member_of]-> declarations/Helpers.Part.cs::PartialHelpers@3:29
 symbol declarations/HiddenBase.cs::DerivedPicker@8:14 -[extends]-> declarations/HiddenBase.cs::BasePicker@3:14 site=8:30
 symbol declarations/HiddenBase.cs::InvalidCall@11:16 -[calls]-> declarations/HiddenBase.cs::Pick@5:16 site=11:33
 symbol declarations/HiddenBase.cs::InvalidCall@11:16 -[member_of]-> declarations/HiddenBase.cs::DerivedPicker@8:14
 symbol declarations/HiddenBase.cs::Pick@10:16 -[member_of]-> declarations/HiddenBase.cs::DerivedPicker@8:14
 symbol declarations/HiddenBase.cs::Pick@5:16 -[member_of]-> declarations/HiddenBase.cs::BasePicker@3:14
-symbol declarations/OptionalOverride.cs::InvalidCall@11:16 -[calls]-> declarations/OptionalOverride.cs::Take@10:25 site=11:33
 symbol declarations/OptionalOverride.cs::InvalidCall@11:16 -[member_of]-> declarations/OptionalOverride.cs::OptionalDerived@8:14
 symbol declarations/OptionalOverride.cs::OptionalDerived@8:14 -[extends]-> declarations/OptionalOverride.cs::OptionalBase@3:14 site=8:32
 symbol declarations/OptionalOverride.cs::Take@10:25 -[member_of]-> declarations/OptionalOverride.cs::OptionalDerived@8:14
@@ -175,7 +180,6 @@ symbol declarations/RepoShadow.cs::Run@16:20 -[member_of]-> declarations/RepoSha
 symbol declarations/StaticImport.cs::Call@7:16 -[calls]-> declarations/StaticScope.cs::Mix@5:23 site=7:26
 symbol declarations/StaticImport.cs::Call@7:16 -[member_of]-> declarations/StaticImport.cs::StaticImportConsumer@5:14
 symbol declarations/StaticImport.cs::CheckProtected@9:16 -[member_of]-> declarations/StaticImport.cs::StaticImportConsumer@5:14
-symbol declarations/StaticImport.cs::WrongArity@8:16 -[calls]-> declarations/StaticScope.cs::Mix@6:16 site=8:32
 symbol declarations/StaticImport.cs::WrongArity@8:16 -[member_of]-> declarations/StaticImport.cs::StaticImportConsumer@5:14
 symbol declarations/StaticScope.cs::Hidden@7:34 -[member_of]-> declarations/StaticScope.cs::ScopeMix@3:14
 symbol declarations/StaticScope.cs::Mix@5:23 -[member_of]-> declarations/StaticScope.cs::ScopeMix@3:14
@@ -242,6 +246,7 @@ symbol receiver-guards/new-hides-base-field/Repo.cs::Save@3:29 -[member_of]-> re
 symbol receiver-guards/partial-class-different-using/A/Repo.cs::Save@2:32 -[member_of]-> receiver-guards/partial-class-different-using/A/Repo.cs::Repo@2:14
 symbol receiver-guards/partial-class-different-using/B/Repo.cs::Save@2:32 -[member_of]-> receiver-guards/partial-class-different-using/B/Repo.cs::Repo@2:14
 symbol receiver-guards/partial-class-different-using/Main.Methods.cs::Run@4:7 -[calls]-> receiver-guards/partial-class-different-using/A/Repo.cs::Save@2:32 site=4:26
+symbol receiver-guards/partial-class-different-using/Main.Methods.cs::Run@4:7 -[member_of]-> receiver-guards/partial-class-different-using/Main.Fields.cs::Main@3:22
 symbol receiver-guards/partial-class-different-using/Main.Methods.cs::Run@4:7 -[member_of]-> receiver-guards/partial-class-different-using/Main.Methods.cs::Main@3:22
 symbol receiver-guards/primary-ctor-param-vs-this-field/Main.cs::Main@2:14 -[extends]-> receiver-guards/primary-ctor-param-vs-this-field/Repo.cs::Base@4:14 site=2:29
 symbol receiver-guards/primary-ctor-param-vs-this-field/Main.cs::Run@3:7 -[calls]-> receiver-guards/primary-ctor-param-vs-this-field/Repo.cs::Save@3:29 site=3:26

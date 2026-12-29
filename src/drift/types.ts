@@ -83,6 +83,8 @@ export interface ArchitectureSnapshot {
   cycles: ArchitectureCycle[];
   unresolved: ArchitectureUnresolvedImportSummary;
   publicApi: ArchitecturePublicApiSymbol[];
+  /** Files whose listed exports are not known well enough to compare across revisions. */
+  partialPublicApiFiles?: string[];
   duplicates: ArchitectureDuplicateSummary;
   graphEdges: ArchitectureGraphEdge[];
   signalAvailability?: ArchitectureSignalAvailability;
@@ -96,6 +98,7 @@ export interface ArchitectureSnapshotSummary {
   cycles: ArchitectureCycle[];
   unresolved: ArchitectureUnresolvedImportSummary;
   publicApi: ArchitecturePublicApiSymbol[];
+  partialPublicApiFiles?: string[];
   duplicates: ArchitectureDuplicateSummary;
 }
 

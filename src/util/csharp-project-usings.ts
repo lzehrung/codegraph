@@ -35,9 +35,12 @@ const XML_ATTRIBUTE_ENTITIES: Readonly<Record<string, string>> = {
   apos: "'",
 };
 
+const BUILD_PROPS = "Directory.Build.props";
+const BUILD_TARGETS = "Directory.Build.targets";
+
 const manifestDiscoveries = new WeakMap<FsProbeCache, { id: number; scopes: Map<string, Promise<string[]>> }>();
 
-/** The nearest project and SDK-imported props file for each indexed C# directory. */
+/** The nearest project and SDK-imported props and targets files for each indexed C# directory. */
 export async function csharpProjectUsingFiles(
   projectRoot: string,
   files: readonly string[],
@@ -88,10 +91,12 @@ async function discoverCsharpProjectUsingFiles(
       nearest,
       directoryListings,
     );
-    if (!manifest || !(await isConfined(manifest))) return;
+    if (!manifest || !(await isConfined(manifest)) || manifests.has(manifest)) return;
     manifests.add(manifest);
-    const props = await findNearestManifest(path.dirname(manifest), projectRoot, ["Directory.Build.props"], nearest);
-    if (props && (await isConfined(props))) manifests.add(props);
+    for (const name of [BUILD_PROPS, BUILD_TARGETS]) {
+      const file = await findNearestManifest(path.dirname(manifest), projectRoot, [name], nearest);
+      if (file && (await isConfined(file))) manifests.add(file);
+    }
   });
   return [...manifests].sort();
 }
@@ -305,10 +310,25 @@ export async function readCsharpManifests(
   read: ReadTexts,
 ): Promise<{ path: string; text: string }[]> {
   const found = await csharpProjectUsingFiles(projectRoot, files, languageExtensions);
-  const manifests = found.map(normalizePath);
+  const root = fileIdentityKey(path.resolve(projectRoot));
+  const projects: string[] = [];
+  const buildFiles = new Map<string, { props?: string; targets?: string }>();
+  for (const listed of found) {
+    const file = normalizePath(listed);
+    const name = path.posix.basename(file);
+    if (/\.csproj$/iu.test(name)) projects.push(file);
+    else if (name === BUILD_PROPS || name === BUILD_TARGETS) {
+      const key = fileIdentityKey(path.dirname(file));
+      let group = buildFiles.get(key);
+      if (!group) buildFiles.set(key, (group = {}));
+      if (name === BUILD_PROPS) group.props = file;
+      else group.targets = file;
+    }
+  }
   type ProjectFile = { imports: CsharpProjectImport[]; items: CsharpProjectUsing[] };
   const known = new Map<string, Promise<ProjectFile>>();
   const readOne = async (file: string): Promise<ProjectFile> => {
+    if (!isFilePathWithinRoot(projectRoot, file)) return { imports: [], items: [UNKNOWN] };
     const [entry] = await read([file]);
     // A missing file says nothing.
     if (!entry) return { imports: [], items: [] };
@@ -317,35 +337,47 @@ export async function readCsharpManifests(
     return { imports, items: collectCsharpProjectUsings(entry.text, imports) };
   };
   const itemsOf = async (file: string, seen: Set<string>): Promise<CsharpProjectUsing[]> => {
-    if (seen.has(file)) return [];
-    seen.add(file);
-    let own = known.get(file);
-    if (!own) known.set(file, (own = readOne(file)));
+    const key = fileIdentityKey(file);
+    if (seen.has(key)) return [];
+    seen.add(key);
+    let own = known.get(key);
+    if (!own) known.set(key, (own = readOne(file)));
     const { imports, items } = await own;
     const all: CsharpProjectUsing[] = [];
     for (const { file: written, isPerhaps } of imports) {
       if (SDK_IMPORT.test(written)) continue;
       const to = importedFile(file, written);
-      const found = to && isFilePathWithinRoot(projectRoot, to) ? await itemsOf(to, seen) : [UNKNOWN];
+      const found = to ? await itemsOf(to, seen) : [UNKNOWN];
       all.push(...found.map((item) => (isPerhaps ? { ...item, isPerhaps } : item)));
     }
     return [...all, ...items];
   };
-  const projects = manifests.filter((file) => /\.csproj$/iu.test(file));
+  // Discovery already confined these files. Pair them by spelling, not by probing unrelated directories.
   return await mapLimit(projects, 16, async (project) => {
-    const directory = path.posix.dirname(project);
-    // A build takes only the nearest one of these.
-    const around = manifests.filter((file) => {
-      return !projects.includes(file) && isFilePathWithinRoot(path.posix.dirname(file), project);
-    });
-    const [nearest] = around.sort((left, right) => right.length - left.length);
+    const directory = path.dirname(project);
+    let props: string | undefined;
+    let targets: string | undefined;
+    for (let folder = directory; buildFiles.size; ) {
+      const key = fileIdentityKey(folder);
+      const build = buildFiles.get(key);
+      props ??= build?.props;
+      targets ??= build?.targets;
+      if ((props && targets) || key === root) break;
+      const parent = path.dirname(folder);
+      if (parent === folder) break;
+      folder = parent;
+    }
     const seen = new Set<string>();
-    const all = [...(nearest ? await itemsOf(nearest, seen) : []), ...(await itemsOf(project, seen))];
+    const all = [
+      ...(props ? await itemsOf(props, seen) : []),
+      ...(await itemsOf(project, seen)),
+      ...(targets ? await itemsOf(targets, seen) : []),
+    ];
     const lines = remainingProjectUsings(all).map(({ from, alias, isStatic, isPerhaps }) => {
       const kind = isStatic ? "static " : "";
       return `${isPerhaps ? "?" : ""}${alias ? `${alias}=` : kind}${from}`;
     });
-    return { path: `${directory}/.csproj`, text: lines.join("\n") };
+    return { path: normalizePath(path.join(directory, ".csproj")), text: lines.join("\n") };
   });
 }
 
@@ -357,7 +389,10 @@ export async function readCsharpProjectUsingFacts(
 ): Promise<CsharpProjectUsingFacts[]> {
   const previousByFile = new Map<string, CsharpProjectUsingFacts>();
   for (const fact of previousFacts) previousByFile.set(fact.file, fact);
-  const manifests = await csharpProjectUsingFiles(projectRoot, files, languageExtensions);
+  // The TypeScript engine retains its project-and-props lookup.
+  const manifests = (await csharpProjectUsingFiles(projectRoot, files, languageExtensions)).filter(
+    (file) => path.basename(file) !== BUILD_TARGETS,
+  );
   return await mapLimit(manifests, 16, async (file) => {
     const relative = normalizePath(path.relative(projectRoot, file));
     const stat = await fsp.stat(file);

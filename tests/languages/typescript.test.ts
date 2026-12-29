@@ -175,14 +175,7 @@ describe("TypeScript symbol extraction", () => {
         listSymbols(index, { file: api })
           .map(({ name }) => name)
           .sort(),
-      ).toEqual([
-        "Factory",
-        "Shape",
-        "count",
-        ...byEngine("a key of a nested type", [], ["hidden"]),
-        "nested",
-        "stable",
-      ]);
+      ).toEqual(["Factory", "Shape", "count", "nested", "stable"]);
       expect(index.byFile.get(fileIdentityKey(api))?.exports).toEqual([
         expect.objectContaining({ type: "local", exportedAs: "stable" }),
       ]);
@@ -928,8 +921,7 @@ describe("TypeScript named function expression self-binding", () => {
         .map((symbol) => symbol.name)
         .filter((name) => ["inner", "gen", "refresh", "anonymous", "arrow"].includes(name))
         .sort();
-      const ownNames = byEngine("a name for a value", [], ["refresh"]);
-      expect(selfBindingNames).toEqual(["anonymous", "arrow", "gen", "inner", "refresh", ...ownNames]);
+      expect(selfBindingNames).toEqual(["anonymous", "arrow", "gen", "inner", "refresh"]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -1124,8 +1116,7 @@ describe("TypeScript interface inheritance", () => {
         const contexts = (graph.callerContextCalls ?? [])
           .filter((edge) => edge.origin.file === files[use.file] && edge.range.start.line === use.line)
           .map((edge) => edge.to);
-        const isMethod = !declaration.kind.includes("variable");
-        const called = isMethod || byEngine("a call through a property", true, false) ? [defNodeId(declaration)] : [];
+        const called = [defNodeId(declaration)];
         expect(contexts).toEqual(use.line === 10 ? called : []);
         expect(named).toEqual(use.line === 10 ? [] : called);
       }

@@ -71,7 +71,7 @@ pub(crate) enum DoubtKind {
     Exported,
     /// The settings of a project have the name in them.
     Configured,
-    /// A package gets to see the type of the member here, and can find the member by its name.
+    /// Code that finds members by their names, whichever types it is given.
     Exposed,
     /// A framework or serializer may find a member by its name.
     Framework,
@@ -241,11 +241,13 @@ fn find(
         let decls = named(generation, &targets, name);
         let one_file = decls.iter().all(|decl| facts.rules().confines(decl));
         found.doubts.extend(decls.iter().find(|decl| decl.flags.has(Flags::HANDED_OUT)).map(|own| {
-            // `exports.run = function run() {}`: others find the function under the name of the export.
+            // `exports.run = function run() {}`: others find the function under the name of the export, and a constructor
+            // under the one of its type.
             let is_same =
                 |other: &Decl| own.signature.is_some() && other.signature == own.signature && other.span != own.span;
             let export = facts.decls.iter().find(|(_, other)| other.flags.has(Flags::EXPORTED) && is_same(other));
-            let at = export.and_then(|(decl, _)| facts.declaring_use(decl));
+            let class = facts.scopes[own.scope].decl.filter(|_| own.flags.has(Flags::UNLISTED));
+            let at = export.map(|(decl, _)| decl).or(class).and_then(|decl| facts.declaring_use(decl));
             let several = DoubtKind::OpenUse(Reason::SeveralMembers);
             let kind = if at.is_some() { several } else { DoubtKind::UnresolvedImport };
             Doubt { kind, file: target.file, at }
@@ -874,7 +876,7 @@ impl Search<'_> {
             let is_among = matches!(each.lexical, Lexical::Among(id) if facts.among[id].is_open);
             let is_open =
                 has_no_role || each.lexical == Lexical::Unsure || each.opened.is_some() || is_among || is_binding;
-            let is_label = has_no_role || matches!(each.place, Place::Argument(_));
+            let is_label = each.can_declare() || matches!(each.place, Place::Argument(_));
             let is_confined = !is_label || rules.confines(decl) || self.is_other_call(facts, each);
             return is_confined && (!is_open || !self.is_in_scope(decl, file, facts, each));
         }

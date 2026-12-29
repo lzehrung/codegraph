@@ -34,15 +34,20 @@ pub(super) struct Choice<'g> {
     /// The number of the parameter that takes each argument.
     pub taken: Vec<Option<usize>>,
     pub fit: Fit,
+    /// Whether the code around the call can see it.
+    pub access: Fit,
 }
 
 pub(super) trait Overloads<'g>: Inheritance<'g> + Collections<'g> {
     fn call(&self, id: UseId) -> Option<Call<'g>>;
     fn before(&self, id: UseId, item: &Item<'g>) -> Vec<Ty<'g>>;
     fn takes_function(&self, literal: SignatureId, wanted: &Ty<'g>) -> Fit;
+    /// The same for a function that code passes by its name.
+    fn takes_group(&self, _: &Ty<'g>) -> Fit {
+        Fit::Unknown
+    }
     fn function_type<'t>(&self, ty: &'t Ty<'g>) -> Option<(&'t Ty<'g>, &'t [Ty<'g>])>;
     fn prefer(&self, call: &Call<'g>, left: &mut Vec<&Choice<'g>>);
-
     /// The type of an argument of a call.
     fn argument(&self, id: UseId, place: usize) -> Option<Ty<'g>> {
         let call = self.call(id)?;
@@ -72,7 +77,7 @@ pub(super) trait Overloads<'g>: Inheritance<'g> + Collections<'g> {
         let params: Vec<_> = all.skip(usize::from(is_added)).collect();
         let tags = |all: &[(Tag<Name, u64>, Written<'g>)]| all.iter().map(|(tag, _)| *tag).collect::<Vec<_>>();
         let taken = fit(&tags(&call.args), &tags(&params))?;
-        Some(Choice { level, found, item, params, taken, fit: Fit::Same })
+        Some(Choice { level, found, item, params, taken, fit: Fit::Same, access: Fit::Yes })
     }
 
     /// The one of several methods that a call certainly runs, or all that it can run. Nothing if none fits. The last one that
@@ -109,6 +114,9 @@ pub(super) trait Overloads<'g>: Inheritance<'g> + Collections<'g> {
             self.prefer(call, &mut left);
         }
         let (first, others) = left.split_first()?;
+        if left.iter().any(|choice| choice.access == Fit::Unknown) {
+            return Some(self.at_most(choices.iter().map(|choice| choice.found.symbol), Reason::MayBeHidden));
+        }
         let is_part = |other: &&Choice| {
             let both = first.found.flags.has(Flags::PART) && other.found.flags.has(Flags::PART);
             both && first.level == other.level && self.is_override(&first.found, &other.found) == Some(true)
@@ -138,23 +146,30 @@ pub(super) trait Overloads<'g>: Inheritance<'g> + Collections<'g> {
         let args = call.args.iter().zip(&choice.taken).map(|((tag, arg), at)| {
             let Some((param, ty)) = at.map(|at| &choice.params[at]) else { return Fit::Unknown };
             let is_place = tag.marks.has(Marks::PLACE);
-            if let Term::Function(literal) = arg.term() {
-                let is_many = param.marks.has(Marks::MANY);
-                return if is_many {
-                    Fit::Unknown
-                } else {
-                    self.takes_function(literal, &self.eval_value(*ty).with_each(given))
+            let wanted = || self.eval_value(*ty).with_each(given);
+            let is_group = || {
+                let item =
+                    if let Term::Name(id) = arg.term() { self.item_behind(self.meaning(*arg, id)) } else { None };
+                item.is_some_and(|item| item.kind == DeclKind::Function)
+            };
+            let literal = if let Term::Function(id) = arg.term() { Some(id) } else { None };
+            if literal.is_some() || is_group() {
+                let wanted = wanted();
+                let one = match &wanted {
+                    Ty::Sequence(each) if param.marks.has(Marks::MANY) => each.as_ref(),
+                    wanted => wanted,
                 };
+                return literal.map_or_else(|| self.takes_group(one), |literal| self.takes_function(literal, one));
             }
             if self.asks_callee(arg.id().2, call.callee) {
                 // `out var size` has the type of the parameter.
                 return if is_place { Fit::Yes } else { Fit::Unknown };
             }
-            let (value, wanted) = (self.eval_value(*arg), self.eval_value(*ty).with_each(given));
+            let (value, wanted) = (self.eval_value(*arg), wanted());
             let fit = self.takes(&value, &wanted, false);
             match &wanted {
                 Ty::Sequence(each) if param.marks.has(Marks::MANY) && fit != Fit::Same => {
-                    self.takes(&value, each, false).min(Fit::Yes)
+                    fit.max(self.takes(&value, each, false).min(Fit::Yes))
                 }
                 // What takes a variable takes no other type.
                 _ if is_place && fit != Fit::Same => fit.min(Fit::Unknown),
@@ -266,8 +281,9 @@ pub(super) trait Overloads<'g>: Inheritance<'g> + Collections<'g> {
             }
             // `IRule<T>` asks for what the type above gives it: `class Rules : IRule<Box>`.
             (Ty::Applied(of, _), value) if of.thing().is_some() => {
-                let above = self.above(value);
-                self.bounded((), || above.iter().for_each(|base| self.infer(wanted, base, first, found)));
+                let above = self.further_above(value);
+                let same = above.iter().filter(|base| matches!(base, Ty::Applied(other, _) if of.is_same(other)));
+                same.for_each(|base| self.infer(wanted, base, first, found));
             }
             _ => {}
         }

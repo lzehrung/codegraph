@@ -10,7 +10,7 @@ fn flags(node: Node, b: &Builder) -> Flags {
     }
     if let Some(modifiers) = child(node, "modifiers") {
         if has(modifiers, "public") || has(modifiers, "protected") || has(modifiers, "private") {
-            flags = Flags(flags.0 & !Flags::INTERNAL.0);
+            flags.remove(Flags::INTERNAL);
         }
         for annotation in parts(modifiers).filter(|a| is_annotation(*a)) {
             let Some(name) = field(annotation, "name") else { continue };
@@ -340,7 +340,7 @@ impl Java<'_, '_> {
         let params = self.b.tagged(&params);
         let min_args = count(params.len as usize - usize::from(many)).unwrap_or(u16::MAX);
         let max_args = (!many).then_some(min_args);
-        self.b.facts.signatures.push(Signature { params, results, min_args, max_args, receiver: None })
+        self.b.facts.signatures.push(Signature { params, results, min_args, max_args, ..Signature::default() })
     }
     pub(super) fn method(&mut self, node: Node) {
         let scope = self.b.open(ScopeKind::Function, self.b.span(node));

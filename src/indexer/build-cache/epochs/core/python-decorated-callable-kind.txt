@@ -1,0 +1,1 @@
+Python static and class methods retain their callable kinds in symbol and impact reports.

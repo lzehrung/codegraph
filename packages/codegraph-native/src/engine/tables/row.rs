@@ -35,12 +35,14 @@ pub(crate) enum Row {
     Space(PathKey),
     /// A part of a namespace, by its stable identity.
     Namespace(u64),
+    SpaceEnd(usize),
     Decl {
         stable: u64,
         kind: DeclKind,
         flags: Flags,
         ty: ThingKey,
     },
+    MemberName(Meaning, Name),
     /// Something that nobody understood stands where a declaration could: a name, or a whole file.
     Open,
     Item(Told),
@@ -140,6 +142,7 @@ fn module_rows(path: &str, module: ModuleName, rules: &PathRules, rows: &mut Vec
         let (Some(around), own) = (directory_of(each), rules.key(each)) else { continue };
         let name = Name::new(&each[around.len() + 1..]);
         rows.push((Key::Space(rules.key(around), name).into(), Row::Space(own)));
+        rows.push((Key::SpacePath(own).into(), Row::SpaceEnd(each.len())));
         rows.push((Key::AnyModule(name).into(), Row::Open));
     }
 }
@@ -175,10 +178,12 @@ impl Row {
             let place = language.and_then(|language| match language.rules().sharing {
                 Sharing::Package => Some(directory),
                 Sharing::Scripts => Some(rules.key(&rules.root)),
-                // Whoever finds no name there takes it for one of a package.
                 Sharing::Program | Sharing::File => None,
             });
             rows.extend(place.map(|place| (Key::Unread(place).into(), Row::Open)));
+            let program = language.filter(|language| language.rules().sharing == Sharing::Program);
+            let program = program.map(|language| UnitId::program(language.family()));
+            rows.extend(program.map(|unit| (Key::Damaged(unit).into(), Row::Open)));
             return Contribution::new(rows);
         };
         let package = facts.package.map(|name| facts.name(name));
@@ -289,13 +294,17 @@ impl Rows<'_> {
     fn open_names(&mut self) {
         let facts = self.facts;
         let mut keys = HashedSet::default();
-        for (_, each) in facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced) {
+        for (_, each) in facts.uses.iter().filter(|(_, each)| each.can_declare()) {
             // It can declare something in any scope around it, as `constructor(private name)` does inside a function.
             let around = facts.scopes_from(each.scope).map(|(_, scope)| scope);
             let is_inner = |scope: &&Scope| matches!(scope.kind, ScopeKind::Block | ScopeKind::Function);
             for scope in around.filter(|scope| !is_inner(scope)) {
                 for meaning in Usage::Either.meaning(facts.rules()).each() {
-                    let key = self.key_of(scope.kind, scope.container, meaning, facts.name(each.name));
+                    let name = facts.name(each.name);
+                    let key = self.key_of(scope.kind, scope.container, meaning, name);
+                    if let Key::Member(holder, meaning, name) = key {
+                        self.member_name(holder, meaning, name);
+                    }
                     keys.insert(KeyHash::from(key));
                 }
             }
@@ -339,7 +348,11 @@ impl Rows<'_> {
                 if member && meaning == Meaning::TYPE && facts.rules().sharing == Sharing::Program {
                     self.push(Key::Nested(self.unit, name), Row::Open);
                 }
-                let key = KeyHash::from(self.key_of(scope, decl.container, meaning, name));
+                let key = self.key_of(scope, decl.container, meaning, name);
+                if let Key::Member(holder, meaning, name) = key {
+                    self.member_name(holder, meaning, name);
+                }
+                let key = KeyHash::from(key);
                 if decl.flags.has(Flags::VARIANT) && decl.flags.has(Flags::LOOSE) {
                     // Nobody knows what has the name in the end.
                     self.rows.push((key, Row::Open));
@@ -373,6 +386,12 @@ impl Rows<'_> {
         }
     }
 
+    fn member_name(&mut self, holder: ThingKey, meaning: Meaning, name: Name) {
+        if self.facts.rules().sharing == Sharing::Program {
+            self.push(Key::MemberNames(holder), Row::MemberName(meaning, name));
+        }
+    }
+
     fn bases(&mut self) {
         let facts = self.facts;
         for (at, base) in facts.bases.iter().enumerate() {
@@ -380,7 +399,12 @@ impl Rows<'_> {
             if let (BaseKind::Adds, Term::Name(name)) = (base.kind, facts.terms[base.term]) {
                 self.push(Key::Adding(facts.name(facts.uses[name].name)), Row::Adds(of, told));
             }
-            self.push(if base.kind == BaseKind::Opens { Key::Opened } else { Key::Bases(of) }, Row::Base(told));
+            let key = match base.kind {
+                BaseKind::Opens => Key::Opened,
+                BaseKind::ReceiverUse(name) => Key::ReceiverUse(facts.name(name)),
+                _ => Key::Bases(of),
+            };
+            self.push(key, Row::Base(told));
         }
     }
 

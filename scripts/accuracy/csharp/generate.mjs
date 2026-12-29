@@ -1,23 +1,20 @@
 #!/usr/bin/env node
-import { encodeAnswers, FORMAT_VERSION } from "../shared/answers.mjs";
+import { parseArgs } from "node:util";
+import { DEFAULT_ANSWER_CACHE, storeCachedAnswer } from "../shared/answer-cache.mjs";
+import { FORMAT_VERSION } from "../shared/answers.mjs";
 import { packText, writeChanged } from "../shared/files.mjs";
-import { inputRevision, textDigest } from "../shared/projects.mjs";
-import { requireEveryForm } from "./forms.mjs";
-import {
-  ANSWERS,
-  declarationRecords,
-  FORMS,
-  inputSha,
-  judgeSha,
-  projectInput,
-  projects,
-  runJudge,
-} from "./projects.mjs";
+import { textDigest } from "../shared/projects.mjs";
+import { collectAnswers } from "./answers.mjs";
+import { ANSWERS, CASES, inputSha, judgeSha, projectInput, projects } from "./projects.mjs";
 
-const [pinned, destination = ANSWERS, only, ...extra] = process.argv.slice(2);
+const { positionals, values } = parseArgs({
+  options: { "cache-dir": { type: "string", default: DEFAULT_ANSWER_CACHE } },
+  allowPositionals: true,
+});
+const [pinned, destination = ANSWERS, only, ...extra] = positionals;
 if (!pinned || extra.length) {
   throw new Error(
-    "Usage: node scripts/accuracy/csharp/generate.mjs <pinned-corpora> [answer-directory] [project-id|small|repros]",
+    "Usage: node scripts/accuracy/csharp/generate.mjs <pinned-corpora> [answer-directory] [project-id|small|repros] [--cache-dir <directory>]",
   );
 }
 
@@ -28,34 +25,28 @@ const selected = (await projects(pinned, { repros })).filter(
 if (!selected.length) throw new Error("No matching C# projects.");
 const input = selected.map(projectInput);
 const started = performance.now();
-const { result, roslyn, kinds } = await runJudge({ action: "collect", projects: input });
-if (result.length !== input.length) throw new Error("The C# collector did not return every project.");
+const { roslyn, answers } = await collectAnswers(selected, input);
 const outputs = new Map();
 const sets = [];
 for (const [i, project] of selected.entries()) {
-  const { sites, diagnostics, conditionalChanges } = result[i];
-  if (project.dir === FORMS) requireEveryForm(kinds, result[i]);
-  const declarations = declarationRecords(sites);
-  const text = encodeAnswers({ tools: { roslyn }, files: project.files, sites, declarations });
-  const packed = packText(text);
-  const file = `${project.id}.json.gz`;
-  outputs.set(file, packed);
+  const { text, diagnostics, identifiers, conditionalChanges } = answers[i];
+  const file = project.dir?.startsWith(`${CASES}/`) ? `${project.id}.json.gz` : undefined;
+  if (file) outputs.set(file, packText(text));
+  const digest = file ? textDigest(text) : storeCachedAnswer(values["cache-dir"], text);
+  if (project.dir === `${CASES}/sdk`) {
+    const positions = conditionalChanges.map((at) => `  [${at.join(", ")}]`);
+    const json = positions.length ? `[\n${positions.join(",\n")}\n]\n` : "[]\n";
+    outputs.set("sdk-conditional.json", Buffer.from(json));
+  }
   sets.push({
     id: project.id,
     source: project.dir ?? project.id,
-    commit: inputRevision(project),
+    ...(project.commit && { commit: project.commit }),
     inputSha256: inputSha(input[i]),
-    answerSha256: textDigest(text),
-    view: project.view,
-    sourceFiles: project.files.length,
-    identifiers: sites.length,
-    declarations: declarations.length,
-    diagnostics,
-    conditionalChanges,
+    answerSha256: digest,
+    ...(file && { file }),
   });
-  console.log(
-    `${project.id}: ${project.files.length} files, ${sites.length} names, ${declarations.length} declarations, ${diagnostics.length} diagnostics, ${packed.length} bytes`,
-  );
+  console.log(`${project.id}: ${project.files.length} files, ${identifiers} names, ${diagnostics} diagnostics`);
 }
 const manifest = { version: FORMAT_VERSION, roslyn, judgeSha256: judgeSha(), sets };
 outputs.set("manifest.json", Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`));

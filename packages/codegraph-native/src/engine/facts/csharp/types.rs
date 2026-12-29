@@ -28,18 +28,6 @@ impl CSharp<'_, '_> {
                 self.b.term(Term::Pointer(of))
             }
             "ref_type" | "scoped_type" => first_part(node).map_or(Builder::unknown(), |of| self.ty(of)),
-            "function_pointer_type" => {
-                for part in parts(node).flat_map(|part| {
-                    if part.kind() == "function_pointer_parameter" {
-                        parts(part).collect()
-                    } else {
-                        vec![part]
-                    }
-                }) {
-                    self.ty(part);
-                }
-                Builder::unknown()
-            }
             "tuple_type" => {
                 let inside = self.b.unnamed_path();
                 let (mut each, mut has_names) = (Vec::new(), false);
@@ -97,7 +85,7 @@ impl CSharp<'_, '_> {
 
     /// Where a name without a dot is looked for.
     pub(super) fn place(&mut self) -> Place {
-        if self.is_whole {
+        if self.is_from_top {
             Place::Member(self.b.term(Term::Space(TOP)))
         } else {
             Place::Bare
@@ -142,19 +130,15 @@ impl CSharp<'_, '_> {
     pub(super) fn type_name(&mut self, node: Node, place: Place, usage: Usage) -> TermId {
         let Some((name, list)) = generic(node) else {
             let term = self.b.name_term(node, place, usage);
-            // Values of this type can have any member.
-            let is_any = usage == Usage::Type && place == Place::Bare && self.b.text(node) == "dynamic";
-            return if is_any { Builder::unknown() } else { term };
+            // A written dynamic is unknown, but unlike var it cannot take the initializer's type.
+            let is_dynamic = usage == Usage::Type && place == Place::Bare && self.b.text(node) == "dynamic";
+            return if is_dynamic { self.b.term(Term::Unknown) } else { term };
         };
         // `typeof(Map<,>)` has nothing but the commas, and those inside of another list are none of this one.
         let commas = (0..list.child_count() as u32).filter_map(|at| list.child(at)).filter(|each| each.kind() == ",");
         let known = self.known_as(name, commas.count() + 1);
         let id = self.b.add_use_as(name, known, place, usage);
         let base = self.b.term(Term::Name(id));
-        if first_part(list).is_none() {
-            // `typeof(Box<>)`
-            return base;
-        }
         self.applied(Some(list), base)
     }
 

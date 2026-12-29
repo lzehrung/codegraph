@@ -88,6 +88,7 @@ impl<'s> Builder<'s> {
                 bases: Vec::new(),
                 imports: Arena::default(),
                 exports: Arena::default(),
+                public_api: PublicApi::Implicit,
                 errors: Vec::new(),
                 package: None,
                 build_tag: None,
@@ -334,8 +335,10 @@ impl<'s> Builder<'s> {
         let is_own = flags.has(Flags::TYPE_PARAMETER) && !flags.has(Flags::PART);
         if is_own || self.is_inside_code(scope) {
             // Only something that exports it from there can give it to others.
-            let shown = if flags.has(Flags::MEMBER) { 0 } else { Flags::EXPORTED.0 };
-            flags = Flags(flags.0 & !shown) | Flags::LOCAL;
+            if !flags.has(Flags::MEMBER) {
+                flags.remove(Flags::EXPORTED);
+            }
+            flags |= Flags::LOCAL;
         }
         let path = kind.side(path_of(container, self.facts.name(name)));
         // Names inside code are counted apart, so that no body changes the identity of what others can name.
@@ -408,7 +411,7 @@ impl<'s> Builder<'s> {
         let key = (scope, self.facts.name(name));
         self.bindings.entry(key).or_insert_with(|| Chain::new(binder)).add(binder);
         if self.flow.is_on {
-            self.follow(key, binder);
+            self.follow(key, binder, None);
         }
     }
 
@@ -579,6 +582,7 @@ impl<'s> Builder<'s> {
             self.flow.finish(&mut self.facts, &self.bindings);
         }
         lexical::link(&mut self.facts, self.bindings, self.flow.is_on.then_some(&self.flow));
+        self.flow.refine_reads(&mut self.facts);
         own_parameters(&mut self.facts);
         // A set names its declarations as other files do, and so does a call the parameters.
         let in_sets = self.facts.among.iter().flat_map(|(_, among)| among.each.iter().copied());

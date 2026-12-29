@@ -1456,9 +1456,7 @@ nativeDescribe("native semantic coverage", () => {
         expect(expected.gotos[5]?.split(":")[0]).toBe(baseResult);
         expect(expected.gotos[2]?.split(":")[0]).toBe(field === "missing" ? "not_found" : "router.ts");
         expect(expected.calls).toEqual([
-          ...(field === "callable" && byEngine("a call through a property", true, false)
-            ? [`use.ts:concrete -> router.ts:match @${site(concrete.use)}`]
-            : []),
+          ...(field === "callable" ? [`use.ts:concrete -> router.ts:match @${site(concrete.use)}`] : []),
           `use.ts:decoy -> decoy.ts:mount @${site(decoy.use)}`,
           ...(baseFile
             ? [
@@ -1782,8 +1780,7 @@ nativeDescribe("native semantic coverage", () => {
         const cold = await probeAnswers(root, await session("off").loadProject(), probe);
         expect(cold.gotos).toEqual([`${field.file}:${field.line}:${placeOf(sources, field).column}`]);
         const call = `caller.js:jsCall -> model.ts:match @caller.js:2:${placeOf(sources, use).column}`;
-        const calls = byEngine("a call through a property", [call], []);
-        expect(cold.calls.filter((each) => each.startsWith("caller.js:"))).toEqual(calls);
+        expect(cold.calls.filter((each) => each.startsWith("caller.js:"))).toEqual([call]);
         memory.invalidate();
         disk.invalidate();
         for (const current of [memory, disk]) {

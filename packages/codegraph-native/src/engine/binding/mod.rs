@@ -70,6 +70,7 @@ impl EngineScript {
             is_key: place[2] & 8 != 0,
             is_set: place[2] & 16 != 0,
             is_own_key: place[2] & 32 != 0,
+            is_left_out: false,
         });
         let beside = beside.collect();
         let part = (part[1] > 0).then(|| Span { start: part[0], end: part[1] });
@@ -405,6 +406,7 @@ impl EngineGeneration {
                     EngineDefinition { kind: 1, file: to.file.0, decl, ..none }
                 }
                 Answer::Data(file) => EngineDefinition { kind: 6, file: file.0, ..none },
+                Answer::Directory => EngineDefinition { kind: 7, ..none },
                 Answer::External => EngineDefinition { kind: 2, ..none },
                 Answer::Nothing => none,
                 Answer::Open(reason) => EngineDefinition { kind: 4, reason: reason as u32, ..none },

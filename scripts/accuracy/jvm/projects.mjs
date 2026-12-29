@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { git, REPO, requireRegularInput, textDigest, withTempTree } from "../shared/projects.mjs";
+import pins from "./corpus.json" with { type: "json" };
 
 export const ANSWERS = path.join(REPO, "tests/accuracy/jvm/answers");
 const CASES = "tests/accuracy/jvm/cases";
@@ -9,69 +10,6 @@ const EDGE = "tests/edge-corpus";
 const SAMPLES = "tests/samples";
 const LANGUAGES = ["java", "kotlin"];
 const isSource = (file) => /\.(java|kt)$/.test(file);
-const pins = [
-  {
-    id: "okio",
-    url: "https://github.com/square/okio.git",
-    license: "Apache-2.0",
-    commit: "1926f022425ccd85ee558c558f0a5b7b24826a57",
-    common: ["okio/src/commonMain/", "okio/src/zlibMain/", "okio/src/systemFileSystemMain/", "okio/src/nonJsMain/"],
-    roots: [
-      "okio/src/commonMain/",
-      "okio/src/jvmMain/",
-      "okio/src/zlibMain/",
-      "okio/src/systemFileSystemMain/",
-      "okio/src/nonJsMain/",
-    ],
-    optIns: ["kotlin.contracts.ExperimentalContracts", "kotlin.time.ExperimentalTime"],
-  },
-  {
-    id: "commons-csv",
-    url: "https://github.com/apache/commons-csv.git",
-    license: "Apache-2.0",
-    commit: "9b5eaf2acd645cd24d5a7cfa509cc3b87b76832b",
-    roots: ["src/main/java/"],
-  },
-  {
-    id: "spring-petclinic",
-    url: "https://github.com/spring-projects/spring-petclinic.git",
-    license: "Apache-2.0",
-    commit: "3be767b4d6ebde5e331302c546d31a3e6884737c",
-    roots: ["src/main/java/"],
-  },
-  {
-    id: "ktor-samples",
-    url: "https://github.com/ktorio/ktor-samples.git",
-    license: "Apache-2.0",
-    commit: "2725b11d1e6ebe773a5cce1d3cf385bad08289e8",
-    roots: ["kweet/src/main/kotlin/"],
-  },
-  {
-    id: "moshi",
-    url: "https://github.com/square/moshi.git",
-    license: "Apache-2.0",
-    commit: "fda59acd68a0fc884c16f659fcaa899d67d3e7ec",
-    roots: ["moshi/src/"],
-    moduleName: "moshi",
-    optIns: ["kotlin.contracts.ExperimentalContracts", "kotlin.ExperimentalStdlibApi"],
-    dependencies: [
-      "okio-jvm-3.17.0.jar",
-      "jsr305-3.0.2.jar",
-      "assertk-jvm-0.28.1.jar",
-      "junit-4.13.2.jar",
-      "hamcrest-core-1.3.jar",
-      "truth-1.4.5.jar",
-      "opentest4j-1.3.0.jar",
-      "kotlin-reflect-2.3.21.jar",
-      "guava-33.3.1-jre.jar",
-      "failureaccess-1.0.2.jar",
-    ],
-    overlay: {
-      fallback: "moshi/src/main/java/com/squareup/moshi/internal/RecordJsonAdapter.kt",
-      active: "moshi/src/main/java16/com/squareup/moshi/internal/RecordJsonAdapter.kt",
-    },
-  },
-];
 
 const tracked = (dir) => git(REPO, "ls-files", "-z", "--", dir).split("\0").filter(isSource);
 

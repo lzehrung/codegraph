@@ -9,8 +9,9 @@ use super::{
 };
 use crate::engine::arena::Id;
 use crate::engine::facts::{
-    tags_in, BaseKind, BuildTag, DeclId, DeclKind, FileFacts, Flags, ImportId, ImportKind, ImportShape, Language, List,
-    Meaning, NameId, NameShape, Opening, ScopeKind, Signature, SignatureId, Tag, Term, TermId, TypePath, Typing, UseId,
+    tags_in, BaseKind, BuildTag, Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, ImportKind, ImportShape, Language,
+    List, Meaning, NameId, NameShape, Opening, ScopeKind, Signature, SignatureId, Tag, Term, TermId, TypePath, Typing,
+    UseId,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 
@@ -92,6 +93,8 @@ pub(crate) enum Standing {
 #[derive(Clone, Copy)]
 pub(crate) struct FoundBase<'g> {
     pub kind: BaseKind,
+    /// The type or the block that says so.
+    pub of: TypePath,
     pub written: Written<'g>,
 }
 
@@ -164,6 +167,13 @@ impl<'g> Reader<'g> {
         self.renamed.is_some() || self.rows(Key::Nested(unit, name)).next().is_some()
     }
 
+    pub(crate) fn member_names(&self, ty: ThingKey) -> impl Iterator<Item = (Meaning, Name)> + use<'g> {
+        self.rows(Key::MemberNames(ty)).filter_map(|(_, row)| match *row {
+            Row::MemberName(meaning, name) => Some((meaning, name)),
+            _ => None,
+        })
+    }
+
     /// The functions of a name that can stand behind the dot of a value of another type.
     pub(crate) fn extensions(&self, unit: UnitId, name: Name) -> Candidates {
         self.named(name, |name| Key::Extension(unit, name))
@@ -190,12 +200,17 @@ impl<'g> Reader<'g> {
         self.bases_of(Key::Opened)
     }
 
+    pub(crate) fn receiver_uses(&self, name: Name) -> impl Iterator<Item = Written<'g>> + use<'g> {
+        self.bases_of(Key::ReceiverUse(name)).map(|base| base.written)
+    }
+
     fn bases_of(&self, key: Key) -> impl Iterator<Item = FoundBase<'g>> + use<'g> {
         let modules = self.modules;
         self.rows(key).filter_map(move |(file, row)| {
             let Row::Base(told) = row else { return None };
             let written = Self::told(modules, file, told, |facts| facts.bases[told.at as usize].term);
-            Some(FoundBase { kind: written.facts.bases[told.at as usize].kind, written })
+            let base = &written.facts.bases[told.at as usize];
+            Some(FoundBase { kind: base.kind, of: base.of, written })
         })
     }
 
@@ -305,7 +320,7 @@ impl<'g> Reader<'g> {
         conditions.unwrap_or_default()
     }
 
-    /// Whether the parser could not read some of the text of a package.
+    /// Whether nobody could read some of the text of a package or of a program.
     pub(crate) fn is_damaged(&self, unit: UnitId) -> bool {
         self.rows(Key::Damaged(unit)).next().is_some()
     }
@@ -367,6 +382,13 @@ impl<'g> Reader<'g> {
 
     pub(crate) fn qualified_module(&self, name: Name) -> impl Iterator<Item = FileId> + use<'g> {
         self.rows(Key::QualifiedModule(name)).map(|(file, _)| file)
+    }
+
+    pub(crate) fn space_path(&self, key: PathKey) -> Option<&'g str> {
+        self.rows(Key::SpacePath(key)).find_map(|(file, row)| match row {
+            Row::SpaceEnd(end) => Some(&self.path_of(file)[..*end]),
+            _ => None,
+        })
     }
 
     /// Whether imports can have this name for anything in the project.
@@ -558,8 +580,16 @@ impl<'g> Written<'g> {
         self.facts.name_shape(id)
     }
 
-    pub(crate) fn text_name(&self, id: NameId) -> Name {
-        self.facts.name(id)
+    pub(crate) fn spelling(&self, name: NameId) -> Name {
+        self.facts.name(name)
+    }
+
+    pub(crate) fn decl(&self, id: DeclId) -> &'g Decl {
+        &self.facts.decls[id]
+    }
+
+    pub(crate) fn receiver_argument(self) -> Self {
+        self.at(self.facts.receiver_argument(self.term))
     }
 
     /// Whether a name is spelled like that of a class, which is a custom that code follows.

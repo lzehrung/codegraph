@@ -105,14 +105,14 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | Java       | 40    | 1          |
 | C          | 5     | 0          |
 | C++        | 51    | 6          |
-| C#         | 181   | 0          |
+| C#         | 182   | 0          |
 | Kotlin     | 67    | 0          |
 | Ruby       | 53    | 3          |
 | Rust       | 36    | 0          |
 | Swift      | 56    | 0          |
 | Zig        | 13    | 2          |
 
-Total: 724 cells across 15 languages, 17 known gaps.
+Total: 725 cells across 15 languages, 17 known gaps.
 
 ## Moved-declaration coverage
 

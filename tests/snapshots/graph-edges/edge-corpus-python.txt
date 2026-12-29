@@ -90,6 +90,7 @@ symbol attribute-receivers/attr_users.py::run@38:9 -[calls]-> attribute-receiver
 symbol attribute-receivers/attr_users.py::run@38:9 -[calls]-> attribute-receivers/attr_models.py::save@5:9 site=50:26
 symbol attribute-receivers/attr_users.py::run@38:9 -[calls]-> attribute-receivers/attr_models.py::save@8:9 site=40:20
 symbol attribute-receivers/attr_users.py::run@38:9 -[member_of]-> attribute-receivers/attr_users.py::Service@11:7
+symbol attribute-receivers/attr_users.py::run@38:9 -[uses]-> attribute-receivers/attr_models.py::limit@4:5 site=54:26
 symbol attribute-receivers/attr_users.py::run@64:13 -[calls]-> attribute-receivers/attr_models.py::save@8:9 site=64:34
 symbol attribute-receivers/attr_users.py::run@64:13 -[member_of]-> attribute-receivers/attr_users.py::Nested@62:11
 symbol attribute-receivers/attr_users.py::run@67:9 -[calls]-> attribute-receivers/attr_models.py::save@5:9 site=67:30
@@ -98,10 +99,13 @@ symbol attribute-receivers/attr_users.py::run@71:9 -[calls]-> attribute-receiver
 symbol attribute-receivers/attr_users.py::run@71:9 -[member_of]-> attribute-receivers/attr_users.py::Override@69:7
 symbol attribute-receivers/attr_users.py::run@75:9 -[calls]-> attribute-receivers/attr_models.py::save@5:9 site=75:38
 symbol attribute-receivers/attr_users.py::run@75:9 -[member_of]-> attribute-receivers/attr_users.py::Container@73:7
+symbol attribute-receivers/attr_users.py::run@75:9 -[uses]-> attribute-receivers/attr_users.py::repo@12:5 site=75:33
 symbol attribute-receivers/attr_users.py::run@80:9 -[member_of]-> attribute-receivers/attr_users.py::Mixin@79:7
 symbol attribute-receivers/attr_users.py::run@83:9 -[member_of]-> attribute-receivers/attr_users.py::Untracked@82:7
 symbol attribute-receivers/attr_users.py::run@87:9 -[member_of]-> attribute-receivers/attr_users.py::Inferred@85:7
 symbol attribute-receivers/attr_users.py::shared_save@57:9 -[calls]-> attribute-receivers/attr_models.py::save@5:9 site=57:38
+symbol attribute-receivers/attr_users.py::shared_save@57:9 -[member_of]-> attribute-receivers/attr_users.py::Service@11:7
+symbol attribute-receivers/attr_users.py::static_save@60:9 -[member_of]-> attribute-receivers/attr_users.py::Service@11:7
 symbol attribute-receivers/attr_users.py::use@77:5 -[calls]-> attribute-receivers/attr_models.py::save@5:9 site=77:29
 symbol cross-file-receivers/main.py::Repo@import -[Repo]-> cross-file-receivers/repo.py::Repo@1:7
 symbol cross-file-receivers/main.py::__init__@5:9 -[instantiates]-> cross-file-receivers/repo.py::Repo@1:7 site=7:21
@@ -129,6 +133,7 @@ symbol cross-file-receivers/main.py::f@16:9 -[member_of]-> cross-file-receivers/
 symbol cross-file-receivers/main.py::f@16:9 -[uses]-> cross-file-receivers/repo.py::Repo@1:7
 symbol cross-file-receivers/main.py::g@17:9 -[member_of]-> cross-file-receivers/main.py::Main@3:7
 symbol cross-file-receivers/main.py::g@17:9 -[uses]-> cross-file-receivers/repo.py::Repo@1:7
+symbol cross-file-receivers/main.py::g@17:9 -[uses]-> cross-file-receivers/repo.py::count@2:5 site=17:36
 symbol cross-file-receivers/main.py::get@20:5 -[instantiates]-> cross-file-receivers/repo.py::Repo@1:7 site=21:12
 symbol cross-file-receivers/main.py::get@20:5 -[uses]-> cross-file-receivers/repo.py::Repo@1:7
 symbol cross-file-receivers/main.py::h@18:9 -[calls]-> cross-file-receivers/repo.py::save@3:9 site=18:36
@@ -136,7 +141,9 @@ symbol cross-file-receivers/main.py::h@18:9 -[instantiates]-> cross-file-receive
 symbol cross-file-receivers/main.py::h@18:9 -[member_of]-> cross-file-receivers/main.py::Main@3:7
 symbol cross-file-receivers/main.py::h@18:9 -[uses]-> cross-file-receivers/repo.py::Repo@1:7
 symbol cross-file-receivers/main.py::mod@import -[Repo]-> cross-file-receivers/repo.py::Repo@1:7
+symbol cross-file-receivers/other.py::make@5:9 -[member_of]-> cross-file-receivers/other.py::Other@1:7
 symbol cross-file-receivers/other.py::save@3:9 -[member_of]-> cross-file-receivers/other.py::Other@1:7
+symbol cross-file-receivers/repo.py::make@5:9 -[member_of]-> cross-file-receivers/repo.py::Repo@1:7
 symbol cross-file-receivers/repo.py::save@3:9 -[member_of]-> cross-file-receivers/repo.py::Repo@1:7
 symbol imports/pkg/__init__.py::exported_value@import -[public_value]-> imports/pkg/source.py::public_value@3:5
 symbol imports/pkg/sub/consumer.py::User@import -[User]-> imports/pkg/models.py::User@2:7
@@ -152,7 +159,6 @@ symbol imports/pkg/sub/consumer.py::private_value@import -[private_value]-> impo
 symbol imports/pkg/sub/consumer.py::public_value@import -[public_value]-> imports/pkg/source.py::public_value@3:5
 symbol imports/pkg/sub/consumer.py::relative_value@import -[public_value]-> imports/pkg/source.py::public_value@3:5
 symbol imports/pkg/sub/consumer.py::second_user@import -[User]-> imports/pkg/models.py::User@2:7
-symbol imports/pkg/sub/consumer.py::source_module@import -[__all__]-> imports/pkg/source.py::__all__@1:1
 symbol imports/pkg/sub/consumer.py::source_module@import -[private_value]-> imports/pkg/source.py::private_value@7:5
 symbol imports/pkg/sub/consumer.py::source_module@import -[public_value]-> imports/pkg/source.py::public_value@3:5
 symbol imports/pkg/sub/consumer.py::use@9:5 -[calls]-> imports/pkg/source.py::public_value@3:5 site=11:13
@@ -167,7 +173,6 @@ symbol imports/pkg/sub/consumer.py::use_second_user@37:5 -[uses]-> imports/pkg/m
 symbol imports/pkg/sub/same_name_alias.py::public_value@import -[public_value]-> imports/pkg/source.py::public_value@3:5
 symbol imports/pkg/sub/same_name_alias.py::use_same_name_alias@3:5 -[calls]-> imports/pkg/source.py::public_value@3:5 site=4:12
 symbol imports/pkg/sub/same_name_alias.py::use_same_name_alias@3:5 -[uses]-> imports/pkg/source.py::public_value@3:5
-symbol imports/pkg/sub/unimported_child.py::pkg@import -[__all__]-> imports/pkg/__init__.py::__all__@2:1
 symbol imports/pkg/sub/unimported_child.py::pkg@import -[exported_value]-> imports/pkg/source.py::public_value@3:5
 symbol imports/pkg/sub/unimported_child.py::read_child@3:5 -[calls]-> imports/pkg/child.py::value@2:5 site=4:16
 symbol imports/pkg/sub/unimported_child.py::read_child@3:5 -[uses]-> imports/pkg/child.py::value@2:5
@@ -226,12 +231,12 @@ symbol receiver-guards/param-reassigned-to-other/guard36_repo.py::save@2:9 -[mem
 symbol receiver-guards/param-reassigned-to-other/guard36_repo.py::save@4:9 -[member_of]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::B@3:7
 symbol receiver-guards/param-reassigned-to-other/main.py::A@import -[A]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::A@1:7
 symbol receiver-guards/param-reassigned-to-other/main.py::B@import -[B]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::B@3:7
+symbol receiver-guards/param-reassigned-to-other/main.py::run@2:5 -[calls]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::save@4:9 site=4:14
 symbol receiver-guards/param-reassigned-to-other/main.py::run@2:5 -[instantiates]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::B@3:7 site=3:9
 symbol receiver-guards/param-reassigned-to-other/main.py::run@2:5 -[uses]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::A@1:7
 symbol receiver-guards/param-reassigned-to-other/main.py::run@2:5 -[uses]-> receiver-guards/param-reassigned-to-other/guard36_repo.py::B@3:7
 symbol receiver-guards/param-reassigned-unknown/guard37_repo.py::save@2:9 -[member_of]-> receiver-guards/param-reassigned-unknown/guard37_repo.py::A@1:7
 symbol receiver-guards/param-reassigned-unknown/main.py::A@import -[A]-> receiver-guards/param-reassigned-unknown/guard37_repo.py::A@1:7
-symbol receiver-guards/param-reassigned-unknown/main.py::run@3:5 -[calls]-> receiver-guards/param-reassigned-unknown/guard37_repo.py::save@2:9 site=6:14
 symbol receiver-guards/param-reassigned-unknown/main.py::run@3:5 -[calls]-> receiver-guards/param-reassigned-unknown/main.py::make_other@2:5 site=4:9
 symbol receiver-guards/param-reassigned-unknown/main.py::run@3:5 -[uses]-> receiver-guards/param-reassigned-unknown/guard37_repo.py::A@1:7
 symbol receiver-guards/property-descriptor-beats-init/guard39_repo.py::save@2:9 -[member_of]-> receiver-guards/property-descriptor-beats-init/guard39_repo.py::A@1:7

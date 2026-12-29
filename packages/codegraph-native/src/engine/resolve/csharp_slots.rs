@@ -17,11 +17,11 @@ impl<'g> Inheritance<'g> for Csharp<'_, 'g> {
     }
 
     fn inherit(&self, key: ThingKey, hits: &mut Hits, types: &mut Vec<ThingKey>) {
-        let brought = self.brought(key);
-        hits.is_open |= brought.is_open;
-        hits.is_partial |= brought.is_partial;
-        hits.is_lost |= brought.is_lost;
-        hits.include(types, &brought.types);
+        let sources = self.sources(key);
+        hits.is_open |= sources.is_open;
+        hits.is_partial |= sources.is_partial;
+        hits.is_lost |= sources.is_lost;
+        hits.include(types, &sources.types);
     }
 
     // A record makes no property for its parameter where a type above it has the same one.
@@ -38,6 +38,10 @@ impl<'g> Inheritance<'g> for Csharp<'_, 'g> {
 
     fn shares_level(&self, near: &Found, far: &Found) -> bool {
         near.flags.has(Flags::OVERRIDABLE) && far.flags.has(Flags::OVERRIDABLE)
+    }
+    /// What not every code can call hides nothing from the rest, unless it says that it replaces it.
+    fn hides(&self, near: &Found) -> bool {
+        !near.flags.has(Flags::PRIVATE | Flags::GUARDED | Flags::INTERNAL) || near.flags.has(Flags::OVERRIDES)
     }
     fn overrides(&self, near: &Found) -> bool {
         near.flags.has(Flags::OVERRIDES)

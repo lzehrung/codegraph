@@ -3,8 +3,8 @@
 context module app/main.py@1:1-8:1 -[calls]-> pkg_ns/submod/util.py::do_work@1:5 site=5:7
 context module app/main.py@1:1-8:1 -[calls]-> pkg_ns/submod/util.py::do_work@1:5 site=6:8
 context module app/main.py@1:1-8:1 -[calls]-> pkg_ns/submod/util.py::do_work@1:5 site=7:15
-file app/main.py -> external:pkg_ns raw=pkg_ns
-file app/main.py -> external:pkg_ns.submod raw=pkg_ns.submod
+file app/main.py -> pkg_ns raw=pkg_ns
+file app/main.py -> pkg_ns/submod raw=pkg_ns.submod
 file app/main.py -> pkg_ns/submod/util.py raw=pkg_ns.submod
 symbol app/main.py::u@import -[do_work]-> pkg_ns/submod/util.py::do_work@1:5
 symbol app/main.py::util@import -[do_work]-> pkg_ns/submod/util.py::do_work@1:5

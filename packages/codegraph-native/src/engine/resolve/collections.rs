@@ -4,6 +4,9 @@ use super::*;
 use crate::engine::facts::Part;
 use crate::engine::tables::Item;
 
+/// How many types above one are looked at. `class Box<T> : Lid<Box<Box<T>>>` has no end of them.
+const MOST_ABOVE: usize = 256;
+
 /// What is known about a type by its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -36,6 +39,10 @@ pub(super) enum Kind {
     Handler,
     /// Stands for the function type that it was given.
     Quoted,
+    /// An interface that is known for what it asks for.
+    Contract,
+    /// A class that does not look for the members of those below it.
+    Base,
 }
 
 /// What a method of every sequence gives back.
@@ -102,6 +109,20 @@ pub(super) trait Collections<'g>: std::ops::Deref<Target = Resolver<'g>> {
         bases.map(|base| self.eval_value(base.written).with_each(&given)).collect()
     }
 
+    /// All types above one, each once, the nearest first.
+    fn further_above(&self, ty: &Ty<'g>) -> Vec<Ty<'g>> {
+        let (mut all, mut at) = (self.above(ty), 0);
+        while let Some(next) = all.get(at).filter(|_| all.len() < MOST_ABOVE).cloned() {
+            for base in self.above(&next) {
+                if !all.iter().any(|known| known.is_same(&base)) {
+                    all.push(base);
+                }
+            }
+            at += 1;
+        }
+        all
+    }
+
     fn is_list(&self, ty: &Ty<'g>) -> bool {
         matches!(self.kind(ty), Some((Kind::List | Kind::Lists, [_])))
     }
@@ -165,6 +186,7 @@ pub(super) trait Collections<'g>: std::ops::Deref<Target = Resolver<'g>> {
             Gives::One => each,
             Gives::Truth => platform(Self::TRUTH, []),
             Gives::Count => platform(Self::COUNT, []),
+            Gives::Array => Ty::Sequence(Rc::new(each)),
             Gives::Results if args.len() == 1 => many(made()),
             Gives::Inner if args.len() == 1 => many(self.each(&made())),
             Gives::Groups if args.len() == 1 => many(platform(Self::GROUP, [made(), each])),
@@ -172,14 +194,6 @@ pub(super) trait Collections<'g>: std::ops::Deref<Target = Resolver<'g>> {
             Gives::Map => platform(Self::MAP, [made(), made_by(1)]),
             _ => Ty::Unknown,
         }
-    }
-
-    fn folded(&self, each: Ty<'g>, start: Option<Ty<'g>>) -> Ty<'g> {
-        platform(Self::ACTION, [start.unwrap_or_else(|| each.clone()), each])
-    }
-
-    fn paired(&self, each: Ty<'g>, other: &Ty<'g>) -> Ty<'g> {
-        platform(Self::ACTION, [each, self.each(other)])
     }
 
     fn mapped(&self, each: Ty<'g>, is_one: bool) -> Ty<'g> {

@@ -142,7 +142,7 @@ impl Kotlin<'_, '_> {
         let enclosing = self.parent.take();
         self.companion_of = (node.kind() == "companion_object").then(|| self.b.container());
         let init = self.init.take();
-        self.variant = Flags(flags.0 & (Flags::CONDITIONAL | Flags::SIGNATURE).0);
+        self.variant = Flags::from_bits(flags.bits() & (Flags::CONDITIONAL | Flags::SIGNATURE).bits());
         self.b.stand_in(head);
         self.b.enter_container(path);
         self.b.facts.scopes[head].decl = decl;

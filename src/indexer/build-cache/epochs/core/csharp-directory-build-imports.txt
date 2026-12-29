@@ -1,0 +1,1 @@
+Read the nearest C# Directory.Build.props and Directory.Build.targets independently in SDK import order.

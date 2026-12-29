@@ -4,6 +4,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { brotliCompressSync, brotliDecompressSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { selectEngine } from "../src/engine/selection.js";
 import {
   buildGraphDelta,
   buildProjectIndex,
@@ -134,9 +135,8 @@ async function seededProject(files: Record<string, string>, options: { git: bool
 }
 
 /**
- * Writes `edits`, then runs an update (with `options.build`) that stops before it writes its manifest, as a build killed
- * there does. Its module rows are committed by then, so they are newer than the manifest and the snapshot, which stay as
- * they were. `options.rows` names the files whose rows it must have written; they default to the edited files.
+ * Writes `edits`, then stops an incremental build before it publishes the manifest. TypeScript module rows are
+ * committed by then, but native facts are saved only after publication. `options.rows` selects the cache rows to check.
  */
 async function stopAfterRows(
   root: string,
@@ -146,19 +146,25 @@ async function stopAfterRows(
   const manifestPath = path.join(cacheDir(root), "manifest.json");
   const manifest = await fsp.readFile(manifestPath);
   const rowFiles = options.rows ?? Object.keys(edits);
+  const files = rowFiles.map((file) => normalizePath(path.join(root, file)));
+  const build = { ...DISK, ...options.build };
+  const native = selectEngine(files, build)?.languages;
   const rows = rowFiles.map((file) => rowSignature(root, file));
   await writeSources(root, edits, !options.git);
   await expect(
     buildProjectIndexIncremental(root, {
-      ...DISK,
-      ...options.build,
+      ...build,
       onProgress(event) {
         if (event.message === "Writing index manifest") throw new StoppedBuild("stopped before the manifest");
       },
     }),
   ).rejects.toBeInstanceOf(StoppedBuild);
   expect((await fsp.readFile(manifestPath)).equals(manifest)).toBe(true);
-  rowFiles.forEach((file, index) => expect(rowSignature(root, file), file).not.toBe(rows[index]));
+  rowFiles.forEach((file, index) => {
+    const after = rowSignature(root, file);
+    if (native?.has(files[index]!)) expect(after, file).toBe(rows[index]);
+    else expect(after, file).not.toBe(rows[index]);
+  });
 }
 
 /**

@@ -1,19 +1,17 @@
-import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { readManifest } from "../../../scripts/accuracy/jvm/answers.mjs";
 import { ANSWERS, inputSha, projects } from "../../../scripts/accuracy/jvm/projects.mjs";
 import { ANSWER_LIMIT, decodeAnswers, usesByDeclaration } from "../../../scripts/accuracy/shared/answers.mjs";
-import { readPacked } from "../../../scripts/accuracy/shared/files.mjs";
-import { textDigest } from "../../../scripts/accuracy/shared/projects.mjs";
+import { readVerifiedAnswer } from "../../../scripts/accuracy/shared/answer-cache.mjs";
 import { positionKey } from "../../../scripts/accuracy/shared/scorer.mjs";
 
-const manifest = JSON.parse(fs.readFileSync(path.join(ANSWERS, "manifest.json"), "utf8"));
+const manifest = readManifest();
 function fixture(id: string) {
   const [input] = projects("", id);
-  const encoded = readPacked(path.join(ANSWERS, `${id}.json.gz`), ANSWER_LIMIT);
   const set = manifest.sets.find((entry: { id: string }) => entry.id === id);
+  const encoded = readVerifiedAnswer(path.join(ANSWERS, set.file), set.answerSha256, ANSWER_LIMIT);
   expect(set.inputSha256).toBe(inputSha(input));
-  expect(set.answerSha256).toBe(textDigest(encoded));
   const data = decodeAnswers(encoded);
   function at(file: string, phrase: string, name: string) {
     const source = input.files[file];
@@ -29,14 +27,15 @@ function fixture(id: string) {
 
 describe("independent JVM source answers", () => {
   it("maps a return's implicit label to the called function, not the anonymous lambda", () => {
-    const encoded = readPacked(path.join(ANSWERS, "okio.json.gz"), ANSWER_LIMIT);
-    const { files, sites } = decodeAnswers(encoded);
-    const source = files.indexOf("okio/src/zlibMain/kotlin/okio/ZipFileSystem.kt");
-    const target = files.indexOf("okio/src/commonMain/kotlin/okio/Okio.kt");
-    // The outer call and return@use in its argument both name the extension.
-    const uses = usesByDeclaration(sites).get(positionKey([target, 54, 34]));
-    expect(uses).toContainEqual([source, 54, 42]);
-    expect(uses).toContainEqual([source, 55, 18]);
+    const { at, lookup, uses } = fixture("interop");
+    const file = "p/PriceTools.kt";
+    const target = at(file, "fun visit(", "visit");
+    const call = at(file, "= visit { return@", "visit");
+    const implicit = at(file, "return@visit 7", "visit");
+    const explicit = at(file, "return@visit 9", "visit");
+    expect(lookup(implicit)?.targets).toEqual([target]);
+    expect(uses.get(positionKey(target))).toEqual([call, implicit, at(file, "= visit visit@", "visit")]);
+    expect(lookup(explicit)).toMatchObject({ targets: [], reason: "outside project" });
   });
 
   it("binds JVM projections and docs to source declarations in both directions", () => {
@@ -54,7 +53,7 @@ describe("independent JVM source answers", () => {
       at(tools, "[JavaRates.getAmount]", "getAmount"),
       at(tools, "JavaRates().amount", "amount"),
     ];
-    expect(diagnostics).toEqual([]);
+    expect(diagnostics).toBe(0);
     expect(uses.get(positionKey(getter))).toEqual(getterUses);
     expect(lookup(at(java, "new Price(2).getCost()", "getCost"))?.targets).toEqual([cost]);
     expect(lookup(at(java, "Price.bonus()", "bonus"))?.targets).toEqual([at(price, "fun bonus", "bonus")]);
@@ -87,7 +86,7 @@ describe("independent JVM source answers", () => {
   it("keeps injected interface calls away from same-name decoys and the implementation declaration", () => {
     const { at, lookup, uses, diagnostics } = fixture("applications");
     const find = at("shop/QuoteRepository.java", "Quote find(String code);", "find");
-    expect(diagnostics).toEqual([]);
+    expect(diagnostics).toBe(0);
     expect(lookup(at("shop/MemoryQuotes.java", "import java.util.List", "java"))).toMatchObject({
       reason: "outside project",
       targets: [],

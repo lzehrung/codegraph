@@ -2,11 +2,12 @@
  * C# in the Rust engine. The rules for names have their tests in
  * `engine/tests/csharp.rs`. Here stands what a build does with them: the switch, project files, markup, and what is kept.
  */
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
+import { type AgentProjectSnapshot } from "../src/agent/session.js";
 import { type EngineHistory } from "../src/engine/view.js";
 import {
   buildProjectIndex,
@@ -61,6 +62,11 @@ async function write(file: string, text: string): Promise<void> {
   await fsp.writeFile(at(file), text);
 }
 
+async function readManifestTexts(files: string[]): Promise<{ path: string; text: string }[]> {
+  const known = files.filter((file) => existsSync(file));
+  return await Promise.all(known.map(async (file) => ({ path: file, text: await fsp.readFile(file, "utf8") })));
+}
+
 /** Where the types of the variables of `src/Main.cs` are declared. */
 async function types(index: ProjectIndex): Promise<string[]> {
   const line = (await fsp.readFile(at("src/Main.cs"), "utf8")).split("\n").indexOf(MAIN.trim()) + 1;
@@ -96,7 +102,7 @@ public class Caller {
     expect(methods).toEqual([
       ["Twice", "static-method", 1],
       ["Size", "instance-method", 0],
-      ["Width", "instance-method", 1],
+      ["Width", "instance-method", 0],
       ["Read", "instance-method", 0],
     ]);
     const graph = await buildSymbolGraphDetailed(index);
@@ -299,15 +305,10 @@ public class Caller {
       "public class Order { public Line Line { get; set; } }\npublic class Line { public int Fee { get; set; } }\n",
     );
     await write(
-      "Kept.cs",
-      "public class Kept { public int Fee { get; set; } }\npublic class Keeps { List<Kept> all; }\n",
-    );
-    await write(
       "Read.cs",
       "using System.Text.Json;\nclass Read { Order Get(string text) => JsonSerializer.Deserialize<Order>(text); }\n",
     );
-    const snapshot = await coldSnapshot(root);
-    const refusals = async (file: string, line: number): Promise<string[]> => {
+    const refusals = async (snapshot: AgentProjectSnapshot, file: string, line: number): Promise<string[]> => {
       const found = await goToDefinition(snapshot.index, await requestAt(root, { file, line, token: "Fee" }));
       if (found.status !== "ok") throw new Error(found.reason);
       const handle = symbolId(found.definition);
@@ -317,10 +318,11 @@ public class Caller {
         return `${location.file}:${location.range.start.line} ${provenance.reason}`;
       });
     };
-    expect(await refusals("Order.cs", 2)).toEqual([
-      "Read.cs:2 A package gets to see the type of this property here, and can look for the property by its name.",
+    expect(await refusals(await coldSnapshot(root), "Order.cs", 2)).toEqual([
+      "Read.cs:1 The project finds members by their names here, as a serializer, a mapper or ASP.NET does.",
     ]);
-    expect(await refusals("Kept.cs", 1)).toEqual([]);
+    await fsp.rm(at("Read.cs"));
+    expect(await refusals(await coldSnapshot(root), "Order.cs", 2)).toEqual([]);
   });
 
   it.each(["rust", "typescript"])("doubts what markup spells, with the engine %s", async (engine) => {
@@ -378,12 +380,50 @@ public class Caller {
   ])("reads %s in a project file", async (_name, inside, expected) => {
     await write("all.props", USING('Include="Kit"'));
     await write("App.csproj", `<?xml version="1.0"?>\n<Project>${inside}</Project>\n`);
-    const read = async (files: string[]): Promise<{ path: string; text: string }[]> => {
-      const known = files.filter((file) => existsSync(file));
-      return await Promise.all(known.map(async (file) => ({ path: file, text: await fsp.readFile(file, "utf8") })));
-    };
-    const [project] = await readCsharpManifests(root, [at("src/Main.cs")], undefined, read);
+    const [project] = await readCsharpManifests(root, [at("src/Main.cs")], undefined, readManifestTexts);
     expect(project).toEqual({ path: at(".csproj"), text: expected });
+  });
+
+  it("reads the nearest build props and targets independently in SDK import order", async () => {
+    await write("Directory.Build.props", USING('Include="One;Two"'));
+    await write("Directory.Build.targets", USING('Include="Outer"'));
+    await write("Directory.Packages.props", USING('Include="Packages"'));
+    await write("src/Directory.Build.targets", USING('Remove="Three"'));
+    await write("src/App.csproj", `<Project>${ITEM('Remove="One"')}${ITEM('Include="Three"')}</Project>`);
+    const [project] = await readCsharpManifests(root, [at("src/Main.cs")], undefined, readManifestTexts);
+    expect(project).toEqual({ path: at("src/.csproj"), text: "Two" });
+  });
+
+  it("at most doubles manifest path work when projects under shared props double", async () => {
+    await write("Directory.Build.props", '<Project><Import Project="shared.props" /></Project>');
+    await write("shared.props", USING('Include="Kit"'));
+    const folders = Array.from({ length: 80 }, (_, n) => `group/app${n}`);
+    for (const folder of folders) {
+      await write(`${folder}/App.csproj`, "<Project />");
+      await write(`${folder}/Directory.Build.targets`, USING('Include="Tools"'));
+    }
+    const sources = folders.map((folder) => at(`${folder}/Main.cs`));
+    const read = vi.fn(readManifestTexts);
+    const realpath = vi.spyOn(realpathSync, "native");
+    const dirname = vi.spyOn(path, "dirname");
+    try {
+      const work: number[] = [];
+      for (const size of [40, 80]) {
+        read.mockClear();
+        dirname.mockClear();
+        const entries = await readCsharpManifests(root, sources.slice(0, size), undefined, read);
+        const steps = dirname.mock.calls.length;
+        expect(entries).toHaveLength(size);
+        expect(entries.every(({ text }) => text === "Kit\nTools")).toBe(true);
+        expect(read.mock.calls.filter(([[file]]) => file === at("shared.props"))).toHaveLength(1);
+        work.push(steps);
+      }
+      expect(realpath).not.toHaveBeenCalled();
+      expect(work[1]).toBeLessThanOrEqual(2 * work[0]!);
+    } finally {
+      dirname.mockRestore();
+      realpath.mockRestore();
+    }
   });
 
   it("gives after each change what a build without a memory gives", async () => {
@@ -402,6 +442,7 @@ public class Caller {
       ["another file for it", async () => await write("lib/Saw.cs", "namespace Tools { public class Saw { } }\n")],
       ["another project file", async () => await write("App.csproj", USING('Include="Light"'))],
       ["what all projects use", async () => await write("Directory.Build.props", USING('Include="Kit"'))],
+      ["what the targets take away", async () => await write("Directory.Build.targets", USING('Remove="Kit"'))],
       ["no using for all files", async () => await fsp.rm(at("src/Usings.cs"))],
       [
         "a file that the project imports",

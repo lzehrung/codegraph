@@ -37,10 +37,7 @@ symbol main.py::helper_alias@import -[helper_function]-> utils.py::helper_functi
 symbol main.py::helper_function@import -[helper_function]-> utils.py::helper_function@1:5
 symbol main.py::utils@import -[CONSTANT_VALUE]-> utils.py::CONSTANT_VALUE@17:1
 symbol main.py::utils@import -[UtilityClass]-> utils.py::UtilityClass@5:7
-symbol main.py::utils@import -[UtilityType]-> utils.py::UtilityType@19:7
-symbol main.py::utils@import -[__all__]-> utils.py::__all__@27:1
 symbol main.py::utils@import -[helper_function]-> utils.py::helper_function@1:5
-symbol main.py::utils@import -[re_exported_helper]-> helpers.py::helper_function@1:5
 symbol match_patterns.py::__init__@2:9 -[member_of]-> match_patterns.py::Point@1:7
 symbol package_consumer.py::selected_value@import -[public_value]-> package_exports/values.py::source_value@1:5
 symbol package_exports/__init__.py::public_value@import -[source_value]-> package_exports/values.py::source_value@1:5

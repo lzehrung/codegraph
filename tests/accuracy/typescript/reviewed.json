@@ -1908,5 +1908,12 @@
     "question": "partialSite",
     "site": ["src/client/index.ts", 44, 24],
     "reason": "The type is joined with one of a package. The compiler cannot see that one here and takes both for any."
+  },
+  {
+    "kind": "gainedWrong",
+    "project": "samples-graph-navigation-parity-ts-ambiguous",
+    "question": "rename",
+    "places": { "calls.ts": "1:14 2:15" },
+    "reason": "class Ambiguous extends Left, Right is not TypeScript, so the program does not compile before the rename either. Both helper methods get the new name together."
   }
 ]

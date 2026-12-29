@@ -149,7 +149,8 @@ export async function prepareScore(model, probe, counts, renameCounts) {
   // Sample questions, not an engine's answers. No safe preview may be
   // silently discarded, even if the engine offers thousands of them.
   const stride = typeof judge.sampleRenames === "number" ? judge.sampleRenames : SAMPLE_SHARE;
-  const sampled = judge.sampleRenames && declarations.size > MOST_UNSAMPLED;
+  const sampled =
+    typeof judge.sampleRenames === "number" || (judge.sampleRenames && declarations.size > MOST_UNSAMPLED);
   for (const decl of probe.declared?.() ?? []) {
     const key = positionKey(decl.at);
     if (!declarations.has(key)) declarations.set(key, { ...decl, engineOnly: true });

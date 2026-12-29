@@ -35,13 +35,22 @@ impl<'g> Resolver<'g> {
             Term::Literal(_) => Ty::Plain,
             Term::Name(id) => self.name_type(at, id),
             Term::This { class, instance } => self.this(at, class, instance),
+            Term::Receiver { method, value } => {
+                if self.receiver_is_borrowed(at, method) {
+                    Ty::Unknown
+                } else {
+                    self.eval(at.at(value))
+                }
+            }
             Term::Call { callee, args } => self.call(at, callee, args),
             Term::Cast(ty) => part(ty),
             // With type arguments, `new List<Box>(boxes)` is exactly what is written.
             Term::Construct(of, _) if self.rules.applies_types => self.constructed(part(of)),
-            Term::Construct(of, args) => match self.constructed(part(of)) {
+            Term::Construct(of, _) | Term::InstanceSuper(of) => match self.constructed(part(of)) {
                 // What a class from outside makes can have what it is given: `new Vue({ methods })`.
-                Ty::Outside(_) | Ty::Applied(..) if self.is_given(at, args) => Ty::Unknown,
+                Ty::Outside(_) | Ty::Applied(..) if matches!(at.term(), Term::Construct(_, args) if self.is_given(at, args)) => {
+                    Ty::Unknown
+                }
                 Ty::Outside(Origin::Handed) => Ty::Outside(Origin::Unread),
                 ty => ty,
             },
@@ -77,7 +86,7 @@ impl<'g> Resolver<'g> {
             Term::WithTarget { value, .. } => self.eval(at.at(value)),
             Term::Loaded(import) => self.loaded(at, import),
             Term::Exports => Ty::Module(Module::File(at.file())),
-            Term::BuiltIn(name) => Ty::Outside(Origin::Named(at.text_name(name))).type_name(),
+            Term::BuiltIn(name) => Ty::Outside(Origin::Named(at.spelling(name))).type_name(),
             Term::Space(path) => {
                 self.type_key(at.file(), path).map_or(Ty::Unknown, |key| Ty::Inline(key, None).type_name())
             }
@@ -205,6 +214,16 @@ impl<'g> Resolver<'g> {
     /// takes the first one. They can also stand in what the type of the receiver extends. What it only promotes belongs to
     /// another declaration.
     pub(super) fn arguments(&self, receiver: &Ty<'g>, member: &Item<'g>) -> Option<(usize, Rc<[Ty<'g>]>)> {
+        self.arguments_above(receiver, member, &mut Vec::new())
+    }
+
+    /// `seen` holds the types that somebody has asked already, because several ways can lead to one.
+    fn arguments_above(
+        &self,
+        receiver: &Ty<'g>,
+        member: &Item<'g>,
+        seen: &mut Vec<ThingKey>,
+    ) -> Option<(usize, Rc<[Ty<'g>]>)> {
         let receiver = receiver.clone().dereferenced();
         let (of, args) = if let Ty::Applied(of, args) = &receiver { (&**of, Some(args)) } else { (&receiver, None) };
         let (key, symbol) = of.thing()?;
@@ -216,15 +235,16 @@ impl<'g> Resolver<'g> {
             }
         }
         // Nothing above gives arguments to a member that stands in no generic type.
-        if member.first_type_parameter() == 0 {
+        if member.first_type_parameter() == 0 || seen.contains(&key) {
             return None;
         }
+        seen.push(key);
         let is_above = |base: &FoundBase| matches!(base.kind, BaseKind::Extends | BaseKind::Implements);
         let mut above = self.bases(key).into_iter().filter(is_above);
         above.find_map(|base| {
             let ty = self.eval_value(base.written);
             let ty = args.map_or(ty.clone(), |args| ty.with(args));
-            self.bounded(None, || self.arguments(&ty, member))
+            self.bounded(None, || self.arguments_above(&ty, member, seen))
         })
     }
 
@@ -342,7 +362,7 @@ impl<'g> Resolver<'g> {
             if found.written.is_own() || found.written.file() != self.file {
                 return Some(found);
             }
-            own.next().map(|base| FoundBase { kind: base.kind, written: self.own(base.term) })
+            own.next().map(|base| FoundBase { kind: base.kind, of: base.of, written: self.own(base.term) })
         };
         let mut found: Vec<_> = self.reader.bases(ty).filter_map(known).collect();
         // A namespace in a block has what one of the project has to which it adds, and nothing that a class extends.
@@ -588,8 +608,9 @@ impl<'g> Resolver<'g> {
             (_, Ty::Plain) => Some(all),
             (Ty::Plain, _) => Some(next),
             _ if self.is_same(&all, &next) => Some(all),
-            // `first ?? second`
-            (Ty::Pointer(of), other) | (other, Ty::Pointer(of)) if self.is_same(of, other) => Some(next.dereferenced()),
+            // `isKnown ? size : null` can lack a value, as soon as one of the two can.
+            (Ty::Pointer(of), other) if self.is_same(of, other) => Some(all),
+            (other, Ty::Pointer(of)) if self.is_same(of, other) => Some(next),
             _ if [&all, &next].iter().any(|ty| matches!(ty, Ty::Outside(Origin::Unread) | Ty::Applied(..))) => None,
             _ if all.is_of_platform() && next.is_of_platform() => Some(Ty::Outside(Origin::Carrier)),
             _ => None,

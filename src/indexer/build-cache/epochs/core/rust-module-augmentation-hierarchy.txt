@@ -1,0 +1,1 @@
+Module augmentation merges declarations without adding a hierarchy edge.

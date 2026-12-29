@@ -43,6 +43,7 @@ const NOT_FOUND: Readonly<Record<number, string>> = {
   2: "Declared outside the project",
   3: "No name to resolve at position",
   6: "The name stands for a file without code",
+  7: "The name stands for a namespace package with no declaration file",
 };
 
 /** By the number of a `Reason` in `engine/resolve`. */
@@ -108,7 +109,7 @@ const OBSTACLES: Readonly<Record<number, Pick<RenameObstacle, "reason" | "messag
   17: { reason: "unaccounted_occurrence", message: "A project file has this name." },
   18: {
     reason: "dynamic_access",
-    message: "A package gets to see the type of this property here, and can look for the property by its name.",
+    message: "The project finds members by their names here, as a serializer, a mapper or ASP.NET does.",
   },
   19: { reason: "dynamic_access", message: "A framework or serializer may look up this name." },
   20: {

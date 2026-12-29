@@ -26,6 +26,14 @@
 - Keep paragraphs to no more than 4 concise sentences. Prefer bullets for dense details.
 - Keep `README.md` as the landing page and docs index. Do not turn it back into the only canonical reference for every example and workflow.
 - When public-facing install, runtime, CLI, library API, MCP, agent workflow, or release guidance changes, update the relevant canonical docs in the same change: `README.md`, `docs/installation.md`, `docs/cli.md`, `docs/library-api.md`, `docs/mcp.md`, `docs/agent-workflows.md`, `docs/how-it-works.md`, and `PUBLISHING.md` as applicable.
+- Write everything that users read for someone who has never seen the project: PR titles and bodies,
+  release notes, `README.md`, `docs/`, help, and error messages.
+  - Start with what it does or what changes for the user, with a small example. Run the example; for a
+    change, run it before and after.
+  - Use plain words. Explain a project term, such as "engine" or "language family", at its first use,
+    or leave it out.
+  - For a setting or environment variable, say what it does, when to use it, and give one command.
+  - Put internal detail after the user's part, or in contributor docs. Publish no placeholders.
 - Public PR titles, bodies, comments, and release notes MUST NOT include local paths, machine names, usernames, shell prompts, worktree details, or session details. Describe portable commands and observed behavior instead.
 - For repo-understanding flows, start with `node ./dist/cli.js doctor` and `node ./dist/cli.js orient --root . --budget small --json` when `dist` is built; build first if validating the working tree from a fresh checkout.
 - For source-checkout validation and contributor examples, prefer `node ./dist/cli.js ...`; reserve bare `codegraph ...` for published/global install guidance.

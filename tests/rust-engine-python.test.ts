@@ -6,6 +6,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EngineHistory } from "../src/engine/view.js";
+import { findCycles, getDependencies, getReverseDependencies, getUnresolvedImports } from "../src/graphs/queries.js";
 import {
   buildProjectIndex,
   buildProjectIndexIncremental,
@@ -79,6 +80,99 @@ describe("Python in the Rust engine", () => {
     expect(places).toEqual(["app/base.py:3", "app/base.py:3", "app/own.py:3", "app/base.py:3", "app/base.py:2"]);
   });
 
+  it("updates field and method receiver doubt when another file changes", async () => {
+    const file = "app/checker.py";
+    const other = "app/caller.py";
+    const source = [
+      "class Matcher:",
+      "    def split(self, sep): return ['own']",
+      "class Checker:",
+      "    def __init__(self): self.rule = Matcher()",
+      "    def check(self): return self.rule.split(',')",
+    ];
+    await fsp.writeFile(at(file), source.join("\n"));
+    const engineHistory: EngineHistory = { newest: undefined };
+    const caller = "from checker import Checker\n";
+    const states = [
+      [null, true],
+      [caller + "value = Checker()\nvalue.rule = 'a,b'\n", false],
+      [caller + "value = Checker()\nvalue.rule = None\n", true],
+      [caller + "class Other:\n    check = Checker.check\n", false],
+      [caller + "class Other(Checker):\n    def run(self): return Checker.check(self)\n", true],
+      [null, true],
+    ] as const;
+    const inspect = async (index: ProjectIndex) => {
+      const def = index.byFile.get(fileIdentityKey(at(file)))!.locals.find(({ localName }) => localName === "split")!;
+      const refs = await findReferences(index, { def });
+      const graph = await buildSymbolGraphDetailed(index, { logLevel: "silent" });
+      return {
+        target: await target(index, 5, source[4]!.indexOf("split") + 1, file),
+        coverage: refs.status === "ok" ? refs.referenceCoverage.state : refs.status,
+        calls: graph.edges.some(
+          ({ from, to, label }) =>
+            label === "calls" && graph.nodes.get(from)?.name === "check" && graph.nodes.get(to)?.name === "split",
+        ),
+      };
+    };
+    for (const [text, proven] of states) {
+      const label = text ?? "no use from another file";
+      if (text === null) await fsp.rm(at(other), { force: true });
+      else await fsp.writeFile(at(other), text);
+      const cold = await inspect(await buildProjectIndex(root, { ...BUILD, cache: "off" }));
+      expect(cold, label).toEqual({
+        target: proven ? `${file}:2` : "not_found",
+        coverage: proven ? "complete" : "partial",
+        calls: proven,
+      });
+      expect(await inspect(await buildDiscoveredProjectIndex(root, BUILD, { engineHistory })), label).toEqual(cold);
+      for (const mode of ["disk", "reopened"]) {
+        expect(await inspect(await buildProjectIndexIncremental(root, { ...BUILD, cache: "disk" })), mode).toEqual(
+          cold,
+        );
+      }
+    }
+  });
+
+  it("uses the reaching write without changing the identity of a rebound parameter", async () => {
+    const file = "app/switch.py";
+    const models = "app/models.py";
+    const importer = "app/importer.py";
+    await fsp.writeFile(at(models), "class A:\n    def go(self): return 1\nclass B:\n    def go(self): return 2\n");
+    await fsp.writeFile(at(importer), "from .switch import shared\nshared.go()\n");
+    const engineHistory: EngineHistory = { newest: undefined };
+    for (const [write, expected] of [
+      ["    x = B()", `${models}:4`],
+      ["    if flag: x = B()", "not_found"],
+      ["    x = B()", `${models}:4`],
+    ]) {
+      const text = [
+        "from .models import A, B",
+        "shared = A()",
+        "shared = B()",
+        "def use(x, flag):",
+        write,
+        "    x.go()",
+      ];
+      await fsp.writeFile(at(file), text.join("\n"));
+      const check = async (index: ProjectIndex) => {
+        expect(await target(index, 6, 7, file)).toBe(expected);
+        expect(await target(index, 6, 5, file)).toBe(`${file}:4`);
+        expect(await target(index, 2, 8, importer)).toBe("not_found");
+        const graph = await buildSymbolGraphDetailed(index, { logLevel: "silent" });
+        expect(
+          graph.edges.some(
+            ({ from, to, label }) =>
+              label === "calls" && graph.nodes.get(from)?.file === at(file) && graph.nodes.get(to)?.name === "go",
+          ),
+        ).toBe(expected !== "not_found");
+      };
+      await check(await buildProjectIndex(root, { ...BUILD, cache: "off" }));
+      await check(await buildDiscoveredProjectIndex(root, BUILD, { engineHistory }));
+      await check(await buildProjectIndexIncremental(root, { ...BUILD, cache: "disk" }));
+      await check(await buildProjectIndexIncremental(root, { ...BUILD, cache: "disk" }));
+    }
+  });
+
   it("gives after each change what a build without a memory gives", async () => {
     const engineHistory: EngineHistory = { newest: undefined };
     const said = async (index: ProjectIndex): Promise<string[]> =>
@@ -130,6 +224,87 @@ describe("Python in the Rust engine", () => {
       }
       expect(fresh, name).not.toEqual(last);
       last = fresh;
+    }
+  });
+
+  it("updates listed namespace directories without mistaking outside imports for local packages", async () => {
+    const directory = "python/acme";
+    const child = `${directory}/tools`;
+    const module = `${child}/text.py`;
+    const app = "app/namespace.py";
+    const write = async (file: string, text: string): Promise<void> => {
+      await fsp.mkdir(path.dirname(at(file)), { recursive: true });
+      await fsp.writeFile(at(file), text);
+    };
+    const engineHistory: EngineHistory = { newest: undefined };
+    await write(
+      app,
+      "import acme.tools.text\nfrom acme.tools import text\nfrom acme import tools\nimport numpy\nimport json\n",
+    );
+    await write("app/dotted.py", "import acme.tools.text\n");
+    await write("python/json/decoy.py", "pass\n");
+    await write(module, "def clean(): pass\n");
+    for (const state of ["namespace", "regular", "gone", "restored"]) {
+      if (state === "regular") {
+        await write(`${directory}/__init__.py`, "\n");
+        await write(`${child}/__init__.py`, "\n");
+      }
+      if (state === "gone") {
+        await fsp.unlink(at(`${directory}/__init__.py`));
+        await fsp.unlink(at(`${child}/__init__.py`));
+        await fsp.unlink(at(module));
+      }
+      if (state === "restored") await write(module, "def clean(): pass\n");
+      const regular = state === "regular";
+      const missing = state === "gone";
+      const top = regular ? `${directory}/__init__.py` : directory;
+      const sub = regular ? `${child}/__init__.py` : child;
+      const paths = missing ? [] : [module, sub, top].map(at);
+      if (regular) paths.sort();
+      for (const mode of ["cold", "memory", "disk", "reopened"]) {
+        let index: ProjectIndex;
+        if (mode === "cold") index = await buildProjectIndex(root, { ...BUILD, cache: "off" });
+        else if (mode === "memory") index = await buildDiscoveredProjectIndex(root, BUILD, { engineHistory });
+        else index = await buildProjectIndexIncremental(root, { ...BUILD, cache: "disk" });
+        const { graph } = index;
+        const label = `${state}, ${mode}`;
+        const deps = getDependencies(graph, at(app)).map(({ file }) => file);
+        expect(regular ? deps.sort() : deps, label).toEqual(paths);
+        if (!regular) {
+          const dotted = getDependencies(graph, at("app/dotted.py")).map(({ file }) => file);
+          expect(dotted, label).toEqual(missing ? [] : [at(module)]);
+        }
+        expect(getReverseDependencies(graph, at(sub)), label).toEqual(missing ? [] : [{ file: at(app), depth: 1 }]);
+        const outside = graph.edges.flatMap(({ from, to }) =>
+          from === at(app) && to.type === "external" ? [to.name] : [],
+        );
+        expect(outside, label).toEqual(expect.arrayContaining(["numpy", "json"]));
+        expect(
+          outside.some((name) => name.startsWith("acme")),
+          label,
+        ).toBe(missing);
+        const unresolved = getUnresolvedImports(graph, { projectRoot: root });
+        expect(
+          unresolved.some(({ name }) => name.startsWith("acme")),
+          label,
+        ).toBe(missing);
+        expect(findCycles(graph), label).toEqual([]);
+        const found = await goToDefinition(index, { file: at(app), line: 1, column: 8 });
+        if (regular) {
+          expect(found, label).toMatchObject({ status: "ok", definition: { file: at(top) } });
+        } else {
+          expect(found, label).toEqual({
+            status: "not_found",
+            reason: missing
+              ? "Declared outside the project"
+              : "The name stands for a namespace package with no declaration file",
+          });
+        }
+        expect(await goToDefinition(index, { file: at(app), line: 4, column: 8 }), label).toEqual({
+          status: "not_found",
+          reason: "Declared outside the project",
+        });
+      }
     }
   });
 });

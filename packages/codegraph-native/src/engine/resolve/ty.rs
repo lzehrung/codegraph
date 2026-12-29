@@ -175,7 +175,9 @@ impl<'g> Ty<'g> {
             (Self::Outside(left), Self::Outside(right)) => left == right,
             (Self::Plain, Self::Plain) => true,
             (Self::Applied(left, given), Self::Applied(right, other)) => {
-                left.is_same(right) && given.iter().zip(other.iter()).all(|(left, right)| left.is_same(right))
+                left.is_same(right)
+                    && given.len() == other.len()
+                    && given.iter().zip(other.iter()).all(|(left, right)| left.is_same(right))
             }
             (Self::TypeName(left), Self::TypeName(right))
             | (Self::Pointer(left), Self::Pointer(right))

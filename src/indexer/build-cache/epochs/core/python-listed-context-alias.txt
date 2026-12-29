@@ -1,0 +1,1 @@
+A literal Python public list can name a top-level context manager binding.

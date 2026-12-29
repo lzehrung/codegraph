@@ -15,8 +15,9 @@ import {
   tool_impactJSON,
   tool_impactFromDiffText,
 } from "../src/agent-tools.js";
+import { EngineDeclarations } from "../src/engine/modules.js";
 import { copyFixtureSubset, mkTmpDir, readOnlySamplePath } from "./helpers/filesystem.js";
-import { byEngine } from "./helpers/engine.js";
+import { byEngine, RUST_ENGINE } from "./helpers/engine.js";
 import * as projectFilesModule from "../src/util/project-files.js";
 import * as loadCurrentIndexModule from "../src/indexer/load-current-index.js";
 import * as navigationModule from "../src/indexer/navigation.js";
@@ -446,6 +447,48 @@ describe("Agent Tools", () => {
       expect(typeof firstMatch?.exported).toBe("boolean");
       expect(firstMatch?.exactMatch).toBe(true);
       expect(firstMatch?.matchKind).toBe("exact");
+    }
+  });
+
+  it.runIf(RUST_ENGINE)("finds hidden declarations without decoding unrelated names on repeat lookup", async () => {
+    const root = await mkTmpDir("dg-agent-find-symbol-work-");
+    await fsp.writeFile(
+      path.join(root, "main.ts"),
+      [
+        "export function read(input: { success: boolean }) { return input.success; }",
+        "export function success() { return true; }",
+        "export const onSuccess = success;",
+        "export const unrelated = 1;",
+      ].join("\n"),
+    );
+    await fsp.writeFile(path.join(root, "other.ts"), "export const marker = 2;\nexport const unrelated = 3;");
+    const index = await codegraph.buildProjectIndex(root, { cache: "off", logLevel: "silent" });
+    const first = await tool_findSymbol(root, "success", { index });
+    expect(first.matches?.map(({ name, line, exported, matchKind }) => [name, line, exported, matchKind])).toEqual([
+      ["success", 1, false, "exact"],
+      ["success", 2, true, "exact"],
+      ["onSuccess", 3, true, "substring"],
+    ]);
+
+    const decoded: string[] = [];
+    const look = EngineDeclarations.prototype.look;
+    const spy = vi.spyOn(EngineDeclarations.prototype, "look").mockImplementation(function (
+      this: EngineDeclarations,
+      place,
+    ) {
+      decoded.push(this.nameAt(place));
+      return look.call(this, place);
+    });
+    try {
+      expect((await tool_findSymbol(root, "marker", { index })).matches).toMatchObject([
+        { file: "other.ts", name: "marker", exported: true },
+      ]);
+      expect(decoded).toEqual(["marker"]);
+      decoded.length = 0;
+      expect(await tool_findSymbol(root, "SUCCESS", { index })).toEqual(first);
+      expect(decoded.sort()).toEqual(["onSuccess", "success", "success"]);
+    } finally {
+      spy.mockRestore();
     }
   });
 

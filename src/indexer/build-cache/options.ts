@@ -8,7 +8,7 @@ import { normalizePath, normalizeResolutionHints } from "../../util/paths.js";
 import { getCodegraphVersion } from "../../util/package-info.js";
 import { type ProjectFileDiscoveryOptions } from "../../util/project-files.js";
 import { getNativeRuntimeFingerprint } from "../../native/tree-sitter-native.js";
-import { engineName } from "../../engine/choice.js";
+import { engineChoice } from "../../engine/choice.js";
 import type { BuildOptions } from "../types.js";
 import { compareCodeUnits } from "../../util/collections.js";
 import { callableIdentityPolicyFor } from "../callable-identity-policies/index.js";
@@ -60,7 +60,7 @@ type LanguageDefinitionFingerprintDescriptor = {
 };
 
 /** By whether the Rust engine is selected, because what one engine stored is no state of the other one. */
-const implementationFingerprints = new Map<string, string>();
+const implementationFingerprints = new Map<boolean, string>();
 
 function languageDefinitionFingerprintDescriptor(
   definition: LanguageDefinition,
@@ -183,14 +183,12 @@ export function getImplementationFingerprintForEpoch(languageBehaviorEpoch: numb
 }
 
 export function getImplementationFingerprint(): string {
-  const engine = engineName();
-  let fingerprint = implementationFingerprints.get(engine);
+  const { isRust } = engineChoice();
+  let fingerprint = implementationFingerprints.get(isRust);
   if (fingerprint === undefined) {
     fingerprint = getImplementationFingerprintForEpoch(LANGUAGE_BEHAVIOR_EPOCH);
-    if (engine !== "typescript") {
-      fingerprint = crypto.createHash("sha256").update(`${engine}\0${fingerprint}`).digest("hex");
-    }
-    implementationFingerprints.set(engine, fingerprint);
+    if (isRust) fingerprint = crypto.createHash("sha256").update(`rust\0${fingerprint}`).digest("hex");
+    implementationFingerprints.set(isRust, fingerprint);
   }
   return fingerprint;
 }

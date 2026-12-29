@@ -22,8 +22,6 @@ pub(super) struct Hits {
     pub is_lost: bool,
     /// Whether one of the types has a word of the name that nobody understood, which can be one more.
     pub is_unclear: bool,
-    /// What only code inside of a type above sees.
-    pub private: Vec<Symbol>,
 }
 
 /// How the members of one name in a type stand to those of the types above it.
@@ -75,6 +73,10 @@ pub(super) trait Inheritance<'g>: std::ops::Deref<Target = Resolver<'g>> {
     fn inherit(&self, key: ThingKey, hits: &mut Hits, types: &mut Vec<ThingKey>);
     fn counts(&self, near: &Found, far: &Found, unclear: &Cell<bool>) -> bool;
     fn shares_level(&self, near: &Found, far: &Found) -> bool;
+    /// Whether a method takes the place of those above that take the same, wherever code calls it.
+    fn hides(&self, _: &Found) -> bool {
+        true
+    }
     fn overrides(&self, near: &Found) -> bool;
     fn is_harmless(&self, origin: Origin) -> bool;
     fn can_ask(&self, interface: Option<Name>, name: Name) -> bool;
@@ -86,17 +88,19 @@ pub(super) trait Inheritance<'g>: std::ops::Deref<Target = Resolver<'g>> {
             let (at, known) = (hits.above.len(), self.declared(key, name, meaning));
             self.inherit(key, &mut hits, &mut types);
             hits.is_unclear |= known.is_open;
-            let is_private = |found: &Found| at > 0 && found.flags.has(Flags::PRIVATE) && !self.is_within(ty, key);
-            let (private, seen): (Vec<_>, _) = known.found.into_iter().partition(is_private);
-            hits.private.extend(private.iter().map(|found| found.symbol));
-            all.extend(Vec::into_iter(seen).map(|found| (at, found)));
+            let is_private = |found: &Found| {
+                let is_only_private = found.flags.has(Flags::PRIVATE) && !found.flags.has(Flags::GUARDED);
+                at > 0 && is_only_private && !self.is_within(ty, key)
+            };
+            all.extend(known.found.into_iter().filter(|found| !is_private(found)).map(|found| (at, found)));
         }
         for at in 0..types.len() {
             let mut next = 0;
             while let Some(base) = hits.above[at].get(next).copied() {
                 next += 1;
-                let further: Vec<_> =
-                    hits.above[base].iter().filter(|each| !hits.above[at].contains(each)).copied().collect();
+                // In a program that does not compile, a type can stand above itself. It hides nothing of its own.
+                let is_new = |each: &&usize| **each != at && !hits.above[at].contains(each);
+                let further: Vec<_> = hits.above[base].iter().filter(is_new).copied().collect();
                 hits.above[at].extend(further);
             }
         }
@@ -114,7 +118,8 @@ pub(super) trait Inheritance<'g>: std::ops::Deref<Target = Resolver<'g>> {
         };
         for (at, (own, near)) in all.iter().enumerate() {
             let is_hidden = |(below, other): &(usize, Found)| {
-                hits.above[*below].contains(own) && (!is_function(near) || !is_function(other) || replaces(other, near))
+                hits.above[*below].contains(own)
+                    && (!is_function(near) || !is_function(other) || self.hides(other) && replaces(other, near))
             };
             if all[..at].iter().any(is_hidden) {
                 continue;
@@ -276,7 +281,7 @@ pub(super) fn is_function(found: &Found) -> bool {
 
 /// Whether code outside of a type and of those below it sees a member.
 pub(super) fn is_shown(flags: Flags) -> bool {
-    !flags.has(Flags::PRIVATE | Flags::GUARDED)
+    !flags.has(Flags::PRIVATE) && (!flags.has(Flags::GUARDED) || flags.has(Flags::INTERNAL))
 }
 
 fn has_unknown(ty: &Ty) -> bool {

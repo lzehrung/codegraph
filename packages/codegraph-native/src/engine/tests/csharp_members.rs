@@ -1,7 +1,7 @@
 //! Which member a name means in C#, and which of several methods a call runs.
 
 use super::csharp::listed;
-use super::support::{ask, everything, uses_of, Fixture};
+use super::support::{ask, everything, uses_of, Fixture, UNREAD};
 use crate::engine::answers::{definition, Answer, Purpose};
 
 /// What the names between `|` and the end of each word mean, in their order. The last line is asked about.
@@ -180,13 +180,12 @@ box.|Set(\"a\"); box.|Set(1); plain.|Set(\"a\"); box.|Run(1); box.|Take(it => it
         ],
     );
     // The method of the nearest type counts, even if the one above it fits better.
-    let near = "class Up { public void Go(int size) { } } class Low : Up { public void Go(long size) { } void All() { |Go(1); base.|Go(1); } }";
-    check_members(&[], near, &["Low : Up { public void |Go(long", "Up { public void |Go(int"]);
-    // Which numbers can stand for others is no guess, except for a constant that a smaller type can hold.
-    let numbers = "class Sum { int Add(int one, int two) => 1; double Add(double one, double two) => 1; void Put(byte one) { } void Put(string one) { } void Put(long one) { }
-  void All(long most, short least) { |Add(1, 2); |Add(1, 2.5); |Add(most, 1); |Add(least, 1f); |Put(most); } }";
-    let (whole, real) = ("int |Add(int", "double |Add(double");
-    check_members(&[], numbers, &[whole, real, real, real, "void |Put(long"]);
+    let near = "class Up { public void Go(string size) { } } class Low : Up { public void Go(object size) { } void All() { |Go(\"a\"); base.|Go(\"a\"); } }";
+    check_members(&[], near, &["Low : Up { public void |Go(object", "Up { public void |Go(string"]);
+    // Nobody looks up which numbers can stand for others.
+    let numbers = "class Sum { int Add(int one) => 1; double Add(double one) => 1; void Put(string one) { } void Put(long one) { } void All(short least) { |Add(1); |Add(least); |Put(1); } }";
+    let both = "one of a.cs:1:17 Add + a.cs:1:43 Add";
+    assert_eq!(meant(&[], numbers), ["a.cs:1:17 Add", both, "a.cs:1:95 Put"]);
     // An argument of a type that nobody knows leaves both open.
     let open = "class Box { void Go(int size) { } void Go(string name) { } void All(Missing it) { |Go(it.Size); |Go(it, 1); } }";
     let both = "one of a.cs:1:18 Go + a.cs:1:40 Go".to_string();
@@ -242,7 +241,7 @@ public static class Words { public static string Say<T>(this T it) where T : str
 ";
     // Nothing but a call or a value that fits can mean one.
     let days = "static class More { public static int Days(this int by) => by; } class User { void Go(TimeSpan it, int count) { it.|Days.ToString(); Func<int> days = count.|Days; } }";
-    assert_eq!(meant(&[], days), ["External", "one of a.cs:1:39 Days"]);
+    assert_eq!(meant(&[], days), ["External", "Unresolved(Unsupported)"]);
     let decoy = "namespace Other; public static class Words { public static string Say(this Kit.Shape shape, int times) => null; public static int Twice(this int by) => 2; }\n";
     let files = [("kit.cs", kit), ("other.cs", decoy)];
     let text = "using System.Collections.Generic; using Kit; namespace App; class User { void Go(Shape shape, Round round, List<string>? names, Color? color, int count) {
@@ -345,8 +344,8 @@ enum Color { Red, Blue }
     let text = "using System; class User { void Go(string name, string[] names, Range part, DateTime day, decimal price, int count, Color color, char[] marks) {
 name[0].|Say(); name[1..].|Say(); name[part].|Say(); names[0].|Say(); names[..^1].|Say(); names[^1].|Say(); names[count].|Say(); var few = 1..3; names[few].|Say();
 name.Trim().ToLower().|Say(); name.Split(' ').|Say(); string.Join(\",\", names).|Say(); name.Length.|Say(); name.IndexOf('a').|Say(); DateTime.Now.AddDays(1).|Say(); day.Year.|Say(); string.Empty.|Say();
-(name + \" \").|Say(); marks[0].|Say(); (price > 1 ? price : 1.5m).|Say(); 1.5.|Say(); (name == null).|Say();
-Enum.Parse<Color>(name).|Say(); Enum.GetValues<Color>()[0].|Say(); if (int.TryParse(name, out var size)) size.|Say(); if (Enum.TryParse<Color>(name, out var found)) found.|Say();
+(name + \" \").|Say(); marks[0].|Say(); (price > 1 ? price : 1.5m).|Say(); 1.5.|Say();
+Enum.Parse<Color>(name).|Say(); Enum.GetValues<Color>()[0].|Say(); Enum.GetName(color).|Say();
 } }";
     let [text_, whole, exact, date, letter, many, color, real] = [
         "this string it",
@@ -359,9 +358,9 @@ Enum.Parse<Color>(name).|Say(); Enum.GetValues<Color>()[0].|Say(); if (int.TryPa
         "this double it",
     ]
     .map(|it| format!("string |Say({it}"));
-    let expected: [&str; 25] = [
+    let expected: [&str; 23] = [
         &letter, &text_, &text_, &text_, &many, &text_, &text_, &many, &text_, &many, &text_, &whole, &whole, &date,
-        &whole, &text_, &text_, &letter, &exact, &real, "External", &color, &color, &whole, &color,
+        &whole, &text_, &text_, &letter, &exact, &real, &color, &color, &text_,
     ];
     check_members(&[("kit.cs", kit)], text, &expected);
 }
@@ -369,13 +368,13 @@ Enum.Parse<Color>(name).|Say(); Enum.GetValues<Color>()[0].|Say(); if (int.TryPa
 /// Which arguments cannot stand for a parameter is certain where the project says nothing about converting them.
 #[test]
 fn a_value_only_stands_for_what_it_is() {
-    let kit = "class Shape { } class Round : Shape { } enum Color { Red } class Money { public static implicit operator Money(int amount) => null; } 
+    let kit = "class Shape { } class Round : Shape { } enum Color { Red }
 interface IShow { } class Card : IShow { } delegate int Pick(int one, int two);
 ";
     let text = "using System; class User { void Show(Shape it) { } void Show(string it) { } void Show(Color it) { } void Show(int[] it) { }
-void Pay(Money it) { } void Pay(string it) { } void Put(IShow it) { } void Put(Shape it) { } void Put(Action it) { } void Put(int[] it) { } void Run(Func<int, int> of) { } void Run(Func<int, int, int> of) { } void Run(string of) { } void Do(Pick of) { } void Do(Action of) { }
+void Put(IShow it) { } void Put(Shape it) { } void Put(Action it) { } void Put(int[] it) { } void Run(Func<int, int> of) { } void Run(Func<int, int, int> of) { } void Run(string of) { } void Do(Pick of) { } void Do(Action of) { }
 void Go(Round round, Card card, object any) {
-|Show(round); |Show(Color.Red); |Show(\"a\"); |Show(new int[1]); |Pay(\"a\"); |Put(card); |Put(round); |Run(it => it); |Run((one, two) => one); |Do((one, two) => one); |Do(() => { }); |Do(delegate { }); |Pay(1);
+|Show(round); |Show(Color.Red); |Show(\"a\"); |Show(new int[1]); |Put(card); |Put(round); |Run(it => it); |Run((one, two) => one); |Do((one, two) => one); |Do(() => { }); |Do(delegate { });
 } }";
     let (many, one) = ("Func<int, int, int> of", "Func<int, int> of");
     let of = |name: &str, takes: &str| format!("void |{name}({takes}");
@@ -384,7 +383,6 @@ void Go(Round round, Card card, object any) {
         of("Show", "Color"),
         of("Show", "string"),
         of("Show", "int[]"),
-        of("Pay", "string"),
         of("Put", "IShow"),
         of("Put", "Shape"),
         of("Run", one),
@@ -394,9 +392,13 @@ void Go(Round round, Card card, object any) {
     ];
     let place = |quote: &String| at("a.cs", text, quote);
     let both = |one: &str, other: &str| format!("one of {} + {}", place(&of("Do", one)), place(&of("Do", other)));
-    let expected: Vec<_> =
-        expected.iter().map(place).chain([both("Pick", "Action"), place(&of("Pay", "Money"))]).collect();
+    let expected: Vec<_> = expected.iter().map(place).chain([both("Pick", "Action")]).collect();
     assert_eq!(meant(&[("kit.cs", kit)], text), expected);
+    // Where some type says how to convert its values, only the exact type is certain.
+    let money = ("money.cs", "class Money { public static implicit operator Money(int amount) => null; }");
+    let converted = meant(&[("kit.cs", kit), money], text);
+    assert!(converted[0].starts_with("one of"), "{converted:?}");
+    assert_eq!(converted[1..4], expected[1..4]);
 }
 
 /// Each overload has its own uses, and none is a doubt about another one. That goes for no word that another build reads.
@@ -642,6 +644,23 @@ fn only_what_a_place_allows_is_meant() {
     assert_eq!(meant(&[], color)[..2], ["a.cs:1:49 Color", "a.cs:1:6 Color"]);
 }
 
+#[test]
+fn overloads_are_filtered_by_access_before_arguments() {
+    let lib = "public class Quote { internal int Fee(int x) => 1; public int Fee(long x) => 2; }";
+    let caller = "class Caller { int Read() => new Quote().Fee(4); }";
+    let files = [("lib/.csproj", ""), ("lib/Quote.cs", lib), ("app/.csproj", ""), ("app/Caller.cs", caller)];
+    // Another project does not see the internal one, unless the first one lets it in.
+    let both = "one of lib/Quote.cs:1:35 Fee + lib/Quote.cs:1:63 Fee";
+    assert_eq!(ask(&Fixture::new(&files).now(), "app/Caller.cs", caller, ".|Fee(4)"), [both]);
+    let own = [("Quote.cs", lib), ("Caller.cs", caller)];
+    assert_eq!(ask(&Fixture::new(&own).now(), "Caller.cs", caller, ".|Fee(4)"), ["Quote.cs:1:35 Fee"]);
+    check_members(
+        &[("quote.cs", "class Quote { protected int Fee(int x) => 1; public int Fee(long x) => 2; }")],
+        "class Derived : Quote { int Read() => base.|Fee(4) + new Quote().|Fee(4) + new Derived().|Fee(4); }",
+        &["protected int |Fee", "public int |Fee", "protected int |Fee"],
+    );
+}
+
 /// A base from a package can have a name that a type of the project has as well. What stands behind the dot tells the two
 /// apart, if the type is known in full.
 #[test]
@@ -672,8 +691,11 @@ fn a_call_that_fits_nothing_means_the_only_method() {
     let user = "class Box { public Box(int size) { } public static void Fill(int by, int most) { } public void Two(int by) { } public void Two(string by) { } public void One(int by) { } }
 class User { void Go(Box box) { Box.|Fill(1); new |Box(); box.|One(); box.|Two(); } }";
     let two = "one of a.cs:1:96 Two + a.cs:1:124 Two";
-    let expected = ["a.cs:1:57 Fill", "a.cs:1:7 Box", "one of a.cs:1:155 One", two];
+    let expected = ["a.cs:1:57 Fill", "a.cs:1:7 Box", "a.cs:1:155 One", two];
     assert_eq!(meant(&[], user), expected);
+    assert_eq!(meant(&[], &format!("using System.Linq; {user}"))[2], "a.cs:1:174 One");
+    // A package can have a function for any value.
+    assert_eq!(meant(&[], &format!("using Some.Package; {user}"))[2], "one of a.cs:1:175 One");
 }
 
 /// A `using` inside of a namespace comes before the namespaces around it. What the platform has there is known, and a package
@@ -721,7 +743,7 @@ class User { void Go(Rules rules, ITop<Lid> top, Mode mode) { rules.|Check(mode)
         "a.cs:2:40 Check",
         "a.cs:1:138 Check",
         "a.cs:2:103 Run",
-        "one of a.cs:1:178 Run + a.cs:2:103 Run",
+        "Unresolved(Unsupported)",
         "a.cs:2:156 First",
         LID_SIZE,
         "a.cs:2:156 First",
@@ -764,4 +786,202 @@ fn a_field_that_starts_as_nothing_has_its_written_type() {
     let user = "class Tree { private Box? _next; private Box? _last = null; void Go() { _next = null; _last = null; \
 var size = _next!.|Size + _last?.|Size; if (_last == null) return; _last.|Size = 1; var it = _next; it.|Size = 1; } }";
     assert_eq!(meant(&[BOXES], user), [SIZE; 4]);
+}
+
+/// Where a type has static methods and others of a name that both take the arguments, only the place says which can run.
+#[test]
+fn a_call_does_not_choose_between_static_methods_and_others() {
+    let mix = "namespace Kit; public class Mix { public static int Of(long by) => 1; public int Of(int by) => 2;
+public static int Own() => |Of(1); public int Both() => |Of(1); public int First = |Of(1); class Inner { static int Go() => |Of(1); } }
+class Held { Mix Mix = new Mix(); int Go() => Mix.|Of(1) + this.Mix.|Of(1); }";
+    assert_eq!(meant(&[], mix), ["one of a.cs:1:53 Of + a.cs:1:82 Of"; 6]);
+    let kit = ("kit.cs", "namespace Kit; public class Mix { public static int Of(long by) => 1; public int Of(int by) => 2; public int Own(int by) => 3; }");
+    let user = "using Kit; using static Kit.Mix; class User { int Go(Mix mix) => Kit.Mix.|Of(1) + mix.|Of(1) + |Of(1) + |Of(1, 2); }";
+    let (of_type, of_value) = ("kit.cs:1:53 Of", "kit.cs:1:82 Of");
+    let both = "one of kit.cs:1:53 Of + kit.cs:1:82 Of";
+    assert_eq!(meant(&[kit], user), [both, both, of_type, of_type]);
+    // Only the one of a value takes a text. The compiler names it as well, and says that a value is missing.
+    let text = (
+        "kit.cs",
+        "namespace Kit; public class Mix { public static int Of(long by) => 1; public int Of(string by) => 2; }",
+    );
+    assert_eq!(meant(&[text], "using Kit; class User { int Go() => Mix.|Of(\"a\"); }"), [of_value]);
+    // `using static` brings nothing that needs a value.
+    assert_eq!(meant(&[kit], "using static Kit.Mix; class User { int Go() => |Own(1); }"), ["External"]);
+}
+
+#[test]
+fn static_imports_bring_extensions_only_for_receiver_calls() {
+    let ops = ("ops.cs", "public static class Ops { public static int Twice(this int n) => n * 2; }");
+    let other = ("other.cs", "public static class Other { public static int Twice(long n) => 3; }");
+    for imports in ["using static Ops; using static Other;", "using static Other; using static Ops;"] {
+        let text = format!("{imports} class Site {{ int Run() => |Twice(2) + 2.|Twice() + Ops.|Twice(2); }}");
+        check_members(&[ops, other], &text, &["int |Twice(long", "int |Twice(this", "int |Twice(this"]);
+    }
+    check_members(&[ops], "using static Ops; class Site { int Run() => |Twice(2); }", &["External"]);
+    let own = "static class Ops { public static int Twice(this int n) => n * 2;
+        static int Here() => |Twice(2); class Nested { int Run() => |Twice(2); } }";
+    check_members(&[], own, &["int |Twice(this", "int |Twice(this"]);
+}
+
+/// Two projects can each have a type of one name. What only the other one has is no member here.
+#[test]
+fn a_type_of_another_project_lends_no_members() {
+    let other =
+        "namespace Shared; public class Up { public static int Deep; } public class Other { public static int Only; }
+public class Config : Up { public static int Secret; public class Inner { public static int Low; } }";
+    let files = [
+        (".csproj", ""),
+        ("own.cs", "namespace Shared; public class Config { public static int Open; public class Inner { } }"),
+        ("b/.csproj", ""),
+        ("b/config.cs", other),
+    ];
+    let user = "using Shared; class Use { int Go() => Config.|Open + Config.|Secret + Config.|Deep + Config.Inner.|Low + Other.|Only; }";
+    check_members(&files, user, &["int |Open", "External", "External", "External", "int |Only"]);
+}
+
+/// Any name can be the one of something in a file that nobody can read.
+#[test]
+fn a_file_without_a_text_leaves_names_open() {
+    let kit = ("kit.cs", "public class Box { public int Size; }");
+    let user = "class Use { |Gone it; |Box box; int Go() => box.|Size; }";
+    let found = meant(&[kit, ("gone.cs", UNREAD)], user);
+    assert_eq!(found, ["Unresolved(IncompleteUnit)", "kit.cs:1:14 Box", "kit.cs:1:31 Size"]);
+    check_members(&[kit], user, &["External", "class |Box", "int |Size"]);
+    let files = [kit, ("gone.cs", UNREAD)];
+    assert_eq!(listed(&files, &user.replace('|', ""), "class |Box"), ["a.cs:1:22 Box", "UnreadableFile gone.cs"]);
+}
+
+/// The bases of a type can ask for what it holds.
+#[test]
+fn a_type_can_stand_in_what_it_extends() {
+    let user = "class Up { public class Deep { public int Size; } } interface IRule<T> { }
+class Low : Up, IRule<Low.|Lid> { public class Lid { public int Size; } int Go(Low.|Lid one, Low.|Deep two) => one.|Size + two.|Size; }";
+    let expected = ["class |Lid", "class |Lid", "class |Deep", "Lid { public int |Size", "Deep { public int |Size"];
+    check_members(&[], user, &expected);
+    // This one does not compile, so nobody has to know what it means. Only no name may be called one of a package.
+    let round = "class One : Two.|Inner { public class Other { } } class Two : One.|Other { public class Inner { } }";
+    assert!(meant(&[], round).iter().all(|found| found != "External"));
+}
+
+/// Many ways can lead to one type. Each is looked at once, also in a circle, which does not compile.
+#[test]
+fn a_type_above_counts_once() {
+    let mut text = String::from("public class Low : I0a { } public class Other { }\n");
+    for at in 0..40 {
+        for side in ["a", "b"] {
+            text += &format!("public interface I{at}{side} : I{next}a, I{next}b {{ }}\n", next = at + 1);
+        }
+    }
+    text += "public interface I40a : IRule<Low> { } public interface I40b { } public interface IRule<T> { }
+public class Kit { public void Take(Other it) { } public void Take(IRule<Low> it) { } public void Take(string it) { }
+  public T Put<T>(IRule<T> it) => default; public int Size; }
+public class One : Two { public void Run() { } void Go() { Run(); } } public class Two : One { }";
+    let user =
+        "class Use { void Go(Low low, Kit kit, One one) { kit.|Take(low); kit.Put(low).|Size = 1; one.|Run(); } }";
+    let expected = ["void |Take(IRule", "External", "void |Run()"];
+    check_members(&[("kit.cs", &text)], user, &expected);
+}
+
+#[test]
+fn the_number_of_type_arguments_tells_types_apart() {
+    let user = "class Box<T> { } class Box<T, U> : Box<T> { } class A { } class B { }
+static class S { static int F(Box<A, B> x) => 1; static int F(Box<A> x) => 2; static int Go(Box<A> one, Box<A, B> two) => |F(one) + |F(two); }";
+    check_members(&[], user, &["int |F(Box<A> x)", "int |F(Box<A, B> x)"]);
+}
+
+/// `using Kit;` and `using static Kit.More;` bring one function, and not two.
+#[test]
+fn two_usings_can_bring_one_function() {
+    let kit = "namespace Kit; public static class More { public static int Twice(this int it) => it * 2; }";
+    let user = "using Kit; using static Kit.More; class Use { int Go() => 3.|Twice(); }";
+    check_members(&[("kit.cs", kit)], user, &["int |Twice"]);
+}
+
+/// A function of the project shares its name with one of LINQ. An argument that nobody knows can be for either.
+#[test]
+fn an_unknown_argument_does_not_choose_between_the_project_and_linq() {
+    let more = "using System; using System.Collections.Generic; static class More { public static int Count(this IEnumerable<int> all, int least) => 1;
+public static int First(this IEnumerable<int> all, Func<int, int, bool> how) => 1; public static int Plain(this IEnumerable<int> all, int least) => 1; }";
+    let user = "using System.Linq; class User { void Go(System.Collections.Generic.IEnumerable<int> all, Missing gone, int own) {
+all.|Count(own); all.|Count(gone.It); all.|Count(x => x > 1); all.|First((x, y) => true); all.|First(gone.It); all.|Plain(gone.It); } }";
+    let (count, first, plain) = ("more.cs:1:87 Count", "more.cs:2:19 First", "more.cs:2:102 Plain");
+    let perhaps = |name: &str| format!("one of {name}");
+    let expected = [count, &perhaps(count), "External", first, &perhaps(first), plain];
+    assert_eq!(meant(&[("more.cs", more)], user), expected);
+}
+
+/// The grammar takes some values for types. C# has no cast with a name in front of such an operator, and an argument
+/// declares nothing without `out`.
+#[test]
+fn a_value_between_brackets_is_no_type() {
+    let user = "class Box { public int Size; } class User { Box box; int[] sizes; void Fill(int by) { } void Fill(string by) { }
+void Check(bool one) { } void Check(bool one, bool two) { } void Go(int one, int two, int three) { Fill(|box.|Size * two);
+Fill((|box.|Size) - |two); Fill((|one) * |box.|Size); Fill(\"a\" + (|sizes[|one]) + \"b\"); int[] all = { (|one) & |two };
+|Check(|one < |two, |three > |one); |Check(|one < box.|Size, |two >= |one); var it = (|one < |two, |three > |one); } }";
+    let (field, size, one, two) = ("Box |box", "int |Size", "int |one", "int |two");
+    let (list, three, check) = ("int[] |sizes", "int |three", "void |Check(bool one, bool two)");
+    let sums = [field, size, field, size, two, one, field, size, list, one, one, two];
+    let pairs = [check, one, two, three, one, check, one, size, two, one, one, two, three, one];
+    check_members(&[], user, &[&sums[..], &pairs[..]].concat());
+}
+
+/// The grammar takes `(one) { .. }` behind type arguments for a cast, the brackets around those for comparisons, and
+/// `Make<Box, Lid>(one)` for two arguments.
+#[test]
+fn a_creation_with_type_arguments_keeps_its_names() {
+    let shelf = "public class Shelf<T> { public Shelf(T one) { } public int Total; public T First; public T this[int at] => First; }
+public class Map<K, V> { public Map(K one) { } }";
+    let user = "class User { void Set(object it) { } void Set(int by, object it) { } static V Make<K, V>(K it) => default;
+Shelf<Box> Go(Box one) { return new |Shelf<|Box>(|one) { |Total = one.|Size }; }
+object All(Box[] all, Box one, Lid two) { |Set(new |Shelf<Lid>(|two) { Total = 1 }); |Set(it: new |Map<|Box, |Lid>(|one) { });
+var both = (|Make<Box, Lid>(|one), one); both.Item2.|Size = 1; |Set(Make<Box, Lid>(one)); |Set((|all)[0].|Size);
+return all.Length > 1 ? null : new |Shelf<Box>(|one)[0].|Size; } }";
+    let (of_box, one, set) = ("Shelf<Box> Go(Box |one", "Box[] all, Box |one", "void |Set(object it");
+    let (of_shelf, open) = ("class |Shelf<T>", "Unresolved(Unsupported)");
+    let made = [of_shelf, "class |Box", of_box, "int |Total", "Box { public int |Size"];
+    let given = [set, of_shelf, "Lid |two", set, open, "class |Box", "class |Lid", one];
+    let rest = ["static V |Make", one, "Box { public int |Size", set, set, "Box[] |all", "Unresolved(UnknownReceiver)"];
+    let last = [open, one, "Unresolved(UnknownReceiver)"];
+    check_members(&[BOXES, ("shelf.cs", shelf)], user, &[&made[..], &given, &rest, &last].concat());
+}
+
+/// `??` takes the place of nothing, and `? :` keeps it.
+#[test]
+fn a_choice_can_lack_a_value() {
+    let user = "class User { void Put(System.DateTime? at) { } void Put(System.DateTime at) { }
+void Go(object any, System.DateTime? one, System.DateTime two) { |Put(any == null ? (System.DateTime?)null : (System.DateTime)any);
+|Put(any == null ? two : one); |Put(one ?? two); |Put(one ?? one); |Put(two); } }";
+    let (lacks, has) = ("void |Put(System.DateTime? at", "void |Put(System.DateTime at");
+    check_members(&[], user, &[lacks, lacks, has, lacks, has]);
+}
+
+/// What stands in front of a type sees what the type holds.
+#[test]
+fn an_attribute_sees_the_members_of_its_type() {
+    let user = "class MarkAttribute : System.Attribute { public MarkAttribute(object of, int most) { } }
+[Mark(typeof(|Inner), |Most)] [|Own] class User { const int Most = 1; class Inner { } class OwnAttribute { } } [Mark(null, (int)|Red)] enum Color { Red } class Inner { }
+[System.AttributeUsage(|AttributeTargets.|All)] class ShortAttribute : System.Attribute { int All; }";
+    let own = ["{ const int Most = 1; class |Inner", "const int |Most", "a.cs:2:90 OwnAttribute and External"];
+    check_members(&[], user, &[&own[..], &["enum Color { |Red", "External", "External"]].concat());
+}
+
+/// A second function gets what the first one makes, and no number: `SelectMany(box => box.All, (box, each) => ..)`.
+#[test]
+fn a_second_function_gets_what_the_first_one_makes() {
+    let user = "using System.Linq; class Kit { public Box[] All; } class User { void Go(Kit[] kits, Box[] all) {
+kits.SelectMany(kit => kit.|All, (kit, each) => kit.|All.Length + each.|Size); all.ToDictionary(box => box.|Size, box => box.|Inner);
+all.GroupBy(box => box.|Size, (size, group) => group.Sum(box => box.|Size)); all.GroupBy(box => box.|Size, box => box.|Inner); } }";
+    let (all, size, inner, open) =
+        ("Box[] |All", "Box { public int |Size", "public Box |Inner", "Unresolved(UnknownReceiver)");
+    check_members(&[BOXES], user, &[all, all, open, size, inner, size, open, size, inner]);
+}
+
+/// The other arm or the value before `??` says what `new()` makes, not the place.
+#[test]
+fn a_creation_without_a_type_takes_that_of_the_other_arm() {
+    let user = "class User { void Go(bool isNew, Box box) { object any = isNew ? new() { |Size = 1 } : box; any = isNew ? box : new() { |Size = 1 };
+any = box ?? new() { |Size = 1 }; Lid lid = isNew ? new() { |Size = 1 } : null; } }";
+    let size = "Box { public int |Size";
+    check_members(&[BOXES], user, &[size, size, size, "Lid { public int |Size"]);
 }

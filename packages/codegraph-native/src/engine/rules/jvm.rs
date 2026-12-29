@@ -67,7 +67,7 @@ pub(super) const RULES: Rules = Rules {
         }
     },
     built_in_call: |resolver, at, callee, args| Some(resolver.jvm_called(at, callee, args)),
-    calls_fields: false,
+    member_edges: super::MemberEdges::None,
     renames_imports: false,
     reach: &[(At::Label, &[])],
     related: Some(names::related),

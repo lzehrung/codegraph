@@ -16,6 +16,8 @@ import { javascriptPrograms } from "./javascript.mjs";
 import { javaPrograms, kotlinPrograms, mixedJvmPrograms, runJvm, verifyJvmKinds } from "./jvm.mjs";
 import { pythonPrograms } from "./python.mjs";
 import { LISTED, unusedForms } from "./python-library.mjs";
+import { WRITTEN_SYNTAX } from "./python-written.mjs";
+import { checkRust, runRust, rustPrograms } from "./rust.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SAMPLE = path.join(REPO, "tests/accuracy/combos.json");
@@ -60,11 +62,11 @@ async function runPython(programs) {
 /** Stops a run that would leave out something that Python can do with a container or an attribute. */
 export function checkPython(programs) {
   const { status, stderr } = spawnSync("python3", [path.join(HERE, "python-names.py")], {
-    input: JSON.stringify(LISTED),
+    input: JSON.stringify({ ...LISTED, written: WRITTEN_SYNTAX }),
     encoding: "utf8",
     windowsHide: true,
   });
-  if (status) throw new Error(`The tables of python-library.mjs do not fit:\n${stderr}`);
+  if (status) throw new Error(`The tables of Python forms do not fit:\n${stderr}`);
   const unused = unusedForms(programs.map(({ id }) => id));
   if (unused.length) throw new Error(`No program that runs has these forms: ${unused.join(", ")}`);
 }
@@ -100,6 +102,7 @@ export const LANGUAGES = {
   go: { programs: goPrograms, run: runGo },
   python: { programs: pythonPrograms, run: runPython, check: checkPython },
   csharp: { programs: csharpPrograms, run: runCsharp, requireAll: true },
+  rust: { programs: rustPrograms, run: runRust, check: checkRust, requireAll: true },
   java: { programs: javaPrograms, run: runJvm, requireAll: true, jvm: true },
   kotlin: { programs: kotlinPrograms, run: runJvm, requireAll: true, jvm: true },
   "jvm-mixed": { programs: mixedJvmPrograms, run: runJvm, requireAll: true, jvm: true },
@@ -160,7 +163,7 @@ async function main() {
     (values.language && !Object.hasOwn(LANGUAGES, values.language))
   ) {
     throw new Error(
-      "Usage: node scripts/accuracy/combos/combos.mjs <dist> <report.json[.gz]> [--language javascript|go|python|csharp|java|kotlin|jvm-mixed]\n" +
+      "Usage: node scripts/accuracy/combos/combos.mjs <dist> <report.json[.gz]> [--language javascript|go|python|csharp|rust|java|kotlin|jvm-mixed]\n" +
         "  [--engine rust|typescript] [--every <n>] [--sample] [--jvm-toolchain <directory>]\n" +
         "--sample only judges the programs of the test, and stores which renames of those in Go and Python are proven.",
     );
@@ -171,10 +174,10 @@ async function main() {
   let checkedJvmKinds = false;
   for (const [language, implementation] of Object.entries(LANGUAGES)) {
     if ((values.language ?? language) !== language) continue;
+    let { run } = implementation;
     const { check } = implementation;
-    let run = implementation.run;
     if (implementation.jvm) {
-      if (!toolchain && values.language) throw new Error("Java and Kotlin combinations require --jvm-toolchain.");
+      if (!toolchain && values.language) throw new Error(`${language} combinations require --jvm-toolchain.`);
       if (!toolchain) continue;
       if (!checkedJvmKinds) await verifyJvmKinds(toolchain);
       checkedJvmKinds = true;

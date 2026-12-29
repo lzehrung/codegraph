@@ -60,6 +60,14 @@ pub(crate) enum Sharing {
     File,
 }
 
+/// Extra graph edges for member expressions beyond module-qualified uses and calls to declared functions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MemberEdges {
+    None,
+    Calls,
+    Accesses,
+}
+
 /// The address of a file that code can import by name.
 pub(crate) enum ModuleName<'p> {
     /// In a directory. Of two files with one name the lower rank counts.
@@ -154,10 +162,8 @@ pub(crate) struct Rules {
     pub settles: for<'g> fn(&Resolver<'g>, ThingKey, Name, &[Item<'g>]) -> Option<bool>,
     /// Does code of the second type run on values of the first: is one below the other, or some type below both?
     pub reaches: fn(&Resolver, ThingKey, ThingKey) -> Option<bool>,
-    /// What does a file show to packages, which can find the members of a type by their names? Nothing where nobody asks
-    /// for that.
-    pub exposed: Option<fn(&Resolver) -> resolve::exposed::Exposed>,
     /// Which member runs when code calls a type? Nobody asks where a call cannot name a parameter.
+    pub exposed: Option<fn(&Resolver) -> resolve::exposed::Exposed>,
     pub constructor: Option<&'static str>,
     /// How many declarations of one name in a file say all that a lookup needs? One if they make one thing, two if a
     /// second one is a mistake, so that nobody knows which is meant. More would only slow down every lookup.
@@ -196,8 +202,7 @@ pub(crate) struct Rules {
     pub outside: for<'g> fn(&Resolver<'g>, Written<'g>, UseId, Option<&Ty<'g>>, &[Ty<'g>]) -> Ty<'g>,
     /// What does a call of a function of the language itself give? Nothing if the callee is another one.
     pub built_in_call: for<'g> fn(&Resolver<'g>, Written<'g>, TermId, List) -> Option<Ty<'g>>,
-    /// Does the graph count the call of what a field holds as a call of the field, and not only as a use?
-    pub calls_fields: bool,
+    pub member_edges: MemberEdges,
     /// Can an import or an export give a declaration another name?
     pub renames_imports: bool,
     /// What can a name lead to because of where it stands? A place that is not listed can lead to anything. A bare name

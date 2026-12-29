@@ -2,6 +2,7 @@
 // one choice of each. `fee` is worth 7 and its rival `rate` 20, so code that finds the wrong one prints something else.
 
 import { libraryPrograms } from "./python-library.mjs";
+import { writtenPrograms } from "./python-written.mjs";
 
 const indent = (lines) => lines.map((line) => `    ${line}`);
 const define = (head, body) => [`${head}:`, ...indent(body.length ? body : ["pass"])];
@@ -1066,6 +1067,47 @@ function program(id, files, names = NAMES) {
   };
 }
 
+function* reassignedPrograms() {
+  const forms = {
+    straight: ["x = B()", "print(x.go())"],
+    branches: ["if flag:", "    x = B()", "print(x.go())"],
+    loop: ["for _ in range(flag):", "    x = B()", "print(x.go())"],
+    finally: ["try:", "    if flag: raise ValueError()", "    x = B()", "finally:", "    print(x.go())"],
+    with: ["with nullcontext(B()) as x:", "    print(x.go())"],
+    walrus: ["(x := B())", "print(x.go())"],
+    unpacking: ["x, _ = B(), 0", "print(x.go())"],
+    augmented: ["x += B()", "print(x.go())"],
+    "nested before and after": ["def inner(): return x.go()", "print(inner())", "x = B()", "print(inner())"],
+  };
+  const kit = [
+    ...define("class A", [
+      ...define("def go(self)", ['return "A"']),
+      ...define("def __iadd__(self, other)", ["return other"]),
+    ]),
+    ...define("class B", define("def go(self)", ['return "B"'])),
+  ];
+  for (const [form, body] of Object.entries(forms)) {
+    for (const [where, parameter] of [
+      ["module", ""],
+      ["local", ""],
+      ["parameter", "x"],
+      ["typed parameter", "x: A"],
+    ]) {
+      for (const flag of form === "branches" || form === "loop" || form === "finally" ? [0, 1] : [0]) {
+        const lines = [...(parameter ? [] : ["x = A()"]), "print(x.go())", ...body];
+        const main = ["from kit import A, B", "from contextlib import nullcontext", `flag = ${flag}`];
+        if (where === "module") main.push(...lines);
+        else main.push(...define(`def use(${parameter})`, lines), parameter ? "use(A())" : "use()");
+        if (form === "finally" && flag) {
+          const start = where === "module" ? 3 : main.length - 1;
+          main.splice(start, main.length - start, "try:", ...indent(main.slice(start)), "except ValueError: pass");
+        }
+        yield program(["a name gets another value", where, form, String(flag)], { main, kit }, ["renamed"]);
+      }
+    }
+  }
+}
+
 function* each(make, ...tables) {
   const [first, ...rest] = tables;
   if (!first) return yield make();
@@ -1082,4 +1124,12 @@ export function* pythonPrograms() {
   yield* each(spelled, SPELLED, SPELLED_WHERE);
   yield* each(privately, PRIVATE_LIST, PRIVATE_BEFORE, PRIVATE_BEHIND);
   yield* libraryPrograms({ program, define });
+  yield* reassignedPrograms();
+  yield* writtenPrograms({
+    program,
+    define,
+    places: Object.entries(PLACED),
+    writers: Object.entries(MEMBER).filter(([name]) => name === "attribute in __init__" || name === "class variable"),
+    uses: Object.entries(USED).filter(([name]) => name === "plain" || name === "through self"),
+  });
 }

@@ -195,12 +195,89 @@ fn what_others_look_for_by_its_name_keeps_it() {
     // A string can say the name of a parameter to the compiler.
     let named = "class Box { [return: NotNullIfNotNull(\"text\")] string Go(string |text) => text; void Say(string text2) { var it = \"text2\"; } }";
     assert_eq!(one(named), ["Quoted "]);
+    // A package looks for the value by the name of the parameter: `"/box/{id}"`. The first function here takes a number too.
+    let route = "class Kit { int Add(int one, int two) => one; void Go() { Web.Map((int |id) => id); } }";
+    assert_eq!(one(route), ["Outside Map"]);
+    assert_eq!(one(&format!("{route} class Web {{ public static void Map(object it) {{ }} }}")), [""; 0]);
     // The name of an anonymous property comes from here.
     assert_eq!(one("class Box { int |Size; object Go() => new { Size }; }"), ["SharedToken Size"]);
     // The file of a project has it.
     let project =
         [("a.cs", "namespace Kit { class |Box { } class Lid { } }"), (".csproj", "static Kit.Box\nShort=Kit.Tool")];
     assert_eq!(refused(&project, "Fresh"), ["Configured Box"]);
+}
+
+/// A project with a serializer, ASP.NET or a mapper finds properties by their names, and nothing says which ones.
+#[test]
+fn what_code_can_look_up_keeps_its_name() {
+    let box_ = "public enum Color { Red } public class Box { public int Size { get; set; } public int Wide; int own; internal int near;
+public static int All; public void Go() { } public Color Tone; }";
+    let refuses = |others: &[(&str, &str)]| {
+        let all = ["Size", "Wide", "own", "near", "All", "Go", "Tone", "Red", "Box"];
+        let is_refused = |name: &&str| {
+            let marked = box_.replacen(&format!(" {name}"), &format!(" |{name}"), 1);
+            let files: Vec<_> = [("box.cs", marked.as_str())].into_iter().chain(others.iter().copied()).collect();
+            let told = refused(&files, "Fresh");
+            assert!(told.iter().all(|each| each.starts_with("Exposed")), "{told:?}");
+            !told.is_empty()
+        };
+        all.into_iter().filter(is_refused).collect::<Vec<_>>()
+    };
+    let public = ["Size", "Wide", "Tone", "Red"];
+    assert_eq!(refuses(&[("a.cs", "using System; class Use { }")]), [""; 0]);
+    for code in [
+        "using System.Text.Json; class Use { }",
+        "class Page : Microsoft.AspNetCore.Mvc.ControllerBase { }",
+        "class ShopDb : DbContext { }",
+        "static class Copy { static void To<T>(T it) { foreach (var each in typeof(T).GetProperties()) { } } }",
+        "#if OLD\nusing System.Runtime.Serialization;\n#endif\n",
+    ] {
+        assert_eq!(refuses(&[("a.cs", code)]), public, "{code}");
+    }
+    assert_eq!(refuses(&[(".csproj", "System.Text.Json")]), public);
+    // This only finds the names of enums, and a function of the project can do it for all of them.
+    let parse =
+        "using System; class Texts { static T Of<T>(string text) where T : struct, Enum => Enum.Parse<T>(text); }";
+    assert_eq!(refuses(&[("a.cs", parse)]), ["Red"]);
+    assert_eq!(refuses(&[("a.cs", "class Use { int Of(string text) => int.Parse(text); }")]), [""; 0]);
+    // An object without a type is written for others. The names in a tuple are gone when the code runs.
+    let made = |form: &str| {
+        let text = format!(
+            "using System.Text.Json; class Use {{ string Go() {{ if (true) {{ var it = {form}; }} return null; }} }}"
+        );
+        refused(&[("a.cs", &text)], "Fresh")
+    };
+    assert_eq!(made("new { |Size = 1 }"), ["Exposed Json"]);
+    assert_eq!(made("(|Size: 1, Wide: 2)"), [""; 0]);
+}
+
+/// An attribute says that a tool or a package reads the member: Unity stores a field under its name, and the MVVM toolkit makes
+/// `Title` from `_title`.
+#[test]
+fn an_attribute_keeps_the_name_of_its_member() {
+    let refuses = |text: &str| {
+        let told = refused(&[("a.cs", text)], "Fresh");
+        assert!(told.iter().all(|each| each.starts_with("Exposed")), "{told:?}");
+        !told.is_empty()
+    };
+    for text in [
+        "class Mover { [SerializeField] private float |speed; }",
+        "class Mover { [field: SerializeField] float |Speed { get; set; } }",
+        "partial class Page { [Toolkit.ObservableProperty] private string |_title; }",
+        "partial class Page { [RelayCommand] private void |Save() { } }",
+        "class Clock { [DllImport(\"kernel32\")] static extern int |GetTickCount(); }",
+    ] {
+        assert!(refuses(text), "{text}");
+    }
+    for text in [
+        "class Mover { private float |speed; [SerializeField] float other; }",
+        "class Mover { [System.Obsolete, NonSerialized] public float |speed; }",
+        "class Tests { [Fact] public void |Adds() { } }",
+        "partial class Words { [GeneratedRegex(\"a\")] private static partial Regex |Word(); }",
+        "class Clock { [DllImport(\"kernel32\", EntryPoint = \"GetTickCount\")] static extern int |Ticks(); }",
+    ] {
+        assert!(!refuses(text), "{text}");
+    }
 }
 
 #[test]

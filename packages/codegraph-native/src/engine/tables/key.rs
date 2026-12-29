@@ -75,6 +75,8 @@ pub(crate) enum Key {
     Binding(UnitId, Name),
     /// A member written in, or attached to, a type.
     Member(ThingKey, Meaning, Name),
+    /// The names that a type declares, without its members' signatures.
+    MemberNames(ThingKey),
     /// Where else a type gets members.
     Bases(ThingKey),
     /// The blocks that add to a type or a namespace of this name, wherever it stands.
@@ -103,7 +105,7 @@ pub(crate) enum Key {
     Unit(FileId),
     /// The path of a file as it is spelled.
     Location(FileId),
-    /// The files of a package with text that the parser could not read.
+    /// The files of a package with text that the parser could not read, and those of a program without any text.
     Damaged(UnitId),
     /// The files directly in a directory that others import as one package.
     Directory(PathKey),
@@ -136,6 +138,10 @@ pub(crate) enum Key {
     QualifiedModule(Name),
     /// A name available through another surface of the same family.
     Projected(ThingKey, Name, crate::engine::facts::Usage),
+    /// The source spelling of a namespace directory.
+    SpacePath(PathKey),
+    /// A site that may supply its own receiver to this method.
+    ReceiverUse(Name),
 }
 
 /// A key as stored. 64 bits keep the index and the read sets small; at ten million keys the chance of one collision is

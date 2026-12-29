@@ -16,10 +16,14 @@
     },
     "kotlin": {
       "conditions": "A source set decides which files a build has.",
-      "calls_fields": "A property with a function type runs when it is called."
+      "element": "`for ((name, size) in boxes)` takes a data class apart."
     },
     "cpp": {
       "symbols": "`#ifdef DEBUG` leaves out what a build does not have."
+    },
+    "java": {
+      "documented": "`{@link Box#open}` names a method.",
+      "picks": "`show(1)` runs one of several methods."
     }
   },
   "sites": []

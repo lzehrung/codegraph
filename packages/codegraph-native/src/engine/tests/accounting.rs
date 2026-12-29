@@ -242,7 +242,8 @@ fn every_name_in_a_text_is_accounted_for() {
                 let leaf = tree.root_node().descendant_for_byte_range(start, end);
                 // A word that means something in other places stands inside of the name that it is here.
                 let is_name = |node: Node| {
-                    ["identifier", "implicit_parameter"].contains(&node.kind()) && node.byte_range() == (start..end)
+                    matches!(node.kind(), "identifier" | "implicit_parameter" | "computed_property_name")
+                        && node.byte_range() == (start..end)
                 };
                 leaf.is_some_and(|leaf| {
                     let is_part = leaf.parent().is_some_and(is_name);
@@ -842,4 +843,34 @@ fn a_project_that_imports_itself_by_name_leaves_a_doubt() {
     assert_eq!(used(&files, "|run", Purpose::Read), ["OpenUse(UnknownReceiver) src/user.ts:3:5 run"]);
     assert_eq!(used(&files, "|Shape", Purpose::Read), ["OpenUse(UnknownReceiver) src/user.ts:5:18 Shape"]);
     assert_eq!(used(&files, "|stop", Purpose::Read), [""; 0]);
+}
+
+#[test]
+fn static_imports_search_by_name() {
+    use crate::engine::work::{counted, Work};
+
+    for extension in [false, true] {
+        let steps = [150, 300, 600].map(|size| {
+            let mut source = String::new();
+            for n in 0..size {
+                source.push_str(&format!("using static C{n};\n"));
+            }
+            source.push_str("class Site { void Run() {\n");
+            let (receiver, param) = if extension { ("value.", "this int value") } else { ("", "") };
+            source.push_str("int value = 2;\n");
+            for n in 0..size {
+                source.push_str(&format!("{receiver}F{n}();\n"));
+            }
+            source.push_str("} }\n");
+            for n in 0..size {
+                source.push_str(&format!("static class C{n} {{ public static void F{n}({param}) {{}} }}\n"));
+            }
+            let now = Fixture::new(&[("site.cs", &source)]).now();
+            let (_, counts) = counted(|| now.results(file_id(&now, "site.cs")).unwrap());
+            let call = format!("\n{receiver}|F0();");
+            assert_eq!(ask(&now, "site.cs", &source, &call), [format!("site.cs:{}:38 F0", 2 * size + 4)]);
+            counts[&Work::TableReads] + counts[&Work::RowsSeen] + counts.get(&Work::PartsCompared).copied().unwrap_or(0)
+        });
+        assert!(steps[0] > 0 && steps.windows(2).all(|pair| pair[1] <= 2 * pair[0]), "{extension}: {steps:?}");
+    }
 }

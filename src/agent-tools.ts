@@ -1,15 +1,17 @@
+import { localExportPlaces, visitLocals } from "./engine/modules.js";
+import { isDeclaredSymbol } from "./indexer/declarations.js";
 import { loadCurrentProjectIndex } from "./indexer/load-current-index.js";
 import { listSymbols, symbolId } from "./indexer/symbols.js";
 import { goToDefinition, findReferences } from "./indexer/navigation.js";
 import type {
   BuildOptions,
   ImportBinding,
+  ModuleIndex,
   ProjectIndex,
   Reference,
   ReferenceCoverage,
   ResolutionProvenance,
   SymbolDef,
-  SymbolListItem,
 } from "./indexer/types.js";
 import { mapReferenceCoverageFiles } from "./indexer/reference-context.js";
 import { analyzeImpactFromDiff } from "./impact/index.js";
@@ -491,26 +493,33 @@ export async function tool_findSymbol(
 }> {
   try {
     const index = options.index ?? (await getToolIndex(root, options));
-    const allSymbols = listSymbols(index, { includeImports: false });
     const q = query.toLowerCase();
-
-    const matches = allSymbols
-      .filter((s) => s.name.toLowerCase().includes(q))
-      .map((symbol) => {
-        const exactMatch = symbol.name.toLowerCase() === q;
-        const matchKind: ToolSymbolMatch["matchKind"] = exactMatch ? "exact" : "substring";
-        return {
-          id: symbol.id,
-          name: symbol.name,
-          kind: String(symbol.kind),
-          file: normalizeToolFileOutput(root, symbol.file),
-          ...(symbol.range ? { range: symbol.range } : {}),
-          line: symbol.range?.start.line ?? 0,
-          exactMatch,
-          matchKind,
-          symbol,
-        };
-      });
+    const matches: (Omit<ToolSymbolMatch, "exported"> & { module: ModuleIndex; place: number })[] = [];
+    const wantsName = (name: string) => name.toLowerCase().includes(q);
+    for (const mod of index.byFile.values()) {
+      let file: string | undefined;
+      visitLocals(
+        mod,
+        (def, place) => {
+          if (!isDeclaredSymbol(def)) return;
+          const exactMatch = def.localName.toLowerCase() === q;
+          matches.push({
+            id: symbolId(def),
+            name: def.localName,
+            kind: String(def.kind),
+            file: (file ??= normalizeToolFileOutput(root, mod.file)),
+            range: def.range,
+            line: def.range.start.line,
+            exactMatch,
+            matchKind: exactMatch ? "exact" : "substring",
+            module: mod,
+            place,
+          });
+        },
+        wantsName,
+        "all",
+      );
+    }
 
     matches.sort((a, b) => {
       if (a.exactMatch !== b.exactMatch) return a.exactMatch ? -1 : 1;
@@ -521,23 +530,17 @@ export async function tool_findSymbol(
       return a.line - b.line;
     });
 
-    const exportedDefinitionsByFile = new Map<string, Set<string>>();
-    const limitedMatches = boundAgentList(matches, getToolDefaultedLimit(options.maxResults, 20)).items.map((match) => {
-      const exportedDefinitions =
-        exportedDefinitionsByFile.get(match.symbol.file) ?? getExportedSymbolIdsForFile(index, match.symbol.file);
-      exportedDefinitionsByFile.set(match.symbol.file, exportedDefinitions);
-      return {
-        id: match.id,
-        name: match.name,
-        kind: match.kind,
-        file: match.file,
-        ...(match.range ? { range: match.range } : {}),
-        line: match.line,
-        exported: isExportedSymbolDefinition(exportedDefinitions, match.symbol),
-        exactMatch: match.exactMatch,
-        matchKind: match.matchKind,
-      };
-    });
+    const exportedByModule = new Map<ModuleIndex, ReadonlySet<string | number>>();
+    const limitedMatches = boundAgentList(matches, getToolDefaultedLimit(options.maxResults, 20)).items.map(
+      ({ module, place, exactMatch, matchKind, ...match }) => {
+        let exports = exportedByModule.get(module);
+        if (!exports) {
+          exports = localExportPlaces(module) ?? getExportedSymbolIdsForFile(index, module.file);
+          exportedByModule.set(module, exports);
+        }
+        return { ...match, exported: exports.has(place) || exports.has(match.id), exactMatch, matchKind };
+      },
+    );
 
     return {
       status: "ok",
@@ -827,7 +830,7 @@ function buildToolFileOverview(
       name: def.name,
       kind: String(def.kind),
       ...(def.range ? { line: def.range.start.line } : {}),
-      exported: isExportedSymbolDefinition(symbols.exportedDefinitions, def),
+      exported: symbols.exportedDefinitions.has(def.id),
       ...(def.docstring ? { docstring: def.docstring } : {}),
     }));
 
@@ -1093,10 +1096,6 @@ export async function tool_findReferences(
   } catch (error) {
     return { status: "error", error: errorMessage(error) };
   }
-}
-
-function isExportedSymbolDefinition(exportedDefinitions: Set<string>, symbol: SymbolListItem): boolean {
-  return exportedDefinitions.has(symbol.id);
 }
 
 function getExportedSymbolIdsForFile(index: ProjectIndex, file: string): Set<string> {

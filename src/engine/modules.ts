@@ -53,16 +53,17 @@ const MEMBER_IMPORT = 2;
 const PACKAGE_IMPORT = 4;
 const SAME_PACKAGE = 8;
 
-const FILE_WORDS = 7;
+const FILE_WORDS = 8;
 const IMPORT_WORDS = 19;
 const DECLARED_WORDS = 4;
 const DECL_WORDS = 14;
 const EXPORT_WORDS = 8;
 
-/** The bits of `Flags` in `engine/facts` that the index shows, and `IN_FUNCTION` of `engine/binding/columns.rs`. */
+/** The bits of `Flags` in `engine/facts` that the index reads. */
 export const FLAG = {
   member: 1 << 1,
   method: 1 << 2,
+  classMethod: 1 << 5,
   typeParameter: 1 << 4,
   parameter: 1 << 8,
   signature: 1 << 9,
@@ -71,10 +72,9 @@ export const FLAG = {
   unlisted: 1 << 13,
   overridable: 1 << 14,
   outlineHidden: 1 << 21,
-  extension: 1 << 25,
-  static: 1 << 26,
-  internal: 1 << 31,
   guarded: 1 << 18,
+  static: 1 << 28,
+  extension: 1 << 29,
   inFunction: 1 << 30,
 } as const;
 
@@ -110,6 +110,7 @@ type ReadLists = (module: ModuleIndex) => EngineDeclarations;
 
 /** Who says what the lists of a module hold that nobody has read yet. */
 const listsOf = new WeakMap<ModuleIndex, ReadLists>();
+const hiddenFromOutline = new WeakSet<SymbolDef>();
 
 /** A list that the first read works out. From then on, or once somebody has set it, it is a property like any other. */
 function readLater(name: ModuleList): PropertyDescriptor & ThisType<ModuleIndex> {
@@ -156,6 +157,7 @@ export function decodeModules(
   const { strings, files } = columns;
   let importAt = 0;
   let errorAt = 0;
+  let publicNameAt = 0;
   for (let at = 0; at < files.length; at += FILE_WORDS) {
     const number = files[at]!;
     const file = pathOf(number);
@@ -165,7 +167,7 @@ export function decodeModules(
     const isEcma = (marks & 1) !== 0;
     const aliases = (marks & 4) !== 0;
     // Nobody imports a file, so what its names lead to stands here as if somebody had.
-    const isProgram = (marks & 8) !== 0;
+    const isProgram = (marks & 32) !== 0;
     // Only a module without export clauses publishes its imported aliases again.
     const isPython = !isProgram && !isEcma && aliases;
     const hasAngular = isEcma && (marks & 2) !== 0;
@@ -181,6 +183,15 @@ export function decodeModules(
       module.nativeOutcome = "used";
       module.docstringsChecked = true;
     }
+    if (marks & 8) {
+      module.exportsUnchecked = true;
+      module.pythonStarNames = "dynamic";
+    } else if (marks & 16) {
+      const end = publicNameAt + files[at + 7]!;
+      const names = new Set<string>();
+      for (; publicNameAt < end; publicNameAt++) names.add(strings[columns.publicNames[publicNameAt]!]!);
+      module.pythonStarNames = [...names];
+    }
     const imports: (ImportBinding | undefined)[] = [];
     const packages: SymbolDef[] = [];
     const edges: Edge[] = [];
@@ -195,7 +206,7 @@ export function decodeModules(
     };
     for (const end = importAt + files[at + 2]! * IMPORT_WORDS; importAt < end; importAt += IMPORT_WORDS) {
       const from = strings[columns.imports[importAt + 1]!]!;
-      const target = decodeTarget(columns.imports, importAt + 4, from, pathOf);
+      const target = decodeTarget(columns.imports, importAt + 4, from, pathOf, strings);
       const kind = columns.imports[importAt]!;
       // The clause of a module comes before the names that it takes from there.
       if (kind === LOADED) loadedModule = target;
@@ -221,12 +232,30 @@ export function decodeModules(
           range,
         });
       }
+      const next = importAt + IMPORT_WORDS;
+      if (isPython && binding?.kind === "namespace" && (kind === 0 || kind === AROUND)) {
+        let last = importAt;
+        for (let part = next; part < end && columns.imports[part + 2] === 0; part += IMPORT_WORDS) {
+          const dotted = strings[columns.imports[part + 1]!]!;
+          if (!dotted.startsWith(`${binding.from}.`)) break;
+          binding.from = dotted;
+          last = part;
+        }
+        if (last !== importAt) {
+          const resolved = decodeTarget(columns.imports, last + 4, binding.from, pathOf, strings);
+          if (typeof binding.resolved !== "string") binding.resolved = resolved;
+          else if (typeof resolved === "string") binding.loadedModule = resolved;
+        }
+      }
       if (binding) module.imports.push(binding);
       // Of an outside `a.b`, only the last part says what the file needs.
-      const next = importAt + IMPORT_WORDS;
       const isPart = isPython && typeof target !== "string" && next < end && columns.imports[next + 2] === 0;
       const isAround = isPart && strings[columns.imports[next + 1]!]!.startsWith(`${from}.`);
-      if (kind !== AROUND && !isAround) addEdge(from, target, columns.imports[importAt + 6] === 1);
+      const relativePackage = isPython && /^\.+$/.test(from);
+      if (relativePackage && target === file) continue;
+      const raw =
+        relativePackage && binding?.kind === "namespace" ? from + strings[columns.imports[importAt + 3]! - 1]! : from;
+      if (kind !== AROUND && !isAround) addEdge(raw, target, columns.imports[importAt + 6] === 1);
     }
     for (const end = errorAt + files[at + 3]! * 2; errorAt < end; errorAt += 2) {
       const [startIndex, endIndex] = [columns.errors[errorAt]!, columns.errors[errorAt + 1]!];
@@ -311,13 +340,6 @@ export class EngineDeclarations {
     return place !== undefined && this.has(place, flag);
   }
 
-  /** Whether the declaration with this number can be called. */
-  isCallable(number: number): boolean {
-    const place = this.placeOf(number);
-    if (place === undefined) return false;
-    return KINDS[this.word(place, 2)] === SymbolKind.Function || this.has(place, FLAG.callable);
-  }
-
   get locals(): SymbolDef[] {
     if (!this.listed) {
       const listed: SymbolDef[] = [];
@@ -327,6 +349,18 @@ export class EngineDeclarations {
       this.listed = listed;
     }
     return this.listed;
+  }
+
+  /** The places of exported declarations, without decoding their names, ranges or signatures. */
+  localExportPlaces(): ReadonlySet<number> | undefined {
+    if (this.given) return undefined;
+    const places = new Set<number>();
+    for (let at = 0; at < this.exported.length; at += EXPORT_WORDS) {
+      if (this.exported[at] !== 0 || !this.exported[at + 1]) continue;
+      const place = this.placeOf(this.exported[at + 2]! - 1);
+      if (place !== undefined) places.add(place);
+    }
+    return places;
   }
 
   get exports(): ExportEntry[] {
@@ -350,7 +384,11 @@ export class EngineDeclarations {
 
   /** The declaration at a place in the list, the same object each time. */
   make(place: number): SymbolDef {
-    return (this.made[place] ??= this.look(place));
+    const known = this.made[place];
+    if (known) return known;
+    const def = this.look(place);
+    if (this.has(place, FLAG.outlineHidden)) hiddenFromOutline.add(def);
+    return (this.made[place] = def);
   }
 
   /** The declaration at a place in the list, for somebody who does not keep it. */
@@ -382,17 +420,21 @@ export function visitLocals(
   module: ModuleIndex,
   show: (local: SymbolDef, place: number) => void,
   isWanted: (name: string) => boolean = () => true,
+  visibility: "all" | "outline" = "all",
 ): void {
   const unread = unreadDeclarations(module);
+  const outline = visibility === "outline";
+  const excluded = FLAG.unlisted | (outline ? FLAG.outlineHidden : 0);
   if (!unread) {
     module.locals.forEach((local, place) => {
-      if (isWanted(local.localName)) show(local, place);
+      if (isWanted(local.localName) && (!outline || !hiddenFromOutline.has(local))) show(local, place);
     });
     return;
   }
   for (let place = 0; place < unread.length; place += 1) {
-    if (!unread.has(place, FLAG.unlisted | FLAG.outlineHidden) && isWanted(unread.nameAt(place)))
+    if (!unread.has(place, excluded) && isWanted(unread.nameAt(place))) {
       show(unread.look(place), place);
+    }
   }
 }
 
@@ -401,14 +443,21 @@ export function localAt(module: ModuleIndex, place: number): SymbolDef {
   return unreadDeclarations(module)?.make(place) ?? module.locals[place]!;
 }
 
+/** Exported places in {@link visitLocals} when both lists still come from the engine's columns. */
+export function localExportPlaces(module: ModuleIndex): ReadonlySet<number> | undefined {
+  if (Object.getOwnPropertyDescriptor(module, "exports")?.get !== LISTS.exports.get) return undefined;
+  return unreadDeclarations(module)?.localExportPlaces();
+}
+
 /** Finds the locals of a module by name, in a form that both names get, and makes an object only for those it finds. */
 export function localsNamed(module: ModuleIndex, normalize: (name: string) => string): (name: string) => SymbolDef[] {
   const places = new Map<string, number[]>();
   const unread = unreadDeclarations(module);
   if (unread) {
     for (let place = 0; place < unread.length; place += 1) {
-      if (!unread.has(place, FLAG.unlisted | FLAG.outlineHidden))
+      if (!unread.has(place, FLAG.unlisted)) {
         appendToArrayMap(places, normalize(unread.nameAt(place)), place);
+      }
     }
     return (name) => (places.get(name) ?? []).map((place) => unread.make(place));
   }
@@ -455,13 +504,14 @@ function decodeDeclaration(
   const kind = isInterface ? SymbolKind.Interface : KINDS[words[at + 2]!]!;
   const range = readRange(words, at + 4);
   const def: SymbolDef = { file, localName, kind, range, lineSpan: 1 };
-  if (kind === SymbolKind.Function) {
+  const isFunction = kind === SymbolKind.Function;
+  const callableField = !!(flags & FLAG.member) && !!(flags & FLAG.callable) && !!words[at + 10];
+  if (isFunction || callableField) {
     if (isEcma) def.callable = decodeEcmaCallable(words, at, strings, def);
     else if (isPython) def.callable = decodePythonCallable(words, at, def);
     else def.callable = decodeCallable(words, at, strings, def);
-    def.complexity = 1;
   }
-  if (kind === SymbolKind.Class) def.complexity = 1;
+  if (isFunction || kind === SymbolKind.Class) def.complexity = 1;
   // The index marks the members of a type, but among Go's only the methods of an interface.
   if (flags & FLAG.member && (isEcma || isPython || isProgram || flags & FLAG.signature)) def.isMember = true;
   if (isProgram && flags & FLAG.static) {
@@ -469,7 +519,7 @@ function decodeDeclaration(
     if (owner?.startsWith("member:")) {
       def.jvmStaticMember = true;
       def.jvmTypeOwnerStartIndex = Number(owner.slice(7));
-      if (flags & (FLAG.internal | FLAG.guarded)) def.javaPackagePrivate = true;
+      if (flags & FLAG.guarded) def.javaPackagePrivate = true;
     }
   }
   if (flags & FLAG.structural) def.structuralProperty = true;
@@ -486,17 +536,14 @@ function decodeCallable(
   strings: readonly string[],
   { file, localName, range }: SymbolDef,
 ): CallableIdentity {
-  const owner = words[at + 12]!;
+  const number = words[at + 12]!;
+  const owner = number ? strings[number - 1]! : "";
+  const key = `${file}\0${localName}\0${range.start.index}\0${range.end.index}`;
+  const arity = decodeArity(words, at);
   const flags = words[at + 3]!;
-  // An extension is declared static but accepts an instance before the dot.
-  const isStatic = flags & FLAG.static && !(flags & FLAG.extension);
-  const method = isStatic ? "static-method" : "instance-method";
-  return {
-    kind: owner ? method : "function",
-    arity: decodeArity(words, at),
-    owner: owner ? strings[owner - 1]! : "",
-    key: `${file}\0${localName}\0${range.start.index}\0${range.end.index}`,
-  };
+  if (flags & FLAG.extension && flags & FLAG.static && arity) return instanceArity(arity, owner, key);
+  if (flags & FLAG.static) return { kind: "static-method", arity, owner, key };
+  return { kind: owner ? "instance-method" : "function", arity, owner, key };
 }
 
 function decodeArity(words: Uint32Array, at: number): CallableIdentity["arity"] {
@@ -509,9 +556,17 @@ function decodeArity(words: Uint32Array, at: number): CallableIdentity["arity"] 
 function decodePythonCallable(words: Uint32Array, at: number, { file, localName, range }: SymbolDef): CallableIdentity {
   const arity = decodeArity(words, at);
   const key = `${file}\0${localName}\0${range.start.index}\0${range.end.index}`;
-  if (!(words[at + 3]! & FLAG.method) || !arity) return { kind: "function", arity, owner: "", key };
+  const flags = words[at + 3]!;
+  if (flags & FLAG.static) return { kind: "static-method", arity, owner: "", key };
+  if (flags & FLAG.classMethod) return { kind: "class-method", arity, owner: "", key };
+  if (!(flags & FLAG.method) || !arity) return { kind: "function", arity, owner: "", key };
+  return instanceArity(arity, "", key);
+}
+
+/** A receiver is the first parameter of the declaration, not an argument to a bound call. */
+function instanceArity(arity: NonNullable<CallableIdentity["arity"]>, owner: string, key: string): CallableIdentity {
   const bound = { minArgs: Math.max(arity.minArgs - 1, 0), maxArgs: arity.maxArgs && arity.maxArgs - 1 };
-  return { kind: "instance-method", arity: bound, unboundArity: arity, owner: "", key };
+  return { kind: "instance-method", arity: bound, unboundArity: arity, owner, key };
 }
 
 function decodeEcmaCallable(
@@ -527,8 +582,16 @@ function decodeEcmaCallable(
 
 type ImportTarget = string | { external: string };
 
-function decodeTarget(words: Uint32Array, at: number, from: string, pathOf: (file: number) => string): ImportTarget {
-  return words[at] === 1 ? pathOf(words[at + 1]!) : { external: from };
+function decodeTarget(
+  words: Uint32Array,
+  at: number,
+  from: string,
+  pathOf: (file: number) => string,
+  strings: readonly string[],
+): ImportTarget {
+  const value = words[at + 1]!;
+  if (words[at] === 3) return strings[value]!;
+  return words[at] === 1 ? pathOf(value) : { external: from };
 }
 
 /** The name that an import gives a package, or else the last part of its path. */
@@ -573,7 +636,9 @@ function decodeEcmaImport(
   if (!local) return null;
   const localRange = readRange(words, at + 7);
   const typeOnly = words[at + 6] === 1;
-  if (words[at] === 0) return { kind: "namespace", localNS: local, from, localRange, resolved, typeOnly };
+  if (words[at] === 0 || words[at] === AROUND) {
+    return { kind: "namespace", localNS: local, from, localRange, resolved, typeOnly };
+  }
   if (words[at] === 2) return { kind: "default", local, from, localRange, resolved, typeOnly };
   const imported = strings[words[at + 3]! - 1]!;
   const importedRange = readRange(words, at + 13);
@@ -642,7 +707,7 @@ function decodeExport(
     return { type: "namespaceReexport", exportedAs: unknown, fromModule: unknown };
   }
   const moduleSpecifier = strings[words[at + 3]! - 1]!;
-  const resolved = decodeTarget(words, at + 5, moduleSpecifier, pathOf);
+  const resolved = decodeTarget(words, at + 5, moduleSpecifier, pathOf, strings);
   const fromModule = typeof resolved === "string" ? resolved : moduleSpecifier;
   const typeOnly = !!(words[at + 7]! & TYPE_ONLY);
   const ofTypes = typeOnly ? { typeOnly } : {};

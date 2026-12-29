@@ -125,7 +125,7 @@ fn a_value_has_no_type_that_the_program_can_change() {
         ("[Row()][0].save".to_string(), save.to_string()),
         ("both = Row(), 1|both[0].save".to_string(), save.to_string()),
         // Nothing holds a program to a written type, so a value of another class counts.
-        (format!("{two}|def f(it: Row):|>it = Row2()|>it.save"), unknown.to_string()),
+        (format!("{two}|def f(it: Row):|>it = Row2()|>it.save"), "job.py:4:9 save".to_string()),
         (format!("{two}|def f(it: Row):|>it = Row()|>it.save"), save.to_string()),
         (format!("{two}|def f(it: 'Optional[Row]'):|>it = it or Row()|>it.save"), save.to_string()),
         // The value that stands in for a missing one.
@@ -216,6 +216,8 @@ fn an_attribute_has_the_type_on_which_its_values_agree() {
         // Nobody knows which object some other code has.
         ("def set(it): it.mine = Row()|Own(1).mine.save", unknown),
         ("def set(it): it.mine = None|Own(1).mine.save", save),
+        ("def set(it): it.mine = 'x,y'|Own(1).mine.save", unknown),
+        ("def set(it): it.mine = None if flag else None|Own(1).mine.save", save),
         ("def set(it): del it.mine|Own(1).mine.save", unknown),
         ("def set(it):|>for it.mine in others: pass|Own(1).mine.save", unknown),
         ("def set(it): it.other, it.mine = others|Own(1).mine.save", unknown),
@@ -238,6 +240,37 @@ fn an_attribute_has_the_type_on_which_its_values_agree() {
         (found != *expected).then(|| format!("{more}\n  {found}\n  {expected}"))
     });
     assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
+}
+
+#[test]
+fn a_single_reaching_python_write_supplies_the_receiver() {
+    let kit = code("class A:|>def go(self): pass|class B:|>def go(self): pass");
+    let first = "kit.py:2:9 go";
+    let next = "kit.py:4:9 go";
+    let unknown = "Unresolved(UnknownReceiver)";
+    for (body, wanted) in [
+        ("def f(x):|>x = B()|>x.|go()", next),
+        ("def f(x: A):|>x.|go()|>x = B()", first),
+        ("def f(x: A):|>x = B()|>x.|go()", next),
+        ("x = A()|x.|go()|x = B()", first),
+        ("x = A()|x = B()|x.|go()", next),
+        ("def f():|>x = A()|>x.|go()|>x = B()", first),
+        ("def f():|>x = A()|>x, unused = B(), 0|>x.|go()", next),
+        ("def f():|>x = A()|>(x := B())|>x.|go()", next),
+        ("def f(flag):|>x = A()|>if flag: x = B()|>x.|go()", unknown),
+        ("def f(seq):|>x = A()|>for _ in seq: x = B()|>x.|go()", unknown),
+        ("def f(flag):|>x = A()|>try:|>>if flag: raise ValueError()|>>x = B()|>finally: x.|go()", unknown),
+        ("def f():|>x = A()|>def inner(): return x.go()|>x = B()|>x.|go()", unknown),
+        ("def f():|>x = A()|>locals()|>x = B()|>x.|go()", unknown),
+        ("def f():|>def mid():|>>def inner():|>>>nonlocal x|>>>x = A()|>>inner()|>x = A()|>x = B()|>mid()|>x.|go()", unknown),
+        ("x = A()|x = B()|def later(): x.|go()", unknown),
+    ] {
+        let (before, after) = body.split_once(".|go").unwrap();
+        let snippet = code(&format!("from kit import A, B|{before}.go{after}"));
+        let fixture = Fixture::new(&[("kit.py", &kit), ("job.py", &snippet)]);
+        let at = format!("{}.|go", code(before).trim_end());
+        assert_eq!(ask(&fixture.now(), "job.py", &snippet, &at), [wanted], "{body}");
+    }
 }
 
 /// `None` alone says that somebody else gives a value to the attribute, or to the variable of a module.
@@ -724,6 +757,39 @@ fn a_copy_with_another_value_names_a_field() {
         let now = engine(&[("kit.py", KIT)]).edit("job.py", Some(&text));
         let quote = if call.contains("(size") { "(|size=1" } else { ", |size=1" };
         assert_eq!(ask(&now, "job.py", &text, quote).join(", "), expected, "{call}");
+    }
+}
+
+#[test]
+fn a_method_read_through_its_class_can_get_a_different_receiver() {
+    let kit = code("class Row:|>def save(self): pass|class A:|>def __init__(self): self.item = Row()|>def check(self): self.item.save()|");
+    let lead = "from kit import A|from types import MethodType|class B: pass|b = B()|";
+    let mut project = Fixture::new(&[("kit.py", &kit)]);
+    let expected = "kit.py:2:9 save";
+    assert_eq!(ask(&project.now(), "kit.py", &kit, "self.item.|save"), [expected]);
+    for (body, borrowed) in [
+        ("class Other:|>check = A.check", true),
+        ("B.check = A.check", true),
+        ("MethodType(A.check, b)", true),
+        ("(A.check)(b)", true),
+        ("A.check(b)", true),
+        ("A.check(A())", false),
+        ("from threading import Thread|Thread(target=A().check)", false),
+        ("class Low(A):|>def check(self): return super().check()|>__rmul__ = check", false),
+        ("class Low(A):|>def check(self): return A.check(self)", false),
+        ("class Low(A):|>def check(self): return A.check(self)|Low.check(b)", true),
+    ] {
+        let user = code(&format!("{lead}{body}"));
+        project.edit("user.py", Some(&user));
+        let mut answer = ask(&project.now(), "kit.py", &kit, "self.item.|save");
+        let wanted = if borrowed { "Unresolved(UnknownReceiver)" } else { expected };
+        assert_eq!(answer, [wanted], "{body}");
+        assert_eq!(answer, ask(&project.fresh(), "kit.py", &kit, "self.item.|save"), "{body}");
+        if borrowed {
+            project.edit("user.py", None);
+            answer = ask(&project.now(), "kit.py", &kit, "self.item.|save");
+            assert_eq!(answer, [expected], "after removing {body}");
+        }
     }
 }
 

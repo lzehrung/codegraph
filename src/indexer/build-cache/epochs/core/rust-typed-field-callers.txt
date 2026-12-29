@@ -1,0 +1,1 @@
+Detailed call edges recognize class fields whose resolved type is callable.

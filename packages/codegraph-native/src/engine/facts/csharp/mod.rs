@@ -21,7 +21,7 @@ use super::*;
 use crate::engine::name::HashedMap;
 
 /// Forms that only stand around others, each of which keeps its meaning inside.
-const TRANSPARENT: [&str; 42] = [
+const TRANSPARENT: [&str; 36] = [
     "accessor_list",
     "argument_list",
     "array_rank_specifier",
@@ -43,15 +43,9 @@ const TRANSPARENT: [&str; 42] = [
     "interpolation",
     "interpolation_alignment_clause",
     "local_declaration_statement",
-    "makeref_expression",
     "order_by_clause",
     "positional_pattern_clause",
-    "preproc_else",
-    "preproc_elif",
-    "preproc_if",
-    "preproc_if_in_attribute_list",
     "property_pattern_clause",
-    "reftype_expression",
     "relational_pattern",
     "select_clause",
     "switch_statement",
@@ -125,15 +119,15 @@ pub(crate) const TOP: TypePath = ROOT_PATH | 1;
 pub(crate) const CONSTRUCTOR: &str = ".ctor";
 /// The same for the destructor.
 pub(crate) const DESTRUCTOR: &str = "~";
-/// What `implicit operator` is known by, which makes a value of one type stand for one of another.
+/// What `implicit operator` is known by, wherever it stands: some value of the project can then stand for one of another type.
 pub(crate) const CONVERSION: &str = "implicit";
 /// The same for `box[0]`.
 pub(crate) const INDEXER: &str = "this[]";
 
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
-    let (owner, primary, record, program, room, words, before, lost_from, tested) = Default::default();
+    let (owner, primary, record, program, declaring_scope, words, before, lost_from, tested) = Default::default();
     let [input, base, wanted, result] = [Builder::unknown(); 4];
-    let [is_interface, is_type, is_whole] = [false; 3];
+    let [is_interface, is_type, is_from_top] = [false; 3];
     let aliases = Vec::new();
     let mut csharp = CSharp {
         b: builder,
@@ -142,7 +136,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         primary,
         record,
         program,
-        room,
+        declaring_scope,
         input,
         base,
         wanted,
@@ -153,7 +147,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         tested,
         aliases,
         is_type,
-        is_whole,
+        is_from_top,
     };
     let span = csharp.b.span(root);
     let top = csharp.enter_space(TOP, Span { start: 0, end: span.end.max(csharp.b.facts.lines.len()) });
@@ -246,7 +240,7 @@ struct CSharp<'b, 's> {
     program: Option<ScopeId>,
     /// The scope for the variables of the next statement, where that is not the one around it: the sections of a `switch`
     /// share theirs.
-    room: Option<ScopeId>,
+    declaring_scope: Option<ScopeId>,
     /// What the pattern that is being read is held against.
     input: TermId,
     /// What the type around the current place extends.
@@ -269,7 +263,7 @@ struct CSharp<'b, 's> {
     /// Whether the next node stands where only a type can.
     is_type: bool,
     /// Whether a name is looked for in the whole project from the top and nowhere else, as in a `using` before everything.
-    is_whole: bool,
+    is_from_top: bool,
 }
 
 /// The named children, comments included.
@@ -396,7 +390,7 @@ impl<'s> CSharp<'_, 's> {
 
     /// Reads what stands directly in a file or in a namespace, of which `scope` is the block.
     fn space(&mut self, items: Vec<Node>, path: TypePath, scope: ScopeId) {
-        let is_using = |item: &&Node| matches!(item.kind(), "using_directive" | "extern_alias_directive");
+        let is_using = |item: &&Node| item.kind() == "using_directive";
         let last = items.iter().filter(is_using).next_back().map(|item| self.b.span(*item).end);
         // A file also has what a `global using` anywhere brings.
         let block = (path == TOP || last.is_some()).then(|| {
@@ -425,12 +419,6 @@ impl<'s> CSharp<'_, 's> {
                     continue;
                 }
                 "using_directive" => self.using(item, block.unwrap_or(path), names.unwrap_or(scope)),
-                "extern_alias_directive" => {
-                    if let Some(name) = item.child_by_field_name("name") {
-                        let outside = self.b.term(Term::Literal(Literal::Other));
-                        self.alias(name, false, outside);
-                    }
-                }
                 "namespace_declaration" => {
                     let body = item.child_by_field_name("body");
                     let span = self.b.span(body.unwrap_or(item));
@@ -483,7 +471,7 @@ impl<'s> CSharp<'_, 's> {
         let Some(target) = parts(node).last() else { return };
         let is_global = has_word(node, "global");
         // Before every namespace, only a whole path leads anywhere.
-        let is_whole = std::mem::replace(&mut self.is_whole, self.b.container() == TOP);
+        let was_from_top = std::mem::replace(&mut self.is_from_top, self.b.container() == TOP);
         let alias = node.child_by_field_name("name").filter(|name| *name != target);
         let alias = alias.map(|name| self.alias(name, is_global, Builder::unknown()));
         let term = self.within(names, |csharp| match target.kind() {
@@ -491,7 +479,7 @@ impl<'s> CSharp<'_, 's> {
             "identifier" | "qualified_name" | "alias_qualified_name" => csharp.path(target, Usage::Qualifier),
             _ => csharp.ty(target),
         });
-        self.is_whole = is_whole;
+        self.is_from_top = was_from_top;
         if let Some(alias) = alias {
             return self.typing(alias, Typing::Written(term));
         }
@@ -531,8 +519,6 @@ impl<'s> Lowering<'s> for CSharp<'_, 's> {
         match node.kind() {
             kind if TRANSPARENT.contains(&kind) => self.children(node),
             "preproc_define" | "preproc_line" | "preproc_pragma" | "preproc_undef" => self.describe(node),
-            // A file or a namespace reads these itself, unless the parser lost its way.
-            "using_directive" => self.using(node, TOP, self.b.scope()),
             _ if self.is_declaration(node) => self.member(node, &[]),
             _ if self.statement(node) || self.pattern(node) => {}
             _ => return self.expression(node, wanted),

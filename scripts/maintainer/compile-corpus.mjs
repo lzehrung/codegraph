@@ -26,6 +26,8 @@ export const IMAGES = {
 export const CSHARP_IMAGE =
   "mcr.microsoft.com/dotnet/sdk@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60";
 
+// Official rustc, rust-src and rust-analyzer 1.100.0 on Linux/amd64.
+export const RUST_JUDGE_IMAGE = "sha256:cb274662351f45d3a8c5de1072191cbc854c09e0faa57e30123900423e1dc41b";
 export const JVM_IMAGE = "eclipse-temurin@sha256:db5cc6341a1d7bc40cdb51e1f0d9824f3bb2cc8107d29da421dc4df7d11f05f1";
 
 const KINDS = {
@@ -268,6 +270,37 @@ export async function compileCsharp(input, judge, { signal } = {}) {
   return JSON.parse(result.answer);
 }
 
+export async function compileRustJudge(input, judge, { signal } = {}) {
+  const sources = ["model.py", "bindings.py", "renames.py", "judge.py"];
+  for (const [dir, files] of [
+    [input, ["request.json"]],
+    [judge, sources],
+  ]) {
+    for (const file of files) {
+      const stat = fs.lstatSync(path.join(dir, file));
+      if (!stat.isFile() || stat.nlink !== 1) throw new Error(`Not a regular Rust judge input: ${file}`);
+    }
+  }
+  const result = await runSealed(nodeSpawn, {
+    archive: ["-cf", "-", "-C", input, "./request.json", "-C", judge, ...sources.map((file) => `./${file}`)],
+    image: RUST_JUDGE_IMAGE,
+    kind: "rust-judge",
+    memory: "3g",
+    network: ["--network", "none", "--platform", "linux/amd64", "--pull", "never"],
+    script: `${UNPACK} && python3 -B judge.py`,
+    extraEnv: ["CARGO_HOME=/work/cargo", "CARGO_NET_OFFLINE=true", "RUSTUP_TOOLCHAIN=1.100.0"],
+    signal,
+    timeoutMs: COMPILE_TIMEOUT_MS,
+    docker: (args) => execute(nodeSpawn, "docker", args),
+    answerLimit: 64 * 1024 * 1024,
+  });
+  const failure = result.archiveFailure || dockerFailure(result) || result.stopped;
+  if (failure) throw new Error(`Rust sandbox: ${failure}\n${result.output}`);
+  if (result.status !== 0) throw new Error(`Rust judge failed (exit ${result.status}):\n${result.output}`);
+  if (result.overflow) throw new Error("Rust answer data exceeded its size limit.");
+  return JSON.parse(result.answer);
+}
+
 /** Run the independent JVM judge, with verified compiler jars and source as data. */
 export async function compileJvm(input, judge, libraries, { signal } = {}) {
   const archive = ["-cf", "-"];
@@ -282,20 +315,16 @@ export async function compileJvm(input, judge, libraries, { signal } = {}) {
       else if (!stat.isFile() || stat.nlink !== 1) throw new Error("The JVM judge only accepts regular input files.");
     }
   }
-  // Archive validated directories as a single argument each. Large compilations
-  // and runtime batches can exceed Windows' command-line length with one arg per file.
-  const source = path.basename(input);
-  const sourceParent = path.dirname(input);
-  verifyFiles(sourceParent, ".", [source]);
-  archive.push("-C", sourceParent, `./${source}`);
-  const judgeFiles = ["JavaBindings.java", "KotlinBindings.kt", "judge.sh"];
-  verifyFiles(judge, ".", judgeFiles);
-  archive.push("-C", judge, ...judgeFiles);
-  const lib = path.basename(libraries);
-  const libParent = path.dirname(libraries);
-  verifyFiles(libParent, ".", [lib]);
-  archive.push("-C", libParent, `./${lib}`);
-  const docker = (args) => execute(nodeSpawn, "docker", args);
+  // Validated directories avoid exceeding Windows' argv limit on large batches.
+  for (const directory of [input, libraries]) {
+    const parent = path.dirname(directory);
+    const base = path.basename(directory);
+    verifyFiles(parent, ".", [base]);
+    archive.push("-C", parent, `./${base}`);
+  }
+  const sources = ["JavaBindings.java", "KotlinBindings.kt", "judge.sh"];
+  verifyFiles(judge, ".", sources);
+  archive.push("-C", judge, ...sources);
   const result = await runSealed(nodeSpawn, {
     archive,
     image: JVM_IMAGE,
@@ -306,15 +335,13 @@ export async function compileJvm(input, judge, libraries, { signal } = {}) {
     extraEnv: [],
     signal,
     timeoutMs: 18 * 60 * 1000,
-    docker,
+    docker: (args) => execute(nodeSpawn, "docker", args),
     answerLimit: 64 * 1024 * 1024,
   });
   const failure = result.archiveFailure || dockerFailure(result) || result.stopped;
   if (failure) throw new Error(`JVM sandbox: ${failure}\n${result.output}`);
   if (result.status !== 0) throw new Error(`JVM judge failed (exit ${result.status}):\n${result.output}`);
   if (result.overflow) throw new Error("JVM answer data exceeded its size limit.");
-  // A batch of mutations repeats most bindings. Bound the compressed stream
-  // and its expansion separately rather than spending the pipe cap on repeats.
   return gunzipSync(Buffer.from(result.answer, "base64"), { maxOutputLength: 256 * 1024 * 1024 }).toString("utf8");
 }
 

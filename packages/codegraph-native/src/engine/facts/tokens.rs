@@ -427,13 +427,14 @@ impl Builder<'_> {
     pub(super) fn beside(&mut self, words: &[Beside]) {
         let mut open = Vec::new();
         let written = self.facts.names.len();
-        for Beside { name, span, is_bare, is_member, is_key, is_own_key, is_set, is_stored } in words {
+        for Beside { name, span, is_bare, is_member, is_key, is_own_key, is_set, is_stored, is_left_out } in words {
             if *is_stored && (self.declaring_scope(name).is_none() || self.made.contains(&Name::new(name))) {
                 continue;
             }
             let (name, span) = (self.name(name), *span);
             let is_key = *is_key || *is_own_key && name.index() < written;
             let roles = [
+                is_left_out.then_some((Place::Unplaced, Usage::Perhaps)),
                 is_bare.then_some((Place::Bare, Usage::Perhaps)),
                 is_member.then_some((Place::Member(Self::unknown()), Usage::Read)),
                 is_key.then_some((Place::Argument(Self::unknown()), Usage::Perhaps)),

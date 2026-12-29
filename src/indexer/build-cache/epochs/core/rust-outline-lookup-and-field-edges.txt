@@ -1,0 +1,1 @@
+Complete declaration lookup is separate from outlines; callable field proof and receiver edges are resolved separately.

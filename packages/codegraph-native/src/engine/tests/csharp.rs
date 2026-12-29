@@ -1,7 +1,8 @@
 //! What names of variables, types and namespaces mean in C#, and that an update gives what a fresh build gives.
 
 use super::support::{ask, everything, file_id, uses_of, Fixture};
-use crate::engine::answers::{dependencies, graph, Declared, Extent, Purpose};
+use crate::engine::answers::{dependencies, graph, Declared, EdgeLabel, Extent, Purpose};
+use crate::engine::generation::Generation;
 use crate::engine::resolve::ImportTarget;
 
 /// Asks what names mean in `a.cs`, beside some other files. Each place is quoted with a `|` in front of its name.
@@ -243,6 +244,19 @@ class Box { } class Lid<T> { }
 class Use { void Make<T>(int by) { } } class Lid<T> { } class Lid { }\n";
     assert_eq!(listed(&[], both, "void |Make").len(), 2);
     assert_eq!(listed(&[], both, "class |Lid<"), ["a.cs:1:65 Lid"]);
+    // A base from a package can have members, but no type or method that documentation would mean first.
+    let above = "class Use : Missing { /// <see cref=\"|Make{T}\"/> <see cref=\"Use.|Make{T}\"/> <see cref=\"|Lid{T}\"/> <param name=\"|at\"/>
+int this[int at] => 1; void Make<T>(int by) { } } class Lid<T> { }\n";
+    check(
+        &[],
+        &above.replace('|', ""),
+        &[
+            ("cref=\"|Make", "Unresolved(Unsupported) and a.cs:2:29 Make"),
+            ("Use.|Make", "Unresolved(Unsupported) and a.cs:2:29 Make"),
+            ("cref=\"|Lid", "a.cs:2:57 Lid and External"),
+            ("name=\"|at", "a.cs:2:14 at"),
+        ],
+    );
     // `Open{T}` makes up the name for the types behind it.
     let made = "class Use<T> { /// <see cref=\"Open{T}(T, Lid)\"/>\nvoid Go() { } void Open<U>(U one, Lid two) { } T own; } class Lid { }\n";
     assert_eq!(listed(&[], made, "class Use<|T>"), ["a.cs:2:48 T"]);
@@ -271,6 +285,33 @@ class Use {
     let lid = uses("class |Lid");
     assert!(!lid.is_empty() && lid.iter().all(|doubt| doubt.starts_with("OpenUse")), "{lid:?}");
     assert!(["a.cs:6:3", "a.cs:9:3"].iter().all(|at| lid.iter().any(|doubt| doubt.contains(at))), "{lid:?}");
+}
+
+/// So it is where the arm also has what makes the name known, or a sign in front of it.
+#[test]
+fn no_word_of_an_unread_part_is_settled() {
+    let kit =
+        "namespace App.Old { public static class Kit { public static int Run() => 1; public static int @event; } }";
+    let uses = |user: &str, quote: &str| {
+        let now = Fixture::new(&[("kit.cs", kit), ("user.cs", user)]).now();
+        uses_of(&now, "kit.cs", kit, quote, Purpose::Read)
+    };
+    let user = "#if NETFRAMEWORK\nusing App.Old;\nclass User { int Go() => Kit.Run() + it.@event; }\n#endif\n";
+    for (quote, at) in [("class |Kit", "3:26 Kit"), ("|Run", "3:30 Run"), ("|@event", "3:42 event")] {
+        assert_eq!(uses(user, quote), [format!("OpenUse(Unsupported) user.cs:{at}")], "{quote}");
+    }
+    // Nobody can tell which arm counts, so none of them does.
+    let deep = format!(
+        "#if {}NET\nclass One {{ int it = Kit.Run(); }}\n#else\nclass Two : Kit {{ }}\n#endif\n",
+        "(".repeat(99)
+    );
+    let own = uses(&deep, "class |Kit");
+    assert_eq!(own, ["OpenUse(Unsupported) user.cs:2:22 Kit", "OpenUse(Unsupported) user.cs:4:13 Kit"]);
+    // What the text says about a symbol itself comes first, also behind a byte order mark.
+    let user = "#define OLD\n#undef NET\n#if NET || !OLD\nusing Gone;\n#else\nusing App.Old;\n#endif\nclass User { int Go() => Kit.Run(); }\n";
+    assert_eq!(uses(user, "|Run"), ["user.cs:8:30 Run"]);
+    let marked = "\u{feff}#if NET\nclass User { int Go() => App.Old.Kit.Run(); }\n#else\nclass User { int Go() => Run(); }\n#endif\n";
+    assert_eq!(uses(marked, "|Run"), ["user.cs:2:38 Run", "OpenUse(Unsupported) user.cs:4:26 Run"]);
 }
 
 const FIRST: &str = "using Kit; namespace App; partial class Box { Tool tool; Lid lid; }";
@@ -374,7 +415,7 @@ class Decoy { int Size; int Get() => Size; }
     assert_eq!(listed(&[("more.cs", more)], user, "it, int |by"), ["more.cs:1:73 by", "a.cs:1:45 by"]);
     assert_eq!(listed(&[("more.cs", more)], user, "int |First"), [""; 0]);
     // A type of a package gives back what it is given.
-    let carried = "class Rule { int Size; } class Use { void Go(List<Rule> all, List<int> none, dynamic any) {
+    let carried = "class Rule { public int Size; } class Use { void Go(List<Rule> all, List<int> none, dynamic any) {
   all[0].Size = 1; foreach (var each in all) { each.Size = 1; }
   none.Size = 1; none.Select(at => new Rule()).Size = 1; any.Size = 1;
 } }\n";
@@ -409,14 +450,13 @@ fn a_project_file_brings_names() {
         ["|Tool tool", "|Saw saw", "|Lid lid", "|Box box", "|Gone", "|Short"]
             .map(|quote| ask(&now, "a.cs", text, quote).join(" "))
     };
-    let (tool, saw, lid) = ("kit.cs:1:23 Tool", "kit.cs:1:92 Saw", "kit.cs:1:57 Lid");
+    let (tool, lid) = ("kit.cs:1:23 Tool", "kit.cs:1:57 Lid");
     let (first, second) = ("kit.cs:1:38 Box", "kit.cs:1:106 Box");
     assert_eq!(found(""), ["External"; 6]);
     assert_eq!(found("Kit\nstatic Kit.Box"), [tool, "External", lid, first, "External", "External"]);
-    // Another build can have a `using` more, which only counts for what nothing else brings.
-    let perhaps = |at: &str| format!("one of {at}");
-    let more = [tool.to_string(), perhaps(saw), perhaps(lid), first.into(), "External".into(), "External".into()];
-    assert_eq!(found("Kit\n?More\n?static Kit.Box"), more);
+    // Another build can have a `using` more, so whatever nothing else brings stays open.
+    let open = "Unresolved(Unsupported)";
+    assert_eq!(found("Kit\n?More\n?static Kit.Box"), [tool, open, open, first, open, open]);
     assert_eq!(found("More\nShort=Kit.Tool")[3..], [second, "External", "Unresolved(Unsupported)"]);
     assert_eq!(
         found("Kit\n?"),
@@ -573,4 +613,51 @@ void Told() { } }";
         "Function Told MemberOf Class User",
     ];
     assert_eq!(edges, expected);
+}
+
+/// A member belongs to every part of its type, also to one that another file adds later.
+#[test]
+fn a_member_belongs_to_each_part_of_its_type() {
+    let part = |name: &str| {
+        format!("namespace Kit; partial class Box {{ void {name}() {{ }} }} class Decoy {{ void {name}() {{ }} }}")
+    };
+    let members = |now: &Generation| {
+        let graph = graph(now, now.listed(), Extent::All, 1);
+        let name = |at: Declared| {
+            let facts = now.facts(at.file).unwrap();
+            format!("{} {}", now.file(at.file).path.trim_start_matches("/p/"), facts.text(facts.decls[at.decl].name))
+        };
+        let of_box =
+            graph.edges.iter().filter(|edge| edge.label == EdgeLabel::MemberOf && name(edge.to).ends_with("Box"));
+        let mut all: Vec<_> = of_box.map(|edge| format!("{} of {}", name(edge.from), name(edge.to))).collect();
+        all.sort();
+        all
+    };
+    let mut project = Fixture::new(&[("a.cs", &part("One")), ("b.cs", &part("Two"))]);
+    let two = ["a.cs One of a.cs Box", "a.cs One of b.cs Box", "b.cs Two of a.cs Box", "b.cs Two of b.cs Box"];
+    assert_eq!(members(&project.now()), two);
+    project.edit("c.cs", Some("namespace Kit; partial class Box { }"));
+    assert_eq!(members(&project.now()).len(), 6);
+    project.edit("c.cs", None);
+    assert_eq!(members(&project.now()), two);
+}
+
+/// Somebody changed the parameters. The old calls still lead to the method, but nothing runs there.
+#[test]
+fn a_call_with_wrong_arguments_is_no_call() {
+    let user =
+        "class Box { void Fill(int by) { } void Two(int by) { } void Go(Box box) { Fill(); box.Fill(); box.Two(1); } }";
+    let now = Fixture::new(&[("a.cs", user)]).now();
+    let graph = graph(&now, now.listed(), Extent::All, 1);
+    let calls = graph.edges.iter().filter(|edge| edge.label == EdgeLabel::Calls);
+    let called: Vec<_> = calls.map(|edge| edge.to.get(&now).unwrap().span.start as usize).collect();
+    assert_eq!(called, [user.find("Two").unwrap()]);
+    assert_eq!(uses_of(&now, "a.cs", user, "void |Fill", Purpose::Read), ["a.cs:1:75 Fill", "a.cs:1:87 Fill"]);
+}
+
+/// The grammar takes this word of the language for the name of a parameter.
+#[test]
+fn a_list_of_any_arguments_has_no_name() {
+    let text = "class Use { static int Any(__arglist) => 1; int Go() => Any(__arglist(1, 2)); }";
+    check(&[], text, &[("Any(|__arglist)", "NotAReference"), ("=> |Any", "a.cs:1:24 Any")]);
 }

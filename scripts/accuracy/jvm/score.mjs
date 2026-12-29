@@ -1,28 +1,33 @@
 #!/usr/bin/env node
-import fs from "node:fs";
 import path from "node:path";
-import { ANSWER_LIMIT, decodeAnswers, FORMAT_VERSION } from "../shared/answers.mjs";
+import { parseArgs } from "node:util";
+import { DEFAULT_ANSWER_CACHE } from "../shared/answer-cache.mjs";
+import { FORMAT_VERSION } from "../shared/answers.mjs";
 import { openEngine, withEngine } from "../shared/engine.mjs";
-import { readPacked, writeReport } from "../shared/files.mjs";
-import { git, textDigest } from "../shared/projects.mjs";
+import { writeReport } from "../shared/files.mjs";
+import { git } from "../shared/projects.mjs";
 import { positionKey } from "../shared/scorer.mjs";
 import { prepareViewScore, scoreView } from "../shared/view-scorer.mjs";
 import { hiddenPackages, packageNames, visibleAnswers } from "./views.mjs";
-import { judgeSha, runJudge } from "./judge.mjs";
+import { loadAnswers, readManifest } from "./answers.mjs";
+import { runJudge } from "./judge.mjs";
 import { applyPreview, comparePreview } from "./model.mjs";
-import { ANSWERS, inputSha, projects, withSource } from "./projects.mjs";
+import { projects, withSource } from "./projects.mjs";
 
-const SAMPLE = "--sample-renames";
-const sampleArg = process.argv.slice(2).find((arg) => arg.startsWith(`${SAMPLE}=`));
-const sampleStride = sampleArg ? Number(sampleArg.slice(SAMPLE.length + 1)) : undefined;
-if (sampleArg && (!Number.isSafeInteger(sampleStride) || sampleStride < 2))
-  throw new Error("Invalid rename sample stride.");
-const [dist, toolchain, pinned, output, only, directory = ANSWERS, ...extra] = process.argv
-  .slice(2)
-  .filter((arg) => arg !== "--hidden" && arg !== SAMPLE && arg !== sampleArg);
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: {
+    hidden: { type: "boolean" },
+    "rename-stride": { type: "string" },
+    "cache-dir": { type: "string", default: DEFAULT_ANSWER_CACHE },
+  },
+});
+const sampleStride = Number(values["rename-stride"] ?? 1);
+if (!Number.isSafeInteger(sampleStride) || sampleStride < 1) throw new Error("Invalid rename sample stride.");
+const [dist, toolchain, pinned, output, only, ...extra] = positionals;
 if (!dist || !toolchain || !pinned || !output || extra.length) {
   throw new Error(
-    "Usage: node scripts/accuracy/jvm/score.mjs <dist> <toolchain> <pinned-corpora> <report.json.gz> [project-id|small] [answers] [--hidden] [--sample-renames[=<stride>]]",
+    "Usage: node scripts/accuracy/jvm/score.mjs <dist> <toolchain> <pinned-corpora> <report.json.gz> [project-id|small] [--cache-dir DIR] [--hidden] [--rename-stride N]",
   );
 }
 
@@ -52,9 +57,7 @@ function splitByLanguage(data, score, requests) {
   return stats;
 }
 
-const manifest = JSON.parse(fs.readFileSync(path.join(directory, "manifest.json"), "utf8"));
-if (manifest.version !== FORMAT_VERSION || manifest.judgeSha256 !== judgeSha())
-  throw new Error("JVM judge changed; regenerate answers.");
+const manifest = readManifest();
 const available = new Map(projects(pinned, only).map((project) => [project.id, project]));
 const selected = manifest.sets.filter(({ id }) => available.has(id));
 if (!selected.length || selected.length !== available.size)
@@ -70,11 +73,8 @@ const started = performance.now();
 
 for (const set of selected) {
   const project = available.get(set.id);
-  if (set.inputSha256 !== inputSha(project)) throw new Error(`Source changed for ${set.id}; regenerate answers.`);
-  const text = readPacked(path.join(directory, `${set.id}.json.gz`), ANSWER_LIMIT);
-  if (set.answerSha256 !== textDigest(text)) throw new Error(`Answer bytes changed for ${set.id}.`);
-  const data = decodeAnswers(text);
-  if (process.argv.includes("--hidden")) {
+  const data = await loadAnswers(set, project, toolchain, values["cache-dir"]);
+  if (values.hidden) {
     const packages = await packageNames(dist, project.files);
     await withSource(project, async (root) => {
       for (const hidden of hiddenPackages(data, packages)) {
@@ -113,7 +113,7 @@ for (const set of selected) {
         },
         undefined,
         {
-          sampleRenames: Boolean(project.commit) && (sampleStride ?? process.argv.includes(SAMPLE)),
+          sampleRenames: sampleStride > 1 && sampleStride,
           batch(groups) {
             requests = groups;
             return deferred.promise;
@@ -170,7 +170,9 @@ for (const { set, data, deferred, finish, requests, results } of pending) {
 }
 writeReport(output, {
   version: FORMAT_VERSION,
-  engine: engineRevision,
+  revision: engineRevision,
+  judgeSha256: manifest.judgeSha256,
+  renameStride: sampleStride,
   reports,
 });
 console.log(`${reports.length} projects scored in ${((performance.now() - started) / 1000).toFixed(1)} s`);

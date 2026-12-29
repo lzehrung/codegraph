@@ -391,79 +391,124 @@ impl std::ops::BitOr for Meaning {
     }
 }
 
-/// Properties of a declaration, combined with `|`.
+/// Properties of a declaration, combined with `|`. Six bytes occupy the padding in the facts and table rows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub(crate) struct Flags(pub u32);
+pub(crate) struct Flags([u16; 3]);
 
-impl Flags {
+macro_rules! declaration_flags {
+    ($($(#[$doc:meta])* $name:ident = $bit:literal,)*; $($reserved:ident = $slot:literal,)*) => {
+        impl Flags {
+            $($(#[$doc])* pub(crate) const $name: Self = Self::from_bits(1_u64 << $bit);)*
+
+            #[cfg(test)]
+            pub(crate) const DECLARED_BITS: &[(&str, u32)] = &[
+                $((stringify!($name), $bit),)*
+                $((stringify!($reserved), $slot),)*
+            ];
+        }
+    };
+}
+
+declaration_flags! {
     /// Another file can name it.
-    pub(crate) const EXPORTED: Self = Self(1);
+    EXPORTED = 0,
     /// Declared in the body of a type and reached through a receiver.
-    pub(crate) const MEMBER: Self = Self(1 << 1);
-    pub(crate) const METHOD: Self = Self(1 << 2);
+    MEMBER = 1,
+    METHOD = 2,
     /// Inside a function or a block, or a type parameter, so no other file can name it.
-    pub(crate) const LOCAL: Self = Self(1 << 3);
-    pub(crate) const TYPE_PARAMETER: Self = Self(1 << 4);
+    LOCAL = 3,
+    TYPE_PARAMETER = 4,
+    /// A method whose first parameter is the type around it, not a value.
+    CLASS_METHOD = 5,
     /// A Go field that also makes the members of its type available.
-    pub(crate) const EMBEDDED: Self = Self(1 << 6);
+    EMBEDDED = 6,
     /// Another name for the same type.
-    pub(crate) const ALIAS: Self = Self(1 << 7);
-    pub(crate) const PARAMETER: Self = Self(1 << 8);
+    ALIAS = 7,
+    PARAMETER = 8,
     /// A callable without a body: an overload, an abstract or an interface method.
-    pub(crate) const SIGNATURE: Self = Self(1 << 9);
+    SIGNATURE = 9,
     /// A property written in an object type or an interface.
-    pub(crate) const STRUCTURAL: Self = Self(1 << 10);
+    STRUCTURAL = 10,
     /// Declared in a Go file that not every build has. Only the tables know, because the path decides as well.
-    pub(crate) const CONDITIONAL: Self = Self(1 << 11);
+    CONDITIONAL = 11,
     /// Holds a function although it is declared as a variable.
-    pub(crate) const CALLABLE: Self = Self(1 << 12);
+    CALLABLE = 12,
     /// Its uses find it, but no index lists it: a field of a type without a name, a type parameter that a receiver
     /// repeats.
-    pub(crate) const UNLISTED: Self = Self(1 << 13);
+    UNLISTED = 13,
     /// A method that says that another one stands behind it: `abstract`, `override`.
-    pub(crate) const OVERRIDABLE: Self = Self(1 << 14);
+    OVERRIDABLE = 14,
+    /// A binding that names can still reach but that an implicit public surface leaves out.
+    IMPLICIT_PRIVATE = 15,
     /// An assignment exports it on a way that nobody follows, so other files can have it unseen.
-    pub(crate) const HANDED_OUT: Self = Self(1 << 16);
+    HANDED_OUT = 16,
     /// A class whose name gets another value later, or a variable that every script can give one ([`FileFacts::given`]).
-    pub(crate) const LOOSE: Self = Self(1 << 17);
+    LOOSE = 17,
     /// Written with `private` or `protected`, so that no value of another type can stand in for one that has it.
-    pub(crate) const GUARDED: Self = Self(1 << 18);
+    GUARDED = 18,
     /// A class with such a member or one with a `#`.
-    pub(crate) const NOMINAL: Self = Self(1 << 19);
-    /// Written with `?`, so that a value of the type can lack it, bound on some ways only, so that the module can, or made along
-    /// by a form that names something else, such as the `Size` of `(box.Size, 1)`.
-    pub(crate) const OPTIONAL: Self = Self(1 << 20);
-    /// The text writes a mark in front of the name that is no part of it: `@class` in C#.
-    pub(crate) const MARKED: Self = Self(1 << 21);
+    NOMINAL = 19,
+    /// Written with `?`, bound only on some paths, or inferred from the name of a tuple element.
+    OPTIONAL = 20,
+    /// A written name that can be found but is not part of a module outline.
+    OUTLINE_HIDDEN = 21,
     /// Nobody outside finds it by its name: a later binding certainly takes its place before the scope ends, or the
     /// language itself starts it, like `init` in Go.
-    pub(crate) const REPLACED: Self = Self(1 << 22);
+    REPLACED = 22,
     /// All declarations with the same path that say so are one thing if their files belong together: an interface that is
     /// written twice, an overload, a partial class.
-    pub(crate) const PART: Self = Self(1 << 23);
+    PART = 23,
     /// Another declaration with the same path can stand in its place: both arms of an `if` or of a `#if`.
-    pub(crate) const VARIANT: Self = Self(1 << 24);
-    /// A function that is called behind a dot on a value of a type that does not declare it.
-    pub(crate) const EXTENSION: Self = Self(1 << 25);
-    /// Belongs to the type around it and not to its values, where both kinds of members stand in one place.
-    pub(crate) const STATIC: Self = Self(1 << 26);
-    /// A type of which no value is nothing, so that a `?` behind it makes another type.
-    pub(crate) const VALUE_TYPE: Self = Self(1 << 27);
-    /// Only code inside of the type that declares it can name it.
-    pub(crate) const PRIVATE: Self = Self(1 << 28);
-    /// Other forms of the language can name this declaration, and not all of them are read yet.
-    pub(crate) const OPEN_USES: Self = Self(1 << 30);
-    /// A code generator can derive other names from this declaration.
-    pub(crate) const GENERATED: Self = Self(1 << 5);
-    /// A framework reads the name of this declaration or the properties of this type.
-    pub(crate) const MAPPED: Self = Self(1 << 15);
-    /// Takes the place of a member of a type above: `override`.
-    pub(crate) const OVERRIDES: Self = Self(1 << 29);
-    /// Other projects do not see it: `internal`.
-    pub(crate) const INTERNAL: Self = Self(1 << 31);
+    VARIANT = 24,
+    /// The head scope of this method owns the uses of its computed key, but not its calls.
+    COMPUTED_KEY = 25,
+    /// The type of a field can prove it callable after name resolution.
+    CHECK_CALLABLE = 26,
+    /// Its scope is local to an expression; it does not bind a name in the enclosing body.
+    EXPRESSION_LOCAL = 27,
+    /// A member of the type, not an instance; a static method has no implicit receiver.
+    STATIC = 28,
+    /// A function available on a type that does not declare it.
+    EXTENSION = 29,
+    /// Column projection only: the declaration is inside a function.
+    IN_FUNCTION = 30,
+    /// The text marks a name with a prefix that is not part of its spelling.
+    MARKED = 32,
+    /// A value type that needs a different type to represent absence.
+    VALUE_TYPE = 33,
+    /// Only code in the declaring type can name this member.
+    PRIVATE = 34,
+    /// This declaration takes the place of a member of a base type.
+    OVERRIDES = 35,
+    /// This declaration is not visible from other projects.
+    INTERNAL = 36,
+    /// Not every form that can name this declaration is modeled.
+    OPEN_USES = 37,
+    /// A code generator can derive names from this declaration.
+    GENERATED = 38,
+    /// Something outside of the project finds this member by its name.
+    MAPPED = 39,
+    ;
+}
+
+impl Flags {
+    pub(crate) const WIDTH: u32 = 48;
+
+    pub(crate) const fn from_bits(bits: u64) -> Self {
+        Self([bits as u16, (bits >> 16) as u16, (bits >> 32) as u16])
+    }
+
+    pub(crate) const fn bits(self) -> u64 {
+        let [low, mid, high] = self.0;
+        low as u64 | (mid as u64) << 16 | (high as u64) << 32
+    }
 
     pub(crate) fn has(self, flag: Self) -> bool {
-        self.0 & flag.0 != 0
+        self.bits() & flag.bits() != 0
+    }
+
+    pub(crate) fn remove(&mut self, flag: Self) {
+        *self = Self::from_bits(self.bits() & !flag.bits());
     }
 }
 
@@ -471,13 +516,13 @@ impl std::ops::BitOr for Flags {
     type Output = Self;
 
     fn bitor(self, other: Self) -> Self {
-        Self(self.0 | other.0)
+        Self::from_bits(self.bits() | other.bits())
     }
 }
 
 impl std::ops::BitOrAssign for Flags {
     fn bitor_assign(&mut self, other: Self) {
-        self.0 |= other.0;
+        *self = *self | other;
     }
 }
 
@@ -590,7 +635,7 @@ pub(crate) enum Usage {
     /// Put around the next declaration of the scope: `@name`.
     Decorator,
     /// What may be a use of the name: a string that can hold another one, as in `object[flag ? "one" : "two"]`, or a name
-    /// in the text around a script.
+    /// in the text around a script or in a part that only another build reads.
     Perhaps,
 }
 
@@ -658,6 +703,13 @@ pub(crate) struct Use {
     pub opened: Option<ScopeId>,
     /// Whether a space, a tab or a quote stands directly before the token. Its first role says so.
     pub is_spaced: bool,
+}
+
+impl Use {
+    /// Whether nobody knows what the name is, so that it can also declare something here.
+    pub(crate) fn can_declare(&self) -> bool {
+        self.place == Place::Unplaced && self.usage != Usage::Perhaps
+    }
 }
 
 /// A run of terms in [`FileFacts::lists`].
@@ -779,6 +831,8 @@ pub(crate) enum Term {
     },
     /// `new T()`. A class from outside can hand on what it is given: `new Map([["app", app]])`.
     Construct(TermId, List),
+    /// An instance `super` reaches prototype methods, not per-instance fields.
+    InstanceSuper(TermId),
     /// A value of the written type: a cast, an assertion, a composite literal.
     Cast(TermId),
     Element {
@@ -822,6 +876,11 @@ pub(crate) enum Term {
     Loaded(ImportId),
     /// The object that holds the exports of the module itself.
     Exports,
+    /// A method parameter whose usual value is only known if the method keeps its receiver.
+    Receiver {
+        method: DeclId,
+        value: TermId,
+    },
     /// The namespace with this path, in whichever files its parts stand.
     Space(TypePath),
     /// A type that is a word of the language: `int`.
@@ -840,6 +899,7 @@ pub(crate) struct Signature {
     pub params: List,
     pub results: List,
     pub min_args: u16,
+    pub construct_only: bool,
     /// Nothing for a variadic function.
     pub max_args: Option<u16>,
 }
@@ -878,6 +938,8 @@ pub(crate) enum BaseKind {
     Adds,
     /// No type at all: some code can give values of the written one any attribute, as in `vars(box).update(more)`.
     Opens,
+    /// A member taken as a value or called with an explicit receiver.
+    ReceiverUse(NameId),
 }
 
 #[derive(Clone, Debug)]
@@ -1009,6 +1071,15 @@ pub(crate) enum BuildTag {
     Test,
 }
 
+/// A written public-name list, independently of the facts used for name lookup and rename.
+#[derive(Clone, Debug, Default)]
+pub(crate) enum PublicApi {
+    #[default]
+    Implicit,
+    Unchecked,
+    Listed(Vec<NameId>),
+}
+
 /// What one text says. Here is what places the file among others and what an index shows of its imports.
 #[derive(Clone, Debug)]
 pub(crate) struct FileFacts {
@@ -1019,6 +1090,7 @@ pub(crate) struct FileFacts {
     pub bases: Vec<Base>,
     pub imports: Arena<Import>,
     pub exports: Arena<Export>,
+    pub public_api: PublicApi,
     /// The outermost ranges the parser could not read.
     pub errors: Vec<Span>,
     /// The name in the package clause.
@@ -1310,12 +1382,14 @@ impl FileFacts {
         (first..uses.len()).take_while(move |&index| Some(uses[index].span) == span).map(Id::new)
     }
 
-    /// The named function around a scope. Code of an unnamed function belongs to the named one around it.
-    pub(crate) fn enclosing_function(&self, scope: ScopeId) -> Option<DeclId> {
+    /// The named function around a scope. A computed key is evaluated before the method runs.
+    pub(crate) fn enclosing_function(&self, scope: ScopeId, include_key: bool) -> Option<DeclId> {
         self.scopes_from(scope).find_map(|(_, each)| match each.kind {
             ScopeKind::Function => each.decl,
-            // What stands in front of the code of a function belongs to it.
-            ScopeKind::Head => each.decl.filter(|decl| self.decls[*decl].kind == DeclKind::Function),
+            ScopeKind::Head => each.decl.filter(|&id| {
+                let decl = &self.decls[id];
+                decl.kind == DeclKind::Function && (include_key || !decl.flags.has(Flags::COMPUTED_KEY))
+            }),
             _ => None,
         })
     }

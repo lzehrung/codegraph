@@ -1,0 +1,1 @@
+Python displays full dotted import paths and reports dependencies on relative child modules.

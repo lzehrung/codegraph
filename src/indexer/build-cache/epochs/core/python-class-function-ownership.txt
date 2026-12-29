@@ -1,0 +1,1 @@
+Python static and class functions now contribute class membership edges.

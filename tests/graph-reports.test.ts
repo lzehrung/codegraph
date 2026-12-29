@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   buildProjectIndex,
+  buildProjectIndexIncremental,
   collectGraph,
   getUnresolvedImports,
   getHotspots,
@@ -50,6 +51,28 @@ describe("graph reports", () => {
     expect(unresolved.length).toBe(1);
     expect(unresolved[0].name).toBe("react");
     expect(unresolved[0].importers.length).toBe(2);
+  });
+
+  it("lists each unresolved Python importer once even when it imports in two contexts", async () => {
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const root = makeTempRoot("cg-python-unresolved-report-");
+    fs.writeFileSync(path.join(root, "neighbour.py"), "import unavailable\n");
+    const file = path.join(root, "consumer.py");
+    const typeCheck = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import unavailable\n";
+    for (const header of [typeCheck, "", typeCheck]) {
+      fs.writeFileSync(file, `${header}import unavailable\n`);
+      for (const index of [
+        await buildProjectIndexIncremental(root, { cache: "disk", logLevel: "silent", threads: 1 }),
+        await buildProjectIndex(root, { cache: "off", logLevel: "silent", threads: 1 }),
+      ]) {
+        const unresolved = getUnresolvedImports(index.graph, { projectRoot: root });
+        const importers = unresolved.find(({ name }) => name === "unavailable")?.importers;
+        expect(importers?.map(({ file: importer }) => path.basename(importer)).sort()).toEqual([
+          "consumer.py",
+          "neighbour.py",
+        ]);
+      }
+    }
   });
 
   it("does not count Node builtins as unresolved imports", () => {
