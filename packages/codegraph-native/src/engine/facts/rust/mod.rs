@@ -294,8 +294,18 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
             "crate" | "super" => return self.b.name_term(node, Place::Bare, Usage::Type),
             "scoped_identifier" | "scoped_type_identifier" => {
                 if let Some(head) = field(node, "path") {
-                    let base = self.node(head);
-                    self.b.set_usage(base, Usage::Type);
+                    // The grammar calls `str` an identifier in `str::to_owned`.
+                    // A module of that name in a glob does not prove a reference.
+                    let primitive = head.kind() == "identifier" && matches!(self.b.text(head),
+                        "str" | "bool" | "char" | "f32" | "f64" | "u8" | "u16" | "u32" | "u64" | "u128"
+                        | "usize" | "i8" | "i16" | "i32" | "i64" | "i128" | "isize");
+                    let base = if primitive {
+                        self.b.name_term(head, Place::Unplaced, Usage::Perhaps)
+                    } else {
+                        let base = self.node(head);
+                        self.b.set_usage(base, Usage::Type);
+                        base
+                    };
                     if let Some(tail) = name(node) {
                         let usage = if kind == "scoped_type_identifier" {
                             Usage::Type
@@ -368,15 +378,16 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
 
 impl Rust<'_, '_> {
     fn opaque(&mut self, node: Node) {
-        for part in parts(node) {
-            match part.kind() {
-                "identifier" | "type_identifier" | "field_identifier" | "crate" | "super" | "self" => {
-                    self.b.add_use(part, Place::Unplaced, Usage::Perhaps);
-                }
-                "string_literal" | "raw_string_literal" => self.captures(part),
-                _ if part.named_child_count() != 0 => self.opaque(part),
-                _ => {}
+        self.unplaced(node, Usage::Perhaps);
+    }
+
+    fn unplaced(&mut self, node: Node, usage: Usage) {
+        match node.kind() {
+            "identifier" | "type_identifier" | "field_identifier" | "shorthand_field_identifier" | "crate" | "super" | "self" => {
+                self.b.add_use(node, Place::Unplaced, usage);
             }
+            "string_literal" | "raw_string_literal" => self.captures(node),
+            _ => for part in parts(node) { self.unplaced(part, usage); },
         }
     }
 
@@ -426,7 +437,8 @@ impl Rust<'_, '_> {
                         tokens.next().map(|word| self.b.text(word)),
                         Some("test")
                     ) && tokens.next().is_none();
-                    unknown |= directive == Some("cfg_attr") && self.conditional_derive(args).is_none()
+                    let conditional = directive == Some("cfg_attr") && parts(args).any(|p| matches!(self.b.text(p), "cfg" | "path"));
+                    unknown |= conditional
                         || directive == Some("cfg") && !known;
                 }
             } else if !std::mem::take(&mut unknown) {
@@ -440,9 +452,22 @@ impl Rust<'_, '_> {
                         self.b.facts.scopes[scope].opening = Some(Opening::Unsaid);
                     }
                 }
+            } else if part.kind() == "let_declaration" {
+                // The initializer reads the enclosing scope either way. The binding
+                // may hide an earlier one, but only when the condition holds.
+                if let Some(pattern) = field(part, "pattern") {
+                    self.unplaced(pattern, Usage::Read);
+                }
+                self.field(part, "type");
+                self.field(part, "value");
             } else if part.kind() == "expression_statement" {
-                // Its names can be references, but do not declare anything in this scope.
-                self.opaque(part);
+                // An alternative block can introduce an entirely different set
+                // of bindings. Do not pick one configuration for the caller.
+                if child(part, "block").is_some() {
+                    self.opaque(part);
+                } else {
+                    self.node(part);
+                }
             } else if part.kind() == "impl_item" {
                 let path = self.b.unnamed_path();
                 self.b.enter_value(path);
@@ -467,9 +492,22 @@ impl Rust<'_, '_> {
         let (Some(kind), Some(word)) = (item(node.kind()), name(node)) else { return };
         let scope = self.b.open(ScopeKind::Type, self.b.span(node));
         let flags = flags | Flags::CONDITIONAL | Flags::REPLACED | Flags::OPEN_USES;
-        self.b.declare_in(word, kind, flags, scope, self.b.container());
+        let id = self.b.declare_in(word, kind, flags, scope, self.b.container());
         if node.kind() == "function_item" {
-            if let Some(body) = field(node, "body") { self.opaque(body); }
+            if field(node, "parameters").and_then(|p| child(p, "self_parameter")).is_some() {
+                // No active implementation is known to supply this receiver.
+                if let Some(block) = field(node, "body") { self.opaque(block); }
+                return;
+            }
+            let body = self.b.enter(ScopeKind::Function, self.b.span(node));
+            self.b.facts.scopes[body].opening = None;
+            self.b.facts.scopes[body].decl = Some(id);
+            self.b.enter_value(self.b.facts.decls[id].path);
+            for part in parts(node).filter(|p| p.start_byte() >= word.end_byte()) {
+                self.node(part);
+            }
+            self.b.leave_container();
+            self.b.leave();
         }
     }
 
@@ -626,13 +664,16 @@ impl Rust<'_, '_> {
         match node.kind() {
             "identifier" | "shorthand_field_identifier" => {
                 let word = self.b.text(node);
+                let previous = self.b.bound_here(word);
                 if word.chars().next().is_some_and(char::is_uppercase)
-                    || self
-                        .b
-                        .bound_here(word)
-                        .is_some_and(|d| self.b.facts.decls[d].flags.has(Flags::STATIC))
+                    || previous.is_some_and(|d| self.b.facts.decls[d].flags.has(Flags::STATIC))
                 {
                     self.node(node);
+                } else if let Some(id) = previous.filter(|&id| self.b.facts.decls[id].visible_from == from) {
+                    // Alternatives in a single pattern bind the same variables.
+                    let site = self.b.add_use(node, Place::Bare, Usage::Write);
+                    self.b.facts.uses[site].lexical = Lexical::Local(id);
+                    self.b.facts.decls[id].flags |= flags;
                 } else {
                     let decl = self.b.declare(node, DeclKind::Variable, flags);
                     self.b.facts.decls[decl].visible_from = from;
@@ -659,17 +700,6 @@ impl Rust<'_, '_> {
             }
             "scoped_identifier" | "range_pattern" | "macro_invocation" => {
                 self.node(node);
-            }
-            "or_pattern" => {
-                // The same binding must be made on both sides. Read the constructors
-                // without inventing either of the two bindings as a unique declaration.
-                for part in parts(node) {
-                    match part.kind() {
-                        "or_pattern" => self.pattern(part, from, flags),
-                        "scoped_identifier" => { self.node(part); }
-                        _ => { self.field(part, "type"); }
-                    }
-                }
             }
             _ => {
                 for part in parts(node) {

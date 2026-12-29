@@ -83,11 +83,10 @@ impl Rust<'_, '_> {
             words.push(name(part).unwrap_or(part));
             head = field(part, "path");
         }
-        let mut head = None;
         for word in words.into_iter().rev() {
             self.extend(&mut path, word);
             let id = self.b.import(Import::new(path.as_str().into(), ImportKind::Around, scope));
-            head = Some(self.b.add_use(word, Place::Import(id), Usage::Type));
+            self.b.add_use(word, Place::Import(id), Usage::Type);
         }
         if let Some(list) = field(node, "list") {
             self.tree(list, &path, None, public, depth + 1);
@@ -95,16 +94,16 @@ impl Rust<'_, '_> {
             if public {
                 self.export(None, ExportTarget::Star { from: path.as_str().into() }, false);
             }
-            if self.b.facts.scopes[scope].kind == ScopeKind::Block {
-                // A block's glob outranks an outer item, not an explicit binding in this block.
-                let current = self.b.facts.scopes[scope].opening;
-                let opening = match (current, head) {
-                    (None, Some(id)) => Opening::MembersOf(self.b.term(Term::Name(id))),
-                    _ => Opening::Unsaid,
-                };
-                self.b.facts.scopes[scope].opening = Some(opening);
-            } else {
-                self.b.import(Import::new(path.into(), ImportKind::Star, scope));
+            let id = self.b.import(Import::new(path.into(), ImportKind::Star, scope));
+            match self.b.facts.scopes[scope].kind {
+                ScopeKind::Block => {
+                    self.b.facts.scopes[scope].opening.get_or_insert(Opening::Globs(id));
+                }
+                ScopeKind::Namespace if public => {
+                    let loaded = self.b.term(Term::Loaded(id));
+                    self.b.base(self.b.container(), BaseKind::Forwards, loaded, None);
+                }
+                _ => {}
             }
         } else {
             let word = name(node).unwrap_or(node);

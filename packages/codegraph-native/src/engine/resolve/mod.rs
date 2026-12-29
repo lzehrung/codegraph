@@ -886,8 +886,9 @@ impl<'g> Resolver<'g> {
         at.openings(id).find_map(|(kind, opening)| {
             let ty = match opening {
                 Opening::MembersOf(term) => self.eval(at.at(term)),
+                Opening::Globs(first) if at.is_own() => return (self.rules.brought)(self, first, at.name(id).name),
                 Opening::ReceiverOfArgument { call, argument } => self.receiver_of_argument(call, argument)?,
-                Opening::Unsaid => Ty::Unknown,
+                Opening::Unsaid | Opening::Globs(_) => Ty::Unknown,
             };
             let NameShape { name, usage, .. } = at.name(id);
             let found = self.member(&ty, name, usage, at.file());

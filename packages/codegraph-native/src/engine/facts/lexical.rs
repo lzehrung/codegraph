@@ -134,7 +134,7 @@ impl Linker<'_> {
     fn answer(&self, wanted: &Use) -> (Lexical, Option<ScopeId>) {
         match (wanted.place, self.flow) {
             // A rule has said which variable a plain write belongs to.
-            (Place::Bare, Some(_)) if wanted.lexical != Lexical::Free => (wanted.lexical, None),
+            (Place::Bare, _) if wanted.lexical != Lexical::Free => (wanted.lexical, None),
             (Place::Bare | Place::KeyOrName(_), Some(flow)) => (self.in_force(flow, wanted), None),
             (Place::Bare | Place::KeyOrName(_), None) => self.look_up(wanted),
             (Place::Label, _) => {

@@ -41,6 +41,7 @@ pub(crate) struct ImportShape {
     pub kind: ImportKind<Name>,
     pub local: Option<Name>,
     pub by_require: bool,
+    pub file_scope: bool,
     /// Whether nothing else can have the name in the end.
     pub is_sole: bool,
 }
@@ -97,7 +98,8 @@ impl FileFacts {
         // Nobody knows the value of a name that is set again.
         let kind = if *is_rebound { ImportKind::Dynamic } else { kind.shared(self) };
         let (local, is_sole) = (local.map(|name| self.name(name)), *standing == Standing::Sole);
-        ImportShape { from: from.clone(), kind, local, by_require: *by_require, is_sole }
+        let file_scope = self.scopes[self.imports[id].scope].kind == ScopeKind::Module;
+        ImportShape { from: from.clone(), kind, local, by_require: *by_require, is_sole, file_scope }
     }
 
     /// Whether other files find exactly this import when they ask for its name.

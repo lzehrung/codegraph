@@ -392,6 +392,11 @@ export async function readCargoManifests(
       add("", lib);
     }
     for (const target of explicitTargetPaths(source)) add("", target);
+    if (isTomlTable(source.package)) {
+      for (const group of AUTO_DISCOVERY_GROUPS) {
+        if (packageAutoFlag(source, group.flag)) add("*", group.directory);
+      }
+    }
     for (const key of ["dependencies", "dev-dependencies"]) {
       const table = source[key];
       if (!isTomlTable(table)) continue;

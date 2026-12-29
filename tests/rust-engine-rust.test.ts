@@ -353,7 +353,7 @@ it("resolves a block glob before a file binding without leaking out of the block
   expect(await target(index, file, 6, 6)).toBe("lib.rs:1");
 });
 
-it("keeps paths in alternative patterns and unrelated uses outside a guarded body", async () => {
+it("reads guarded expressions and paths in alternative patterns without hiding other uses", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
   vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
   const contents = [
@@ -371,7 +371,7 @@ it("keeps paths in alternative patterns and unrelated uses outside a guarded bod
   expect(await target(index, file, 2, 13)).toBe("lib.rs:1");
   expect(await target(index, file, 3, 21)).toBe("lib.rs:1");
   expect(await target(index, file, 3, 30)).toBe("lib.rs:1");
-  expect(await target(index, file, 5, 15)).toBe("not_found");
+  expect(await target(index, file, 5, 15)).toBe("lib.rs:1");
   expect(await target(index, file, 6, 22)).toBe("lib.rs:1");
 });
 
@@ -1233,4 +1233,164 @@ it("collects a block alias without editing it, and leaves implicit operators ope
   expect(answer.renames[0]).toEqual({ safe: true, sites: ["lib.rs:1:6", "lib.rs:2:19"] });
   expect(answer.references[1]).toMatchObject({ coverage: "partial" });
   expect(answer.renames[1]).toMatchObject({ safe: false });
+});
+
+it.each([
+  ["tests", "autotests"],
+  ["examples", "autoexamples"],
+  ["benches", "autobenches"],
+  ["src/bin", "autobins"],
+])("treats a file in %s as a Cargo root unless the package disables %s", async (dir, option) => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = dir + "/sample.rs";
+  const manifest = '[package]\nname = "shop"\nversion = "0.1.0"\nedition = "2021"\n';
+  const root = await createTempProjectRoot("cg-rust-discover-", [
+    { path: "Cargo.toml", contents: manifest },
+    { path: "src/lib.rs", contents: "pub fn answer() {}" },
+    { path: file, contents: "fn answer() {}\nfn test() { crate::answer(); }" },
+  ]);
+  for (const build of [...warmBuildsWith(options), REOPENED]) {
+    for (const enabled of [true, false, true]) {
+      await fs.writeFile(path.join(root, "Cargo.toml"), manifest + option + " = " + String(enabled));
+      const probe = { uses: [{ file, line: 2, token: "answer" }], declarations: [] };
+      const cold = await probeAnswers(root, await coldSnapshot(root, options), probe);
+      expect(cold.gotos).toEqual([enabled ? file + ":1:4" : "not_found"]);
+      expect(await probeAnswers(root, await snapshotOf(root, await build.build(root, { timings: {} })), probe)).toEqual(
+        cold,
+      );
+    }
+  }
+});
+
+it("keeps ordinary reads around cfg statements, block globs and debug assertions", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "lib.rs";
+  const contents = [
+    "mod left { pub const INC: i32 = 1; }",
+    "mod right { pub const STEP: i32 = 2; }",
+    "#[cfg_attr(unix, allow(unused_variables))]",
+    "fn check(input: i32) {",
+    "    use left::*; use right::*;",
+    "    #[cfg(unix)] let extra = input;",
+    "    let total = input + INC + STEP;",
+    "    debug_assert_eq!(total, INC);",
+    "    debug_assert_ne!(total, STEP);",
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-cfg-let-", [{ path: file, contents }]);
+  const answer = await probeAnswers(root, await coldSnapshot(root, options), {
+    uses: ["input", "INC", "STEP"].map((token) => ({ file, line: 7, token })),
+    declarations: [{ file, line: 7, token: "total" }],
+    rename: true,
+  });
+  expect(answer.gotos).toEqual(["lib.rs:4:10", "lib.rs:1:22", "lib.rs:2:23"]);
+  expect(answer.renames).toEqual([{ safe: true, sites: ["lib.rs:7:9", "lib.rs:8:22", "lib.rs:9:22"] }]);
+});
+
+it("binds both sides of an alternative to the arm, not to the outer name", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "lib.rs";
+  const contents = [
+    "enum E { A(u32), B(u32), C }",
+    "fn read(e: E, val: u32) -> u32 {",
+    "    match e { E::A(val) | E::B(val) => val, E::C => val }",
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-or-", [{ path: file, contents }]);
+  const answer = await probeAnswers(root, await coldSnapshot(root, options), {
+    uses: [2, 3, 4].map((occurrence) => ({ file, line: 3, token: "val", occurrence })),
+    declarations: [{ file, line: 3, token: "val" }],
+    rename: true,
+  });
+  expect(answer.gotos).toEqual(["lib.rs:3:20", "lib.rs:3:20", "lib.rs:2:15"]);
+  expect(answer.renames).toEqual([{ safe: true, sites: ["lib.rs:3:20", "lib.rs:3:32", "lib.rs:3:40"] }]);
+});
+
+it("follows a public inline star and a private parent item from its child", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "lib.rs";
+  const root = await createTempProjectRoot("cg-rust-inline-star-", [
+    {
+      path: file,
+      contents:
+        "mod facade { mod inner { pub fn one() {} } pub use self::inner::*; }\nfn run() { facade::one(); }\nmod holder;",
+    },
+    { path: "holder.rs", contents: "pub(self) fn secret() {}\nmod child;" },
+    { path: "holder/child.rs", contents: "fn run() { super::secret(); }" },
+  ]);
+  const answer = await probeAnswers(root, await coldSnapshot(root, options), {
+    uses: [
+      { file, line: 2, token: "one" },
+      { file: "holder/child.rs", line: 1, token: "secret" },
+    ],
+    declarations: [{ file, line: 1, token: "one" }],
+    rename: true,
+  });
+  expect(answer.gotos).toEqual(["lib.rs:1:33", "holder.rs:1:14"]);
+  expect(answer.renames).toEqual([{ safe: true, sites: ["lib.rs:1:33", "lib.rs:2:20"] }]);
+});
+
+it("does not choose between a conditional destructuring binding and the outer variable", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = "fn run(x: i32, y: i32) {\n    #[cfg(unix)] let (x, _) = (1, y);\n    consume(x, y);\n}";
+  const root = await createTempProjectRoot("cg-rust-cfg-pattern-", [{ path: "lib.rs", contents }]);
+  const file = normalizePath(path.join(root, "lib.rs"));
+  const index = await buildProjectIndex(root, options);
+  expect(await target(index, file, 3, 13)).toBe("not_found");
+  expect(await target(index, file, 3, 16)).toBe("lib.rs:1");
+});
+
+it("reads the body of a conditional function but does not choose a same-named primitive module", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "lib.rs";
+  const contents = [
+    "mod extras { pub mod str {} pub fn read() {} }",
+    "use extras::*;",
+    "#[cfg(unix)] fn run(arg: u32) { read(); consume(arg); }",
+    "fn other() { read(); let f = str::to_owned; }",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-cfg-item-", [{ path: file, contents }]);
+  const answer = await probeAnswers(root, await coldSnapshot(root, options), {
+    uses: [
+      { file, line: 4, token: "str" },
+      { file, line: 4, token: "read" },
+      { file, line: 3, token: "arg", occurrence: 2 },
+      { file, line: 3, token: "read" },
+    ],
+    declarations: [{ file, line: 1, token: "read" }],
+    rename: true,
+  });
+  expect(answer.gotos).toEqual(["not_found", "lib.rs:1:36", "lib.rs:3:21", "lib.rs:1:36"]);
+  expect(answer.references[0]).toMatchObject({ sites: ["lib.rs:1:36", "lib.rs:3:33", "lib.rs:4:14"] });
+});
+
+it("keeps configuration-dependent method receivers and declarations inside alternative blocks uncertain", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "lib.rs";
+  const contents = [
+    "fn limit() {}",
+    "fn choose() { #[cfg(unix)] { let limit = 1; read(limit); } limit(); }",
+    "struct Row;",
+    "impl Row { #[cfg(unix)] fn show(&self) { read(self); } }",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-guarded-block-", [{ path: file, contents }]);
+  const answer = await probeAnswers(root, await coldSnapshot(root, options), {
+    uses: [
+      { file, line: 2, token: "limit", occurrence: 2 },
+      { file, line: 2, token: "limit", occurrence: 3 },
+      { file, line: 4, token: "self", occurrence: 2 },
+    ],
+    declarations: [{ file, line: 1, token: "limit" }],
+    rename: true,
+  });
+  expect(answer.gotos).toEqual(["not_found", "lib.rs:1:4", "not_found"]);
+  expect(answer.references[0]).toMatchObject({ coverage: "partial" });
+  expect(answer.renames[0]).toMatchObject({ safe: false });
 });

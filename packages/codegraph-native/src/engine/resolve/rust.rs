@@ -67,18 +67,11 @@ pub(crate) fn pattern_taken<'g>(
     let r = LazyCell::new(|| Resolver::new(file, facts, reader));
     let mut pending = Vec::new();
     for (id, each) in facts.scopes_from(scope) {
-        if let Some(opening) = each.opening {
-            let Opening::MembersOf(term) = opening else { return true };
-            let Term::Name(word) = facts.terms[term] else { return true };
-            let Place::Import(import) = facts.uses[word].place else { return true };
-            pending.push(r.rust_path(file, &facts.imports[import].from));
+        if matches!(each.opening, Some(Opening::Unsaid)) { return true; }
+        if let Some(stars) = r.stars().get(&id) {
+            pending.extend(stars.iter().map(|&star| r.rust_path(file, &facts.imports[star].from)));
         }
         if matches!(each.kind, ScopeKind::Module | ScopeKind::Namespace) {
-            for (_, import) in facts.imports.iter() {
-                if import.scope == id && import.kind == ImportKind::Star {
-                    pending.push(r.rust_path(file, &import.from));
-                }
-            }
             break;
         }
     }
@@ -162,7 +155,7 @@ impl<'g> Resolver<'g> {
         let items = self.cargo(file).unwrap_or_default();
         let targets = items.iter().filter(|(name, _)| *name == Name::new(""));
         let target = targets.clone().any(|(_, target)| target.as_ref() == path);
-        let standalone = dir.ends_with("/tests") || dir.ends_with("/examples") || dir.ends_with("/src/bin");
+        let standalone = ["/tests", "/benches", "/examples", "/src/bin"].iter().any(|group| dir.ends_with(group));
         let found = if target || matches!(stem, "lib.rs" | "main.rs" | "build.rs") {
             Some(file)
         } else if let Some(parent) = self.path_owners(path).next() {
@@ -178,9 +171,15 @@ impl<'g> Resolver<'g> {
                 })
             })
         } else if standalone {
-            let mut same_dir = targets.filter(|(_, target)| directory_of(target) == Some(dir));
-            let first = same_dir.next().and_then(|(_, path)| self.rust_file(path));
-            first.filter(|_| same_dir.next().is_none())
+            let automatic = items.iter().any(|(name, target)| *name == Name::new("*") && target.as_ref() == dir);
+            let attached = || self.sources(dir, stem.trim_end_matches(".rs")).any(|owner| owner != file);
+            if automatic && !attached() {
+                Some(file)
+            } else {
+                let mut same_dir = targets.filter(|(_, target)| directory_of(target) == Some(dir));
+                let first = same_dir.next().and_then(|(_, path)| self.rust_file(path));
+                first.filter(|_| same_dir.next().is_none())
+            }
         } else {
             // A library and a binary can live in one directory. Only the
             // target declaring this subtree can supply its crate and super.
@@ -379,10 +378,10 @@ impl<'g> Resolver<'g> {
             if local != UNKNOWN {
                 return local;
             }
-            let stars = self.reader.imports(file).filter(|i| i.kind == ImportKind::Star);
+            let mut stars = self.reader.imports(file).filter(|i| i.file_scope && i.kind == ImportKind::Star).peekable();
             // A signature evaluated in another file uses the defining file's
             // prelude, never the caller's imports.
-            if usage == Usage::Type && self.rust_prelude(name) && !self.reader.imports(file).any(|i| i.kind == ImportKind::Star) {
+            if usage == Usage::Type && self.rust_prelude(name) && stars.peek().is_none() {
                 return Resolution::External;
             }
             let all = stars.map(|i| self.rust_in(self.rust_path(file, &i.from), name, usage));
@@ -419,12 +418,7 @@ impl<'g> Resolver<'g> {
                     }
                 }
             }
-            if let Some(ids) = stars.get(&scope) {
-                let found = unique(ids.iter().filter_map(|id| self.rust_glob(*id, name)));
-                if found != UNKNOWN {
-                    return found;
-                }
-            }
+            if let Some(found) = self.rust_opened(scope, name) { return found; }
         }
         if inner && name == Name::new("super") {
             return module(self.file);
@@ -500,17 +494,11 @@ impl<'g> Resolver<'g> {
                 (item.kind == DeclKind::Interface).then_some((import.scope, item.symbol))
             }).collect()
         });
-        self.facts.scopes_from(scope).any(|(id, each)| {
+        self.facts.scopes_from(scope).any(|(id, _)| {
             if here.is_some_and(|decl| self.facts.decls[decl].scope == id) || imported.contains(&(id, symbol)) {
                 return true;
             }
-            let target = Resolution::Target(symbol);
-            if let Some(Opening::MembersOf(term)) = each.opening {
-                if self.rust_member(&self.eval(self.own(term)), item.name, Usage::Type, None) == target {
-                    return true;
-                }
-            }
-            self.stars().get(&id).is_some_and(|ids| ids.iter().any(|&star| self.rust_glob(star, item.name) == Some(target)))
+            self.rust_opened(id, item.name) == Some(Resolution::Target(symbol))
         })
     }
 
@@ -555,11 +543,15 @@ impl<'g> Resolver<'g> {
             return self.bounded(CYCLE, || {
                 let Some(item) = self.item_of(symbol) else { return UNKNOWN };
                 let path = crate::engine::facts::path_of(item.path, name);
-                let Some(key) = self.type_key(symbol.file, path) else { return UNKNOWN };
-                unique(self.reader.bases(key).filter_map(|base| match (base.kind, base.written.term()) {
+                let Some(named) = self.type_key(symbol.file, path) else { return UNKNOWN };
+                let forwards = |key| self.reader.bases(key).filter_map(|base| match (base.kind, base.written.term()) {
                     (BaseKind::Forwards, Term::Loaded(id)) => Some(self.rust_import(base.written, id, usage)),
                     _ => None,
-                }))
+                });
+                let explicit = unique(forwards(named));
+                if explicit != UNKNOWN { return explicit; }
+                let opened = forwards(key).map(|source| self.rust_in(source, name, usage));
+                unique(opened.filter(|found| !found.is_missing()))
             });
         }
         if direct != UNKNOWN || namespace || usage == Usage::Write {
@@ -592,10 +584,18 @@ impl<'g> Resolver<'g> {
     }
 
     pub(crate) fn rust_glob(&self, id: ImportId, name: Name) -> Option<Resolution> {
+        self.rust_opened(self.facts.imports[id].scope, name)
+    }
+
+    fn rust_opened(&self, scope: ScopeId, name: Name) -> Option<Resolution> {
         if relative(name) { return None; }
-        let path = self.rust_path(self.file, &self.facts.imports[id].from);
-        let found = self.rust_in(path, name, Usage::Either);
-        (!found.is_missing()).then_some(found)
+        let imports = self.stars().get(&scope)?;
+        let opened = imports.iter().map(|&id| {
+            let path = self.rust_path(self.file, &self.facts.imports[id].from);
+            self.rust_in(path, name, Usage::Either)
+        });
+        let found = unique(opened.filter(|found| !found.is_missing()));
+        (found != UNKNOWN).then_some(found)
     }
 
     pub(crate) fn rust_target(&self, id: Option<ImportId>, from: &str) -> Lead<ImportTarget> {

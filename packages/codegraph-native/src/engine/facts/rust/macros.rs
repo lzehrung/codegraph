@@ -27,7 +27,7 @@ impl Rust<'_, '_> {
     fn arguments(&mut self, name: &str, tokens: Node) -> bool {
         let array = match name {
             "vec" => true,
-            "assert" | "assert_eq" | "assert_ne" | "debug_assert" | "panic" | "format"
+            "assert" | "assert_eq" | "assert_ne" | "debug_assert" | "debug_assert_eq" | "debug_assert_ne" | "panic" | "format"
             | "println" | "print" | "eprintln" | "write" | "writeln" => false,
             _ => return false,
         };
@@ -50,7 +50,7 @@ impl Rust<'_, '_> {
         let format = match name {
             "vec" => None,
             "write" | "writeln" | "assert" | "debug_assert" => Some(1),
-            "assert_eq" | "assert_ne" => Some(2),
+            "assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne" => Some(2),
             _ => Some(0),
         };
         let named = parts(args).any(|arg| arg.kind() == "assignment_expression");
