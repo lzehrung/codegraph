@@ -71,6 +71,8 @@ pub(crate) struct ModuleName<'p> {
     pub rank: u8,
     /// Files contribute implicit packages for their ancestor directories.
     pub implicit: bool,
+    /// The file can also be named by a relative keyword without an import.
+    pub relative: bool,
 }
 
 /// How two files stand to each other that declare one name in one place.

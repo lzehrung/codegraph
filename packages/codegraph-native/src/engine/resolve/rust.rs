@@ -21,7 +21,7 @@ pub(crate) struct Memory {
 pub(crate) fn module_name(path: &str) -> Option<ModuleName<'_>> {
     let (directory, stem) = path.strip_suffix(".rs")?.rsplit_once('/')?;
     let (directory, name) = if stem == "mod" { directory.rsplit_once('/')? } else { (directory, stem) };
-    Some(ModuleName { directory, name, rank: 0, implicit: false })
+    Some(ModuleName { directory, name, rank: 0, implicit: false, relative: true })
 }
 
 fn module(file: FileId) -> Resolution {
@@ -199,7 +199,19 @@ impl<'g> Resolver<'g> {
         });
         let mut inner = false;
         for (scope, each) in self.facts.scopes_from(self.facts.uses[id].scope) {
-            inner |= each.kind == ScopeKind::Namespace;
+            if each.kind == ScopeKind::Namespace {
+                inner = true;
+                // If a relative binding disappeared, it cannot fall back to a different module.
+                if name == Name::new("self") {
+                    return UNKNOWN;
+                }
+                if let Some(id) = each.decl.filter(|_| name == Name::new("super")) {
+                    let parent = self.facts.decls[id].scope;
+                    if self.facts.scopes[parent].kind == ScopeKind::Namespace {
+                        return UNKNOWN;
+                    }
+                }
+            }
             if let Some(ids) = stars.get(&scope) {
                 let found = unique(ids.iter().filter_map(|id| self.rust_glob(*id, name)));
                 if found != UNKNOWN {
@@ -279,16 +291,9 @@ impl<'g> Resolver<'g> {
         }
         self.bounded(CYCLE, || {
             let blocks = self.rust_implementations(key, symbol);
-            let result = unique(blocks.iter().copied().flat_map(candidates));
-            if result != UNKNOWN {
-                return result;
-            }
-            let contracts = blocks.iter().flat_map(|&block| self.reader.bases(block));
-            let inherited = contracts.filter(|base| base.kind == BaseKind::Implements).filter_map(|base| {
-                let (key, _) = self.eval_value(base.written).unapplied().thing()?;
-                Some(key)
-            });
-            unique(inherited.flat_map(candidates))
+            // A trait can provide a default only if it is in scope and no override is
+            // missing. The implementation index cannot establish either negative.
+            unique(blocks.iter().copied().flat_map(candidates))
         })
     }
 

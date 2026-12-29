@@ -105,7 +105,7 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
         Family::Ecma if leaf.kind() == "undefined" => leaf.parent().is_some_and(|up| up.kind() == "literal_type"),
         Family::Ecma => !is_name && RESERVED.contains(&word),
         Family::Python => !is_name,
-        Family::Rust => !is_name && !matches!(word, "self" | "crate" | "super"),
+        Family::Rust => !is_name && !matches!(leaf.kind(), "self" | "crate" | "super"),
     }
 }
 
@@ -113,7 +113,13 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
 fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize, usize)> {
     // `<custom-element>` is one name of several words.
     let whole = |word: Range<usize>| {
-        let leaf = root.descendant_for_byte_range(word.start, word.end).unwrap().byte_range();
+        let node = root.descendant_for_byte_range(word.start, word.end).unwrap();
+        if language == Language::Rust {
+            if let Some(parent) = node.parent().filter(|part| matches!(part.kind(), "lifetime" | "label")) {
+                return parent.byte_range();
+            }
+        }
+        let leaf = node.byte_range();
         if text[leaf.clone()].contains('-') && text[leaf.clone()].split('-').all(|part| words(part).len() == 1) {
             leaf
         } else {
@@ -203,6 +209,7 @@ fn every_name_in_a_text_is_accounted_for() {
                 let leaf = tree.root_node().descendant_for_byte_range(start, end);
                 leaf.is_some_and(|leaf| {
                     leaf.kind() == "string_content"
+                        || language == Language::Rust && matches!(leaf.kind(), "doc_comment" | "[" | "?" | "integer_literal")
                         || matches!(leaf.kind(), "identifier" | "computed_property_name")
                             && leaf.byte_range() == (start..end)
                 })

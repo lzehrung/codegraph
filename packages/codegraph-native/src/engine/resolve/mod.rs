@@ -892,7 +892,12 @@ impl<'g> Resolver<'g> {
             let found = self.member(&ty, name, usage, at.file());
             // A namespace can have the name of a class or an enum, and sees no members. The body of an enum sees nothing else.
             let is_space = kind == ScopeKind::Namespace;
-            let is_name = |flags: Flags| kind == ScopeKind::Function || flags.has(Flags::MEMBER) != is_space;
+            let opens_all = matches!(kind, ScopeKind::Function | ScopeKind::Block);
+            let is_name = |flags: Flags| opens_all || flags.has(Flags::MEMBER) != is_space;
+            // A block opening can hide an outer declaration even when its source is incomplete.
+            if kind == ScopeKind::Block && found.is_missing() {
+                return Some(Resolution::Unresolved(Reason::Unsupported));
+            }
             if !found.is_missing() && self.item_behind(found).is_none_or(|item| is_name(item.flags)) {
                 return Some(found);
             }

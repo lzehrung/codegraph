@@ -12,7 +12,8 @@ pub(super) static RULES: Rules = Rules {
     kinds: &[
         (Kind::NO_NAME, rust::NOT_NAMES),
         (Kind::STRING, &["lifetime", "label"]),
-        (Kind::NO_NAME, &["crate", "super"]),
+        (Kind::HOLES, &["line_comment", "block_comment", "raw_string_literal"]),
+        (Kind::ROLES, &["field_pattern", "shorthand_field_initializer"]),
         (Kind::TEXT, &["string_content"]),
         (Kind::OF_PARENT, &["identifier", "type_identifier", "field_identifier"]),
     ],
@@ -62,5 +63,8 @@ pub(super) static RULES: Rules = Rules {
     held: None,
     global_objects: None,
     given_names: |_| &[],
-    roles: |_, _, _| Some(Roles::ANY),
+    roles: |node, _, _| Some(match node.kind() {
+        "identifier" | "shorthand_field_identifier" => Roles::KEY | Roles::VALUE,
+        _ => Roles::ANY,
+    }),
 };

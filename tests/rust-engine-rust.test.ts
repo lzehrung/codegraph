@@ -175,15 +175,82 @@ it("shows public Rust items and field owners without listing the implicit receiv
     { path: "lib.rs", contents: "mod data; pub fn run(x: data::Row) { x.read(); }" },
     {
       path: "data.rs",
-      contents: "pub struct Row { pub value: i32 } impl Row { pub fn read(&self) -> i32 { self.value } fn private() {} }",
+      contents:
+        "pub struct Row { pub value: i32 } impl Row { pub fn read(&self) -> i32 { self.value } fn private() {} }",
     },
   ]);
   const index = await buildProjectIndex(root, options);
   const data = index.byFile.get(fileIdentityKey(path.join(root, "data.rs")))!;
   const graph = await buildSymbolGraphDetailed(index, options);
-  const published = data.exports.flatMap((entry) => entry.type === "local" ? [entry.exportedAs] : []);
+  const published = data.exports.flatMap((entry) => (entry.type === "local" ? [entry.exportedAs] : []));
   expect(published.sort()).toEqual(["Row", "read"]);
   expect(data.locals.map((entry) => entry.localName)).not.toContain("self");
   const owner = graph.edges.find(({ label, from }) => label === "member_of" && graph.nodes.get(from)?.name === "value");
   expect(owner && graph.nodes.get(owner.to)?.name).toBe("Row");
+});
+
+it("keeps inline self and super inside their own module", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = [
+    "fn shared() {}",
+    "mod outer {",
+    "    fn shared() {}",
+    "    mod nested {",
+    "        fn run() { super::shared(); }",
+    "    }",
+    "    fn run() { self::shared(); }",
+    "}",
+    "mod other { fn test() { self::shared(); } }",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-", [{ path: "lib.rs", contents }]);
+  const file = normalizePath(path.join(root, "lib.rs"));
+  const index = await buildProjectIndex(root, options);
+  expect(await target(index, file, 5, 27)).toBe("lib.rs:3");
+  expect(await target(index, file, 7, 23)).toBe("lib.rs:3");
+  expect(await target(index, file, 9, 32)).toBe("not_found");
+});
+
+it("distinguishes named structs from values and parenthesized fields from methods", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = [
+    "struct render { go: fn() }",
+    "fn render() {}",
+    "impl render { fn go(&self) {} }",
+    "fn run(x: render) {",
+    "    render();",
+    "    x.go();",
+    "    (x.go)();",
+    "    let render { go } = x;",
+    "    go();",
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-", [{ path: "lib.rs", contents }]);
+  const file = normalizePath(path.join(root, "lib.rs"));
+  const index = await buildProjectIndex(root, options);
+  expect(await target(index, file, 5, 7)).toBe("lib.rs:2");
+  expect(await target(index, file, 6, 7)).toBe("lib.rs:3");
+  expect(await target(index, file, 7, 8)).toBe("lib.rs:1");
+  expect(await target(index, file, 9, 6)).toBe("lib.rs:8");
+});
+
+it("resolves a block glob before a file binding without leaking out of the block", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = [
+    "fn helper() {}",
+    "mod tools { pub fn helper() {} }",
+    "fn run() {",
+    "    helper();",
+    "    { use crate::tools::*; helper(); }",
+    "    helper();",
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-", [{ path: "lib.rs", contents }]);
+  const file = normalizePath(path.join(root, "lib.rs"));
+  const index = await buildProjectIndex(root, options);
+  expect(await target(index, file, 4, 6)).toBe("lib.rs:1");
+  expect(await target(index, file, 5, 29)).toBe("lib.rs:2");
+  expect(await target(index, file, 6, 6)).toBe("lib.rs:1");
 });

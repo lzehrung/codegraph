@@ -70,10 +70,11 @@ impl Rust<'_, '_> {
             words.push(name(part).unwrap_or(part));
             head = field(part, "path");
         }
+        let mut head = None;
         for word in words.into_iter().rev() {
             self.extend(&mut path, word);
             let id = self.b.import(Import::new(path.as_str().into(), ImportKind::Around, scope));
-            self.b.add_use(word, Place::Import(id), Usage::Type);
+            head = Some(self.b.add_use(word, Place::Import(id), Usage::Type));
         }
         if let Some(list) = field(node, "list") {
             self.tree(list, &path, None, public, depth + 1);
@@ -81,7 +82,17 @@ impl Rust<'_, '_> {
             if public {
                 self.export(None, ExportTarget::Star { from: path.as_str().into() }, false);
             }
-            self.b.import(Import::new(path.into(), ImportKind::Star, scope));
+            if self.b.facts.scopes[scope].kind == ScopeKind::Block {
+                // A block's glob outranks an outer item, not an explicit binding in this block.
+                let current = self.b.facts.scopes[scope].opening;
+                let opening = match (current, head) {
+                    (None, Some(id)) => Opening::MembersOf(self.b.term(Term::Name(id))),
+                    _ => Opening::Unsaid,
+                };
+                self.b.facts.scopes[scope].opening = Some(opening);
+            } else {
+                self.b.import(Import::new(path.into(), ImportKind::Star, scope));
+            }
         } else {
             let word = name(node).unwrap_or(node);
             let (span, imported) = self.b.spelled(word);
@@ -91,6 +102,15 @@ impl Rust<'_, '_> {
                 local = self.b.name(path.rsplit("::").next().unwrap());
             }
             let kind = if same { ImportKind::Namespace } else { ImportKind::Named(imported) };
+            // A type-only import does not shadow a value from an outer scope. Without
+            // the imported namespace, a list for that value cannot be called complete.
+            let text = self.b.facts.text(local);
+            if let Some(outer) = self.b.declaring_scope(text).filter(|outer| *outer != scope) {
+                let key = (outer, Name::new(text));
+                for id in self.b.bindings[&key].decls() {
+                    self.b.facts.decls[id].flags |= Flags::OPEN_USES;
+                }
+            }
             let id = self.b.import(Import {
                 local: Some(local),
                 local_span: Some(local_span),

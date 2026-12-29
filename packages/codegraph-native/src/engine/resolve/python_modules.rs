@@ -89,9 +89,9 @@ pub(crate) fn module_name(path: &str) -> Option<ModuleName<'_>> {
     };
     if stem == "__init__" {
         let (directory, name) = directory.rsplit_once('/')?;
-        return Some(ModuleName { directory, name, rank: u8::from(is_stub), implicit: true });
+        return Some(ModuleName { directory, name, rank: u8::from(is_stub), implicit: true, relative: false });
     }
-    Some(ModuleName { directory, name: stem, rank: 2 + u8::from(is_stub), implicit: true })
+    Some(ModuleName { directory, name: stem, rank: 2 + u8::from(is_stub), implicit: true, relative: false })
 }
 
 impl<'g> Resolver<'g> {

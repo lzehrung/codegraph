@@ -49,6 +49,9 @@ pub(crate) fn module_references(generation: &Generation, module: ModuleName, thr
     let mut found = References::default();
     let Some(own) = generation.facts(module.file) else { return found };
     let (mentions, family) = (generation.mentions_with(threads), own.language.family());
+    if (family.rules().module_name)(&generation.file(module.file).path).is_some_and(|name| name.relative) {
+        found.doubts.push(Doubt { file: module.file, at: None, kind: DoubtKind::UnresolvedImport });
+    }
     let (files, names, public) = match module.import {
         Some(_) => (vec![module.file], Names::default(), Names::default()),
         None => ways_to_file(generation, module.file, family, &mut found.doubts),
