@@ -125,7 +125,7 @@ fn a_value_has_no_type_that_the_program_can_change() {
         ("[Row()][0].save".to_string(), save.to_string()),
         ("both = Row(), 1|both[0].save".to_string(), save.to_string()),
         // Nothing holds a program to a written type, so a value of another class counts.
-        (format!("{two}|def f(it: Row):|>it = Row2()|>it.save"), unknown.to_string()),
+        (format!("{two}|def f(it: Row):|>it = Row2()|>it.save"), "job.py:4:9 save".to_string()),
         (format!("{two}|def f(it: Row):|>it = Row()|>it.save"), save.to_string()),
         (format!("{two}|def f(it: 'Optional[Row]'):|>it = it or Row()|>it.save"), save.to_string()),
         // The value that stands in for a missing one.
@@ -240,6 +240,37 @@ fn an_attribute_has_the_type_on_which_its_values_agree() {
         (found != *expected).then(|| format!("{more}\n  {found}\n  {expected}"))
     });
     assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
+}
+
+#[test]
+fn a_single_reaching_python_write_supplies_the_receiver() {
+    let kit = code("class A:|>def go(self): pass|class B:|>def go(self): pass");
+    let first = "kit.py:2:9 go";
+    let next = "kit.py:4:9 go";
+    let unknown = "Unresolved(UnknownReceiver)";
+    for (body, wanted) in [
+        ("def f(x):|>x = B()|>x.|go()", next),
+        ("def f(x: A):|>x.|go()|>x = B()", first),
+        ("def f(x: A):|>x = B()|>x.|go()", next),
+        ("x = A()|x.|go()|x = B()", first),
+        ("x = A()|x = B()|x.|go()", next),
+        ("def f():|>x = A()|>x.|go()|>x = B()", first),
+        ("def f():|>x = A()|>x, unused = B(), 0|>x.|go()", next),
+        ("def f():|>x = A()|>(x := B())|>x.|go()", next),
+        ("def f(flag):|>x = A()|>if flag: x = B()|>x.|go()", unknown),
+        ("def f(seq):|>x = A()|>for _ in seq: x = B()|>x.|go()", unknown),
+        ("def f(flag):|>x = A()|>try:|>>if flag: raise ValueError()|>>x = B()|>finally: x.|go()", unknown),
+        ("def f():|>x = A()|>def inner(): return x.go()|>x = B()|>x.|go()", unknown),
+        ("def f():|>x = A()|>locals()|>x = B()|>x.|go()", unknown),
+        ("def f():|>def mid():|>>def inner():|>>>nonlocal x|>>>x = A()|>>inner()|>x = A()|>x = B()|>mid()|>x.|go()", unknown),
+        ("x = A()|x = B()|def later(): x.|go()", unknown),
+    ] {
+        let (before, after) = body.split_once(".|go").unwrap();
+        let snippet = code(&format!("from kit import A, B|{before}.go{after}"));
+        let fixture = Fixture::new(&[("kit.py", &kit), ("job.py", &snippet)]);
+        let at = format!("{}.|go", code(before).trim_end());
+        assert_eq!(ask(&fixture.now(), "job.py", &snippet, &at), [wanted], "{body}");
+    }
 }
 
 /// `None` alone says that somebody else gives a value to the attribute, or to the variable of a module.

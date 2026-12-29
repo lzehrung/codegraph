@@ -393,7 +393,7 @@ impl<'s> Builder<'s> {
         let key = (scope, self.facts.name(name));
         self.bindings.entry(key).or_insert_with(|| Chain::new(binder)).add(binder);
         if self.flow.is_on {
-            self.follow(key, binder);
+            self.follow(key, binder, None);
         }
     }
 
@@ -559,6 +559,7 @@ impl<'s> Builder<'s> {
             self.flow.finish(&mut self.facts, &self.bindings);
         }
         lexical::link(&mut self.facts, self.bindings, self.flow.is_on.then_some(&self.flow));
+        self.flow.refine_reads(&mut self.facts);
         own_parameters(&mut self.facts);
         // A set names its declarations as other files do, and so does a call the parameters.
         let in_sets = self.facts.among.iter().flat_map(|(_, among)| among.each.iter().copied());

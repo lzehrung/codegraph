@@ -133,6 +133,46 @@ describe("Python in the Rust engine", () => {
     }
   });
 
+  it("uses the reaching write without changing the identity of a rebound parameter", async () => {
+    const file = "app/switch.py";
+    const models = "app/models.py";
+    const importer = "app/importer.py";
+    await fsp.writeFile(at(models), "class A:\n    def go(self): return 1\nclass B:\n    def go(self): return 2\n");
+    await fsp.writeFile(at(importer), "from .switch import shared\nshared.go()\n");
+    const engineHistory: EngineHistory = { newest: undefined };
+    for (const [write, expected] of [
+      ["    x = B()", `${models}:4`],
+      ["    if flag: x = B()", "not_found"],
+      ["    x = B()", `${models}:4`],
+    ]) {
+      const text = [
+        "from .models import A, B",
+        "shared = A()",
+        "shared = B()",
+        "def use(x, flag):",
+        write,
+        "    x.go()",
+      ];
+      await fsp.writeFile(at(file), text.join("\n"));
+      const check = async (index: ProjectIndex) => {
+        expect(await target(index, 6, 7, file)).toBe(expected);
+        expect(await target(index, 6, 5, file)).toBe(`${file}:4`);
+        expect(await target(index, 2, 8, importer)).toBe("not_found");
+        const graph = await buildSymbolGraphDetailed(index, { logLevel: "silent" });
+        expect(
+          graph.edges.some(
+            ({ from, to, label }) =>
+              label === "calls" && graph.nodes.get(from)?.file === at(file) && graph.nodes.get(to)?.name === "go",
+          ),
+        ).toBe(expected !== "not_found");
+      };
+      await check(await buildProjectIndex(root, { ...BUILD, cache: "off" }));
+      await check(await buildDiscoveredProjectIndex(root, BUILD, { engineHistory }));
+      await check(await buildProjectIndexIncremental(root, { ...BUILD, cache: "disk" }));
+      await check(await buildProjectIndexIncremental(root, { ...BUILD, cache: "disk" }));
+    }
+  });
+
   it("gives after each change what a build without a memory gives", async () => {
     const engineHistory: EngineHistory = { newest: undefined };
     const said = async (index: ProjectIndex): Promise<string[]> =>

@@ -323,6 +323,9 @@ impl<'s> Python<'_, 's> {
                 _ => Typing::Written(ty),
             },
         );
+        if class.is_none() {
+            self.b.written_value(decl, self.b.facts.decls[decl].typing);
+        }
         let label = self.b.facts.decls[decl].name;
         (ty, Tag { label: is_one.then_some(label), parameter: is_one.then_some(decl), marks })
     }

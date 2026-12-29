@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use super::lexical::Bindings;
 use super::*;
-use crate::engine::name::HashedMap;
+use crate::engine::name::{HashedMap, HashedSet};
 use crate::engine::work::{count, Work};
 
 /// A name of one scope.
@@ -20,7 +20,7 @@ pub(super) type Spot = (ScopeId, Name);
 pub(crate) type Way = HashedMap<Spot, Reaching>;
 
 /// Bindings that do not count yet.
-pub(crate) type Held = Vec<(Spot, Binder)>;
+pub(crate) type Held = Vec<(Spot, Binder, Option<Typing>)>;
 
 /// More bindings of a name than this are not told apart, and more jumps out of a loop are not followed.
 const MAX_EACH: usize = 8;
@@ -32,6 +32,8 @@ pub(crate) struct Reaching {
     pub(super) each: Rc<[Binder]>,
     /// It can be something else as well.
     pub(super) is_open: bool,
+    /// Whether the same write, not just the same declaration, reaches along every way.
+    one_write: bool,
     /// On some way nothing has bound it.
     can_lack: bool,
     /// How long the log was when the oldest of them came into force. What is older than a loop can also come from the
@@ -44,7 +46,7 @@ pub(crate) struct Reaching {
 
 impl Reaching {
     fn nothing(since: usize) -> Self {
-        Self { each: Rc::default(), is_open: false, can_lack: true, since, stars: (0, 0, 0) }
+        Self { each: Rc::default(), is_open: false, can_lack: true, one_write: false, since, stars: (0, 0, 0) }
     }
 
     /// The imports of all names that can have replaced it.
@@ -63,11 +65,12 @@ impl Reaching {
 
     /// What holds where ways meet. Without any, nobody has said what holds.
     fn join<'r>(sets: impl IntoIterator<Item = &'r Self>) -> Self {
-        let mut all = Self { can_lack: false, stars: (u32::MAX, 0, 0), ..Self::nothing(usize::MAX) };
+        let mut all = Self { can_lack: false, one_write: true, stars: (u32::MAX, 0, 0), ..Self::nothing(usize::MAX) };
         let mut each = Vec::new();
         for set in sets {
             all.is_open |= set.is_open;
             all.can_lack |= set.can_lack;
+            all.one_write &= set.one_write && (all.since == usize::MAX || all.since == set.since);
             all.since = all.since.min(set.since);
             let ((from, sure, to), other) = (all.stars, set.stars);
             all.stars = (from.min(other.0), sure.max(other.1), to.max(other.2));
@@ -149,6 +152,12 @@ pub(crate) struct Flow {
     replaced: HashedMap<Spot, usize>,
     /// Names for which a scope asks the file: `global name`.
     pub(crate) globals: HashSet<Spot>,
+    /// Type of a write, keyed by its first entry in the flow log.
+    values: HashMap<usize, Typing>,
+    pub(crate) reassigned: HashedSet<DeclId>,
+    pub(crate) unstable: HashedSet<Spot>,
+    pub(crate) dynamic_scopes: HashSet<ScopeId>,
+    pub(crate) without_values: bool,
 }
 
 impl Flow {
@@ -174,6 +183,7 @@ impl Flow {
     }
 
     pub(crate) fn delete(&mut self, scope: ScopeId, name: Name) {
+        self.unstable.insert((scope, name));
         let stars = (self.stars, self.stars, 0);
         self.set((scope, name), Reaching { stars, ..Reaching::nothing(self.log.len() + 1) });
     }
@@ -259,7 +269,7 @@ impl Flow {
             let set = Reaching::join([&now, &set]);
             // In a loop, an older part can also come from the round before.
             let is_more = set.each.len() > now.each.len() || set.since < now.since && !self.loops.is_empty();
-            let known = Reaching { can_lack: set.can_lack, ..now.open_if(set.is_open || is_more) };
+            let known = Reaching { can_lack: set.can_lack, one_write: set.one_write, ..now.open_if(set.is_open || is_more) };
             self.set(spot, if is_last && !was_dead { known } else { set });
         }
         was_dead
@@ -371,6 +381,47 @@ impl Flow {
         }
     }
 
+    /// Gives only same-scope reads the type of a proven write. The original declaration keeps its identity and type.
+    pub(super) fn refine_reads(&mut self, facts: &mut FileFacts) {
+        if self.reassigned.is_empty() || self.values.is_empty() {
+            return;
+        }
+        for (_, each) in facts.uses.iter().filter(|(_, each)| each.place == Place::Bare) {
+            let Lexical::Local(id) = each.lexical else { continue };
+            let scope = facts.decls[id].scope;
+            if each.scope != scope {
+                self.unstable.insert((scope, facts.name(each.name)));
+            }
+        }
+        let (names, details) = (&facts.names, &mut *facts.details);
+        let mut versions = HashedMap::default();
+        for each in details.uses.as_mut_slice() {
+            let Lexical::Local(id) = each.lexical else { continue };
+            if each.place != Place::Bare || matches!(each.usage, Usage::Type | Usage::Write)
+                || !self.reassigned.contains(&id)
+            {
+                continue;
+            }
+            let scope = details.decls[id].scope;
+            let spot = (scope, names.name(each.name));
+            if each.scope != scope || self.dynamic_scopes.contains(&scope)
+                || self.unstable.contains(&spot) || self.elsewhere.contains_key(&spot) {
+                continue;
+            }
+            let Some(at) = self.reads.get(&(each.span.start, scope)) else { continue };
+            if !at.one_write || at.is_open || at.can_lack || at.stars().is_some() || *at.each != [Binder::Decl(id)] {
+                continue;
+            }
+            let Some(&typing) = self.values.get(&at.since) else { continue };
+            let original = &details.decls[id];
+            if typing != original.typing {
+                let narrowed = Decl { doc: None, typing, narrows: Some(id), ..*original };
+                let known = *versions.entry(at.since).or_insert_with(|| details.decls.push(narrowed));
+                each.lexical = Lexical::Local(known);
+            }
+        }
+    }
+
     /// What a name of a scope is for a bare name in the scope, or in a function inside of it. Nothing if the bare name
     /// asks further out.
     pub(super) fn seen(&self, spot: &Spot, kind: ScopeKind, at: u32, function: Option<ScopeId>) -> Option<Reaching> {
@@ -399,13 +450,14 @@ impl Builder<'_> {
     }
 
     /// Tells the flow that the code binds a name here.
-    pub(super) fn follow(&mut self, spot: Spot, binder: Binder) {
+    pub(super) fn follow(&mut self, spot: Spot, binder: Binder, typing: Option<Typing>) {
         let flow = &mut self.flow;
         if let Some(held) = &mut flow.held {
-            return held.push((spot, binder));
+            return held.push((spot, binder, typing));
         }
         let (since, stars) = (flow.log.len() + 1, (flow.stars, flow.stars, 0));
-        let set = Reaching { each: [binder].into(), is_open: false, can_lack: false, since, stars };
+        let one_write = flow.loops.is_empty();
+        let set = Reaching { each: [binder].into(), is_open: false, can_lack: false, one_write, since, stars };
         let mut inside = self.facts.scopes_from(self.scope).take_while(|(id, _)| *id != spot.0);
         if inside.any(|(_, each)| each.kind == ScopeKind::Function) {
             // Nobody knows which import of all names runs behind it.
@@ -413,7 +465,33 @@ impl Builder<'_> {
             let all = Reaching::join(flow.elsewhere.get(&spot).into_iter().chain([&set]));
             flow.elsewhere.insert(spot, all);
         } else {
+            if let Some(typing) = typing.filter(|_| one_write && !flow.is_dead) {
+                flow.values.insert(since, typing);
+            }
             flow.set(spot, set);
+        }
+    }
+
+    pub(crate) fn written_value(&mut self, decl: DeclId, typing: Typing) {
+        let Decl { scope, name, .. } = self.facts.decls[decl];
+        let spot = (scope, self.facts.name(name));
+        let flow = &mut self.flow;
+        if flow.without_values {
+            flow.unstable.insert(spot);
+            return;
+        }
+        if !matches!(self.facts.scopes[scope].kind, ScopeKind::Module | ScopeKind::Function) {
+            return;
+        }
+        let written = Binder::Decl(decl);
+        if let Some(last) = flow.held.as_mut().and_then(|held| held.last_mut()) {
+            if (last.0, last.1) == (spot, written) {
+                last.2 = Some(typing);
+                return;
+            }
+        }
+        if let Some(at) = flow.now.get(&spot).filter(|at| !flow.is_dead && at.one_write && *at.each == [written]) {
+            flow.values.insert(at.since, typing);
         }
     }
 
@@ -434,7 +512,7 @@ impl Builder<'_> {
     }
 
     pub(crate) fn release(&mut self, held: Held) {
-        held.into_iter().for_each(|(spot, binder)| self.follow(spot, binder));
+        held.into_iter().for_each(|(spot, binder, typing)| self.follow(spot, binder, typing));
     }
 
     /// Starts with code that runs again and again.

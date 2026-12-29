@@ -297,6 +297,7 @@ impl<'s> Python<'_, 's> {
         };
         self.write_known(node, known);
         self.b.bind_in(scope, known);
+        self.b.flow.reassigned.insert(known);
         Some((known, false))
     }
 

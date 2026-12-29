@@ -212,7 +212,9 @@ impl<'s> Python<'_, 's> {
 
     /// Parts of which one is the value.
     fn alternatives(&mut self, node: Node) -> Term {
+        let before = std::mem::replace(&mut self.b.flow.without_values, true);
         let values: Vec<_> = parts(node).map(|part| self.node(part)).collect();
+        self.b.flow.without_values = before;
         // The test of `one if test else other` is no value of it.
         if let [first, _, last] | [first, last] = values[..] {
             Term::OneOf(self.b.list(&[first, last]))
@@ -238,6 +240,7 @@ impl<'s> Python<'_, 's> {
 
     /// The values that it goes through, except those of its first loop, are worked out in a scope of its own.
     fn comprehension(&mut self, node: Node) -> TermId {
+        let before = std::mem::replace(&mut self.b.flow.without_values, true);
         let outer = self.b.scope();
         let own = self.b.enter(ScopeKind::Block, self.b.span(node));
         let element = self.field(node, "body").unwrap_or(Builder::unknown());
@@ -259,6 +262,7 @@ impl<'s> Python<'_, 's> {
             self.b.facts.terms[source] = Term::Element { of, part: Part::Each };
         }
         self.b.leave();
+        self.b.flow.without_values = before;
         element
     }
 
@@ -362,6 +366,15 @@ impl<'s> Python<'_, 's> {
             let above = python.above(function, &given);
             python.b.facts.terms[call] = above.unwrap_or(Term::Call { callee, args });
             let first = python.b.facts.list(args).first().copied();
+            if function.kind() == "identifier" {
+                let scope = python.b.scope();
+                if matches!(form, "exec" | "locals") || form == "vars" && first.is_none() {
+                    python.b.flow.dynamic_scopes.insert(scope);
+                }
+                if matches!(form, "exec" | "globals") {
+                    python.b.flow.dynamic_scopes.insert(Builder::module_scope());
+                }
+            }
             python.receiver_use(callee, Some(first.unwrap_or_else(Builder::unknown)));
             // Outside of a class, `locals()` has no attributes.
             if matches!(form, "locals" | "vars") && (first.is_some() || python.class.is_some()) {
