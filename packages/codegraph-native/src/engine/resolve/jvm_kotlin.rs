@@ -81,11 +81,8 @@ impl<'g> Resolver<'g> {
                 }
             }
         }
-        if hits.is_open {
-            return OPEN;
-        }
         if hits.found.is_empty() {
-            return MISSING;
+            return if hits.is_open { OPEN } else { MISSING };
         }
         self.kt_visible(&mut hits, usage, from);
         if hits.is_open {
@@ -107,7 +104,8 @@ impl<'g> Resolver<'g> {
                 hits.found.retain(|hit| hit.kind != DeclKind::Function);
             }
         }
-        if hits.found.len() > 1 && hits.found.iter().any(|hit| hit.kind == DeclKind::Function) {
+        let overloads = hits.found.len() > 1 && hits.found.iter().any(|hit| hit.kind == DeclKind::Function);
+        if overloads {
             // An import brings in a factory and its namesake classifier. Only
             // the factory is callable without construction or an invoke method.
             if matches!(usage, Usage::Call(_)) {
@@ -123,20 +121,16 @@ impl<'g> Resolver<'g> {
                 });
             } else if usage == Usage::Qualifier {
                 hits.found.retain(|h| is_type(h.kind));
+            } else if usage == Usage::ElementName {
+                hits.found.retain(|hit| hit.kind == DeclKind::Function);
             }
-        }
-        if usage == Usage::ElementName
-            && hits.found.len() > 1
-            && hits.found.iter().any(|h| h.kind == DeclKind::Function)
-        {
-            hits.found.retain(|h| h.kind == DeclKind::Function);
         }
         match hits.found.as_slice() {
             [] => MISSING,
             [one] => self.found(one),
             several
                 if (all || matches!(usage, Usage::Call(_)))
-                    && several.iter().any(|hit| hit.kind == DeclKind::Function)
+                    && overloads
                     && several.iter().all(|hit| hit.kind == DeclKind::Function || all && is_type(hit.kind)) =>
             {
                 self.several(several.iter().map(|hit| Target::Declaration(hit.symbol)), None).unwrap_or(OPEN)
@@ -193,30 +187,27 @@ impl<'g> Resolver<'g> {
         let missing = Lead::only(ImportTarget::Missing);
         let Some(id) = id else { return missing };
         if self.facts.imports[id].kind == ImportKind::Star {
-            let mut files = self.reader.in_package(self.unit, Name::new(from)).map(ImportTarget::File);
-            if let Some(target) = files.next() {
-                let others: Vec<_> = files.collect();
-                return Lead { target, others: (!others.is_empty()).then(|| others.into()) };
-            }
-            return self.jvm_import(Some(id), from);
+            return self.jvm_package_files(from).unwrap_or_else(|| self.jvm_import(Some(id), from));
         }
-        let found = self.kotlin_imported(self.own(TermId::new(0)), id, Usage::Either);
-        if let Some(symbol) = self.first_target(found) {
-            let target = ImportTarget::File(symbol.file);
-            if !matches!(found, Resolution::Several(_)) {
-                return Lead::only(target);
-            }
-            let mut others = Vec::new();
-            for item in self.parted(std::iter::once(found)).0 {
-                let Target::Declaration(other) = item else { continue };
-                let file = ImportTarget::File(other.file);
-                if other.file != symbol.file && !others.contains(&file) {
-                    others.push(file)
+        match self.kotlin_imported(self.own(TermId::new(0)), id, Usage::Either) {
+            Resolution::Target(symbol) => Lead::only(ImportTarget::File(symbol.file)),
+            Resolution::Several(set) => {
+                let sets = self.sets.borrow();
+                let mut files = sets[set as usize].targets.iter().filter_map(|entry| match entry {
+                    Target::Declaration(symbol) => Some(ImportTarget::File(symbol.file)),
+                    Target::File(_) => None,
+                });
+                let Some(target) = files.next() else { return missing };
+                let mut others = Vec::new();
+                for file in files {
+                    if file != target && !others.contains(&file) {
+                        others.push(file);
+                    }
                 }
+                Lead { target, others: (!others.is_empty()).then(|| others.into()) }
             }
-            return Lead { target, others: (!others.is_empty()).then(|| others.into()) };
+            _ => missing,
         }
-        missing
     }
     fn kt_visible(&self, hits: &mut Candidates, usage: Usage, from: FileId) {
         let mut unsure = false;
@@ -301,31 +292,23 @@ impl<'g> Resolver<'g> {
             foreign = stars();
             &foreign
         };
-        for &path in packages {
-            let candidate = self.kt_named(self.kt_key(path), name, usage, from);
-            if candidate == MISSING {
-                continue;
+        // Only stars of the same rank compete with one another.
+        for rank in [packages.as_slice(), defaults()] {
+            for &path in rank {
+                let candidate = self.kt_named(self.kt_key(path), name, usage, from);
+                if candidate == MISSING {
+                    continue;
+                }
+                if found != MISSING && found != candidate {
+                    return MANY;
+                }
+                found = candidate;
             }
-            if found != MISSING && found != candidate {
-                return MANY;
+            if found != MISSING {
+                return found;
             }
-            found = candidate;
         }
-        if found != MISSING {
-            // The project owns its package. Only a written star competes at this rank.
-            return found;
-        }
-        for path in defaults() {
-            let candidate = self.kt_named(self.kt_key(*path), name, usage, from);
-            if candidate == MISSING {
-                continue;
-            }
-            if found != MISSING && found != candidate {
-                return MANY;
-            }
-            found = candidate;
-        }
-        if found == MISSING && usage == Usage::Type && platform::known(name) {
+        if usage == Usage::Type && platform::known(name) {
             return Resolution::External;
         }
         found
@@ -460,8 +443,6 @@ impl<'g> Resolver<'g> {
                     }
                 }
             }
-        }
-        if matches!(each.usage, Usage::Call(_)) && matches!(found, Resolution::Local(_)) {
             let ty = self.type_of(found);
             if !matches!(ty, Ty::Function(..)) && !dispatch.members(&ty, Name::new("invoke")).is_found() {
                 for (_, scope) in self.facts.scopes_from(each.scope) {

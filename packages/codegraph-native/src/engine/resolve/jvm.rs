@@ -62,13 +62,15 @@ impl<'g> Resolver<'g> {
             }
         }
         if star && import.type_only {
-            let mut files = self.reader.in_package(self.unit, Name::new(from)).map(ImportTarget::File);
-            if let Some(target) = files.next() {
-                let others: Vec<_> = files.collect();
-                return Lead { target, others: (!others.is_empty()).then(|| others.into()) };
-            }
+            return self.jvm_package_files(from).unwrap_or(missing);
         }
         missing
+    }
+    pub(super) fn jvm_package_files(&self, from: &str) -> Option<Lead<ImportTarget>> {
+        let mut files = self.reader.in_package(self.unit, Name::new(from)).map(ImportTarget::File);
+        let target = files.next()?;
+        let others: Vec<_> = files.collect();
+        Some(Lead { target, others: (!others.is_empty()).then(|| others.into()) })
     }
     fn jvm_in(&self, path: TypePath, name: Name) -> Resolution {
         self.jvm_type(ThingKey::new(self.unit, self.file, path), name)

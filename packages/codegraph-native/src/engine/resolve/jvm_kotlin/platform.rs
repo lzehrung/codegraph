@@ -184,11 +184,9 @@ impl<'g> Resolver<'g> {
         if is("requireNotNull checkNotNull") {
             return Some(self.eval_value(at.list(args).next()?).dereferenced());
         }
-        if is("toLong toInt toShort toByte toChar toDouble toFloat toString") {
-            return ["Long", "Int", "Short", "Byte", "Char", "Double", "Float", "String"]
-                .into_iter()
-                .find(|ty| name.name == Name::new(&format!("to{ty}")))
-                .map(|ty| platform(ty, []));
+        let conversions = "toLong toInt toShort toByte toChar toDouble toFloat toString";
+        if let Some(method) = conversions.split_ascii_whitespace().find(|word| name.name == Name::new(word)) {
+            return Some(platform(&method[2..], []));
         }
         let ty = receiver()?;
         if dispatch.kind(&ty).is_none() {

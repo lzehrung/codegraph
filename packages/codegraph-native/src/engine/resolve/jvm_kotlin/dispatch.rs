@@ -18,13 +18,8 @@ impl<'g> std::ops::Deref for Dispatch<'_, 'g> {
 impl<'g> Inheritance<'g> for Dispatch<'_, 'g> {
     fn declared(&self, key: ThingKey, name: Name, meaning: Meaning) -> Candidates {
         let mut hits = self.reader.members(key, meaning, name);
-        hits.found.retain(|hit| {
-            !hit.flags.has(Flags::EXTENSION)
-                && match self.1 {
-                    Usage::Call(_) => true,
-                    _ => hit.kind != DeclKind::Function,
-                }
-        });
+        let call = matches!(self.1, Usage::Call(_));
+        hits.found.retain(|hit| !hit.flags.has(Flags::EXTENSION) && (call || hit.kind != DeclKind::Function));
         self.kt_visible(&mut hits, self.1, self.2);
         if hits.found.is_empty() && matches!(self.1, Usage::Read | Usage::Write) {
             let mut bean = self.reader.projected(key, name, Usage::Read);
@@ -262,10 +257,7 @@ impl<'g> Dispatch<'_, 'g> {
                 !paths.is_empty() && self.item_behind(found).is_some_and(|it| paths.contains(&it.container))
             });
         let competing = star || platform::competes(self.name_of(id));
-        if !overload && !competing {
-            return found;
-        }
-        if !overload && self.item_behind(found).is_none_or(|item| item.kind != DeclKind::Function) {
+        if !overload && (!competing || self.item_behind(found).is_none_or(|item| item.kind != DeclKind::Function)) {
             return found;
         }
         let Some(call) = self.call(id) else {

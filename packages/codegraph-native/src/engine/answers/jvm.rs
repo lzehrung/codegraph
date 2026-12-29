@@ -4,7 +4,7 @@ use super::references::{Doubt, DoubtKind, Site};
 use super::{is_type, Declared};
 use crate::engine::facts::{
     jvm::{property, CONSTRUCTOR},
-    tags_in, Decl, DeclKind, Family, FileFacts, Flags, Marks, ScopeKind, Term, Unnamed,
+    tags_in, Decl, DeclKind, Family, FileFacts, Flags, Language, Marks, ScopeKind, Term, Unnamed,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
@@ -14,7 +14,7 @@ use crate::engine::tables::Symbol;
 use std::collections::{HashMap, HashSet};
 
 /// The same libraries can read a Java bean and a Kotlin property in one program.
-pub(super) fn looked_up(generation: &Generation, at: Declared, facts: &FileFacts, member: &Decl) -> Option<Doubt> {
+fn looked_up(generation: &Generation, at: Declared, facts: &FileFacts, member: &Decl) -> Option<Doubt> {
     if let Some(owner) = facts.scopes[member.scope].decl.filter(|&id| facts.decls[id].flags.has(Flags::MAPPED)) {
         return Some(Doubt { kind: DoubtKind::Framework, file: at.file, at: facts.declaring_use(owner) });
     }
@@ -73,8 +73,37 @@ fn component(g: &Generation, target: Declared, decl: &Decl, name: Name, open: &m
     }
 }
 
+/// Renaming a bean accessor also changes the spelling looked up as a property.
+fn bean(g: &Generation, at: Declared, facts: &FileFacts, d: &Decl, found: &mut Related) {
+    let text = facts.text(d.name);
+    let arity = d.signature.and_then(|id| facts.signatures[id].max_args);
+    let accessor = arity == Some(if text.starts_with("set") { 1 } else { 0 });
+    let property = property(text, &["get", "set", "is"]).filter(|_| accessor);
+    if let Some(key) = property.as_deref().map(Name::new) {
+        // A Java setter can pair with getReady (ready) or isReady (isReady).
+        let boolean = text.strip_prefix("set").map(|suffix| Name::new(&format!("is{suffix}")));
+        let names = std::iter::once(key).chain(boolean).map(About::Name);
+        let quoted = g.mentions().of(names).into_iter().find(|&file| {
+            g.facts(file).is_some_and(|f| {
+                let setter = text.starts_with("set") && f.language == crate::engine::facts::Language::Kotlin;
+                let assigned = setter
+                    && f.uses.iter().any(|(_, u)| {
+                        u.usage == crate::engine::facts::Usage::Write
+                            && (f.name(u.name) == key || Some(f.name(u.name)) == boolean)
+                    });
+                assigned || f.language.family() == Family::Jvm && f.quotes.iter().any(|(id, _)| f.name(*id) == key)
+            })
+        });
+        found.obstacles.extend(quoted.map(|file| Doubt { kind: DoubtKind::Framework, file, at: None }));
+    }
+    if !d.flags.has(Flags::STATIC) && (property.is_some() || d.kind == DeclKind::Variable) {
+        found.obstacles.extend(looked_up(g, at, facts, d));
+    }
+}
+
 pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, threads: usize) -> Related {
     let mut found = Related::default();
+    let kotlin = g.facts(targets[0].file).is_some_and(|f| f.language == Language::Kotlin);
     let mut open = targets.to_vec();
     let mut known = HashSet::new();
     let mut ties: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
@@ -85,47 +114,62 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
         if !known.insert(at) {
             continue;
         }
-        if !targets.contains(&at) {
-            found.members.push(at);
-        }
         let Some((facts, d)) = g.facts(at.file).zip(at.get(g)) else { continue };
         let name = facts.name(d.name);
-        if is_type(d.kind) {
-            found.members.extend(facts.declared_in(d.path, Name::new(CONSTRUCTOR)).map(|decl| Declared { decl, ..at }));
-            continue;
-        }
-        component(g, at, d, name, &mut open);
-        if !d.flags.has(Flags::MEMBER) {
-            continue;
-        }
-        let text = facts.text(d.name);
-        let arity = d.signature.and_then(|id| facts.signatures[id].max_args);
-        let accessor = arity == Some(if text.starts_with("set") { 1 } else { 0 });
-        let property = property(text, &["get", "set", "is"]).filter(|_| accessor);
-        if let Some(key) = property.as_deref().map(Name::new) {
-            // A Java setter can pair with getReady (ready) or isReady (isReady).
-            let boolean = text.strip_prefix("set").map(|suffix| Name::new(&format!("is{suffix}")));
-            let names = std::iter::once(key).chain(boolean).map(About::Name);
-            let quoted = g.mentions().of(names).into_iter().find(|&file| {
-                g.facts(file).is_some_and(|f| {
-                    let setter = text.starts_with("set") && f.language == crate::engine::facts::Language::Kotlin;
-                    let assigned = setter
-                        && f.uses.iter().any(|(_, u)| {
-                            u.usage == crate::engine::facts::Usage::Write
-                                && (f.name(u.name) == key || Some(f.name(u.name)) == boolean)
-                        });
-                    assigned || f.language.family() == Family::Jvm && f.quotes.iter().any(|(id, _)| f.name(*id) == key)
-                })
-            });
-            found.obstacles.extend(quoted.map(|file| Doubt { kind: DoubtKind::Framework, file, at: None }));
-        }
-        if !d.flags.has(Flags::STATIC) && (property.is_some() || d.kind == DeclKind::Variable) {
-            found.obstacles.extend(looked_up(g, at, facts, d));
+        let obstacle = |kind| Doubt { kind, file: at.file, at: facts.declaring_use(at.decl) };
+        if !targets.contains(&at) {
+            found.members.push(at);
+            if kotlin && d.flags.has(Flags::OPEN_USES) {
+                found.obstacles.push(obstacle(DoubtKind::Fixed));
+            }
         }
         let is_static = d.flags.has(Flags::STATIC);
-        let skipped = d.flags.has(Flags::PRIVATE) || is_static && new.is_none();
-        if !d.flags.has(Flags::CALLABLE) && (d.kind != DeclKind::Function || skipped) {
-            continue;
+        if kotlin {
+            // An ordinary override is already linked by its slot. Only platform
+            // variants and constructor parameters can have another declaration.
+            if d.flags.has(Flags::VARIANT | Flags::PARAMETER) {
+                let others = super::things::same(g, at);
+                open.extend(others.members);
+                found.doubts.extend(others.doubts);
+            }
+            if !d.flags.has(Flags::MEMBER) || is_type(d.kind) {
+                continue;
+            }
+
+            if d.kind == DeclKind::Variable && !d.flags.has(Flags::MAPPED) {
+                found.obstacles.extend(looked_up(g, at, facts, d));
+            }
+            if d.flags.has(Flags::PRIVATE | Flags::STATIC | Flags::EXTENSION) {
+                continue;
+            }
+        } else {
+            if is_type(d.kind) {
+                found
+                    .members
+                    .extend(facts.declared_in(d.path, Name::new(CONSTRUCTOR)).map(|decl| Declared { decl, ..at }));
+                continue;
+            }
+            component(g, at, d, name, &mut open);
+            if !d.flags.has(Flags::MEMBER) {
+                continue;
+            }
+            bean(g, at, facts, d, &mut found);
+            let skipped = d.flags.has(Flags::PRIVATE) || is_static && new.is_none();
+            if !d.flags.has(Flags::CALLABLE) && (d.kind != DeclKind::Function || skipped) {
+                continue;
+            }
+        }
+        // A Java implementation spells a Kotlin property as one or two methods.
+        // Editing either spelling alone would break the contract.
+        let mut accessors = Vec::new();
+        if kotlin && d.kind == DeclKind::Variable && new.is_some() {
+            accessors.extend(
+                facts
+                    .projections
+                    .iter()
+                    .filter(|view| view.decl == at.decl && matches!(view.usage, crate::engine::facts::Usage::Call(_)))
+                    .map(|view| facts.name(view.name)),
+            );
         }
         kin.enter((at.file, d.container), true);
         while let Some((file, path)) = kin.next_below(&mut found.doubts) {
@@ -137,8 +181,15 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
                 }
                 continue;
             }
+            if f.language == Language::Java
+                && accessors
+                    .iter()
+                    .any(|&word| f.declared_in(path, word).any(|id| f.decls[id].kind == DeclKind::Function))
+            {
+                found.obstacles.push(obstacle(DoubtKind::Fixed));
+            }
             // A constant body extends its enum without writing the name of its base.
-            if f.first_with_path(path).is_some_and(|decl| f.decls[decl].kind == DeclKind::Enum) {
+            if !kotlin && f.first_with_path(path).is_some_and(|decl| f.decls[decl].kind == DeclKind::Enum) {
                 for base in &f.bases {
                     if matches!(f.terms[base.term], Term::This{class,..} if class == path) {
                         kin.enter((file, base.of), true);
@@ -158,8 +209,11 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
         let symbol = Symbol { file: at.file, stable: d.stable };
         open.extend(ties.get(&symbol).into_iter().flatten().filter_map(|&s| Declared::of_symbol(g, s)));
         if outside.contains(&symbol) {
-            found.obstacles.push(Doubt { kind: DoubtKind::Outside, file: at.file, at: facts.declaring_use(at.decl) });
+            found.obstacles.push(obstacle(DoubtKind::Outside));
         }
+    }
+    if kotlin {
+        super::jvm_kotlin::finish(g, targets, &mut found);
     }
     found.members.sort_unstable_by_key(|m| (m.file, m.decl.index()));
     found

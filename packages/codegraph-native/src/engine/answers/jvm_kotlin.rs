@@ -1,34 +1,21 @@
 //! A contract, its implementations and their parameter/property twins change together.
 //! Lookup of old and new call sites after the edit is shared with the other languages.
-use super::members::{Kin, Related};
+use super::members::Related;
 use super::new_names::uses_of;
 use super::references::{Doubt, DoubtKind, Site};
-use super::things::same;
 use super::{is_type, Declared};
-use crate::engine::facts::{Decl, DeclKind, Family, FileFacts, Flags, Lexical, Place, ScopeKind, Term, Typing};
+use crate::engine::facts::{Decl, FileFacts, Flags, Lexical, Place, ScopeKind, Term, Typing};
 use crate::engine::generation::Generation;
 use crate::engine::name::Name;
 use crate::engine::resolve::jvm_kotlin::{inherited, source_set};
-use crate::engine::resolve::jvm_slots::Contracts;
 use crate::engine::resolve::Reason;
-use crate::engine::tables::{Symbol, ThingKey};
-use std::collections::{HashMap, HashSet};
+use crate::engine::tables::ThingKey;
+use std::collections::HashSet;
 
 fn fixed(text: &str) -> bool {
-    matches!(
-        text,
-        "main"
-            | "equals"
-            | "hashCode"
-            | "toString"
-            | "values"
-            | "valueOf"
-            | "entries"
-            | "serializer"
-            | "readResolve"
-            | "writeReplace"
-            | "serialVersionUID"
-    )
+    "main equals hashCode toString values valueOf entries serializer readResolve writeReplace serialVersionUID"
+        .split_ascii_whitespace()
+        .any(|word| word == text)
 }
 
 pub(crate) fn unproven(_: &Generation, facts: &FileFacts, d: &Decl) -> Option<DoubtKind> {
@@ -72,82 +59,7 @@ fn contract(g: &Generation, targets: &[Declared], found: &mut Related) {
     }
 }
 
-pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, threads: usize) -> Related {
-    let mut found = Related::default();
-    let mut kin = Kin::new(g, Family::Jvm).with(threads);
-    let mut contracts = Contracts::default();
-    let mut open = targets.to_vec();
-    let mut seen = HashSet::new();
-    let mut ties: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
-    let mut outside = HashSet::new();
-    // Starting at an actual must reach sibling platforms through the common declaration.
-    while let Some(at) = open.pop() {
-        if !seen.insert(at) {
-            continue;
-        }
-        let Some((facts, d)) = g.facts(at.file).zip(at.get(g)) else { continue };
-        if !targets.contains(&at) {
-            found.members.push(at);
-            // An operator obligation can come from an overridden contract.
-            if d.flags.has(Flags::OPEN_USES) {
-                found.obstacles.push(Doubt { kind: DoubtKind::Fixed, file: at.file, at: facts.declaring_use(at.decl) });
-            }
-        }
-        // An ordinary override is already linked by its slot. Only platform
-        // variants and constructor parameters can have another declaration.
-        if d.flags.has(Flags::VARIANT | Flags::PARAMETER) {
-            let others = same(g, at);
-            open.extend(others.members);
-            found.doubts.extend(others.doubts);
-        }
-        if !d.flags.has(Flags::MEMBER) || is_type(d.kind) {
-            continue;
-        }
-        let obstacle = |kind| Doubt { kind, file: at.file, at: facts.declaring_use(at.decl) };
-        if d.kind == DeclKind::Variable && !d.flags.has(Flags::MAPPED) {
-            found.obstacles.extend(super::jvm::looked_up(g, at, facts, d));
-        }
-        if d.flags.has(Flags::PRIVATE | Flags::STATIC | Flags::EXTENSION) {
-            continue;
-        }
-        // A Java implementation spells a Kotlin property as one or two methods.
-        // Editing either spelling alone would break the contract.
-        let mut accessors = Vec::new();
-        if d.kind == DeclKind::Variable && new.is_some() {
-            accessors.extend(
-                facts
-                    .projections
-                    .iter()
-                    .filter(|view| view.decl == at.decl && matches!(view.usage, crate::engine::facts::Usage::Call(_)))
-                    .map(|view| facts.name(view.name)),
-            );
-        }
-        kin.enter((at.file, d.container), true);
-        while let Some((file, path)) = kin.next_below(&mut found.doubts) {
-            let Some(f) = g.facts(file) else { continue };
-            if f.language == crate::engine::facts::Language::Java
-                && accessors
-                    .iter()
-                    .any(|&word| f.declared_in(path, word).any(|id| f.decls[id].kind == DeclKind::Function))
-            {
-                found.obstacles.push(obstacle(DoubtKind::Fixed));
-            }
-            let part = contracts.slots(file, f, g.reader(), path, facts.name(d.name), new);
-            outside.extend(part.outside);
-            for (one, other) in part.unknown {
-                outside.extend([one, other]);
-            }
-            for (one, other) in part.tied {
-                ties.entry(one).or_default().push(other);
-                ties.entry(other).or_default().push(one);
-            }
-        }
-        let symbol = Symbol { file: at.file, stable: d.stable };
-        open.extend(ties.get(&symbol).into_iter().flatten().filter_map(|&s| Declared::of_symbol(g, s)));
-        if outside.contains(&symbol) {
-            found.obstacles.push(obstacle(DoubtKind::Outside));
-        }
-    }
+pub(super) fn finish(g: &Generation, targets: &[Declared], found: &mut Related) {
     // Kin follows references to each holder to discover its subclasses.
     // Generated uses such as copy() can leave that list open, but they
     // cannot be a superclass clause. Keep every doubt at an actual use.
@@ -163,10 +75,8 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
     });
     if targets.iter().any(|t| t.get(g).is_some_and(|d| d.flags.has(Flags::VARIANT))) {
         let all = targets.iter().chain(&found.members).copied().collect::<Vec<_>>();
-        contract(g, &all, &mut found);
+        contract(g, &all, found);
     }
-    found.members.sort_unstable_by_key(|m| (m.file, m.decl.index()));
-    found
 }
 
 pub(crate) fn new_name_obstacle(

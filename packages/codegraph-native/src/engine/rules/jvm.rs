@@ -120,7 +120,6 @@ pub(crate) static KOTLIN: Rules = Rules {
     built_in_call: |resolver, at, callee, args| resolver.kotlin_called(at, callee, args),
     constructor: Some(jvm::CONSTRUCTOR),
     unproven: kotlin_names::unproven,
-    related: Some(kotlin_names::related),
     new_name_obstacle: kotlin_names::new_name_obstacle,
     ..RULES
 };
