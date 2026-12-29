@@ -31,7 +31,7 @@ describe("independent JVM source answers", () => {
   it("maps a return's implicit label to the called function, not the anonymous lambda", () => {
     const encoded = readPacked(path.join(ANSWERS, "okio.json.gz"), ANSWER_LIMIT);
     const { files, sites } = decodeAnswers(encoded);
-    const source = files.findIndex((file) => file.endsWith("/ZipFileSystem.kt"));
+    const source = files.indexOf("okio/src/zlibMain/kotlin/okio/ZipFileSystem.kt");
     const target = files.indexOf("okio/src/commonMain/kotlin/okio/Okio.kt");
     // The outer call and return@use in its argument both name the extension.
     const uses = usesByDeclaration(sites).get(positionKey([target, 54, 34]));
