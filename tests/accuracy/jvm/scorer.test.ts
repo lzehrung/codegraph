@@ -101,6 +101,70 @@ async function evaluate(mutation?: "target" | "missing" | "extra" | "rename" | "
 
 const baseline = await evaluate();
 
+describe("JVM compiler diagnostics after a rename", () => {
+  const compare = (name: string, oldMessages: string[], errors: [number, string][]) => {
+    const next = "renamed";
+    const request = {
+      at: field,
+      name,
+      next,
+      edits: [{ start: field, end: [0, 1, name.length + 1], before: name, after: next }],
+    };
+    const applied = applyPreview({ files: { "Control.java": name + " f()" } }, request);
+    const error = (offset: number, message: string) => ({ file: files[0], offset, code: "missing", message });
+    return comparePreview(
+      { errors: oldMessages.map((message) => error(name.length + 1, message)), sites: [raw(0, name, "decl", 0)] },
+      { errors: errors.map(([offset, message]) => error(offset, message)), sites: [raw(0, next, "decl", 0)] },
+      request,
+      applied,
+    );
+  };
+
+  it.each([
+    ["match", "both method parse(String) and method parse(File) match"],
+    ["out", "package org.apache.commons.io.output does not exist"],
+  ])("recognizes unchanged diagnostics containing %s at a shifted column", (name, message) => {
+    expect(compare(name, [message], [[8, message]])).toEqual({ verdict: "equivalent" });
+  });
+
+  it("accepts a renamed identifier in an existing message, but consumes the old error only once", () => {
+    expect(compare("out", ["missing out"], [[8, "missing renamed"]])).toEqual({ verdict: "equivalent" });
+    expect(
+      compare(
+        "out",
+        ["missing out"],
+        [
+          [8, "missing renamed"],
+          [8, "missing out"],
+        ],
+      ),
+    ).toMatchObject({
+      verdict: "falseSafe",
+      errors: [{ at: [1, 9], message: "missing renamed" }],
+    });
+  });
+
+  it("rejects a duplicate at another location and a different error at the original location", () => {
+    expect(
+      compare(
+        "out",
+        ["missing f"],
+        [
+          [8, "missing f"],
+          [9, "missing f"],
+        ],
+      ),
+    ).toMatchObject({
+      verdict: "falseSafe",
+      errors: [{ at: [1, 10], message: "missing f" }],
+    });
+    expect(compare("out", ["missing f"], [[8, "missing g"]])).toMatchObject({
+      verdict: "falseSafe",
+      errors: [{ at: [1, 9], message: "missing g" }],
+    });
+  });
+});
+
 describe("JVM claim gate", () => {
   it.each([
     ["target", "definition"],

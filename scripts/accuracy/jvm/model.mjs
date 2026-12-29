@@ -125,6 +125,39 @@ export function applyPreview(project, request) {
   return { project: { ...project, files }, places, moved, edits };
 }
 
+// A rename may change the spelling in an error, not its location, code or multiplicity.
+// Match unchanged messages first: a word like "match" may just be compiler prose.
+function newDiagnostics(before, after, { name, next }, moved) {
+  if (!after.length) return after;
+  const remaining = new Map();
+  const key = (file, offset, code) => JSON.stringify([file, offset, code]);
+  for (const { file, offset, code, message } of before) {
+    const at = moved(file, offset);
+    if (offset >= 0 && at < 0) continue;
+    const id = key(file, at, code);
+    const messages = remaining.get(id);
+    if (messages) messages.push(message);
+    else remaining.set(id, [message]);
+  }
+  function unmatched({ file, offset, code, message }) {
+    const messages = remaining.get(key(file, offset, code));
+    const index = messages?.indexOf(message) ?? -1;
+    if (index < 0) return true;
+    messages.splice(index, 1);
+    return false;
+  }
+  const changed = after.filter(unmatched);
+  if (!changed.length) return changed;
+  for (const messages of remaining.values()) {
+    for (const [index, message] of messages.entries()) {
+      messages[index] = message.replace(/[$_\p{ID_Start}][$_\p{ID_Continue}]*|`[^`\r\n]+`/gu, (word) =>
+        word === name ? next : word,
+      );
+    }
+  }
+  return changed.filter(unmatched);
+}
+
 /** Compilation alone misses silent capture and, in particular, old-spelling uses. */
 export function comparePreview(original, changed, request, applied) {
   const { moved, places, edits } = applied;
@@ -132,20 +165,7 @@ export function comparePreview(original, changed, request, applied) {
   const newSites = new Map(normalize(changed.sites).map((site) => [identity(site), site]));
   const byPlace = (file, offset) => newSites.get(identity({ file, offset: moved(file, offset) }));
   const show = ([f, line, column]) => [places.table[f], line, column];
-  const errors = new Map();
-  const normalizeMessage = (message, name) => message.replaceAll(name, "<rename>");
-  const errorKey = ({ file, offset, code, message }, at, name) =>
-    JSON.stringify([file, offset < 0 ? offset : at, code, normalizeMessage(message, name)]);
-  for (const error of original.errors) {
-    const key = errorKey(error, moved(error.file, error.offset), request.name);
-    errors.set(key, (errors.get(key) ?? 0) + 1);
-  }
-  const introduced = changed.errors.filter((error) => {
-    const key = errorKey(error, error.offset, request.next);
-    const count = errors.get(key) ?? 0;
-    if (count) errors.set(key, count - 1);
-    return !count;
-  });
+  const introduced = newDiagnostics(original.errors, changed.errors, request, moved);
   if (introduced.length) {
     return {
       verdict: "falseSafe",

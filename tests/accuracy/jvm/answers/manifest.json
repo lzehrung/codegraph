@@ -2,7 +2,7 @@
   "version": 1,
   "jdk": 21,
   "kotlin": "2.5.0",
-  "judgeSha256": "d2a16aef130bcabdadffb0176f725c7d52975cdbc2153c30f77d560ab011a879",
+  "judgeSha256": "cfe8ee409e81606d971ee4872f10b1230a2d6d5f883f4a6706252444f313fe4c",
   "sets": [
     {
       "id": "applications",
