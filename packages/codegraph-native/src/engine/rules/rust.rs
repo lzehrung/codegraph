@@ -3,8 +3,7 @@
 use super::{At, MemberEdges, Reach, Relation, Rules, Sharing};
 use crate::engine::answers::DoubtKind;
 use crate::engine::facts::{rust, Kind, Roles};
-use crate::engine::resolve::{ImportTarget, Lead, Reason, Resolution, Ty};
-use crate::engine::tables::Passes;
+use crate::engine::resolve::{rust as paths, Reason, Resolution, Ty};
 use unicode_normalization::UnicodeNormalization;
 
 pub(super) static RULES: Rules = Rules {
@@ -12,11 +11,11 @@ pub(super) static RULES: Rules = Rules {
     skim: |_, _| {},
     kinds: &[
         (Kind::NO_NAME, rust::NOT_NAMES),
-        (Kind::STRING, &["lifetime", "label"]),
+        (Kind::STRING, &["lifetime", "label", "doc_comment"]),
         (Kind::TEXT, &["string_content"]),
         (Kind::OF_PARENT, &["identifier", "type_identifier", "field_identifier"]),
     ],
-    quoted: |node| matches!(node.kind(), "lifetime" | "label").then(|| node.byte_range()),
+    quoted: |node| matches!(node.kind(), "lifetime" | "label" | "doc_comment").then(|| node.byte_range()),
     normal: Some(|name| {
         let raw = name.strip_prefix("r#");
         if name.is_ascii() && raw.is_none() {
@@ -33,16 +32,16 @@ pub(super) static RULES: Rules = Rules {
     reaches: |_, _, _| None,
     constructor: None,
     telling_decls: usize::MAX,
-    import_target: |_, _, _| Lead::only(ImportTarget::Missing),
-    imported: |_, _, _, _| Resolution::Unresolved(Reason::MissingModule),
-    brought: |_, _, _| None,
-    module_name: |_| None,
-    holds: None,
-    passes: |_| Passes::NOTHING,
-    exported: None,
-    free: |_, _, _, _| Resolution::Unresolved(Reason::UnknownName),
-    outer: |_, _, _, _| Resolution::Unresolved(Reason::UnknownName),
-    member: |_, _, _, _, _| Resolution::Unresolved(Reason::UnknownReceiver),
+    import_target: |r, id, from| r.rust_target(id, from),
+    imported: |r, at, id, usage| r.rust_import(at, id, usage),
+    brought: |r, id, name| r.rust_glob(id, name),
+    module_name: paths::module_name,
+    holds: Some(|r, id| r.rust_holds(id)),
+    passes: |r| r.rust_passes(),
+    exported: Some(|r, id| r.rust_export(id)),
+    free: |r, id, name, usage| r.rust_free(id, name, usage),
+    outer: |r, file, name, usage| r.rust_outer(file, name, usage),
+    member: |r, ty, name, usage, _| r.rust_member(ty, name, usage),
     key: |_, _, _, _| Resolution::Unresolved(Reason::UnknownReceiver),
     outside: |_, _, _, _, _| Ty::Unknown,
     built_in_call: |_, _, _, _| None,
@@ -62,5 +61,10 @@ pub(super) static RULES: Rules = Rules {
     held: None,
     global_objects: None,
     given_names: |_| &[],
-    roles: |_, _, _| Some(Roles::ANY),
+    roles: |node, _, source| {
+        if node.kind() == "doc_comment" {
+            return source[node.byte_range()].contains('[').then_some(Roles::WORDS);
+        }
+        Some(Roles::ANY)
+    },
 };

@@ -1,6 +1,8 @@
 //! A module owns items, not its parent's locals. A pattern binds names only after its input,
 //! and only on the arm that matched. Uses are emitted in source order, including a guard.
 
+mod imports;
+
 use super::lexical::Chain;
 use super::lowering::Lowering;
 use super::*;
@@ -13,7 +15,7 @@ pub(crate) const NOT_NAMES: &[&str] = &[
 ];
 
 pub(crate) fn lower(root: Node, b: &mut Builder) {
-    Rust { b, owner: None, associated: Flags::default() }.body(root);
+    Rust { b, owner: None, associated: Flags::default(), namespace: String::new() }.body(root);
     // In `let x = x;`, the initializer still reads the previous x. Give the lexical linker
     // the newest binding first, with its start of visibility, then each earlier one.
     for chain in b.bindings.values_mut() {
@@ -36,6 +38,7 @@ struct Rust<'b, 's> {
     b: &'b mut Builder<'s>,
     owner: Option<TermId>,
     associated: Flags,
+    namespace: String,
 }
 
 fn field<'a>(node: Node<'a>, key: &str) -> Option<Node<'a>> {
@@ -115,14 +118,20 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                     }
                 }
             }
-            "attribute_item" | "inner_attribute_item" | "token_tree" | "use_declaration" | "extern_crate_declaration"
+            "use_declaration" | "extern_crate_declaration" => self.imports(node),
+            "attribute_item" | "inner_attribute_item" | "token_tree"
             | "visibility_modifier" | "string_literal" | "raw_string_literal" => {}
             "type_identifier" | "lifetime" => return self.b.name_term(node, Place::Bare, Usage::Type),
             "identifier" | "self" => return self.b.name_term(node, Place::Bare, Usage::Read),
+            "crate" | "super" => return self.b.name_term(node, Place::Bare, Usage::Type),
             "scoped_identifier" | "scoped_type_identifier" => {
                 if let Some(head) = field(node, "path") {
                     let base = self.node(head);
                     self.b.set_usage(base, Usage::Type);
+                    if let Some(tail) = name(node) {
+                        let usage = if kind == "scoped_type_identifier" { Usage::Type } else { Usage::Read };
+                        return self.b.name_term(tail, Place::Member(base), usage);
+                    }
                 }
             }
             "field_expression" => {
@@ -259,6 +268,7 @@ impl Rust<'_, '_> {
         let Some(word) = name(node) else { return };
         let syntax = node.kind();
         if kind == DeclKind::Namespace && field(node, "body").is_none() {
+            self.module(node, word);
             return;
         }
         let parameter = syntax.ends_with("_parameter");
@@ -294,9 +304,16 @@ impl Rust<'_, '_> {
         let scope = self.b.enter(scope_kind, self.b.span(node));
         self.b.facts.scopes[scope].decl = Some(id);
         self.b.enter_value(path);
+        let parent = self.namespace.len();
+        if kind == DeclKind::Namespace {
+            self.namespace.push_str(self.b.facts.text(self.b.facts.decls[id].name));
+            self.namespace.push_str("::");
+        }
         let old = (self.owner, self.associated);
         self.associated = Flags::default();
         if matches!(kind, DeclKind::Class | DeclKind::Interface | DeclKind::Enum) {
+            // `Self` references have a different spelling and cannot be counted by the name index.
+            self.b.facts.decls[id].flags |= Flags::OPEN_USES;
             let key = (scope, Name::new("Self"));
             self.b.bindings.insert(key, Chain::new(Binder::Decl(id)));
             self.owner = Some(self.b.term(Term::This { class: path, instance: true }));
@@ -312,6 +329,7 @@ impl Rust<'_, '_> {
         self.b.leave_container();
         self.b.leave();
         if kind == DeclKind::Namespace {
+            self.namespace.truncate(parent);
             self.b.facts.scopes[scope].parent = None;
         }
     }

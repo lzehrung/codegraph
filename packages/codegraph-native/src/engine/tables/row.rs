@@ -123,10 +123,13 @@ struct Rows<'a> {
 
 /// Under which name the directories around a file give it to imports, and those around them the directories.
 fn module_rows(path: &str, module: ModuleName, rules: &PathRules, rows: &mut Vec<(KeyHash, Row)>) {
-    let ModuleName { directory, name, rank } = module;
+    let ModuleName { directory, name, rank, implicit } = module;
     let inside = directory_of(path).filter(|own| *own != directory).map(|own| rules.key(own));
     let name = Name::new(name);
-    rows.push((Key::Module(rules.key(directory), name).into(), Row::Module { rank, inside }));
+    rows.push((Key::Module(rules.key(directory), name, implicit).into(), Row::Module { rank, inside }));
+    if !implicit {
+        return;
+    }
     rows.push((Key::AnyModule(name).into(), Row::Open));
     for each in rules.upwards(directory_of(path).unwrap_or_default()).filter(|each| each.len() > rules.root.len()) {
         let (Some(around), own) = (directory_of(each), rules.key(each)) else { continue };

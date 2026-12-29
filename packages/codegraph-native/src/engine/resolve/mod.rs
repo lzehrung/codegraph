@@ -15,6 +15,7 @@ pub(crate) mod python;
 pub(crate) mod python_members;
 pub(crate) mod python_modules;
 pub(crate) mod python_names;
+pub(crate) mod rust;
 mod ty;
 
 use std::cell::{Cell, OnceCell, RefCell};

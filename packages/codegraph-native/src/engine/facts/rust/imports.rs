@@ -1,0 +1,114 @@
+//! Each path prefix has its own target. Only a leaf binds a name, even in a nested use tree.
+
+use super::*;
+
+impl Rust<'_, '_> {
+    pub(super) fn module(&mut self, node: Node, word: Node) {
+        let (span, name) = self.b.spelled(word);
+        let from = format!("mod {}{}", self.namespace, self.b.facts.text(name));
+        let id = self.b.import(Import {
+            local: Some(name),
+            local_span: Some(span),
+            imported_span: Some(span),
+            ..Import::new(from.into(), ImportKind::Namespace, self.b.scope())
+        });
+        self.b.add_use(word, Place::Import(id), Usage::Type);
+        if child(node, "visibility_modifier").is_some() {
+            self.export(Some(name), ExportTarget::Local(name), false);
+        }
+    }
+
+    fn export(&mut self, name: Option<NameId>, target: ExportTarget, is_kept: bool) {
+        if self.b.scope() == Builder::module_scope() {
+            self.b.facts.exports.push(Export { name, target, type_only: false, is_kept });
+        }
+    }
+
+    pub(super) fn imports(&mut self, node: Node) {
+        let public = child(node, "visibility_modifier").is_some();
+        if let Some(arg) = field(node, "argument").or_else(|| name(node)) {
+            self.tree(arg, "", field(node, "alias"), public, 0);
+            if node.kind() == "extern_crate_declaration" && field(node, "alias").is_some() {
+                // The alias declares the new crate name, not the name of the dependency.
+                self.b.facts.uses.as_mut_slice().last_mut().unwrap().place = Place::Unplaced;
+            }
+        }
+    }
+
+    fn tree(&mut self, node: Node, prefix: &str, alias: Option<Node>, public: bool, depth: u32) {
+        if depth > 64 {
+            return;
+        }
+        if node.kind() == "use_list" {
+            for part in parts(node) {
+                self.tree(part, prefix, None, public, depth + 1);
+            }
+            return;
+        }
+        if node.kind() == "use_as_clause" {
+            if let Some(path) = field(node, "path") {
+                self.tree(path, prefix, field(node, "alias"), public, depth + 1);
+            }
+            return;
+        }
+        let scope = self.b.scope();
+        let wildcard = node.kind() == "use_wildcard";
+        let mut path = prefix.to_owned();
+        let mut head = if wildcard { first_part(node) } else { field(node, "path") };
+        let mut words = Vec::new();
+        while let Some(part) = head {
+            words.push(name(part).unwrap_or(part));
+            head = field(part, "path");
+        }
+        for word in words.into_iter().rev() {
+            self.extend(&mut path, word);
+            let id = self.b.import(Import::new(path.as_str().into(), ImportKind::Around, scope));
+            self.b.add_use(word, Place::Import(id), Usage::Type);
+        }
+        if let Some(list) = field(node, "list") {
+            self.tree(list, &path, None, public, depth + 1);
+        } else if wildcard {
+            if public {
+                self.export(None, ExportTarget::Star { from: path.as_str().into() }, false);
+            }
+            self.b.import(Import::new(path.into(), ImportKind::Star, scope));
+        } else {
+            let word = name(node).unwrap_or(node);
+            let (span, imported) = self.b.spelled(word);
+            let same = word.kind() == "self" && !path.is_empty();
+            let (local_span, mut local) = self.b.spelled(alias.unwrap_or(word));
+            if same && alias.is_none() {
+                local = self.b.name(path.rsplit("::").next().unwrap());
+            }
+            let kind = if same { ImportKind::Namespace } else { ImportKind::Named(imported) };
+            let id = self.b.import(Import {
+                local: Some(local),
+                local_span: Some(local_span),
+                imported_span: Some(span),
+                ..Import::new(path.into(), kind, scope)
+            });
+            self.b.add_use(word, Place::Import(id), Usage::Either);
+            self.b.add_name(alias, Place::ImportAlias(id), Usage::Either);
+            if public {
+                self.export(Some(local), ExportTarget::Local(local), alias.is_some());
+            }
+        }
+    }
+
+    fn extend(&mut self, path: &mut String, word: Node) {
+        let id = self.b.spelled(word).1;
+        let text = self.b.facts.text(id);
+        if path.is_empty() && !self.namespace.is_empty() && matches!(text, "self" | "super") {
+            path.push_str("self::");
+            path.push_str(self.namespace.trim_end_matches("::"));
+            if text == "super" {
+                path.truncate(path.rfind("::").unwrap());
+            }
+        } else {
+            if !path.is_empty() {
+                path.push_str("::");
+            }
+            path.push_str(text);
+        }
+    }
+}

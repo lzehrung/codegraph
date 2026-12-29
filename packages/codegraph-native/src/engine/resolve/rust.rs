@@ -1,0 +1,267 @@
+//! Import paths are resolved from the importing file, including each step through a re-export.
+//! The same table reads (even a miss) make adding or losing a module invalidate the answer.
+
+use super::*;
+use crate::engine::facts::Language;
+use crate::engine::rules::ModuleName;
+use crate::engine::tables::{directory_of, Clause, Manifest, Stars};
+
+const MISSING: Resolution = Resolution::Unresolved(Reason::MissingModule);
+const UNKNOWN: Resolution = Resolution::Unresolved(Reason::UnknownName);
+const CYCLE: Resolution = Resolution::Unresolved(Reason::TooFar);
+
+#[derive(Default)]
+pub(crate) struct Memory {
+    names: RefCell<HashedMap<(FileId, Name), Resolution>>,
+    roots: RefCell<HashedMap<FileId, Option<FileId>>>,
+    stars: OnceCell<HashedMap<ScopeId, Vec<ImportId>>>,
+}
+
+pub(crate) fn module_name(path: &str) -> Option<ModuleName<'_>> {
+    let (directory, stem) = path.strip_suffix(".rs")?.rsplit_once('/')?;
+    let (directory, name) = if stem == "mod" { directory.rsplit_once('/')? } else { (directory, stem) };
+    Some(ModuleName { directory, name, rank: 0, implicit: false })
+}
+
+fn module(file: FileId) -> Resolution {
+    Resolution::Module(Module::File(file))
+}
+
+fn unique(mut entries: impl Iterator<Item = Resolution>) -> Resolution {
+    let Some(first) = entries.next() else { return UNKNOWN };
+    if entries.all(|other| other == first) { first } else { Resolution::Ambiguous(Reason::SeveralMembers) }
+}
+
+impl<'g> Resolver<'g> {
+    fn rust_file(&self, path: &str) -> Option<FileId> {
+        self.reader.file_at(path).filter(|(_, language)| *language == Some(Language::Rust)).map(|(file, _)| file)
+    }
+
+    fn cargo(&self, file: FileId) -> Option<&'g [(Name, Box<str>)]> {
+        let dir = directory_of(self.reader.path_of(file))?;
+        let dirs = self.reader.rules().upwards(dir);
+        match dirs.filter_map(|dir| self.reader.manifest(&format!("{dir}/Cargo.toml"))).next()? {
+            Manifest::Targets(items) => Some(items),
+            _ => None,
+        }
+    }
+
+    fn rust_root(&self, file: FileId) -> Option<FileId> {
+        let roots = &self.memory.rust.roots;
+        if let Some(known) = roots.borrow().get(&file) {
+            return *known;
+        }
+        let path = self.reader.path_of(file);
+        let (dir, stem) = path.rsplit_once('/')?;
+        let items = self.cargo(file).unwrap_or_default();
+        let targets = items.iter().filter(|(name, _)| *name == Name::new(""));
+        let target = targets.clone().any(|(_, target)| target.as_ref() == path);
+        let standalone = dir.ends_with("/tests") || dir.ends_with("/examples") || dir.ends_with("/src/bin");
+        let found = if target || matches!(stem, "lib.rs" | "main.rs" | "build.rs") {
+            Some(file)
+        } else if standalone {
+            let mut same_dir = targets.filter(|(_, target)| directory_of(target) == Some(dir));
+            let first = same_dir.next().and_then(|(_, path)| self.rust_file(path));
+            first.filter(|_| same_dir.next().is_none())
+        } else {
+            self.reader.rules().upwards(dir).find_map(|each| {
+                self.rust_file(&format!("{each}/lib.rs")).or_else(|| self.rust_file(&format!("{each}/main.rs")))
+            })
+        };
+        roots.borrow_mut().insert(file, found);
+        found
+    }
+
+    fn rust_parent(&self, file: FileId) -> Option<FileId> {
+        let path = self.reader.path_of(file);
+        let root = self.rust_root(file)?;
+        let dir = module_name(path)?.directory;
+        if directory_of(self.reader.path_of(root)) == Some(dir) {
+            return (file != root).then_some(root);
+        }
+        self.rust_file(&format!("{dir}.rs")).or_else(|| self.rust_file(&format!("{dir}/mod.rs")))
+    }
+
+    fn rust_child(&self, file: FileId, child: &str) -> Resolution {
+        let path = self.reader.path_of(file);
+        let mut dir = if path.ends_with("/mod.rs") || self.rust_root(file) == Some(file) {
+            directory_of(path).unwrap_or_default().to_owned()
+        } else {
+            path.trim_end_matches(".rs").to_owned()
+        };
+        let (prefix, last) = child.rsplit_once("::").unwrap_or(("", child));
+        for word in prefix.split("::").filter(|word| !word.is_empty()) {
+            dir.push('/');
+            dir.push_str(word);
+        }
+        let key = self.reader.rules().key(&dir);
+        let mut files = self.reader.modules(key, Name::new(last), false);
+        match (files.next(), files.next()) {
+            (Some((only, ..)), None) => module(only),
+            _ => MISSING,
+        }
+    }
+
+    fn crate_name(&self, file: FileId, name: Name) -> Resolution {
+        if name == Name::new("self") {
+            return module(file);
+        }
+        if name == Name::new("crate") {
+            return self.rust_root(file).map_or(MISSING, module);
+        }
+        if name == Name::new("super") {
+            return self.rust_parent(file).map_or(MISSING, module);
+        }
+        let items = self.cargo(file).unwrap_or_default();
+        let paths = items.iter().filter(|(each, _)| *each == name);
+        let roots = paths.map(|(_, path)| self.rust_file(path).map_or(MISSING, module));
+        unique(roots.filter(|root| *root != module(file)))
+    }
+
+    fn rust_path(&self, file: FileId, from: &str) -> Resolution {
+        if let Some(child) = from.strip_prefix("mod ") {
+            return self.rust_child(file, child);
+        }
+        let mut words = from.split("::");
+        let first = Name::new(words.next().unwrap());
+        let mut at = self.crate_name(file, first);
+        if at == UNKNOWN {
+            at = self.rust_outer(file, first, Usage::Type);
+        }
+        for word in words {
+            at = self.rust_in(at, Name::new(word));
+        }
+        at
+    }
+
+    fn rust_in(&self, owner: Resolution, name: Name) -> Resolution {
+        match owner {
+            Resolution::Module(Module::File(file)) => self.rust_outer(file, name, Usage::Either),
+            Resolution::Target(_) => self.rust_member(&self.type_of(owner), name, Usage::Either),
+            _ => MISSING,
+        }
+    }
+
+    fn rust_taken(&self, file: FileId, from: &str, kind: ImportKind<Name>) -> Resolution {
+        if let ImportKind::Named(name) = kind {
+            if from.is_empty() {
+                return self.crate_name(file, name);
+            }
+            return self.rust_in(self.rust_path(file, from), name);
+        }
+        self.rust_path(file, from)
+    }
+
+    pub(crate) fn rust_outer(&self, file: FileId, name: Name, _: Usage) -> Resolution {
+        let cache = &self.memory.rust.names;
+        if let Some(known) = cache.borrow().get(&(file, name)) {
+            return *known;
+        }
+        cache.borrow_mut().insert((file, name), CYCLE);
+        let answer = self.bounded(CYCLE, || {
+            let unit = UnitId::file(file);
+            let own = Meaning::ANY.each().flat_map(|part| self.reader.names(unit, part, name).found);
+            let bound = self.reader.bindings(unit, name).map(|i| self.rust_taken(file, &i.from, i.kind));
+            let local = unique(own.map(|found| self.found(&found)).chain(bound));
+            if local != UNKNOWN {
+                return local;
+            }
+            let stars = self.reader.imports(file).filter(|i| i.kind == ImportKind::Star);
+            let all = stars.map(|i| self.rust_in(self.rust_path(file, &i.from), name));
+            unique(all.filter(|found| !found.is_missing()))
+        });
+        cache.borrow_mut().insert((file, name), answer);
+        answer
+    }
+
+    pub(crate) fn rust_free(&self, id: UseId, name: Name, usage: Usage) -> Resolution {
+        let stars = self.memory.rust.stars.get_or_init(|| {
+            let mut by_scope = HashedMap::<_, Vec<_>>::default();
+            for (id, import) in self.facts.imports.iter().filter(|(_, i)| i.kind == ImportKind::Star) {
+                by_scope.entry(import.scope).or_default().push(id);
+            }
+            by_scope
+        });
+        let mut inner = false;
+        for (scope, each) in self.facts.scopes_from(self.facts.uses[id].scope) {
+            inner |= each.kind == ScopeKind::Namespace;
+            if let Some(ids) = stars.get(&scope) {
+                let found = unique(ids.iter().filter_map(|id| self.rust_glob(*id, name)));
+                if found != UNKNOWN {
+                    return found;
+                }
+            }
+        }
+        if inner && name == Name::new("super") {
+            return module(self.file);
+        }
+        if usage == Usage::Qualifier {
+            if let Some(root) = self.rust_root(self.file).filter(|root| *root != self.file) {
+                return self.rust_outer(root, name, usage);
+            }
+        }
+        self.crate_name(self.file, name)
+    }
+
+    pub(crate) fn rust_member(&self, ty: &Ty<'g>, name: Name, usage: Usage) -> Resolution {
+        let ty = if let Ty::TypeName(ty) = ty { ty.as_ref() } else { ty };
+        if let Ty::Module(Module::File(file)) = ty {
+            return self.rust_outer(*file, name, usage);
+        }
+        let Some((key, _)) = ty.thing() else { return Resolution::Unresolved(Reason::UnknownReceiver) };
+        let members = Meaning::ANY.each().flat_map(|part| self.reader.members(key, part, name).found);
+        unique(members.map(|found| self.found(&found)))
+    }
+
+    pub(crate) fn rust_import(&self, at: Written<'g>, id: ImportId, _: Usage) -> Resolution {
+        let (from, kind, _) = at.import(id);
+        self.rust_taken(at.file(), from, kind)
+    }
+
+    pub(crate) fn rust_glob(&self, id: ImportId, name: Name) -> Option<Resolution> {
+        let path = self.rust_path(self.file, &self.facts.imports[id].from);
+        let found = self.rust_in(path, name);
+        (!found.is_missing()).then_some(found)
+    }
+
+    pub(crate) fn rust_target(&self, id: Option<ImportId>, from: &str) -> Lead<ImportTarget> {
+        let target = if from.is_empty() {
+            id.map_or(UNKNOWN, |id| self.rust_import(self.own(TermId::new(0)), id, Usage::Either))
+        } else {
+            self.rust_path(self.file, from)
+        };
+        Lead::only(match target {
+            Resolution::Module(Module::File(file)) => ImportTarget::File(file),
+            Resolution::Target(symbol) => ImportTarget::File(symbol.file),
+            _ => ImportTarget::Missing,
+        })
+    }
+
+    pub(crate) fn rust_holds(&self, id: ImportId) -> Vec<FileId> {
+        match self.rust_import(self.own(TermId::new(0)), id, Usage::Either) {
+            Resolution::Module(Module::File(file)) => vec![file],
+            _ => Vec::new(),
+        }
+    }
+
+    pub(crate) fn rust_export(&self, id: ExportId) -> Resolution {
+        let export = &self.facts.exports[id];
+        export.name.map_or(UNKNOWN, |name| self.rust_outer(self.file, self.facts.name(name), Usage::Either))
+    }
+
+    pub(crate) fn rust_passes(&self) -> Passes {
+        let mut stars = Stars::NONE;
+        let mut entries = Vec::new();
+        for (_, export) in self.facts.exports.iter() {
+            if let Some(name) = export.name {
+                entries.push((self.facts.name(name), Clause::Own));
+            } else if let ExportTarget::Star { from } = &export.target {
+                match self.rust_path(self.file, from) {
+                    Resolution::Module(Module::File(file)) => stars.all_of.push(file),
+                    _ => stars.is_open = true,
+                }
+            }
+        }
+        Passes::new(entries, stars)
+    }
+}

@@ -1,7 +1,18 @@
+import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { buildProjectIndex, findReferences, goToDefinition, type ProjectIndex } from "../src/index.js";
+import type { EngineHistory } from "../src/engine/view.js";
+import {
+  buildProjectIndex,
+  buildProjectIndexIncremental,
+  buildSymbolGraphDetailed,
+  findReferences,
+  goToDefinition,
+  type ProjectIndex,
+} from "../src/index.js";
+import { buildDiscoveredProjectIndex } from "../src/indexer/build-index.js";
 import { normalizePath } from "../src/util/paths.js";
+import { everything } from "./helpers/engine-answers.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
 const options = { logLevel: "silent", threads: 1, useNativeWorkers: false } as const;
@@ -40,4 +51,63 @@ it("respects shadowing, guard and closure scopes and leaves custom macro tokens 
   vi.stubEnv("CODEGRAPH_ENGINE", "typescript");
   const legacy = await buildProjectIndex(root, options);
   expect(legacy.buildReport?.engine?.families.rust?.engine).toBe("typescript");
+});
+
+it("retargets renamed dependencies, module declarations, glob re-exports and alias calls after edits", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const manifest = (dependency: string) =>
+    '[package]\nname = "app"\nversion = "1.0.0"\nedition = "2021"\n[dependencies]\n' +
+    `kit = { package = "model", path = "../${dependency}" }\n`;
+  const lib = '[package]\nname = "model"\nversion = "1.0.0"\nedition = "2021"\n';
+  const api = "mod model;\npub use model::*;\n";
+  const source = "use kit::read as load;\nfn read() {}\nfn run() { load(); }\n";
+  const files = {
+    "app/Cargo.toml": manifest("a"),
+    "app/src/main.rs": source,
+    "a/Cargo.toml": lib,
+    "a/src/lib.rs": api,
+    "b/Cargo.toml": lib,
+    "b/src/lib.rs": api,
+    "b/src/model.rs": "pub fn read() {}",
+  };
+  const root = await createTempProjectRoot(
+    "cg-rust-modules-",
+    Object.entries(files).map(([file, contents]) => ({ path: file, contents })),
+  );
+  const at = (file: string) => normalizePath(path.join(root, file));
+  const engineHistory: EngineHistory = { newest: undefined };
+  const inspect = async (index: ProjectIndex) => {
+    const graph = await buildSymbolGraphDetailed(index, options);
+    const calls = graph.edges.flatMap(({ label, from, to }) => {
+      if (label !== "calls" || graph.nodes.get(from)?.name !== "run") return [];
+      const callee = graph.nodes.get(to)!;
+      return [normalizePath(path.relative(root, callee.file)) + ":" + callee.name];
+    });
+    const answer = await goToDefinition(index, { file: at("app/src/main.rs"), line: 3, column: 12 });
+    const file = answer.status === "ok" ? normalizePath(path.relative(root, answer.definition.file)) : answer.status;
+    return { calls, file, all: await everything(root, index, graph) };
+  };
+  const states = [
+    ["a/src/model.rs", "pub fn read() {}", "a"],
+    ["a/src/model.rs", null, null],
+    ["a/src/model.rs", "pub fn read() {}", "a"],
+    ["a/src/lib.rs", "mod model;", null],
+    ["a/src/lib.rs", api, "a"],
+    ["app/Cargo.toml", manifest("b"), "b"],
+    ["app/Cargo.toml", null, null],
+    ["app/Cargo.toml", manifest("a"), "a"],
+  ] as const;
+  for (const [file, text, owner] of states) {
+    if (text === null) await fs.rm(at(file));
+    else await fs.writeFile(at(file), text);
+    const cold = await inspect(await buildProjectIndex(root, { ...options, cache: "off" }));
+    const wanted = owner ? owner + "/src/model.rs" : "not_found";
+    expect(cold.file, file).toBe(wanted);
+    expect(cold.calls, file).toEqual(owner ? [wanted + ":read"] : []);
+    expect(await inspect(await buildDiscoveredProjectIndex(root, options, { engineHistory })), file).toEqual(cold);
+    for (const mode of ["disk", "reopened"]) {
+      expect(await inspect(await buildProjectIndexIncremental(root, { ...options, cache: "disk" })), mode).toEqual(cold);
+    }
+  }
 });

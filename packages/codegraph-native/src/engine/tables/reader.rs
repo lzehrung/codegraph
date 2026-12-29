@@ -302,8 +302,9 @@ impl<'g> Reader<'g> {
         &self,
         directory: PathKey,
         name: Name,
+        implicit: bool,
     ) -> impl Iterator<Item = (FileId, u8, Option<PathKey>)> + use<'g> {
-        self.rows(Key::Module(directory, name)).filter_map(|(file, row)| match row {
+        self.rows(Key::Module(directory, name, implicit)).filter_map(|(file, row)| match row {
             Row::Module { rank, inside } => Some((file, *rank, *inside)),
             _ => None,
         })

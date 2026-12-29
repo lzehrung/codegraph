@@ -1,13 +1,6 @@
 {
   "schemaVersion": 1,
   "waiting": {
-    "rust": {
-      "brought": "`use kit::*` gives way to a name of the module.",
-      "module_name": "`mod kit` is `kit.rs` or `kit/mod.rs`.",
-      "holds": "`use kit::tools` binds a module or a type.",
-      "passes": "`pub use kit::*`.",
-      "exported": "`pub use kit::Row as Line`."
-    },
     "ruby": {
       "constructor": "`Box.new` runs `initialize`.",
       "files_behind": "`require_relative \"kit\"` finds `kit.rb`.",

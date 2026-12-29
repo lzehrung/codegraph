@@ -368,6 +368,62 @@ function workspacePathDependency(workspace: TomlTable, identifier: string): Path
   }
   return undefined;
 }
+/** Project-local Cargo targets, from only the manifests observed by this build. */
+export async function readCargoManifests(
+  directories: ReadonlySet<string>,
+  read: (files: string[]) => Promise<{ path: string; text?: string }[]>,
+): Promise<{ path: string; text?: string }[]> {
+  const entries = await read(Array.from(directories, (directory) => `${directory}/Cargo.toml`));
+  const parsed = new Map(
+    entries.map((entry) => [fileIdentityKey(path.dirname(entry.path)), entry.text && parseCargoSource(entry.text)]),
+  );
+  return entries.map((entry) => {
+    const directory = path.dirname(entry.path);
+    const source = parsed.get(fileIdentityKey(directory));
+    if (!source) return { path: entry.path };
+    const rows: string[] = [];
+    const add = (name: string, file: string) => {
+      if (!/[\r\n\t]/u.test(file + name)) rows.push(`${name}\t${file.replaceAll("\\", "/")}`);
+    };
+    const lib = libraryPath(source);
+    const identifier = libraryIdentifier(source);
+    if (lib && identifier) {
+      add(identifier, lib);
+      add("", lib);
+    }
+    for (const target of explicitTargetPaths(source)) add("", target);
+    for (const key of ["dependencies", "dev-dependencies"]) {
+      const table = source[key];
+      if (!isTomlTable(table)) continue;
+      for (const [raw, spec] of Object.entries(table)) {
+        if (!isTomlTable(spec)) continue;
+        const name = cargoIdentifier(raw);
+        let base = directory;
+        let dependency = pathDependencyEntry(spec);
+        if (spec.workspace) {
+          for (;;) {
+            const owner = parsed.get(fileIdentityKey(base));
+            if (owner && isTomlTable(owner.workspace)) {
+              dependency = workspacePathDependency(owner.workspace, name);
+              break;
+            }
+            const parent = path.dirname(base);
+            if (parent === base || !directories.has(parent.replaceAll("\\", "/"))) break;
+            base = parent;
+          }
+        }
+        if (!dependency) continue;
+        const target = path.resolve(base, dependency.depPath);
+        const dep = parsed.get(fileIdentityKey(target));
+        if (!dep || !dependencyNamesPackage(dep, dependency, name)) continue;
+        const root = libraryPath(dep);
+        if (root) add(dependency.packageName ? name : libraryIdentifier(dep) ?? name, path.resolve(target, root));
+      }
+    }
+    return { path: entry.path, text: rows.join("\n") };
+  });
+}
+
 
 /**
  * The `path` from the nearest ancestor workspace manifest's `[workspace.dependencies]` entry

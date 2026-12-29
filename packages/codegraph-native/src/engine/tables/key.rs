@@ -98,7 +98,7 @@ pub(crate) enum Key {
     Unread(PathKey),
     Path(PathKey),
     /// The files that a directory gives to imports under a name.
-    Module(PathKey, Name),
+    Module(PathKey, Name, bool),
     /// The directory of a name in another one, if some file below it can be imported.
     Space(PathKey, Name),
     /// Whether any directory has one of the two.

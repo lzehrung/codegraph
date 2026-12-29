@@ -69,6 +69,8 @@ pub(crate) struct ModuleName<'p> {
     pub name: &'p str,
     /// Of two files with one name, the lower one counts.
     pub rank: u8,
+    /// Files contribute implicit packages for their ancestor directories.
+    pub implicit: bool,
 }
 
 /// How two files stand to each other that declare one name in one place.
@@ -118,6 +120,7 @@ pub(crate) struct Memory {
     pub go: resolve::go::Memory,
     pub ecma: resolve::ecma_modules::Memory,
     pub python: resolve::python_modules::Memory,
+    pub rust: resolve::rust::Memory,
 }
 
 type NewNameObstacle = fn(&Generation, Declared, &HashSet<Declared>, &[Site], &str) -> Option<Doubt>;

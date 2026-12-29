@@ -16,6 +16,8 @@ pub(crate) enum Manifest {
     Linked(Vec<Box<str>>),
     /// The directories from which imports count, one per line, as TypeScript has read them from the manifest.
     Roots(Vec<Box<str>>),
+    /// Local dependency names and entry points (empty name), as read by the project resolver.
+    Targets(Vec<(Name, Box<str>)>),
     /// There is a manifest, and nobody knows what it says.
     Unread,
 }
@@ -33,6 +35,10 @@ impl Manifest {
             "package.json" => Package::parse(directory, text).map(Self::Package),
             "node_modules" => Some(Self::Linked(text.lines().map(Into::into).collect())),
             "pyproject.toml" => Some(Self::Roots(text.lines().map(|root| join(directory, root).into()).collect())),
+            "Cargo.toml" => Some(Self::Targets(text.lines().filter_map(|line| {
+                let (name, relative) = line.split_once('\t')?;
+                Some((Name::new(name), join(directory, relative).into()))
+            }).collect())),
             _ => Some(Config::parse(directory, text).map_or(Self::Unread, Self::Config)),
         }
     }
