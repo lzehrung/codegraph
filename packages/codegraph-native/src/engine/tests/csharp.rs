@@ -654,3 +654,10 @@ fn a_call_with_wrong_arguments_is_no_call() {
     assert_eq!(called, [user.find("Two").unwrap()]);
     assert_eq!(uses_of(&now, "a.cs", user, "void |Fill", Purpose::Read), ["a.cs:1:75 Fill", "a.cs:1:87 Fill"]);
 }
+
+/// The grammar takes this word of the language for the name of a parameter.
+#[test]
+fn a_list_of_any_arguments_has_no_name() {
+    let text = "class Use { static int Any(__arglist) => 1; int Go() => Any(__arglist(1, 2)); }";
+    check(&[], text, &[("Any(|__arglist)", "NotAReference"), ("=> |Any", "a.cs:1:24 Any")]);
+}
