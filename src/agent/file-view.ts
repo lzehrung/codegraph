@@ -244,7 +244,10 @@ export function buildFileGraphContext(snapshot: AgentProjectSnapshot, file: stri
   ).slice(0, FILE_VIEW_GRAPH_CONTEXT_LIMIT);
   const imports = uniqueSorted(
     moduleIndex.imports.map((importBinding) => {
-      const resolved = importBinding.resolved;
+      const resolved =
+        importBinding.kind === "namespace"
+          ? (importBinding.loadedModule ?? importBinding.resolved)
+          : importBinding.resolved;
       if (typeof resolved === "string") return toProjectDisplayPath(snapshot.root, resolved);
       if (resolved) return resolved.external;
       return importBinding.from;

@@ -3,10 +3,10 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { buildFileGraphContext } from "../src/agent/file-view.js";
 import { findCycles } from "../src/graphs/queries.js";
-import { buildProjectIndex, buildProjectIndexIncremental, type ProjectIndex } from "../src/index.js";
+import { buildProjectIndex, buildProjectIndexIncremental, buildSymbolGraph, type ProjectIndex } from "../src/index.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
-import { snapshotOf } from "./helpers/warm-builds.js";
+import { REOPENED, snapshotOf } from "./helpers/warm-builds.js";
 
 const build = { logLevel: "silent", useNativeWorkers: false, threads: 1 } as const;
 beforeEach(() => {
@@ -48,7 +48,7 @@ it("reports written dotted and relative child imports, not their package prefixe
 
 it("reports the loaded child of an internal dotted import after an update", async () => {
   const root = await createTempProjectRoot("cg-python-dotted-dependency-", [
-    { path: "pkg/__init__.py", contents: "" },
+    { path: "pkg/__init__.py", contents: "def neighbour(): pass\n" },
     { path: "pkg/first.py", contents: "def work(): pass\n" },
     { path: "pkg/second.py", contents: "def work(): pass\n" },
     { path: "consumer.py", contents: "" },
@@ -58,6 +58,7 @@ it("reports the loaded child of an internal dotted import after an update", asyn
     await fs.writeFile(file, `import os\nimport pkg.${child}\n`);
     for (const index of [
       await buildProjectIndexIncremental(root, { ...build, cache: "disk" }),
+      await REOPENED.build(root, { timings: {} }),
       await buildProjectIndex(root, { ...build, cache: "off" }),
     ]) {
       const module = index.byFile.get(fileIdentityKey(file));
@@ -65,12 +66,16 @@ it("reports the loaded child of an internal dotted import after an update", asyn
         kind: "namespace",
         from: `pkg.${child}`,
         localNS: "pkg",
-        resolved: expect.stringMatching(new RegExp(`/pkg/${child}\\.py$`)),
+        resolved: expect.stringMatching(/\/pkg\/__init__\.py$/),
+        loadedModule: expect.stringMatching(new RegExp(`/pkg/${child}\\.py$`)),
       });
       const context = buildFileGraphContext(await snapshotOf(root, index), file);
       expect(context?.imports).toContain(`pkg/${child}.py`);
       expect(context?.imports).not.toContain("pkg/__init__.py");
       expect(context?.imports).toContain("os");
+      const graph = await buildSymbolGraph(index);
+      const exported = graph.edges.filter(({ from }) => graph.nodes.get(from)?.name === "pkg");
+      expect(exported.map(({ label }) => label)).toEqual(["neighbour"]);
     }
   }
 });

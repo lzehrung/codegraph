@@ -209,7 +209,6 @@ export function decodeModules(
         });
       }
       const next = importAt + IMPORT_WORDS;
-      let displayed = binding;
       if (isPython && binding?.kind === "namespace" && (kind === 0 || kind === AROUND)) {
         let last = importAt;
         for (let part = next; part < end && columns.imports[part + 2] === 0; part += IMPORT_WORDS) {
@@ -220,12 +219,11 @@ export function decodeModules(
         }
         if (last !== importAt) {
           const resolved = decodeTarget(columns.imports, last + 4, binding.from, pathOf, strings);
-          // The native name still binds the package; the file outline reports the module loaded by the statement.
-          if (typeof binding.resolved === "string") displayed = { ...binding, resolved };
-          else binding.resolved = resolved;
+          if (typeof binding.resolved !== "string") binding.resolved = resolved;
+          else if (typeof resolved === "string") binding.loadedModule = resolved;
         }
       }
-      if (displayed) module.imports.push(displayed);
+      if (binding) module.imports.push(binding);
       // Of an outside `a.b`, only the last part says what the file needs.
       const isPart = isPython && typeof target !== "string" && next < end && columns.imports[next + 2] === 0;
       const isAround = isPart && strings[columns.imports[next + 1]!]!.startsWith(`${from}.`);

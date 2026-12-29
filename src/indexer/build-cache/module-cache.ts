@@ -778,6 +778,7 @@ export function transformModule(
     imports: module.imports.map((binding) => ({
       ...binding,
       ...(typeof binding.resolved === "string" ? { resolved: mapPath(binding.resolved) } : {}),
+      ...(binding.kind === "namespace" && binding.loadedModule ? { loadedModule: mapPath(binding.loadedModule) } : {}),
       ...(binding.pythonAmbiguousFiles ? { pythonAmbiguousFiles: binding.pythonAmbiguousFiles.map(mapPath) } : {}),
       ...(binding.kind === "star" && binding.jvmPackageFiles
         ? { jvmPackageFiles: binding.jvmPackageFiles.map(mapPath) }
@@ -807,6 +808,8 @@ function rehydrateModulePaths(module: ModuleIndex, resolveStoredPath: StoredPath
   }
   for (const binding of module.imports) {
     if (typeof binding.resolved === "string") binding.resolved = resolveStoredPath(binding.resolved);
+    if (binding.kind === "namespace" && binding.loadedModule)
+      binding.loadedModule = resolveStoredPath(binding.loadedModule);
     if (binding.pythonAmbiguousFiles)
       binding.pythonAmbiguousFiles = binding.pythonAmbiguousFiles.map(resolveStoredPath);
     if (binding.kind === "star" && binding.jvmPackageFiles)
