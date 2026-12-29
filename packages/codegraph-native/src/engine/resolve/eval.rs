@@ -52,7 +52,10 @@ impl<'g> Resolver<'g> {
                 Ty::Outside(Origin::Handed) => Ty::Outside(Origin::Unread),
                 ty => ty,
             },
-            Term::Element { of, part: which } => self.element(self.eval(at.at(of)), which),
+            Term::Element { of, part: which } => match self.rules.element {
+                Some(rule) => rule(self, at.at(of), &self.eval(at.at(of)), which),
+                None => self.element(self.eval(at.at(of)), which),
+            },
             Term::Item { of, index, count } => {
                 let comma_ok = count <= 2 && !matches!(at.at(of).term(), Term::Call { .. });
                 self.item(part(of), index, count, comma_ok)

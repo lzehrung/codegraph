@@ -9,7 +9,8 @@
       "reaches": "`class Own < Base`, and both give `@near` a value."
     },
     "csharp": {
-      "has_overloads": "`Show(int)` and `Show(string)`."
+      "has_overloads": "`Show(int)` and `Show(string)`.",
+      "element": "`foreach (Row row in rows)` takes the element of `IEnumerable<Row>`."
     },
     "kotlin": {
       "conditions": "A source set decides which files a build has."

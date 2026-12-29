@@ -3,7 +3,7 @@
 use super::{At, MemberEdges, Reach, Relation, Rules, Sharing};
 use crate::engine::answers::DoubtKind;
 use crate::engine::facts::{rust, Kind, Roles};
-use crate::engine::resolve::{rust as paths, Ty};
+use crate::engine::resolve::rust as paths;
 use unicode_normalization::UnicodeNormalization;
 
 pub(super) static RULES: Rules = Rules {
@@ -45,8 +45,9 @@ pub(super) static RULES: Rules = Rules {
     outer: |r, file, name, usage| r.rust_outer(file, name, usage),
     member: |r, ty, name, usage, _| r.rust_member(ty, name, usage),
     key: |r, _, name, ty| r.rust_key(name, ty),
-    outside: |_, _, _, _, _| Ty::Unknown,
-    built_in_call: |_, _, _, _| None,
+    outside: |r, at, id, _, args| r.rust_outside(at, id, args),
+    built_in_call: |r, at, callee, args| r.rust_call(at, callee, args),
+    element: Some(|r, at, of, part| r.rust_part(at, of, part)),
     member_edges: MemberEdges::Accesses,
     renames_imports: true,
     reach: &[

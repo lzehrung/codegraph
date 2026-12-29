@@ -388,3 +388,36 @@ it("reads standard macro expressions but not labels or shadowed macro arguments"
   expect(await target(index, file, 4, 40)).toBe("lib.rs:1");
   expect(await target(index, file, 6, 13)).toBe("not_found");
 });
+
+it("reads standard holders and slices but not same-named user types", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = [
+    "struct Data { key: u8 }",
+    "struct Other { key: u8 }",
+    "fn test(input: Option<Data>, items: &[Data], boxed: Box<Data>, result: Result<Data, ()>) {",
+    "    input.as_ref().unwrap().key;",
+    "    if let Some(point) = input { point.key; }",
+    "    for item in items { item.key; }",
+    "    items[0].key;",
+    "    items.first().unwrap().key;",
+    "    boxed.key;",
+    "    result?.key;",
+    "}",
+    "mod shadow {",
+    "    struct Option<T>(T);",
+    "    fn bad(input: Option<super::Data>) { input.unwrap().key; }",
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-", [{ path: "lib.rs", contents }]);
+  const file = normalizePath(path.join(root, "lib.rs"));
+  const index = await buildProjectIndex(root, options);
+  expect(await target(index, file, 4, 29)).toBe("lib.rs:1");
+  expect(await target(index, file, 5, 40)).toBe("lib.rs:1");
+  expect(await target(index, file, 6, 30)).toBe("lib.rs:1");
+  expect(await target(index, file, 7, 14)).toBe("lib.rs:1");
+  expect(await target(index, file, 8, 28)).toBe("lib.rs:1");
+  expect(await target(index, file, 9, 11)).toBe("lib.rs:1");
+  expect(await target(index, file, 10, 13)).toBe("lib.rs:1");
+  expect(await target(index, file, 14, 57)).toBe("not_found");
+});

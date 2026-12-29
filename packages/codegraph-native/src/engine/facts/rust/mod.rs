@@ -143,6 +143,7 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
             }
             "macro_invocation" => self.invocation(node),
             "index_expression" | "try_expression" => {
+                let mut operand = None;
                 let mut cursor = node.walk();
                 for part in node.children(&mut cursor) {
                     if matches!(part.kind(), "[" | "?") {
@@ -152,9 +153,19 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                             self.b.facts.uses[id].name = self.b.spelled(base).1;
                         }
                     } else if part.is_named() {
-                        self.node(part);
+                        let value = self.node(part);
+                        operand.get_or_insert(value);
                     }
                 }
+                if let Some(of) = operand {
+                    let part = if kind == "try_expression" { Part::Nth(0) } else { Part::Value };
+                    return self.b.term(Term::Element { of, part });
+                }
+            }
+            "array_type" => {
+                let element = self.content(node);
+                self.field(node, "length");
+                return self.b.term(Term::Sequence(element));
             }
             "parenthesized_expression" | "bracketed_type" | "unary_expression" => {
                 return self.content(node)
@@ -372,6 +383,7 @@ impl Rust<'_, '_> {
             self.body(node);
         } else {
             let pattern = field(node, "pattern");
+            let mut binding = None;
             for part in parts(node) {
                 if Some(part) == field(node, "alternative") {
                     self.b.leave();
@@ -384,13 +396,21 @@ impl Rust<'_, '_> {
                     } else {
                         field(node, "body").map(|p| self.b.span(p).start)
                     };
+                    let first = self.b.facts.decls.len();
                     self.pattern(
                         part,
                         start.unwrap_or(self.b.span(part).end),
                         Flags::default(),
                     );
+                    if node.kind() == "for_expression" && part.kind() == "identifier" && self.b.facts.decls.len() > first {
+                        binding = Some(DeclId::new(first));
+                    }
                 } else {
-                    self.node(part);
+                    let of = self.node(part);
+                    if let Some(id) = binding.filter(|_| Some(part) == field(node, "value")) {
+                        let term = self.b.term(Term::Element { of, part: Part::Each });
+                        self.b.facts.decls[id].typing = Typing::Value(term);
+                    }
                 }
             }
         }
@@ -427,6 +447,7 @@ impl Rust<'_, '_> {
         };
         let from = self.b.span(node).end;
         let mut local = None;
+        let mut payload = None;
         for part in parts(node) {
             let closure = node.kind() == "closure_parameters" && part.kind() != "parameter";
             if closure || Some(part) == field(node, "pattern") {
@@ -434,9 +455,23 @@ impl Rust<'_, '_> {
                 self.pattern(part, from, flags);
                 if part.kind() == "identifier" && self.b.facts.decls.len() > first {
                     local = Some(DeclId::new(first));
+                } else if part.kind() == "tuple_struct_pattern" && self.b.facts.decls.len() == first + 1 {
+                    if parts(part).nth(1).is_some_and(|value| value.kind() == "identifier") {
+                        let variant = field(part, "type").map(|name| self.b.text(name));
+                        let slot = match variant {
+                            Some("Some" | "Ok") => Some(0),
+                            Some("Err") => Some(1),
+                            _ => None,
+                        };
+                        payload = slot.map(|slot| (DeclId::new(first), slot));
+                    }
                 }
             } else {
                 let term = self.node(part);
+                if let Some((id, slot)) = payload.filter(|_| Some(part) == field(node, "value")) {
+                    let value = self.b.term(Term::Element { of: term, part: Part::Nth(slot) });
+                    self.b.facts.decls[id].typing = Typing::Value(value);
+                }
                 if let Some(id) = local {
                     let decl = &mut self.b.facts.decls[id];
                     if Some(part) == field(node, "type") {

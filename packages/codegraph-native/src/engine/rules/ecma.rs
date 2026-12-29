@@ -55,6 +55,7 @@ pub(super) static RULES: Rules = Rules {
         _ => resolver.ecma_applied(at, id, args),
     },
     built_in_call: |_, _, _, _| None,
+    element: None,
     // A property may hold any of several functions.
     member_edges: MemberEdges::None,
     renames_imports: true,

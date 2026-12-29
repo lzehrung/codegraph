@@ -26,6 +26,8 @@ pub(crate) enum Origin {
     Open,
     /// It was given a project type: `atomic.Pointer[Config]`.
     Carrier,
+    /// A known spelling from a language's standard library.
+    Named(crate::engine::name::Name),
     /// Something of a package that nobody here has read. It is not the project's, but what it has or gives can be.
     Unread,
     /// What such a package has or gives, or a type made of its types. It can be the project's.

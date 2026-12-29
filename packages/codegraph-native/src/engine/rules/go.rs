@@ -49,6 +49,7 @@ pub(super) static RULES: Rules = Rules {
         _ => Ty::Outside(Origin::Carrier),
     },
     built_in_call: |resolver, at, callee, args| resolver.go_built_in_call(at, callee, args),
+    element: None,
     member_edges: MemberEdges::Calls,
     renames_imports: false,
     reach: &[

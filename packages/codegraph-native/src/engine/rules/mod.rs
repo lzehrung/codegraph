@@ -186,6 +186,8 @@ pub(crate) struct Rules {
     pub outside: for<'g> fn(&Resolver<'g>, Written<'g>, UseId, Option<&Ty<'g>>, &[Ty<'g>]) -> Ty<'g>,
     /// What does a call of a function of the language itself give? Nothing if the callee is another one.
     pub built_in_call: for<'g> fn(&Resolver<'g>, Written<'g>, TermId, List) -> Option<Ty<'g>>,
+    /// What does a collection yield at a particular position or in a loop?
+    pub element: Option<for<'g> fn(&Resolver<'g>, Written<'g>, &Ty<'g>, crate::engine::facts::Part) -> Ty<'g>>,
     pub member_edges: MemberEdges,
     /// Can an import or an export give a declaration another name?
     pub renames_imports: bool,

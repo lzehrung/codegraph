@@ -56,6 +56,7 @@ pub(super) static RULES: Rules = Rules {
     key: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
     outside: |resolver, at, id, receiver, args| resolver.python_outside(at, id, receiver, args),
     built_in_call: |resolver, at, callee, args| resolver.python_built_in_call(at, callee, args),
+    element: None,
     member_edges: MemberEdges::Accesses,
     renames_imports: true,
     reach: &[

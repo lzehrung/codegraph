@@ -1,6 +1,8 @@
 //! Import paths are resolved from the importing file, including each step through a re-export.
 //! The same table reads (even a miss) make adding or losing a module invalidate the answer.
 
+mod holders;
+
 use super::*;
 use crate::engine::facts::{DeclKind, Language};
 use crate::engine::rules::ModuleName;
@@ -145,6 +147,9 @@ impl<'g> Resolver<'g> {
             return self.rust_child(file, from);
         }
         if let ImportKind::Named(name) = kind {
+            if self.rust_standard(file, from, name) {
+                return Resolution::External;
+            }
             if from.is_empty() {
                 return self.crate_name(file, name);
             }
@@ -236,7 +241,11 @@ impl<'g> Resolver<'g> {
                 return unique(named.filter(|result| *result != UNKNOWN));
             }
         }
-        self.crate_name(self.file, name)
+        let named = self.crate_name(self.file, name);
+        if named == UNKNOWN && self.rust_prelude(name) && stars.is_empty() {
+            return Resolution::External;
+        }
+        named
     }
 
     pub(crate) fn rust_key(&self, name: Name, ty: TermId) -> Resolution {
@@ -268,7 +277,7 @@ impl<'g> Resolver<'g> {
 
     pub(crate) fn rust_member(&self, ty: &Ty<'g>, name: Name, usage: Usage) -> Resolution {
         let by_type = matches!(ty, Ty::TypeName(_));
-        let ty = ty.clone().value().unapplied();
+        let ty = ty.clone().value().dereferenced().unapplied();
         if let Ty::Module(Module::File(file)) = &ty {
             return self.rust_outer(*file, name, usage);
         }
