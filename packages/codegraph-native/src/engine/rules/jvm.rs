@@ -1,6 +1,6 @@
 //! The JVM family. Kotlin projects stay with the other engine until both sides can be read.
-use super::{Relation, Rules, Sharing};
-use crate::engine::answers::DoubtKind;
+use super::{At, Relation, Rules, Sharing};
+use crate::engine::answers::jvm as names;
 use crate::engine::facts::{jvm, Kind, Meaning, Roles};
 use crate::engine::resolve::{Origin, Reason, Resolution, Ty};
 use crate::engine::tables::Passes;
@@ -13,7 +13,7 @@ pub(super) static RULES: Rules = Rules {
         (Kind::OF_PARENT, &["identifier"]),
         (Kind::DECLARATOR, &["variable_declarator"]),
         (Kind::TEXT, &["string_fragment", "multiline_string_fragment"]),
-        (Kind::ROLES, &["formal_parameter"]),
+        (Kind::ROLES, &["formal_parameter", "string_literal"]),
     ],
     symbols: None,
     quoted: |_| None,
@@ -26,7 +26,7 @@ pub(super) static RULES: Rules = Rules {
     relation: |_, _, _| Relation::Together,
     settles: |_, _, _, _| None,
     reaches: |_, _, _| None,
-    exposed: None,
+    exposed: Some(|resolver| resolver.jvm_exposed()),
     constructor: None,
     telling_decls: usize::MAX,
     import_target: |resolver, id, from| resolver.jvm_import(id, from),
@@ -53,17 +53,23 @@ pub(super) static RULES: Rules = Rules {
     built_in_call: |resolver, at, callee, args| Some(resolver.jvm_called(at, callee, args)),
     calls_fields: false,
     renames_imports: false,
-    reach: &[],
-    related: None,
-    unproven: |_, _, _| Some(DoubtKind::OpenUse(Reason::Unsupported)),
-    new_name_obstacle: |_, _, _, _, _| None,
+    reach: &[(At::Label, &[])],
+    related: Some(names::related),
+    unproven: names::unproven,
+    new_name_obstacle: names::new_name_obstacle,
     parted: None,
     has_overloads: true,
     files_behind: |_, _, _| Vec::new(),
     held: None,
     global_objects: None,
     given_names: |_| &[],
-    roles: |node, around, _| {
+    roles: |node, around, source| {
+        if node.kind() == "string_fragment"
+            && around.nth(1).is_some_and(|n| n.kind() == "argument_list")
+            && around.next().is_some_and(|call| jvm::is_message(call, source))
+        {
+            return None;
+        }
         let component =
             node.kind() == "identifier" && around.nth(2).is_some_and(|outer| outer.kind() == "record_declaration");
         Some(if component { Roles::VALUE | Roles::DECLARES } else { Roles::ANY })

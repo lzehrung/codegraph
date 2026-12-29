@@ -135,8 +135,8 @@ impl Java<'_, '_> {
                 Role::Root => (Place::Key(Builder::unknown()), Usage::Qualifier),
                 Role::Prefix => (Place::Key(of), Usage::Qualifier),
                 Role::Argument => (Place::Member(Builder::unknown()), Usage::Type),
-                Role::Member(true) => (Place::Key(Builder::unknown()), Usage::Listed),
-                Role::Member(false) => (Place::Member(of), Usage::Listed),
+                Role::Member(true) => (Place::Key(Builder::unknown()), Usage::Either),
+                Role::Member(false) => (Place::Member(of), Usage::Either),
             };
             let id = self.b.push_use(name, self.b.byte_span(&word), place, usage);
             of = self.b.term(Term::Name(id));

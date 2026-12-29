@@ -1,7 +1,7 @@
 //! Java names in order, and what a missing file changes.
 use super::stored::{kept, reopen};
-use super::support::{ask, declared_in, everything, Fixture};
-use crate::engine::answers::{references, Purpose};
+use super::support::{ask, declared_in, everything, listed_as, Fixture};
+use crate::engine::answers::{references, rename_references, Purpose};
 
 fn check(files: &[(&str, &str)], source: &str, sites: &[(&str, &str)]) {
     let files: Vec<_> = files.iter().copied().chain([("Use.java", source)]).collect();
@@ -16,12 +16,9 @@ fn check(files: &[(&str, &str)], source: &str, sites: &[(&str, &str)]) {
         } else {
             let (file, quote) = wanted.split_once(':').unwrap_or(("Use.java", wanted));
             let (_, text) = files.iter().find(|(p, _)| *p == file).unwrap();
-            let decl = declared_in(&g, file, text, quote);
             let expected = ask(&g, file, text, quote);
             assert!(expected[0].starts_with(file), "{wanted}: {expected:?}");
             assert_eq!(found[0], expected[0], "{at}");
-            let rename = references(&g, decl, Purpose::Rename, 1);
-            assert!(!rename.is_complete() || !rename.obstacles.is_empty(), "{wanted}");
         }
     }
 }
@@ -465,4 +462,137 @@ fn constructors_and_static_imports_follow_the_full_written_path() {
         "class Use { int f() { var x = new model.Box(); return x.id; } }",
         &[("model.|Box", "Box.java:class |Box"), ("x.|id", "Box.java:int |id")],
     );
+}
+
+fn renamed(text: &str, quote: &str, next: &str, edits: usize) {
+    let g = Fixture::new(&[("Use.java", text)]).now();
+    let target = declared_in(&g, "Use.java", text, quote);
+    let answer = rename_references(&g, target, next, 1);
+    let places = (listed_as(&g, &answer), answer.obstacles.iter().map(|x| x.kind).collect::<Vec<_>>());
+    let safe = answer.is_complete() && answer.obstacles.is_empty();
+    assert_eq!(safe, edits != 0, "{quote} to {next}: {places:?}");
+    if safe {
+        let sites: std::collections::HashSet<_> = answer
+            .sites
+            .iter()
+            .map(|site| g.facts(site.file).unwrap().uses[site.at].span.start)
+            .chain(std::iter::once(target).chain(answer.twins.iter().copied()).map(|t| t.get(&g).unwrap().span.start))
+            .collect();
+        assert_eq!(sites.len(), edits, "{quote} to {next}: {places:?}");
+    }
+}
+#[test]
+fn rename_follows_implementation_and_override_but_not_an_overload() {
+    let code="interface Task { int work(int a); } class Base { public int work(int n){return n;} int work(){return 4;} } class Job extends Base implements Task { public int work(int n){return super.work(n);} int run(Task t){return t.work(1)+work(2)+work();} }";
+    renamed(code, "Task { int |work", "apply", 6);
+    renamed(code, "Base { public int |work", "apply", 6);
+    renamed(code, "Job extends Base implements Task { public int |work", "run", 0);
+    renamed("class Box extends External { public int value(){ return 1; } }", "int |value", "size", 0);
+    renamed("class Box implements java.io.Serializable { int value(){return 1;} }", "int |value", "size", 1);
+}
+#[test]
+fn rename_keeps_types_constructors_components_and_enum_uses_together() {
+    let code = "class Box { Box(){} Box(int i){} static Box make(){return new Box(1);} }";
+    renamed(code, "class |Box", "Crate", 5);
+    renamed(code, "|Box()", "Crate", 5);
+    renamed("public class Use { Use(){} }", "class |Use", "NewName", 0);
+    renamed(
+        "record Box(int size) { Box { if(size < 0) throw new Error(); } int read(){return size();} }",
+        "int |size",
+        "count",
+        3,
+    );
+    renamed("record Box(int size) { Box(int size) { this.size = size; } }", "int |size)", "count", 4);
+    renamed("enum State { OPEN, CLOSED; boolean open(){return this==OPEN;} }", "{ |OPEN", "ACTIVE", 2);
+}
+#[test]
+fn rename_refuses_new_meanings_and_runtime_names() {
+    let code = "class Use { int cost; int read(int value){ int local=value; return cost+local; } }";
+    renamed(code, "int |cost", "value", 0);
+    renamed(code, "int |value", "local", 0);
+    renamed(code, "int |local", "charge", 2);
+    renamed(code, "int |value", "input", 2);
+    renamed(code, "int |cost", "price", 2);
+    renamed(code, "int |read", "main", 0);
+    renamed(code, "int |read", "readObject", 0);
+    renamed(code, "int |read", "class", 0);
+    renamed("class Use { public static void main(String[] a){} }", "void |main", "go", 0);
+}
+#[test]
+fn rename_respects_string_lookups_and_generated_accessors() {
+    for text in [
+        "@Entity class Use { int size; }",
+        "@Data class Use { int size; }",
+        "class Use { @Column(name=\"size\") int size; }",
+        "class Use { int size; void run(){mapper.read(\"size\");} }",
+        "class Use { int size; void run(){mapper.write(this);} }",
+        "class Use { int size; } interface UseRepository { Use findBySize(int s); }",
+    ] {
+        renamed(text, "int |size", "length", 0);
+    }
+    for call in ["log.info(\"size\")", "checkState(true, \"size\")", "throw new IllegalArgumentException(\"size\")"] {
+        let text = format!("class Use {{ int size; void run(){{ {call}; }} }}");
+        renamed(&text, "int |size", "length", 1);
+    }
+    renamed(
+        "class Use { int getSize(){ return 1; } void run(){ mapper.lookup(\"size\"); } }",
+        "int |getSize",
+        "getLength",
+        0,
+    );
+    renamed("interface PetRepository { int findByLastName(String s); }", "int |findByLastName", "read", 0);
+    renamed("class Use { private int size; int getSize(){return size;} }", "int |size", "length", 2);
+}
+
+#[test]
+fn rename_keeps_implicit_java_names_and_avoids_capture_in_nested_functions() {
+    renamed("@interface Flags { int value(); } @Flags(4) class Use {}", "int |value", "count", 0);
+    renamed("enum Size { SMALL; int scale(){return 1;} }", "int |scale", "ordinal", 0);
+    renamed(
+        "class Box { int size; int getSize(){ return size; } } class Use {void run(Box box){ serializer.write(box); }}",
+        "int |getSize",
+        "getCost",
+        0,
+    );
+    renamed(
+        "class Use { int run(int input){ java.util.function.IntUnaryOperator f = x -> x+1; return input; }}",
+        "int |input",
+        "x",
+        0,
+    );
+    renamed(
+        "class Use { int run(int input){ java.util.function.IntUnaryOperator f = x -> x+1; return input; }}",
+        "= |x ->",
+        "input",
+        0,
+    );
+    renamed("class Use { void take(int key){ int n=0; } void give(int count){} }", "int |key", "count", 1);
+}
+#[test]
+fn rename_keeps_generated_accessor_overrides_and_enum_constant_bodies() {
+    renamed("interface Api { int size(); } record Box(int size) implements Api {} class Read { int read(Api it) { return it.size(); } }", "int |size()", "count", 3);
+    renamed(
+        "enum Size { SMALL { int scale(){return 1;} }; abstract int scale(); int read(){return scale();} }",
+        "abstract int |scale",
+        "amount",
+        3,
+    );
+    renamed(
+        "class Use { int data; } class Outer { Use getValue(){return new Use();} void run(){sink.write(this);} }",
+        "int |data",
+        "count",
+        0,
+    );
+}
+#[test]
+fn references_include_imports_and_documentation_but_do_not_close_constructor_calls() {
+    let primary = "package p; public class Box { public Box(){} public static int make(){return 1;} }";
+    let client =
+        "package q; import static p.Box.make; /** See {@link p.Box#make()}. */ class Use { p.Box box=new p.Box(); }";
+    let g = Fixture::new(&[("Box.java", primary), ("Use.java", client)]).now();
+    let read = |at| references(&g, declared_in(&g, "Box.java", primary, at), Purpose::Read, 1);
+    let method = read("int |make");
+    assert!(method.is_complete(), "{:?}", listed_as(&g, &method));
+    assert_eq!(method.sites.len(), 2, "{:?}", listed_as(&g, &method));
+    assert!(!read("public |Box()").is_complete());
 }

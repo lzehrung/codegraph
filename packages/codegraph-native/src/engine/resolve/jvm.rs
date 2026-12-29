@@ -127,7 +127,7 @@ impl<'g> Resolver<'g> {
             return Java(self, Usage::Call(None)).reference(value, target, name);
         }
         // A link starting with '#' names a member of the documented type, even before its body.
-        if each.usage == Usage::Listed && matches!(self.facts.terms[of], Term::Unknown) {
+        if each.usage == Usage::Either && matches!(self.facts.terms[of], Term::Unknown) {
             for (_, scope) in self.facts.scopes_from(each.scope) {
                 let path = match scope.kind {
                     ScopeKind::Head => scope.decl.map(|decl| self.facts.decls[decl].path),
@@ -135,7 +135,7 @@ impl<'g> Resolver<'g> {
                     _ => continue,
                 };
                 let Some(path) = path else { return OPEN };
-                return Java(self, Usage::Listed).named(ThingKey::new(self.unit, self.file, path), name);
+                return Java(self, Usage::Either).named(ThingKey::new(self.unit, self.file, path), name);
             }
             return OPEN;
         }
@@ -155,9 +155,9 @@ impl<'g> Resolver<'g> {
         loop {
             match self.facts.terms[term] {
                 Term::Space(space) => {
-                    if self.facts.uses[id].usage == Usage::Listed {
+                    if self.facts.uses[id].usage == Usage::Either {
                         let key = ThingKey::new(self.unit, self.file, space);
-                        let import = Java(self, Usage::Listed);
+                        let import = Java(self, Usage::Either);
                         let mut other = import.named(key, name);
                         if other == MISSING {
                             other = import.named(key.of_name(), name);

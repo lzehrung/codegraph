@@ -8,6 +8,7 @@ pub(crate) mod ecma;
 pub(crate) mod go;
 pub(crate) mod go_structs;
 mod graph;
+pub(crate) mod jvm;
 mod labels;
 pub(crate) mod members;
 mod modules;

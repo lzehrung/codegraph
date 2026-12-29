@@ -1,12 +1,41 @@
 //! Types, members, parameters and local declarations. No initialized collection is a written type.
 use super::*;
 
-fn flags(node: Node) -> Flags {
-    let mut flags = Flags::default();
+fn flags(node: Node, b: &Builder) -> Flags {
+    let mut flags = Flags::INTERNAL;
     if node.kind() == "constant_declaration" {
         flags |= Flags::STATIC;
     }
     if let Some(modifiers) = child(node, "modifiers") {
+        if has(modifiers, "public") || has(modifiers, "protected") || has(modifiers, "private") {
+            flags = Flags(flags.0 & !Flags::INTERNAL.0);
+        }
+        for annotation in parts(modifiers).filter(|a| is_annotation(*a)) {
+            let Some(name) = field(annotation, "name") else { continue };
+            match b.text(field(name, "name").unwrap_or(name)) {
+                "Data" | "Getter" | "Setter" | "Builder" | "Value" | "With" | "SuperBuilder" | "Accessors" => {
+                    flags |= Flags::GENERATED
+                }
+                "Entity"
+                | "Table"
+                | "ConfigurationProperties"
+                | "Embeddable"
+                | "MappedSuperclass"
+                | "Document"
+                | "Serializable"
+                | "XmlRootElement"
+                | "Column"
+                | "Id"
+                | "Bean"
+                | "Test"
+                | "ParameterizedTest"
+                | "TestFactory"
+                | "RequestParam"
+                | "PathVariable" => flags |= Flags::MAPPED,
+                key if key.starts_with("Json") || key.ends_with("Mapping") => flags |= Flags::MAPPED,
+                _ => {}
+            }
+        }
         if has(modifiers, "private") {
             flags |= Flags::PRIVATE;
         }
@@ -31,7 +60,7 @@ impl Java<'_, '_> {
     }
     fn member(&mut self, node: Node, kind: DeclKind, more: Flags) -> Option<DeclId> {
         let name = field(node, "name")?;
-        let id = self.b.declare(name, kind, more | flags(node) | Flags::MEMBER | Flags::OPEN_USES);
+        let id = self.b.declare(name, kind, more | flags(node, self.b) | Flags::MEMBER);
         Some(id)
     }
     fn open_type(&mut self, node: Node, path: TypePath, decl: Option<DeclId>) {
@@ -52,7 +81,7 @@ impl Java<'_, '_> {
             _ => DeclKind::Class,
         };
         let scope = self.b.scope();
-        let mut own = flags(node) | Flags::OPEN_USES;
+        let mut own = flags(node, self.b);
         if self.b.facts.scopes[scope].kind == ScopeKind::Type {
             own |= Flags::MEMBER;
         }
@@ -171,7 +200,7 @@ impl Java<'_, '_> {
                 let id = if local {
                     self.local(name, Flags::default(), ty)
                 } else {
-                    self.b.declare(name, DeclKind::Variable, flags(node) | Flags::MEMBER | Flags::OPEN_USES)
+                    self.b.declare(name, DeclKind::Variable, flags(node, self.b) | Flags::MEMBER)
                 };
                 let ty = self.array(ty, dims);
                 let value = field(part, "value").map(|v| self.supplied(v, ty));
@@ -242,14 +271,14 @@ impl Java<'_, '_> {
             let property = self.b.declare(
                 name,
                 DeclKind::Variable,
-                Flags::MEMBER | Flags::PRIVATE | Flags::OPEN_USES | Flags::CALLABLE,
+                Flags::MEMBER | Flags::PRIVATE | Flags::CALLABLE | flags(node, self.b),
             );
             self.b.facts.decls[property].typing = Typing::Written(ty);
             let own = self.b.open(ScopeKind::Function, self.b.span(node));
             let param = self.b.declare_in(
                 name,
                 DeclKind::Variable,
-                Flags::PARAMETER | Flags::UNLISTED | Flags::OPEN_USES,
+                Flags::PARAMETER | Flags::UNLISTED,
                 own,
                 self.b.container(),
             );
@@ -257,7 +286,7 @@ impl Java<'_, '_> {
             self.b.facts.decls[param].typing = Typing::Written(ty);
             return Some((param, ty));
         }
-        let decl = self.local(name, Flags::PARAMETER | Flags::UNLISTED, ty);
+        let decl = self.local(name, Flags::PARAMETER | Flags::UNLISTED | flags(node, self.b), ty);
         let ty = self.array(ty, field(node, "dimensions"));
         self.b.facts.decls[decl].typing = Typing::Written(ty);
         Some((decl, ty))
@@ -301,13 +330,36 @@ impl Java<'_, '_> {
             self.node(part);
         }
         let result = self.field(node, "type");
-        let mut own = flags(node) | Flags::METHOD | Flags::MEMBER | Flags::OPEN_USES;
+        let mut own = flags(node, self.b) | Flags::METHOD | Flags::MEMBER;
         if matches!(node.kind(), "constructor_declaration" | "compact_constructor_declaration") {
-            own |= Flags::UNLISTED;
+            own |= Flags::UNLISTED | Flags::OPEN_USES;
         } else if result.is_some() && field(node, "body").is_none() && !own.has(Flags::STATIC) {
             own |= Flags::SIGNATURE | Flags::OVERRIDABLE;
         }
-        let decl = field(node, "name").map(|name| self.b.declare_in(name, DeclKind::Function, own, parent, container));
+        // @Flag(42) invokes value() without spelling it.
+        if node.kind() == "annotation_type_element_declaration"
+            && field(node, "name").is_some_and(|part| self.b.text(part) == "value")
+        {
+            own |= Flags::MAPPED;
+        }
+        if let Some(name) = field(node, "name").filter(|_| {
+            self.b.facts.scopes[parent].decl.is_some_and(|d| self.b.facts.decls[d].kind == DeclKind::Interface)
+        }) {
+            if let Some(property) = property(self.b.text(name), QUERIES) {
+                own |= Flags::MAPPED;
+                let key = self.b.name(&property);
+                let span = self.b.span(name);
+                self.b.facts.quotes.push((key, span));
+            }
+        }
+        let decl = field(node, "name").map(|name| {
+            let known = if own.has(Flags::UNLISTED) {
+                self.b.name_as(CONSTRUCTOR, self.b.text(name))
+            } else {
+                self.b.spelled(name).1
+            };
+            self.b.declare_at(name, known, DeclKind::Function, own, parent, container)
+        });
         self.b.facts.scopes[scope].decl = decl;
         let path = self.b.path_or_unnamed(decl);
         self.b.enter_container(path);

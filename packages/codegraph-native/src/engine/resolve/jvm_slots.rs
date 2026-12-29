@@ -1,0 +1,152 @@
+//! A Java method shares its name with all matching contracts seen by a subtype, including
+//! one where a superclass supplies the implementation of a previously unrelated interface.
+use super::collections::Collections;
+use super::exposed::{Exposed, Link};
+use super::inheritance::{Inheritance, Slots};
+use super::jvm_members::Java;
+use super::jvm_platform::{known_base, object_method};
+use super::*;
+use crate::engine::facts::{name_in, of_values};
+
+pub(crate) fn slots(
+    file: FileId,
+    facts: &FileFacts,
+    reader: Reader,
+    path: TypePath,
+    name: Name,
+    new: Option<Name>,
+) -> Slots {
+    let resolver = Resolver::new(file, facts, reader);
+    let java = Java(&resolver, Usage::Either);
+    let mut slots = Slots::default();
+    let Some(own) = resolver.type_at(file, path) else { return slots };
+    let mut open = vec![own.clone()];
+    let mut seen = HashSet::new();
+    let mut methods = Vec::new();
+    let mut outside = false;
+    let mut taken = false;
+    while let Some(ty) = open.pop() {
+        let Some((key, _)) = ty.thing() else {
+            outside |= !matches!(ty,Ty::Outside(origin) if known_base(origin)&&!required(origin,name)&&new.is_none_or(|n|!required(origin,n)));
+            continue;
+        };
+        if !seen.insert(key) {
+            continue;
+        }
+        open.extend(java.above(&ty));
+        let found = java.declared(key, name, Meaning::VALUE);
+        outside |= found.is_open;
+        taken |= new.is_some_and(|n| !java.declared(key, n, Meaning::VALUE).found.is_empty());
+        methods.extend(found.found.into_iter().filter(|m| {
+            m.flags.has(Flags::CALLABLE) || m.kind == DeclKind::Function && !m.flags.has(Flags::STATIC | Flags::PRIVATE)
+        }));
+    }
+    for (index, one) in methods.iter().enumerate() {
+        if outside || taken {
+            slots.outside.push(one.symbol);
+        }
+        for other in &methods[..index] {
+            let component = one.flags.has(Flags::CALLABLE) || other.flags.has(Flags::CALLABLE);
+            let same = if component {
+                let method = if one.flags.has(Flags::CALLABLE) { other } else { one };
+                resolver
+                    .item_of(method.symbol)
+                    .and_then(|item| Some(item.place.signature(item.signature?).max_args == Some(0)))
+            } else {
+                java.is_alike(Some(&own), one, other)
+            };
+            let pair = (one.symbol, other.symbol);
+            match same {
+                Some(true) => slots.tied.push(pair),
+                None => slots.unknown.push(pair),
+                Some(false) => {}
+            }
+        }
+    }
+    slots
+}
+
+fn required(origin: Origin, name: Name) -> bool {
+    let Origin::Named(interface) = origin else { return true };
+    let methods = [
+        ("Comparable", "compareTo"),
+        ("Closeable", "close"),
+        ("AutoCloseable", "close"),
+        ("Flushable", "flush"),
+        ("Runnable", "run"),
+        ("Supplier", "get"),
+        ("Iterator", "hasNext next remove forEachRemaining"),
+        ("Iterable", "iterator spliterator forEach"),
+    ];
+    object_method(name)
+        || methods.iter().any(|(ty, methods)| {
+            Name::new(ty) == interface && methods.split_ascii_whitespace().any(|key| Name::new(key) == name)
+        })
+}
+
+/// Include written arguments of containers, arrays and class literals, never a guess from an initializer.
+fn types(ty: &Ty, add: &mut impl FnMut(ThingKey)) {
+    match ty {
+        Ty::Applied(base, args) => {
+            types(base, add);
+            for ty in args.iter() {
+                types(ty, add);
+            }
+        }
+        Ty::Sequence(of) | Ty::TypeName(of) => types(of, add),
+        _ => {
+            if let Some((key, Some(_))) = ty.thing() {
+                add(key)
+            }
+        }
+    }
+}
+impl Resolver<'_> {
+    pub(crate) fn jvm_exposed(&self) -> Exposed {
+        let facts = self.facts;
+        let mut shown = Vec::new();
+        let mut links = Vec::new();
+        for (_, term) in facts.terms.iter() {
+            let (Term::Call { callee, args } | Term::Construct(callee, args)) = *term else { continue };
+            let Some(at) = name_in(facts, callee) else { continue };
+            if !matches!(self.resolve(at), Resolution::External | Resolution::Unresolved(_) | Resolution::Ambiguous(_))
+            {
+                continue;
+            }
+            for arg in facts.list(args) {
+                types(&self.eval(self.own(*arg)), &mut |ty| shown.push((ty, at)));
+            }
+        }
+        for (id, decl) in facts.decls.iter() {
+            let Some(owner) = self.type_key(self.file, of_values(decl.container)) else { continue };
+            if decl.flags.has(Flags::MAPPED) {
+                let key = if is_type(decl.kind) { self.type_key(self.file, of_values(decl.path)) } else { Some(owner) };
+                if let Some(pair) = key.zip(facts.declaring_use(id)) {
+                    shown.push(pair);
+                }
+            }
+            if decl.flags.has(Flags::MEMBER) {
+                let link = &mut |ty| links.push((Link::Holds, owner, ty));
+                if let Typing::Written(term) = decl.typing {
+                    types(&self.eval_value(self.own(term)), link);
+                }
+                if let Some(sig) = decl
+                    .signature
+                    .filter(|_| facts.text(decl.name).starts_with("get") || facts.text(decl.name).starts_with("is"))
+                {
+                    for &ty in facts.list(facts.signatures[sig].results) {
+                        types(&self.eval_value(self.own(ty)), link);
+                    }
+                }
+            }
+        }
+        for base in &facts.bases {
+            if let Some(owner) = self.type_key(self.file, of_values(base.of)) {
+                types(&self.eval_value(self.own(base.term)).unapplied(), &mut |ty| {
+                    links.push((Link::Extends, owner, ty))
+                });
+            }
+        }
+        Exposed { shown: shown.into(), links: links.into() }
+    }
+}

@@ -44,6 +44,39 @@ pub(crate) fn normal(name: std::borrow::Cow<'_, str>) -> std::borrow::Cow<'_, st
     name
 }
 
+/// The property part of a bean accessor or a Spring Data query.
+pub(crate) fn property(text: &str, prefixes: &[&str]) -> Option<String> {
+    let part = prefixes.iter().find_map(|prefix| text.strip_prefix(prefix))?;
+    let first = part.chars().next().filter(|ch| ch.is_uppercase())?;
+    if part.chars().nth(1).is_some_and(char::is_uppercase) {
+        return Some(part.to_owned());
+    }
+    Some(format!("{}{}", first.to_lowercase(), &part[first.len_utf8()..]))
+}
+pub(crate) const CONSTRUCTOR: &str = "<init>";
+pub(crate) const QUERIES: &[&str] =
+    &["findBy", "findAllBy", "getBy", "readBy", "countBy", "deleteBy", "existsBy", "queryBy", "removeBy"];
+
+/// A diagnostic text is not a key. Keep strings in annotations, ordinary calls and constants.
+pub(crate) fn is_message(call: Node, source: &str) -> bool {
+    let get = |key| field(call, key).map(|node| &source[node.byte_range()]).unwrap_or_default();
+    if call.kind() == "object_creation_expression" {
+        return get("type").ends_with("Exception") || get("type").ends_with("Error");
+    }
+    let method = get("name");
+    matches!(
+        method,
+        "check"
+            | "checkState"
+            | "checkArgument"
+            | "checkNotNull"
+            | "requireNonNull"
+            | "assertTrue"
+            | "assertFalse"
+            | "assertEquals"
+    ) || matches!(get("object"), "log" | "logger" | "LOG" | "LOGGER" | "System.err" | "System.out")
+        && matches!(method, "info" | "debug" | "warn" | "error" | "trace" | "log" | "print" | "println")
+}
 pub(crate) fn lower(root: Node, b: &mut Builder) {
     let mut java = Java { b, components: Vec::new(), selector: Builder::unknown() };
     java.node(root);
@@ -164,7 +197,7 @@ impl<'s> Lowering<'s> for Java<'_, 's> {
                 return self.call(node)
             }
             "method_reference" => return self.method_reference(node, unknown),
-            "parenthesized_expression" => return self.content(node),
+            "parenthesized_expression" | "class_literal" => return self.content(node),
             "return_statement" => {
                 let owner = self.b.facts.scopes_from(self.b.scope()).find(|(_, s)| s.kind == ScopeKind::Function);
                 let method = owner.and_then(|(_, scope)| scope.decl);
@@ -288,7 +321,6 @@ impl<'s> Lowering<'s> for Java<'_, 's> {
             | "annotation_argument_list"
             | "array_initializer"
             | "assert_statement"
-            | "class_literal"
             | "dimensions"
             | "dimensions_expr"
             | "do_statement"
@@ -393,7 +425,7 @@ impl Java<'_, '_> {
     fn absolute(&mut self, node: Node, mut parent: TypePath, member: Option<Node>) -> TypePath {
         if is_name(node) {
             let here = self.b.term(Term::Space(parent));
-            let usage = if member == Some(node) { Usage::Listed } else { Usage::Type };
+            let usage = if member == Some(node) { Usage::Either } else { Usage::Type };
             self.b.add_use(node, Place::Key(here), usage);
             return path_of(parent, Name::new(&normal(self.b.text(node).into())));
         }

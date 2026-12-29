@@ -20,9 +20,6 @@
     },
     "cpp": {
       "symbols": "`#ifdef DEBUG` leaves out what a build does not have."
-    },
-    "java": {
-      "exposed": "Jackson and JPA find a field by its name."
     }
   },
   "sites": []

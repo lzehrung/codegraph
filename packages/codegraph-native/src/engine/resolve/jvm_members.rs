@@ -30,7 +30,7 @@ impl<'g> Inheritance<'g> for Java<'_, 'g> {
             !f.flags.has(Flags::UNLISTED)
                 && match self.1 {
                     Usage::Call(_) => is_function(f) || f.flags.has(Flags::CALLABLE),
-                    Usage::Listed | Usage::Type => true,
+                    Usage::Either | Usage::Type => true,
                     _ => !is_function(f),
                 }
         });

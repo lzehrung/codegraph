@@ -101,12 +101,21 @@ const OBSTACLES: Readonly<Record<number, Pick<RenameObstacle, "reason" | "messag
     message: "Values of one type can become values of the other one as long as both have this name.",
   },
   13: { reason: "dynamic_access", message: "A type makes other names out of this one." },
-  14: { reason: "unaccounted_occurrence", message: "A string equals this name, and code can look for a member by it." },
+  14: {
+    reason: "unaccounted_occurrence",
+    message: "A string equals this name. Code or a framework may look up the member by name.",
+  },
   17: { reason: "unaccounted_occurrence", message: "A project file has this name." },
   18: {
     reason: "dynamic_access",
     message: "A package gets to see the type of this property here, and can look for the property by its name.",
   },
+  19: { reason: "dynamic_access", message: "A framework or serializer may look up this name." },
+  20: {
+    reason: "dynamic_access",
+    message: "A tool may generate accessors. A field and its getter are not renamed together.",
+  },
+  21: { reason: "unsupported_syntax", message: "The public type must have the same name as its source file." },
 };
 
 /** By the kind of a doubt: why the new name itself does not fit. */

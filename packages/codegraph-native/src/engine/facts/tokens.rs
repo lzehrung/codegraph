@@ -291,6 +291,9 @@ impl<'t> Walk<'_, 't> {
             return self.text(node.byte_range());
         }
         if kind.has(Kind::TEXT) {
+            if !is_broken && self.is_below(Kind::ROLES) && self.roles(node).is_none() {
+                return;
+            }
             return self.quote(node.byte_range(), is_broken);
         }
         if let Some(names) = self.rules.documented.filter(|_| kind.has(Kind::COMMENT)) {

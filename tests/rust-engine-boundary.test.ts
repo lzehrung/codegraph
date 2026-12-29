@@ -83,6 +83,50 @@ const GO = "package main\n\nfunc run() {}\n\nfunc main() { run() }\n";
 const SCRIPT = 'import { send } from "./api";\nsend();\n';
 
 describe("the files of the Rust engine", () => {
+  it("previews Java overrides together and explains runtime and source-file names", async () => {
+    const root = await project({
+      "Api.java": "package example; public interface Api { int quote(); }",
+      "Invoice.java": [
+        "package example;",
+        "@Entity public class Invoice implements Api {",
+        "  private int fee;",
+        "  public int quote(){return fee;}",
+        "  public static int cost(Api api){return api.quote();}",
+        "}",
+        "@Data class Entry { int count; }",
+      ].join("\n"),
+    });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
+    const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
+    const snapshot = await session.loadProject();
+    const rename = (name: string) =>
+      previewRenameInSnapshot(snapshot, {
+        root,
+        handle: symbolId(declared(snapshot.index, name)),
+        newName: "fresh",
+      });
+    const quote = await rename("quote");
+    expect(quote.safe).toBe(true);
+    expect(quote.edits.map(({ file, range }) => [path.basename(file), range.start.line]).sort()).toEqual([
+      ["Api.java", 1],
+      ["Invoice.java", 4],
+      ["Invoice.java", 5],
+    ]);
+    for (const [name, reason] of [
+      ["Invoice", /source file/],
+      ["fee", /framework/],
+      ["count", /getter/],
+    ] as const) {
+      const preview = await rename(name);
+      expect(preview.safe, name).toBe(false);
+      expect(
+        preview.unsafeSites.some((site) => reason.test(site.provenance.reason ?? "")),
+        name,
+      ).toBe(true);
+    }
+  });
+
   it("keeps named and wildcard Java dependencies and the members of imported files", async () => {
     const root = await project({
       "Factory.java":
@@ -168,8 +212,8 @@ describe("the files of the Rust engine", () => {
     vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
     const index = await build(root, "rust");
     expect(index.buildReport?.engine?.families.jvm?.engine).toBe("rust");
-    expect(await uses(root, index, "Box")).toEqual(["partial", "Box.java:1:18", "Box.java:1:24", "Box.java:1:54"]);
-    expect(await uses(root, index, "test")).toEqual(["partial", "Box.java:1:49", "Box.java:1:65"]);
+    expect(await uses(root, index, "Box")).toEqual(["complete", "Box.java:1:18", "Box.java:1:24", "Box.java:1:54"]);
+    expect(await uses(root, index, "test")).toEqual(["complete", "Box.java:1:49", "Box.java:1:65"]);
     expect(engineViewOf(await build(root, "typescript"))).toBeUndefined();
     await fsp.writeFile(at(root, "Other.kt"), "package p\nval other = Box()\n");
     await fsp.writeFile(at(root, "api.ts"), API);

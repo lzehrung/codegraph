@@ -22,6 +22,7 @@ mod inheritance;
 mod jvm;
 pub(crate) mod jvm_members;
 mod jvm_platform;
+pub(crate) mod jvm_slots;
 mod overloads;
 pub(crate) mod python;
 pub(crate) mod python_members;

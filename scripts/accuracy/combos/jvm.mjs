@@ -7,6 +7,61 @@ const use = (id, kinds, wrap) => ({ id, kinds: kinds.split(" "), wrap });
 const java = {
   holders: [
     form(
+      "override",
+      "METHOD CLASS",
+      "class Price { int fee() { return 1; } } class Quote extends Price { @Override int fee() { return 7; } }",
+      "((Price)new Quote()).fee()",
+    ),
+    form(
+      "interface bridge",
+      "METHOD INTERFACE",
+      "interface Price { int fee(); } class Base { public int fee() { return 7; } } class Quote extends Base implements Price {}",
+      "((Price)new Quote()).fee()",
+    ),
+    form(
+      "canonical constructor",
+      "RECORD VARIABLE",
+      "record Quote(int fee) { Quote(int fee) { this.fee = fee; } public int fee() { return fee; } }",
+      "new Quote(7).fee()",
+    ),
+    form("compact constructor", "RECORD METHOD", "record Quote(int fee) { Quote { fee++; } }", "new Quote(6).fee()"),
+    form(
+      "field",
+      "VARIABLE CLASS",
+      "class Quote { int fee; Quote(int initial) { fee = initial; } }",
+      "new Quote(7).fee",
+    ),
+    form(
+      "annotation",
+      "ANNOTATION ANNOTATION_TYPE",
+      "@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME) @interface Price { int fee() default 1; } @Price(fee = 7) class Quote {}",
+      "Quote.class.getAnnotation(Price.class).fee()",
+    ),
+    form(
+      "base collection",
+      "PARAMETERIZED_TYPE ASSIGNMENT NULL_LITERAL",
+      "class Price { int fee() { return 2; } } class Quote extends Price { int fee() { return 7; } static int read() { java.util.List<Price> items = new java.util.ArrayList<>(); items.add(null); Price value=null; value = new Quote(); items.set(0, value); return items.get(0).fee(); } }",
+      "Quote.read()",
+    ),
+    form(
+      "field initially null",
+      "ASSIGNMENT NULL_LITERAL",
+      "class Quote { Integer fee = null; int read() { fee = 7; return fee; } }",
+      "new Quote().read()",
+    ),
+    form(
+      "enum constant",
+      "ENUM VARIABLE",
+      "enum Quote { PAID(7); final int fee; Quote(int fee){this.fee = fee;} }",
+      "Quote.PAID.fee",
+    ),
+    form(
+      "abstract callback",
+      "METHOD LAMBDA_EXPRESSION",
+      "interface Price<T> { int fee(T row); } class Quote { int number=7; static int read(Price<Quote> price){ return price.fee(new Quote()); } }",
+      "Quote.read(row -> row.number)",
+    ),
+    form(
       "overload",
       "METHOD CLASS",
       `class Quote { int fee(int n) { return n; } int fee(String n) { return 2; } }`,
@@ -52,6 +107,23 @@ const java = {
     ),
   ],
   uses: [
+    use(
+      "mutated collection",
+      "ASSIGNMENT NULL_LITERAL",
+      (v) =>
+        `java.util.List<QuoteValue> items = new java.util.ArrayList<>(); items.add(null); items.set(0,new QuoteValue(${v})); System.out.print(items.get(0).read());`,
+    ),
+    use(
+      "stream",
+      "LAMBDA_EXPRESSION MEMBER_REFERENCE",
+      (v) =>
+        `var items = java.util.List.of(new QuoteValue(${v})); System.out.print(items.stream().filter(x -> x.read() > 0).mapToInt(QuoteValue::read).sum());`,
+    ),
+    use(
+      "receiver assigned later",
+      "ASSIGNMENT NULL_LITERAL",
+      (v) => `QuoteValue item = null; item = new QuoteValue(${v}); System.out.print(item.read());`,
+    ),
     use(
       "direct",
       "COMPILATION_UNIT IDENTIFIER METHOD_INVOCATION EXPRESSION_STATEMENT PACKAGE",
@@ -225,8 +297,58 @@ export function* mixedJvmPrograms() {
   }
 }
 
+// ElementKind is the declaration inventory. Tree.Kind below is the independent syntax inventory:
+// e.g. a field, a formal parameter and a local variable have the same tree kind.
+async function verifyMembers(toolchain) {
+  const source = `import javax.lang.model.element.ElementKind;
+public class Members {
+  public static void main(String[] args) {
+    for (var kind : ElementKind.values()) System.out.println(kind.name());
+  }
+}`;
+  const [inventory] = await runJudge(toolchain, "run", [
+    { id: "member-kinds", entry: "Members", files: { "Members.java": source } },
+  ]);
+  if (!inventory.printed) throw new Error("The JDK did not list its element kinds.");
+  const kinds = new Set(inventory.printed.trim().split(/\s+/));
+  const declarations = {
+    ANNOTATION_TYPE: "annotation",
+    CLASS: "field",
+    CONSTRUCTOR: "canonical constructor",
+    ENUM: "enum constant",
+    ENUM_CONSTANT: "enum constant",
+    FIELD: "field",
+    INTERFACE: "interface bridge",
+    METHOD: "override",
+    PARAMETER: "canonical constructor",
+    RECORD: "compact constructor",
+    RECORD_COMPONENT: "record accessor",
+    TYPE_PARAMETER: "generic method",
+    LOCAL_VARIABLE: "field initially null",
+  };
+  for (const [kind, holder] of Object.entries(declarations)) {
+    if (!kinds.delete(kind) || !java.holders.some(({ id }) => id === holder))
+      throw new Error(`No Java program for ${kind}: ${holder}`);
+  }
+  // Not members: scopes and modules; variables introduced by control flow; unnamed initializers and unknown elements.
+  for (const kind of [
+    "PACKAGE",
+    "MODULE",
+    "EXCEPTION_PARAMETER",
+    "RESOURCE_VARIABLE",
+    "BINDING_VARIABLE",
+    "INSTANCE_INIT",
+    "STATIC_INIT",
+    "OTHER",
+  ]) {
+    if (!kinds.delete(kind)) throw new Error(`Stale Java element kind ${kind}`);
+  }
+  if (kinds.size) throw new Error(`Uncovered Java element kinds: ${[...kinds].join(", ")}`);
+}
+
 /** A new compiler node kind must be assigned to a form or excluded explicitly. */
 export async function verifyJvmKinds(toolchain) {
+  await verifyMembers(toolchain);
   const all = await runJudge(toolchain, "kinds");
   const excluded = JSON.parse(fs.readFileSync(new URL("./jvm-kinds.json", import.meta.url), "utf8"));
   for (const [language, { holders, uses }] of Object.entries(families)) {

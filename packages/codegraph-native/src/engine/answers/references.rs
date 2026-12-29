@@ -73,6 +73,12 @@ pub(crate) enum DoubtKind {
     Configured,
     /// A package gets to see the type of the member here, and can find the member by its name.
     Exposed,
+    /// A framework or serializer may find a member by its name.
+    Framework,
+    /// Another tool generates methods from this declaration.
+    Generated,
+    /// A public type has to keep the name of its source file.
+    FileName,
 }
 
 impl DoubtKind {
@@ -107,6 +113,9 @@ impl DoubtKind {
             Self::Exported => 16,
             Self::Configured => 17,
             Self::Exposed => 18,
+            Self::Framework => 19,
+            Self::Generated => 20,
+            Self::FileName => 21,
             Self::OpenUse(reason) => 32 + reason as u32,
         }
     }
