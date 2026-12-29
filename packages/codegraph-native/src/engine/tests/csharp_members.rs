@@ -734,3 +734,11 @@ one.|Size = two.|Size; var three = (|Lid)|Make<|Lid>(two.|Inner); bool less = on
     ];
     check_members(&[BOXES], user, &expected);
 }
+
+/// `null` says nothing about a field, and its written type says it all.
+#[test]
+fn a_field_that_starts_as_nothing_has_its_written_type() {
+    let user = "class Tree { private Box? _next; private Box? _last = null; void Go() { _next = null; _last = null; \
+var size = _next!.|Size + _last?.|Size; if (_last == null) return; _last.|Size = 1; var it = _next; it.|Size = 1; } }";
+    assert_eq!(meant(&[BOXES], user), [SIZE; 4]);
+}
