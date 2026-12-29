@@ -192,7 +192,8 @@ function comparePublicApi(
   const unchecked = new Set([...(base.partialPublicApiFiles ?? []), ...(head.partialPublicApiFiles ?? [])]);
   if (mode === "all") {
     for (const symbol of headById.values()) {
-      if (!unchecked.has(symbol.file) && !baseById.has(symbol.id)) pushPublicApi(findings, "public-api-addition", symbol);
+      if (!unchecked.has(symbol.file) && !baseById.has(symbol.id))
+        pushPublicApi(findings, "public-api-addition", symbol);
     }
   }
   for (const symbol of baseById.values()) {
