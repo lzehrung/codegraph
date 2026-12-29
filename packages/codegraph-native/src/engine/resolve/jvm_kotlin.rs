@@ -62,7 +62,7 @@ impl<'g> Resolver<'g> {
     fn kt_named(&self, key: ThingKey, name: Name, usage: Usage, from: FileId) -> Resolution {
         let typed = usage == Usage::Type;
         let all = matches!(usage, Usage::Either | Usage::ElementName);
-        let mut hits = self.reader.members(key, if typed { Meaning::TYPE } else { Meaning::VALUE }, name);
+        let mut hits = self.jvm_named(key, if typed { Meaning::TYPE } else { Meaning::VALUE }, name, from);
         let want_classifier = matches!(usage, Usage::Read | Usage::Qualifier)
             && hits.found.iter().any(|hit| hit.kind == DeclKind::Function);
         if !typed
@@ -71,7 +71,7 @@ impl<'g> Resolver<'g> {
                 || want_classifier
                 || hits.found.iter().any(|hit| hit.flags.has(Flags::CONDITIONAL)))
         {
-            let types = self.reader.members(key, Meaning::TYPE, name);
+            let types = self.jvm_named(key, Meaning::TYPE, name, from);
             hits.is_open |= types.is_open;
             for hit in types.found {
                 let classifier = matches!(hit.kind, DeclKind::Type | DeclKind::Interface);
@@ -87,6 +87,13 @@ impl<'g> Resolver<'g> {
         self.kt_visible(&mut hits, usage, from);
         if hits.is_open {
             return OPEN;
+        }
+        if let [first, rest @ ..] = hits.found.as_slice() {
+            if rest.iter().any(|other| {
+                (self.rules.relation)(&self.reader, first.symbol.file, other.symbol.file) == Relation::Separate
+            }) {
+                return MANY;
+            }
         }
         if !all {
             hits.found.retain(|hit| !hit.flags.has(Flags::EXTENSION));
@@ -116,8 +123,10 @@ impl<'g> Resolver<'g> {
                     if !hit.flags.has(Flags::VALUE_TYPE) {
                         return true;
                     }
-                    let invoke = self.reader.members(hit.ty, Meaning::VALUE, Name::new("invoke"));
-                    invoke.is_open || !invoke.found.is_empty() || !self.bases(hit.ty).is_empty()
+                    let key = self.item_of(hit.symbol)
+                        .and_then(|item| self.class_key(hit.symbol.file, item.path)).unwrap_or(hit.ty);
+                    let invoke = self.reader.members(key, Meaning::VALUE, Name::new("invoke"));
+                    invoke.is_open || !invoke.found.is_empty() || !self.bases(key).is_empty()
                 });
             } else if usage == Usage::Qualifier {
                 hits.found.retain(|h| is_type(h.kind));
@@ -269,7 +278,7 @@ impl<'g> Resolver<'g> {
             if own == MISSING && usage == Usage::ElementName {
                 if let Some(item) = self.item_of(symbol).filter(|it| it.flags.has(Flags::STATIC)) {
                     let nested = path_of(item.path, Name::new("Companion"));
-                    return self.kt_named(self.kt_key(nested), name, usage, from);
+                    return self.nested_key(item, nested).map_or(MISSING, |key| self.kt_named(key, name, usage, from));
                 }
             }
             return own;
@@ -359,17 +368,20 @@ impl<'g> Resolver<'g> {
                             return found;
                         }
                         if usage == Usage::ElementName && item.flags.has(Flags::STATIC) && path.is_empty() {
-                            let own = self.kt_named(self.kt_key(item.path), name, usage, self.file);
+                            let key = self.class_key(item.symbol.file, item.path).unwrap_or_else(|| self.kt_key(item.path));
+                            let own = self.kt_named(key, name, usage, self.file);
                             if own != MISSING {
                                 return own;
                             }
                             let companion = path_of(item.path, Name::new("Companion"));
-                            return self.kt_named(self.kt_key(companion), name, usage, self.file);
+                            return self.nested_key(item, companion).map_or(MISSING, |key| self.kt_named(key, name, usage, self.file));
                         }
                         if self.name_of(prefix) == Name::new("Companion") && item.flags.has(Flags::STATIC) {
                             path.push(self.name_of(prefix));
                         }
-                        break self.kt_key(path.into_iter().rev().fold(item.path, path_of));
+                        let nested = path.into_iter().rev().fold(item.path, path_of);
+                        let Some(key) = self.nested_key(item, nested) else { return OPEN };
+                        break key;
                     }
                     path.push(self.name_of(prefix));
                     match self.facts.uses[prefix].place {

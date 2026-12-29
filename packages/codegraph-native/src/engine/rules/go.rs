@@ -24,6 +24,7 @@ pub(super) static RULES: Rules = Rules {
     type_names: None,
     applies_types: true,
     sharing: Sharing::Package,
+    build_marker: None,
     // A constraint, a platform in the file name, and `_test.go`.
     conditions: conditions_of,
     relation: |reader, one, other| relation(reader.conditions(one), reader.conditions(other)),

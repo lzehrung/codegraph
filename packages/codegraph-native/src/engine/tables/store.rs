@@ -81,10 +81,37 @@ impl Tables {
 
     /// Only a [`super::Reader`] may look something up, because it notes the key first.
     pub(super) fn rows(&self, key: KeyHash) -> impl Iterator<Item = (FileId, &Row)> + use<'_> {
+        self.rows_at(key, None)
+    }
+
+    pub(super) fn has_rivals(&self, key: KeyHash) -> bool {
+        count(Work::TableReads, 1);
+        self.index.files(key).len() > 1
+    }
+
+    /// A listed directory prefix (ending in '/') or one exact file, in the index's path order.
+    pub(super) fn rows_at<'t, 'p>(
+        &'t self,
+        key: KeyHash,
+        at: Option<&'p str>,
+    ) -> impl Iterator<Item = (FileId, &'t Row)> + use<'t, 'p> {
         count(Work::TableReads, 1);
         let files = self.index.files(key);
-        let rows =
-            files.iter().flat_map(move |&file| self.files[file.index()].rows.under(key).map(move |row| (file, row)));
+        let path = move |file: &FileId| self.files[file.index()].path.as_ref();
+        let files = at.map_or(files, |at| {
+            let start = files.partition_point(|file| {
+                count(Work::PartsCompared, 1);
+                path(file) < at
+            });
+            &files[start..]
+        });
+        let within = move |&file: &&FileId| {
+            at.is_none_or(|at| path(file) == at || at.ends_with('/') && path(file).starts_with(at))
+        };
+        let rows = files
+            .iter()
+            .take_while(within)
+            .flat_map(move |&file| self.files[file.index()].rows.under(key).map(move |row| (file, row)));
         rows.inspect(|_| count(Work::RowsSeen, 1))
     }
 

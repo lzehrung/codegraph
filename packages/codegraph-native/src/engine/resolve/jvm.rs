@@ -5,6 +5,7 @@ use super::jvm_members::Java;
 use super::jvm_platform::{platform_type, qualified_platform};
 use super::*;
 use crate::engine::facts::{jvm::package_path, path_of, ROOT_PATH};
+use crate::engine::tables::Candidates;
 pub(super) const MISSING: Resolution = Resolution::Unresolved(Reason::UnknownName);
 pub(super) const OPEN: Resolution = Resolution::Unresolved(Reason::Unsupported);
 pub(super) const MANY: Resolution = Resolution::Ambiguous(Reason::SeveralMembers);
@@ -73,20 +74,42 @@ impl<'g> Resolver<'g> {
         Some(Lead { target, others: (!others.is_empty()).then(|| others.into()) })
     }
     fn jvm_in(&self, path: TypePath, name: Name) -> Resolution {
-        self.jvm_type(ThingKey::new(self.unit, self.file, path), name)
+        self.jvm_type(ThingKey::new(self.unit, self.file, path), name, self.file)
     }
-    fn jvm_type(&self, key: ThingKey, name: Name) -> Resolution {
-        let hits = self.reader.members(key, Meaning::TYPE, name);
+    pub(super) fn jvm_named(&self, key: ThingKey, meaning: Meaning, name: Name, from: FileId) -> Candidates {
+        let own = || self.reader.members(key, meaning, name);
+        let Some(marker) = self.rules.build_marker else { return own() };
+        if self.reader.holder(key).1.is_some() || !self.reader.member_rivals(key, meaning, name) {
+            return own();
+        }
+        let near = |file| self.reader.build_directories(file, marker).next();
+        let mut dirs = self.reader.build_directories(from, marker).peekable();
+        if dirs.peek().is_none() {
+            let mut all = own();
+            let outside = |hit: &Found| near(hit.symbol.file).is_none();
+            if all.found.iter().any(outside) { all.found.retain(outside); }
+            return all;
+        }
+        for dir in dirs {
+            let mut hits = self.reader.members_at(key, meaning, name, Some(&format!("{dir}/")));
+            hits.found.retain(|hit| near(hit.symbol.file) == Some(dir));
+            if hits.is_open || !hits.found.is_empty() { return hits; }
+        }
+        own()
+    }
+    pub(super) fn jvm_type(&self, key: ThingKey, name: Name, from: FileId) -> Resolution {
+        let hits = self.jvm_named(key, Meaning::TYPE, name, from);
         if hits.is_open {
             return OPEN;
         }
         self.thing(&hits.found, Reason::SeveralMembers).unwrap_or(MISSING)
     }
     fn jvm_package(&self, file: FileId, key: ThingKey, name: Name) -> Resolution {
+        let in_package = |path| self.jvm_type(ThingKey::new(self.unit, file, package_path(path)), name, file);
         let mut explicit = None;
         for import in self.reader.imports(file).filter(|i| i.kind == ImportKind::Named(name)) {
             let Some((prefix, _)) = import.from.rsplit_once('.') else { continue };
-            let mut found = self.jvm_in(package_path(prefix), name);
+            let mut found = in_package(prefix);
             if found == MISSING && platform_type(prefix, name) {
                 found = Resolution::External;
             }
@@ -98,14 +121,14 @@ impl<'g> Resolver<'g> {
         if let Some(single) = explicit {
             return if single == MISSING { OPEN } else { single };
         }
-        let own = self.jvm_type(key, name);
+        let own = self.jvm_type(key, name, file);
         if own != MISSING {
             return own;
         }
-        let mut brought = self.jvm_in(package_path("java.lang"), name);
+        let mut brought = in_package("java.lang");
         let mut known = platform_type("java.lang", name);
         for import in self.reader.imports(file).filter(|i| i.kind == ImportKind::Star) {
-            let other = self.jvm_in(package_path(&import.from), name);
+            let other = in_package(&import.from);
             known |= platform_type(&import.from, name);
             if other == MISSING {
                 continue;
@@ -190,7 +213,7 @@ impl<'g> Resolver<'g> {
                     _ => continue,
                 };
                 let Some(path) = path else { return OPEN };
-                return Java(self, each.usage).named(ThingKey::new(self.unit, self.file, path), name);
+                return self.class_key(self.file, path).map_or(OPEN, |key| Java(self, each.usage).named(key, name));
             }
             return OPEN;
         }
@@ -241,7 +264,8 @@ impl<'g> Resolver<'g> {
                             MISSING => path_of(ROOT_PATH, first),
                             Resolution::Target(symbol) => {
                                 let Some(item) = self.item_of(symbol) else { return OPEN };
-                                item.path
+                                let nested = parts.fold(item.path, path_of);
+                                return self.nested_key(item, nested).map_or(OPEN, |key| self.jvm_type(key, name, self.file));
                             }
                             _ => return OPEN,
                         };

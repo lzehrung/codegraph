@@ -152,6 +152,8 @@ pub(crate) struct Rules {
     pub applies_types: bool,
     /// Which files share the names at the top of a file?
     pub sharing: Sharing,
+    /// A presence-only manifest under directories that take precedence for names.
+    pub build_marker: Option<&'static str>,
     /// What must hold for a file at a path to be in a build? Every build has a file without any condition.
     pub conditions: fn(&str, Option<&BuildTag>) -> Vec<BuildTag>,
     /// How do two files of the family stand to each other?

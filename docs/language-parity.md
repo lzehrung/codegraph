@@ -550,6 +550,7 @@ The members of a class with a base from outside the project, such as `class AppE
 
 ## Java
 
+- In the Rust engine trial for Java and Kotlin, when a qualified name has multiple declarations, the nearest Maven or Gradle build directory containing a match wins. Files outside every build directory form their own group. The engine checks for build files but does not evaluate their contents, dependencies, or source sets.
 - In `previewRename`, `@Override` without a matching indexed declaration and instance methods that may implement or override a written outside type are unsafe. `Object`, `Serializable`, and `Cloneable` alone do not block unmarked methods.
 - Known limits: In Java and Kotlin, renaming an enum constant can change the text returned by `name()` or `toString()` and what printing the constant shows. A safe preview does not promise unchanged output.
 - A Java record component resolves in its record body, compact constructor, and inner classes after a nearer binding. A component named like its type is not bound; an explicit accessor reads the method.

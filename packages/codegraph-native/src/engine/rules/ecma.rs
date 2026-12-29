@@ -32,6 +32,7 @@ pub(super) static RULES: Rules = Rules {
     // Inference, defaults and conditional types decide as well, so nothing is known outside of the declaration.
     applies_types: false,
     sharing: Sharing::Scripts,
+    build_marker: None,
     conditions: |_, _| Vec::new(),
     // Which scripts run in one program is written in configuration that nothing here reads.
     relation: |_, one, other| if one == other { Relation::Together } else { Relation::Unknown },

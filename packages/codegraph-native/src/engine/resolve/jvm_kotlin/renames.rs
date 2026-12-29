@@ -5,7 +5,7 @@ use crate::engine::resolve::inheritance::{Inheritance, Slots};
 pub(crate) fn inherited(file: FileId, facts: &FileFacts, reader: Reader, path: TypePath, name: Name) -> bool {
     let resolver = Resolver::new(file, facts, reader);
     let family = Dispatch(&resolver, Usage::Call(None), file);
-    let Some(key) = resolver.type_key(file, path) else { return true };
+    let Some(key) = resolver.class_key(file, path) else { return true };
     family.hits(key, name, Meaning::VALUE).each.iter().any(|(_, member)| !member.flags.has(Flags::PRIVATE))
 }
 impl crate::engine::resolve::jvm_slots::Contracts {

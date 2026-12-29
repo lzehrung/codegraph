@@ -145,5 +145,5 @@ impl Contracts {
 pub(crate) fn inherited(file: FileId, facts: &FileFacts, reader: Reader, path: TypePath, name: Name) -> bool {
     let resolver = Resolver::new(file, facts, reader);
     let java = Java(&resolver, Usage::Either);
-    resolver.type_key(file, path).is_some_and(|key| !java.hits(key, name, Meaning::VALUE).is_empty())
+    resolver.class_key(file, path).is_some_and(|key| !java.hits(key, name, Meaning::VALUE).is_empty())
 }

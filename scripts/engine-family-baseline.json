@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "waiting": {
     "rust": {
+      "build_marker": "A Cargo.toml marks a crate boundary for files that reuse a module name.",
       "brought": "`use kit::*` gives way to a name of the module.",
       "module_name": "`mod kit` is `kit.rs` or `kit/mod.rs`.",
       "holds": "`use kit::tools` binds a module or a type.",

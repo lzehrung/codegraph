@@ -97,10 +97,27 @@ impl<'g> Resolver<'g> {
         Some(ThingKey::new(self.unit_of(file)?, file, path))
     }
 
+    pub(super) fn class_key(&self, file: FileId, path: TypePath) -> Option<ThingKey> {
+        let key = self.type_key(file, path)?;
+        if self.rules.build_marker.is_none() { return Some(key); }
+        let symbol = Symbol { file, stable: FileFacts::first_stable(crate::engine::facts::of_values(path)) };
+        let Some(item) = self.item_of(symbol).filter(|item| is_type(item.kind)) else { return Some(key) };
+        let holder = self.type_key(file, item.container)?;
+        let separate = !item.flags.has(Flags::PART | Flags::VARIANT)
+            && self.reader.member_rivals(holder, Meaning::TYPE, item.name);
+        Some(if separate { self.reader.own_holder(key, file) } else { key })
+    }
+
+    pub(super) fn nested_key(&self, owner: Item<'g>, path: TypePath) -> Option<ThingKey> {
+        let key = self.type_key(owner.symbol.file, path)?;
+        let parent = self.class_key(owner.symbol.file, owner.path)?;
+        Some(if self.reader.holder(parent).1.is_some() { self.reader.own_holder(key, owner.symbol.file) } else { key })
+    }
+
     /// The type that a file declares under a path, for its members.
     pub(super) fn type_at(&self, file: FileId, path: TypePath) -> Option<Ty<'g>> {
         let symbol = Symbol { file, stable: FileFacts::first_stable(path) };
-        Some(Ty::Inline(self.type_key(file, path)?, Some(symbol)))
+        Some(Ty::Inline(self.class_key(file, path)?, Some(symbol)))
     }
 
     pub(super) fn unit_of(&self, file: FileId) -> Option<UnitId> {
@@ -357,7 +374,8 @@ impl<'g> Resolver<'g> {
     /// Where a type gets further members from. What the file itself writes is read in its own facts, which also explain
     /// the names that nobody else can see.
     pub(super) fn bases(&self, ty: ThingKey) -> Vec<FoundBase<'g>> {
-        let mut own = self.own_bases.get_or_init(|| self.bases_by_type()).get(&ty).into_iter().flatten();
+        let (key, _) = self.reader.holder(ty);
+        let mut own = self.own_bases.get_or_init(|| self.bases_by_type()).get(&key).into_iter().flatten();
         let known = |found: FoundBase<'g>| {
             if found.written.is_own() || found.written.file() != self.file {
                 return Some(found);
@@ -415,7 +433,7 @@ impl<'g> Resolver<'g> {
                 Ty::Parameter { symbol, index, constraint: Rc::new(typing()) }.type_name()
             }
             _ if flags.has(Flags::ALIAS) => typing().as_written(),
-            kind => match self.type_key(symbol.file, path) {
+            kind => match self.class_key(symbol.file, path) {
                 Some(key) => Ty::Named { symbol, key, kind }.type_name(),
                 None => Ty::Unknown,
             },

@@ -36,6 +36,7 @@ pub(super) static RULES: Rules = Rules {
     type_names: None,
     applies_types: true,
     sharing: Sharing::File,
+    build_marker: None,
     conditions: |_, _| Vec::new(),
     relation: |_, one, other| if one == other { Relation::Together } else { Relation::Separate },
     variant: super::same_position,
