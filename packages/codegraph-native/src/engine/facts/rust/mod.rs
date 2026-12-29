@@ -434,11 +434,17 @@ impl Rust<'_, '_> {
                 // Its names can be references, but do not declare anything in this scope.
                 self.opaque(part);
             } else if part.kind() == "impl_item" {
-                if let Some(body) = field(part, "body") {
-                    for member in parts(body) {
-                        self.conditional(member, Flags::MEMBER);
-                    }
+                let path = self.b.unnamed_path();
+                self.b.enter_value(path);
+                let mut flags = Flags::MEMBER;
+                if let Some(contract) = self.field(part, "trait") {
+                    self.b.base(path, BaseKind::Implements, contract, None);
+                    flags |= Flags::OVERRIDABLE;
                 }
+                if let Some(body) = field(part, "body") {
+                    for member in parts(body) { self.conditional(member, flags); }
+                }
+                self.b.leave_container();
             } else {
                 self.conditional(part, self.associated);
             }
@@ -724,14 +730,9 @@ impl Rust<'_, '_> {
         if syntax == "field_declaration" {
             flags |= Flags::STRUCTURAL;
         }
-        // `pub(self)` does not make an item visible in a sibling module.
-        // It remains a lexical binding, but a child can still read it through
-        // `super`. File-local lookup cannot certify all such uses.
-        if visibility.is_some_and(|v| child(v, "self").is_some()) && self.b.scope() == Builder::module_scope() {
-            flags |= Flags::LOCAL | Flags::OPEN_USES;
-        }
-        if visibility.is_some_and(|v| self.b.text(v) == "pub") {
-            flags |= Flags::EXPORTED;
+        // Restricted exports still participate in collisions through re-exports.
+        if let Some(access) = visibility {
+            flags |= if child(access, "self").is_some() { Flags::IMPLICIT_PRIVATE } else { Flags::EXPORTED };
         }
         if syntax == "type_item" {
             flags |= Flags::ALIAS;
@@ -775,11 +776,10 @@ impl Rust<'_, '_> {
             decl.meaning = Meaning::TYPE;
         }
         let path = decl.path;
-        // A variant has the visibility of its enum. Restricted visibility
-        // still belongs in file listings, not in EXPORTED.
+        // A variant has the visibility of its enum.
         let variant = syntax == "enum_variant" && node.parent().and_then(|list| list.parent())
             .is_some_and(|owner| child(owner, "visibility_modifier").is_some());
-        let listed = visibility.is_some() || variant || flags.has(Flags::EXPORTED);
+        let listed = variant || flags.has(Flags::EXPORTED);
         if listed && !decl.flags.has(Flags::LOCAL | Flags::STRUCTURAL) {
             let name = Some(decl.name);
             let target = ExportTarget::Own(id);
@@ -929,11 +929,13 @@ impl Rust<'_, '_> {
         let path = self.b.unnamed_path();
         if let Some(owner) = self.owner {
             self.b.base(path, BaseKind::Adds, owner, None);
-            if let Some(contract) = contract {
-                self.b.base(path, BaseKind::Implements, contract, None);
-                if let (Some(local), Some(trait_name)) = (local_owner, field(node, "trait")) {
-                    self.b.base(local, BaseKind::Implements, contract, Some(self.b.span(trait_name)));
-                }
+        }
+        // Even when a specialization cannot supply a method lookup, renaming
+        // its contract must account for the names in this implementation.
+        if let Some(contract) = contract {
+            self.b.base(path, BaseKind::Implements, contract, None);
+            if let (Some(local), Some(trait_name)) = (local_owner, field(node, "trait")) {
+                self.b.base(local, BaseKind::Implements, contract, Some(self.b.span(trait_name)));
             }
         }
         self.b.enter_value(path);

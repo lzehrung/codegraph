@@ -21,8 +21,11 @@ fn slots(g: &Generation, file: FileId, name: Name, links: &mut Slots) {
     let Some(facts) = g.facts(file) else { return };
     for base in facts.bases.iter().filter(|base| base.kind == BaseKind::Implements) {
         for decl in facts.declared_in(base.of, name) {
+            let flags = facts.decls[decl].flags;
+            if !flags.has(Flags::OVERRIDABLE) { continue; }
             let implementation = Symbol { file, stable: facts.decls[decl].stable };
             let contract = || {
+                if flags.has(Flags::CONDITIONAL | Flags::OPEN_USES) { return None; }
                 let Term::Name(id) = facts.terms[base.term] else { return None };
                 let owner = match g.results(file)?.of(id) {
                     Resolution::Local(decl) => Declared { file, decl },

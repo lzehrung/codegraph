@@ -604,7 +604,7 @@ impl<'g> Resolver<'g> {
     /// What a use behind a dot means if it has this name.
     fn behind_dot(&self, each: &Use, of: TermId, name: Name) -> Resolution {
         let receiver = self.seen_from(each.scope, self.eval(self.own(of)));
-        let found = self.member(&receiver, name, each.usage, self.file);
+        let found = (self.rules.member)(self, &receiver, name, each.usage, (self.file, Some(each.scope)));
         if each.usage == Usage::Perhaps {
             self.perhaps(found)
         } else {
@@ -916,7 +916,7 @@ impl<'g> Resolver<'g> {
 
     /// The member of a receiver, as code in the file `from` writes it.
     fn member(&self, receiver: &Ty<'g>, name: Name, usage: Usage, from: FileId) -> Resolution {
-        (self.rules.member)(self, receiver, name, usage, from)
+        (self.rules.member)(self, receiver, name, usage, (from, None))
     }
 
     /// The owners of members that stand outside the body of their type, possibly in another file.

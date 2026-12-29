@@ -42,7 +42,7 @@ pub(super) static RULES: Rules = Rules {
     exported: None,
     free: |resolver, id, name, usage| resolver.go_free(id, name, usage),
     outer: |resolver, file, name, usage| resolver.go_outer(file, name, usage).0,
-    member: |resolver, receiver, name, _, from| resolver.go_member(receiver, name, from),
+    member: |resolver, receiver, name, _, (from, _)| resolver.go_member(receiver, name, from),
     key: |resolver, id, name, of| resolver.go_key(id, name, of),
     outside: |resolver, at, id, _, args| match args {
         [] => resolver.go_outside(at, id),

@@ -48,7 +48,7 @@ pub(super) static RULES: Rules = Rules {
     exported: Some(|r, id| r.rust_export(id)),
     free: |r, id, name, usage| r.rust_free(id, name, usage),
     outer: |r, file, name, usage| r.rust_outer(file, name, usage),
-    member: |r, ty, name, usage, _| r.rust_member(ty, name, usage),
+    member: |r, ty, name, usage, (_, scope)| r.rust_member(ty, name, usage, scope),
     key: |r, _, name, ty| r.rust_key(name, ty),
     outside: |r, at, id, _, args| r.rust_outside(at, id, args),
     built_in_call: |r, at, callee, args| r.rust_call(at, callee, args),

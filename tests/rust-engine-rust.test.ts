@@ -1020,3 +1020,157 @@ it("rechecks a pattern rename after adding or removing a constant behind a glob"
     }
   }
 });
+
+it("keeps super relative to the caller across a prelude glob", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const root = await createTempProjectRoot("cg-rust-super-star-", [
+    { path: "lib.rs", contents: "mod other; mod app;" },
+    { path: "other/mod.rs", contents: "pub mod prelude;\npub fn ping() {}" },
+    { path: "other/prelude.rs", contents: "pub fn extra() {}" },
+    { path: "app/mod.rs", contents: "mod sub;\npub fn ping() {}" },
+    { path: "app/sub.rs", contents: "use crate::other::prelude::*;\nfn run() { extra(); super::ping(); }" },
+  ]);
+  const ping = { line: 2, token: "ping" };
+  const result = await probeAnswers(root, await coldSnapshot(root, options), {
+    uses: [{ file: "app/sub.rs", ...ping }],
+    declarations: [
+      { file: "app/mod.rs", ...ping },
+      { file: "other/mod.rs", ...ping },
+    ],
+    rename: true,
+  });
+  expect(result.gotos).toEqual(["app/mod.rs:2:8"]);
+  expect(result.renames).toEqual([
+    { safe: true, sites: ["app/mod.rs:2:8", "app/sub.rs:2:28"] },
+    { safe: true, sites: ["other/mod.rs:2:8"] },
+  ]);
+});
+
+it("keeps fields out of associated calls and trait method edits", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "lib.rs";
+  const root = await createTempProjectRoot("cg-rust-trait-field-", [
+    {
+      path: "model.rs",
+      contents: [
+        "use crate::Read;",
+        "pub struct Row { pub get: i32, pub new: i32 }",
+        "impl Row { pub fn new() -> Self { Row { get: 3, new: 1 } } }",
+        "impl Read for Row { fn get(&self) -> i32 { self.get } }",
+      ].join("\n"),
+    },
+    {
+      path: file,
+      contents: [
+        "mod model; use model::Row;",
+        "pub trait Read { fn get(&self) -> i32; }",
+        "fn run() -> i32 { Row::new().get() }",
+      ].join("\n"),
+    },
+  ]);
+  const result = await probeAnswers(root, await coldSnapshot(root, options), {
+    uses: [
+      { file, line: 3, token: "new" },
+      { file, line: 3, token: "get" },
+    ],
+    declarations: [
+      { file, line: 2, token: "get" },
+      { file: "model.rs", line: 3, token: "new" },
+    ],
+    rename: true,
+  });
+  expect(result.gotos).toEqual(["model.rs:3:19", "model.rs:4:24"]);
+  expect(result.renames).toEqual([
+    { safe: true, sites: ["lib.rs:2:21", "lib.rs:3:30", "model.rs:4:24"] },
+    { safe: true, sites: ["lib.rs:3:24", "model.rs:3:19"] },
+  ]);
+});
+
+it("only selects the trait visible at each call, including a default and a block import", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "lib.rs";
+  const root = await createTempProjectRoot("cg-rust-visible-trait-", [
+    {
+      path: "model.rs",
+      contents: [
+        "pub struct Row;",
+        "pub trait Read { fn get(&self) -> i32; }",
+        "impl Read for Row { fn get(&self) -> i32 { 1 } }",
+      ].join("\n"),
+    },
+    {
+      path: file,
+      contents: [
+        "mod model; use model::Row;",
+        "trait Local { fn get(&self) -> i32 { 2 } }",
+        "impl Local for Row {}",
+        "fn first() -> i32 { Row.get() }",
+        "mod inner {",
+        "    pub fn second() -> i32 { use crate::model::*; Row.get() }",
+        "    pub fn third() -> i32 { use crate::model::{Read as _, Row}; Row.get() }",
+        "}",
+      ].join("\n"),
+    },
+  ]);
+  const result = await probeAnswers(root, await coldSnapshot(root, options), {
+    uses: [4, 6, 7].map((line) => ({ file, line, token: "get" })),
+    declarations: [{ file: "model.rs", line: 2, token: "get" }],
+    rename: true,
+  });
+  expect(result.gotos).toEqual(["lib.rs:2:18", "model.rs:3:24", "model.rs:3:24"]);
+  expect(result.renames).toEqual([
+    { safe: true, sites: ["lib.rs:6:55", "lib.rs:7:69", "model.rs:2:21", "model.rs:3:24"] },
+  ]);
+});
+
+it("never splits a trait rename from a specialized or conditional implementation", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "lib.rs";
+  const contents = [
+    "trait Run { fn run(&self); }",
+    "struct Wrap<T>(T);",
+    "impl Run for Wrap<i32> { fn run(&self) {} }",
+    "impl Run for Box<u32> { fn run(&self) {} }",
+    "impl Run for (i32,i32) { fn run(&self) {} }",
+    "impl Run for &[u32] { fn run(&self) {} }",
+    "trait Read { fn read(&self); }",
+    "#[cfg(unix)] impl Read for i32 { fn read(&self) {} }",
+    "#[cfg(not(unix))] impl Read for i32 { fn read(&self) {} }",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-specialized-", [{ path: file, contents }]);
+  const result = await probeAnswers(root, await coldSnapshot(root, options), {
+    uses: [],
+    declarations: [
+      { file, line: 1, token: "run" },
+      { file, line: 7, token: "read" },
+    ],
+    rename: true,
+  });
+  expect(result.renames).toMatchObject([{ safe: false }, { safe: false }]);
+});
+
+it.each(["pub(crate)", "pub(super)", "pub(in crate)"])(
+  "checks %s collisions through glob forwards",
+  async (visibility) => {
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+    const root = await createTempProjectRoot("cg-rust-export-collision-", [
+      { path: "lib.rs", contents: "mod a; mod b; mod hub;\nfn run() { hub::one(); hub::two(); }" },
+      { path: "a.rs", contents: `${visibility} fn one() {}` },
+      { path: "b.rs", contents: `${visibility} fn two() {}` },
+      { path: "hub.rs", contents: `${visibility} use crate::a::*;\n${visibility} use crate::b::*;` },
+    ]);
+    const snapshot = await coldSnapshot(root, options);
+    const probe = { uses: [], declarations: [{ file: "a.rs", line: 1, token: "one" }], rename: true };
+    expect((await probeAnswers(root, snapshot, { ...probe, newName: "two" })).renames[0]).toMatchObject({
+      safe: false,
+    });
+    expect((await probeAnswers(root, snapshot, { ...probe, newName: "another" })).renames[0]).toMatchObject({
+      safe: true,
+    });
+  },
+);

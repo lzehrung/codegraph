@@ -29,6 +29,7 @@ pub(crate) struct Memory {
     names: RefCell<HashedMap<(FileId, Name, Meaning), Resolution>>,
     roots: RefCell<HashedMap<FileId, Option<FileId>>>,
     stars: OnceCell<HashedMap<ScopeId, Vec<ImportId>>>,
+    imported_traits: OnceCell<HashedSet<(ScopeId, Symbol)>>,
     implementations: RefCell<HashedMap<ThingKey, Rc<[ThingKey]>>>,
 }
 
@@ -36,6 +37,10 @@ pub(crate) fn module_name(path: &str) -> Option<ModuleName<'_>> {
     let (directory, stem) = path.strip_suffix(".rs")?.rsplit_once('/')?;
     let (directory, name) = if stem == "mod" { directory.rsplit_once('/')? } else { (directory, stem) };
     Some(ModuleName { directory, name, rank: 0, relative: true })
+}
+
+fn relative(name: Name) -> bool {
+    name == Name::new("self") || name == Name::new("super") || name == Name::new("crate")
 }
 
 fn module(file: FileId) -> Resolution {
@@ -297,7 +302,7 @@ impl<'g> Resolver<'g> {
     fn rust_in(&self, owner: Resolution, name: Name, usage: Usage) -> Resolution {
         match owner {
             Resolution::Module(Module::File(file)) => self.rust_outer(file, name, usage),
-            Resolution::Target(_) => self.rust_member(&self.type_of(owner), name, usage),
+            Resolution::Target(_) => self.rust_member(&self.type_of(owner), name, usage, None),
             _ => MISSING,
         }
     }
@@ -317,8 +322,11 @@ impl<'g> Resolver<'g> {
             if let Resolution::Module(Module::File(other)) = owner {
                 // A private `use` can be imported by a descendant, not through a sibling facade.
                 let private = || {
-                    self.reader.bindings(UnitId::file(other), name).any(|i| matches!(i.kind, ImportKind::Named(_)))
-                        && self.reader.export(other, name).next().is_none()
+                    let unit = UnitId::file(other);
+                    let imported = self.reader.bindings(unit, name).any(|i| matches!(i.kind, ImportKind::Named(_)));
+                    let restricted = || Meaning::ANY.each().flat_map(|part| self.reader.names(unit, part, name).found)
+                        .any(|d| d.flags.has(Flags::IMPLICIT_PRIVATE));
+                    (imported || restricted()) && self.reader.export(other, name).next().is_none()
                 };
                 if other != file && private() && !self.descends_from(file, other) {
                     return MISSING;
@@ -340,7 +348,7 @@ impl<'g> Resolver<'g> {
     }
 
     pub(crate) fn rust_outer(&self, file: FileId, name: Name, usage: Usage) -> Resolution {
-        if name == Name::new("super") {
+        if relative(name) {
             return self.crate_name(file, name);
         }
         let meaning = usage.meaning(self.rules);
@@ -383,14 +391,18 @@ impl<'g> Resolver<'g> {
         answer
     }
 
-    pub(crate) fn rust_free(&self, id: UseId, name: Name, usage: Usage) -> Resolution {
-        let stars = self.memory.rust.stars.get_or_init(|| {
+    fn stars(&self) -> &HashedMap<ScopeId, Vec<ImportId>> {
+        self.memory.rust.stars.get_or_init(|| {
             let mut by_scope = HashedMap::<_, Vec<_>>::default();
             for (id, import) in self.facts.imports.iter().filter(|(_, i)| i.kind == ImportKind::Star) {
                 by_scope.entry(import.scope).or_default().push(id);
             }
             by_scope
-        });
+        })
+    }
+
+    pub(crate) fn rust_free(&self, id: UseId, name: Name, usage: Usage) -> Resolution {
+        let stars = self.stars();
         let mut inner = false;
         for (scope, each) in self.facts.scopes_from(self.facts.uses[id].scope) {
             if each.kind == ScopeKind::Namespace {
@@ -416,6 +428,7 @@ impl<'g> Resolver<'g> {
         if inner && name == Name::new("super") {
             return module(self.file);
         }
+        if relative(name) { return self.crate_name(self.file, name); }
         if usage == Usage::Qualifier {
             if let Some(root) = self.rust_root(self.file).filter(|root| *root != self.file) {
                 let local = self.rust_outer(root, name, usage);
@@ -435,7 +448,7 @@ impl<'g> Resolver<'g> {
     }
 
     pub(crate) fn rust_key(&self, name: Name, ty: TermId) -> Resolution {
-        self.rust_member(&self.eval_value(self.own(ty)), name, Usage::Write)
+        self.rust_member(&self.eval_value(self.own(ty)), name, Usage::Write, None)
     }
 
     /// Index by the written owner name, then require the same declaration. Never search by method name alone.
@@ -474,7 +487,33 @@ impl<'g> Resolver<'g> {
         unique(methods.map(|found| self.found(&found)))
     }
 
-    pub(crate) fn rust_member(&self, ty: &Ty<'g>, name: Name, usage: Usage) -> Resolution {
+    fn visible_trait(&self, scope: ScopeId, symbol: Symbol) -> bool {
+        let Some(item) = self.item_of(symbol) else { return false };
+        if item.kind != DeclKind::Interface { return false; }
+        let here = (symbol.file == self.file).then(|| self.facts.decl_with_stable(symbol.stable)).flatten();
+        let imported = self.memory.rust.imported_traits.get_or_init(|| {
+            self.facts.imports.iter().filter_map(|(_, import)| {
+                if !matches!(import.kind, ImportKind::Named(_) | ImportKind::Namespace) { return None; }
+                let found = self.rust_taken(self.file, &import.from, import.kind.shared(self.facts));
+                let item = self.item_behind(found)?;
+                (item.kind == DeclKind::Interface).then_some((import.scope, item.symbol))
+            }).collect()
+        });
+        self.facts.scopes_from(scope).any(|(id, each)| {
+            if here.is_some_and(|decl| self.facts.decls[decl].scope == id) || imported.contains(&(id, symbol)) {
+                return true;
+            }
+            let target = Resolution::Target(symbol);
+            if let Some(Opening::MembersOf(term)) = each.opening {
+                if self.rust_member(&self.eval(self.own(term)), item.name, Usage::Type, None) == target {
+                    return true;
+                }
+            }
+            self.stars().get(&id).is_some_and(|ids| ids.iter().any(|&star| self.rust_glob(star, item.name) == Some(target)))
+        })
+    }
+
+    pub(crate) fn rust_member(&self, ty: &Ty<'g>, name: Name, usage: Usage, scope: Option<ScopeId>) -> Resolution {
         if let Ty::Dispatch(at) = ty {
             return self.bounded(CYCLE, || self.rust_dispatch(*at, name));
         }
@@ -494,6 +533,7 @@ impl<'g> Resolver<'g> {
         let candidates = |block| {
             let members = Meaning::ANY.each().flat_map(move |part| self.reader.members(block, part, name).found);
             let fits = move |m: &Found| {
+                if by_type && usage != Usage::Write && m.flags.has(Flags::STRUCTURAL) { return false; }
                 // `Self::Output` names the associated type on the trait, not the
                 // alias in an implementation that supplies its value.
                 if block != key && m.kind == DeclKind::Type {
@@ -532,20 +572,16 @@ impl<'g> Resolver<'g> {
             });
             let direct = unique(inherent.flat_map(candidates));
             if direct != UNKNOWN { return direct; }
-            let own = unique(blocks.iter().copied().flat_map(candidates));
-            if own != UNKNOWN || !called { return own; }
-            // A module-local trait is in scope for its own top-level functions.
-            // A contract in another module needs an import proof.
-            let contracts = blocks.iter().flat_map(|block| self.reader.bases(*block));
-            let visible = contracts.filter_map(|base| {
-                if base.kind != BaseKind::Implements || base.written.file() != self.file { return None; }
-                let (key, symbol) = self.eval_value(base.written).thing()?;
-                let symbol = symbol.filter(|s| s.file == self.file)?;
-                let id = self.facts.decl_with_stable(symbol.stable)?;
-                let decl = &self.facts.decls[id];
-                (decl.kind == DeclKind::Interface && decl.scope == crate::engine::facts::Builder::module_scope()).then_some(key)
+            let Some(scope) = scope else { return UNKNOWN };
+            let visible = blocks.iter().filter_map(|&block| {
+                let base = self.reader.bases(block).find(|base| base.kind == BaseKind::Implements)?;
+                let (contract, symbol) = self.eval_value(base.written).thing()?;
+                if !self.visible_trait(scope, symbol?) { return None; }
+                let own = unique(candidates(block));
+                let found = if own == UNKNOWN { unique(candidates(contract)) } else { own };
+                (found != UNKNOWN).then_some(found)
             });
-            unique(visible.flat_map(candidates))
+            unique(visible)
         })
     }
 
@@ -555,6 +591,7 @@ impl<'g> Resolver<'g> {
     }
 
     pub(crate) fn rust_glob(&self, id: ImportId, name: Name) -> Option<Resolution> {
+        if relative(name) { return None; }
         let path = self.rust_path(self.file, &self.facts.imports[id].from);
         let found = self.rust_in(path, name, Usage::Either);
         (!found.is_missing()).then_some(found)
@@ -596,7 +633,9 @@ impl<'g> Resolver<'g> {
     }
 
     pub(crate) fn rust_passes(&self) -> Passes {
-        let mut stars = Stars::NONE;
+        // A Rust glob has no reserved name like ECMAScript's default export.
+        static KEPT: std::sync::LazyLock<HashedSet<Name>> = std::sync::LazyLock::new(HashedSet::default);
+        let mut stars = Stars { kept: Some(&KEPT), ..Stars::NONE };
         let mut entries = Vec::new();
         for (_, export) in self.facts.exports.iter() {
             if let Some(name) = export.name {

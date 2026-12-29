@@ -22,7 +22,7 @@ use tree_sitter::Node;
 use super::answers::{Declared, Doubt, DoubtKind, Related, Site};
 use super::facts::{
     is_inner, BuildTag, Builder, Decl, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Roles, TermId, Usage,
-    UseId,
+    ScopeId, UseId,
 };
 use super::generation::Generation;
 use super::name::{HashedSet, Name};
@@ -178,8 +178,8 @@ pub(crate) struct Rules {
     pub free: fn(&Resolver, UseId, Name, Usage) -> Resolution,
     /// What does a bare name mean at the top of any file of the family?
     pub outer: fn(&Resolver, FileId, Name, Usage) -> Resolution,
-    /// Which member of a type does code in a file mean?
-    pub member: for<'g> fn(&Resolver<'g>, &Ty<'g>, Name, Usage, FileId) -> Resolution,
+    /// Which member is visible from this file and, for a use in the current file, its lexical scope?
+    pub member: for<'g> fn(&Resolver<'g>, &Ty<'g>, Name, Usage, (FileId, Option<ScopeId>)) -> Resolution,
     /// What does the key in a literal mean, whose type the term is?
     pub key: fn(&Resolver, UseId, Name, TermId) -> Resolution,
     /// What is known about the type of a name from outside the project? It can stand behind a receiver, or be applied to
