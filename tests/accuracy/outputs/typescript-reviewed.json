@@ -80,9 +80,9 @@
     "after": "baf15b7ac9991a7a3c0068e05f8800376e7fb043aa3cb3dddf41bfe78aaa0190"
   },
   "symbolGraph.basic.nodes": {
-    "reason": "Neither the quoted augmentation specifier nor the anonymous close member belongs in an outline or basic symbol list.",
-    "before": "5490ee665db7b3c2f223e38e9b212671ff8c032f232bd1f7d49fe2ce05aa6d9a",
-    "after": "08f41a0ae439a95297f82101773099f14a9c4ed8206b68dd52ffce9337e83412"
+    "reason": "The augmentation specifier is not a class. Function-type parameters and anonymous type members have graph nodes even though they are not shown in outlines.",
+    "before": "5ecd5baa4bf299c3aa5f5d82553f6875cda45375313c5ad23083d785d5497d27",
+    "after": "3b47fbf92aeb7b6312d5f806664f6e40b496ec68c36a80018a25515796fa313a"
   },
   "symbolGraph.detailed.callerContextCalls": {
     "reason": "makeKey runs when the class is evaluated, not when its computed method is called.",
@@ -100,9 +100,9 @@
     "after": "6ad4d76024d8d28a91a831ae15e9803baac83727d66808d9c6737bcf7c237cbc"
   },
   "symbolGraph.detailed.nodes": {
-    "reason": "The augmentation specifier is not a class. Proven callable fields have graph metadata, and anonymous members appear only when an edge needs them.",
-    "before": "bbd1cc3831459b98321270c09a6057bf0d3cb68d3198d9e05c538ba569488ecf",
-    "after": "bbd1cc3831459b98321270c09a6057bf0d3cb68d3198d9e05c538ba569488ecf"
+    "reason": "The augmentation specifier is not a class. The graph retains anonymous type declarations and records callable field metadata.",
+    "before": "dc9732b9796c50641476476103df90ec0b76f8ab03b46358f4c472e42a983c3b",
+    "after": "490e0d8fd728eaa1e9fd00006e48f825959f321f0b9b97211053ec8cff9c748d"
   },
   "symbolGraph.imported.callerContextCalls": {
     "reason": "makeKey runs when the class is evaluated, not when its computed method is called.",
@@ -120,9 +120,9 @@
     "after": "6ad4d76024d8d28a91a831ae15e9803baac83727d66808d9c6737bcf7c237cbc"
   },
   "symbolGraph.imported.nodes": {
-    "reason": "The augmentation specifier is not a class. Proven callable fields have graph metadata, and anonymous members appear only when an edge needs them.",
-    "before": "a0646ec7bda315c20fd28b188866d00647f7449183a21a446aa2399c47326ec5",
-    "after": "a0646ec7bda315c20fd28b188866d00647f7449183a21a446aa2399c47326ec5"
+    "reason": "The augmentation specifier is not a class. The graph retains anonymous type declarations and records callable field metadata.",
+    "before": "072b719a8c3578c40286d8789bf9ff378d14bde6ed8be9a780026a40eab574a3",
+    "after": "1a8ba9c564f0f2f1ee61724167b9cb52fb026a8d0e288aa7e5986f63e63dea10"
   },
   "symbolGraph.members.calls": {
     "reason": "Calls through the callable fields and the anonymous close member are real; makeKey runs outside the method body.",
@@ -135,9 +135,9 @@
     "after": "6ad4d76024d8d28a91a831ae15e9803baac83727d66808d9c6737bcf7c237cbc"
   },
   "symbolGraph.members.nodes": {
-    "reason": "The augmentation specifier is not a class. Proven callable fields have graph metadata, and anonymous members appear only when an edge needs them.",
-    "before": "bbd1cc3831459b98321270c09a6057bf0d3cb68d3198d9e05c538ba569488ecf",
-    "after": "bbd1cc3831459b98321270c09a6057bf0d3cb68d3198d9e05c538ba569488ecf"
+    "reason": "The augmentation specifier is not a class. The graph retains anonymous type declarations and records callable field metadata.",
+    "before": "dc9732b9796c50641476476103df90ec0b76f8ab03b46358f4c472e42a983c3b",
+    "after": "490e0d8fd728eaa1e9fd00006e48f825959f321f0b9b97211053ec8cff9c748d"
   },
   "symbols.symbols": {
     "reason": "Neither the quoted augmentation specifier nor the anonymous close member belongs in an outline or basic symbol list.",
