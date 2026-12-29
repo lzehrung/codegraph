@@ -219,7 +219,9 @@ impl<'g> FileGraph<'g> {
     fn usage(&mut self, facts: &FileFacts, results: &FileResults, id: UseId, target: Declared) {
         let each = &facts.uses[id];
         let Some(named) = target.get(self.generation) else { return };
-        let is_public = named.scope == Builder::module_scope() && named.flags.has(Flags::EXPORTED);
+        let is_public = named.scope == Builder::module_scope()
+            && named.flags.has(Flags::EXPORTED)
+            && !named.flags.has(Flags::MEMBER);
         let target = self.behind_property(target).fitting(self.generation, each.usage);
         let Some(decl) = target.get(self.generation) else { return };
         if decl.flags.has(Flags::UNLISTED) {
