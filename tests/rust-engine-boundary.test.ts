@@ -89,16 +89,19 @@ describe("the files of the Rust engine", () => {
     expect(engineViewOf(await build(root, "rust"))).toBeUndefined();
     vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
     const index = await build(root, "rust");
-    expect(index.buildReport.engine?.families.jvm?.engine).toBe("rust");
-    expect(await uses(root, index, "Box")).toEqual(["partial", "Box.java:1:24", "Box.java:1:54"]);
-    expect(await uses(root, index, "test")).toEqual(["partial"]);
+    expect(index.buildReport?.engine?.families.jvm?.engine).toBe("rust");
+    expect(await uses(root, index, "Box")).toEqual(["partial", "Box.java:1:18", "Box.java:1:24", "Box.java:1:54"]);
+    expect(await uses(root, index, "test")).toEqual(["partial", "Box.java:1:49"]);
     expect(engineViewOf(await build(root, "typescript"))).toBeUndefined();
     await fsp.writeFile(at(root, "Other.kt"), "package p\nval other = Box()\n");
     await fsp.writeFile(at(root, "api.ts"), API);
     const mixed = await build(root, "rust");
-    expect(mixed.buildReport.engine?.families.jvm?.engine).toBe("typescript");
-    expect(mixed.buildReport.engine?.families.js?.engine).toBe("rust");
-    for (const pair of [["Box.java", "Other.kt"], ["Other.kt", "Box.java"]]) {
+    expect(mixed.buildReport?.engine?.families.jvm?.engine).toBe("typescript");
+    expect(mixed.buildReport?.engine?.families.js?.engine).toBe("rust");
+    for (const pair of [
+      ["Box.java", "Other.kt"],
+      ["Other.kt", "Box.java"],
+    ]) {
       expect(selectEngine(pair, BUILD)).toBeUndefined();
     }
   });

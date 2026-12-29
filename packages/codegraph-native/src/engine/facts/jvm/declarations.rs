@@ -47,10 +47,8 @@ impl Java<'_, '_> {
         };
         let scope = self.b.scope();
         let mut own = flags(node) | Flags::OPEN_USES;
-        match self.b.facts.scopes[scope].kind {
-            ScopeKind::Module => own |= Flags::EXPORTED,
-            ScopeKind::Type => own |= Flags::MEMBER,
-            _ => {}
+        if self.b.facts.scopes[scope].kind == ScopeKind::Type {
+            own |= Flags::MEMBER;
         }
         let decl = self.b.declare(name, kind, own);
         let start = self.b.span(name).start;
@@ -249,6 +247,7 @@ impl Java<'_, '_> {
     }
     pub(super) fn method(&mut self, node: Node) {
         let scope = self.b.open(ScopeKind::Function, self.b.span(node));
+        self.b.facts.scopes[scope].opening = None;
         self.documented(node, scope);
         self.modifiers(node);
         let parent = self.b.scope();
@@ -289,6 +288,7 @@ impl Java<'_, '_> {
     }
     pub(super) fn lambda(&mut self, node: Node) -> TermId {
         let scope = self.b.enter(ScopeKind::Function, self.b.span(node));
+        self.b.facts.scopes[scope].opening = None;
         self.b.facts.scopes[scope].unnamed = Unnamed::Lambda;
         let sig = self.signature(node, None);
         self.field(node, "body");

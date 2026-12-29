@@ -110,12 +110,36 @@ impl Resolver<'_> {
     /// A qualifier which names a type stops being a package. Only an entirely unbound
     /// prefix can continue the path of a package.
     pub(crate) fn jvm_qualified(&self, id: UseId, name: Name, of: TermId) -> Resolution {
+        if self.facts.uses[id].usage == Usage::Qualifier {
+            return OPEN;
+        }
         let mut path = Vec::new();
         let mut term = of;
         loop {
             match self.facts.terms[term] {
                 Term::Space(space) => return self.jvm_in(space, name),
                 Term::Name(before) => {
+                    let prefix = &self.facts.uses[before];
+                    if prefix.usage == Usage::Qualifier {
+                        path.push(self.name_of(before));
+                        if let Place::Key(parent) = prefix.place {
+                            if !matches!(self.facts.terms[parent], Term::Unknown) {
+                                term = parent;
+                                continue;
+                            }
+                        }
+                        let mut parts = path.into_iter().rev();
+                        let first = parts.next().unwrap();
+                        let from = match self.jvm_free(before, first, Usage::Type) {
+                            MISSING => path_of(ROOT_PATH, first),
+                            Resolution::Target(symbol) => {
+                                let Some(item) = self.item_of(symbol) else { return OPEN };
+                                item.path
+                            }
+                            _ => return OPEN,
+                        };
+                        return self.jvm_in(parts.fold(from, path_of), name);
+                    }
                     let found = self.resolve(before);
                     if found != MISSING {
                         if !path.is_empty() || !found.is_found() {

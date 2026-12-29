@@ -9,6 +9,9 @@ enum Role {
     TypeParam,
     Type,
     Nested,
+    Prefix,
+    Root,
+    Argument,
     Member,
 }
 
@@ -45,6 +48,9 @@ fn reference(text: &str, at: usize, out: &mut Vec<(Range<usize>, Role)>) {
                 }
                 let start = text.len() - rest.len();
                 let role = match before {
+                    _ if arguments => Role::Argument,
+                    Some('.') if rest[len..].starts_with('.') => Role::Prefix,
+                    _ if rest[len..].starts_with('.') => Role::Root,
                     Some('#') => Role::Member,
                     Some('.') => Role::Nested,
                     _ => Role::Type,
@@ -104,7 +110,11 @@ pub(crate) fn names_in_comment(text: &str) -> Vec<Range<usize>> {
 
 impl Java<'_, '_> {
     pub(super) fn documented(&mut self, node: Node, around: ScopeId) {
-        let Some(comment) = node.prev_named_sibling().filter(|c| c.kind() == "block_comment") else { return };
+        // An intervening line comment (for example a formatting directive) does not detach Javadoc.
+        let comment = std::iter::successors(node.prev_named_sibling(), |previous| previous.prev_named_sibling())
+            .take_while(|part| part.is_extra())
+            .find(|part| part.kind() == "block_comment" && self.b.text(*part).starts_with("/**"));
+        let Some(comment) = comment else { return };
         let words = names(self.b.text(comment));
         if words.is_empty() {
             return;
@@ -116,11 +126,15 @@ impl Java<'_, '_> {
         for (word, role) in words {
             let start = comment.start_byte();
             let word = start + word.start..start + word.end;
-            let name = self.b.name(&self.b.source[word.clone()]);
+            let name = self.b.name(&normal(self.b.source[word.clone()].into()));
             let (place, usage) = match role {
                 Role::Param => (Place::Bare, Usage::Read),
                 Role::Type | Role::TypeParam => (Place::Bare, Usage::Type),
                 Role::Nested => (Place::Key(of), Usage::Type),
+                // A link names the final type. Its prefix and signature help identify the target.
+                Role::Root => (Place::Key(Builder::unknown()), Usage::Qualifier),
+                Role::Prefix => (Place::Key(of), Usage::Qualifier),
+                Role::Argument => (Place::Member(Builder::unknown()), Usage::Type),
                 Role::Member => (Place::Member(of), Usage::Read),
             };
             let id = self.b.push_use(name, self.b.byte_span(&word), place, usage);

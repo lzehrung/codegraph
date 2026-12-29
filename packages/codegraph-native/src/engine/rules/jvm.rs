@@ -18,7 +18,7 @@ pub(super) static RULES: Rules = Rules {
     symbols: None,
     quoted: |_| None,
     documented: Some(jvm::names_in_comment),
-    normal: None,
+    normal: Some(jvm::normal),
     type_names: Some(Meaning::TYPE),
     applies_types: true,
     sharing: Sharing::Program,

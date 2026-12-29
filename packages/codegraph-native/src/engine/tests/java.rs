@@ -25,6 +25,27 @@ fn check(files: &[(&str, &str)], source: &str, sites: &[(&str, &str)]) {
         }
     }
 }
+#[test]
+fn identifier_ignorable_characters_do_not_create_another_type() {
+    check(
+        &[("A.java", "package lib; class A\u{200c} {}")],
+        "package lib; class Use { A field; }",
+        &[("|A field", "A.java:class |A")],
+    );
+}
+
+#[test]
+fn a_qualified_doc_link_names_only_the_last_type_and_not_the_argument_list() {
+    let text = "class Outer { static class Child {} }
+/** See {@link Outer.Child#f(Outer)}. */
+// formatter:off
+class Use { Outer.Child child; }";
+    check(
+        &[],
+        text,
+        &[("link |Outer", ""), (".|Child#", "class |Child"), ("f(|Outer", ""), (".|Child child", "class |Child")],
+    );
+}
 
 #[test]
 fn a_single_import_wins_then_the_package_then_imports_on_demand() {
@@ -158,7 +179,8 @@ fn an_edit_reopens_only_files_that_asked_for_the_name() {
     compare(&project);
     let later = "package kit; class Later {}";
     project.edit("More.java", Some(later));
-    assert_eq!(project.last.dropped_results, 1);
+    // The edited file and the reader of Later, but not the reader of Tool.
+    assert_eq!(project.last.dropped_results, 2);
     compare(&project);
     assert!(ask(&project.now(), "Use.java", user, "|Later")[0].starts_with("More.java:"));
     project.rename("More.java", "Later.java");

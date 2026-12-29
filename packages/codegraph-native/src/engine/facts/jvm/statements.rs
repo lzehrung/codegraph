@@ -99,6 +99,12 @@ impl Java<'_, '_> {
     fn bind_all(&mut self, ids: &[DeclId]) {
         for &decl in ids {
             self.b.bind_in(self.b.scope(), decl);
+            // A matched binding may be read outside its declaring test. Forgotten
+            // uses in the right operand or either branch must keep the list open.
+            let scope = self.b.facts.decls[decl].scope;
+            let end = self.b.facts.scopes[self.b.scope()].span.end;
+            let span = &mut self.b.facts.scopes[scope].span;
+            span.end = span.end.max(end);
         }
     }
     fn matched(&mut self, node: Node, bound: &[DeclId]) {
