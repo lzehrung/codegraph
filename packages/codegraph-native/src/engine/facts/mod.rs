@@ -422,6 +422,8 @@ impl Flags {
     pub(crate) const PART: Self = Self(1 << 23);
     /// Another declaration with the same path can stand in its place: both arms of an `if` or of a `#if`.
     pub(crate) const VARIANT: Self = Self(1 << 24);
+    /// The head scope of this method owns the uses of its computed key, but not its calls.
+    pub(crate) const COMPUTED_KEY: Self = Self(1 << 25);
     /// The type of a field can prove it callable after name resolution.
     pub(crate) const CHECK_CALLABLE: Self = Self(1 << 26);
 
@@ -1184,11 +1186,14 @@ impl FileFacts {
         (first..uses.len()).take_while(move |&index| Some(uses[index].span) == span).map(Id::new)
     }
 
-    /// The named function around a scope, including its header for uses but not for calls.
-    pub(crate) fn enclosing_function(&self, scope: ScopeId, include_head: bool) -> Option<DeclId> {
+    /// The named function around a scope. A computed key is evaluated before the method runs.
+    pub(crate) fn enclosing_function(&self, scope: ScopeId, include_key: bool) -> Option<DeclId> {
         self.scopes_from(scope).find_map(|(_, each)| match each.kind {
             ScopeKind::Function => each.decl,
-            ScopeKind::Head if include_head => each.decl.filter(|decl| self.decls[*decl].kind == DeclKind::Function),
+            ScopeKind::Head => each.decl.filter(|&id| {
+                let decl = &self.decls[id];
+                decl.kind == DeclKind::Function && (include_key || !decl.flags.has(Flags::COMPUTED_KEY))
+            }),
             _ => None,
         })
     }

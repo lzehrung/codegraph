@@ -512,7 +512,10 @@ impl Ecma<'_, '_> {
         let Some(name) = key_name(key) else {
             // `[Symbol.iterator]() {}`: nobody finds it by a name, but it has code of its own.
             let head = kind == DeclKind::Function && key.kind() == "computed_property_name";
-            let flags = Flags::MEMBER | self.modifiers(node);
+            let mut flags = Flags::MEMBER | self.modifiers(node);
+            if head {
+                flags |= Flags::COMPUTED_KEY;
+            }
             let decl = self.b.declare_in(key, kind, flags, self.b.scope(), self.b.container());
             if head {
                 let scope = self.b.enter(ScopeKind::Head, self.b.span(key));
