@@ -43,7 +43,7 @@ export function findLocalSymbolDefinitions(index: ProjectIndex, file: string, na
   );
 }
 
-function explicitLocals(index: ProjectIndex, file: string, name: string): Iterable<SymbolDef> {
+function explicitLocals(index: ProjectIndex, file: string, name?: string): Iterable<SymbolDef> {
   const engine = engineFileOf(index, file);
   return engine
     ? engine.view.declarationsOf(engine.number).explicitLocals(name)
@@ -122,7 +122,7 @@ function resolveExactSymbolHandle(index: ProjectIndex, input: string): ResolvedS
   const name = parts[1] ?? "";
   const startIndex = Number(parts[2]);
   for (const definition of explicitLocals(index, file, name)) {
-    if (definition.localName === name && definition.range.start.index === startIndex) {
+    if (definition.localName === name && (definition.range.start.index ?? 0) === startIndex) {
       return { handle: symbolId(definition), definition };
     }
   }

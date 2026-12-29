@@ -226,10 +226,7 @@ impl<'g> FileGraph<'g> {
             && !named.flags.has(Flags::MEMBER);
         let target = self.behind_property(target).fitting(self.generation, each.usage);
         let Some(decl) = target.get(self.generation) else { return };
-        if decl.flags.has(Flags::UNLISTED) {
-            // It is no node.
-            return;
-        }
+        if decl.flags.has(Flags::UNLISTED) { return; }
         let qualifier = qualifier(facts, results, id).map(|module| &facts.uses[module]);
         // `(await import("./module")).name` needs no import that binds the module.
         let is_behind_module = qualifier.is_some() || is_public && matches!(each.place, Place::Member(_));
