@@ -77,7 +77,7 @@ impl<'g> Resolver<'g> {
     }
     fn jvm_type(&self, key: ThingKey, name: Name) -> Resolution {
         let hits = self.reader.members(key, Meaning::TYPE, name);
-        if hits.is_open {
+        if hits.is_open || self.reader.has_unread_program(self.unit) {
             return OPEN;
         }
         self.thing(&hits.found, Reason::SeveralMembers).unwrap_or(MISSING)

@@ -79,6 +79,7 @@ pub(crate) fn token(node: Node, source: &str) -> Option<Range<usize>> {
         }
         "this_expression" => Some(range.start..range.start + 4),
         "label" if source[range.clone()].ends_with('@') => Some(range.start..range.end - 1),
+        "string_content" if node.parent()?.is_error() => Some(range),
         "string_content" if node.parent()?.kind() == "string_literal" => {
             let before = node.prev_sibling()?;
             if before.kind() != "string_content"
@@ -95,6 +96,9 @@ pub(crate) fn token(node: Node, source: &str) -> Option<Range<usize>> {
 }
 
 pub(crate) fn roles<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t>>, _: &str) -> Option<Roles> {
+    if node.kind() == "string_content" && node.parent()?.is_error() {
+        return Some(Roles::WORDS);
+    }
     let property =
         node.kind() == "identifier" && around.next().is_some_and(|p| p.kind() == "class_parameter" && is_property(p));
     Some(if property { Roles::VALUE | Roles::DECLARES } else { Roles::ANY })
@@ -311,6 +315,7 @@ impl Kotlin<'_, '_> {
             self.b.facts.package = Some(self.b.name(&path));
         }
         let scope = self.b.enter(ScopeKind::Namespace, self.b.span(root));
+        self.b.facts.scopes[scope].container = package;
         let space = self.b.term(Term::Space(package));
         self.b.facts.scopes[scope].opening = Some(Opening::MembersOf(space));
         self.b.enter_value(package);

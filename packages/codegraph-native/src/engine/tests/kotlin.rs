@@ -26,6 +26,26 @@ fn check(others: &[(&str, &str)], text: &str, sites: &[(&str, &str)]) {
 }
 
 #[test]
+fn unread_files_can_introduce_package_overloads_until_repaired() {
+    let api = "package lib\nfun select(n: Int) = n\nclass Service(val n: Int)";
+    let text = "package app\nimport lib.*\nfun run(): Service = Service(select(1))";
+    for bad in
+        [super::support::UNREAD, "package lib\nclass Before\n\"\nfun Service(s: String) = s\nfun select(s: String) = s"]
+    {
+        let mut f = Fixture::new(&[("Api.kt", api), ("Gap.kt", bad), ("Use.kt", text)]);
+        let broken = f.now();
+        for site in ["= |Service", "Service(|select"] {
+            assert!(!ask(&broken, "Use.kt", text, site)[0].starts_with("Api.kt"), "{bad}: {site}");
+        }
+        let g = f.edit("Gap.kt", Some("package lib\nclass Other"));
+        for site in ["= |Service", "Service(|select"] {
+            assert!(ask(&g, "Use.kt", text, site)[0].starts_with("Api.kt"), "{site}");
+        }
+        assert_eq!(everything(&g), everything(&f.fresh()));
+        assert_eq!(everything(&g), everything(&reopen(&f, &kept(&g)).0));
+    }
+}
+#[test]
 fn a_known_library_receiver_hides_only_its_own_names() {
     let text = "import io.ktor.server.routing.get\nval application = 1\nclass Scope { val call = 2\nfun test() = get(\"/\") { call + application + local() }\nfun local() = 3\nfun elsewhere() = call + application }";
     check(

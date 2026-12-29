@@ -184,6 +184,7 @@ impl Row {
             let program = language.filter(|language| language.rules().sharing == Sharing::Program);
             let program = program.map(|language| UnitId::program(language.family()));
             rows.extend(program.map(|unit| (Key::Damaged(unit).into(), Row::Open)));
+            rows.extend(program.map(|unit| (Key::UnreadProgram(unit).into(), Row::Open)));
             return Contribution::new(rows);
         };
         let package = facts.package.map(|name| facts.name(name));

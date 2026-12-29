@@ -322,6 +322,10 @@ impl<'g> Reader<'g> {
         self.rows(Key::Damaged(unit)).next().is_some()
     }
 
+    pub(crate) fn has_unread_program(&self, unit: UnitId) -> bool {
+        self.rows(Key::UnreadProgram(unit)).next().is_some()
+    }
+
     /// The importable files of a directory, each with its package and whether only some builds have it.
     pub(crate) fn importable(&self, directory: &str) -> impl Iterator<Item = (FileId, UnitId, Name, bool)> + use<'g> {
         self.rows(Key::Directory(self.rules().key(directory))).filter_map(|(file, row)| match row {

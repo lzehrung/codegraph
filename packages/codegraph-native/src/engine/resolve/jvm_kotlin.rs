@@ -60,6 +60,9 @@ impl<'g> Resolver<'g> {
     }
 
     fn kt_named(&self, key: ThingKey, name: Name, usage: Usage, from: FileId) -> Resolution {
+        if self.reader.has_unread_program(self.unit) {
+            return OPEN;
+        }
         let typed = usage == Usage::Type;
         let all = matches!(usage, Usage::Either | Usage::ElementName);
         let mut hits = self.reader.members(key, if typed { Meaning::TYPE } else { Meaning::VALUE }, name);

@@ -141,6 +141,8 @@ pub(crate) enum Key {
     QualifiedModule(Name),
     /// A name available through another surface of the same family.
     Projected(ThingKey, Name, crate::engine::facts::Usage),
+    /// A whole file of a program is missing, so not even its namespace is known.
+    UnreadProgram(UnitId),
 }
 
 /// A key as stored. 64 bits keep the index and the read sets small; at ten million keys the chance of one collision is

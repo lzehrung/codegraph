@@ -70,6 +70,23 @@ pub(crate) fn is_message(call: Node, source: &str) -> bool {
         || matches!(get("object"), "log" | "logger" | "LOG" | "LOGGER" | "System.err" | "System.out")
             && matches!(method, "info" | "debug" | "warn" | "error" | "trace" | "log" | "print" | "println")
 }
+/// Even if the parser cannot read the file, its words may declare names in its package.
+pub(crate) fn skim(source: &str, b: &mut Builder) {
+    let mut text = source.trim_start_matches('\u{feff}').trim_start();
+    while text.starts_with("//") || text.starts_with("/*") {
+        let end = if text.starts_with("//") { "\n" } else { "*/" };
+        let Some((_, rest)) = text.split_once(end) else { return };
+        text = rest.trim_start();
+    }
+    let package = text
+        .strip_prefix("package")
+        .and_then(|rest| rest.strip_prefix(char::is_whitespace))
+        .and_then(|rest| rest.trim_start().split([';', ' ', '\t', '\n', '\r']).next());
+    b.facts.package = package.map(|name| b.name(name));
+    b.enter_value(package.map_or(ROOT_PATH, package_path));
+    b.open(ScopeKind::Namespace, b.byte_span(&(0..source.len())));
+    b.leave_container();
+}
 pub(crate) fn lower(root: Node, b: &mut Builder) {
     let mut java = Java { b, components: Vec::new(), selector: Builder::unknown() };
     java.node(root);
@@ -366,6 +383,7 @@ impl Java<'_, '_> {
             }
         }
         let scope = self.b.enter(ScopeKind::Namespace, self.b.span(node));
+        self.b.facts.scopes[scope].container = package;
         let space = self.b.term(Term::Space(package));
         self.b.facts.scopes[scope].opening = Some(Opening::MembersOf(space));
         self.b.enter_value(package);
