@@ -453,8 +453,126 @@ function* programs(language) {
     }
   }
 }
-export const javaPrograms = () => programs("java");
-export const kotlinPrograms = () => programs("kotlin");
+export function* javaPrograms() {
+  yield* programs("java");
+  for (const [type, method] of [["Runnable", "run"], ["java.util.concurrent.ThreadFactory", "newThread"]]) {
+    const params = method === "run" ? "" : "Runnable event";
+    const arg = params ? "null" : "";
+    const body = "answer = load(n) + LIMIT + twice(1);" + (params ? " return null;" : "");
+    const impl = `public ${params ? "Thread" : "void"} ${method}(${params}) { ${body} }`;
+    for (const [form, declaration, value] of [
+      ["anonymous", "", `new ${type}() { ${impl} }`],
+      ["inner", `class Inner implements ${type} { ${impl} }`, "new Inner()"],
+      ["lambda", "", `(${params}) -> { ${body} }`],
+    ]) {
+      yield {
+        language: "java",
+        id: `outer members | ${form} | ${type}`,
+        files: {
+          "Entry.java": `package combo;
+public class Entry {
+  private static final int LIMIT = 3;
+  private int n = 2, answer;
+  private int load(int value) { return value; }
+  private static int twice(int value) { return 2 * value; }
+  ${declaration}
+  int read() {
+    ${type} listener = ${value};
+    listener.${method}(${arg});
+    return answer;
+  }
+  public static void main(String[] args) { System.out.print(new Entry().read()); }
+}
+`,
+        },
+        names: ["Renamed", "load", "twice"],
+        runner: "main",
+        prints: "7",
+      };
+    }
+  }
+}
+
+// Remove one candidate set at a time. A capture still compiles, so the
+// entry point checks the result of each call, including in a nested scope.
+function* implicitPrograms() {
+  const entry = (id, files) => ({ language: "kotlin", id, files, names: kotlinRivals, runner: "main", prints: "7" });
+  yield entry("outside routing | member and package", {
+    "Routing.kt": `package combo.routing
+class Handler { val call = 3; val application = 4 }
+fun get(path: String, f: Handler.() -> Int) = Handler().f()
+`,
+    "Entry.kt": `package combo
+import combo.routing.get
+fun application() = 1
+class Scope {
+  fun call() = 2
+  fun sum() = get("/") { call + application }
+  fun check() = call() + application()
+}
+fun main() { val scope = Scope(); print(if (scope.check() == 3) scope.sum() else 0) }
+`,
+  });
+  for (const [rank, winner] of ["member", "member extension", "import", "package", "top level"].entries()) {
+    const present = (level, text) => (rank <= level ? text : "");
+    yield entry(`bare call | ${winner}`, {
+      "Library.kt": "package combo.lib\nimport combo.Box\nfun Box.fee() = 3\n",
+      "Entry.kt": `package combo
+${present(2, "import combo.lib.fee")}
+open class Box { ${present(0, "fun fee() = 1")} }
+${present(3, "fun Box.fee() = 4")}
+fun fee() = 5
+fun build(block: Box.() -> Int) = Box().block()
+class Scope {
+  ${present(1, "fun Box.fee() = 2")}
+  fun Box.direct() = fee()
+  fun <T : Box> T.bounded() = fee()
+  fun check(box: Box): Boolean {
+    var applied = 0
+    box.apply { applied = fee() }
+    val results = listOf(box.direct(), applied, with(box) { fee() }, box.run { fee() }, build { fee() }, box.bounded())
+    return results.all { it == ${rank + 1} }
+  }
+}
+fun main() { print(if (Scope().check(Box())) 7 else 0) }
+`,
+    });
+  }
+  for (const [form, wrap] of [
+    ["outside call", (body) => `java.util.concurrent.Callable { ${body} }.call()`],
+    ["outside receiver", (body) => `build { ${body} }`],
+  ]) {
+    let body = "val row: Row = Row(Prices.all()); row.n + loadRows() + service.count() + helper() + limit + amount + starred()";
+    for (const depth of [1, 2]) {
+      body = wrap(body);
+      yield entry(`${form} | depth ${depth}`, {
+        "Library.kt": "package combo.lib\nobject Prices { fun all() = 1 }\nclass Row(val n: Int)\nfun loadRows() = 1\n",
+        "Star.kt": "package combo.star\nfun starred() = 1\n",
+        "Entry.kt": `package combo
+import combo.lib.Prices
+import combo.lib.Row
+import combo.lib.loadRows
+import combo.star.*
+fun build(block: StringBuilder.() -> Int) = StringBuilder().block()
+class Service { fun count() = 1 }
+fun helper() = 1
+class Shop(val service: Service) {
+  fun total(amount: Int): Int {
+    val limit = 1
+    return ${body}
+  }
+}
+fun main() { print(Shop(Service()).total(1)) }
+`,
+      });
+    }
+  }
+}
+
+export function* kotlinPrograms() {
+  yield* programs("kotlin");
+  yield* implicitPrograms();
+}
 
 const mixedForms = [
   [
