@@ -349,7 +349,6 @@ impl<'s> Builder<'s> {
             name,
             span,
             doc: self.docs.text(node.start_byte(), self.source),
-            outline_hidden: false,
             kind,
             meaning,
             flags,

@@ -457,7 +457,7 @@ stored_rows! {
         name, kind, meaning, flags, stable;
         scope = last.map_or(ScopeId::new(0), |last| last.scope), typing = Typing::Unknown,
         path = DeclKind::side(*kind, own_file_path(*stable)), container = last.map_or(ROOT_PATH, |last| last.container),
-        visible_from = 0, signature = None, doc = None, implementation = None, narrows = None, outline_hidden = false
+        visible_from = 0, signature = None, doc = None, implementation = None, narrows = None
     }
     Scope after last {
         parent, kind, body;

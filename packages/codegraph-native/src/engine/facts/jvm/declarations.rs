@@ -186,8 +186,8 @@ impl Java<'_, '_> {
             let mut declared = None;
             for item in parts(param) {
                 if item.kind() == "type_identifier" {
-                    let id = self.b.declare(item, DeclKind::Type, Flags::TYPE_PARAMETER | Flags::UNLISTED);
-                    self.b.facts.decls[id].outline_hidden = true;
+                    let flags = Flags::TYPE_PARAMETER | Flags::UNLISTED | Flags::OUTLINE_HIDDEN;
+                    let id = self.b.declare(item, DeclKind::Type, flags);
                     declared = Some(id);
                 } else if item.kind() == "type_bound" {
                     let bounds: Vec<_> = parts(item).map(|part| self.node(part)).collect();
@@ -299,8 +299,8 @@ impl Java<'_, '_> {
             self.b.facts.decls[param].typing = Typing::Written(ty);
             return Some((param, ty));
         }
-        let decl = self.local(name, Flags::PARAMETER | Flags::UNLISTED | flags(node, self.b), ty);
-        self.b.facts.decls[decl].outline_hidden = true;
+        let flags = Flags::PARAMETER | Flags::UNLISTED | Flags::OUTLINE_HIDDEN | flags(node, self.b);
+        let decl = self.local(name, flags, ty);
         let ty = self.array(ty, field(node, "dimensions"));
         self.b.facts.decls[decl].typing = Typing::Written(ty);
         Some((decl, ty))
@@ -357,7 +357,7 @@ impl Java<'_, '_> {
         let result = self.field(node, "type");
         let mut own = flags(node, self.b) | Flags::METHOD | Flags::MEMBER;
         if matches!(node.kind(), "constructor_declaration" | "compact_constructor_declaration") {
-            own |= Flags::UNLISTED | Flags::OPEN_USES;
+            own |= Flags::UNLISTED | Flags::OUTLINE_HIDDEN | Flags::OPEN_USES;
         } else if result.is_some() && field(node, "body").is_none() && !own.has(Flags::STATIC) {
             own |= Flags::SIGNATURE | Flags::OVERRIDABLE;
         }
@@ -381,7 +381,6 @@ impl Java<'_, '_> {
         let sig = self.signature(node, result);
         if let Some(decl) = decl {
             self.b.facts.decls[decl].signature = Some(sig);
-            self.b.facts.decls[decl].outline_hidden = own.has(Flags::UNLISTED);
             // Kotlin's synthetic property denotes the getter, including on a write.
             if !own.has(Flags::STATIC | Flags::PRIVATE) && self.b.facts.signatures[sig].max_args == Some(0) {
                 let text = self.b.facts.text(self.b.facts.decls[decl].name);

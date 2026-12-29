@@ -44,8 +44,7 @@ impl Kotlin<'_, '_> {
         for param in parts(node) {
             for part in parts(param) {
                 if part.kind() == "identifier" {
-                    let decl = self.b.declare(part, DeclKind::Type, Flags::TYPE_PARAMETER);
-                    self.b.facts.decls[decl].outline_hidden = true;
+                    self.b.declare(part, DeclKind::Type, Flags::TYPE_PARAMETER | Flags::OUTLINE_HIDDEN);
                 } else {
                     self.node(part);
                 }
@@ -480,8 +479,7 @@ impl Kotlin<'_, '_> {
                     if param.kind() == "parameter" {
                         for p in parts(param) {
                             if p.kind() == "identifier" {
-                                let id = self.b.declare(p, DeclKind::Variable, Flags::LOCAL);
-                                self.b.facts.decls[id].outline_hidden = true;
+                                self.b.declare(p, DeclKind::Variable, Flags::LOCAL | Flags::OUTLINE_HIDDEN);
                             } else {
                                 ty = self.node(p);
                             }
@@ -568,8 +566,7 @@ impl Kotlin<'_, '_> {
                 self.b.facts.scopes[scope].opening = receiver.map(|ty| Opening::MembersOf(self.b.term(Term::Cast(ty))));
                 for p in parts(part) {
                     if p.kind() == "identifier" {
-                        let id = self.b.declare(p, DeclKind::Variable, Flags::PARAMETER);
-                        self.b.facts.decls[id].outline_hidden = true;
+                        self.b.declare(p, DeclKind::Variable, Flags::PARAMETER | Flags::OUTLINE_HIDDEN);
                     } else {
                         let term = self.node(p);
                         if part.kind() == "getter" && p.kind() == "function_body" && has(p, "=") {
@@ -622,7 +619,9 @@ impl Kotlin<'_, '_> {
         }
         let decl = self.b.declare(name, DeclKind::Variable, flags);
         self.b.facts.decls[decl].visible_from = start;
-        self.b.facts.decls[decl].outline_hidden = flags.has(Flags::PARAMETER);
+        if flags.has(Flags::PARAMETER) {
+            self.b.facts.decls[decl].flags |= Flags::OUTLINE_HIDDEN;
+        }
         let scope = self.b.stand_in(written);
         for part in pieces {
             let term = self.node(part);

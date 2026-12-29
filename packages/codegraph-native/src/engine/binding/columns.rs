@@ -292,9 +292,9 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
             if is_inside {
                 flags |= Flags::IN_FUNCTION;
             }
-            if decl.outline_hidden {
+            // A written program name can have an exact handle without its own graph node.
+            if flags.has(Flags::OUTLINE_HIDDEN) && is_program(facts) {
                 flags.remove(Flags::UNLISTED);
-                flags |= Flags::OUTLINE_HIDDEN;
             }
             let flags = flags.bits() as u32;
             decls.extend([id.index() as u32, shown(facts, decl, &mut strings), decl.kind as u32, flags]);
