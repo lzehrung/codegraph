@@ -191,12 +191,14 @@ export function decodeModules(
       edges.push(importEdge(file, raw, target, typeOnly));
     };
     for (const end = importAt + files[at + 2]! * IMPORT_WORDS; importAt < end; importAt += IMPORT_WORDS) {
-      const from = strings[columns.imports[importAt + 1]!]!;
-      const target = decodeTarget(columns.imports, importAt + 4, from, pathOf, strings);
       const kind = columns.imports[importAt]!;
+      const owner = strings[columns.imports[importAt + 1]!]!;
+      const from = marks & 32 ? rustImportPath(owner, kind, columns.imports, importAt, strings) : owner;
+      const target = decodeTarget(columns.imports, importAt + 4, from, pathOf, strings);
       // The clause of a module comes before the names that it takes from there.
       if (kind === LOADED) loadedModule = target;
-      const decode = isPython ? decodePythonImport : decodeOther;
+      const pathDecoder = kind === 1 && marks & 32 ? decodeEcmaImport : decodeOther;
+      const decode = isPython ? decodePythonImport : pathDecoder;
       const binding = decode(columns.imports, importAt, strings, target, loadedModule);
       imports.push(binding ?? undefined);
       if (!isEcma && !isPython) {
@@ -538,6 +540,19 @@ function decodeTarget(
   const value = words[at + 1]!;
   if (words[at] === 3) return strings[value]!;
   return words[at] === 1 ? pathOf(value) : { external: from };
+}
+
+/** A Rust use path includes the leaf, even if its parent module could not be found. */
+function rustImportPath(
+  owner: string,
+  kind: number,
+  words: Uint32Array,
+  at: number,
+  strings: readonly string[],
+): string {
+  if (kind === 3) return `${owner}::*`;
+  if (kind === 1) return `${owner}::${strings[words[at + 3]! - 1]}`;
+  return owner;
 }
 
 /** The name that an import gives a package, or else the last part of its path. */

@@ -35,6 +35,10 @@ impl<'g> Resolver<'g> {
             Term::Literal(_) => Ty::Plain,
             Term::Name(id) => self.name_type(at, id),
             Term::This { class, instance } => self.this(at, class, instance),
+            Term::Dispatch(owner, _) => match self.eval(at.at(owner)) {
+                Ty::TypeName(ty) if matches!(*ty, Ty::Named { kind: DeclKind::Interface, .. }) => Ty::Dispatch(at),
+                other => other,
+            },
             Term::Receiver { method, value } => {
                 if self.receiver_is_borrowed(at, method) {
                     Ty::Unknown

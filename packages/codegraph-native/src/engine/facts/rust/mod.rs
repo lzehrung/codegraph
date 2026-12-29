@@ -195,9 +195,13 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
             "parenthesized_expression" | "bracketed_type" | "unary_expression" => {
                 return self.content(node)
             }
-            // A qualified call can select the implementation rather than the
-            // named contract. An opaque parameter, however, exposes its bound.
-            "qualified_type" => self.children(node),
+            "qualified_type" => {
+                let receiver = self.field(node, "type");
+                let contract = self.field(node, "alias");
+                if let (Some(owner), Some(value)) = (contract, receiver) {
+                    return self.b.term(Term::Dispatch(owner, value));
+                }
+            }
             "abstract_type" if node.parent().is_some_and(|up| up.kind() == "parameter") => {
                 return self.field(node, "trait").unwrap_or_else(Builder::unknown)
             }
@@ -324,6 +328,18 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                         });
                         if !field_value {
                             self.b.set_usage(callee, Usage::Call(count(values.len())));
+                            // In `Trait::method(&x)`, the first argument supplies Self. A
+                            // written `<Type as Trait>` already supplied it above.
+                            if field(node, "function").is_some_and(|f| f.kind() == "scoped_identifier") {
+                                if let (Term::Name(id), Some(&value)) = (self.b.facts.terms[callee], values.first()) {
+                                    if let Place::Member(owner) = self.b.facts.uses[id].place {
+                                        if !matches!(self.b.facts.terms[owner], Term::Dispatch(..)) {
+                                            let of = self.b.term(Term::Dispatch(owner, value));
+                                            self.b.facts.uses[id].place = Place::Member(of);
+                                        }
+                                    }
+                                }
+                            }
                         }
                         let args = self.b.list(&values);
                         return self.b.term(Term::Call { callee, args });
@@ -402,12 +418,27 @@ impl Rust<'_, '_> {
             } else if part.kind() == "expression_statement" {
                 // Its names can be references, but do not declare anything in this scope.
                 self.opaque(part);
-            } else if part.kind() == "function_item" {
-                // Keep the conditional function's name open. Its body has its own scope.
+            } else if part.kind() == "impl_item" {
                 if let Some(body) = field(part, "body") {
-                    self.opaque(body);
+                    for member in parts(body) {
+                        self.conditional(member, Flags::MEMBER);
+                    }
                 }
+            } else {
+                self.conditional(part, self.associated);
             }
+        }
+    }
+
+    // An outline can show alternatives without admitting any as a lexical
+    // binding or publishing a member to another file.
+    fn conditional(&mut self, node: Node, flags: Flags) {
+        let (Some(kind), Some(word)) = (item(node.kind()), name(node)) else { return };
+        let scope = self.b.open(ScopeKind::Type, self.b.span(node));
+        let flags = flags | Flags::CONDITIONAL | Flags::REPLACED | Flags::OPEN_USES;
+        self.b.declare_in(word, kind, flags, scope, self.b.container());
+        if node.kind() == "function_item" {
+            if let Some(body) = field(node, "body") { self.opaque(body); }
         }
     }
 
@@ -704,10 +735,22 @@ impl Rust<'_, '_> {
             if kind == DeclKind::Type || operator { flags |= Flags::OPEN_USES; }
         }
         let id = self.b.declare(word, kind, flags);
+        let in_module = self.b.facts.scopes[self.b.scope()].kind == ScopeKind::Namespace;
         let decl = &mut self.b.facts.decls[id];
+        // Even a module declared in a block has members reached through its
+        // path. The module's own path is already unique to this block.
+        if in_module && decl.flags.has(Flags::LOCAL) && !parameter {
+            decl.flags.remove(Flags::LOCAL);
+            decl.flags |= Flags::EXPORTED;
+        }
         if syntax == "macro_definition" {
             decl.meaning = Meaning::NAMESPACE;
             decl.visible_from = decl.span.end;
+            // A body can refer to a name, but its tokens cannot shadow a binding
+            // in this scope until there is an expansion here.
+            for rule in parts(node).filter(|part| part.kind() == "macro_rule") {
+                self.opaque(rule);
+            }
             return;
         }
         let named_fields = field(node, "body").is_some_and(|body| body.kind() == "field_declaration_list");

@@ -146,6 +146,7 @@ impl Through {
 /// The name of the module in `module.name`.
 fn qualifier(facts: &FileFacts, results: &FileResults, id: UseId) -> Option<UseId> {
     let Place::Member(of) = facts.uses[id].place else { return None };
+    let of = if let Term::Dispatch(owner, _) = facts.terms[of] { owner } else { of };
     let Term::Name(module) = facts.terms[of] else { return None };
     // The graph asks for every use, and few names stand for several things.
     let is_module = match results.of(module) {

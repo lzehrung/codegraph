@@ -133,6 +133,7 @@ pub(crate) fn declared_at(generation: &Generation, file: FileId, line: u32, colu
     let is_led = matches!(results.of(meant), Local(_) | Target(_) | Several(_) | Module(_));
     let uses = facts.uses_at(facts.lines.offset(line, column)?);
     let named = |id| if let Place::Declaration(decl) = facts.uses[id].place { Some((id, decl)) } else { None };
-    let is_asked = |id: UseId, decl| !is_led || id == meant || facts.decls[decl].flags.has(Flags::EMBEDDED);
+    let is_asked = |id: UseId, decl| !is_led || id == meant || facts.decls[decl].flags.has(Flags::EMBEDDED)
+        || matches!(results.of(meant), Module(_)) && facts.decls[decl].kind == crate::engine::facts::DeclKind::Namespace;
     uses.filter_map(named).find_map(|(id, decl)| is_asked(id, decl).then_some(decl))
 }

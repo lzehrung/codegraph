@@ -776,3 +776,119 @@ it("does not pick a conditional field, and follows a constant in a type argument
   expect(await target(index, file, 3, 35)).toBe("not_found");
   expect(await target(index, file, 3, 22)).toBe("lib.rs:1");
 });
+
+it("follows the implementation chosen by a trait-qualified call, not an inherent namesake", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = [
+    "trait Store { fn find(&self, key:&str); }",
+    "struct Memory;",
+    "impl Store for Memory { fn find(&self, key:&str) {} }",
+    "impl Memory { fn find(&self, key:&str) {} }",
+    "fn run(store:Memory) {",
+    '    Store::find(&store, "a");',
+    '    <Memory as Store>::find(&store, "a");',
+    '    Memory::find(&store, "a");',
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-trait-call-", [{ path: "lib.rs", contents }]);
+  const file = normalizePath(path.join(root, "lib.rs"));
+  const index = await buildProjectIndex(root, options);
+  expect(await target(index, file, 6, 12)).toBe("lib.rs:3");
+  expect(await target(index, file, 7, 24)).toBe("lib.rs:3");
+  expect(await target(index, file, 8, 13)).toBe("lib.rs:4");
+});
+
+it("retargets super on a moved path and follows only public inline forwards", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const child = '#[path="nested/check.rs"] mod check;';
+  const root = await createTempProjectRoot("cg-rust-forward-", [
+    { path: "nested/check.rs", contents: "fn run(){super::ping();}" },
+    { path: "consumer.rs", contents: "fn run(){crate::data::api::send();}" },
+  ]);
+  const data = path.join(root, "data.rs");
+  const lib = path.join(root, "lib.rs");
+  for (const moved of [false, true, false]) {
+    await fs.writeFile(lib, `mod data; mod consumer; fn ping() {} ${moved ? child : ""}`);
+    await fs.writeFile(
+      data,
+      `pub fn ping() {} pub mod api { ${moved ? "" : "pub "}use super::ping as send; } ${moved ? "" : child}`,
+    );
+    const index = await buildProjectIndexIncremental(root, { ...options, cache: "disk" });
+    expect(await target(index, path.join(root, "nested/check.rs"), 1, 17)).toBe(moved ? "lib.rs:1" : "data.rs:1");
+    expect(await target(index, path.join(root, "consumer.rs"), 1, 28)).toBe(moved ? "not_found" : "data.rs:1");
+  }
+});
+
+it("shows conditional functions in outlines without selecting a configuration", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = "#[cfg(unix)] pub fn run() {}\n#[cfg(windows)] pub fn run() {}\nfn test(){run();}";
+  const root = await createTempProjectRoot("cg-rust-cfg-", [{ path: "lib.rs", contents }]);
+  const file = normalizePath(path.join(root, "lib.rs"));
+  const index = await buildProjectIndex(root, options);
+  const decls = index.byFile.get(fileIdentityKey(file))!.locals.filter((entry) => entry.localName === "run");
+  expect(decls.map((entry) => entry.range.start.line)).toEqual([1, 2]);
+  expect(await target(index, file, 3, 11)).toBe("not_found");
+  const refs = await findReferences(index, { file, line: 1, column: 21 });
+  expect(refs.status === "ok" && refs.referenceCoverage.state).toBe("partial");
+});
+
+it("keeps the members of a block's module reachable beside a same-named function", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = [
+    "fn main() {",
+    "    fn same() -> i32 { 1 }",
+    "    mod same { pub const K: i32 = 2; }",
+    "    let total = same() + same::K;",
+    "}",
+    "mod other { pub const K: i32 = 0; }",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-nested-", [{ path: "main.rs", contents }]);
+  const index = await buildProjectIndex(root, options);
+  const file = normalizePath(path.join(root, "main.rs"));
+  expect(await target(index, file, 4, 17)).toBe("main.rs:2");
+  expect(await target(index, file, 4, 26)).toBe("main.rs:3");
+  expect(await target(index, file, 4, 32)).toBe("main.rs:3");
+  const refs = await findReferences(index, { file, line: 3, column: 26 });
+  expect(refs.status === "ok" && refs.references.map((site) => site.range.start.line)).toEqual([3, 4]);
+});
+
+it("keeps the file behind mod navigable and its source name addressable but unsafe to rename", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const root = await createTempProjectRoot("cg-rust-file-mod-", [
+    { path: "main.rs", contents: "mod data;\nfn main() { data::start(); }" },
+    { path: "data.rs", contents: "pub fn start() {}" },
+  ]);
+  const snapshot = await coldSnapshot(root);
+  const file = normalizePath(path.join(root, "main.rs"));
+  expect(await target(snapshot.index, file, 2, 13)).toBe("data.rs:1");
+  const result = await probeAnswers(root, snapshot, {
+    uses: [],
+    declarations: [{ file: "main.rs", line: 1, token: "data" }],
+    rename: true,
+  });
+  expect(result.references[0]).toMatchObject({ sites: ["main.rs:1:5", "main.rs:2:13"] });
+  expect(result.renames[0]).toMatchObject({ safe: false });
+});
+
+it("does not add detached sibling entry points to a crate's complete reference list", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const root = await createTempProjectRoot("cg-rust-detached-", [
+    { path: "Cargo.toml", contents: '[package]\nname="app"\nversion="1.0.0"\n' },
+    { path: "main.rs", contents: "mod data;\nfn main() { data::start(); }" },
+    { path: "extra.rs", contents: "mod data;\nfn other() { data::start(); }" },
+    { path: "data.rs", contents: "pub fn start() {}" },
+  ]);
+  const index = await buildProjectIndex(root, options);
+  const file = normalizePath(path.join(root, "data.rs"));
+  const refs = await findReferences(index, { file, line: 1, column: 8 });
+  expect(refs.status === "ok" && refs.references.map((site) => path.basename(site.file)).sort()).toEqual([
+    "data.rs",
+    "main.rs",
+  ]);
+});

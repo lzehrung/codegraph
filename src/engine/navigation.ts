@@ -206,6 +206,10 @@ function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest):
   const answer = view.generation.definition(number, request.line, request.column);
   // The place means what go-to-definition opens there. Only a name that leads nowhere else means its declaration.
   const declared = answer.declares ? all.at(answer.declares - 1) : undefined;
+  // A module declaration opens the file, but its handle belongs to the declaring token.
+  if (declared && answer.kind === MODULE) {
+    return { ...own(answer.decl, declared), file: answer.file, isModule: true };
+  }
   if (declared) return own(answer.declares - 1, declared);
   // No engine lists the uses of data, and the other one says so.
   if (answer.kind === 6) return undefined;

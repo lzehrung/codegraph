@@ -1,0 +1,74 @@
+{
+  "languages/rust.test.ts": {
+    "answers": [
+      "Rust function-local items and re-export aliases > binds an inline super import to its containing file instead of the flat file's parent",
+      "Rust function-local items and re-export aliases > does not add generic return types to same-named outer type references",
+      "Rust function-local items and re-export aliases > keeps type uses in macro repetitions when a struct is renamed",
+      "Rust function-local items and re-export aliases > leaves a same-name rename unsafe when crate::missing cannot be placed",
+      "Rust function-local items and re-export aliases > leaves a same-name rename unsafe when self::missing cannot be placed",
+      "Rust function-local items and re-export aliases > leaves a same-name rename unsafe when super::super cannot be placed",
+      "Rust function-local items and re-export aliases > resolves public nested group members and their module alias without publishing private uses",
+      "Rust macro_rules! structure > keeps member and path calls with comments after the separator unresolved inside macro arguments",
+      "Rust method reference boundaries > does not exclude a method call that can reach a Deref target ('disk update')",
+      "Rust method reference boundaries > does not exclude a method call that can reach a Deref target ('disk-cache full build')",
+      "Rust method reference boundaries > does not exclude a method call that can reach a Deref target ('memory update')",
+      "Rust method reference boundaries > does not exclude a method call that can reach a Deref target ('memory-cache full build')",
+      "Rust type parameter beside a same-named struct > never selects the class's members through a type-parameter receiver, and keeps the class (disk-cold: 'function and impl parameters')",
+      "Rust type parameter beside a same-named struct > never selects the class's members through a type-parameter receiver, and keeps the class (disk-warm: 'function and impl parameters')",
+      "Rust type parameter beside a same-named struct > never selects the class's members through a type-parameter receiver, and keeps the class (memory: 'function and impl parameters')",
+      "Rust type parameter beside a same-named struct > never selects the class's members through a type-parameter receiver, and keeps the class (off: 'function and impl parameters')"
+    ],
+    "parts": []
+  },
+  "rename-preview.test.ts": {
+    "answers": [],
+    "parts": ["names that are not plain identifiers > keeps a 'Rust raw' name safe"]
+  },
+  "rust-cargo-and-impl-navigation.test.ts": {
+    "answers": [
+      "Rust Cargo manifests are resolution inputs for the warm cache > can leave importers external after restoring a library at a custom [lib].path",
+      "Rust Cargo manifests are resolution inputs for the warm cache > checks in-crate imports after restoring 'src/main.rs' (standalone=false)",
+      "Rust Cargo manifests are resolution inputs for the warm cache > drops, restores, and loses a path dependency's declaration with exact consumer answers like a cold build (disk)",
+      "Rust Cargo manifests are resolution inputs for the warm cache > drops, restores, and loses a path dependency's declaration with exact consumer answers like a cold build (memory)",
+      "Rust Cargo manifests are resolution inputs for the warm cache > restores Cargo crate root imports after deletion and rename ('disk', Git=false, full build=false)",
+      "Rust Cargo manifests are resolution inputs for the warm cache > restores Cargo crate root imports after deletion and rename ('disk', Git=false, full build=true)",
+      "Rust Cargo manifests are resolution inputs for the warm cache > restores Cargo crate root imports after deletion and rename ('disk', Git=true, full build=false)",
+      "Rust Cargo manifests are resolution inputs for the warm cache > restores Cargo crate root imports after deletion and rename ('disk', Git=true, full build=true)",
+      "Rust Cargo manifests are resolution inputs for the warm cache > restores Cargo crate root imports after deletion and rename ('memory', Git=false, full build=false)",
+      "Rust Cargo manifests are resolution inputs for the warm cache > restores Cargo crate root imports after deletion and rename ('memory', Git=false, full build=true)",
+      "Rust Cargo manifests are resolution inputs for the warm cache > restores Cargo crate root imports after deletion and rename ('memory', Git=true, full build=false)",
+      "Rust Cargo manifests are resolution inputs for the warm cache > restores Cargo crate root imports after deletion and rename ('memory', Git=true, full build=true)",
+      "Rust Cargo manifests are resolution inputs for the warm cache > revalidates [lib].path on a warm build without falling back to src/lib.rs",
+      "Rust module bases follow the index generation > invalidates an absent or removed crate root in a disk index and its reused detailed graph",
+      "Rust module bases follow the index generation > invalidates an absent or removed crate root in a memory index and its reused detailed graph",
+      "Rust module bases follow the index generation > invalidates an absent or removed crate root in a reopened disk index and its reused detailed graph",
+      "Rust written receiver review cases > does not select a method from an impl inside a function body"
+    ],
+    "parts": [
+      "Rust Cargo manifests are resolution inputs for the warm cache > extracts only the added files for an unreferenced src/lib.rs (Cargo=false)",
+      "Rust Cargo manifests are resolution inputs for the warm cache > extracts only the added files for an unreferenced src/lib.rs (Cargo=true)",
+      "Rust module bases follow the index generation > rechecks only relative importers of the edited crate in the 'file-list' planner",
+      "Rust module bases follow the index generation > rechecks only relative importers of the edited crate in the 'incremental' planner"
+    ]
+  },
+  "rust-super-import-cache.test.ts": {
+    "answers": [
+      "keeps an unplaced variant glob in another file unsafe to rename on disk",
+      "keeps an unplaced variant glob in another file unsafe to rename on memory",
+      "keeps an unplaced variant glob in another file unsafe to rename on reopened disk",
+      "matches disk and cold answers for inline and repeated super paths",
+      "matches disk and cold answers through a nested Rust re-export",
+      "matches memory and cold answers for inline and repeated super paths",
+      "matches memory and cold answers through a nested Rust re-export",
+      "matches reopened disk and cold answers for inline and repeated super paths",
+      "matches reopened disk and cold answers through a nested Rust re-export",
+      "Rust glob super imports > matches cold on 'disk' through a 'file-list' mod declaration move",
+      "Rust glob super imports > matches cold on 'disk' through a 'incremental' mod declaration move",
+      "Rust glob super imports > matches cold on 'memory' through a 'file-list' mod declaration move",
+      "Rust glob super imports > matches cold on 'memory' through a 'incremental' mod declaration move",
+      "Rust glob super imports > matches cold on 'reopened disk' through a 'file-list' mod declaration move",
+      "Rust glob super imports > matches cold on 'reopened disk' through a 'incremental' mod declaration move"
+    ],
+    "parts": []
+  }
+}

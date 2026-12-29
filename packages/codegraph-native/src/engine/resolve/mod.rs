@@ -428,6 +428,7 @@ fn opened(facts: &FileFacts, results: &FileResults) -> (HashSet<UseId>, HashSet<
     let (mut opened, mut others) = (HashSet::new(), HashSet::new());
     for (id, each) in facts.uses.iter() {
         let Place::Member(of) = each.place else { continue };
+        let of = if let Term::Dispatch(owner, _) = facts.terms[of] { owner } else { of };
         // The `default` of a module that has no such export can be the module itself.
         let is_whole = facts.text(each.name) == "default" && results.of(id).is_missing();
         if is_whole { &mut others } else { &mut opened }.insert(of);

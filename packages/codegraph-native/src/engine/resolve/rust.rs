@@ -44,9 +44,17 @@ fn unique(mut entries: impl Iterator<Item = Resolution>) -> Resolution {
     if entries.all(|other| other == first) { first } else { Resolution::Ambiguous(Reason::SeveralMembers) }
 }
 
+pub(crate) fn binary_module(g: &crate::engine::generation::Generation, file: FileId) -> bool {
+    let Some(facts) = g.facts(file) else { return false };
+    let resolver = Resolver::new(file, facts, g.reader());
+    resolver.rust_root(file).is_some_and(|root| resolver.reader.path_of(root).ends_with("/src/main.rs"))
+}
+
 impl<'g> Resolver<'g> {
     fn rust_file(&self, path: &str) -> Option<FileId> {
-        self.reader.file_at(path).filter(|(_, language)| *language == Some(Language::Rust)).map(|(file, _)| file)
+        let (file, language) = self.reader.file_at(path)?;
+        // A case-folded disk key alone cannot prove the spelling used by a mod item.
+        (language == Some(Language::Rust) && self.reader.path_of(file) == path).then_some(file)
     }
 
     fn cargo(&self, file: FileId) -> Option<&'g [(Name, Box<str>)]> {
@@ -58,11 +66,24 @@ impl<'g> Resolver<'g> {
         }
     }
 
+    fn sources(&self, dir: &str, source: &str) -> impl Iterator<Item = FileId> + use<'g> {
+        let key = Key::Source(self.reader.rules().key(dir), Name::new(source));
+        self.reader.rows(key).map(|(file, _)| file)
+    }
+
+    // A path attribute is relative to the declaring file's directory, not
+    // necessarily the directory containing the child. Every miss is a read.
+    fn path_owners<'a>(&'a self, path: &'a str) -> impl Iterator<Item = FileId> + use<'a, 'g> {
+        let dir = directory_of(path).unwrap_or_default();
+        self.reader.rules().upwards(dir).flat_map(move |dir| self.sources(dir, &path[dir.len() + 1..]))
+    }
+
     fn rust_root(&self, file: FileId) -> Option<FileId> {
         let roots = &self.memory.rust.roots;
         if let Some(known) = roots.borrow().get(&file) {
             return *known;
         }
+        roots.borrow_mut().insert(file, None);
         let path = self.reader.path_of(file);
         let (dir, stem) = path.rsplit_once('/')?;
         let items = self.cargo(file).unwrap_or_default();
@@ -71,6 +92,18 @@ impl<'g> Resolver<'g> {
         let standalone = dir.ends_with("/tests") || dir.ends_with("/examples") || dir.ends_with("/src/bin");
         let found = if target || matches!(stem, "lib.rs" | "main.rs" | "build.rs") {
             Some(file)
+        } else if let Some(parent) = self.path_owners(path).next() {
+            let common = self.bounded(None, || self.rust_root(parent));
+            common.filter(|&root| {
+                let Some(module) = module_name(path) else { return false };
+                let conflicting = self.sources(module.directory, module.name).any(|file| {
+                    let source = self.reader.path_of(file);
+                    file != root && (source.ends_with("/main.rs") || source.ends_with("/lib.rs"))
+                });
+                !conflicting && self.path_owners(path).all(|other| {
+                    other == parent || self.bounded(None, || self.rust_root(other)) == common
+                })
+            })
         } else if standalone {
             let mut same_dir = targets.filter(|(_, target)| directory_of(target) == Some(dir));
             let first = same_dir.next().and_then(|(_, path)| self.rust_file(path));
@@ -92,7 +125,7 @@ impl<'g> Resolver<'g> {
                 if roots.len() < 2 { return roots.first().copied(); }
                 let relative = &path[each.len() + 1..];
                 let first = relative.split('/').next()?.trim_end_matches(".rs");
-                let includes = |root, source| self.reader.rows(Key::Source(root, Name::new(source))).next().is_some();
+                let includes = |root, source| self.sources(each, source).any(|file| file == root);
                 roots.retain(|&root| includes(root, first) || includes(root, relative));
                 (roots.len() == 1).then(|| roots[0])
             })
@@ -105,10 +138,24 @@ impl<'g> Resolver<'g> {
         let path = self.reader.path_of(file);
         let root = self.rust_root(file)?;
         let dir = module_name(path)?.directory;
-        if directory_of(self.reader.path_of(root)) == Some(dir) {
-            return (file != root).then_some(root);
+        let conventional = || {
+            if directory_of(self.reader.path_of(root)) == Some(dir) {
+                return (file != root).then_some(root);
+            }
+            match (self.rust_file(&format!("{dir}.rs")), self.rust_file(&format!("{dir}/mod.rs"))) {
+                (Some(parent), None) | (None, Some(parent)) => Some(parent),
+                _ => None,
+            }
+        };
+        let mut owners = self.path_owners(path);
+        let Some(parent) = owners.next() else { return conventional() };
+        if owners.any(|other| other != parent) { return None; }
+        if let Some(other) = conventional().filter(|other| *other != parent) {
+            let source = module_name(path)?.name;
+            let directory = directory_of(self.reader.path_of(other))?;
+            if self.sources(directory, source).any(|f| f == other) { return None; }
         }
-        self.rust_file(&format!("{dir}.rs")).or_else(|| self.rust_file(&format!("{dir}/mod.rs")))
+        Some(parent)
     }
 
     fn rust_child(&self, file: FileId, child: &str) -> Resolution {
@@ -119,6 +166,8 @@ impl<'g> Resolver<'g> {
             return self.rust_file(&format!("{dir}/{child}")).map_or(MISSING, module);
         }
         let root = self.rust_root(file);
+        // A detached sibling does not own the crate's modules. Otherwise
+        // its reads would appear in their complete reference lists.
         let standalone = root.is_none() && self.cargo(file).is_none();
         let mut dir = if path.ends_with("/mod.rs") || root == Some(file) || standalone {
             directory_of(path).unwrap_or_default().to_owned()
@@ -323,7 +372,23 @@ impl<'g> Resolver<'g> {
         found
     }
 
+    fn rust_dispatch(&self, at: Written<'g>, name: Name) -> Resolution {
+        let Term::Dispatch(owner, value) = at.term() else { return UNKNOWN };
+        let Some((contract, _)) = self.eval_value(at.at(owner)).thing() else { return UNKNOWN };
+        let receiver = self.eval_value(at.at(value)).dereferenced().unapplied();
+        let Some((key, Some(symbol))) = receiver.thing() else { return UNKNOWN };
+        let blocks = self.rust_implementations(key, symbol);
+        let implements = |block: &&ThingKey| self.reader.bases(**block).any(|base| {
+            base.kind == BaseKind::Implements && self.eval_value(base.written).thing().is_some_and(|(k, _)| k == contract)
+        });
+        let methods = blocks.iter().filter(implements).flat_map(|block| self.reader.members(*block, Meaning::VALUE, name).found);
+        unique(methods.map(|found| self.found(&found)))
+    }
+
     pub(crate) fn rust_member(&self, ty: &Ty<'g>, name: Name, usage: Usage) -> Resolution {
+        if let Ty::Dispatch(at) = ty {
+            return self.bounded(CYCLE, || self.rust_dispatch(*at, name));
+        }
         let by_type = matches!(ty, Ty::TypeName(_));
         let ty = ty.clone().value().dereferenced().unapplied();
         // Iterator methods on a written standard sequence are not calls on a
@@ -356,11 +421,28 @@ impl<'g> Resolver<'g> {
             members.filter(fits).map(|found| self.found(&found))
         };
         let direct = unique(candidates(key));
+        if namespace && direct == UNKNOWN {
+            return self.bounded(CYCLE, || {
+                let Some(item) = self.item_of(symbol) else { return UNKNOWN };
+                let path = crate::engine::facts::path_of(item.path, name);
+                let Some(key) = self.type_key(symbol.file, path) else { return UNKNOWN };
+                unique(self.reader.bases(key).filter_map(|base| match (base.kind, base.written.term()) {
+                    (BaseKind::Forwards, Term::Loaded(id)) => Some(self.rust_import(base.written, id, usage)),
+                    _ => None,
+                }))
+            });
+        }
         if direct != UNKNOWN || namespace || usage == Usage::Write {
             return direct;
         }
         self.bounded(CYCLE, || {
             let blocks = self.rust_implementations(key, symbol);
+            // Inherent items take precedence over trait methods on the same receiver.
+            let inherent = blocks.iter().copied().filter(|block| {
+                !self.reader.bases(*block).any(|base| base.kind == BaseKind::Implements)
+            });
+            let direct = unique(inherent.flat_map(candidates));
+            if direct != UNKNOWN { return direct; }
             let own = unique(blocks.iter().copied().flat_map(candidates));
             if own != UNKNOWN || !called { return own; }
             // A module-local trait is in scope for its own top-level functions.

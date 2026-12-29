@@ -178,7 +178,7 @@ impl Row {
         contribution.bases();
         contribution.constraints();
         contribution.given();
-        contribution.imports_and_exports();
+        contribution.imports_and_exports(directory);
         match (facts.rules().sharing, package) {
             // Nobody can import what is only there for tests.
             (Sharing::Package, Some(package)) if !contribution.conditions.contains(&BuildTag::Test) => {
@@ -375,7 +375,7 @@ impl Rows<'_> {
         }
     }
 
-    fn imports_and_exports(&mut self) {
+    fn imports_and_exports(&mut self, directory: PathKey) {
         let facts = self.facts;
         for (id, import) in facts.imports.iter().filter(|(_, import)| import.standing != Standing::Replaced) {
             let shape = facts.import_shape(id);
@@ -383,7 +383,7 @@ impl Rows<'_> {
             // An import binds its name in one file. Where files share a unit, a reader takes all imports of a file at once.
             let is_own_unit = self.unit == UnitId::file(self.file);
             if is_shared && shape.kind == crate::engine::facts::ImportKind::Whole {
-                self.push(Key::Source(self.file, Name::new(&shape.from)), Row::Open);
+                self.push(Key::Source(directory, Name::new(&shape.from)), Row::Open);
             }
             let key = match shape.local {
                 Some(local) if is_shared && is_own_unit => Key::Binding(self.unit, local),

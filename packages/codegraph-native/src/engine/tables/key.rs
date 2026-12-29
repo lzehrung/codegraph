@@ -86,8 +86,8 @@ pub(crate) enum Key {
     Meeting,
     Export(FileId, Name),
     Imports(FileId),
-    /// The source of a whole-module binding, independently of its local name.
-    Source(FileId, Name),
+    /// A whole-module binding by directory and source, independently of its local name.
+    Source(PathKey, Name),
     /// The unit a file belongs to, and the conditions for building the file.
     Unit(FileId),
     /// The path of a file as it is spelled.

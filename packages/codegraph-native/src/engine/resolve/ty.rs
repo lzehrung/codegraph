@@ -52,6 +52,8 @@ pub(crate) enum Ty<'g> {
     Inline(ThingKey, Option<Symbol>),
     /// The expression names the type itself, not a value of it.
     TypeName(Rc<Ty<'g>>),
+    /// A qualified contract with an explicit receiver, evaluated only on member lookup.
+    Dispatch(Written<'g>),
     Module(Module),
     Pointer(Rc<Ty<'g>>),
     Sequence(Rc<Ty<'g>>),

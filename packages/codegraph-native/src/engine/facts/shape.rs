@@ -256,7 +256,7 @@ impl<'f> Printer<'f> {
                 self.term(of);
                 self.list(args);
             }
-            Term::Either(one, other) | Term::Map(one, other) => {
+            Term::Either(one, other) | Term::Map(one, other) | Term::Dispatch(one, other) => {
                 self.term(one);
                 self.term(other);
             }

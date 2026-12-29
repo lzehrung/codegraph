@@ -30,6 +30,11 @@ impl Rust<'_, '_> {
             ..Import::new(from.into(), ImportKind::Whole, self.b.scope())
         });
         self.b.add_use(word, Place::Import(id), Usage::Type);
+        // The import leads to the file. The same token also declares the name
+        // that an outline and a rename handle need. It is not a second binding.
+        let scope = self.b.open(ScopeKind::Type, span);
+        let flags = Flags::REPLACED | Flags::OPEN_USES;
+        self.b.declare_in(word, DeclKind::Namespace, flags, scope, self.b.container());
         if child(node, "visibility_modifier").is_some() {
             let from = self.b.facts.imports[id].from.clone();
             self.export(Some(name), ExportTarget::Namespace { from }, false);
@@ -135,6 +140,12 @@ impl Rust<'_, '_> {
             self.b.add_use(word, Place::Import(id), Usage::Either);
             self.b.add_name(alias, Place::ImportAlias(id), Usage::Either);
             if public {
+                if self.b.facts.scopes[scope].kind == ScopeKind::Namespace {
+                    let path = path_of(self.b.container(), self.b.facts.name(local));
+                    let loaded = self.b.term(Term::Loaded(id));
+                    self.b.base(path, BaseKind::Forwards, loaded, None);
+                    return;
+                }
                 let import = &self.b.facts.imports[id];
                 let target = match kind {
                     ImportKind::Named(imported) => ExportTarget::From { from: import.from.clone(), imported },

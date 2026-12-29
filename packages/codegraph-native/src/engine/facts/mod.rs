@@ -866,6 +866,8 @@ pub(crate) enum Term {
     Exports,
     /// A method parameter whose usual value is only known if the method keeps its receiver.
     Receiver { method: DeclId, value: TermId },
+    /// A qualified selector: the named contract and the expression supplying the receiver.
+    Dispatch(TermId, TermId),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -916,6 +918,8 @@ pub(crate) enum BaseKind {
     Opens,
     /// A member taken as a value or called with an explicit receiver.
     ReceiverUse(NameId),
+    /// An imported member published by a namespace under its own path.
+    Forwards,
 }
 
 #[derive(Clone, Debug)]

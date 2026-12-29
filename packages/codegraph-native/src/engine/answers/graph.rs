@@ -272,6 +272,7 @@ impl<'g> FileGraph<'g> {
         };
         // `package.Name` is one site.
         let mut method_call = false;
+        let qualifier = qualifier.filter(|_| facts.rules().member_edges != MemberEdges::InlineUnits);
         let at = Span { start: qualifier.map_or(each.span.start, |package| package.span.start), end: each.span.end };
         if each.usage == Usage::Decorator {
             let behind = facts.decls.as_slice().partition_point(|decl| decl.span.start < each.span.start);

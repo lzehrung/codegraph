@@ -51,14 +51,15 @@ fn library(g: &Generation, file: FileId) -> bool {
     let Some(dir) = directory_of(path) else { return true };
     let mut ancestors = reader.rules().upwards(dir);
     let cargo = ancestors.find_map(|dir| reader.manifest(&format!("{dir}/Cargo.toml")));
-    let Some(Manifest::Targets(entries)) = cargo else { return true };
+    let Some(Manifest::Targets(entries)) = cargo else { return !path.ends_with("/main.rs") };
     // A library entry occurs as both a target and an importable crate. Cargo's
     // default lib.rs is only a candidate: a binary need not have one.
     let roots = entries.iter().filter(|(name, _)| *name == Name::new(""));
     for (_, root) in roots {
         let named = entries.iter().any(|(name, target)| root == target && *name != Name::new(""));
         if named && reader.file_at(root).is_some() {
-            return !path.ends_with("/src/main.rs") || path == root.as_ref();
+            if root.ends_with("/src/main.rs") { return true; }
+            return !crate::engine::resolve::rust::binary_module(g, file);
         }
     }
     false
