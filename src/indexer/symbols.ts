@@ -1,4 +1,5 @@
 import { localAt, visitLocals } from "../engine/modules.js";
+import { engineFileOf } from "../engine/view.js";
 import type {
   ApiSurface,
   ExportEntry,
