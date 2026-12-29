@@ -1,7 +1,9 @@
+import { localAt, visitLocals } from "../engine/modules.js";
 import type {
   ApiSurface,
   ExportEntry,
   GoToResult,
+  ModuleIndex,
   ProjectIndex,
   SymbolDef,
   SymbolHandle,
@@ -37,11 +39,19 @@ export function parseQualifiedSymbolPath(value: string): QualifiedSymbolPath | n
 
 /** Return every local definition named `name` in an already-resolved indexed file. */
 export function findLocalSymbolDefinitions(index: ProjectIndex, file: string, name: string): SymbolDef[] {
-  const normalizedFile = normalizePath(file);
-  return (
-    index.byFile
-      .get(fileIdentityKey(normalizedFile))
-      ?.locals.filter((definition) => definition.localName === name && isDeclaredSymbol(definition)) ?? []
+  const mod = index.byFile.get(fileIdentityKey(file));
+  const definitions: SymbolDef[] = [];
+  if (mod) collectNamedLocals(mod, name, definitions);
+  return definitions;
+}
+
+function collectNamedLocals(mod: ModuleIndex, name: string, definitions: SymbolDef[]): void {
+  visitLocals(
+    mod,
+    (def, at) => {
+      if (isDeclaredSymbol(def)) definitions.push(localAt(mod, at));
+    },
+    (localName) => localName === name,
   );
 }
 
@@ -94,9 +104,7 @@ export function resolveSymbolTarget(index: ProjectIndex, input: string): SymbolT
 
   const definitions: SymbolDef[] = [];
   for (const module of index.byFile.values()) {
-    for (const definition of module.locals) {
-      if (definition.localName === input && isDeclaredSymbol(definition)) definitions.push(definition);
-    }
+    collectNamedLocals(module, input, definitions);
   }
   return resolutionForDefinitions(input, definitions);
 }
@@ -240,17 +248,22 @@ export function listSymbols(index: ProjectIndex, opts?: { file?: string; include
     const mod = index.byFile.get(fileIdentityKey(file));
     if (!mod) continue;
     const displayFile = mod.file;
-    for (const def of mod.locals) {
-      if (!isDeclaredSymbol(def)) continue;
-      out.push({
-        id: symbolId(def),
-        file: displayFile,
-        name: def.localName,
-        kind: def.kind,
-        range: def.range,
-        ...(def.docstring ? { docstring: def.docstring } : {}),
-      });
-    }
+    visitLocals(
+      mod,
+      (def) => {
+        if (!isDeclaredSymbol(def)) return;
+        out.push({
+          id: symbolId(def),
+          file: displayFile,
+          name: def.localName,
+          kind: def.kind,
+          range: def.range,
+          ...(def.docstring ? { docstring: def.docstring } : {}),
+        });
+      },
+      undefined,
+      "outline",
+    );
     if (opts?.includeImports) {
       for (const imp of mod.imports) {
         if (imp.kind === "named" || imp.kind === "default") {

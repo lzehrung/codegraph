@@ -201,7 +201,9 @@ fn every_name_in_a_text_is_accounted_for() {
             let is_text = |start: usize, end: usize| {
                 let leaf = tree.root_node().descendant_for_byte_range(start, end);
                 leaf.is_some_and(|leaf| {
-                    leaf.kind() == "string_content" || leaf.kind() == "identifier" && leaf.byte_range() == (start..end)
+                    leaf.kind() == "string_content"
+                        || matches!(leaf.kind(), "identifier" | "computed_property_name")
+                            && leaf.byte_range() == (start..end)
                 })
             };
             let is_known = |(start, end): &&(usize, usize)| start == end || is_quoted(*start) || is_text(*start, *end);

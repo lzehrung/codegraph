@@ -34,8 +34,6 @@ symbol aliased-types.go::aliasTypeExample@8:6 -[calls]-> helpers.go::HelperFromH
 symbol aliased-types.go::aliasTypeExample@8:6 -[calls]-> utils.go::GetValue@17:24 site=11:18
 symbol aliased-types.go::aliasTypeExample@8:6 -[calls]-> utils.go::SetValue@21:24 site=10:10
 symbol aliased-types.go::aliasTypeExample@8:6 -[uses]-> helpers.go::HelperFromHelpers@3:6
-symbol aliased-types.go::aliasTypeExample@8:6 -[uses]-> utils.go::GetValue@17:24
-symbol aliased-types.go::aliasTypeExample@8:6 -[uses]-> utils.go::SetValue@21:24
 symbol aliased-types.go::aliasTypeExample@8:6 -[uses]-> utils.go::UtilityClass@9:6
 symbol aliased-types.go::helperpkg@import -[AnotherHelper]-> helpers.go::AnotherHelper@7:6
 symbol aliased-types.go::helperpkg@import -[HelperFromHelpers]-> helpers.go::HelperFromHelpers@3:6
@@ -57,7 +55,6 @@ symbol dot-imports.go::SetValue@import -[SetValue]-> utils.go::SetValue@21:24
 symbol dot-imports.go::UtilityClass@import -[UtilityClass]-> utils.go::UtilityClass@9:6
 symbol dot-imports.go::dotImportExample@8:6 -[calls]-> utils.go::GetValue@17:24 site=10:20
 symbol dot-imports.go::dotImportExample@8:6 -[calls]-> utils.go::NewUtilityClass@13:6 site=9:15
-symbol dot-imports.go::dotImportExample@8:6 -[uses]-> utils.go::GetValue@17:24
 symbol dot-imports.go::dotImportExample@8:6 -[uses]-> utils.go::NewUtilityClass@13:6
 symbol embedding.go::EmbeddingOuter@11:6 -[implements]-> embedding.go::EmbeddedInner@3:6 site=12:2
 symbol embedding.go::GetName@7:24 -[member_of]-> embedding.go::EmbeddedInner@3:6
@@ -88,11 +85,9 @@ symbol main.go::main@8:6 -[calls]-> utils.go::SetValue@21:24 site=13:10
 symbol main.go::main@8:6 -[uses]-> helpers.go::AnotherHelper@7:6
 symbol main.go::main@8:6 -[uses]-> helpers.go::HelperFromHelpers@3:6
 symbol main.go::main@8:6 -[uses]-> utils.go::ConstantValue@25:7
-symbol main.go::main@8:6 -[uses]-> utils.go::GetValue@17:24
 symbol main.go::main@8:6 -[uses]-> utils.go::HelperFunction@5:6
 symbol main.go::main@8:6 -[uses]-> utils.go::NewUtilityClass@13:6
 symbol main.go::main@8:6 -[uses]-> utils.go::ReExportedHelper@27:6
-symbol main.go::main@8:6 -[uses]-> utils.go::SetValue@21:24
 symbol main.go::main@8:6 -[uses]-> utils.go::UtilityClass@9:6
 symbol main.go::utils@import -[ConstantValue]-> utils.go::ConstantValue@25:7
 symbol main.go::utils@import -[GetValue]-> utils.go::GetValue@17:24

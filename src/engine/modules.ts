@@ -64,6 +64,7 @@ export const FLAG = {
   callable: 1 << 12,
   unlisted: 1 << 13,
   overridable: 1 << 14,
+  outlineHidden: 1 << 21,
   inFunction: 1 << 30,
 } as const;
 
@@ -96,6 +97,7 @@ type ReadLists = (module: ModuleIndex) => EngineDeclarations;
 
 /** Who says what the lists of a module hold that nobody has read yet. */
 const listsOf = new WeakMap<ModuleIndex, ReadLists>();
+const hiddenFromOutline = new WeakSet<SymbolDef>();
 
 /** A list that the first read works out. From then on, or once somebody has set it, it is a property like any other. */
 function readLater(name: ModuleList): PropertyDescriptor & ThisType<ModuleIndex> {
@@ -275,13 +277,6 @@ export class EngineDeclarations {
     return (this.word(place, 3) & flag) !== 0;
   }
 
-  /** Whether the declaration with this number can be called. */
-  isCallable(number: number): boolean {
-    const place = this.placeOf(number);
-    if (place === undefined) return false;
-    return KINDS[this.word(place, 2)] === SymbolKind.Function || this.has(place, FLAG.callable);
-  }
-
   get locals(): SymbolDef[] {
     if (!this.listed) {
       const listed: SymbolDef[] = [];
@@ -291,6 +286,18 @@ export class EngineDeclarations {
       this.listed = listed;
     }
     return this.listed;
+  }
+
+  /** The places of exported declarations, without decoding their names, ranges or signatures. */
+  localExportPlaces(): ReadonlySet<number> | undefined {
+    if (this.given) return undefined;
+    const places = new Set<number>();
+    for (let at = 0; at < this.exported.length; at += EXPORT_WORDS) {
+      if (this.exported[at] !== 0 || !this.exported[at + 1]) continue;
+      const place = this.placeOf(this.exported[at + 2]! - 1);
+      if (place !== undefined) places.add(place);
+    }
+    return places;
   }
 
   get exports(): ExportEntry[] {
@@ -306,7 +313,11 @@ export class EngineDeclarations {
 
   /** The declaration at a place in the list, the same object each time. */
   make(place: number): SymbolDef {
-    return (this.made[place] ??= this.look(place));
+    const known = this.made[place];
+    if (known) return known;
+    const def = this.look(place);
+    if (this.has(place, FLAG.outlineHidden)) hiddenFromOutline.add(def);
+    return (this.made[place] = def);
   }
 
   /** The declaration at a place in the list, for somebody who does not keep it. */
@@ -338,16 +349,21 @@ export function visitLocals(
   module: ModuleIndex,
   show: (local: SymbolDef, place: number) => void,
   isWanted: (name: string) => boolean = () => true,
+  visibility: "all" | "outline" = "all",
 ): void {
   const unread = unreadDeclarations(module);
+  const outline = visibility === "outline";
+  const excluded = FLAG.unlisted | (outline ? FLAG.outlineHidden : 0);
   if (!unread) {
     module.locals.forEach((local, place) => {
-      if (isWanted(local.localName)) show(local, place);
+      if (isWanted(local.localName) && (!outline || !hiddenFromOutline.has(local))) show(local, place);
     });
     return;
   }
   for (let place = 0; place < unread.length; place += 1) {
-    if (!unread.has(place, FLAG.unlisted) && isWanted(unread.nameAt(place))) show(unread.look(place), place);
+    if (!unread.has(place, excluded) && isWanted(unread.nameAt(place))) {
+      show(unread.look(place), place);
+    }
   }
 }
 
@@ -356,13 +372,21 @@ export function localAt(module: ModuleIndex, place: number): SymbolDef {
   return unreadDeclarations(module)?.make(place) ?? module.locals[place]!;
 }
 
+/** Exported places in {@link visitLocals} when both lists still come from the engine's columns. */
+export function localExportPlaces(module: ModuleIndex): ReadonlySet<number> | undefined {
+  if (Object.getOwnPropertyDescriptor(module, "exports")?.get !== LISTS.exports.get) return undefined;
+  return unreadDeclarations(module)?.localExportPlaces();
+}
+
 /** Finds the locals of a module by name, in a form that both names get, and makes an object only for those it finds. */
 export function localsNamed(module: ModuleIndex, normalize: (name: string) => string): (name: string) => SymbolDef[] {
   const places = new Map<string, number[]>();
   const unread = unreadDeclarations(module);
   if (unread) {
     for (let place = 0; place < unread.length; place += 1) {
-      if (!unread.has(place, FLAG.unlisted)) appendToArrayMap(places, normalize(unread.nameAt(place)), place);
+      if (!unread.has(place, FLAG.unlisted)) {
+        appendToArrayMap(places, normalize(unread.nameAt(place)), place);
+      }
     }
     return (name) => (places.get(name) ?? []).map((place) => unread.make(place));
   }
@@ -406,13 +430,14 @@ function decodeDeclaration(
   const kind = KINDS[words[at + 2]!]!;
   const range = readRange(words, at + 4);
   const def: SymbolDef = { file, localName, kind, range, lineSpan: 1 };
-  if (kind === SymbolKind.Function) {
+  const isFunction = kind === SymbolKind.Function;
+  const callableField = !!(flags & FLAG.member) && !!(flags & FLAG.callable) && !!words[at + 10];
+  if (isFunction || callableField) {
     if (isEcma) def.callable = decodeEcmaCallable(words, at, strings, def);
     else if (isPython) def.callable = decodePythonCallable(words, at, def);
     else def.callable = decodeCallable(words, at, strings, def);
-    def.complexity = 1;
   }
-  if (kind === SymbolKind.Class) def.complexity = 1;
+  if (isFunction || kind === SymbolKind.Class) def.complexity = 1;
   // The index marks the members of a type, but among Go's only the methods of an interface.
   if (flags & FLAG.member && (isEcma || isPython || flags & FLAG.signature)) def.isMember = true;
   if (flags & FLAG.structural) def.structuralProperty = true;

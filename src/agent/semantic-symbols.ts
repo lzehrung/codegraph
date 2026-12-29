@@ -1,13 +1,13 @@
 import { engineModuleAt } from "../engine/navigation.js";
+import { defNodeId } from "../graphs/symbol-graph.js";
 import { isProjectSymbolExported } from "../indexer/declarations.js";
-import { parseQualifiedSymbolPath, resolveSymbolTarget } from "../indexer/symbols.js";
+import { findLocalSymbolDefinitions, parseQualifiedSymbolPath, resolveSymbolTarget } from "../indexer/symbols.js";
 import type { SymbolDef } from "../indexer/types.js";
 import { parseSourceLocationInput } from "../util/source-location.js";
 import { formatAgentSymbolHandle, parseAgentSymbolHandle } from "./handles.js";
 import { normalizeAgentFilePath, resolveAgentSnapshotFile } from "./normalize.js";
 import type { AgentProjectSnapshot } from "./session.js";
 import { semanticProvenance, type SemanticSymbol } from "./semantic.js";
-import { symbolDefsInFile } from "./symbol-lookup.js";
 
 export type ResolvedSemanticSymbol = {
   id: string;
@@ -19,12 +19,10 @@ export function resolveSemanticSymbol(snapshot: AgentProjectSnapshot, handle: st
   if (!parsed) return null;
   const file = resolveAgentSnapshotFile(snapshot, parsed.file);
   if (!file) return null;
-  for (const { id, def } of symbolDefsInFile(snapshot, file)) {
-    if (def.localName !== parsed.name) continue;
-    if (def.range.start.line !== parsed.line || def.range.start.column !== parsed.column) continue;
-    return { id, def };
-  }
-  return null;
+  const def = findLocalSymbolDefinitions(snapshot.index, file, parsed.name).findLast(
+    ({ range }) => range.start.line === parsed.line && range.start.column === parsed.column,
+  );
+  return def ? { id: defNodeId(def), def } : null;
 }
 
 function looksLikeLegacyDefNodeId(input: string): boolean {

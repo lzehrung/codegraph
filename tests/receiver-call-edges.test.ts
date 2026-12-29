@@ -394,10 +394,16 @@ nativeDescribe("receiver method call edges", () => {
         "  static match: typeof route<string> = route;",
         "  static onlyStatic: typeof route<string> = route;",
         "  onlyInstance: typeof route<string> = route;",
+        "  arrow = (value: string) => value;",
+        "  expression = function (value: string) { return value; };",
+        "  method(value: string) { return value; }",
         "}",
         "export class Sub extends Plain {",
         '  viaSuper() { return super.match("super"); }',
         '  viaThis() { return this.match("this"); }',
+        '  viaArrow() { return super.arrow("super"); }',
+        '  viaExpression() { return super.expression("super"); }',
+        '  viaMethod() { return super.method("super"); }',
         "}",
       ].join("\n"),
       "use.ts": [
@@ -410,9 +416,9 @@ nativeDescribe("receiver method call edges", () => {
     });
     try {
       const router = fixture.index.byFile.get(fileIdentityKey(fixture.paths["router.ts"]!));
-      const fieldId = (line: number) => {
-        const field = router?.locals.find((def) => def.localName === "match" && def.range.start.line === line);
-        if (!field) throw new Error(`Expected a match field on line ${line}`);
+      const memberId = (name: string, line: number) => {
+        const field = router?.locals.find((def) => def.localName === name && def.range.start.line === line);
+        if (!field) throw new Error(`Expected ${name} on line ${line}`);
         return defNodeId(field);
       };
       const { graph } = fixture;
@@ -421,11 +427,18 @@ nativeDescribe("receiver method call edges", () => {
         .map((edge) => [graph.nodes.get(edge.from)?.name, edge.to, edge.site?.range.start.line])
         .sort();
       const throughFields = [
-        ["inherited", fieldId(4), 2],
-        ["viaClass", fieldId(5), 3],
-        ["viaThis", fieldId(4), 11],
+        ["inherited", memberId("match", 4), 2],
+        ["viaClass", memberId("match", 5), 3],
+        ["viaMethod", memberId("method", 10), 17],
+        ["viaThis", memberId("match", 4), 14],
       ];
-      expect(calls).toEqual(byEngine("a call through a property", throughFields, []));
+      const legacy = [
+        ["viaArrow", memberId("arrow", 8), 15],
+        ["viaExpression", memberId("expression", 9), 16],
+      ];
+      expect(calls).toEqual(
+        byEngine("an instance super field call", [...throughFields, ...legacy].sort(), throughFields),
+      );
     } finally {
       await disposeConsumerAgreementFixture(fixture);
     }

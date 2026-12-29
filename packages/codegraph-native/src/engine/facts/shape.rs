@@ -175,8 +175,8 @@ impl<'f> Printer<'f> {
     }
 
     fn signature(&mut self, id: SignatureId) {
-        let Signature { receiver, params, results, min_args, max_args } = self.facts.signatures[id];
-        self.add((receiver.is_some(), min_args, max_args));
+        let Signature { receiver, params, results, min_args, max_args, construct_only } = self.facts.signatures[id];
+        self.add((receiver.is_some(), min_args, max_args, construct_only));
         receiver.into_iter().for_each(|receiver| self.term(receiver));
         self.list(params);
         self.list(results);
@@ -240,6 +240,7 @@ impl<'f> Printer<'f> {
             | Term::Pointer(inner)
             | Term::Sequence(inner)
             | Term::Channel(inner)
+            | Term::InstanceSuper(inner)
             | Term::TypeOf(inner) => self.term(inner),
         }
     }

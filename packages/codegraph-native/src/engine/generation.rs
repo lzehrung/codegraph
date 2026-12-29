@@ -5,14 +5,16 @@ use std::cmp::Reverse;
 use std::ops::Deref;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
-use super::facts::{lower, words_of, AtRest, Bytes, FileFacts, Language, LowerError, Script, Stored, TypePath};
+use super::facts::{lower, words_of, AtRest, Bytes, DeclId, FileFacts, Language, LowerError, Script, Stored, TypePath};
 use super::mentions::{said, Importers, Mentions, Outdated, Source};
 use super::name::{hash_of, HashedMap, HashedSet, Name};
 use super::parallel;
-use super::resolve::{has_member, resolve_file, resolve_imports, FileResults, ImportResults};
+use super::resolve::{
+    has_member, resolve_field_callability, resolve_file, resolve_imports, FieldCallability, FileResults, ImportResults,
+};
 use super::tables::{
     ChangedKeys, Contribution, FileId, FileState, KeyHash, Modules, News, Passed, Passes, PathKey, PathRules, Reader,
     Row, Tables, UnitId,
@@ -181,6 +183,7 @@ pub(crate) struct State {
     /// Filled when somebody asks. A reader of an old generation fills them from the old tables.
     imports: Lazy<ImportResults>,
     results: Lazy<FileResults>,
+    callable_fields: Vec<CallableFields>,
     passed: Passed,
     importers: OnceLock<Importers>,
     mentions: OnceLock<Mentions>,
@@ -244,6 +247,7 @@ const MIN_WORN: usize = 64;
 
 /// One value per file, worked out on the first request.
 type Lazy<T> = Vec<OnceLock<Arc<T>>>;
+type CallableFields = OnceLock<Mutex<HashedMap<DeclId, Arc<FieldCallability>>>>;
 
 /// What an update did, for tests and reports.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -308,6 +312,7 @@ impl Generation {
             tables: Tables::new(rules),
             imports: Vec::new(),
             results: Vec::new(),
+            callable_fields: Vec::new(),
             passed: Passed::default(),
             importers: OnceLock::new(),
             mentions: OnceLock::new(),
@@ -386,6 +391,7 @@ impl Generation {
             tables,
             imports,
             results: Vec::new(),
+            callable_fields: Vec::new(),
             passed: Passed::default(),
             importers: OnceLock::new(),
             mentions: OnceLock::new(),
@@ -401,10 +407,31 @@ impl Generation {
             stats.dropped_results += u32::from(!holds);
             holds
         });
+        let callable_fields = (0..next.files.len())
+            .map(|index| {
+                let Some(old) = self.callable_fields.get(index).and_then(OnceLock::get) else { return OnceLock::new() };
+                if !next.files[index].has_facts_of(self.files.get(index)) {
+                    return OnceLock::new();
+                }
+                let old = old.lock().unwrap_or_else(PoisonError::into_inner);
+                let kept: HashedMap<_, _> = old
+                    .iter()
+                    .filter_map(|(&id, result)| {
+                        let reads = &result.reads;
+                        (!touched(&reads.keys, &changed) && news.leaves(reads, &next)).then(|| (id, result.clone()))
+                    })
+                    .collect();
+                if kept.is_empty() {
+                    OnceLock::new()
+                } else {
+                    OnceLock::from(Mutex::new(kept))
+                }
+            })
+            .collect();
         let outdated = self.outdated(&next);
         drop(news);
         let state = Arc::get_mut(&mut next.state).expect("nobody else has the state yet");
-        (state.results, state.outdated) = (results, outdated);
+        (state.results, state.callable_fields, state.outdated) = (results, callable_fields, outdated);
         (next, stats)
     }
 
@@ -650,6 +677,19 @@ impl Generation {
         let facts = self.facts(id)?;
         let resolve = || Arc::new(resolve_file(id, facts, Reader::new(&self.tables, self)));
         Some(self.results[id.index()].get_or_init(resolve))
+    }
+
+    /// The graph alone asks whether a field is callable. Its reads do not invalidate the names of the file.
+    pub(crate) fn field_is_callable(&self, file: FileId, decl: DeclId) -> bool {
+        let Some(facts) = self.facts(file) else { return false };
+        let mut fields = self.callable_fields[file.index()]
+            .get_or_init(Mutex::default)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        fields
+            .entry(decl)
+            .or_insert_with(|| Arc::new(resolve_field_callability(file, facts, Reader::new(&self.tables, self), decl)))
+            .callable
     }
 
     /// Whether the type with a path has a member of this name, its own or one that it gets from another type.

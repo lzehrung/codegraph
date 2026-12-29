@@ -1,0 +1,1 @@
+Anonymous type members and function type parameters remain navigable without occupying outline slots.
