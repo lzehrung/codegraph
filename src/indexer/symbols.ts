@@ -348,9 +348,8 @@ export function getUndocumentedApiSurface(index: ProjectIndex): UndocumentedApiS
       // their own. Re-exports are excluded too: they have no local declaration
       // to check. Languages WITH capture always count as unchecked — without
       // a parse we cannot know whether exports exist (reduced mode).
-      if (!mod.exportsUnchecked && !support.capturesDocstrings && !mod.exports.some((entry) => entry.type === "local")) {
-        continue;
-      }
+      const mightHaveExports = mod.exportsUnchecked || support.capturesDocstrings;
+      if (!mightHaveExports && !mod.exports.some((entry) => entry.type === "local")) continue;
       uncheckedFiles.add(mod.file);
       continue;
     }
