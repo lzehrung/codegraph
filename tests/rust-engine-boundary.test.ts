@@ -294,6 +294,15 @@ describe("the files of the Rust engine", () => {
     }
   });
 
+  it("keeps an anonymous object's supertype out of unresolved imports", async () => {
+    const root = await project({
+      "Host.kt": "package app\nimport external.View\nfun create() = object : View.Listener() { fun tick() = 1 }",
+    });
+    vi.stubEnv("CODEGRAPH_RUST_KOTLIN", "1");
+    const index = await build(root, "rust");
+    expect(getUnresolvedImports(index.graph, { projectRoot: root }).map(({ name }) => name)).toEqual(["external.View"]);
+  });
+
   it("keeps mixed projects together and gives Kotlin its own trial", async () => {
     const root = await project({
       "Api.kt": "package kit\nclass Item\nfun cost(n: Int) = n",

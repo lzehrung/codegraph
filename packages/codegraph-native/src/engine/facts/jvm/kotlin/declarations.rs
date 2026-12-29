@@ -194,7 +194,7 @@ impl Kotlin<'_, '_> {
                             "explicit_delegation" => self.delegation(spec, ty),
                             _ => self.node(spec),
                         };
-                        self.b.base(path, BaseKind::Extends, base, Some(self.b.span(spec)));
+                        self.b.base(path, BaseKind::Extends, base, decl.map(|_| self.b.span(spec)));
                         self.parent = Some(if self.parent.is_none() {
                             self.b.term(Term::Cast(base))
                         } else {

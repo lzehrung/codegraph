@@ -354,6 +354,12 @@ const kotlin = {
       'class Price { @JvmName("readNumber") fun number()=7\n@get:JvmName("version") val label=number() }\nfun fee()=Price().label',
       "fee()",
     ),
+    form(
+      "anonymous parent",
+      "",
+      "interface Rate { fun amount(): Int }\nfun fee() = object : Rate { override fun amount()=7 }.amount()",
+      "fee()",
+    ),
   ],
   uses: [
     use(
