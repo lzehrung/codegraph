@@ -72,6 +72,38 @@ async function types(index: ProjectIndex): Promise<string[]> {
 }
 
 describe("C# in the Rust engine", () => {
+  it("distinguishes static methods from instance calls and extension receivers", async () => {
+    await write(
+      "Calls.cs",
+      `public class Widget {
+ public Widget(int size) { }
+ public static int Twice(int n) => 2 * n;
+ public int Size() => Twice(4);
+}
+public static class Extensions {
+ public static int Width(this Widget item) => item.Size();
+}
+public class Caller {
+ public int Read() => new Widget(Widget.Twice(2)).Width();
+}
+`,
+    );
+    const index = await buildProjectIndex(root, COLD);
+    const locals = [...index.byFile.values()].find(({ file }) => file === at("Calls.cs"))!.locals;
+    const methods = locals.flatMap(({ localName, callable }) =>
+      callable ? [[localName, callable.kind, callable.arity?.minArgs]] : [],
+    );
+    expect(methods).toEqual([
+      ["Twice", "static-method", 1],
+      ["Size", "instance-method", 0],
+      ["Width", "instance-method", 1],
+      ["Read", "instance-method", 0],
+    ]);
+    const graph = await buildSymbolGraphDetailed(index);
+    const calls = graph.edges.filter(({ from, label }) => label === "calls" && graph.nodes.get(from)!.name === "Read");
+    expect(calls.map(({ to }) => graph.nodes.get(to)!.name).sort()).toEqual(["Twice", "Width"]);
+  });
+
   it("knows what a project file uses for all of its files", async () => {
     const found = async (): Promise<string[]> => await types(await buildProjectIndex(root, COLD));
     expect(await found()).toEqual(["kit/Box.cs", "tools/Saw.cs", "src/Part.cs", "", ""]);

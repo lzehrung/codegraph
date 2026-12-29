@@ -65,6 +65,8 @@ export const FLAG = {
   callable: 1 << 12,
   unlisted: 1 << 13,
   overridable: 1 << 14,
+  extension: 1 << 25,
+  static: 1 << 26,
   inFunction: 1 << 30,
 } as const;
 
@@ -450,8 +452,12 @@ function decodeCallable(
   { file, localName, range }: SymbolDef,
 ): CallableIdentity {
   const owner = words[at + 12]!;
+  const flags = words[at + 3]!;
+  // An extension is declared static but accepts an instance before the dot.
+  const isStatic = flags & FLAG.static && !(flags & FLAG.extension);
+  const method = isStatic ? "static-method" : "instance-method";
   return {
-    kind: owner ? "instance-method" : "function",
+    kind: owner ? method : "function",
     arity: decodeArity(words, at),
     owner: owner ? strings[owner - 1]! : "",
     key: `${file}\0${localName}\0${range.start.index}\0${range.end.index}`,
