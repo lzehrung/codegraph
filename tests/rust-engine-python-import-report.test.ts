@@ -1,10 +1,12 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { buildFileGraphContext } from "../src/agent/file-view.js";
 import { findCycles } from "../src/graphs/queries.js";
 import { buildProjectIndex, buildProjectIndexIncremental, type ProjectIndex } from "../src/index.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
+import { snapshotOf } from "./helpers/warm-builds.js";
 
 const build = { logLevel: "silent", useNativeWorkers: false, threads: 1 } as const;
 beforeEach(() => {
@@ -21,7 +23,7 @@ it("reports written dotted and relative child imports, not their package prefixe
     { path: "pkg/other.py", contents: "def work(): pass\n" },
   ]);
   const file = path.join(root, "pkg/__init__.py");
-  const verify = (index: ProjectIndex, leaf: string, child: string) => {
+  const verify = async (index: ProjectIndex, leaf: string, child: string) => {
     const module = index.byFile.get(fileIdentityKey(file));
     expect(module?.imports.map((item) => item.from)).toEqual([`importlib.${leaf}`, "os", "."]);
     expect(module?.imports[0]).toMatchObject({ kind: "namespace", localNS: "importlib" });
@@ -29,6 +31,9 @@ it("reports written dotted and relative child imports, not their package prefixe
     expect(edges.map(({ raw }) => raw)).toEqual([`importlib.${leaf}`, "os", `.${child}`]);
     expect(edges[2]?.to).toMatchObject({ type: "file", path: expect.stringMatching(`/${child}\\.py$`) });
     expect(findCycles(index.graph)).toEqual([]);
+    const context = buildFileGraphContext(await snapshotOf(root, index), file);
+    expect(context?.imports).toEqual(expect.arrayContaining([`importlib.${leaf}`, "os"]));
+    expect(context?.imports).not.toContain("importlib");
   };
   for (const [leaf, child] of [
     ["util", "child"],
@@ -36,7 +41,7 @@ it("reports written dotted and relative child imports, not their package prefixe
     ["util", "child"],
   ] as const) {
     await fs.writeFile(file, `import importlib.${leaf}\nimport os\nfrom . import ${child}\n`);
-    verify(await buildProjectIndexIncremental(root, { ...build, cache: "disk" }), leaf, child);
-    verify(await buildProjectIndex(root, { ...build, cache: "off" }), leaf, child);
+    await verify(await buildProjectIndexIncremental(root, { ...build, cache: "disk" }), leaf, child);
+    await verify(await buildProjectIndex(root, { ...build, cache: "off" }), leaf, child);
   }
 });

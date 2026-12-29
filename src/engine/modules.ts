@@ -192,6 +192,7 @@ export function decodeModules(
           if (!dotted.startsWith(`${binding.from}.`)) break;
           binding.from = dotted;
         }
+        if (binding.resolved && typeof binding.resolved !== "string") binding.resolved.external = binding.from;
       }
       imports.push(binding ?? undefined);
       if (!isEcma && !isPython) {
