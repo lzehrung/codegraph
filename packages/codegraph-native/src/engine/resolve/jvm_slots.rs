@@ -4,7 +4,7 @@ use super::collections::Collections;
 use super::exposed::{Exposed, Link};
 use super::inheritance::{Inheritance, Slots};
 use super::jvm_members::Java;
-use super::jvm_platform::{known_base, object_method};
+use super::jvm_platform::{known_base, object_method, repository};
 use super::*;
 use crate::engine::facts::{name_in, of_values};
 
@@ -27,7 +27,13 @@ pub(crate) fn slots(
     let mut taken = false;
     while let Some(ty) = open.pop() {
         let Some((key, _)) = ty.clone().unapplied().thing() else {
-            outside |= !matches!(ty,Ty::Outside(origin) if known_base(origin)&&!required(origin,name)&&new.is_none_or(|n|!required(origin,n)));
+            let Ty::Outside(origin) = ty.unapplied() else {
+                outside = true;
+                continue;
+            };
+            let named = |key| facts.names.iter().find_map(|(id, n)| (n == key).then(|| facts.text(id))).unwrap_or("");
+            let lookup = |key| required(origin, key, named(key));
+            outside |= !known_base(origin) || lookup(name) || new.is_some_and(lookup);
             continue;
         };
         if !seen.insert(key) {
@@ -69,9 +75,17 @@ pub(crate) fn slots(
     slots
 }
 
-fn required(origin: Origin, name: Name) -> bool {
+fn required(origin: Origin, name: Name, text: &str) -> bool {
     let Origin::Named(interface) = origin else { return true };
+    if repository(origin) && crate::engine::facts::jvm::property(text, crate::engine::facts::jvm::QUERIES).is_some() {
+        return true;
+    }
+    if interface == Name::new("TestCase") && text.starts_with("test") {
+        return true;
+    }
     let methods = [
+        ("TestCase","suite run runBare runTest setUp tearDown getName setName countTestCases"),
+        ("List","add addAll clear contains containsAll get indexOf isEmpty iterator lastIndexOf listIterator of copyOf remove removeAll replaceAll retainAll set size sort spliterator subList toArray stream parallelStream forEach removeIf reversed getFirst getLast addFirst addLast removeFirst removeLast"),
         ("Comparable", "compareTo"),
         ("Closeable", "close"),
         ("AutoCloseable", "close"),
@@ -81,7 +95,9 @@ fn required(origin: Origin, name: Name) -> bool {
         ("Iterator", "hasNext next remove forEachRemaining"),
         ("Iterable", "iterator spliterator forEach"),
     ];
+    let inherited="save saveAll findAll findById existsById findAllById count delete deleteAll deleteById deleteAllById flush saveAndFlush saveAllAndFlush getReferenceById getOne getById";
     object_method(name)
+        || repository(origin) && inherited.split_ascii_whitespace().any(|m| Name::new(m) == name)
         || methods.iter().any(|(ty, methods)| {
             Name::new(ty) == interface && methods.split_ascii_whitespace().any(|key| Name::new(key) == name)
         })
@@ -116,13 +132,24 @@ impl Resolver<'_> {
             {
                 continue;
             }
+            let receiver = match facts.uses[at].place {
+                Place::Member(of) => of,
+                _ => callee,
+            };
+            // The built-ins we recognize are the JDK's value and collection APIs,
+            // not object serialization, beans or reflection.
+            if let Ty::Outside(Origin::Named(n)) = self.eval_value(self.own(receiver)).unapplied() {
+                if n != Name::new("Class") && !repository(Origin::Named(n)) {
+                    continue;
+                }
+            }
             for arg in facts.list(args) {
                 types(&self.eval(self.own(*arg)), &mut |ty| shown.push((ty, at)));
             }
         }
         for (id, decl) in facts.decls.iter() {
             let Some(owner) = self.type_key(self.file, of_values(decl.container)) else { continue };
-            if decl.flags.has(Flags::MAPPED) {
+            if decl.flags.has(Flags::MAPPED) && is_type(decl.kind) {
                 let key = if is_type(decl.kind) { self.type_key(self.file, of_values(decl.path)) } else { Some(owner) };
                 if let Some(pair) = key.zip(facts.declaring_use(id)) {
                     shown.push(pair);
@@ -145,9 +172,13 @@ impl Resolver<'_> {
         }
         for base in &facts.bases {
             if let Some(owner) = self.type_key(self.file, of_values(base.of)) {
-                types(&self.eval_value(self.own(base.term)).unapplied(), &mut |ty| {
-                    links.push((Link::Extends, owner, ty))
-                });
+                let above = self.eval_value(self.own(base.term));
+                if matches!(above.clone().unapplied(), Ty::Outside(origin) if repository(origin)) {
+                    if let Some(at) = name_in(facts, base.term) {
+                        types(&above, &mut |ty| shown.push((ty, at)));
+                    }
+                }
+                types(&above.unapplied(), &mut |ty| links.push((Link::Extends, owner, ty)));
             }
         }
         Exposed { shown: shown.into(), links: links.into() }

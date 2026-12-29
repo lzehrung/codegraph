@@ -64,11 +64,10 @@ pub(super) static RULES: Rules = Rules {
     global_objects: None,
     given_names: |_| &[],
     roles: |node, around, source| {
-        if node.kind() == "string_fragment"
-            && around.nth(1).is_some_and(|n| n.kind() == "argument_list")
-            && around.next().is_some_and(|call| jvm::is_message(call, source))
-        {
-            return None;
+        if node.kind() == "string_fragment" {
+            if around.nth(1)?.kind() != "argument_list" || jvm::is_message(around.next()?, source) {
+                return None;
+            }
         }
         let component =
             node.kind() == "identifier" && around.nth(2).is_some_and(|outer| outer.kind() == "record_declaration");

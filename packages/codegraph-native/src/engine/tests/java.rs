@@ -519,10 +519,10 @@ fn rename_respects_string_lookups_and_generated_accessors() {
     for text in [
         "@Entity class Use { int size; }",
         "@Data class Use { int size; }",
-        "class Use { @Column(name=\"size\") int size; }",
+
         "class Use { int size; void run(){mapper.read(\"size\");} }",
         "class Use { int size; void run(){mapper.write(this);} }",
-        "class Use { int size; } interface UseRepository { Use findBySize(int s); }",
+        "import org.springframework.data.jpa.repository.JpaRepository; class Use { int size; } interface UseRepository extends JpaRepository<Use,Integer> { Use findBySize(int s); }",
     ] {
         renamed(text, "int |size", "length", 0);
     }
@@ -536,7 +536,7 @@ fn rename_respects_string_lookups_and_generated_accessors() {
         "getLength",
         0,
     );
-    renamed("interface PetRepository { int findByLastName(String s); }", "int |findByLastName", "read", 0);
+    renamed("import org.springframework.data.repository.Repository; interface PetRepository extends Repository<Pet,Integer> { int findByLastName(String s); }", "int |findByLastName", "read", 0);
     renamed("class Use { private int size; int getSize(){return size;} }", "int |size", "length", 2);
 }
 
@@ -713,4 +713,43 @@ fn graph_includes_anonymous_construction_enum_owners_and_foreign_fields() {
     {
         assert_eq!(edges.iter().filter(|e| e.as_str() == expected).count(), n, "{expected}: {edges:?}");
     }
+}
+
+#[test]
+fn a_framework_must_use_the_name_to_keep_it() {
+    renamed("class Use { @Column(name=\"size\") int size; }", "int |size", "length", 1);
+    for annotation in ["@Test", "@BeforeEach", "@GetMapping", "@Bean(\"item\")"] {
+        let text = format!("class Use {{ int cost; {annotation} void testConnection() {{}} }}");
+        renamed(&text, "void |testConnection", "verify", 1);
+        renamed(&text, "int |cost", "price", 1);
+    }
+    for annotation in ["RequestParam", "PathVariable", "Param"] {
+        for (argument, n) in
+            [("", 0), ("(\"id\")", 2), ("(value=\"id\")", 2), ("(name=\"id\")", 2), ("(required=false)", 0)]
+        {
+            let text = format!("class Use {{ int read(@{annotation}{argument} int id) {{return id;}} }}");
+            renamed(&text, "int |id", "key", n);
+        }
+    }
+    renamed("class Use { @Bean Object reader(){return null;} }", "Object |reader", "source", 0);
+    renamed("class Use { @Value int key; @JsonIgnore int test; }", "int |key", "other", 1);
+    renamed("import lombok.Value; @Value class Use { int key; }", "int |key", "other", 0);
+    renamed("class Use { @JsonProperty(\"key\") int key; }", "int |key", "other", 1);
+    renamed("class Use { @JsonProperty int key; }", "int |key", "other", 0);
+    renamed(
+        "import junit.framework.TestCase; class Use extends TestCase { public void testRead(){} }",
+        "void |testRead",
+        "other",
+        0,
+    );
+}
+#[test]
+fn only_a_name_lookup_or_a_package_exposes_a_bean() {
+    let text = r#"import java.util.*; class Item { int size; String label="size"; static void add(List<Item> items, Item it){Objects.requireNonNull(it);items.add(it);items.stream().forEach(i->{});} }"#;
+    renamed(text, "int |size", "count", 1);
+    renamed(r#"class Item { int size; void f(){Item.class.getDeclaredField("size");} }"#, "int |size", "count", 0);
+    renamed("@Entity class Item { static int size; int getCost(int by){ return by; } }", "int |size", "count", 1);
+    renamed("@Entity class Item { int getCost(int by){ return by; } }", "int |getCost", "read", 1);
+    renamed("interface Cache { int getByKey(String key); } class Entry { int key; }", "int |getByKey", "load", 1);
+    renamed("interface Cache { int getByKey(String key); } class Entry { int key; }", "int |key;", "id", 1);
 }

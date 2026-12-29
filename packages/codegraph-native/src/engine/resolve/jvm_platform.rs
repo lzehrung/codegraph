@@ -56,7 +56,9 @@ pub(super) fn platform_type(prefix: &str, name: Name) -> bool {
         "java.nio.charset" => "Charset CharsetEncoder CharsetDecoder",
         "java.sql" => "ResultSet ResultSetMetaData SQLException",
         "java.net" => "URL URI",
-        "java.util" => return KINDS.contains_key(&name) && !among(name, "Iterable Entry Stream ConcurrentMap ConcurrentHashMap Function BiFunction Supplier Predicate BiPredicate Consumer BiConsumer UnaryOperator BinaryOperator"),
+        "junit.framework" => "TestCase",
+        p if p.starts_with("org.springframework.data.") => "Repository JpaRepository CrudRepository ListCrudRepository PagingAndSortingRepository ReactiveCrudRepository MongoRepository",
+        "java.util" => return among(name,"Objects Arrays Collections EnumSet UUID") || KINDS.contains_key(&name) && !among(name, "Iterable Entry Stream ConcurrentMap ConcurrentHashMap Function BiFunction Supplier Predicate BiPredicate Consumer BiConsumer UnaryOperator BinaryOperator"),
         "java.util.Map" => "Entry",
         "java.util.stream" => "Stream",
         "java.util.concurrent" => "ConcurrentMap ConcurrentHashMap",
@@ -69,8 +71,12 @@ static LANG: LazyLock<HashedSet<Name>> = LazyLock::new(|| {
     let basic="Object String StringBuilder StringBuffer System Appendable CharSequence Number Comparable Runnable AutoCloseable Iterable Cloneable Class Enum Exception RuntimeException Throwable";
     basic.split_ascii_whitespace().chain(NUMBERS.iter().map(|(_, boxed)| *boxed)).map(Name::new).collect()
 });
+pub(super) fn repository(origin: Origin) -> bool {
+    matches!(origin,Origin::Named(n) if among(n,"Repository JpaRepository CrudRepository ListCrudRepository PagingAndSortingRepository ReactiveCrudRepository MongoRepository"))
+}
 pub(super) fn known_base(origin: Origin) -> bool {
-    matches!(origin,Origin::Named(name) if among(name,"Object Comparable AutoCloseable Serializable Closeable Cloneable Iterable Iterator Supplier Runnable Flushable"))
+    repository(origin)
+        || matches!(origin,Origin::Named(name) if among(name,"TestCase List Object Comparable AutoCloseable Serializable Closeable Cloneable Iterable Iterator Supplier Runnable Flushable"))
 }
 pub(super) fn object_method(name: Name) -> bool {
     among(name, "toString hashCode equals wait notify notifyAll getClass clone finalize")

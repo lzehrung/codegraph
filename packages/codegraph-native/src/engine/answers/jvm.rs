@@ -3,7 +3,7 @@ use super::members::{of_token, Kin, Related};
 use super::references::{Doubt, DoubtKind, Site};
 use super::{is_type, Declared};
 use crate::engine::facts::{
-    jvm::{property, CONSTRUCTOR, QUERIES},
+    jvm::{property, CONSTRUCTOR},
     of_values, tags_in, Decl, DeclKind, Family, FileFacts, Flags, Marks, ScopeKind, Term, Unnamed,
 };
 use crate::engine::generation::Generation;
@@ -35,12 +35,9 @@ fn fixed(name: &str) -> bool {
             | "finalize"
             | "clone"
             | "getClass"
-            | "setUp"
-            | "tearDown"
-            | "suite"
             | "values"
             | "valueOf"
-    ) || name.starts_with("test")
+    )
 }
 pub(crate) fn unproven(_: &Generation, facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
     let text = facts.text(decl.name);
@@ -109,7 +106,9 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
             continue;
         }
         let text = facts.text(d.name);
-        let property = property(text, &["get", "set", "is"]);
+        let arity = d.signature.and_then(|id| facts.signatures[id].max_args);
+        let accessor = arity == Some(if text.starts_with("set") { 1 } else { 0 });
+        let property = property(text, &["get", "set", "is"]).filter(|_| accessor);
         if let Some(key) = property.as_deref().map(Name::new) {
             let quoted = g.mentions().of([About::Name(key)]).into_iter().find(|&file| {
                 g.facts(file).is_some_and(|f| {
@@ -118,7 +117,7 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
             });
             found.obstacles.extend(quoted.map(|file| Doubt { kind: DoubtKind::Framework, file, at: None }));
         }
-        if property.is_some() || d.kind == DeclKind::Variable {
+        if !d.flags.has(Flags::STATIC) && (property.is_some() || d.kind == DeclKind::Variable) {
             let holder = g.unit(at.file).map(|unit| ThingKey::new(unit, at.file, of_values(d.container)));
             if let Some(&(file, site)) = holder.and_then(|k| g.exposed(threads).get(&k)) {
                 found.obstacles.push(Doubt { kind: DoubtKind::Framework, file, at: Some(site) });
@@ -174,7 +173,7 @@ pub(crate) fn new_name_obstacle(
     let enumeration = || facts.scopes[d.scope].decl.is_some_and(|id| facts.decls[id].kind == DeclKind::Enum);
     let enum_method =
         matches!(next, "ordinal" | "name" | "compareTo" | "getDeclaringClass" | "describeConstable") && enumeration();
-    let taken = member && (fixed(next) || enum_method || property(next, QUERIES).is_some());
+    let taken = member && (fixed(next) || enum_method);
     let local = || {
         let function = |d: &Decl| {
             facts

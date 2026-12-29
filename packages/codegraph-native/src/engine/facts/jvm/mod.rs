@@ -57,7 +57,7 @@ pub(crate) const CONSTRUCTOR: &str = "<init>";
 pub(crate) const QUERIES: &[&str] =
     &["findBy", "findAllBy", "getBy", "readBy", "countBy", "deleteBy", "existsBy", "queryBy", "removeBy"];
 
-/// A diagnostic text is not a key. Keep strings in annotations, ordinary calls and constants.
+/// A diagnostic text is not a key. Only arguments of calls can be lookups.
 pub(crate) fn is_message(call: Node, source: &str) -> bool {
     let get = |key| field(call, key).map(|node| &source[node.byte_range()]).unwrap_or_default();
     if call.kind() == "object_creation_expression" {
