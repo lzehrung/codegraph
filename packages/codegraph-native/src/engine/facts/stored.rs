@@ -446,7 +446,7 @@ stored_rows! {
 
 stored_fields! {
     List { start, len }
-    Signature { receiver, params, results, min_args, max_args }
+    Signature { receiver, params, results, min_args, max_args, construct_only }
     Base { of, kind, term, at, scope, place }
     Constraint { decl, first, end, term }
     Import {

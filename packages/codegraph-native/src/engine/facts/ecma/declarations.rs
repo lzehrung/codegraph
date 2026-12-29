@@ -279,7 +279,8 @@ impl Ecma<'_, '_> {
         self.b.facts.scopes[scope].is_arrow = node.kind() == "arrow_function";
         self.b.enter_value(decl.map_or(self.b.container(), |decl| self.b.facts.decls[decl].path));
         self.type_parameters(node);
-        let mut signature = Signature { max_args: Some(0), ..Signature::default() };
+        let construct_only = matches!(node.kind(), "constructor_type" | "construct_signature");
+        let mut signature = Signature { max_args: Some(0), construct_only, ..Signature::default() };
         let mut params = Vec::new();
         let mut handed = self.handed.take().filter(|(function, _)| *function == node.id()).map(|(_, value)| value);
         let mut param_flags = Flags::PARAMETER;
@@ -592,6 +593,9 @@ impl Ecma<'_, '_> {
         let source = self.b.term(typed);
         let decl = &mut self.b.facts.decls[decl];
         decl.typing = if typed == Term::Unknown { Typing::Unknown } else { Typing::Value(source) };
+        if matches!(typed, Term::Cast(_) | Term::Name(_) | Term::Applied { .. }) && !decl.flags.has(Flags::CALLABLE) {
+            decl.flags |= Flags::CHECK_CALLABLE;
+        }
         if node.kind() == "property_signature" {
             decl.flags |= Flags::STRUCTURAL | Flags::PART;
         }

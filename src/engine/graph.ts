@@ -33,7 +33,7 @@ export function engineGraphUnits(
   const columns = view.generation.graph(Uint32Array.from(byNumber.keys()), membersOnly);
   const idOf = nodeIds(index, view, nodes, !!fileKeys);
   addEdges(columns.edges, view.binding.engineEdgeLabels(), view, byNumber, idOf, nodes);
-  addOuterCalls(columns.calls, view, byNumber, idOf);
+  addOuterCalls(columns.calls, byNumber, idOf);
   return units;
 }
 
@@ -112,14 +112,16 @@ function addEdges(
     unit.edgeLabel.push(label);
     unit.edgeSite.push(words[at + 6] ? { file: unit.file, range: readRange(words, at + 6) } : undefined);
     if (label !== "member_of") continue;
-    markMember(nodes.get(from), view.declarationsOf(words[at]!), words[at + 1]!, words[at + 5] === 1);
+    const node = nodes.get(from);
+    const flags = words[at + 5]!;
+    if (node && flags & 2) node.callable = true;
+    markMember(node, view.declarationsOf(words[at]!), words[at + 1]!, !!(flags & 1));
   }
 }
 
 /** Calls outside any named function hang on the place where they run instead of on a node. */
 function addOuterCalls(
   words: Uint32Array,
-  view: EngineView,
   units: ReadonlyMap<number, FileUnit>,
   idOf: NodeIds,
 ): void {
@@ -129,7 +131,7 @@ function addOuterCalls(
     const unit = units.get(words[at]!);
     const [file, decl] = [words[at + 8]!, words[at + 9]!];
     const to = idOf(file, decl, unit);
-    if (!unit || !to || !view.files.has(file) || !view.declarationsOf(file).isCallable(decl)) continue;
+    if (!unit || !to) continue;
     if (unit !== last) places = new Map();
     last = unit;
     // Whoever lists the calls of a place knows it by its object. Two ends below 2 ** 26 fit into one number.

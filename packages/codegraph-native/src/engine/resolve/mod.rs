@@ -165,6 +165,8 @@ pub(crate) struct FileResults {
     pub imports: Box<[(UseId, ImportId)]>,
     /// The owner of each member that is declared outside the body of its type, such as a Go method.
     pub owners: Box<[(DeclId, Symbol)]>,
+    /// Fields whose type proves callability, sorted by declaration number.
+    pub callable_fields: Box<[usize]>,
     /// ECMAScript modules that the file uses as values and not only for one of their names: `const all = module`. The
     /// global object is one as well.
     pub handed_on: Box<[(UseId, Module)]>,
@@ -363,11 +365,15 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> F
     let resolver = Resolver::new(file, facts, reader);
     let uses = facts.uses.ids().map(|id| resolver.resolve(id)).collect();
     let owners = resolver.owners();
+    let callable_fields = facts.decls.iter().filter_map(|(id, decl)| {
+        let typed = decl.flags.has(Flags::CHECK_CALLABLE) && decl.typing != Typing::Unknown;
+        (typed && resolver.field_is_callable(id)).then_some(id.index())
+    }).collect();
     let Resolver { sets, imports, reader, .. } = resolver;
     let mut imports = imports.into_inner();
     imports.sort_unstable_by_key(|(id, _)| id.index());
     let (sets, imports) = (sets.into_inner().into(), imports.into());
-    let mut found = FileResults { sets, uses, imports, owners, handed_on: Box::default(), reads: reader.into_reads() };
+    let mut found = FileResults { sets, uses, imports, owners, callable_fields, handed_on: Box::default(), reads: reader.into_reads() };
     found.handed_on = handed_on(facts, &found).into();
     found
 }
@@ -884,6 +890,15 @@ impl<'g> Resolver<'g> {
             Some((id, self.first_target(self.resolve(owner))?))
         });
         owned.collect()
+    }
+
+    fn field_is_callable(&self, decl: DeclId) -> bool {
+        let ty = self.type_of_item(super::tables::Item::own(self.file, self.facts, decl));
+        let mut target = &ty;
+        while let Ty::Applied(base, _) = target {
+            target = base;
+        }
+        matches!(target, Ty::Function(at, id, _) if !at.signature(*id).construct_only)
     }
 
     /// Runs `step` unless the chain that led here is already too long.

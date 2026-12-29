@@ -424,6 +424,8 @@ impl Flags {
     pub(crate) const VARIANT: Self = Self(1 << 24);
     /// The declaration's key is evaluated outside its body.
     pub(crate) const COMPUTED_KEY: Self = Self(1 << 25);
+    /// The type of a field can prove it callable after name resolution.
+    pub(crate) const CHECK_CALLABLE: Self = Self(1 << 26);
 
     pub(crate) fn has(self, flag: Self) -> bool {
         self.0 & flag.0 != 0
@@ -782,6 +784,7 @@ pub(crate) struct Signature {
     pub params: List,
     pub results: List,
     pub min_args: u16,
+    pub construct_only: bool,
     /// Nothing for a variadic function.
     pub max_args: Option<u16>,
 }

@@ -221,6 +221,7 @@ impl<'s> Python<'_, 's> {
             results: List::default(),
             min_args: count(least).unwrap_or(u16::MAX),
             max_args: count(params.len()).filter(|_| !is_open),
+            construct_only: false,
         }
     }
 
@@ -343,7 +344,7 @@ impl<'s> Python<'_, 's> {
         let least = fields.iter().filter(|(_, tag)| !tag.marks.has(Marks::OPTIONAL)).count();
         let (params, max_args) = (self.b.tagged(&fields), count(fields.len()));
         let min_args = count(least).unwrap_or(u16::MAX);
-        let signature = Signature { receiver: None, params, results: List::default(), min_args, max_args };
+        let signature = Signature { params, min_args, max_args, ..Signature::default() };
         Some(self.b.facts.signatures.push(signature))
     }
 

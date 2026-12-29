@@ -36,6 +36,7 @@ pub(crate) struct Edge {
     pub site: Option<Span>,
     /// Whether others are meant to replace `from`.
     pub is_overridable: bool,
+    pub field_is_callable: bool,
 }
 
 /// Where a call stands that no named function contains.
@@ -136,7 +137,8 @@ impl<'g> FileGraph<'g> {
     fn push(&mut self, from: Declared, to: Declared, label: EdgeLabel, site: Option<Span>) {
         if site.is_some() || self.seen.insert((from, to, label)) {
             let is_overridable = from.get(self.generation).is_some_and(|decl| decl.flags.has(Flags::OVERRIDABLE));
-            self.graph.edges.push(Edge { from, to, label, site, is_overridable });
+            let field_is_callable = label == EdgeLabel::MemberOf && self.field_is_callable(from);
+            self.graph.edges.push(Edge { from, to, label, site, is_overridable, field_is_callable });
         }
     }
 
@@ -149,9 +151,8 @@ impl<'g> FileGraph<'g> {
             let from = Declared { file: self.file, decl: id };
             let owner = match owners.get(&id) {
                 Some(owner) => Declared::of_symbol(self.generation, *owner),
-                None if [Flags::METHOD, Flags::STRUCTURAL, Flags::CALLABLE]
-                    .iter()
-                    .any(|flag| decl.flags.has(*flag)) =>
+                None if decl.flags.has(Flags::METHOD | Flags::STRUCTURAL | Flags::CALLABLE)
+                    || results.callable_fields.binary_search(&id.index()).is_ok() =>
                 {
                     self.enclosing_type(facts, decl.scope)
                 }
@@ -236,11 +237,13 @@ impl<'g> FileGraph<'g> {
         // `(await import("./module")).name` needs no import that binds the module.
         let is_behind_module = qualifier.is_some() || is_public && matches!(each.place, Place::Member(_));
         let is_sole = each.place == Place::Bare || is_behind_module || facts.rules().calls_fields;
+        let callable = matches!(each.usage, Usage::Call(_))
+            && (decl.kind == DeclKind::Function || decl.flags.has(Flags::CALLABLE) || self.field_is_callable(target));
         let label = match each.usage {
             // What is called by the name of a type only converts to it, and no function runs, unless a member says what does.
             Usage::Call(_) if is_type(decl.kind) => facts.rules().constructor.map(|_| EdgeLabel::Instantiates),
             // A bare name or the one of a module's export that is called is a function or holds one.
-            Usage::Call(_) if is_callable(decl.kind, decl.flags) || is_sole => Some(EdgeLabel::Calls),
+            Usage::Call(_) if callable || is_sole => Some(EdgeLabel::Calls),
             // What stands behind `new` is a class or holds one.
             Usage::Construct(_) => Some(EdgeLabel::Instantiates),
             _ => None,
@@ -250,7 +253,7 @@ impl<'g> FileGraph<'g> {
         if let Some(label) = label {
             if let Some(caller) = self.caller(facts, each.scope, false) {
                 self.push(caller, target, label, Some(at));
-            } else if label == EdgeLabel::Calls && self.extent == Extent::All {
+            } else if label == EdgeLabel::Calls && callable && self.extent == Extent::All {
                 if facts.scopes_from(each.scope).any(|(_, scope)| scope.is_discarded) {
                     return;
                 }
@@ -268,8 +271,9 @@ impl<'g> FileGraph<'g> {
             }
         }
     }
-}
 
-fn is_callable(kind: DeclKind, flags: Flags) -> bool {
-    kind == DeclKind::Function || flags.has(Flags::CALLABLE)
+    fn field_is_callable(&self, target: Declared) -> bool {
+        target.get(self.generation).is_some_and(|decl| decl.flags.has(Flags::CHECK_CALLABLE))
+            && self.generation.results(target.file).is_some_and(|found| found.callable_fields.binary_search(&target.decl.index()).is_ok())
+    }
 }

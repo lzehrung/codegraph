@@ -276,12 +276,6 @@ export class EngineDeclarations {
     return (this.word(place, 3) & flag) !== 0;
   }
 
-  /** Whether the declaration with this number can be called. */
-  isCallable(number: number): boolean {
-    const place = this.placeOf(number);
-    if (place === undefined) return false;
-    return KINDS[this.word(place, 2)] === SymbolKind.Function || this.has(place, FLAG.callable);
-  }
 
   get locals(): SymbolDef[] {
     if (!this.listed) {
