@@ -30,7 +30,6 @@ pub(super) const RULES: Rules = Rules {
     variant: super::same_position,
     settles: |_, _, _, _| None,
     reaches: |_, _, _| None,
-    exposed: Some(|resolver| resolver.jvm_exposed()),
     constructor: None,
     telling_decls: usize::MAX,
     import_target: |resolver, id, from| resolver.jvm_import(id, from),
@@ -123,6 +122,5 @@ pub(crate) static KOTLIN: Rules = Rules {
     unproven: kotlin_names::unproven,
     related: Some(kotlin_names::related),
     new_name_obstacle: kotlin_names::new_name_obstacle,
-    exposed: Some(|resolver| resolver.kotlin_exposed()),
     ..RULES
 };

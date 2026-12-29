@@ -1,12 +1,10 @@
 //! A Java or Kotlin declaration can implement several inherited contracts.
 //! Cache the distinct signatures left at each class, not every override of them.
 use super::collections::Collections;
-use super::exposed::{Exposed, Link};
 use super::inheritance::{Inheritance, Slots};
 use super::jvm_members::Java;
 use super::jvm_platform::{known_base, object_method, repository};
 use super::*;
-use crate::engine::facts::{name_in, of_values};
 
 /// The methods still distinct after each class. For one lookup only: the two
 /// names do not change, and only a class in the same package reuses a result.
@@ -175,86 +173,4 @@ fn required(origin: Origin, name: Name, text: &str) -> bool {
         || methods.iter().any(|(ty, methods)| {
             Name::new(ty) == interface && methods.split_ascii_whitespace().any(|key| Name::new(key) == name)
         })
-}
-
-/// Include written arguments of containers, arrays and class literals, never a guess from an initializer.
-fn types(ty: &Ty, add: &mut impl FnMut(ThingKey)) {
-    match ty {
-        Ty::Applied(base, args) => {
-            types(base, add);
-            for ty in args.iter() {
-                types(ty, add);
-            }
-        }
-        Ty::Sequence(of) | Ty::TypeName(of) => types(of, add),
-        _ => {
-            if let Some((key, Some(_))) = ty.thing() {
-                add(key)
-            }
-        }
-    }
-}
-impl Resolver<'_> {
-    pub(crate) fn jvm_exposed(&self) -> Exposed {
-        let facts = self.facts;
-        let mut shown = Vec::new();
-        let mut links = Vec::new();
-        for (_, term) in facts.terms.iter() {
-            let (Term::Call { callee, args } | Term::Construct(callee, args)) = *term else { continue };
-            let Some(at) = name_in(facts, callee) else { continue };
-            if !matches!(self.resolve(at), Resolution::External | Resolution::Unresolved(_) | Resolution::Ambiguous(_))
-            {
-                continue;
-            }
-            let receiver = match facts.uses[at].place {
-                Place::Member(of) => of,
-                _ => callee,
-            };
-            // The built-ins we recognize are the JDK's value and collection APIs,
-            // not object serialization, beans or reflection.
-            if let Ty::Outside(Origin::Named(n)) = self.eval_value(self.own(receiver)).unapplied() {
-                if n != Name::new("Class") && !repository(Origin::Named(n)) {
-                    continue;
-                }
-            }
-            for arg in facts.list(args) {
-                types(&self.eval(self.own(*arg)), &mut |ty| shown.push((ty, at)));
-            }
-        }
-        for (id, decl) in facts.decls.iter() {
-            let Some(owner) = self.type_key(self.file, of_values(decl.container)) else { continue };
-            if decl.flags.has(Flags::MAPPED) && is_type(decl.kind) {
-                let key = self.type_key(self.file, of_values(decl.path));
-                if let Some(pair) = key.zip(facts.declaring_use(id)) {
-                    shown.push(pair);
-                }
-            }
-            if decl.flags.has(Flags::MEMBER) {
-                let link = &mut |ty| links.push((Link::Holds, owner, ty));
-                if let Typing::Written(term) = decl.typing {
-                    types(&self.eval_value(self.own(term)), link);
-                }
-                if let Some(sig) = decl
-                    .signature
-                    .filter(|_| facts.text(decl.name).starts_with("get") || facts.text(decl.name).starts_with("is"))
-                {
-                    for &ty in facts.list(facts.signatures[sig].results) {
-                        types(&self.eval_value(self.own(ty)), link);
-                    }
-                }
-            }
-        }
-        for base in &facts.bases {
-            if let Some(owner) = self.type_key(self.file, of_values(base.of)) {
-                let above = self.eval_value(self.own(base.term));
-                if matches!(above.clone().unapplied(), Ty::Outside(origin) if repository(origin)) {
-                    if let Some(at) = name_in(facts, base.term) {
-                        types(&above, &mut |ty| shown.push((ty, at)));
-                    }
-                }
-                types(&above.unapplied(), &mut |ty| links.push((Link::Extends, owner, ty)));
-            }
-        }
-        Exposed { shown: shown.into(), links: links.into() }
-    }
 }

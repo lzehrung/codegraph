@@ -38,7 +38,6 @@ pub(super) static RULES: Rules = Rules {
     variant: super::same_position,
     settles: |_, _, _, _| None,
     reaches: |_, _, _| None,
-    exposed: None,
     constructor: None,
     telling_decls: 1,
     import_target: |resolver, import, from| resolver.ecma_import_target(import, from),

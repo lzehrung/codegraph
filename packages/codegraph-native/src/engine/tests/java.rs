@@ -573,12 +573,12 @@ fn rename_keeps_generated_accessor_overrides_and_enum_constant_bodies() {
         "amount",
         3,
     );
-    renamed(
-        "class Use { int data; } class Outer { Use getValue(){return new Use();} void run(){sink.write(this);} }",
-        "int |data",
-        "count",
-        0,
-    );
+    let source =
+        "class Use { int data; } class Outer { Use getValue(){return new Use();} void run(){sink.write(this);} }";
+    // A library call alone does not read member names. A serializer can do so through the getter.
+    renamed(source, "int |data", "count", 1);
+    renamed(&source.replace("sink", "serializer"), "int |data", "count", 0);
+    renamed("class Item implements java.io.Serializable { int data; }", "int |data", "count", 0);
 }
 #[test]
 fn a_documentation_link_can_start_on_the_next_line() {

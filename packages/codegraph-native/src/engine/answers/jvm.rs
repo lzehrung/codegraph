@@ -4,14 +4,28 @@ use super::references::{Doubt, DoubtKind, Site};
 use super::{is_type, Declared};
 use crate::engine::facts::{
     jvm::{property, CONSTRUCTOR},
-    of_values, tags_in, Decl, DeclKind, Family, FileFacts, Flags, Marks, ScopeKind, Term, Unnamed,
+    tags_in, Decl, DeclKind, Family, FileFacts, Flags, Marks, ScopeKind, Term, Unnamed,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
 use crate::engine::resolve::jvm_slots::Contracts;
-use crate::engine::tables::{Symbol, ThingKey};
+use crate::engine::tables::Symbol;
 use std::collections::{HashMap, HashSet};
+
+/// The same libraries can read a Java bean and a Kotlin property in one program.
+pub(super) fn looked_up(generation: &Generation, at: Declared, facts: &FileFacts, member: &Decl) -> Option<Doubt> {
+    if let Some(owner) = facts.scopes[member.scope].decl.filter(|&id| facts.decls[id].flags.has(Flags::MAPPED)) {
+        return Some(Doubt { kind: DoubtKind::Framework, file: at.file, at: facts.declaring_use(owner) });
+    }
+    const READERS: &str = "Gson Moshi JsonClass ObjectMapper serializer mapper toJson fromJson adapter writeValue \
+        writeValueAsString writeValueAsBytes readValue convertValue encodeToString decodeFromString \
+        encodeToJsonElement decodeFromJsonElement Serializable Entity MappedSuperclass JpaRepository \
+        CrudRepository Repository ConfigurationProperties RequestBody ModelAttribute getField getFields \
+        getDeclaredField getDeclaredFields declaredFields memberProperties declaredMemberProperties \
+        declaredMembers";
+    super::new_names::name_reader(generation, Family::Jvm, READERS.split_ascii_whitespace().map(Name::new))
+}
 
 fn fixed(name: &str) -> bool {
     let reserved="main serialVersionUID serialPersistentFields readObject readObjectNoData writeObject readResolve writeReplace readExternal writeExternal equals hashCode toString wait notify notifyAll finalize clone getClass values valueOf";
@@ -106,10 +120,7 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
             found.obstacles.extend(quoted.map(|file| Doubt { kind: DoubtKind::Framework, file, at: None }));
         }
         if !d.flags.has(Flags::STATIC) && (property.is_some() || d.kind == DeclKind::Variable) {
-            let holder = g.unit(at.file).map(|unit| ThingKey::new(unit, at.file, of_values(d.container)));
-            if let Some(&(file, site)) = holder.and_then(|k| g.exposed(threads).get(&k)) {
-                found.obstacles.push(Doubt { kind: DoubtKind::Framework, file, at: Some(site) });
-            }
+            found.obstacles.extend(looked_up(g, at, facts, d));
         }
         let is_static = d.flags.has(Flags::STATIC);
         let skipped = d.flags.has(Flags::PRIVATE) || is_static && new.is_none();

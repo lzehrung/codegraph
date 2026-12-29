@@ -41,7 +41,6 @@ pub(super) static RULES: Rules = Rules {
     variant: super::same_position,
     settles: |resolver, class, name, items| resolver.python_settles(class, name, items),
     reaches: |resolver, one, other| resolver.python_reaches(one, other),
-    exposed: None,
     constructor: Some("__init__"),
     // Each definition of a name is one of its own.
     telling_decls: usize::MAX,

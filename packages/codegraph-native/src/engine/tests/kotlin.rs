@@ -804,10 +804,10 @@ fn rename_distinguishes_wire_names_from_written_keys_and_routes() {
 }
 
 #[test]
-fn rename_is_blocked_only_for_observed_properties() {
+fn reflection_closes_property_renames_but_plain_library_calls_do_not() {
     let text="class Quote(val fee: Int)\nclass Other(val fee: Int)\nfun output(q: Quote) { println(q); java.util.Objects.requireNonNull(q); Quote::class.memberProperties }";
     renamed(&[("Use.kt", text)], 0, "Quote(val |fee", "cost", &[]);
-    renamed(&[("Use.kt", text)], 0, "Other(val |fee", "cost", &[(0, "Other(val |fee")]);
+    renamed(&[("Use.kt", text)], 0, "Other(val |fee", "cost", &[]);
     for call in
         ["gson.toJson(q)", "mapper.writeValueAsString(q)", "Quote::fee.name", "moshi.adapter(Quote::class.java)"]
     {
@@ -1365,4 +1365,14 @@ fn an_unresolved_callable_can_still_name_the_loop_binding_or_package_function() 
         assert!(!references(&g, decl, Purpose::Read, 1).is_complete(), "{target}");
         renamed(&[("Use.kt", text)], 0, target, "other", &[]);
     }
+}
+
+#[test]
+fn a_name_reader_in_another_file_prevents_a_property_rename_but_not_a_local_rename() {
+    let kt = "class Quote(val fee: Int) { fun read(extra: Int) = fee + extra }";
+    let java = "class Use { Object load(Object obj){ return new Gson().toJson(obj); } }";
+    let files = [("Quote.kt", kt), ("Use.java", java)];
+    renamed(&files, 0, "val |fee", "cost", &[]);
+    renamed(&files, 0, "read(|extra", "add", &[(0, "read(|extra"), (0, "+ |extra")]);
+    renamed(&files[..1], 0, "val |fee", "cost", &[(0, "val |fee"), (0, "= |fee")]);
 }

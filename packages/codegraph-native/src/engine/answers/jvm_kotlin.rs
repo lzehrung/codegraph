@@ -5,9 +5,7 @@ use super::new_names::uses_of;
 use super::references::{Doubt, DoubtKind, Site};
 use super::things::same;
 use super::{is_type, Declared};
-use crate::engine::facts::{
-    of_values, Decl, DeclKind, Family, FileFacts, Flags, Lexical, Place, ScopeKind, Term, Typing,
-};
+use crate::engine::facts::{Decl, DeclKind, Family, FileFacts, Flags, Lexical, Place, ScopeKind, Term, Typing};
 use crate::engine::generation::Generation;
 use crate::engine::name::Name;
 use crate::engine::resolve::jvm_kotlin::{inherited, source_set};
@@ -107,10 +105,7 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
         }
         let obstacle = |kind| Doubt { kind, file: at.file, at: facts.declaring_use(at.decl) };
         if d.kind == DeclKind::Variable && !d.flags.has(Flags::MAPPED) {
-            let owner = g.unit(at.file).map(|unit| ThingKey::new(unit, at.file, of_values(d.container)));
-            if let Some(&(file, site)) = owner.and_then(|k| g.exposed(threads).get(&k)) {
-                found.obstacles.push(Doubt { kind: DoubtKind::Framework, file, at: Some(site) });
-            }
+            found.obstacles.extend(super::jvm::looked_up(g, at, facts, d));
         }
         if d.flags.has(Flags::PRIVATE | Flags::STATIC | Flags::EXTENSION) {
             continue;

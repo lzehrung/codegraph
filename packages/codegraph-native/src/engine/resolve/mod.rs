@@ -13,7 +13,6 @@ pub(crate) mod csharp_slots;
 pub(crate) mod ecma;
 pub(crate) mod ecma_modules;
 mod eval;
-pub(crate) mod exposed;
 pub(crate) mod go;
 mod go_builtins;
 mod go_imports;
@@ -190,7 +189,6 @@ pub(crate) struct FileResults {
     pub unfit: Box<[UseId]>,
     /// ECMAScript modules that the file uses as values and not only for one of their names: `const all = module`. The
     /// global object is one as well.
-    pub exposed: exposed::Exposed,
     pub handed_on: Box<[(UseId, Module)]>,
     pub reads: Reads,
 }
@@ -390,7 +388,6 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> F
     count(Work::FilesResolved, 1);
     let resolver = Resolver::new(file, facts, reader);
     let uses = facts.uses.ids().map(|id| resolver.resolve(id)).collect();
-    let exposed = resolver.rules.exposed.map_or_else(Default::default, |exposed| exposed(&resolver));
     let owners = resolver.owners();
     let Resolver { sets, imports, reader, .. } = resolver;
     let mut imports = imports.into_inner();
@@ -400,7 +397,7 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> F
     let mut unfit = resolver.unfit.take();
     unfit.sort_unstable_by_key(|id| id.index());
     let unfit = unfit.into();
-    let mut found = FileResults { sets, uses, imports, owners, unfit, exposed, handed_on: Box::default(), reads };
+    let mut found = FileResults { sets, uses, imports, owners, unfit, handed_on: Box::default(), reads };
     found.handed_on = handed_on(facts, &found).into();
     found
 }

@@ -163,7 +163,6 @@ pub(crate) struct Rules {
     /// Does code of the second type run on values of the first: is one below the other, or some type below both?
     pub reaches: fn(&Resolver, ThingKey, ThingKey) -> Option<bool>,
     /// Which member runs when code calls a type? Nobody asks where a call cannot name a parameter.
-    pub exposed: Option<fn(&Resolver) -> resolve::exposed::Exposed>,
     pub constructor: Option<&'static str>,
     /// How many declarations of one name in a file say all that a lookup needs? One if they make one thing, two if a
     /// second one is a mistake, so that nobody knows which is meant. More would only slow down every lookup.
