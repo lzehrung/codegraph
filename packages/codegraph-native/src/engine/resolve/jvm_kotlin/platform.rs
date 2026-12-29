@@ -108,7 +108,7 @@ impl<'g> Resolver<'g> {
         // A callback carries the name of the callee and its position in the call.
         // Its receiver and its positional parameters are separate questions.
         let Term::Element { of, part: Part::Nth(slot) } = at.term() else {
-            if matches!(part, Part::Nth(_)) {
+            if matches!(part, Part::Nth(_)) && !matches!(dispatch.kind(ty), Some((Kind::Pair, _))) {
                 return Ty::Unknown;
             }
             if let Ty::Sequence(inner) = ty {

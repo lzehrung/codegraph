@@ -526,6 +526,31 @@ impl Kotlin<'_, '_> {
         self.b.stand_in(around);
         let local = matches!(self.b.facts.scopes[around].kind, ScopeKind::Function | ScopeKind::Block);
         let start = if local { self.b.span(node).end } else { 0 };
+        // A destructuring declaration has one initializer and a separate
+        // slot for each binding, including an ignored slot before a name.
+        if local && binding.kind() == "multi_variable_declaration" {
+            let mut slots = Vec::new();
+            let mutable = has(node, "var");
+            for (i, part) in parts(binding).filter(|p| is_binding(*p)).enumerate() {
+                let Some(id) = self.binding(part, flags, start, head) else { continue };
+                if mutable {
+                    self.flow.mutable.insert(id);
+                }
+                if self.b.facts.decls[id].typing == Typing::Unknown {
+                    slots.push((i, id));
+                }
+            }
+            self.b.stand_in(head);
+            if let Some(input) = parts(node).skip_while(|p| *p != binding).nth(1) {
+                let of = self.node(input);
+                for (i, id) in slots {
+                    let term = self.b.term(Term::Element { of, part: Part::Nth(i as u32) });
+                    self.b.facts.decls[id].typing = Typing::Value(term);
+                }
+            }
+            self.b.leave();
+            return;
+        }
         let field = self.binding(binding, flags, start, head);
         if let (Some(decl), Some(ty)) = (field, receiver) {
             let signature = Signature { receiver: Some(ty), ..Signature::default() };

@@ -448,6 +448,28 @@ fn companion_and_invoke_give_the_result_of_their_call() {
 }
 
 #[test]
+fn collection_elements_come_from_the_written_type_in_a_report() {
+    // Mutable collections hold pending rows; a lazy sequence and pairs supply the exported rows.
+    let text = r#"class Row(val cost: Int)
+class Key(val cost: Int)
+fun report(rows: MutableList<Row>, seen: MutableSet<Key>, byKey: MutableMap<Key,Row>,
+           ordered: Sequence<Row>, pair: Pair<Key,Row>) {
+    val (key, value) = pair
+    print(rows[0].cost + seen.first().cost + byKey[key]!!.cost + ordered.first().cost + value.cost)
+}"#;
+    check(
+        &[],
+        text,
+        &[
+            ("rows[0].|cost", "Row(val |cost"),
+            ("seen.first().|cost", "Key(val |cost"),
+            ("byKey[key]!!.|cost", "Row(val |cost"),
+            ("ordered.first().|cost", "Row(val |cost"),
+            ("value.|cost", "Row(val |cost"),
+        ],
+    );
+}
+#[test]
 fn collections_need_written_elements_and_a_var_can_change() {
     let text = "class Item(val code: Int)\nfun run(items: List<Item>) { for (x in items) print(x.code); items.forEach { print(it.code) }; print(items.first().code + items[0].code); val a = mutableListOf(Item(0)); print(a[0].code); var b = Item(0); b = other(); print(b.code) }";
     check(
@@ -1375,4 +1397,11 @@ fn a_name_reader_in_another_file_prevents_a_property_rename_but_not_a_local_rena
     renamed(&files, 0, "val |fee", "cost", &[]);
     renamed(&files, 0, "read(|extra", "add", &[(0, "read(|extra"), (0, "+ |extra")]);
     renamed(&files[..1], 0, "val |fee", "cost", &[(0, "val |fee"), (0, "= |fee")]);
+}
+
+#[test]
+fn a_parenthesized_value_inside_with_does_not_name_the_implicit_receiver() {
+    let text = "class Leaf(val size: Int)\nclass Sibling(val size: Int)\nfun show(one: Leaf, sib: Sibling) = with(sib) { (one).size + size }";
+    check(&[], text, &[("(one).|size", "Leaf(val |size"), ("+ |size", "Sibling(val |size")]);
+    renamed(&[("Use.kt", text)], 0, "Leaf(val |size", "amount", &[(0, "Leaf(val |size"), (0, "(one).|size")]);
 }

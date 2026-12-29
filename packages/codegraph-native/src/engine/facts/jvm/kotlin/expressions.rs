@@ -103,6 +103,24 @@ impl Kotlin<'_, '_> {
         if node.kind() == "identifier" && token(node, self.b.source).is_some_and(|word| word.end > node.end_byte()) {
             return Builder::unknown();
         }
+        // The grammar can split a lambda's leading (item).price into a
+        // rejected parameter list ending at the dot and a bare price.
+        if !self.lambdas.is_empty() && self.b.source[..node.start_byte()].trim_end().ends_with('.') {
+            let mut head = node;
+            while let Some(parent) = head.parent().filter(|p| p.start_byte() == head.start_byte()) {
+                head = parent;
+            }
+            if let Some(error) = head.prev_named_sibling().filter(Node::is_error) {
+                let list = child(error, "multi_variable_declaration").filter(|n| n.named_child_count() == 1);
+                let item = list.and_then(first_part).filter(|n| n.named_child_count() == 1);
+                let Some(name) = item.and_then(|n| child(n, "identifier")) else { return Builder::unknown() };
+                let mut of = self.bare(name, Usage::Read);
+                if has(error, "?") {
+                    of = self.b.term(Term::Dereference(of));
+                }
+                return self.b.name_term(node, Place::Member(of), usage);
+            }
+        }
         let text = self.b.text(node);
         let place = match text {
             "null" | "true" | "false" | "break" | "continue" => Place::Excluded(Exclusion::Description),
