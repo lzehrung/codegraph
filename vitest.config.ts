@@ -18,7 +18,7 @@ export default defineConfig({
     environment: "node",
     // One temporary directory per run, deleted at the end; each file's `mkTmpDir` directories go when the file ends.
     globalSetup: ["tests/setup/temp-root.ts"],
-    setupFiles: ["tests/setup/temp-dirs.ts"],
+    setupFiles: ["tests/setup/temp-dirs.ts", "tests/setup/typescript-engine.ts"],
     testTimeout: 30000,
     include: ["tests/**/*.test.ts"],
     includeSource: ["src/**/*.{ts,tsx,js,jsx}"],

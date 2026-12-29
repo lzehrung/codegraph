@@ -89,7 +89,12 @@ describe("the files of the Rust engine", () => {
       ported.set(family, (ported.get(family) ?? new Set()).add(!!rustEngineManifests));
     }
     expect([...ported].filter(([, each]) => each.size > 1)).toEqual([]);
-    expect([...ported].filter(([, each]) => each.has(true)).map(([family]) => family)).toEqual(["js", "python", "go"]);
+    expect([...ported].filter(([, each]) => each.has(true)).map(([family]) => family)).toEqual([
+      "js",
+      "python",
+      "go",
+      "csharp",
+    ]);
   });
 
   it("stand beside Astro pages, whose script nobody reads", async () => {

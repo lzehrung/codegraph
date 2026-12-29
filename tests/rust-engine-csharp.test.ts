@@ -1,5 +1,5 @@
 /**
- * C# in the Rust engine, which only tests and the judge of the answers can turn on. The rules for names have their tests in
+ * C# in the Rust engine. The rules for names have their tests in
  * `engine/tests/csharp.rs`. Here stands what a build does with them: the switch, project files, markup, and what is kept.
  */
 import { existsSync } from "node:fs";
@@ -7,7 +7,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
-import { engineViewOf, type EngineHistory } from "../src/engine/view.js";
+import { type EngineHistory } from "../src/engine/view.js";
 import {
   buildProjectIndex,
   buildProjectIndexIncremental,
@@ -44,7 +44,6 @@ let root: string;
 
 beforeEach(async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_CSHARP", "1");
   root = await createTempProjectRoot(
     "cg-rust-csharp-",
     Object.entries(FILES).map(([file, contents]) => ({ path: file, contents })),
@@ -73,13 +72,6 @@ async function types(index: ProjectIndex): Promise<string[]> {
 }
 
 describe("C# in the Rust engine", () => {
-  it("stays with the TypeScript engine until somebody turns it on", async () => {
-    const isRead = async (): Promise<boolean> => !!engineViewOf(await buildProjectIndex(root, COLD))?.numbers.size;
-    expect(await isRead()).toBe(true);
-    vi.stubEnv("CODEGRAPH_RUST_CSHARP", "");
-    expect(await isRead()).toBe(false);
-  });
-
   it("knows what a project file uses for all of its files", async () => {
     const found = async (): Promise<string[]> => await types(await buildProjectIndex(root, COLD));
     expect(await found()).toEqual(["kit/Box.cs", "tools/Saw.cs", "src/Part.cs", "", ""]);
@@ -196,6 +188,45 @@ describe("C# in the Rust engine", () => {
     ]);
   });
 
+  it("opens what another name stands for, and lists its uses with those of the type", async () => {
+    await Promise.all(Object.keys(FILES).map(async (file) => await fsp.rm(at(file))));
+    await write(
+      "Kit.cs",
+      "namespace Kit { public class Box { public static int Size; } public class Lid { public static int Size; } }\n",
+    );
+    await write("Names.cs", "global using Far = Kit.Box;\nglobal using Decoy = Kit.Lid;\n");
+    const use = "class Use { int Go() => Near.Size + Far.Size + Decoy.Size + Box.Size; }";
+    await write("Use.cs", `using Near = Kit.Box;\nusing Box = Kit.Lid;\n${use}\n`);
+    const snapshot = await coldSnapshot(root);
+    type Place = { file: string; range: { start: { line: number; column: number } } };
+    const show = ({ file, range }: Place): string => `${path.basename(file)}:${range.start.line}:${range.start.column}`;
+    const opened = async (line: number, token: string): Promise<string> => {
+      const found = await goToDefinition(snapshot.index, await requestAt(root, { file: "Use.cs", line, token }));
+      return found.status === "ok" ? show(found.definition) : found.reason;
+    };
+    const listed = async (file: string, token: string): Promise<string[]> => {
+      const uses = await findReferences(snapshot.index, await requestAt(root, { file, line: 1, token }));
+      if (uses.status !== "ok") throw new Error(uses.reason);
+      return [uses.referenceCoverage.state, ...uses.references.map(show).sort()];
+    };
+    const [box, lid] = ["Kit.cs:1:30", "Kit.cs:1:75"];
+    const places = ["Near", "Far", "Decoy", "Box"].map(async (token) => await opened(3, token));
+    expect(await Promise.all(places)).toEqual([box, box, lid, lid]);
+    const written = ["Names.cs:1:24", "Use.cs:1:18"];
+    expect(await listed("Kit.cs", "Box")).toEqual(["complete", box, ...written, "Use.cs:3:25", "Use.cs:3:37"]);
+    // In its own line the name is something itself, and a new name for the type leaves it alone.
+    expect(await opened(1, "Near")).toBe("Use.cs:1:7");
+    expect(await listed("Use.cs", "Near")).toEqual(["complete", "Use.cs:1:7", "Use.cs:3:25"]);
+    const found = await goToDefinition(
+      snapshot.index,
+      await requestAt(root, { file: "Kit.cs", line: 1, token: "Box" }),
+    );
+    if (found.status !== "ok") throw new Error(found.reason);
+    const handle = symbolId(found.definition);
+    const { safe, edits } = await previewRenameInSnapshot(snapshot, { root, handle, newName: "Crate" });
+    expect([safe, ...edits.map(show).sort()]).toEqual([true, box, ...written]);
+  });
+
   it("renames an override, an interface member, labels, nameof and documentation together", async () => {
     await Promise.all(Object.keys(FILES).map(async (file) => await fsp.rm(at(file))));
     const program = (name: string, parameter: string): Readonly<Record<string, string>> => ({
@@ -227,6 +258,37 @@ describe("C# in the Rust engine", () => {
     };
     expect(await preview("Size", "Area")).toEqual(program("Area", "by"));
     expect(await preview("by", "times")).toEqual(program("Size", "times"));
+  });
+
+  it("refuses a new name for a property that JSON reads, and says where", async () => {
+    await Promise.all(Object.keys(FILES).map(async (file) => await fsp.rm(at(file))));
+    await write(
+      "Order.cs",
+      "public class Order { public Line Line { get; set; } }\npublic class Line { public int Fee { get; set; } }\n",
+    );
+    await write(
+      "Kept.cs",
+      "public class Kept { public int Fee { get; set; } }\npublic class Keeps { List<Kept> all; }\n",
+    );
+    await write(
+      "Read.cs",
+      "using System.Text.Json;\nclass Read { Order Get(string text) => JsonSerializer.Deserialize<Order>(text); }\n",
+    );
+    const snapshot = await coldSnapshot(root);
+    const refusals = async (file: string, line: number): Promise<string[]> => {
+      const found = await goToDefinition(snapshot.index, await requestAt(root, { file, line, token: "Fee" }));
+      if (found.status !== "ok") throw new Error(found.reason);
+      const handle = symbolId(found.definition);
+      const { safe, unsafeSites } = await previewRenameInSnapshot(snapshot, { root, handle, newName: "Total" });
+      expect(safe).toBe(!unsafeSites.length);
+      return unsafeSites.map(({ location, provenance }) => {
+        return `${location.file}:${location.range.start.line} ${provenance.reason}`;
+      });
+    };
+    expect(await refusals("Order.cs", 2)).toEqual([
+      "Read.cs:2 A package gets to see the type of this property here, and can look for the property by its name.",
+    ]);
+    expect(await refusals("Kept.cs", 1)).toEqual([]);
   });
 
   it.each(["rust", "typescript"])("doubts what markup spells, with the engine %s", async (engine) => {

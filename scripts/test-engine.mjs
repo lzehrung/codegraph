@@ -1,5 +1,5 @@
 /**
- * Runs the tests with one engine for Go, JavaScript, TypeScript and Python. `npm test` has the Rust engine, as users do.
+ * Runs the tests with one engine for Go, Python, C#, JavaScript and TypeScript. `npm test` has the Rust engine, as users do.
  *
  *   rust   every suite with the Rust engine, also where the shell asks for the other one
  *   off    the TypeScript engine, without the suites that ask no engine
@@ -43,6 +43,7 @@ const WITHOUT_ENGINE = [
 // so these suites are enough: definitions, references, renames, calls, imports, and updates of a cache and a session.
 const GUARD = [
   "angularjs-framework",
+  "call-form-matrix.csharp",
   "call-form-matrix.go",
   "call-form-matrix.js",
   "call-form-matrix.python",
@@ -50,6 +51,10 @@ const GUARD = [
   "call-form-matrix.tsx",
   "complete-by-proof",
   "cross-consumer-agreement",
+  "csharp-binder-scopes",
+  "csharp-discard-recovery",
+  "csharp-global-usings-review",
+  "csharp-tree",
   "declared-return-receivers",
   "declared-type-receivers",
   "edge-corpus",
@@ -60,6 +65,7 @@ const GUARD = [
   "goto",
   "graph-navigation-parity",
   "languages/callable-consumer-matrix",
+  "languages/csharp",
   "languages/go",
   "languages/javascript",
   "languages/python",
@@ -106,6 +112,7 @@ const api = await openEngine(path.join(root, "dist"));
 const probe = fs.mkdtempSync(path.join(os.tmpdir(), "cg-engine-route-"));
 try {
   const sources = {
+    "Route.cs": "class Route { }\n",
     "route.go": "package route\nfunc Route() int { return 1 }\n",
     "route.ts": "export function typed(): number { return 1; }\n",
     "route.js": "export function plain() { return 1; }\n",
@@ -115,7 +122,7 @@ try {
   const files = Object.keys(sources).map((name) => path.join(probe, name));
   const index = await api.buildProjectIndexFromFiles(probe, files, { cache: "off", threads: 1, logLevel: "silent" });
   api.checkEngine(index, files, "test-engine positive control");
-  for (const family of ["js", "go", "python"]) {
+  for (const family of ["js", "go", "python", "csharp"]) {
     if (index.buildReport.engine.families[family].fallback) {
       throw new Error(`ENGINE_ROUTE test-engine positive control fell back for ${family}`);
     }

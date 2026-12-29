@@ -60,7 +60,7 @@ type TypeScriptEnginePart =
   | "query syntax cache";
 
 /** Asks for the TypeScript engine, and returns what takes that back. */
-function askTypeScriptEngine(): () => void {
+export function askTypeScriptEngine(): () => void {
   const selected = process.env.CODEGRAPH_ENGINE;
   process.env.CODEGRAPH_ENGINE = "typescript";
   return () => {

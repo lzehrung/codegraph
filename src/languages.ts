@@ -58,7 +58,6 @@ export type LanguageSupport = {
   bloomProbeName?: (name: string) => string;
   unreadScriptFamily?: string;
   rustEngineManifests?: LanguageDefinition["rustEngineManifests"];
-  isOnTrial?: boolean;
   bloomUnprobeableIdentifiers?: boolean;
   alternateUseNames?: (declared: string) => readonly string[];
   normalizeIdentifier: (name: string) => string;
@@ -108,7 +107,6 @@ function adaptDefinition(def: LanguageDefinition): LanguageSupport {
     ...(def.bloomProbeName ? { bloomProbeName: def.bloomProbeName } : {}),
     ...(def.unreadScriptFamily ? { unreadScriptFamily: def.unreadScriptFamily } : {}),
     ...(def.rustEngineManifests ? { rustEngineManifests: def.rustEngineManifests } : {}),
-    ...(def.isOnTrial ? { isOnTrial: true } : {}),
     ...(def.bloomUnprobeableIdentifiers ? { bloomUnprobeableIdentifiers: true } : {}),
     ...(def.alternateUseNames ? { alternateUseNames: def.alternateUseNames } : {}),
     ...(def.renameMatchesNormalizedIdentifiers ? { renameMatchesNormalizedIdentifiers: true } : {}),
