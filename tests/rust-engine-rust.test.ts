@@ -107,7 +107,9 @@ it("retargets renamed dependencies, module declarations, glob re-exports and ali
     expect(cold.calls, file).toEqual(owner ? [wanted + ":read"] : []);
     expect(await inspect(await buildDiscoveredProjectIndex(root, options, { engineHistory })), file).toEqual(cold);
     for (const mode of ["disk", "reopened"]) {
-      expect(await inspect(await buildProjectIndexIncremental(root, { ...options, cache: "disk" })), mode).toEqual(cold);
+      expect(await inspect(await buildProjectIndexIncremental(root, { ...options, cache: "disk" })), mode).toEqual(
+        cold,
+      );
     }
   }
 });
@@ -140,4 +142,28 @@ it("distinguishes written receivers, literal fields, methods and bounded paramet
   expect(await target(index, file, 9, 10)).toBe("lib.rs:3");
   expect(await target(index, file, 10, 11)).toBe("lib.rs:4");
   expect(await target(index, file, 11, 13)).toBe("not_found");
+});
+
+it("follows a known written call result directly and through a let binding", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = [
+    "struct Packet { answer: i32 }",
+    "struct Other { answer: f32 }",
+    "impl Packet { fn make() -> Self { Self { answer: 42 } } }",
+    "fn build() -> Packet { Packet::make() }",
+    "fn run() {",
+    "    let x = build();",
+    "    x.answer;",
+    "    Packet::make().answer;",
+    "    unknown().answer;",
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-", [{ path: "lib.rs", contents }]);
+  const file = normalizePath(path.join(root, "lib.rs"));
+  const index = await buildProjectIndex(root, options);
+  expect(await target(index, file, 7, 7)).toBe("lib.rs:1");
+  expect(await target(index, file, 8, 13)).toBe("lib.rs:3");
+  expect(await target(index, file, 8, 20)).toBe("lib.rs:1");
+  expect(await target(index, file, 9, 15)).toBe("not_found");
 });

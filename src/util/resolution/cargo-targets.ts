@@ -417,13 +417,12 @@ export async function readCargoManifests(
         const dep = parsed.get(fileIdentityKey(target));
         if (!dep || !dependencyNamesPackage(dep, dependency, name)) continue;
         const root = libraryPath(dep);
-        if (root) add(dependency.packageName ? name : libraryIdentifier(dep) ?? name, path.resolve(target, root));
+        if (root) add(dependency.packageName ? name : (libraryIdentifier(dep) ?? name), path.resolve(target, root));
       }
     }
     return { path: entry.path, text: rows.join("\n") };
   });
 }
-
 
 /**
  * The `path` from the nearest ancestor workspace manifest's `[workspace.dependencies]` entry
