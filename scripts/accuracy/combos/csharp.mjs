@@ -395,6 +395,30 @@ export function* csharpPrograms() {
       };
     }
   }
+  for (const [arity, head] of ["Fee", "Fee<T>", "Fee<T, U>"].entries()) {
+    for (const recovered of [false, true]) {
+      const input = recovered ? head : `Nest.${head}`;
+      const output = recovered ? "Fee<(T First,U Second)>" : input;
+      const method = `static ${output} Pick<T,U>(${input} value, IObservable<U> other) => null;`;
+      yield {
+        id: `arity | ${arity} | ${recovered ? "recovered" : "nested"}`,
+        files: {
+          "Quote.cs": `public class Fee {} public class Fee<T> {} public class Fee<T,U> {}
+            public class Nest { public class Fee {} public class Fee<T> {} public class Fee<T,U> {} }`,
+          "Entry.cs": `using System; public static class Entry {
+            ${method}
+            static string Map<T>(string text) => text;
+            static string Call(object unused, System.Reflection.MethodInfo info) => "7";
+            static string Read<T,U>() => Map<(T First,U Second)>(
+              Call(null,new Func<${input},IObservable<U>,${output}>(Pick<T,U>).Method));
+            public static string RunCase() => Read<int,long>(); }`,
+        },
+        names: ["Fee", "Charge"],
+        runner: "RunCase",
+        prints: "7",
+      };
+    }
+  }
 }
 
 export async function runCsharp(programs) {

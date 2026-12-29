@@ -274,6 +274,9 @@ impl<'g> Resolver<'g> {
             Usage::Call(_) => self.csharp_run(id, found),
             // What documentation says about a function names its parameters.
             Usage::Read if self.csharp_call(id).is_some() => self.csharp_run(id, found),
+            Usage::Read if self.leads_to_type(found) && self.csharp_terms().get(&id).is_some_and(|term| {
+                matches!(self.facts.terms[*term], Term::Applied { .. })
+            }) => LOST,
             Usage::Read => self.member_or_type(id, found),
             _ => found,
         }
@@ -373,6 +376,7 @@ impl<'g> Resolver<'g> {
             };
             let calls = self.facts.terms.iter().filter_map(|(call, term)| match *term {
                 Term::Call { callee: of, .. } | Term::Construct(of, _) | Term::TypeOf(of) => Some((name(of)?, call)),
+                Term::Applied { base, .. } => Some((name(base)?, call)),
                 _ => None,
             });
             calls.collect()
@@ -423,6 +427,9 @@ impl<'g> Resolver<'g> {
         // A type or a namespace of the name comes before what `using static` brings, and nobody can call one.
         let is_no_function = |item: Item| is_type(item.kind) || item.kind == DeclKind::Namespace;
         if is_bare && self.item_behind(found).is_some_and(is_no_function) {
+            if call.types.is_some() {
+                return LOST;
+            }
             return found;
         }
         let receiver = match each.place {

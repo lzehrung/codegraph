@@ -398,13 +398,50 @@ impl CSharp<'_, '_> {
 
     /// Reads the arguments of the call that is the term, or of a construction. `of` is what it calls or constructs.
     fn arguments(&mut self, list: Option<Node>, call: TermId, of: TermId) -> List {
+        let mut split_type = false;
         let mut args = Vec::new();
         for (at, each) in list.into_iter().flat_map(parts).enumerate() {
+            if let Some(value) = parts(each).last() {
+                if let Some((head, first)) = split_construction(value) {
+                    self.b.add_use(head, Place::Unplaced, Usage::Type);
+                    self.ty(first);
+                    split_type = true;
+                    args.push((Builder::unknown(), Tag::default()));
+                    continue;
+                }
+                if split_type {
+                    split_type = self.split_type_argument(value);
+                    continue;
+                }
+            }
             let value = parts(each).last().filter(|value| of != Builder::unknown() && ASKING.contains(&value.kind()));
             let wanted = value.map(|_| self.b.term(Term::Element { of, part: Part::Nth(at as u32) }));
             args.push(self.argument(each, call, wanted.unwrap_or(Builder::unknown())));
         }
         self.b.tagged(&args)
+    }
+
+    fn split_type_argument(&mut self, node: Node) -> bool {
+        let compares = |node: Node, kind| node.child_by_field_name("operator").is_some_and(|op| op.kind() == kind);
+        if let Some((left, right)) = node.child_by_field_name("left").zip(node.child_by_field_name("right")) {
+            if compares(node, "<") && left.kind() == "identifier" {
+                let tuple = right.child_by_field_name("left").filter(|part| part.kind() == "tuple_expression");
+                if compares(right, ">>") && tuple.is_some() {
+                    let (known, place) = (self.known_as(left, 1), self.place());
+                    self.b.add_use_as(left, known, place, Usage::Type);
+                } else {
+                    self.b.add_use(left, Place::Unplaced, Usage::Type);
+                }
+                self.children(right);
+            } else {
+                self.ty(left);
+                self.node(right);
+            }
+            false
+        } else {
+            self.ty(node);
+            true
+        }
     }
 
     fn argument(&mut self, node: Node, call: TermId, wanted: TermId) -> (TermId, Tag) {
@@ -714,4 +751,16 @@ fn type_of_number(text: &str, is_real: bool) -> &'static str {
 fn is_product(argument: Node, value: Node) -> bool {
     let is_pointer = value.child_by_field_name("type").is_some_and(|ty| ty.kind() == "pointer_type");
     value.kind() == "declaration_expression" && is_pointer && !has_word(argument, "out")
+}
+
+/// Without parentheses or an initializer, `new Type < ...` is the start of a split type argument list.
+fn split_construction(node: Node) -> Option<(Node, Node)> {
+    let left = node.child_by_field_name("left")?;
+    let op = node.child_by_field_name("operator")?;
+    let head = left.child_by_field_name("type").filter(|head| head.kind() == "identifier")?;
+    let is_split = op.kind() == "<" && left.kind() == "object_creation_expression" && parts(left).count() == 1;
+    if !is_split {
+        return None;
+    }
+    Some((head, node.child_by_field_name("right")?))
 }
