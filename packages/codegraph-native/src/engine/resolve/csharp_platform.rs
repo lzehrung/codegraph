@@ -580,8 +580,18 @@ impl<'g> Resolver<'g> {
             let value = self.csharp_plain(&before);
             let each = Csharp(self).each(&value);
             if is_of_every_sequence(name) && !matches!(each, Ty::Unknown) {
-                let is_one = is(name, &["Append", "Contains", "IndexOf", "Prepend", "Remove"]);
-                return Csharp(self).mapped(each, is_one);
+                if place == 0 {
+                    let is_one = is(name, &["Append", "Contains", "IndexOf", "Prepend", "Remove"]);
+                    return Csharp(self).mapped(each, is_one);
+                }
+                // `GroupBy(box => box.Size, (size, boxes) => ..)`: the first function decides what a second one gets, unless
+                // that takes one value alone.
+                let given =
+                    Csharp(self).call(id).and_then(|call| call.args.get(place as usize).map(|(_, arg)| arg.term()));
+                let takes_one =
+                    matches!(given, Some(Term::Function(own)) if self.facts.signatures[own].params.range().len() == 1);
+                let is_known = takes_one || is(name, &["SelectMany"]);
+                return if is_known { platform("Action`2", [each]) } else { Ty::Unknown };
             }
             const TAKING: [&str; 8] =
                 ["Add", "AddAsync", "Enqueue", "Push", "TryDequeue", "TryPeek", "TryPop", "TryTake"];

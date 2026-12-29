@@ -965,3 +965,14 @@ fn an_attribute_sees_the_members_of_its_type() {
     let own = ["{ const int Most = 1; class |Inner", "const int |Most", "a.cs:2:90 OwnAttribute and External"];
     check_members(&[], user, &[&own[..], &["enum Color { |Red", "External", "External"]].concat());
 }
+
+/// A second function gets what the first one makes, and no number: `SelectMany(box => box.All, (box, each) => ..)`.
+#[test]
+fn a_second_function_gets_what_the_first_one_makes() {
+    let user = "using System.Linq; class Kit { public Box[] All; } class User { void Go(Kit[] kits, Box[] all) {
+kits.SelectMany(kit => kit.|All, (kit, each) => kit.|All.Length + each.|Size); all.ToDictionary(box => box.|Size, box => box.|Inner);
+all.GroupBy(box => box.|Size, (size, group) => group.Sum(box => box.|Size)); all.GroupBy(box => box.|Size, box => box.|Inner); } }";
+    let (all, size, inner, open) =
+        ("Box[] |All", "Box { public int |Size", "public Box |Inner", "Unresolved(UnknownReceiver)");
+    check_members(&[BOXES], user, &[all, all, open, size, inner, size, open, size, inner]);
+}
