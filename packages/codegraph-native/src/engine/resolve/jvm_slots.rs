@@ -38,7 +38,10 @@ pub(crate) fn slots(
         outside |= found.is_open;
         taken |= new.is_some_and(|n| !java.declared(key, n, Meaning::VALUE).found.is_empty());
         methods.extend(found.found.into_iter().filter(|m| {
-            m.flags.has(Flags::CALLABLE) || m.kind == DeclKind::Function && !m.flags.has(Flags::STATIC | Flags::PRIVATE)
+            let inherited = !m.flags.has(Flags::INTERNAL)
+                || resolver.reader.package_of(file) == resolver.reader.package_of(m.symbol.file);
+            m.flags.has(Flags::CALLABLE)
+                || inherited && m.kind == DeclKind::Function && !m.flags.has(Flags::STATIC | Flags::PRIVATE)
         }));
     }
     for (index, one) in methods.iter().enumerate() {

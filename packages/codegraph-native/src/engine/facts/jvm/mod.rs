@@ -197,7 +197,15 @@ impl<'s> Lowering<'s> for Java<'_, 's> {
                 return self.call(node)
             }
             "method_reference" => return self.method_reference(node, unknown),
-            "parenthesized_expression" | "class_literal" => return self.content(node),
+            "parenthesized_expression" => return self.content(node),
+            "class_literal" => {
+                let ty = self.content(node);
+                let class = self.b.name("Class");
+                let base = self.b.term(Term::BuiltIn(class));
+                let args = self.b.list(&[ty]);
+                let literal = self.b.term(Term::Applied { base, args });
+                return self.b.term(Term::Cast(literal));
+            }
             "return_statement" => {
                 let owner = self.b.facts.scopes_from(self.b.scope()).find(|(_, s)| s.kind == ScopeKind::Function);
                 let method = owner.and_then(|(_, scope)| scope.decl);
@@ -255,24 +263,7 @@ impl<'s> Lowering<'s> for Java<'_, 's> {
             "decimal_floating_point_literal" | "hex_floating_point_literal" => {
                 return self.literal(if self.b.text(node).ends_with(['f', 'F']) { "float" } else { "double" })
             }
-            "super" => {
-                let class = self
-                    .b
-                    .facts
-                    .scopes_from(self.b.scope())
-                    .find(|(_, s)| s.kind == ScopeKind::Type)
-                    .map(|(_, s)| s.container);
-                if let Some(base) = self
-                    .b
-                    .facts
-                    .bases
-                    .iter()
-                    .rev()
-                    .find(|base| Some(base.of) == class && base.kind == BaseKind::Extends)
-                {
-                    return base.term;
-                }
-            }
+            "super" => return self.superclass(None),
             "this" => {
                 let class = self
                     .b
@@ -471,8 +462,32 @@ impl Java<'_, '_> {
         }
         self.node(node)
     }
+    // T.super names the superclass of an enclosing class T, but the default methods
+    // of T itself for a superinterface. Both qualifiers are types, never local values.
+    fn superclass(&self, qualifier: Option<TermId>) -> TermId {
+        let facts = &self.b.facts;
+        let name = qualifier.and_then(|term| name_in(facts, term)).map(|id| facts.name(facts.uses[id].name));
+        let class = facts.scopes_from(self.b.scope()).find(|(_, s)| {
+            s.kind == ScopeKind::Type
+                && name.is_none_or(|n| s.decl.is_some_and(|id| facts.name(facts.decls[id].name) == n))
+        });
+        let Some((_, class)) = class else { return qualifier.unwrap_or_else(Builder::unknown) };
+        facts
+            .bases
+            .iter()
+            .rev()
+            .find(|b| b.of == class.container && b.kind == BaseKind::Extends)
+            .map_or_else(Builder::unknown, |b| b.term)
+    }
+    fn object(&mut self, node: Node, head: Node) -> TermId {
+        if head.kind() != "super" && child(node, "super").is_some() {
+            let of = self.path(head, Usage::Type);
+            return self.superclass(Some(of));
+        }
+        self.receiver(head)
+    }
     fn access(&mut self, node: Node, usage: Usage) -> TermId {
-        let of = field(node, "object").map_or_else(Builder::unknown, |head| self.receiver(head));
+        let of = field(node, "object").map_or_else(Builder::unknown, |head| self.object(node, head));
         if field(node, "field").is_some_and(|p| p.kind() == "this") {
             return self.b.term(Term::Cast(of));
         }
@@ -543,7 +558,7 @@ impl Java<'_, '_> {
             } else if is_annotation(part) {
                 self.node(part);
             } else if part.kind() != "super" || of.is_none() {
-                of = Some(self.receiver(part));
+                of = Some(self.object(node, part));
             }
         }
         let n = count(args.len as usize);

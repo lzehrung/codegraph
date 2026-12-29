@@ -71,6 +71,18 @@ impl<'g> Inheritance<'g> for Java<'_, 'g> {
         if value.is_same(wanted) {
             return Fit::Same;
         }
+        let class = |ty: &Ty| matches!(ty.clone().unapplied(),Ty::Outside(Origin::Named(n)) if n==Name::new("Class"));
+        if class(value) {
+            if class(wanted) {
+                return Fit::Yes;
+            }
+            if wanted.thing().is_some() {
+                return Fit::No;
+            }
+        }
+        if class(wanted) && value.thing().is_some() {
+            return Fit::No;
+        }
         if let Some(((key, _), (other, _))) = value.thing().zip(wanted.thing()) {
             let above = self.above(value);
             let fits = self
@@ -313,6 +325,12 @@ impl<'g> Resolver<'g> {
         }
         if !matches!(each.usage, Usage::Call(_)) {
             return found;
+        }
+        if let Place::Member(of) = each.place {
+            if matches!(self.eval_value(self.own(of)).unapplied(), Ty::Outside(Origin::Named(n)) if n==Name::new("Class"))
+            {
+                return Resolution::External;
+            }
         }
         let java = Java(self, each.usage);
         let mut hits = java.for_call(id, self.name_of(id));

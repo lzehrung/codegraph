@@ -718,6 +718,8 @@ impl Marks {
     pub(crate) const RECEIVER: Self = Self(1 << 5);
     /// Code passes a variable and not its value: `out`, `ref`.
     pub(crate) const PLACE: Self = Self(1 << 6);
+    /// The parameters must repeat the components of their enclosing type.
+    pub(crate) const REPEATS: Self = Self(1 << 7);
 
     pub(crate) fn has(self, mark: Self) -> bool {
         self.0 & mark.0 != 0

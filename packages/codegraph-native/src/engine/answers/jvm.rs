@@ -4,7 +4,7 @@ use super::references::{Doubt, DoubtKind, Site};
 use super::{is_type, Declared};
 use crate::engine::facts::{
     jvm::{property, CONSTRUCTOR, QUERIES},
-    of_values, Decl, DeclKind, Family, FileFacts, Flags, ScopeKind, Term, Unnamed,
+    of_values, tags_in, Decl, DeclKind, Family, FileFacts, Flags, Marks, ScopeKind, Term, Unnamed,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
@@ -63,27 +63,23 @@ pub(crate) fn unproven(_: &Generation, facts: &FileFacts, decl: &Decl) -> Option
 /// An explicit canonical constructor must repeat the names, unlike an unrelated overload.
 fn component(g: &Generation, target: Declared, decl: &Decl, name: Name, open: &mut Vec<Declared>) {
     let Some(facts) = g.facts(target.file) else { return };
-    let method = |decl: &Decl| facts.scopes[decl.scope].decl.map(|d| &facts.decls[d]);
-    let owner = if decl.flags.has(Flags::PARAMETER) {
-        let Some(ctor) = method(decl).filter(|m| facts.name(m.name) == Name::new(CONSTRUCTOR)) else { return };
-        ctor.container
-    } else if decl.flags.has(Flags::CALLABLE) {
+    let canonical = |d: &Decl| {
+        let ctor = &facts.decls[facts.scopes[d.scope].decl?];
+        let params = facts.signatures[ctor.signature?].params;
+        tags_in(&facts.tags, params).first()?.1.marks.has(Marks::REPEATS).then_some(ctor.container)
+    };
+    let owner = if decl.flags.has(Flags::CALLABLE) {
         decl.container
+    } else if let Some(owner) = canonical(decl).filter(|_| decl.flags.has(Flags::PARAMETER)) {
+        owner
     } else {
         return;
     };
-    let parts = |d: &Decl| d.container == owner && d.flags.has(Flags::CALLABLE);
-    let fields = || facts.decls.iter().filter(|(_, d)| parts(d));
-    let Some((field, _)) = fields().find(|(_, d)| facts.name(d.name) == name) else { return };
-    let count = fields().count();
-    open.extend(of_token(facts, field).map(|decl| Declared { decl, ..target }));
-    for (id, param) in facts.decls.iter().filter(|(_, d)| d.flags.has(Flags::PARAMETER) && facts.name(d.name) == name) {
-        if let Some(ctor) =
-            method(param).filter(|m| m.container == owner && facts.name(m.name) == Name::new(CONSTRUCTOR))
-        {
-            if ctor.signature.is_some_and(|sig| facts.signatures[sig].params.range().len() == count) {
-                open.push(Declared { decl: id, ..target });
-            }
+    for (id, other) in facts.decls.iter().filter(|(_, d)| facts.name(d.name) == name) {
+        if other.flags.has(Flags::CALLABLE) && other.container == owner {
+            open.extend(of_token(facts, id).map(|decl| Declared { decl, ..target }));
+        } else if other.flags.has(Flags::PARAMETER) && canonical(other) == Some(owner) {
+            open.push(Declared { decl: id, ..target });
         }
     }
 }

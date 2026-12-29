@@ -272,6 +272,13 @@ impl<'g> Reader<'g> {
         Contribution::unit_of(self.rows(Key::Unit(file)))
     }
 
+    pub(crate) fn package_of(&self, file: FileId) -> Option<Name> {
+        self.rows(Key::Unit(file)).find_map(|(_, row)| match row {
+            Row::Unit { package, .. } => *package,
+            _ => None,
+        })
+    }
+
     /// What must hold for a file to be built.
     pub(crate) fn conditions(&self, file: FileId) -> &'g [BuildTag] {
         let conditions = self.rows(Key::Unit(file)).find_map(|(_, row)| match row {

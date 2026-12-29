@@ -2,7 +2,9 @@
 use super::*;
 
 fn flags(node: Node, b: &Builder) -> Flags {
-    let mut flags = Flags::INTERNAL;
+    let implicit = node.parent().is_some_and(|p| matches!(p.kind(), "interface_body" | "annotation_type_body"))
+        || node.kind() == "enum_constant";
+    let mut flags = if implicit { Flags::default() } else { Flags::INTERNAL };
     if node.kind() == "constant_declaration" {
         flags |= Flags::STATIC;
     }
@@ -312,6 +314,17 @@ impl Java<'_, '_> {
                     let marks = if many { Marks::MANY } else { Marks::default() };
                     params.push((ty, Tag { parameter: Some(decl), marks, ..Tag::default() }));
                 }
+            }
+        }
+        // JLS 8.10.4: every noncanonical record constructor must delegate with this(...).
+        // A constructor that initializes all components itself must repeat all their types and names.
+        if node.kind() == "constructor_declaration"
+            && !self.components.is_empty()
+            && params.len() == self.components.len()
+            && field(node, "body").is_some_and(|body| child(body, "explicit_constructor_invocation").is_none())
+        {
+            for (_, tag) in &mut params {
+                tag.marks = tag.marks | Marks::REPEATS;
             }
         }
         let results = self.b.list(result.as_slice());

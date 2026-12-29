@@ -21,6 +21,12 @@ impl<'g> Resolver<'g> {
         if item.flags.has(Flags::PRIVATE) && !item.flags.has(Flags::CALLABLE) {
             return OPEN;
         }
+        if item.flags.has(Flags::INTERNAL)
+            && item.kind == DeclKind::Function
+            && self.reader.package_of(symbol.file) != self.reader.package_of(self.file)
+        {
+            return OPEN;
+        }
         if item.flags.has(Flags::INTERNAL) && !item.flags.has(Flags::MEMBER) {
             let package = self.facts.package.map_or(ROOT_PATH, |id| package_path(self.facts.text(id)));
             if item.container != package {

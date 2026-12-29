@@ -624,3 +624,53 @@ fn inaccessible_imports_and_calls_do_not_prove_a_rename() {
         assert!(!list.is_complete() || !list.obstacles.is_empty(), "{quote}");
     }
 }
+
+#[test]
+fn class_literals_are_not_instances() {
+    let code = "class Row { String getName(){return null;} void put(Row n){} void put(Class<?> c){} void f(){put(this); put(Row.class); Row.class.getName(); this.getName();} }";
+    check(
+        &[],
+        code,
+        &[("|put(this)", "|put(Row n)"), ("|put(Row.class)", "|put(Class"), ("this.|getName", "String |getName")],
+    );
+    let g = Fixture::new(&[("Use.java", code)]).now();
+    let get = declared_in(&g, "Use.java", code, "String |getName");
+    assert_eq!(references(&g, get, Purpose::Read, 1).sites.len(), 1);
+    renamed(code, "String |getName", "label", 2);
+}
+#[test]
+fn qualified_super_uses_the_enclosing_superclass_or_the_named_interface() {
+    let parent = "class Base { int n; int run(){return n;} } interface Task { default int run(){return 0;} }";
+    let code = "class Child extends Base implements Task { int n; public int run(){return Task.super.run();} class Inner { int f(){return Child.super.n + Child.this.n + Child.super.run();} } }";
+    check(
+        &[("Base.java", parent)],
+        code,
+        &[
+            ("Child.super.|run", "Base.java:int |run"),
+            ("Child.super.|n", "Base.java:int |n"),
+            ("Child.this.|n", "Task { int |n"),
+            ("Task.super.|run", "Base.java:default int |run"),
+        ],
+    );
+}
+#[test]
+fn delegating_parameter_is_not_a_record_component_even_at_equal_arity() {
+    let code="record Row(int n, int m) { Row(int n){this(n,0);} Row(String n, int m){this(n.length(),m);} Row(int n, int m){this.n=n;this.m=m;} } class Use { int read(Row r){return r.n();} }";
+    renamed(code, "Row(int |n)", "count", 2);
+    renamed(code, "String |n", "count", 2);
+    renamed(code, "record Row(int |n", "count", 5);
+}
+#[test]
+fn package_access_ends_at_the_package_boundary() {
+    let base = "package p; public class Base { int run(){return 1;} int call(){return run();} }";
+    let child =
+        "package q; public class Child extends p.Base { public int run(){return 2;} int call(){return run();} }";
+    let peer = "package p; class Peer extends Base { public int run(){return 3;} }";
+    let g = Fixture::new(&[("Base.java", base), ("Child.java", child), ("Peer.java", peer)]).now();
+    let target = declared_in(&g, "Base.java", base, "int |run");
+    let uses = references(&g, target, Purpose::Read, 1);
+    assert_eq!(listed_as(&g, &uses), ["Base.java:1:71 run"]);
+    let answer = rename_references(&g, target, "step", 1);
+    assert!(answer.is_complete() && answer.obstacles.is_empty());
+    assert_eq!(answer.twins, vec![declared_in(&g, "Peer.java", peer, "int |run")]);
+}
