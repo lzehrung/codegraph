@@ -16,7 +16,8 @@ enum Role {
 }
 
 /// A single reference, with optional module prefix, member and argument list.
-fn reference(text: &str, at: usize, out: &mut Vec<(Range<usize>, Role)>) {
+fn reference(text: &str, at: usize, inline: bool, out: &mut Vec<(Range<usize>, Role)>) {
+    let start = out.len();
     let mut arguments = false;
     let mut before = None;
     let mut rest = &text[at..];
@@ -32,10 +33,17 @@ fn reference(text: &str, at: usize, out: &mut Vec<(Range<usize>, Role)>) {
                 arguments = true;
                 before = None;
             }
-            ')' | '}' | '<' | '*' if !arguments => break,
-            ')' => break,
+            ')' if arguments => {
+                rest = &rest[1..];
+                arguments = false;
+                break;
+            }
             '.' | '#' => before = Some(c),
             ',' | '<' | '>' | '[' | ']' | '?' if arguments => before = None,
+            '\n' if arguments => {
+                rest = rest[1..].trim_start().trim_start_matches('*');
+                continue;
+            }
             c if c.is_whitespace() => {
                 if !arguments && !matches!(before, Some('.' | '#')) {
                     break;
@@ -67,6 +75,10 @@ fn reference(text: &str, at: usize, out: &mut Vec<(Range<usize>, Role)>) {
         }
         rest = &rest[c.len_utf8()..];
     }
+    // A label needs a space. In `@see #read();` the semicolon is part of an invalid reference.
+    if arguments || !(rest.is_empty() || rest.starts_with(char::is_whitespace) || inline && rest.starts_with('}')) {
+        out.truncate(start);
+    }
 }
 
 fn names(text: &str) -> Vec<(Range<usize>, Role)> {
@@ -74,6 +86,7 @@ fn names(text: &str) -> Vec<(Range<usize>, Role)> {
     if !text.starts_with("/**") {
         return found;
     }
+    let text = text.strip_suffix("*/").unwrap_or(text);
     for (at, _) in text.match_indices('@') {
         let rest = &text[at + 1..];
         let Some(end) = rest.find(char::is_whitespace) else { continue };
@@ -100,7 +113,7 @@ fn names(text: &str) -> Vec<(Range<usize>, Role)> {
                 }
             }
             (true, "link" | "linkplain" | "value") | (false, "throws" | "exception" | "see" | "uses" | "provides") => {
-                reference(text, start, &mut found)
+                reference(text, start, inline, &mut found)
             }
             _ => {}
         }

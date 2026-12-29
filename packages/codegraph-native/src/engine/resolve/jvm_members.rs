@@ -282,6 +282,15 @@ impl<'g> Java<'_, 'g> {
                 if hits.is_empty() {
                     hits = self.members(key.of_name(), name);
                 }
+                // A statically imported nested type can stand before a dot. It is not a missing field:
+                // let the type lookup see it if there is no value of that name.
+                if single
+                    && self.1 == Usage::ElementName
+                    && hits.is_empty()
+                    && !self.reader.members(key, Meaning::TYPE, name).found.is_empty()
+                {
+                    continue;
+                }
                 // A single import is still first when its owner is outside the project.
                 all.is_unclear |= hits.is_unclear || single && hits.is_empty();
                 for (_, item) in hits.each {

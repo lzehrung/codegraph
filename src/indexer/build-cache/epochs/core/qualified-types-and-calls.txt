@@ -1,0 +1,1 @@
+Include calls after local binding and statically imported type qualifiers in reference searches.

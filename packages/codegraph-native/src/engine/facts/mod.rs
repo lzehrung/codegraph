@@ -1315,7 +1315,9 @@ impl FileFacts {
             (Place::Declaration(decl), _) => is_inner(&self.decls[decl]),
             // An export clause passes on everything that has the name.
             (Place::Bare, Lexical::Local(decl)) => {
-                is_inner(&self.decls[decl]) && each.opened.is_none() && each.usage != Usage::Either
+                // Overload selection can prefer a member to a local of the same name, as in `int f = f()`.
+                let picked = matches!(each.usage, Usage::Call(_)) && self.rules().picks.is_some();
+                is_inner(&self.decls[decl]) && each.opened.is_none() && each.usage != Usage::Either && !picked
             }
             (Place::Label | Place::Excluded(_) | Place::Address(_), _) => true,
             _ => false,

@@ -23,6 +23,58 @@ fn check(files: &[(&str, &str)], source: &str, sites: &[(&str, &str)]) {
     }
 }
 #[test]
+fn javadoc_labels_must_be_separated_from_the_reference() {
+    let text = "class Box { int price(){return 0;}
+/** @see #price(); */ void bad(){}
+/** @see #price() ; */ void label(){}
+/** {@link #price()}; {@link #price();} */ void inline(){}
+/** {@link #price(
+ * )} */ void continued(){}
+}";
+    let g = Fixture::new(&[("Box.java", text)]).now();
+    let target = declared_in(&g, "Box.java", text, "int |price");
+    let read = references(&g, target, Purpose::Read, 1);
+    assert_eq!(listed_as(&g, &read), ["Box.java:3:11 price", "Box.java:4:13 price", "Box.java:5:13 price"]);
+}
+#[test]
+fn method_calls_are_not_confined_by_local_variables_of_the_same_name() {
+    let parent = "package p; public class Base { public int score(){ return 1; } }";
+    let child = "package p; class Use extends Base { int total(){ int score = score(); return score; } }";
+    let g = Fixture::new(&[("Base.java", parent), ("Use.java", child)]).now();
+    let target = declared_in(&g, "Base.java", parent, "int |score");
+    let method = ask(&g, "Base.java", parent, "int |score");
+    assert_eq!(ask(&g, "Use.java", child, "= |score"), method);
+    assert_ne!(ask(&g, "Use.java", child, "return |score"), method);
+    let read = references(&g, target, Purpose::Read, 1);
+    assert!(read.is_complete());
+    assert_eq!(listed_as(&g, &read), ["Use.java:1:62 score"]);
+    assert_eq!(listed_as(&g, &rename_references(&g, target, "price", 1)), listed_as(&g, &read));
+}
+
+#[test]
+fn a_statically_imported_type_can_qualify_a_member() {
+    let api = "package lib; public class Box { public enum Size { BIG } public static class Cost { public static int value; } }";
+    let code = "import static lib.Box.Size; import static lib.Box.Cost; class Use { Size big = Size.BIG; int n = Cost.value; int f(int Cost) { return Cost; } }";
+    check(
+        &[("Box.java", api)],
+        code,
+        &[
+            ("= |Size.BIG", "Box.java:enum |Size"),
+            ("= |Cost.value", "Box.java:class |Cost"),
+            ("return |Cost", "int |Cost)"),
+        ],
+    );
+    let g = Fixture::new(&[("Box.java", api), ("Use.java", code)]).now();
+    for (token, count) in [("enum |Size", 3), ("class |Cost", 2)] {
+        let target = declared_in(&g, "Box.java", api, token);
+        let read = references(&g, target, Purpose::Read, 1);
+        assert!(read.is_complete(), "{:?}", listed_as(&g, &read));
+        assert_eq!(read.sites.len(), count, "{:?}", listed_as(&g, &read));
+        assert_eq!(listed_as(&g, &rename_references(&g, target, "NewType", 1)), listed_as(&g, &read));
+    }
+}
+
+#[test]
 fn identifier_ignorable_characters_do_not_create_another_type() {
     check(
         &[("A.java", "package lib; class A\u{200c} {}")],
