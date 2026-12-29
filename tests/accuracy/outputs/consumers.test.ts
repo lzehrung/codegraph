@@ -229,7 +229,7 @@ it("keeps TypeScript outlines, implementations, callers and merged types correct
         await expect(interfaceCall).rejects.toThrow(/callable|function/i);
       } else {
         const { entries, callerContexts } = await interfaceCall;
-        expect(entries.map(({ symbol }) => symbol.name)).toEqual(["useCallback"]);
+        expect(entries.map((entry) => entry.symbol.name)).toEqual(["useCallback"]);
         expect(callerContexts?.map(({ kind, callsites }) => [kind, callsites[0]?.range.start.line])).toEqual([
           ["module", 5],
         ]);
