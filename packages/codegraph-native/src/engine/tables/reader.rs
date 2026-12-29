@@ -300,7 +300,7 @@ impl<'g> Reader<'g> {
         conditions.unwrap_or_default()
     }
 
-    /// Whether the parser could not read some of the text of a package.
+    /// Whether nobody could read some of the text of a package or of a program.
     pub(crate) fn is_damaged(&self, unit: UnitId) -> bool {
         self.rows(Key::Damaged(unit)).next().is_some()
     }

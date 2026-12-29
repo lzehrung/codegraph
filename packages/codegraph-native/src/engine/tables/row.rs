@@ -167,10 +167,12 @@ impl Row {
             let place = language.and_then(|language| match language.rules().sharing {
                 Sharing::Package => Some(directory),
                 Sharing::Scripts => Some(rules.key(&rules.root)),
-                // Whoever finds no name there takes it for one of a package.
                 Sharing::Program | Sharing::File => None,
             });
             rows.extend(place.map(|place| (Key::Unread(place).into(), Row::Open)));
+            let program = language.filter(|language| language.rules().sharing == Sharing::Program);
+            let program = program.map(|language| UnitId::program(language.family()));
+            rows.extend(program.map(|unit| (Key::Damaged(unit).into(), Row::Open)));
             return Contribution::new(rows);
         };
         let package = facts.package.map(|name| facts.name(name));

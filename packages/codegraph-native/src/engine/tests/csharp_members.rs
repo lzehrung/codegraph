@@ -1,7 +1,7 @@
 //! Which member a name means in C#, and which of several methods a call runs.
 
 use super::csharp::listed;
-use super::support::{ask, everything, uses_of, Fixture};
+use super::support::{ask, everything, uses_of, Fixture, UNREAD};
 use crate::engine::answers::{definition, Answer, Purpose};
 
 /// What the names between `|` and the end of each word mean, in their order. The last line is asked about.
@@ -846,4 +846,16 @@ public class Config : Up { public static int Secret; public class Inner { public
     ];
     let user = "using Shared; class Use { int Go() => Config.|Open + Config.|Secret + Config.|Deep + Config.Inner.|Low + Other.|Only; }";
     check_members(&files, user, &["int |Open", "External", "External", "External", "int |Only"]);
+}
+
+/// Any name can be the one of something in a file that nobody can read.
+#[test]
+fn a_file_without_a_text_leaves_names_open() {
+    let kit = ("kit.cs", "public class Box { public int Size; }");
+    let user = "class Use { |Gone it; |Box box; int Go() => box.|Size; }";
+    let found = meant(&[kit, ("gone.cs", UNREAD)], user);
+    assert_eq!(found, ["Unresolved(IncompleteUnit)", "kit.cs:1:14 Box", "kit.cs:1:31 Size"]);
+    check_members(&[kit], user, &["External", "class |Box", "int |Size"]);
+    let files = [kit, ("gone.cs", UNREAD)];
+    assert_eq!(listed(&files, &user.replace('|', ""), "class |Box"), ["a.cs:1:22 Box", "UnreadableFile gone.cs"]);
 }

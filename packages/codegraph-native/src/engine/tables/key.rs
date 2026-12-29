@@ -102,7 +102,7 @@ pub(crate) enum Key {
     Unit(FileId),
     /// The path of a file as it is spelled.
     Location(FileId),
-    /// The files of a package with text that the parser could not read.
+    /// The files of a package with text that the parser could not read, and those of a program without any text.
     Damaged(UnitId),
     /// The files directly in a directory that others import as one package.
     Directory(PathKey),
