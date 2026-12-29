@@ -6,6 +6,12 @@ use crate::engine::resolve::exposed::{Exposed, Link};
 use crate::engine::resolve::inheritance::{Inheritance, Slots};
 use crate::engine::resolve::jvm_platform::known_base;
 
+pub(crate) fn inherited(file: FileId, facts: &FileFacts, reader: Reader, path: TypePath, name: Name) -> bool {
+    let resolver = Resolver::new(file, facts, reader);
+    let family = Dispatch(&resolver, Usage::Call(None), file);
+    let Some(key) = resolver.type_key(file, path) else { return true };
+    family.hits(key, name, Meaning::VALUE).each.iter().any(|(_, member)| !member.flags.has(Flags::PRIVATE))
+}
 pub(crate) fn slots(
     file: FileId,
     facts: &FileFacts,

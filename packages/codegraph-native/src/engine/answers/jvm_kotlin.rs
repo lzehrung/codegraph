@@ -10,7 +10,7 @@ use crate::engine::facts::{
 };
 use crate::engine::generation::Generation;
 use crate::engine::name::Name;
-use crate::engine::resolve::jvm_kotlin::{slots, source_set};
+use crate::engine::resolve::jvm_kotlin::{inherited, slots, source_set};
 use crate::engine::resolve::Reason;
 use crate::engine::tables::{Symbol, ThingKey};
 use std::collections::{HashMap, HashSet};
@@ -175,6 +175,12 @@ pub(crate) fn new_name_obstacle(
                 .members(ThingKey::new(g.unit(t.file).unwrap(), t.file, d.container), d.meaning, key)
                 .found
                 .is_empty();
+        }
+        if d.flags.has(Flags::PRIVATE)
+            && d.flags.has(Flags::MEMBER)
+            && inherited(t.file, facts, g.reader(), d.container, key)
+        {
+            return true;
         }
         protocol && facts.scopes[d.scope].decl.is_some_and(|owner| facts.decls[owner].flags.has(Flags::GENERATED))
     });

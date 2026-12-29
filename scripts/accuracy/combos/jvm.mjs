@@ -373,6 +373,12 @@ const kotlin = {
       "fee()",
     ),
     form("explicit label", "", "fun each(block:()->Int)=block()\nfun fee()=each each@{ return@each 7 }", "fee()"),
+    form(
+      "private inherited name",
+      "",
+      "open class Rate { open fun read()=0 }\nclass Price : Rate() { private fun cost()=7\nfun amount()=cost() }\nfun fee()=Price().amount()",
+      "fee()",
+    ),
   ],
   uses: [
     use(
