@@ -1,6 +1,7 @@
 //! Java syntax. The package and its imports belong to the file, while the members of each type
 //! live under the same path in every file. Only a local declaration binds a bare name directly.
 mod comments;
+pub(crate) mod kotlin;
 mod declarations;
 mod statements;
 

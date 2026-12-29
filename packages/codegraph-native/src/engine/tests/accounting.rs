@@ -127,6 +127,9 @@ fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize
     // `<custom-element>` is one name of several words, and `@class` one with a mark.
     let whole = |word: Range<usize>| {
         let leaf = root.descendant_for_byte_range(word.start, word.end).unwrap().byte_range();
+        if language == Language::Kotlin && text[leaf.clone()].starts_with('`') && text[leaf.clone()].ends_with('`') {
+            return leaf;
+        }
         let is_marked = text[leaf.clone()].starts_with('@') && leaf.start + 1 == word.start;
         let has_parts = text[leaf.clone()].contains('-');
         if is_marked || has_parts && text[leaf.clone()].split('-').all(|part| words(part).len() == 1) {
@@ -138,6 +141,9 @@ fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize
     let needs_account = |word: &Range<usize>| {
         let leaf = root.descendant_for_byte_range(word.start, word.end).unwrap();
         let mut around = std::iter::successors(Some(leaf), |node| node.parent());
+        if language == Language::Kotlin && leaf.kind() == "label" {
+            return true;
+        }
         if TEXT.contains(&leaf.kind()) || text[word.clone()].starts_with(|first: char| first.is_numeric()) {
             return false;
         }
@@ -233,6 +239,9 @@ fn every_name_in_a_text_is_accounted_for() {
                 let word = &text[start..end];
                 let is_sign = !word.contains(char::is_alphanumeric);
                 let is_maker = ["add", "init", "remove", "set", "this", "implicit", "true", "false"].contains(&word);
+                if language == Language::Kotlin && word == "this" {
+                    return tree.root_node().descendant_for_byte_range(start, end).is_some_and(|n| n.kind() == "this_expression");
+                }
                 language == Language::CSharp && (is_sign || is_maker)
             };
             let is_known = |(start, end): &&(usize, usize)| {

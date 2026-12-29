@@ -25,7 +25,7 @@ pub(super) static RULES: Rules = Rules {
         (Kind::BLOCK, &["ambient_declaration", "module"]),
     ],
     symbols: None,
-    quoted: ecma::quoted,
+    quoted: |node, _| ecma::quoted(node),
     documented: None,
     normal: None,
     type_names: Some(Meaning::VALUE),

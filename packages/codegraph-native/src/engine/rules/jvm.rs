@@ -1,11 +1,11 @@
-//! The JVM family. Kotlin projects stay with the other engine until both sides can be read.
+//! Java and Kotlin share the package tables, but not the grammar or the order of lookup.
 use super::{At, Relation, Rules, Sharing};
-use crate::engine::answers::jvm as names;
-use crate::engine::facts::{jvm, Kind, Meaning, Roles};
+use crate::engine::answers::{jvm as names, DoubtKind};
+use crate::engine::facts::{jvm::{self, kotlin}, Kind, Meaning, Roles};
 use crate::engine::resolve::{Origin, Reason, Resolution, Ty};
 use crate::engine::tables::Passes;
 
-pub(super) static RULES: Rules = Rules {
+pub(super) const RULES: Rules = Rules {
     lower: jvm::lower,
     skim: |_, _| {},
     kinds: &[
@@ -16,7 +16,7 @@ pub(super) static RULES: Rules = Rules {
         (Kind::ROLES, &["formal_parameter", "string_literal"]),
     ],
     symbols: None,
-    quoted: |_| None,
+    quoted: |_, _| None,
     documented: Some(jvm::names_in_comment),
     normal: Some(jvm::normal),
     type_names: Some(Meaning::TYPE),
@@ -74,4 +74,36 @@ pub(super) static RULES: Rules = Rules {
             node.kind() == "identifier" && around.nth(2).is_some_and(|outer| outer.kind() == "record_declaration");
         Some(if component { Roles::VALUE | Roles::DECLARES } else { Roles::ANY })
     },
+};
+
+pub(crate) static KOTLIN: Rules = Rules {
+    lower: kotlin::lower,
+    kinds: &[
+        (Kind::NO_NAME, kotlin::NOT_NAMES),
+        (Kind::OF_PARENT, &["identifier"]),
+        (Kind::DECLARATOR, &["variable_declaration"]),
+        (Kind::STRING, &["string_content", "identifier", "label", "this_expression"]),
+        (Kind::TEXT, &["string_content"]),
+        (Kind::ROLES, &["class_parameter"]),
+    ],
+    normal: Some(kotlin::normal),
+    quoted: kotlin::token,
+    documented: Some(kotlin::names_in_comment),
+    roles: kotlin::roles,
+    reach: &[],
+    renames_imports: true,
+    import_target: |resolver, id, from| resolver.kotlin_import(id, from),
+    imported: |resolver, at, id, usage| resolver.kotlin_imported(at, id, usage),
+    free: |_, _, _, _| Resolution::Unresolved(Reason::UnknownName),
+    member: |resolver, of, name, usage, file| resolver.kotlin_member(of, name, usage, file),
+    key: |resolver, id, name, of| resolver.kotlin_key(id, name, of),
+    picks: Some(|resolver, id, found| resolver.kotlin_pick(id, found)),
+    element: None,
+    built_in_call: |_, _, _, _| None,
+    constructor: Some(jvm::CONSTRUCTOR),
+    // The trial does not yet prove all the ways to call or rename a declaration.
+    unproven: |_, _, _| Some(DoubtKind::OpenUse(Reason::Unsupported)),
+    related: None,
+    exposed: None,
+    ..RULES
 };

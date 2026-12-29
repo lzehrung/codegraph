@@ -12,6 +12,7 @@ mod fit;
 mod go;
 mod growth;
 mod java;
+mod kotlin;
 mod limits;
 mod modules;
 mod order;

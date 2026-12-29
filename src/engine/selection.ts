@@ -63,15 +63,15 @@ export function selectEngine(
     if (!support) continue;
     const family = dependencyFamilyOfLanguage(support.id);
     const previous = found.get(family);
-    const available = !!support.rustEngineManifests || choice.trial === support.id;
+    const available = !!support.rustEngineManifests || choice.trials.includes(support.id);
     const isPorted = available && (previous?.isPorted ?? true);
     found.set(family, { files: (previous?.files ?? 0) + 1, isPorted });
     if (isPorted && choice.isRust && !redirects) languages.set(file, support.id);
   }
   // A trial can read only part of a family. A file from the rest makes the whole family stay together.
-  if (choice.trial && !found.get(dependencyFamilyOfLanguage(choice.trial))?.isPorted) {
+  if (choice.trials.some((id) => !found.get(dependencyFamilyOfLanguage(id))?.isPorted)) {
     for (const [file, language] of languages) {
-      if (language === choice.trial) languages.delete(file);
+      if (!found.get(dependencyFamilyOfLanguage(language))?.isPorted) languages.delete(file);
     }
   }
   // Only a project with files for the engine needs the addon. A warm index of other languages is read without it.

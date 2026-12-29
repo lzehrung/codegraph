@@ -19,7 +19,7 @@ pub(super) static RULES: Rules = Rules {
     ],
     symbols: Some(csharp::has_symbol),
     // No string is a name.
-    quoted: |_| None,
+    quoted: |_, _| None,
     documented: Some(csharp::names_in_comment),
     normal: Some(csharp::normal),
     // `new Size()` makes a type, also where a property has the name.

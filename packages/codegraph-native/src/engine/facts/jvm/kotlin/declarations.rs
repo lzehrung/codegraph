@@ -1,0 +1,326 @@
+//! Bindings, constructor scopes and written signatures. A constructor property is one
+//! token with two roles; the constructor parameter and the field share its uses.
+use super::*;
+
+impl Kotlin<'_, '_> {
+    fn flags(&self, node: Node) -> Flags {
+        let mut flags = Flags::default();
+        let scope = &self.b.facts.scopes[self.b.scope()];
+        if scope.kind == ScopeKind::Type {
+            flags |= Flags::MEMBER;
+        }
+        for modifier in child(node,"modifiers").into_iter().flat_map(parts) {
+            flags |= match self.b.text(modifier) {
+                "actual" => Flags::CONDITIONAL,
+                "expect" => Flags::CONDITIONAL | Flags::SIGNATURE,
+                "private" => Flags::PRIVATE,
+                "internal" => Flags::INTERNAL,
+                "protected" => Flags::GUARDED,
+                "override" => Flags::OVERRIDES,
+                "open" | "abstract" => Flags::OVERRIDABLE,
+                _ => Flags::default(),
+            };
+        }
+        if flags.has(Flags::MEMBER) && self.variant.has(Flags::SIGNATURE) {
+            flags |= self.variant;
+        }
+        flags
+    }
+
+    pub(super) fn type_parameters(&mut self, node: Node) {
+        for param in parts(node) {
+            for part in parts(param) {
+                if part.kind() == "identifier" {
+                    let decl = self.b.declare(part,DeclKind::Type,Flags::TYPE_PARAMETER);
+                    self.b.facts.decls[decl].outline_hidden = true;
+                } else { self.node(part); }
+            }
+        }
+    }
+
+    pub(super) fn class(&mut self, node: Node) {
+        let mut flags = self.flags(node);
+        let kind = match node.kind() {
+            "type_alias" => { flags |= Flags::ALIAS; DeclKind::Type }
+            _ if has(node,"interface") => DeclKind::Interface,
+            _ if modified(node,self.b,"enum") => DeclKind::Enum,
+            _ => DeclKind::Class,
+        };
+        let name = child(node, "identifier");
+        if flags.has(Flags::CONDITIONAL) { flags |= Flags::PART; }
+        let around = self.b.scope();
+        let head = self.b.enter(ScopeKind::Head,self.b.span(node));
+        let ty = self.b.enter(ScopeKind::Type,self.b.span(node));
+        let ctor = self.b.open(ScopeKind::Head,self.b.span(node));
+        self.b.stand_in(around);
+        self.documented(node,ctor);
+        if let Some(modifiers) = child(node,"modifiers") { self.node(modifiers); }
+        let decl = name.map(|n| self.b.declare(n,kind,flags));
+        let path = self.b.path_or_unnamed(decl);
+        let outer = self.variant;
+        let init = self.init.take();
+        self.variant = Flags(flags.0 & (Flags::CONDITIONAL | Flags::SIGNATURE).0);
+        self.b.stand_in(head);
+        self.b.enter_container(path);
+        self.b.facts.scopes[head].decl = decl;
+        self.b.stand_in(ty);
+        self.b.facts.scopes[ty].container = path;
+        self.b.facts.scopes[ctor].container = path;
+        self.b.facts.scopes[ty].decl = decl;
+        let value = self.b.term(Term::This {class:path,instance:true});
+        self.b.facts.scopes[ty].opening = Some(Opening::MembersOf(value));
+        self.init = Some(ctor);
+        for part in parts(node) {
+            match part.kind() {
+                "identifier" | "modifiers" => {}
+                "primary_constructor" => {
+                    self.b.stand_in(ctor);
+                    for p in parts(part) {
+                        if p.kind()=="class_parameters" {
+                            let sig = self.parameters(p,Some(ty));
+                            if let Some(id) = decl {
+                                self.b.facts.decls[id].signature = Some(self.b.facts.signatures.push(sig));
+                            }
+                        } else { self.node(p); }
+                    }
+                    self.b.stand_in(ty);
+                }
+                "delegation_specifiers" => {
+                    self.b.stand_in(ctor);
+                    for spec in parts(part).filter_map(first_part) {
+                        let base = match spec.kind() {
+                            "constructor_invocation" => {
+                                let called = self.call(spec);
+                                if let Term::Call { callee,.. } = self.b.facts.terms[called] { callee } else { continue }
+                            }
+                            "explicit_delegation" => self.content(spec),
+                            _ => self.node(spec),
+                        };
+                        self.b.base(path,BaseKind::Extends,base,Some(self.b.span(spec)));
+                    }
+                    self.b.stand_in(ty);
+                }
+                "class_body" | "enum_class_body" => self.body(part),
+                _ => {
+                    self.b.stand_in(head);
+                    let base = self.node(part);
+                    if kind == DeclKind::Type && is_type(part) {
+                        self.b.base(path, BaseKind::Same,base,Some(self.b.span(part)));
+                    }
+                    self.b.stand_in(ty);
+                }
+            }
+        }
+        self.b.leave();
+        self.b.leave_container();
+        self.b.leave();
+        self.init = init;
+        self.variant = outer;
+    }
+
+    pub(super) fn body(&mut self, node: Node) {
+        self.children(node);
+    }
+    pub(super) fn entry(&mut self, node: Node) {
+        let Some(name) = child(node,"identifier") else { return };
+        self.documented(node,self.b.scope());
+        if let Some(modifiers) = child(node,"modifiers") { self.node(modifiers); }
+        let id = self.b.declare(name,DeclKind::Variable,Flags::MEMBER | Flags::STATIC);
+        for part in parts(node) {
+            match part.kind() {
+                "identifier" | "modifiers" => {}
+                "class_body" => {
+                    let scope = self.b.enter(ScopeKind::Type,self.b.span(part));
+                    self.b.facts.scopes[scope].decl = Some(id);
+                    self.b.enter_container(self.b.facts.decls[id].path);
+                    self.body(part);
+                    self.b.leave_container();
+                    self.b.leave();
+                }
+                "value_arguments" => { self.arguments(part,&mut Vec::new(),&mut Vec::new()); }
+                _ => { self.node(part); }
+            }
+        }
+    }
+    pub(super) fn initializer(&mut self, node: Node) {
+        let around = self.b.scope();
+        if let Some(init) = self.init { self.b.stand_in(init); }
+        self.children(node);
+        self.b.stand_in(around);
+    }
+
+    pub(super) fn function(&mut self, node: Node) -> TermId {
+        let name = child(node,"identifier");
+        let mut flags = self.flags(node);
+        if flags.has(Flags::MEMBER) { flags |= Flags::METHOD; }
+        let params = child(node,"function_value_parameters");
+        let receiver = parts(node).find(|p| is_type(*p) && params.is_some_and(|params| p.end_byte()<=params.start_byte()));
+        if receiver.is_some() { flags |= Flags::EXTENSION; }
+        let around = self.b.scope();
+        let scope = self.b.enter(ScopeKind::Function,self.b.span(node));
+        self.documented(node,scope);
+        let mut recv = None;
+        let mut items = parts(node).peekable();
+        while items.peek().is_some_and(|p| matches!(p.kind(),"modifiers"|"type_parameters") || Some(*p)==receiver) {
+            let part = items.next().unwrap();
+            let term = self.node(part);
+            if Some(part)==receiver {recv = Some(term);}
+        }
+        self.b.stand_in(around);
+        let decl = name.map(|name| self.b.declare(name,DeclKind::Function,flags));
+        let path = self.b.path_or_unnamed(decl);
+        self.b.enter_value(path);
+        self.b.stand_in(scope);
+        self.b.facts.scopes[scope].container = path;
+        self.b.facts.scopes[scope].decl = decl;
+        let mut signature = Signature::default();
+        let mut result = None;
+        let init = self.init.take();
+        for part in items {
+            match part.kind() {
+                "identifier" => {}
+                "function_value_parameters" => signature = self.parameters(part,None),
+                "function_body" | "block" => {
+                    self.b.facts.scopes[scope].body = self.b.span(part).start;
+                    self.node(part);
+                }
+                _ if is_type(part) => result = Some(self.node(part)),
+                _ => { self.node(part); }
+            }
+        }
+        self.init = init;
+        signature.receiver = recv;
+        signature.results = self.b.list(result.as_slice());
+        let id = self.b.facts.signatures.push(signature);
+        if let Some(decl) = decl { self.b.facts.decls[decl].signature = Some(id); }
+        self.b.leave();
+        self.b.leave_container();
+        self.b.term(Term::Function(id))
+    }
+
+    fn parameters(&mut self, node: Node, class: Option<ScopeId>) -> Signature {
+        let mut entries = Vec::new();
+        let mut required = 0;
+        let (mut variadic, mut spread) = (false,false);
+        for param in parts(node) {
+            if param.kind()=="parameter_modifiers" {
+                spread = parts(param).any(|part| self.b.text(part)=="vararg");
+                self.children(param);
+                continue;
+            }
+            if !matches!(param.kind(),"class_parameter"|"parameter") {
+                self.node(param);
+                continue;
+            }
+            let Some(name) = child(param,"identifier") else { continue };
+            spread |= modified(param,self.b,"vararg");
+            let default = has(param,"=") || param.next_sibling().is_some_and(|p|p.kind()=="=");
+            let property = class.filter(|_|is_property(param));
+            let mut pieces = parts(param);
+            for part in pieces.by_ref().take_while(|p|*p!=name) {self.node(part);}
+            let property = property.map(|scope| {
+                let flags = self.flags(param) | Flags::MEMBER;
+                self.b.declare_in(name,DeclKind::Variable, flags,scope,self.b.container())
+            });
+            let parameter = self.b.declare(name,DeclKind::Variable,Flags::PARAMETER | Flags::LOCAL);
+            let mut ty = Builder::unknown();
+            for part in pieces {
+                let term = self.node(part);
+                if is_type(part) { ty = term; }
+            }
+            if let Some(field) = property {self.b.facts.decls[field].typing = Typing::Written(ty);}
+            let local = &mut self.b.facts.decls[parameter];
+            local.outline_hidden = true;
+            local.typing = Typing::Written(ty);
+            let marks = if spread { Marks::MANY } else if default { Marks::OPTIONAL } else { required += 1; Marks::default() };
+            entries.push((ty,Tag { label:Some(local.name), parameter:Some(parameter), marks }));
+            variadic |= spread;
+            spread = false;
+        }
+        Signature { params:self.b.tagged(&entries), min_args:required, max_args:(!variadic).then_some(entries.len() as u16), ..Signature::default() }
+    }
+
+    pub(super) fn function_type(&mut self, node: Node) -> TermId {
+        let mut sig = Signature::default();
+        let mut params = Vec::new();
+        let mut got_params = false;
+        for part in parts(node) {
+            if part.kind()=="function_type_parameters" {
+                got_params = true;
+                for param in parts(part) {
+                    let mut ty = Builder::unknown();
+                    if param.kind()=="parameter" {
+                        for p in parts(param) {
+                            if p.kind()=="identifier" { self.b.add_use(p,Place::Excluded(Exclusion::Description),Usage::Read); }
+                            else { ty = self.node(p); }
+                        }
+                    } else { ty = self.node(param); }
+                    params.push(ty);
+                }
+            } else {
+                let term = self.node(part);
+                if is_type(part) {
+                    if got_params { sig.results = self.b.list(&[term]); } else { sig.receiver = Some(term); }
+                }
+            }
+        }
+        sig.params = self.b.list(&params);
+        sig.min_args = params.len() as u16;
+        sig.max_args = Some(sig.min_args);
+        let id = self.b.facts.signatures.push(sig);
+        self.b.term(Term::Function(id))
+    }
+
+    pub(super) fn property(&mut self, node: Node) {
+        let Some(binding) = parts(node).find(|part|is_binding(*part)) else { return };
+        let around = self.b.scope();
+        let mut flags = self.flags(node);
+        if parts(node).any(is_type) { flags |= Flags::EXTENSION; }
+        let head = self.b.enter(ScopeKind::Head,self.b.span(node));
+        self.documented(node,head);
+        for part in parts(node).take_while(|p|*p!=binding) { self.node(part); }
+        self.b.stand_in(around);
+        let local = matches!(self.b.facts.scopes[around].kind, ScopeKind::Function | ScopeKind::Block);
+        let start = if local { self.b.span(node).end } else { 0 };
+        self.binding(binding,flags,start,head);
+        self.b.stand_in(head);
+        for part in parts(node).skip_while(|p|*p!=binding).skip(1) {
+            if matches!(part.kind(), "getter" | "setter") {
+                self.b.enter(ScopeKind::Function,self.b.span(part));
+                for p in parts(part) {
+                    if p.kind()=="identifier" {
+                        let id = self.b.declare(p,DeclKind::Variable,Flags::PARAMETER);
+                        self.b.facts.decls[id].outline_hidden = true;
+                    } else { self.node(p); }
+                }
+                self.b.leave();
+            } else {
+                if flags.has(Flags::MEMBER) {
+                    if let Some(init) = self.init { self.b.stand_in(init); }
+                }
+                self.node(part);
+                self.b.stand_in(head);
+            }
+        }
+        self.b.leave();
+    }
+
+    pub(super) fn binding(&mut self, node: Node, flags: Flags, start:u32, written: ScopeId) {
+        if node.kind()=="multi_variable_declaration" {
+            for each in parts(node) { self.binding(each,flags,start,written); }
+            return;
+        }
+        let Some(name) = child(node,"identifier") else { return };
+        let mut pieces = parts(node);
+        for part in pieces.by_ref().take_while(|p|*p!=name) {self.node(part);}
+        let decl = self.b.declare(name,DeclKind::Variable,flags);
+        self.b.facts.decls[decl].visible_from = start;
+        self.b.facts.decls[decl].outline_hidden = flags.has(Flags::PARAMETER);
+        let scope = self.b.stand_in(written);
+        for part in pieces {
+            let term = self.node(part);
+            if is_type(part) { self.b.facts.decls[decl].typing = Typing::Written(term); }
+        }
+        self.b.stand_in(scope);
+    }
+}

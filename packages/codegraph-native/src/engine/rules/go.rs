@@ -18,7 +18,7 @@ pub(super) static RULES: Rules = Rules {
     ],
     symbols: None,
     // No string is a name.
-    quoted: |_| None,
+    quoted: |_, _| None,
     documented: None,
     normal: None,
     type_names: None,

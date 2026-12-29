@@ -1,4 +1,4 @@
-export type EngineChoice = { isRust: boolean; isByHand: boolean; trial: string | undefined };
+export type EngineChoice = { isRust: boolean; isByHand: boolean; trials: readonly string[] };
 
 /**
  * Which engine builds want, and whether somebody has set that by hand. `CODEGRAPH_ENGINE` is read only here. An addon without
@@ -12,13 +12,15 @@ export function engineChoice(): EngineChoice {
   }
   const isRust = value !== "typescript";
   // Only tests and the judge opt in to languages that do not yet answer every question.
-  const trial = isRust && process.env.CODEGRAPH_RUST_JAVA === "1" ? "java" : undefined;
-  return { isRust, isByHand: !!value, trial };
+  const trials: string[] = [];
+  if (isRust && process.env.CODEGRAPH_RUST_JAVA === "1") trials.push("java");
+  if (isRust && process.env.CODEGRAPH_RUST_KOTLIN === "1") trials.push("kotlin");
+  return { isRust, isByHand: !!value, trials };
 }
 
 /** Caches and shared servers cannot be exchanged between trials. */
 export function engineName(): string {
-  const { isRust, trial } = engineChoice();
+  const { isRust, trials } = engineChoice();
   if (!isRust) return "typescript";
-  return trial ? `rust+${trial}` : "rust";
+  return trials.length ? `rust+${trials.join("+")}` : "rust";
 }

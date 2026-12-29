@@ -206,7 +206,7 @@ impl<'t> Walk<'_, 't> {
                 }
                 broken = broken.max(node.end_byte());
             }
-            let text = if kind.has(Kind::STRING) { (self.rules.quoted)(node) } else { None };
+            let text = if kind.has(Kind::STRING) { (self.rules.quoted)(node, self.source) } else { None };
             let name = text.and_then(|text| Some((text, self.roles(node)?)));
             // Some grammars make an escape in a text a token of its own.
             if name.is_none() && !kind.has(Kind::TEXT) && cursor.goto_first_child() {

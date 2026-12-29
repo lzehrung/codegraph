@@ -25,7 +25,7 @@ pub(super) static RULES: Rules = Rules {
         (Kind::STATEMENT, &["expression_statement"]),
     ],
     symbols: None,
-    quoted: python::quoted,
+    quoted: |node, _| python::quoted(node),
     documented: None,
     // `\u{fb01}le` is `file`, and `account._Account__limit` is what the class calls `__limit`.
     normal: Some(|name| match python::behind_class(&name) {

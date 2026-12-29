@@ -10,7 +10,7 @@
 mod csharp;
 mod ecma;
 mod go;
-mod jvm;
+pub(crate) mod jvm;
 mod python;
 
 use std::borrow::Cow;
@@ -132,7 +132,7 @@ pub(crate) struct Rules {
     /// Which symbols of `#if` hold in the build that is read? Nothing in a language where a text is all one build.
     pub symbols: Option<fn(&str) -> bool>,
     /// What stands between the quotes of a string without holes? Nothing for any other node.
-    pub quoted: fn(Node) -> Option<Range<usize>>,
+    pub quoted: fn(Node, &str) -> Option<Range<usize>>,
     /// The names in a comment that the compiler looks up like those in code, in their order.
     pub documented: Option<fn(&str) -> Vec<Range<usize>>>,
     /// What is the one spelling of a name that can be written with other characters?

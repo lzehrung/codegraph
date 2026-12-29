@@ -240,6 +240,7 @@ describe("the files of the Rust engine", () => {
     const java = "package p; class Box { Box peer; int size; void test(Box x) { x.test(x); } }";
     const root = await project({ "Box.java": java });
     vi.stubEnv("CODEGRAPH_RUST_JAVA", "");
+    vi.stubEnv("CODEGRAPH_RUST_KOTLIN", "");
     expect(engineViewOf(await build(root, "rust"))).toBeUndefined();
     vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
     const index = await build(root, "rust");
@@ -258,6 +259,33 @@ describe("the files of the Rust engine", () => {
     ]) {
       expect(selectEngine(pair, BUILD)).toBeUndefined();
     }
+  });
+
+  it("keeps mixed projects together and gives Kotlin its own trial", async () => {
+    const root = await project({
+      "Api.kt": "package kit\nclass Item\nfun cost(n: Int) = n",
+      "Use.kt": "package app\nimport kit.Item as Entry\nimport kit.cost\nfun read(i: Entry) = cost(n = 3)",
+    });
+    vi.stubEnv("CODEGRAPH_RUST_KOTLIN", "");
+    vi.stubEnv("CODEGRAPH_RUST_JAVA", "");
+    expect(engineViewOf(await build(root, "rust"))).toBeUndefined();
+    vi.stubEnv("CODEGRAPH_RUST_KOTLIN", "1");
+    const index = await build(root, "rust");
+    expect(index.buildReport?.engine?.families.jvm?.engine).toBe("rust");
+    const graph = await buildSymbolGraphDetailed(index, { scope: "imported" });
+    expect(
+      graph.edges.map(({ from, label, to }) => `${graph.nodes.get(from)!.name} ${label} ${graph.nodes.get(to)!.name}`),
+    ).toContain("read calls cost");
+    expect(getUnresolvedImports(index.graph, { projectRoot: root })).toEqual([]);
+    const found = await goToDefinition(index, { file: at(root, "Use.kt"), line: 4, column: 13 });
+    expect(found).toMatchObject({ status: "ok", definition: { file: at(root, "Api.kt"), localName: "Item" } });
+    expect(engineViewOf(await build(root, "typescript"))).toBeUndefined();
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const files = ["Api.kt", "Other.java"];
+    expect(selectEngine(files, BUILD)).toBeUndefined();
+    expect(selectEngine(files.toReversed(), BUILD)).toBeUndefined();
+    vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
+    expect([...selectEngine(files, BUILD)!.languages.keys()]).toEqual(files);
   });
 
   it("belong to families that it reads as a whole", () => {

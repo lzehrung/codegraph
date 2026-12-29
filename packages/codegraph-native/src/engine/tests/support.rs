@@ -36,6 +36,7 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
         "py" | "pyi" => Some(Language::Python),
         "cs" => Some(Language::CSharp),
         "java" => Some(Language::Java),
+        "kt" => Some(Language::Kotlin),
         _ => None,
     }
 }
