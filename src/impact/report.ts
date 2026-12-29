@@ -216,7 +216,6 @@ function buildImpactCycles(
 
 type ReexportEdge = {
   exporter: FileId;
-  type: "reexport" | "exportStar" | "namespaceReexport";
   sourceSpecifier?: string;
   exportedAs?: string;
   starNames?: readonly string[];
@@ -246,10 +245,7 @@ function buildReexportChains(
       const sourceFile = normalizePath(resolvedSourcePath);
       const sourceKey = fileIdentityKey(sourceFile);
       const edges = reexportsBySource.get(sourceKey) ?? [];
-      const edge: ReexportEdge = {
-        exporter: file,
-        type: entry.type,
-      };
+      const edge: ReexportEdge = { exporter: file };
       if (entry.type === "reexport") {
         edge.sourceSpecifier = entry.sourceSpecifier;
         edge.exportedAs = entry.exportedAs;
