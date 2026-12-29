@@ -438,7 +438,10 @@ impl Kotlin<'_, '_> {
             }
             let is_function = ty == Builder::unknown() || matches!(self.b.facts.terms[ty], Term::Function(_));
             let local = &mut self.b.facts.decls[parameter];
-            local.outline_hidden = property.is_some();
+            // The property already represents this token in symbol lists and searches.
+            if property.is_some() {
+                local.flags |= Flags::UNLISTED;
+            }
             if is_function {
                 // A parameter of receiver function type can also stand behind a dot.
                 local.flags |= Flags::OPEN_USES;

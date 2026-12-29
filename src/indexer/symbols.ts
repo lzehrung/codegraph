@@ -1,4 +1,4 @@
-import { localAt, visitLocals } from "../engine/modules.js";
+import { hasOwnSymbolPath, localAt, visitLocals } from "../engine/modules.js";
 import { engineFileOf } from "../engine/view.js";
 import type {
   ApiSurface,
@@ -56,13 +56,6 @@ function collectNamedLocals(mod: ModuleIndex, name: string, definitions: SymbolD
   );
 }
 
-function explicitLocals(index: ProjectIndex, file: string, name?: string): Iterable<SymbolDef> {
-  const engine = engineFileOf(index, file);
-  return engine
-    ? engine.view.declarationsOf(engine.number).explicitLocals(name)
-    : (index.byFile.get(fileIdentityKey(file))?.locals ?? []);
-}
-
 /** A canonical symbol identity paired with its indexed definition. */
 export type ResolvedSymbolTarget = {
   handle: SymbolHandle;
@@ -96,21 +89,14 @@ export function resolveSymbolTarget(index: ProjectIndex, input: string): SymbolT
     const file = resolveIndexedFile(index, qualified.file);
     if (!file) return resolutionForDefinitions(input, []);
     const definitions = findLocalSymbolDefinitions(index, file, qualified.name);
-    // A constructor has an exact position, but is not a second meaning of the type's path.
-    if (definitions.length > 1) {
-      const engine = engineFileOf(index, file);
-      if (engine) {
-        const visible = engine.module.locals.filter((def) => def.localName === qualified.name && isDeclaredSymbol(def));
-        if (visible.length) return resolutionForDefinitions(input, visible);
-      }
-    }
+    if (definitions.length > 1) return resolutionForDefinitions(input, definitions.filter(hasOwnSymbolPath));
     return resolutionForDefinitions(input, definitions);
   }
 
   const location = parseSourceLocationInput(input);
   const file = resolveIndexedFile(index, location.file);
   if (file) {
-    const definitions = [...explicitLocals(index, file)].filter((definition) => {
+    const definitions = (index.byFile.get(fileIdentityKey(file))?.locals ?? []).filter((definition) => {
       if (!isDeclaredSymbol(definition)) return false;
       if (location.line !== undefined && definition.range.start.line !== location.line) return false;
       if (location.column !== undefined && definition.range.start.column !== location.column) return false;
@@ -141,12 +127,11 @@ function resolveExactSymbolHandle(index: ProjectIndex, input: string): ResolvedS
   if (!file) return null;
   const name = parts[1] ?? "";
   const startIndex = Number(parts[2]);
-  for (const definition of explicitLocals(index, file, name)) {
-    if (definition.localName === name && (definition.range.start.index ?? 0) === startIndex) {
-      return { handle: symbolId(definition), definition };
-    }
-  }
-  return null;
+  const definition = index.byFile
+    .get(fileIdentityKey(file))
+    ?.locals.find((candidate) => candidate.localName === name && (candidate.range.start.index ?? 0) === startIndex);
+  if (!definition) return null;
+  return { handle: symbolId(definition), definition };
 }
 
 function resolutionForDefinitions(input: string, definitions: readonly SymbolDef[]): SymbolTargetResolution {

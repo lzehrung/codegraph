@@ -110,7 +110,12 @@ type ReadLists = (module: ModuleIndex) => EngineDeclarations;
 
 /** Who says what the lists of a module hold that nobody has read yet. */
 const listsOf = new WeakMap<ModuleIndex, ReadLists>();
-const hiddenFromOutline = new WeakSet<SymbolDef>();
+const hiddenFromOutline = new WeakMap<SymbolDef, "constructor" | "local">();
+
+/** A constructor has an exact position, but is not a second meaning of the type's path. */
+export function hasOwnSymbolPath(definition: SymbolDef): boolean {
+  return hiddenFromOutline.get(definition) !== "constructor";
+}
 
 /** A list that the first read works out. From then on, or once somebody has set it, it is a property like any other. */
 function readLater(name: ModuleList): PropertyDescriptor & ThisType<ModuleIndex> {
@@ -344,7 +349,7 @@ export class EngineDeclarations {
     if (!this.listed) {
       const listed: SymbolDef[] = [];
       for (let place = 0; place < this.length; place += 1) {
-        if (!this.has(place, FLAG.unlisted | FLAG.outlineHidden)) listed.push(this.make(place));
+        if (!this.has(place, FLAG.unlisted)) listed.push(this.make(place));
       }
       this.listed = listed;
     }
@@ -374,20 +379,15 @@ export class EngineDeclarations {
     return this.given;
   }
 
-  /** Includes declarations hidden only from outline and symbol enumeration. */
-  *explicitLocals(name?: string): Iterable<SymbolDef> {
-    for (let place = 0; place < this.length; place += 1) {
-      if (!this.has(place, FLAG.unlisted) && (name === undefined || this.nameAt(place) === name))
-        yield this.look(place);
-    }
-  }
-
   /** The declaration at a place in the list, the same object each time. */
   make(place: number): SymbolDef {
     const known = this.made[place];
     if (known) return known;
     const def = this.look(place);
-    if (this.has(place, FLAG.outlineHidden)) hiddenFromOutline.add(def);
+    if (this.has(place, FLAG.outlineHidden)) {
+      const constructor = this.family.isProgram && this.has(place, FLAG.method);
+      hiddenFromOutline.set(def, constructor ? "constructor" : "local");
+    }
     return (this.made[place] = def);
   }
 

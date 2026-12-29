@@ -7,6 +7,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { findCallersWithSession } from "../src/agent/call-hierarchy.js";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
+import { searchCodegraphWithSession } from "../src/agent/search.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { selectEngine } from "../src/engine/selection.js";
 import { engineFileOf, engineViewOf } from "../src/engine/view.js";
@@ -18,6 +19,7 @@ import {
   findReferences,
   goToDefinition,
   getUnresolvedImports,
+  listSymbols,
   resolveExport,
   resolveSymbolTarget,
   symbolId,
@@ -84,6 +86,30 @@ const GO = "package main\n\nfunc run() {}\n\nfunc main() { run() }\n";
 const SCRIPT = 'import { send } from "./api";\nsend();\n';
 
 describe("the files of the Rust engine", () => {
+  it("finds method parameters after another reader has listed the module's declarations", async () => {
+    const root = await project({ "Child.java": "class Child { int find(int keyword) { return keyword; } }" });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
+    const session = createAgentSession({ root, buildOptions: BUILD });
+    const { index } = await session.loadProject({ symbolGraph: "basic" });
+    const file = at(root, "Child.java");
+    const module = index.byFile.get(fileIdentityKey(file))!;
+    expect(module.locals.some((def) => def.localName === "find")).toBe(true);
+    const { results } = await searchCodegraphWithSession(session, { root, mode: "symbol", query: "keyword" });
+    expect(results).toContainEqual(expect.objectContaining({ kind: "symbol", label: "keyword", file: "Child.java" }));
+    expect(resolveSymbolTarget(index, "Child.java::keyword")).toMatchObject({ status: "exact" });
+    expect(listSymbols(index, { file }).map(({ name }) => name)).not.toContain("keyword");
+  });
+
+  it("keeps a parameter as a candidate when its name also belongs to a class", async () => {
+    const root = await project({ "Item.java": "class Item { Item() {} int read(int Item) { return Item; } }" });
+    vi.stubEnv("CODEGRAPH_RUST_JAVA", "1");
+    const index = await build(root, "rust");
+    const result = resolveSymbolTarget(index, "Item.java::Item");
+    if (result.status !== "ambiguous") throw new Error(result.status);
+    expect(result.candidates.map(({ definition }) => definition.kind).sort()).toEqual(["class", "variable"]);
+  });
+
   it("resolves hidden parameter and constructor handles without listing them or retaining deleted names", async () => {
     const java = "class Box { Box(int amount) { this.value = amount; } int value; }";
     const csharp = "class Price { int Read(int count) { return count; } }";
@@ -96,8 +122,8 @@ describe("the files of the Rust engine", () => {
       const found = await goToDefinition(snapshot.index, { file: at(root, file), line: 1, column });
       if (found.status !== "ok") throw new Error(found.reason);
       const def = found.definition;
-      const { locals } = snapshot.index.byFile.get(fileIdentityKey(def.file))!;
-      expect(locals.some((local) => symbolId(local) === symbolId(def))).toBe(listed);
+      const symbols = listSymbols(snapshot.index, { file: def.file });
+      expect(symbols.some((local) => local.id === symbolId(def))).toBe(listed);
       const result = await previewRenameInSnapshot(snapshot, { root, handle: symbolId(def), newName: "fresh" });
       expect(result.target.location.range.start.column).toBe(column);
       return result;
@@ -233,7 +259,7 @@ describe("the files of the Rust engine", () => {
     ]);
   });
 
-  it("shows Java methods, implements links and calls without publishing the parameters", async () => {
+  it("keeps Java methods, constructors and parameters searchable without publishing hidden names", async () => {
     const root = await project({
       "Task.java": "package p; public interface Task { int work(int input); }",
       "Job.java":
@@ -260,13 +286,17 @@ describe("the files of the Rust engine", () => {
     expect(published).toContain("twice");
     expect(published).not.toContain("secret");
     const vertices = [...graph.nodes.values()];
-    expect(vertices.filter((node) => node.name === "Job").map((node) => node.kind)).toEqual(["class"]);
+    expect(vertices.filter((node) => node.name === "Job").map((node) => node.kind)).toEqual(["class", "function"]);
     expect(vertices.find((node) => node.name === "twice")?.memberArity).toBe(1);
     expect(declared(index, "twice").callable).toMatchObject({
       kind: "static-method",
       arity: { minArgs: 1, maxArgs: 1 },
     });
-    expect([...graph.nodes.values()].map(({ name }) => name)).not.toContain("count");
+    expect(vertices.map(({ name }) => name)).toContain("count");
+    expect(published).not.toContain("count");
+    const outline = listSymbols(index, { file: at(root, "Job.java") });
+    expect(outline.filter(({ name }) => name === "Job").map(({ kind }) => kind)).toEqual(["class"]);
+    expect(outline.map(({ name }) => name)).not.toContain("count");
   });
 
   it("only gives whole Java-only families to the trial engine, in either listing order", async () => {

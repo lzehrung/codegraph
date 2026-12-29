@@ -1,7 +1,6 @@
 import { defNodeId } from "../graphs/symbol-graph.js";
 import { isDeclaredSymbol } from "../indexer/declarations.js";
 import { moduleLocalDefinitionsNamed } from "../indexer/navigation-resolve.js";
-import { findLocalSymbolDefinitions } from "../indexer/symbols.js";
 import type { ModuleIndex, SymbolDef } from "../indexer/types.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { AgentProjectSnapshot } from "./session.js";
@@ -16,9 +15,7 @@ export function definitionWithId({ index }: AgentProjectSnapshot, id: string): S
   for (let at = id.indexOf("::"); at >= 0 && at < end; at = id.indexOf("::", at + 2)) {
     const file = id.slice(0, at);
     const name = id.slice(at + 2, end);
-    const definition =
-      moduleLocalDefinitionsNamed(index, file, name).findLast((def) => defNodeId(def) === id) ??
-      findLocalSymbolDefinitions(index, file, name).findLast((def) => defNodeId(def) === id);
+    const definition = moduleLocalDefinitionsNamed(index, file, name).findLast((def) => defNodeId(def) === id);
     if (definition) return definition;
   }
   return undefined;
