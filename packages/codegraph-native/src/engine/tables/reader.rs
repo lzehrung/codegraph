@@ -157,6 +157,9 @@ impl<'g> Reader<'g> {
     pub(crate) fn projected(&self, owner: ThingKey, name: Name, usage: crate::engine::facts::Usage) -> Candidates {
         self.named(name, |name| Key::Projected(owner, name, usage))
     }
+    pub(crate) fn has_method(&self, unit: UnitId, name: Name) -> bool {
+        self.rows(Key::Method(unit, name)).next().is_some()
+    }
 
     /// The functions of a name that can stand behind the dot of a value of another type.
     pub(crate) fn extensions(&self, unit: UnitId, name: Name) -> Candidates {

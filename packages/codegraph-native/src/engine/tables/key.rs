@@ -81,6 +81,8 @@ pub(crate) enum Key {
     Adding(Name),
     /// The functions of a name that values of other types have as well ([`crate::engine::facts::Flags::EXTENSION`]).
     Extension(UnitId, Name),
+    /// A callable that a receiver of unknown type could bring into scope.
+    Method(UnitId, Name),
     /// The first part of a namespace that another one holds.
     Namespace(ThingKey, Name),
     /// Kind, written type and signature of a declaration.

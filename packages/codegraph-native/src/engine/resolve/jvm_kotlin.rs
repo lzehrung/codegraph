@@ -432,6 +432,19 @@ impl<'g> Resolver<'g> {
                 }
             }
         }
+        // A missing callback type does not erase an explicit function import.
+        // A method of an implicit receiver would win, so watch that name too.
+        if found == OPEN && matches!(each.usage, Usage::Call(_)) {
+            if let Lexical::Import(import) = each.lexical {
+                let callback = self.facts.scopes_from(each.scope).any(|(_, scope)| scope.unnamed == Unnamed::Lambda);
+                if callback && !self.reader.has_method(self.unit, name) {
+                    let next = self.kotlin_imported(self.own(TermId::new(0)), import, each.usage);
+                    if self.item_behind(next).is_some_and(|it| it.kind == DeclKind::Function) {
+                        found = next;
+                    }
+                }
+            }
+        }
         if found == OPEN && matches!(each.lexical, Lexical::Free) && name != Name::new("it") {
             let package = self.facts.package.map_or(ROOT_PATH, |id| package_path(self.facts.text(id)));
             let next = self.kt_named(self.kt_key(package), name, each.usage, self.file);

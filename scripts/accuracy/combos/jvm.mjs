@@ -322,6 +322,16 @@ const kotlin = {
       ),
       extra: { "rates/Price.kt": "package combo.rates\nfun cost(x: Int) = x + 2" },
     },
+    {
+      ...form(
+        "callback import",
+        "",
+        "import combo.ui.Screen\nfun fee() = runCatching { Screen(7) }.getOrThrow()",
+        "fee()",
+        "",
+      ),
+      extra: { "Ui.kt": "package combo.ui\nfun Screen(n: Int) = n" },
+    },
   ],
   uses: [
     use(

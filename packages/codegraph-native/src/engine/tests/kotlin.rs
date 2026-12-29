@@ -1160,3 +1160,18 @@ fn lateinit_exposes_the_field_without_hiding_its_accessors() {
     assert!(ask(&g, "Main.java", java, "h.|ordinary")[0].starts_with("Unresolved"));
     renamed(&files, 0, "var |token", "code", &[]);
 }
+
+#[test]
+fn an_import_inside_an_external_callback_depends_on_visible_receiver_candidates() {
+    let lib = ("Lib.kt", "package ui\nfun Screen(dark: Boolean)=1");
+    let text = "package app\nimport ui.Screen\nimport outside.setContent\nfun run(){ setContent { Screen(true) } }";
+    let files = [lib, ("Use.kt", text)];
+    check(&[lib], text, &[("{ |Screen", "Lib.kt#fun |Screen")]);
+    renamed(&files, 0, "fun |Screen", "Page", &[(0, "fun |Screen"), (1, "ui.|Screen"), (1, "{ |Screen")]);
+    let mut f = Fixture::new(&files);
+    for source in [Some("class Receiver { fun Screen(dark:Boolean)=1 }"), None] {
+        let g = f.edit("Receiver.kt", source);
+        assert_eq!(ask(&g, "Use.kt", text, "{ |Screen")[0].starts_with("Unresolved"), source.is_some());
+        assert_eq!(everything(&g), everything(&f.fresh()));
+    }
+}
