@@ -1274,3 +1274,12 @@ fn a_boolean_property_write_protects_the_java_setter() {
         &[(0, "void |setActive")],
     );
 }
+
+#[test]
+fn a_kotlin_property_implemented_by_a_java_bean_cannot_be_detached() {
+    let kt = "package api\ninterface Rate { val fee:Int }\nfun cost(r:Rate)=r.fee";
+    let java = "package api; class Quote implements Rate { public int getFee(){return 7;} }";
+    let files = [("Rate.kt", kt), ("Quote.java", java)];
+    renamed(&files, 0, "val |fee", "amount", &[]);
+    renamed(&files, 1, "int |getFee", "getAmount", &[]);
+}

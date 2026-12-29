@@ -82,10 +82,16 @@ impl Contracts {
                 for other in &methods[start..index] {
                     let component = one.flags.has(Flags::CALLABLE) || other.flags.has(Flags::CALLABLE);
                     let same = if component {
-                        let method = if one.flags.has(Flags::CALLABLE) { other } else { &one };
-                        resolver
-                            .item_of(method.symbol)
-                            .and_then(|item| Some(item.place.signature(item.signature?).max_args == Some(0)))
+                        let (accessor, method) =
+                            if one.flags.has(Flags::CALLABLE) { (&one, other) } else { (other, &one) };
+                        if resolver.reads_kotlin(accessor.symbol.file) {
+                            // The accessor and property need different replacements.
+                            None
+                        } else {
+                            resolver
+                                .item_of(method.symbol)
+                                .and_then(|item| Some(item.place.signature(item.signature?).max_args == Some(0)))
+                        }
                     } else {
                         java.is_alike(Some(&ty), &one, other)
                     };

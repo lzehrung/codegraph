@@ -441,6 +441,12 @@ export const kotlinPrograms = () => programs("kotlin");
 
 const mixedForms = [
   [
+    "implemented property",
+    "class Quote implements Rate { public int getFee(){return 7;} }",
+    "interface Rate { val fee:Int }\nfun cost(r:Rate)=r.fee",
+    "cost(Quote())",
+  ],
+  [
     "boolean bean write",
     "class Quote { private boolean active; public boolean isActive(){return active;} public void setActive(boolean b){active=b;} }",
     "fun fee():Int { val q=Quote(); q.isActive=true; return if(q.isActive) 7 else 0 }",

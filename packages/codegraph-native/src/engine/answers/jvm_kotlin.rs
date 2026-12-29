@@ -111,9 +111,28 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
         if d.flags.has(Flags::PRIVATE | Flags::STATIC | Flags::EXTENSION) {
             continue;
         }
+        // A Java implementation spells a Kotlin property as one or two methods.
+        // Editing either spelling alone would break the contract.
+        let mut accessors = Vec::new();
+        if d.kind == DeclKind::Variable && new.is_some() {
+            accessors.extend(
+                facts
+                    .projections
+                    .iter()
+                    .filter(|view| view.decl == at.decl && matches!(view.usage, crate::engine::facts::Usage::Call(_)))
+                    .map(|view| facts.name(view.name)),
+            );
+        }
         kin.enter((at.file, d.container), true);
         while let Some((file, path)) = kin.next_below(&mut found.doubts) {
             let Some(f) = g.facts(file) else { continue };
+            if f.language == crate::engine::facts::Language::Java
+                && accessors
+                    .iter()
+                    .any(|&word| f.declared_in(path, word).any(|id| f.decls[id].kind == DeclKind::Function))
+            {
+                found.obstacles.push(obstacle(DoubtKind::Fixed));
+            }
             let part = slots(file, f, g.reader(), path, facts.name(d.name), new);
             outside.extend(part.outside);
             for (one, other) in part.unknown {
