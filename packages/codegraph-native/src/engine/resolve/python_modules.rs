@@ -72,6 +72,7 @@ pub(crate) struct Memory {
     pub(super) meeting: RefCell<HashedMap<ThingKey, Rc<[Rc<[Above]>]>>>,
     /// What each class, or a value of it, has under a name.
     pub(super) members: RefCell<HashMap<(ThingKey, Name, bool), Resolution>>,
+    pub(super) borrowed: RefCell<HashedMap<Symbol, bool>>,
     /// What the imports of all names bring to the file under a name.
     pub(super) starred: RefCell<HashedMap<Name, Option<(Resolution, Option<ImportId>)>>>,
     /// Whether every name of the file has a role.

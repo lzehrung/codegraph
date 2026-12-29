@@ -10,7 +10,7 @@ use super::{
 use crate::engine::arena::Id;
 use crate::engine::facts::{
     tags_in, BaseKind, BuildTag, DeclId, DeclKind, FileFacts, Flags, ImportId, ImportKind, ImportShape, Language, List,
-    Meaning, NameShape, Opening, ScopeKind, Signature, SignatureId, Tag, Term, TermId, TypePath, Typing, UseId,
+    Meaning, NameId, NameShape, Opening, ScopeKind, Signature, SignatureId, Tag, Term, TermId, TypePath, Typing, UseId,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 
@@ -161,6 +161,10 @@ impl<'g> Reader<'g> {
     /// The types whose values some code can give any attribute.
     pub(crate) fn opened(&self) -> impl Iterator<Item = FoundBase<'g>> + use<'g> {
         self.bases_of(Key::Opened)
+    }
+
+    pub(crate) fn receiver_uses(&self, name: Name) -> impl Iterator<Item = Written<'g>> + use<'g> {
+        self.bases_of(Key::ReceiverUse(name)).map(|base| base.written)
     }
 
     fn bases_of(&self, key: Key) -> impl Iterator<Item = FoundBase<'g>> + use<'g> {
@@ -491,6 +495,14 @@ impl<'g> Written<'g> {
 
     pub(crate) fn name(&self, id: UseId) -> NameShape {
         self.facts.name_shape(id)
+    }
+
+    pub(crate) fn spelling(&self, name: NameId) -> Name {
+        self.facts.name(name)
+    }
+
+    pub(crate) fn receiver_argument(self) -> Self {
+        self.at(self.facts.receiver_argument(self.term))
     }
 
     /// Whether a name is spelled like that of a class, which is a custom that code follows.

@@ -80,6 +80,59 @@ describe("Python in the Rust engine", () => {
     expect(places).toEqual(["app/base.py:3", "app/base.py:3", "app/own.py:3", "app/base.py:3", "app/base.py:2"]);
   });
 
+  it("updates field and method receiver doubt when another file changes", async () => {
+    const file = "app/checker.py";
+    const other = "app/caller.py";
+    const source = [
+      "class Matcher:",
+      "    def split(self, sep): return ['own']",
+      "class Checker:",
+      "    def __init__(self): self.rule = Matcher()",
+      "    def check(self): return self.rule.split(',')",
+    ];
+    await fsp.writeFile(at(file), source.join("\n"));
+    const engineHistory: EngineHistory = { newest: undefined };
+    const caller = "from checker import Checker\n";
+    const states = [
+      [null, true],
+      [caller + "value = Checker()\nvalue.rule = 'a,b'\n", false],
+      [caller + "value = Checker()\nvalue.rule = None\n", true],
+      [caller + "class Other:\n    check = Checker.check\n", false],
+      [caller + "class Other(Checker):\n    def run(self): return Checker.check(self)\n", true],
+      [null, true],
+    ] as const;
+    const inspect = async (index: ProjectIndex) => {
+      const def = index.byFile.get(fileIdentityKey(at(file)))!.locals.find(({ localName }) => localName === "split")!;
+      const refs = await findReferences(index, { def });
+      const graph = await buildSymbolGraphDetailed(index, { logLevel: "silent" });
+      return {
+        target: await target(index, 5, source[4]!.indexOf("split") + 1, file),
+        coverage: refs.status === "ok" ? refs.referenceCoverage.state : refs.status,
+        calls: graph.edges.some(
+          ({ from, to, label }) =>
+            label === "calls" && graph.nodes.get(from)?.name === "check" && graph.nodes.get(to)?.name === "split",
+        ),
+      };
+    };
+    for (const [text, proven] of states) {
+      const label = text ?? "no use from another file";
+      if (text === null) await fsp.rm(at(other), { force: true });
+      else await fsp.writeFile(at(other), text);
+      const cold = await inspect(await buildProjectIndex(root, { ...BUILD, cache: "off" }));
+      expect(cold, label).toEqual({
+        target: proven ? `${file}:2` : "not_found",
+        coverage: proven ? "complete" : "partial",
+        calls: proven,
+      });
+      expect(await inspect(await buildDiscoveredProjectIndex(root, BUILD, { engineHistory })), label).toEqual(cold);
+      for (const mode of ["disk", "reopened"]) {
+        expect(await inspect(await buildProjectIndexIncremental(root, { ...BUILD, cache: "disk" })), mode).toEqual(
+          cold,
+        );
+      }
+    }
+  });
+
   it("gives after each change what a build without a memory gives", async () => {
     const engineHistory: EngineHistory = { newest: undefined };
     const said = async (index: ProjectIndex): Promise<string[]> =>

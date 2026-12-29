@@ -118,6 +118,18 @@ impl<'s> Python<'_, 's> {
         }
         if let Some(decl) = decl {
             self.b.facts.decls[decl].signature = Some(signature);
+            if is_plain && !is_property {
+                let params = self.b.facts.signatures[signature].params;
+                if let Some(parameter) = tags_in(&self.b.facts.tags, params).first().and_then(|(_, tag)| tag.parameter)
+                {
+                    if let Typing::Written(value) = self.b.facts.decls[parameter].typing {
+                        let (name, method) = (self.b.facts.decls[decl].name, self.b.facts.decls[decl].stable);
+                        let class = self.b.facts.decls[decl].container;
+                        let guarded = self.b.term(Term::Receiver { class, name, method, value });
+                        self.typing(parameter, Typing::Written(guarded));
+                    }
+                }
+            }
             let of_property = accessed.map(|first| self.b.facts.decls[first].typing);
             if let Some(typing) = of_property.filter(|typing| *typing != Typing::Unknown) {
                 self.typing(decl, typing);

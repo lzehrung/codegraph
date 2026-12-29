@@ -123,7 +123,31 @@ impl<'s> Python<'_, 's> {
         let of = self.before_dot(object, name);
         let usage = if self.strings == Strings::Types { Usage::Type } else { Usage::Read };
         let term = self.b.name_term(name, Place::Member(of), usage);
+        if usage == Usage::Read && !self.is_direct_callee(node) {
+            self.receiver_use(term, None);
+        }
         self.own_class(name).unwrap_or_else(|| self.of_anything(name, term))
+    }
+
+    fn is_direct_callee(&self, mut node: Node) -> bool {
+        while let Some(parent) = node.parent() {
+            if parent.kind() != "parenthesized_expression" {
+                return parent.child_by_field_name("function") == Some(node);
+            }
+            node = parent;
+        }
+        false
+    }
+
+    /// Keep the syntax of a potential unbound method use, not an answer about the class it names.
+    fn receiver_use(&mut self, callee: TermId, argument: Option<TermId>) {
+        let Term::Name(id) = self.b.facts.terms[callee] else { return };
+        let Use { place: Place::Member(_), name, .. } = self.b.facts.uses[id] else { return };
+        let term = argument.map_or(callee, |arg| {
+            let args = self.b.list(&[arg]);
+            self.b.term(Term::Call { callee, args })
+        });
+        self.b.base(ROOT_PATH, BaseKind::ReceiverUse(name), term, None);
     }
 
     /// The class around the code, if a written type stands for it: `Self`, or `T` where the method has `self: T`.
@@ -338,6 +362,7 @@ impl<'s> Python<'_, 's> {
             let above = python.above(function, &given);
             python.b.facts.terms[call] = above.unwrap_or(Term::Call { callee, args });
             let first = python.b.facts.list(args).first().copied();
+            python.receiver_use(callee, Some(first.unwrap_or_else(Builder::unknown)));
             // Outside of a class, `locals()` has no attributes.
             if matches!(form, "locals" | "vars") && (first.is_some() || python.class.is_some()) {
                 python.sets(first, None);

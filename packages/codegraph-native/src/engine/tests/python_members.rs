@@ -729,6 +729,39 @@ fn a_copy_with_another_value_names_a_field() {
     }
 }
 
+#[test]
+fn a_method_read_through_its_class_can_get_a_different_receiver() {
+    let kit = code("class Row:|>def save(self): pass|class A:|>def __init__(self): self.item = Row()|>def check(self): self.item.save()|");
+    let lead = "from kit import A|from types import MethodType|class B: pass|b = B()|";
+    let mut project = Fixture::new(&[("kit.py", &kit)]);
+    let expected = "kit.py:2:9 save";
+    assert_eq!(ask(&project.now(), "kit.py", &kit, "self.item.|save"), [expected]);
+    for (body, borrowed) in [
+        ("class Other:|>check = A.check", true),
+        ("B.check = A.check", true),
+        ("MethodType(A.check, b)", true),
+        ("(A.check)(b)", true),
+        ("A.check(b)", true),
+        ("A.check(A())", false),
+        ("from threading import Thread|Thread(target=A().check)", false),
+        ("class Low(A):|>def check(self): return super().check()|>__rmul__ = check", false),
+        ("class Low(A):|>def check(self): return A.check(self)", false),
+        ("class Low(A):|>def check(self): return A.check(self)|Low.check(b)", true),
+    ] {
+        let user = code(&format!("{lead}{body}"));
+        project.edit("user.py", Some(&user));
+        let mut answer = ask(&project.now(), "kit.py", &kit, "self.item.|save");
+        let wanted = if borrowed { "Unresolved(UnknownReceiver)" } else { expected };
+        assert_eq!(answer, [wanted], "{body}");
+        assert_eq!(answer, ask(&project.fresh(), "kit.py", &kit, "self.item.|save"), "{body}");
+        if borrowed {
+            project.edit("user.py", None);
+            answer = ask(&project.now(), "kit.py", &kit, "self.item.|save");
+            assert_eq!(answer, [expected], "after removing {body}");
+        }
+    }
+}
+
 /// Each change of a class gives the answers of an engine that never saw another state.
 #[test]
 fn an_update_of_a_class_reaches_those_that_build_on_it() {

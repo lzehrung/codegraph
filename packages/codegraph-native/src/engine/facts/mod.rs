@@ -787,6 +787,8 @@ pub(crate) enum Term {
     Loaded(ImportId),
     /// The object that holds the exports of the module itself.
     Exports,
+    /// A method parameter whose usual value is only known if the method keeps its receiver.
+    Receiver { class: TypePath, name: NameId, method: u64, value: TermId },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -834,6 +836,8 @@ pub(crate) enum BaseKind {
     Adds,
     /// No type at all: some code can give values of the written one any attribute, as in `vars(box).update(more)`.
     Opens,
+    /// A member taken as a value or called with an explicit receiver.
+    ReceiverUse(NameId),
 }
 
 #[derive(Clone, Debug)]
