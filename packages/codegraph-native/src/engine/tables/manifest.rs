@@ -35,10 +35,7 @@ impl Manifest {
             "package.json" => Package::parse(directory, text).map(Self::Package),
             "node_modules" => Some(Self::Linked(text.lines().map(Into::into).collect())),
             "pyproject.toml" => Some(Self::Roots(text.lines().map(|root| join(directory, root).into()).collect())),
-            "Cargo.toml" => Some(Self::Targets(text.lines().filter_map(|line| {
-                let (name, relative) = line.split_once('\t')?;
-                Some((Name::new(name), join(directory, relative).into()))
-            }).collect())),
+            "Cargo.toml" => Some(crate::engine::resolve::rust::targets(directory, text)),
             _ => Some(Config::parse(directory, text).map_or(Self::Unread, Self::Config)),
         }
     }

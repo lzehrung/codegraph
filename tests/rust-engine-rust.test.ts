@@ -192,6 +192,101 @@ it("shows public Rust items and field owners without listing the implicit receiv
   expect(owner && graph.nodes.get(owner.to)?.name).toBe("Row");
 });
 
+it("publishes a trait, restricted items and public variants with callable and type edges", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = [
+    "/// Parse a record.",
+    "/// Return its state.",
+    "pub trait Parse { fn parse(&self, id: usize) -> State; }",
+    "pub enum State { Ready, Missing }",
+    "pub(crate) enum Mode { Short, Long }",
+    "enum Private { Hidden }",
+    "pub(crate) struct Row { id: usize }",
+    "struct Pair(usize);",
+    "pub(crate) fn make(id: usize) -> Row { Row { id } }",
+    "fn consume(_: Row) { let _ = Pair(1); }",
+    "pub ( self ) fn local_only() {}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-api-", [{ path: "lib.rs", contents }]);
+  const index = await buildProjectIndex(root, options);
+  const mod = index.byFile.get(fileIdentityKey(path.join(root, "lib.rs")))!;
+  const exported = mod.exports.flatMap((entry) => (entry.type === "local" ? [entry.exportedAs] : []));
+  expect(exported.sort()).toEqual([
+    "Long",
+    "Missing",
+    "Mode",
+    "Parse",
+    "Ready",
+    "Row",
+    "Short",
+    "State",
+    "make",
+    "parse",
+  ]);
+  const local = (name: string) => mod.locals.find((entry) => entry.localName === name);
+  expect(local("Parse")).toMatchObject({ kind: "class", docstring: "Parse a record.\nReturn its state." });
+  expect(local("Ready")?.kind).toBe("variable");
+  expect(local("parse")?.callable?.arity).toEqual({ minArgs: 1, maxArgs: 1 });
+  const graph = await buildSymbolGraphDetailed(index, options);
+  const relationships = graph.edges.map(
+    ({ from, label, to }) => `${graph.nodes.get(from)?.name} ${label} ${graph.nodes.get(to)?.name}`,
+  );
+  expect(relationships).toContain("make instantiates Row");
+  expect(relationships).toContain("consume calls Pair");
+  expect(relationships).not.toContain("consume uses Private");
+});
+
+it("links a type used across inline modules but not one used in its declaring module", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = ["pub struct Row;", "fn local(_: Row) {}", "mod tests { use super::Row; fn check(_: Row) {} }"].join(
+    "\n",
+  );
+  const root = await createTempProjectRoot("cg-rust-inline-use-", [{ path: "lib.rs", contents }]);
+  const index = await buildProjectIndex(root, options);
+  const graph = await buildSymbolGraphDetailed(index, options);
+  const users = graph.edges.filter(({ label, to }) => label === "uses" && graph.nodes.get(to)?.name === "Row");
+  expect(users.map(({ from }) => graph.nodes.get(from)?.name)).toEqual(["check"]);
+});
+
+it("edits both spellings of a raw identifier without editing another scope", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "src/main.rs";
+  const contents = ["fn r#read() {}", "fn main() { read(); r#read(); }", "mod other { fn read() {} }"].join("\n");
+  const root = await createTempProjectRoot("cg-rust-raw-", [{ path: file, contents }]);
+  const answer = await probeAnswers(root, await coldSnapshot(root, options), {
+    uses: [{ file, line: 2, token: "read" }],
+    declarations: [{ file, line: 1, token: "r#read" }],
+    rename: true,
+  });
+  expect(answer.gotos).toEqual(["src/main.rs:1:4"]);
+  expect(answer.renames[0]).toEqual({
+    safe: true,
+    sites: ["src/main.rs:1:4", "src/main.rs:2:13", "src/main.rs:2:21"],
+  });
+});
+
+it("follows a named module import and reports its true origin, with no empty or self edges", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const root = await createTempProjectRoot("cg-rust-paths-", [
+    { path: "src/main.rs", contents: "mod data; mod caller; extern crate external;" },
+    { path: "src/data.rs", contents: "pub mod nested;" },
+    { path: "src/data/nested.rs", contents: "pub fn read() {}" },
+    { path: "src/caller.rs", contents: "use crate::data::nested;\nfn invoke() { nested::read(); }" },
+  ]);
+  const index = await buildProjectIndex(root, options);
+  const file = normalizePath(path.join(root, "src/caller.rs"));
+  expect(await target(index, file, 2, 23)).toBe("nested.rs:1");
+  const edges = index.graph.edges;
+  expect(edges.some(({ from, to }) => from === file && to.type === "file" && to.path.endsWith("/nested.rs"))).toBe(
+    true,
+  );
+  expect(edges.some(({ from, to, raw }) => !raw || (to.type === "file" && from === to.path))).toBe(false);
+});
+
 it("keeps inline self and super inside their own module", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
   vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
@@ -388,6 +483,27 @@ it("reads standard macro expressions but not labels or shadowed macro arguments"
   expect(await target(index, file, 6, 13)).toBe("not_found");
 });
 
+it("keeps a dynamic format width out of complete lists and rename offers", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "src/main.rs";
+  const contents = [
+    "fn print(width: usize, plain: usize) {",
+    '    println!("{plain} {plain:>width$}");',
+    "    let _ = plain;",
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-width-", [{ path: file, contents }]);
+  const answer = await probeAnswers(root, await coldSnapshot(root, options), {
+    uses: [{ file, line: 3, token: "plain" }],
+    declarations: [{ file, line: 1, token: "width" }],
+    rename: true,
+  });
+  expect(answer.gotos).toEqual(["src/main.rs:1:24"]);
+  expect(answer.references[0]).toMatchObject({ coverage: "partial" });
+  expect(answer.renames[0]).toMatchObject({ safe: false });
+});
+
 it("reads standard holders and slices but not same-named user types", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
   vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
@@ -551,6 +667,8 @@ it("keeps field shorthand, explicitly labeled patterns and tuple constructors di
   expect(await rename(3, "total")).toEqual({ safe: true, text: ["changed", "changed"] });
   expect(await rename(1, "item")).toEqual({ safe: true, text: ["changed", "changed", "changed: item"] });
   expect(await rename(3, "row", "Limit")).toMatchObject({ safe: false });
+  expect(await rename(2, "Limit", "item")).toMatchObject({ safe: false });
+  expect(await rename(2, "Limit", "Bound")).toMatchObject({ safe: true });
 });
 it("resolves literal path attributes and repeated super prefixes without choosing a decoy file", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
@@ -570,9 +688,42 @@ it("resolves literal path attributes and repeated super prefixes without choosin
     { path: "src/named.rs", contents: "pub fn run() {}" },
   ]);
   const file = normalizePath(path.join(root, "src/lib.rs"));
-  const index = await buildDiscoveredProjectIndex(root, options);
+  const index = await buildDiscoveredProjectIndex(root, options, {});
   expect(await target(index, file, 4, 12)).toBe("lib.rs:2");
   expect(await target(index, file, 5, 18)).toBe("alternate.rs:1");
+});
+
+it("keeps a standalone module's own children and does not publish pub(self) to siblings", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const root = await createTempProjectRoot("cg-rust-standalone-", [
+    { path: "tool.rs", contents: "mod data;\nuse data::{read, internal};\nfn run(){ read(); internal(); }" },
+    { path: "data.rs", contents: "pub fn read() {}\npub(self) fn internal() {}" },
+  ]);
+  const file = normalizePath(path.join(root, "tool.rs"));
+  const index = await buildProjectIndex(root, options);
+  expect(await target(index, file, 3, 11)).toBe("data.rs:1");
+  expect(await target(index, file, 3, 19)).toBe("not_found");
+  const answers = await probeAnswers(root, await coldSnapshot(root, options), {
+    uses: [],
+    declarations: [{ file: "data.rs", line: 2, token: "internal" }],
+    rename: true,
+  });
+  expect(answers.renames[0]).toMatchObject({ safe: false });
+});
+
+it("does not give an ignored custom Cargo library's children to a decoy lib.rs", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const root = await createTempProjectRoot("cg-rust-hidden-root-", [
+    { path: "Cargo.toml", contents: '[package]\nname="app"\nversion="1.0.0"\n[lib]\npath="src/custom.rs"\n' },
+    { path: "src/custom.rs", contents: "mod data; fn read() {}" },
+    { path: "src/lib.rs", contents: "fn read() {}" },
+    { path: "src/data.rs", contents: "fn run(){crate::read();}" },
+  ]);
+  const file = normalizePath(path.join(root, "src/data.rs"));
+  const index = await buildProjectIndex(root, { ...options, discovery: { ignoreGlobs: ["src/custom.rs"] } });
+  expect(await target(index, file, 1, 17)).toBe("not_found");
 });
 
 it("uses an impl Trait argument bound but does not mistake an opaque result for it", async () => {

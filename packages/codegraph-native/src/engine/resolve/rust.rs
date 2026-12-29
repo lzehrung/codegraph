@@ -6,7 +6,16 @@ mod holders;
 use super::*;
 use crate::engine::facts::{DeclKind, Language};
 use crate::engine::rules::ModuleName;
-use crate::engine::tables::{directory_of, Clause, Manifest, Stars};
+use crate::engine::tables::{directory_of, join, Clause, Key, Manifest, Stars};
+
+/// Read the target rows prepared by the manifest resolver, not the TOML again.
+pub(crate) fn targets(directory: &str, text: &str) -> Manifest {
+    let rows = text.lines().filter_map(|line| {
+        let (name, relative) = line.split_once('\t')?;
+        Some((Name::new(name), join(directory, relative).into()))
+    });
+    Manifest::Targets(rows.collect())
+}
 
 const MISSING: Resolution = Resolution::Unresolved(Reason::MissingModule);
 const UNKNOWN: Resolution = Resolution::Unresolved(Reason::UnknownName);
@@ -23,7 +32,7 @@ pub(crate) struct Memory {
 pub(crate) fn module_name(path: &str) -> Option<ModuleName<'_>> {
     let (directory, stem) = path.strip_suffix(".rs")?.rsplit_once('/')?;
     let (directory, name) = if stem == "mod" { directory.rsplit_once('/')? } else { (directory, stem) };
-    Some(ModuleName { directory, name, rank: 0, implicit: false, relative: true })
+    Some(ModuleName { directory, name, rank: 0, relative: true })
 }
 
 fn module(file: FileId) -> Resolution {
@@ -72,7 +81,9 @@ impl<'g> Resolver<'g> {
             self.reader.rules().upwards(dir).find_map(|each| {
                 let declared = targets.clone().filter(|(_, path)| directory_of(path) == Some(each));
                 let mut roots: Vec<_> = declared.filter_map(|(_, path)| self.rust_file(path)).collect();
-                if roots.is_empty() {
+                // A declared root missing from the index can still exist on disk.
+                // Only an unconfigured project can infer a library from the directory.
+                if roots.is_empty() && items.is_empty() {
                     roots.extend(self.rust_file(&format!("{each}/lib.rs")));
                 }
                 if let Some(main) = self.rust_file(&format!("{each}/main.rs")) {
@@ -81,7 +92,8 @@ impl<'g> Resolver<'g> {
                 if roots.len() < 2 { return roots.first().copied(); }
                 let relative = &path[each.len() + 1..];
                 let first = relative.split('/').next()?.trim_end_matches(".rs");
-                roots.retain(|&root| self.reader.includes(root, first) || self.reader.includes(root, relative));
+                let includes = |root, source| self.reader.rows(Key::Source(root, Name::new(source))).next().is_some();
+                roots.retain(|&root| includes(root, first) || includes(root, relative));
                 (roots.len() == 1).then(|| roots[0])
             })
         };
@@ -106,7 +118,9 @@ impl<'g> Resolver<'g> {
             if child.split('/').any(|part| matches!(part, "" | "." | "..")) { return MISSING; }
             return self.rust_file(&format!("{dir}/{child}")).map_or(MISSING, module);
         }
-        let mut dir = if path.ends_with("/mod.rs") || self.rust_root(file) == Some(file) {
+        let root = self.rust_root(file);
+        let standalone = root.is_none() && self.cargo(file).is_none();
+        let mut dir = if path.ends_with("/mod.rs") || root == Some(file) || standalone {
             directory_of(path).unwrap_or_default().to_owned()
         } else {
             path.trim_end_matches(".rs").to_owned()
@@ -377,10 +391,19 @@ impl<'g> Resolver<'g> {
 
     pub(crate) fn rust_target(&self, id: Option<ImportId>, from: &str) -> Lead<ImportTarget> {
         let child = id.is_some_and(|id| matches!(self.facts.imports[id].kind, ImportKind::Whole | ImportKind::Effect));
+        let imported = || id.map_or(UNKNOWN, |id| self.rust_import(self.own(TermId::new(0)), id, Usage::Either));
         let target = if from.is_empty() || child {
-            id.map_or(UNKNOWN, |id| self.rust_import(self.own(TermId::new(0)), id, Usage::Either))
+            imported()
         } else {
-            self.rust_path(self.file, from)
+            // `use crate::data::nested` can load a submodule, not an item of data.
+            let owner = self.rust_path(self.file, from);
+            if let Some(ImportKind::Named(name)) = id.map(|id| self.facts.imports[id].kind) {
+                let leaf = self.rust_in(owner, self.facts.name(name), Usage::Type);
+                if let Resolution::Module(Module::File(file)) = leaf {
+                    return Lead::only(ImportTarget::File(file));
+                }
+            }
+            owner
         };
         Lead::only(match target {
             Resolution::Module(Module::File(file)) => ImportTarget::File(file),

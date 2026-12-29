@@ -120,7 +120,7 @@ impl<'g> Reader<'g> {
         path.unwrap_or_default()
     }
 
-    fn rows(&self, key: Key) -> impl Iterator<Item = (FileId, &'g Row)> + use<'g> {
+    pub(in crate::engine) fn rows(&self, key: Key) -> impl Iterator<Item = (FileId, &'g Row)> + use<'g> {
         let key = KeyHash::from(key);
         self.reads.borrow_mut().insert(key);
         self.tables.rows(key)
@@ -137,10 +137,6 @@ impl<'g> Reader<'g> {
             Row::Import(import) => Some(import.as_ref()),
             _ => None,
         })
-    }
-
-    pub(crate) fn includes(&self, file: FileId, source: &str) -> bool {
-        self.rows(Key::Source(file, Name::new(source))).next().is_some()
     }
 
     pub(crate) fn members(&self, ty: ThingKey, meaning: Meaning, name: Name) -> Candidates {

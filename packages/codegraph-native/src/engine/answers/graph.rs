@@ -122,7 +122,8 @@ impl<'g> FileGraph<'g> {
                 Resolution::Target(symbol) => symbol.file == self.file,
                 _ => false,
             };
-            let attribute = facts.rules().member_edges == MemberEdges::Accesses
+            let policy = facts.rules().member_edges;
+            let attribute = matches!(policy, MemberEdges::Accesses | MemberEdges::InlineUnits)
                 && matches!(each.usage, Usage::Read | Usage::Write)
                 && matches!(each.place, Place::Member(_));
             let chained = attribute
@@ -130,8 +131,9 @@ impl<'g> FileGraph<'g> {
                 if matches!(facts.terms[receiver], Term::Name(base) if matches!(facts.uses[base].place, Place::Member(_))));
             // Most names are neither called nor taken from another file, and leave no edge.
             if is_from_here
+                && !(policy == MemberEdges::InlineUnits && each.usage == Usage::Type)
                 && !chained
-                && !matches!(each.usage, Usage::Call(_) | Usage::Construct(_) | Usage::Decorator)
+                && !matches!(each.usage, Usage::Call(_) | Usage::Construct(_) | Usage::Literal | Usage::Decorator)
             {
                 continue;
             }
@@ -259,13 +261,13 @@ impl<'g> FileGraph<'g> {
                     && self.generation.field_is_callable(target.file, target.decl));
         let label = match each.usage {
             // What is called by the name of a type only converts to it, and no function runs, unless a member says what does.
-            Usage::Call(_) if is_type(decl.kind) => facts.rules().constructor.map(|_| EdgeLabel::Instantiates),
+            Usage::Call(_) if is_type(decl.kind) && !callable => facts.rules().constructor.map(|_| EdgeLabel::Instantiates),
             // A bare name or the one of a module's export that is called is a function or holds one.
             Usage::Call(_) if (callable || is_sole) && !(instance_super && decl.kind == DeclKind::Variable) => {
                 Some(EdgeLabel::Calls)
             }
             // What stands behind `new` is a class or holds one.
-            Usage::Construct(_) => Some(EdgeLabel::Instantiates),
+            Usage::Construct(_) | Usage::Literal => Some(EdgeLabel::Instantiates),
             _ => None,
         };
         // `package.Name` is one site.
@@ -292,13 +294,16 @@ impl<'g> FileGraph<'g> {
                 self.graph.outer_calls.push(OuterCall { file: self.file, origin, to: target, at });
             }
         }
-        // What a function takes from another module is a relation of its own; names of its own file are not.
+        // A type in an inline module can be consumed from another module of the same file.
         let is_alias = each.place == Place::Bare && Through::of(facts, results, id).is_some();
         let is_wanted = is_behind_module || is_alias && self.extent == Extent::All;
         if let Some(caller) = self.caller(facts, each.scope, true) {
+            let unit = |scope| facts.scopes_from(scope).find(|(_, s)| s.kind == ScopeKind::Namespace).map(|(id, _)| id);
+            let crosses = target.file == self.file && each.usage == Usage::Type
+                && facts.rules().member_edges == MemberEdges::InlineUnits && unit(each.scope) != unit(decl.scope);
             if member_access && named.flags.has(Flags::MEMBER) {
                 self.push(caller, target, EdgeLabel::Uses, Some(at), false);
-            } else if is_wanted && !method_call && target.file != self.file {
+            } else if crosses || is_wanted && !method_call && target.file != self.file {
                 self.push(caller, target, EdgeLabel::Uses, None, false);
             }
         }

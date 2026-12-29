@@ -503,6 +503,7 @@ impl Rust<'_, '_> {
 
     fn literal(&mut self, node: Node) -> TermId {
         let ty = self.field(node, "name").unwrap_or_else(Builder::unknown);
+        self.b.set_usage(ty, Usage::Literal);
         for part in field(node, "body").into_iter().flat_map(parts) {
             match part.kind() {
                 "field_initializer" => {
@@ -675,6 +676,12 @@ impl Rust<'_, '_> {
         if syntax == "field_declaration" {
             flags |= Flags::STRUCTURAL;
         }
+        // `pub(self)` does not make an item visible in a sibling module.
+        // It remains a lexical binding, but a child can still read it through
+        // `super`. File-local lookup cannot certify all such uses.
+        if visibility.is_some_and(|v| child(v, "self").is_some()) && self.b.scope() == Builder::module_scope() {
+            flags |= Flags::LOCAL | Flags::OPEN_USES;
+        }
         if visibility.is_some_and(|v| self.b.text(v) == "pub") {
             flags |= Flags::EXPORTED;
         }
@@ -683,6 +690,11 @@ impl Rust<'_, '_> {
         }
         if kind == DeclKind::Function && flags.has(Flags::MEMBER) {
             flags |= Flags::METHOD;
+        }
+        if kind == DeclKind::Interface { flags |= Flags::LIST_CLASS; }
+        if syntax == "enum_variant" { flags |= Flags::LIST_VARIABLE; }
+        if field(node, "body").is_some_and(|body| body.kind() == "ordered_field_declaration_list") {
+            flags |= Flags::CALLABLE;
         }
         flags |= self.observability(node);
         // Associated types can be projected through a bound without naming the
@@ -703,7 +715,14 @@ impl Rust<'_, '_> {
             decl.meaning = Meaning::TYPE;
         }
         let path = decl.path;
-        if flags.has(Flags::EXPORTED) && !decl.flags.has(Flags::LOCAL | Flags::STRUCTURAL) {
+        // pub(crate) and pub(super) are part of the visible surface of this file,
+        // not an external contract of its library.
+        // A variant has exactly the visibility of its enum. Restricted
+        // visibility still belongs in file listings, not in EXPORTED.
+        let variant = syntax == "enum_variant" && node.parent().and_then(|list| list.parent())
+            .is_some_and(|owner| child(owner, "visibility_modifier").is_some());
+        let listed = visibility.is_some() || variant || flags.has(Flags::EXPORTED);
+        if listed && !decl.flags.has(Flags::LOCAL | Flags::STRUCTURAL) {
             let name = Some(decl.name);
             let target = ExportTarget::Own(id);
             self.b.facts.exports.push(Export { name, target, type_only: false, is_kept: false });
@@ -743,6 +762,7 @@ impl Rust<'_, '_> {
             self.associated = Flags::MEMBER;
             if flags.has(Flags::OBSERVABLE) { self.associated |= Flags::OBSERVABLE; }
             if flags.has(Flags::DEBUG_NAME) { self.associated |= Flags::DEBUG_NAME; }
+            if kind != DeclKind::Class && flags.has(Flags::EXPORTED) { self.associated |= Flags::EXPORTED; }
             if kind == DeclKind::Interface {
                 self.associated |= Flags::OVERRIDABLE;
             }
@@ -767,9 +787,14 @@ impl Rust<'_, '_> {
         if kind == DeclKind::Function {
             let results = self.b.list(result.as_slice());
             let receiver = self.owner.filter(|_| flags.has(Flags::METHOD));
+            let params = field(node, "parameters").into_iter().flat_map(parts);
+            let arity = count(params.filter(|p| p.kind() == "parameter").count());
+            let variadic = field(node, "parameters").is_some_and(|p| child(p, "variadic_parameter").is_some());
             let signature = self.b.facts.signatures.push(Signature {
                 receiver,
                 results,
+                min_args: arity.unwrap_or(0),
+                max_args: if variadic { None } else { arity },
                 ..Signature::default()
             });
             self.b.facts.decls[id].signature = Some(signature);

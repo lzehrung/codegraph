@@ -87,12 +87,24 @@ impl Rust<'_, '_> {
     }
 
     fn words(&mut self, node: Node, format: bool) {
+        // Do not account for a raw literal's r# prefix or quote delimiters as names.
+        for content in parts(node).filter(|part| part.kind() == "string_content") {
+            self.content_words(content, format);
+        }
+    }
+
+    fn content_words(&mut self, node: Node, format: bool) {
         let text = self.b.text(node);
         if format && text.contains("?") && text.contains('{') {
             self.b.facts.derived.push(Builder::unknown());
         }
         if text.contains('{') {
-            for word in spelling::words(text) {
+            for mut word in spelling::words(text) {
+                // Rust's width$ and precision$ exclude the dollar from the name.
+                if text[word.clone()].ends_with('$') {
+                    word.end -= 1;
+                    if word.is_empty() { continue; }
+                }
                 let name = self.b.name(&text[word.clone()]);
                 let span = self.b.byte_span(&(node.start_byte() + word.start..node.start_byte() + word.end));
                 let before = &text[..word.start];

@@ -111,7 +111,9 @@ function adaptDefinition(def: LanguageDefinition): LanguageSupport {
     },
     ...(def.bloomUnprobeableIdentifiers ? { bloomUnprobeableIdentifiers: true } : {}),
     ...(def.alternateUseNames ? { alternateUseNames: def.alternateUseNames } : {}),
-    ...(def.renameMatchesNormalizedIdentifiers ? { renameMatchesNormalizedIdentifiers: true } : {}),
+    get renameMatchesNormalizedIdentifiers() {
+      return !!def.renameMatchesNormalizedIdentifiers;
+    },
   };
 }
 

@@ -1,9 +1,10 @@
-import { readsRustSources } from "../../engine/choice.js";
+import { engineChoice, readsRustSources } from "../../engine/choice.js";
 import type { LanguageDefinition } from "../types.js";
 import { registerLanguage } from "../registry.js";
 import { classifyByParentType, isNameFieldOnParent, nodeTypeIn } from "./shared.js";
 import {
   normalizeRustIdentifier,
+  rustPatternName,
   rustAcceptsOrdinaryLocal,
   rustStructFieldOwner,
   rustCreatesBlockScope,
@@ -169,6 +170,12 @@ export const RUST_DEF: LanguageDefinition = {
       "macro_definition",
     ]) ||
     (rustAcceptsOrdinaryLocal(node) && isNameFieldOnParent(node, ["let_declaration", "parameter"], "pattern")),
-  normalizeIdentifier: normalizeRustIdentifier,
+  normalizeIdentifier(name) {
+    if (name.startsWith("r#") && readsRustSources() && engineChoice().isRust) return rustPatternName(name);
+    return normalizeRustIdentifier(name);
+  },
+  get renameMatchesNormalizedIdentifiers() {
+    return readsRustSources() && engineChoice().isRust;
+  },
 };
 registerLanguage(RUST_DEF);

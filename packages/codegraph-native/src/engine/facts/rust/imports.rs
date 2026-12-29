@@ -31,7 +31,8 @@ impl Rust<'_, '_> {
         });
         self.b.add_use(word, Place::Import(id), Usage::Type);
         if child(node, "visibility_modifier").is_some() {
-            self.export(Some(name), ExportTarget::Local(name), false);
+            let from = self.b.facts.imports[id].from.clone();
+            self.export(Some(name), ExportTarget::Namespace { from }, false);
         }
     }
 
@@ -108,7 +109,14 @@ impl Rust<'_, '_> {
             if same && alias.is_none() {
                 local = self.b.name(path.rsplit("::").next().unwrap());
             }
-            let kind = if same { ImportKind::Namespace } else { ImportKind::Named(imported) };
+            let kind = if path.is_empty() {
+                path.push_str(self.b.facts.text(imported));
+                ImportKind::Namespace
+            } else if same {
+                ImportKind::Namespace
+            } else {
+                ImportKind::Named(imported)
+            };
             // A type-only import does not shadow a value from an outer scope. Without
             // the imported namespace, a list for that value cannot be called complete.
             let text = self.b.facts.text(local);
@@ -127,7 +135,12 @@ impl Rust<'_, '_> {
             self.b.add_use(word, Place::Import(id), Usage::Either);
             self.b.add_name(alias, Place::ImportAlias(id), Usage::Either);
             if public {
-                self.export(Some(local), ExportTarget::Local(local), alias.is_some());
+                let import = &self.b.facts.imports[id];
+                let target = match kind {
+                    ImportKind::Named(imported) => ExportTarget::From { from: import.from.clone(), imported },
+                    _ => ExportTarget::Namespace { from: import.from.clone() },
+                };
+                self.export(Some(local), target, alias.is_some());
             }
         }
     }

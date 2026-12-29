@@ -151,7 +151,7 @@ impl Row {
             (Key::Location(file).into(), Row::Location(path.into())),
         ];
         let module = language.and_then(|language| (language.rules().module_name)(path));
-        if let Some(module) = module.filter(|module| module.implicit) {
+        if let Some(module) = module.filter(|module| !module.relative) {
             module_rows(path, module, rules, &mut rows);
         }
         let directory = rules.key(directory_of(path).unwrap_or_default());

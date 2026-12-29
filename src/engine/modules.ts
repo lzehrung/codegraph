@@ -229,7 +229,7 @@ export function decodeModules(
       const isPart = isPython && typeof target !== "string" && next < end && columns.imports[next + 2] === 0;
       const isAround = isPart && strings[columns.imports[next + 1]!]!.startsWith(`${from}.`);
       const relativePackage = isPython && /^\.+$/.test(from);
-      if (relativePackage && target === file) continue;
+      if (target === file && (relativePackage || marks & 32)) continue;
       const raw =
         relativePackage && binding?.kind === "namespace" ? from + strings[columns.imports[importAt + 3]! - 1]! : from;
       if (kind !== AROUND && !isAround) addEdge(raw, target, columns.imports[importAt + 6] === 1);

@@ -247,7 +247,9 @@ impl<'t> Walk<'_, 't> {
     fn comments_before(&mut self, child: Node, kind: Kind) -> Option<Run> {
         let level = self.around.last_mut()?;
         let mut before = None;
-        if kind.has(Kind::COMMENT) {
+        // A grammar can split a doc comment into nested comment tokens.
+        // Only the outer text belongs to the run before a declaration.
+        if kind.has(Kind::COMMENT) && !level.kind.has(Kind::COMMENT) {
             level.run = Some(self.found.docs.extend(level.run, child, level.row));
         } else if child.is_named() {
             before = level.run.take();

@@ -467,6 +467,9 @@ declaration_flags! {
     OBSERVABLE = 40,
     /// A debug formatter can print the name.
     DEBUG_NAME = 41,
+    /// The kind printed in a list can differ from how the name is resolved.
+    LIST_CLASS = 43,
+    LIST_VARIABLE = 44,
     /// The binding in a pattern starts before the token that names its field too.
     PREFIXED = 42,
     ;
@@ -617,6 +620,8 @@ pub(crate) enum Usage {
     /// Called with this many arguments; nothing when a spread hides the number.
     Call(Option<u16>),
     Construct(Option<u16>),
+    /// A record literal constructs a value but names a type.
+    Literal,
     Type,
     /// Before the dot in a written type.
     Qualifier,
@@ -639,7 +644,7 @@ impl Usage {
     pub(crate) fn meaning(self, rules: &Rules) -> Meaning {
         match self {
             _ if !rules.has_type_names => Meaning::VALUE,
-            Self::Type => Meaning::TYPE,
+            Self::Type | Self::Literal => Meaning::TYPE,
             Self::Qualifier => Meaning::NAMESPACE,
             Self::Either => Meaning::ANY,
             _ => Meaning::VALUE,
@@ -1309,11 +1314,10 @@ impl FileFacts {
         let on = near().filter(|(_, each)| is_text(each.span) && each.span.start <= offset && offset <= each.span.end);
         let before = || near().find(|(_, each)| each.is_spaced && offset + 1 == each.span.start);
         // A punctuation token can be a use in its own right. Neither adjacent word is that operator.
-        let priority = |each: &Use| {
+        let found = on.min_by_key(|(_, each)| {
             let operator = each.place == Place::Unplaced && each.usage == Usage::Perhaps;
             (operator && offset == each.span.end, !(operator && offset == each.span.start), each.span.end - each.span.start)
-        };
-        let found = on.min_by_key(|(_, each)| priority(each)).or_else(before);
+        }).or_else(before);
         let (first, span) = found.map_or((uses.len(), None), |(at, each)| (from + at, Some(each.span)));
         (first..uses.len()).take_while(move |&index| Some(uses[index].span) == span).map(Id::new)
     }

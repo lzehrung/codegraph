@@ -23,10 +23,12 @@ pub(super) static RULES: Rules = Rules {
     quoted: |node| Some(node.byte_range()),
     normal: Some(|name| {
         let raw = name.strip_prefix("r#");
-        if name.is_ascii() && raw.is_none() {
+        // A format count ends in `$`, which the shared word reader accepts
+        // inside a name. Even an unread macro must leave a doubt for `width`.
+        if name.is_ascii() && raw.is_none() && !name.ends_with('$') {
             return name;
         }
-        raw.unwrap_or(&name).nfc().collect::<String>().into()
+        raw.unwrap_or(&name).trim_end_matches('$').nfc().collect::<String>().into()
     }),
     has_type_names: true,
     applies_types: true,
@@ -51,7 +53,7 @@ pub(super) static RULES: Rules = Rules {
     outside: |r, at, id, _, args| r.rust_outside(at, id, args),
     built_in_call: |r, at, callee, args| r.rust_call(at, callee, args),
     element: Some(|r, at, of, part| r.rust_part(at, of, part)),
-    member_edges: MemberEdges::Accesses,
+    member_edges: MemberEdges::InlineUnits,
     renames_imports: true,
     reach: &[
         (At::Key, &[Reach::Member]),
@@ -76,13 +78,17 @@ pub(super) static RULES: Rules = Rules {
         let special = matches!(text, "_" | "None" | "Some" | "Ok" | "Err") || text.starts_with("r#");
         let decl = target.get(g)?;
         let pattern = decl.kind == DeclKind::Variable && !decl.flags.has(Flags::MEMBER);
+        // A tuple or unit constructor lives in the value namespace too.
+        // Giving it the name of an existing pattern can invalidate the binding.
+        let constructor = decl.kind == DeclKind::Class && decl.meaning.overlaps(crate::engine::facts::Meaning::VALUE);
         let constant = || {
             let facts = g.facts(target.file).unwrap();
             let name = Name::new(&facts.rules().spelled(text.into()));
             let visible = facts.names.iter().any(|(_, word)| word == name);
             visible || facts.imports.iter().any(|(_, i)| i.kind == crate::engine::facts::ImportKind::Star)
         };
-        (special || pattern && constant()).then_some(Doubt { kind: DoubtKind::Taken, file: target.file, at: None })
+        let taken = (pattern || constructor) && constant();
+        (special || taken).then_some(Doubt { kind: DoubtKind::Taken, file: target.file, at: None })
     },
     parted: None,
     has_overloads: false,

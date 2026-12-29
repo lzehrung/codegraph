@@ -189,6 +189,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
         let marks = u32::from(facts.rules().exported.is_some()) | u32::from(is_spelled) << 1;
         let marks = marks | u32::from(facts.rules().renames_imports) << 2;
         let marks = marks | u32::from(matches!(facts.public_api, PublicApi::Unchecked)) << 3;
+        let marks = marks | u32::from((facts.rules().module_name)(&generation.file(file).path).is_some_and(|m| m.relative)) << 5;
         let before = public_names.len();
         let marks = if let PublicApi::Listed(names) = &facts.public_api {
             public_names.extend(names.iter().map(|name| strings.add(facts.text(*name))));
@@ -250,8 +251,11 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
             if is_inside {
                 flags |= Flags::IN_FUNCTION;
             }
+            let mut kind = decl.kind;
+            if flags.has(Flags::LIST_CLASS) { kind = DeclKind::Class; }
+            if flags.has(Flags::LIST_VARIABLE) { kind = DeclKind::Variable; }
             let flags = flags.bits() as u32;
-            decls.extend([id.index() as u32, strings.add(facts.text(decl.name)), decl.kind as u32, flags]);
+            decls.extend([id.index() as u32, strings.add(facts.text(decl.name)), kind as u32, flags]);
             decls.extend(range(facts, decl.span));
             // The implementation answers for its overloads, which stand before it, also with the words above the first.
             let mut doc = decl.doc.as_deref();

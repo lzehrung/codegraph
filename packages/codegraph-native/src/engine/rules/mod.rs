@@ -61,6 +61,8 @@ pub(crate) enum MemberEdges {
     None,
     Calls,
     Accesses,
+    /// Member accesses and type references across namespace units of a file.
+    InlineUnits,
 }
 
 /// Under which name a directory gives a file to imports.
@@ -69,9 +71,8 @@ pub(crate) struct ModuleName<'p> {
     pub name: &'p str,
     /// Of two files with one name, the lower one counts.
     pub rank: u8,
-    /// Files contribute implicit packages for their ancestor directories.
-    pub implicit: bool,
-    /// The file can also be named by a relative keyword without an import.
+    /// Modules are explicitly named by file-relative paths or keywords,
+    /// rather than by implicit packages for their ancestor directories.
     pub relative: bool,
 }
 
