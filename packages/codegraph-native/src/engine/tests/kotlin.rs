@@ -1110,3 +1110,20 @@ fn loop_names_end_with_the_body_even_when_destructured() {
     renamed(&files, 0, "((|k,", "key", &[(0, "((|k,"), (0, "print(|k +")]);
     renamed(&files, 0, "((|k,", "v", &[]);
 }
+
+#[test]
+fn direct_and_qualified_super_select_the_declaring_parent() {
+    let src = "open class A { open fun cost()=1 }
+class Child:A(){ override fun cost() = super.cost()+1 }
+interface B { fun cost()=2 }
+class Both:A(),B{ override fun cost()=super<A>.cost()+super<B>.cost() }";
+    check(
+        &[],
+        src,
+        &[
+            ("super.|cost", "Use.kt#open fun |cost"),
+            ("super<A>.|cost", "Use.kt#open fun |cost"),
+            ("super<B>.|cost", "Use.kt#B { fun |cost"),
+        ],
+    );
+}

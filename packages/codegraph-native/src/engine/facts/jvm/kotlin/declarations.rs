@@ -139,6 +139,7 @@ impl Kotlin<'_, '_> {
         }
         let outer = self.variant;
         let parent = self.companion_of;
+        let enclosing = self.parent.take();
         self.companion_of = (node.kind() == "companion_object").then(|| self.b.container());
         let init = self.init.take();
         self.variant = Flags(flags.0 & (Flags::CONDITIONAL | Flags::SIGNATURE).0);
@@ -194,6 +195,11 @@ impl Kotlin<'_, '_> {
                             _ => self.node(spec),
                         };
                         self.b.base(path, BaseKind::Extends, base, Some(self.b.span(spec)));
+                        self.parent = Some(if self.parent.is_none() {
+                            self.b.term(Term::Cast(base))
+                        } else {
+                            Builder::unknown()
+                        });
                     }
                     self.b.stand_in(ty);
                 }
@@ -217,6 +223,7 @@ impl Kotlin<'_, '_> {
         self.init = init;
         self.variant = outer;
         self.companion_of = parent;
+        self.parent = enclosing;
     }
 
     pub(super) fn body(&mut self, node: Node) {

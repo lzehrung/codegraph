@@ -119,6 +119,7 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
         init: None,
         variant: Flags::default(),
         companion_of: None,
+        parent: None,
         callback: None,
         lambdas: Vec::new(),
         flow: flow::Flow::default(),
@@ -132,6 +133,7 @@ struct Kotlin<'b, 's> {
     init: Option<ScopeId>,
     variant: Flags,
     companion_of: Option<TypePath>,
+    parent: Option<TermId>,
     callback: Option<(TermId, u32)>,
     lambdas: Vec<(ScopeId, Option<NameId>, Option<TermId>)>,
     flow: flow::Flow,
@@ -205,12 +207,14 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
             }
             "unary_expression" => return self.unary(node),
             "super_expression" => {
-                for part in parts(node) {
-                    if is_type(part) {
-                        self.node(part);
-                    } else {
-                        self.b.add_use(part, Place::Key(Builder::unknown()), Usage::Qualifier);
-                    }
+                if let Some(ty) = parts(node).find(|p| is_type(*p)) {
+                    let ty = self.node(ty);
+                    return self.b.term(Term::Cast(ty));
+                }
+                // A label can select an outer instance. With multiple parents
+                // an unqualified super can dispatch to more than one type.
+                if child(node, "identifier").is_none() {
+                    return self.parent.unwrap_or_else(Builder::unknown);
                 }
             }
             "string_content" if token(node, self.b.source).is_some() => return self.bare(node, Usage::Read),

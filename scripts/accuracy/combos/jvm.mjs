@@ -305,6 +305,12 @@ const kotlin = {
       "fun fee(): Int { var sum = 0; for (item in listOf(3)) { sum += item }; for ((k, v) in listOf(1 to 3)) { sum += k + v }; return sum }",
       "fee()",
     ),
+    form(
+      "parent implementation",
+      "SUPER_EXPRESSION",
+      "open class Price { open fun fee() = 3 }\ninterface Charge { fun fee()=4 }\nclass Quote: Price(), Charge { override fun fee()=super<Price>.fee()+super<Charge>.fee() }",
+      "Quote().fee()",
+    ),
   ],
   uses: [
     use(
