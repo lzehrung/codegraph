@@ -6,9 +6,6 @@ use super::*;
 const DECORATORS: &str =
     "abstractmethod abstractproperty asynccontextmanager cached_property classmethod contextmanager \
                           deleter final getter overload override property setter staticmethod";
-// The shared static callable bit read by the column decoder.
-const STATIC_METHOD: Flags = Flags(1 << 26);
-
 
 /// The same for a class.
 const CLASS_DECORATORS: &str =
@@ -64,7 +61,7 @@ impl<'s> Python<'_, 's> {
         let mut flags = if is_plain { Flags::METHOD } else { Flags::default() };
         if class.is_some() && is_known {
             if is_static {
-                flags |= STATIC_METHOD;
+                flags |= Flags::STATIC;
             } else if is_class {
                 flags |= Flags::CLASS_METHOD;
             }
@@ -255,6 +252,7 @@ impl<'s> Python<'_, 's> {
             results: List::default(),
             min_args: count(least).unwrap_or(u16::MAX),
             max_args: count(params.len()).filter(|_| !is_open),
+            construct_only: false,
         }
     }
 
@@ -288,7 +286,8 @@ impl<'s> Python<'_, 's> {
         class: Option<(TypePath, bool)>,
     ) -> (TermId, Tag) {
         let container = self.b.container();
-        let decl = self.b.declare_in(name, DeclKind::Variable, Flags::PARAMETER | Flags::UNLISTED, scope, container);
+        let decl =
+            self.b.declare_in(name, DeclKind::Variable, Flags::PARAMETER | Flags::OUTLINE_HIDDEN, scope, container);
         let spot = (scope, self.name_at(name));
         self.variables.insert(spot, decl);
         let ty = node.child_by_field_name("type").map(|ty| self.annotation(ty));
@@ -419,7 +418,7 @@ impl<'s> Python<'_, 's> {
         let least = fields.iter().filter(|(_, tag)| !tag.marks.has(Marks::OPTIONAL)).count();
         let (params, max_args) = (self.b.tagged(&fields), count(fields.len()));
         let min_args = count(least).unwrap_or(u16::MAX);
-        let signature = Signature { receiver: None, params, results: List::default(), min_args, max_args };
+        let signature = Signature { params, min_args, max_args, ..Signature::default() };
         Some(self.b.facts.signatures.push(signature))
     }
 

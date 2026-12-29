@@ -51,8 +51,8 @@ pub struct DeclarationColumns {
     pub exports: Uint32Array,
 }
 
-/// `edges`: [from file, from declaration, to file, to declaration, label, overridable, range of the site], with a line of
-/// 0 when the edge has no site. A 1 for overridable marks a method that others stand behind.
+/// `edges`: [from file, from declaration, to file, to declaration, label, flags, range of the site], with a line of
+/// 0 when the edge has no site. Flags: 1 for overridable, 2 for a callable field (the target of a call or the member).
 /// `calls`: [file, range of the origin, origin, to file, to declaration, range of the call] for calls outside any named
 /// function. The origin is 0 for the module, or the kind of a function without a name plus one.
 ///
@@ -236,9 +236,10 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
             }
             listed += 1;
             let [least, most] = decl.signature.map_or([0, 0], |id| arity(facts, id));
+            let callable_field = decl.flags.has(Flags::MEMBER) && decl.flags.has(Flags::CALLABLE) && least != 0;
             let owner = match receivers.get(&(id.index() as u32)) {
                 Some(receiver) => strings.add(receiver) + 1,
-                None if decl.kind == DeclKind::Function && facts.rules().has_overloads => {
+                None if (decl.kind == DeclKind::Function || callable_field) && facts.rules().has_overloads => {
                     strings.add_owned(container(facts, decl)) + 1
                 }
                 None => 0,
@@ -246,8 +247,11 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
             let is_inside = decl.flags.has(Flags::EXPRESSION_LOCAL)
                 || facts.scopes_from(decl.scope).any(|(_, scope)| scope.kind == ScopeKind::Function);
             // No import finds a member, so what a TypeScript module exports without a declaration is none.
-            let published = u32::from(decl.container == EXPORTS_PATH && !facts.is_untyped) * Flags::MEMBER.0;
-            let flags = decl.flags.0 & !published | if is_inside { IN_FUNCTION } else { 0 };
+            let mut flags = decl.flags;
+            if decl.container == EXPORTS_PATH && !facts.is_untyped {
+                flags.remove(Flags::MEMBER);
+            }
+            let flags = flags.bits() as u32 | if is_inside { IN_FUNCTION } else { 0 };
             decls.extend([id.index() as u32, strings.add(facts.text(decl.name)), decl.kind as u32, flags]);
             decls.extend(range(facts, decl.span));
             // The implementation answers for its overloads, which stand before it, also with the words above the first.
@@ -523,7 +527,8 @@ pub(super) fn graph(generation: &Generation, graph: &Graph) -> GraphColumns {
     let mut edges = Vec::with_capacity(graph.edges.len() * 12);
     for edge in &graph.edges {
         edges.extend([edge.from.file.0, edge.from.decl.index() as u32, edge.to.file.0, edge.to.decl.index() as u32]);
-        edges.extend([edge.label as u32, u32::from(edge.is_overridable)]);
+        let flags = u32::from(edge.is_overridable) | u32::from(edge.field_is_callable) << 1;
+        edges.extend([edge.label as u32, flags]);
         let site = edge.site.zip(generation.head(edge.from.file)).map(|(span, facts)| range(facts, span));
         edges.extend(site.unwrap_or_default());
     }
@@ -596,7 +601,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    19
+    22
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].
@@ -614,4 +619,41 @@ pub fn engine_edge_labels() -> Vec<String> {
     };
     let all = [Calls, Uses, Instantiates, MemberOf, Extends, Implements, Decorates];
     all.map(|each| label(each).to_string()).to_vec()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn declaration_flag_bits_are_distinct_and_match_node() {
+        let mut seen = 0_u64;
+        let mut wire_bit = None;
+        for &(name, bit) in Flags::DECLARED_BITS {
+            assert!(bit < Flags::WIDTH, "{name} exceeds the declaration flag width");
+            let mask = 1_u64 << bit;
+            assert_eq!(seen & mask, 0, "{name} shares bit {bit}");
+            seen |= mask;
+            if name == "IN_FUNCTION" {
+                wire_bit = Some(bit);
+            }
+        }
+        assert_eq!(wire_bit, Some(IN_FUNCTION.trailing_zeros()));
+
+        let modules = include_str!("../../../../../src/engine/modules.ts");
+        let (_, node_flags) = modules.split_once("export const FLAG = {").unwrap();
+        let (node_flags, _) = node_flags.split_once("} as const;").unwrap();
+        for entry in node_flags.lines().map(str::trim).filter(|line| !line.is_empty()) {
+            let (node_name, mask) = entry.split_once(": 1 << ").unwrap();
+            let bit = mask.trim_end_matches(',').parse::<u32>().unwrap();
+            let mut rust_name = String::new();
+            for letter in node_name.chars() {
+                if letter.is_ascii_uppercase() {
+                    rust_name.push('_');
+                }
+                rust_name.push(letter.to_ascii_uppercase());
+            }
+            assert!(bit < u32::BITS && Flags::DECLARED_BITS.contains(&(rust_name.as_str(), bit)), "{entry}");
+        }
+    }
 }

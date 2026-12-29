@@ -324,8 +324,10 @@ impl<'s> Builder<'s> {
         }
         if flags.has(Flags::TYPE_PARAMETER) || self.is_inside_code(scope) {
             // Only something that exports it from there can give it to others.
-            let shown = if flags.has(Flags::MEMBER) { 0 } else { Flags::EXPORTED.0 };
-            flags = Flags(flags.0 & !shown) | Flags::LOCAL;
+            if !flags.has(Flags::MEMBER) {
+                flags.remove(Flags::EXPORTED);
+            }
+            flags |= Flags::LOCAL;
         }
         let path = kind.side(path_of(container, self.facts.name(name)));
         // Names inside code are counted apart, so that no body changes the identity of what others can name.

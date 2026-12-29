@@ -220,6 +220,10 @@ impl<'g> Reader<'g> {
         })
     }
 
+    pub(crate) fn is_receiver_write(&self, name: Name) -> bool {
+        self.rows(Key::ReceiverWrite(name)).next().is_some()
+    }
+
     pub(crate) fn item(&self, symbol: Symbol) -> Option<Item<'g>> {
         self.rows(Key::Item(symbol)).find_map(|(file, row)| {
             let Row::Item(told) = row else { return None };

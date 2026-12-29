@@ -8,14 +8,22 @@ use crate::engine::answers::{graph, Extent};
 use crate::engine::arena::Id;
 use crate::engine::facts::testing::{with_broken_rule, ROOT_PATH};
 use crate::engine::facts::{
-    lower, Among, Base, BaseKind, Binder, Bytes, Language, Lexical, Marks, Opening, Place, ScopeKind, Standing, Stored,
-    Tag,
+    lower, Among, Base, BaseKind, Binder, Bytes, Flags, Language, Lexical, Marks, Opening, Place, ScopeKind, Standing,
+    Stored, Tag,
 };
 use crate::engine::generation::{Generation, Kept};
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
 
 const MAIL: &str = "export interface Mail { to: string }\n";
+
+#[test]
+fn flag_storage_keeps_all_48_bits() {
+    let flags = Flags::from_bits((1_u64 << 47) | (1 << 32)) | Flags::EXPORTED;
+    let mut bytes = Vec::new();
+    (flags, 41_u32).put(&mut bytes);
+    assert_eq!(<(Flags, u32)>::take(&mut bytes.as_slice()), Some((flags, 41)));
+}
 
 /// The bytes that a store would have for each listed file, in the order of the listing.
 pub(super) fn kept(generation: &Generation) -> Vec<Option<Vec<u8>>> {

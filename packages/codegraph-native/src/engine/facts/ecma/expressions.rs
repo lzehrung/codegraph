@@ -67,7 +67,7 @@ impl Ecma<'_, '_> {
             // In a static member `super` is the base itself, elsewhere a value of it.
             "super" => match self.receiver {
                 Receiver { base: Some(base), is_static: true, .. } => return base,
-                Receiver { base: Some(base), .. } => Term::Construct(base, List::default()),
+                Receiver { base: Some(base), .. } => Term::InstanceSuper(base),
                 _ => return Builder::unknown(),
             },
             "string" | "template_string" => {

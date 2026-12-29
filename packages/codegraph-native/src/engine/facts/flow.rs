@@ -364,9 +364,11 @@ impl Flow {
                     Binder::Decl(id) => {
                         let flags = &mut facts.decls[id].flags;
                         // Of one among several, only this says whether another value can stand for all of them.
-                        let was = if flag.has(Flags::VARIANT) { flags.0 & !Flags::LOOSE.0 } else { flags.0 };
+                        if flag.has(Flags::VARIANT) {
+                            flags.remove(Flags::LOOSE);
+                        }
                         let can_lack = end.can_lack && spot.0 == file;
-                        *flags = Flags(was) | flag | if can_lack { Flags::OPTIONAL } else { Flags::default() };
+                        *flags |= flag | if can_lack { Flags::OPTIONAL } else { Flags::default() };
                     }
                     Binder::Stars { .. } => {}
                 }

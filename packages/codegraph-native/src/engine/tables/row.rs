@@ -353,7 +353,19 @@ impl Rows<'_> {
         for name in quoted.into_iter().filter(|_| self.facts.is_untyped) {
             self.push(Key::Quoted(name), Row::Open);
         }
-        if self.facts.is_untyped {
+        let facts = self.facts;
+        if facts.is_untyped {
+            let names: HashedSet<_> = facts
+                .uses
+                .iter()
+                .filter_map(|(_, each)| {
+                    let Place::Member(of) = each.place else { return None };
+                    let writes =
+                        each.usage == Usage::Write && matches!(facts.terms[of], Term::This { instance: true, .. });
+                    writes.then(|| facts.name(each.name))
+                })
+                .collect();
+            self.rows.extend(names.into_iter().map(|name| (Key::ReceiverWrite(name).into(), Row::Open)));
             self.attributes();
         }
     }

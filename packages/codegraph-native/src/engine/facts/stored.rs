@@ -40,26 +40,43 @@ impl Stored for u8 {
 }
 
 /// Seven bits in each byte, because most numbers are small.
+fn put_varint(mut left: u64, out: &mut Vec<u8>) {
+    while left > 0x7F {
+        out.push(left as u8 | 0x80);
+        left >>= 7;
+    }
+    out.push(left as u8);
+}
+
+fn take_varint(from: &mut &[u8], width: u32) -> Option<u64> {
+    let mut value = 0;
+    for shift in (0..width).step_by(7) {
+        let byte = u8::take(from)?;
+        value |= u64::from(byte & 0x7F) << shift;
+        if byte <= 0x7F {
+            return (value >> width == 0).then_some(value);
+        }
+    }
+    None
+}
+
 impl Stored for u32 {
     fn put(&self, out: &mut Vec<u8>) {
-        let mut left = *self;
-        while left > 0x7F {
-            out.push(left as u8 | 0x80);
-            left >>= 7;
-        }
-        out.push(left as u8);
+        put_varint(u64::from(*self), out);
     }
 
     fn take(from: &mut &[u8]) -> Option<Self> {
-        let mut value = 0;
-        for shift in (0..Self::BITS).step_by(7) {
-            let byte = u8::take(from)?;
-            value |= Self::from(byte & 0x7F) << shift;
-            if byte <= 0x7F {
-                return Some(value);
-            }
-        }
-        None
+        take_varint(from, Self::BITS).map(|value| value as u32)
+    }
+}
+
+impl Stored for Flags {
+    fn put(&self, out: &mut Vec<u8>) {
+        put_varint(self.bits(), out);
+    }
+
+    fn take(from: &mut &[u8]) -> Option<Self> {
+        take_varint(from, Self::WIDTH).map(Self::from_bits)
     }
 }
 
@@ -100,7 +117,6 @@ stored_as! {
         Some(Self { start, end: start.checked_add(len)? })
     };
     LineStarts as (Vec<u32>, u32): |lines| lines.parts(), |(starts, len)| Some(Self::from_parts(starts, len));
-    Flags as u32: |flags| flags.0, |bits| Some(Self(bits));
     Language as Box<str>: |language| language.id().into(), |id| Self::from_id(&id);
     Meaning as u8: |meaning| meaning.0, |bits| Some(Self(bits));
     Marks as u8: |marks| marks.0, |bits| Some(Self(bits));
@@ -446,7 +462,7 @@ stored_rows! {
 
 stored_fields! {
     List { start, len }
-    Signature { receiver, params, results, min_args, max_args }
+    Signature { receiver, params, results, min_args, max_args, construct_only }
     Base { of, kind, term, at, scope, place }
     Constraint { decl, first, end, term }
     Import {
@@ -491,7 +507,7 @@ stored_variants! {
         10 Dereference(term), 11 Either(left, right), 12 Await(term), 13 Function(signature), 14 Inline(path),
         15 Pointer(term), 16 Sequence(term), 17 Channel(term), 18 Map(key, value), 19 Union(list),
         20 Applied { base, args }, 21 TypeOf(term), 22 Loaded(import), 23 Exports, 24 OneOf(list),
-        25 ConstraintOf { base, index }, 26 Receiver { method, value }
+        25 ConstraintOf { base, index }, 26 Receiver { method, value }, 27 InstanceSuper(base)
     }
     BaseKind { 0 Embeds, 1 Extends, 2 Implements, 3 Same, 4 Defines, 5 Joins, 6 Adds, 7 Opens, 8 ReceiverUse(name) }
     ImportKind { 0 Namespace, 1 Named(name), 2 Default, 3 Whole, 4 Star, 5 Effect, 6 Dynamic, 7 Around }

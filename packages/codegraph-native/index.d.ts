@@ -195,8 +195,8 @@ export interface EngineWork {
 export declare function extractLanguage(source: string, querySetId: number): NativeLanguageExtraction
 
 /**
- * `edges`: [from file, from declaration, to file, to declaration, label, overridable, range of the site], with a line of
- * 0 when the edge has no site. A 1 for overridable marks a method that others stand behind.
+ * `edges`: [from file, from declaration, to file, to declaration, label, flags, range of the site], with a line of
+ * 0 when the edge has no site. Flags: 1 for overridable, 2 for a callable field (the target of a call or the member).
  * `calls`: [file, range of the origin, origin, to file, to declaration, range of the call] for calls outside any named
  * function. The origin is 0 for the module, or the kind of a function without a name plus one.
  *

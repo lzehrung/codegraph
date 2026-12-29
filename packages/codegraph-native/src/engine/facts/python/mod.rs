@@ -298,7 +298,7 @@ impl<'s> Python<'_, 's> {
         };
         self.write_known(node, known);
         if self.b.scope() == scope && scope == Builder::module_scope() && !self.is_for_types {
-            self.b.facts.decls[known].flags.0 &= !Flags::IMPLICIT_PRIVATE.0;
+            self.b.facts.decls[known].flags.remove(Flags::IMPLICIT_PRIVATE);
         }
         self.b.bind_in(scope, known);
         self.b.flow.reassigned.insert(known);

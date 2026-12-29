@@ -39,6 +39,7 @@ pub(crate) struct Edge {
     pub site: Option<Span>,
     /// Whether others are meant to replace `from`.
     pub is_overridable: bool,
+    pub field_is_callable: bool,
 }
 
 /// Where a call stands that no named function contains.
@@ -124,10 +125,14 @@ impl<'g> FileGraph<'g> {
             let attribute = facts.rules().member_edges == MemberEdges::Accesses
                 && matches!(each.usage, Usage::Read | Usage::Write)
                 && matches!(each.place, Place::Member(_));
-            let chained = attribute && matches!(each.place, Place::Member(receiver)
+            let chained = attribute
+                && matches!(each.place, Place::Member(receiver)
                 if matches!(facts.terms[receiver], Term::Name(base) if matches!(facts.uses[base].place, Place::Member(_))));
             // Most names are neither called nor taken from another file, and leave no edge.
-            if is_from_here && !chained && !matches!(each.usage, Usage::Call(_) | Usage::Construct(_) | Usage::Decorator) {
+            if is_from_here
+                && !chained
+                && !matches!(each.usage, Usage::Call(_) | Usage::Construct(_) | Usage::Decorator)
+            {
                 continue;
             }
             for target in Declared::all(self.generation, self.file, results, id) {
@@ -136,16 +141,16 @@ impl<'g> FileGraph<'g> {
             }
             let is_wanted = self.extent == Extent::All && each.place == Place::Bare;
             let data = is_wanted.then(|| data_behind(self.generation, self.file, facts, id)).flatten();
-            if let Some((data, caller)) = data.and_then(|data| Some((data, self.caller(facts, each.scope)?))) {
-                self.push(caller, data, EdgeLabel::Uses, None);
+            if let Some((data, caller)) = data.and_then(|data| Some((data, self.caller(facts, each.scope, true)?))) {
+                self.push(caller, data, EdgeLabel::Uses, None, false);
             }
         }
     }
 
-    fn push(&mut self, from: Declared, to: Declared, label: EdgeLabel, site: Option<Span>) {
+    fn push(&mut self, from: Declared, to: Declared, label: EdgeLabel, site: Option<Span>, field_is_callable: bool) {
         if site.is_some() || self.seen.insert((from, to, label)) {
             let is_overridable = from.get(self.generation).is_some_and(|decl| decl.flags.has(Flags::OVERRIDABLE));
-            self.graph.edges.push(Edge { from, to, label, site, is_overridable });
+            self.graph.edges.push(Edge { from, to, label, site, is_overridable, field_is_callable });
         }
     }
 
@@ -153,16 +158,20 @@ impl<'g> FileGraph<'g> {
         let owners: HashMap<_, _> = results.owners.iter().map(|(method, owner)| (*method, *owner)).collect();
         for (id, decl) in facts.decls.iter() {
             let from = Declared { file: self.file, decl: id };
+            // Structural properties already have membership. Check their callability only when invoked.
+            let callable = decl.flags.has(Flags::CHECK_CALLABLE)
+                && !decl.flags.has(Flags::STRUCTURAL)
+                && self.generation.field_is_callable(self.file, id);
             let owner = match owners.get(&id) {
                 Some(owner) => Declared::of_symbol(self.generation, *owner),
                 None => {
                     let member_function = decl.kind == DeclKind::Function && decl.flags.has(Flags::MEMBER);
-                    let owned = decl.flags.has(Flags::METHOD | Flags::STRUCTURAL | Flags::CALLABLE);
+                    let owned = decl.flags.has(Flags::METHOD | Flags::STRUCTURAL | Flags::CALLABLE) || callable;
                     (member_function || owned).then(|| self.enclosing_type(facts, decl.scope)).flatten()
                 }
             };
             if let Some(owner) = owner {
-                self.push(from, owner, EdgeLabel::MemberOf, None);
+                self.push(from, owner, EdgeLabel::MemberOf, None, callable);
             }
         }
     }
@@ -181,6 +190,9 @@ impl<'g> FileGraph<'g> {
             }
         }
         for base in &facts.bases {
+            if base.kind == BaseKind::Adds {
+                continue;
+            }
             let (Some(parts), Some(at)) = (owners.get(&base.of), base.at) else { continue };
             // A type can have several parts, and the clause belongs to the one that it stands in.
             let before = parts.partition_point(|(_, decl)| {
@@ -198,13 +210,14 @@ impl<'g> FileGraph<'g> {
                 BaseKind::Implements => EdgeLabel::Implements,
                 _ => EdgeLabel::Extends,
             };
-            self.push(Declared { file: self.file, decl: owner }, target, label, Some(at));
+            self.push(Declared { file: self.file, decl: owner }, target, label, Some(at), false);
         }
     }
 
     /// The function around a scope. The types in the signature of an overload are taken by the one that it belongs to.
-    fn caller(&self, facts: &FileFacts, scope: ScopeId) -> Option<Declared> {
-        facts.enclosing_function(scope).map(|decl| Declared { file: self.file, decl: facts.meant(decl) })
+    fn caller(&self, facts: &FileFacts, scope: ScopeId, include_key: bool) -> Option<Declared> {
+        let decl = facts.enclosing_function(scope, include_key)?;
+        Some(Declared { file: self.file, decl: facts.meant(decl) })
     }
 
     /// What a property only repeats that a module publishes. `module.exports = { run: go }` hands out the function `go`,
@@ -223,38 +236,54 @@ impl<'g> FileGraph<'g> {
     fn usage(&mut self, facts: &FileFacts, results: &FileResults, id: UseId, target: Declared, member_access: bool) {
         let each = &facts.uses[id];
         let Some(named) = target.get(self.generation) else { return };
-        let is_public = named.scope == Builder::module_scope() && named.flags.has(Flags::EXPORTED);
+        let at_module = named.scope == Builder::module_scope();
+        let is_receiver_method = at_module && named.flags.has(Flags::METHOD);
+        let is_public = at_module && named.flags.has(Flags::EXPORTED);
         let target = self.behind_property(target).fitting(self.generation, each.usage);
         let Some(decl) = target.get(self.generation) else { return };
         if decl.flags.has(Flags::UNLISTED) {
-            // It is no node.
             return;
         }
         let qualifier = qualifier(facts, results, id).map(|module| &facts.uses[module]);
         // `(await import("./module")).name` needs no import that binds the module.
         let is_behind_module = qualifier.is_some() || is_public && matches!(each.place, Place::Member(_));
-        let is_sole = each.place == Place::Bare || is_behind_module || facts.rules().member_edges == MemberEdges::Calls;
+        let is_sole = each.place == Place::Bare
+            || is_behind_module && !is_receiver_method
+            || facts.rules().member_edges == MemberEdges::Calls;
+        let instance_super =
+            matches!(each.place, Place::Member(of) if matches!(facts.terms[of], Term::InstanceSuper(_)));
+        let callable = matches!(each.usage, Usage::Call(_))
+            && (decl.kind == DeclKind::Function
+                || decl.flags.has(Flags::CALLABLE)
+                || decl.flags.has(Flags::CHECK_CALLABLE)
+                    && self.generation.field_is_callable(target.file, target.decl));
         let label = match each.usage {
             // What is called by the name of a type only converts to it, and no function runs, unless a member says what does.
             Usage::Call(_) if is_type(decl.kind) => facts.rules().constructor.map(|_| EdgeLabel::Instantiates),
             // A bare name or the one of a module's export that is called is a function or holds one.
-            Usage::Call(_) if is_callable(decl.kind, decl.flags) || is_sole => Some(EdgeLabel::Calls),
+            Usage::Call(_) if (callable || is_sole) && !(instance_super && decl.kind == DeclKind::Variable) => {
+                Some(EdgeLabel::Calls)
+            }
             // What stands behind `new` is a class or holds one.
             Usage::Construct(_) => Some(EdgeLabel::Instantiates),
             _ => None,
         };
         // `package.Name` is one site.
+        let mut method_call = false;
         let at = Span { start: qualifier.map_or(each.span.start, |package| package.span.start), end: each.span.end };
         if each.usage == Usage::Decorator {
             let behind = facts.decls.as_slice().partition_point(|decl| decl.span.start < each.span.start);
             let is_it = |id: &DeclId| facts.decls[*id].scope == each.scope;
             if let Some(decl) = facts.decls.ids().skip(behind).find(is_it) {
-                self.push(Declared { file: self.file, decl }, target, EdgeLabel::Decorates, Some(at));
+                self.push(Declared { file: self.file, decl }, target, EdgeLabel::Decorates, Some(at), false);
             }
             return;
         }
-        let Some(caller) = self.caller(facts, each.scope) else {
-            if label == Some(EdgeLabel::Calls) && self.extent == Extent::All {
+        if let Some(label) = label {
+            if let Some(caller) = self.caller(facts, each.scope, false) {
+                self.push(caller, target, label, Some(at), callable && decl.kind == DeclKind::Variable);
+                method_call = is_receiver_method && label == EdgeLabel::Calls;
+            } else if label == EdgeLabel::Calls && callable && self.extent == Extent::All {
                 if facts.scopes_from(each.scope).any(|(_, scope)| scope.is_discarded) {
                     return;
                 }
@@ -262,22 +291,16 @@ impl<'g> FileGraph<'g> {
                 let origin = function.map_or(Origin::Module, |each| Origin::Anonymous(each.span, each.unnamed));
                 self.graph.outer_calls.push(OuterCall { file: self.file, origin, to: target, at });
             }
-            return;
-        };
-        if let Some(label) = label {
-            self.push(caller, target, label, Some(at));
         }
         // What a function takes from another module is a relation of its own; names of its own file are not.
         let is_alias = each.place == Place::Bare && Through::of(facts, results, id).is_some();
         let is_wanted = is_behind_module || is_alias && self.extent == Extent::All;
-        if member_access && named.flags.has(Flags::MEMBER) {
-            self.push(caller, target, EdgeLabel::Uses, Some(at));
-        } else if is_wanted && target.file != self.file {
-            self.push(caller, target, EdgeLabel::Uses, None);
+        if let Some(caller) = self.caller(facts, each.scope, true) {
+            if member_access && named.flags.has(Flags::MEMBER) {
+                self.push(caller, target, EdgeLabel::Uses, Some(at), false);
+            } else if is_wanted && !method_call && target.file != self.file {
+                self.push(caller, target, EdgeLabel::Uses, None, false);
+            }
         }
     }
-}
-
-fn is_callable(kind: DeclKind, flags: Flags) -> bool {
-    kind == DeclKind::Function || flags.has(Flags::CALLABLE)
 }
