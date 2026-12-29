@@ -58,8 +58,11 @@ pub fn f() -> i32 { Alias() }
 const diagnostic = `pub fn /*decl*/first() -> i32 { let _ = "\u{1F980}"; missing() }
 pub fn f() -> i32 { /*use*/first() }
 `;
+const capture = `pub fn f() -> String { let /*decl*/first = 1; format!("\u{1F980} {/*use*/first}") }\n`;
 const controls = [
   control("correct-local", local, ["decl", "use"], "equivalent"),
+  control("format-family", capture, ["decl", "use"], "equivalent", { next: "longer_name" }),
+  control("format-use-forgotten", capture, ["decl"], "falseSafe", { why: "new Cargo errors" }),
   control(
     "adjacent-deref",
     "pub fn f() -> i32 { let /*decl*/first = Box::new(1); */*use*/first }\n",

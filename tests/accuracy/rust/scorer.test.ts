@@ -30,6 +30,14 @@ it("agrees with independently annotated uses and keeps shadowed references disjo
   expect(shadow).toEqual(marks.assertions.filter(({ label }) => label === "shadow").map(({ at }) => at));
 });
 
+it("includes formatting values and widths but not a same-named explicit argument", () => {
+  const uses = usesByDeclaration(data.sites);
+  for (const label of ["shown", "formatWidth"]) {
+    const expected = marks.assertions.filter((mark) => mark.label === label).map(({ at }) => at);
+    expect(uses.get(positionKey(marks.anchors.get(label)))).toEqual(expected);
+  }
+});
+
 it.each(Object.entries(BREAKS))("rejects a broken binding: %s", (_, change) => {
   expect(contradictions(brokenAnswers(data, marks, change), marks)).toHaveLength(1);
 });

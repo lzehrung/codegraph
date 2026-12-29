@@ -25,11 +25,11 @@ The [Rust output plan](../outputs/rust-plan.json) is a separate check for file a
 
 | Input                     |   Right | Wrong | Missing | False complete | False safe |
 | ------------------------- | ------: | ----: | ------: | -------------: | ---------: |
-| 66 small projects         |   1,505 |    74 |     293 |             13 |         16 |
+| 66 small projects         |   1,511 |    74 |     298 |             13 |         16 |
 | CSV                       |   9,756 |    97 |   4,076 |             15 |          2 |
 | CSV, six hidden views     |  14,617 |    55 |   4,699 |             28 |          0 |
-| ripgrep                   |  36,801 |   445 |  19,474 |             49 |          3 |
-| ripgrep, six hidden views | 177,144 | 2,284 |  99,955 |            247 |          0 |
+| ripgrep                   |  36,801 |   445 |  19,607 |             49 |          3 |
+| ripgrep, six hidden views | 177,144 | 2,284 | 100,702 |            247 |          0 |
 | 132 generated sets        |   8,798 |     0 |   2,792 |             12 |        504 |
 
 Wrong destinations occurred at imports (1,205), other uses (886), macro names or arguments (77), and declarations or same-line token collisions (32). Another 755 answers pointed into the project for a name known to be outside it. The false complete lists contained extra uses only (203), missed uses only (160), or both (1).
@@ -44,6 +44,7 @@ The source audit found no disagreements in 100 sampled names; two remain undecid
 
 - The samples, edge cases, call-form matrix, and annotated workspace cover both ordinary declarations and ambiguous-looking near misses. The workspace checks library, binary, example, integration, test-gated, and feature-gated code. The manifest records exact sources, answer digests, tool versions, and how many names were or were not decided.
 - Rust-analyzer's LSIF export supplies target and use positions without matching textual symbol IDs. Its editor protocol provides intra-doc links and local operator dispatch. Positions are physical UTF-16 columns. A shorthand field can have both a field and a local binding; a module use can lead to the module file.
+- The editor protocol locates implicit format arguments, including raw strings and named widths. Positional arguments, format types, escaped braces, and explicit formatting keys are not local captures. ripgrep has 133 resolved capture sites. If the analyzer does not locate and bind a name, for example inside an unexpanded macro body, the judge does not score it.
 - Projects are viewed on Linux x86-64 with default Cargo features and test code enabled. `cargo metadata --no-deps` supplies target roots and checked-in path dependencies. Rust-analyzer analyzes that graph and the official standard library sources without running build scripts or procedural macros. Arbitrary feature selections, platform-specific branches, generated files, and absent dependency APIs are not guessed.
 - Unresolved names are distinct from names proved to lead outside the project. The package views hide self-contained groups of files while retaining the known answers about the remaining code. A source target removed from a view is outside it, not a new same-named declaration.
 - For a safe offer, Cargo checks the original and the exact edited tree with identical features, and compares new errors as a multiset at relocated positions. The editor checks whether the edited names and their uses still bind to the corresponding declarations. This catches silent capture as well as an incomplete trait or re-export rename. If Cargo cannot check an otherwise unchanged binding because dependencies or build scripts are missing, the rename verdict remains undecided.
