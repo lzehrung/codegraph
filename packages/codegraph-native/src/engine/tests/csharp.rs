@@ -244,6 +244,19 @@ class Box { } class Lid<T> { }
 class Use { void Make<T>(int by) { } } class Lid<T> { } class Lid { }\n";
     assert_eq!(listed(&[], both, "void |Make").len(), 2);
     assert_eq!(listed(&[], both, "class |Lid<"), ["a.cs:1:65 Lid"]);
+    // A base from a package can have members, but no type or method that documentation would mean first.
+    let above = "class Use : Missing { /// <see cref=\"|Make{T}\"/> <see cref=\"Use.|Make{T}\"/> <see cref=\"|Lid{T}\"/> <param name=\"|at\"/>
+int this[int at] => 1; void Make<T>(int by) { } } class Lid<T> { }\n";
+    check(
+        &[],
+        &above.replace('|', ""),
+        &[
+            ("cref=\"|Make", "Unresolved(Unsupported) and a.cs:2:29 Make"),
+            ("Use.|Make", "Unresolved(Unsupported) and a.cs:2:29 Make"),
+            ("cref=\"|Lid", "a.cs:2:57 Lid and External"),
+            ("name=\"|at", "a.cs:2:14 at"),
+        ],
+    );
     // `Open{T}` makes up the name for the types behind it.
     let made = "class Use<T> { /// <see cref=\"Open{T}(T, Lid)\"/>\nvoid Go() { } void Open<U>(U one, Lid two) { } T own; } class Lid { }\n";
     assert_eq!(listed(&[], made, "class Use<|T>"), ["a.cs:2:48 T"]);

@@ -79,7 +79,7 @@ impl CSharp<'_, '_> {
     /// A name that no parameter has is a mistake and means nothing.
     fn parameter_name(&mut self, range: Range<usize>, is_type: bool, of: Node) {
         let text = &self.b.source[range.clone()];
-        let kind = |node: &Node| if is_type { "type_parameter_list" } else { "parameter_list" } == node.kind();
+        let kind = |node: &Node| node.kind().ends_with("parameter_list") && node.kind().starts_with("type") == is_type;
         let is_named = |node: Node| {
             let own = node
                 .child_by_field_name("name")
@@ -134,14 +134,14 @@ impl CSharp<'_, '_> {
             let arity = types.map_or(0, arguments);
             let after = &behind[types.map_or(0, |types| types.len() + 2)..];
             let is_last = !after.starts_with(['.', ':']);
-            let usage = match (is_last, is_path) {
-                (false, _) => Usage::Qualifier,
-                (true, true) => Usage::Read,
-                (true, false) => Usage::Type,
-            };
             let plain = self.b.name(own);
             // Only a type is known by the number of its type parameters.
             let is_type = arity > 0 && !(is_path && after.starts_with('('));
+            let usage = match is_last {
+                false => Usage::Qualifier,
+                true if is_path && !is_type => Usage::Read,
+                true => Usage::Type,
+            };
             let name = if is_type { self.b.name_as(&format!("{own}`{arity}"), own) } else { plain };
             let id = match of.filter(|(of, ..)| is_path && is_last && *of == own) {
                 // `Box.Box(int)` is what `new Box(int)` runs, and a new name of the type has to find it as well.
@@ -155,7 +155,6 @@ impl CSharp<'_, '_> {
             };
             if is_type && is_path && is_last {
                 // It can be a function all the same.
-                let place = if place == Place::Bare { place } else { Place::Member(Builder::unknown()) };
                 self.word(at, plain, place, Usage::Call(None));
             }
             last = Some((own, name, self.b.term(Term::Name(id))));

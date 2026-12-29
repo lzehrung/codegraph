@@ -179,6 +179,17 @@ impl<'g> Resolver<'g> {
         match self.facts.uses[id].usage {
             Usage::Call(_) => self.csharp_run(id, found),
             Usage::Read => self.member_or_type(id, found),
+            // `<see cref="Open{T}"/>` can also name a method, for which another role of the word asks.
+            Usage::Type if found == Resolution::External => {
+                let mut roles = self.facts.uses.as_slice()[id.index()..].iter().take(2);
+                let is_method =
+                    |other: &Use| other.usage == Usage::Call(None) && other.span == self.facts.uses[id].span;
+                if roles.any(is_method) {
+                    LOST
+                } else {
+                    found
+                }
+            }
             _ => found,
         }
     }
