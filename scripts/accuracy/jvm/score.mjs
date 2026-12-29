@@ -170,7 +170,9 @@ for (const { set, data, deferred, finish, requests, results } of pending) {
 }
 writeReport(output, {
   version: FORMAT_VERSION,
-  engine: engineRevision,
+  revision: engineRevision,
+  judgeSha256: manifest.judgeSha256,
+  renameStride: sampleStride,
   reports,
 });
 console.log(`${reports.length} projects scored in ${((performance.now() - started) / 1000).toFixed(1)} s`);
