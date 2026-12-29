@@ -12,12 +12,16 @@ import { applyPreview, comparePreview } from "./model.mjs";
 import { ANSWERS, inputSha, projects, withSource } from "./projects.mjs";
 
 const SAMPLE = "--sample-renames";
+const sampleArg = process.argv.slice(2).find((arg) => arg.startsWith(`${SAMPLE}=`));
+const sampleStride = sampleArg ? Number(sampleArg.slice(SAMPLE.length + 1)) : undefined;
+if (sampleArg && (!Number.isSafeInteger(sampleStride) || sampleStride < 2))
+  throw new Error("Invalid rename sample stride.");
 const [dist, toolchain, pinned, output, only, directory = ANSWERS, ...extra] = process.argv
   .slice(2)
-  .filter((arg) => arg !== SAMPLE);
+  .filter((arg) => arg !== SAMPLE && arg !== sampleArg);
 if (!dist || !toolchain || !pinned || !output || extra.length) {
   throw new Error(
-    "Usage: node scripts/accuracy/jvm/score.mjs <dist> <toolchain> <pinned-corpora> <report.json.gz> [project-id|small] [answers] [--sample-renames]",
+    "Usage: node scripts/accuracy/jvm/score.mjs <dist> <toolchain> <pinned-corpora> <report.json.gz> [project-id|small] [answers] [--sample-renames[=<stride>]]",
   );
 }
 
@@ -86,7 +90,7 @@ for (const set of selected) {
         },
         undefined,
         {
-          sampleRenames: Boolean(project.commit) && process.argv.includes(SAMPLE),
+          sampleRenames: Boolean(project.commit) && (sampleStride ?? process.argv.includes(SAMPLE)),
           batch(groups) {
             requests = groups;
             return deferred.promise;

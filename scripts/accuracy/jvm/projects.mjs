@@ -46,6 +46,31 @@ const pins = [
     commit: "2725b11d1e6ebe773a5cce1d3cf385bad08289e8",
     roots: ["kweet/src/main/kotlin/"],
   },
+  {
+    id: "moshi",
+    url: "https://github.com/square/moshi.git",
+    license: "Apache-2.0",
+    commit: "fda59acd68a0fc884c16f659fcaa899d67d3e7ec",
+    roots: ["moshi/src/"],
+    moduleName: "moshi",
+    optIns: ["kotlin.contracts.ExperimentalContracts", "kotlin.ExperimentalStdlibApi"],
+    dependencies: [
+      "okio-jvm-3.17.0.jar",
+      "jsr305-3.0.2.jar",
+      "assertk-jvm-0.28.1.jar",
+      "junit-4.13.2.jar",
+      "hamcrest-core-1.3.jar",
+      "truth-1.4.5.jar",
+      "opentest4j-1.3.0.jar",
+      "kotlin-reflect-2.3.21.jar",
+      "guava-33.3.1-jre.jar",
+      "failureaccess-1.0.2.jar",
+    ],
+    overlay: {
+      fallback: "moshi/src/main/java/com/squareup/moshi/internal/RecordJsonAdapter.kt",
+      active: "moshi/src/main/java16/com/squareup/moshi/internal/RecordJsonAdapter.kt",
+    },
+  },
 ];
 
 const tracked = (dir) => git(REPO, "ls-files", "-z", "--", dir).split("\0").filter(isSource);
@@ -155,8 +180,15 @@ export function projects(directory, only) {
   const external = pins.filter(({ id }) => !only || only === id).map((pin) => pinned(directory, pin));
   return [...selected, ...external].sort((a, b) => (a.id < b.id ? -1 : Number(a.id > b.id)));
 }
-export const inputSha = ({ files, common, optIns }) =>
-  textDigest(JSON.stringify([Object.entries(files).sort(), common, optIns]));
+export const inputSha = ({ files, common, optIns, dependencies, overlay, moduleName }) =>
+  textDigest(
+    JSON.stringify([
+      Object.entries(files).sort(),
+      common,
+      optIns,
+      ...(dependencies || overlay || moduleName ? [dependencies, overlay, moduleName] : []),
+    ]),
+  );
 
 export function withSource(project, callback) {
   return withTempTree(async (root) => {

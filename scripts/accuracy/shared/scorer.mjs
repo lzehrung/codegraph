@@ -5,13 +5,13 @@ const MOST_UNSAMPLED = 1000;
 const SAMPLE_SHARE = 11;
 
 /**
- * Whether the rename of a declaration is in the fixed sample, about one in 11.
+ * Whether the rename of a declaration is in the fixed sample, about one per stride.
  * Only its own place and name decide, so every engine is asked about the same
  * declarations, and a new declaration changes nothing for the others.
  */
-function inSample([file, line, column], name) {
+function inSample([file, line, column], name, stride) {
   const digest = createHash("sha256").update(`${file}:${line}:${column}:${name}`).digest();
-  return digest.readUInt32BE() % SAMPLE_SHARE === 0;
+  return digest.readUInt32BE() % stride === 0;
 }
 
 export function positionKey(position) {
@@ -148,6 +148,7 @@ export async function prepareScore(model, probe, counts, renameCounts) {
   const selected = judge.large || judge.sampleChallenges ? sample([...declarations.values()], model.files) : null;
   // Sample questions, not an engine's answers. No safe preview may be
   // silently discarded, even if the engine offers thousands of them.
+  const stride = typeof judge.sampleRenames === "number" ? judge.sampleRenames : SAMPLE_SHARE;
   const sampled = judge.sampleRenames && declarations.size > MOST_UNSAMPLED;
   for (const decl of probe.declared?.() ?? []) {
     const key = positionKey(decl.at);
@@ -155,7 +156,7 @@ export async function prepareScore(model, probe, counts, renameCounts) {
   }
   for (const [key, decl] of declarations) {
     const hostile = !decl.engineOnly && (!selected || selected.has(decl)) && judge.candidates;
-    const askFresh = !sampled || inSample(show(decl.at), decl.name);
+    const askFresh = !sampled || inSample(show(decl.at), decl.name, stride);
     if (!askFresh && !hostile) continue;
     const suffix = judge.large ? `_${decl.at.join("_")}` : "";
     const fresh = model.newName(decl, suffix);

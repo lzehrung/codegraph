@@ -30,10 +30,18 @@ if [ -n "$analysis" ]; then
 fi
 for project in request/p*; do
     [ -f "$project/files" ] || continue
+    [ ! -f "$project/kotlin-only" ] || continue
     mkdir "$project/classes"
+    classpath=$runtime
+    if [ -s "$project/dependencies" ]; then classpath="$classpath:$(cat "$project/dependencies")"; fi
     if grep -q '\.kt$' "$project/files" && { [ "$mode" = run ] || grep -q '\.java$' "$project/files"; }; then
         sed "s,^,\"$project/src/,;s,$,\"," "$project/files" > "$project/args"
-        if ! kotlinc -classpath "$runtime" -d "$project/classes" "@$project/args" 2>"$project/kotlinc.log"; then
+        set --
+        if [ -s "$project/module-name" ]; then set -- "$@" -module-name "$(cat "$project/module-name")"; fi
+        if [ -f "$project/opt-ins" ]; then
+            while IFS= read -r feature; do set -- "$@" "-opt-in=$feature"; done < "$project/opt-ins"
+        fi
+        if ! kotlinc "$@" -classpath "$classpath" -d "$project/classes" "@$project/args" 2>"$project/kotlinc.log"; then
             if [ "$mode" = run ]; then
                 printf 'R\t%s\tfailed\n' "${project##*/}"
                 continue
@@ -43,11 +51,11 @@ for project in request/p*; do
     if [ "$mode" = collect ]; then
         printf 'J\t%s\n' "${project##*/}"
         java -Xmx800m -XX:ActiveProcessorCount=3 $exports -cp /work/judge JavaBindings \
-            "$project/src" "$project/classes" "$runtime" "$project/bridge" "$project/files" collect
+            "$project/src" "$project/classes" "$classpath" "$project/bridge" "$project/files" collect
     else
         if java -Xmx800m -XX:ActiveProcessorCount=3 $exports -cp /work/judge JavaBindings \
-            "$project/src" "$project/classes" "$runtime" "$project/bridge" "$project/files" run &&
-            timeout 5 java -Xmx128m -cp "$project/classes:$runtime" "$(cat "$project/entry")" > "$project/stdout"; then
+            "$project/src" "$project/classes" "$classpath" "$project/bridge" "$project/files" run &&
+            timeout 5 java -Xmx128m -cp "$project/classes:$classpath" "$(cat "$project/entry")" > "$project/stdout"; then
             printf 'R\t%s\tok\t%s\n' "${project##*/}" "$(base64 -w0 < "$project/stdout")"
         else
             printf 'R\t%s\tfailed\n' "${project##*/}"

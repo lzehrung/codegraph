@@ -61,7 +61,36 @@ function copyToolchain(directory, destination, entries) {
 
 const projectId = (index) => `p${String(index).padStart(5, "0")}`;
 
-export function runJudge(directory, mode, projects = []) {
+export async function runJudge(directory, mode, projects = []) {
+  if (!projects.some(({ overlay }) => overlay)) return runViews(directory, mode, projects);
+  if (mode !== "collect") throw new Error("Alternative source views are only supported for attribution.");
+  // Ask shared sources in the current JDK view. Ask the replaced source in its
+  // own view so its declaration never competes with its replacement.
+  const groups = projects.map((project) => {
+    if (!project.overlay) return [project];
+    const { active, fallback } = project.overlay;
+    const { [active]: activeSource, [fallback]: fallbackSource, ...shared } = project.files;
+    if (!activeSource || !fallbackSource) throw new Error("A JVM overlay source is missing.");
+    return [
+      { ...project, files: { ...shared, [active]: activeSource } },
+      { ...project, files: { ...shared, [fallback]: fallbackSource }, kotlinOnly: true },
+    ];
+  });
+  const results = await runViews(directory, mode, groups.flat());
+  let index = 0;
+  return groups.map((group) => {
+    const result = results[index++];
+    if (group.length === 2) {
+      const { fallback } = group[0].overlay;
+      const alternate = results[index++];
+      result.sites.push(...alternate.sites.filter(({ file }) => file === fallback));
+      result.errors.push(...alternate.errors.filter(({ file }) => file === fallback));
+    }
+    return result;
+  });
+}
+
+function runViews(directory, mode, projects) {
   return withTempTree(async (root) => {
     const request = path.join(root, "request");
     const libraries = path.join(root, "lib");
@@ -69,7 +98,14 @@ export function runJudge(directory, mode, projects = []) {
       mode === "kinds" || projects.some(({ files }) => Object.keys(files).some((file) => file.endsWith(".kt")));
     const analysis = kotlin && mode !== "run" ? lock.analysis : [];
     const compiler = kotlin ? lock.compiler : [];
-    copyToolchain(directory, libraries, [...analysis, ...compiler]);
+    const dependencies = projects.map((project) =>
+      (project.dependencies ?? []).map((name) => {
+        const entry = artifacts.get(name);
+        if (!entry) throw new Error(`Unpinned JVM dependency ${name}`);
+        return entry;
+      }),
+    );
+    copyToolchain(directory, libraries, [...analysis, ...compiler, ...dependencies.flat()]);
     fs.mkdirSync(request);
     const write = (name, value) => fs.writeFileSync(path.join(request, name), value);
     write("compiler", compiler.map(inside).join(":"));
@@ -85,6 +121,9 @@ export function runJudge(directory, mode, projects = []) {
       if (project.entry) write(`${id}/entry`, project.entry);
       if (project.common) write(`${id}/common`, project.common.join("\n") + "\n");
       if (project.optIns) write(`${id}/opt-ins`, project.optIns.join("\n") + "\n");
+      if (project.moduleName) write(`${id}/module-name`, project.moduleName);
+      if (project.kotlinOnly) write(`${id}/kotlin-only`, "");
+      if (dependencies[index].length) write(`${id}/dependencies`, dependencies[index].map(inside).join(":"));
       for (const file of files) {
         if (
           !/\.(?:java|kt)$/.test(file) ||
@@ -139,7 +178,8 @@ export function runJudge(directory, mode, projects = []) {
       if (
         mode === "run"
           ? !seen.has("R")
-          : !seen.has("J") || (Object.keys(project.files).some((file) => file.endsWith(".kt")) && !seen.has("K"))
+          : (!project.kotlinOnly && !seen.has("J")) ||
+            (Object.keys(project.files).some((file) => file.endsWith(".kt")) && !seen.has("K"))
       ) {
         throw new Error(`Missing JVM response for ${project.id}`);
       }

@@ -196,5 +196,19 @@
       "2.5.0",
       "68077e48da6fe8ebcaf03371eb7e0b0103e75256e8a37f57b60fd8e48d3e6b7a"
     ]
+  ],
+  "projectDependencies": [
+    ["com.squareup.okio", "okio-jvm", "3.17.0", "3b13dcc3e1573047c2d507fc4f7fcb0bb0cbcd9d395da21d20e09406e2cd6a73"],
+    ["com.google.code.findbugs", "jsr305", "3.0.2", "766ad2a0783f2687962c8ad74ceecc38a28b9f72a2d085ee438b7813e928d0c7"],
+    [
+      "com.willowtreeapps.assertk",
+      "assertk-jvm",
+      "0.28.1",
+      "0f8ec47cd657d47e36675d2e7f1e3a6ffc242399c1c6f2a6cd03fafb22fef3e3"
+    ],
+    ["junit", "junit", "4.13.2", "8e495b634469d64fb8acfa3495a065cbacc8a0fff55ce1e31007be4c16dc57d3"],
+    ["org.hamcrest", "hamcrest-core", "1.3", "66fdef91e9739348df7a096aa384a5685f4e875584cce89386a7a47251c4d8e9"],
+    ["com.google.truth", "truth", "1.4.5", "a6409e90fdd6b31f239b0c02065c43b53e1b09c72f2e08c3a86d04fe5910cf4b"],
+    ["org.opentest4j", "opentest4j", "1.3.0", "48e2df636cab6563ced64dcdff8abb2355627cb236ef0bf37598682ddf742f1b"]
   ]
 }

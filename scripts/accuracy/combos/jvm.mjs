@@ -168,6 +168,63 @@ function* programs(language) {
 export const javaPrograms = () => programs("java");
 export const kotlinPrograms = () => programs("kotlin");
 
+const mixedForms = [
+  [
+    "Java bean",
+    "class Quote { private int fee; public int getFee() { return fee; } public void setFee(int next) { fee = next; } }",
+    "",
+    "Quote().apply { fee = 7 }.fee",
+  ],
+  ["Java record", "record Quote(int fee) {}", "", "Quote(7).fee"],
+  [
+    "Java SAM",
+    "class Quote { interface Price { int fee(int base); } static int read(Price price) { return price.fee(6); } }",
+    "",
+    "Quote.read { base -> base + 1 }",
+  ],
+  ["Kotlin facade", "class Quote { static int read() { return RatesKt.fee(); } }", "fun fee() = 7", "Quote.read()"],
+  [
+    "JVM names",
+    "class Quote { static int read() { return NamedRates.readFee(); } }",
+    '@file:JvmName("NamedRates")\npackage combo\n@JvmName("readFee") fun fee() = 7',
+    "Quote.read()",
+  ],
+  [
+    "Companion and static bridge",
+    "class Quote { static int read() { return Rates.fee() + Rates.Companion.extra(); } }",
+    "class Rates { companion object { @JvmStatic fun fee() = 5; fun extra() = 2 } }",
+    "Quote.read()",
+  ],
+  [
+    "Kotlin object",
+    "class Quote { static int read() { return Rates.INSTANCE.fee(); } }",
+    "object Rates { fun fee() = 7 }",
+    "Quote.read()",
+  ],
+  [
+    "Kotlin property getter",
+    "class Quote { static int read() { return new Rates(7).getFee(); } }",
+    "data class Rates(val fee: Int)",
+    "Quote.read()",
+  ],
+];
+
+export function* mixedJvmPrograms() {
+  for (const [id, java, kotlin, value] of mixedForms) {
+    for (const [use, statement] of [
+      ["direct", `print(${value})`],
+      ["receiver", `print(Unit.run { ${value} })`],
+    ]) {
+      const files = {
+        "Quote.java": `package combo;\n${java}\n`,
+        "Entry.kt": `package combo\nfun main() { ${statement} }\n`,
+      };
+      if (kotlin) files["Rates.kt"] = `${kotlin.startsWith("@file:") ? "" : "package combo\n"}${kotlin}\n`;
+      yield { language: "kotlin", id: `${id} | ${use}`, files, names: ["Renamed", "fee"], runner: "main", prints: "7" };
+    }
+  }
+}
+
 /** A new compiler node kind must be assigned to a form or excluded explicitly. */
 export async function verifyJvmKinds(toolchain) {
   const all = await runJudge(toolchain, "kinds");

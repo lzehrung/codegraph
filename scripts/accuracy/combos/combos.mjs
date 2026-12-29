@@ -13,7 +13,7 @@ import { REPO, textDigest, withTempTree } from "../shared/projects.mjs";
 import { csharpPrograms, runCsharp } from "./csharp.mjs";
 import { goPrograms } from "./go.mjs";
 import { javascriptPrograms } from "./javascript.mjs";
-import { javaPrograms, kotlinPrograms, runJvm, verifyJvmKinds } from "./jvm.mjs";
+import { javaPrograms, kotlinPrograms, mixedJvmPrograms, runJvm, verifyJvmKinds } from "./jvm.mjs";
 import { pythonPrograms } from "./python.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -90,6 +90,7 @@ export const LANGUAGES = {
   csharp: { programs: csharpPrograms, run: runCsharp, requireAll: true },
   java: { programs: javaPrograms, run: runJvm, requireAll: true, jvm: true },
   kotlin: { programs: kotlinPrograms, run: runJvm, requireAll: true, jvm: true },
+  "jvm-mixed": { programs: mixedJvmPrograms, run: runJvm, requireAll: true, jvm: true },
 };
 
 /**
@@ -142,7 +143,7 @@ async function main() {
     (values.language && !Object.hasOwn(LANGUAGES, values.language))
   ) {
     throw new Error(
-      "Usage: node scripts/accuracy/combos/combos.mjs <dist> <report.json[.gz]> [--language javascript|go|python|csharp|java|kotlin]\n" +
+      "Usage: node scripts/accuracy/combos/combos.mjs <dist> <report.json[.gz]> [--language javascript|go|python|csharp|java|kotlin|jvm-mixed]\n" +
         "  [--engine rust|typescript] [--every <n>] [--sample] [--jvm-toolchain <directory>]\n" +
         "--sample only judges the programs of the test, and stores which renames of those in Go and Python are proven.",
     );

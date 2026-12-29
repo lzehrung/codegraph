@@ -178,6 +178,10 @@ fun main(args: Array<String>) {
         val commonPaths = paths.filter { file -> commonRoots.any(file::startsWith) }.toSet()
         val optInsFile = project.resolve("opt-ins")
         val optIns = if (Files.exists(optInsFile)) Files.readAllLines(optInsFile) else emptyList()
+        val dependencyFile = project.resolve("dependencies")
+        val dependencies = if (Files.exists(dependencyFile)) Files.readString(dependencyFile).split(':').map(Path::of) else emptyList()
+        val moduleNameFile = project.resolve("module-name")
+        val jvmModuleName = if (Files.exists(moduleNameFile)) Files.readString(moduleNameFile) else "accuracy"
         val settings = LanguageVersionSettingsImpl(
             LanguageVersion.LATEST_STABLE, ApiVersion.LATEST,
             mapOf(AnalysisFlags.optIn to optIns),
@@ -197,7 +201,7 @@ fun main(args: Array<String>) {
                     val stdlib = addModule(buildKtLibraryModule {
                         this.platform = platform
                         libraryName = "kotlin"
-                        addBinaryRoots(libraries)
+                        addBinaryRoots(libraries + dependencies)
                     })
                     val common = if (commonPaths.isEmpty()) null else addModule(buildKtSourceModule {
                         this.platform = CommonPlatforms.defaultCommonPlatform
@@ -209,7 +213,7 @@ fun main(args: Array<String>) {
                     })
                     addModule(buildKtSourceModule {
                         this.platform = platform
-                        moduleName = "accuracy"
+                        moduleName = jvmModuleName
                         addRegularDependency(jdk)
                         addRegularDependency(stdlib)
                         languageVersionSettings = settings
