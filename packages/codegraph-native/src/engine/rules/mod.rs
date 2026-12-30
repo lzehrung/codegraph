@@ -168,7 +168,7 @@ pub(crate) struct Rules {
     /// reader. Nothing if the order in the code decides.
     pub ordered: Option<for<'g> fn(&Resolver<'g>, UseId, &[Binder], Vec<Resolution>) -> Vec<Resolution>>,
     /// What does a name mean that an import of all names brings along? Nothing if it certainly brings none of that name.
-    pub brought: fn(&Resolver, ImportId, Name) -> Option<Resolution>,
+    pub brought: fn(&Resolver, ImportId, Name, Usage) -> Option<Resolution>,
     /// Under which name does a directory give the file at a path to imports? Nothing if imports name files or packages.
     pub module_name: fn(&str) -> Option<ModuleName>,
     /// Which modules does an import bind that takes a name? Nothing where only a path can name one.

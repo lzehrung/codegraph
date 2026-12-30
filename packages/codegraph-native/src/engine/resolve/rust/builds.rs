@@ -24,7 +24,8 @@ impl<'g> Resolver<'g> {
 
     /// What an import says about the builds that have it, like the flags of a declaration.
     pub(super) fn rust_builds(&self, file: FileId, import: &ImportShape) -> Flags {
-        let shared = if import.is_sole { Flags::default() } else { Flags::VARIANT };
+        let is_shared = !import.is_sole && !import.conditions.is_empty();
+        let shared = if is_shared { Flags::VARIANT } else { Flags::default() };
         if self.unmet(file, &import.conditions) > 0 {
             shared | Flags::OPTIONAL
         } else {
@@ -49,7 +50,7 @@ impl<'g> Resolver<'g> {
     /// can tell which it has, the first one in the text counts.
     pub(crate) fn rust_ordered(&self, at: UseId, each: &[Binder], found: Vec<Resolution>) -> Vec<Resolution> {
         let facts = self.facts;
-        let Use { scope, span, usage, .. } = facts.uses[at];
+        let Use { name, scope, span, usage, .. } = facts.uses[at];
         // Where code stands under a condition, that one holds. If the usual build lacks the code, it says nothing about it.
         let (around, mut told) = (facts.conditions_at((scope, span.start)), Vec::new());
         around.iter().for_each(|one| one.told(true, &mut told));
@@ -58,6 +59,12 @@ impl<'g> Resolver<'g> {
         let is = |word: &str| is_told(word).or_else(|| self.is_set(self.file, word).filter(|_| is_usual));
         // For each binding whether it is there, its scope and place, and what it means.
         let mut all: Vec<(Option<bool>, (Option<ScopeId>, u32), Resolution)> = Vec::new();
+        // No scope has two of a name for one use, so the one is meant that is known. Otherwise an import from outside may have
+        // nothing for this use.
+        let has_it = |found: &Resolution| found.is_found() || matches!(found, Resolution::Module(_));
+        let is_known_in =
+            |scope| each.iter().zip(&found).any(|(one, found)| has_it(found) && facts.place_of(*one).0 == scope);
+        let mut is_open = false;
         for (binder, found) in each.iter().zip(&found) {
             let (scope, place) = facts.place_of(*binder);
             // Of two items in one scope no build has both. A variable can hide the one before it.
@@ -65,9 +72,14 @@ impl<'g> Resolver<'g> {
             let scope_of_item = (!is_variable).then_some(scope);
             let mut own = facts.conditions_at((scope, place));
             own.retain(|one| !around.contains(one) && one.holds(&is_told) != Some(true));
-            // `use std::mem;` in a function hides no variable `mem`. What it imports from outside is called, or it is a module.
-            let is_module = own.is_empty() && *found == Resolution::External && usage == Usage::Read;
-            if is_module || found.is_missing() || own.iter().any(|one| one.holds(&is_told) == Some(false)) {
+            if own.is_empty() && *found == Resolution::External {
+                let (is_known, is_mixed) = (is_known_in(scope), self.is_mixed(scope, facts.name(name)));
+                is_open |= is_mixed && !is_known;
+                if is_mixed || is_known {
+                    continue;
+                }
+            }
+            if found.is_missing() || own.iter().any(|one| one.holds(&is_told) == Some(false)) {
                 continue;
             }
             let holds =
@@ -90,10 +102,19 @@ impl<'g> Resolver<'g> {
             Some(true) if *nth == sure => (1, 0),
             _ => (2, *nth as u32),
         });
-        if order.is_empty() {
-            found
-        } else {
-            order.into_iter().map(|(_, (.., found))| found).collect()
+        let known: Vec<_> = order.into_iter().map(|(_, (.., found))| found).collect();
+        // The facts cannot tell through which import the one comes that a reader is shown.
+        let shown = each.iter().zip(&found).find(|(_, found)| known.first() == Some(found));
+        if let Some((Binder::Import(import), _)) = shown {
+            self.imports.borrow_mut().push((at, *import));
+        }
+        match (is_open, &known[..]) {
+            (true, []) => vec![Resolution::External],
+            (false, []) => found,
+            (false, _) => known,
+            // `use std::mem;` in a function hides no variable `mem`.
+            (true, _) if usage == Usage::Read => known.into_iter().chain([Resolution::External]).collect(),
+            (true, [first, ..]) => vec![self.perhaps(*first)],
         }
     }
 }

@@ -128,8 +128,12 @@ impl Rust<'_, '_> {
     fn is_library(&self, name: &str) -> bool {
         let Some(scope) = self.b.declaring_scope(name) else { return true };
         let is_own = |path: &str| matches!(path.split("::").next(), Some("" | "crate" | "self" | "super"));
-        let brings = |binder| matches!(binder, Binder::Import(id) if !is_own(&self.b.facts.imports[id].from));
-        self.b.bindings[&(scope, Name::new(name))].iter().all(brings)
+        let is_other = |binder| match binder {
+            Binder::Decl(id) => !self.b.facts.decls[id].meaning.overlaps(Meaning::NAMESPACE),
+            Binder::Import(id) => !is_own(&self.b.facts.imports[id].from),
+            Binder::Stars { .. } => false,
+        };
+        self.b.bindings[&(scope, Name::new(name))].iter().all(is_other)
     }
 
     fn hints(&mut self, tokens: Node, depth: u8) {

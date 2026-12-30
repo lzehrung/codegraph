@@ -5,10 +5,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { rustVariants } from "../scripts/accuracy/combos/rust.mjs";
-import type { BuildReport } from "../src/index.js";
+import { rustNames, rustVariants } from "../scripts/accuracy/combos/rust.mjs";
+import { findReferences, goToDefinition, type BuildReport } from "../src/index.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
-import { coldSnapshot, probeAnswers, REOPENED, snapshotOf, warmBuildsWith, type Site } from "./helpers/warm-builds.js";
+import {
+  coldSnapshot,
+  probeAnswers,
+  REOPENED,
+  requestAt,
+  snapshotOf,
+  warmBuildsWith,
+  type Site,
+} from "./helpers/warm-builds.js";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -93,6 +101,18 @@ const PROGRAMS: Record<string, string | Record<string, string>> = {
   },
   "a trait that names itself":
     "pub trait /*#Latch*/Latch { fn new() -> Self; fn same(&self, other: &Self) -> bool; }\npub struct Spin;\nimpl /*@Latch*/Latch for Spin { fn new() -> Self { Spin } fn same(&self, _: &Self) -> bool { true } }\npub fn run<L: /*@Latch*/Latch>(it: &L) -> bool { it.same(&L::new()) }\n",
+  "a test module inside of another one":
+    "fn /*#helper*/helper() -> i32 { 1 }\npub mod kit { pub struct /*#Row*/Row { pub id: i32 } }\n" +
+    "#[cfg(test)]\nmod tests {\n  use super::*;\n  use super::kit::/*@Row*/Row;\n  fn /*#own*/own() -> i32 { /*@helper*/helper() }\n" +
+    "  mod more {\n    use super::*;\n    #[test] fn a() { assert_eq!(/*@helper*/helper() + /*@own*/own(), /*@Row*/Row { id: 2 }.id); }\n" +
+    "    mod deep { use super::*; #[test] fn b() { assert_eq!(/*@helper*/helper() + /*@own*/own(), 2); } }\n  }\n}\n",
+  "a name that the module beside this one imports for itself":
+    "mod kit { pub fn /*#kept*/pick() -> i32 { 1 } }\nfn /*#own*/pick() -> i32 { 2 }\n" +
+    "mod a { use super::kit::/*@kept*/pick; pub fn go() -> i32 { /*@kept*/pick() } }\n" +
+    "mod b { use super::a::*; use super::*; pub fn run() -> i32 { /*@own*/pick() } }\npub fn all() -> i32 { a::go() + b::run() }\n",
+  "a function that a block imports beside one of its name":
+    "mod kit { pub fn /*#kit*/pick() -> i32 { 1 } }\nfn /*#own*/pick() -> i32 { 2 }\n" +
+    "pub fn go() -> i32 { use kit::/*@kit*/pick; /*@kit*/pick() }\npub fn run() -> i32 { /*@own*/pick() }\n",
 };
 
 type Mark = { site: Site; place: string; isDeclaration: boolean };
@@ -147,6 +167,33 @@ describe("the Rust engine reads Rust like the compiler", () => {
     // The implementation has a type of the name itself.
     const supplied = output!.marks[2]!.place;
     expect(output!.gotos).toEqual([declared, ...others].map((place) => (place === supplied ? supplied : declared)));
+  });
+
+  it("says that a name comes through an import, also if something else around it has the name", async () => {
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+    const file = "src/lib.rs";
+    const contents =
+      "mod kit { pub fn pick() -> i32 { 1 } }\nfn pick() -> i32 { 2 }\n" +
+      "pub fn go() -> i32 { use kit::pick; pick() }\npub fn run() -> i32 { pick() }\n";
+    const root = await createTempProjectRoot("cg-rust-through-", [
+      { path: "Cargo.toml", contents: MANIFEST },
+      { path: file, contents },
+    ]);
+    const { index } = await coldSnapshot(root, { logLevel: "silent" });
+    const wayOf = async (site: Site) => {
+      const found = await goToDefinition(index, await requestAt(root, site));
+      return found.status === "ok" && [found.definition.range.start.line, found.via?.exportedName];
+    };
+    expect(await wayOf({ file, line: 3, token: "pick", occurrence: 2 })).toEqual([1, "pick"]);
+    expect(await wayOf({ file, line: 4, token: "pick" })).toEqual([2, undefined]);
+    const listed = await findReferences(index, await requestAt(root, { file, line: 1, token: "pick" }));
+    const ways = listed.status === "ok" && listed.references.map(({ range, via }) => [range.start.line, !!via]);
+    expect(ways).toEqual([
+      [1, false],
+      [3, true],
+      [3, true],
+    ]);
   });
 
   it("keeps the name of a function that an import brings together with a module", async () => {
@@ -283,8 +330,84 @@ describe("declarations for different builds", () => {
       const sites = [place(name), place(`${name}_use`)].sort();
       expect(answer(`${name}_use`).gotos).toEqual([place(name)]);
       expect(answer(name).references).toEqual([{ coverage: "complete", sites }]);
-      // The import could go on to have the name as well, so nobody offers the rename.
-      expect(answer(name).renames).toEqual([{ safe: false, sites }]);
+      // What comes from outside could have the name as well.
+      expect(answer(name).renames).toEqual([{ safe: name === "own", sites }]);
     }
+  });
+});
+
+describe("one name for a module or a type, a value and a macro", () => {
+  // `scripts/accuracy/combos` compiles and runs these programs. Each prints 7 and 3, which the two items give.
+  const ways = Map.groupBy(rustNames(), ({ id }) => id.split("-")[2]!);
+  it.each([...ways])("gives each use the item that it asks for: %s", async (_, programs) => {
+    for (const { id, files } of programs) {
+      const main = files["src/main.rs"]!.replaceAll(/\/\*([AB])\*\//gu, "/*#$1*/");
+      const marked = main.replaceAll("/*a*/", "/*@A*/").replaceAll("/*b*/", "/*@B*/");
+      const { answer } = await byMark({ ...files, "src/main.rs": marked });
+      for (const [name, other] of [["A", "B"] as const, ["B", "A"] as const]) {
+        const { marks, gotos, references } = answer(name);
+        const declared = marks.find(({ isDeclaration }) => isDeclaration)?.place;
+        expect(gotos, `${id} ${name}`).toEqual(marks.map(() => declared ?? "not_found"));
+        // The library has the other one.
+        if (!declared) continue;
+        const own = marks.map(({ place }) => place);
+        const foreign = answer(other).marks.map(({ place }) => place);
+        expect(references, `${id} ${name}`).toEqual([{ coverage: "complete", sites: expect.arrayContaining(own) }]);
+        expect(references, `${id} ${name}`).not.toEqual([
+          { coverage: "complete", sites: expect.arrayContaining([expect.toBeOneOf(foreign)]) },
+        ]);
+      }
+    }
+  });
+
+  const read = (text: string) =>
+    byMark({ "Cargo.toml": `${MANIFEST}[dependencies]\noutside = "1"\n`, "src/lib.rs": text });
+
+  const JSON = "pub fn /*#json*/json() {}\n";
+  it.each([
+    ["a block", `${JSON}pub fn go() { use outside::json; json!(1); /*@use*/json() }\n`],
+    ["a test module", `${JSON}mod tests { use super::*; use outside::json; fn go() { json!(1); /*@use*/json() } }\n`],
+    ["a file", `mod kit { ${JSON} }\nuse kit::*;\nuse outside::json;\npub fn go() { json!(1); /*@use*/json() }\n`],
+  ])("leaves open which of two kinds comes from a package that nobody has read: %s", async (_, text) => {
+    const { answer, place } = await read(text);
+    expect(answer("use").gotos).toEqual(["not_found"]);
+    const doubt = { coverage: "partial", unaccountedOccurrence: place("use") };
+    expect(answer("json").references[0]).toMatchObject(doubt);
+    expect(answer("json").renames[0]).toMatchObject({ safe: false });
+  });
+
+  it.each([
+    ["a block", "pub fn /*#own*/max() {}\npub fn go() { use std::cmp::max; /*@use*/max(1, 2); }\n"],
+    [
+      "a test module",
+      "pub fn /*#own*/write() {}\nmod tests { use super::*; use std::fs::write; fn go() { /*@use*/write(1, 2); } }\n",
+    ],
+    [
+      "a type",
+      "pub struct /*#own*/Error;\npub fn go() { use std::io::Error; /*@use*/Error::other(1); }\npub fn new() -> /*@own*/Error { /*@own*/Error }\n",
+    ],
+  ])("takes from the package what the code only asks for in one way: %s", async (_, text) => {
+    const { answer } = await read(text);
+    expect(answer("use").gotos).toEqual(["not_found"]);
+    const sites = answer("own")
+      .marks.map((mark) => mark.place)
+      .sort();
+    expect(answer("own").references).toEqual([{ coverage: "complete", sites }]);
+  });
+
+  it.each([
+    ["use outside::pick;\nuse kit::/*@pick*/pick;\n", true],
+    ["use kit::/*@pick*/pick;\nuse outside::pick;\n", true],
+    // The other build can mean the one of the package.
+    ["#[cfg(windows)]\nuse outside::pick;\n#[cfg(not(windows))]\nuse kit::/*@pick*/pick;\n", false],
+    ["#[cfg(windows)]\nuse outside::*;\n#[cfg(not(windows))]\nuse kit::*;\n", false],
+  ])("means the function that it knows, because no module has two of a name: %s", async (imports, safe) => {
+    const uses = "pub fn go() { /*@pick*/pick() }\nmod below { use super::*; pub fn go() { /*@pick*/pick() } }\n";
+    const { answer, place } = await read(`mod kit { pub fn /*#pick*/pick() {} }\n${imports}${uses}`);
+    const { marks, gotos, references, renames } = answer("pick");
+    const sites = marks.map((mark) => mark.place).sort();
+    expect(gotos).toEqual(marks.map(() => place("pick")));
+    expect(references).toEqual([{ coverage: "complete", sites }]);
+    expect(renames).toEqual([{ safe, sites }]);
   });
 });

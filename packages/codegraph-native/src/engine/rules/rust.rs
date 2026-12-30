@@ -41,7 +41,7 @@ pub(super) static RULES: Rules = Rules {
     import_target: |r, id, from| r.rust_target(id, from),
     imported: |r, at, id, usage| r.rust_import(at, id, usage),
     ordered: Some(|r, at, each, found| r.rust_ordered(at, each, found)),
-    brought: |r, id, name| r.rust_glob(id, name),
+    brought: |r, id, name, usage| r.rust_glob(id, name, usage),
     module_name: paths::module_name,
     holds: Some(|r, id| r.rust_holds(id)),
     globs: Some(paths::globs::globs),

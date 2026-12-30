@@ -50,6 +50,18 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
     }
     .body(root);
     b.facts.conditions.sort_by_key(|(from, _)| *from);
+    // An import can bring a module, a value or a macro, and each use asks for one of them. If something else around it has
+    // the name as well, only the resolver knows which one that is. The tables tell it of the declarations of a file.
+    for id in b.facts.imports.ids() {
+        let Import { scope, local: Some(local), .. } = b.facts.imports[id] else { continue };
+        let name = b.facts.name(local);
+        let is_top = scope == Builder::module_scope();
+        let is_other = |other: Binder| other != Binder::Import(id) && (!is_top || matches!(other, Binder::Import(_)));
+        let has_other = |scope| b.bindings.get(&(scope, name)).is_some_and(|chain| chain.iter().any(is_other));
+        if b.facts.scopes_from(scope).any(|(scope, _)| has_other(scope)) {
+            b.facts.imports[id].standing = Standing::Shared;
+        }
+    }
     // In `let x = x;`, the initializer still reads the previous x. Give the lexical linker
     // the newest binding first, with its start of visibility, then each earlier one.
     for chain in b.bindings.values_mut() {

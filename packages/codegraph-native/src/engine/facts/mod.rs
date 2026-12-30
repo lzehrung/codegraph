@@ -1378,10 +1378,20 @@ impl FileFacts {
 
     /// What must hold for a build to have something at a place in a scope: each condition around it, the nearest first.
     pub(crate) fn conditions_at(&self, (scope, at): (ScopeId, u32)) -> Vec<&Condition> {
+        if self.conditions.is_empty() {
+            return Vec::new();
+        }
         let around = self.scopes_from(scope).map(|(_, each)| each.span.start);
         let mut each: Vec<_> = std::iter::once(at).chain(around).filter_map(|at| self.condition_at(at)).collect();
         each.dedup();
         each
+    }
+
+    /// Whether the bindings in a set take turns, on several ways through the code or in several builds. If not, the nearest one
+    /// counts that has the name for the use.
+    pub(crate) fn takes_turns(&self, id: AmongId) -> bool {
+        let is_conditional = |binder: &Binder| self.condition_at(self.place_of(*binder).1).is_some();
+        self.rules().ordered.is_none() || self.among[id].each.iter().any(is_conditional)
     }
 
     /// The scope and the place of something that binds a name.

@@ -8,7 +8,7 @@ mod holders;
 use std::cell::LazyCell;
 
 use super::*;
-use crate::engine::facts::{Builder, Decl, DeclKind, ImportShape, Language, ROOT_PATH};
+use crate::engine::facts::{Builder, Decl, DeclKind, Import, ImportShape, Language, ROOT_PATH, Scope};
 use crate::engine::name::HashedSet;
 use crate::engine::rules::ModuleName;
 use crate::engine::tables::{directory_of, join, Clause, ExportRow, Key, Manifest, Stars};
@@ -32,11 +32,13 @@ const UNREAD: Resolution = Resolution::Unresolved(Reason::Unsupported);
 pub(crate) struct Memory {
     names: RefCell<HashedMap<(FileId, Name, Meaning), Resolution>>,
     roots: RefCell<HashedMap<FileId, Option<FileId>>>,
-    stars: OnceCell<HashedMap<ScopeId, Vec<ImportId>>>,
+    imports: OnceCell<HashedMap<(ScopeId, Option<Name>), Vec<ImportId>>>,
     imported_traits: OnceCell<HashedSet<(ScopeId, Symbol)>>,
     implementations: RefCell<HashedMap<ThingKey, Rc<[ThingKey]>>>,
     /// The names that the file declares or imports.
     own: OnceCell<HashedSet<Name>>,
+    /// What the code in a scope asks for by the bare name of an import that stands there.
+    asked: OnceCell<HashedMap<(ScopeId, Name), Meaning>>,
 }
 
 pub(crate) fn module_name(path: &str) -> Option<ModuleName<'_>> {
@@ -51,6 +53,17 @@ fn relative(name: Name) -> bool {
 
 fn module(file: FileId) -> Resolution {
     Resolution::Module(Module::File(file))
+}
+
+/// What imports of one scope bring for a use. The compiler refuses a name that two of them have for it in one build, so one
+/// that surely has it answers for those that nobody here has read.
+fn brought(each: impl Iterator<Item = (Flags, Resolution)>) -> Vec<(Flags, Resolution)> {
+    let is_known = |found: Resolution| found.is_found() || matches!(found, Resolution::Module(_));
+    let mut each: Vec<_> = each.filter(|(_, found)| !found.is_missing()).collect();
+    if each.iter().any(|(_, found)| is_known(*found)) {
+        each.retain(|(flags, found)| is_known(*found) || flags.has(Flags::VARIANT));
+    }
+    each
 }
 
 fn unique(mut entries: impl Iterator<Item = Resolution>) -> Resolution {
@@ -74,9 +87,7 @@ pub(crate) fn pattern_taken<'g>(
     let mut pending = Vec::new();
     for (id, each) in facts.scopes_from(scope) {
         if matches!(each.opening, Some(Opening::Unsaid)) { return true; }
-        if let Some(stars) = r.stars().get(&id) {
-            pending.extend(stars.iter().map(|&star| r.rust_path(file, &facts.imports[star].from)));
-        }
+        pending.extend(r.imports_of(id, None).iter().map(|&star| r.rust_path(file, &facts.imports[star].from)));
         if matches!(each.kind, ScopeKind::Module | ScopeKind::Namespace) {
             break;
         }
@@ -140,13 +151,9 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// What the globs of one scope bring together. The compiler refuses a name that two of them have in one build, so one that
-    /// surely has it answers for those that nobody here has read.
+    /// What the imports of one scope bring together.
     fn rust_brought(&self, each: impl Iterator<Item = (Flags, Resolution)>) -> Resolution {
-        let each: Vec<_> = each.filter(|(_, found)| !found.is_missing()).collect();
-        let is_known = |found: Resolution| found.is_found() || matches!(found, Resolution::Module(_));
-        let known: Vec<_> = each.iter().copied().filter(|(_, found)| is_known(*found)).collect();
-        self.rust_one(if known.is_empty() { each } else { known }, false)
+        self.rust_one(brought(each), false)
     }
 
     fn rust_file(&self, path: &str) -> Option<FileId> {
@@ -472,10 +479,10 @@ impl<'g> Resolver<'g> {
             if all.iter().any(|(flags, _)| !flags.has(Flags::VARIANT)) { return self.rust_one(all, is_open); }
             let bound = self.reader.bindings(unit, name).map(|i| (self.rust_builds(file, i), self.rust_taken(file, &i.from, i.kind, usage)));
             let means = |kind: DeclKind| if kind == DeclKind::Namespace { Meaning::TYPE } else { kind.meaning(self.rules) };
-            all.extend(bound.filter(|(_, found)| match found {
+            all.extend(brought(bound.filter(|(_, found)| match found {
                 Resolution::Module(_) => meaning.overlaps(Meaning::TYPE),
                 _ => self.item_behind(*found).is_none_or(|item| means(item.kind).overlaps(meaning)),
-            }));
+            })));
             if is_open || all.iter().any(|(flags, _)| !flags.has(Flags::OPTIONAL)) {
                 return self.rust_one(all, is_open);
             }
@@ -494,14 +501,16 @@ impl<'g> Resolver<'g> {
         answer
     }
 
-    fn stars(&self) -> &HashedMap<ScopeId, Vec<ImportId>> {
-        self.memory.rust.stars.get_or_init(|| {
+    /// The imports of a scope that bind a name, or its globs without one.
+    fn imports_of(&self, scope: ScopeId, name: Option<Name>) -> &[ImportId] {
+        let by_scope = self.memory.rust.imports.get_or_init(|| {
             let mut by_scope = HashedMap::<_, Vec<_>>::default();
-            for (id, import) in self.facts.imports.iter().filter(|(_, i)| i.kind == ImportKind::Star) {
-                by_scope.entry(import.scope).or_default().push(id);
+            for (id, import) in self.facts.imports.iter().filter(|(_, i)| i.local.is_some() || i.kind == ImportKind::Star) {
+                by_scope.entry((import.scope, import.local.map(|name| self.facts.name(name)))).or_default().push(id);
             }
             by_scope
-        })
+        });
+        by_scope.get(&(scope, name)).map_or(&[], |ids| ids)
     }
 
     pub(crate) fn rust_free(&self, id: UseId, name: Name, usage: Usage) -> Resolution {
@@ -513,8 +522,26 @@ impl<'g> Resolver<'g> {
         if primitive {
             return UNKNOWN;
         }
+        let found = self.rust_around(self.facts.uses[id].scope, name, usage);
+        if found != UNKNOWN || relative(name) || usage == Usage::Qualifier { return found; }
+        let named = self.crate_name(self.file, name);
+        // What stands in front of a path without being anything here is a crate.
+        let is_head = || {
+            let next = self.facts.uses.as_slice().get(id.index() + 1).map(|next| next.place);
+            matches!(next, Some(Place::Member(of)) if self.facts.terms[of] == Term::Name(id))
+        };
+        let is_crate = || usage == Usage::Type && is_head() && self.is_outside(self.file, name);
+        let is_type = matches!(usage, Usage::Type | Usage::Either);
+        if named == UNKNOWN && (is_type && self.rust_prelude(name) || is_crate()) {
+            return Resolution::External;
+        }
+        named
+    }
+
+    /// What has a name around a scope of this file: the globs of each scope, then the file, and for a macro the text above.
+    fn rust_around(&self, scope: ScopeId, name: Name, usage: Usage) -> Resolution {
         let (mut inner, mut unread) = (false, None);
-        for (scope, each) in self.facts.scopes_from(self.facts.uses[id].scope) {
+        for (scope, each) in self.facts.scopes_from(scope) {
             if each.kind == ScopeKind::Namespace {
                 inner = true;
                 // `self` is the module around the name, and `super` the next one.
@@ -529,7 +556,7 @@ impl<'g> Resolver<'g> {
             if each.kind == ScopeKind::Module && !relative(name) {
                 let found = self.rust_outer(self.file, name, usage);
                 if found != UNKNOWN { return found; }
-            } else if let Some(found) = self.rust_opened(scope, name) {
+            } else if let Some(found) = self.rust_opened(scope, name, usage) {
                 // A macro further up in the text comes before one that a glob may bring.
                 if usage != Usage::Qualifier || found.is_found() { return found; }
                 unread = unread.or(Some(found));
@@ -553,18 +580,7 @@ impl<'g> Resolver<'g> {
                 if found != UNKNOWN || unread.is_none() { return found; }
             }
         }
-        if let Some(found) = unread { return found; }
-        let named = self.crate_name(self.file, name);
-        // What stands in front of a path without being anything here is a crate.
-        let is_head = || {
-            let next = self.facts.uses.as_slice().get(id.index() + 1).map(|next| next.place);
-            matches!(next, Some(Place::Member(of)) if self.facts.terms[of] == Term::Name(id))
-        };
-        let is_crate = || usage == Usage::Type && is_head() && self.is_outside(self.file, name);
-        if named == UNKNOWN && (self.rust_prelude(name) || is_crate()) {
-            return Resolution::External;
-        }
-        named
+        unread.unwrap_or(UNKNOWN)
     }
 
     pub(crate) fn rust_key(&self, name: Name, ty: TermId) -> Resolution {
@@ -629,7 +645,7 @@ impl<'g> Resolver<'g> {
             if here.is_some_and(|decl| self.facts.decls[decl].scope == id) || imported.contains(&(id, symbol)) {
                 return true;
             }
-            self.rust_opened(id, item.name) == Some(Resolution::Target(symbol))
+            self.rust_opened(id, item.name, Usage::Type) == Some(Resolution::Target(symbol))
         })
     }
 
@@ -765,23 +781,46 @@ impl<'g> Resolver<'g> {
         let is_space = || self.item_behind(found).is_some_and(|item| item.kind == DeclKind::Namespace);
         let is_module = is_value && (matches!(found, Resolution::Module(_)) || is_space());
         if is_module || found.is_missing() && at.is_own() {
-            // `mod parse; use parse::parse;` binds a module and a function, each for the uses of its kind. In a block, a
-            // variable of that name can stand in between.
-            let is_top = |import: &&crate::engine::facts::Import| {
-                let mut around = self.facts.scopes_from(import.scope);
-                import.scope == Builder::module_scope() || !is_value && around.all(|(_, each)| each.kind != ScopeKind::Namespace)
-            };
-            let import = at.is_own().then(|| &self.facts.imports[id]).filter(is_top);
-            let local = import.and_then(|import| import.local);
-            let other = local.map_or(UNKNOWN, |local| self.rust_outer(self.file, self.facts.name(local), usage));
+            let is_other = at.is_own() && usage != Usage::Either;
+            let other = if is_other { self.rust_beside(id, usage) } else { UNKNOWN };
             if is_module || other.is_found() || matches!(other, Resolution::Module(_)) { return other; }
         }
         if !at.is_own() || found.is_found() || matches!(found, Resolution::Module(_)) { return found; }
-        match (self.rust_way(id), kind) {
+        let found = match (self.rust_way(id), kind) {
             (UNKNOWN, _) => found,
             (owner, ImportKind::Named(name)) => self.rust_in(owner, name, usage),
             (way, _) => way,
-        }
+        };
+        let Import { scope, local, .. } = self.facts.imports[id];
+        let is_open = found == Resolution::External && usage != Usage::Either;
+        if !local.is_some_and(|local| is_open && self.is_mixed(scope, self.facts.name(local))) { return found; }
+        let other = self.rust_beside(id, usage);
+        if other.is_found() || matches!(other, Resolution::Module(_)) { self.perhaps(other) } else { found }
+    }
+
+    /// Whether code asks for more than one kind of thing by the name of an import in this scope. An import from outside brings
+    /// one of them, or it would be of no use, and nobody here knows which: `use outside::json; json!(1); json()`.
+    fn is_mixed(&self, scope: ScopeId, name: Name) -> bool {
+        let asked = self.memory.rust.asked.get_or_init(|| {
+            let mut asked = HashedMap::default();
+            for (_, each) in self.facts.uses.iter().filter(|(_, each)| each.place == Place::Bare) {
+                let (name, meaning) = (self.facts.name(each.name), each.usage.meaning(self.rules));
+                let imports = |(scope, _): &(ScopeId, &Scope)| !self.imports_of(*scope, Some(name)).is_empty();
+                let Some((scope, _)) = self.facts.scopes_from(each.scope).find(imports) else { continue };
+                asked.entry((scope, name)).and_modify(|all| *all = *all | meaning).or_insert(meaning);
+            }
+            asked
+        });
+        asked.get(&(scope, name)).is_some_and(|all| all.each().count() > 1)
+    }
+
+    /// What the name of an import means where the import has nothing for the use: `mod parse; use parse::parse;` binds a
+    /// module and a function. If something else around it has the name, the linker goes on from its scope.
+    fn rust_beside(&self, id: ImportId, usage: Usage) -> Resolution {
+        let Import { scope, local: Some(local), standing, .. } = self.facts.imports[id] else { return UNKNOWN };
+        let name = self.facts.name(local);
+        let opened = self.rust_glob(id, name, usage).unwrap_or(UNKNOWN);
+        if opened.is_missing() && standing == Standing::Sole { self.rust_around(scope, name, usage) } else { opened }
     }
 
     /// Where the path of an import of this file leads.
@@ -813,23 +852,22 @@ impl<'g> Resolver<'g> {
         if import.scope == Builder::module_scope() || import.kind == ImportKind::Whole { return UNKNOWN; }
         let mut words = import.from.split("::").map(Name::new);
         let Some(first) = words.next() else { return UNKNOWN };
-        let brings = |(other, each): (ImportId, &crate::engine::facts::Import)| {
-            if other == id || each.scope != import.scope { return None; }
+        let brings = |other: &ImportId| {
+            let each = &self.facts.imports[*other];
             let found = match each.kind {
+                _ if *other == id => return None,
                 ImportKind::Star => self.rust_in(self.rust_path(self.file, &each.from), first, Usage::Type),
-                _ if each.local.is_some_and(|local| self.facts.name(local) == first) => {
-                    self.rust_taken(self.file, &each.from, each.kind.shared(self.facts), Usage::Type)
-                }
-                _ => UNKNOWN,
+                _ => self.rust_taken(self.file, &each.from, each.kind.shared(self.facts), Usage::Type),
             };
             (found.is_found() || matches!(found, Resolution::Module(_))).then_some(found)
         };
-        let head = unique(self.facts.imports.iter().filter_map(brings));
+        let [named, stars] = [Some(first), None].map(|name| self.imports_of(import.scope, name));
+        let head = unique(named.iter().chain(stars).filter_map(brings));
         if head == UNKNOWN { head } else { words.fold(head, |at, word| self.rust_in(at, word, Usage::Type)) }
     }
 
-    pub(crate) fn rust_glob(&self, id: ImportId, name: Name) -> Option<Resolution> {
-        let found = self.rust_opened(self.facts.imports[id].scope, name)?;
+    pub(crate) fn rust_glob(&self, id: ImportId, name: Name, usage: Usage) -> Option<Resolution> {
+        let found = self.rust_opened(self.facts.imports[id].scope, name, usage)?;
         // Nobody knows what a glob brings from outside or from a missing file, but hardly what the file has as well.
         let own = self.memory.rust.own.get_or_init(|| {
             let imported = self.facts.imports.iter().filter_map(|(_, import)| import.local);
@@ -850,16 +888,36 @@ impl<'g> Resolver<'g> {
         if is_private && from != file && !self.descends_from(file, from) { UNKNOWN } else { found }
     }
 
-    fn rust_opened(&self, scope: ScopeId, name: Name) -> Option<Resolution> {
+    /// What the globs of a scope bring for one use. A module can have the name for a type, a function and a macro at once.
+    fn rust_opened(&self, scope: ScopeId, name: Name, usage: Usage) -> Option<Resolution> {
         if relative(name) { return None; }
-        let imports = self.stars().get(&scope)?;
+        let found = self.rust_imported(self.imports_of(scope, None), |id| {
+            let path = self.rust_from(id);
+            let found = self.rust_brings(self.file, path, name, usage);
+            if found.is_missing() { self.rust_kept(scope, path, name, usage).unwrap_or(found) } else { found }
+        });
+        (found != UNKNOWN).then_some(found)
+    }
+
+    /// What a module of this file imports for itself, which only the modules inside of it see:
+    /// `mod tests { use super::*; mod more { use super::*; } }`
+    fn rust_kept(&self, scope: ScopeId, module: Resolution, name: Name, usage: Usage) -> Option<Resolution> {
+        let around = |scope| self.facts.scopes_from(scope).find(|(_, each)| each.kind == ScopeKind::Namespace);
+        let next = |(_, each): &(ScopeId, &Scope)| around(self.facts.decls[each.decl?].scope);
+        let symbol = |decl: DeclId| Symbol { file: self.file, stable: self.facts.decls[decl].stable };
+        let is_it = |(_, each): &(ScopeId, &Scope)| each.decl.is_some_and(|decl| module == Resolution::Target(symbol(decl)));
+        let (scope, _) = std::iter::successors(around(scope), next).find(is_it)?;
+        let named = self.rust_imported(self.imports_of(scope, Some(name)), |id| self.rust_import(self.own(TermId::new(0)), id, usage));
+        if named != UNKNOWN { Some(named) } else { self.rust_opened(scope, name, usage) }
+    }
+
+    /// What some imports of one scope bring together.
+    fn rust_imported(&self, imports: &[ImportId], bring: impl Fn(ImportId) -> Resolution) -> Resolution {
         let builds = |id: ImportId| match self.facts.imports[id].standing {
             Standing::Sole => Flags::default(),
             _ => self.rust_builds(self.file, &self.facts.import_shape(id)),
         };
-        let brings = |id| self.rust_brings(self.file, self.rust_from(id), name, Usage::Either);
-        let found = self.rust_brought(imports.iter().map(|&id| (builds(id), brings(id))));
-        (found != UNKNOWN).then_some(found)
+        self.rust_brought(imports.iter().map(|&id| (builds(id), bring(id))))
     }
 
     pub(crate) fn rust_target(&self, id: Option<ImportId>, from: &str) -> Lead<ImportTarget> {

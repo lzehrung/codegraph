@@ -371,6 +371,7 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> F
     let Resolver { sets, imports, reader, .. } = resolver;
     let mut imports = imports.into_inner();
     imports.sort_unstable_by_key(|(id, _)| id.index());
+    imports.dedup();
     let (sets, imports) = (sets.into_inner().into(), imports.into());
     let mut found = FileResults { sets, uses, imports, owners, handed_on: Box::default(), reads: reader.into_reads() };
     found.handed_on = handed_on(facts, &found).into();
@@ -847,7 +848,7 @@ impl<'g> Resolver<'g> {
             let mut all = Vec::new();
             for at in (from..to).rev().map(|at| ImportId::new(at as usize)) {
                 let import = &self.facts.imports[at];
-                let brought = (import.kind == ImportKind::Star).then(|| (self.rules.brought)(self, at, name)).flatten();
+                let brought = (import.kind == ImportKind::Star).then(|| (self.rules.brought)(self, at, name, usage)).flatten();
                 all.extend(brought);
                 // Of a module that nobody here has read, nobody knows whether it has the name.
                 let is_last = import.standing == Standing::Sole && at.index() >= sure as usize;
@@ -885,13 +886,13 @@ impl<'g> Resolver<'g> {
     /// out. Nothing if certainly none of them has it.
     fn opened(&self, at: Written<'g>, id: UseId) -> Option<Resolution> {
         at.openings(id).find_map(|(kind, opening)| {
+            let NameShape { name, usage, .. } = at.name(id);
             let ty = match opening {
                 Opening::MembersOf(term) => self.eval(at.at(term)),
-                Opening::Globs(first) if at.is_own() => return (self.rules.brought)(self, first, at.name(id).name),
+                Opening::Globs(first) if at.is_own() => return (self.rules.brought)(self, first, name, usage),
                 Opening::ReceiverOfArgument { call, argument } => self.receiver_of_argument(call, argument)?,
                 Opening::Unsaid | Opening::Globs(_) => Ty::Unknown,
             };
-            let NameShape { name, usage, .. } = at.name(id);
             let found = self.member(&ty, name, usage, at.file());
             // A namespace can have the name of a class or an enum, and sees no members. The body of an enum sees nothing else.
             let is_space = kind == ScopeKind::Namespace;

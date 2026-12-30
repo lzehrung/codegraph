@@ -168,6 +168,93 @@ export function* rustVariants() {
   }
 }
 
+/**
+ * What one name can be at once, because Rust looks for types, values and macros in a space each. `#` stands before the
+ * name where it is declared, `@` where it is used, and the use gives `N`. The last three have a name that every module
+ * has from the standard library.
+ */
+const kinds = {
+  module: { space: "type", item: "pub mod # NAME { pub fn deep() -> i32 { N } }", use: "@ NAME::deep()" },
+  type: {
+    space: "type",
+    item: "#[allow(non_camel_case_types)] pub struct # NAME {}\nimpl NAME { pub fn deep() -> i32 { N } }",
+    use: "@ NAME::deep()",
+  },
+  function: { space: "value", item: "pub fn # NAME() -> i32 { N }", use: "@ NAME()" },
+  constant: { space: "value", item: "#[allow(non_upper_case_globals)] pub const # NAME: i32 = N;", use: "@ NAME" },
+  macro: { space: "macro", top: "macro_rules! # NAME { () => { N } }", use: "@ NAME!()" },
+  libraryType: { space: "type", name: "String", use: "(@ String::new().len() as i32 + N)" },
+  libraryValue: { space: "value", name: "drop", use: "{ @ drop(0); N }" },
+  libraryMacro: { space: "macro", name: "vec", use: "@ vec![N][0]" },
+};
+/** How two items of a name reach a module: what stands around it, which items it has itself, and what it imports. */
+const together = {
+  own: () => ["", "ONE\nTWO", ""],
+  glob: () => ["mod kit {\nONE\nTWO\n}", "", "use super::kit::*;"],
+  import: () => ["mod kit {\nONE\nTWO\n}", "", "use super::kit::NAME;"],
+  again: () => ["mod kit {\nONE\nTWO\n}\nmod hub { pub use super::kit::NAME; }", "", "use super::hub::NAME;"],
+  againAll: () => ["mod kit {\nONE\nTWO\n}\nmod hub { pub use super::kit::*; }", "", "use super::hub::*;"],
+};
+const apart = {
+  importFirst: () => ["mod kit {\nONE\n}", "TWO", "use super::kit::NAME;"],
+  importSecond: () => ["mod kit {\nTWO\n}", "ONE", "use super::kit::NAME;"],
+  globFirst: () => ["mod kit {\nONE\n}", "TWO", "use super::kit::*;"],
+  globSecond: () => ["mod kit {\nTWO\n}", "ONE", "use super::kit::*;"],
+  imports: () => ["mod one {\nONE\n}\nmod two {\nTWO\n}", "", "use super::one::NAME;\nuse super::two::NAME;"],
+  globs: () => ["mod one {\nONE\n}\nmod two {\nTWO\n}", "", "use super::one::*;\nuse super::two::*;"],
+};
+/** Where the uses stand: in the module, in one below it, or in a function that has the imports itself. */
+const places = {
+  here: (items, imports, code) => `mod user {\n${imports}\n${items}\npub fn shown() -> (i32, i32) { ${code} }\n}`,
+  below: (items, imports, code) =>
+    `mod user {\n${imports}\n${items}\npub mod below {\nuse super::*;\npub fn shown() -> (i32, i32) { ${code} }\n}\npub use below::shown;\n}`,
+  inside: (items, imports, code) => `mod user {\n${items}\npub fn shown() -> (i32, i32) {\n${imports}\n${code} }\n}`,
+};
+const codes = {
+  plain: "(FIRST, SECOND)",
+  argument:
+    'assert_eq!(FIRST, 7); assert!(SECOND == 3); let shown = format!("{}{}", FIRST, SECOND); (FIRST, shown.len() as i32 + 1)',
+};
+
+/** Programs that print 7 and 3, which two items of one name give. `/*A*\/` and `/*B*\/` stand before the items, `/*a*\/` and `/*b*\/` before the uses. */
+export function* rustNames() {
+  let turn = 0;
+  const pairs = Object.entries(kinds).flatMap((one) => Object.entries(kinds).map((two) => [one, two]));
+  for (const [[first, one], [second, two]] of pairs) {
+    const isRepeated = Object.keys(kinds).indexOf(first) >= Object.keys(kinds).indexOf(second);
+    if (one.space === two.space || isRepeated || (one.name && two.name)) continue;
+    const name = one.name ?? two.name ?? "pick";
+    const written = (text, [N, mark, use]) =>
+      text.replaceAll("# ", `/*${mark}*/`).replaceAll("@ ", `/*${use}*/`).replaceAll(/\bN\b/g, N);
+    const [ONE, FIRST] = [one.item ?? "", one.use].map((text) => written(text, ["7", "A", "a"]));
+    const [TWO, SECOND] = [two.item ?? "", two.use].map((text) => written(text, ["3", "B", "b"]));
+    const tops = [written(one.top ?? "", ["7", "A", "a"]), written(two.top ?? "", ["3", "B", "b"])];
+    let ways = one.item && two.item ? { ...together, ...apart } : together;
+    if (!one.item && !two.item) ways = { own: together.own };
+    for (const [way, make] of Object.entries(ways)) {
+      const [around, items, imports] = make();
+      const place = Object.keys(places)[turn % 3];
+      const code = Object.keys(codes)[Math.floor(turn / 3) % 2];
+      turn += 1;
+      const user = places[place](items, imports, codes[code]);
+      const values = { ONE, TWO, FIRST, SECOND };
+      const main = `${tops.join("\n")}\n${around}\n${user}\nfn main() { let shown = user::shown(); println!("{}:{}", shown.0, shown.1); }\n`;
+      yield {
+        id: `${first}-${second}-${way}-${place}-${code}`,
+        files: {
+          "Cargo.toml": MANIFEST,
+          "src/main.rs": main
+            .replaceAll(/\b(?:ONE|TWO|FIRST|SECOND)\b/g, (word) => values[word])
+            .replaceAll("NAME", name),
+        },
+        names: ["changed", "deep"],
+        runner: "main",
+        prints: "7:3",
+      };
+    }
+  }
+}
+
 export function* rustPrograms() {
   for (const [holder, setup] of Object.entries(holders)) {
     for (const [use, expression] of Object.entries(uses)) {
@@ -192,9 +279,7 @@ export function* rustPrograms() {
 
 export function checkRust(programs) {
   const actual = new Set(programs.map(({ id }) => id));
-  const crossed = (left, right) =>
-    Object.keys(left).flatMap((one) => Object.keys(right).map((other) => `${one}-${other}`));
-  for (const id of [...crossed(variants, conditions), ...crossed(holders, uses)]) {
+  for (const { id } of allRustPrograms()) {
     if (!actual.delete(id)) throw new Error(`No runnable Rust program for ${id}`);
   }
   if (actual.size || new Set(programs.map(({ id }) => id)).size !== programs.length) {
@@ -205,6 +290,7 @@ export function checkRust(programs) {
 export function* allRustPrograms() {
   yield* rustPrograms();
   yield* rustVariants();
+  yield* rustNames();
 }
 
 const BATCH = 24;

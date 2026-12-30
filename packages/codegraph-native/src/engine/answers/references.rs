@@ -720,7 +720,7 @@ impl Search<'_> {
                     found.sites.push(Site { file, at: id, how, through: Through::of(facts, results, id) });
                 }
                 // One of several bindings can keep the old name, or belong to an alias.
-                let is_one = matches!(each.lexical, Lexical::Among(_));
+                let is_one = matches!(each.lexical, Lexical::Among(id) if facts.takes_turns(id));
                 let is_more = is_one || results.set(id).is_some_and(|set| set.rest.is_some());
                 match self.other_name(file, facts, id) {
                     _ if is_shared || is_more => found.obstacles.push(doubt(DoubtKind::SharedToken)),

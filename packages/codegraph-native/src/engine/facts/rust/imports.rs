@@ -135,11 +135,7 @@ impl Rust<'_, '_> {
             } else {
                 ImportKind::Named(imported)
             };
-            let mut import = self.clause(&path, kind, condition);
-            // A module is no value, so a variable further out can keep its name. Only the resolver knows what the import brings.
-            if let (Some(id), true) = self.b.meant(scope, local) {
-                if self.b.facts.decls[id].kind == DeclKind::Variable { import.standing = Standing::Shared; }
-            }
+            let import = self.clause(&path, kind, condition);
             let names = (Some(local), Some(local_span), Some(span));
             let id = self.b.import(Import { local: names.0, local_span: names.1, imported_span: names.2, ..import });
             self.b.add_use(word, Place::Import(id), Usage::Either);
