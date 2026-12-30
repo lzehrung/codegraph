@@ -455,6 +455,19 @@ function* programs(language) {
 }
 export function* javaPrograms() {
   yield* programs("java");
+  yield {
+    language: "java",
+    id: "unread import | competing single static methods",
+    files: {
+      "Local.java":
+        "package combo; public class Local { public static int max(Row r) { return r.n(); } } record Row(int n) {}",
+      "Entry.java":
+        "package combo; import static java.lang.Math.max; import static combo.Local.max; public class Entry { public static void main(String[] a) { System.out.print(max(new Row(5)) + max(1, 2)); } }",
+    },
+    names: ["Renamed", "max"],
+    runner: "main",
+    prints: "7",
+  };
   for (const [type, method] of [
     ["Runnable", "run"],
     ["java.util.concurrent.ThreadFactory", "newThread"],
@@ -500,6 +513,19 @@ public class Entry {
 // entry point checks the result of each call, including in a nested scope.
 function* implicitPrograms() {
   const entry = (id, files) => ({ language: "kotlin", id, files, names: kotlinRivals, runner: "main", prints: "7" });
+  yield entry("unread import | extension and package", {
+    "Local.kt": "package combo\nclass Gap(val n: Int)\nfun String.repeat(gap: Gap) = gap.n\n",
+    "Entry.kt":
+      'package combo\nimport kotlin.text.repeat\nfun main() { print("a".repeat(Gap(5)) + "b".repeat(2).length) }\n',
+  });
+  yield entry("unread import | function and package", {
+    "Local.kt": "package combo\nclass Row(val n: Int)\nfun max(a: Row, b: Row) = a.n + b.n\n",
+    "Entry.kt": "package combo\nimport kotlin.math.max\nfun main() { print(max(Row(2), Row(3)) + max(1, 2)) }\n",
+  });
+  yield entry("member or extension | argument type", {
+    "Entry.kt":
+      'package combo\nclass Box { fun cost(n: Int) = n }\nfun Box.cost(s: String) = s.length\nfun main() { print(Box().cost(5) + Box().cost("ab")) }\n',
+  });
   yield entry("outside routing | member and package", {
     "Routing.kt": `package combo.routing
 class Handler { val call = 3; val application = 4 }

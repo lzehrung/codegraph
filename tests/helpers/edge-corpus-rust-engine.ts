@@ -39,8 +39,9 @@ export const RUST_ENGINE_MARKERS: Readonly<Record<string, readonly string[]>> = 
   "A written receiver type, a bound or a call result identifies the member or extension, including inherited members.":
     [
       "kotlin/cross-file-receivers/buffers/User.kt:21 @goto buffer_head @known-gap missing_buffer_internal_read: gap disappeared",
-      "kotlin/imported-extension/app/Main.kt:21 @goto not_found=refresh: expected not_found, observed rightItem",
-      "kotlin/imported-extension/app/Main.kt:21 @not-ref rightItem: expected no reference, observed 1",
+      "kotlin/imported-extension/app/Main.kt:21 @goto rightItem @known-gap generic_extension_hidden_by_import: gap disappeared",
+      "kotlin/imported-extension/app/Main.kt:21 @ref rightItem @known-gap generic_extension_hidden_by_import: expected observed=not_found, got rightItem",
+      "kotlin/imported-extension/app/Main.kt:21 @ref rightItem @known-gap generic_extension_hidden_by_import: gap disappeared",
       "kotlin/navigation/app/Use.kt:21 @ref summary @known-gap extension_property_receiver_unresolved: expected observed=none, got summary",
       "kotlin/navigation/app/Use.kt:21 @ref summary @known-gap extension_property_receiver_unresolved: gap disappeared",
       "kotlin/navigation/app/Use.kt:23 @ref twin @known-gap extension_property_receiver_unresolved: expected observed=none, got twin",

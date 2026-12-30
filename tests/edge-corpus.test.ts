@@ -634,8 +634,10 @@ describe("Tree-sitter edge corpus", () => {
           }
         } else if (marker.kind === "ref") {
           if (gapReason) {
+            // A missing goto and a missing reference at the same call share one gap marker.
+            const expected = knownGap?.observed === "not_found" ? "none" : knownGap?.observed;
             const observed = matchingReferences.length ? marker.id : "none";
-            if (observed !== knownGap?.observed)
+            if (observed !== expected)
               failures.push(
                 `${location} @ref ${marker.id} @known-gap ${gapReason}: expected observed=${knownGap?.observed}, got ${observed}`,
               );
