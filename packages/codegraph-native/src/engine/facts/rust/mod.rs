@@ -38,6 +38,7 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
         condition: Flags::default(),
         namespace: String::new(),
         fragments: 0,
+        in_custom: false,
         handed: Vec::new(),
         declares: None,
         bound: Default::default(),
@@ -73,6 +74,7 @@ struct Rust<'b, 's> {
     condition: Flags,
     namespace: String,
     fragments: u8,
+    in_custom: bool,
     /// What the next closure gets for its parameters, the last one first.
     handed: Vec<TermId>,
     /// The scope in which the macro whose arguments are being read can declare one of its words, if it stands for an item.
@@ -325,7 +327,10 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                 }
             }
             "use_declaration" | "extern_crate_declaration" => self.imports(node),
-            "string_literal" | "raw_string_literal" if self.fragments > 0 => self.captures(node),
+            "string_literal" | "raw_string_literal" if self.fragments > 0 => {
+                let context = if self.in_custom { macros::Text::Possible } else { macros::Text::Literal };
+                self.words(node, context);
+            }
             "attribute_item" | "inner_attribute_item" => self.opaque(node),
             "token_tree"
             | "string_literal"
@@ -531,6 +536,14 @@ impl Rust<'_, '_> {
         if let Some(value) = field(attr, "value").filter(|_| directive == "doc") {
             self.doc(value, docs);
             return Flags::default();
+        }
+        if let (Some(key), Some(value)) = (first_part(attr), field(attr, "value")) {
+            if key.kind() == "identifier" {
+                // The head of an attribute is never the value of a same-named function.
+                self.b.add_use(key, Place::Bare, Usage::Qualifier);
+                self.opaque(value);
+                return Flags::default();
+            }
         }
         self.opaque(attr);
         let Some(args) = field(attr, "arguments") else { return Flags::default() };

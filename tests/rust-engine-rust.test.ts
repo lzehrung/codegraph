@@ -488,6 +488,60 @@ it("reads standard macro expressions, skips labels and marks shadowed macro argu
   expect(refs.references.find((ref) => ref.range.start.line === 6)?.provenance?.confidence).toBe("medium");
 });
 
+it("separates format labels, escaped braces and ordinary string data from captures", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "src/main.rs";
+  const contents = [
+    '#![recursion_limit = "256"]',
+    "fn recursion_limit() {}",
+    "fn show(total: u32, title: &str) {",
+    '  assert_eq!(title, "Item { total: 1 }");',
+    '  println!("{{total}} {title} {total}", title = title);',
+    '  let _ = format!("{total}", total = 3);',
+    "  dbg!(total);",
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-template-", [{ path: file, contents }]);
+  const answer = await probeAnswers(root, await coldSnapshot(root, options), {
+    uses: [
+      { file, line: 5, token: "total", occurrence: 2 },
+      { file, line: 6, token: "total" },
+    ],
+    declarations: [
+      { file, line: 2, token: "recursion_limit" },
+      { file, line: 3, token: "total" },
+      { file, line: 3, token: "title" },
+    ],
+    rename: true,
+  });
+  expect(answer.gotos).toEqual(["src/main.rs:3:9", "not_found"]);
+  const sites = [
+    ["src/main.rs:2:4"],
+    ["src/main.rs:3:9", "src/main.rs:5:32", "src/main.rs:7:8"],
+    ["src/main.rs:3:21", "src/main.rs:4:14", "src/main.rs:5:49"],
+  ];
+  expect(answer.references).toEqual(sites.map((sites) => ({ coverage: "complete", sites })));
+  expect(answer.renames).toEqual(sites.map((sites) => ({ safe: true, sites })));
+});
+
+it("does not mistake a macro for a local when a glob can also supply macros", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "src/main.rs";
+  const contents = "fn run() {\n    use other::*;\n    let mut vec = vec![1];\n    vec.push(2);\n}";
+  const root = await createTempProjectRoot("cg-rust-macro-glob-", [{ path: file, contents }]);
+  const answer = await probeAnswers(root, await coldSnapshot(root, options), {
+    uses: [{ file, line: 3, token: "vec", occurrence: 2 }],
+    declarations: [{ file, line: 3, token: "vec" }],
+    rename: true,
+  });
+  expect(answer.gotos).toEqual(["not_found"]);
+  const sites = ["src/main.rs:3:13", "src/main.rs:4:5"];
+  expect(answer.references).toEqual([{ coverage: "complete", sites }]);
+  expect(answer.renames).toEqual([{ safe: true, sites }]);
+});
+
 it("reads the width of a format as a use, and renames it without its dollar", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
   vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");

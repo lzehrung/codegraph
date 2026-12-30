@@ -6,6 +6,13 @@ use crate::languages::language_for_id;
 use crate::parser_pool::parse_source;
 use tree_sitter::Point;
 
+#[derive(Clone, Copy)]
+pub(super) enum Text<'a> {
+    Literal,
+    Possible,
+    Format(&'a std::collections::HashSet<NameId>),
+}
+
 impl Rust<'_, '_> {
     /// Reads the arguments, and gives the value if it is known: `vec![item]`.
     pub(super) fn invocation(&mut self, node: Node) -> TermId {
@@ -42,6 +49,7 @@ impl Rust<'_, '_> {
         let is_item = matches!(kind, ScopeKind::Module | ScopeKind::Namespace | ScopeKind::Type);
         let outer = std::mem::replace(&mut self.declares, is_item.then_some(around));
         self.b.enter(ScopeKind::Block, self.b.span(tokens));
+        let previous = std::mem::replace(&mut self.in_custom, true);
         if self.arguments("", tokens).is_none() {
             let mut words = HashMap::default();
             self.sides(tokens, false, 0, &mut words);
@@ -50,6 +58,7 @@ impl Rust<'_, '_> {
             self.hints(tokens, 0);
         }
         self.b.leave();
+        self.in_custom = previous;
         self.declares = outer;
         for decl in &mut self.b.facts.decls.as_mut_slice()[declarations..] {
             decl.flags |= Flags::UNLISTED | Flags::OPEN_USES;
@@ -212,18 +221,33 @@ impl Rust<'_, '_> {
             "assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne" => Some(2),
             _ => Some(0),
         };
-        let named = parts(args).any(|arg| arg.kind() == "assignment_expression");
+        // Only arguments after a format string can supply its labels. In
+        // particular, an assignment in dbg! is an ordinary expression.
+        let template = format.filter(|&at| parts(args).nth(at).is_some_and(|arg| matches!(arg.kind(), "string_literal" | "raw_string_literal")));
+        let mut labels = std::collections::HashSet::new();
+        if let Some(at) = template {
+            for arg in parts(args).skip(at + 1).filter(|arg| arg.kind() == "assignment_expression") {
+                if let Some(key) = field(arg, "left").filter(|left| left.kind() == "identifier") {
+                    labels.insert(self.b.spelled(key).1);
+                }
+            }
+        }
         let mut first = Builder::unknown();
         for (index, arg) in parts(args).enumerate() {
-            if Some(index) == format && !named && matches!(arg.kind(), "string_literal" | "raw_string_literal") {
-                self.words(arg, true);
+            if Some(index) == template {
+                self.words(arg, Text::Format(&labels));
                 continue;
             }
-            if arg.kind() == "assignment_expression" && !array && !name.is_empty() {
-                // A named format argument is a label here, not a write to a same-named local.
+            let label = template.is_some_and(|at| index > at);
+            let field_list = matches!(name, "trace" | "debug" | "info" | "warn" | "error" | "log");
+            if arg.kind() == "assignment_expression" && (label || field_list) {
                 if let Some(left) = field(arg, "left") {
                     if left.kind() == "identifier" {
-                        self.b.add_use(left, Place::Unplaced, Usage::Perhaps);
+                        if label {
+                            self.b.add_use(left, Place::Excluded(Exclusion::Description), Usage::Read);
+                        } else {
+                            self.b.add_use(left, Place::Unplaced, Usage::Perhaps);
+                        }
                     } else {
                         self.opaque(left);
                     }
@@ -247,17 +271,17 @@ impl Rust<'_, '_> {
     /// The words in the text of a macro. One between braces can read a binding, but it cannot introduce one, and no other
     /// word is a name.
     pub(super) fn captures(&mut self, node: Node) {
-        self.words(node, false);
+        self.words(node, Text::Possible);
     }
 
-    fn words(&mut self, node: Node, format: bool) {
+    pub(super) fn words(&mut self, node: Node, context: Text<'_>) {
         // Do not account for a raw literal's r# prefix or quote delimiters as names.
         for content in parts(node).filter(|part| part.kind() == "string_content") {
-            self.content_words(content, format);
+            self.content_words(content, context);
         }
     }
 
-    fn content_words(&mut self, node: Node, format: bool) {
+    fn content_words(&mut self, node: Node, context: Text<'_>) {
         let text = self.b.text(node);
         if !text.contains('{') {
             return;
@@ -269,17 +293,17 @@ impl Rust<'_, '_> {
             if word.is_empty() { continue; }
             let name = self.b.name(&text[word.clone()]);
             let span = self.b.byte_span(&(node.start_byte() + word.start..node.start_byte() + word.end));
-            let hole = text[..word.start].rsplit_once('{').filter(|(_, inner)| !inner.contains('}'));
-            // `{name}`, `{name:?}`, `{:>width$}`
-            let is_read = |(outer, inner): (&str, &str)| match is_count {
-                _ if !format || outer.ends_with('{') => false,
-                true => inner.contains(':'),
-                false => inner.is_empty() && text[word.end..].starts_with(['}', ':']),
+            let prefix = &text[..word.start];
+            let capture = if is_count {
+                prefix.rsplit_once('{').is_some_and(|(_, hole)| hole.contains(':') && !hole.contains('}'))
+            } else {
+                let braces = prefix.as_bytes().iter().rev().take_while(|&&b| b == b'{').count();
+                braces % 2 == 1 && text[word.end..].starts_with(['}', ':'])
             };
-            let (place, usage) = match hole {
-                None => (Place::Excluded(Exclusion::Description), Usage::Read),
-                Some(hole) if is_read(hole) => (Place::Bare, Usage::Read),
-                Some(_) => (Place::Unplaced, Usage::Perhaps),
+            let (place, usage) = match context {
+                Text::Format(labels) if capture && !labels.contains(&name) => (Place::Bare, Usage::Read),
+                Text::Possible if capture => (Place::Unplaced, Usage::Perhaps),
+                _ => (Place::Excluded(Exclusion::Description), Usage::Read),
             };
             self.b.push_use(name, span, place, usage);
         }

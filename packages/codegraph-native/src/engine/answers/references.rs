@@ -793,7 +793,9 @@ impl Search<'_> {
                 _ => false,
             };
             let is_among = matches!(each.lexical, Lexical::Among(id) if facts.among[id].is_open);
-            let is_open = has_no_role || each.lexical == Lexical::Unsure || each.opened.is_some() || is_among || is_key;
+            // A glob can supply a name, but not a local of another namespace (vec! and let vec).
+            let opened = each.opened.is_some() && decl.meaning.overlaps(each.usage.meaning(rules));
+            let is_open = has_no_role || each.lexical == Lexical::Unsure || opened || is_among || is_key;
             let is_label = has_no_role || matches!(each.place, Place::Argument(_));
             let is_confined = !is_label || rules.confines(decl) || self.is_other_call(facts, each);
             return is_confined && (!is_open || !self.is_in_scope(decl, file, facts, each));
