@@ -69,6 +69,9 @@ pub(super) trait Inheritance<'g>: std::ops::Deref<Target = Resolver<'g>> {
         true
     }
     fn takes(&self, value: &Ty<'g>, wanted: &Ty<'g>, is_receiver: bool) -> Fit;
+    fn same_parameter(&self, one: &Ty<'g>, two: &Ty<'g>) -> bool {
+        self.takes(one, two, true) == Fit::Same
+    }
 
     fn hits(&self, ty: ThingKey, name: Name, meaning: Meaning) -> Hits {
         let (mut hits, mut types, mut all) = (Hits::default(), vec![ty], Vec::<(usize, Found)>::new());
@@ -166,7 +169,7 @@ pub(super) trait Inheritance<'g>: std::ops::Deref<Target = Resolver<'g>> {
         for ((_, own), (_, other)) in own.into_iter().zip(others) {
             let one = self.eval_value(own).with_each(&of_near);
             let two = self.eval_value(other).with_each(&of_far);
-            if self.takes(&one, &two, true) != Fit::Same {
+            if !self.same_parameter(&one, &two) {
                 if !has_unknown(&one) && !has_unknown(&two) {
                     return Some(false);
                 }

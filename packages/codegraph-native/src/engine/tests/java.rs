@@ -541,6 +541,17 @@ fn bare_documentation_members_belong_to_the_type_being_documented() {
 }
 
 #[test]
+fn wildcard_arguments_do_not_hide_a_java_override() {
+    let base = "package node; import java.util.function.Consumer; public class Node { public Node visit(Consumer<? super Node> action) { return this; } }";
+    let element = "package node; import java.util.function.Consumer; public class Element extends Node { @Override public Element visit(Consumer<? super Node> action) { return this; } public String text() { return null; } public void text(String value) {} }";
+    let doc = "package node; public class Document extends Element {}";
+    let call = "import node.*; class Use { void test(Document doc) { doc.visit(n -> { keep(n); }); doc.visit(n -> keep(n)); } void keep(Node n) {} Object ref = Element::text; }";
+    let files = [("node/Node.java", base), ("node/Element.java", element), ("node/Document.java", doc)];
+    check(&files, call, &[("doc.|visit(n -> {", "node/Element.java:Element |visit"), ("doc.|visit(n -> keep", "node/Element.java:Element |visit"), ("Element::|text", "")]);
+    let ordinary = "import java.util.function.Consumer; class N { N visit(Consumer<? super N> c) { return this; } } class E extends N { E visit(Consumer<? super N> c) { return this; } } class Use { void test(E e) { e.visit(n -> {}); } }";
+    check(&[], ordinary, &[("e.|visit", "E |visit")]);
+}
+#[test]
 fn written_function_targets_supply_lambdas_and_disambiguate_method_references() {
     // A BiFunction takes the receiver and key of an unbound method reference.
     let contracts = "interface Visit<T> { int visit(T item); default int level(){return 0;} }";
