@@ -49,6 +49,9 @@ const REPLACED_BYTES = 7;
 const LOADED = 4;
 const AROUND = 5;
 
+/** Instead of the mark for types: only the tests of a file need what it imports. */
+const FOR_TESTS = 2;
+
 /** Program import marks in binding/columns.rs; zero also marks inferred dependencies. */
 const MEMBER_IMPORT = 2;
 const PACKAGE_IMPORT = 4;
@@ -267,7 +270,8 @@ export function decodeModules(
       if (target === file && (relativePackage || isRust)) continue;
       const raw =
         relativePackage && binding?.kind === "namespace" ? from + strings[columns.imports[importAt + 3]! - 1]! : from;
-      if (kind !== AROUND && !isAround) addEdge(raw, target, columns.imports[importAt + 6] === 1);
+      const mark = columns.imports[importAt + 6]!;
+      if (kind !== AROUND && !isAround && !(isRust && mark === FOR_TESTS)) addEdge(raw, target, mark === 1);
     }
     for (const end = errorAt + files[at + 3]! * 2; errorAt < end; errorAt += 2) {
       const [startIndex, endIndex] = [columns.errors[errorAt]!, columns.errors[errorAt + 1]!];
