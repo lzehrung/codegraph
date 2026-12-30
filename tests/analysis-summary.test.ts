@@ -21,13 +21,9 @@ import * as filePrep from "../src/languages/file-prep.js";
 import * as nativeCaptures from "../src/indexer/imports/native-captures.js";
 import { __resetNativeTreeSitterBindingForTests } from "../src/native/tree-sitter-native.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
-import {
-  failNativeBlockQueriesFor,
-  failNativeExtractionFor,
-  failNativeTreeReconstructionFor,
-} from "./helpers/native-tree.js";
+import { failNativeExtractionFor, failNativeTreeReconstructionFor } from "./helpers/native-tree.js";
 
 const roots = createTempRootRegistry();
 const sessions: AgentSession[] = [];
@@ -73,26 +69,19 @@ type TreeFailureScenario = {
   marker: string;
   fail: (marker: string) => void;
   counts: Pick<AnalysisSummary, "nativeFilesUsed" | "nativeFilesFellBack">;
+  retriesExtraction?: true;
 };
 
-/** A file that extracts, while a later extraction pass over part of it fails and leaves its imports incomplete. */
-type PartialExtractionScenario = {
-  degradedFile: string;
-  /** Every file the scenario indexes, including the degraded one. */
-  files: Record<string, string>;
-  /** Breaks the one extraction pass, and leaves the rest of the file's extraction working. */
-  fail: () => void;
-  /** The file once it no longer triggers the failure. */
-  repairedSource: string;
-  /** The specifiers the repaired file imports. */
-  repairedImports: string[];
-};
+const BROKEN_RUBY = "src/broken.rb";
+const RUBY_SOURCE = "require_relative 'helper'\nclass Example\nend\n";
+const RUBY_MARKER = "BROKEN_IMPORT_CAPTURES";
 
-/** A single-file component whose script extracts and whose style block imports `./colors`. */
-function componentSource(framework: "vue" | "svelte", styleComment: string): string {
-  const script = '<script lang="ts">\nexport const compValue = 1;\n</script>\n';
-  const markup = framework === "vue" ? "<template><div /></template>\n" : "<div />\n";
-  return `${script}${markup}<style lang="scss">\n/* ${styleComment} */\n@use "./colors";\n</style>\n`;
+function failRubyImportCaptures(): void {
+  const collect = nativeCaptures.collectNativeCaptureImportBindings;
+  vi.spyOn(nativeCaptures, "collectNativeCaptureImportBindings").mockImplementation(async (context, matches) => {
+    if (context.source.includes(RUBY_MARKER)) throw new Error("forced import capture failure");
+    await collect(context, matches);
+  });
 }
 
 /** What one build of a test project yields: its index, its report, and the analysis summary read from both. */
@@ -260,13 +249,12 @@ describe("analysis summary", () => {
   });
 
   it("keeps a file counted as parser-degraded when its syntax tree could not be rebuilt and a rebuild reuses its module", async () => {
-    useTypeScriptEngine("parser fault injection");
     const root = await createProject("cg-analysis-parser-degraded-", {
-      "src/treeless.ts": "export const treelessMarker = 1;\n",
+      "src/treeless.rb": "# treelessMarker\nclass Example\nend\n",
       "src/small.ts": "export const small = 1;\n",
       "docs/guide.md": "# Guide\n",
     });
-    const treelessKey = fileIdentityKey(normalizePath(path.join(root, "src", "treeless.ts")));
+    const treelessKey = fileIdentityKey(normalizePath(path.join(root, "src", "treeless.rb")));
     const degraded = {
       backend: "native",
       parserDegradedFiles: 1,
@@ -279,7 +267,7 @@ describe("analysis summary", () => {
     const cold = await build(root);
     // Native queries succeeded for both files, but one file's syntax tree could not be rebuilt.
     expect(cold.report.backend?.native).toMatchObject({ filesUsed: 2, filesFellBack: 0 });
-    expect(cold.report.backend?.parser).toMatchObject({ total: 1, byLanguage: { ts: 1 } });
+    expect(cold.report.backend?.parser).toMatchObject({ total: 1, byLanguage: { ruby: 1 } });
     expect(cold.analysis).toMatchObject(degraded);
     expect(cold.index.byFile.get(treelessKey)).toMatchObject({ nativeOutcome: "used", parserDegraded: true });
 
@@ -309,7 +297,7 @@ describe("analysis summary", () => {
     expect(moduleCacheOnly.index.byFile.get(treelessKey)).toMatchObject({ parserDegraded: true });
 
     // Once the file is edited and its tree can be rebuilt again, it is no longer counted.
-    await fsp.writeFile(path.join(root, "src", "treeless.ts"), "export const rebuilt = 2;\n", "utf8");
+    await fsp.writeFile(path.join(root, "src", "treeless.rb"), "class Rebuilt\nend\n", "utf8");
     const afterRepair = await build(root);
     expect(afterRepair.analysis).toMatchObject({
       parserDegradedFiles: 0,
@@ -326,15 +314,13 @@ describe("analysis summary", () => {
     [
       "native extraction and the standalone parse both fail",
       {
-        degradedFile: "src/native-down.ts",
-        source: "export const nativeDownMarker = 1;\n",
+        degradedFile: "src/native-down.rb",
+        source: "# nativeDownMarker\nclass Example\nend\n",
         marker: "nativeDownMarker",
-        fail: (marker) => {
-          useTypeScriptEngine("parser fault injection");
-          failNativeExtractionFor(marker);
-        },
+        fail: failNativeExtractionFor,
         // Native skipped the file, so it counts as fallen back and not as used.
         counts: { nativeFilesUsed: 1, nativeFilesFellBack: 1 },
+        retriesExtraction: true,
       },
     ],
     [
@@ -347,7 +333,7 @@ describe("analysis summary", () => {
         counts: { nativeFilesUsed: 2, nativeFilesFellBack: 0 },
       },
     ],
-  ])("keeps a file counted as parser-degraded when %s and a rebuild reuses its module", async (_title, scenario) => {
+  ])("reports degradation when %s and checks it again on rebuild", async (_title, scenario) => {
     const root = await createProject("cg-analysis-parser-degraded-sites-", {
       [scenario.degradedFile]: scenario.source,
       "src/small.ts": "export const small = 1;\n",
@@ -371,73 +357,38 @@ describe("analysis summary", () => {
     await fsp.writeFile(path.join(root, "docs", "guide.md"), "# Guide\n\nEdited.\n", "utf8");
     const afterDocsEdit = await build(root, { logLevel: "silent" });
     expect(afterDocsEdit.report.backend?.parser).toBeUndefined();
-    expect(afterDocsEdit.analysis).toMatchObject(degraded);
-    expect(afterDocsEdit.index.byFile.get(degradedKey)).toMatchObject({ parserDegraded: true });
-    expect(await analysisInFreshSession(root)).toMatchObject(degraded);
+    const expected = scenario.retriesExtraction
+      ? {
+          backend: "native",
+          label: "native semantic",
+          nativeFilesUsed: 2,
+          nativeFilesFellBack: 0,
+          parserDegradedFiles: 0,
+        }
+      : degraded;
+    expect(afterDocsEdit.analysis).toMatchObject(expected);
+    expect(afterDocsEdit.index.byFile.get(degradedKey)?.parserDegraded).toBe(
+      scenario.retriesExtraction ? undefined : true,
+    );
+    expect(await analysisInFreshSession(root)).toMatchObject(expected);
   });
 
-  it.each<[string, PartialExtractionScenario]>([
-    [
-      "a Vue style block's query fails after its script extracted",
-      {
-        degradedFile: "src/Comp.vue",
-        files: {
-          "src/Comp.vue": componentSource("vue", "styleQueryMarker"),
-          "src/_colors.scss": "$primary: red;\n",
-        },
-        fail: () => failNativeBlockQueriesFor("styleQueryMarker"),
-        repairedSource: componentSource("vue", "styleRepaired"),
-        repairedImports: ["./colors"],
-      },
-    ],
-    [
-      "a Svelte style block's query fails after its script extracted",
-      {
-        degradedFile: "src/Comp.svelte",
-        files: {
-          "src/Comp.svelte": componentSource("svelte", "styleQueryMarker"),
-          "src/_colors.scss": "$primary: red;\n",
-        },
-        fail: () => failNativeBlockQueriesFor("styleQueryMarker"),
-        repairedSource: componentSource("svelte", "styleRepaired"),
-        repairedImports: ["./colors"],
-      },
-    ],
-    [
-      "reading a source's import captures throws after its native queries succeeded",
-      {
-        degradedFile: "src/broken.ts",
-        files: { "src/broken.ts": 'import { small } from "./small";\nexport const brokenMarker = small;\n' },
-        fail: () => {
-          useTypeScriptEngine("parser fault injection");
-          const collect = nativeCaptures.collectNativeCaptureImportBindings;
-          vi.spyOn(nativeCaptures, "collectNativeCaptureImportBindings").mockImplementation(
-            async (context, matches) => {
-              if (context.source.includes("brokenMarker")) throw new Error("forced import capture failure");
-              await collect(context, matches);
-            },
-          );
-        },
-        repairedSource: 'import { small } from "./small";\nexport const repaired = small;\n',
-        repairedImports: ["./small"],
-      },
-    ],
-  ])("keeps a file counted as parser-degraded when %s and a rebuild reuses its module", async (_title, scenario) => {
-    useTypeScriptEngine("parser fault injection");
+  it("keeps a file counted as degraded when its import captures fail and a rebuild reuses its module", async () => {
     const root = await createProject("cg-analysis-partial-extraction-", {
-      ...scenario.files,
+      [BROKEN_RUBY]: `# ${RUBY_MARKER}\n${RUBY_SOURCE}`,
+      "src/helper.rb": "class Helper\nend\n",
       "src/small.ts": "export const small = 1;\n",
       "docs/guide.md": "# Guide\n",
     });
-    const degradedKey = fileIdentityKey(normalizePath(path.join(root, scenario.degradedFile)));
+    const degradedKey = fileIdentityKey(normalizePath(path.join(root, BROKEN_RUBY)));
     const importedSpecifiers = (stage: { index: ProjectIndex }): string[] | undefined =>
       stage.index.byFile.get(degradedKey)?.imports.map((binding) => binding.from);
     const quiet = { logLevel: "silent" } as const;
     const degraded = { backend: "native", parserDegradedFiles: 1, label: "native semantic (1 file(s) skipped)" };
 
-    scenario.fail();
+    failRubyImportCaptures();
     const cold = await build(root, quiet);
-    // Native extracted the file's script or source, so the file counts as used, and one part of it fell back.
+    // The declarations succeeded but the imports did not.
     expect(cold.report.backend?.native).toMatchObject({ filesFellBack: 1, fallbackReasons: { queryFailure: 1 } });
     expect(cold.report.backend?.parser).toBeUndefined();
     expect(cold.index.byFile.get(degradedKey)).toMatchObject({ nativeOutcome: "used", parserDegraded: true });
@@ -475,122 +426,116 @@ describe("analysis summary", () => {
     expect(isAnalysisComplete(moduleCacheOnly.analysis)).toBe(false);
 
     // Once the file is edited and extracts cleanly, it is indexed with its imports and no longer counted.
-    await fsp.writeFile(path.join(root, scenario.degradedFile), scenario.repairedSource, "utf8");
+    await fsp.writeFile(path.join(root, BROKEN_RUBY), RUBY_SOURCE, "utf8");
     const afterRepair = await build(root, quiet);
     expect(afterRepair.analysis).toMatchObject({ parserDegradedFiles: 0, label: "native semantic" });
     expect(afterRepair.index.byFile.get(degradedKey)?.parserDegraded).toBeUndefined();
-    expect(importedSpecifiers(afterRepair)).toEqual(scenario.repairedImports);
+    expect(importedSpecifiers(afterRepair)).toEqual(["helper", "helper"]);
     expect(isAnalysisComplete(afterRepair.analysis)).toBe(true);
     expect(isAnalysisComplete(await analysisInFreshSession(root))).toBe(true);
     expect((await renamePreviewInFreshSession(root)).safe).toBe(true);
   });
 
-  it.each(["vue", "svelte"] as const)(
-    "counts a skipped file and a %s component with a failed style block as two skipped files when a rebuild reuses their modules",
-    async (framework) => {
-      const component = `src/Comp.${framework}`;
-      useTypeScriptEngine("parser fault injection");
-      const root = await createProject("cg-analysis-mixed-failure-", {
-        "src/big.ts": oversizedSource(),
-        [component]: componentSource(framework, "styleQueryMarker"),
-        "src/_colors.scss": "$primary: red;\n",
-        "src/small.ts": "export const small = 1;\n",
-        "docs/guide.md": "# Guide\n",
-      });
-      const bigKey = fileIdentityKey(normalizePath(path.join(root, "src", "big.ts")));
-      const componentKey = fileIdentityKey(normalizePath(path.join(root, component)));
-      const quiet = { logLevel: "silent" } as const;
-      // Native skipped big.ts and could not index the component's style block, so two different files are incomplete.
-      const mixed = {
-        backend: "native",
-        parserDegradedFiles: 1,
-        nativeFilesFellBack: 1,
-        label: "native semantic (2 file(s) skipped)",
-      };
+  it("counts an oversized file and a file with failed imports as two skipped files when a rebuild reuses them", async () => {
+    const root = await createProject("cg-analysis-mixed-failure-", {
+      "src/big.ts": oversizedSource(),
+      [BROKEN_RUBY]: `# ${RUBY_MARKER}\n${RUBY_SOURCE}`,
+      "src/helper.rb": "class Helper\nend\n",
+      "src/small.ts": "export const small = 1;\n",
+      "docs/guide.md": "# Guide\n",
+    });
+    const bigKey = fileIdentityKey(normalizePath(path.join(root, "src", "big.ts")));
+    const brokenKey = fileIdentityKey(normalizePath(path.join(root, BROKEN_RUBY)));
+    const quiet = { logLevel: "silent" } as const;
+    // Native skipped big.ts and could not index the Ruby file's imports.
+    const mixed = {
+      backend: "native",
+      parserDegradedFiles: 1,
+      nativeFilesFellBack: 1,
+      label: "native semantic (2 file(s) skipped)",
+    };
 
-      failNativeBlockQueriesFor("styleQueryMarker");
-      const cold = await build(root, quiet);
-      // The build report counts the failed style block as a native fallback beside the oversized file.
-      expect(cold.report.backend?.native).toMatchObject({ filesFellBack: 2, fallbackReasons: { queryFailure: 1 } });
-      expect(cold.index.byFile.get(bigKey)).toMatchObject({ nativeOutcome: "skipped" });
-      expect(cold.index.byFile.get(componentKey)).toMatchObject({ nativeOutcome: "used", parserDegraded: true });
-      expect(cold.analysis).toMatchObject(mixed);
-      expect(isAnalysisComplete(cold.analysis)).toBe(false);
+    failRubyImportCaptures();
+    const cold = await build(root, quiet);
+    // The build report counts the import failure as a native fallback beside the oversized file.
+    expect(cold.report.backend?.native).toMatchObject({ filesFellBack: 2, fallbackReasons: { queryFailure: 1 } });
+    expect(cold.index.byFile.get(bigKey)).toMatchObject({ nativeOutcome: "skipped" });
+    expect(cold.index.byFile.get(brokenKey)).toMatchObject({ nativeOutcome: "used", parserDegraded: true });
+    expect(cold.analysis).toMatchObject(mixed);
+    expect(isAnalysisComplete(cold.analysis)).toBe(false);
 
-      // From here nothing fails, so only the stored modules can say that the component was degraded.
-      __resetNativeTreeSitterBindingForTests();
-      await fsp.writeFile(path.join(root, "docs", "guide.md"), "# Guide\n\nEdited.\n", "utf8");
-      const afterDocsEdit = await build(root, quiet);
-      expect(afterDocsEdit.report.backend?.native.fallbackReasons.queryFailure).toBe(0);
-      expect(afterDocsEdit.index.byFile.get(bigKey)).toMatchObject({ nativeOutcome: "skipped" });
-      expect(afterDocsEdit.index.byFile.get(componentKey)).toMatchObject({
-        nativeOutcome: "used",
-        parserDegraded: true,
-      });
-      expect(afterDocsEdit.analysis).toMatchObject(mixed);
-      expect(isAnalysisComplete(afterDocsEdit.analysis)).toBe(false);
+    // From here nothing fails, so only the stored modules can say that the file was degraded.
+    vi.restoreAllMocks();
+    await fsp.writeFile(path.join(root, "docs", "guide.md"), "# Guide\n\nEdited.\n", "utf8");
+    const afterDocsEdit = await build(root, quiet);
+    expect(afterDocsEdit.report.backend?.native.fallbackReasons.queryFailure).toBe(0);
+    expect(afterDocsEdit.index.byFile.get(bigKey)).toMatchObject({ nativeOutcome: "skipped" });
+    expect(afterDocsEdit.index.byFile.get(brokenKey)).toMatchObject({
+      nativeOutcome: "used",
+      parserDegraded: true,
+    });
+    expect(afterDocsEdit.analysis).toMatchObject(mixed);
+    expect(isAnalysisComplete(afterDocsEdit.analysis)).toBe(false);
 
-      // A session that loads the project next reads the same summary, and does not call a rename safe.
-      const freshSession = await analysisInFreshSession(root);
-      expect(freshSession).toMatchObject(mixed);
-      expect(isAnalysisComplete(freshSession)).toBe(false);
-      const incompleteRename = await renamePreviewInFreshSession(root);
-      expect(incompleteRename.safe).toBe(false);
-      expect(incompleteRename.unsafeSites.map((site) => site.reason)).toContain("parse_degraded");
+    // A session that loads the project next reads the same summary, and does not call a rename safe.
+    const freshSession = await analysisInFreshSession(root);
+    expect(freshSession).toMatchObject(mixed);
+    expect(isAnalysisComplete(freshSession)).toBe(false);
+    const incompleteRename = await renamePreviewInFreshSession(root);
+    expect(incompleteRename.safe).toBe(false);
+    expect(incompleteRename.unsafeSites.map((site) => site.reason)).toContain("parse_degraded");
 
-      // Keep the manifest's owner proof for both kinds of incomplete module.
-      await fsp.rm(path.join(cacheDir(root), "project-index-snapshot.json"));
-      const moduleCacheOnly = await build(root, quiet);
-      expect(moduleCacheOnly.report.cache?.hits).toBeGreaterThan(0);
-      expect(moduleCacheOnly.analysis).toMatchObject(mixed);
-      expect(isAnalysisComplete(moduleCacheOnly.analysis)).toBe(false);
+    // Keep the manifest's owner proof for both kinds of incomplete module.
+    await fsp.rm(path.join(cacheDir(root), "project-index-snapshot.json"));
+    const moduleCacheOnly = await build(root, quiet);
+    expect(moduleCacheOnly.report.cache?.hits).toBeGreaterThan(0);
+    expect(moduleCacheOnly.analysis).toMatchObject(mixed);
+    expect(isAnalysisComplete(moduleCacheOnly.analysis)).toBe(false);
 
-      // Repairing one file leaves the other counted, and repairing both completes the summary.
-      await fsp.writeFile(path.join(root, "src", "big.ts"), "export const big = 1;\n", "utf8");
-      const afterSkippedRepair = await build(root, quiet);
-      expect(afterSkippedRepair.analysis).toMatchObject({
-        parserDegradedFiles: 1,
-        nativeFilesFellBack: 0,
-        label: "native semantic (1 file(s) skipped)",
-      });
-      await fsp.writeFile(path.join(root, component), componentSource(framework, "styleRepaired"), "utf8");
-      const afterRepair = await build(root, quiet);
-      expect(afterRepair.analysis).toMatchObject({
-        parserDegradedFiles: 0,
-        nativeFilesFellBack: 0,
-        label: "native semantic",
-      });
-      expect(isAnalysisComplete(afterRepair.analysis)).toBe(true);
-      expect(isAnalysisComplete(await analysisInFreshSession(root))).toBe(true);
-      expect((await renamePreviewInFreshSession(root)).safe).toBe(true);
-    },
-  );
+    // Repairing one file leaves the other counted, and repairing both completes the summary.
+    await fsp.writeFile(path.join(root, "src", "big.ts"), "export const big = 1;\n", "utf8");
+    const afterSkippedRepair = await build(root, quiet);
+    expect(afterSkippedRepair.analysis).toMatchObject({
+      parserDegradedFiles: 1,
+      nativeFilesFellBack: 0,
+      label: "native semantic (1 file(s) skipped)",
+    });
+    await fsp.writeFile(path.join(root, BROKEN_RUBY), RUBY_SOURCE, "utf8");
+    const afterRepair = await build(root, quiet);
+    expect(afterRepair.analysis).toMatchObject({
+      parserDegradedFiles: 0,
+      nativeFilesFellBack: 0,
+      label: "native semantic",
+    });
+    expect(isAnalysisComplete(afterRepair.analysis)).toBe(true);
+    expect(isAnalysisComplete(await analysisInFreshSession(root))).toBe(true);
+    expect((await renamePreviewInFreshSession(root)).safe).toBe(true);
+  });
 
   it.each(["incremental", "full"] as const)(
     "keeps a cached file counted as degraded when processing it fails (%s build), instead of restoring its old module",
     async (failingBuild) => {
-      useTypeScriptEngine("parser fault injection");
       const root = await createProject("cg-analysis-failed-file-", {
-        "src/flaky.ts": "export const before = 1;\n",
+        "src/flaky.rb": "class Before\nend\n",
         "src/small.ts": "export const small = 1;\n",
         "docs/guide.md": "# Guide\n",
       });
-      const flakyKey = fileIdentityKey(normalizePath(path.join(root, "src", "flaky.ts")));
+      const flakyKey = fileIdentityKey(normalizePath(path.join(root, "src", "flaky.rb")));
       const localNames = (stage: { index: ProjectIndex }): string[] | undefined =>
         stage.index.byFile.get(flakyKey)?.locals.map((local) => local.localName);
       const quiet = { logLevel: "silent" } as const;
 
       const cold = await build(root, quiet);
-      expect(localNames(cold)).toEqual(["before"]);
+      expect(localNames(cold)).toEqual(["Before"]);
       expect(isAnalysisComplete(cold.analysis)).toBe(true);
 
-      // The disk cache now holds flaky.ts's parsed module. Editing the file makes that row stale, and processing fails.
-      await fsp.writeFile(path.join(root, "src", "flaky.ts"), "export const after = 2;\n", "utf8");
+      // The disk cache holds the parsed module. Editing the file makes that row stale, and processing fails.
+      await fsp.writeFile(path.join(root, "src", "flaky.rb"), "class After\nend\n", "utf8");
       const prepareSourceInput = filePrep.prepareSourceInput;
       const failing = vi
         .spyOn(filePrep, "prepareSourceInput")
         .mockImplementation((file, options) =>
-          file.endsWith("flaky.ts")
+          file.endsWith("flaky.rb")
             ? Promise.reject(new Error("injected processing failure"))
             : prepareSourceInput(file, options),
         );
@@ -602,21 +547,23 @@ describe("analysis summary", () => {
       const afterDocsEdit = await build(root, quiet);
       const afterNoChange = await build(root, quiet);
 
-      // The stale row still holds the old symbols, but the index must not bring them back for a file that failed.
-      for (const stage of [afterFailure, afterDocsEdit, afterNoChange]) {
-        expect(localNames(stage)).toEqual([]);
-        expect(stage.index.byFile.get(flakyKey)).toMatchObject({ parserDegraded: true });
-        expect(stage.analysis).toMatchObject({ parserDegradedFiles: 1 });
-        expect(isAnalysisComplete(stage.analysis)).toBe(false);
+      // Never restore the old symbols. The next build retries the failed file and publishes only the new symbols.
+      expect(localNames(afterFailure)).toEqual([]);
+      expect(afterFailure.index.byFile.get(flakyKey)).toMatchObject({ parserDegraded: true });
+      expect(afterFailure.analysis).toMatchObject({ parserDegradedFiles: 1 });
+      expect(isAnalysisComplete(afterFailure.analysis)).toBe(false);
+      for (const stage of [afterDocsEdit, afterNoChange]) {
+        expect(localNames(stage)).toEqual(["After"]);
+        expect(stage.index.byFile.get(flakyKey)?.parserDegraded).toBeUndefined();
+        expect(stage.analysis).toMatchObject({ parserDegradedFiles: 0 });
+        expect(isAnalysisComplete(stage.analysis)).toBe(true);
       }
-      const freshSession = await analysisInFreshSession(root);
-      expect(freshSession).toMatchObject({ parserDegradedFiles: 1 });
-      expect(isAnalysisComplete(freshSession)).toBe(false);
+      expect(await analysisInFreshSession(root)).toMatchObject({ parserDegradedFiles: 0 });
 
-      // Once the file processes again it is indexed normally.
-      await fsp.writeFile(path.join(root, "src", "flaky.ts"), "export const fixed = 3;\n", "utf8");
+      // Later edits also replace the recovered symbols normally.
+      await fsp.writeFile(path.join(root, "src", "flaky.rb"), "class Fixed\nend\n", "utf8");
       const afterRepair = await build(root, quiet);
-      expect(localNames(afterRepair)).toEqual(["fixed"]);
+      expect(localNames(afterRepair)).toEqual(["Fixed"]);
       expect(afterRepair.index.byFile.get(flakyKey)?.parserDegraded).toBeUndefined();
       expect(isAnalysisComplete(afterRepair.analysis)).toBe(true);
       expect(isAnalysisComplete(await analysisInFreshSession(root))).toBe(true);

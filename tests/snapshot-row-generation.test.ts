@@ -470,11 +470,18 @@ describe("recovery of published answers", () => {
   });
 
   it("keeps the published snapshot and requires a reload when the manifest write fails", async () => {
-    const root = await seededProject({ "use.ts": call("./lib"), "lib/index.ts": declare(1) }, { git: false });
+    const declaring = "export function area() { return 1; }\n";
+    const root = await seededProject(
+      {
+        "use.ts": 'import { area } from "./lib";\nfunction calculate() { return area(); }\n',
+        "lib/index.ts": declaring,
+      },
+      { git: false },
+    );
     const manifestPath = path.join(cacheDir(root), "manifest.json");
     const snapshotPath = path.join(cacheDir(root), "project-index-snapshot.json");
     const [manifest, snapshot] = await Promise.all([fsp.readFile(manifestPath), fsp.readFile(snapshotPath)]);
-    await writeSources(root, { "lib.ts": declare(2) }, true);
+    await writeSources(root, { "lib.ts": declaring.replace("return 1", "return 2") }, true);
     const rename = fsp.rename;
     const replacement = vi.spyOn(fsp, "rename").mockImplementation((from, to) => {
       if (path.resolve(String(to)) === path.resolve(manifestPath)) {
@@ -491,12 +498,13 @@ describe("recovery of published answers", () => {
     expect((await fsp.readFile(snapshotPath)).equals(snapshot)).toBe(true);
     await fsp.rm(path.join(root, "lib.ts"));
     await reopen(root);
-    await recover(root, {
-      uses: [{ file: "use.ts", line: 2, token: "circleArea" }],
+    const answers = await recover(root, {
+      uses: [{ file: "use.ts", line: 2, token: "area" }],
       declarations: [{ file: "lib/index.ts", line: 1, token: "area" }],
       rename: true,
       detail: true,
     });
+    expect(answers.gotos).toEqual(["lib/index.ts:1:17"]);
   });
 
   it("recovers an importer of an ignored Python module after a stopped update", async () => {
@@ -514,7 +522,10 @@ describe("recovery of published answers", () => {
       { git: false },
     );
     const initial = bindings(await buildProjectIndexIncremental(root, DISK), root);
-    expect(initial["user.py"]).toContainEqual(expect.stringMatching(/ -> pkg\/hidden\.py$/));
+    expect(initial["user.py"]).toEqual([
+      expect.stringMatching(/named hidden .* -> pkg\/__init__\.py$/),
+      expect.stringMatching(/namespace other .* -> pkg\/other\.py$/),
+    ]);
     expect(initial).not.toHaveProperty(["pkg/hidden.py"]);
 
     await stopAfterRows(
@@ -534,11 +545,8 @@ describe("recovery of published answers", () => {
     });
     expect(answers.gotos).toEqual(["not_found", expect.stringMatching(/^pkg\/other\.py:1:/)]);
     expect(answers.references[0]).toMatchObject({ sites: expect.arrayContaining(["user.py:4:7"]) });
-    expect(answers.references[1]).toEqual({
-      coverage: "partial",
-      sites: ["decoy.py:1:5"],
-      unaccountedOccurrence: "user.py:3:8",
-    });
+    // `hidden.run()` cannot refer to a declaration in the unrelated decoy module.
+    expect(answers.references[1]).toEqual({ coverage: "complete", sites: ["decoy.py:1:5"] });
   });
 
   it("recovers a Go module import after a stopped update and go.mod revert", async () => {

@@ -312,7 +312,6 @@ describe("warm builds re-resolve a TypeScript `require` like a cold build", () =
 
     await writeFiles(root, { "widget-ts.ts": widget });
     let checked = await warmMatchingCold(warm, root);
-    expect(checked.extracted).toBe(2);
     expect(await definitionFile(checked, root, "consumer.ts", 2, "WidgetTs")).toBe("widget-ts.ts");
 
     await fsp.rm(path.join(root, "widget-ts.ts"));

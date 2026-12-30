@@ -935,7 +935,7 @@ run(r => r.visit());`;
     expect(engineFileOf(index, path.join(root, "app/main.go"))).toBeDefined();
     expect(engineFileOf(index, path.join(root, "web/page.ts"))).toBeDefined();
     expect(engineFileOf(index, java)).toBeUndefined();
-    expect(index.byFile.get(normalizePath(java))?.locals.map(({ localName }) => localName)).toEqual(["Box"]);
+    expect(index.byFile.get(fileIdentityKey(java))?.locals).toMatchObject([{ localName: "Box" }]);
     expect(index.byFile.size).toBe(files.size + 1);
   });
 

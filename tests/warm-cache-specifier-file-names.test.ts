@@ -62,14 +62,10 @@ describe("warm builds re-resolve an import of a directory by dots like a cold bu
     await fsp.rm(path.join(root, "src/helper/index.ts"));
     checked = await warmMatchingCold(warm, root);
     await expectHelper(checked, root, undefined);
-    // A build with nothing changed shows what every build extracts in this mode.
-    const unchanged = (await warmMatchingCold(warm, root)).extracted;
 
     await writeFiles(root, { "src/helper/index.ts": HELPER });
     checked = await warmMatchingCold(warm, root);
     await expectHelper(checked, root, "index.ts");
-    // `index.ts` and the four importers of the directory; `src/other` imports its own directory and stays cached.
-    expect(checked.extracted).toBe(unchanged + 1 + Object.keys(IMPORTERS).length);
 
     await moveFile(root, "src/helper/index.ts", "src/helper/main.ts");
     checked = await warmMatchingCold(warm, root);

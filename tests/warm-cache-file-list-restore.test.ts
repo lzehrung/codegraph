@@ -387,26 +387,39 @@ describe("a directory import after its target is deleted and restored", () => {
   });
 
   it("keeps project rows reusable after a scoped and then a whole read-only list", async () => {
+    const greeting = "<?php namespace Lib;\nclass Greeting {}\n";
     const files = {
-      ...FILES_WITH_PACKAGE,
-      "extra/tsconfig.json": '{"compilerOptions":{"baseUrl":".","paths":{"demo":["./other"]}}}\n',
-      "extra/other.ts": "export const other = 1;\n",
+      "composer.json": '{"autoload":{"psr-4":{"Lib\\\\":"pkg/"}}}\n',
+      "pkg/Greeting.php": greeting,
+      "src/main.php": "<?php\nuse Lib\\Greeting;\nfunction build() { return new Greeting(); }\n",
+      "extra/composer.json": '{"autoload":{"psr-4":{"Extra\\\\":"src/"}}}\n',
+      "extra/src/Other.php": "<?php namespace Extra;\nclass Other {}\n",
+    };
+    const probe: ProbeSites = {
+      uses: [{ file: "src/main.php", line: 3, token: "Greeting" }],
+      declarations: [{ file: "pkg/Greeting.php", line: 2, token: "Greeting" }],
+      rename: true,
     };
     const fixture = await createFixture(files, { mode: "disk reopened", git: true });
     const { root, options } = fixture;
     await buildProjectIndex(root, options);
-    // Omitting the extra tsconfig makes the first list use a different resolver key from the project.
-    const scoped = await checkList(fixture, "scoped list", [...ALL, PACKAGE_FILE], PRESENT);
-    expectTargetBound(scoped.answers, "scoped list");
-    const whole = await checkList(fixture, "whole list", Object.keys(files), PRESENT);
-    expectTargetBound(whole.answers, "whole list");
+    // Omitting the nested Composer manifest makes the first list use a different resolver key from the project.
+    const scoped = await checkList(
+      fixture,
+      "scoped list",
+      ["composer.json", "pkg/Greeting.php", "src/main.php"],
+      probe,
+    );
+    expect(scoped.answers.gotos).toEqual(["pkg/Greeting.php:2:7"]);
+    const whole = await checkList(fixture, "whole list", Object.keys(files), probe);
+    expect(whole.answers).toEqual(scoped.answers);
 
-    await writeFiles(root, { "extra/other.ts": "export const other = 2;\n" });
+    await writeFiles(root, { "extra/src/Other.php": "<?php namespace Extra;\nclass Updated {}\n" });
     reopen(fixture);
     const report: BuildReport = { timings: {} };
     const warm = await buildProjectIndexIncremental(root, { ...options, report });
     const cold = await buildProjectIndex(root, { ...SETTINGS, cache: "off" });
-    expectTargetBound(await checkAnswers(root, "one-file update", warm, cold, PRESENT), "one-file update");
+    expect(await checkAnswers(root, "one-file update", warm, cold, probe)).toEqual(whole.answers);
     expect(report.files?.parsed).toBe(1);
   });
 });
@@ -472,6 +485,13 @@ describe("a forwarding barrel with a neighboring path import", () => {
     expectBound((await checkList(fixture, "restored", all, PRESENT)).answers, "restored");
   });
 
+  const rubyFiles = {
+    "barrel.rb": "require_relative 'pkg'\nrequire_relative 'pkg/nested'\n",
+    "pkg/nested.rb": "class Nested\nend\n",
+    "real-use.rb": "require_relative 'barrel'\nNested.new\n",
+    "decoy.rb": "class Nested\nend\n",
+    "decoy-use.rb": "require_relative 'decoy'\nNested.new\n",
+  };
   const workCases = CACHE_MODES.flatMap((mode) => [
     { mode, step: "unchanged", changed: false },
     { mode, step: "one-file edit", changed: true },
@@ -479,10 +499,10 @@ describe("a forwarding barrel with a neighboring path import", () => {
 
   it.each(workCases)("collects edges and probes paths once on a $step list ($mode)", async ({ mode, changed }) => {
     async function measure(barrel: string) {
-      const fixture = await createFixture({ ...FILES, "barrel.ts": barrel }, { mode, git: false });
-      const listed = Object.keys(FILES);
+      const fixture = await createFixture({ ...rubyFiles, "barrel.rb": barrel }, { mode, git: false });
+      const listed = Object.keys(rubyFiles);
       await listBuild(fixture, listed);
-      if (changed) await writeFiles(fixture.root, { "decoy.ts": GREET(100) });
+      if (changed) await writeFiles(fixture.root, { "decoy.rb": "class Nested\n  def run; end\nend\n" });
 
       const readEdges = vi.spyOn(edgeCollector, "collectEdgesForFile");
       const realpath = vi.spyOn(fsp, "realpath");
@@ -507,12 +527,12 @@ describe("a forwarding barrel with a neighboring path import", () => {
       }
     }
 
-    // These specifiers probe the same paths. Only "./pkg" prefixes the resolving "./pkg/nested" edge.
-    const control = await measure(FILES["barrel.ts"].replace('"./pkg"', '"./pkg/."'));
-    const measured = await measure(FILES["barrel.ts"]);
+    // These specifiers name the same directory. Only `pkg` prefixes the resolving `pkg/nested` edge.
+    const control = await measure(rubyFiles["barrel.rb"].replace("'pkg'", "'pkg/.'"));
+    const measured = await measure(rubyFiles["barrel.rb"]);
     expect(measured).toEqual(control);
-    expect(measured.collected).toEqual(Object.keys(FILES).sort());
-    expect(measured.reused).toBe(Object.keys(FILES).length - Number(changed));
+    expect(measured.collected).toEqual(Object.keys(rubyFiles).sort());
+    expect(measured.reused).toBe(Object.keys(rubyFiles).length - Number(changed));
   });
 });
 
@@ -545,22 +565,22 @@ it.each(CACHE_MODES)("does not probe omitted C headers on a one-file hit (%s)", 
 it.each(CACHE_MODES)("retires a deleted target without listing cache rows again (%s)", async (mode) => {
   const fixture = await createFixture(
     {
-      "main.ts": 'import { greet } from "./target.js";\nexport const value = greet();\n',
-      "target.ts": GREET(1),
-      "decoy.ts": GREET(99),
+      "main.rb": "require_relative 'target'\nGreet.new\n",
+      "target.rb": "class Greet\nend\n",
+      "decoy.rb": "class Greet\nend\n",
     },
     { mode, git: false },
   );
-  const target = normalizePath(path.join(fixture.root, "target.ts"));
-  const decoy = normalizePath(path.join(fixture.root, "decoy.ts"));
-  await listBuild(fixture, ["main.ts", "target.ts", "decoy.ts"]);
+  const target = normalizePath(path.join(fixture.root, "target.rb"));
+  const decoy = normalizePath(path.join(fixture.root, "decoy.rb"));
+  await listBuild(fixture, ["main.rb", "target.rb", "decoy.rb"]);
   await fsp.rm(target);
 
   const listMemoryRows = vi.spyOn(buildCache, "listMemoryCachedModuleFiles");
   const listDiskRows = vi.spyOn(buildCache, "listDiskCachedModuleFiles");
   try {
-    const index = await listBuild(fixture, ["main.ts"]);
-    expect(edges(index, fixture.root)).toEqual(["main.ts -> external:./target.js"]);
+    const index = await listBuild(fixture, ["main.rb"]);
+    expect(edges(index, fixture.root)).toEqual(["main.rb -> external:target"]);
     expect(peekCachedModule(fixture.root, target, fixture.options)).toBeNull();
     expect(peekCachedModule(fixture.root, decoy, fixture.options)).not.toBeNull();
     expect(listMemoryRows).toHaveBeenCalledTimes(1);
@@ -608,7 +628,7 @@ it.each(["disk", "disk reopened"] as const)("rebinds a non-JSON import beside a 
   await listBuild(fixture, [target]);
   const restored = await checkList(fixture, "target-only restore, then widened", all, probe);
   expect(restored.report.cache).toMatchObject({ hits: 3, misses: 0 });
-  expect(restored.report.files?.cached).toBe(2);
+  expect(restored.report.files?.cached).toBe(3);
   expect(restored.answers.gotos).toEqual(["pkg/index.ts:1:17"]);
   expect(restored.answers.references).toEqual([
     { coverage: "complete", sites: ["pkg/index.ts:1:17", "src/main.ts:2:10", "src/main.ts:3:32"] },
@@ -1013,27 +1033,31 @@ describe("a deletion that no cached module imported", () => {
   const ABSENT: ProbeSites = { ...PRESENT, declarations: [DECOY] };
 
   it.each(CACHE_MODES)("rebinds a late importer when the restored file is already a cache hit (%s)", async (mode) => {
-    const fixture = await createFixture({ "pkg/index.ts": GREET(1) }, { mode, git: false });
-    await listBuild(fixture, ["pkg/index.ts"]);
-    await fsp.rm(path.join(fixture.root, "pkg/index.ts"));
+    const target = "pkg/greeting.rb";
+    const importer = "src/main.rb";
+    const greeting = "class Greeting\nend\n";
+    const use = { file: importer, line: 2, token: "Greeting" };
+    const fixture = await createFixture({ [target]: greeting }, { mode, git: false });
+    await listBuild(fixture, [target]);
+    await fsp.rm(path.join(fixture.root, target));
 
     // A list with only a new importer has no cached binding that points to the deleted file.
-    await writeFiles(fixture.root, { "src/main.ts": MAIN });
-    const deleted = await checkList(fixture, "deleted", ["src/main.ts"], {
-      uses: [USE],
+    await writeFiles(fixture.root, { [importer]: "require_relative '../pkg/greeting'\nGreeting.new\n" });
+    const deleted = await checkList(fixture, "deleted", [importer], {
+      uses: [use],
       declarations: [],
       rename: false,
     });
     expect(deleted.answers.gotos).toEqual(["not_found"]);
 
-    await writeFiles(fixture.root, { "pkg/index.ts": GREET(1) });
-    const restored = await checkList(fixture, "restored", ["pkg/index.ts", "src/main.ts"], {
-      ...PRESENT,
-      declarations: [TARGET],
+    await writeFiles(fixture.root, { [target]: greeting });
+    const restored = await checkList(fixture, "restored", [target, importer], {
+      uses: [use],
+      declarations: [{ file: target, line: 1, token: "Greeting" }],
+      rename: true,
     });
-    // The original target row survived, and the importer still matches its own signature.
     expect(restored.report.cache).toMatchObject({ hits: 2, misses: 0 });
-    expect(restored.answers.gotos).toEqual(["pkg/index.ts:1:17"]);
+    expect(restored.answers.gotos).toEqual(["pkg/greeting.rb:1:7"]);
   });
 
   it.each(MATRIX)(
