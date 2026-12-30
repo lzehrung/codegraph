@@ -340,7 +340,7 @@ impl<'g> Resolver<'g> {
                         ImportKind::Whole => whole,
                         _ => return None,
                     };
-                    let loading = Loading::of(import.kind.shared(facts), import.by_require);
+                    let loading = Loading::of(import.kind.shared(facts), import.by_require());
                     (self.ecma_lead(self.file, &import.from, loading), name)
                 }
                 _ => return None,

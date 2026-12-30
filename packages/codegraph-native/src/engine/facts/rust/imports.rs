@@ -23,10 +23,10 @@ impl Rust<'_, '_> {
                 "path" => {
                     let Some(value) = field(attr, "value") else { return };
                     let Some(literal) = self.b.text(value).strip_prefix('"').and_then(|s| s.strip_suffix('"')) else { return };
-                    if !self.namespace.is_empty() || !literal.ends_with(".rs") || literal.contains(['\\', ':']) {
+                    if !literal.ends_with(".rs") || literal.contains(['\\', ':']) {
                         return;
                     }
-                    from = literal.to_owned();
+                    from = format!("{}{literal}", self.namespace);
                 }
                 _ => {}
             }
@@ -39,10 +39,20 @@ impl Rust<'_, '_> {
         let scope = self.b.open(ScopeKind::Type, span);
         let flags = Flags::REPLACED | Flags::OPEN_USES;
         self.b.declare_in(word, DeclKind::Namespace, flags, scope, self.b.container());
+        if !self.namespace.is_empty() {
+            self.forward(name, id);
+        }
         if child(node, "visibility_modifier").is_some() {
             let from = self.b.facts.imports[id].from.clone();
             self.export(Some(name), ExportTarget::Namespace { from }, false);
         }
+    }
+
+    /// Lets paths through the inline module around find what an import brings there: `mod kit { pub mod part; }`
+    fn forward(&mut self, name: NameId, import: ImportId) {
+        let path = path_of(self.b.container(), self.b.facts.name(name));
+        let loaded = self.b.term(Term::Loaded(import));
+        self.b.base(path, BaseKind::Forwards, loaded, None);
     }
 
     fn export(&mut self, name: Option<NameId>, target: ExportTarget, is_kept: bool) {
@@ -151,10 +161,7 @@ impl Rust<'_, '_> {
             self.b.add_name(alias, Place::ImportAlias(id), Usage::Either);
             if public {
                 if self.b.facts.scopes[scope].kind == ScopeKind::Namespace {
-                    let path = path_of(self.b.container(), self.b.facts.name(local));
-                    let loaded = self.b.term(Term::Loaded(id));
-                    self.b.base(path, BaseKind::Forwards, loaded, None);
-                    return;
+                    return self.forward(local, id);
                 }
                 let import = &self.b.facts.imports[id];
                 let target = match kind {

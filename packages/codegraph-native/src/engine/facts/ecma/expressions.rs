@@ -264,7 +264,7 @@ impl Ecma<'_, '_> {
         let facts = &self.b.facts;
         let Term::Name(then) = facts.terms[callee] else { return None };
         let Place::Member(of) = facts.uses[then].place else { return None };
-        let is_load = matches!(facts.terms[of], Term::Loaded(import) if !facts.imports[import].by_require);
+        let is_load = matches!(facts.terms[of], Term::Loaded(import) if !facts.imports[import].by_require());
         let is_then = is_load && facts.text(facts.uses[then].name) == "then";
         let function = node.child_by_field_name("arguments").filter(|_| is_then).and_then(first_part)?;
         let is_named = !self.b.text(function).contains("arguments");

@@ -12,7 +12,7 @@ use crate::engine::answers::{
 };
 use crate::engine::facts::{
     BuildTag, Builder, Decl, DeclId, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Literal,
-    Place, PublicApi, ScopeKind, SignatureId, Standing, Term, TermId, Typing, Usage, UseId, EXPORTS_PATH, WHOLE,
+    Place, PublicApi, ScopeKind, SignatureId, Standing, Term, TermId, Typing, Usage, UseId, Way, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::resolve::{ImportResults, ImportTarget};
@@ -188,7 +188,7 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
             imports.push(if is_program(facts) {
                 visibility(&import.from, lead, !import.type_only)
             } else {
-                u32::from(import.type_only)
+                u32::from(import.type_only) | u32::from(import.way == Way::ForTests) << 1
             });
             imports.extend(optional_range(facts, import.local_span.or(name.map(|decl| decl.span))));
             imports.extend(optional_range(facts, import.imported_span));
@@ -205,8 +205,14 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
         let exported = facts.exports.iter().filter_map(|(id, export)| {
             Some((named(id)?, targets.exports[id.index()].unwrap_or(ImportTarget::Missing), export.type_only))
         });
+        // `#[cfg(test)] pub mod kit;` is an import as well.
+        let has_tests = facts.imports.iter().any(|(_, import)| import.way == Way::ForTests);
+        let is_for_tests = |from: &str| {
+            let mut own = facts.imports.iter().filter(|(_, import)| *import.from == *from).map(|(_, import)| import);
+            own.next().is_some_and(|first| first.way == Way::ForTests && own.all(|import| import.way == Way::ForTests))
+        };
         // The address of the file itself is empty, and leads to no other one.
-        let exported = exported.filter(|(from, ..)| !from.is_empty());
+        let exported = exported.filter(|(from, ..)| !from.is_empty() && !(has_tests && is_for_tests(from)));
         let mut loads = facts.imports.len() as u32;
         for (from, other, type_only) in others.chain(passed_on).chain(exported) {
             loads += 1;
@@ -712,7 +718,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    29
+    30
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].
