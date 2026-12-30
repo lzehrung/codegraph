@@ -455,7 +455,10 @@ function* programs(language) {
 }
 export function* javaPrograms() {
   yield* programs("java");
-  for (const [type, method] of [["Runnable", "run"], ["java.util.concurrent.ThreadFactory", "newThread"]]) {
+  for (const [type, method] of [
+    ["Runnable", "run"],
+    ["java.util.concurrent.ThreadFactory", "newThread"],
+  ]) {
     const params = method === "run" ? "" : "Runnable event";
     const arg = params ? "null" : "";
     const body = "answer = load(n) + LIMIT + twice(1);" + (params ? " return null;" : "");
@@ -542,7 +545,8 @@ fun main() { print(if (Scope().check(Box())) 7 else 0) }
     ["outside call", (body) => `java.util.concurrent.Callable { ${body} }.call()`],
     ["outside receiver", (body) => `build { ${body} }`],
   ]) {
-    let body = "val row: Row = Row(Prices.all()); row.n + loadRows() + service.count() + helper() + limit + amount + starred()";
+    let body =
+      "val row: Row = Row(Prices.all()); row.n + loadRows() + service.count() + helper() + limit + amount + starred()";
     for (const depth of [1, 2]) {
       body = wrap(body);
       yield entry(`${form} | depth ${depth}`, {
