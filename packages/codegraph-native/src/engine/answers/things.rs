@@ -108,7 +108,7 @@ fn beside(generation: &Generation, target: Declared, found: &mut Related) {
                 // an extension for another type.
                 Tie::Rival
                     if !makes_one(facts)
-                        && rules.has_overloads
+                        && rules.overloads.is_some()
                         && [decl, own].iter().any(|it| it.kind == DeclKind::Function || it.flags.has(Flags::EXTENSION))
                         && (rules.relation)(&reader, target.file, file) == Relation::Together => {}
                 // Nobody knows which of two declarations in one build counts, nor what takes whose place.

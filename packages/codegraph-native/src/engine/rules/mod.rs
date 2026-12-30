@@ -60,6 +60,14 @@ pub(crate) enum Sharing {
     File,
 }
 
+/// Where the index groups overloads and looks up the members that can be imported.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OverloadOwner {
+    Scope,
+    /// A static import needs the containing type's declaration, not its body.
+    StaticImports,
+}
+
 /// Extra graph edges for member expressions beyond module-qualified uses and calls to declared functions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MemberEdges {
@@ -219,8 +227,8 @@ pub(crate) struct Rules {
     /// Which members of other types keep one of these from a new name, because values of the types can meet as long as
     /// both write the same? All of them stand in the given files, which spell the name.
     pub parted: Option<fn(&Generation, &HashSet<Declared>, &[FileId], usize) -> Vec<Doubt>>,
-    /// Are functions of one name in one place overloads of each other?
-    pub has_overloads: bool,
+    /// Where do functions of one name overload each other, if at all?
+    pub overloads: Option<OverloadOwner>,
     /// Which files that nobody lists could stand behind a path in an import, with a suffix of its ends, although none of
     /// the first ones that both can mean is listed?
     pub files_behind: fn(&str, &str, usize) -> Vec<String>,

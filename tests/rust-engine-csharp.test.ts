@@ -135,6 +135,33 @@ public class Caller {
     expect(calls.map(({ to }) => graph.nodes.get(to)!.name).sort()).toEqual(["Twice", "Width"]);
   });
 
+  it("keeps JVM static import metadata off C# methods, including those in extension blocks", async () => {
+    await write(
+      "Methods.cs",
+      `namespace Forms {
+class Lid57 { public static Lid57 Create() => new Lid57(); }
+class Box57 { public int Size57; }
+static class More57 {
+  extension(Box57 box) { public int Double57 => box.Size57 * 2; public int Grow57(int by) => box.Size57 + by; }
+  extension(Lid57) { public static Lid57 Small57() => new Lid57(); }
+}
+}`,
+    );
+    await write("Factory.java", "public class Factory { public static int make() { return 1; } }");
+    const index = await buildProjectIndex(root, COLD);
+    const locals = [...index.byFile.values()].flatMap((module) => module.locals);
+    for (const name of ["Create", "Small57"]) {
+      const method = locals.find(({ localName }) => localName === name);
+      expect(method?.callable?.kind, name).toBe("static-method");
+      expect(method).not.toHaveProperty("jvmStaticMember");
+      expect(method).not.toHaveProperty("jvmTypeOwnerStartIndex");
+    }
+    expect(locals.find(({ localName }) => localName === "make")).toMatchObject({
+      jvmStaticMember: true,
+      jvmTypeOwnerStartIndex: "public class ".length,
+    });
+  });
+
   it("knows what a project file uses for all of its files", async () => {
     const found = async (): Promise<string[]> => await types(await buildProjectIndex(root, COLD));
     expect(await found()).toEqual(["kit/Box.cs", "tools/Saw.cs", "src/Part.cs", "", ""]);

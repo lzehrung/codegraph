@@ -78,7 +78,7 @@ pub(super) static RULES: Rules = Rules {
     unproven: answers::ecma::unproven,
     new_name_obstacle: |generation, _, targets, sites, name| other_form(generation, targets, sites, name),
     parted: Some(answers::members::alike),
-    has_overloads: true,
+    overloads: Some(super::OverloadOwner::Scope),
     files_behind: resolve::ecma_modules::files_behind,
     held: None,
     global_objects: Some(&resolve::ecma::GLOBAL_OBJECTS),

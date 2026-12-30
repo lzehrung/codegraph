@@ -59,7 +59,7 @@ pub(super) static RULES: Rules = Rules {
     unproven: answers::csharp::unproven,
     new_name_obstacle: answers::csharp::new_name_obstacle,
     parted: None,
-    has_overloads: true,
+    overloads: Some(super::OverloadOwner::Scope),
     files_behind: |_, _, _| Vec::new(),
     held: None,
     global_objects: None,

@@ -76,7 +76,7 @@ pub(super) static RULES: Rules = Rules {
     unproven: answers::python::unproven,
     new_name_obstacle: answers::python::new_name_obstacle,
     parted: Some(answers::python::alike),
-    has_overloads: false,
+    overloads: None,
     files_behind: |_, _, _| Vec::new(),
     held: Some(answers::python::held),
     // Code can use a module as a value, and no object holds the names of all files.

@@ -16,8 +16,7 @@ use crate::engine::facts::{
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::resolve::{ImportResults, ImportTarget};
-use crate::engine::rules::ModuleName;
-use crate::engine::rules::Sharing;
+use crate::engine::rules::{ModuleName, OverloadOwner, Sharing};
 use crate::engine::tables::FileId;
 use crate::engine::text::Span;
 
@@ -256,6 +255,7 @@ pub(super) fn declarations(
             continue;
         };
         let receivers: HashedMap<u32, &str> = receivers(facts).collect();
+        let overloads = facts.rules().overloads;
         let mut above_overloads = HashMap::new();
         let mut listed = 0;
         for (id, decl) in facts.decls.iter() {
@@ -270,10 +270,11 @@ pub(super) fn declarations(
             let owner = match receivers.get(&(id.index() as u32)) {
                 _ if top => 0,
                 Some(receiver) => strings.add(receiver) + 1,
-                None if is_program(facts)
+                None if overloads == Some(OverloadOwner::StaticImports)
                     && decl.flags.has(Flags::MEMBER)
                     && decl.flags.has(Flags::EXPORTED)
-                    && decl.flags.has(Flags::STATIC) =>
+                    && decl.flags.has(Flags::STATIC)
+                    && facts.scopes[decl.scope].kind == ScopeKind::Type =>
                 {
                     // Both visibilities keep a static member inside its package for imports.
                     if flags.has(Flags::INTERNAL) {
@@ -283,7 +284,7 @@ pub(super) fn declarations(
                         .decl
                         .map_or(0, |owner| strings.add_owned(format!("member:{}", facts.decls[owner].span.start)) + 1)
                 }
-                None if (decl.kind == DeclKind::Function || callable_field) && facts.rules().has_overloads => {
+                None if (decl.kind == DeclKind::Function || callable_field) && overloads.is_some() => {
                     strings.add_owned(container(facts, decl)) + 1
                 }
                 None => 0,
@@ -306,7 +307,7 @@ pub(super) fn declarations(
             decls.extend(range(facts, decl.span));
             // The implementation answers for its overloads, which stand before it, also with the words above the first.
             let mut doc = decl.doc.as_deref();
-            if decl.kind == DeclKind::Function && facts.rules().has_overloads {
+            if decl.kind == DeclKind::Function && overloads.is_some() {
                 let place = (decl.scope, decl.container, decl.name);
                 if decl.flags.has(Flags::SIGNATURE) {
                     if let Some(doc) = doc {
