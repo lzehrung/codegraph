@@ -107,6 +107,22 @@ function f(bus: Bus) {
 }
 
 #[test]
+fn a_rest_pattern_does_not_restart_a_tuple_at_the_first_element() {
+    let code = "class Decoy { visit() {} }
+class Row { visit() {} }
+function f(pair: [Decoy, Row], rows: Row[]) {
+  const [, ...rest] = pair;
+  rest[0].visit();
+  const [, ...tail] = rows;
+  tail[0].visit();
+}";
+    check(&[("app.ts", code)], &[
+        ("rest[0].|visit", "UnknownReceiver", ""),
+        ("tail[0].|visit", "", "class Row { |visit"),
+    ]);
+}
+
+#[test]
 fn captured_local_in_a_field_initializer_keeps_a_library_base_as_a_rival() {
     let source = "import lib.Base;
 class Entry {

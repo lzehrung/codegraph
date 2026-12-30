@@ -30,9 +30,9 @@ impl Ecma<'_, '_> {
                     if part.kind() == "," {
                         index += 1;
                     } else if part.is_named() && !part.is_extra() {
-                        let is_rest = part.kind() == "rest_pattern";
-                        let element = self.b.term(Term::Element { of: source, part: Part::Nth(index) });
-                        self.pattern(part, if is_rest { source } else { element }, binding);
+                        let which = if part.kind() == "rest_pattern" { Part::Rest } else { Part::Nth(index) };
+                        let element = self.b.term(Term::Element { of: source, part: which });
+                        self.pattern(part, element, binding);
                     }
                 }
             }

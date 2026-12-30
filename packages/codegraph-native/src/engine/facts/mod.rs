@@ -835,6 +835,8 @@ pub(crate) enum Part {
     Each,
     /// What the name at this place takes: `first, second = pair`.
     Nth(u32),
+    /// What remains after the preceding elements of a pattern.
+    Rest,
 }
 
 /// A written type or a value expression, reduced to what decides its members. One form serves both, because in many

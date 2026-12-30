@@ -58,6 +58,11 @@ impl<'g> Resolver<'g> {
     }
 
     pub(crate) fn ecma_element(&self, at: Written<'g>, ty: &Ty<'g>, part: Part) -> Ty<'g> {
+        if part == Part::Rest {
+            // A tuple's remaining positions need not have the types of its first positions.
+            let tuple = self.reader.is_trusting && matches!(self.kind(ty), Some((Kind::Pair, _)));
+            return if tuple { Ty::Unknown } else { ty.clone() };
+        }
         // A loop, a pattern and an index all take a value. Only a suggestion distinguishes positions.
         if !self.reader.is_trusting || self.facts.is_untyped {
             return self.element(ty.clone(), Part::Value);
