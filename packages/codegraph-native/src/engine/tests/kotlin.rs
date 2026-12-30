@@ -1760,15 +1760,44 @@ fn a_property_that_is_no_function_leaves_its_calls_to_others() {
     check(&[], text, &[("= |show", "R.|show")]);
 }
 
-/// Nobody works out which constructor takes the lambda, so each function of the name can be the one that runs there.
 #[test]
-fn a_lambda_for_one_of_several_constructors_doubts_every_function_in_it() {
+fn a_lambda_receives_the_type_of_the_matching_secondary_constructor() {
     let text = "class Page { fun stamp() {} }\nclass Panel(b: Page.() -> Unit) { constructor(n: String, b: Page.() -> Unit) : this(b) }\nclass Host { fun mark() {}\n fun go() { Panel(\"x\") { stamp() } }\n fun two() { Panel { stamp() } } }";
     let g = Fixture::new(&[("Use.kt", text)]).now();
     let read = references(&g, declared_in(&g, "Use.kt", text, "fun |stamp"), Purpose::Read, 1);
-    assert!(!read.is_complete());
+    assert!(read.is_complete());
+    assert_eq!(read.sites.len(), 2);
+}
+
+#[test]
+fn a_function_call_can_bypass_a_property_before_reaching_its_package() {
+    let lib = ("Ring.kt", "package app\nclass Tone { val ring: Int = 1 }\nfun tone(b: Tone.() -> Unit) {}");
+    let text = "package app\nfun ring(s: String) {}\nclass Host { fun go() = tone { ring(\"T\") } }";
+    check(&[lib], text, &[("tone { |ring", "fun |ring")]);
+}
+
+#[test]
+fn only_the_class_can_take_super_constructor_arguments() {
+    let text = "open class Parent(val level: Int)\ninterface Marker\nclass Child : Marker, Parent { constructor(i: Int) : super(level = i) }";
+    check(&[], text, &[("super(|level", "val |level")]);
+}
+
+#[test]
+fn a_discard_is_not_a_catch_binding() {
+    let text = "fun run() { try { fail() } catch (_: Exception) {} }";
+    let g = Fixture::new(&[("Use.kt", text)]).now();
+    assert!(ask(&g, "Use.kt", text, "catch (|_").is_empty());
+}
+
+#[test]
+fn an_unconstrained_receiver_has_no_members_beyond_any() {
+    let text = "private val outside = 1\nfun <T> T.value() = outside";
+    let g = Fixture::new(&[("A.kt", text)]).now();
+    let read = references(&g, declared_in(&g, "A.kt", text, "val |outside"), Purpose::Read, 1);
+    assert!(read.is_complete());
     assert_eq!(read.sites.len(), 1);
 }
+
 
 #[test]
 fn a_function_beside_a_property_of_its_name_is_another_thing() {

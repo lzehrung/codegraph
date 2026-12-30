@@ -439,6 +439,22 @@ impl<'g> Resolver<'g> {
     /// What a label means in a call that no signature decides: a property of the class whose `copy` runs, or a parameter
     /// of a secondary constructor here, if no other one has the name.
     fn kt_label(&self, callee: TermId, name: Name) -> Option<Resolution> {
+        // With several supertypes only the class can have a constructor. A missing
+        // base is not evidence for one particular parameter.
+        if let Term::Union(bases) = self.facts.terms[callee] {
+            let mut parent = None;
+            for &base in self.facts.list(bases) {
+                let (_, symbol) = self.eval_value(self.own(base)).unapplied().thing()?;
+                let item = self.item_of(symbol?)?;
+                if item.kind == DeclKind::Class && parent.replace(item).is_some() {
+                    return None;
+                }
+            }
+            let item = parent?;
+            let params = item.place.signature(item.signature?).params;
+            let stable = tagged(item.place, params).into_iter().find(|tag| tag.label == Some(name))?.parameter?;
+            return Some(Resolution::Target(Symbol { file: item.symbol.file, stable }));
+        }
         // `constructor() : this(size = 1)`
         if matches!(self.facts.terms[callee], Term::This { .. }) {
             let class = self.eval_value(self.own(callee)).thing().and_then(|(_, symbol)| self.item_of(symbol?))?;
@@ -462,16 +478,15 @@ impl<'g> Resolver<'g> {
     }
     /// The parameter of a constructor in the body of a class here, if no other one there has the name.
     fn kt_secondary(&self, class: Symbol, name: Name) -> Option<Resolution> {
-        let class = self.facts.decl_with_stable(class.stable).filter(|_| class.file == self.file)?;
-        let is_of_constructor = |decl: &Decl| {
-            let scope = &self.facts.scopes[decl.scope];
-            let around = self.facts.scopes_from(decl.scope).find(|(_, around)| around.kind == ScopeKind::Type);
-            let is_here = around.is_some_and(|(_, around)| around.decl == Some(class));
-            decl.flags.has(Flags::PARAMETER) && scope.decl.is_none() && scope.unnamed != Unnamed::Lambda && is_here
-        };
-        let mut own = self.kt_inner(name).iter().copied().filter(|&id| is_of_constructor(&self.facts.decls[id]));
-        let only = own.next().filter(|_| own.next().is_none())?;
-        Some(self.declared(only))
+        let key = self.class_key(class.file, self.item_of(class)?.path)?;
+        let constructors = self.reader.members(key, Meaning::VALUE, Name::new(crate::engine::facts::jvm::CONSTRUCTOR));
+        let mut matches = constructors.found.iter().filter_map(|hit| {
+            let item = self.item_of(hit.symbol)?;
+            let params = item.place.signature(item.signature?).params;
+            item.place.tags(params).into_iter().find(|(_, tag)| tag.label == Some(name))?.1.parameter
+        });
+        let stable = matches.next().filter(|_| matches.next().is_none())?;
+        Some(Resolution::Target(Symbol { file: class.file, stable }))
     }
 
     /// Local callables precede the implicit receivers. For each receiver, try
@@ -493,10 +508,17 @@ impl<'g> Resolver<'g> {
             if kind == ScopeKind::Namespace {
                 break;
             }
-            let mut ty = self.seen_from(each.scope, self.eval(self.own(term)));
-            if let Ty::Parameter { constraint, .. } = &ty {
-                ty = constraint.as_ref().clone();
+            let receiver = self.eval(self.own(term));
+            if let Ty::Parameter { symbol, constraint, .. } = &receiver {
+                // An unconstrained type parameter only supplies the members of Any.
+                if matches!(**constraint, Ty::Unknown)
+                    && self.item_of(*symbol).is_some_and(|item| item.typing == Typing::Unknown)
+                    && !super::jvm_platform::among(name, "toString equals hashCode")
+                {
+                    continue;
+                }
             }
+            let ty = self.seen_from(each.scope, receiver);
             receivers.extend((!matches!(ty, Ty::TypeName(_))).then(|| ty.clone()));
             // `is Closeable -> close()` has the members of a type that nobody has read.
             // So has a lambda for a function of ours of which nobody can say which one runs.
@@ -548,6 +570,12 @@ impl<'g> Resolver<'g> {
             }
         }
         let mut found = fallback;
+        // The first lexical lookup can only see the property. After ruling it out as
+        // a callable, continue at file scope instead of returning it to pick_call.
+        if self.item_behind(fallback).is_some_and(|item| item.flags.has(Flags::MEMBER)) && dispatch.rejects(id, fallback) {
+            let package = self.facts.package.map_or(ROOT_PATH, |id| package_path(self.facts.text(id)));
+            found = self.kotlin_member(&Ty::Inline(self.kt_key(package), None), name, each.usage, self.file);
+        }
         // An import finds no extension, because that depends on the receiver.
         if matches!(fallback, MISSING | OPEN | UNREAD) {
             // A lambda for a library has a receiver that nobody knows. An extension with no other receiver is for that.

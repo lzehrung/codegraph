@@ -331,12 +331,23 @@ impl Kotlin<'_, '_> {
             }
         }
         self.b.stand_in(around);
-        let decl = name.map(|name| self.b.declare(name, DeclKind::Function, flags));
+        let decl = if node.kind() == "secondary_constructor" {
+            let keyword = (0..node.child_count() as u32).filter_map(|i| node.child(i)).find(|n| n.kind() == "constructor");
+            keyword.map(|word| {
+                let name = self.b.name_as(super::super::CONSTRUCTOR, self.b.text(word));
+                let flags = flags | Flags::UNLISTED | Flags::OUTLINE_HIDDEN;
+                self.b.declare_at(word, name, DeclKind::Function, flags, around, self.b.container())
+            })
+        } else {
+            name.map(|name| self.b.declare(name, DeclKind::Function, flags))
+        };
         let path = self.b.path_or_unnamed(decl);
         self.b.enter_value(path);
         self.b.stand_in(scope);
         self.b.facts.scopes[scope].container = path;
-        self.b.facts.scopes[scope].decl = decl;
+        // The signature can be selected by a call, but the source never uses
+        // its hidden name. A delegation can spell it as this or super.
+        self.b.facts.scopes[scope].decl = decl.filter(|_| name.is_some());
         if let Some(head) = head {
             self.b.facts.scopes[head].decl = decl;
         }
@@ -371,7 +382,9 @@ impl Kotlin<'_, '_> {
         let id = self.b.facts.signatures.push(signature);
         if let Some(decl) = decl {
             self.b.facts.decls[decl].signature = Some(id);
-            self.project(decl, node);
+            if name.is_some() {
+                self.project(decl, node);
+            }
         }
         self.b.leave();
         if head.is_some() {

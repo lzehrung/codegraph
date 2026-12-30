@@ -260,7 +260,11 @@ impl Kotlin<'_, '_> {
     /// What `this(...)` or `super(...)` behind the head of a constructor runs.
     fn constructed(&mut self, node: Node) -> TermId {
         if has(node, "super") {
-            return if let [base] = self.parents[..] { base } else { Builder::unknown() };
+            if let [base] = self.parents[..] {
+                return base;
+            }
+            let bases = self.b.list(&self.parents);
+            return self.b.term(Term::Union(bases));
         }
         let class = self.b.facts.scopes_from(self.b.scope()).find(|(_, scope)| scope.kind == ScopeKind::Type);
         let class = class.filter(|_| has(node, "this")).map(|(_, scope)| scope.container);
@@ -512,6 +516,7 @@ impl Kotlin<'_, '_> {
                 self.documented(part, scope);
             }
             match (node.kind(), part.kind()) {
+                ("catch_block", "identifier") if self.b.text(part) == "_" => self.b.lacks(part, Roles::ANY),
                 ("catch_block", "identifier") => {
                     caught = Some(self.b.declare(part, DeclKind::Variable, Flags::LOCAL));
                 }

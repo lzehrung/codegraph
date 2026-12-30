@@ -141,7 +141,25 @@ impl<'g> Resolver<'g> {
             if !at.is_own() {
                 return Ty::Unknown;
             }
-            let wanted = dispatch.asked(id, &item, slot as usize);
+            // The keyword of a secondary constructor carries its own parameter list. Never take
+            // a receiver from the primary constructor when the call has a different arity.
+            let mut actual = item;
+            if item.kind == DeclKind::Class {
+                let Some(call) = dispatch.call(id) else { return Ty::Unknown };
+                let arity = call.args.len() as u16;
+                let takes = |item: &crate::engine::tables::Item| item.signature.is_some_and(|s| item.place.signature(s).takes(arity));
+                let Some(key) = self.class_key(item.symbol.file, item.path) else { return Ty::Unknown };
+                let name = Name::new(crate::engine::facts::jvm::CONSTRUCTOR);
+                let others = self.reader.members(key, Meaning::VALUE, name);
+                let mut constructors = others.found.iter().filter_map(|other| self.item_of(other.symbol)).filter(takes);
+                if let Some(other) = constructors.next() {
+                    if takes(&item) || constructors.next().is_some() {
+                        return Ty::Unknown;
+                    }
+                    actual = other;
+                }
+            }
+            let wanted = dispatch.asked(id, &actual, slot as usize);
             if let Part::Nth(index) = part {
                 if let Some(inputs) = crate::engine::resolve::jvm_members::Java(self, Usage::Read).inputs(&wanted) {
                     return inputs.into_iter().nth(index as usize).unwrap_or(Ty::Unknown);
