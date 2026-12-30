@@ -313,11 +313,18 @@ impl EngineGeneration {
     }
 
     /// The same state with exactly those files beside the listed ones, some of those that were sought. Imports can lead to
-    /// them. At the `closed` paths stands something that nobody can or may read. Nothing if it has all of that already.
-    /// After any other answer it can seek further paths.
+    /// them. At the `closed` paths stands something that nobody can or may read. The `manifests` stay until the next call.
+    /// Nothing if it has all of that already. After any other answer it can seek further paths.
     #[napi]
-    pub fn beside(&self, env: Env, files: Vec<String>, closed: Vec<String>) -> Result<Option<EngineGeneration>> {
-        let next = guarded(|| self.generation.beside(files, closed, self.threads))?;
+    pub fn beside(
+        &self,
+        env: Env,
+        files: Vec<String>,
+        closed: Vec<String>,
+        manifests: Vec<EngineManifest>,
+    ) -> Result<Option<EngineGeneration>> {
+        let manifests = manifests.into_iter().map(|each| (each.path, each.text.unwrap_or_default())).collect();
+        let next = guarded(|| self.generation.beside(files, closed, manifests, self.threads))?;
         next.map(|(generation, work)| Self::new(env, generation, self.work.and(work), self.threads)).transpose()
     }
 

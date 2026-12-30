@@ -272,9 +272,22 @@ impl<'g> Resolver<'g> {
         } else {
             self.named_module(importer, specifier, loading, &settings, &mut places)
         };
+        if places.first.is_none() && !is_path {
+            self.redirected(directory, specifier, loading, &mut places);
+        }
         let lead = places.lead(otherwise);
         self.memory.ecma.modules.borrow_mut().insert(key, lead.clone());
         lead
+    }
+
+    /// Adds the file to which the options of the build lead a name.
+    fn redirected(&self, directory: &str, name: &str, loading: Loading, places: &mut Places) {
+        let Some(Manifest::Redirects(rows)) = self.reader.manifest(&format!("{directory}/.redirects")) else { return };
+        let Some((_, paths)) = rows.iter().find(|(own, _)| *own == Name::new(name)) else { return };
+        let path = &paths[usize::from(loading == Loading::Require)];
+        if let Some(standing) = self.reader.standing(path) {
+            self.take_file(standing, path, true, places);
+        }
     }
 
     /// Adds the file that a path stands for, and those that other builds have in its place. False for none.

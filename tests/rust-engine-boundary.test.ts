@@ -501,7 +501,6 @@ describe("the files of the Rust engine", () => {
       const { byFile, graph } = await build(root, "rust", opts);
       return shown(root, [[...byFile.values()], [...graph.nodes].sort(), graph.edges.map((edge) => edge).sort(byText)]);
     };
-    // Only the other engine follows a hint.
     const elsewhere = { graph: { resolutionHints: ["."] } };
     const steps: [step: () => Promise<void>, opts: BuildOptions][] = [
       [async () => {}, elsewhere],
@@ -517,10 +516,69 @@ describe("the files of the Rust engine", () => {
     }
   });
 
-  it("do not include a project whose options send imports elsewhere", async () => {
-    const root = await project({ "api.ts": API });
-    const index = await build(root, "rust", { ...BUILD, graph: { resolutionHints: ["."] } });
-    expect(engineViewOf(index)).toBeUndefined();
+  it("lead imports where the options of a build say, and only as long as it says so", async () => {
+    const api = "export function send(): void {}\n";
+    const root = await project({
+      "src/page.ts": 'import { send } from "kit/api";\nimport { pick } from "box";\nsend();\npick();\n',
+      "src/old.cjs": 'const { pick } = require("box");\npick();\n',
+      "src/loader.js": 'const path = require("path");\nrequire("./named");\nrequire(path.join(__dirname, "found"));\n',
+      "src/found.js": 'require(path.join(__dirname, "named"));\nrequire("./named");\n',
+      "src/named.js": "module.exports = 1;\n",
+      "src/api.ts": api,
+      "lib/kit/api.ts": api,
+      "app/node_modules/box/index.js": "exports.pick = 1;\n",
+      "node_modules/box/package.json":
+        '{ "name": "box", "exports": { "import": "./esm.mjs", "require": "./cjs.cjs" } }',
+      "node_modules/box/esm.mjs": "export function pick() {}\n",
+      "node_modules/box/cjs.cjs": "exports.pick = () => {};\n",
+    });
+    const read = async (graph: BuildOptions["graph"], cache: "off" | "disk" | "memory"): Promise<string[]> => {
+      const index = await build(root, "rust", { ...BUILD, cache, ...(graph ? { graph } : {}) });
+      expect(engineFileOf(index, at(root, "src/page.ts"))).toBeDefined();
+      const opened = await goToDefinition(index, { file: at(root, "src/page.ts"), line: 3, column: 1 });
+      const own = (file: string): string => normalizePath(path.relative(root, file));
+      const edges = index.graph.edges.map(({ from, to, resolved, confidence }) => {
+        const target = to.type === "file" ? own(to.path) : to.name;
+        return `${own(from)} -> ${target}${resolved ? ` ${resolved} ${confidence}` : ""}`;
+      });
+      return [opened.status === "ok" ? own(opened.definition.file) : opened.status, ...edges.sort()];
+    };
+    const always = ["src/found.js -> src/named.js", "src/loader.js -> path", "src/loader.js -> src/named.js"];
+    const outside = ["src/old.cjs -> box", "src/page.ts -> box", "src/page.ts -> kit/api"];
+    const plain = ["not_found", ...always, ...outside];
+    const hinted = [
+      "lib/kit/api.ts",
+      ...always,
+      "src/old.cjs -> box",
+      "src/page.ts -> box",
+      "src/page.ts -> lib/kit/api.ts",
+    ];
+    const installed = [
+      "not_found",
+      ...always,
+      "src/old.cjs -> node_modules/box/cjs.cjs",
+      "src/page.ts -> kit/api",
+      "src/page.ts -> node_modules/box/esm.mjs",
+    ];
+    const guessed = ["not_found", ...[...always, "src/loader.js -> src/found.js heuristic 0.7", ...outside].sort()];
+    const lib = path.join(root, "lib/kit/api.ts");
+    const nothing = async (): Promise<void> => {};
+    const steps: [name: string, step: () => Promise<void>, graph: BuildOptions["graph"], expected: string[]][] = [
+      ["no option", nothing, undefined, plain],
+      ["a hint", nothing, { resolutionHints: ["missing", "lib"] }, hinted],
+      ["a hint without its file", async () => await fsp.rm(lib), { resolutionHints: ["lib"] }, plain],
+      ["a hint with its file again", async () => await fsp.writeFile(lib, api), { resolutionHints: ["lib"] }, hinted],
+      ["no hint any more", nothing, undefined, plain],
+      ["packages", nothing, { resolveNodeModules: true }, installed],
+      ["heuristics", nothing, { dynamicImportHeuristics: true }, guessed],
+      ["no option any more", nothing, undefined, plain],
+    ];
+    for (const [name, step, graph, expected] of steps) {
+      await step();
+      for (const cache of ["off", "disk", "memory"] as const) {
+        expect(await read(graph, cache), `${name}, cache ${cache}`).toEqual(expected);
+      }
+    }
   });
 });
 

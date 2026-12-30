@@ -52,10 +52,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 
 ### Engines
 
-Two engines read source code. The Rust engine in the native addon reads Go, Python, C#, Java, Kotlin, Rust, JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components. The TypeScript engine reads every other language, and in these cases all of them:
-
-- With `--resolve-node-modules`, `--dynamic-import-heuristics`, or a resolution hint.
-- When the native addon has no matching Rust engine, or with `CODEGRAPH_ENGINE=typescript`.
+Two engines read source code. The Rust engine in the native addon reads Go, Python, C#, Java, Kotlin, Rust, JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components. The TypeScript engine reads every other language, and all of them when the native addon has no matching Rust engine or with `CODEGRAPH_ENGINE=typescript`.
 
 [`codegraph doctor`](./cli.md#doctor) names the engine of each language family in your project. A limit that starts with "TypeScript engine:" holds only where that engine reads the file.
 

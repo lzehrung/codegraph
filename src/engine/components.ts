@@ -1,5 +1,6 @@
 /** Components for the Rust engine, which reads their scripts: what the markup and the styles around one say about it. */
 import { resolveSpecifierEdges } from "../graph-edge-collector.js";
+import type { GraphBuildOptions } from "../graphs/types.js";
 import { collectModuleSpecifiersFromSource } from "../graphs/specifiers.js";
 import { BARE, KEY, MEMBER, SET, templateUses } from "../indexer/text-uses.js";
 import type { BuildOptions } from "../indexer/types.js";
@@ -7,8 +8,9 @@ import { supportById } from "../languages.js";
 import { prepareSFCSourceInput } from "../languages/file-prep.js";
 import { sfcFrameworkForLanguage } from "../languages/sfc.js";
 import { specifierTargetPolicyFor } from "../util/resolution/language-specifiers.js";
-import type { ModuleSpecifier } from "../util/specifiers.js";
+import { extractDynamicImportSpecifiers, type ModuleSpecifier } from "../util/specifiers.js";
 import type { WorkspaceConfig } from "../util/workspace.js";
+import type { Edge } from "../types.js";
 import type { EngineScript } from "./contracts.js";
 import type { EngineModule } from "./modules.js";
 
@@ -29,10 +31,24 @@ const OWN_KEY = 32;
 /** The files that the blocks of a component name, by the language of the block, and whether nobody could read a block. */
 type Leads = { script: string; specifiers: [language: string, found: ModuleSpecifier[]][]; isDegraded: boolean };
 
-/** What of a text is script, if its language is one of components. */
-export function scriptOf(file: string, language: string, source: string): EngineScript | undefined {
+/**
+ * What of a text is script, if its language is one of components. With a `guessesFrom`, the root of the project, the note
+ * also has the files that static loader calls name, in any language that has a heuristic for them.
+ */
+export function scriptOf(
+  { file, language }: { file: string; language: string },
+  source: string,
+  guessesFrom?: string,
+): EngineScript | undefined {
+  const guess = (id: string, text: string): ModuleSpecifier[] =>
+    guessesFrom === undefined ? [] : extractDynamicImportSpecifiers(id, text, file, guessesFrom);
   const framework = sfcFrameworkForLanguage(language);
-  if (!framework) return undefined;
+  if (!framework) {
+    const found = guess(language, source);
+    if (!found.length) return undefined;
+    const leads: Leads = { script: language, specifiers: [[language, found]], isDegraded: false };
+    return { language, text: source, names: [], places: new Uint32Array(2), note: JSON.stringify(leads) };
+  }
   const {
     source: text,
     sup,
@@ -76,18 +92,20 @@ export function scriptOf(file: string, language: string, source: string): Engine
   const read = embeddedBlocks.map((block): Leads["specifiers"][number] => {
     return [block.sup.id, collectModuleSpecifiersFromSource(block.sup, block.source, options)];
   });
+  read.push([sup.id, guess(sup.id, text)]);
+  for (const block of embeddedBlocks) read.push([block.sup.id, guess(block.sup.id, block.source)]);
   const specifiers = read.filter(([, found]) => found.length);
   const leads: Leads = { script: sup.id, specifiers, isDegraded };
   const note = specifiers.length || isDegraded ? { note: JSON.stringify(leads) } : {};
   return { language: sup.id, text, names, places: Uint32Array.from(places), ...note };
 }
 
-/** Adds the files that the blocks of a component lead to, from the `note` that `scriptOf` gave for its text. */
+/** Adds the files that `scriptOf` noted for a text. A guess counts only where the engine knows of no import. */
 export async function addBlocks(
   row: EngineModule,
   projectRoot: string,
   workspace: WorkspaceConfig | undefined,
-  opts: BuildOptions = {},
+  opts: BuildOptions & GraphBuildOptions,
 ): Promise<void> {
   const { module, edges, note } = row;
   if (!note) return;
@@ -96,9 +114,12 @@ export async function addBlocks(
     module.parserDegraded = true;
     row.fallbackReason ??= "queryFailure";
   }
+  const isGuess = ({ resolved }: { resolved?: Edge["resolved"] }): boolean => resolved === "heuristic";
+  const written = new Set(edges.map(({ raw }) => raw));
   const sources = specifiers.flatMap(([language, found]) => {
     const block = { support: supportById(language)!, targetPolicy: specifierTargetPolicyFor(language) };
-    return found.map((entry) => ({ entry, ...block }));
+    const added = found.filter((entry) => !isGuess(entry) || !written.has(entry.spec));
+    return added.map((entry) => ({ entry, ...block }));
   });
   const read = resolveSpecifierEdges(
     module.file,
@@ -111,7 +132,7 @@ export async function addBlocks(
   );
   for (const edge of await read) {
     const resolved = edge.to.type === "file" ? edge.to.path : { external: edge.to.name };
-    module.imports.push({ kind: "star", from: edge.raw, resolved });
+    if (!isGuess(edge)) module.imports.push({ kind: "star", from: edge.raw, resolved });
     edges.push(edge);
   }
 }

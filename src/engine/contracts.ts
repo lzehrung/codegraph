@@ -84,10 +84,10 @@ export type EngineGeneration = {
   sought(): string[];
   /**
    * The same state with exactly those files beside the listed ones, some of those that were sought. Imports can lead to
-   * them. At the `closed` paths stands something that nobody can or may read. Null if it has all of that already. After
-   * any other answer it can seek further paths.
+   * them. At the `closed` paths stands something that nobody can or may read. The `manifests` stay until the next call.
+   * Null if it has all of that already. After any other answer it can seek further paths.
    */
-  beside(files: string[], closed: string[]): EngineGeneration | null;
+  beside(files: string[], closed: string[], manifests: EngineManifest[]): EngineGeneration | null;
   /** Marks the files that spell `word`, and leaves out those that say what they said in `base`. */
   modules(files: Uint32Array, word: string, base?: EngineGeneration): EngineModuleColumns;
   /** The rest of what an index shows of these files, which is most of it. */

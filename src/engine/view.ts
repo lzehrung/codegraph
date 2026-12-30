@@ -20,6 +20,8 @@ export type EngineView = {
   numbers: ReadonlyMap<string, number>;
   /** The declarations of an owned file, which the first question about them decodes. */
   declarationsOf(file: number): EngineDeclarations;
+  /** Whether `dynamicImportHeuristics` was on when the texts were read. */
+  guessesImports: boolean;
 };
 
 /** The newest finished state of one owner, such as an agent session. It lives as long as the owner keeps it. */

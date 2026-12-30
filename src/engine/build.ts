@@ -3,7 +3,9 @@ import { isUtf8 } from "node:buffer";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { isMainThread } from "node:worker_threads";
+import type { GraphBuildOptions } from "../graphs/types.js";
 import { engineFactsStore } from "../indexer/build-cache/module-cache.js";
+import { normalizeGraphOptions } from "../indexer/build-cache/options.js";
 import { initCacheReport, recordFileFailure } from "../indexer/build-cache/reports.js";
 import { dependencyFamilyOfLanguage } from "../indexer/dependency-recorder.js";
 import { contentIdentity, sourceMatchesSignature, type ContentSignature } from "../indexer/parsed-cache.js";
@@ -20,6 +22,7 @@ import { mapLimit } from "../util/concurrency.js";
 import { observeFiles, observeText, type Observation, type Observations } from "../util/observation.js";
 import { readCsharpManifests } from "../util/csharp-project-usings.js";
 import { directoriesAround, fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";
+import { resolveImportSpecifier } from "../util/resolution.js";
 import { JVM_PACKAGE_MANIFEST_NAMES } from "../util/resolution/files.js";
 import { readGoManifests } from "../util/resolution/go.js";
 import { readCargoManifests } from "../util/resolution/cargo-targets.js";
@@ -102,7 +105,10 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   // Answers list files in this order, and a caller can name them in any other.
   listed.sort((left, right) => (left.file < right.file ? -1 : 1));
   const clock = stepClock(opts?.report);
-  const base = history?.newest;
+  const graphOptions = normalizeGraphOptions(opts?.graph);
+  const guessesImports = !!graphOptions.dynamicImportHeuristics;
+  // What a heuristic found in a text stands beside its facts.
+  const base = history?.newest?.guessesImports === guessesImports ? history.newest : undefined;
   const origin = base?.generation ?? engine.EngineGeneration.empty(root, isFileIdentityCaseInsensitive());
   const threads = opts?.threads ?? 0;
   const inputs = new Map<string, Observation>();
@@ -140,7 +146,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   );
   const staleFiles = (): OwnedFile[] => Array.from(update.stale(), (at) => listed[at]!).filter(isOwned);
   const engineBuild = origin.builtFrom();
-  const store = engineFactsStore(projectRoot, opts, engineBuild);
+  const store = engineFactsStore(projectRoot, opts, guessesImports ? `${engineBuild}+heuristics` : engineBuild);
   // What an owner has is never older than the store.
   const stored = store && !base ? store.find(staleFiles()) : undefined;
   if (stored) update.restore(stored.exact, threads);
@@ -190,7 +196,9 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   }
   const finished = update.finish(
     sources.map(({ text }) => text),
-    sources.map(({ text }, at) => (text === null ? undefined : scriptOf(stale[at]!.file, stale[at]!.language, text))),
+    sources.map(({ text }, at) => {
+      return text === null ? undefined : scriptOf(stale[at]!, text, guessesImports ? root : undefined);
+    }),
     signed,
     sources.map(({ isUtf8 }) => isUtf8),
     manifests,
@@ -203,6 +211,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   // of a listed file that it would find later. The earlier state may have led to some that are gone, and whoever loses
   // its file looks further. So this asks again until nothing is new.
   const unlisted = new Map<string, Observation>();
+  const redirects = redirectsImports(graphOptions) ? new Redirects(root, listed, graphOptions) : undefined;
   let generation = finished;
   let sought: string[] = [];
   for (let next: EngineGeneration | null = finished; next; ) {
@@ -213,7 +222,8 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
     const files = sought.filter((file) => unlisted.get(file) === "file");
     // Something else is there, and nobody knows what. An import leads to it all the same.
     const closed = sought.filter((file) => unlisted.get(file) !== "file" && unlisted.get(file) !== "absent");
-    next = generation.beside(files, closed);
+    await redirects?.follow(generation);
+    next = generation.beside([...files, ...(redirects?.targets ?? [])], closed, redirects?.manifests ?? []);
   }
   for (const file of sought) inputs.set(file, unlisted.get(file)!);
   clock("engine-unlisted");
@@ -222,8 +232,11 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
     const parts = { "engine-commit-facts": factsUs, "engine-commit-tables": tablesUs };
     (opts.report.timings.steps ??= []).push(...Object.entries(parts).map(([name, us]) => ({ name, ms: us / 1000 })));
   }
-  const view = createView(engine, generation, listed, base);
-  await mapLimit([...view.files.values()], READ_CONCURRENCY, (row) => addBlocks(row, projectRoot, workspace, opts));
+  const view = createView(engine, generation, listed, base, guessesImports);
+  const collecting = { ...opts, ...graphOptions };
+  await mapLimit([...view.files.values()], READ_CONCURRENCY, (row) =>
+    addBlocks(row, projectRoot, workspace, collecting),
+  );
   const readText = async (file: string): Promise<string | null> =>
     knownText?.(file) ?? decodeBytes(await readBytes(file)).text;
   await addAngularJsFacts(view, base, readText, opts?.languageExtensions);
@@ -379,6 +392,72 @@ async function readNodeManifests(
   return [...packages, ...configs.values(), { path: `${root}/node_modules`, text: linked.sort().join("\n") }];
 }
 
+/** Whether the options of a build lead imports to files that the project does not name itself. */
+function redirectsImports({ resolveNodeModules, resolutionHints }: GraphBuildOptions): boolean {
+  return !!resolveNodeModules || !!resolutionHints?.length;
+}
+
+/** Follows the options of a build for the imports that the engine finds nowhere, and tells it where they lead. */
+class Redirects {
+  /** The files that nobody lists. */
+  readonly targets = new Set<string>();
+  manifests: EngineManifest[] = [];
+  private readonly known = new Set<string>();
+  private readonly rows = new Map<string, string[]>();
+  private readonly languages: ReadonlyMap<string, string>;
+  private readonly listed: ReadonlySet<string>;
+
+  constructor(
+    private readonly root: string,
+    listed: readonly ListedFile[],
+    private readonly options: GraphBuildOptions,
+  ) {
+    const importers = listed.filter(({ language }) => readsManifests(language, "node-package")).filter(isOwned);
+    this.languages = new Map(importers.map(({ file, language }) => [file, language]));
+    this.listed = new Set(listed.map(({ file }) => fileIdentityKey(file)));
+  }
+
+  /** Looks for what this state does not find and none before it has asked for. */
+  async follow(generation: EngineGeneration): Promise<void> {
+    const wanted: { directory: string; specifier: string; file: string; language: string }[] = [];
+    const columns = generation.modules(generation.files(), ANGULAR_JS_GLOBAL);
+    decodeModules(
+      columns,
+      (number) => generation.path(number),
+      (_, { module: { file }, edges }) => {
+        const language = this.languages.get(file);
+        if (!language) return;
+        const directory = path.posix.dirname(file);
+        for (const { to, raw } of edges) {
+          const key = `${directory}\0${raw}`;
+          if (to.type === "file" || /^[./]/.test(raw) || this.known.has(key)) continue;
+          this.known.add(key);
+          wanted.push({ directory, specifier: raw, file, language });
+        }
+      },
+    );
+    const conditions = ["import", "require"] as const;
+    const found = await mapLimit(wanted, READ_CONCURRENCY, async ({ specifier, file, language }) => {
+      const lookups = conditions.map((exportCondition) =>
+        resolveImportSpecifier(this.root, file, specifier, language, { ...this.options, exportCondition }),
+      );
+      return (await Promise.all(lookups)).map((target) => (typeof target === "string" ? normalizePath(target) : ""));
+    });
+    for (const [at, targets] of found.entries()) {
+      const { directory, specifier } = wanted[at]!;
+      if (!targets.some(Boolean)) continue;
+      for (const target of targets) {
+        if (target && !this.listed.has(fileIdentityKey(target))) this.targets.add(target);
+      }
+      const rows = this.rows.get(directory) ?? [];
+      this.rows.set(directory, [...rows, [specifier, ...targets].join("\t")]);
+    }
+    this.manifests = Array.from(this.rows, ([directory, rows]) => {
+      return { path: `${directory}/.redirects`, text: rows.sort().join("\n") };
+    });
+  }
+}
+
 /** Where the configs that a config extends can stand: at a path, or in an installed package. */
 function extendedConfigs(root: string, file: string, text: string | undefined): string[] {
   let bases: unknown;
@@ -416,6 +495,7 @@ function createView(
   generation: EngineGeneration,
   listed: readonly ListedFile[],
   base: EngineView | undefined,
+  guessesImports: boolean,
 ): EngineView {
   const files = new Map<number, EngineModule>();
   const numbers = new Map<string, number>();
@@ -449,7 +529,7 @@ function createView(
     readListsFrom(row.module, lists);
     files.set(number, row);
   }
-  return { binding, generation, files, numbers, declarationsOf };
+  return { binding, generation, files, numbers, declarationsOf, guessesImports };
 }
 
 /**

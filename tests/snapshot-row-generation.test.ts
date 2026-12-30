@@ -66,6 +66,8 @@ const ORIGINAL = "export const original = 1;\n";
 // The same size as ORIGINAL, so a restored file differs from an edited one in its bytes alone.
 const MODIFIED = "export const modified = 2;\n";
 const OTHER = "export const other = 1;\n";
+/** A source whose row the TypeScript engine writes. */
+const PHP = (name: string): string => `<?php\nfunction ${name}() {}\n`;
 const STAMP = new Date("2025-01-01T00:00:00Z");
 
 function cacheDir(root: string): string {
@@ -261,10 +263,10 @@ describe("module rows that belong to another generation than the project snapsho
     });
 
     it("does not serve rows that a stopped update wrote under other graph options", async () => {
-      const root = await seededProject({ "a.ts": ORIGINAL, "b.ts": OTHER }, { git: false });
+      const root = await seededProject({ "a.php": PHP("original"), "b.php": PHP("other") }, { git: false });
       // Other graph options extract every module again, and each row is written under the key of those options.
       const build = { graph: { resolutionHints: ["lib"] } };
-      await stopAfterRows(root, {}, { git: false, rows: ["a.ts", "b.ts"], build });
+      await stopAfterRows(root, {}, { git: false, rows: ["a.php", "b.php"], build });
       if (reopened) await reopen(root);
 
       const { extracted } = await matchingCold(diskUpdate, root);
@@ -938,9 +940,9 @@ describe("an update that follows a changing update, in a later process", () => {
   // it proves no row to a later load, so each later update would write the snapshot and the manifest again.
   it("serves the snapshot an incremental update wrote with node module resolution", async () => {
     const root = await roots.create("cg-row-generation-resolver-");
-    await writeSources(root, { "package.json": '{"name":"app"}\n', "a.ts": ORIGINAL, "b.ts": OTHER }, true);
+    await writeSources(root, { "a.php": PHP("original"), "b.php": PHP("other") }, true);
     await buildProjectIndex(root, { ...DISK, ...NODE_MODULES });
-    await writeFiles(root, { "a.ts": MODIFIED });
+    await writeFiles(root, { "a.php": PHP("modified") });
 
     const edit: BuildReport = { timings: {} };
     await buildProjectIndexIncremental(root, { ...DISK, ...NODE_MODULES, report: edit });
@@ -957,7 +959,7 @@ describe("an update that follows a changing update, in a later process", () => {
       expect(report.files?.parsed ?? 0, `no-change update ${attempt}`).toBe(0);
       expect(report.files?.cached).toBe(report.files?.total);
       expect(declarations(index, root)).toEqual(declarations(cold, root));
-      expect(declarations(index, root)["a.ts"]).toEqual(["modified"]);
+      expect(declarations(index, root)["a.php"]).toEqual(["modified"]);
     }
   });
 

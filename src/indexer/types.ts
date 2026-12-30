@@ -538,7 +538,7 @@ export type EngineBuildReport = {
       files: number;
       fallback?: {
         files: number;
-        reason: "unported-family" | "resolver-options" | "addon-unavailable";
+        reason: "unported-family" | "addon-unavailable";
       };
     }
   >;

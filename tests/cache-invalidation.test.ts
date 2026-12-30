@@ -62,7 +62,7 @@ import { BLOOM_FILTER_IDENTIFIER_SOURCE } from "../src/util/identifiers.js";
 import * as resolverEnvironment from "../src/indexer/build-cache/resolver-environment.js";
 
 vi.mock("node:zlib", { spy: true });
-import { cacheFolder, sharedCacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder, RUST_ENGINE, sharedCacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { runGit } from "./helpers/git.js";
 import { limitJsonStringLength } from "./helpers/string-limit.js";
 import { createTempProjectRoot, createTempRootRegistry, mkTmpDir, tryCreateFileSymlink } from "./helpers/filesystem.js";
@@ -3344,16 +3344,14 @@ describe("Cache invalidation and strict hashing", () => {
 
   it("rebuilds when graph options change", async () => {
     const root = await mkTmpDir("dg-incremental-graph-opts-");
-    const aPath = path.join(root, "a.ts");
-
-    await fsp.writeFile(aPath, `import './b';\n`, "utf8");
+    await fsp.writeFile(path.join(root, "a.c"), "#include <b.h>\n", "utf8");
     await buildProjectIndex(root, { threads: 2, cache: "disk" });
 
     const prepSpy = vi.spyOn(filePrep, "prepareSourceInput");
     await buildProjectIndexIncremental(root, {
       threads: 2,
       cache: "disk",
-      graph: { resolveNodeModules: true },
+      graph: { resolutionHints: ["include"] },
     });
 
     expect(prepSpy).toHaveBeenCalled();
@@ -5529,7 +5527,7 @@ describe("Cache invalidation and strict hashing", () => {
         report,
       });
 
-      expect(report.files?.parsed).toBe(1);
+      expect(report.files?.parsed).toBe(RUST_ENGINE ? 0 : 1);
       expect(
         refreshed.graph.edges.some(
           (edge) =>
@@ -5581,7 +5579,7 @@ describe("Cache invalidation and strict hashing", () => {
         resolverEnvironmentFingerprint?: string;
       };
 
-      expect(report.files?.parsed).toBe(1);
+      expect(report.files?.parsed).toBe(RUST_ENGINE ? 0 : 1);
       expect(manifestAfter.resolverEnvironmentFingerprint).not.toBe(manifestBefore.resolverEnvironmentFingerprint);
       expect(
         refreshed.graph.edges.some(
@@ -5629,7 +5627,7 @@ describe("Cache invalidation and strict hashing", () => {
         resolverEnvironmentFingerprint?: string;
       };
 
-      expect(report.files?.parsed).toBe(1);
+      expect(report.files?.parsed).toBe(RUST_ENGINE ? 0 : 1);
       expect(migratedManifest.resolverEnvironmentFingerprint).toMatch(/^[a-f0-9]{64}$/);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });

@@ -54,7 +54,7 @@ describe("the engine in codegraph doctor", () => {
       "with options that lead imports elsewhere",
       "",
       { "codegraph.config.json": '{ "graph": { "resolutionHints": ["src"] } }' },
-      ["TypeScript (graph.resolutionHints is set): go, js", "TypeScript (not in the Rust engine): ruby"],
+      ["Rust: go, js", "TypeScript (not in the Rust engine): ruby"],
     ],
     ["on the way back", "typescript", {}, ["TypeScript (CODEGRAPH_ENGINE asks for it): go, js, ruby"]],
   ])("is named with a reason %s", async (_, engine, files, expected) => {

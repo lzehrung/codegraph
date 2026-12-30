@@ -835,8 +835,8 @@ impl Generation {
         &self.beside
     }
 
-    /// This state with exactly these files beside the listed ones, so that imports can lead there, and with something that
-    /// nobody can read at the `closed` paths. Nothing if it has them already.
+    /// This state with exactly these files beside the listed ones, so that imports can lead there, with something that
+    /// nobody can read at the `closed` paths, and with these manifests besides its own. Nothing if it has them already.
     ///
     /// Whoever adds some or takes some away has to look at [`Self::sought`] again, because an import that loses its file
     /// looks further. A file that no import leads to any more is none of these. So what is left in the end does not depend
@@ -845,6 +845,7 @@ impl Generation {
         &self,
         files: Vec<String>,
         closed: Vec<String>,
+        manifests: Vec<(String, String)>,
         threads: usize,
     ) -> Option<(Self, UpdateStats)> {
         let mut numbers = self.numbers.clone();
@@ -853,14 +854,21 @@ impl Generation {
         let mut change = |file, path, kind| {
             changes.push(Change { file, path, language: None, signature: None, kind, is_utf8: true });
         };
-        let files = files.into_iter().map(|path| (path, Outcome::Foreign));
-        for (path, outcome) in files.chain(closed.into_iter().map(|path| (path, Outcome::Closed))) {
+        let files = files.into_iter().map(|path| (path, ChangeKind::Foreign));
+        let closed = closed.into_iter().map(|path| (path, ChangeKind::Closed));
+        let manifests = manifests.into_iter().map(|(path, text)| (path, ChangeKind::Text(text, None)));
+        for (path, kind) in files.chain(closed).chain(manifests) {
             let (key, next) = (self.rules().key(&path), FileId(numbers.len() as u32));
             let known = numbers.get(&key).copied();
             let file = known.unwrap_or_else(|| *Arc::make_mut(&mut numbers).entry(key).or_insert(next));
-            let is_known = |known: &SourceFile| known.outcome == outcome && *known.path == *path;
+            let (outcome, text) = match &kind {
+                ChangeKind::Closed => (Outcome::Closed, 0),
+                ChangeKind::Text(text, _) => (Outcome::Manifest, hash_of(text.as_str())),
+                _ => (Outcome::Foreign, 0),
+            };
+            let is_known =
+                |known: &SourceFile| known.outcome == outcome && known.text == text && *known.path == *path;
             if !self.beside.contains(&file) || !is_known(self.file(file)) {
-                let kind = if outcome == Outcome::Closed { ChangeKind::Closed } else { ChangeKind::Foreign };
                 change(file, path.into(), kind);
             }
             beside.insert(file);

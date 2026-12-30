@@ -6,7 +6,7 @@ import { engineChoice, type EngineChoice } from "./choice.js";
 import type { EngineBinding } from "./contracts.js";
 
 /** The version of the column layouts that `modules.ts`, `graph.ts` and `navigation.ts` read. */
-const ENGINE_LAYOUT = 30;
+const ENGINE_LAYOUT = 31;
 
 /** The Rust engine with the files of one project that it indexes. */
 export type EngineSelection = {
@@ -55,7 +55,6 @@ export function selectEngine(
   report?: BuildReport,
 ): EngineSelection | undefined {
   const choice = engineChoice();
-  const redirects = redirectsImports(opts);
   const languages = new Map<string, string>();
   const found = new Map<string, { files: number; isPorted: boolean }>();
   for (const file of files) {
@@ -64,7 +63,7 @@ export function selectEngine(
     const family = dependencyFamilyOfLanguage(support.id);
     const isPorted = !!support.rustEngineManifests;
     found.set(family, { files: (found.get(family)?.files ?? 0) + 1, isPorted });
-    if (isPorted && choice.isRust && !redirects) languages.set(file, support.id);
+    if (isPorted && choice.isRust) languages.set(file, support.id);
   }
   // Only a project with files for the engine needs the addon. A warm index of other languages is read without it.
   const engine = languages.size ? selectedEngine(choice) : undefined;
@@ -76,7 +75,6 @@ export function selectEngine(
         let reason: NonNullable<EngineBuildReport["families"][string]["fallback"]>["reason"] | undefined;
         if (choice.isRust) {
           if (!isPorted) reason = "unported-family";
-          else if (redirects) reason = "resolver-options";
           else if (!engine) reason = "addon-unavailable";
         }
         if (!reason && choice.isRust) rustFamilies.push(family);
@@ -93,10 +91,4 @@ export function selectEngine(
     report.engine = { families, ...(addon ? { addon } : {}) };
   }
   return engine && languages.size ? { engine, languages, families: rustFamilies } : undefined;
-}
-
-/** Options that lead imports to other files, which only the TypeScript engine follows. */
-function redirectsImports(opts: BuildOptions | undefined): boolean {
-  const graph = opts?.graph;
-  return !!graph?.resolveNodeModules || !!graph?.dynamicImportHeuristics || !!graph?.resolutionHints?.length;
 }
