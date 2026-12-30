@@ -337,7 +337,7 @@ struct Ecma<'b, 's> {
     /// The literal and the parameter of the call that receives it.
     callback: Option<(usize, TermId)>,
     /// A positive `instanceof` test around the expression.
-    guard: Option<(NameId, TermId)>,
+    guard: Option<(NameId, Term)>,
     /// Whether some comment of the file gives a type.
     has_documented_types: bool,
     /// The type parameters that stand for the keys of a type, by their names.
@@ -535,7 +535,7 @@ impl Ecma<'_, '_> {
         self.b.leave();
     }
 
-    /// A direct `if (x instanceof C)` suggests C in the positive arm only. A shadow or assignment can defeat it.
+    /// A direct `if (x instanceof C)` suggests C in the positive arm only, as a fallback for this binding of x.
     fn guarded(&mut self, node: Node) {
         let test = || {
             let condition = node.child_by_field_name("condition")?;
@@ -553,13 +553,16 @@ impl Ecma<'_, '_> {
             if Some(child) == arm {
                 self.guard = guard;
             }
+            let start = self.b.facts.uses.len();
             self.node(child);
             self.guard = outer;
             if child == condition {
-                let right = self.b.span(right);
-                if let Some(id) = self.b.facts.uses.ids().last().filter(|id| self.b.facts.uses[*id].span == right) {
-                    let ty = self.b.term(Term::Name(id));
-                    guard = self.b.known(self.b.text(left)).map(|name| (name, ty));
+                let [tested, class] = &self.b.facts.uses.as_slice()[start..] else { continue };
+                if tested.span == self.b.span(left) && class.span == self.b.span(right) {
+                    let name = tested.name;
+                    let value = self.b.term(Term::Name(Id::new(start)));
+                    let ty = self.b.term(Term::Name(Id::new(start + 1)));
+                    guard = Some((name, Term::Either(value, ty)));
                 }
             }
         }

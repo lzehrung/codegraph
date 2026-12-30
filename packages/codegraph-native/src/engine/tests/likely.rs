@@ -64,6 +64,27 @@ export function f(rows: Set<Row>) { const [row] = rows; row.visit(); }";
 }
 
 #[test]
+fn a_guard_only_fills_a_missing_type_of_the_name_it_tests() {
+    let code = "class Row { visit() {} }
+class Sub extends Row { visit() {} }
+function f(x: unknown, rows: Sub[]) {
+  if (x instanceof Row) {
+    x.visit();
+    rows.map(x => x.visit());
+    const call = (x: any) => x.visit();
+  }
+  rows.map(y => { if (y instanceof Row) y.visit(); });
+}";
+    let sub = "extends Row { |visit";
+    check(&[("app.ts", code)], &[
+        ("    x.|visit", "likely", "class Row { |visit"),
+        ("map(x => x.|visit", "likely", sub),
+        ("any) => x.|visit", "UnknownReceiver", ""),
+        ("y.|visit", "likely", sub),
+    ]);
+}
+
+#[test]
 fn captured_local_in_a_field_initializer_keeps_a_library_base_as_a_rival() {
     let source = "import lib.Base;
 class Entry {

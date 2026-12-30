@@ -87,6 +87,12 @@ impl<'g> Resolver<'g> {
                 Ty::Channel(ty) => ty.as_ref().clone(),
                 value => value.dereferenced(),
             },
+            // A fallback for a tested name must not replace its own type or cross a shadowing declaration.
+            Term::Either(left, right) if let (Term::Name(id), Term::Name(tested)) = (at.term(), at.at(left).term()) => {
+                let own = self.name_type(at, id);
+                let same = || at.declared(id).zip(at.declared(tested)).is_some_and(|(a, b)| std::ptr::eq(a, b));
+                if matches!(own, Ty::Unknown) && same() { part(right) } else { own }
+            }
             Term::Either(left, right) => match part(left) {
                 Ty::Unknown | Ty::Plain => part(right),
                 Ty::Outside(Origin::Unread) if self.reader.is_trusting => part(right),

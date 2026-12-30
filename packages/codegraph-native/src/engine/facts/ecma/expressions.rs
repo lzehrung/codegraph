@@ -32,8 +32,8 @@ impl Ecma<'_, '_> {
             "identifier" => {
                 let id = self.b.add_use(node, Place::Bare, Usage::Read);
                 let term = self.b.term(Term::Name(id));
-                if let Some((_, ty)) = self.guard.filter(|(name, _)| *name == self.b.facts.uses[id].name) {
-                    self.b.facts.hints.push((term, Term::Cast(ty)));
+                if let Some((_, hint)) = self.guard.filter(|(name, _)| *name == self.b.facts.uses[id].name) {
+                    self.b.facts.hints.push((term, hint));
                 }
                 return term;
             }
