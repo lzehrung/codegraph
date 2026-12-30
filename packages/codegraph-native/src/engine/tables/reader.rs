@@ -448,6 +448,13 @@ impl<'g> Item<'g> {
         decl.map_or(Vec::new(), |id| facts.conditions_at(facts.place_of(Binder::Decl(id))))
     }
 
+    /// Whatever has the declaration as a member.
+    pub(crate) fn owner(&self) -> Option<Symbol> {
+        let facts = self.place.facts;
+        let scope = facts.decls[facts.decl_with_stable(self.symbol.stable)?].scope;
+        facts.scopes[scope].decl.map(|owner| Symbol { stable: facts.decls[owner].stable, ..self.symbol })
+    }
+
     pub(crate) fn written(&self, term: TermId) -> Written<'g> {
         self.place.at(term)
     }

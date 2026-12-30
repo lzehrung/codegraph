@@ -110,6 +110,13 @@ const PROGRAMS: Record<string, string | Record<string, string>> = {
     "mod kit { pub fn /*#kept*/pick() -> i32 { 1 } }\nfn /*#own*/pick() -> i32 { 2 }\n" +
     "mod a { use super::kit::/*@kept*/pick; pub fn go() -> i32 { /*@kept*/pick() } }\n" +
     "mod b { use super::a::*; use super::*; pub fn run() -> i32 { /*@own*/pick() } }\npub fn all() -> i32 { a::go() + b::run() }\n",
+  "a method of an enum on each kind of variant":
+    "#[derive(Clone)]\npub enum /*#Kind*/Kind { /*#Paid*/Paid, /*#Due*/Due(u32), /*#Late*/Late { /*#days*/days: u32 } }\n" +
+    "pub struct Other;\nimpl Other { pub fn code(&self) -> u32 { 9 } pub fn days(&self) -> u32 { 8 } }\nimpl /*@Kind*/Kind {\n" +
+    "  pub fn /*#code*/code(&self) -> u32 { match self { /*@Kind*/Kind::/*@Due*/Due(n) | /*@Kind*/Kind::/*@Late*/Late { /*@days*/days: n } => *n, _ => 1 } }\n" +
+    "  pub fn own() -> u32 { Self::/*@Paid*/Paid.clone()./*@code*/code() }\n}\npub fn run() -> u32 {\n" +
+    "  let paid = /*@Kind*/Kind::/*@Paid*/Paid;\n  let late = /*@Kind*/Kind::/*@Late*/Late { /*@days*/days: 2 };\n" +
+    "  paid./*@code*/code() + late./*@code*/code() + /*@Kind*/Kind::/*@Due*/Due(3)./*@code*/code() + /*@Kind*/Kind::/*@Paid*/Paid./*@code*/code()\n}\n",
   "a function that a block imports beside one of its name":
     "mod kit { pub fn /*#kit*/pick() -> i32 { 1 } }\nfn /*#own*/pick() -> i32 { 2 }\n" +
     "pub fn go() -> i32 { use kit::/*@kit*/pick; /*@kit*/pick() }\npub fn run() -> i32 { /*@own*/pick() }\n",

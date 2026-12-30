@@ -672,6 +672,12 @@ impl<'g> Resolver<'g> {
         self.rust_member(ty, name, usage, at.1)
     }
 
+    /// The enum of a variant.
+    fn enum_of(&self, symbol: Symbol) -> Option<Ty<'g>> {
+        let item = self.item_of(symbol).filter(|item| item.flags.has(Flags::LIST_VARIABLE))?;
+        self.item_of(item.owner()?).map(|owner| self.type_of_item(owner).value())
+    }
+
     pub(super) fn rust_member(&self, ty: &Ty<'g>, name: Name, usage: Usage, scope: Option<ScopeId>) -> Resolution {
         if let Ty::Dispatch(at) = ty {
             return self.bounded(CYCLE, || self.rust_dispatch(*at, name, usage));
@@ -737,6 +743,10 @@ impl<'g> Resolver<'g> {
         }
         if direct != UNKNOWN || namespace || usage == Usage::Write {
             return direct;
+        }
+        // The value of a variant has the methods of its enum.
+        if let Some(of) = symbol.and_then(|symbol| self.enum_of(symbol)) {
+            return self.rust_member(&of, name, usage, scope);
         }
         self.bounded(CYCLE, || {
             let blocks = symbol.map_or_else(Rc::default, |symbol| self.rust_implementations(key, symbol));

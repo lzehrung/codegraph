@@ -311,11 +311,11 @@ impl<'g> Resolver<'g> {
                 };
             }
             // What a derive or a trait from outside makes of a type of the project.
-            let is_made = is("default from parse from_str try_from try_parse")
+            let is_made = is("clone default from parse from_str try_from try_parse")
                 && ty.as_ref().clone().unapplied().thing().is_some();
             if !is_made || self.meaning(called, id).is_found() { return None; }
             let made = ty.as_ref().clone();
-            return Some(if is("default from parse") { made } else { holding(Holder::Result, &[made]) });
+            return Some(if is("clone default from parse") { made } else { holding(Holder::Result, &[made]) });
         }
         let mut ty = settled(&of_type);
         loop {
