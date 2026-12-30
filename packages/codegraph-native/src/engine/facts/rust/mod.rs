@@ -541,7 +541,7 @@ impl Rust<'_, '_> {
     /// Reads a body, and gives the value of its last expression.
     fn body(&mut self, node: Node) -> TermId {
         let mut value = Builder::unknown();
-        let (mut condition, mut conditions) = (Flags::default(), Vec::new());
+        let (mut condition, mut conditions, mut for_tests) = (Flags::default(), Vec::new(), false);
         let mut docs = Docs::default();
         for part in node.named_children(&mut node.walk()) {
             let kind = part.kind();
@@ -557,6 +557,7 @@ impl Rust<'_, '_> {
                 if kind == "attribute_item" {
                     condition |= said;
                     conditions.extend(when);
+                    for_tests |= first_part(part).is_some_and(|attr| self.b.text(attr) == "cfg(test)");
                 }
                 continue;
             }
@@ -569,6 +570,9 @@ impl Rust<'_, '_> {
             let conditions = std::mem::take(&mut conditions);
             value = if conditions.is_empty() { self.node(part) } else { self.under(conditions, part) };
             (self.condition, condition) = Default::default();
+            if std::mem::take(&mut for_tests) {
+                self.b.facts.imports.as_mut_slice()[before..].iter_mut().for_each(|import| import.way = Way::ForTests);
+            }
             if kind == "use_declaration" && self.b.facts.imports.len() == before {
                 // A clause without a target can have introduced names not written here.
                 let scope = self.b.scope();

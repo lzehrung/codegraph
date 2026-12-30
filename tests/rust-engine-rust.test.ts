@@ -28,6 +28,14 @@ async function target(index: ProjectIndex, file: string, line: number, column: n
   return `${path.basename(definition.file)}:${definition.range.start.line}`;
 }
 
+function fileEdges(root: string, index: ProjectIndex): string[] {
+  const relative = (file: string): string => normalizePath(path.relative(root, file));
+  const edges = index.graph.edges.flatMap(({ from, to }) =>
+    to.type === "file" ? [`${relative(from)} -> ${relative(to.path)}`] : [],
+  );
+  return [...new Set(edges)].sort();
+}
+
 it("respects shadowing, guard and closure scopes and leaves custom macro tokens open", async () => {
   const contents = [
     "fn read(x: i32) {",
@@ -815,6 +823,74 @@ it("resolves literal path attributes and repeated super prefixes without choosin
   const index = await buildDiscoveredProjectIndex(root, options, {});
   expect(await target(index, file, 4, 12)).toBe("lib.rs:2");
   expect(await target(index, file, 5, 18)).toBe("alternate.rs:1");
+});
+
+it("follows a file module inside of an inline one, by its name and by an address", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+
+  const block = (rest: string): string => `mod block { pub mod leaf; #[path = "own.rs"] pub mod part; ${rest} }`;
+  const run = "fn run(){ block::part::ping(); block::leaf::ping(); }";
+  const root = await createTempProjectRoot("cg-rust-inline-path-", [
+    { path: "Cargo.toml", contents: '[package]\nname="app"\nversion="1.0.0"\n' },
+    { path: "src/lib.rs", contents: `mod kit;\n${block("fn go(){ part::ping(); }")}\n${run}` },
+    { path: "src/kit.rs", contents: `mod own;\n${block("")}\n${run}` },
+    { path: "src/block/own.rs", contents: "pub fn ping() {}" },
+    { path: "src/block/leaf.rs", contents: "\npub fn ping() {}" },
+    { path: "src/kit/block/own.rs", contents: "\n\npub fn ping() {}" },
+    { path: "src/kit/block/leaf.rs", contents: "\n\n\npub fn ping() {}" },
+    ...["src/own.rs", "src/part.rs", "src/leaf.rs", "src/kit/own.rs", "src/block/part.rs"].map((decoy) => ({
+      path: decoy,
+      contents: "\n\n\n\npub fn ping() {}",
+    })),
+  ]);
+  const at = (file: string): string => normalizePath(path.join(root, file));
+  const index = await buildDiscoveredProjectIndex(root, options, {});
+  const inBlock = `${block("fn go(){ part::ping(); }")}`.lastIndexOf("ping") + 1;
+  expect(await target(index, at("src/lib.rs"), 2, inBlock)).toBe("own.rs:1");
+  expect(await target(index, at("src/lib.rs"), 3, 25)).toBe("own.rs:1");
+  expect(await target(index, at("src/lib.rs"), 3, 46)).toBe("leaf.rs:2");
+  expect(await target(index, at("src/kit.rs"), 3, 25)).toBe("own.rs:3");
+  expect(await target(index, at("src/kit.rs"), 3, 46)).toBe("leaf.rs:4");
+  expect(fileEdges(root, index)).toEqual([
+    "src/kit.rs -> src/kit/block/leaf.rs",
+    "src/kit.rs -> src/kit/block/own.rs",
+    "src/kit.rs -> src/kit/own.rs",
+    "src/lib.rs -> src/block/leaf.rs",
+    "src/lib.rs -> src/block/own.rs",
+    "src/lib.rs -> src/kit.rs",
+  ]);
+});
+
+it("leaves what only tests need out of the dependencies, and still opens it", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+
+  const root = await createTempProjectRoot("cg-rust-tests-only-", [
+    { path: "Cargo.toml", contents: '[package]\nname="app"\nversion="1.0.0"\n' },
+    {
+      path: "src/lib.rs",
+      contents: "mod kit;\npub mod part;\n#[cfg(test)]\nmod tests;\n#[cfg(test)] pub(crate) mod tool;\npub fn run() {}",
+    },
+    { path: "src/tests.rs", contents: "use super::run;\nuse crate::tool::make;\nfn it(){ run(); make(); }" },
+    { path: "src/tool.rs", contents: "pub fn make() {}" },
+    {
+      path: "src/kit.rs",
+      contents: "use crate::part::Row;\n#[cfg(test)]\nmod tests {\n  use crate::run;\n  fn it(){ run(); }\n}",
+    },
+    { path: "src/part.rs", contents: "#[cfg(test)] use crate::kit;\npub struct Row;\n#[cfg(unix)] use crate::kit;" },
+  ]);
+  const at = (file: string): string => normalizePath(path.join(root, file));
+  const index = await buildDiscoveredProjectIndex(root, options, {});
+  expect(await target(index, at("src/tests.rs"), 3, 10)).toBe("lib.rs:6");
+  expect(await target(index, at("src/tests.rs"), 3, 17)).toBe("tool.rs:1");
+  expect(await target(index, at("src/kit.rs"), 5, 12)).toBe("lib.rs:6");
+  expect(fileEdges(root, index)).toEqual([
+    "src/kit.rs -> src/part.rs",
+    "src/lib.rs -> src/kit.rs",
+    "src/lib.rs -> src/part.rs",
+    "src/part.rs -> src/kit.rs",
+    "src/tests.rs -> src/lib.rs",
+    "src/tests.rs -> src/tool.rs",
+  ]);
 });
 
 it("keeps a standalone module's own children and does not publish pub(self) to siblings", async () => {

@@ -360,9 +360,11 @@ impl<'g> Resolver<'g> {
 
     fn rust_child(&self, file: FileId, child: &str) -> Resolution {
         let path = self.reader.path_of(file);
-        if child.ends_with(".rs") {
-            let Some(dir) = directory_of(path) else { return MISSING };
-            return self.rust_file(&join(dir, child)).map_or(MISSING, module);
+        let (prefix, last) = child.rsplit_once("::").unwrap_or(("", child));
+        let is_path = last.ends_with(".rs");
+        let written = |dir: &str| self.rust_file(&join(dir, last)).map_or(MISSING, module);
+        if is_path && prefix.is_empty() {
+            return directory_of(path).map_or(MISSING, written);
         }
         let root = self.rust_root(file);
         let standalone = root.is_none() && self.cargo(file).is_none() || !self.is_attached(file);
@@ -371,10 +373,13 @@ impl<'g> Resolver<'g> {
         } else {
             path.trim_end_matches(".rs").to_owned()
         };
-        let (prefix, last) = child.rsplit_once("::").unwrap_or(("", child));
         for word in prefix.split("::").filter(|word| !word.is_empty()) {
             dir.push('/');
             dir.push_str(word);
+        }
+        // `mod kit { #[path = "own.rs"] mod part; }`: an address inside of a block starts where its modules would be.
+        if is_path {
+            return written(&dir);
         }
         let flat = self.rust_file(&format!("{dir}/{last}.rs"));
         let nested = self.rust_file(&format!("{dir}/{last}/mod.rs"));

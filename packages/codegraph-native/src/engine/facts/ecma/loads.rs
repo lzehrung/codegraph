@@ -52,16 +52,16 @@ impl Ecma<'_, '_> {
             return;
         }
         for import in facts.imports.as_mut_slice() {
-            import.is_rebound |= import.by_require;
+            import.is_rebound |= import.by_require();
         }
         let (imports, Details { terms, uses, .. }) = (&facts.imports, &mut *facts.details);
         for term in terms.as_mut_slice() {
-            if matches!(term, Term::Loaded(import) if imports[*import].by_require) {
+            if matches!(term, Term::Loaded(import) if imports[*import].by_require()) {
                 *term = Term::Unknown;
             }
         }
         let is_lost =
-            |each: &&mut Use| matches!(each.place, Place::Address(Some(import)) if imports[import].by_require);
+            |each: &&mut Use| matches!(each.place, Place::Address(Some(import)) if imports[import].by_require());
         uses.as_mut_slice().iter_mut().filter(is_lost).for_each(|each| each.place = Place::Unplaced);
     }
 
@@ -78,7 +78,8 @@ impl Ecma<'_, '_> {
     pub(super) fn load_of(&mut self, node: Node) -> Option<ImportId> {
         let (from, by_require) = self.loaded(node)?;
         self.note_module(by_require);
-        let form = Form { by_require, ..Form::clause(false) };
+        let way = if by_require { Way::Require } else { Way::Plain };
+        let form = Form { way, ..Form::clause(false) };
         let import = self.load(from, ImportKind::Dynamic, form);
         self.address(node.child_by_field_name("arguments").and_then(first_part), Some(import));
         let around = std::iter::successors(node.parent(), Node::parent);
