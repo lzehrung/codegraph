@@ -557,13 +557,15 @@ The members of a class with a base from outside the project, such as `class AppE
 
 ## Java
 
-Java and Kotlin files are read together by default. Go to definition and find references can follow a Java method from a Kotlin call, a Kotlin property from a Java getter, and an inherited method through its overrides. Calls can be distinguished by argument types as well as argument count. Javadoc and KDoc links can be references too.
+By default, `codegraph goto` and `codegraph refs` follow calls between Java and Kotlin. For example, `price.getCost()` in Java can refer to `val cost` in Kotlin. When two methods take the same number of arguments, their types can tell them apart: `service.send(3)` refers to `send(int)`, not `send(String)`. Javadoc and KDoc links can count as references too.
+
+If several classes have the same full name, Codegraph looks first in the nearest Maven or Gradle build directory with a match. Files outside all build directories form their own group. Codegraph checks for build files but does not run them or load dependency jars.
 
 ### Refused on purpose in Java and Kotlin
 
-- A name inside a class with a base type or a lambda receiver from a library: `goToDefinition` opens the declaration in your project further out, with `confidence: "low"` where the library could declare a nearer one. `findReferences` is `partial` for that declaration, and `previewRename` is unsafe.
-- If one file of a package has a syntax error, the names that follow the error stay in doubt in the same way.
-- Kotlin: a function and a class with the same name (`fun Job(id: String) = Job(1)`), and a lambda for one of several constructors, leave every declaration of that name `partial`.
+- A class can inherit a method from a library outside your project. Inside a Kotlin lambda, a library can also supply the object that receives a call. If that code could supply a closer match, `goToDefinition` can open a likely match in the project with `confidence: "low"`. `findReferences` reports a `partial` list and `previewRename` marks the rename unsafe.
+- A syntax error can hide another declaration in the same package. A likely definition is not proof that the list of references is complete.
+- In Kotlin a call such as `Job(id)` could name a function or a constructor. If more than one signature fits, Codegraph can leave the call unresolved. When a constructor takes a lambda, its parameter types can identify the receiver inside the lambda.
 - An unknown overload, a missing base type, or a call whose receiver is unclear can leave the list of references partial. A rename needs to account for every use and every declaration that must change with it.
 - Renaming a public Java class can require renaming its file. Codegraph does not move the file. It also refuses changes that could break a framework's lookup by name, for example a field mapped by a serializer.
 - Codegraph does not run Lombok or other annotation processors. Generated accessors need not appear in results. Annotations such as `@Data` and `@Getter` can make a rename unsafe even if there is no written call to a getter.
@@ -574,7 +576,6 @@ Set `CODEGRAPH_ENGINE=typescript` to use the previous behavior for every languag
 
 ### Java with the TypeScript engine
 
-- Rust engine: in Java and Kotlin, when a qualified name has multiple declarations, the nearest Maven or Gradle build directory containing a match wins. Files outside every build directory form their own group. The engine checks for build files but does not evaluate their contents, dependencies, or source sets.
 - In `previewRename`, `@Override` without a matching indexed declaration and instance methods that may implement or override a written outside type are unsafe. `Object`, `Serializable`, and `Cloneable` alone do not block unmarked methods.
 - A Java record component resolves in its record body, compact constructor, and inner classes after a nearer binding. A component named like its type is not bound; an explicit accessor reads the method.
 - Pattern variables in a proven `if` condition, its `&&` right side and body, and a switch rule bind to their declarations; other flow shapes can stay unresolved with partial coverage. A positive-only `instanceof` does not hide a field in its `else` branch, and the consequence of a negated pattern ternary can read a field. Patterns do not escape their lambda, conditional operand, block, or enclosing member.
@@ -784,7 +785,9 @@ These rules and limits hold where [that engine](#engines) reads the file.
 
 ## Kotlin
 
-Kotlin shares [Java's rename limits](#refused-on-purpose-in-java-and-kotlin). Codegraph follows Kotlin import aliases, named arguments, extension calls, and calls inside lambdas when it can identify the receiver. It uses conventional source directories such as `commonMain` and `jvmMain` to connect `expect` with `actual`. It does not run Gradle, infer arbitrary source sets, or load dependency jars. A missing or ambiguous receiver can leave a call unresolved.
+Kotlin shares [Java's rename limits](#refused-on-purpose-in-java-and-kotlin). `codegraph goto` follows import aliases, named arguments, extension calls and calls inside lambdas when it can identify the receiver. In `import lib.Widget as Box`, renaming `Widget` changes the imported name but keeps the local spelling `Box`.
+
+For multiplatform projects, Codegraph uses conventional source directories such as `commonMain` and `jvmMain` to connect `expect` and `actual` declarations. Shared code can open the `expect` declaration without choosing between platform implementations. Codegraph does not run Gradle to discover custom source sets. If it cannot tell which implementation is visible, it can leave the name unresolved.
 
 ### Kotlin with the TypeScript engine
 

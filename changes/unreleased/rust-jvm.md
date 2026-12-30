@@ -2,4 +2,6 @@
 section: Changed
 ---
 
-Java and Kotlin answers are more accurate. The code that finds definitions, references and callers in both languages, and checks whether a rename is safe, is now written in Rust, as it is for Go, JavaScript, TypeScript, Python and C#. Java and Kotlin files are read together, so the list of references of a Java method also has its calls from Kotlin. Overloads are told apart by the types of their arguments, and links in Javadoc and KDoc count as references. A class can extend one from a library that is not part of your project. Go-to-definition then still opens the declaration in your project that a name most likely means. The list of references says that it may lack uses, and a rename is refused. If an answer looks wrong, set the environment variable `CODEGRAPH_ENGINE=typescript` to use the older code.
+Java and Kotlin: when `Service` declares both `send(String)` and `send(int)`, `codegraph refs` now lists `service.send("text")` under the first method and `service.send(3)` under the second. Previously both lists missed both calls. Codegraph also follows calls between Java and Kotlin and includes links in Javadoc and KDoc.
+
+If a library outside the project could supply a closer match, `codegraph goto` can show a likely definition in the project with low confidence. The reference list stays partial and Codegraph does not recommend a rename. To compare a result with the previous behavior, set `CODEGRAPH_ENGINE=typescript` for that command, for example `CODEGRAPH_ENGINE=typescript codegraph goto src/Client.java:12:17`.
