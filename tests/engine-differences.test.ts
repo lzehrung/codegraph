@@ -1,10 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { getAllLanguages } from "../src/languages/registry.js";
+import { RUST_LANGUAGES } from "./helpers/engine.js";
 import { answersOf } from "./helpers/engine-answers.js";
 import { ENGINE_DIFFERENCES } from "./helpers/engine-differences.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
 afterEach(() => {
   vi.unstubAllEnvs();
+});
+
+it("tests know which languages the Rust engine reads, and which of them the TypeScript engine reads as well", () => {
+  const owned = getAllLanguages().filter((language) => language.rustEngineManifests);
+  const read = owned.map(({ id, hasOlderRules }) => [id, { hasOlderRules: !!hasOlderRules }]);
+  expect(Object.fromEntries(read)).toEqual(RUST_LANGUAGES);
 });
 
 describe("the engines differ on purpose", () => {

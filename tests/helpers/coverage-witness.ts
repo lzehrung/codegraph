@@ -3,7 +3,8 @@ import { expect } from "vitest";
 import type { RenamePreviewResponse } from "../../src/agent/rename-preview.js";
 import type { ReferenceCoverage } from "../../src/indexer/types.js";
 import { normalizePath } from "../../src/util/paths.js";
-import { RUST_ENGINE } from "./engine.js";
+import { supportForFileWithoutHeaderSample } from "../../src/languages.js";
+import { isInRust } from "./engine.js";
 
 export function referenceDoubtSite(coverage: ReferenceCoverage, root: string): string | undefined {
   const site = coverage.unaccountedOccurrence;
@@ -14,7 +15,8 @@ export function referenceDoubtSite(coverage: ReferenceCoverage, root: string): s
 export function expectReferenceDoubt(coverage: ReferenceCoverage, root: string, witness: string, label?: string): void {
   expect(coverage.state, label).toBe("partial");
   expect(coverage.reasons, label).toEqual(["unaccounted_occurrence"]);
-  if (!RUST_ENGINE) expect(coverage.affectedFiles, label).toBeUndefined();
+  const language = supportForFileWithoutHeaderSample(witness.replace(/:\d+:\d+$/, ""))?.id ?? "";
+  if (!isInRust(language)) expect(coverage.affectedFiles, label).toBeUndefined();
   expect(referenceDoubtSite(coverage, root), label).toBe(witness);
 }
 

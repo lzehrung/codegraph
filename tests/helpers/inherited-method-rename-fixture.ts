@@ -4,7 +4,6 @@ import type { AgentProjectSnapshot } from "../../src/agent/session.js";
 import { findReferences, symbolId, type ProjectIndex } from "../../src/index.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
 import { expectGoto, placeOf, type Batch3Fixture, type Place, type Sources } from "./csharp-java-batch3-fixture.js";
-import { RUST_ENGINE } from "./engine.js";
 
 const sources = {
   java: {
@@ -337,7 +336,7 @@ export async function expectInheritedMethodSafety(
   language: InheritedMethodLanguage,
   snapshot?: AgentProjectSnapshot,
 ): Promise<void> {
-  if ((language === "ts" || language === "tsx") && RUST_ENGINE) {
+  if (language === "ts" || language === "tsx") {
     return expectTiedMethodSafety(fixture, index, language, snapshot);
   }
   const { unsafe, unchanged, linked } = methodSites(language);

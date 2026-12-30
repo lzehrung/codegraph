@@ -4,7 +4,6 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildProjectIndex } from "../src/indexer/build-index.js";
 import * as filePrep from "../src/languages/file-prep.js";
-import { RUST_ENGINE } from "./helpers/engine.js";
 
 describe("default build file failures", () => {
   let root: string | undefined;
@@ -35,7 +34,7 @@ describe("default build file failures", () => {
     ).toBeUndefined();
   });
 
-  it.runIf(RUST_ENGINE)("reports a Rust parse limit without caller-supplied reporting", async () => {
+  it("reports a Rust parse limit without caller-supplied reporting", async () => {
     root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-rust-build-file-failure-"));
     const deep = path.join(root, "deep.ts");
     await fs.writeFile(deep, `export const missed = ${"[".repeat(540)}0${"]".repeat(540)};\n`);

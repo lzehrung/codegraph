@@ -14,7 +14,6 @@ import {
   updateAnswerSnapshots,
 } from "../scripts/answer-snapshot-lib.mjs";
 import type { AnswerProject } from "../scripts/answer-snapshot-lib.mjs";
-import { RUST_ENGINE } from "./helpers/engine.js";
 import { createTempRootRegistry, isSymlinkUnavailable } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import { absoluteSnapshotPathPatterns } from "../scripts/snapshot-paths-lib.mjs";
@@ -234,7 +233,7 @@ describe("cross-language answer snapshots", () => {
   });
 
   // The TypeScript engine lists no reference of such a package.
-  it.runIf(RUST_ENGINE)("names the module that a dotted Python import loads with a project-relative path", async () => {
+  it("names the module that a dotted Python import loads with a project-relative path", async () => {
     const entry = await project({
       "pkg/__init__.py": "",
       "pkg/sub/__init__.py": "def run():\n    return 1\n",

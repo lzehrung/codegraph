@@ -13,7 +13,7 @@ import {
   expectRustBlockParentGlobTransitions,
   expectRustQualifiedTypeEdges,
 } from "../helpers/rust-inline-module-fixture.js";
-import { RUST_ENGINE } from "../helpers/engine.js";
+import { isInRust } from "../helpers/engine.js";
 import {
   RUST_PARENT_PATHS,
   RUST_SUPER_IMPORTER,
@@ -65,6 +65,8 @@ import { runLanguageTests } from "./runner.js";
 import type { DependencyGraphExpectation, LanguageTestDefinition } from "./types.js";
 import { WARM_BUILDS, probeAnswers, snapshotOf, warmMatchingCold, writeFiles } from "../helpers/warm-builds.js";
 import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
+
+const RUST_ENGINE = isInRust("rust");
 
 function canCreateRustFileSymlink(): boolean {
   const dir = mkdtempSync(path.join(os.tmpdir(), "cg-rust-path-symlink-probe-"));

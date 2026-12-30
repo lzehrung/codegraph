@@ -7,7 +7,7 @@ import {
   expectMemberSelectorReferences,
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
-import { byEngine, RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { expectRustSuperReferences, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import {
   RUST_BLOCK_PARENT_GLOB_SOURCES,
@@ -975,12 +975,6 @@ describe("Find References", () => {
       await fsp.writeFile(big, `${consumer}${nested}`);
       await fsp.writeFile(quiet, nested);
       const index = await buildProjectIndex(root, { cache: "off", threads: 1, useNativeWorkers: false });
-      if (!RUST_ENGINE) {
-        expect(index.byFile.get(fileIdentityKey(big))?.syntaxTreeUnavailableReason).toContain("projection exceeded");
-        expect(index.byFile.get(fileIdentityKey(quiet))?.syntaxTreeUnavailableReason).toContain("projection exceeded");
-        const filter = index.bloomFilters?.get(big);
-        expect(filter?.mightContain("target")).toBe(false);
-      }
       const references = await findReferences(index, { file: lib, line: 1, column: definition.indexOf("target") + 1 });
       expect(references.status).toBe("ok");
       if (references.status !== "ok") throw new Error("Expected references of target");
@@ -7740,11 +7734,10 @@ describe("Find References: keyword receiver scope and coverage", () => {
         expect(refs.referenceCoverage).toMatchObject({
           scope: "indexed_candidates",
           state: "partial",
-          reasons: [byEngine("the place of a doubt", "strategy_unavailable", "unaccounted_occurrence")],
+          reasons: ["unaccounted_occurrence"],
           affectedFiles: [file],
         });
-        const doubt = byEngine("the place of a doubt", undefined, "box.js:4:30");
-        expect(referenceDoubtSite(refs.referenceCoverage, root)).toBe(doubt);
+        expect(referenceDoubtSite(refs.referenceCoverage, root)).toBe("box.js:4:30");
       }
     } finally {
       await fsp.rm(root, { recursive: true, force: true });

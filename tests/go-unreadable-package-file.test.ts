@@ -18,7 +18,6 @@ import {
   type Site,
 } from "./helpers/warm-builds.js";
 
-import { byEngine } from "./helpers/engine.js";
 /** A file deeper than the syntax projection depth limit has no syntax tree, as one over the node limit has none. */
 const NESTED = `${"(".repeat(700)}1${")".repeat(700)}`;
 const MODULE = "go.mod";
@@ -133,7 +132,7 @@ describe("Go direct members are never locals of a method body", () => {
       eachIndexMode(fixture, async (index) => {
         const { gotos } = await answers(fixture, index, [outerUse, leafUse], [], false);
         // `Prepare`'s local `ready` (4:2) is not a method of Outer; the promoted Leaf.ready is unproven.
-        expect(gotos).toEqual([byEngine("a likely definition", "not_found", leafReady), leafReady]);
+        expect(gotos).toEqual([leafReady, leafReady]);
       }),
     );
   });
@@ -195,7 +194,7 @@ describe("Go promoted field beside an unreadable method of the outer type", () =
     await withBatch3Fixture("cg-go-promoted-field-skipped-", skipped, (fixture) =>
       eachIndexMode(fixture, async (index) => {
         const result = await answers(fixture, index, uses, [field, decoyField]);
-        const likely = byEngine("a likely definition", "not_found", "p/types.go:3:2");
+        const likely = "p/types.go:3:2";
         expect(result.gotos).toEqual([likely, "p/types.go:3:2", "p/types.go:7:2", "r/decoy.go:2:20"]);
         expect(result.references[0]).toEqual({
           coverage: "partial",
@@ -266,7 +265,7 @@ describe("Go promoted method through two embedding levels beside an unreadable f
     await withBatch3Fixture("cg-go-levels-same-package-", skipped, (fixture) =>
       eachIndexMode(fixture, async (index) => {
         const result = await answers(fixture, index, uses, [coreRun, decoyRun]);
-        const likely = byEngine("a likely definition", "not_found", coreRunAt);
+        const likely = coreRunAt;
         expect(result.gotos).toEqual([likely, directAt, coreRunAt, "r/decoy.go:3:18"]);
         const doubt = { unaccountedOccurrence: "p/generated.go:2:18" };
         expect(result.references[0]).toEqual({ coverage: "partial", sites: [coreRunAt, "p/use.go:3:39"], ...doubt });

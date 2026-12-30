@@ -3,7 +3,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { RUST_ENGINE } from "../helpers/engine.js";
 import { mkTmpDirSync } from "../helpers/filesystem.js";
 
 const script = path.resolve("scripts/accuracy/shared/lost.mjs");
@@ -81,9 +80,8 @@ export async function findReferences(index, request) {
 
     const both = lost(changed, changed, root, "--lists");
     expect(both.error).toBe("");
-    // Both engines open `total`; only Rust also opens the module `a`.
-    const importSites = RUST_ENGINE ? 2 : 1;
-    expect(both.out).toContain(`harmless, name in its own import clause: ${importSites}\n`);
+    // The module `a` and `total`.
+    expect(both.out).toContain("harmless, name in its own import clause: 2\n");
     expect(both.out).toContain("harmless, object or pattern shorthand: 1\n");
     expect(both.out).toContain("contradictions 1\n");
     expect(both.out).toContain("b.py:2:1 total -> a.py:1:5 misses it | total()");

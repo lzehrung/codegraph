@@ -458,7 +458,7 @@ describe("reference coverage accounts for same-name tokens", () => {
     expect(cold).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
     const sourceReads = () =>
       read.mock.calls.flatMap(([file]) => (typeof file === "string" ? [path.basename(file)] : []));
-    expect(sourceReads().sort()).toEqual(byEngine("the text of the build", ["Comment.js", "Target.ts"], []));
+    expect(sourceReads().sort()).toEqual([]);
     read.mockClear();
     expect(await findReferences(index, target)).toEqual(cold);
     expect(sourceReads()).toEqual([]);

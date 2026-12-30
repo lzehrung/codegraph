@@ -1,15 +1,36 @@
 /**
- * The Rust engine answers for its supported languages unless `CODEGRAPH_ENGINE=typescript` asks for the
- * other one. The same tests run with both (`npm test` and `npm run test:engine:off`), and here stands everything that
- * keeps a test from asking both for the same.
+ * The Rust engine answers for its languages. For those that the TypeScript engine reads as well,
+ * `CODEGRAPH_ENGINE=typescript` asks for that one. The same tests run with both (`npm test` and `npm run test:engine:off`),
+ * and here stands everything that keeps a test from asking both for the same.
  */
 import path from "node:path";
 import { expect, onTestFinished } from "vitest";
 import { __setNativeTreeSitterBindingForTests, loadBinding } from "../../src/native/runtime.js";
 import type { EngineDifference } from "./engine-differences.js";
 
-/** Whether the Rust engine reads the languages that it owns in this run. */
-export const RUST_ENGINE = process.env.CODEGRAPH_ENGINE !== "typescript";
+/** Whether this run takes the Rust engine for the languages that both engines read. */
+export const PREFERS_RUST = process.env.CODEGRAPH_ENGINE !== "typescript";
+
+/** By language id: whether the TypeScript engine has rules as well. It reads every language that is not listed alone. */
+export const RUST_LANGUAGES: Readonly<Record<string, { hasOlderRules: boolean }>> = {
+  csharp: { hasOlderRules: true },
+  go: { hasOlderRules: false },
+  java: { hasOlderRules: true },
+  js: { hasOlderRules: false },
+  kotlin: { hasOlderRules: true },
+  python: { hasOlderRules: false },
+  rust: { hasOlderRules: true },
+  svelte: { hasOlderRules: false },
+  ts: { hasOlderRules: false },
+  tsx: { hasOlderRules: false },
+  vue: { hasOlderRules: false },
+};
+
+/** Whether the Rust engine reads a language in this run. */
+export function isInRust(language: string): boolean {
+  const known = RUST_LANGUAGES[language];
+  return !!known && (PREFERS_RUST || !known.hasOlderRules);
+}
 
 /** Where the engine of this run, or of the current test, keeps an index. The TypeScript engine has a folder inside. */
 export function cacheFolder(root: string, ...namespace: string[]): string {
@@ -146,7 +167,7 @@ type DifferenceAfterEdit =
   /** The engine keeps the documentation of a Python name, so a name without one can be reported. */
   | "the documentation of a Python name";
 
-/** What a test expects of the engine that answers in this run. */
+/** What a test expects of the engine that answers in this run, for a language that both engines read. */
 export function byEngine<T, R = T>(_difference: EngineDifference | DifferenceAfterEdit, typescript: T, rust: R): T | R {
-  return RUST_ENGINE ? rust : typescript;
+  return PREFERS_RUST ? rust : typescript;
 }

@@ -62,7 +62,7 @@ import { BLOOM_FILTER_IDENTIFIER_SOURCE } from "../src/util/identifiers.js";
 import * as resolverEnvironment from "../src/indexer/build-cache/resolver-environment.js";
 
 vi.mock("node:zlib", { spy: true });
-import { cacheFolder, RUST_ENGINE, sharedCacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder, sharedCacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { runGit } from "./helpers/git.js";
 import { limitJsonStringLength } from "./helpers/string-limit.js";
 import { createTempProjectRoot, createTempRootRegistry, mkTmpDir, tryCreateFileSymlink } from "./helpers/filesystem.js";
@@ -5480,7 +5480,7 @@ describe("Cache invalidation and strict hashing", () => {
         report,
       });
 
-      expect(report.files?.parsed).toBe(RUST_ENGINE ? 0 : 1);
+      expect(report.files?.parsed).toBe(0);
       expect(
         refreshed.graph.edges.some(
           (edge) =>
@@ -5532,7 +5532,7 @@ describe("Cache invalidation and strict hashing", () => {
         resolverEnvironmentFingerprint?: string;
       };
 
-      expect(report.files?.parsed).toBe(RUST_ENGINE ? 0 : 1);
+      expect(report.files?.parsed).toBe(0);
       expect(manifestAfter.resolverEnvironmentFingerprint).not.toBe(manifestBefore.resolverEnvironmentFingerprint);
       expect(
         refreshed.graph.edges.some(
@@ -5580,7 +5580,7 @@ describe("Cache invalidation and strict hashing", () => {
         resolverEnvironmentFingerprint?: string;
       };
 
-      expect(report.files?.parsed).toBe(RUST_ENGINE ? 0 : 1);
+      expect(report.files?.parsed).toBe(0);
       expect(migratedManifest.resolverEnvironmentFingerprint).toMatch(/^[a-f0-9]{64}$/);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });

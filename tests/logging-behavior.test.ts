@@ -12,7 +12,7 @@ describe("logging behavior", () => {
 
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      await buildProjectIndex(root, { cache: "disk" });
+      await buildProjectIndex(root, { cache: "disk", logLevel: "silent" });
 
       const report: BuildReport = { timings: {} };
       await buildProjectIndexIncremental(root, {

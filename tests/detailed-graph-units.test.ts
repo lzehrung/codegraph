@@ -17,7 +17,7 @@ import {
   FileUnitWriter,
 } from "../src/graphs/symbol-graph-detailed/file-units.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
-import { RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const TIMINGS_FLAG = "CODEGRAPH_DEBUG_DETAILED_GRAPH_TIMINGS";
 
@@ -330,8 +330,8 @@ describe("detailed graph file units", () => {
     expect(calls).toContain("b-use.ts::useEarlier -> a-lib.ts::make");
     expect(calls).toContain("c-use.ts::useLater -> z-lib.ts::make");
     // A constant assigned a known function is callable through the module's type.
-    expect(calls.includes("b-use.ts::useEarlier -> a-lib.ts::helper")).toBe(RUST_ENGINE);
-    expect(calls.includes("c-use.ts::useLater -> z-lib.ts::helper")).toBe(RUST_ENGINE);
+    expect(calls).toContain("b-use.ts::useEarlier -> a-lib.ts::helper");
+    expect(calls).toContain("c-use.ts::useLater -> z-lib.ts::helper");
   });
 
   it("assembles a multi-file build into the graph the unsplit build produced, in every unit order", async () => {

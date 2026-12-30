@@ -22,7 +22,7 @@ import type { Edge } from "../src/types.js";
 import type { FileChange, ImpactItem } from "../src/impact/types.js";
 import { goToSqlDefinition } from "../src/languages/sql/navigation.js";
 import { createTestIndex } from "./test-utils.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { makeTestProjectIndex } from "./helpers/narrow.js";
 import { withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
 import { locateChangedSymbols } from "./helpers/changed-symbols.js";
@@ -3181,13 +3181,8 @@ describe("transitive impact reason/confidence merge", () => {
       const consumerItem = result.impacted.find((item) => item.file === "src/consumer.ts");
       expect(consumerItem?.reasons).toEqual(expect.arrayContaining(["directRef", "transitive"]));
       expect(consumerItem?.explain?.reason).toBe("directRef");
-      expect(consumerItem?.explain?.resolutionConfidence).toBe(
-        byEngine("a proven member without a confidence discount", "medium", undefined),
-      );
-      expect(consumerItem?.confidence).toBeCloseTo(
-        byEngine("a proven member without a confidence discount", 0.85, 1),
-        5,
-      );
+      expect(consumerItem?.explain?.resolutionConfidence).toBeUndefined();
+      expect(consumerItem?.confidence).toBeCloseTo(1, 5);
     } finally {
       await fsp.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }

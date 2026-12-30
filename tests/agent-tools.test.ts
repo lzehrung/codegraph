@@ -17,7 +17,6 @@ import {
 } from "../src/agent-tools.js";
 import { EngineDeclarations } from "../src/engine/modules.js";
 import { copyFixtureSubset, mkTmpDir, readOnlySamplePath } from "./helpers/filesystem.js";
-import { byEngine, RUST_ENGINE } from "./helpers/engine.js";
 import * as projectFilesModule from "../src/util/project-files.js";
 import * as loadCurrentIndexModule from "../src/indexer/load-current-index.js";
 import * as navigationModule from "../src/indexer/navigation.js";
@@ -330,7 +329,7 @@ describe("Agent Tools", () => {
       expect(path.isAbsolute(result.via?.importedFrom ?? "")).toBe(false);
       expect(typeof result.via?.exportedName).toBe("string");
       expect(result.provenance?.resolution).toBe("member-access");
-      expect(result.provenance?.confidence).toBe(byEngine("the confidence of a proof", "medium", "high"));
+      expect(result.provenance?.confidence).toBe("high");
     }
   });
 
@@ -450,7 +449,7 @@ describe("Agent Tools", () => {
     }
   });
 
-  it.runIf(RUST_ENGINE)("finds hidden declarations without decoding unrelated names on repeat lookup", async () => {
+  it("finds hidden declarations without decoding unrelated names on repeat lookup", async () => {
     const root = await mkTmpDir("dg-agent-find-symbol-work-");
     await fsp.writeFile(
       path.join(root, "main.ts"),

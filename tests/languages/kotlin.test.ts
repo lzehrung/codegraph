@@ -76,7 +76,7 @@ import {
 import { createAgentSession } from "../../src/agent/session.js";
 import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
 import { answersAt, doubtedBy, unaccountedAt } from "../helpers/jvm-ambiguous-package.js";
-import { RUST_ENGINE, byEngine, useTypeScriptEngine } from "../helpers/engine.js";
+import { byEngine, PREFERS_RUST, useTypeScriptEngine } from "../helpers/engine.js";
 
 type TokenRange = {
   start: { line: number; column: number; index: number };
@@ -153,7 +153,7 @@ const definition: LanguageTestDefinition = {
           to: { type: "file", path: "utils/MoreTypes.kt" },
         },
         // The TypeScript engine takes a package with a broken file for incomplete, and knows no file of the same package.
-        ...(RUST_ENGINE ? RUST_ENGINE_EDGES : TYPESCRIPT_ENGINE_EDGES),
+        ...(PREFERS_RUST ? RUST_ENGINE_EDGES : TYPESCRIPT_ENGINE_EDGES),
       ],
       symbols: [
         {

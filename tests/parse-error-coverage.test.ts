@@ -15,7 +15,6 @@ import {
 } from "../src/native/tree-sitter-native.js";
 import { loadBinding } from "../src/native/runtime.js";
 import { createStubNativeSyntaxTree } from "./helpers/native.js";
-import { byEngine } from "./helpers/engine.js";
 import * as filePrep from "../src/languages/file-prep.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
 import { createAgentSession } from "../src/agent/session.js";
@@ -157,7 +156,7 @@ describe("parse-error reference coverage", () => {
       expect(result.status).toBe("ok");
       if (result.status !== "ok") return;
       expect(parseErrorRanges.length).toBeGreaterThan(0);
-      const isNamed = ["TypeScript", "Python"].includes(language.name) && byEngine("the place of a doubt", false, true);
+      const isNamed = ["TypeScript", "Python"].includes(language.name);
       const place = { file: consumerFile, range: expect.anything() };
       expect(result.referenceCoverage).toEqual({
         scope: "indexed_candidates",

@@ -100,7 +100,7 @@ type Journey = {
   steps: Step[];
   /** Expected owner and exact initial membership, including deliberate all-family fallback. */
   families: Record<string, { files: number; fallback?: string }>;
-  findings?: (mode: "typescript" | "rust") => KnownFinding[];
+  findings?: readonly KnownFinding[];
 };
 
 const row = (value: unknown): Record<string, unknown> => {
@@ -553,7 +553,7 @@ export async function runJourney(journey: Journey): Promise<void> {
   let tools: LiveClient | undefined;
   try {
     tools = await stdio(root);
-    const known = (journey.findings?.(mode()) ?? []).map((finding): Finding => {
+    const known = (journey.findings ?? []).map((finding): Finding => {
       const { step, query, got, client = "cold", kind = "meaning", want, because } = finding;
       const question = journey.steps
         .find(({ name }) => name === step)
@@ -611,10 +611,11 @@ export async function runJourney(journey: Journey): Promise<void> {
           Object.fromEntries(
             Object.entries(familySpec).map(([name, family]) => {
               const fallback = mode() === "rust" && family.fallback;
+              const isRust = addon.onlyInRust.includes(name) || (mode() === "rust" && !fallback);
               return [
                 name,
                 {
-                  engine: mode() === "rust" && !fallback ? "rust" : "typescript",
+                  engine: isRust ? "rust" : "typescript",
                   files: family.files,
                   ...(fallback ? { fallback: { files: family.files, reason: fallback } } : {}),
                 },

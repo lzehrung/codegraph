@@ -1,4 +1,4 @@
-import { RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { findRenameReferences } from "../src/indexer/navigation.js";
 import type { SymbolDef } from "../src/indexer/types.js";
 import {
@@ -5228,10 +5228,8 @@ nativeDescribe("native semantic coverage", () => {
           const refs = await findReferences(index, { file: base, ...target });
           expect(refs.status).toBe("ok");
           if (refs.status !== "ok") continue;
-          // The TypeScript engine doubts the list as long as the link is there. The Rust engine edits both ends then.
-          const isDoubted = linked && false;
-          expect(refs.referenceCoverage.state).toBe(isDoubted ? "partial" : "complete");
-          if (!RUST_ENGINE) continue;
+          expect(refs.referenceCoverage.state).toBe("complete");
+          // A rename edits both ends of the link.
           const edited = new Set<string>([base]);
           const includeCounterpart = (definition: SymbolDef) => void edited.add(definition.file);
           await findRenameReferences(index, refs.definition, { newName: "renamed", includeCounterpart });

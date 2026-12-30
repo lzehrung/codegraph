@@ -14,7 +14,7 @@ import {
   type BuildReport,
 } from "../src/index.js";
 import { fileIdentityKey } from "../src/util/paths.js";
-import { RUST_ENGINE } from "./helpers/engine.js";
+import { isInRust } from "./helpers/engine.js";
 import { isSymlinkUnavailable } from "./helpers/filesystem.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { runGit } from "./helpers/git.js";
@@ -29,6 +29,8 @@ import {
   type ProbedAnswers,
   type ProbeSites,
 } from "./helpers/warm-builds.js";
+
+const RUST_ENGINE = isInRust("rust");
 
 /** File identity of an import target, or the external specifier when it did not resolve to a file. */
 function resolvedFileKey(resolved: string | { external: string } | undefined): string | undefined {

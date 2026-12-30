@@ -21,8 +21,8 @@ import { workspaceSymbolsInSnapshot, workspaceSymbolsWithSession } from "../src/
 import * as navigationModule from "../src/indexer/navigation.js";
 import { buildProjectIndexFromFiles } from "../src/indexer/build-index.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
-import { expectReferenceDoubt, expectRenameDoubt } from "./helpers/coverage-witness.js";
-import { byEngine, RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
+import { expectRenameDoubt } from "./helpers/coverage-witness.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { isSymlinkUnavailable, mkTmpDir } from "./helpers/filesystem.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { setAfterConfinedPathVerifiedForTests } from "../src/util/confined-file.js";
@@ -236,11 +236,7 @@ async function typeErrorsAfter(root: string, edits: readonly RenameEdit[]): Prom
     .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
 }
 
-function expectRenameProvenByRust(preview: RenamePreviewResponse, witness: string): void {
-  if (!RUST_ENGINE) {
-    expectRenameDoubt(preview, witness);
-    return;
-  }
+function expectProvenRename(preview: RenamePreviewResponse): void {
   expect(preview.safe).toBe(true);
   expect(preview.unsafeSites).toEqual([]);
 }
@@ -1084,7 +1080,7 @@ describe("rename preview", () => {
     describe.each([
       { form: "ordinary field", declaration: "  readonly repo = 1;" },
       { form: "parameter property", declaration: "  constructor(readonly repo = 1) {}" },
-    ])("$form", ({ form: declarationForm, declaration }) => {
+    ])("$form", ({ declaration }) => {
       it.each([
         ["shorthand", "  readKey() { const { repo } = this; return repo; }", ""],
         ["renamed binding", "", "export function key(host: Host) { const { repo: r } = host; return r; }"],
@@ -1136,7 +1132,6 @@ describe("rename preview", () => {
           [`keys.${extension}`]: ['import { Host } from "./host";', crossFileKey].join("\n"),
         };
         const onlyDecoys = form === "only decoys";
-        const doubt = onlyDecoys && declarationForm === "ordinary field" ? `decoy.${extension}:3:43` : undefined;
         await withBatch3Fixture("cg-ts-field-key-rename-", sources, async ({ files, root }) => {
           const snapshot = await coldSnapshot(root);
           const site = { file: host, line: 2, token: "repo" };
@@ -1144,15 +1139,9 @@ describe("rename preview", () => {
           const refs = await navigationModule.findReferences(snapshot.index, { file: files[host]!, ...at });
           expect(refs.status).toBe("ok");
           if (refs.status !== "ok") return;
-          if (!RUST_ENGINE && doubt) expectReferenceDoubt(refs.referenceCoverage, root, doubt);
-          else expect(refs.referenceCoverage.state).toBe(RUST_ENGINE || onlyDecoys ? "complete" : "partial");
-          if (!RUST_ENGINE && !onlyDecoys) {
-            expect(refs.referenceCoverage.affectedFiles?.map((file) => path.basename(file))).toEqual([
-              ownKey ? host : `keys.${extension}`,
-            ]);
-          }
+          expect(refs.referenceCoverage.state).toBe("complete");
           const places = [site, { file: host, line: 3, token: "repo" }, { file: consumer, line: 2, token: "repo" }];
-          if (RUST_ENGINE && !onlyDecoys && form !== "generic receiver") {
+          if (!onlyDecoys && form !== "generic receiver") {
             places.push(
               ownKey ? { file: host, line: 4, token: "repo" } : { file: `keys.${extension}`, line: 2, token: "repo" },
             );
@@ -1175,16 +1164,15 @@ describe("rename preview", () => {
           if (!field) throw new Error("Missing field rename target");
           const result = await previewRenameInSnapshot(snapshot, { root, handle: field.handle, newName: "storage" });
           // The decoy files spell the name in strings, which a rename does not edit.
-          if (doubt && !RUST_ENGINE) expectRenameDoubt(result, doubt);
-          else expect(result.safe, JSON.stringify(result.unsafeSites)).toBe(false);
-          if (onlyDecoys && (RUST_ENGINE || !doubt))
+          expect(result.safe, JSON.stringify(result.unsafeSites)).toBe(false);
+          if (onlyDecoys)
             expect(new Set(result.unsafeSites.map((site) => site.reason))).toEqual(new Set(["unaccounted_occurrence"]));
           expect(
             editSites(result)
               .map((site) => site.join(":"))
               .sort(),
           ).toEqual(wanted);
-          if (onlyDecoys || (RUST_ENGINE && form === "shorthand")) {
+          if (onlyDecoys || form === "shorthand") {
             expect(await typeErrorsAfter(root, result.edits)).toEqual([]);
           }
         });
@@ -1444,12 +1432,10 @@ describe("rename preview", () => {
       const target = symbols.symbols.find((symbol) => symbol.location.file === "x.ts");
       if (!target) throw new Error("Missing default barrel rename target");
       const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "Renamed" });
-      // Renaming the declaration must not edit the barrel's export name or the importers' `{ D }`. The Rust engine knows
-      // that they are names of their own. The TypeScript engine reports the barrel's export declaration as unproven.
-      expect(result.safe).toBe(RUST_ENGINE);
-      if (!RUST_ENGINE) expect(result.unsafeSites.map((site) => site.location.file)).toContain("b3.ts");
-      else expect(result.edits.map((edit) => edit.file)).toEqual(["x.ts"]);
-      if (RUST_ENGINE) expect(await newTypeErrors(root, result.edits)).toBe(0);
+      // The barrel's export name and the importers' `{ D }` are names of their own, so only the declaration changes.
+      expect(result.safe).toBe(true);
+      expect(result.edits.map((edit) => edit.file)).toEqual(["x.ts"]);
+      expect(await newTypeErrors(root, result.edits)).toBe(0);
       expect(result.edits.some((edit) => edit.file === "decoy.ts")).toBe(false);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -1474,7 +1460,7 @@ describe("rename preview", () => {
       const target = symbols.symbols.find((symbol) => symbol.location.file === "x.ts");
       if (!target) throw new Error("Missing shorthand rename target");
       const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "Renamed" });
-      expectRenameProvenByRust(result, "use.ts:3:30");
+      expectProvenRename(result);
       expect(
         result.edits
           .map((edit) => [edit.file, edit.range.start.line, edit.oldText, edit.newText] as const)
@@ -2267,7 +2253,7 @@ describe("rename preview", () => {
       newName: "renamedValue",
     });
 
-    expectRenameProvenByRust(result, "consumer.ts:3:19");
+    expectProvenRename(result);
     expect(
       result.edits
         .filter((edit) => edit.file === "consumer.ts" && edit.kind === "reference")
@@ -2303,9 +2289,9 @@ describe("rename preview", () => {
     expect(target).toBeDefined();
     const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
 
-    // `group.value()` goes through the alias, which keeps the public name. Only the Rust engine proves that.
-    expect(result.safe).toBe(RUST_ENGINE);
-    expect(result.unsafeSites.map((site) => site.reason)).toEqual(RUST_ENGINE ? [] : ["unresolved_reference"]);
+    // `group.value()` goes through the alias, which keeps the public name.
+    expect(result.safe).toBe(true);
+    expect(result.unsafeSites).toEqual([]);
     expect(result.edits.map(({ file, range, oldText, newText }) => [file, range.start.line, oldText, newText])).toEqual(
       [
         ["alias.ts", 1, "value", "renamedValue"],
@@ -2334,8 +2320,8 @@ describe("rename preview", () => {
     expect(target).toBeDefined();
     const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
 
-    expect(result.safe).toBe(RUST_ENGINE);
-    expect(result.unsafeSites.map((site) => site.reason)).toEqual(RUST_ENGINE ? [] : ["unresolved_reference"]);
+    expect(result.safe).toBe(true);
+    expect(result.unsafeSites).toEqual([]);
     expect(result.edits.map(({ file, oldText, newText }) => [file, oldText, newText])).toEqual([
       ["alias.ts", "value", "renamedValue"],
       ["service.ts", "value", "renamedValue"],
@@ -2409,8 +2395,7 @@ describe("rename preview", () => {
       const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
 
       // The public export stays `value`, so `group.value()` must not become `group.renamedValue()`.
-      expect(result.safe).toBe(RUST_ENGINE);
-      expect(result.unsafeSites.some((site) => site.reason === "unresolved_reference")).toBe(!RUST_ENGINE);
+      expect(result.safe).toBe(true);
       expect(result.edits.some((edit) => edit.file === "consumer.ts" && edit.newText === "renamedValue")).toBe(false);
       if (!usesComponent) {
         expect(await typeErrorsAfter(root, [])).toEqual([]);
@@ -2483,7 +2468,7 @@ describe("rename preview", () => {
     expect(target).toBeDefined();
     const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
 
-    expectRenameProvenByRust(result, "barrel.ts:1:13");
+    expectProvenRename(result);
     expect(
       result.edits
         .filter((edit) => edit.file === "consumer.ts" && edit.kind === "reference")
@@ -2512,7 +2497,7 @@ describe("rename preview", () => {
     expect(target).toBeDefined();
     const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
 
-    expectRenameProvenByRust(result, "consumer.ts:1:19");
+    expectProvenRename(result);
     expect(result.conflicts).toEqual([]);
     expect(
       result.edits
