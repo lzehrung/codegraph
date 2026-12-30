@@ -39,10 +39,10 @@ describe("bounded query syntax retention", () => {
   it("evicts views and scopes, reuses native columns, and preserves query results", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-retention-"));
     const cacheDir = path.join(root, "cache");
-    const libFile = path.join(root, "lib.ts").replace(/\\/g, "/");
-    const mainFile = path.join(root, "main.ts").replace(/\\/g, "/");
-    const libSource = "export function greet(name: string) { return name; }\n";
-    const mainSource = 'import { greet } from "./lib";\nexport const call = () => greet("ok");\n';
+    const libFile = path.join(root, "lib.php").replace(/\\/g, "/");
+    const mainFile = path.join(root, "main.php").replace(/\\/g, "/");
+    const libSource = "<?php function greet($name) { return name; }\n";
+    const mainSource = '<?php require_once "./lib.php";\n$call = fn() => greet("ok");\n';
     try {
       await fsp.writeFile(libFile, libSource, "utf8");
       await fsp.writeFile(mainFile, mainSource, "utf8");
@@ -160,15 +160,15 @@ describe("bounded query syntax retention", () => {
 
   it("skips unaffordable spelling tables and evicts affordable tables before parsed views", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-spelling-budget-"));
-    const libFile = path.join(root, "lib.ts").replace(/\\/g, "/");
-    const mainFile = path.join(root, "main.ts").replace(/\\/g, "/");
+    const libFile = path.join(root, "lib.php").replace(/\\/g, "/");
+    const mainFile = path.join(root, "main.php").replace(/\\/g, "/");
     try {
-      await fsp.writeFile(libFile, "export function greet(name: string) { return name; }\n");
+      await fsp.writeFile(libFile, "<?php function greet($name) { return name; }\n");
       await fsp.writeFile(
         mainFile,
         [
-          'import { greet } from "./lib";',
-          'export const call = () => greet("ok");',
+          '<?php require_once "./lib.php";',
+          '<?php $call = fn() => greet("ok");',
           "function unrelated() { const noise = 1; return noise; }",
         ].join("\n"),
       );
@@ -185,9 +185,9 @@ describe("bounded query syntax retention", () => {
       expect(result.status).toBe("ok");
       if (result.status !== "ok") throw new Error("Expected greet references");
       expect(result.references.map((ref) => [path.basename(ref.file), ref.range.start.line])).toEqual([
-        ["lib.ts", 1],
-        ["main.ts", 1],
-        ["main.ts", 2],
+        ["lib.php", 1],
+        ["main.php", 1],
+        ["main.php", 2],
       ]);
       expect(result.referenceCoverage.state).toBe("complete");
       expect(__querySyntaxCacheStatsForTests(index).identifierSpellingBytes).toBe(0);
@@ -239,18 +239,15 @@ describe("bounded query syntax retention", () => {
   it("resumes spelling admission only for a larger budget or a new index after view pressure", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-spelling-pressure-"));
     const cacheDir = path.join(root, "cache");
-    const libFile = path.join(root, "lib.ts").replace(/\\/g, "/");
-    const mainFile = path.join(root, "main.ts").replace(/\\/g, "/");
-    const paddingFile = path.join(root, "padding.ts").replace(/\\/g, "/");
+    const libFile = path.join(root, "lib.php").replace(/\\/g, "/");
+    const mainFile = path.join(root, "main.php").replace(/\\/g, "/");
+    const paddingFile = path.join(root, "padding.php").replace(/\\/g, "/");
     try {
-      await fsp.writeFile(libFile, "export function greet(name: string) { return name; }\n");
-      await fsp.writeFile(mainFile, 'import { greet } from "./lib";\nexport const call = () => greet("ok");\n');
+      await fsp.writeFile(libFile, "<?php function greet($name) { return name; }\n");
+      await fsp.writeFile(mainFile, '<?php require_once "./lib.php";\n$call = fn() => greet("ok");\n');
       await fsp.writeFile(
         paddingFile,
-        Array.from(
-          { length: 64 },
-          (_, index) => `export function padding${index}(value: number) { return value; }`,
-        ).join("\n"),
+        Array.from({ length: 64 }, (_, index) => `<?php function padding${index}($value) { return value; }`).join("\n"),
       );
       const index = await makeIndex(root, cacheDir);
       await buildSymbolGraphDetailed(index);
@@ -309,10 +306,10 @@ describe("bounded query syntax retention", () => {
   it("shares in-flight parses between concurrent reference, goto, and graph users", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-concurrent-"));
     const cacheDir = path.join(root, "cache");
-    const libFile = path.join(root, "lib.ts").replace(/\\/g, "/");
-    const mainFile = path.join(root, "main.ts").replace(/\\/g, "/");
-    const libSource = "export function greet(name: string) { return name; }\n";
-    const mainSource = 'import { greet } from "./lib";\nexport const call = () => greet("ok");\n';
+    const libFile = path.join(root, "lib.php").replace(/\\/g, "/");
+    const mainFile = path.join(root, "main.php").replace(/\\/g, "/");
+    const libSource = "<?php function greet($name) { return name; }\n";
+    const mainSource = '<?php require_once "./lib.php";\n$call = fn() => greet("ok");\n';
     try {
       await fsp.writeFile(libFile, libSource, "utf8");
       await fsp.writeFile(mainFile, mainSource, "utf8");
@@ -327,7 +324,7 @@ describe("bounded query syntax retention", () => {
         binding: {
           ...state.binding,
           parseSyntaxTree: (source, languageId) => {
-            const key = source.includes("export function greet") ? "lib" : "main";
+            const key = source.includes("<?php export function greet") ? "lib" : "main";
             parsesBySource.set(key, (parsesBySource.get(key) ?? 0) + 1);
             return originalParse(source, languageId);
           },
@@ -556,10 +553,10 @@ describe("bounded query syntax retention", () => {
     "rejects changed previously queried source after eviction with %s cache",
     async (cache) => {
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-stale-"));
-      const libFile = path.join(root, "lib.ts").replace(/\\/g, "/");
-      const mainFile = path.join(root, "main.ts").replace(/\\/g, "/");
-      const libSource = "export function greet() { return 1; }\nexport function other() { return 2; }\n";
-      const mainSource = 'import { greet, other } from "./lib";\nexport function run() { return greet(); }\n';
+      const libFile = path.join(root, "lib.php").replace(/\\/g, "/");
+      const mainFile = path.join(root, "main.php").replace(/\\/g, "/");
+      const libSource = "<?php function greet() { return 1; }\nfunction other() { return 2; }\n";
+      const mainSource = '<?php require_once "./lib.php";\nfunction run() { return greet(); }\n';
       const editedSource = mainSource.replace("return greet()", "return other()");
       try {
         await fsp.writeFile(libFile, libSource, "utf8");
@@ -612,8 +609,8 @@ describe("bounded query syntax retention", () => {
 
   it("rejects a deleted previously queried file after eviction", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-deleted-"));
-    const file = path.join(root, "main.ts").replace(/\\/g, "/");
-    const source = "export function helper() { return 1; }\nexport function run() { return helper(); }\n";
+    const file = path.join(root, "main.php").replace(/\\/g, "/");
+    const source = "<?php function helper() { return 1; }\nfunction run() { return helper(); }\n";
     try {
       await fsp.writeFile(file, source, "utf8");
       const index = await buildProjectIndex(root, { cache: "off", keepParsed: false });
@@ -630,11 +627,11 @@ describe("bounded query syntax retention", () => {
 
   it("continues using explicitly retained build-time syntax after a source edit", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-keep-parsed-"));
-    const file = path.join(root, "main.ts").replace(/\\/g, "/");
+    const file = path.join(root, "main.php").replace(/\\/g, "/");
     const source = [
-      "export function alpha() { return 1; }",
-      "export function omega() { return 2; }",
-      "export function run() { return alpha(); }",
+      "<?php function alpha() { return 1; }",
+      "<?php function omega() { return 2; }",
+      "<?php function run() { return alpha(); }",
       "",
     ].join("\n");
     try {
@@ -771,8 +768,8 @@ describe("bounded query syntax retention", () => {
 
   it("rejects an in-flight parse when the index signature changes", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-pending-signature-"));
-    const file = path.join(root, "main.ts").replace(/\\/g, "/");
-    const source = "export function helper() { return 1; }\nexport function run() { return helper(); }\n";
+    const file = path.join(root, "main.php").replace(/\\/g, "/");
+    const source = "<?php function helper() { return 1; }\nfunction run() { return helper(); }\n";
     try {
       await fsp.writeFile(file, source, "utf8");
       const index = await buildProjectIndex(root, { cache: "off", keepParsed: false });
@@ -854,8 +851,8 @@ describe("bounded query syntax retention", () => {
     const lines = [
       "<template><div>alpha</div></template>",
       '<script lang="ts">',
-      "export function greet() { return 1; }",
-      "export function run() { return greet(); }",
+      "<?php function greet() { return 1; }",
+      "<?php function run() { return greet(); }",
       "</script>",
       "",
     ];

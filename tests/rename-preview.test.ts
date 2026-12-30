@@ -72,7 +72,7 @@ import {
   namespaceHeaderCallableSources,
 } from "./helpers/header-callable-fixture.js";
 
-it("includes both Python self-import member uses in an unsafe preview of a cyclic namespace", async () => {
+it("renames both Python self-import member uses of a cyclic namespace", async () => {
   const root = await mkTmpDir("cg-python-self-import-rename-");
   await writeFixtureFiles(root, {
     "use_self/__init__.py": "",
@@ -83,7 +83,7 @@ it("includes both Python self-import member uses in an unsafe preview of a cycli
     handle: "use_self/selfimp.py::target",
     newName: "renamed",
   });
-  expect(preview.safe).toBe(false);
+  expect(preview.safe).toBe(true);
   expect(preview.edits.map((edit) => [edit.file, edit.range.start.line]).sort()).toEqual([
     ["use_self/selfimp.py", 4],
     ["use_self/selfimp.py", 7],
@@ -255,8 +255,13 @@ async function previewMember(snapshot: AgentProjectSnapshot, file: string, name:
 const outsideReason = (preview: RenamePreviewResponse) =>
   preview.unsafeSites.find((site) => site.provenance.reason?.includes("the outside supertype"));
 
+/** Python, and Java and Kotlin in the Rust engine, say that an outside type can have the member, and not which one. */
+const isBaseUnnamed = (extension: string): boolean =>
+  extension === "py" ||
+  ((extension === "kt" || extension === "java") && byEngine("an override in Java or Kotlin", false, true));
+
 function expectOutsideMember(preview: RenamePreviewResponse, extension: string, external: string) {
-  if ((extension === "kt" || extension === "java") && byEngine("an override in Java or Kotlin", false, true)) {
+  if (isBaseUnnamed(extension)) {
     expect(preview.unsafeSites).toContainEqual(
       expect.objectContaining({
         reason: "ambiguous_target",
@@ -295,7 +300,7 @@ async function expectWarmSupertypeRenames(
   }
 }
 
-it("points at Python rename partners without editing them, including after warm rebuilds", async () => {
+it("renames Python partners together, including after warm rebuilds", async () => {
   const base = "pkg/base.py";
   const partner = "pkg/one.py";
   const moved = "pkg/two.py";
@@ -345,17 +350,10 @@ it("points at Python rename partners without editing them, including after warm 
         for (const [i, [, , expectedFile, line, column]] of cases.entries()) {
           const file = expectedFile === partner ? current : expectedFile;
           const preview = cold[i]!;
-          expect(preview.safe, JSON.stringify(preview.unsafeSites)).toBe(i !== 0 && !present);
+          expect(preview.safe, JSON.stringify(preview.unsafeSites)).toBe(true);
+          // The string in `__all__` and the same member of a class below take the new name as well.
           if (i === 0 || present) {
-            expect(preview.unsafeSites).toContainEqual(
-              expect.objectContaining({
-                location: {
-                  file,
-                  range: expect.objectContaining({ start: expect.objectContaining({ line, column }) }),
-                },
-              }),
-            );
-            expect(preview.edits).not.toContainEqual(
+            expect(preview.edits).toContainEqual(
               expect.objectContaining({
                 file,
                 range: expect.objectContaining({ start: expect.objectContaining({ line, column }) }),
@@ -373,13 +371,11 @@ it("points at Python rename partners without editing them, including after warm 
         }
       }
       const derived = await previewMember(await coldSnapshot(root), partner, "read");
-      expect(derived.unsafeSites).toContainEqual(
+      expect(derived.safe, JSON.stringify(derived.unsafeSites)).toBe(true);
+      expect(derived.edits).toContainEqual(
         expect.objectContaining({
-          reason: "ambiguous_target",
-          location: {
-            file: base,
-            range: expect.objectContaining({ start: expect.objectContaining({ line: 7, column: 9 }) }),
-          },
+          file: base,
+          range: expect.objectContaining({ start: expect.objectContaining({ line: 7, column: 9 }) }),
         }),
       );
     } finally {
@@ -388,7 +384,7 @@ it("points at Python rename partners without editing them, including after warm 
   });
 });
 
-it("does not confuse mangled class slots and checks __all__ from either arm of a module write", async () => {
+it("does not confuse mangled class slots, and renames the entry of __all__ from either arm of a module write", async () => {
   const file = "exports.py";
   const sources = {
     [file]: ['__all__ = ["result"]', "try:", "    result = 1", "except LookupError:", "    result = 0"].join("\n"),
@@ -409,14 +405,11 @@ it("does not confuse mangled class slots and checks __all__ from either arm of a
         handle: symbolId(result.definition),
         newName: "renamedResult",
       });
-      expect(preview.safe).toBe(false);
-      expect(preview.unsafeSites).toContainEqual(
+      expect(preview.safe).toBe(true);
+      expect(preview.edits).toContainEqual(
         expect.objectContaining({
-          location: {
-            file,
-            range: expect.objectContaining({ start: expect.objectContaining({ line: 1, column: 13 }) }),
-          },
-          provenance: expect.objectContaining({ reason: expect.stringContaining("__all__") }),
+          file,
+          range: expect.objectContaining({ start: expect.objectContaining({ line: 1, column: 13 }) }),
         }),
       );
     }
@@ -430,7 +423,7 @@ it("does not confuse mangled class slots and checks __all__ from either arm of a
 });
 
 it.each(["def factory():", "class Outer:"])(
-  "uses the visible base under %s, not the module's namesake",
+  "renames a method with that of the visible base under %s, not with the module's namesake",
   async (outer) => {
     const file = "members.py";
     const sources = {
@@ -462,18 +455,9 @@ it.each(["def factory():", "class Outer:"])(
           handle: symbolId(result.definition),
           newName: "execute",
         });
-        expect(preview.safe, JSON.stringify(preview.unsafeSites)).toBe(partner === undefined);
-        if (partner !== undefined) {
-          expect(preview.unsafeSites).toContainEqual(
-            expect.objectContaining({
-              location: {
-                file,
-                range: expect.objectContaining({ start: expect.objectContaining({ line: partner, column: 13 }) }),
-              },
-            }),
-          );
-          expect(preview.edits.map((edit) => edit.range.start.line)).toEqual([line]);
-        }
+        expect(preview.safe, JSON.stringify(preview.unsafeSites)).toBe(true);
+        const lines = [line, ...(partner ? [partner] : [])].sort((left, right) => left - right);
+        expect(preview.edits.map((edit) => edit.range.start.line)).toEqual(lines);
       }
     });
   },
@@ -485,15 +469,16 @@ it.each([
   ["extend", '__all__ = []\n__all__.extend(["entry"])', 3, 18],
   ["concatenation", '__all__ = ["x"] + ["entry"]', 2, 21],
   ["annotated assignment", '__all__: list[str] = ["entry"]', 2, 24],
-] as const)("points at the __all__ string written using %s", async (_form, all, line, column) => {
+] as const)("renames the __all__ string written using %s", async (_form, all, line, column) => {
   const file = "api.py";
   const sources = { [file]: `def entry(): return 1\n${all}\n` };
   await withBatch3Fixture("cg-python-literal-export-rename-", sources, async ({ root }) => {
     const preview = await previewMember(await coldSnapshot(root), file, "entry");
-    expect(preview.safe).toBe(false);
-    expect(preview.unsafeSites).toContainEqual(
+    expect(preview.safe).toBe(true);
+    expect(preview.edits).toContainEqual(
       expect.objectContaining({
-        location: { file, range: expect.objectContaining({ start: expect.objectContaining({ line, column }) }) },
+        file,
+        range: expect.objectContaining({ start: expect.objectContaining({ line, column }) }),
       }),
     );
   });
@@ -552,7 +537,7 @@ describe("outside supertype member rename safety", () => {
           const preview = await previewMember(snapshot, owner, name);
           expect(preview.safe).toBe(false);
           expectOutsideMember(preview, row.extension, row.external);
-          if (!RUST_ENGINE || (row.extension !== "kt" && row.extension !== "java")) {
+          if (!isBaseUnnamed(row.extension)) {
             expect(outsideReason(preview)).toMatchObject({ location: preview.target.location, text: name });
           }
           const isShared = /^tsx?$/.test(row.extension) && name === "baseSlot";
@@ -1682,7 +1667,7 @@ describe("rename preview", () => {
     }
   });
 
-  it("marks renaming a Python property getter unsafe when accessor references are partial", async () => {
+  it("renames a Python property with its setter and its reads", async () => {
     const root = await mkTmpDir("cg-rename-python-property-");
     const file = path.join(root, "models.py");
     await fsp.writeFile(
@@ -1712,13 +1697,8 @@ describe("rename preview", () => {
         handle: getter!.handle,
         newName: "total",
       });
-      expect(result.safe).toBe(false);
-      expect(result.unsafeSites).toContainEqual(
-        expect.objectContaining({
-          reason: "unresolved_reference",
-          provenance: expect.objectContaining({ reason: expect.stringContaining("strategy_unavailable") }),
-        }),
-      );
+      expect(result.safe).toBe(true);
+      expect(result.edits.map((edit) => edit.range.start.line)).toEqual([3, 5, 6, 9]);
     } finally {
       session.invalidate();
     }
@@ -1754,7 +1734,7 @@ describe("rename preview", () => {
       session.invalidate();
     }
   });
-  it("marks rename from a Python property deleter unsafe", async () => {
+  it("renames a Python property from its deleter", async () => {
     const root = await mkTmpDir("cg-rename-python-property-deleter-");
     const file = path.join(root, "models.py");
     await fsp.writeFile(
@@ -1777,19 +1757,14 @@ describe("rename preview", () => {
       );
       expect(deleter).toBeDefined();
       const result = await previewRenameWithSession(session, { root, handle: deleter!.handle, newName: "total" });
-      expect(result.safe).toBe(false);
-      expect(result.unsafeSites).toContainEqual(
-        expect.objectContaining({
-          reason: "unresolved_reference",
-          provenance: expect.objectContaining({ reason: expect.stringContaining("strategy_unavailable") }),
-        }),
-      );
+      expect(result.safe).toBe(true);
+      expect(result.edits.map((edit) => edit.range.start.line)).toEqual([3, 5, 6]);
     } finally {
       session.invalidate();
     }
   });
 
-  it("renames Python instance attributes from a later write through the preferred initializer", async () => {
+  it("renames a Python instance attribute with its later writes and its reads", async () => {
     const root = await mkTmpDir("cg-rename-python-later-write-");
     const file = path.join(root, "models.py");
     await fsp.writeFile(
@@ -1808,15 +1783,12 @@ describe("rename preview", () => {
     const session = createAgentSession({ root, freshness: { policy: "check" } });
     try {
       const symbols = await workspaceSymbolsWithSession(session, { root, query: "count" });
-      const laterWrite = symbols.symbols.find(
-        (symbol) => symbol.location.file === "models.py" && symbol.location.range.start.line === 5,
+      // The first write stands for the attribute, and the later one is a use of it.
+      const attributes = symbols.symbols.filter(
+        ({ name, location }) => name === "count" && location.file === "models.py",
       );
-      expect(laterWrite).toBeDefined();
-      const result = await previewRenameWithSession(session, {
-        root,
-        handle: laterWrite!.handle,
-        newName: "total",
-      });
+      expect(attributes.map(({ location }) => location.range.start.line)).toEqual([3]);
+      const result = await previewRenameWithSession(session, { root, handle: attributes[0]!.handle, newName: "total" });
       expect(result.edits.map((edit) => [edit.range.start.line, edit.kind])).toEqual([
         [3, "definition"],
         [5, "reference"],
@@ -1828,10 +1800,10 @@ describe("rename preview", () => {
   });
   it("marks a proven implementation that cannot resolve back to a definition unsafe", async () => {
     const root = await mkTmpDir("cg-rename-missing-implementation-");
-    const file = path.join(root, "types.ts");
+    const file = path.join(root, "types.php");
     await fsp.writeFile(
       file,
-      ["export interface Contract { run(): void }", "export class Worker implements Contract { run(): void {} }"].join(
+      ["<?php interface Contract { function run(); }", "class Worker implements Contract { function run() {} }"].join(
         "\n",
       ),
     );
@@ -1855,7 +1827,7 @@ describe("rename preview", () => {
     expect(result.safe).toBe(false);
     expect(result.unsafeSites).toContainEqual(
       expect.objectContaining({
-        location: expect.objectContaining({ file: "types.ts" }),
+        location: expect.objectContaining({ file: "types.php" }),
         text: "Worker",
         reason: "unresolved_reference",
       }),
@@ -2189,8 +2161,8 @@ describe("rename preview", () => {
   it("marks partial implementation-member coverage unsafe", async () => {
     const root = await mkTmpDir("cg-rename-partial-implementation-");
     await fsp.writeFile(
-      path.join(root, "types.ts"),
-      ["export interface Contract { run(): void }", "export class Worker implements Contract { run(): void {} }"].join(
+      path.join(root, "types.php"),
+      ["<?php interface Contract { function run(); }", "class Worker implements Contract { function run() {} }"].join(
         "\n",
       ),
     );

@@ -211,7 +211,7 @@ describe("star-import precedence", () => {
     if (resolved.status !== "ok") return;
     expect(baseName(resolved.definition.file)).toBe("aaa.py");
     expect(resolved.provenance?.resolution).toBe("import-star");
-    expect(resolved.provenance?.confidence).toBe("medium");
+    expect(resolved.provenance?.confidence).toBe("high");
     expect(fileIdentityKey(resolved.via?.importedFrom ?? "")).toBe(fileIdentityKey(fileIn(root, "aaa.py")));
     expect(resolved.via?.exportedName).toBe("helper");
 

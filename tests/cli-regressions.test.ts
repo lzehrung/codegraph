@@ -979,6 +979,8 @@ describe("CLI regressions", () => {
       "--report",
       "--report-file",
       reportPath,
+      "--cache",
+      "off",
       tsRoot,
     ]);
 

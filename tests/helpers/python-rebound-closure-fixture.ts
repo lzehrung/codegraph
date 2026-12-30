@@ -105,7 +105,11 @@ export function pythonReboundClosure(
   const owner = source.site("factory", "# owner def");
   // A closure reads the variable when it runs, so the last binding counts. An assignment that may not run leaves both.
   let bindings = [def];
-  if (assignment) bindings = eager && conditional ? [def, assignment] : [def, assignment].sort((left, right) => left.line - right.line).slice(-1);
+  if (assignment)
+    bindings =
+      eager && conditional
+        ? [def, assignment]
+        : [def, assignment].sort((left, right) => left.line - right.line).slice(-1);
   return {
     sources: { [source.name]: source.text, [fallback.name]: fallback.text },
     def,

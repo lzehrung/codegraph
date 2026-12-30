@@ -29,20 +29,20 @@ import {
 import type { BuildOptions, BuildReport, ProjectIndex } from "../src/indexer/types.js";
 import { useTypeScriptEngine, withTypeScriptEngine } from "./helpers/engine.js";
 
-async function makeProject(fileCount: number, extension = ".ts", paddingBytes = 0): Promise<string> {
+async function makeProject(fileCount: number, extension = ".php", paddingBytes = 0): Promise<string> {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-sizing-"));
   const padding = paddingBytes ? `\n/*${"x".repeat(paddingBytes)}*/\n` : "";
   for (let index = 0; index < fileCount; index += 1) {
     const source =
       extension === ".vue"
         ? `<script lang="ts">export const value${index} = ${index};</script>\n`
-        : `export const value${index} = ${index};\n`;
+        : `<?php const value${index} = ${index};\n`;
     await fsp.writeFile(path.join(root, `file-${index}${extension}`), source + padding, "utf8");
   }
   return root;
 }
 
-function filesIn(root: string, fileCount: number, extension = ".ts"): string[] {
+function filesIn(root: string, fileCount: number, extension = ".php"): string[] {
   return Array.from({ length: fileCount }, (_, index) => path.join(root, `file-${index}${extension}`));
 }
 
@@ -70,14 +70,14 @@ const CHAIN_WORK = { fileCount: CHAIN_FILES, sourceBytes: 2_600_000 };
 async function writeChainFiles(root: string, fileCount: number, paddingBytes: number, trailer = ""): Promise<void> {
   const padding = `\n/*${"x".repeat(paddingBytes)}*/\n${trailer}`;
   for (let index = 0; index < fileCount; index += 1) {
-    let source = "export function helper(x: number): number { return x; }\nexport const value0 = 0;\n";
+    let source = "<?php function helper($x){ return x; }\nconst value0 = 0;\n";
     if (index > 0) {
       source =
-        `import { value${index - 1}, helper as previousHelper } from "./file-${index - 1}";\n` +
-        `export function helper(x: number): number { return x + ${index}; }\n` +
-        `export const value${index} = value${index - 1} + previousHelper(${index});\n`;
+        `<?php require_once "./file-${index - 1}.php";\n` +
+        `<?php function helper($x){ return x + ${index}; }\n` +
+        `<?php $value${index} = value${index - 1} + previousHelper(${index});\n`;
     }
-    await fsp.writeFile(path.join(root, `file-${index}.ts`), source + padding, "utf8");
+    await fsp.writeFile(path.join(root, `file-${index}.php`), source + padding, "utf8");
   }
 }
 
@@ -102,7 +102,7 @@ function serializeIndex(index: ProjectIndex): SerializedIndex {
 type HelperReferences = { coverage: "complete" | "partial"; sites: string[]; occurrence: string | undefined };
 
 async function referencesToHelper(index: ProjectIndex): Promise<HelperReferences> {
-  const module = [...index.byFile.values()].find((candidate) => candidate.file.endsWith("/file-4.ts"));
+  const module = [...index.byFile.values()].find((candidate) => candidate.file.endsWith("/file-4.php"));
   const helper = module?.locals.find((local) => local.localName === "helper");
   if (!module || !helper) throw new Error("Expected file-4.ts to declare helper.");
   const { line, column } = helper.range.start;
@@ -177,7 +177,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
     [50, 24, 3],
     [500, 3, 4],
   ])("sizes an automatic pool for %i parse misses of %i KB", async (fileCount, kilobytes, workLimit) => {
-    const root = await makeProject(fileCount, ".ts", kilobytes * 1024);
+    const root = await makeProject(fileCount, ".php", kilobytes * 1024);
     try {
       const report: BuildReport = { timings: {} };
       await buildProjectIndexFromFiles(root, filesIn(root, fileCount), { cache: "off", report });
@@ -191,7 +191,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
 
   it.each(["full", "incremental"] as const)("sizes the %s pool from parse-miss bytes", async (mode) => {
     const parallelism = vi.spyOn(os, "availableParallelism").mockReturnValue(8);
-    const root = await makeProject(100, ".ts", 16 * 1024);
+    const root = await makeProject(100, ".php", 16 * 1024);
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-sizing-heavy-cache-"));
     try {
       const report: BuildReport = { timings: {} };
@@ -221,7 +221,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
       const padding = `\n/*${"x".repeat(16 * 1024)}*/\n`;
       await Promise.all(
         filesIn(root, 100).map((file, index) =>
-          fsp.writeFile(file, `export const value${index} = ${index + 1000};\n${padding}`, "utf8"),
+          fsp.writeFile(file, `<?php const value${index} = ${index + 1000};\n${padding}`, "utf8"),
         ),
       );
       const report: BuildReport = { timings: {} };
@@ -245,7 +245,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
     { name: "forced", useNativeWorkers: true, nativeThreads: undefined },
     { name: "two explicit workers", useNativeWorkers: true, nativeThreads: 2 },
   ])("runs 16 build tasks through the $name pool without a failure", async ({ useNativeWorkers, nativeThreads }) => {
-    const root = await makeProject(150, ".ts", 7 * 1024);
+    const root = await makeProject(150, ".php", 7 * 1024);
     try {
       const report: BuildReport = { timings: {} };
       await buildProjectIndexFromFiles(root, filesIn(root, 150), {
@@ -315,7 +315,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
   });
 
   it("creates no worker threads for a warm run with nothing changed", async () => {
-    const root = await makeProject(NATIVE_WORKER_AUTO_FILE_THRESHOLD + 8, ".ts", 32 * 1024);
+    const root = await makeProject(NATIVE_WORKER_AUTO_FILE_THRESHOLD + 8, ".php", 32 * 1024);
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-sizing-cache-"));
     try {
       const cold: BuildReport = { timings: {} };
@@ -363,7 +363,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
     try {
       const files = filesIn(root, fileCount);
       await buildProjectIndexFromFiles(root, files, { cache: "disk", cacheDir });
-      await fsp.writeFile(path.join(root, "file-0.ts"), "export const value0 = 1000;\n", "utf8");
+      await fsp.writeFile(path.join(root, "file-0.php"), "<?php const value0 = 1000;\n", "utf8");
 
       const partial: BuildReport = { timings: {} };
       await buildProjectIndexFromFiles(root, files, {
@@ -531,8 +531,8 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool builds", () =>
       // The imported side of `helper as previousHelper` names file 3, not file 4's declaration.
       // Positioned lookup does not prove that distinction, so the sites stay exact but coverage is partial.
       expect(references.coverage).toBe("partial");
-      expect(references.occurrence).toBe("file-4.ts:1:18");
-      expect([...new Set(references.sites.map((site) => site.split(":")[0]))]).toEqual(["file-4.ts", "file-5.ts"]);
+      expect(references.occurrence).toBe("file-4.php:1:18");
+      expect([...new Set(references.sites.map((site) => site.split(":")[0]))]).toEqual(["file-4.php", "file-5.php"]);
     });
   });
 

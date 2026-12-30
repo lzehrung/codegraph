@@ -13,6 +13,7 @@ import { externalSupertypeRenames, outsideContract } from "./external-supertype-
 import { phpMemberLookupPolicy } from "./php.js";
 import { rubyMemberLookupPolicy } from "./ruby.js";
 import { swiftMemberLookupPolicy } from "./swift.js";
+import { outsideSupertype } from "./typescript-supertypes.js";
 import { javaImplicitReceiverRules, javaMemberUseSyntax, javaReceiverSyntax } from "./java-receiver.js";
 import { kotlinPropertyReferences, kotlinReceiverHooks } from "./kotlin-receiver.js";
 import { cppQualifiedOwner, cppValueMemberBody } from "./cpp-receiver.js";
@@ -68,22 +69,18 @@ const KOTLIN_DEFAULT_BASE_PACKAGES = new Set([
 ]);
 
 /** A Go type satisfies an interface without naming it, also one of another module. */
-const interfaceContract: MemberLookupPolicy["engineContract"] = async (target, obstacles) => {
+const interfaceContract: MemberLookupPolicy["engineContract"] = async (_index, target, { obstacles }) => {
   const isMethodNeeded = target.isMember || obstacles.some(({ neededBy }) => !!neededBy);
   if (target.kind !== SymbolKind.Function || !isMethodNeeded) return undefined;
   return "Go interface satisfaction is implicit; renaming this method may change which types satisfy an interface.";
 };
 
 /** Names the outside type that a class or an interface around the member extends. */
-const supertypeContract: MemberLookupPolicy["engineContract"] = async (target, obstacles, readSource) => {
-  if (target.localName === "constructor") return undefined;
-  for (const { file, range, neededBy } of obstacles) {
-    if (neededBy !== "outside type" || !range) continue;
-    const before = (await readSource(file))?.slice(0, range.end.index);
-    const base = before?.match(/[\p{ID_Continue}$.]+$/u)?.[0];
-    if (base) return outsideContract(base);
-  }
-  return undefined;
+const supertypeContract: MemberLookupPolicy["engineContract"] = async (index, target, { obstacles, isOpen }) => {
+  const isNeeded = isOpen || obstacles.some(({ neededBy }) => neededBy === "outside type");
+  if (!isNeeded || !target.isMember || target.localName === "constructor") return undefined;
+  const base = await outsideSupertype(index, target);
+  return base && outsideContract(base);
 };
 
 export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>> = {

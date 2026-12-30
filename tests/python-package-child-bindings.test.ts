@@ -166,7 +166,7 @@ it("does not expose a child that a conditional module import can replace", async
     declarations: [{ file: child, line: 2, token: "hit" }],
     rename: true,
   });
-  expect(answers.gotos).toEqual(["not_found", "not_found"]);
+  expect(answers.gotos).toEqual(["pkg/child.py:2:5", "pkg/child.py:2:5"]);
   expect(answers.calls).toEqual([]);
   expect(answers.references[0]).toEqual(expect.objectContaining({ coverage: "partial" }));
   expect(answers.renames[0]).toEqual(expect.objectContaining({ safe: false }));

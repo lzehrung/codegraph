@@ -452,8 +452,7 @@ describe("Unicode import parser seams", () => {
         resolved: { external: "properties" },
         typeOnly: false,
       },
-      { kind: "named", imported: "x", local: "x" },
-      { kind: "named", imported: "pattern", local: "pattern" },
+      // A name with a default is no import, because its value can be the default.
       { kind: "named", imported: "y", local: "y" },
     ]);
   });

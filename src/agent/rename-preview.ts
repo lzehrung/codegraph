@@ -464,7 +464,10 @@ export async function previewRenameInSnapshot(
       provenance: { ...provenance, confidence: "low", reason: message },
     });
   }
-  implementationAmbiguityReason ??= await policy.engineContract?.(resolved.def, [...obstacles.values()], loadSource);
+  implementationAmbiguityReason ??= await policy.engineContract?.(snapshot.index, resolved.def, {
+    obstacles: [...obstacles.values()],
+    isOpen: !!referenceFailure,
+  });
   if (implementationAmbiguityReason) {
     unsafeSites.push({
       location: {

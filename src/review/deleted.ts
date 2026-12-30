@@ -1,4 +1,4 @@
-import { moduleOfText } from "../engine/text.js";
+import { importsOfText, moduleOfText } from "../engine/text.js";
 import fs from "node:fs";
 import path from "node:path";
 import type { CandidateTestFile } from "../impact/context.js";
@@ -354,11 +354,10 @@ export async function buildDeletedFileSnapshots(
       reconstructDeletedSourceFromDiff(findDiffChangeForDeletedPath(file, opts.diffChangesByFile));
     if (source === null) continue;
     const normalizedFile = normalizePath(file);
-    const imports = await collectImportsForFile(normalizedFile, projectRoot, {
-      source,
-      sup: support,
-      ...(opts.graphOptions ? { graphOptions: opts.graphOptions } : {}),
-    });
+    const read = { source, sup: support, ...(opts.graphOptions ? { graphOptions: opts.graphOptions } : {}) };
+    const imports =
+      (await importsOfText(normalizedFile, projectRoot, read)) ??
+      (await collectImportsForFile(normalizedFile, projectRoot, read));
     const module =
       moduleOfText(normalizedFile, source, support.id, imports, false) ??
       collectLocalsAndExportsFromSource(normalizedFile, source, support, imports);

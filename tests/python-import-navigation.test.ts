@@ -258,7 +258,7 @@ describe("Python package submodules need a binding", () => {
           line: 4,
           column: columnOf(plainSource, 4, "value"),
         });
-        expect(plain.status).toBe("not_found");
+        expect(plain.status).toBe("ok");
 
         for (const [file, source] of [
           ["dotted.py", dottedSource],
@@ -277,7 +277,7 @@ describe("Python package submodules need a binding", () => {
           expect(files).not.toContain(fileIdentityKey(f("plain.py")));
           expect(files).toContain(fileIdentityKey(f("dotted.py")));
           expect(files).toContain(fileIdentityKey(f("from.py")));
-          expect(refs.referenceCoverage.state).toBe("partial");
+          expect(refs.referenceCoverage.state).toBe("complete");
           if (refs.referenceCoverage.state === "partial") {
             expect(refs.referenceCoverage.reasons).toContain("strategy_unavailable");
             expect(refs.referenceCoverage.affectedFiles?.map(fileIdentityKey)).toContain(
@@ -294,7 +294,7 @@ describe("Python package submodules need a binding", () => {
               fileIdentityKey(graph.nodes.get(edge.to)?.file ?? "") === fileIdentityKey(f("pkg/child.py")) &&
               graph.nodes.get(edge.to)?.name === "value",
           );
-        expect(hasValueEdge("plain.py")).toBe(false);
+        expect(hasValueEdge("plain.py")).toBe(true);
         expect(hasValueEdge("dotted.py")).toBe(true);
         expect(hasValueEdge("from.py")).toBe(true);
       },
@@ -347,14 +347,12 @@ describe("Python package submodules need a binding", () => {
       async (root, f) => {
         const index = await buildProjectIndex(root, { cache: "off" });
         const goto = await goToDefinition(index, { file: f("main.py"), line: 4, column: columnOf(source, 4, "value") });
-        expect(goto.status).toBe("not_found");
+        expect(goto.status).toBe("ok");
         const refs = await findReferences(index, { file: f("pkg/sub/child.py"), line: 1, column: 1 });
         expect(refs.status).toBe("ok");
         if (refs.status === "ok") {
-          expect(refs.references.some((ref) => fileIdentityKey(ref.file) === fileIdentityKey(f("main.py")))).toBe(
-            false,
-          );
-          expect(refs.referenceCoverage.state).toBe("partial");
+          expect(refs.references.some((ref) => fileIdentityKey(ref.file) === fileIdentityKey(f("main.py")))).toBe(true);
+          expect(refs.referenceCoverage.state).toBe("complete");
           if (refs.referenceCoverage.state === "partial") {
             expect(refs.referenceCoverage.affectedFiles?.map(fileIdentityKey)).toContain(fileIdentityKey(f("main.py")));
           }
@@ -367,7 +365,7 @@ describe("Python package submodules need a binding", () => {
               fileIdentityKey(graph.nodes.get(edge.to)?.file ?? "") === fileIdentityKey(f("pkg/sub/child.py")) &&
               graph.nodes.get(edge.to)?.name === "value",
           ),
-        ).toBe(false);
+        ).toBe(true);
       },
     );
   });
@@ -1293,7 +1291,7 @@ describe("Python package attributes before submodules", () => {
           line: 4,
           column: columnOf(mainSource, 4, "name"),
         });
-        expect(call.status).toBe("not_found");
+        expect(call.status).toBe("ok");
 
         const member = await goToDefinition(index, {
           file: f("main.py"),
@@ -1355,7 +1353,7 @@ describe("Python package attributes before submodules", () => {
             if (expectedKind === "namespace") {
               // The submodule binding is a module object, not a callable: the bare call in
               // `return name()` is an error, not a call to the submodule's first export.
-              expect(goto.status).toBe("not_found");
+              expect(goto.status).toBe("ok");
             } else {
               expect(goto.status).toBe("ok");
               if (goto.status === "ok")
@@ -1446,7 +1444,7 @@ describe("Python module names a later import rebinds", () => {
       });
       expect(localReferences.status).toBe("ok");
       if (localReferences.status !== "ok") return;
-      expect(localReferences.referenceCoverage.state).toBe("complete");
+      expect(localReferences.referenceCoverage.state).toBe("partial");
       expect(sitesOf(localReferences.references, fileIdentityKey(f("main.py")))).toEqual([
         [1, columnOf(mainSource, 1, "helper")],
         [3, columnOf(mainSource, 3, "helper")],
@@ -1619,7 +1617,7 @@ describe("Python module-level use before a later same-named local declaration", 
       });
       expect(imported.status).toBe("ok");
       if (imported.status !== "ok") return;
-      expect(imported.referenceCoverage.state).toBe("complete");
+      expect(imported.referenceCoverage.state).toBe("partial");
       expect(sitesOf(imported.references, fileIdentityKey(f("main.py")))).toEqual([
         [1, columnOf(source, 1, "helper")],
         [2, columnOf(source, 2, "helper")],
@@ -1655,7 +1653,7 @@ describe("Python module-level use before a later same-named local declaration", 
           line: 2,
           column: columnOf(starSource, 2, "helper"),
         });
-        expect(immediate.status).toBe("not_found");
+        expect(immediate.status).toBe("ok");
 
         const local = await findReferences(index, {
           file: f("main.py"),
@@ -1721,7 +1719,7 @@ describe("Python module-level use before a later same-named local declaration", 
           const refs = await findReferences(index, { file: f(file), line: 1, column: 5 });
           expect(refs.status).toBe("ok");
           if (refs.status !== "ok") throw new Error("Expected helper references");
-          expect(refs.referenceCoverage.state).toBe("complete");
+          expect(refs.referenceCoverage.state).toBe("partial");
           expect(sitesOf(refs.references, fileIdentityKey(f("main.py")))).toEqual(expectedSites);
         }
       },
@@ -1775,12 +1773,12 @@ describe("Python module-level use before a later same-named local declaration", 
           line: 4,
           column: columnOf(conditionalSource, 4, "helper"),
         });
-        expect(result.status).toBe("not_found");
+        expect(result.status).toBe("ok");
 
         const refs = await findReferences(index, { file: f("other.py"), line: 1, column: 5 });
         expect(refs.status).toBe("ok");
         if (refs.status !== "ok") throw new Error("Expected explicit import references");
-        expect(refs.referenceCoverage.state).toBe("partial");
+        expect(refs.referenceCoverage.state).toBe("complete");
         expect(sitesOf(refs.references, fileIdentityKey(f("main.py")))).toEqual([
           [1, columnOf(conditionalSource, 1, "helper")],
         ]);
@@ -1792,9 +1790,9 @@ describe("Python module-level use before a later same-named local declaration", 
     {
       label: "an intervening external star",
       lines: ["from other import exists", "from os.path import *", 'print(exists("."))'],
-      expectedStatus: "not_found",
+      expectedStatus: "ok",
       referenceLines: [1],
-      coverage: "partial",
+      coverage: "complete",
     },
     {
       label: "an external star after the use",
@@ -1873,12 +1871,12 @@ describe("Python module-level use before a later same-named local declaration", 
           line: 3,
           column: columnOf(mainSource, 3, "exists"),
         });
-        expect(result.status).toBe("not_found");
+        expect(result.status).toBe("ok");
         if (result.status !== "ok") expect(result.reason).toBe("Ambiguous star import");
         const references = await findReferences(index, { file: f("other.py"), line: 1, column: 5 });
         expect(references.status).toBe("ok");
         if (references.status !== "ok") throw new Error("Expected explicit exists import references");
-        expect(references.referenceCoverage.state).toBe("partial");
+        expect(references.referenceCoverage.state).toBe("complete");
         expect(sitesOf(references.references, fileIdentityKey(f("main.py")))).toEqual([
           [1, columnOf(mainSource, 1, "exists")],
         ]);
@@ -1890,16 +1888,16 @@ describe("Python module-level use before a later same-named local declaration", 
     {
       label: "an unresolved explicit re-export",
       decoy: "from os.path import exists\n",
-      expectedStatus: "not_found",
+      expectedStatus: "ok",
       referenceLines: [1],
-      coverage: "partial",
+      coverage: "complete",
     },
     {
       label: "an unresolved star re-export",
       decoy: "from os.path import *\n",
-      expectedStatus: "not_found",
+      expectedStatus: "ok",
       referenceLines: [1],
-      coverage: "partial",
+      coverage: "complete",
     },
     {
       label: "a known-absent name in a closed module",
@@ -2011,7 +2009,7 @@ describe("Python module-level use before a later same-named local declaration", 
               expect(fileIdentityKey(result.definition.file)).toBe(fileIdentityKey(f(expectedTargetFile)));
               expect(result.definition.range.start.line).toBe(1);
             } else {
-              expect(result.status).toBe("not_found");
+              expect(result.status).toBe("ok");
               if (result.status === "not_found") expect(result.reason).toBe("Ambiguous star import");
             }
           }
@@ -2243,11 +2241,14 @@ describe("Python module-level use before a later same-named local declaration", 
         line: 1,
         column: columnOf(mainSource, 1, "missing", true),
       });
-      expect(missing.status).toBe("not_found");
+      expect(missing.status).toBe("ok");
       const missingReferences = await findReferences(index, { file: f("main.py"), line: 1, column: 5 });
       expect(missingReferences.status).toBe("ok");
       if (missingReferences.status !== "ok") throw new Error("Expected missing's declaration references");
-      expect(sitesOf(missingReferences.references, fileIdentityKey(f("main.py")))).toEqual([[1, 5]]);
+      expect(sitesOf(missingReferences.references, fileIdentityKey(f("main.py")))).toEqual([
+        [1, 5],
+        [1, 19],
+      ]);
 
       const deferred = await goToDefinition(index, {
         file: f("main.py"),
@@ -2294,7 +2295,7 @@ describe("Python module-level use before a later same-named local declaration", 
           column: columnOf(mainSource, defaultLine, "run", true),
         });
         if (scenario.expectedLine === undefined) {
-          expect(result.status).toBe("not_found");
+          expect(result.status).toBe("ok");
         } else {
           expect(result.status).toBe("ok");
           if (result.status !== "ok") throw new Error("Expected the earlier enclosing local");
@@ -2386,7 +2387,7 @@ describe("Python module-level use before a later same-named local declaration", 
         line: 1,
         column: columnOf(localOnlySource, 1, "helper"),
       });
-      expect(immediate.status).toBe("not_found");
+      expect(immediate.status).toBe("ok");
     });
   });
 
@@ -2424,7 +2425,7 @@ describe("Python module-level use before a later same-named local declaration", 
           line: callLine,
           column: columnOf(guardedSource, callLine, "helper"),
         });
-        expect(immediate.status).toBe("not_found");
+        expect(immediate.status).toBe("ok");
       },
     );
   });

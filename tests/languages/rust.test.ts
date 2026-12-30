@@ -32,7 +32,7 @@ import { execFileSync } from "node:child_process";
 import fsp, { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-receiver-fixture.js";
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { collectImportsForFile } from "../../src/indexer/imports.js";
+import { collectImportsForFile } from "../../src/indexer.js";
 import { parseRustImportStatements } from "../../src/languages/import-statement-parsers.js";
 import {
   extractRustModPathAttribute,

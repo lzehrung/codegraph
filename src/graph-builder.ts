@@ -107,7 +107,9 @@ export async function collectGraph(projectRoot: string, files: string[], opts?: 
   if (!currentProbeCache()) return runWithProbeCache(() => collectGraph(projectRoot, files, opts));
   assertNativeRequiredAvailable();
   const project = opts?.allFiles ?? (await listProjectFiles(projectRoot));
-  const listed = Array.from(new Set([...project, ...files].map(normalizePath)));
+  // The caller can spell a path in another way than the listing, and its spelling stands in the graph.
+  const spellings = new Map([...project, ...files].map((file) => [fileIdentityKey(file), normalizePath(file)]));
+  const listed = Array.from(spellings.values());
   const { threads, logLevel, languageExtensions, report } = opts ?? {};
   const buildOptions: BuildOptions = {
     graph: normalizeGraphOptions(opts),

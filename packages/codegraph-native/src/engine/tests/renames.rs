@@ -530,6 +530,28 @@ fn a_new_name_is_free_in_a_module_that_passes_on_a_whole_one() {
 
 /// An embedded field has the name of its type, so both take a new one together.
 #[test]
+fn a_go_method_that_an_interface_asks_for_keeps_its_name() {
+    let kit = "package p\n\ntype Rival struct{}\n\nfunc (Rival) rate() int { return 1 }\n\nfunc (Rival) free() int { return 2 }\n\nfunc (Rival) far() {}\n\ntype Item struct{ Rival }\n";
+    let user = "package p\n\ntype Getter interface{ rate() int }\n\nvar got Getter = Item{}\n";
+    // The same words of another package are other names.
+    let other = "package q\n\ntype Asks interface{ far() }\n";
+    let files = [("p/kit.go", kit), ("p/user.go", user), ("q/other.go", other)];
+    let now = Fixture::new(&files).now();
+    let against = |path: &str, symbol: &str| {
+        let file = file_id(&now, path);
+        let facts = now.facts(file).unwrap();
+        let (decl, _) = facts.decls.iter().find(|(_, decl)| facts.text(decl.name) == symbol).unwrap();
+        let found = rename_references(&now, Declared { file, decl }, "renamed", 1);
+        found.obstacles.into_iter().map(|doubt| doubt.kind).collect::<Vec<_>>()
+    };
+    // `Item` fits the interface only because it embeds the type of the method.
+    assert_eq!(against("p/kit.go", "rate"), [DoubtKind::Alike]);
+    assert_eq!(against("p/user.go", "rate"), [DoubtKind::Alike]);
+    assert_eq!(against("p/kit.go", "free"), []);
+    assert_eq!(against("p/kit.go", "far"), []);
+}
+
+#[test]
 fn an_embedded_field_is_renamed_with_its_type() {
     let base = "package p\n\ntype Base struct{ N int }\n\ntype Outer struct{ *Base }\n\nfunc use(o Outer) { o.Base.N = Outer{Base: nil}.Base.N }\n";
     let now = Fixture::new(&[("a.go", base)]).now();

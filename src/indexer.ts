@@ -1,5 +1,6 @@
 import type { GraphBuildOptions } from "./graphs/types.js";
 import { parseFile as parseFileFromModule, type ParsedFileContext } from "./indexer/parse-context.js";
+import { importsOfText, moduleOfText, scopesOfText } from "./engine/text.js";
 import { collectImportsForFile as collectImportsForFileFromImportsModule } from "./indexer/imports.js";
 import { collectLocalsAndExportsFromSource as collectLocalsAndExportsFromLocalsModule } from "./indexer/locals-and-exports.js";
 import { type ImportBinding, type ModuleIndex } from "./indexer/types.js";
@@ -106,7 +107,8 @@ export function collectLocalsAndExportsFromSource(
     logLevel?: import("./logging.js").LogLevel;
   },
 ): ModuleIndex {
-  return collectLocalsAndExportsFromLocalsModule(file, source, support, imports, opts);
+  const read = moduleOfText(file, source, support.id, imports);
+  return read ?? collectLocalsAndExportsFromLocalsModule(file, source, support, imports, opts);
 }
 
 export async function collectImportsForFile(
@@ -120,7 +122,8 @@ export async function collectImportsForFile(
     logLevel?: import("./logging.js").LogLevel;
   },
 ): Promise<ImportBinding[]> {
-  return await collectImportsForFileFromImportsModule(file, projectRoot, opts);
+  const read = await importsOfText(file, projectRoot, opts);
+  return read ?? (await collectImportsForFileFromImportsModule(file, projectRoot, opts));
 }
 
 export async function parseFile(file: string): Promise<ParsedFileContext> {
@@ -134,5 +137,6 @@ export function buildScopeIndexFromSource(
   imports: ImportBinding[] = [],
   opts?: { tree?: SyntaxTreeLike },
 ): ScopeIndex {
-  return buildScopeIndexFromSourceFromModule(file, source, support, imports, opts);
+  const read = scopesOfText(file, source, support, imports, opts?.tree);
+  return read ?? buildScopeIndexFromSourceFromModule(file, source, support, imports, opts);
 }

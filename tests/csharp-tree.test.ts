@@ -19,7 +19,7 @@ import {
 import { collectEdgesForFile } from "../src/graph-edge-collector.js";
 import { collectImportsForFile } from "../src/indexer/imports.js";
 import { clearCsharpResolutionCaches, resolveCsharpNamespaceTypePath } from "../src/util/resolution/csharp.js";
-import { collectModuleSpecifiersFromSource } from "../src/graphs/specifiers.js";
+import { collectModuleSpecifiersFromSource } from "../src/graphs.js";
 import { CSHARP_SUPPORT } from "../src/languages.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../src/languages/types.js";
 import {

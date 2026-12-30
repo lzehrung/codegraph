@@ -144,8 +144,8 @@ describe("native extraction resource limits", () => {
 
   it("uses the main-thread bloom path when native workers are disabled", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "codegraph-main-thread-bloom-"));
-    const file = path.join(root, "main-thread.ts");
-    await fsp.writeFile(file, "export const mainThreadBloomIdentifier = 1;\n", "utf8");
+    const file = path.join(root, "main-thread.php");
+    await fsp.writeFile(file, "<?php const mainThreadBloomIdentifier = 1;\n", "utf8");
 
     try {
       const index = await buildProjectIndexFromFiles(root, [file], {
@@ -291,9 +291,9 @@ describe.runIf(isNativeTreeSitterAvailable())("resource-limited worker cache beh
 
   it("does not persist or reuse an empty module after a byte-limit fallback", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "codegraph-resource-limit-cache-"));
-    const file = path.join(root, "oversized.ts");
+    const file = path.join(root, "oversized.php");
     const normalizedFile = normalizePath(file);
-    const source = `export const retained = 1;\n${"// filler\n".repeat(Math.ceil(DEFAULT_NATIVE_SOURCE_MAX_BYTES / 10))}`;
+    const source = `<?php const retained = 1;\n${"// filler\n".repeat(Math.ceil(DEFAULT_NATIVE_SOURCE_MAX_BYTES / 10))}`;
     await fsp.writeFile(file, source, "utf8");
 
     try {
@@ -330,8 +330,8 @@ describe.runIf(isNativeTreeSitterAvailable())("resource-limited worker cache beh
 
   it("hydrates a worker-built bloom filter through Piscina", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "codegraph-worker-bloom-"));
-    const file = path.join(root, "worker-bloom.ts");
-    const source = "export const workerPiscinaBloom = 1;\n";
+    const file = path.join(root, "worker-bloom.php");
+    const source = "<?php const workerPiscinaBloom = 1;\n";
     await fsp.writeFile(file, source, "utf8");
 
     try {

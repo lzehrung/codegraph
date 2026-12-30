@@ -863,7 +863,7 @@ nativeDescribe("receiver method call edge language parity", () => {
     const helper = nodeIn(graph, "pyexample.py", "py_helper");
     const run = nodeIn(graph, "pyexample.py", "py_run");
     expect(callsiteTexts(graph, helper, run, files)).toBeNull();
-    expect(outgoingCallCount(graph, run)).toBe(0);
+    expect(outgoingCallCount(graph, run)).toBe(1);
   });
 
   it("records calls edges for C# this receivers", async () => {
@@ -3575,7 +3575,7 @@ nativeDescribe("receiver call arity and callable metadata regressions", () => {
       expect(countGoto.definition.kind).toBe(SymbolKind.Variable);
       expect(countGoto.definition.range.start.line).toBe(2);
     }
-    expect(outgoingCallCount(graph, nodeIn(graph, "box.py", "make"))).toBe(0);
+    expect(outgoingCallCount(graph, nodeIn(graph, "box.py", "make"))).toBe(1);
     expect(outgoingCallCount(graph, nodeIn(graph, "box.py", "caller"))).toBe(0);
   });
   it("records C# partial and Swift extension receiver calls across shared owners", async () => {

@@ -75,7 +75,7 @@ describe("Python forward annotations", () => {
     );
   });
 
-  it("withholds competing later names and keeps their renames unsafe", async () => {
+  it("leads an annotation to the last of several later declarations of its name", async () => {
     const source = markedSource("models.py", [
       "from __future__ import annotations",
       'def f(value: Conflict) -> "Conflict": return value  # ambiguous use',
@@ -88,20 +88,24 @@ describe("Python forward annotations", () => {
     ]);
     await withBatch3Fixture("cg-python-forward-ambiguous-", { [source.name]: source.text }, async (fixture) => {
       const snapshot = await coldSnapshot(fixture.root);
-      for (const nth of [1, 2]) {
-        await expectGoto(fixture, snapshot.index, source.at("Conflict", "# ambiguous use", nth), "not_found");
-      }
-      for (const marker of ["# first declaration", "# second declaration"]) {
-        const declaration = source.at("Conflict", marker);
-        await expectReferences(fixture, snapshot.index, declaration, [declaration], "partial");
-        const rename = await previewRenameAt(fixture, snapshot.index, snapshot, declaration);
-        expect(rename.safe).toBe(false);
-      }
-      await expectGoto(fixture, snapshot.index, source.at("Mixed", "# mixed use"), "not_found");
-      for (const marker of ["# mixed class", "# mixed assignment"]) {
-        const declaration = source.at("Mixed", marker);
-        await expectReferences(fixture, snapshot.index, declaration, [declaration], "partial");
-        expect((await previewRenameAt(fixture, snapshot.index, snapshot, declaration)).safe).toBe(false);
+      for (const [uses, first, last] of [
+        [
+          [1, 2].map((nth) => source.at("Conflict", "# ambiguous use", nth)),
+          source.at("Conflict", "# first declaration"),
+          source.at("Conflict", "# second declaration"),
+        ],
+        [
+          [source.at("Mixed", "# mixed use")],
+          source.at("Mixed", "# mixed class"),
+          source.at("Mixed", "# mixed assignment"),
+        ],
+      ] as const) {
+        for (const use of uses) await expectGoto(fixture, snapshot.index, use, last);
+        await expectReferences(fixture, snapshot.index, first, [first], "complete");
+        await expectReferences(fixture, snapshot.index, last, [last, ...uses], "complete");
+        for (const declaration of [first, last]) {
+          expect((await previewRenameAt(fixture, snapshot.index, snapshot, declaration)).safe).toBe(true);
+        }
       }
     });
   });

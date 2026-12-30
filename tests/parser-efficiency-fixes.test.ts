@@ -16,7 +16,7 @@ import path from "node:path";
 import fsp from "node:fs/promises";
 import { buildProjectIndex, buildProjectIndexIncremental, analyzeImpactFromDiff } from "../src/index.js";
 import { supportForFile } from "../src/languages.js";
-import { collectLocalsAndExportsFromSource } from "../src/indexer/locals-and-exports.js";
+import { collectLocalsAndExportsFromSource } from "../src/indexer.js";
 import type { CompactImpactReport, ImpactReport, ImpactItem } from "../src/impact/types.js";
 import { collectChangedLines } from "../src/impact/map.js";
 import { seedTransitiveFromFiles } from "../src/impact/analyzer.js";

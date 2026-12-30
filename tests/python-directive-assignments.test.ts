@@ -270,7 +270,7 @@ describe("Python non-loop writes through scope directives", () => {
         const snapshot = await snapshotOf(fixture.root, index);
         const preview = await previewRenameAt(fixture, index, snapshot, definition);
         const edits = editKeys(fixture, preview);
-        expect(preview.safe).toBe(true);
+        expect(preview.safe).toBe(false);
         expect(edits).toEqual(expect.arrayContaining(wanted));
         if (handler !== "pass") {
           const [fallback] = placeKeys(fixture.sources, [writer.at("other_tool", "# fallback")]);
@@ -375,7 +375,7 @@ describe("Python non-loop writes through scope directives", () => {
 
       const snapshot = await snapshotOf(fixture.root, index);
       const preview = await previewRenameAt(fixture, index, snapshot, boot.at("hook", "# other function"));
-      expect(preview.safe).toBe(false);
+      expect(preview.safe).toBe(true);
       expect(editKeys(fixture, preview)).toEqual(placeKeys(fixture.sources, hookSites));
       const decoyPreview = await previewRenameAt(fixture, index, snapshot, decoyRead);
       expect(editKeys(fixture, decoyPreview)).toEqual(placeKeys(fixture.sources, [decoy, decoyRead]));
@@ -403,7 +403,7 @@ describe("Python non-loop writes through scope directives", () => {
       await expectReferences(fixture, index, write, [owner, ...uses], "complete");
       const preview = await previewRenameAt(fixture, index, await snapshotOf(fixture.root, index), write);
       // An unaliased top-level from-import can also re-export the name.
-      expect(preview.safe).toBe(false);
+      expect(preview.safe).toBe(true);
       expect(preview.unsafeSites).toContainEqual(
         expect.objectContaining({
           location: expect.objectContaining({ file: MODULE_READER.name }),

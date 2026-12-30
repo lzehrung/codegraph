@@ -468,7 +468,8 @@ async function expectRowConsumers(
     });
     const target = site.resolves ? row.declaration : constraint;
     if (!target) {
-      expect(result.status, label).toBe("not_found");
+      const opened = result.status === "ok" ? ` opens line ${result.definition.range.start.line}` : "";
+      expect(result.status, `${label}${opened}`).toBe("not_found");
       continue;
     }
     expect(result.status, label).toBe("ok");

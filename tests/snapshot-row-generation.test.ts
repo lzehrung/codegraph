@@ -62,10 +62,10 @@ const MEMORY = { ...SETTINGS, cache: "memory" } as const;
 /** A module row is written before the build that wrote it publishes a manifest and a snapshot. */
 class StoppedBuild extends Error {}
 
-const ORIGINAL = "export const original = 1;\n";
+const ORIGINAL = "<?php const original = 1;\n";
 // The same size as ORIGINAL, so a restored file differs from an edited one in its bytes alone.
-const MODIFIED = "export const modified = 2;\n";
-const OTHER = "export const other = 1;\n";
+const MODIFIED = "<?php const modified = 2;\n";
+const OTHER = "<?php const other = 1;\n";
 /** A source whose row the TypeScript engine writes. */
 const PHP = (name: string): string => `<?php\nfunction ${name}() {}\n`;
 const STAMP = new Date("2025-01-01T00:00:00Z");
@@ -204,14 +204,14 @@ describe("module rows that belong to another generation than the project snapsho
       { name: "without Git", git: false },
       { name: "under Git", git: true },
     ])("does not serve its row once the source returns to the snapshot's bytes ($name)", async ({ git }) => {
-      const root = await seededProject({ "export.ts": ORIGINAL, "other.ts": OTHER }, { git });
-      await stopAfterRows(root, { "export.ts": MODIFIED }, { git });
-      await writeSources(root, { "export.ts": ORIGINAL }, !git);
+      const root = await seededProject({ "export.php": ORIGINAL, "other.php": OTHER }, { git });
+      await stopAfterRows(root, { "export.php": MODIFIED }, { git });
+      await writeSources(root, { "export.php": ORIGINAL }, !git);
       if (reopened) await reopen(root);
 
       for (const warm of [diskUpdate, diskBuild]) {
         const { index, extracted } = await matchingCold(warm, root);
-        expect(declarations(index, root)["export.ts"]).toEqual(["original"]);
+        expect(declarations(index, root)["export.php"]).toEqual(["original"]);
         // A later process finds that the row is not the snapshot's, so only that file extracts again.
         if (reopened && warm === diskUpdate) expect(extracted).toBe(1);
       }
@@ -229,33 +229,33 @@ describe("module rows that belong to another generation than the project snapsho
 
     it("serves the rows of the files it did not edit and rejects only the newer ones", async () => {
       const files = Object.fromEntries(
-        ["a", "b", "c", "d"].map((name) => [`${name}.ts`, `export const ${name}0 = 1;\n`]),
+        ["a", "b", "c", "d"].map((name) => [`${name}.php`, `<?php const ${name}0 = 1;\n`]),
       );
       const root = await seededProject(files, { git: false });
-      await stopAfterRows(root, { "a.ts": "export const a1 = 2;\n", "c.ts": "export const c1 = 2;\n" }, { git: false });
-      await writeSources(root, { "a.ts": files["a.ts"]! }, true);
+      await stopAfterRows(root, { "a.php": "<?php const a1 = 2;\n", "c.php": "<?php const c1 = 2;\n" }, { git: false });
+      await writeSources(root, { "a.php": files["a.php"]! }, true);
       if (reopened) await reopen(root);
 
       const { index, extracted } = await matchingCold(diskUpdate, root);
       expect(declarations(index, root)).toEqual({
-        "a.ts": ["a0"],
-        "b.ts": ["b0"],
-        "c.ts": ["c1"],
-        "d.ts": ["d0"],
+        "a.php": ["a0"],
+        "b.php": ["b0"],
+        "c.php": ["c1"],
+        "d.php": ["d0"],
       });
       // `a.ts` returned to the snapshot's bytes and `c.ts` kept its edit; `b.ts` and `d.ts` read their rows.
       if (reopened) expect(extracted).toBe(2);
     });
 
     it("does not list a file that the stopped update added and the user then deleted", async () => {
-      const root = await seededProject({ "export.ts": ORIGINAL, "other.ts": OTHER }, { git: false });
-      await stopAfterRows(root, { "added.ts": "export const added = 3;\n" }, { git: false });
-      expect(rowSignature(root, "added.ts")).toBeDefined();
-      await fsp.rm(path.join(root, "added.ts"));
+      const root = await seededProject({ "export.php": ORIGINAL, "other.php": OTHER }, { git: false });
+      await stopAfterRows(root, { "added.php": "<?php const added = 3;\n" }, { git: false });
+      expect(rowSignature(root, "added.php")).toBeDefined();
+      await fsp.rm(path.join(root, "added.php"));
       if (reopened) await reopen(root);
 
       const { index } = await matchingCold(diskUpdate, root);
-      expect(Object.keys(declarations(index, root)).sort()).toEqual(["export.ts", "other.ts"]);
+      expect(Object.keys(declarations(index, root)).sort()).toEqual(["export.php", "other.php"]);
     });
 
     it("does not serve rows that a stopped update wrote under other graph options", async () => {
@@ -354,9 +354,9 @@ describe("recovery of published answers", () => {
     return expected;
   }
 
-  const declare = (n: number): string => `export function area() { return ${n}; }\n`;
+  const declare = (n: number): string => `<?php function area() { return ${n}; }\n`;
   const call = (specifier: string): string =>
-    `import { area as circleArea } from "${specifier}";\nexport function calculate() { return circleArea(); }\n`;
+    `<?php require_once "${specifier}";\nfunction calculate() { return circleArea(); }\n`;
 
   it.each([false, true])("does not use the stopped update's same-content importer (reopen: %s)", async (reopened) => {
     const root = await seededProject(
@@ -380,7 +380,12 @@ describe("recovery of published answers", () => {
     { reader: "reopened", reopened: true },
   ])("keeps the previous publication when an update row write fails ($reader)", async ({ reopened }) => {
     const root = await seededProject(
-      { "use.ts": call("./lib"), "lib/index.ts": declare(1), "decoy.ts": declare(2), "witness.ts": call("./decoy") },
+      {
+        "use.php": call("./lib"),
+        "lib/index.php": declare(1),
+        "decoy.php": declare(2),
+        "witness.php": call("./decoy"),
+      },
       { git: false },
     );
     await buildProjectIndexIncremental(root, DISK);
@@ -388,12 +393,12 @@ describe("recovery of published answers", () => {
     const snapshotPath = path.join(cacheDir(root), "project-index-snapshot.json");
     const [manifest, snapshot] = await Promise.all([fsp.readFile(manifestPath), fsp.readFile(snapshotPath)]);
 
-    await writeSources(root, { "lib.ts": declare(3) }, true);
+    await writeSources(root, { "lib.php": declare(3) }, true);
     const failed = await withLockedModuleRows(root, () =>
       buildProjectIndexIncremental(root, { ...DISK, logLevel: "warn" }),
     );
     expect(edges(failed, root)).toEqual(["use.ts -> lib.ts", "witness.ts -> decoy.ts"]);
-    expect(rowSignature(root, "lib.ts")).toBeUndefined();
+    expect(rowSignature(root, "lib.php")).toBeUndefined();
     expect((await fsp.readFile(manifestPath)).equals(manifest), "published manifest").toBe(true);
     expect((await fsp.readFile(snapshotPath)).equals(snapshot), "published snapshot").toBe(true);
 
@@ -402,8 +407,8 @@ describe("recovery of published answers", () => {
     const warm = await snapshotOf(root, await diskUpdate(root, report));
     const cold = await coldSnapshot(root);
     const sites: ProbeSites = {
-      uses: ["use.ts", "witness.ts"].map((file) => ({ file, line: 2, token: "circleArea" })),
-      declarations: ["lib.ts", "lib/index.ts", "decoy.ts"].map((file) => ({ file, line: 1, token: "area" })),
+      uses: ["use.php", "witness.php"].map((file) => ({ file, line: 2, token: "circleArea" })),
+      declarations: ["lib.php", "lib/index.php", "decoy.php"].map((file) => ({ file, line: 1, token: "area" })),
       rename: true,
       detail: true,
     };
@@ -417,15 +422,15 @@ describe("recovery of published answers", () => {
   });
 
   it("keeps the previous publication when a full build row write fails", async () => {
-    const root = await seededProject({ "decoy.ts": declare(1) }, { git: false });
+    const root = await seededProject({ "decoy.php": declare(1) }, { git: false });
     const manifestPath = path.join(cacheDir(root), "manifest.json");
     const snapshotPath = path.join(cacheDir(root), "project-index-snapshot.json");
     const [manifest, snapshot] = await Promise.all([fsp.readFile(manifestPath), fsp.readFile(snapshotPath)]);
 
-    await writeSources(root, { "witness.ts": call("./decoy") }, true);
+    await writeSources(root, { "witness.php": call("./decoy") }, true);
     const failed = await withLockedModuleRows(root, () => buildProjectIndex(root, { ...DISK, logLevel: "warn" }));
     expect(edges(failed, root)).toEqual(["witness.ts -> decoy.ts"]);
-    expect(rowSignature(root, "witness.ts")).toBeUndefined();
+    expect(rowSignature(root, "witness.php")).toBeUndefined();
     expect((await fsp.readFile(manifestPath)).equals(manifest), "published manifest").toBe(true);
     expect((await fsp.readFile(snapshotPath)).equals(snapshot), "published snapshot").toBe(true);
   });
@@ -643,30 +648,30 @@ const KEY_INPUTS: ReadonlyArray<{
   options: BuildOptions;
   scoped?: string;
 }> = [
-  { name: "no option", files: { "a.ts": ORIGINAL, "b.ts": OTHER }, options: {} },
-  { name: "strict signatures", files: { "a.ts": ORIGINAL, "b.ts": OTHER }, options: { cacheStrict: true } },
-  { name: "stat-only signatures", files: { "a.ts": ORIGINAL, "b.ts": OTHER }, options: { cacheStrict: false } },
+  { name: "no option", files: { "a.php": ORIGINAL, "b.php": OTHER }, options: {} },
+  { name: "strict signatures", files: { "a.php": ORIGINAL, "b.php": OTHER }, options: { cacheStrict: true } },
+  { name: "stat-only signatures", files: { "a.php": ORIGINAL, "b.php": OTHER }, options: { cacheStrict: false } },
   {
     name: "language extensions",
-    files: { "a.tpl": ORIGINAL, "b.ts": OTHER },
-    options: { languageExtensions: { ".tpl": "ts" } },
+    files: { "a.tpl": ORIGINAL, "b.php": OTHER },
+    options: { languageExtensions: { ".tpl": "php" } },
   },
   {
     name: "resolution hints",
-    files: { "a.ts": ORIGINAL, "b.ts": OTHER },
+    files: { "a.php": ORIGINAL, "b.php": OTHER },
     options: { graph: { resolutionHints: ["lib"] } },
   },
   {
     name: "node module resolution",
-    files: { "package.json": '{"name":"app"}\n', "a.ts": ORIGINAL, "b.ts": OTHER },
+    files: { "package.json": '{"name":"app"}\n', "a.php": ORIGINAL, "b.php": OTHER },
     options: { graph: { resolveNodeModules: true } },
   },
   {
     name: "a TypeScript path alias",
     files: {
       "tsconfig.json": '{"compilerOptions":{"baseUrl":".","paths":{"@lib/*":["src/lib/*"]}}}\n',
-      "src/lib/math.ts": "export function sub(a: number, b: number): number {\n  return a - b;\n}\n",
-      "src/alias.ts": 'import { sub } from "@lib/math";\nexport const diff = sub(3, 1);\n',
+      "src/lib/math.php": "<?php function sub($a, $b){\n  return a - b;\n}\n",
+      "src/alias.php": '<?php require_once "@lib/math";\n$diff = sub(3, 1);\n',
     },
     options: {},
   },
@@ -885,10 +890,10 @@ describe("an update that finds nothing changed", () => {
   // A row's key records the key options it was written under, so the keys a snapshot recorded under other options prove
   // no row: a load under them serves only the modules the snapshot embeds, here none.
   it("serves rows only under the key options the snapshot recorded their keys with", async () => {
-    const root = await seededProject({ "a.ts": ORIGINAL, "b.ts": OTHER }, { git: false });
+    const root = await seededProject({ "a.php": ORIGINAL, "b.php": OTHER }, { git: false });
     await reopen(root);
     const signatures = new Map<string, SnapshotComparableSignature>();
-    for (const name of ["a.ts", "b.ts"]) {
+    for (const name of ["a.php", "b.php"]) {
       const file = normalizePath(path.join(root, name));
       signatures.set(file, await fileSignature(file, undefined, undefined, { forceContentHash: true }));
     }
@@ -912,7 +917,7 @@ describe("an update that finds nothing changed", () => {
         closeDiskCacheDatabase(root, DISK);
       }
     };
-    expect(await served(undefined)).toEqual(["a.ts", "b.ts"]);
+    expect(await served(undefined)).toEqual(["a.php", "b.php"]);
     expect(await served("another resolver environment")).toEqual([]);
   });
 });
@@ -954,18 +959,18 @@ describe("an update that follows a changing update, in a later process", () => {
   // Files that govern the resolution of others, and consumers whose answers each change moves.
   const PROJECT: Record<string, string> = {
     "tsconfig.json": '{"compilerOptions":{"baseUrl":".","paths":{"@lib/*":["src/lib/*"]}}}\n',
-    "src/lib/math.ts": "export function sub(a: number, b: number): number {\n  return a - b;\n}\n",
-    "src/lib2/math.ts": "export function sub(a: number, b: number): number {\n  return a + b;\n}\n",
-    "src/alias.ts": 'import { sub } from "@lib/math";\nexport const diff = sub(3, 1);\n',
+    "src/lib/math.php": "<?php function sub($a, $b){\n  return a - b;\n}\n",
+    "src/lib2/math.php": "<?php function sub($a, $b){\n  return a + b;\n}\n",
+    "src/alias.php": '<?php require_once "@lib/math";\n$diff = sub(3, 1);\n',
     "composer.json": '{"autoload":{"psr-4":{"App\\\\":"src/"}}}\n',
     "src/Models/User.php": "<?php\nnamespace App\\Models;\nclass User {}\n",
     "src/alt/Models/User.php": "<?php\nnamespace App\\Models;\nclass User {}\n",
     "public/index.php": "<?php\nuse App\\Models\\User;\n$u = new User();\n",
-    "src/late.ts": 'import { late } from "./later";\nexport const value = late();\n',
-    "src/gone.ts": "export function gone(): number {\n  return 1;\n}\n",
-    "src/uses-gone.ts": 'import { gone } from "./gone";\nexport const value = gone();\n',
-    "src/moved/before.ts": "export function moved(): number {\n  return 1;\n}\n",
-    "src/uses-moved.ts": 'import { moved } from "./moved/after";\nexport const value = moved();\n',
+    "src/late.php": '<?php require_once "./later.php";\n$value = late();\n',
+    "src/gone.php": "<?php function gone(){\n  return 1;\n}\n",
+    "src/uses-gone.php": '<?php require_once "./gone.php";\n$value = gone();\n',
+    "src/moved/before.php": "<?php function moved(){\n  return 1;\n}\n",
+    "src/uses-moved.php": '<?php require_once "./moved/after.php";\n$value = moved();\n',
   };
 
   it.each([

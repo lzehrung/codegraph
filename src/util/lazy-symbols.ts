@@ -10,6 +10,7 @@ import picomatch from "picomatch";
 import { supportForFileWithSource } from "../languages.js";
 import { type ImportBinding, type ModuleIndex, type SymbolDef } from "../indexer/types.js";
 import type { FileId } from "../types.js";
+import { moduleOfText } from "../engine/text.js";
 import { collectLocalsAndExportsFromSource } from "../indexer/locals-and-exports.js";
 import { parsePreparedFileContext } from "../indexer/parse-context.js";
 
@@ -426,6 +427,8 @@ export function createSymbolLoader(file: FileId, source: string, imports: Import
     if (!sup) {
       throw new Error(`Unsupported file extension: ${file}`);
     }
+    const read = moduleOfText(file, source, sup.id, imports);
+    if (read) return Promise.resolve(read.locals);
     const parsed = parsePreparedFileContext({
       file,
       source,

@@ -1,4 +1,3 @@
-import { importsOfText } from "../engine/text.js";
 import { prepareSourceInput } from "../languages/file-prep.js";
 import { loadNearestTsconfigFor, type MatchPathFn } from "../util/resolution.js";
 import { resolveSpecifierTargets } from "../util/resolution/specifier-targets.js";
@@ -204,9 +203,6 @@ export async function collectImportsForFile(
       ...(opts?.logLevel ? { logLevel: opts.logLevel } : {}),
     });
   }
-
-  const read = await importsOfText(file, projectRoot, resolvedSource, resolvedSup, opts?.graphOptions);
-  if (read) return read;
 
   const imports: ImportBinding[] = [];
   assertNativeRequiredAvailable();

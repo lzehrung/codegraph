@@ -358,17 +358,17 @@ describe("detailed graph file units", () => {
 
   it("keeps the writes a failing file made before its failure, warns once, and builds the next file", async () => {
     const root = await writeProject({
-      "a.ts": lines(
-        "export class Widget {",
+      "a.php": lines(
+        "<?php class Widget {",
         "  render(): number {",
         "    return helper();",
         "  }",
         "}",
-        "export function helper(): number {",
+        "<?php function helper(){",
         "  return 1;",
         "}",
       ),
-      "b.ts": lines("export class Panel {", "  show(): number {", "    return 2;", "  }", "}"),
+      "b.php": lines("<?php class Panel {", "  show(): number {", "    return 2;", "  }", "}"),
     });
     const index = await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
     vi.resetModules();
@@ -377,7 +377,7 @@ describe("detailed graph file units", () => {
       return {
         ...actual,
         emitMemberOwnershipEdges: vi.fn(async (...args: Parameters<typeof actual.emitMemberOwnershipEdges>) => {
-          if (path.basename(args[0].moduleEntry.file) === "a.ts") throw new Error("ownership failed");
+          if (path.basename(args[0].moduleEntry.file) === "a.php") throw new Error("ownership failed");
           await actual.emitMemberOwnershipEdges(...args);
         }),
       };
@@ -402,14 +402,14 @@ describe("detailed graph file units", () => {
       warnSpy.mock.calls
         .filter((call) => String(call[0]).startsWith("Warning: Failed to build detailed"))
         .map((call) => path.basename(String(call[0]).replace(/:$/, "")));
-    expect(failures()).toEqual(["a.ts"]);
+    expect(failures()).toEqual(["a.php"]);
     // The failure and its warning replay from the unit, once, whichever order the units are built in.
     warnSpy.mockClear();
     await buildInEveryUnitOrder(root, undefined, {
       inFileOrder: buildWithFailingOwnership,
       inUnitOrder: buildInUnitOrderWithFailingOwnership,
     });
-    expect(failures()).toEqual(Array.from({ length: UNIT_ORDERS.length + 1 }, () => "a.ts"));
+    expect(failures()).toEqual(Array.from({ length: UNIT_ORDERS.length + 1 }, () => "a.php"));
   });
 
   it("gives a Ruby file the same unit whether a JavaScript file that proves names callable sorts before or after it", async () => {

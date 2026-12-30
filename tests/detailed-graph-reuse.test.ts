@@ -191,21 +191,18 @@ async function checkSteps(
 
 const TS_FILES: FileChanges = {
   "tsconfig.json": `${JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "@lib/*": ["src/lib/*"] } } })}\n`,
-  "src/lib/math.ts":
-    "export function add(a: number, b: number): number {\n  return a + b;\n}\n\n" +
-    "export function sub(a: number, b: number): number {\n  return a - b;\n}\n",
-  "src/lib/strings.ts": "export function upper(text: string): string {\n  return text.toUpperCase();\n}\n",
-  "src/lib/index.ts": 'export * from "./math";\nexport * from "./strings";\n',
-  "src/app.ts":
-    'import { add, upper } from "./lib";\n\nexport function run(): string {\n  return upper(String(add(1, 2)));\n}\n',
-  "src/alias.ts": 'import { sub } from "@lib/math";\n\nexport function diff(): number {\n  return sub(3, 1);\n}\n',
-  "src/probe.ts": 'export function probe(lib: typeof import("./lib")): number {\n  return lib.add(1, 1);\n}\n',
-  "src/shapes.ts":
-    "export class Shape {\n  area(): number {\n    return 0;\n  }\n}\n\n" +
-    "export class Square extends Shape {\n  area(): number {\n    return 4;\n  }\n}\n",
-  "src/use-shapes.ts":
-    'import { Square } from "./shapes";\n\nexport function total(): number {\n  return new Square().area();\n}\n',
-  "src/unrelated.ts": "export function unrelated(): number {\n  return 0;\n}\n",
+  "src/lib/math.php":
+    "<?php function add($a, $b){\n  return a + b;\n}\n\n" + "<?php function sub($a, $b){\n  return a - b;\n}\n",
+  "src/lib/strings.php": "<?php function upper($text){\n  return text.toUpperCase();\n}\n",
+  "src/lib/index.php": '<?php require_once "./math.php";\nrequire_once "./strings.php";\n',
+  "src/app.php": '<?php require_once "./lib.php";\n\nfunction run(){\n  return upper(String(add(1, 2)));\n}\n',
+  "src/alias.php": '<?php require_once "@lib/math";\n\nfunction diff(){\n  return sub(3, 1);\n}\n',
+  "src/probe.php": "<?php function probe($lib)): number {\n  return lib.add(1, 1);\n}\n",
+  "src/shapes.php":
+    "<?php class Shape {\n  function area() {\n    return 0;\n  }\n}\n\n" +
+    "<?php class Square extends Shape {\n  function area() {\n    return 4;\n  }\n}\n",
+  "src/use-shapes.php": '<?php require_once "./shapes.php";\n\nfunction total(){\n  return new Square().area();\n}\n',
+  "src/unrelated.php": "<?php function unrelated(){\n  return 0;\n}\n",
 };
 
 const MATH = TS_FILES["src/lib/math.ts"]!;
@@ -440,7 +437,7 @@ describe("incremental detailed graph: languages not served yet get full builds",
     const index = await loaded.buildProjectIndex(root, { cache: "memory", threads: 1 });
     loaded.recorder.enableDependencyRecording(index);
     const { state } = await loaded.buildDetailedGraphWithReuse(index, undefined);
-    applyChanges(root, { "src/unrelated.ts": `${TS_FILES["src/unrelated.ts"]!}// edited\n` });
+    applyChanges(root, { "src/unrelated.php": `${TS_FILES["src/unrelated.ts"]!}// edited\n` });
     const next = await loaded.buildProjectIndex(root, { cache: "memory", threads: 1 });
     loaded.recorder.enableDependencyRecording(next);
     const { record } = await loaded.buildDetailedGraphWithReuse(next, state);
@@ -560,7 +557,7 @@ describe("incremental detailed graph: a fact a reused unit lacks", () => {
       applyChanges(root, {
         "app.py": APP,
         "unrelated.py": UNRELATED,
-        ...(proof ? { "tools.ts": "export const handler = () => 1;\n" } : {}),
+        ...(proof ? { "tools.php": "<?php $handler = fn() => 1;\n" } : {}),
       });
       const index = await loaded.buildProjectIndex(root, { cache: "memory", threads: 1 });
       loaded.recorder.enableDependencyRecording(index);
@@ -663,10 +660,10 @@ describe("incremental detailed graph: failures", () => {
     const root = await temps.create("codegraph-reuse-flaky-");
     const cacheDir = await temps.create("codegraph-reuse-flaky-cache-");
     const files: FileChanges = {
-      "a.ts": 'import { b } from "./b";\nexport function a(): number {\n  return b();\n}\n',
-      "b.ts": 'import { c } from "./c";\nexport function b(): number {\n  return c() + 1;\n}\n',
-      "c.ts": "export function c(): number {\n  return 1;\n}\n",
-      "d.ts": "export function d(): number {\n  return 4;\n}\n",
+      "a.php": '<?php require_once "./b.php";\nfunction a(){\n  return b();\n}\n',
+      "b.php": '<?php require_once "./c.php";\nfunction b(){\n  return c() + 1;\n}\n',
+      "c.php": "<?php function c(){\n  return 1;\n}\n",
+      "d.php": "<?php function d(){\n  return 4;\n}\n",
     };
     applyChanges(root, files);
     const buildOptions = { cache: "disk" as const, cacheDir, threads: 1, logLevel: "silent" as const };
@@ -674,17 +671,17 @@ describe("incremental detailed graph: failures", () => {
     const warm = loaded.createAgentSession({ root, buildOptions, freshness: { policy: "manual" } });
     await warm.loadProject();
     warm.invalidate();
-    applyChanges(root, { "d.ts": `${files["d.ts"]!}// first\n` });
+    applyChanges(root, { "d.php": `${files["d.ts"]!}// first\n` });
     const session = loaded.createAgentSession({ root, buildOptions, freshness: { policy: "manual" } });
     await session.loadProject({ symbolGraph: "skip" });
-    const flaky = failFirstRead("b.ts");
+    const flaky = failFirstRead("b.php");
     try {
       await session.loadProject();
     } finally {
       flaky.restore();
     }
     expect(flaky.failures()).toBe(1);
-    applyChanges(root, { "d.ts": `${files["d.ts"]!}// second\n` });
+    applyChanges(root, { "d.php": `${files["d.ts"]!}// second\n` });
     session.invalidate();
     const { symbolGraph } = await session.loadProject();
     const cold = await loaded.buildSymbolGraphDetailed(
@@ -729,7 +726,7 @@ describe("incremental detailed graph: each base identity term", () => {
     const root = await temps.create("codegraph-reuse-receiver-skip-");
     const unrelated = "def unrelated():\n    return 2\n";
     applyChanges(root, {
-      "tools.ts": "export const handler = () => 1;\n",
+      "tools.php": "<?php $handler = fn() => 1;\n",
       "app.py": "class App:\n    def run(self):\n        return self.handler()\n",
       "unrelated.py": unrelated,
     });

@@ -11,7 +11,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { runQuery } from "@lzehrung/codegraph-native";
 import { findReferences, goToDefinition, listSymbols } from "../../src/index.js";
-import { collectImportsForFile } from "../../src/indexer/imports.js";
+import { collectImportsForFile } from "../../src/indexer.js";
 import { TSX_SUPPORT } from "../../src/languages.js";
 import { createTestIndexFromFiles } from "../test-utils.js";
 import { fileIdentityKey } from "../../src/util/paths.js";

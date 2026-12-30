@@ -488,13 +488,6 @@
     },
     {
       "file": "src/indexer/build-cache/scope-manifests.ts",
-      "kind": "file-system",
-      "site": "return fs.readFileSync(file, \"utf8\");",
-      "key": "none",
-      "reason": "Reads only listed workspace manifests to sign module rows and invalidate the importers they govern, before any detailed graph build."
-    },
-    {
-      "file": "src/indexer/build-cache/scope-manifests.ts",
       "kind": "module-state",
       "site": "const governingByGroup = new Map<ScopeManifestGroup, Map<FileKey, string | null>>();",
       "key": "none",
@@ -888,20 +881,6 @@
       "reason": "Digests of one module's import or export list for the module key value; computed outside unit recorders and dependent on the list alone."
     },
     {
-      "file": "src/indexer/imports/python.ts",
-      "kind": "file-system",
-      "site": "const source = fs.readFileSync(file, \"utf8\");",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: index build, module cache, or snapshot code, which runs before any detailed graph build."
-    },
-    {
-      "file": "src/indexer/imports/python.ts",
-      "kind": "module-state",
-      "site": "const buildPackageInitializers = new WeakMap<",
-      "key": "fs",
-      "reason": "Python package initializers probed on disk while the index builds imports; keyed by one build's probe cache. At graph time resolveImported records its probes."
-    },
-    {
       "file": "src/indexer/incremental-plan.ts",
       "kind": "file-system",
       "site": "return !matchesStatSignature(entry.sig, statSignature(await fsp.stat(file)));",
@@ -984,13 +963,6 @@
       "site": "const callableNames = new WeakMap<ProjectIndex, CallableNames>();",
       "key": "family:jvm",
       "reason": "Read only by jvm units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
-    },
-    {
-      "file": "src/indexer/member-lookup-policies/python-attribute-receivers.ts",
-      "kind": "module-state",
-      "site": "const writesByTree = new WeakMap<SyntaxTreeLike, Map<string, Write[]>>();",
-      "key": "syntax",
-      "reason": "Write sites depend only on the file's parsed tree; the caller records that file's syntax key even on a cache hit."
     },
     {
       "file": "src/indexer/member-lookup-policies/rust-receiver.ts",
@@ -1140,20 +1112,6 @@
       "reason": "Keyed by one module's declaration list; a unit reaches the key only through a recorded module read of that file, and the value depends on the key alone."
     },
     {
-      "file": "src/indexer/member-lookup-policies/go-owner.ts",
-      "kind": "per-index-cache",
-      "site": "const goReceiverMemberMemos = new WeakMap<ProjectIndex, GoReceiverMemberMemos>();",
-      "key": "memo",
-      "reason": "Go receiver tables and selections keep recorders for their package module and syntax reads; memo hits link the relevant recorder."
-    },
-    {
-      "file": "src/indexer/member-lookup-policies/go-owner.ts",
-      "kind": "module-state",
-      "site": "const goFileMembersByLocals = new WeakMap<readonly SymbolDef[], GoFileMembers>();",
-      "key": "module",
-      "reason": "Keyed by one module's immutable locals list. Table construction records the read of each module before reading its local member facts."
-    },
-    {
       "file": "src/indexer/navigation-goto.ts",
       "kind": "module-state",
       "site": "const sharedOwnerContainersByRoot = new WeakMap<SyntaxNodeLike, Map<string, readonly SyntaxNodeLike[]>>();",
@@ -1224,20 +1182,6 @@
       "reason": "Read only by php units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
     },
     {
-      "file": "src/indexer/navigation-goto.ts",
-      "kind": "per-index-cache",
-      "site": "const pythonWrittenOwners = new WeakMap<ProjectIndex, Map<string, Promise<WrittenAttributeOwner | undefined>>>();",
-      "key": "memo",
-      "reason": "Each attribute proof records its class, bases, writes, and positioned type lookup; the consuming unit links the same memo on a hit."
-    },
-    {
-      "file": "src/indexer/navigation-goto.ts",
-      "kind": "per-index-cache",
-      "site": "const pythonImportLookups = new WeakMap<ScopeIndex, PythonImportLookup>();",
-      "key": "module",
-      "reason": "Keyed by one file's scope index and checked against its module's import list; a unit reaches it only after recording that file's module and syntax reads."
-    },
-    {
       "file": "src/indexer/navigation-named-core.ts",
       "kind": "module-state",
       "site": "const firstLocalExportsByNormalizer = new WeakMap<",
@@ -1264,20 +1208,6 @@
       "site": "for (const moduleIndex of index.byFile.values()) {",
       "key": "none",
       "reason": "Not read by a detailed-graph unit: findReferences."
-    },
-    {
-      "file": "src/indexer/navigation-references.ts",
-      "kind": "module-scan",
-      "site": "for (const moduleIndex of index.byFile.values()) visit(moduleIndex);",
-      "key": "none",
-      "reason": "Not read by a detailed-graph unit: findReferences."
-    },
-    {
-      "file": "src/indexer/navigation-references.ts",
-      "kind": "module-state",
-      "site": "const exportFromScanCache = new WeakMap<SyntaxTreeLike, ExportFromScan>();",
-      "key": "syntax",
-      "reason": "Keyed by one file's syntax tree; a unit reaches the key only through a recorded syntax read of that file, and the value depends on the key alone."
     },
     {
       "file": "src/indexer/navigation-references.ts",
@@ -1498,13 +1428,6 @@
       "site": "const phpNamespaceSymbolIndexes = new WeakMap<ProjectIndex, PhpNamespaceSymbolIndex>();",
       "key": "family:php",
       "reason": "Read only by php units, which record the language-wide key (LANGUAGE_WIDE_KEY_FAMILIES in src/graphs/symbol-graph-detailed.ts)."
-    },
-    {
-      "file": "src/indexer/python-dotted-imports.ts",
-      "kind": "module-state",
-      "site": "const pythonImportSites = new WeakMap<SyntaxTreeLike, Map<string, PythonImportSite[]>>();",
-      "key": "syntax",
-      "reason": "Keyed by one file's syntax tree; a unit reaches the key only through a recorded syntax read of that file, and the value depends on the key alone."
     },
     {
       "file": "src/indexer/reference-query-index.ts",

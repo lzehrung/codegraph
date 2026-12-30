@@ -27,9 +27,9 @@ async function createGitProject(atGitRoot = false): Promise<{ repository: string
   await execFileAsync("git", ["init", "--quiet"], { cwd: repository, windowsHide: true });
   const root = atGitRoot ? repository : path.join(repository, "sub");
   await fsp.mkdir(path.join(root, "src"), { recursive: true });
-  await fsp.writeFile(path.join(root, "src/a.ts"), "export const a = 1;\n", "utf8");
+  await fsp.writeFile(path.join(root, "src/a.php"), "<?php const a = 1;\n", "utf8");
   if (!atGitRoot) {
-    await fsp.writeFile(path.join(repository, "outside.ts"), "export const outside = 2;\n", "utf8");
+    await fsp.writeFile(path.join(repository, "outside.php"), "<?php const outside = 2;\n", "utf8");
   }
   return { repository, root };
 }
@@ -294,7 +294,7 @@ describe("lifecycle cache anchoring", () => {
     const snapshot = await loadProject(root, { ...buildOptions, report });
     expectWarmBuild(report);
     expect(report.workerPool?.tasksSubmitted ?? 0).toBe(0);
-    expect(snapshot.files.map((file) => path.resolve(file))).toEqual([path.join(root, "src/a.ts")]);
+    expect(snapshot.files.map((file) => path.resolve(file))).toEqual([path.join(root, "src/a.php")]);
     expect(path.resolve(snapshot.index.cacheRootDir ?? "")).toBe(cachePath);
     await expectCurrentStatus(root, buildOptions);
     await expectNoParentCache(repository);

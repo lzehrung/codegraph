@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildScopeIndexFromSource } from "../src/indexer/scope.js";
+import { buildScopeIndexFromSource } from "../src/indexer.js";
 import { SCOPE_NODE_ROWS, scopeNodesFor, typeOnlyName, type ScopeNodeRow } from "../src/indexer/scope-nodes.js";
 import { getNativeSingleQueryExecution, getNativeSyntaxTreeExecution } from "../src/native/execution.js";
 import { ProjectedSyntaxTree } from "../src/native/projected-tree.js";

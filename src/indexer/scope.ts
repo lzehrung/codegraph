@@ -1,4 +1,3 @@
-import { scopesOfText } from "../engine/text.js";
 import { sliceText, toRange } from "../util/ast.js";
 import { getNativeSyntaxTreeExecution } from "../native/tree-sitter-native.js";
 import { ProjectedSyntaxTree } from "../native/projected-tree.js";
@@ -100,8 +99,6 @@ export function buildScopeIndexFromSource(
     parseErrorRanges?: readonly ParseErrorRange[] | undefined;
   },
 ): ScopeIndex {
-  const read = scopesOfText(file, source, support, imports, opts?.tree);
-  if (read) return read;
   let tree = opts?.tree ?? null;
   if (!tree) {
     const nativeTreeExecution = getNativeSyntaxTreeExecution(source, support);

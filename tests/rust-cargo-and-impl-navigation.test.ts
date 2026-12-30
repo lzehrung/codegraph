@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { buildDetailedGraphWithReuse, type DetailedGraphState } from "../src/graphs/detailed-graph-reuse.js";
 import { detailedGraphRecords } from "../src/graphs/detailed-graph-shadow.js";
 import { enableDependencyRecording } from "../src/indexer/dependency-recorder.js";
-import { collectImportsForFile } from "../src/indexer/imports.js";
+import { collectImportsForFile } from "../src/indexer.js";
 import {
   buildGraphDelta,
   buildProjectIndex,

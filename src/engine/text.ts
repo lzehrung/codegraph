@@ -9,8 +9,8 @@ import type { CollectModuleSpecifiersOptions } from "../graphs/specifiers/types.
 import type { GraphBuildOptions } from "../graphs/types.js";
 import type { ImportBinding } from "../indexer/import-types.js";
 import type { Binding, BindingKind, Scope, ScopeIndex } from "../indexer/scope-types.js";
-import { SymbolKind, type ModuleIndex, type SymbolDef } from "../indexer/types.js";
-import type { LanguageSupport } from "../languages.js";
+import { SymbolKind, type ExportEntry, type ModuleIndex, type SymbolDef } from "../indexer/types.js";
+import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { Range } from "../types.js";
 import { normalizePath } from "../util/paths.js";
@@ -19,6 +19,7 @@ import { resolveGoImportPath } from "../util/resolution/go.js";
 import { resolvePythonModule } from "../util/resolution/python.js";
 import type { ModuleSpecifier } from "../util/specifiers.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
+import { loadWorkspaceConfig } from "../util/workspace.js";
 import { readWithEngine } from "./build.js";
 import { scriptOf } from "./components.js";
 import type { EngineScopeColumns } from "./contracts.js";
@@ -81,7 +82,20 @@ export function moduleOfText(
   if (!text) return undefined;
   const { row, declarations } = text;
   const locals = withParameters ? row.module.locals : declarations.withoutParameters();
-  return { ...row.module, imports, locals };
+  const { exports } = row.module;
+  return { ...row.module, imports, exports: row.isPython ? [...exports, ...handedOn(imports)] : exports, locals };
+}
+
+/** A Python module hands on what it imports. An index knows the files behind it, and for a text only the caller does. */
+function handedOn(imports: readonly ImportBinding[]): ExportEntry[] {
+  return imports.flatMap((imp): ExportEntry[] => {
+    if (imp.moduleLevel === false || typeof imp.resolved !== "string") return [];
+    const { from, resolved: fromModule } = imp;
+    const passed = { fromModule, moduleSpecifier: from, forwardsImportBinding: true as const };
+    if (imp.kind === "namespace") return [{ type: "namespaceReexport", exportedAs: imp.localNS, ...passed }];
+    if (imp.kind !== "named") return [];
+    return [{ type: "reexport", exportedAs: imp.local, sourceSpecifier: imp.imported, ...passed }];
+  });
 }
 
 /** The modules that a text depends on. Captures that a caller brings along are read as they are. */
@@ -104,12 +118,16 @@ export function specifiersOfText(
 export async function importsOfText(
   file: string,
   projectRoot: string,
-  source: string,
-  support: LanguageSupport,
-  graph: GraphBuildOptions | undefined,
+  {
+    source: given,
+    sup,
+    graphOptions: graph,
+  }: { source?: string; sup?: LanguageSupport; graphOptions?: GraphBuildOptions } = {},
 ): Promise<ImportBinding[] | undefined> {
-  const engine = engineOfText(support.id);
+  const support = sup ?? supportForFileWithoutHeaderSample(file);
+  const engine = support && engineOfText(support.id);
   if (!engine) return undefined;
+  const source = given ?? (await fsp.readFile(path.resolve(projectRoot, file), "utf8"));
   const own = normalizePath(path.resolve(projectRoot, file));
   const read = async (packages: readonly string[]): Promise<ImportBinding[]> => {
     const files = [own, ...packages.filter((each) => each !== own)];
@@ -144,7 +162,9 @@ const FILES_BEHIND: Readonly<Record<string, (imp: ImportBinding, importer: Impor
   },
   "node-package": async ({ from }, { file, projectRoot, language, graph }) => {
     if (/^[./]/.test(from)) return [];
-    const target = await resolveImportSpecifier(projectRoot, file, from, language, graph ?? {});
+    const workspaceConfig = await loadWorkspaceConfig(projectRoot);
+    const options = { ...graph, ...(workspaceConfig ? { workspaceConfig } : {}) };
+    const target = await resolveImportSpecifier(projectRoot, file, from, language, options);
     return typeof target === "string" ? [normalizePath(target)] : [];
   },
   "python-project": async (imp, { file, projectRoot }) => {

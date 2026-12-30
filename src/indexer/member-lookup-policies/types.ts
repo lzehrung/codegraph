@@ -708,11 +708,14 @@ export type MemberLookupPolicy = {
   ): { unsupportedReason: string; ambiguityReason: string } | undefined;
   /** The Rust engine finds the members of related types itself and hands them out with the references. */
   engineFindsRelatives?: true;
-  /** The contract that a new name for `target` may break, from what the Rust engine says against the rename. */
+  /**
+   * The contract that a new name for `target` may break, from what the Rust engine says against the rename. `isOpen`
+   * means that it could not account for every use.
+   */
   engineContract?(
+    index: ProjectIndex,
     target: SymbolDef,
-    obstacles: readonly RenameObstacle[],
-    readSource: (file: string) => Promise<string | null>,
+    doubts: { obstacles: readonly RenameObstacle[]; isOpen: boolean },
   ): Promise<string | undefined>;
 
   /**

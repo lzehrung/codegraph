@@ -228,10 +228,10 @@ describe("workspace symbol lookup", () => {
   it("shares a disk-cached file parse between workspace symbols and references", async () => {
     const project = await fs.mkdtemp(path.join(os.tmpdir(), "cg-workspace-reference-"));
     try {
-      const source = path.join(project, "source.ts").replace(/\\/g, "/");
-      const consumer = path.join(project, "consumer.ts").replace(/\\/g, "/");
-      await fs.writeFile(source, "export function first() { return 1; }\nexport function other() { return 2; }\n");
-      await fs.writeFile(consumer, "import { first as localFirst } from './source';\nlocalFirst();\n");
+      const source = path.join(project, "source.php").replace(/\\/g, "/");
+      const consumer = path.join(project, "consumer.php").replace(/\\/g, "/");
+      await fs.writeFile(source, "<?php function first() { return 1; }\nfunction other() { return 2; }\n");
+      await fs.writeFile(consumer, "<?php require_once './source.php';\nlocalFirst();\n");
       const cacheDir = path.join(project, "cache");
       await buildProjectIndex(project, { cache: "disk", cacheDir });
       const diskIndex = await buildProjectIndex(project, { cache: "disk", cacheDir });
@@ -284,12 +284,12 @@ describe("workspace symbol lookup", () => {
   it("shares the parsed tree with every scope-cache entry across query consumers", async () => {
     const project = await fs.mkdtemp(path.join(os.tmpdir(), "cg-scope-parsed-identity-"));
     try {
-      const source = path.join(project, "source.ts").replace(/\\/g, "/");
-      const consumer = path.join(project, "consumer.ts").replace(/\\/g, "/");
-      const decoy = path.join(project, "decoy.ts").replace(/\\/g, "/");
-      await fs.writeFile(source, "export function first() { return 1; }\n");
-      await fs.writeFile(consumer, "import { first as localFirst } from './source';\nlocalFirst();\n");
-      await fs.writeFile(decoy, "export function first() { return 2; }\nfirst();\n");
+      const source = path.join(project, "source.php").replace(/\\/g, "/");
+      const consumer = path.join(project, "consumer.php").replace(/\\/g, "/");
+      const decoy = path.join(project, "decoy.php").replace(/\\/g, "/");
+      await fs.writeFile(source, "<?php function first() { return 1; }\n");
+      await fs.writeFile(consumer, "<?php require_once './source.php';\nlocalFirst();\n");
+      await fs.writeFile(decoy, "<?php function first() { return 2; }\nfirst();\n");
       const cacheDir = path.join(project, "cache");
       await buildProjectIndex(project, { cache: "disk", cacheDir });
       const diskIndex = await buildProjectIndex(project, { cache: "disk", cacheDir });

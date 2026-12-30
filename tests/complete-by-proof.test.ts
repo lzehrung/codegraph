@@ -51,11 +51,11 @@ const fixtures: readonly Fixture[] = [
   {
     name: "ECMAScript globals across TypeScript and JavaScript",
     files: {
-      "Definition.ts": "function entryPoint() { return 1; }\n",
-      "Decoy.js": "export function entryPoint() { return 2; }\nentryPoint();\n",
+      "Definition.php": "function entryPoint() { return 1; }\n",
+      "Decoy.js": "<?php function entryPoint() { return 2; }\nentryPoint();\n",
       "Use.js": "// entryPoint is a name, not a use.\nconst description = 'entryPoint';\nentryPoint();\n",
     },
-    target: { file: "Definition.ts", line: 1, token: "entryPoint" },
+    target: { file: "Definition.php", line: 1, token: "entryPoint" },
     decoy: { file: "Decoy.js", line: 2, token: "entryPoint" },
     omitted: { file: "Use.js", line: 3, token: "entryPoint" },
     isListed: true,
@@ -438,20 +438,19 @@ describe("reference coverage accounts for same-name tokens", () => {
   it("reuses the positioned answer at a site omitted after collection lookup", async () => {
     const root = await roots.create("cg-proof-memo-");
     await writeFiles(root, {
-      "Target.ts": "export class Target { calculate() { return 1; } }\n",
-      "Use.ts":
-        "import { Target } from './Target';\nexport function run(value: Target) { return value.calculate(); }\n",
+      "Target.php": "<?php class Target { calculate() { return 1; } }\n",
+      "Use.php": "<?php require_once './Target.php';\nfunction run($value) { return value.calculate(); }\n",
     });
     const index = await buildProjectIndex(root, options);
-    const target = await requestAt(root, { file: "Target.ts", line: 1, token: "calculate" });
-    const at = await requestAt(root, { file: "Use.ts", line: 2, token: "calculate" });
+    const target = await requestAt(root, { file: "Target.php", line: 1, token: "calculate" });
+    const at = await requestAt(root, { file: "Use.php", line: 2, token: "calculate" });
     const parsed = await parsedCache.ensureParsedContextForIndex(index, at.file);
     const positioned = vi.spyOn(parsed.tree.rootNode, "descendantForPosition");
     const lookups = () =>
       positioned.mock.calls.filter(([start]) => start.row === at.line - 1 && start.column === at.column - 1).length;
     expect(await findReferences(index, target)).toMatchObject({
       status: "ok",
-      references: expect.arrayContaining([expect.objectContaining({ file: expect.stringContaining("Use.ts") })]),
+      references: expect.arrayContaining([expect.objectContaining({ file: expect.stringContaining("Use.php") })]),
     });
     expect(lookups()).toBe(1);
     positioned.mockClear();
@@ -462,7 +461,7 @@ describe("reference coverage accounts for same-name tokens", () => {
         state: "partial",
         reasons: ["unaccounted_occurrence"],
         unaccountedOccurrence: {
-          file: expect.stringContaining("Use.ts"),
+          file: expect.stringContaining("Use.php"),
           range: { start: { line: at.line, column: at.column } },
         },
       },
@@ -529,16 +528,16 @@ describe("reference coverage accounts for same-name tokens", () => {
   ])("names an unrelated file that was %s", async (label, edit) => {
     const root = await roots.create("cg-proof-unavailable-");
     await writeFiles(root, {
-      "Definition.ts": "export function entryPoint() { return 1; }\n",
-      "Use.ts": "import { entryPoint } from './Definition';\nentryPoint();\n",
-      "Other.ts": "export {};\nfunction entryPoint() { return 2; }\nentryPoint();\n",
+      "Definition.php": "<?php function entryPoint() { return 1; }\n",
+      "Use.php": "<?php require_once './Definition.php';\nentryPoint();\n",
+      "Other.php": "\n<?php function entryPoint() { return 2; }\nentryPoint();\n",
     });
     const index = await buildProjectIndex(root, options);
-    const target = await requestAt(root, { file: "Definition.ts", line: 1, token: "entryPoint" });
+    const target = await requestAt(root, { file: "Definition.php", line: 1, token: "entryPoint" });
     const before = await findReferences(index, target);
     if (before.status !== "ok") throw new Error(before.reason);
     expect(before.referenceCoverage.state).toBe("complete");
-    const other = path.join(root, "Other.ts");
+    const other = path.join(root, "Other.php");
     const edited = await buildProjectIndex(root, options);
     await edit(other);
     const after = await findReferences(edited, target);
@@ -558,7 +557,7 @@ describe("reference coverage accounts for same-name tokens", () => {
       newName: "Replacement",
     });
     expect(preview.safe).toBe(isAnswered);
-    const sites = isAnswered ? [] : [{ reason: "unresolved_reference", uncheckedFiles: ["Other.ts"] }];
+    const sites = isAnswered ? [] : [{ reason: "unresolved_reference", uncheckedFiles: ["Other.php"] }];
     expect(preview.unsafeSites).toMatchObject(sites);
   });
 

@@ -84,7 +84,7 @@ export type RenameObstacle = {
   reason: "ambiguous_target" | "dynamic_access" | "unaccounted_occurrence" | "unsupported_syntax";
   message: string;
   /** What can need the name: a type outside the project, whose name can stand at the place, or a declaration in it. */
-  neededBy?: "outside type" | "declaration";
+  neededBy?: "outside type" | "declaration" | "other type";
 };
 
 /** What a new name already means where a rename would write it. */
@@ -115,6 +115,7 @@ const OBSTACLES: Readonly<Record<number, Omit<RenameObstacle, "file" | "range">>
   10: {
     reason: "ambiguous_target",
     message: "Values of one type can become values of the other one as long as both have this name.",
+    neededBy: "other type",
   },
   13: { reason: "dynamic_access", message: "A type makes other names out of this one." },
   14: {

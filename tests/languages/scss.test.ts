@@ -3,7 +3,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { expect, describe, it } from "vitest";
 import { collectModuleSpecifiersFromSource } from "../../src/graphs.js";
-import { collectImportsForFile } from "../../src/indexer/imports.js";
+import { collectImportsForFile } from "../../src/indexer.js";
 import {
   buildProjectIndex,
   buildProjectIndexIncremental,

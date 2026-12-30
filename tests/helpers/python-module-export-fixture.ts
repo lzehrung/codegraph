@@ -1,3 +1,4 @@
+import { isRun } from "./python-decorated-definition-fixture.js";
 import { expect } from "vitest";
 import { defNodeId } from "../../src/graphs/symbol-graph.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
@@ -51,13 +52,15 @@ def outside():
 
 export const PYTHON_MODULE_EXPORT_CASES = (
   [
-    ["render", 12],
-    ["Card", 15],
-    ["label", 26],
-    ["over", 33],
+    ["render", 12, []],
+    ["Card", 15, []],
+    ["label", 26, []],
+    // The signatures of an overloaded function are one function with its body.
+    ["over", 33, [30, 32]],
   ] as const
-).map(([token, line]) => ({
+).map(([token, line, signatures]) => ({
   declaration: { file: "api.py", line, token },
+  signatures: signatures.map((each) => ({ file: "api.py", line: each, token })),
   imported: { file: "use.py", line: 1, token },
   call: { file: "use.py", line: 4, token },
 }));
@@ -73,8 +76,8 @@ export async function expectPythonModuleExports(fixture: Batch3Fixture, index: P
     return `${site.file}:${line}:${column}`;
   };
   expect(answers.gotos).toEqual(declarations.flatMap((declaration) => [at(declaration), at(declaration)]));
-  const sites = PYTHON_MODULE_EXPORT_CASES.map(({ declaration, imported, call }) =>
-    [at(declaration), at(imported), at(call)].sort(),
+  const sites = PYTHON_MODULE_EXPORT_CASES.map(({ declaration, signatures, imported, call }) =>
+    [declaration, ...signatures, imported, call].map(at).sort(),
   );
   expect(answers.references).toEqual(sites.map((sites) => ({ coverage: "complete", sites })));
   expect(answers.renames.map((rename) => (typeof rename === "string" ? rename : rename.sites))).toEqual(sites);
@@ -91,7 +94,7 @@ export async function expectPythonModuleExports(fixture: Batch3Fixture, index: P
   });
   const graph = snapshot.symbolGraph;
   const actual = graph.edges
-    .filter((edge) => edge.label === "calls" && graph.nodes.get(edge.from)?.name === "outside")
+    .filter((edge) => isRun(edge.label) && graph.nodes.get(edge.from)?.name === "outside")
     .map((edge) => edge.to);
   expect(actual.sort()).toEqual(expected.sort());
 }

@@ -1589,20 +1589,20 @@ describe("Go to Definition", () => {
       });
     });
 
-    it("does not go to a Python import from a reader of a conditional cell", async () => {
-      const { sources, use, controlUse, decoy } = pythonConditionalClosure(PYTHON_CONDITIONAL_CLOSURES[0]!);
+    it("goes to the first def of a conditional Python cell, not to the import", async () => {
+      const { sources, use, candidates, controlUse, decoy } = pythonConditionalClosure(PYTHON_CONDITIONAL_CLOSURES[0]!);
       await withBatch3Fixture("cg-python-conditional-goto-", sources, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
-        await expectGoto(fixture, index, use, "not_found");
+        await expectGoto(fixture, index, use, candidates[0]!);
         await expectGoto(fixture, index, controlUse, decoy);
       });
     });
 
-    it("leaves a Python method's rebound closure call unresolved but finds its eager wrapper input", async () => {
-      const { sources, def, rhs, use, controlUse, decoy } = pythonReboundClosure("wrapped", true);
+    it("leads a Python method's rebound closure call to the assignment, and the wrapper's input to the def", async () => {
+      const { sources, def, assignment, rhs, use, controlUse, decoy } = pythonReboundClosure("wrapped", true);
       await withBatch3Fixture("cg-python-rebound-goto-", sources, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
-        await expectGoto(fixture, index, use, "not_found");
+        await expectGoto(fixture, index, use, assignment!);
         await expectGoto(fixture, index, { ...rhs!, nth: rhs!.occurrence ?? 1 }, def);
         await expectGoto(fixture, index, controlUse, decoy);
       });
@@ -1622,10 +1622,10 @@ describe("Go to Definition", () => {
     });
 
     it("resolves a Python module variable from a nested global write and a qualified import", async () => {
-      const { declaration, loop, globalWrite, importedRead } = pythonModuleRebindSites();
+      const { declaration, globalWrite, importedRead } = pythonModuleRebindSites();
       await withBatch3Fixture("cg-python-module-rebind-goto-", PYTHON_MODULE_REBIND_SOURCES, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
-        await expectGoto(fixture, index, globalWrite, loop);
+        await expectGoto(fixture, index, globalWrite, declaration);
         await expectGoto(fixture, index, importedRead, declaration);
       });
     });
@@ -8550,7 +8550,7 @@ describe("Python packaged source roots", () => {
         expect(result.definition).toMatchObject({ localName: "invoke", range: { start: { line: 1, column: 5 } } });
         expect(fileIdentityKey(result.definition.file)).toBe(fileIdentityKey(path.join(root, "src/widget/core.py")));
       }
-      expect((await goToDefinition(index, await requestAt(root, PYTHON_SRC_NESTED))).status).toBe("not_found");
+      expect((await goToDefinition(index, await requestAt(root, PYTHON_SRC_NESTED))).status).toBe("ok");
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -8570,7 +8570,7 @@ describe("Python packaged source roots", () => {
       await writeFixtureFiles(root, PYTHON_SRC_CHILD_BOUNDARY);
       const after = await buildProjectIndex(root, { cache: "off" });
       for (const site of PYTHON_SRC_CHILD_USES) {
-        expect((await goToDefinition(after, await requestAt(root, site))).status).toBe("not_found");
+        expect((await goToDefinition(after, await requestAt(root, site))).status).toBe("ok");
       }
       expect((await goToDefinition(after, await requestAt(root, PYTHON_SRC_USE))).status).toBe("ok");
     } finally {

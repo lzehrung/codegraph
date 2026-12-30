@@ -333,8 +333,8 @@ describe("persisted cache rehydration is confined to the project root", () => {
 
   it("rejects a persisted project snapshot whose reexport target escapes the project root", async () => {
     const root = await mkTmpDir("dg-confine-snapshot-reexport-");
-    await fsp.writeFile(path.join(root, "dependency.ts"), "export const dependency = 1;\n", "utf8");
-    await fsp.writeFile(path.join(root, "barrel.ts"), "export { dependency } from './dependency';\n", "utf8");
+    await fsp.writeFile(path.join(root, "dependency.php"), "<?php const dependency = 1;\n", "utf8");
+    await fsp.writeFile(path.join(root, "barrel.php"), "<?php require_once './dependency.php';\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
 
     const snapshotPath = snapshotPathFor(root);
@@ -360,35 +360,31 @@ describe("persisted cache rehydration is confined to the project root", () => {
     } finally {
       db.close();
     }
-    const barrel = payload.modules?.find((module) => module.file === "barrel.ts");
+    const barrel = payload.modules?.find((module) => module.file === "barrel.php");
     const reexport = barrel?.exports?.find((entry) => entry.type === "reexport");
     if (!reexport) throw new Error("Expected the persisted barrel reexport.");
-    reexport.fromModule = "../../outside.ts";
+    reexport.fromModule = "../../outside.php";
     await fsp.writeFile(snapshotPath, brotliCompressSync(Buffer.from(JSON.stringify(payload))));
 
     const index = await buildProjectIndex(root, { cache: "disk", threads: 1 });
-    const barrelModule = [...index.byFile.values()].find((module) => module.file.endsWith("barrel.ts"));
+    const barrelModule = [...index.byFile.values()].find((module) => module.file.endsWith("barrel.php"));
     const rebuiltReexport = barrelModule?.exports.find((entry) => entry.type === "reexport");
     expect(rebuiltReexport?.type).toBe("reexport");
     if (rebuiltReexport?.type === "reexport") {
-      expect(rebuiltReexport.fromModule).not.toContain("outside.ts");
+      expect(rebuiltReexport.fromModule).not.toContain("outside.php");
     }
   });
 
   it("preserves unresolved external reexports through a project-snapshot round trip", async () => {
     const root = await mkTmpDir("dg-confine-snapshot-external-reexport-");
     const externalSpecifier = "external-package/subpath";
-    await fsp.writeFile(
-      path.join(root, "barrel.ts"),
-      `export { externalValue } from "${externalSpecifier}";\n`,
-      "utf8",
-    );
+    await fsp.writeFile(path.join(root, "barrel.php"), `<?php require_once "${externalSpecifier}";\n`, "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
     const manifest = await loadManifest(root, { cache: "disk" });
     if (!manifest) throw new Error("Expected manifest for persisted snapshot.");
 
     const snapshot = await tryLoadProjectIndexSnapshot(root, { cache: "disk", threads: 1 }, manifest);
-    const barrel = [...(snapshot?.index.byFile.values() ?? [])].find((module) => module.file.endsWith("barrel.ts"));
+    const barrel = [...(snapshot?.index.byFile.values() ?? [])].find((module) => module.file.endsWith("barrel.php"));
     const reexport = barrel?.exports.find((entry) => entry.type === "reexport");
 
     expect(reexport?.type).toBe("reexport");
@@ -487,7 +483,7 @@ describe("persisted cache rehydration is confined to the project root", () => {
 
   it("rejects persisted bloom filters keyed by a path that escapes the project root", async () => {
     const root = await mkTmpDir("dg-confine-bloom-");
-    await fsp.writeFile(path.join(root, "a.ts"), "export const a = 1;\n", "utf8");
+    await fsp.writeFile(path.join(root, "a.php"), "<?php const a = 1;\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1, useBloomFilters: true });
 
     const bloomSnapshotPath = path.join(cacheRoot(root, { cache: "disk" }), BLOOM_FILTER_SNAPSHOT_FILENAME);
@@ -497,7 +493,7 @@ describe("persisted cache rehydration is confined to the project root", () => {
     };
     const sampleFilter = Object.values(payload.bloomFilters ?? {})[0];
     expect(sampleFilter).toBeDefined();
-    payload.bloomFilters = { "../../outside.ts": sampleFilter };
+    payload.bloomFilters = { "../../outside.php": sampleFilter };
     await fsp.writeFile(bloomSnapshotPath, brotliCompressSync(Buffer.from(JSON.stringify(payload))));
     await fsp.rm(snapshotPathFor(root));
 
@@ -518,11 +514,11 @@ describe("persisted cache paths follow the root of each load", () => {
     const root = await mkTmpDir("dg-load-root-");
     const copyRoot = `${root}-copy`;
     try {
-      await fsp.writeFile(path.join(root, "lib.ts"), "export function helper() { return 1; }\n", "utf8");
-      await fsp.writeFile(path.join(root, "barrel.ts"), 'export { helper } from "./lib";\n', "utf8");
+      await fsp.writeFile(path.join(root, "lib.php"), "<?php function helper() { return 1; }\n", "utf8");
+      await fsp.writeFile(path.join(root, "barrel.php"), '<?php require_once "./lib.php";\n', "utf8");
       await fsp.writeFile(
-        path.join(root, "main.ts"),
-        'import { helper } from "./barrel";\nexport const value = helper();\n',
+        path.join(root, "main.php"),
+        '<?php require_once "./barrel.php";\n$value = helper();\n',
         "utf8",
       );
       await buildProjectIndex(root, { cache: "disk", threads: 1 });
@@ -537,7 +533,7 @@ describe("persisted cache paths follow the root of each load", () => {
       if (!original || !copy) throw new Error("Expected both snapshots to load.");
       const copyPaths = rootRelativeIndex(copy, copyRoot);
       expect(copyPaths).toBe(rootRelativeIndex(original, root));
-      expect(copyPaths).toContain("<root>/barrel.ts");
+      expect(copyPaths).toContain("<root>/barrel.php");
       expect(copyPaths).not.toContain(`${normalizePath(root)}/`);
     } finally {
       closeDiskCacheDatabase(root, { cache: "disk" });

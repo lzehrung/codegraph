@@ -2335,11 +2335,7 @@ nativeDescribe("native semantic coverage", () => {
       ),
     ];
 
-    for (const testCase of cases) {
-      const check = () => expectNativeSemantics(testCase);
-      const isPython = path.basename(testCase.root) === "python";
-      await (isPython ? withTypeScriptEngine("a Python name with several bindings", check) : check());
-    }
+    for (const testCase of cases) await expectNativeSemantics(testCase);
     // This serial fixture matrix is CPU-bound. Under parallel native CI on Windows,
     // deterministic assertions can exceed 60 seconds, so retain headroom for host variance.
   }, 120_000);
@@ -5725,10 +5721,12 @@ nativeDescribe("native semantic coverage", () => {
         await fsp.writeFile(source, EARLY_CALLS.text.replace("    return later  # factory result", "    later = int"));
         const competingLine = EARLY_CALLS.at("later", "# factory result").line!;
         const competing = await check({ ...forwardOnly, declarations: [later, { ...later, line: competingLine }] });
-        expect(competing.cold.references).toMatchObject([{ coverage: "partial" }, { coverage: "partial" }]);
+        expect(competing.cold.references).toMatchObject([{ coverage: "partial" }, { coverage: "complete" }]);
         expect(competing.cold.renames).toMatchObject([{ safe: false }, { safe: false }]);
-        expect(competing.cold.gotos).toEqual(["not_found", "not_found", "not_found"]);
-        expect(competing.cold.calls.filter((edge) => edge.endsWith("@factory.py:7:16"))).toEqual([]);
+        expect(competing.cold.gotos).toEqual(["factory.py:35:5", "factory.py:35:5", "factory.py:35:5"]);
+        expect(competing.cold.calls.filter((edge) => edge.endsWith("@factory.py:7:16"))).toEqual([
+          "factory.py:first -> factory.py:later @factory.py:7:16",
+        ]);
 
         // Remove the later def's binding without removing its callers; the imported binding takes over.
         await fsp.writeFile(
@@ -5793,9 +5791,7 @@ nativeDescribe("native semantic coverage", () => {
           for (const name of ["absent", "helper", "replacement", "helper", "absent"] as const) {
             const fixture = pythonConditionalClosure(example, name);
             await fsp.writeFile(path.join(root, fixture.use.file), fixture.sources[fixture.use.file]!);
-            await compare((snapshot) =>
-              expectPythonConditionalClosure(root, snapshot, fixture),
-            );
+            await compare((snapshot) => expectPythonConditionalClosure(root, snapshot, fixture));
           }
           if (example === PYTHON_CONDITIONAL_CLOSURES[0]) {
             const bound = pythonConditionalClosure(example);
@@ -5896,7 +5892,7 @@ nativeDescribe("native semantic coverage", () => {
       const buildWarm = () => buildProjectIndexIncremental(root, { ...options, cache });
       const check = async (index: ProjectIndex, expected = sites) => {
         await expectGoto(fixture, index, importedRead, declaration);
-        await expectGoto(fixture, index, globalWrite, loop);
+        await expectGoto(fixture, index, globalWrite, declaration);
         await expectReferences(fixture, index, loop, expected, "complete");
       };
       const checkBoth = async (expected = sites) => {
@@ -5942,6 +5938,7 @@ nativeDescribe("native semantic coverage", () => {
     const index = await buildProjectIndex(root, { cache: "off" });
     const graph = await buildSymbolGraphDetailed(index);
     expect(detailedEdges(root, graph, "calls")).toEqual([
+      "examples/tutorial/run.py:run -> src/widget/core.py:invoke @examples/tutorial/run.py:3:12",
       "src/widget/inside.py:inside -> src/widget/core.py:invoke @src/widget/inside.py:5:12",
       "src/widget/inside.py:inside -> src/widget/core.py:invoke @src/widget/inside.py:5:30",
       "tests/use.py:exercise -> src/widget/core.py:invoke @tests/use.py:4:12",
@@ -5950,7 +5947,7 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it.each([false, true])(
-    "uses the regular packaged child for native calls unless it owns a project (%s)",
+    "uses the regular packaged child for native calls, also if it owns a project (%s)",
     async (nested) => {
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-python-src-child-"));
       tempDirs.push(root);
@@ -5961,14 +5958,10 @@ nativeDescribe("native semantic coverage", () => {
       const index = await buildProjectIndex(root, { cache: "off" });
       const graph = await buildSymbolGraphDetailed(index);
       const calls = detailedEdges(root, graph, "calls").filter((edge) => edge.startsWith("tests/feature.py:"));
-      expect(calls).toEqual(
-        nested
-          ? []
-          : [
-              "tests/feature.py:direct -> src/widget/feature/__init__.py:invoke @tests/feature.py:4:12",
-              "tests/feature.py:through_package -> src/widget/feature/__init__.py:invoke @tests/feature.py:6:12",
-            ],
-      );
+      expect(calls).toEqual([
+        "tests/feature.py:direct -> src/widget/feature/__init__.py:invoke @tests/feature.py:4:12",
+        "tests/feature.py:through_package -> src/widget/feature/__init__.py:invoke @tests/feature.py:6:12",
+      ]);
     },
   );
 

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildScopeIndexFromSource } from "../src/indexer/scope.js";
+import { buildScopeIndexFromSource } from "../src/indexer.js";
 import { closestContainingScope } from "../src/indexer/scope-nodes.js";
 import type { Scope, ScopeIndex } from "../src/indexer/scope-types.js";
 import { supportForFileWithoutHeaderSample } from "../src/languages.js";

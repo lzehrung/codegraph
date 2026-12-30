@@ -597,10 +597,10 @@ describe("a label that can name a parameter", () => {
     const box = "class Box:\n    def __init__(self, width=0):\n        self.size = width\n";
     const target = { file: "box.py", line: 2, token: "width" };
     const direct = "from box import Box\n\nprint(Box(width=3))\n";
-    expect(await coverageOf({ "box.py": box, "use.py": direct }, target)).toBe("partial");
+    expect(await coverageOf({ "box.py": box, "use.py": direct }, target)).toBe("complete");
     const subclass =
       "from box import Box\n\n\nclass Frame(Box):\n    def __init__(self):\n        super().__init__(width=3)\n";
-    expect(await coverageOf({ "box.py": box, "use.py": subclass }, target)).toBe("partial");
+    expect(await coverageOf({ "box.py": box, "use.py": subclass }, target)).toBe("complete");
     const ruby = {
       "box.rb": "class Box\n  def initialize(width:)\n    @size = width\n  end\nend\n",
       "use.rb": "require_relative 'box'\nputs Box.new(width: 3)\n",

@@ -341,14 +341,14 @@ describe("query syntax views across index generations", () => {
   it("keeps rejecting changed source that a carried fingerprint already covers", async () => {
     const root = await tempDir("cg-carry-stale-");
     const cacheDir = await tempDir("cg-carry-stale-cache-");
-    const lib = slash(path.join(root, "lib.ts"));
-    const main = slash(path.join(root, "main.ts"));
-    const other = slash(path.join(root, "other.ts"));
-    const mainSource = 'import { greet, other } from "./lib";\nexport function run() { return greet(); }\n';
+    const lib = slash(path.join(root, "lib.php"));
+    const main = slash(path.join(root, "main.php"));
+    const other = slash(path.join(root, "other.php"));
+    const mainSource = '<?php require_once "./lib.php";\nfunction run() { return greet(); }\n';
     const editedSource = mainSource.replace("return greet()", "return other()");
-    await fsp.writeFile(lib, "export function greet() { return 1; }\nexport function other() { return 2; }\n", "utf8");
+    await fsp.writeFile(lib, "<?php function greet() { return 1; }\nfunction other() { return 2; }\n", "utf8");
     await fsp.writeFile(main, mainSource, "utf8");
-    await fsp.writeFile(other, "export const unrelated = 1;\n", "utf8");
+    await fsp.writeFile(other, "<?php const unrelated = 1;\n", "utf8");
     const use = siteOf(main, mainSource, 2, "greet");
     const session = createAgentSession({
       root,
@@ -357,7 +357,7 @@ describe("query syntax views across index generations", () => {
     });
     let index = (await session.loadProject({ symbolGraph: "skip" })).index;
     expect((await goToDefinition(index, use)).status).toBe("ok");
-    await fsp.writeFile(other, "export const unrelated = 2;\n", "utf8");
+    await fsp.writeFile(other, "<?php const unrelated = 2;\n", "utf8");
     index = await refresh(session);
     expect(__querySyntaxCacheStatsForTests(index).sourceIdentityEntries).toBeGreaterThan(0);
 
@@ -455,12 +455,12 @@ describe("query syntax views across index generations", () => {
   it("keeps the views taken at invalidate, build-time trees included, within the old index's budgets", async () => {
     const root = await tempDir("cg-carry-detach-budget-");
     const cacheDir = await tempDir("cg-carry-detach-budget-cache-");
-    const files = ["first", "second", "third"].map((name) => slash(path.join(root, `${name}.ts`)));
-    const other = slash(path.join(root, "other.ts"));
+    const files = ["first", "second", "third"].map((name) => slash(path.join(root, `${name}.php`)));
+    const other = slash(path.join(root, "other.php"));
     for (const [position, file] of files.entries()) {
-      await fsp.writeFile(file, `export function value${position}() { return ${position}; }\n`, "utf8");
+      await fsp.writeFile(file, `<?php function value${position}() { return ${position}; }\n`, "utf8");
     }
-    await fsp.writeFile(other, "export const unrelated = 1;\n", "utf8");
+    await fsp.writeFile(other, "<?php const unrelated = 1;\n", "utf8");
     const session = createAgentSession({
       root,
       buildOptions: { cache: "disk", cacheDir, logLevel: "silent", keepParsed: true },
@@ -469,7 +469,7 @@ describe("query syntax views across index generations", () => {
     const previous = (await session.loadProject({ symbolGraph: "skip" })).index;
     expect(files.every((file) => previous.parsed?.has(fileIdentityKey(file)))).toBe(true);
     __setQuerySyntaxCacheLimitsForTests(previous, { entries: 2 });
-    await fsp.writeFile(other, "export const unrelated = 2;\n", "utf8");
+    await fsp.writeFile(other, "<?php const unrelated = 2;\n", "utf8");
     const next = await refresh(session);
     // The two most recently retained trees stay; the edited file's tree does not carry.
     const kept = [...(previous.parsed?.keys() ?? [])].slice(-2).filter((fileKey) => fileKey !== fileIdentityKey(other));
@@ -820,13 +820,13 @@ describe("query syntax views across index generations", () => {
   it("builds the next index and carries nothing when the view handoff fails", async () => {
     const root = await tempDir("cg-carry-guard-");
     const cacheDir = await tempDir("cg-carry-guard-cache-");
-    const lib = slash(path.join(root, "lib.ts"));
-    const main = slash(path.join(root, "main.ts"));
-    const other = slash(path.join(root, "other.ts"));
-    const mainSource = 'import { greet, wave } from "./lib";\nexport const call = () => greet("ok") + wave();\n';
-    await fsp.writeFile(lib, "export function greet(name: string) { return name; }\nexport const wave = () => 1;\n");
+    const lib = slash(path.join(root, "lib.php"));
+    const main = slash(path.join(root, "main.php"));
+    const other = slash(path.join(root, "other.php"));
+    const mainSource = '<?php require_once "./lib.php";\n$call = fn() => greet("ok") + wave();\n';
+    await fsp.writeFile(lib, "<?php function greet($name) { return name; }\n$wave = fn() => 1;\n");
     await fsp.writeFile(main, mainSource, "utf8");
-    await fsp.writeFile(other, "export const unrelated = 1;\n", "utf8");
+    await fsp.writeFile(other, "<?php const unrelated = 1;\n", "utf8");
     const gotos = [siteOf(main, mainSource, 2, "greet("), siteOf(main, mainSource, 2, "wave(")];
     const references = [siteOf(main, mainSource, 1, "greet")];
     const session = createAgentSession({
@@ -839,7 +839,7 @@ describe("query syntax views across index generations", () => {
     const identity = generationIdentity.fileGenerationIdentity;
 
     // Taking the views at `invalidate` fails at once.
-    await fsp.writeFile(other, "export const unrelated = 2;\n", "utf8");
+    await fsp.writeFile(other, "<?php const unrelated = 2;\n", "utf8");
     const detachFailure = vi.spyOn(generationIdentity, "fileGenerationIdentity").mockImplementation(() => {
       throw new Error("injected detach failure");
     });
@@ -853,7 +853,7 @@ describe("query syntax views across index generations", () => {
     expect(await answers(index, gotos, references)).toEqual(await coldAnswers(root, gotos, references));
 
     // Handing them to the next index fails partway through its files.
-    await fsp.writeFile(other, "export const unrelated = 3;\n", "utf8");
+    await fsp.writeFile(other, "<?php const unrelated = 3;\n", "utf8");
     session.invalidate();
     let calls = 0;
     const attachFailure = vi.spyOn(generationIdentity, "fileGenerationIdentity").mockImplementation((...args) => {
@@ -873,19 +873,19 @@ describe("query syntax views across index generations", () => {
 
   it("serves the refreshed index of a library session when the view handoff fails", async () => {
     const root = await tempDir("cg-carry-guard-review-");
-    const lib = slash(path.join(root, "lib.ts"));
-    const main = slash(path.join(root, "main.ts"));
-    const other = slash(path.join(root, "other.ts"));
-    const mainSource = 'import { greet } from "./lib";\nexport const call = () => greet("ok");\n';
-    await fsp.writeFile(lib, "export function greet(name: string) { return name; }\n", "utf8");
+    const lib = slash(path.join(root, "lib.php"));
+    const main = slash(path.join(root, "main.php"));
+    const other = slash(path.join(root, "other.php"));
+    const mainSource = '<?php require_once "./lib.php";\n$call = fn() => greet("ok");\n';
+    await fsp.writeFile(lib, "<?php function greet($name) { return name; }\n", "utf8");
     await fsp.writeFile(main, mainSource, "utf8");
-    await fsp.writeFile(other, "export const unrelated = 1;\n", "utf8");
+    await fsp.writeFile(other, "<?php const unrelated = 1;\n", "utf8");
     const session = new CodeReviewSession({ root, buildOptions: { cache: "memory", logLevel: "silent" } });
     await session.init();
     const use = siteOf(main, mainSource, 2, "greet");
     const before = await session.goToDefinition(use);
     expect(before.status === "ok" && before.definition.file).toBe(lib);
-    await fsp.writeFile(other, "export const unrelated = 2;\n", "utf8");
+    await fsp.writeFile(other, "<?php const unrelated = 2;\n", "utf8");
     const failure = vi.spyOn(generationIdentity, "fileGenerationIdentity").mockImplementation(() => {
       throw new Error("injected handoff failure");
     });

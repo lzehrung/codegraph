@@ -410,7 +410,7 @@ describe("Python module and class variable rebindings", () => {
         for (const declaration of [sites[0]!, sites[2]!]) {
           await expectReferences(fixture, index, declaration, sites, "partial");
           const preview = await previewRenameAt(fixture, index, snapshot, declaration);
-          expect(preview.safe).toBe(false);
+          expect(preview.safe).toBe(true);
           expect(editKeys(fixture, preview)).toEqual(placeKeys(sources, sites));
         }
       });

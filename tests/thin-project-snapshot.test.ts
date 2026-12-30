@@ -160,8 +160,8 @@ describe("thin project snapshot", () => {
 
   it("loads a snapshot that embeds every module body", async () => {
     const root = await roots.create("cg-thin-snapshot-embedded-");
-    await fsp.writeFile(path.join(root, "alpha.ts"), "export const alpha = 1;\n", "utf8");
-    await fsp.writeFile(path.join(root, "beta.ts"), "export const beta = 1;\n", "utf8");
+    await fsp.writeFile(path.join(root, "alpha.php"), "<?php const alpha = 1;\n", "utf8");
+    await fsp.writeFile(path.join(root, "beta.php"), "<?php const beta = 1;\n", "utf8");
     const index = await buildProjectIndex(root, { cache: "disk", threads: 1 });
     const snapshot = await readSnapshot(root);
     const byFile = new Map<string, { file: string }>();
@@ -180,7 +180,7 @@ describe("thin project snapshot", () => {
     expect(loaded?.index.byFile.size).toBe(index.byFile.size);
     expect(
       loaded?.index.byFile
-        .get(fileIdentityKey(normalizePath(path.join(root, "alpha.ts"))))
+        .get(fileIdentityKey(normalizePath(path.join(root, "alpha.php"))))
         ?.locals.some((local) => local.localName === "alpha"),
     ).toBe(true);
     closeDiskCacheDatabase(root, { cache: "disk" });
@@ -188,15 +188,15 @@ describe("thin project snapshot", () => {
 
   it("rejects a snapshot with a malformed docstring-check marker", async () => {
     const root = await roots.create("cg-snapshot-docstring-marker-");
-    await fsp.writeFile(path.join(root, "api.ts"), "/** documented */\nexport function documented() {}\n", "utf8");
+    await fsp.writeFile(path.join(root, "api.php"), "/** documented */\nexport function documented() {}\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
     const snapshot = await readSnapshot(root);
     const modules = new Map<string, { file: string; docstringsChecked?: string }>();
     for (const module of sqliteModulePayloads(root)) modules.set(module.file, module);
     for (const module of snapshot.modules) modules.set(module.file, module);
-    const api = modules.get("api.ts");
+    const api = modules.get("api.php");
     if (!api) throw new Error("Expected api.ts in the module cache.");
-    modules.set("api.ts", { ...api, docstringsChecked: "yes" });
+    modules.set("api.php", { ...api, docstringsChecked: "yes" });
     const malformed = { ...snapshot, modules: [...modules.values()] };
     await fsp.writeFile(
       snapshotPath(root),
@@ -211,14 +211,14 @@ describe("thin project snapshot", () => {
   it("rebuilds a malformed SQLite module rather than trusting missing documentation", async () => {
     const root = await roots.create("cg-module-docstring-marker-");
     await fsp.writeFile(
-      path.join(root, "api.ts"),
+      path.join(root, "api.php"),
       "/** documented */\nexport function documented() {}\nexport function undocumented() {}\n",
       "utf8",
     );
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
     const db = new DatabaseSync(sqlitePath(root));
     try {
-      const row = db.prepare("SELECT payload FROM module_cache WHERE file = ?").get("api.ts") as
+      const row = db.prepare("SELECT payload FROM module_cache WHERE file = ?").get("api.php") as
         | { payload: Uint8Array }
         | undefined;
       if (!row) throw new Error("Expected cached api.ts module.");
@@ -234,7 +234,7 @@ describe("thin project snapshot", () => {
       delete documented.target.docstring;
       db.prepare("UPDATE module_cache SET payload = ? WHERE file = ?").run(
         brotliCompressSync(JSON.stringify(module)),
-        "api.ts",
+        "api.php",
       );
     } finally {
       db.close();
@@ -248,16 +248,16 @@ describe("thin project snapshot", () => {
 
   it("persists each module's native outcome and rejects a snapshot with a malformed one", async () => {
     const root = await roots.create("cg-snapshot-native-outcome-");
-    await fsp.writeFile(path.join(root, "api.ts"), "export function api() {}\n", "utf8");
+    await fsp.writeFile(path.join(root, "api.php"), "<?php function api() {}\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
     const snapshot = await readSnapshot(root);
     const modules = new Map<string, { file: string; nativeOutcome?: string }>();
     for (const module of sqliteModulePayloads(root)) modules.set(module.file, module);
     for (const module of snapshot.modules) modules.set(module.file, module);
-    const api = modules.get("api.ts");
+    const api = modules.get("api.php");
     if (!api) throw new Error("Expected api.ts in the module cache.");
     expect(api.nativeOutcome).toBe("used");
-    modules.set("api.ts", { ...api, nativeOutcome: "maybe" });
+    modules.set("api.php", { ...api, nativeOutcome: "maybe" });
     const malformed = { ...snapshot, modules: [...modules.values()] };
     await fsp.writeFile(
       snapshotPath(root),
@@ -271,11 +271,11 @@ describe("thin project snapshot", () => {
 
   it("rebuilds a SQLite module with a malformed native outcome instead of reusing it", async () => {
     const root = await roots.create("cg-module-native-outcome-");
-    await fsp.writeFile(path.join(root, "api.ts"), "export function api() {}\n", "utf8");
+    await fsp.writeFile(path.join(root, "api.php"), "<?php function api() {}\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
     const db = new DatabaseSync(sqlitePath(root));
     try {
-      const row = db.prepare("SELECT payload FROM module_cache WHERE file = ?").get("api.ts") as
+      const row = db.prepare("SELECT payload FROM module_cache WHERE file = ?").get("api.php") as
         | { payload: Uint8Array }
         | undefined;
       if (!row) throw new Error("Expected cached api.ts module.");
@@ -283,20 +283,20 @@ describe("thin project snapshot", () => {
       module.nativeOutcome = "maybe";
       db.prepare("UPDATE module_cache SET payload = ? WHERE file = ?").run(
         brotliCompressSync(JSON.stringify(module)),
-        "api.ts",
+        "api.php",
       );
     } finally {
       db.close();
     }
     const rebuilt = await buildProjectIndexIncremental(root, { cache: "disk", threads: 1 });
-    expect(rebuilt.byFile.get(fileIdentityKey(normalizePath(path.join(root, "api.ts"))))?.nativeOutcome).toBe("used");
+    expect(rebuilt.byFile.get(fileIdentityKey(normalizePath(path.join(root, "api.php"))))?.nativeOutcome).toBe("used");
   });
 
   it("keeps a parser-degraded star importer's markers in the module cache and when the snapshot loads", async () => {
     const root = await roots.create("cg-snapshot-parser-degraded-");
     await fsp.writeFile(path.join(root, "lib.py"), "def helper():\n    return 1\n", "utf8");
-    await fsp.writeFile(path.join(root, "consumer.py"), "# treeless\nfrom lib import *\n", "utf8");
-    await fsp.writeFile(path.join(root, "neighbor.ts"), "export const neighbor = 1;\n", "utf8");
+    await fsp.writeFile(path.join(root, "consumer.py"), "<?php # treeless\nfrom lib import *\n", "utf8");
+    await fsp.writeFile(path.join(root, "neighbor.php"), "<?php const neighbor = 1;\n", "utf8");
     failNativeTreeReconstructionFor("treeless");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
     __resetNativeTreeSitterBindingForTests();
@@ -319,7 +319,7 @@ describe("thin project snapshot", () => {
     expect(lib?.parserDegraded).toBeUndefined();
 
     // An unrelated update must keep the row of the degraded importer. A later full build reads it again.
-    await fsp.writeFile(path.join(root, "neighbor.ts"), "export const neighbor = 2;\n", "utf8");
+    await fsp.writeFile(path.join(root, "neighbor.php"), "<?php const neighbor = 2;\n", "utf8");
     await buildProjectIndexIncremental(root, { cache: "disk", threads: 1 });
     const report: BuildReport = { timings: {} };
     const full = await buildProjectIndex(root, { cache: "disk", threads: 1, report });
@@ -339,15 +339,15 @@ describe("thin project snapshot", () => {
 
   it("rejects a snapshot with a malformed parser-degraded marker", async () => {
     const root = await roots.create("cg-snapshot-parser-degraded-malformed-");
-    await fsp.writeFile(path.join(root, "api.ts"), "export function api() {}\n", "utf8");
+    await fsp.writeFile(path.join(root, "api.php"), "<?php function api() {}\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
     const snapshot = await readSnapshot(root);
     const modules = new Map<string, { file: string; parserDegraded?: unknown }>();
     for (const module of sqliteModulePayloads(root)) modules.set(module.file, module);
     for (const module of snapshot.modules) modules.set(module.file, module);
-    const api = modules.get("api.ts");
+    const api = modules.get("api.php");
     if (!api) throw new Error("Expected api.ts in the module cache.");
-    modules.set("api.ts", { ...api, parserDegraded: "yes" });
+    modules.set("api.php", { ...api, parserDegraded: "yes" });
     const malformed = { ...snapshot, modules: [...modules.values()] };
     await fsp.writeFile(
       snapshotPath(root),
@@ -361,11 +361,11 @@ describe("thin project snapshot", () => {
 
   it("rebuilds a SQLite module with a malformed parser-degraded marker instead of reusing it", async () => {
     const root = await roots.create("cg-module-parser-degraded-");
-    await fsp.writeFile(path.join(root, "api.ts"), "export function api() {}\n", "utf8");
+    await fsp.writeFile(path.join(root, "api.php"), "<?php function api() {}\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
     const db = new DatabaseSync(sqlitePath(root));
     try {
-      const row = db.prepare("SELECT payload FROM module_cache WHERE file = ?").get("api.ts") as
+      const row = db.prepare("SELECT payload FROM module_cache WHERE file = ?").get("api.php") as
         | { payload: Uint8Array }
         | undefined;
       if (!row) throw new Error("Expected cached api.ts module.");
@@ -373,13 +373,13 @@ describe("thin project snapshot", () => {
       module.parserDegraded = "yes";
       db.prepare("UPDATE module_cache SET payload = ? WHERE file = ?").run(
         brotliCompressSync(JSON.stringify(module)),
-        "api.ts",
+        "api.php",
       );
     } finally {
       db.close();
     }
     const rebuilt = await buildProjectIndexIncremental(root, { cache: "disk", threads: 1 });
-    const api = rebuilt.byFile.get(fileIdentityKey(normalizePath(path.join(root, "api.ts"))));
+    const api = rebuilt.byFile.get(fileIdentityKey(normalizePath(path.join(root, "api.php"))));
     expect(api?.parserDegraded).toBeUndefined();
   });
 

@@ -570,7 +570,9 @@ export async function expectKeywordArgumentGoto(root: string, index: ProjectInde
         await positionOf(root, target),
       );
     } else {
-      expect(answer.status, await positionOf(root, label)).toBe("not_found");
+      const opened =
+        answer.status === "ok" ? ` opens ${siteOf(root, answer.definition.file, answer.definition.range)}` : "";
+      expect(answer.status, `${await positionOf(root, label)}${opened}`).toBe("not_found");
     }
   }
   for (const target of targetsOf(fixture)) {

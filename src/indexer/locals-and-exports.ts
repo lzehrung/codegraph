@@ -1,4 +1,3 @@
-import { moduleOfText } from "../engine/text.js";
 import type { LogLevel } from "../logging.js";
 import { isGraphOnlyLanguage } from "../document-links.js";
 import { capturesByName, rangeFromNativeCapture } from "../native/query-results.js";
@@ -240,8 +239,6 @@ export function collectLocalsAndExportsFromSource(
   if (isGraphOnlyLanguage(support.id)) {
     return { file, exports: [], imports, locals: [] };
   }
-  const read = moduleOfText(file, source, support.id, imports);
-  if (read) return read;
   assertNativeRequiredAvailable();
 
   const nativeQueries =

@@ -1,3 +1,4 @@
+import { scopesOfText } from "../engine/text.js";
 import { withCsharpGlobalUsings } from "./csharp-global-usings.js";
 import type { LanguageSupport } from "../languages.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
@@ -151,11 +152,13 @@ export function getOrBuildScopeIndex(
     sup = shared.sup;
     tree = shared.tree;
   }
-  scopeIndex = buildScopeIndexFromSource(file, source, sup, mod.imports, {
-    tree,
-    locals: mod.locals,
-    parseErrorRanges: mod.parseErrorRanges,
-  });
+  scopeIndex =
+    scopesOfText(file, source, sup, mod.imports, tree) ??
+    buildScopeIndexFromSource(file, source, sup, mod.imports, {
+      tree,
+      locals: mod.locals,
+      parseErrorRanges: mod.parseErrorRanges,
+    });
   retainScopeIndexForIndex(index, file, parsed, scopeIndex);
   return scopeIndex;
 }

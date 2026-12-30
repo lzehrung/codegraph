@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { collectImportsForFile } from "../src/index.js";
 import type { ImportBinding } from "../src/indexer/types.js";
-import { collectLocalsAndExportsFromSource } from "../src/indexer/locals-and-exports.js";
+import { collectLocalsAndExportsFromSource } from "../src/indexer.js";
 import { supportForFile } from "../src/languages.js";
 import { maskJsLikeCommentsAndStrings, stripJsLikeComments } from "../src/util/comments.js";
 
