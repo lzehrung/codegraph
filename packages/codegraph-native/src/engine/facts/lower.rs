@@ -110,18 +110,11 @@ fn read(language: Language, source: &str, script: Option<&Script>) -> Result<Fil
     Ok(builder.finish())
 }
 
-/// Some texts as a build reads them that has a line of the first one, which the usual build leaves out.
-pub(crate) fn in_other_build(texts: &[(Language, String)], line: usize) -> Option<Vec<Option<String>>> {
-    let parse = |(language, text): &(Language, String)| {
-        parse_source(text, language.id(), &language_for_id(language.id())?).ok()
-    };
-    let (language, first) = texts.first()?;
+/// The text as a build has it in which every symbol is the other way round, so that it reads what the usual one leaves out.
+pub(crate) fn in_other_build(language: Language, text: &str) -> Option<String> {
     let has = language.rules().symbols?;
-    let turned = arms::turned(first, parse(&texts[0])?.root_node(), has, line)?;
-    let is_on = |symbol: &str| has(symbol) != turned.contains(&symbol);
-    let read =
-        |each: &(Language, String)| arms::active(&each.1, parse(each)?.root_node(), &is_on).map(|(text, _)| text);
-    Some(texts.iter().map(read).collect())
+    let tree = parse_source(text, language.id(), &language_for_id(language.id())?).ok()?;
+    arms::active(text, tree.root_node(), &|symbol| !has(symbol)).map(|(text, _)| text)
 }
 
 /// What is known about a text that nobody could read: each of its words can be a name for anything. So a list stays

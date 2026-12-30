@@ -703,6 +703,11 @@ pub(crate) struct Use {
 }
 
 impl Use {
+    /// Whether the usual build leaves the name out.
+    pub(crate) fn is_left_out(&self) -> bool {
+        self.place == Place::Unplaced && self.usage == Usage::Perhaps
+    }
+
     /// Whether nobody knows what the name is, so that it can also declare something here.
     pub(crate) fn can_declare(&self) -> bool {
         self.place == Place::Unplaced && self.usage != Usage::Perhaps
