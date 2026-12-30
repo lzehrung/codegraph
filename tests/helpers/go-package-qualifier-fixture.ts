@@ -72,7 +72,6 @@ const localReferences = [
   [here(18, "Build"), here(23, "Build")],
   [here(19, "Value"), here(23, "Value")],
 ];
-const localDoubts = [here(13, "token", 2), here(12, "Buffer"), here(14, "Kind"), here(13, "NoPos")];
 
 export async function expectGoPackageQualifierGoto(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
   for (const site of external) await expectGoto(fixture, index, site, "not_found");
@@ -92,7 +91,7 @@ export async function expectGoPackageQualifierGoto(fixture: Batch3Fixture, index
 }
 
 export async function expectGoPackageQualifierReferences(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
-  for (const [i, sites] of localReferences.entries()) {
+  for (const sites of localReferences) {
     await expectReferences(fixture, index, sites[0]!, sites, "complete");
   }
   await expectReferences(fixture, index, imported, [imported, here(15, "Buffer"), here(15, "Buffer", 2)], "complete");

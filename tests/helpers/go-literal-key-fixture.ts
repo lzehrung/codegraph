@@ -588,7 +588,6 @@ export async function expectUnprovenGoBuildTagCounterparts(): Promise<void> {
           [declared, ownSites, true],
           [counterpart, altSites, false],
         ] as const) {
-          const controlHasShared = isNominal === (nominal.token === "Analyzer");
           const hasShared =
             outcome === "separate" || outcome === "both-in-some" || (isNominal && outcome === "nominal-only");
           const sites = paired ? [...ownSites, ...altSites, ...shared] : [...local, ...(hasShared ? shared : [])];

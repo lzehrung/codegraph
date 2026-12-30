@@ -18,7 +18,7 @@ import {
   syntaxProjectionLimitDetail,
   type ParsedFileContext,
 } from "./parse-context.js";
-import type { BuildOptions, ImportBinding, ProjectIndex } from "./types.js";
+import type { BuildOptions, ImportBinding, ModuleIndex, ProjectIndex } from "./types.js";
 import type { ScopeIndex } from "./scope-types.js";
 import { scopeIndexWithImports } from "./scope-rebinding.js";
 import { fileGenerationIdentity, scopeModuleView } from "./file-generation-identity.js";
@@ -194,9 +194,15 @@ function querySyntaxCacheFor(index: ProjectIndex): QuerySyntaxCache {
   return cache;
 }
 
+/** The module of the file with an identity key. */
+function indexedModule(index: ProjectIndex, fileKey: string): ModuleIndex | undefined {
+  // path-identity: file-key -- Every caller passes a fileIdentityKey value.
+  return index.byFile.get(fileKey);
+}
+
 function indexFileSignature(index: ProjectIndex, fileKey: string): string | undefined {
   // Resolve the identity key because manifest entries use the module's path spelling.
-  const file = index.byFile.get(fileKey)?.file ?? fileKey;
+  const file = indexedModule(index, fileKey)?.file ?? fileKey;
   const entry = index.manifestEntries?.get(file);
   if (!entry) return undefined;
   return `${entry.sig}\0${entry.cacheSig ?? ""}\0${entry.gitSig ?? ""}`;
@@ -209,7 +215,7 @@ function indexFileSignature(index: ProjectIndex, fileKey: string): string | unde
  */
 export function assertIndexedOversizedSourceCurrent(index: ProjectIndex, file: string): void {
   const fileKey = fileIdentityKey(file);
-  const indexed = index.byFile.get(fileKey);
+  const indexed = indexedModule(index, fileKey);
   if (!indexed?.syntaxTreeUnavailableFingerprint) return;
   const fingerprint = indexed.syntaxTreeUnavailableFingerprint;
   const recorded = index.manifestEntries?.get(indexed.file)?.sig;
@@ -270,7 +276,7 @@ function markQuerySourceStale(index: ProjectIndex, cache: QuerySyntaxCache, file
   const identity = cache.sourceIdentities.get(fileKey);
   if (identity) {
     identity.stale = true;
-  } else if (index.byFile.get(fileKey)) {
+  } else if (indexedModule(index, fileKey)) {
     cache.sourceIdentities.set(fileKey, {
       signature: indexFileSignature(index, fileKey),
       fingerprint: "",
@@ -370,7 +376,7 @@ const STRICT_SIGNATURE_HASH = /:([0-9a-f]{40})$/;
  * does a source whose bytes are not UTF-8.
  */
 function readMatchesIndexedContent(index: ProjectIndex, fileKey: string, source: string): boolean {
-  const file = index.byFile.get(fileKey)?.file ?? fileKey;
+  const file = indexedModule(index, fileKey)?.file ?? fileKey;
   const entry = index.manifestEntries?.get(file);
   if (!entry) return false;
   if (entry.gitSig) return sourceMatchesGitSignature(source, entry.gitSig);
@@ -389,7 +395,7 @@ export async function fileHoldsIndexedContent(index: ProjectIndex, file: string)
   const isHeld = engineHoldsSource(index, file, source) ?? readMatchesIndexedContent(index, fileKey, source);
   if (isHeld || engineFileOf(index, file)) return isHeld;
   // path-identity: spelling -- The manifest entries of an index are spelled like its modules.
-  const cacheSig = index.manifestEntries?.get(index.byFile.get(fileKey)?.file ?? file)?.cacheSig;
+  const cacheSig = index.manifestEntries?.get(indexedModule(index, fileKey)?.file ?? file)?.cacheSig;
   return !!cacheSig && CONTENT_HASH.test(cacheSig) && sourceMatchesSignature(source, { contentHash: cacheSig });
 }
 
@@ -407,7 +413,7 @@ function recordQuerySource(
   const identity = cache.sourceIdentities.get(fileKey);
   if (identity && identity.fingerprint !== fingerprint) markQuerySourceStale(index, cache, fileKey, file);
   // Every later read of this generation has the same fingerprint, so the first decides the proof.
-  if (!identity && index.byFile.get(fileKey)) {
+  if (!identity && indexedModule(index, fileKey)) {
     const engineHolds = engineHoldsSource(index, file, source);
     if (engineHolds === false) markQuerySourceStale(index, cache, fileKey, file);
     const proven = engineHolds ?? readMatchesIndexedContent(index, fileKey, source);
@@ -442,7 +448,7 @@ function syntaxProjectionUnavailableReason(
   signature: string | undefined,
   fingerprint: string,
 ): string | undefined {
-  const recorded = index.byFile.get(fileKey);
+  const recorded = indexedModule(index, fileKey);
   if (recorded?.syntaxTreeUnavailableReason && recorded.syntaxTreeUnavailableFingerprint === fingerprint) {
     return recorded.syntaxTreeUnavailableReason;
   }
@@ -1026,7 +1032,7 @@ export function ensureParsedContextForIndex(index: ProjectIndex, file: string): 
   const cache = querySyntaxCacheFor(index);
   const signature = indexFileSignature(index, fileKey);
   assertQuerySourceCurrent(index, cache, fileKey, file, signature);
-  const indexed = index.byFile.get(fileKey);
+  const indexed = indexedModule(index, fileKey);
   if (indexed?.syntaxTreeUnavailableReason && indexed.syntaxTreeUnavailableFingerprint) {
     assertIndexedOversizedSourceCurrent(index, file);
     return Promise.reject(

@@ -686,7 +686,7 @@ describe("module rows written under the key inputs of a build", () => {
     { name: "without Git", git: false },
     { name: "under Git", git: true },
   ])("$name", ({ git }) => {
-    it.each(KEY_INPUTS)("serves the unchanged snapshot with $name", async ({ name, files, options, scoped }) => {
+    it.each(KEY_INPUTS)("serves the unchanged snapshot with $name", async ({ files, options, scoped }) => {
       const root = await roots.create("cg-row-generation-keys-");
       await writeSources(root, files, !git);
       if (git) {

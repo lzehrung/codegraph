@@ -315,7 +315,7 @@ function aggregateCsharpDeclaredNames(index: ProjectIndex, files?: ReadonlySet<F
  * combined here, once per index and project, so an added, changed, or deleted file changes the answer without
  * touching any other file's cached module.
  */
-function csharpProjectDeclaredNames(index: ProjectIndex, file: FileId): CsharpProjectDeclarations {
+function projectDeclaredNames(index: ProjectIndex, file: FileId): CsharpProjectDeclarations {
   let cached = csharpDeclaredNameCaches.get(index);
   if (!cached || cached.source !== index.byFile || cached.size !== index.byFile.size) {
     const rootProject =
@@ -352,7 +352,7 @@ export function csharpNamespaceMemberKind(
   genericArity = 0,
 ): CsharpDeclaredNameKind | "unavailable" | null {
   const declared = csharpTypeNameWithArity(namespaceName ? `${namespaceName}.${name}` : name, genericArity);
-  const declarations = csharpProjectDeclaredNames(index, mod.file);
+  const declarations = projectDeclaredNames(index, mod.file);
   if (mod.csharpNamespaceFacts?.types.includes(CSHARP_FILE_LOCAL_PREFIX + declared)) return "type";
   return declarations.names.get(declared) ?? (declarations.complete ? null : "unavailable");
 }
@@ -372,7 +372,7 @@ export function csharpNamespaceChainDeclares(
   name: string,
   aboveNamespace = "",
 ): boolean {
-  const declarations = csharpProjectDeclaredNames(index, mod.file);
+  const declarations = projectDeclaredNames(index, mod.file);
   for (let end = namespaceName.length; end > aboveNamespace.length; end = namespaceName.lastIndexOf(".", end - 1)) {
     const declared = `${namespaceName.slice(0, end)}.${name}`;
     if (
@@ -390,7 +390,7 @@ export function csharpNamespaceChainDeclares(
  * unavailable. That file could declare any type, so a type found once in the project is not proven the only one.
  */
 export function csharpProjectDeclarationsUnknown(index: ProjectIndex, mod: ModuleIndex): boolean {
-  return !csharpProjectDeclaredNames(index, mod.file).complete;
+  return !projectDeclaredNames(index, mod.file).complete;
 }
 
 /**

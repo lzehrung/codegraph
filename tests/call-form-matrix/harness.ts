@@ -756,11 +756,6 @@ export function registerMatrixSuite(cells: readonly MatrixCell[]): void {
         if (difference) useTypeScriptEngine(difference);
         return runCellCore(cell);
       };
-      // The answers that these cells state also differ in the checks that move or edit the program.
-      const isStated = ["python/bare-call", "python/member-read"].includes(cell.id);
-      const checkChange = (check: () => Promise<void>) => (): Promise<void> => {
-        return check();
-      };
       const gap = cell.knownGap;
       if (gap) {
         it.fails(
@@ -770,20 +765,14 @@ export function registerMatrixSuite(cells: readonly MatrixCell[]): void {
         return;
       }
       it(`${cell.id}: resolves and agrees across goto, references, and the detailed graph`, checkCell);
-      it(
-        `${cell.id}: an unrelated same-named decoy elsewhere does not change the answer`,
-        checkChange(() => runUnrelatedDecoyMetamorphic(cell)),
-      );
-      it(
-        `${cell.id}: a warm disk-cache build matches a cold build across a mutation sequence`,
-        checkChange(() => runWarmColdMetamorphic(cell)),
-      );
+      it(`${cell.id}: an unrelated same-named decoy elsewhere does not change the answer`, () =>
+        runUnrelatedDecoyMetamorphic(cell));
+      it(`${cell.id}: a warm disk-cache build matches a cold build across a mutation sequence`, () =>
+        runWarmColdMetamorphic(cell));
       const moved = cell.moved;
       if (moved) {
-        it(
-          `${cell.id}: moving the declaration keeps the answer on the moved declaration`,
-          checkChange(() => runMovedVariant(cell, moved)),
-        );
+        it(`${cell.id}: moving the declaration keeps the answer on the moved declaration`, () =>
+          runMovedVariant(cell, moved));
       }
     });
   }

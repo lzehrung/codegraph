@@ -1064,10 +1064,9 @@ describe("rename preview", () => {
         );
         if (!target) throw new Error("Missing parameter property rename target");
         const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "storage" });
-        const isTied = redeclares;
         const redeclared = [4, 5].map((line) => ({ file: `shadow.${extension}`, line, token: "repo" }));
-        expect(result.safe, JSON.stringify(result.unsafeSites)).toBe(!redeclares || isTied);
-        const wanted = [declaration, ...uses, ...(isTied ? redeclared : [])].map((site) => {
+        expect(result.safe, JSON.stringify(result.unsafeSites)).toBe(true);
+        const wanted = [declaration, ...uses, ...(redeclares ? redeclared : [])].map((site) => {
           const { line, column } = placeOf(sources, site);
           return `${site.file}:${line}:${column}`;
         });
@@ -1076,22 +1075,7 @@ describe("rename preview", () => {
             .map((site) => site.join(":"))
             .sort(),
         ).toEqual(wanted.sort());
-        if (redeclares && !isTied) {
-          expect(result.unsafeSites).toContainEqual(
-            expect.objectContaining({
-              reason: "unresolved_reference",
-              provenance: expect.objectContaining({ reason: "Reference coverage is partial (strategy_unavailable)." }),
-            }),
-          );
-          const shadow = symbols.symbols.find(
-            ({ location }) => location.file === `shadow.${extension}` && location.range.start.line === 4,
-          );
-          if (!shadow) throw new Error("Missing subclass field rename target");
-          const subclass = await previewRenameInSnapshot(snapshot, { root, handle: shadow.handle, newName: "storage" });
-          expect(subclass.safe).toBe(false);
-        } else {
-          expect(await newTypeErrors(root, result.edits)).toBe(0);
-        }
+        expect(await newTypeErrors(root, result.edits)).toBe(0);
       });
     },
   );

@@ -433,10 +433,6 @@ nativeDescribe("receiver method call edges", () => {
         ["viaMethod", memberId("method", 10), 17],
         ["viaThis", memberId("match", 4), 14],
       ];
-      const legacy = [
-        ["viaArrow", memberId("arrow", 8), 15],
-        ["viaExpression", memberId("expression", 9), 16],
-      ];
       expect(calls).toEqual(throughFields);
     } finally {
       await disposeConsumerAgreementFixture(fixture);

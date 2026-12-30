@@ -438,14 +438,6 @@ describe("detailed graph file units", () => {
   });
 
   it("takes no write after the unit is handed over", () => {
-    const modules = new Map();
-    const index: ProjectIndex = {
-      graph: { nodes: new Set<string>(), edges: [] },
-      modules,
-      byFile: modules,
-      exportCache: new Map(),
-      scopeCache: new Map(),
-    };
     const callableNames = new CallableNameTable(() => ({ exact: new Set(), free: new Set() }));
     const assembly = new DetailedGraphAssembly(Number.POSITIVE_INFINITY, false, callableNames, "silent");
     const writer = new FileUnitWriter("/project/a.ts", assembly);

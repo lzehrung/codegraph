@@ -1331,7 +1331,6 @@ describe("Rust module bases follow the index generation", () => {
           ...Object.fromEntries(callers.map((file) => [file, caller])),
         });
         const calls = await Promise.all(callers.map((file) => requestAt(root, { file, line: 1, token: "save" })));
-        let isWarm = false;
         for (const { label, lib, main, targets } of phases) {
           await writeFixture(root, {
             [library]: `${repo}${lib}\n`,
@@ -1344,7 +1343,6 @@ describe("Rust module bases follow the index generation", () => {
           const build = mode === "disk" ? buildProjectIndexIncremental : buildProjectIndex;
           const warm = await build(root, { ...settings, cache });
           const cold = await buildProjectIndex(root, { ...settings, cache: "off" });
-          isWarm = true;
           const graph = await buildSymbolGraphDetailed(warm);
           expect(detailedGraphRecords(graph), label).toEqual(
             detailedGraphRecords(await buildSymbolGraphDetailed(cold)),

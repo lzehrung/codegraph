@@ -1164,6 +1164,7 @@ function ensureJsonModule(modules: Map<FileId, ModuleIndex>, filePath: string): 
 function collectJsonDependencies(imports: readonly ImportBinding[], bucket: Map<string, string>): void {
   for (const imp of imports) {
     const resolved = typeof imp.resolved === "string" ? normalizePath(imp.resolved) : null;
+    // path-identity: spelling -- Only the extension is compared.
     if (resolved?.toLowerCase().endsWith(".json")) bucket.set(fileIdentityKey(resolved), resolved);
   }
 }

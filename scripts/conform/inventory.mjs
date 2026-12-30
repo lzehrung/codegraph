@@ -13,7 +13,7 @@ export function testFiles() {
 
 const rules = [
   [
-    /^(cache-invalidation|module-records|warm-cache-import-resolution|java-import-resolution-regression|kotlin-import-resolution-regression|call-hierarchy-warm-query)$/u,
+    /^(cache-invalidation|warm-cache-import-resolution|java-import-resolution-regression|kotlin-import-resolution-regression|call-hierarchy-warm-query)$/u,
     "product",
     "Live cache, Git, worker or timing contract",
   ],

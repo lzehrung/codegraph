@@ -235,7 +235,7 @@ const nestedComprehensions: Group = async (goto, fixture, index) => {
 };
 
 /** Module level, and the names that `with ... as` binds. */
-const moduleLevelAndWith: Group = async (goto, fixture, index) => {
+const moduleLevelAndWith: Group = async (goto) => {
   await goto(at("lead", "print(lead, last)"), at("lead", "*lead, last"));
   await goto(at("lead", "for entry in lead"), at("lead", "*lead, last"));
   await goto(at("entry", "print(entry)"), at("entry", "for entry in lead"));

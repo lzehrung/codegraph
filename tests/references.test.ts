@@ -386,12 +386,12 @@ describe("declaration header reference namespaces", () => {
   });
 
   it.each([
-    ["a global Error base", "", "Error", false, "complete"],
-    ["an external package base", 'import { Base } from "external-pkg";', "Base", false, "complete"],
-    ["a qualified external base", 'import * as pkg from "external-pkg";', "pkg.Base", false, "complete"],
-    ["a missing project import", 'import { Base } from "./missing";', "Base", false, "partial"],
-    ["a missing path mapping", 'import { Base } from "@project/missing";', "Base", true, "partial"],
-  ] as const)("separates TypeScript field owners with %s", async (_form, importLine, base, mapped, coverage) => {
+    ["a global Error base", "", "Error", false],
+    ["an external package base", 'import { Base } from "external-pkg";', "Base", false],
+    ["a qualified external base", 'import * as pkg from "external-pkg";', "pkg.Base", false],
+    ["a missing project import", 'import { Base } from "./missing";', "Base", false],
+    ["a missing path mapping", 'import { Base } from "@project/missing";', "Base", true],
+  ] as const)("separates TypeScript field owners with %s", async (_form, importLine, base, mapped) => {
     const sources = {
       "host.ts": [
         "export class Host {",
@@ -499,10 +499,10 @@ describe("declaration header reference namespaces", () => {
   });
 
   it.each([
-    ["an imported owner", "export ", 'import type { Line } from "./line";\n', "partial"],
-    ["a global owner", "", "", "partial"],
-    ["an unrelated module", "export ", "", "complete"],
-  ] as const)("checks a string key only within reach of %s", async (_label, exported, keyImport, coverage) => {
+    ["an imported owner", "export ", 'import type { Line } from "./line";\n'],
+    ["a global owner", "", ""],
+    ["an unrelated module", "export ", ""],
+  ] as const)("checks a string key only within reach of %s", async (_label, exported, keyImport) => {
     const sources = {
       "line.ts": `${exported}interface Line { sku: string; }\nfunction read(line: Line) { return line.sku; }`,
       "key.ts": `${keyImport}export const key = "sku";`,
@@ -2270,18 +2270,6 @@ describe("Find References", () => {
         const result = await indexer.findReferences(index, { file: sourceFile, line: 1, column: 17 });
         expect(result.status).toBe("ok");
         if (result.status !== "ok") return;
-        const doubted = {
-          scope: "indexed_candidates",
-          state: "partial",
-          reasons: ["unaccounted_occurrence"],
-          unaccountedOccurrence: {
-            file: otherFile,
-            range: {
-              start: { line: 1, column: 10, index: 9 },
-              end: { line: 1, column: 14, index: 13 },
-            },
-          },
-        };
         const proven = { scope: "indexed_candidates", state: "complete" };
         expect(result.referenceCoverage).toEqual(proven);
         expect(result.references.some((reference) => reference.file === otherFile)).toBe(false);

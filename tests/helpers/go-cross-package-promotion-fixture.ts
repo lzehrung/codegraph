@@ -61,19 +61,14 @@ export async function expectGoCrossPackagePromotionReferences(
   index: ProjectIndex,
 ): Promise<void> {
   await expectReferences(fixture, index, decoyField, [decoyField, decoyUse], "complete");
-  await expectBasePromotionCoverage(fixture, index, [selector, key], CLIENT);
+  await expectBasePromotionCoverage(fixture, index, [selector, key]);
 }
 
 function expectedBaseSites(uses: readonly Place[]): Place[] {
   return [baseField, ...uses];
 }
 
-async function expectBasePromotionCoverage(
-  fixture: Batch3Fixture,
-  index: ProjectIndex,
-  uses: readonly Place[],
-  affected?: string,
-) {
+async function expectBasePromotionCoverage(fixture: Batch3Fixture, index: ProjectIndex, uses: readonly Place[]) {
   const { line, column } = placeOf(fixture.sources, baseField);
   const answer = await findReferences(index, { file: fixture.files[BASE]!, line, column });
   if (answer.status !== "ok") throw new Error("Expected the original Go field");
@@ -87,17 +82,7 @@ async function expectBasePromotionCoverage(
       })
       .sort(),
   );
-  const unchecked = undefined;
-  if (!unchecked) {
-    expect(answer.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
-    return answer.definition;
-  }
-  expect(answer.referenceCoverage).toEqual({
-    scope: "indexed_candidates",
-    state: "partial",
-    reasons: ["strategy_unavailable"],
-    affectedFiles: [fixture.files[unchecked]],
-  });
+  expect(answer.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
   return answer.definition;
 }
 
@@ -122,7 +107,6 @@ export async function expectGoCrossPackagePromotionBoundaries(): Promise<void> {
       [WRAPPER]: wrapper.replace("type Outer struct{ b.Inner }", declaration),
       [CLIENT]: selectorOnly[CLIENT].replace(selectorSource, use),
     },
-    affected: CLIENT,
     selectsField: true,
     uses: [selector],
   }));
@@ -135,13 +119,11 @@ export async function expectGoCrossPackagePromotionBoundaries(): Promise<void> {
         [MID]: 'package mid\nimport "example.com/promotion/outer"\ntype Mid struct{ outer.Outer }\n',
         [FAR]: 'package far\nimport "example.com/promotion/mid"\nfunc Select(v mid.Mid) int { return v.X }\n',
       },
-      affected: MID,
       uses: [{ ...selector, file: FAR }],
     },
     {
       name: "pointer",
       sources: { ...selectorOnly, [WRAPPER]: wrapper.replace("b.Inner", "*b.Inner") },
-      affected: CLIENT,
       uses: [selector],
     },
     {
@@ -151,20 +133,19 @@ export async function expectGoCrossPackagePromotionBoundaries(): Promise<void> {
         [BASE]: "package base\ntype Inner[T any] struct{ X int }\n",
         [WRAPPER]: wrapper.replace("b.Inner", "b.Inner[int]"),
       },
-      affected: CLIENT,
       uses: [selector],
     },
     ...forwarded,
   ];
   for (const entry of cases) {
-    const { name, sources, affected, uses } = entry;
+    const { name, sources, uses } = entry;
     await withBatch3Fixture(`cg-go-promotion-${name}-`, sources, async (fixture) => {
       const { root } = fixture;
       const index = await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
       for (const use of uses) {
         await expectGoto(fixture, index, use, baseField);
       }
-      const definition = await expectBasePromotionCoverage(fixture, index, uses, affected);
+      const definition = await expectBasePromotionCoverage(fixture, index, uses);
       const snapshot = await snapshotOf(root, index);
       const preview = await previewRenameInSnapshot(snapshot, { root, handle: symbolId(definition), newName: "Depth" });
       const unresolved = false;

@@ -185,8 +185,6 @@ describe("engine conformance at every name", () => {
     const { failures } = await replay(engine);
     const missed = { visit: "c1 g1", at: "use.ts:2:27", question: "definition", actual: "not_found" };
     expect(failures).toContainEqual(expect.objectContaining(missed));
-    // The TypeScript engine answers `word` inside the string next to it, so finding nothing there may be better.
-    const gap = "the declaration around a comment, string or keyword";
     const inString = failures.filter(({ visit, at }) => visit === "c1 g1" && at === "use.ts:2:14");
     expect(inString.map((failure) => failure.gap)).toEqual([]);
     expect(failures).not.toContainEqual(expect.objectContaining({ visit: "c1 g1", at: "use.ts:3:26" }));

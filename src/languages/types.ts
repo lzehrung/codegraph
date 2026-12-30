@@ -298,6 +298,9 @@ export interface LanguageDefinition {
    */
   rustEngineManifests?: "csharp-project" | "go-module" | "node-package" | "python-project" | "cargo" | "none";
 
+  /** Set for a language of the Rust engine that the TypeScript engine can read as well (`CODEGRAPH_ENGINE=typescript`). */
+  hasOlderRules?: true;
+
   /** Mark files whose identifier spellings cannot be ruled out by a single normalized Bloom probe. */
   bloomUnprobeableIdentifiers?: boolean;
 

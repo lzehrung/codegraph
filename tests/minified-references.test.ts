@@ -99,13 +99,7 @@ describe("minified script references through document imports", () => {
             expect(result.status).toBe("ok");
             if (result.status !== "ok") throw new Error("Expected script references");
             // A page sees no parameter of the scripts that it loads.
-            const doubt = {
-              state: "partial",
-              reasons: ["unresolved_import"],
-              affectedFiles: [files["page.html"]],
-            };
-            const coverage = { state: "complete" };
-            expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", ...coverage });
+            expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
             const includesDeclaration = route === "definition" || route === "position";
             const firstUse = source(asset.slice(0, -3)).indexOf("return a") + "return ".length;
             const expectedOffsets = includesDeclaration ? [definition.range.start.index, firstUse] : [firstUse];
@@ -114,7 +108,6 @@ describe("minified script references through document imports", () => {
             );
             expect(result.references.every((reference) => !reference.via)).toBe(true);
             const pageScans = scans.mock.calls.filter(([, candidate]) => candidate === files["page.html"]);
-            const names = route === "rename" ? ["a", expect.anything()] : ["a"];
             expect(pageScans.map(([, , name]) => name)).toEqual([]);
           }
         } finally {

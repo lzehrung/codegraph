@@ -208,10 +208,10 @@ describe("parse-error reference coverage", () => {
     }
   });
 
-  it("marks an ERROR in the declaring file as partial coverage", async () => {
+  it("keeps a list complete when an ERROR in the declaring file does not hold the name", async () => {
     const language = languages[0];
     const definitionSource = `${language.definition}const broken = <unrelated;\n`;
-    const { result, definitionFile, definitionParseErrorRanges } = await findCoverage(
+    const { result, definitionParseErrorRanges } = await findCoverage(
       language,
       language.cleanReference,
       definitionSource,
@@ -220,13 +220,11 @@ describe("parse-error reference coverage", () => {
     expect(definitionParseErrorRanges.length).toBeGreaterThan(0);
     expect(result.status).toBe("ok");
     if (result.status !== "ok") return;
-    const doubt = { state: "partial", reasons: ["parse_error"], affectedFiles: [definitionFile] };
     // The broken text does not hold the wanted name.
-    const coverage = { state: "complete" };
-    expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", ...coverage });
+    expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
   });
 
-  it("marks a MISSING-only TypeScript range around a target reference partial", async () => {
+  it("keeps a list complete when only a bracket is missing around a target reference", async () => {
     const language = languages[0];
     const { result, consumerFile, parseErrorRanges } = await findCoverage(
       language,
@@ -234,14 +232,11 @@ describe("parse-error reference coverage", () => {
     );
 
     // Only a bracket is missing, so the text has every name.
-    const isWhole = true;
     expect(parseErrorRanges.length).toBeGreaterThan(0);
     expect(result.status).toBe("ok");
     if (result.status !== "ok") return;
     expect(result.references.some((reference) => reference.file === consumerFile)).toBe(true);
-    const doubt = { state: "partial", reasons: ["parse_error"], affectedFiles: [consumerFile] };
-    const coverage = isWhole ? { state: "complete" } : doubt;
-    expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", ...coverage });
+    expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
   });
 
   it("keeps the SCSS parse-error exemption", async () => {

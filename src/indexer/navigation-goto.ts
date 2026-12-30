@@ -3136,7 +3136,7 @@ async function containerBasesOmitMember(
   externalBaseOmits?: ExternalBaseOmits,
   resolvePositionedName?: PositionedNameResolver,
 ): Promise<boolean> {
-  const { context, module, container } = ref;
+  const { context, container } = ref;
   const { source, sup } = context;
   const policy = memberLookupPolicyFor(sup.id);
   if (containerHeritageIsUnproven(container, source, sup)) return false;
@@ -3209,7 +3209,7 @@ export async function declarationReaches(
     const key = keywordContainerKey(ref.file, ref.container);
     if (seen.has(key)) return false;
     seen.add(key);
-    const { context, module, container } = ref;
+    const { context, container } = ref;
     const { source, sup } = context;
     const policy = memberLookupPolicyFor(sup.id);
     const incompleteCppOwner = policy.ownerResolution?.heritage?.scopePaths && !container.childForFieldName("body");

@@ -248,8 +248,6 @@ export async function expectGoBuildTagCallableRenameAndCallers(
           const at = location(fixture, site);
           if (site.file === DEFAULT) return [`${at} -> ${DEFAULT}`];
           if (site.file === ALTERNATE) {
-            // Today's method graph uses the default declaration as the representative for both builds.
-            const legacy = site.token === "Check" ? DEFAULT : ALTERNATE;
             return [`${at} -> ${ALTERNATE}`];
           }
           return [`${at} -> ${DEFAULT}`, `${at} -> ${ALTERNATE}`];

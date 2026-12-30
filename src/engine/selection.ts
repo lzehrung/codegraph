@@ -54,12 +54,10 @@ function requiredEngine(): EngineBinding | undefined {
   );
 }
 
-/** The languages that the TypeScript engine reads as well for one more release. Everything about them goes with it. */
-const WITH_OLDER_RULES = new Set(["csharp", "java", "kotlin", "rust"]);
-
 /** Whether only the Rust engine reads a language. */
 export function isOnlyInRust(language: string): boolean {
-  return !WITH_OLDER_RULES.has(language) && !!getLanguageById(language)?.rustEngineManifests;
+  const definition = getLanguageById(language);
+  return !!definition?.rustEngineManifests && !definition.hasOlderRules;
 }
 
 /** The Rust engine for a text of a language that has no other rules, or undefined for any other language. */
