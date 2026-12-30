@@ -160,9 +160,7 @@ export function selectAffectedTests({ changedFiles, files, testFiles, readFile, 
   // The scope tables serve every language, and language suites reach them only through the public entry point.
   const sharedScopeChange = ordered.find((file) => /^src\/indexer\/scope(?:-[a-z]+)?\.ts$/.test(file));
   if (sharedScopeChange) for (const entry of languages) addLanguageSuites(entry, sharedScopeChange);
-  // These suites run every project below the fixture directories, so they import no fixture.
-  const fixtureChange = ordered.find((file) => /^tests\/(?:edge-corpus|samples)\//.test(file));
-  if (fixtureChange) add("tests/detailed-graph-shadow-projects.test.ts", `fixture project: ${fixtureChange}`);
+  // The suite runs every project below the directory, so it imports no fixture.
   const edgeCorpusChange = ordered.find((file) => file.startsWith("tests/edge-corpus/"));
   if (edgeCorpusChange) add("tests/edge-corpus.test.ts", `fixture project: ${edgeCorpusChange}`);
   // The delta mutation oracle reaches shared scope code through the public API.

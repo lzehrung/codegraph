@@ -8,14 +8,15 @@ const BUILD = { cache: "off", threads: 1, logLevel: "silent", useNativeWorkers: 
 
 export async function openEngine(dist) {
   const load = (name) => import(pathToFileURL(path.resolve(dist, name)).href);
-  const [api, parsed, preview, analysis, addon, languages, dependency] = await Promise.all([
+  const [api, parsed, preview, analysis, addon, languages, known] = await Promise.all([
     load("index.js"),
     load("indexer/parsed-cache.js"),
     load("agent/rename-preview.js"),
     load("analysis-summary.js"),
     verifyCheckout(dist),
     load("languages.js"),
-    load("indexer/dependency-recorder.js"),
+    // Up to version 3.17 another module has the families.
+    load("languages/families.js").catch(() => load("indexer/dependency-recorder.js")),
   ]);
   if (!api.isNativeTreeSitterAvailable()) throw new Error("The scorer requires a native-enabled engine build.");
   return {
@@ -27,7 +28,7 @@ export async function openEngine(dist) {
       const families = new Set();
       for (const file of files) {
         const support = languages.supportForFileWithoutHeaderSample(file, index.languageExtensions);
-        if (support) families.add(dependency.dependencyFamilyOfLanguage(support.id));
+        if (support) families.add(known.dependencyFamilyOfLanguage(support.id));
       }
       // No engine answers for a project without files.
       if (!families.size && !index.byFile.size) return;

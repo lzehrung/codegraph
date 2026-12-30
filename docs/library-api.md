@@ -254,7 +254,6 @@ Share one `AgentSession` across repeated calls so Codegraph reuses the index ins
 Create a session with `createAgentSession({ root })`, pass it to `*WithSession` functions, and call `session.invalidate()` when done (drop your reference so memory is freed).
 
 - **Freshness policy:** `check` (default; reports `stale`), `auto` (rebuilds when at most 50 files and 2,000,000 bytes changed), or `manual` (validates the first load only; later calls report `unchecked`, mark rename/refactor `safe: false`, and refuse stale SQLite rebuilds). Call `session.markChanged()` when an external watcher sees an edit before the 5-second cache window.
-- **Incremental detailed graph:** With `memory` or `disk` cache, a session keeps per-file parts for TypeScript, TSX, JavaScript, Vue, Svelte, and Python projects. See [Caching and graphs](./caching-and-graphs.md#detailed-symbol-graph).
 - **Agent helpers:** `orientCodegraph`, `getCodegraphPacket`, `searchCodegraph` (`hybrid`, `text`, `symbol`, `path`, `sql`, `graph`), `exploreCodegraph`, `explainCodegraphTarget`, `getCodegraphFileView` (reads live disk bytes and summarizes sensitive files unless `allowSensitive: true`), and `buildCodegraphArtifact` (`graph.json` schema v3). For `orientCodegraph`, `budget: "small"` defaults to `health: "skip"`, `"medium"` and `"large"` default to `"summary"`, and `health: "full"` adds duplicate counts.
 - **`tool_*` wrappers:** Helpers such as `tool_findReferences` and `tool_previewRename` return JSON envelopes ready for agent frameworks. See the [export reference](#export-reference).
 

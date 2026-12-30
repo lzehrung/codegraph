@@ -1,4 +1,4 @@
-import { dependencyFamilyOfLanguage } from "../indexer/dependency-recorder.js";
+import { dependencyFamilyOfLanguage } from "../languages/families.js";
 import type { BuildOptions, BuildReport, EngineBuildReport } from "../indexer/types.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
 import { logWithLevel } from "../logging.js";

@@ -12,7 +12,6 @@ import type { SyntaxNodeLike } from "../languages/types.js";
 import { normalizeKotlinIdentifier } from "../util/identifiers.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { getPackageDeclarationName } from "./compilation-units.js";
-import { activeDependencyRecorder, withoutDependencyRecordingAsync } from "./dependency-recorder.js";
 import { projectCallablesNamed } from "./kotlin-callable-index.js";
 import { externalTypeNames, resolveExternalType } from "./kotlin-external-receivers.js";
 import type { ExternalBaseOmits, MemberLookupDeps, ReceiverTypeMember } from "./member-lookup-policies/types.js";
@@ -470,13 +469,6 @@ async function inScopeExtension(
   resolveTypeName: JvmTypeNameResolver,
   receiverNullable = false,
 ): Promise<ReceiverTypeMember> {
-  // The JVM unit key covers candidate scope, syntax, and ancestry. Do not let
-  // the memo's hit order change the unit's more granular dependency keys.
-  if (activeDependencyRecorder(site.index)) {
-    return withoutDependencyRecordingAsync(() =>
-      inScopeExtension(site, name, argumentCount, resolveTypeName, receiverNullable),
-    );
-  }
   const lookup = candidatesForExtension(site, name);
   const { defs } = lookup;
   if (!defs.length) return OMITTED;

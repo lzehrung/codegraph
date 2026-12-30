@@ -32,8 +32,6 @@ export {
   isNativeTreeSitterAvailable,
 } from "./runtime.js";
 
-export { NATIVE_QUERY_KINDS } from "./queries.js";
-
 export {
   getCompactImportsExecution,
   getNativeExtractionExecution,

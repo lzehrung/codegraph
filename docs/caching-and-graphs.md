@@ -274,7 +274,7 @@ An imported package or module function can have both a `uses` edge for the impor
 
 One-shot commands load `detailed-symbol-graph.bin` when its snapshot identity matches, or build in full. Any change to the snapshot identity invalidates the binary file, so every file edit rebuilds it on one-shot runs.
 
-Long-lived sessions (`createAgentSession`, `mcp serve`, `server start`) with `memory` or `disk` cache keep per-file parts in memory and rebuild only affected parts when every indexed file is TypeScript, TSX, JavaScript, Vue, Svelte, or Python (skipped doc/style/SQL/JSON/Terraform files do not count). Sessions fall back to a full build on the first build (including after loading `detailed-symbol-graph.bin`), after manifest or config changes, on any other language, on `export *` cycles, or after a failed incremental build. Kept parts use about 50-60 MiB on Django (~3,500 files).
+Long-lived sessions (`createAgentSession`, `mcp serve`, `server start`) build it again after an edit. For the languages of the Rust engine they keep what the engine worked out about the files that the edit does not concern.
 
 `graph --symbols-detailed` and `impact` build scoped graphs on each call and never write `detailed-symbol-graph.bin`.
 

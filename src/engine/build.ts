@@ -8,7 +8,7 @@ import type { GraphBuildOptions } from "../graphs/types.js";
 import { engineFactsStore } from "../indexer/build-cache/module-cache.js";
 import { normalizeGraphOptions } from "../indexer/build-cache/options.js";
 import { initCacheReport, recordFileFailure } from "../indexer/build-cache/reports.js";
-import { dependencyFamilyOfLanguage } from "../indexer/dependency-recorder.js";
+import { dependencyFamilyOfLanguage } from "../languages/families.js";
 import { contentIdentity, sourceMatchesSignature, type ContentSignature } from "../indexer/parsed-cache.js";
 import type { BuildOptions, BuildReport, ModuleIndex, ProjectIndex } from "../indexer/types.js";
 import { supportForFileWithoutHeaderSample, type LanguageExtensionMap } from "../languages.js";

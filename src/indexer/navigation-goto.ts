@@ -1,17 +1,5 @@
 import { isEngineModule } from "../engine/modules.js";
 import { filterEarlierReplacedMembers, isGeneratedMember } from "../languages/generated-members.js";
-import {
-  computeMemoEntryAsync,
-  dependencyRecording,
-  linkMemoEntry,
-  noteUnitCacheRequest,
-  recordDependencyDoubt,
-  recordHistorySensitivePeek,
-  recordLanguageFamilyRead,
-  recordModuleRead,
-  recordSyntaxRead,
-  withoutDependencyRecording,
-} from "./dependency-recorder.js";
 import { csharpImportNamespace, csharpImportsForName, withCsharpGlobalUsings } from "./csharp-global-usings.js";
 import {
   CSHARP_SUPPORT,
@@ -353,13 +341,6 @@ function keywordOwners(index: ProjectIndex): KeywordOwnerMemos {
   return memos;
 }
 
-function recordKeywordOwnerRead(index: ProjectIndex, file: string): void {
-  if (!dependencyRecording.enabled) return;
-  const key = fileIdentityKey(file);
-  recordModuleRead(index, key);
-  recordSyntaxRead(index, key);
-}
-
 export function resolveSharedOwnerContainers(params: {
   index: ProjectIndex;
   ownerFile: string;
@@ -374,16 +355,11 @@ export function resolveSharedOwnerContainers(params: {
   const memo = keywordOwners(index).parts;
   const key = `${keywordContainerKey(ownerFile, ownerContainer)}:${languageId}:${!!externalSwift}`;
   const hit = memo.get(key);
-  if (hit) {
-    if (dependencyRecording.enabled) linkMemoEntry(index, memo, key);
-    return hit;
-  }
+  if (hit) return hit;
   let incomplete = false;
-  const pending = computeMemoEntryAsync(index, memo, key, () =>
-    collectSharedOwnerParts(params, sharedOwners, () => {
-      incomplete = true;
-    }),
-  );
+  const pending = collectSharedOwnerParts(params, sharedOwners, () => {
+    incomplete = true;
+  });
   memo.set(key, pending);
   void pending.then(
     () => {
@@ -400,7 +376,6 @@ async function collectSharedOwnerParts(
   onUnreadablePeer: () => void,
 ): Promise<SharedOwnerContainer[]> {
   const { index, ownerFile, ownerContainer, ownerSource, languageId, externalSwift } = params;
-  recordKeywordOwnerRead(index, ownerFile);
   const ownerFacts = getSharedOwnerFacts(index, ownerContainer, ownerSource, languageId, ownerFile);
   const ownerIdentity = ownerFacts.identity;
   if (!ownerIdentity) return [];
@@ -425,7 +400,6 @@ async function collectSharedOwnerParts(
       peerContext = await ensureParsedContextForIndex(index, peer.file);
     } catch (error) {
       rethrowStaleQuerySource(error);
-      recordDependencyDoubt(index, "failed-read");
       onUnreadablePeer();
       continue;
     }
@@ -1113,12 +1087,9 @@ const JVM_PACKAGE_SUPPORTS = [
 ] as const;
 
 /**
- * Builds the package/name lookup once per index instead of rescanning the project per qualified use. Every reader
- * depends on every JVM module, which the JVM language key covers; the build records nothing, so the unit that happens
- * to read first is charged no more than the others.
+ * Builds the package/name lookup once per index instead of rescanning the project per qualified use.
  */
 function jvmPackageSymbolIndex(index: ProjectIndex): Map<string, SymbolDef[]> {
-  if (dependencyRecording.enabled) recordLanguageFamilyRead(index, "jvm");
   const cached = jvmPackageSymbolIndexes.get(index);
   if (
     cached &&
@@ -1128,23 +1099,20 @@ function jvmPackageSymbolIndex(index: ProjectIndex): Map<string, SymbolDef[]> {
   ) {
     return cached.names;
   }
-  const names = withoutDependencyRecording(() => {
-    const built = new Map<string, SymbolDef[]>();
-    for (const candidate of index.byFile.values()) {
-      const support = supportForFileWithoutHeaderSample(candidate.file, index.languageExtensions);
-      if (!support || !isJvmLanguage(support.id)) continue;
-      const packageName = getPackageDeclarationName(index, candidate.file, support.id);
-      if (!packageName) continue;
-      for (const entry of candidate.exports) {
-        if (entry.type !== "local" || entry.target.isMember) continue;
-        const key = `${support.id}\0${packageName}\0${support.normalizeIdentifier(entry.exportedAs)}`;
-        const declarations = built.get(key);
-        if (declarations) declarations.push(entry.target);
-        else built.set(key, [entry.target]);
-      }
+  const names = new Map<string, SymbolDef[]>();
+  for (const candidate of index.byFile.values()) {
+    const support = supportForFileWithoutHeaderSample(candidate.file, index.languageExtensions);
+    if (!support || !isJvmLanguage(support.id)) continue;
+    const packageName = getPackageDeclarationName(index, candidate.file, support.id);
+    if (!packageName) continue;
+    for (const entry of candidate.exports) {
+      if (entry.type !== "local" || entry.target.isMember) continue;
+      const key = `${support.id}\0${packageName}\0${support.normalizeIdentifier(entry.exportedAs)}`;
+      const declarations = names.get(key);
+      if (declarations) declarations.push(entry.target);
+      else names.set(key, [entry.target]);
     }
-    return built;
-  });
+  }
   jvmPackageSymbolIndexes.set(index, {
     byFile: index.byFile,
     size: index.byFile.size,
@@ -1623,11 +1591,8 @@ export async function resolveWrittenReceiverOwner(
   if (!writtenOwners || nullable) return readWrittenOwner(params, declaration, !!nullable);
   const key = definitionIdentityKey(declaration);
   const hit = writtenOwners.get(key);
-  if (hit) {
-    linkMemoEntry(index, writtenOwners, key);
-    return hit;
-  }
-  const owner = computeMemoEntryAsync(index, writtenOwners, key, () => readWrittenOwner(params, declaration));
+  if (hit) return hit;
+  const owner = readWrittenOwner(params, declaration);
   writtenOwners.set(key, owner);
   return owner;
 }
@@ -3507,14 +3472,8 @@ function keywordBaseRefs(
   const memo = keywordOwners(index).bases;
   const key = `${keywordContainerKey(ref.file, ref.container)}:${classOnly}`;
   const hit = memo.get(key);
-  if (hit) {
-    if (dependencyRecording.enabled) linkMemoEntry(index, memo, key);
-    return hit;
-  }
-  const pending = computeMemoEntryAsync(index, memo, key, () => {
-    recordKeywordOwnerRead(index, ref.file);
-    return baseRefsFromContainer(index, ref, classOnly);
-  });
+  if (hit) return hit;
+  const pending = baseRefsFromContainer(index, ref, classOnly);
   memo.set(key, pending);
   void pending.catch(() => memo.delete(key));
   return pending;
@@ -4614,8 +4573,6 @@ type CsharpOwnerCache = {
 
 const csharpOwnerCaches = new WeakMap<ProjectIndex, CsharpOwnerCache>();
 /** The owner chain cache's name for dependency recording: a peek may answer only from chains its unit asked for. */
-const CSHARP_OWNER_CHAIN_CACHE = "csharp-owner-chains";
-
 function csharpOwnerCache(index: ProjectIndex): CsharpOwnerCache {
   const cached = csharpOwnerCaches.get(index);
   if (cached && cached.source === index.byFile && cached.size === index.byFile.size) return cached;
@@ -4753,22 +4710,11 @@ async function buildCsharpOwnerChain(
 function csharpOwnerChainOf(index: ProjectIndex, owner: KeywordClassRef): Promise<CsharpOwnerChain | null> {
   const cache = csharpOwnerCache(index);
   const key = keywordContainerKey(owner.file, owner.container);
-  if (dependencyRecording.enabled) noteUnitCacheRequest(index, CSHARP_OWNER_CHAIN_CACHE, key);
-  // A chain keeps the recorder of the build that read its parts and bases; every later reader links it.
   const ready = cache.chains.get(key);
-  if (ready !== undefined) {
-    if (dependencyRecording.enabled) linkMemoEntry(index, cache.chains, key);
-    return Promise.resolve(ready);
-  }
+  if (ready !== undefined) return Promise.resolve(ready);
   let pending = cache.pending.get(key);
-  if (pending) {
-    if (dependencyRecording.enabled) linkMemoEntry(index, cache.chains, key);
-    return pending;
-  }
-  const built = dependencyRecording.enabled
-    ? computeMemoEntryAsync(index, cache.chains, key, () => buildCsharpOwnerChain(index, owner, cache))
-    : buildCsharpOwnerChain(index, owner, cache);
-  pending = built.then(
+  if (pending) return pending;
+  pending = buildCsharpOwnerChain(index, owner, cache).then(
     (chain) => {
       cache.chains.set(key, chain);
       cache.pending.delete(key);
@@ -4823,15 +4769,8 @@ export function peekCsharpOuterMember(
   const normalized = CSHARP_SUPPORT.normalizeIdentifier(name);
   const typeOnly = csharpTypeOnlyName(node, true);
   for (const owner of owners) {
-    const chainKey = keywordContainerKey(file, owner);
-    const chain = chains.get(chainKey);
+    const chain = chains.get(keywordContainerKey(file, owner));
     if (chain === undefined) return undefined;
-    // A chain this unit never asked for exists only because an earlier query built it (hazard 8); one it asked for
-    // carries the keys of its build.
-    if (dependencyRecording.enabled) {
-      recordHistorySensitivePeek(index, CSHARP_OWNER_CHAIN_CACHE, chainKey, "csharp-owner-chain-history");
-      linkMemoEntry(index, chains, chainKey);
-    }
     if (!chain) continue;
     const found = lookupCsharpOwnerChain(chain, normalized, typeOnly);
     if (found.status === "member") return found;

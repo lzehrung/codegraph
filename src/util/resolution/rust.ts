@@ -38,8 +38,6 @@ function rustPathIdentity(filePath: string): string {
   return fileIdentityKey(path.resolve(filePath));
 }
 
-type RustPathRead = (file: string) => void;
-
 type RustPathMemo = <T>(entries: Map<string, Promise<T>>, key: string, compute: () => Promise<T>) => Promise<T>;
 
 async function findNearestCargoRoot(fromFile: string, projectRoot: string): Promise<string | null> {
@@ -78,10 +76,9 @@ export function rustMemberImportEdgeRaw(from: string, imported: string): string 
   return isRustRelativeSpecifier(from) ? `${from}::${imported}` : undefined;
 }
 
-async function conventionalRustCrateFile(directory: string, read?: RustPathRead): Promise<string | undefined> {
+async function conventionalRustCrateFile(directory: string): Promise<string | undefined> {
   for (const name of ["lib.rs", "main.rs", "mod.rs"]) {
     const candidate = path.resolve(directory, name);
-    read?.(candidate);
     if (await fileExists(candidate)) return candidate;
   }
   return undefined;
@@ -108,7 +105,6 @@ function parentRustModuleDir(fromFile: string): string {
 async function resolveRustModuleFile(
   moduleDir: string,
   signatures?: Map<string, string>,
-  read?: RustPathRead,
 ): Promise<string | null | undefined> {
   const [flat, nested] = rustModuleFileCandidates(moduleDir);
   const parent = path.dirname(moduleDir);
@@ -124,11 +120,9 @@ async function resolveRustModuleFile(
     flatKind === "directory" ||
     flatKind === "other";
   if (listedAbsence) {
-    read?.(parent);
     if (signatures && !signatures.has(parent)) await recordPathStat(parent, signatures);
   }
   const exists = async (candidate: string): Promise<boolean> => {
-    read?.(candidate);
     return signatures ? !!(await recordPathStat(candidate, signatures))?.isFile() : fileExists(candidate);
   };
   const hasFlat = flatKind === undefined || flatKind === "file" ? await exists(flat) : false;
@@ -136,7 +130,6 @@ async function resolveRustModuleFile(
   // the target of a link can appear without changing the directory containing the link.
   let hasDirectory = directoryKind === "directory";
   if (directoryKind === undefined) {
-    read?.(moduleDir);
     hasDirectory = signatures
       ? !!(await recordPathStat(moduleDir, signatures))?.isDirectory()
       : await directoryExists(moduleDir);
@@ -764,8 +757,7 @@ async function getRustModuleTree(cargoRoot: string, projectRoot: string): Promis
   return await pending;
 }
 
-async function rustSourceFilesIn(dir: string, read?: RustPathRead): Promise<string[]> {
-  read?.(dir);
+async function rustSourceFilesIn(dir: string): Promise<string[]> {
   let entries: Dirent[] = [];
   try {
     entries = await fsp.readdir(directoryListingPath(dir), { withFileTypes: true });
@@ -781,7 +773,6 @@ async function rustSourceFilesIn(dir: string, read?: RustPathRead): Promise<stri
       files.push(abs);
       continue;
     }
-    read?.(abs);
     try {
       const st = await fsp.stat(abs);
       if (st.isFile()) files.push(abs);
@@ -838,7 +829,6 @@ async function findAttributedDeclarationParent(
   projectRoot: string,
   declaringFile: string,
   targetFile: string,
-  read?: RustPathRead,
 ): Promise<AttributedModuleParent | null> {
   const resolvedTarget = path.resolve(targetFile);
   const walk = async (
@@ -850,7 +840,6 @@ async function findAttributedDeclarationParent(
     for (const pathValue of scope.pathAttributes.values()) {
       const attributedPath = path.resolve(attributeDirectory, pathValue);
       if (path.resolve(attributedPath) !== resolvedTarget) continue;
-      read?.(attributedPath);
       if (!(await isExistingAttributedPathInsideProject(projectRoot, attributedPath))) continue;
       return { parentFile: currentFile, parentModuleDir: currentModuleDir };
     }
@@ -861,7 +850,6 @@ async function findAttributedDeclarationParent(
     }
     return null;
   };
-  read?.(declaringFile);
   const scope = await loadRustPathAttributeScope(declaringFile);
   return walk(scope, path.resolve(declaringFile), rustChildModuleDir(declaringFile), path.dirname(declaringFile));
 }
@@ -872,7 +860,6 @@ async function findPathAttributeParent(
   sourceRoot: string,
   tree: RustModuleTree | undefined,
   list?: (dir: string) => Promise<string[]>,
-  read?: RustPathRead,
 ): Promise<PathAttributeParentResult> {
   if (tree && !tree.truncated) {
     const fromKey = rustPathIdentity(fromFile);
@@ -883,7 +870,7 @@ async function findPathAttributeParent(
   }
   const candidates = await rustDeclaringFileCandidates(fromFile, sourceRoot, list);
   for (const candidate of candidates) {
-    const found = await findAttributedDeclarationParent(projectRoot, candidate, fromFile, read);
+    const found = await findAttributedDeclarationParent(projectRoot, candidate, fromFile);
     if (found) return { status: "resolved", parent: found };
   }
   return { status: "unresolved" };
@@ -895,9 +882,8 @@ async function rustFileParent(
   sourceRoot: string,
   tree: RustModuleTree | undefined,
   list?: (dir: string) => Promise<string[]>,
-  read?: RustPathRead,
 ): Promise<AttributedModuleParent | null> {
-  const attributed = await findPathAttributeParent(projectRoot, fromFile, sourceRoot, tree, list, read);
+  const attributed = await findPathAttributeParent(projectRoot, fromFile, sourceRoot, tree, list);
   if (attributed.status === "ambiguous") return null;
   if (attributed.status === "resolved") {
     return attributed.parent;
@@ -918,8 +904,8 @@ async function rustFileParent(
   const filename = path.basename(fromFile);
   if (atRoot && (filename === "lib.rs" || filename === "main.rs")) return null;
   const parentFile = atRoot
-    ? await conventionalRustCrateFile(parentModuleDir, read)
-    : await resolveRustModuleFile(parentModuleDir, undefined, read);
+    ? await conventionalRustCrateFile(parentModuleDir)
+    : await resolveRustModuleFile(parentModuleDir);
   return parentFile && rustPathIdentity(parentFile) !== rustPathIdentity(fromFile)
     ? { parentFile, parentModuleDir }
     : null;
@@ -943,11 +929,10 @@ async function rustSuperModuleContext(
   tree: RustModuleTree | undefined,
   levels: number,
   list?: (dir: string) => Promise<string[]>,
-  read?: RustPathRead,
 ): Promise<AttributedModuleParent | null> {
   let parent: AttributedModuleParent | null = null;
   for (let level = 0; level < levels; level += 1) {
-    parent = await rustFileParent(projectRoot, fromFile, sourceRoot, tree, list, read);
+    parent = await rustFileParent(projectRoot, fromFile, sourceRoot, tree, list);
     if (!parent) return null;
     if (
       level + 1 < levels &&
@@ -1094,11 +1079,7 @@ function inlineAttributeDirectory(scope: RustModuleScope, index: number, moduleD
 export type RustModuleBaseResolver = (file: string, head: "crate" | "super", levels?: number) => Promise<string | null>;
 
 /** Resolve the file that a crate path or a climb out of an external module starts from. */
-export function createRustModuleBaseResolver(
-  projectRoot: string,
-  memo: RustPathMemo,
-  read: RustPathRead,
-): RustModuleBaseResolver {
+export function createRustModuleBaseResolver(projectRoot: string, memo: RustPathMemo): RustModuleBaseResolver {
   const root = path.resolve(projectRoot);
   const rootKey = fileIdentityKey(root);
   const cargoRoots = new Map<string, Promise<string | null>>();
@@ -1109,30 +1090,25 @@ export function createRustModuleBaseResolver(
   function nearestCargoRoot(dir: string): Promise<string | null> {
     return memo(cargoRoots, fileIdentityKey(dir), async () => {
       const manifest = path.join(dir, "Cargo.toml");
-      read(manifest);
       if (await fileExists(manifest)) return dir;
       if (fileIdentityKey(dir) === rootKey) return null;
       return nearestCargoRoot(path.dirname(dir));
     });
   }
 
-  const list = (dir: string) => memo(sourceFiles, fileIdentityKey(dir), () => rustSourceFilesIn(dir, read));
+  const list = (dir: string) => memo(sourceFiles, fileIdentityKey(dir), () => rustSourceFilesIn(dir));
   return async (file, head, levels = 1) => {
     const dir = path.dirname(path.resolve(file));
     const cargoRoot = isWithinOrEqual(dir, root) ? await nearestCargoRoot(dir) : null;
     const sourceRoot = crateSourceRoot(cargoRoot, root);
     const tree = cargoRoot
-      ? await memo(trees, fileIdentityKey(cargoRoot), async () => {
-          const tree = await runWithProbeCache(() => getRustModuleTree(cargoRoot, root));
-          for (const file of tree.signatures.keys()) read(file);
-          return tree;
-        })
+      ? await memo(trees, fileIdentityKey(cargoRoot), () => runWithProbeCache(() => getRustModuleTree(cargoRoot, root)))
       : undefined;
     if (head === "super") {
-      return (await rustSuperModuleContext(root, file, sourceRoot, tree, levels, list, read))?.parentFile ?? null;
+      return (await rustSuperModuleContext(root, file, sourceRoot, tree, levels, list))?.parentFile ?? null;
     }
     const base = await rustCrateModuleBase(file, tree, () =>
-      memo(crateBases, fileIdentityKey(sourceRoot), () => conventionalRustCrateFile(sourceRoot, read)),
+      memo(crateBases, fileIdentityKey(sourceRoot), () => conventionalRustCrateFile(sourceRoot)),
     );
     return base ?? null;
   };

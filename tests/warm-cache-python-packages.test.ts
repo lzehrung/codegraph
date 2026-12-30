@@ -17,7 +17,6 @@ import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-c
 import {
   createProjectSnapshotIdentity,
   projectSnapshotFilesSignature,
-  signProjectIndexSnapshot,
 } from "../src/indexer/build-cache/project-snapshot.js";
 import {
   DETAILED_SYMBOL_GRAPH_SNAPSHOT_FILENAME,
@@ -953,31 +952,6 @@ describe("the project snapshot of a Python project", () => {
     "pkg/other.py": "x = 1\n",
     "user.py": "from pkg import hidden\nfrom pkg import other\n",
   };
-
-  it("signs that no unlisted files are bound through imports", async () => {
-    const root = await roots.create("cg-py-signing-listed-");
-    await writeFiles(root, NAMESPACE_FILES);
-    const index = await buildProjectIndex(root, { ...SETTINGS, cache: "memory" });
-    const entries = index.manifestEntries ?? new Map();
-    expect(entries.size).toBe(Object.keys(NAMESPACE_FILES).length);
-    const signed = signProjectIndexSnapshot(index, entries, root, undefined);
-    expect(signed.unlistedPythonBindings).toBeNull();
-    expect(signed.filesSignature).not.toBe(projectSnapshotFilesSignature(entries, root));
-  });
-
-  it("is signed by the ignored Python file an import binds", async () => {
-    const root = await roots.create("cg-py-signing-ignored-");
-    await writeFiles(root, IGNORED_FILES);
-    const index = await buildProjectIndex(root, { ...SETTINGS, cache: "memory" });
-    const entries = index.manifestEntries ?? new Map();
-    expect(bindings(index, root)["user.py"]).toEqual([
-      "namespace hidden <- pkg -> pkg/hidden.py",
-      "namespace other <- pkg -> pkg/other.py",
-    ]);
-    const signed = signProjectIndexSnapshot(index, entries, root, undefined);
-    expect(signed.unlistedPythonBindings).toMatch(/^[a-f0-9]{64}$/);
-    expect(signed.filesSignature).not.toBe(projectSnapshotFilesSignature(entries, root));
-  });
 
   const SNAPSHOT_FILE = "project-index-snapshot.json";
 

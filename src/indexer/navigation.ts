@@ -27,12 +27,6 @@ import {
   type LoadingParsedFileProvider,
 } from "./parsed-cache.js";
 import { getCompilationUnitPeers, IMPLICIT_UNIT_LANGUAGES } from "./compilation-units.js";
-import {
-  computeMemoEntryAsync,
-  dependencyRecording,
-  linkMemoEntry,
-  recordLanguageFamilyRead,
-} from "./dependency-recorder.js";
 import { candidateFilesImportingTarget } from "./reference-candidates.js";
 import { BloomFilter, isBloomIdentifierToken } from "../util/bloom-filter.js";
 import { normalizeKotlinIdentifier } from "../util/identifiers.js";
@@ -316,15 +310,12 @@ function memoizedWrittenReturnOwner(
   // The position and arity select a Go result slot. TypeScript distinguishes a method call from a bare name.
   const key = `${definitionIdentityKey(definition)}\0${binding.position}\0${binding.count}\0${binding.callee.type}`;
   const hit = memo.get(key);
-  if (hit) {
-    linkMemoEntry(index, memo, key);
-    return hit;
-  }
-  const owner = computeMemoEntryAsync(index, memo, key, () =>
-    readWrittenReturnOwner(index, file, parsed, definition, binding, reads.loadParsedFile).catch((error: unknown) => {
+  if (hit) return hit;
+  const owner = readWrittenReturnOwner(index, file, parsed, definition, binding, reads.loadParsedFile).catch(
+    (error: unknown) => {
       memo.delete(key);
       throw error;
-    }),
+    },
   );
   memo.set(key, owner);
   return owner;
@@ -2666,7 +2657,6 @@ function cFamilyIncludeTarget(binding: ImportBinding): FileId | undefined {
 
 /** Indexed files linked to `startFile` by `#include` in either direction, excluding the file itself. */
 function cIncludeLinkedModules(index: ProjectIndex, startFile: FileId): ReadonlySet<ModuleIndex> {
-  if (dependencyRecording.enabled) recordLanguageFamilyRead(index, "cfamily");
   const startKey = fileIdentityKey(startFile);
   const linked = new Set<ModuleIndex>();
   // Follow each direction separately: sharing an include does not link two source files.

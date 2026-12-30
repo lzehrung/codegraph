@@ -6,12 +6,13 @@ import { supportById } from "../../src/languages.js";
 import { generateChunkingQuery } from "../../src/languages/query-generator.js";
 import { getAllLanguages } from "../../src/languages/registry.js";
 import {
-  getCachedNormalizedQuery,
   getNativeSingleQueryExecution,
   getNativeTreeSitterSupportedLanguageIds,
   isNativeTreeSitterAvailable,
-  NATIVE_QUERY_KINDS,
 } from "../../src/native/tree-sitter-native.js";
+
+/** The queries that the addon runs for a file. */
+const NATIVE_QUERY_KINDS = ["imports", "exports", "locals", "importBindings"] as const;
 
 /** Top-level S-expressions, ignoring string literals and `;` comments. */
 function topLevelForms(text: string): string[] {
@@ -123,7 +124,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native query compilation", () => 
     const support = supportById(id);
     if (!support) throw new Error(`missing support for ${id}`);
     for (const kind of NATIVE_QUERY_KINDS) {
-      const text = getCachedNormalizedQuery(support, kind);
+      const text = support.queries[kind];
       if (!text.trim()) continue;
       const execution = getNativeSingleQueryExecution("", support, text);
       expect(execution.fallbackReason, `${id}/${kind}: ${execution.error ?? "queryFailure"}`).not.toBe("queryFailure");

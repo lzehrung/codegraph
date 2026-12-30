@@ -31,7 +31,7 @@ import {
   type Range,
   type SymbolDef,
 } from "../src/index.js";
-import { dependencyFamilyOfLanguage } from "../src/indexer/dependency-recorder.js";
+import { dependencyFamilyOfLanguage } from "../src/languages/families.js";
 import { getAllLanguages } from "../src/languages/registry.js";
 import { createCodegraphMcpHandlers } from "../src/mcp/handlers.js";
 import { __resetNativeTreeSitterBindingForTests, getCurrentNativeBindingOrigin } from "../src/native/runtime.js";

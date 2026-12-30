@@ -67,7 +67,10 @@ import { runGit } from "./helpers/git.js";
 import { limitJsonStringLength } from "./helpers/string-limit.js";
 import { createTempProjectRoot, createTempRootRegistry, mkTmpDir, tryCreateFileSymlink } from "./helpers/filesystem.js";
 import { tryLoadFromCache } from "./helpers/module-cache.js";
-import type { SnapshotComparableSignature } from "../src/indexer/build-cache/project-snapshot.js";
+import {
+  projectSnapshotFilesSignature,
+  type SnapshotComparableSignature,
+} from "../src/indexer/build-cache/project-snapshot.js";
 import {
   DETAILED_SYMBOL_GRAPH_SNAPSHOT_FILENAME,
   DETAILED_SYMBOL_GRAPH_SNAPSHOT_VERSION,
@@ -383,21 +386,11 @@ async function projectSnapshotTempNames(root: string): Promise<string[]> {
 }
 async function rewriteProjectSnapshot(root: string, index: ProjectIndex): Promise<void> {
   const manifest = await readManifest(root);
-  const entries = new Map(Object.entries(manifest.files));
-  const { filesSignature, unlistedPythonBindings } = buildCache.signProjectIndexSnapshot(
-    index,
-    entries,
-    root,
-    undefined,
-  );
-  await buildCache.writeProjectIndexSnapshot(
-    root,
-    { cache: "disk", threads: 1 },
-    index,
-    filesSignature,
-    unlistedPythonBindings,
-    { publicationId: manifest.publicationId!, inputs: digestIndexInputs(root, index.inputs ?? new Map()) },
-  );
+  const filesSignature = projectSnapshotFilesSignature(new Map(Object.entries(manifest.files)), root, undefined);
+  await buildCache.writeProjectIndexSnapshot(root, { cache: "disk", threads: 1 }, index, filesSignature, {
+    publicationId: manifest.publicationId!,
+    inputs: digestIndexInputs(root, index.inputs ?? new Map()),
+  });
 }
 
 async function readManifest(root: string): Promise<IndexManifest> {

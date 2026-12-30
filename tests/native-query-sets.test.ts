@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { collectLocalsAndExportsFromSource } from "../src/indexer.js";
 import { CPP_SUPPORT, supportForFile, SWIFT_SUPPORT, TS_SUPPORT } from "../src/languages.js";
 import type { NativeBinding, NativeQueryResults } from "../src/native/contracts.js";
-import { getCachedNormalizedQuery, getNativeQuerySetId, NATIVE_QUERY_KINDS } from "../src/native/queries.js";
+import { getNativeQuerySetId } from "../src/native/queries.js";
 import {
   __resetNativeTreeSitterBindingForTests,
   __setNativeTreeSitterBindingForTests,
@@ -21,6 +21,9 @@ import {
 } from "../src/native/tree-sitter-native.js";
 import { loadBinding } from "../src/native/runtime.js";
 import { createNativeWorkerPool } from "../src/worker/native-worker-pool.js";
+
+/** The queries that the addon runs for a file. */
+const NATIVE_QUERY_KINDS = ["imports", "exports", "locals", "importBindings"] as const;
 
 const nativeDescribe = isNativeTreeSitterAvailable() ? describe : describe.skip;
 
@@ -185,7 +188,7 @@ nativeDescribe("native query sets", () => {
 
   it("keeps C++ symbol query alternatives off high-state declaration and class roots", () => {
     for (const kind of ["exports", "locals"] as const) {
-      const text = getCachedNormalizedQuery(CPP_SUPPORT, kind);
+      const text = CPP_SUPPORT.queries[kind];
       expect(text).not.toMatch(/\((?:function_definition|declaration)\s+declarator:\s*\[/);
       expect(text).not.toMatch(
         /\((?:class_specifier|struct_specifier|union_specifier)\s+body:\s*\(field_declaration_list\b/,
@@ -262,7 +265,7 @@ nativeDescribe("native query sets", () => {
 
   it("keeps Swift symbol queries off container roots and declaration-kind patterns", () => {
     for (const kind of ["exports", "locals"] as const) {
-      const text = getCachedNormalizedQuery(SWIFT_SUPPORT, kind);
+      const text = SWIFT_SUPPORT.queries[kind];
       // A container root and a pattern per declaration kind each made these queries several times slower to compile.
       expect(text).not.toMatch(/\((?:source_file|class_body|enum_class_body|protocol_body)\b/);
       expect(text).not.toMatch(/declaration_kind:/);
@@ -429,7 +432,7 @@ nativeDescribe("native query sets", () => {
 
         // The first kind with text gets a comment nothing else has, so this set is private to this test and its
         // compile count is its own.
-        const texts = NATIVE_QUERY_KINDS.map((kind) => getCachedNormalizedQuery(support, kind));
+        const texts = NATIVE_QUERY_KINDS.map((kind) => support.queries[kind]);
         const firstActive = texts.findIndex((text) => text.trim());
         const registered = texts.map((text, index) => (index === firstActive ? `; ${randomUUID()}\n${text}` : text));
         const [imports = "", exports = "", locals = "", importBindings = ""] = registered;
@@ -496,10 +499,10 @@ nativeDescribe("native query sets", () => {
     const threadCount = 4;
     // A private set: the comment makes its text unlike any other test's, so its compile count is its own.
     const texts: [string, string, string, string] = [
-      `; ${randomUUID()}\n${getCachedNormalizedQuery(CPP_SUPPORT, "imports")}`,
-      getCachedNormalizedQuery(CPP_SUPPORT, "exports"),
-      getCachedNormalizedQuery(CPP_SUPPORT, "locals"),
-      getCachedNormalizedQuery(CPP_SUPPORT, "importBindings"),
+      `; ${randomUUID()}\n${CPP_SUPPORT.queries.imports}`,
+      CPP_SUPPORT.queries.exports,
+      CPP_SUPPORT.queries.locals,
+      CPP_SUPPORT.queries.importBindings,
     ];
     const source = '#include "a.h"\nint b() { return 1; }\nint c() { return 2; }\n';
     // Every thread tells the main thread it has loaded the addon, then parks on `gate` until all have, so they ask

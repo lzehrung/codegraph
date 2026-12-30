@@ -53,7 +53,7 @@ describe("portable callable identities", () => {
 
       const manifest = await loadManifest(root, { cache: "disk" });
       if (!manifest?.publicationId) throw new Error("Missing publication for embedded snapshot");
-      await writeProjectIndexSnapshot(root, { cache: "memory" }, index, "fixture", null, {
+      await writeProjectIndexSnapshot(root, { cache: "memory" }, index, "fixture", {
         publicationId: manifest.publicationId,
       });
       const snapshotFile = path.join(cacheFolder(root), "project-index-snapshot.json");

@@ -1,7 +1,6 @@
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { createRustModuleBaseResolver, type RustModuleBaseResolver } from "../../util/resolution/rust.js";
-import { computeMemoEntryAsync, linkMemoEntry, recordFileSystemSignature } from "../dependency-recorder.js";
 import type { ImportBinding } from "../import-types.js";
 import { definitionForBinding, getOrBuildScopeIndex } from "../navigation-local.js";
 import { findClosestScopeBinding } from "../scope-lookup.js";
@@ -144,19 +143,9 @@ type RustModuleBases = {
 };
 const rustModuleBases = new WeakMap<ProjectIndex, RustModuleBases>();
 
-function memoRustPath<T>(
-  index: ProjectIndex,
-  entries: Map<string, Promise<T>>,
-  key: string,
-  compute: () => Promise<T>,
-) {
-  const existing = entries.get(key);
-  if (existing) {
-    linkMemoEntry(index, entries, key);
-    return existing;
-  }
-  const value = computeMemoEntryAsync(index, entries, key, compute);
-  entries.set(key, value);
+function memoRustPath<T>(entries: Map<string, Promise<T>>, key: string, compute: () => Promise<T>): Promise<T> {
+  let value = entries.get(key);
+  if (!value) entries.set(key, (value = compute()));
   return value;
 }
 
@@ -172,11 +161,7 @@ export function rustModuleBase(
   let bases = rustModuleBases.get(index);
   if (!bases) {
     bases = {
-      resolve: createRustModuleBaseResolver(
-        projectRoot,
-        (entries, key, compute) => memoRustPath(index, entries, key, compute),
-        recordFileSystemSignature,
-      ),
+      resolve: createRustModuleBaseResolver(projectRoot, memoRustPath),
       crate: new Map(),
       super: new Map(),
     };
@@ -185,7 +170,7 @@ export function rustModuleBase(
   const { resolve } = bases;
   const fileKey = fileIdentityKey(file);
   const key = levels === 1 ? fileKey : `${fileKey}\0${levels}`;
-  return memoRustPath(index, bases[head], key, () => resolve(file, head, levels));
+  return memoRustPath(bases[head], key, () => resolve(file, head, levels));
 }
 
 /** Walks a path from a scope: relative segments climb modules, the first name climbs blocks, the rest are members. */
@@ -322,7 +307,7 @@ export function rustFileImpls(index: ProjectIndex, mod: ModuleIndex, parsed: Par
   let files = rustImplsByFile.get(index);
   if (!files) rustImplsByFile.set(index, (files = new Map()));
   const key = fileIdentityKey(mod.file);
-  return memoRustPath(index, files, key, async () => {
+  return memoRustPath(files, key, async () => {
     const impls: RustImpl[] = [];
     const visit = async (scope: SyntaxNodeLike): Promise<void> => {
       for (const node of scope.namedChildren) {

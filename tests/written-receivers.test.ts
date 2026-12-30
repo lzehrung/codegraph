@@ -3,8 +3,6 @@ import { rm } from "node:fs/promises";
 import { expect, it, vi } from "vitest";
 import { buildProjectIndexIncremental } from "../src/index.js";
 import { createAgentSession } from "../src/agent.js";
-import { takeDetailedGraphDebugRecords } from "../src/graphs/detailed-graph-debug.js";
-import { DETAILED_GRAPH_SHADOW_COMPARE_FLAG } from "../src/graphs/detailed-graph-shadow.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
@@ -224,7 +222,6 @@ it.each(["memory", "disk"] as const)(
     const moved = "Moved.swift";
     const nested = { file: moved, line: 2, token: use.token };
     const mark = (site: Site) => requestAt(root, site).then(({ column }) => `${site.file}:${site.line}:${column}`);
-    vi.stubEnv(DETAILED_GRAPH_SHADOW_COMPARE_FLAG, "1");
     const session = createAgentSession({
       root,
       buildOptions: { ...disk, cache },
@@ -250,7 +247,6 @@ it.each(["memory", "disk"] as const)(
           [file]: `class Base {\n${withNested ? "  struct Repo { func runRepo() {} }\n" : ""}  let repo: ${type} = .init()\n}\n`,
           [extension.file]: withExtension ? "extension Repo { func runRepo() {} }\n" : "extension Repo {}\n",
         });
-        const first = !previous;
         previous = file;
         const declarations = [other, ...(withExtension ? [extension] : []), ...(withNested ? [nested] : [])];
         const probe = { uses: [use], declarations, rename: true, detail: true };
@@ -266,14 +262,8 @@ it.each(["memory", "disk"] as const)(
           if (declaration === target) sites.push(at);
           expect(cold.references[i]).toEqual({ coverage: target ? "complete" : "partial", sites: sites.sort() });
         }
-        takeDetailedGraphDebugRecords();
         session.invalidate();
         const warm = await session.loadProject();
-        if (!first) {
-          expect(takeDetailedGraphDebugRecords().filter((record) => record.kind === "shadow-compare")).toEqual([
-            expect.objectContaining({ mode: "incremental", match: true, unitMismatches: 0, keySetMismatches: 0 }),
-          ]);
-        }
         expect(await probeAnswers(root, warm, probe)).toEqual(cold);
         if (cache === "disk") {
           closeDiskCacheDatabase(root, disk);
@@ -283,8 +273,6 @@ it.each(["memory", "disk"] as const)(
         }
       }
     } finally {
-      takeDetailedGraphDebugRecords();
-      vi.unstubAllEnvs();
       closeDiskCacheDatabase(root, disk);
       clearMemoryCache();
       await rm(scratch, { recursive: true, force: true });

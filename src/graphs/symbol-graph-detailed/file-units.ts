@@ -1,11 +1,4 @@
-import {
-  dependencyRecording,
-  recordModuleRead,
-  recordTableRead,
-  withoutDependencyRecording,
-  type RecordedDependencies,
-} from "../../indexer/dependency-recorder.js";
-import type { ProjectIndex, SymbolDef } from "../../indexer/types.js";
+import type { SymbolDef } from "../../indexer/types.js";
 import type { LogLevel } from "../../logging.js";
 import { logWithLevel } from "../../logging.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
@@ -81,8 +74,6 @@ export type FileUnit = {
   phpUnprovenTraitOwners?: Set<string>;
   generatedMemberIds?: Set<string>;
   replacedByGeneratedMemberIds?: Set<string>;
-  /** What the passes read, when the index records dependencies; never reused while a key changed or a doubt is set. */
-  dependencies?: RecordedDependencies;
   /** No syntax tree was available for the file. */
   skippedSyntaxTree?: true;
   /** What a failing pass threw; the writes made before it stay in the unit. */
@@ -97,22 +88,14 @@ export type CallableNames = {
   swiftNormalized?: Set<string>;
 };
 
-/** Dependency tables of the indexed callable names: one key per name a unit tests, a negative answer included. */
-export const CALLABLE_EXACT_NAME_TABLE = "callable-exact";
-export const CALLABLE_FREE_NAME_TABLE = "callable-free";
-
 /**
  * The names a receiver call is tested against: built on first use from every indexed function, then grown by the
- * callable properties that the global phase proves. A unit reads only indexed function names, and its read records the
- * name's key in {@link CALLABLE_EXACT_NAME_TABLE} or {@link CALLABLE_FREE_NAME_TABLE}.
+ * callable properties that the global phase proves. A unit reads only indexed function names.
  */
 export class CallableNameTable {
   private names: CallableNames | undefined;
 
-  constructor(
-    readonly index: ProjectIndex,
-    private readonly scan: () => CallableNames,
-  ) {}
+  constructor(private readonly scan: () => CallableNames) {}
 
   /** The table, or `undefined` while nothing has read or grown it. */
   get current(): CallableNames | undefined {
@@ -120,19 +103,17 @@ export class CallableNameTable {
   }
 
   ensure(): CallableNames {
-    this.names ??= withoutDependencyRecording(this.scan);
+    this.names ??= this.scan();
     return this.names;
   }
 
   /** Whether an indexed function carries `name`. */
   indexedFunctionNamed(name: string): boolean {
-    if (dependencyRecording.enabled) recordTableRead(this.index, CALLABLE_EXACT_NAME_TABLE, name);
     return this.ensure().exact.has(name);
   }
 
   /** Whether an indexed function that is not a member carries `name`. */
   freeFunctionNamed(name: string): boolean {
-    if (dependencyRecording.enabled) recordTableRead(this.index, CALLABLE_FREE_NAME_TABLE, name);
     return this.ensure().free.has(name);
   }
 
@@ -303,20 +284,12 @@ export class DetailedGraphAssembly {
 
   /** Whether the base graph holds node `id`. */
   hasBaseNode(id: string): boolean {
-    if (dependencyRecording.enabled) this.recordBaseNodeRead(id);
     return this.nodes.has(id) && !this.unitNodeIds.has(id);
   }
 
   /** The base graph's node `id`, never one that only a unit added. */
   baseNode(id: string): SymbolNode | undefined {
-    if (dependencyRecording.enabled) this.recordBaseNodeRead(id);
     return this.unitNodeIds.has(id) ? undefined : this.nodes.get(id);
-  }
-
-  /** A base node comes from its file's module (a local or an import), which a node id names before its first `::`. */
-  private recordBaseNodeRead(id: string): void {
-    const separator = id.indexOf("::");
-    recordModuleRead(this.callableNames.index, fileIdentityKey(separator < 0 ? id : id.slice(0, separator)));
   }
 
   /**
@@ -466,7 +439,7 @@ export class FileUnitWriter {
   }
 
   addReceiverCall(candidate: ReceiverCallCandidate): void {
-    // A session keeps units across index generations: a member name sliced from the source keeps the whole file text.
+    // A name sliced from the source keeps the whole text of its file until the graph is done.
     candidate.memberName = detachedString(candidate.memberName);
     (this.unit().receiverCalls ??= []).push(candidate);
   }

@@ -133,7 +133,7 @@ import type {
   SameFileParameterLabels,
 } from "./name-resolution-types.js";
 import { scopeNodesFor } from "./scope-nodes.js";
-import { dependencyFamilyOfLanguage } from "./dependency-recorder.js";
+import { dependencyFamilyOfLanguage } from "../languages/families.js";
 import { findUnreadScriptUse, unreadScriptCoverage } from "./unread-script.js";
 
 const importClosureCache = new WeakMap<ProjectIndex, Map<string, ReadonlySet<string>>>();

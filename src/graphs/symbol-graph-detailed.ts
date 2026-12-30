@@ -1,19 +1,5 @@
 import { withCsharpGlobalUsings } from "../indexer/csharp-global-usings.js";
 import {
-  ABSENT_DEPENDENCY_VALUE,
-  dependencyRecording,
-  dependencyFamilyOf,
-  dependencyFamilyOfLanguage,
-  flattenDependencies,
-  isRecordingIndex,
-  recordDependencyDoubt,
-  recordLanguageFamilyRead,
-  recordModuleRead,
-  recordSyntaxRead,
-  recordUnit,
-  registerDependencyTable,
-} from "../indexer/dependency-recorder.js";
-import {
   moduleAliasIsUnshadowed,
   nameResolutionPreloadFiles,
   phpImportAtPosition,
@@ -66,7 +52,7 @@ import { memberLookupPolicyFor, type MemberLookupPolicy } from "../indexer/membe
 import { MEMBER_ACCESS_ROWS } from "../util/member-access-tables.js";
 import { graphRulesFor } from "../indexer/member-lookup-policies/graph-rules.js";
 import type { GraphHooks } from "../indexer/member-lookup-policies/types.js";
-import { SyntaxTreeUnavailableError, type ParsedFileContext } from "../indexer/parse-context.js";
+import { type ParsedFileContext } from "../indexer/parse-context.js";
 import { kotlinCallableAcceptsTrailingLambda } from "../indexer/kotlin-call-compatibility.js";
 import {
   assertQuerySourceForIndex,
@@ -94,8 +80,6 @@ import {
   type SharedOwnerPeer,
 } from "./symbol-graph-detailed/edge-passes.js";
 import {
-  CALLABLE_EXACT_NAME_TABLE,
-  CALLABLE_FREE_NAME_TABLE,
   CallableNameTable,
   DetailedGraphAssembly,
   detailedEdgeKey,
@@ -129,24 +113,6 @@ export type DetailedSymbolGraph = SymbolGraph & {
   limits?: { edges: number };
   omittedCounts?: { edges: number };
 };
-
-/**
- * Internal: the file units a build keeps for the next index generation, and the previous generation's units an
- * incremental build replays instead of building them again.
- */
-export type DetailedGraphUnitHooks = {
-  /** Every unit the build replayed, in `index.byFile` order. */
-  replayed: FileUnit[];
-  /** The previous generation's unit of `module`, when none of its recorded keys changed. */
-  reuse?: (module: ModuleIndex) => FileUnit | undefined;
-};
-
-/** Why an incremental build must give way to a full one: a fact a reused unit lacks. */
-export class DetailedGraphReuseFallback extends Error {
-  constructor(readonly reason: "python-receiver-unresolved") {
-    super(`incremental detailed graph fallback: ${reason}`);
-  }
-}
 
 const CPP_CLASS_DECLARATION_TYPES = new Set(["class_specifier", "struct_specifier", "union_specifier"]);
 
@@ -247,29 +213,6 @@ function scanCallableNames(
   return names;
 }
 
-/** Each index's indexed callable names alone (no unit's proofs), for the values of the callable-name keys. */
-const indexedCallableNames = new WeakMap<ProjectIndex, CallableNames>();
-
-function indexedCallableNamesOf(index: ProjectIndex): CallableNames {
-  let names = indexedCallableNames.get(index);
-  if (!names) {
-    names = scanCallableNames(index, (file) => supportForFileWithoutHeaderSample(file, index.languageExtensions));
-    indexedCallableNames.set(index, names);
-  }
-  return names;
-}
-
-registerDependencyTable({
-  id: CALLABLE_EXACT_NAME_TABLE,
-  category: "name",
-  value: (index, name) => (indexedCallableNamesOf(index).exact.has(name) ? "function" : ABSENT_DEPENDENCY_VALUE),
-});
-registerDependencyTable({
-  id: CALLABLE_FREE_NAME_TABLE,
-  category: "name",
-  value: (index, name) => (indexedCallableNamesOf(index).free.has(name) ? "function" : ABSENT_DEPENDENCY_VALUE),
-});
-
 /**
  * What every file's passes read besides the index and the base graph: the build's options, per-file tables, and memos.
  * A memo's entry is the same whichever file computes it first.
@@ -332,23 +275,6 @@ export async function buildSymbolGraphDetailedWithUnitOrder(
   }
 }
 
-/**
- * Internal: {@link buildSymbolGraphDetailed} without options, keeping its file units in `hooks.replayed` and replaying
- * the units `hooks.reuse` returns instead of building them. Throws {@link DetailedGraphReuseFallback} when a reused
- * unit lacks a fact the global phase needs.
- */
-export async function buildSymbolGraphDetailedUnits(
-  index: ProjectIndex,
-  hooks: DetailedGraphUnitHooks,
-): Promise<DetailedSymbolGraph> {
-  const debug = startDetailedGraphDebug();
-  try {
-    return await buildDetailedGraph(index, undefined, debug, undefined, hooks);
-  } finally {
-    debug?.close();
-  }
-}
-
 /** The modules in the order `order` builds their units. */
 function unitBuildOrder(modules: readonly ModuleIndex[], order: FileUnitBuildOrder): ModuleIndex[] {
   if (order.kind === "independent") return [...modules];
@@ -374,7 +300,6 @@ async function buildDetailedGraph(
   opts: BuildDetailedSymbolGraphOptions | undefined,
   debug: DetailedGraphBuildDebug | undefined,
   unitOrder: FileUnitBuildOrder | undefined,
-  hooks?: DetailedGraphUnitHooks,
 ): Promise<DetailedSymbolGraph> {
   assertNativeRequiredAvailable();
   const fileSupports = new Map<string, LanguageSupport | undefined>();
@@ -405,7 +330,7 @@ async function buildDetailedGraph(
   const maxEdges = configuredMaxEdges ?? Number.POSITIVE_INFINITY;
   // Receiver calls into runtime and dependency APIs dominate real call sites. The table of callable names builds lazily,
   // so a scoped graph that has no receiver calls pays no allocation cost.
-  const callableNames = new CallableNameTable(index, () => scanCallableNames(index, supportForIndexedFile));
+  const callableNames = new CallableNameTable(() => scanCallableNames(index, supportForIndexedFile));
   const assembly = new DetailedGraphAssembly(maxEdges, hasPhpModules, callableNames, opts?.logLevel);
   const baseGraphOptions = opts?.files ? { files: opts.files } : undefined;
   await assembleBaseGraph(index, baseGraphOptions, assembly.nodes, assembly.pushBaseEdge);
@@ -469,29 +394,17 @@ async function buildDetailedGraph(
   };
 
   const ownershipParsedContexts = new Map<string, Promise<ParsedFileContext | null>>();
-  // Files whose tree could not be read in this build for a reason that may pass (a locked file, say): every unit that
-  // reads one records a doubt, so that it is never kept for reuse with the facts the read would have given.
-  const failedReads = new Set<string>();
-  // A read of another file's tree is a read of its syntax, whether this build's memo answers it or not.
   const loadParsedFile = (file: string): Promise<ParsedFileContext | null> => {
     const fileKey = fileIdentityKey(file);
-    if (dependencyRecording.enabled) recordSyntaxRead(index, fileKey);
     let pending = ownershipParsedContexts.get(fileKey);
     if (!pending) {
       pending = ensureParsedContextForIndex(index, file).catch((error: unknown) => {
         rethrowStaleQuerySource(error);
-        if (!(error instanceof SyntaxTreeUnavailableError) && !isUnsupportedParserInputError(error)) {
-          failedReads.add(fileKey);
-        }
         return null;
       });
       ownershipParsedContexts.set(fileKey, pending);
     }
-    if (!dependencyRecording.enabled) return pending;
-    return pending.then((parsed) => {
-      if (!parsed && failedReads.has(fileKey)) recordDependencyDoubt(index, "failed-read");
-      return parsed;
-    });
+    return pending;
   };
   const hasCallableNamed = (candidate: ReceiverCallCandidate): boolean => {
     const names = callableNames.ensure();
@@ -525,14 +438,13 @@ async function buildDetailedGraph(
   };
   // Each file's unit replays as soon as its passes finish, in `index.byFile` order. A unit reads only the base graph,
   // the index, and its own writes, so the order its passes run in does not change the graph.
-  let reusedFileKeys: Set<string> | undefined;
   const engineUnits = engineGraphUnits(index, unitInputs.optionFileKeys, membersOnly, nodes);
   if (unitOrder) {
     await buildFileUnitsInOrder(unitInputs, assembly, unitOrder, engineUnits, async () => {
       const reading = new DetailedGraphAssembly(
         maxEdges,
         hasPhpModules,
-        new CallableNameTable(index, () => scanCallableNames(index, supportForIndexedFile)),
+        new CallableNameTable(() => scanCallableNames(index, supportForIndexedFile)),
         "silent",
       );
       await assembleBaseGraph(index, baseGraphOptions, reading.nodes, reading.pushBaseEdge);
@@ -546,16 +458,8 @@ async function buildDetailedGraph(
         if (isInGraphScope(unitInputs, indexedModule)) assembly.replay(engineUnit);
         continue;
       }
-      const reused = hooks?.reuse?.(indexedModule);
-      if (reused) {
-        // A reused unit's file must still match the index, as the cold loop checks for every file.
-        assertQuerySourceForIndex(index, indexedModule.file);
-        (reusedFileKeys ??= new Set()).add(reused.fileKey);
-      }
-      const unit = reused ?? (await buildFileUnit(unitInputs, indexedModule, assembly));
-      if (!unit) continue;
-      assembly.replay(unit);
-      hooks?.replayed.push(unit);
+      const unit = await buildFileUnit(unitInputs, indexedModule, assembly);
+      if (unit) assembly.replay(unit);
     }
   }
   if (callableDeclarationPairs) {
@@ -865,73 +769,11 @@ async function buildFileUnitsInOrder(
 }
 
 /**
- * Languages whose resolution tables (compilation units, package and namespace indexes, owner chains, load graphs) are
- * not keyed by entry yet: each of their units records one language-wide key, which any module of the language changes
- * (plan section 3, option (c)). JavaScript, TypeScript, single-file components, and Python record every read by key.
- */
-const LANGUAGE_WIDE_KEY_FAMILIES: Readonly<Record<string, true>> = {
-  cfamily: true,
-  csharp: true,
-  go: true,
-  jvm: true,
-  php: true,
-  ruby: true,
-  rust: true,
-  swift: true,
-  zig: true,
-};
-
-/**
- * Language families whose units an incremental detailed graph build serves: every read of their passes records its
- * key by entry. A family leaves {@link LANGUAGE_WIDE_KEY_FAMILIES} for this table once its tables are keyed and its
- * corpus matrix is clean (plan section 6, Phase 3).
- */
-const INCREMENTAL_FAMILIES: Readonly<Record<string, true>> = {
-  js: true,
-  python: true,
-};
-
-/**
  * Whether the detailed passes run for a file of `support`: a language without cross-module symbols contributes its
  * base graph nodes alone, unless the file is a single-file component, whose script runs them.
  */
 function runsDetailedPasses(support: LanguageSupport, file: string): boolean {
   return support.supportsCrossModuleSymbols || !!detectSFCFramework(file);
-}
-
-/**
- * Whether an incremental build may serve a reused unit of `file`: its language family records every read by key, or
- * its passes do not run at all (styles, markup, documents, data files), so that its unit reads only its own file.
- */
-export function fileUnitServesIncrementally(index: ProjectIndex, file: string): boolean {
-  const support = supportForFileWithoutHeaderSample(file, index.languageExtensions);
-  if (!support || !runsDetailedPasses(support, file)) return true;
-  return !!INCREMENTAL_FAMILIES[dependencyFamilyOfLanguage(support.id)];
-}
-
-/**
- * Runs one file's passes against the base graph, and returns everything they wrote as the file's unit: the writes of a
- * pass that failed part way stay in it. `undefined` for a file the build's options leave out. On a recording index the
- * unit carries the keys of what its passes read, its own file's module and syntax first.
- */
-async function buildFileUnit(
-  inputs: FileUnitInputs,
-  indexedModule: ModuleIndex,
-  assembly: DetailedGraphAssembly,
-): Promise<FileUnit | undefined> {
-  const { index } = inputs;
-  const recording = dependencyRecording.enabled && isRecordingIndex(index);
-  if (!recording) return await runFileUnit(inputs, indexedModule, assembly);
-  const { value: unit, recorder } = await recordUnit(index, () => {
-    const ownKey = fileIdentityKey(indexedModule.file);
-    recordModuleRead(index, ownKey);
-    recordSyntaxRead(index, ownKey);
-    const family = dependencyFamilyOf(index, indexedModule.file);
-    if (LANGUAGE_WIDE_KEY_FAMILIES[family]) recordLanguageFamilyRead(index, family);
-    return runFileUnit(inputs, indexedModule, assembly);
-  });
-  if (unit) unit.dependencies = flattenDependencies(recorder);
-  return unit;
 }
 
 /** A graph of imported code covers the files that declare a function or class and import something or are imported. */
@@ -942,7 +784,11 @@ function isInGraphScope({ scopeMode, importedByOthers }: FileUnitInputs, module:
   return isImported && module.locals.some(isFuncOrClass);
 }
 
-async function runFileUnit(
+/**
+ * Runs one file's passes against the base graph, and returns everything they wrote as the file's unit: the writes of a
+ * pass that failed part way stay in it. `undefined` for a file the build's options leave out.
+ */
+async function buildFileUnit(
   inputs: FileUnitInputs,
   indexedModule: ModuleIndex,
   assembly: DetailedGraphAssembly,

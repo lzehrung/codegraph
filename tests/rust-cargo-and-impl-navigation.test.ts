@@ -2,9 +2,7 @@ import { mkdir, mkdtemp, realpath, rename, rm, symlink, unlink, writeFile } from
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildDetailedGraphWithReuse, type DetailedGraphState } from "../src/graphs/detailed-graph-reuse.js";
-import { detailedGraphRecords } from "../src/graphs/detailed-graph-shadow.js";
-import { enableDependencyRecording } from "../src/indexer/dependency-recorder.js";
+import { detailedGraphRecords } from "./helpers/detailed-graph-records.js";
 import { collectImportsForFile } from "../src/indexer.js";
 import {
   buildGraphDelta,
@@ -1256,7 +1254,7 @@ describe("Rust module bases follow the index generation", () => {
         const calls = await Promise.all(
           ["src/first.rs", "src/second.rs"].map((file) => requestAt(root, { file, line: 1, token: "save" })),
         );
-        let previous: DetailedGraphState | undefined;
+        let isWarm = false;
         for (const phase of ["missing", "added", "removed", "restored"] as const) {
           if (phase === "added" || phase === "restored") await writeFile(alternate, "mod first;\nmod second;\n");
           if (phase === "removed") await unlink(alternate);
@@ -1268,17 +1266,10 @@ describe("Rust module bases follow the index generation", () => {
           const build = mode === "disk" ? buildProjectIndexIncremental : buildProjectIndex;
           const warm = await build(root, { ...settings, cache, report });
           const cold = await buildProjectIndex(root, { ...settings, cache: "off" });
-          if (previous) expect(report.files?.cached, phase).toBeGreaterThanOrEqual(Object.keys(files).length);
-          enableDependencyRecording(warm);
-          enableDependencyRecording(cold);
-          const result = await buildDetailedGraphWithReuse(warm, previous, {
-            fullIndex: cold,
-            shadow: true,
-            logLevel: "silent",
-          });
-          if (previous) expect(result.shadow, phase).toMatchObject({ mode: "incremental", match: true });
-          previous = result.state;
-          expect(detailedGraphRecords(result.graph), phase).toEqual(
+          if (isWarm) expect(report.files?.cached, phase).toBeGreaterThanOrEqual(Object.keys(files).length);
+          isWarm = true;
+          const graph = await buildSymbolGraphDetailed(warm);
+          expect(detailedGraphRecords(graph), phase).toEqual(
             detailedGraphRecords(await buildSymbolGraphDetailed(cold)),
           );
           // A configured root outside the index never licenses a fallback to the decoy lib.rs.
@@ -1289,9 +1280,9 @@ describe("Rust module bases follow the index generation", () => {
             expect(expected.status, phase).toBe(status);
             expect(await goToDefinition(warm, call), phase).toEqual(expected);
           }
-          const edges = result.graph.edges.filter((edge) => edge.label === "calls");
+          const edges = graph.edges.filter((edge) => edge.label === "calls");
           expect(
-            edges.map((edge) => result.graph.nodes.get(edge.to)?.name),
+            edges.map((edge) => graph.nodes.get(edge.to)?.name),
             phase,
           ).toEqual(status === "ok" ? ["save", "save"] : []);
         }
@@ -1340,7 +1331,7 @@ describe("Rust module bases follow the index generation", () => {
           ...Object.fromEntries(callers.map((file) => [file, caller])),
         });
         const calls = await Promise.all(callers.map((file) => requestAt(root, { file, line: 1, token: "save" })));
-        let previous: DetailedGraphState | undefined;
+        let isWarm = false;
         for (const { label, lib, main, targets } of phases) {
           await writeFixture(root, {
             [library]: `${repo}${lib}\n`,
@@ -1353,16 +1344,9 @@ describe("Rust module bases follow the index generation", () => {
           const build = mode === "disk" ? buildProjectIndexIncremental : buildProjectIndex;
           const warm = await build(root, { ...settings, cache });
           const cold = await buildProjectIndex(root, { ...settings, cache: "off" });
-          enableDependencyRecording(warm);
-          enableDependencyRecording(cold);
-          const result = await buildDetailedGraphWithReuse(warm, previous, {
-            fullIndex: cold,
-            shadow: true,
-            logLevel: "silent",
-          });
-          if (previous) expect(result.shadow, label).toMatchObject({ mode: "incremental", match: true });
-          previous = result.state;
-          expect(detailedGraphRecords(result.graph), label).toEqual(
+          isWarm = true;
+          const graph = await buildSymbolGraphDetailed(warm);
+          expect(detailedGraphRecords(graph), label).toEqual(
             detailedGraphRecords(await buildSymbolGraphDetailed(cold)),
           );
           const expectedCalls = calls.flatMap((call, position) => {
@@ -1370,7 +1354,7 @@ describe("Rust module bases follow the index generation", () => {
             const file = callers[position];
             return target ? [`${file}:run -> ${target}:save @${file}:1:${call.column}`] : [];
           });
-          expect(detailedEdges(root, result.graph, "calls"), label).toEqual(expectedCalls.sort());
+          expect(detailedEdges(root, graph, "calls"), label).toEqual(expectedCalls.sort());
           for (const [position, call] of calls.entries()) {
             const expected = await goToDefinition(cold, call);
             const target = targets[position];

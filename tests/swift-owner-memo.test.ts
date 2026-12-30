@@ -1,11 +1,15 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { buildDetailedGraphWithReuse, type DetailedGraphState } from "../src/graphs/detailed-graph-reuse.js";
-import { detailedGraphRecords } from "../src/graphs/detailed-graph-shadow.js";
-import { buildProjectIndex, buildProjectIndexIncremental, goToDefinition, type ProjectIndex } from "../src/index.js";
+import {
+  buildProjectIndex,
+  buildProjectIndexIncremental,
+  buildSymbolGraphDetailed,
+  goToDefinition,
+  type ProjectIndex,
+} from "../src/index.js";
 import { closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
-import { enableDependencyRecording } from "../src/indexer/dependency-recorder.js";
+import { detailedGraphRecords } from "./helpers/detailed-graph-records.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { coldSnapshot, detailedEdges, requestAt, siteOf, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
 
@@ -34,7 +38,6 @@ it.each(["memory", "disk"] as const)("refreshes Swift owners on %s builds", asyn
       "  subject.viaProtocol()",
       "}\n",
     ].join("\n"),
-    "unchanged.php": "<?php function unchanged() {}\n",
     "unrelated.rb": "def unrelated\n  1\nend\n",
   });
   const tokens = ["extra", "inherited", "aliased", "viaProtocol"] as const;
@@ -46,7 +49,6 @@ it.each(["memory", "disk"] as const)("refreshes Swift owners on %s builds", asyn
     );
   };
 
-  let state: DetailedGraphState | undefined;
   try {
     for (const [phase, file, edit, hasExtension, base, alias, protocol] of [
       ["original", "Extension.swift", "extension Subject {}\n", false, "First.swift", "Subject.swift", true],
@@ -112,14 +114,9 @@ it.each(["memory", "disk"] as const)("refreshes Swift owners on %s builds", asyn
       expect(detailedEdges(root, cold.symbolGraph, "calls"), phase).toEqual(expectedCalls);
 
       const warm = await buildProjectIndexIncremental(root, options);
-      enableDependencyRecording(warm);
-      const result = await buildDetailedGraphWithReuse(warm, state, { shadow: true, logLevel: "silent" });
-      if (state) {
-        expect(result.shadow, phase).toMatchObject({ mode: "incremental", match: true, keySetMismatches: 0 });
-        expect(result.shadow?.unitsReused, phase).toBeGreaterThan(0);
-      }
-      state = result.state;
-      expect(detailedGraphRecords(result.graph), phase).toEqual(detailedGraphRecords(cold.symbolGraph));
+      expect(detailedGraphRecords(await buildSymbolGraphDetailed(warm)), phase).toEqual(
+        detailedGraphRecords(cold.symbolGraph),
+      );
       expect(await answers(warm), phase).toEqual(expected);
       if (cache === "disk") {
         closeDiskCacheDatabase(root, options);

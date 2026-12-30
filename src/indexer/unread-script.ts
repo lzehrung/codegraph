@@ -2,7 +2,7 @@ import { fileIdentityKey } from "../util/paths.js";
 import { bloomFilterMayContainName } from "../util/bloom-filter.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
 import { IMPLICIT_UNIT_LANGUAGES } from "./compilation-units.js";
-import { dependencyFamilyOfLanguage } from "./dependency-recorder.js";
+import { dependencyFamilyOfLanguage } from "../languages/families.js";
 import { referenceModuleTable, reverseReachableModules, type ReferenceModuleEntry } from "./reference-query-index.js";
 import type { FileId } from "../types.js";
 import { SymbolKind, type ProjectIndex, type ReferenceCoverage, type SymbolDef } from "./types.js";

@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   addedResolutionStems,
   collectDeletedTrackedFileDependents,
-  deletedImportTargetKeys,
   collectTrackedFileDependents,
   externalSpecifierMatchesAddedStem,
   listUntrackedProjectFiles,
@@ -65,15 +64,6 @@ describe("incremental-plan dependents", () => {
     };
     const deleted = new Set(["/proj/b.ts"]);
     expect(collectDeletedTrackedFileDependents(trackedEntries, deleted)).toEqual(new Set(["/proj/a.ts"]));
-  });
-
-  it("lists the directories above a deleted Python file, and no directory for another language", () => {
-    const keys = deletedImportTargetKeys(["/proj/pkg/ns/mod.py", "/proj/web/app.ts"]);
-    for (const target of ["/proj/pkg/ns/mod.py", "/proj/pkg/ns", "/proj/pkg", "/proj", "/proj/web/app.ts"]) {
-      expect(keys.has(fileIdentityKey(target))).toBe(true);
-    }
-    expect(keys.has(fileIdentityKey("/proj/web"))).toBe(false);
-    expect(keys.has(fileIdentityKey("/proj/pkg/__init__.py"))).toBe(false);
   });
 });
 

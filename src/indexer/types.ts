@@ -441,10 +441,6 @@ export type NativeBackendLanguageReport = {
   filesUsed: number;
   filesFellBack: number;
   fallbackReasons: Record<NativeBackendFallbackReason, number>;
-  /** @deprecated Always absent. No query needs another form for the grammars of the addon. */
-  normalizedQueryKinds?: string[];
-  /** @deprecated Always absent, for the same reason. */
-  skippedQueryKinds?: string[];
 };
 
 export type NativeBackendReport = {
@@ -492,8 +488,6 @@ export type WorkerPoolReport = {
   threads: number;
   tasksSubmitted: number;
   tasksFailed: number;
-  /** @deprecated Always absent, because workers no longer build the modules of JavaScript and TypeScript files. */
-  moduleRecords?: number;
   /**
    * Why a pool failed to start. With `enabled: false` no worker ran. With `enabled: true` the first pool started and
    * the one that was to add the remaining slots did not, so the build finished on the first pool's slots, which

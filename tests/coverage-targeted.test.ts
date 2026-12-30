@@ -17,7 +17,6 @@ import { compareEdges, edgeKey, toRelativeEdge } from "../src/indexer/shared.js"
 import { collectImportsForFile } from "../src/indexer.js";
 import { TS_SUPPORT } from "../src/languages.js";
 import type { NativeCapture, NativeQueryResults } from "../src/native/tree-sitter-native.js";
-import { getCachedNormalizedQuery } from "../src/native/queries.js";
 import { createStubNativeSyntaxTree } from "./helpers/native.js";
 
 const makeRange = (start: number, end: number) => ({
@@ -455,8 +454,7 @@ describe("targeted coverage for graph triples and native worker fallback", () =>
     expect(full.nativeResults?.imports[0]?.captures[1]?.text).toBe("ts");
     // The worker registers the language's own normalized queries: every kind for a full task, and only the imports
     // query for a compact one.
-    const normalized = (kind: "imports" | "exports" | "locals" | "importBindings") =>
-      getCachedNormalizedQuery(TS_SUPPORT, kind);
+    const normalized = (kind: "imports" | "exports" | "locals" | "importBindings") => TS_SUPPORT.queries[kind];
     expect(sets).toEqual([
       {
         languageId: "ts",

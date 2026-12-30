@@ -17,7 +17,6 @@ import type { ImportBinding, ModuleIndex, ProjectIndex, SymbolDef } from "./type
 import type { LocalExportRef, LocalExportTable } from "./import-name-types.js";
 import { compareStrings } from "../util/strings.js";
 import { referenceRulesFor } from "./name-lookup-policies/reference-rules.js";
-import { dependencyRecording, recordLanguageFamilyRead, withoutDependencyRecording } from "./dependency-recorder.js";
 
 /**
  * Query-time reverse indexes for reference lookups.
@@ -40,9 +39,6 @@ type Generation = {
 export function perIndexCache<T>(build: (index: ProjectIndex) => T): (index: ProjectIndex) => T {
   const cache = new WeakMap<ProjectIndex, { generation: Generation; value: T }>();
   return (index) => {
-    // Each table aggregates every module, so a detailed-graph unit that reads one depends on all of them. The read
-    // records that key, and the build records nothing: the unit that happens to read first is charged no more.
-    if (dependencyRecording.enabled) recordLanguageFamilyRead(index, "*");
     const cached = cache.get(index);
     if (
       cached &&
@@ -52,7 +48,7 @@ export function perIndexCache<T>(build: (index: ProjectIndex) => T): (index: Pro
     ) {
       return cached.value;
     }
-    const value = withoutDependencyRecording(() => build(index));
+    const value = build(index);
     cache.set(index, {
       generation: { byFile: index.byFile, size: index.byFile.size, languageExtensions: index.languageExtensions },
       value,

@@ -1,8 +1,5 @@
 import type { LanguageSupport } from "../languages.js";
-import type { NativeQueryKind } from "../languages/types.js";
 import type { NativeBinding, NativeQueryScope } from "./contracts.js";
-
-export const NATIVE_QUERY_KINDS: NativeQueryKind[] = ["imports", "exports", "locals", "importBindings"];
 
 /**
  * Ids the addon returned for each (language, scope) query set, per binding. An id means something only to the binding
