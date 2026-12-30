@@ -37,7 +37,7 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
         "rs" => Some(Language::Rust),
         "cs" => Some(Language::CSharp),
         "java" => Some(Language::Java),
-        "kt" => Some(Language::Kotlin),
+        "kt" | "kts" => Some(Language::Kotlin),
         _ => None,
     }
 }

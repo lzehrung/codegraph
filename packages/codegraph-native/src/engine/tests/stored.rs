@@ -121,7 +121,7 @@ fn the_facts_of_every_fixture_come_back_as_they_were() {
     on_deep_stack(|| {
         for path in every_source() {
             let text = std::fs::read_to_string(&path).unwrap();
-            let (facts, _) = lower(path.to_str().and_then(language_of).unwrap(), &text, None);
+            let (facts, _) = lower(path.to_str().and_then(language_of).unwrap(), path.to_str().unwrap(), &text, None);
             assert!(comes_back(&facts), "{}", path.display());
         }
     });
@@ -140,7 +140,7 @@ fn comes_back<T: Stored + std::fmt::Debug>(value: &T) -> bool {
 #[test]
 fn an_import_and_a_base_stand_where_their_statement_does() {
     let lines = |language: Language, source: &str| {
-        let (facts, _) = lower(language, source, None);
+        let (facts, _) = lower(language, "", source, None);
         let line = |place| facts.lines.line_and_column(place).0;
         let imports: Vec<_> = facts.imports.iter().map(|(_, import)| line(import.place)).collect();
         let bases: Vec<_> = facts.bases.iter().map(|base| (line(base.place), facts.scopes[base.scope].kind)).collect();
@@ -157,7 +157,7 @@ fn an_import_and_a_base_stand_where_their_statement_does() {
 /// Neither language makes these together, and most of them not at all.
 #[test]
 fn facts_that_no_language_records_yet_come_back_as_they_were() {
-    let (mut facts, _) = lower(Language::TypeScript, "import { port } from './server'\nstart(port)\n", None);
+    let (mut facts, _) = lower(Language::TypeScript, "", "import { port } from './server'\nstart(port)\n", None);
     let (term, name) = (Id::new(3), facts.imports[Id::new(0)].local);
     facts.imports[Id::new(0)].standing = Standing::Replaced;
     facts.tags = vec![

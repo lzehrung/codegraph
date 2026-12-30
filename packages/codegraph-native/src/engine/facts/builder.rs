@@ -41,6 +41,7 @@ const UNSHARED: &str = "nobody has the names of a file that is still being read"
 
 pub(crate) struct Builder<'s> {
     pub(super) source: &'s str,
+    pub(super) path: &'s str,
     offsets: Utf16Offsets<'s>,
     pub facts: FileFacts,
     pub(super) names: HashedMap<Name, NameId>,
@@ -80,6 +81,7 @@ impl<'s> Builder<'s> {
         terms.push(Term::Unknown);
         Self {
             source,
+            path: "",
             offsets,
             facts: FileFacts {
                 language,
