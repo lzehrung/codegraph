@@ -750,7 +750,7 @@ impl Tag {
 
 /// How a value gets from a call to a parameter, combined with `|`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub(crate) struct Marks(u8);
+pub(crate) struct Marks(u16);
 
 #[allow(dead_code, reason = "`BEHIND` waits for a language with functions behind the brackets")]
 impl Marks {
@@ -768,8 +768,10 @@ impl Marks {
     pub(crate) const RECEIVER: Self = Self(1 << 5);
     /// Code passes a variable and not its value: `out`, `ref`.
     pub(crate) const PLACE: Self = Self(1 << 6);
+    /// The parameter takes a value of any type, although its own type is unknown: `dynamic`.
+    pub(crate) const ANY_TYPE: Self = Self(1 << 7);
     /// The parameters must repeat the components of their enclosing type.
-    pub(crate) const REPEATS: Self = Self(1 << 7);
+    pub(crate) const REPEATS: Self = Self(1 << 8);
 
     pub(crate) fn has(self, mark: Self) -> bool {
         self.0 & mark.0 != 0
