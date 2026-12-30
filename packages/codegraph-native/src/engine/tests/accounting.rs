@@ -9,7 +9,7 @@ use tree_sitter::Node;
 
 use super::support::{ask, describe, file_id, language_of, on_deep_stack, place, uses_of, Fixture};
 use crate::engine::answers::{is_type, module_references, references, Declared, ModuleName, Purpose, References};
-use crate::engine::facts::testing::{parts, with_defect, with_rules, with_table, Defect};
+use crate::engine::facts::testing::{parts, read_arms, with_defect, with_rules, with_table, Defect};
 use crate::engine::facts::{lower, Decl, Family, FileFacts, Language, Place, Roles, LANGUAGES};
 use crate::engine::generation::Generation;
 use crate::engine::rules::{At, Rules};
@@ -48,7 +48,8 @@ const RESERVED: [&str; 26] = [
 ];
 
 /// Tokens whose text is no code.
-const TEXT: [&str; 26] = [
+const TEXT: [&str; 36] = [
+    "character_literal_content",
     "comment",
     "escape_sequence",
     "float",
@@ -62,8 +63,14 @@ const TEXT: [&str; 26] = [
     "integer",
     "interpreted_string_literal",
     "interpreted_string_literal_content",
+    "interpolation_format_clause",
     "jsx_text",
     "number",
+    "preproc_arg",
+    "preproc_endregion",
+    "preproc_pragma",
+    "preproc_region",
+    "raw_string_content",
     "raw_string_literal",
     "raw_string_literal_content",
     "regex_flags",
@@ -72,9 +79,12 @@ const TEXT: [&str; 26] = [
     "string",
     "string_content",
     "string_fragment",
+    "string_literal_content",
+    "string_literal_encoding",
     "string_start",
     "template_literal_type",
     "template_string",
+    "verbatim_string_literal",
 ];
 
 /// The words of a text, escapes included.
@@ -98,20 +108,24 @@ fn words(text: &str) -> Vec<Range<usize>> {
 }
 
 fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
-    let is_name = leaf.kind().ends_with("identifier") || leaf.kind() == "label_name";
+    let is_name = leaf.kind().ends_with("identifier") || ["implicit_parameter", "label_name"].contains(&leaf.kind());
     match language.family() {
         Family::Go => leaf.kind() == "fallthrough_statement",
         // `undefined` is a name everywhere but in a type.
         Family::Ecma if leaf.kind() == "undefined" => leaf.parent().is_some_and(|up| up.kind() == "literal_type"),
         Family::Ecma => !is_name && RESERVED.contains(&word),
-        Family::Python => !is_name,
         Family::Rust => !is_name && !matches!(leaf.kind(), "self" | "crate" | "super"),
+        Family::Python | Family::CSharp => {
+            // The parser skipped what stands directly in an error, or in the file itself.
+            let is_skipped = leaf.child_count() > 0 && (leaf.is_error() || leaf.parent().is_none());
+            !is_name && !is_skipped
+        }
     }
 }
 
 /// Finds the words that need an account from the text, and only asks the tree what a word belongs to.
 fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize, usize)> {
-    // `<custom-element>` is one name of several words.
+    // `<custom-element>` is one name of several words, and `@class` one with a mark.
     let whole = |word: Range<usize>| {
         let node = root.descendant_for_byte_range(word.start, word.end).unwrap();
         if language == Language::Rust {
@@ -120,7 +134,9 @@ fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize
             }
         }
         let leaf = node.byte_range();
-        if text[leaf.clone()].contains('-') && text[leaf.clone()].split('-').all(|part| words(part).len() == 1) {
+        let is_marked = text[leaf.clone()].starts_with('@') && leaf.start + 1 == word.start;
+        let has_parts = text[leaf.clone()].contains('-');
+        if is_marked || has_parts && text[leaf.clone()].split('-').all(|part| words(part).len() == 1) {
             leaf
         } else {
             word
@@ -177,8 +193,10 @@ fn every_name_in_a_text_is_accounted_for() {
             let language = path.to_str().and_then(language_of).unwrap();
             let text = std::fs::read_to_string(path).unwrap();
             let grammar = language_for_id(language.id()).unwrap();
-            let tree = parse_source(&text, language.id(), &grammar).unwrap();
             let (facts, problem) = lower(language, &text, None);
+            // Of what a build leaves out, each word is an open name.
+            let text = read_arms(language, &text);
+            let tree = parse_source(&text, language.id(), &grammar).unwrap();
             assert_eq!(problem, None, "{}", path.display());
             let bytes: Vec<_> =
                 text.char_indices().flat_map(|(at, each)| std::iter::repeat_n(at, each.len_utf16())).collect();
@@ -207,14 +225,30 @@ fn every_name_in_a_text_is_accounted_for() {
             // So can a type between quotes, of which each word is a name. In `f"\\u{name}"` the walk sees an escape.
             let is_text = |start: usize, end: usize| {
                 let leaf = tree.root_node().descendant_for_byte_range(start, end);
+                // A word that means something in other places stands inside of the name that it is here.
+                let is_name = |node: Node| {
+                    matches!(node.kind(), "identifier" | "implicit_parameter" | "computed_property_name")
+                        && node.byte_range() == (start..end)
+                };
                 leaf.is_some_and(|leaf| {
-                    leaf.kind() == "string_content"
-                        || language == Language::Rust && matches!(leaf.kind(), "doc_comment" | "[" | "?" | "integer_literal")
-                        || matches!(leaf.kind(), "identifier" | "computed_property_name")
-                            && leaf.byte_range() == (start..end)
+                    matches!(leaf.kind(), "comment" | "string_content")
+                        || language == Language::Rust
+                            && matches!(leaf.kind(), "doc_comment" | "[" | "?" | "integer_literal")
+                        || is_name(leaf)
+                        || leaf.parent().is_some_and(is_name)
                 })
             };
-            let is_known = |(start, end): &&(usize, usize)| start == end || is_quoted(*start) || is_text(*start, *end);
+            let is_blank = |start: usize, end: usize| text[start..end].trim().is_empty();
+            // The `value` of an accessor, an indexer and an operator have no other place than the word that makes them.
+            let makes_value = |start: usize, end: usize| {
+                let word = &text[start..end];
+                let is_sign = !word.contains(char::is_alphanumeric);
+                let is_maker = ["add", "init", "remove", "set", "this", "implicit", "true", "false"].contains(&word);
+                language == Language::CSharp && (is_sign || is_maker)
+            };
+            let is_known = |(start, end): &&(usize, usize)| {
+                is_blank(*start, *end) || is_quoted(*start) || is_text(*start, *end) || makes_value(*start, *end)
+            };
             let invented = accounted.difference(&expected).filter(|at| !is_known(at));
             assert_eq!((show(expected.difference(&accounted).collect()), show(invented.collect())), (vec![], vec![]));
         }
@@ -250,6 +284,7 @@ fn lists(generation: &Generation, purpose: Purpose) -> BTreeMap<String, (BTreeSe
         let imports: Vec<_> = match facts.language.family() {
             Family::Go => facts.imports.ids().map(Some).collect(),
             Family::Ecma | Family::Python | Family::Rust => vec![None],
+            Family::CSharp => Vec::new(),
         };
         for import in imports {
             let found = module_references(generation, ModuleName { file, import }, 1);
@@ -794,4 +829,34 @@ fn a_project_that_imports_itself_by_name_leaves_a_doubt() {
     assert_eq!(used(&files, "|run", Purpose::Read), ["OpenUse(UnknownReceiver) src/user.ts:3:5 run"]);
     assert_eq!(used(&files, "|Shape", Purpose::Read), ["OpenUse(UnknownReceiver) src/user.ts:5:18 Shape"]);
     assert_eq!(used(&files, "|stop", Purpose::Read), [""; 0]);
+}
+
+#[test]
+fn static_imports_search_by_name() {
+    use crate::engine::work::{counted, Work};
+
+    for extension in [false, true] {
+        let steps = [150, 300, 600].map(|size| {
+            let mut source = String::new();
+            for n in 0..size {
+                source.push_str(&format!("using static C{n};\n"));
+            }
+            source.push_str("class Site { void Run() {\n");
+            let (receiver, param) = if extension { ("value.", "this int value") } else { ("", "") };
+            source.push_str("int value = 2;\n");
+            for n in 0..size {
+                source.push_str(&format!("{receiver}F{n}();\n"));
+            }
+            source.push_str("} }\n");
+            for n in 0..size {
+                source.push_str(&format!("static class C{n} {{ public static void F{n}({param}) {{}} }}\n"));
+            }
+            let now = Fixture::new(&[("site.cs", &source)]).now();
+            let (_, counts) = counted(|| now.results(file_id(&now, "site.cs")).unwrap());
+            let call = format!("\n{receiver}|F0();");
+            assert_eq!(ask(&now, "site.cs", &source, &call), [format!("site.cs:{}:38 F0", 2 * size + 4)]);
+            counts[&Work::TableReads] + counts[&Work::RowsSeen] + counts.get(&Work::PartsCompared).copied().unwrap_or(0)
+        });
+        assert!(steps[0] > 0 && steps.windows(2).all(|pair| pair[1] <= 2 * pair[0]), "{extension}: {steps:?}");
+    }
 }

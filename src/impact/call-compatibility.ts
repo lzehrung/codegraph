@@ -1,5 +1,5 @@
 import path from "node:path";
-import { engineViewOf } from "../engine/view.js";
+import { engineFileOf, engineViewOf } from "../engine/view.js";
 import { findUsageReferences, getCppEquivalentCallableDefinitions, goToDefinition } from "../indexer/navigation.js";
 import { ensureParsedContextForIndex, rethrowStaleQuerySource } from "../indexer/parsed-cache.js";
 import type { ParsedFileContext } from "../indexer/parse-context.js";
@@ -546,6 +546,7 @@ async function sweepParsedFile(
     }
   }
 
+  const isEngineFile = !!engineFileOf(index, file);
   let openSweeps = states.length;
   const pending: SyntaxNodeLike[] = [parsed.tree.rootNode];
   while (pending.length && openSweeps) {
@@ -567,6 +568,8 @@ async function sweepParsedFile(
           },
           parsed,
         );
+        // What the engine only takes for likely is no proof that the call runs the changed function.
+        if (isEngineFile && result.status === "ok" && result.provenance?.confidence === "low") continue;
         // Navigation rejects invalid C++ arity. Compatibility diagnostics need
         // the unique lexical/import binding before judging the argument count.
         const definition =

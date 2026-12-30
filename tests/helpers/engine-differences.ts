@@ -2086,7 +2086,7 @@ export const ENGINE_DIFFERENCES = table({
     },
   },
   "a Python list of names that code works out": {
-    why: "Nobody knows what `import *` takes, so a name that can come from there is refused.",
+    why: "Nobody knows what `import *` takes. The function is only the likely one, so its list keeps a doubt.",
     files: {
       "kit.py": "def run():\n    return 1\n__all__ = [name for name in dir()]\n",
       "main.py": "from kit import *\nrun()\n",
@@ -2100,7 +2100,7 @@ export const ENGINE_DIFFERENCES = table({
       safe: [false],
       calls: [],
     },
-    rust: { gotos: ["not_found"], kinds: ["not_found"], references: ["partial kit.py:1:5"], safe: [false], calls: [] },
+    rust: { gotos: ["kit.py:1:5"], kinds: ["function"], references: ["partial kit.py:1:5"], safe: [false], calls: [] },
   },
   "a Python type parameter": {
     why: "A type parameter is a declaration of its own.",

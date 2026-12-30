@@ -46,6 +46,8 @@ export declare class EngineGeneration {
   keep(files: Uint32Array): Array<Buffer | undefined | null>
   /** Whether a text is the one that the positions of the file belong to. */
   holds(file: number, text: string): boolean
+  /** Takes the texts of the files that an answer of kind 8 names, with nothing for one that nobody could read. */
+  readElsewhere(files: Uint32Array, texts: Array<string | undefined | null>): void
   definition(file: number, line: number, column: number): EngineDefinition
   /** The uses of a declaration, or everything that a new name for it has to reach. */
   references(file: number, decl: number, newName?: string | undefined | null): EngineReferences
@@ -112,6 +114,9 @@ export interface DeclarationColumns {
  * that plus one, and `exported` the name there. If the asked name is that of a declaration of the file and leads nowhere
  * else, `declares` is the number of the declaration plus one. A module opens at the start of `file`, or if it is a package
  * of several files at the import there whose number plus one is `decl`.
+ * `how` is a number of `How`, plus [`LIKELY`] for a declaration that nobody can prove. Kind 8 is a place that only another
+ * build reads. If [`EngineGeneration::read_elsewhere`] needs the texts of `files` first, there are some. Otherwise
+ * `declared` is the declaration that the name means there.
  */
 export interface EngineDefinition {
   kind: number
@@ -122,6 +127,8 @@ export interface EngineDefinition {
   from: number
   exported?: string
   declares: number
+  files?: Uint32Array
+  declared?: DeclarationColumns
 }
 
 /** The names of the labels, in the order of [`EdgeLabel`]. */
@@ -217,7 +224,8 @@ export interface GraphColumns {
 
 /**
  * `files`: [file, outcome, imports, errors, build tag, marks, note, public-name count]. The marks are 1 for a file with
- * export clauses, 2 if it spells the given word, 4 for renameable imports, 8 for an unchecked list, 16 for a literal one.
+ * export clauses, 2 if it spells the given word, 4 for renameable imports, 8 for an unchecked list, 16 for a literal one,
+ * and 32 for a program whose files share their names.
  * `imports`: [kind, from, local, imported, target kind, target file or path string, type only, local range,
  * imported range]. The kind 5 is a package around another import, on which the file does not depend by itself.
  * What other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.

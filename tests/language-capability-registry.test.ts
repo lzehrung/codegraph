@@ -21,6 +21,7 @@ const registeredLanguageIds = new Set(getAllLanguages().map((definition) => defi
 const DOCUMENT_FORMAT_LANGUAGE_IDS: Record<string, true> = {
   adoc: true,
   astro: true,
+  "dotnet-markup": true,
   hbs: true,
   html: true,
   markdown: true,

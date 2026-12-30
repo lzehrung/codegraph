@@ -18,6 +18,9 @@ pub(crate) enum Manifest {
     Roots(Vec<Box<str>>),
     /// Local dependency names and entry points (empty name), as read by the project resolver.
     Targets(Vec<(Name, Box<str>)>),
+    /// What a project of C# has for each of its files as if a `using` stood there, one per line. TypeScript has read it from
+    /// the project files of the directory.
+    Usings(Vec<Box<str>>),
     /// There is a manifest, and nobody knows what it says.
     Unread,
 }
@@ -34,6 +37,7 @@ impl Manifest {
             // The package manager takes nothing from a broken `package.json`. A config still tells that there is one.
             "package.json" => Package::parse(directory, text).map(Self::Package),
             "node_modules" => Some(Self::Linked(text.lines().map(Into::into).collect())),
+            ".csproj" => Some(Self::Usings(text.lines().map(Into::into).collect())),
             "pyproject.toml" => Some(Self::Roots(text.lines().map(|root| join(directory, root).into()).collect())),
             "Cargo.toml" => Some(crate::engine::resolve::rust::targets(directory, text)),
             _ => Some(Config::parse(directory, text).map_or(Self::Unread, Self::Config)),
@@ -62,12 +66,17 @@ impl Manifest {
     }
 
     /// The name under which others import what the manifest at a path stands for.
-    pub(super) fn name(&self, path: &str) -> Option<ManifestName> {
+    pub(super) fn names(&self, path: &str) -> Vec<ManifestName> {
         match self {
-            Self::GoModule(module) => Some(ManifestName::Module(Name::new(&module.path))),
-            Self::Package(package) => package.name.as_deref().map(|name| ManifestName::Package(Name::new(name))),
-            Self::Unread if path.ends_with("/package.json") => Some(ManifestName::AnyPackage),
-            _ => None,
+            Self::GoModule(module) => vec![ManifestName::Module(Name::new(&module.path))],
+            Self::Package(package) => package.name.iter().map(|name| ManifestName::Package(Name::new(name))).collect(),
+            Self::Unread if path.ends_with("/package.json") => vec![ManifestName::AnyPackage],
+            Self::Usings(usings) => {
+                let words =
+                    usings.iter().flat_map(|using| using.split(|each: char| !each.is_alphanumeric() && each != '_'));
+                words.map(|word| ManifestName::Used(Name::new(word))).collect()
+            }
+            _ => Vec::new(),
         }
     }
 }
@@ -81,4 +90,6 @@ pub(crate) enum ManifestName {
     Package(Name),
     /// A Node package whose name nobody could read.
     AnyPackage,
+    /// Something that code declares and that the manifest uses.
+    Used(Name),
 }

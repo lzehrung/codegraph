@@ -140,7 +140,7 @@ describe("Go direct members are never locals of a method body", () => {
       eachIndexMode(fixture, async (index) => {
         const { gotos } = await answers(fixture, index, [outerUse, leafUse], [], false);
         // `Prepare`'s local `ready` (4:2) is not a method of Outer; the promoted Leaf.ready is unproven.
-        expect(gotos).toEqual(["not_found", leafReady]);
+        expect(gotos).toEqual([byEngine("a likely definition", "not_found", leafReady), leafReady]);
       }),
     );
   });
@@ -202,7 +202,8 @@ describe("Go promoted field beside an unreadable method of the outer type", () =
     await withBatch3Fixture("cg-go-promoted-field-skipped-", skipped, (fixture) =>
       eachIndexMode(fixture, async (index) => {
         const result = await answers(fixture, index, uses, [field, decoyField]);
-        expect(result.gotos).toEqual(["not_found", "p/types.go:3:2", "p/types.go:7:2", "r/decoy.go:2:20"]);
+        const likely = byEngine("a likely definition", "not_found", "p/types.go:3:2");
+        expect(result.gotos).toEqual([likely, "p/types.go:3:2", "p/types.go:7:2", "r/decoy.go:2:20"]);
         expect(result.references[0]).toEqual({
           coverage: "partial",
           sites: ["p/types.go:13:8", "p/types.go:3:2"],
@@ -280,7 +281,8 @@ describe("Go promoted method through two embedding levels beside an unreadable f
     await withBatch3Fixture("cg-go-levels-same-package-", skipped, (fixture) =>
       eachIndexMode(fixture, async (index) => {
         const result = await answers(fixture, index, uses, [coreRun, decoyRun]);
-        expect(result.gotos).toEqual(["not_found", directAt, coreRunAt, "r/decoy.go:3:18"]);
+        const likely = byEngine("a likely definition", "not_found", coreRunAt);
+        expect(result.gotos).toEqual([likely, directAt, coreRunAt, "r/decoy.go:3:18"]);
         const doubt = byEngine(
           "a Go package file known only by its words",
           {},

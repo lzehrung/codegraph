@@ -207,6 +207,7 @@ impl<'g> Resolver<'g> {
             (false, _) => known,
             // `use std::mem;` in a function hides no variable `mem`.
             (true, _) if usage == Usage::Read => known.into_iter().chain([Resolution::External]).collect(),
+            (true, _) if self.reader.is_trusting => vec![Resolution::External],
             (true, [first, ..]) => vec![self.perhaps(*first)],
         }
     }

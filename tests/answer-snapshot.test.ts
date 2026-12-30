@@ -14,7 +14,7 @@ import {
   updateAnswerSnapshots,
 } from "../scripts/answer-snapshot-lib.mjs";
 import type { AnswerProject } from "../scripts/answer-snapshot-lib.mjs";
-import { byEngine } from "./helpers/engine.js";
+import { byEngine, RUST_ENGINE } from "./helpers/engine.js";
 import { createTempRootRegistry, isSymlinkUnavailable } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import { absoluteSnapshotPathPatterns } from "../scripts/snapshot-paths-lib.mjs";
@@ -231,6 +231,19 @@ describe("cross-language answer snapshots", () => {
     expect(importReference).toContain('"local":"alias"');
     expect(importReference).toContain('"resolved":"source.ts"');
     expect(importReference).not.toContain(entry.directory);
+  });
+
+  // The TypeScript engine lists no reference of such a package.
+  it.runIf(RUST_ENGINE)("names the module that a dotted Python import loads with a project-relative path", async () => {
+    const entry = await project({
+      "pkg/__init__.py": "",
+      "pkg/sub/__init__.py": "def run():\n    return 1\n",
+      "main.py": "import pkg.sub\n\nprint(pkg.sub.run())\n",
+    });
+    const records = await answerProjectRecords(api, entry);
+    const imported = records.find((line) => line.startsWith("ref pkg/__init__.py:") && line.includes('"import":'));
+    expect(imported).toContain('"resolved":"pkg/__init__.py"');
+    expect(imported).toContain('"loadedModule":"pkg/sub/__init__.py"');
   });
 
   it("snapshots deduplicated references for parameters, locals, type parameters, aliases and Rust modules", async () => {

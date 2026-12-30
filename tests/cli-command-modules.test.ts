@@ -541,6 +541,37 @@ describe("CLI command modules", () => {
     }
   });
 
+  test("goto pretty output says when a definition is only likely", async () => {
+    const root = await mkTmpDir("codegraph-goto-likely-");
+    const file = path.join(root, "shop.cs");
+    const lines = [
+      "using Outside;",
+      "class Log { public void Write(string text) { } public void Write(int code) { } }",
+      "class Shop { Log log = new Log(); void Run(Client client) { log.Write(client.Read()); log.Write(2); } }",
+    ];
+    await fsp.writeFile(file, lines.join("\n"), "utf8");
+    const goto = async (text: string) => {
+      const stdout: string[] = [];
+      await handleGotoCommand(
+        createNavigationContext({
+          projectRootFs: root,
+          positionals: [file, "3", String(lines[2]!.indexOf(text) + 5)],
+          getOpt: (name) => (name === "--cache" ? "off" : undefined),
+          hasFlag: () => false,
+          writeStdoutLine: (message) => stdout.push(message),
+        }),
+      );
+      return stdout.join("\n");
+    };
+
+    const likely = await goto("log.Write(client");
+    expect(likely).toContain("shop.cs:2:");
+    expect(likely).toContain("note: likely definition, not certain");
+    const certain = await goto("log.Write(2)");
+    expect(certain).toContain("shop.cs:2:");
+    expect(certain).not.toContain("note:");
+  });
+
   test("goto and refs list the symbols a Swift file declares, never an extension header", async () => {
     const root = await mkTmpDir("codegraph-swift-extension-listing-");
     for (const [file, source] of Object.entries(SWIFT_EXTENSION_OWNER_FILES)) {

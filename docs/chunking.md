@@ -190,7 +190,7 @@ The hash does not cover the position of the chunk, so text added or removed befo
 
 - `parse-error`: the grammar parsed the file with syntax errors, so chunks near them can be missing or have wrong labels. `reason` gives the number of errors and the line of the first one.
 - `query-failure`: the grammar or its chunk query could not run, so the file chunked as text. `reason` is the error message.
-- `no-grammar`: the language has no chunking grammar, so the file chunked as text. This applies to Markdown, MDX, Astro, Handlebars, reStructuredText and AsciiDoc, and to a Vue or Svelte block in a language without a grammar.
+- `no-grammar`: the language has no chunking grammar, so the file chunked as text. This applies to Markdown, MDX, Astro, Handlebars, Razor, XAML, reStructuredText and AsciiDoc, and to a Vue or Svelte block in a language without a grammar.
 
 JSON, YAML, unknown extensions, and text chunking that you request have `mode: "text"` and no `fallback`.
 

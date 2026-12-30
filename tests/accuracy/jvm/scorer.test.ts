@@ -102,6 +102,17 @@ async function evaluate(mutation?: "target" | "missing" | "extra" | "rename" | "
 
 const baseline = await evaluate();
 
+it("counts a wrong definition that the engine calls unproven apart from wrong claims", async () => {
+  const guess = Object.assign([...decoy], { isLikely: true });
+  const { counts, claims } = await scoreView(answers, {
+    definition: (at: Place) => (at === real ? guess : at),
+    references: () => null,
+    rename: () => null,
+  });
+  expect(counts).toMatchObject({ right: 2, wrong: 0, unlucky: 1 });
+  expect(claims.wrong.map(([at]: [Place]) => at)).toEqual([outside]);
+});
+
 describe("Kotlin multiplatform answers", () => {
   const common = "common.kt";
   const platform = "jvm.kt";
@@ -295,5 +306,16 @@ describe("JVM source views", () => {
         ]),
       ).map((view) => [...view].sort()),
     ).toEqual([[3], [1, 2, 3]]);
+  });
+
+  it("takes no list of a guessed declaration for a claim about the asked one", async () => {
+    const count = async (isLikely: boolean): Promise<number[]> => {
+      const list = { target: decoy, complete: false, sites: [], isLikely };
+      const probe = { definition: () => null, references: () => list, rename: () => ({ safe: false }) };
+      const { refCounts } = await scoreView(answers, probe, () => "exact");
+      return [refCounts.wrongPartial, refCounts.unavailable];
+    };
+    expect(await count(false)).toEqual([1, 0]);
+    expect(await count(true)).toEqual([0, 1]);
   });
 });

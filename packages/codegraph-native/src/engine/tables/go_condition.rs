@@ -166,14 +166,17 @@ fn read<'c>(condition: &'c BuildTag, having: &mut dyn FnMut(&'c str) -> u128) ->
         BuildTag::Not(tag) => Some(!having(tag)),
         BuildTag::Test => Some(having(TESTS)),
         BuildTag::Other(written) => {
-            let mut rest = Constraint(written.strip_prefix("//go:build")?);
+            let mut rest = Constraint(written.strip_prefix("//go:build")?, MOST_GROUPS);
             rest.any(having).filter(|_| rest.0.trim().is_empty())
         }
     }
 }
 
-/// What is still to be read of a written constraint: `(linux || darwin) && !cgo`.
-struct Constraint<'c>(&'c str);
+/// Go refuses a constraint of more than 1,000 parts. Each group is one more call here, and the stack has an end.
+const MOST_GROUPS: u32 = 1_000;
+
+/// What is still to be read of a written constraint, `(linux || darwin) && !cgo`, and how many groups it may still open.
+struct Constraint<'c>(&'c str, u32);
 
 impl<'c> Constraint<'c> {
     fn take(&mut self, token: &str) -> bool {
@@ -208,6 +211,7 @@ impl<'c> Constraint<'c> {
 
     fn atom(&mut self, having: &mut dyn FnMut(&'c str) -> u128) -> Option<u128> {
         if self.take("(") {
+            self.1 = self.1.checked_sub(1)?;
             let found = self.any(having)?;
             return self.take(")").then_some(found);
         }
@@ -307,6 +311,19 @@ mod tests {
             let builds = Builds::of(&[&conditions]).unwrap();
             assert_eq!(builds.default & !builds.with(&conditions) == 0, is_default, "{text}");
         }
+    }
+
+    /// A stack overflow ends the whole process, so no text may decide how deep the reader goes.
+    #[test]
+    fn a_constraint_with_too_many_groups_says_nothing() {
+        let nested = |groups: usize, tag: &str| {
+            let text = format!("//go:build {}{tag}{}", "(".repeat(groups), ")".repeat(groups));
+            vec![BuildTag::Other(text.into())]
+        };
+        let apart = |groups| relation(&nested(groups, "linux"), &nested(groups, "windows")) == Relation::Separate;
+        assert!(apart(MOST_GROUPS as usize));
+        assert!(!apart(MOST_GROUPS as usize + 1));
+        assert!(!apart(100_000));
     }
 
     #[test]

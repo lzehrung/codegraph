@@ -2,11 +2,15 @@
 
 mod accounting;
 mod calls;
+mod csharp;
+mod csharp_members;
+mod csharp_renames;
 mod ecma;
 mod ecma_modules;
 mod fit;
 mod go;
 mod growth;
+mod likely;
 mod limits;
 mod modules;
 mod order;

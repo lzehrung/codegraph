@@ -1,0 +1,1 @@
+A static import only exposes extension methods to calls with a receiver.

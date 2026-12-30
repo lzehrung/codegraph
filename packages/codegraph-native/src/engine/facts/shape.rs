@@ -51,6 +51,9 @@ pub(crate) struct ImportShape {
 /// More terms than any written type has. The type of a larger table of data counts as unknown.
 const MAX_TERMS: usize = 1 << 14;
 
+/// What separates the type parameters of a declaration from those of one inside of it.
+pub(crate) const GENERIC: usize = 1 << 16;
+
 impl FileFacts {
     /// The declaration that this one stands for: the name behind a narrowed one, the implementation behind an overload.
     pub(crate) fn meant(&self, id: DeclId) -> DeclId {
@@ -64,7 +67,7 @@ impl FileFacts {
     pub(crate) fn item_print(&self, id: DeclId) -> Print {
         let Decl { name, kind, flags, path, typing, signature, .. } = self.decls[id];
         let conditions = self.conditions_at(self.place_of(Binder::Decl(id)));
-        let mut printer = Printer::new(self, (self.name(name), kind, flags, path, conditions));
+        let mut printer = Printer::new(self, (self.name(name), kind, flags, path, self.type_parameters(id), conditions));
         printer.add((discriminant(&typing), signature.is_some()));
         if let Typing::Written(term) | Typing::Value(term) = typing {
             printer.term(term);
@@ -117,12 +120,39 @@ impl FileFacts {
         self.rules().applies_types && self.decls[id].flags.has(Flags::TYPE_PARAMETER)
     }
 
-    /// The position of a type parameter among those of its declaration.
+    /// The number of a type parameter: its position among those of its declaration, behind all that stand around it.
     pub(crate) fn position(&self, id: DeclId) -> usize {
         let Decl { scope, .. } = self.decls[id];
         let earlier = self.decls.as_slice()[..id.index()].iter().rev();
         let inside = earlier.take_while(|other| self.scopes[scope].span.contains(other.span));
-        inside.filter(|other| other.scope == scope && other.flags.has(Flags::TYPE_PARAMETER)).count()
+        let own = inside.filter(|other| other.scope == scope && other.flags.has(Flags::TYPE_PARAMETER)).count();
+        self.scopes[scope].parent.map_or(own, |around| self.first_position(around) + own)
+    }
+
+    /// The number that the first type parameter of a declaration in a scope has.
+    pub(crate) fn first_position(&self, scope: ScopeId) -> usize {
+        let is_generic = |(id, each): &(ScopeId, &Scope)| {
+            let first = each.decl.and_then(|decl| self.decls.as_slice().get(decl.index() + 1));
+            first.is_some_and(|first| first.scope == *id && first.flags.has(Flags::TYPE_PARAMETER))
+        };
+        self.scopes_from(scope).filter(is_generic).count() * GENERIC
+    }
+
+    /// How many type parameters a declaration has that names them directly behind its own name.
+    pub(crate) fn type_parameters(&self, id: DeclId) -> usize {
+        let behind = self.decls.as_slice()[id.index() + 1..].iter();
+        behind.take_while(|other| other.flags.has(Flags::TYPE_PARAMETER)).count()
+    }
+
+    /// The name that a declaration has with another spelling. That of a generic type can say how many types it is given.
+    pub(crate) fn known_as(&self, id: DeclId, text: &str) -> Name {
+        let own = self.decls[id].name;
+        let count = if self.name(own) == Name::new(self.text(own)) { 0 } else { self.type_parameters(id) };
+        if count == 0 {
+            Name::new(text)
+        } else {
+            Name::new(&format!("{text}`{count}"))
+        }
     }
 
     pub(crate) fn name_shape(&self, id: UseId) -> NameShape {
@@ -252,7 +282,8 @@ impl<'f> Printer<'f> {
                 self.term(value);
             }
             Term::Literal(literal) => self.add(literal),
-            Term::Inline(path) => self.add(path),
+            Term::BuiltIn(name) => self.add(self.facts.name(name)),
+            Term::Inline(path) | Term::Space(path) => self.add(path),
             Term::Function(signature) => self.signature(signature),
             Term::Element { of, part } => {
                 self.add(part);

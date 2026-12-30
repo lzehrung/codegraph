@@ -24,14 +24,16 @@ pub(super) static RULES: Rules = Rules {
         (Kind::ROLES, &["attribute"]),
         (Kind::STATEMENT, &["expression_statement"]),
     ],
+    symbols: None,
     quoted: python::quoted,
+    documented: None,
     // `\u{fb01}le` is `file`, and `account._Account__limit` is what the class calls `__limit`.
     normal: Some(|name| match python::behind_class(&name) {
         Some(at) => name[at..].to_string().into(),
         None if name.is_ascii() => name,
         None => name.nfkc().collect::<String>().into(),
     }),
-    has_type_names: false,
+    type_names: None,
     applies_types: true,
     sharing: Sharing::File,
     conditions: |_, _| Vec::new(),
@@ -56,10 +58,11 @@ pub(super) static RULES: Rules = Rules {
     outer: |resolver, file, name, _| resolver.python_outer(file, name),
     member: |resolver, receiver, name, _, _| resolver.python_member(receiver, name),
     // The key in a dictionary is a value.
+    picks: None,
+    element: None,
     key: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
     outside: |resolver, at, id, receiver, args| resolver.python_outside(at, id, receiver, args),
     built_in_call: |resolver, at, callee, args| resolver.python_built_in_call(at, callee, args),
-    element: None,
     member_edges: MemberEdges::Accesses,
     renames_imports: true,
     reach: &[

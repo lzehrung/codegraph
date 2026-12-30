@@ -17,7 +17,7 @@ use super::Declared;
 use crate::engine::facts::{Builder, Decl, FileFacts, Flags, Meaning, ScopeKind, EXPORTS_PATH};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
-use crate::engine::name::{HashedSet, Name};
+use crate::engine::name::HashedSet;
 use crate::engine::resolve::Module;
 use crate::engine::tables::{Given, Modules};
 
@@ -63,7 +63,7 @@ pub(super) fn new_name_obstacles(
     is_taken: bool,
 ) -> Vec<Doubt> {
     let Some((facts, decl)) = generation.facts(target.file).zip(target.get(generation)) else { return Vec::new() };
-    let names = (facts.name(decl.name), Name::new(new_name));
+    let names = (facts.name(decl.name), facts.known_as(target.decl, new_name));
     let mut found = conflicts(generation, targets, sites, names, is_taken);
     found.extend((facts.rules().new_name_obstacle)(generation, target, targets, sites, new_name));
     found

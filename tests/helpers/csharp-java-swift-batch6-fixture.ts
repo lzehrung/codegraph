@@ -1,3 +1,4 @@
+import { byEngine } from "./engine.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { expect } from "vitest";
@@ -1083,7 +1084,12 @@ async function expectCsharpPrimaryNonmembers(fixture: Batch3Fixture, index: Proj
 async function expectCsharpRecordReview(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
   await expectRows(fixture, index);
   await expectGoto(fixture, index, at("Readers.cs", 4, "Name"), at("Shapes.cs", 1, "Name"));
-  await expectGoto(fixture, index, at("Readers.cs", 6, "Unproven"), "not_found");
+  await expectGoto(
+    fixture,
+    index,
+    at("Readers.cs", 6, "Unproven"),
+    byEngine("a likely definition", "not_found", at("Shapes.cs", 7, "Unproven")),
+  );
   await expectGoto(fixture, index, at("Readers.cs", 7, "Explicit"), at("Shapes.cs", 8, "Explicit", 2));
 }
 

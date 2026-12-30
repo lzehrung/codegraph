@@ -177,7 +177,7 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    fn sources(&self, dir: &str, source: &str) -> impl Iterator<Item = FileId> + use<'g> {
+    fn rust_sources(&self, dir: &str, source: &str) -> impl Iterator<Item = FileId> + use<'g> {
         self.clauses(dir, source).map(|(file, _)| file)
     }
 
@@ -189,7 +189,7 @@ impl<'g> Resolver<'g> {
     /// The files whose path attribute leads to this one.
     fn all_owners(&self, path: &str) -> impl Iterator<Item = FileId> + use<'g> {
         let (dir, last) = path.rsplit_once('/').unwrap_or(("", path));
-        self.sources(dir, last)
+        self.rust_sources(dir, last)
     }
 
     /// Whether Cargo compiles a file as the root of a crate. Without a manifest, its name says so.
@@ -215,8 +215,8 @@ impl<'g> Resolver<'g> {
         let is_above = |owner: FileId| self.reader.path_of(owner).strip_suffix(".rs") == Some(directory) && !self.is_target(owner);
         self.is_target(file)
             || self.all_owners(path).next().is_some()
-            || self.sources(directory, name).any(is_beside)
-            || self.sources(around, name).any(is_above)
+            || self.rust_sources(directory, name).any(is_beside)
+            || self.rust_sources(around, name).any(is_above)
     }
 
     fn path_owners(&self, path: &'g str) -> Vec<FileId> {
@@ -244,7 +244,7 @@ impl<'g> Resolver<'g> {
             let common = self.bounded(None, || self.rust_root(parent));
             common.filter(|&root| {
                 let Some(module) = module_name(path) else { return false };
-                let conflicting = self.sources(module.directory, module.name).any(|file| {
+                let conflicting = self.rust_sources(module.directory, module.name).any(|file| {
                     let source = self.reader.path_of(file);
                     file != root && (source.ends_with("/main.rs") || source.ends_with("/lib.rs"))
                 });
@@ -254,7 +254,7 @@ impl<'g> Resolver<'g> {
             })
         } else if standalone {
             let automatic = items.iter().any(|(name, target)| *name == Name::new("*") && target.as_ref() == dir);
-            let attached = || self.sources(dir, stem.trim_end_matches(".rs")).any(|owner| owner != file);
+            let attached = || self.rust_sources(dir, stem.trim_end_matches(".rs")).any(|owner| owner != file);
             if automatic && !attached() {
                 Some(file)
             } else {
@@ -279,7 +279,7 @@ impl<'g> Resolver<'g> {
                 if roots.len() < 2 { return roots.first().copied(); }
                 let relative = &path[each.len() + 1..];
                 let first = relative.split('/').next()?.trim_end_matches(".rs");
-                let includes = |root, source| self.sources(each, source).any(|file| file == root);
+                let includes = |root, source| self.rust_sources(each, source).any(|file| file == root);
                 roots.retain(|&root| includes(root, first) || includes(root, relative));
                 (roots.len() == 1).then(|| roots[0])
             })
@@ -307,7 +307,7 @@ impl<'g> Resolver<'g> {
         if let Some(other) = conventional().filter(|other| *other != parent) {
             let source = module_name(path)?.name;
             let directory = directory_of(self.reader.path_of(other))?;
-            if self.sources(directory, source).any(|f| f == other) { return None; }
+            if self.rust_sources(directory, source).any(|f| f == other) { return None; }
         }
         Some(parent)
     }
@@ -816,7 +816,8 @@ impl<'g> Resolver<'g> {
             (way, _) => way,
         };
         let Import { scope, local, .. } = self.facts.imports[id];
-        let is_open = found == Resolution::External && usage != Usage::Either;
+        // Somebody who only asks what is likely takes the import that names it.
+        let is_open = found == Resolution::External && usage != Usage::Either && !self.reader.is_trusting;
         if !local.is_some_and(|local| is_open && self.is_mixed(scope, self.facts.name(local))) { return found; }
         let other = self.rust_beside(id, usage);
         if other.is_found() || matches!(other, Resolution::Module(_)) { self.perhaps(other) } else { found }

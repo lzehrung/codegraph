@@ -12,9 +12,9 @@ file cpp-namespace-receiver/use.cpp -> cpp-namespace-receiver/b.hpp include=lite
 file cpp-out-of-line/box.cpp -> cpp-out-of-line/box.hpp include=literal raw=box.hpp
 file cpp-transitive-header-owner/source.cpp -> cpp-transitive-header-owner/wrapper.hpp include=literal raw=wrapper.hpp
 file cpp-transitive-header-owner/wrapper.hpp -> cpp-transitive-header-owner/owner.hpp include=literal raw=owner.hpp
-file cs-qualified-construction/Consumer.cs -> cs-qualified-construction/Types.cs raw=Library.UtilsClass
-file cs-static-import/AliasUse.cs -> cs-static-import/Point.cs raw=N.Point
-file cs-static-import/GlobalUsings.cs -> cs-static-import/Shared.cs raw=Shared.TextUtilities
+file cs-qualified-construction/Consumer.cs -> cs-qualified-construction/Types.cs raw=Library
+file cs-static-import/AliasUse.cs -> cs-static-import/Point.cs raw=N
+file cs-static-import/GlobalUsings.cs -> cs-static-import/Shared.cs raw=Shared
 file jvm-java-static-qualified/app/Consumer.java -> jvm-java-static-qualified/geo/Point.java raw=geo.Point
 file jvm-java-static-qualified/app/Consumer.java -> jvm-java-static-qualified/helpers/Helpers.java raw=helpers.Helpers
 file jvm-java-static-qualified/app/Consumer.java -> jvm-java-static-qualified/unicode/Caf\u{e9}.java raw=unicode.Caf\u{e9}
@@ -153,18 +153,14 @@ symbol cpp-transitive-header-owner/wrapper.hpp::helper@import -[helper]-> cpp-tr
 symbol cpp-union-member/union.cpp::read@1:20 -[member_of]-> cpp-union-member/union.cpp::Packet@1:7
 symbol cpp-union-member/union.cpp::use@2:5 -[calls]-> cpp-union-member/union.cpp::read@1:20 site=2:30
 symbol cs-qualified-construction/Consumer.cs::Make@7:15 -[instantiates]-> cs-qualified-construction/Types.cs::Inner@13:18 site=10:22
-symbol cs-qualified-construction/Consumer.cs::Make@7:15 -[instantiates]-> cs-qualified-construction/Types.cs::Point@8:16 site=9:13
+symbol cs-qualified-construction/Consumer.cs::Make@7:15 -[instantiates]-> cs-qualified-construction/Types.cs::Point@8:16 site=9:16
 symbol cs-qualified-construction/Consumer.cs::Make@7:15 -[instantiates]-> cs-qualified-construction/Types.cs::UtilityClass@3:18 site=8:24
 symbol cs-qualified-construction/Consumer.cs::Make@7:15 -[member_of]-> cs-qualified-construction/Consumer.cs::Consumer@6:14
 symbol cs-qualified-construction/Consumer.cs::Make@7:15 -[uses]-> cs-qualified-construction/Types.cs::Inner@13:18
 symbol cs-qualified-construction/Consumer.cs::Make@7:15 -[uses]-> cs-qualified-construction/Types.cs::Outer@12:16
+symbol cs-qualified-construction/Consumer.cs::Make@7:15 -[uses]-> cs-qualified-construction/Types.cs::Point@8:16
+symbol cs-qualified-construction/Consumer.cs::Make@7:15 -[uses]-> cs-qualified-construction/Types.cs::UtilityClass@3:18
 symbol cs-qualified-construction/Consumer.cs::Make@7:15 -[uses]-> cs-qualified-construction/Types.cs::UtilsClass@2:16
-symbol cs-qualified-construction/Consumer.cs::UtilsClass@import -[UtilsClass]-> cs-qualified-construction/Types.cs::UtilsClass@2:16
-symbol cs-qualified-construction/Consumer.cs::X@import -[Inner]-> cs-qualified-construction/Types.cs::Inner@13:18
-symbol cs-qualified-construction/Consumer.cs::X@import -[Outer]-> cs-qualified-construction/Types.cs::Outer@12:16
-symbol cs-qualified-construction/Consumer.cs::X@import -[Point]-> cs-qualified-construction/Types.cs::Point@8:16
-symbol cs-qualified-construction/Consumer.cs::X@import -[UtilityClass]-> cs-qualified-construction/Types.cs::UtilityClass@3:18
-symbol cs-qualified-construction/Consumer.cs::X@import -[UtilsClass]-> cs-qualified-construction/Types.cs::UtilsClass@2:16
 symbol cs-static-import/AliasUse.cs::Use@6:21 -[calls]-> cs-static-import/Point.cs::Sum@3:23 site=6:33
 symbol cs-static-import/AliasUse.cs::Use@6:21 -[member_of]-> cs-static-import/AliasUse.cs::AliasUse@5:14
 symbol cs-static-import/AliasUse.cs::Use@6:21 -[uses]-> cs-static-import/Point.cs::Point@2:16
@@ -174,6 +170,7 @@ symbol cs-static-import/Point.cs::Sum@3:23 -[member_of]-> cs-static-import/Point
 symbol cs-static-import/Point.cs::Sum@9:23 -[member_of]-> cs-static-import/Point.cs::Point@8:16
 symbol cs-static-import/Shared.cs::Format@3:26 -[member_of]-> cs-static-import/Shared.cs::TextUtilities@2:23
 symbol cs-static-local/StaticLocal.cs::Instance@2:8 -[member_of]-> cs-static-local/StaticLocal.cs::StaticLocal@1:7
+symbol cs-static-local/StaticLocal.cs::Local@4:28 -[calls]-> cs-static-local/StaticLocal.cs::Instance@2:8 site=4:38
 symbol cs-static-local/StaticLocal.cs::Local@4:28 -[calls]-> cs-static-local/StaticLocal.cs::Shared@3:15 site=4:50
 symbol cs-static-local/StaticLocal.cs::Run@4:15 -[calls]-> cs-static-local/StaticLocal.cs::Local@4:28 site=4:62
 symbol cs-static-local/StaticLocal.cs::Run@4:15 -[member_of]-> cs-static-local/StaticLocal.cs::StaticLocal@1:7

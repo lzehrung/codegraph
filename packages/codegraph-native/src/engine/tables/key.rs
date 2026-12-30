@@ -1,7 +1,7 @@
 //! The identities and questions that may cross a file border.
 
 use super::{ManifestName, PathKey};
-use crate::engine::facts::{is_own_file, of_values, Meaning, TypePath};
+use crate::engine::facts::{is_own_file, of_values, Family, Meaning, TypePath};
 use crate::engine::name::{hash_of, Name};
 
 /// The number a path keeps for the life of the engine, also while the file is deleted, so that restoring a file makes
@@ -31,6 +31,11 @@ impl UnitId {
     /// Declarations every file sees without an import.
     pub(crate) fn global() -> Self {
         Self(hash_of("global"))
+    }
+
+    /// All files of a family that share one table of names.
+    pub(crate) fn program(family: Family) -> Self {
+        Self(hash_of(("program", family as u8)))
     }
 }
 
@@ -70,10 +75,16 @@ pub(crate) enum Key {
     Binding(UnitId, Name),
     /// A member written in, or attached to, a type.
     Member(ThingKey, Meaning, Name),
+    /// The names that a type declares, without its members' signatures.
+    MemberNames(ThingKey),
     /// Where else a type gets members.
     Bases(ThingKey),
     /// The blocks that add to a type or a namespace of this name, wherever it stands.
     Adding(Name),
+    /// The functions of a name that values of other types have as well ([`crate::engine::facts::Flags::EXTENSION`]).
+    Extension(UnitId, Name),
+    /// The first part of a namespace that another one holds.
+    Namespace(ThingKey, Name),
     /// Kind, written type and signature of a declaration.
     Item(Symbol),
     /// Whether code gives a value to a name spelled like this, for an object or a scope that nobody knows.
@@ -92,7 +103,7 @@ pub(crate) enum Key {
     Unit(FileId),
     /// The path of a file as it is spelled.
     Location(FileId),
-    /// The files of a package with text that the parser could not read.
+    /// The files of a package with text that the parser could not read, and those of a program without any text.
     Damaged(UnitId),
     /// The files directly in a directory that others import as one package.
     Directory(PathKey),

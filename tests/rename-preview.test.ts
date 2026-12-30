@@ -5358,6 +5358,19 @@ describe("names that are not plain identifiers", () => {
     for (const edit of result.edits) expect(edit).toMatch(/^a\.php:[34] \$?size->\$?width$/u);
   });
 
+  it.each([
+    ["a.ts", "export function run() { const size = 1;\n  return size; }\n"],
+    ["a.cs", "class Box { int size;\n  int Run() => size; }\n"],
+    ["a.py", "size = 1\nprint(size)\n"],
+  ])("renames in %s behind a byte order mark", async (file, source) => {
+    const place = (text: string) => `${file}:${text}`;
+    for (const mark of ["", "\uFEFF"]) {
+      const result = await preview({ [file]: mark + source }, { file, name: "size" }, "width");
+      expect(result).toMatchObject({ safe: true, unsafe: [], conflicts: [] });
+      expect(result.edits).toEqual([place("1 size->width"), place("2 size->width")]);
+    }
+  });
+
   it("does not widen the new names a Java, Sass, Vue or Svelte rename accepts", async () => {
     const java = await preview(
       { "A.java": "class A {\n  static void f() {}\n}\n" },

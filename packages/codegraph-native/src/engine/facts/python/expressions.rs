@@ -337,9 +337,7 @@ impl<'s> Python<'_, 's> {
 
     fn call(&mut self, node: Node) -> TermId {
         let Some((function, list)) = node.child_by_field_name("function").zip(node.child_by_field_name("arguments"))
-        else {
-            return Builder::unknown();
-        };
+        else { return Builder::unknown() };
         self.within(Strings::Values, |python| {
             let callee = python.node(function);
             if python.is_list_method(function) {
@@ -500,9 +498,7 @@ impl<'s> Python<'_, 's> {
         match node.kind() {
             "keyword_argument" => {
                 let Some((name, value)) = node.child_by_field_name("name").zip(node.child_by_field_name("value"))
-                else {
-                    return (Builder::unknown(), Tag::default());
-                };
+                else { return (Builder::unknown(), Tag::default()) };
                 let id = self.b.add_use(name, label, Usage::Read);
                 let Use { name: label, span, .. } = self.b.facts.uses[id];
                 if matches!(form, "dict" | "update") {

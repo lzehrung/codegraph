@@ -2,7 +2,8 @@
 
 use std::rc::Rc;
 
-use crate::engine::facts::{DeclKind, SignatureId, TypePath};
+use crate::engine::facts::{DeclKind, SignatureId, TypePath, GENERIC};
+use crate::engine::name::Name;
 use crate::engine::tables::{FileId, PathKey, Symbol, ThingKey, UnitId, Written};
 
 /// Something an import can bind as a whole.
@@ -26,8 +27,8 @@ pub(crate) enum Origin {
     Open,
     /// It was given a project type: `atomic.Pointer[Config]`.
     Carrier,
-    /// A known spelling from a language's standard library.
-    Named(crate::engine::name::Name),
+    /// The type that code writes by this name. What it was given stands beside it ([`Ty::Applied`]).
+    Named(Name),
     /// Something of a package that nobody here has read. It is not the project's, but what it has or gives can be.
     Unread,
     /// What such a package has or gives, or a type made of its types. It can be the project's.
@@ -105,19 +106,45 @@ impl<'g> Ty<'g> {
 
     /// A type written in a generic declaration, for these arguments of the declaration.
     pub(crate) fn with(&self, args: &Rc<[Self]>) -> Self {
-        let inner = |ty: &Rc<Self>| Rc::new(ty.with(args));
+        self.with_each(&[(0, args.clone())])
+    }
+
+    /// The same for several declarations around each other, each with the number of its first type parameter.
+    pub(crate) fn with_each(&self, given: &[(usize, Rc<[Self]>)]) -> Self {
+        let inner = |ty: &Rc<Self>| Rc::new(ty.with_each(given));
+        let all = |types: &Rc<[Self]>| types.iter().map(|ty| ty.with_each(given)).collect();
         match self {
-            Self::Parameter { index, .. } => args.get(*index).cloned().unwrap_or(Self::Unknown),
+            Self::Parameter { index, .. } => {
+                let own = given.iter().find(|(first, _)| (*first..first + GENERIC).contains(index));
+                own.map_or(self.clone(), |(first, args)| args.get(index - first).cloned().unwrap_or(Self::Unknown))
+            }
             // What a function gives back is only read when somebody calls it.
-            Self::Function(..) | Self::Results(..) => Self::Applied(Rc::new(self.clone()), args.clone()),
-            Self::Applied(of, own) => Self::Applied(of.clone(), own.iter().map(|each| each.with(args)).collect()),
+            Self::Function(..) | Self::Results(..) => match given {
+                [(0, args)] => Self::Applied(Rc::new(self.clone()), args.clone()),
+                _ => self.clone(),
+            },
+            Self::Applied(of, own) => Self::Applied(of.clone(), all(own)),
+            Self::Promised(ty) => Self::Promised(inner(ty)),
             Self::TypeName(ty) => Self::TypeName(inner(ty)),
             Self::Pointer(ty) => Self::Pointer(inner(ty)),
             Self::Sequence(ty) => Self::Sequence(inner(ty)),
             Self::Channel(ty) => Self::Channel(inner(ty)),
             Self::Map(key, value) => Self::Map(inner(key), inner(value)),
-            Self::PerBuild(types) => Self::PerBuild(types.iter().map(|ty| ty.with(args)).collect()),
+            Self::PerBuild(types) => Self::PerBuild(all(types)),
             other => other.clone(),
+        }
+    }
+
+    /// Whether it says something about type parameters, for which others can stand.
+    pub(crate) fn is_generic(&self) -> bool {
+        match self {
+            Self::Parameter { .. } | Self::Function(..) | Self::Results(..) => true,
+            Self::TypeName(ty) | Self::Pointer(ty) | Self::Sequence(ty) | Self::Channel(ty) | Self::Promised(ty) => {
+                ty.is_generic()
+            }
+            Self::Map(key, value) => key.is_generic() || value.is_generic(),
+            Self::Applied(_, args) | Self::PerBuild(args) => args.iter().any(Self::is_generic),
+            _ => false,
         }
     }
 
@@ -150,7 +177,9 @@ impl<'g> Ty<'g> {
             (Self::Outside(left), Self::Outside(right)) => left == right,
             (Self::Plain, Self::Plain) => true,
             (Self::Applied(left, given), Self::Applied(right, other)) => {
-                left.is_same(right) && given.iter().zip(other.iter()).all(|(left, right)| left.is_same(right))
+                left.is_same(right)
+                    && given.len() == other.len()
+                    && given.iter().zip(other.iter()).all(|(left, right)| left.is_same(right))
             }
             (Self::TypeName(left), Self::TypeName(right))
             | (Self::Pointer(left), Self::Pointer(right))
@@ -177,7 +206,7 @@ impl<'g> Ty<'g> {
     /// Whether the type mentions, or may mention, a declaration of the project.
     pub(crate) fn touches_project(&self) -> bool {
         match self {
-            Self::Outside(origin) => !matches!(origin, Origin::Closed | Origin::Open),
+            Self::Outside(origin) => !matches!(origin, Origin::Closed | Origin::Open | Origin::Named(_)),
             Self::Plain => false,
             Self::TypeName(ty) | Self::Pointer(ty) | Self::Sequence(ty) | Self::Channel(ty) | Self::Promised(ty) => {
                 ty.touches_project()

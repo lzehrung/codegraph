@@ -191,7 +191,8 @@ type TextualRenameScanInput = {
 const DEFAULT_MAX_RENAME_EDITS = 5_000;
 const MAX_RENAME_EDITS = 10_000;
 const renameExportIndexCache = new WeakMap<ProjectIndex, ReadonlyMap<string, readonly IndexedExportDeclaration[]>>();
-const strictUtf8Decoder = new TextDecoder("utf-8", { fatal: true });
+/** Keeps a byte order mark, because the places of an index count it. */
+const strictUtf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 function incompleteReferenceCoverageReason(coverage: ReferenceCoverage): string | undefined {
   if (coverage.state === "complete") return undefined;
   const reasons = (coverage.reasons ?? []).filter((reason) => reason !== "truncated");
@@ -594,6 +595,8 @@ export async function previewRenameInSnapshot(
         continue;
       }
       newText = replaced;
+    } else if (listsClauses && targetSupport?.alternateUseNames?.(resolved.def.localName).includes(oldText)) {
+      newText = targetSupport.alternateUseNames(newName)[0] ?? newName;
     } else if (
       oldText !== resolved.def.localName &&
       // An access such as PHP `$this->size` names the property `$size` without its sigil.

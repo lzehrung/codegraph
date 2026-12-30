@@ -90,12 +90,8 @@ describe("the files of the Rust engine", () => {
     }
     expect([...ported].filter(([, each]) => each.size > 1)).toEqual([]);
     const preview = process.env.CODEGRAPH_RUST_RUSTLANG === "1" ? ["rust"] : [];
-    expect(
-      [...ported]
-        .filter(([, each]) => each.has(true))
-        .map(([family]) => family)
-        .sort(),
-    ).toEqual(["go", "js", "python", ...preview]);
+    const isPorted = [...ported].filter(([, each]) => each.has(true)).map(([family]) => family);
+    expect(isPorted.sort()).toEqual(["csharp", "go", "js", "python", ...preview]);
   });
 
   it("stand beside Astro pages, whose script nobody reads", async () => {

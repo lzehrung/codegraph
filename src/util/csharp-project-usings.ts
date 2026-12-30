@@ -2,7 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { HTML_SUPPORT, supportForFileWithoutHeaderSample, type LanguageExtensionMap } from "../languages.js";
 import type { SyntaxNodeLike } from "../languages/types.js";
-import { fileIdentityKey, isPhysicalPathWithinRoot, normalizePath } from "./paths.js";
+import { fileIdentityKey, isFilePathWithinRoot, isPhysicalPathWithinRoot, normalizePath } from "./paths.js";
 import {
   CSHARP_PACKAGE_MANIFEST_NAMES,
   findNearestManifest,
@@ -12,7 +12,18 @@ import { parseSyntaxTree } from "./syntax-tree.js";
 import { mapLimit } from "./concurrency.js";
 import { currentProbeCache, type FsProbeCache } from "./fs-probe-cache.js";
 
-export type CsharpProjectUsing = { from: string; alias?: string; isStatic: boolean; remove?: boolean };
+/** `isPerhaps` says that only some builds have the item. */
+export type CsharpProjectUsing = {
+  from: string;
+  alias?: string;
+  isStatic: boolean;
+  remove?: boolean;
+  isPerhaps?: boolean;
+};
+/** Stands for whatever nobody can tell. */
+const UNKNOWN: CsharpProjectUsing = { from: "", isStatic: false, isPerhaps: true };
+/** A file that a project file takes in, as it is written there. */
+type CsharpProjectImport = { file: string; isPerhaps: boolean };
 /** Own-file MSBuild facts. File paths are project-relative, including in persisted snapshots. */
 export type CsharpProjectUsingFacts = { file: string; directives: CsharpProjectUsing[]; signature?: string };
 
@@ -24,9 +35,12 @@ const XML_ATTRIBUTE_ENTITIES: Readonly<Record<string, string>> = {
   apos: "'",
 };
 
+const BUILD_PROPS = "Directory.Build.props";
+const BUILD_TARGETS = "Directory.Build.targets";
+
 const manifestDiscoveries = new WeakMap<FsProbeCache, { id: number; scopes: Map<string, Promise<string[]>> }>();
 
-/** The nearest project and SDK-imported props file for each indexed C# directory. */
+/** The nearest project and SDK-imported props and targets files for each indexed C# directory. */
 export async function csharpProjectUsingFiles(
   projectRoot: string,
   files: readonly string[],
@@ -77,10 +91,12 @@ async function discoverCsharpProjectUsingFiles(
       nearest,
       directoryListings,
     );
-    if (!manifest || !(await isConfined(manifest))) return;
+    if (!manifest || !(await isConfined(manifest)) || manifests.has(manifest)) return;
     manifests.add(manifest);
-    const props = await findNearestManifest(path.dirname(manifest), projectRoot, ["Directory.Build.props"], nearest);
-    if (props && (await isConfined(props))) manifests.add(props);
+    for (const name of [BUILD_PROPS, BUILD_TARGETS]) {
+      const file = await findNearestManifest(path.dirname(manifest), projectRoot, [name], nearest);
+      if (file && (await isConfined(file))) manifests.add(file);
+    }
   });
   return [...manifests].sort();
 }
@@ -147,29 +163,50 @@ function usingMetadata(node: SyntaxNodeLike, values: Map<string, string>): boole
   return true;
 }
 
-/** Read literal, unconditional Using items from the native HTML tree's XML-compatible element nodes. */
-export function collectCsharpProjectUsings(source: string): CsharpProjectUsing[] {
+/**
+ * Read literal, unconditional Using items from the native HTML tree's XML-compatible element nodes. Whoever asks for the
+ * `imports` as well also gets the items that only some builds have, and [`UNKNOWN`] for what nobody can tell.
+ */
+export function collectCsharpProjectUsings(source: string, imports?: CsharpProjectImport[]): CsharpProjectUsing[] {
   const tree = parseSyntaxTree(source, HTML_SUPPORT).tree;
-  if (!tree) return [];
   const directives: CsharpProjectUsing[] = [];
-  const visit = (node: SyntaxNodeLike): void => {
-    if (node.type === "ERROR") return;
+  const skip = (): void => {
+    if (imports) directives.push(UNKNOWN);
+  };
+  const visit = (node: SyntaxNodeLike, isAlways = true): void => {
+    if (node.type === "ERROR") {
+      if (!isXmlDeclaration(node)) skip();
+      return;
+    }
+    let isSure = isAlways;
     if (node.type === "element") {
       const tag = node.namedChildren.find((child) => child.type === "start_tag" || child.type === "self_closing_tag");
       if (!tag) return;
       const name = tag.namedChildren.find((child) => child.type === "tag_name")?.text;
       const values = attributes(tag);
       if (!values) return;
-      if (values.has("Condition")) return;
+      if (values.has("Condition")) isSure = false;
+      if (!isSure && !imports) return;
+      if (name === "Import") {
+        const file = values.get("Project");
+        if (file) imports?.push({ file, isPerhaps: !isSure });
+        return;
+      }
       if (name === "Using") {
-        if (!usingMetadata(node, values)) return;
+        if (!usingMetadata(node, values)) {
+          skip();
+          return;
+        }
         const includes = values.get("Include");
         const removes = values.get("Remove");
         const items = includes ?? removes;
         const alias = values.get("Alias")?.trim();
         if (!items) return;
         const needsBuildEvaluation = items.includes("$") || items.includes("@(");
-        if (needsBuildEvaluation) return;
+        if (needsBuildEvaluation) {
+          skip();
+          return;
+        }
         for (const item of items.split(";")) {
           const from = item.trim();
           if (!from) continue;
@@ -178,15 +215,20 @@ export function collectCsharpProjectUsings(source: string): CsharpProjectUsing[]
             ...(alias ? { alias } : {}),
             isStatic: values.get("Static")?.toLowerCase() === "true",
             ...(removes !== undefined ? { remove: true } : {}),
+            ...(isSure ? {} : { isPerhaps: true }),
           });
         }
         return;
       }
-      if (name !== "Project" && name !== "ItemGroup") return;
+      if (name !== "Project" && name !== "ItemGroup") {
+        if (!imports) return;
+        isSure = false;
+      }
     }
-    for (const child of node.namedChildren) visit(child);
+    for (const child of node.namedChildren) visit(child, isSure);
   };
-  visit(tree.rootNode);
+  if (tree) visit(tree.rootNode);
+  else skip();
   return directives;
 }
 
@@ -234,6 +276,111 @@ export function csharpProjectConfigurationWithoutUsings(source: string): string 
   return configuration === null ? undefined : JSON.stringify(configuration);
 }
 
+/** The items that are left when each `Remove` has taken away the earlier ones that it names. */
+export function remainingProjectUsings(items: readonly CsharpProjectUsing[]): CsharpProjectUsing[] {
+  let left: CsharpProjectUsing[] = [];
+  for (const item of items) {
+    const isOther = ({ from }: CsharpProjectUsing): boolean => from !== item.from;
+    if (!item.remove) left.push(item);
+    else if (!item.isPerhaps) left = left.filter(isOther);
+    else left = left.map((each) => (isOther(each) ? each : { ...each, isPerhaps: true }));
+  }
+  return left;
+}
+
+/** The SDK names nothing that a project declares. */
+const SDK_IMPORT = /^\$\((?:MSBuild(?:Bin|Extensions|Tools)Path\w*|VSToolsPath)\)/u;
+
+/** Where an import leads, unless only a build can tell. `$(MSBuildThisFileDirectory)` is the directory of the file itself. */
+function importedFile(from: string, written: string): string | undefined {
+  const to = written.replace("$(MSBuildThisFileDirectory)", "./").replaceAll("\\", "/");
+  return /[$*]/u.test(to) ? undefined : path.posix.join(path.posix.dirname(from), to);
+}
+
+type ReadTexts = (files: string[]) => Promise<{ path: string; text?: string }[]>;
+
+/**
+ * What each C# project has for all of its files as if a `using` stood there, for the Rust engine: one per line, with a `?`
+ * in front of what only some builds have.
+ */
+export async function readCsharpManifests(
+  projectRoot: string,
+  files: readonly string[],
+  languageExtensions: LanguageExtensionMap | undefined,
+  read: ReadTexts,
+): Promise<{ path: string; text: string }[]> {
+  const found = await csharpProjectUsingFiles(projectRoot, files, languageExtensions);
+  const root = fileIdentityKey(path.resolve(projectRoot));
+  const projects: string[] = [];
+  const buildFiles = new Map<string, { props?: string; targets?: string }>();
+  for (const listed of found) {
+    const file = normalizePath(listed);
+    const name = path.posix.basename(file);
+    if (/\.csproj$/iu.test(name)) projects.push(file);
+    else if (name === BUILD_PROPS || name === BUILD_TARGETS) {
+      const key = fileIdentityKey(path.dirname(file));
+      let group = buildFiles.get(key);
+      if (!group) buildFiles.set(key, (group = {}));
+      if (name === BUILD_PROPS) group.props = file;
+      else group.targets = file;
+    }
+  }
+  type ProjectFile = { imports: CsharpProjectImport[]; items: CsharpProjectUsing[] };
+  const known = new Map<string, Promise<ProjectFile>>();
+  const readOne = async (file: string): Promise<ProjectFile> => {
+    if (!isFilePathWithinRoot(projectRoot, file)) return { imports: [], items: [UNKNOWN] };
+    const [entry] = await read([file]);
+    // A missing file says nothing.
+    if (!entry) return { imports: [], items: [] };
+    if (entry.text === undefined) return { imports: [], items: [UNKNOWN] };
+    const imports: CsharpProjectImport[] = [];
+    return { imports, items: collectCsharpProjectUsings(entry.text, imports) };
+  };
+  const itemsOf = async (file: string, seen: Set<string>): Promise<CsharpProjectUsing[]> => {
+    const key = fileIdentityKey(file);
+    if (seen.has(key)) return [];
+    seen.add(key);
+    let own = known.get(key);
+    if (!own) known.set(key, (own = readOne(file)));
+    const { imports, items } = await own;
+    const all: CsharpProjectUsing[] = [];
+    for (const { file: written, isPerhaps } of imports) {
+      if (SDK_IMPORT.test(written)) continue;
+      const to = importedFile(file, written);
+      const found = to ? await itemsOf(to, seen) : [UNKNOWN];
+      all.push(...found.map((item) => (isPerhaps ? { ...item, isPerhaps } : item)));
+    }
+    return [...all, ...items];
+  };
+  // Discovery already confined these files. Pair them by spelling, not by probing unrelated directories.
+  return await mapLimit(projects, 16, async (project) => {
+    const directory = path.dirname(project);
+    let props: string | undefined;
+    let targets: string | undefined;
+    for (let folder = directory; buildFiles.size; ) {
+      const key = fileIdentityKey(folder);
+      const build = buildFiles.get(key);
+      props ??= build?.props;
+      targets ??= build?.targets;
+      if ((props && targets) || key === root) break;
+      const parent = path.dirname(folder);
+      if (parent === folder) break;
+      folder = parent;
+    }
+    const seen = new Set<string>();
+    const all = [
+      ...(props ? await itemsOf(props, seen) : []),
+      ...(await itemsOf(project, seen)),
+      ...(targets ? await itemsOf(targets, seen) : []),
+    ];
+    const lines = remainingProjectUsings(all).map(({ from, alias, isStatic, isPerhaps }) => {
+      const kind = isStatic ? "static " : "";
+      return `${isPerhaps ? "?" : ""}${alias ? `${alias}=` : kind}${from}`;
+    });
+    return { path: normalizePath(path.join(directory, ".csproj")), text: lines.join("\n") };
+  });
+}
+
 export async function readCsharpProjectUsingFacts(
   projectRoot: string,
   files: readonly string[],
@@ -242,7 +389,10 @@ export async function readCsharpProjectUsingFacts(
 ): Promise<CsharpProjectUsingFacts[]> {
   const previousByFile = new Map<string, CsharpProjectUsingFacts>();
   for (const fact of previousFacts) previousByFile.set(fact.file, fact);
-  const manifests = await csharpProjectUsingFiles(projectRoot, files, languageExtensions);
+  // The TypeScript engine retains its project-and-props lookup.
+  const manifests = (await csharpProjectUsingFiles(projectRoot, files, languageExtensions)).filter(
+    (file) => path.basename(file) !== BUILD_TARGETS,
+  );
   return await mapLimit(manifests, 16, async (file) => {
     const relative = normalizePath(path.relative(projectRoot, file));
     const stat = await fsp.stat(file);

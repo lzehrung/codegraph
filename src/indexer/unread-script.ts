@@ -1,6 +1,7 @@
 import { fileIdentityKey } from "../util/paths.js";
 import { bloomFilterMayContainName } from "../util/bloom-filter.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
+import { IMPLICIT_UNIT_LANGUAGES } from "./compilation-units.js";
 import { dependencyFamilyOfLanguage } from "./dependency-recorder.js";
 import { referenceModuleTable, reverseReachableModules, type ReferenceModuleEntry } from "./reference-query-index.js";
 import type { FileId } from "../types.js";
@@ -26,13 +27,23 @@ export function reachesDefinition(
 /**
  * A file that can use `definition` in script that no parser reads (`LanguageDefinition.unreadScriptFamily`): it spells
  * a name of it, and its imports reach the declaration. No list of references to the definition is complete then.
+ * Markup names what C# declares without any import, and the parameters that it calls something with. `isHidden` says that
+ * the module of the definition does not export it.
  */
-export function findUnreadScriptUse(index: ProjectIndex, definition: SymbolDef, isRename = false): FileId | undefined {
+export function findUnreadScriptUse(
+  index: ProjectIndex,
+  definition: SymbolDef,
+  { isRename = false, isHidden = false, isParameter = false } = {},
+): FileId | undefined {
   const language = supportForFileWithoutHeaderSample(definition.file, index.languageExtensions)?.id;
   const family = language && dependencyFamilyOfLanguage(language);
-  const scripts = family && referenceModuleTable(index).unreadScripts.get(family);
+  if (!family) return undefined;
+  const isShared = IMPLICIT_UNIT_LANGUAGES[family];
+  // Nothing else inside a function has a name outside of it.
+  if (isShared ? definition.functionScoped && !isParameter : isHidden) return undefined;
+  const scripts = referenceModuleTable(index).unreadScripts.get(family);
   if (!scripts) return undefined;
-  const reaches = reachesDefinition(index, definition);
+  const reaches = isShared ? () => true : reachesDefinition(index, definition);
   // A clause can give it another name on the way, which a rename leaves alone. The loop also reaches what it adds.
   const names = new Set([definition.localName]);
   const modules = isRename ? [] : reverseReachableModules(index, [definition.file]).modules;

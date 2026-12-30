@@ -732,6 +732,7 @@ export const IMPORT_BINDING_ROWS: Record<string, ImportBindingRow> = {
     statementOmittedReason:
       "Go import bindings come from native captures plus implicit alias/blank/dot mapping; there is no statement parser override.",
   },
+  "dotnet-markup": { omittedReason: "Razor and XAML document format; nothing parses the C# in it." },
   hbs: { omittedReason: "Handlebars document format; embedded scripts parse as their own language." },
   html: {
     statementOmittedReason: "Document imports come from graph specifiers, not statement overrides.",

@@ -35,6 +35,7 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
         "js" | "jsx" | "mjs" | "cjs" | "part" => Some(Language::JavaScript),
         "py" | "pyi" => Some(Language::Python),
         "rs" => Some(Language::Rust),
+        "cs" => Some(Language::CSharp),
         _ => None,
     }
 }
@@ -66,7 +67,18 @@ fn script_in(path: &str, source: &str) -> Option<Script> {
             let is_own_key = word.ends_with('/');
             if !name.is_empty() {
                 let name = name.to_string();
-                beside.push(Beside { name, span, is_bare, is_member, is_key, is_own_key, is_set, is_stored });
+                let is_left_out = false;
+                beside.push(Beside {
+                    name,
+                    span,
+                    is_bare,
+                    is_member,
+                    is_key,
+                    is_own_key,
+                    is_set,
+                    is_stored,
+                    is_left_out,
+                });
             }
             before = word.chars().last().unwrap();
             at += word.len() as u32;
@@ -83,8 +95,16 @@ fn script_in(path: &str, source: &str) -> Option<Script> {
 }
 
 fn is_manifest(path: &str) -> bool {
-    const NAMES: [&str; 7] =
-        ["go.mod", "go.work", "node_modules", "package.json", "pyproject.toml", "tsconfig.base.json", "tsconfig.json"];
+    const NAMES: [&str; 8] = [
+        ".csproj",
+        "go.mod",
+        "go.work",
+        "node_modules",
+        "package.json",
+        "pyproject.toml",
+        "tsconfig.base.json",
+        "tsconfig.json",
+    ];
     NAMES.iter().any(|name| path.ends_with(&format!("/{name}")))
 }
 
@@ -236,7 +256,7 @@ pub(super) fn describe(generation: &Generation, file: FileId, resolution: Resolu
             place(generation, symbol.file, decl.span.start, facts.text(decl.name))
         }
         Resolution::Several(set) | Resolution::OneOf(set) => {
-            let Set { targets, rest } = &generation.results(file).unwrap().sets[set as usize];
+            let Set { targets, rest, .. } = &generation.results(file).unwrap().sets[set as usize];
             let rest = rest.filter(|_| matches!(resolution, Resolution::Several(_)));
             let each = targets.iter().map(|target| Resolution::from(*target)).chain(rest);
             let shown = each.map(|each| describe(generation, file, each)).collect::<Vec<_>>().join(" + ");

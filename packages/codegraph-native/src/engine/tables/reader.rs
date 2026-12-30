@@ -9,9 +9,9 @@ use super::{
 };
 use crate::engine::arena::Id;
 use crate::engine::facts::{
-    tags_in, BaseKind, Binder, BuildTag, Condition, Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, ImportKind,
-    ImportShape, Language, List, Meaning, NameId, NameShape, Opening, ScopeKind, Signature, SignatureId, Tag, Term,
-    TermId, TypePath, Typing, UseId,
+    name_in, tags_in, BaseKind, Binder, BuildTag, Condition, Decl, DeclId, DeclKind, FileFacts, Flags, ImportId,
+    ImportKind, ImportShape, Language, List, Meaning, NameId, NameShape, Opening, ScopeKind, Signature, SignatureId, Tag,
+    Term, TermId, TypePath, Typing, UseId,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 
@@ -23,15 +23,19 @@ pub(crate) struct Reader<'g> {
     reads: RefCell<HashedSet<KeyHash>>,
     own: RefCell<HashedSet<Given>>,
     ends: RefCell<HashedMap<Given, Ends>>,
-    /// Members that have a new name as well for this reader.
+    /// Declarations that have a new name as well for this reader.
     pub renamed: Option<&'g Renamed>,
+    /// Whether whatever nobody has read counts as empty, for a reader who wants to see the likely declaration.
+    pub is_trusting: bool,
 }
 
-/// Members that somebody wants to give another name.
+/// Declarations that somebody wants to give another name.
 pub(crate) struct Renamed {
     pub members: HashSet<Symbol>,
     pub old: Name,
     pub new: Name,
+    /// The uses that take it with them.
+    pub sites: HashSet<(FileId, UseId)>,
 }
 
 /// What a result rests on. It holds as long as all of this is found again.
@@ -91,13 +95,15 @@ pub(crate) enum Standing {
 #[derive(Clone, Copy)]
 pub(crate) struct FoundBase<'g> {
     pub kind: BaseKind,
+    /// The type or the block that says so.
+    pub of: TypePath,
     pub written: Written<'g>,
 }
 
 impl<'g> Reader<'g> {
     pub(crate) fn new(tables: &'g Tables, modules: &'g dyn Modules) -> Self {
         let (reads, own, ends) = Default::default();
-        Self { tables, modules, reads, own, ends, renamed: None }
+        Self { tables, modules, reads, own, ends, renamed: None, is_trusting: false }
     }
 
     pub(crate) fn into_reads(self) -> Reads {
@@ -121,9 +127,11 @@ impl<'g> Reader<'g> {
     }
 
     pub(in crate::engine) fn rows(&self, key: Key) -> impl Iterator<Item = (FileId, &'g Row)> + use<'g> {
+        // A file that nobody may read still stands in front of others.
+        let is_trusting = self.is_trusting && !matches!(key, Key::Path(_));
         let key = KeyHash::from(key);
         self.reads.borrow_mut().insert(key);
-        self.tables.rows(key)
+        self.tables.rows(key).filter(move |(_, row)| !is_trusting || !matches!(row, Row::Open))
     }
 
     /// The declarations of a unit with this name and the one meaning.
@@ -139,13 +147,35 @@ impl<'g> Reader<'g> {
         })
     }
 
-    pub(crate) fn members(&self, ty: ThingKey, meaning: Meaning, name: Name) -> Candidates {
-        let mut known: Candidates = self.rows(Key::Member(ty, meaning, name)).collect();
+    /// The declarations under a key with a name, and those that somebody wants to give the name.
+    fn named(&self, name: Name, key: impl Fn(Name) -> Key) -> Candidates {
+        let mut known: Candidates = self.rows(key(name)).collect();
         if let Some(Renamed { members, old, .. }) = self.renamed.filter(|renamed| renamed.new == name) {
-            let own: Candidates = self.rows(Key::Member(ty, meaning, *old)).collect();
+            let own: Candidates = self.rows(key(*old)).collect();
             known.found.extend(own.found.into_iter().filter(|each| members.contains(&each.symbol)));
         }
         known
+    }
+
+    pub(crate) fn members(&self, ty: ThingKey, meaning: Meaning, name: Name) -> Candidates {
+        self.named(name, |name| Key::Member(ty, meaning, name))
+    }
+
+    pub(crate) fn member_names(&self, ty: ThingKey) -> impl Iterator<Item = (Meaning, Name)> + use<'g> {
+        self.rows(Key::MemberNames(ty)).filter_map(|(_, row)| match *row {
+            Row::MemberName(meaning, name) => Some((meaning, name)),
+            _ => None,
+        })
+    }
+
+    /// The functions of a name that can stand behind the dot of a value of another type.
+    pub(crate) fn extensions(&self, unit: UnitId, name: Name) -> Candidates {
+        self.named(name, |name| Key::Extension(unit, name))
+    }
+
+    /// Whether the settings of a project have the name of a declaration in them.
+    pub(crate) fn is_in_settings(&self, name: Name) -> bool {
+        self.rows(Key::Named(ManifestName::Used(name))).next().is_some()
     }
 
     /// The facts of a file whose rows lead into them. Whatever others can learn there is part of the print of the row.
@@ -173,7 +203,8 @@ impl<'g> Reader<'g> {
         self.rows(key).filter_map(move |(file, row)| {
             let Row::Base(told) = row else { return None };
             let written = Self::told(modules, file, told, |facts| facts.bases[told.at as usize].term);
-            Some(FoundBase { kind: written.facts.bases[told.at as usize].kind, written })
+            let base = &written.facts.bases[told.at as usize];
+            Some(FoundBase { kind: base.kind, of: base.of, written })
         })
     }
 
@@ -281,7 +312,7 @@ impl<'g> Reader<'g> {
         conditions.unwrap_or_default()
     }
 
-    /// Whether the parser could not read some of the text of a package.
+    /// Whether nobody could read some of the text of a package or of a program.
     pub(crate) fn is_damaged(&self, unit: UnitId) -> bool {
         self.rows(Key::Damaged(unit)).next().is_some()
     }
@@ -325,6 +356,14 @@ impl<'g> Reader<'g> {
     pub(crate) fn space(&self, directory: PathKey, name: Name) -> Option<PathKey> {
         self.rows(Key::Space(directory, name)).find_map(|(_, row)| match row {
             Row::Space(inside) => Some(*inside),
+            _ => None,
+        })
+    }
+
+    /// A namespace in another one.
+    pub(crate) fn namespace(&self, around: ThingKey, name: Name) -> Option<Symbol> {
+        self.rows(Key::Namespace(around, name)).find_map(|(file, row)| match row {
+            Row::Namespace(stable) => Some(Symbol { file, stable: *stable }),
             _ => None,
         })
     }
@@ -419,6 +458,8 @@ pub(crate) struct Item<'g> {
     pub kind: DeclKind,
     pub flags: Flags,
     pub path: TypePath,
+    /// The path of the type around it.
+    pub container: TypePath,
     pub typing: Typing,
     pub signature: Option<SignatureId>,
     /// Any term of the declaration, as the place from which its signature is read.
@@ -435,6 +476,7 @@ impl<'g> Item<'g> {
             kind: decl.kind,
             flags: decl.flags,
             path: decl.path,
+            container: decl.container,
             typing: decl.typing,
             signature: decl.signature,
             place: Written::own(file, facts, Id::new(0)),
@@ -457,6 +499,18 @@ impl<'g> Item<'g> {
 
     pub(crate) fn written(&self, term: TermId) -> Written<'g> {
         self.place.at(term)
+    }
+
+    /// How many type parameters it has itself, for a function or a type that names them behind its own name.
+    pub(crate) fn type_parameters(&self) -> usize {
+        let facts = self.place.facts;
+        facts.decl_with_stable(self.symbol.stable).map_or(0, |decl| facts.type_parameters(decl))
+    }
+
+    /// The number of the first of them ([`FileFacts::position`]).
+    pub(crate) fn first_type_parameter(&self) -> usize {
+        let facts = self.place.facts;
+        facts.decl_with_stable(self.symbol.stable).map_or(0, |decl| facts.first_position(facts.decls[decl].scope))
     }
 }
 
@@ -534,6 +588,11 @@ impl<'g> Written<'g> {
 
     pub(crate) fn receiver_argument(self) -> Self {
         self.at(self.facts.receiver_argument(self.term))
+    }
+
+    /// How the file spells the name that a written type comes down to.
+    pub(crate) fn type_text(&self) -> Option<&'g str> {
+        name_in(self.facts, self.term).map(|id| self.facts.text(self.facts.uses[id].name))
     }
 
     /// Whether a name is spelled like that of a class, which is a custom that code follows.

@@ -181,6 +181,8 @@ using syntax and facts proven from source. It must not emulate the full language
   `not_found`, rename unsafe). An ERROR in the feature's core syntax: choose explicitly between a
   pinned grammar fork (as with `tree-sitter-cpp`) and a scanner. A new text scanner needs explicit
   approval.
+  The Rust engine has one: `facts/arms.rs` reads the arms of `#if` for C#, and may do so for C, C++ and Swift. Build
+  nothing else on it without asking.
 - A review fix must not add a new mechanism (a new scope model, classifier, or scanner) to cover a
   rare form. Use the conservative answer and add the form to the language's sample/edge corpus.
 - Check semantics against the language's reference implementation (compiler, interpreter, or

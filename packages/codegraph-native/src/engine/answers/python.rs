@@ -6,8 +6,8 @@ use super::members::{self, Related};
 use super::new_names::uses_of;
 use super::{Declared, Doubt, DoubtKind, How, Site};
 use crate::engine::facts::{
-    python, Builder, Decl, DeclKind, FileFacts, Flags, Import, ImportKind, Lexical, Place, ScopeKind, Usage, Use,
-    UseId, ROOT_PATH,
+    python, Builder, Decl, DeclId, DeclKind, FileFacts, Flags, Import, ImportKind, Lexical, NameId, Place, ScopeKind,
+    Tag, Usage, Use, UseId, ROOT_PATH,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
@@ -24,6 +24,14 @@ pub(crate) fn unproven(_: &Generation, facts: &FileFacts, decl: &Decl) -> Option
     let name = facts.text(decl.name);
     if name.starts_with("__") && name.ends_with("__") {
         return Some(DoubtKind::Fixed);
+    }
+    // A call can pass the new name already, or run a method that overrides this one. Nobody looks for that yet. A field can be
+    // named like that as well: `Row(size=1)`.
+    let is_label = |tag: &Tag<NameId, DeclId>| {
+        tag.label == Some(decl.name) && tag.parameter.is_some_and(|own| facts.decls[own].span == decl.span)
+    };
+    if facts.tags.iter().any(|(_, tag)| is_label(tag)) {
+        return Some(DoubtKind::Linked);
     }
     // A type checker wants the same parameters from each `@overload` and the code behind them.
     let function = facts.scopes[decl.scope].decl.filter(|_| decl.flags.has(Flags::PARAMETER));

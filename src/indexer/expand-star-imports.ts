@@ -217,8 +217,9 @@ function starImportExpansion(
   const expansion: StarImportExpansion = { bindings: [], keys: [] };
   let boundKeys: Set<string> | undefined;
   for (const imp of mod.imports) {
+    if (imp.kind !== "star" || imp.isExpanded || typeof imp.resolved !== "string") continue;
     // A C# `using static` imports one type's static members, not the file's exports.
-    if (imp.kind !== "star" || imp.staticMembersOf || typeof imp.resolved !== "string") continue;
+    if (imp.staticMembersOf) continue;
     const packageFiles = imp.jvmPackageFiles;
     const targetCount = packageFiles?.length ?? 1;
     for (let packageIndex = 0; packageIndex < targetCount; packageIndex += 1) {

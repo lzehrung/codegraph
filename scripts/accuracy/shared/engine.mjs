@@ -75,9 +75,15 @@ export function withEngine(engine, source, { table, files, support }, callback) 
       async definition(at) {
         const req = request(at);
         if (!req) return null;
-        if (!contexts.has(req.file)) contexts.set(req.file, await engine.ensureParsedContextForIndex(index, req.file));
+        if (!contexts.has(req.file)) {
+          // A file can be too deep for a tree on this side. The Rust engine answers without one.
+          const context = await engine.ensureParsedContextForIndex(index, req.file).catch(() => undefined);
+          contexts.set(req.file, context);
+        }
         const result = await engine.goToDefinition(index, req, contexts.get(req.file));
-        return result.status === "ok" ? remember(result.definition) : null;
+        if (result.status !== "ok") return null;
+        const place = remember(result.definition);
+        return result.provenance?.confidence === "low" ? Object.assign(place, { isLikely: true }) : place;
       },
       async references(at) {
         const req = request(at);
@@ -86,6 +92,7 @@ export function withEngine(engine, source, { table, files, support }, callback) 
         if (result.status !== "ok") return null;
         return {
           target: remember(result.definition),
+          isLikely: result.provenance?.confidence === "low",
           complete: result.referenceCoverage.state === "complete",
           sites: result.references.map(({ file, range }) => position(file, range.start)),
         };

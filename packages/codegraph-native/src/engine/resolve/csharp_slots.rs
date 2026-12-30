@@ -1,0 +1,100 @@
+//! Which members of related types have to keep one name in C#: a method and the one whose place it takes, and what an
+//! interface asks for with the member that a type has for it.
+//!
+//! Each type answers for itself. A class can also bring an inherited member together with an interface that the class of
+//! the member has never heard of.
+
+use super::csharp::{Csharp, LOST};
+use super::csharp_platform::{can_ask, is_harmless, OF_OBJECT};
+use super::inheritance::{Hits, Inheritance, Slots};
+use super::overloads::Fit;
+use super::*;
+use crate::engine::tables::Candidates;
+
+impl<'g> Inheritance<'g> for Csharp<'_, 'g> {
+    fn declared(&self, key: ThingKey, name: Name, meaning: Meaning) -> Candidates {
+        self.csharp_declared(key, name, meaning)
+    }
+
+    fn inherit(&self, key: ThingKey, hits: &mut Hits, types: &mut Vec<ThingKey>) {
+        let sources = self.sources(key);
+        hits.is_open |= sources.is_open;
+        hits.is_partial |= sources.is_partial;
+        hits.is_lost |= sources.is_lost;
+        hits.include(types, &sources.types);
+    }
+
+    // A record makes no property for its parameter where a type above it has the same one.
+    fn counts(&self, near: &Found, far: &Found, unclear: &Cell<bool>) -> bool {
+        if !near.flags.has(Flags::OPTIONAL) {
+            return true;
+        }
+        let ty = |found: &Found| self.item_of(found.symbol).map_or(Ty::Unknown, |item| self.type_of_item(item));
+        let fit = self.csharp_takes(&ty(near), &ty(far), true);
+        if self.reader.is_trusting {
+            // The `T` of a base most likely stands for the type of the parameter.
+            return fit == Fit::No;
+        }
+        let is_open = fit == Fit::Unknown || fit == Fit::Same && far.flags.has(Flags::OVERRIDABLE);
+        unclear.set(unclear.get() || is_open);
+        is_open || fit != Fit::Same
+    }
+
+    fn shares_level(&self, near: &Found, far: &Found) -> bool {
+        near.flags.has(Flags::OVERRIDABLE) && far.flags.has(Flags::OVERRIDABLE)
+    }
+    /// What not every code can call hides nothing from the rest, unless it says that it replaces it.
+    fn hides(&self, near: &Found) -> bool {
+        !near.flags.has(Flags::PRIVATE | Flags::GUARDED | Flags::INTERNAL) || near.flags.has(Flags::OVERRIDES)
+    }
+    fn overrides(&self, near: &Found) -> bool {
+        near.flags.has(Flags::OVERRIDES)
+    }
+    fn is_harmless(&self, origin: Origin) -> bool {
+        is_harmless(origin)
+    }
+    fn can_ask(&self, interface: Option<Name>, name: Name) -> bool {
+        can_ask(interface, name)
+    }
+    fn takes(&self, value: &Ty<'g>, wanted: &Ty<'g>, is_receiver: bool) -> Fit {
+        self.csharp_takes(value, wanted, is_receiver)
+    }
+}
+
+pub(crate) fn csharp_slots(file: FileId, facts: &FileFacts, reader: Reader, path: TypePath, name: Name) -> Slots {
+    let resolver = Resolver::new(file, facts, reader);
+    resolver.type_at(file, path).map_or_else(Slots::default, |own| Csharp(&resolver).slots(&own, name))
+}
+
+/// Whether every type has a member of the name.
+pub(crate) fn csharp_is_of_object(name: Name) -> bool {
+    OF_OBJECT.contains(&name)
+}
+
+/// What an interface asks for that a member stands for with the name of the interface in front: `int IShape.Area => 1`.
+/// Nothing for any other member.
+pub(crate) fn csharp_stands_for(file: FileId, facts: &FileFacts, reader: Reader, id: DeclId) -> Option<Resolution> {
+    Resolver::new(file, facts, reader).csharp_stands_for(id)
+}
+
+impl<'g> Resolver<'g> {
+    fn csharp_stands_for(&self, id: DeclId) -> Option<Resolution> {
+        let decl = &self.facts.decls[id];
+        if !decl.flags.has(Flags::REPLACED) || !decl.flags.has(Flags::MEMBER) || is_type(decl.kind) {
+            return None;
+        }
+        let mut bases = self.facts.bases.iter().filter(|base| base.kind == BaseKind::Implements && base.at.is_none());
+        let base = bases.find(|base| self.facts.scopes[base.scope].decl == Some(id))?;
+        let ty = self.eval_value(self.own(base.term)).unapplied();
+        if matches!(ty, Ty::Outside(_) | Ty::Plain) {
+            return Some(Resolution::External);
+        }
+        let Some(((key, _), own)) = ty.thing().zip(self.type_key(self.file, decl.path)) else { return Some(LOST) };
+        let symbol = Symbol { file: self.file, stable: decl.stable };
+        let own = Found { symbol, kind: decl.kind, flags: decl.flags, ty: own };
+        let owner = self.type_at(self.file, decl.container);
+        let mut asked = self.csharp_declared(key, self.facts.name(decl.name), Meaning::VALUE).found;
+        asked.retain(|asked| Csharp(self).is_alike(owner.as_ref(), &own, asked) != Some(false));
+        Some(self.thing(&asked, Reason::SeveralMembers).unwrap_or(LOST))
+    }
+}

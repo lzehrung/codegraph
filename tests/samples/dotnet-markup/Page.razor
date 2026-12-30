@@ -1,0 +1,8 @@
+@using Shop
+<Box Size="3" />
+<button @onclick="Open">@box.Size</button>
+
+@code {
+    private Box box = new();
+    private void Open() => box.Open();
+}

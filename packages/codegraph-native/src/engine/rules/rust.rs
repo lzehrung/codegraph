@@ -2,7 +2,7 @@
 
 use super::{At, MemberEdges, Reach, Relation, Rules, Sharing};
 use crate::engine::answers::{Doubt, DoubtKind};
-use crate::engine::facts::{rust, DeclKind, Flags, Kind, Place, Roles};
+use crate::engine::facts::{rust, DeclKind, Flags, Kind, Meaning, Place, Roles};
 use crate::engine::name::Name;
 use crate::engine::resolve::rust as paths;
 use unicode_normalization::UnicodeNormalization;
@@ -19,7 +19,9 @@ pub(super) static RULES: Rules = Rules {
         (Kind::ROLES, &["field_pattern", "shorthand_field_initializer"]),
         (Kind::OF_PARENT, &["identifier", "type_identifier", "field_identifier"]),
     ],
+    symbols: None,
     quoted: |node| Some(node.byte_range()),
+    documented: None,
     normal: Some(|name| {
         let raw = name.strip_prefix("r#");
         // A format count ends in `$`, which the shared word reader accepts
@@ -29,7 +31,7 @@ pub(super) static RULES: Rules = Rules {
         }
         raw.unwrap_or(&name).trim_end_matches('$').nfc().collect::<String>().into()
     }),
-    has_type_names: true,
+    type_names: Some(Meaning::VALUE),
     applies_types: true,
     sharing: Sharing::File,
     conditions: |_, _| Vec::new(),
@@ -51,6 +53,7 @@ pub(super) static RULES: Rules = Rules {
     free: |r, id, name, usage| r.rust_free(id, name, usage),
     outer: |r, file, name, usage| r.rust_outer(file, name, usage),
     member: |r, ty, name, usage, at| r.rust_behind(ty, name, usage, at),
+    picks: None,
     key: |r, _, name, ty| r.rust_key(name, ty),
     outside: |r, at, id, receiver, args| r.rust_outside(at, id, receiver, args),
     built_in_call: |r, at, callee, args| r.rust_call(at, callee, args),
@@ -82,7 +85,7 @@ pub(super) static RULES: Rules = Rules {
         let pattern = decl.kind == DeclKind::Variable && !decl.flags.has(Flags::MEMBER);
         // A tuple or unit constructor lives in the value namespace too.
         // Giving it the name of an existing pattern can invalidate the binding.
-        let constructor = decl.kind == DeclKind::Class && decl.meaning.overlaps(crate::engine::facts::Meaning::VALUE);
+        let constructor = decl.kind == DeclKind::Class && decl.meaning.overlaps(Meaning::VALUE);
         let constant = || {
             let facts = g.facts(target.file).unwrap();
             let name = Name::new(&facts.rules().spelled(text.into()));

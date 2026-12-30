@@ -40,7 +40,7 @@ export async function everything(root: string, index: ProjectIndex, graph: Symbo
   for (const module of index.byFile.values()) {
     add("module", module);
     for (const def of module.locals) add(`uses of ${def.localName}`, await findReferences(index, { def }));
-    if (!/\.(?:go|ts|py|vue)$/.test(module.file)) continue;
+    if (!/\.(?:go|ts|py|vue|cs)$/.test(module.file)) continue;
     for (const [line, text] of (await fsp.readFile(module.file, "utf8")).split("\n").entries()) {
       for (const word of text.matchAll(/\w+/g)) {
         const place = { file: module.file, line: line + 1, column: word.index + 1 };

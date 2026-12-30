@@ -109,8 +109,7 @@ struct Linker<'f> {
 }
 
 fn open_names(facts: &FileFacts) -> HashSet<(ScopeId, Name)> {
-    // An unproved read, unlike a token without any role, cannot declare a name.
-    let unplaced = facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced && each.usage != Usage::Perhaps);
+    let unplaced = facts.uses.iter().filter(|(_, each)| each.can_declare());
     let around =
         |each: &Use| facts.scopes_from(each.scope).map(|(id, _)| (id, facts.name(each.name))).collect::<Vec<_>>();
     unplaced.flat_map(|(_, each)| around(each)).collect()
@@ -291,6 +290,15 @@ impl Linker<'_> {
             }
         }
     }
+}
+
+/// The nearest declaration of the file that a bare name can mean, whatever else could be one.
+pub(crate) fn bound_around(facts: &FileFacts, id: UseId) -> Option<DeclId> {
+    let wanted = &facts.uses[id];
+    let (name, meaning) = (facts.name(wanted.name), wanted.usage.meaning(facts.rules()));
+    let is_it = |decl: &Decl| facts.name(decl.name) == name && binds(decl, wanted, meaning);
+    let own = |scope| facts.decls.iter().find(|(_, decl)| decl.scope == scope && is_it(decl));
+    facts.scopes_from(wanted.scope).find_map(|(scope, _)| own(scope)).map(|(id, _)| id)
 }
 
 /// Whether a use that asks for the meaning sees a declaration of its name.

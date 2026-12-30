@@ -433,7 +433,7 @@ impl<'g> Resolver<'g> {
     /// signature of it takes the arguments. Nothing for another use, and in code without types, which can pass more.
     fn taking(&self, found: Resolution, usage: Usage) -> Option<Resolution> {
         let (Resolution::Several(set), Usage::Call(Some(count))) = (found, usage) else { return None };
-        let Set { targets, rest } = self.sets.borrow()[set as usize].clone();
+        let Set { targets, rest, .. } = self.sets.borrow()[set as usize].clone();
         let rest = rest.filter(|_| !self.facts.is_untyped)?;
         let takes = |target: &Target| {
             let first = self.item_behind(Resolution::from(*target));
@@ -561,7 +561,7 @@ impl<'g> Resolver<'g> {
                 // A member of `A & B` is that of every part which has it.
                 Resolution::Target(symbol) if base.kind == BaseKind::Joins => joined.push(Target::Declaration(symbol)),
                 Resolution::Several(set) if base.kind == BaseKind::Joins => {
-                    let Set { targets, rest } = self.sets.borrow()[set as usize].clone();
+                    let Set { targets, rest, .. } = self.sets.borrow()[set as usize].clone();
                     joined.extend(targets.iter().copied());
                     open = rest.filter(|rest| weight(*rest) > weight(open)).unwrap_or(open);
                 }
