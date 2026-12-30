@@ -37,7 +37,6 @@ async function makeIndex(root: string, cacheDir: string) {
 
 describe("bounded query syntax retention", () => {
   it("evicts views and scopes, reuses native columns, and preserves query results", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-retention-"));
     const cacheDir = path.join(root, "cache");
     const libFile = path.join(root, "lib.ts").replace(/\\/g, "/");
@@ -160,7 +159,6 @@ describe("bounded query syntax retention", () => {
   });
 
   it("skips unaffordable spelling tables and evicts affordable tables before parsed views", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-spelling-budget-"));
     const libFile = path.join(root, "lib.ts").replace(/\\/g, "/");
     const mainFile = path.join(root, "main.ts").replace(/\\/g, "/");
@@ -239,7 +237,6 @@ describe("bounded query syntax retention", () => {
   });
 
   it("resumes spelling admission only for a larger budget or a new index after view pressure", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-spelling-pressure-"));
     const cacheDir = path.join(root, "cache");
     const libFile = path.join(root, "lib.ts").replace(/\\/g, "/");
@@ -310,7 +307,6 @@ describe("bounded query syntax retention", () => {
   });
 
   it("shares in-flight parses between concurrent reference, goto, and graph users", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-concurrent-"));
     const cacheDir = path.join(root, "cache");
     const libFile = path.join(root, "lib.ts").replace(/\\/g, "/");
@@ -366,7 +362,6 @@ describe("bounded query syntax retention", () => {
   });
 
   it("preserves built-in and shadowed Python super calls when scopes are evicted", async () => {
-    useTypeScriptEngine("a Python member of a known value");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-super-"));
     try {
       await fsp.writeFile(
@@ -560,7 +555,6 @@ describe("bounded query syntax retention", () => {
   it.each(["off", "disk"] as const)(
     "rejects changed previously queried source after eviction with %s cache",
     async (cache) => {
-      useTypeScriptEngine("query syntax cache");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-stale-"));
       const libFile = path.join(root, "lib.ts").replace(/\\/g, "/");
       const mainFile = path.join(root, "main.ts").replace(/\\/g, "/");
@@ -617,7 +611,6 @@ describe("bounded query syntax retention", () => {
   );
 
   it("rejects a deleted previously queried file after eviction", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-deleted-"));
     const file = path.join(root, "main.ts").replace(/\\/g, "/");
     const source = "export function helper() { return 1; }\nexport function run() { return helper(); }\n";
@@ -636,7 +629,6 @@ describe("bounded query syntax retention", () => {
   });
 
   it("continues using explicitly retained build-time syntax after a source edit", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-keep-parsed-"));
     const file = path.join(root, "main.ts").replace(/\\/g, "/");
     const source = [
@@ -778,7 +770,6 @@ describe("bounded query syntax retention", () => {
   });
 
   it("rejects an in-flight parse when the index signature changes", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-pending-signature-"));
     const file = path.join(root, "main.ts").replace(/\\/g, "/");
     const source = "export function helper() { return 1; }\nexport function run() { return helper(); }\n";
@@ -858,7 +849,6 @@ describe("bounded query syntax retention", () => {
   });
 
   it("detects component edits outside the projected script after eviction", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-component-"));
     const file = path.join(root, "Widget.vue").replace(/\\/g, "/");
     const lines = [

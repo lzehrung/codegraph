@@ -76,10 +76,6 @@ function attributeFixture(body: readonly string[], declaration: boolean) {
 
 describe("Python class attribute defaults", () => {
   it.each(cases)("reports appropriate coverage and rename safety for $name", async ({ body, declaration, safe }) => {
-    useTypeScriptEngine(
-      "a Python variable that several places write",
-      /conditional initializer|initializer with an early retu|initializer with an early rais|initializer with an early yiel|write in another method|unconditional initializer|decorated unconditional initia/,
-    );
     const source = attributeFixture(body, declaration);
     const sources = { [source.name]: source.text };
     await withBatch3Fixture("cg-python-default-", sources, async (fixture) => {
@@ -118,7 +114,6 @@ describe("Python class attribute defaults", () => {
   it.each(["memory", "disk"] as const)(
     "agrees with cold builds after adding and removing the default (%s)",
     async (cache) => {
-      useTypeScriptEngine("a Python variable that several places write");
       const initial = attributeFixture(PLAIN, false);
       await withBatch3Fixture("cg-python-default-warm-", { [initial.name]: initial.text }, async ({ root, files }) => {
         const options = { cache, cacheDir: path.join(root, ".codegraph"), threads: 1, logLevel: "silent" } as const;

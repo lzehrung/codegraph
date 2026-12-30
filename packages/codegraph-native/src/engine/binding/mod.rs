@@ -23,7 +23,7 @@ use super::parallel;
 use super::tables::{FileId, PathRules};
 use super::text::Span;
 use super::update::{Listing, Reading, Update, UpdateError};
-use columns::{DeclarationColumns, GlobColumns, GraphColumns, ModuleColumns};
+use columns::{DeclarationColumns, GlobColumns, GraphColumns, ModuleColumns, ScopeColumns};
 
 /// A listed file: its absolute path with forward slashes, the language id if this engine owns it, and what
 /// TypeScript compares to see whether it changed.
@@ -355,6 +355,12 @@ impl EngineGeneration {
             parallel::map(&files, threads, |file| generation.facts(*file).is_some());
             columns::declarations(generation, files.iter().copied(), None)
         })
+    }
+
+    /// The scopes of a file with what they bind. Nothing for a file without facts.
+    #[napi]
+    pub fn scopes(&mut self, file: u32) -> Result<Option<ScopeColumns>> {
+        self.answer(|generation| generation.facts(FileId(file)).map(|facts| columns::scopes(facts)))
     }
 
     /// The files with an occurrence that code outside the file could name. A caller still needs to resolve each site.

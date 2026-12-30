@@ -1,5 +1,6 @@
 /** Indexes the files that the Rust engine owns, for the build of a project index. */
 import { isUtf8 } from "node:buffer";
+import fsp from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { isMainThread } from "node:worker_threads";
@@ -28,7 +29,7 @@ import { readGoManifests } from "../util/resolution/go.js";
 import { readCargoManifests } from "../util/resolution/cargo-targets.js";
 import { readPythonManifests } from "../util/resolution/python-roots.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
-import type { WorkspaceConfig } from "../util/workspace.js";
+import { loadWorkspaceConfig, type WorkspaceConfig } from "../util/workspace.js";
 import { addBlocks, scriptOf } from "./components.js";
 import type { EngineBinding, EngineGeneration, EngineManifest } from "./contracts.js";
 import {
@@ -89,6 +90,27 @@ function leaveMemoryAtExit({ EngineGeneration }: EngineBinding): void {
   if (leavesMemory || !isMainThread) return;
   leavesMemory = true;
   process.once("exit", () => EngineGeneration.leaveMemory());
+}
+
+/** Reads some files for somebody who keeps no state of them. */
+export async function readWithEngine(
+  selection: EngineSelection,
+  projectRoot: string,
+  files: readonly string[],
+  { opts, knownText }: Pick<EngineBuildInput, "opts" | "knownText">,
+): Promise<EngineBuild> {
+  return await buildWithEngine({
+    selection,
+    projectRoot,
+    files,
+    signatureOf: () => undefined,
+    ...(knownText ? { knownText } : {}),
+    readBytes: (file) => fsp.readFile(file).catch(() => null),
+    readManifest: (file) => fsp.readFile(file, "utf8"),
+    opts,
+    history: undefined,
+    workspaceConfig: await loadWorkspaceConfig(projectRoot),
+  });
 }
 
 export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBuild> {

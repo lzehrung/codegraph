@@ -88,14 +88,7 @@ describe("Go method renames beside an unreadable package file", () => {
             });
             expect(preview.safe, token).toBe(false);
             expect(preview.unsafeSites).toContainEqual(
-              byEngine(
-                "a Go package file known only by its words",
-                expect.objectContaining({
-                  reason: "ambiguous_target",
-                  provenance: expect.objectContaining({ reason: expect.stringContaining("Go interface satisfaction") }),
-                }),
-                expect.objectContaining({ reason: "unresolved_reference", uncheckedFiles: [SKIPPED] }),
-              ),
+              expect.objectContaining({ reason: "unresolved_reference", uncheckedFiles: [SKIPPED] }),
             );
           }
         };
@@ -207,20 +200,12 @@ describe("Go promoted field beside an unreadable method of the outer type", () =
         expect(result.references[0]).toEqual({
           coverage: "partial",
           sites: ["p/types.go:13:8", "p/types.go:3:2"],
-          ...byEngine(
-            "a Go package file known only by its words",
-            {},
-            { unaccountedOccurrence: "p/generated.go:2:17" },
-          ),
+          ...{ unaccountedOccurrence: "p/generated.go:2:17" },
         });
         expect(result.references[1]).toEqual({
           coverage: "partial",
           sites: ["r/decoy.go:2:20", "r/decoy.go:3:34"],
-          ...byEngine(
-            "a Go package file known only by its words",
-            {},
-            { unaccountedOccurrence: "p/generated.go:2:17" },
-          ),
+          ...{ unaccountedOccurrence: "p/generated.go:2:17" },
         });
         // The rename leaves the unproven `o.Name` (11:8) alone and stays unsafe.
         expect(result.renames).toEqual([
@@ -283,11 +268,7 @@ describe("Go promoted method through two embedding levels beside an unreadable f
         const result = await answers(fixture, index, uses, [coreRun, decoyRun]);
         const likely = byEngine("a likely definition", "not_found", coreRunAt);
         expect(result.gotos).toEqual([likely, directAt, coreRunAt, "r/decoy.go:3:18"]);
-        const doubt = byEngine(
-          "a Go package file known only by its words",
-          {},
-          { unaccountedOccurrence: "p/generated.go:2:18" },
-        );
+        const doubt = { unaccountedOccurrence: "p/generated.go:2:18" };
         expect(result.references[0]).toEqual({ coverage: "partial", sites: [coreRunAt, "p/use.go:3:39"], ...doubt });
         expect(result.references[1]).toEqual({
           coverage: "partial",

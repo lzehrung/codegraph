@@ -349,7 +349,6 @@ describe("agent session", () => {
   });
 
   it("reuses default-parameter and variadic call edges from the persisted detailed sidecar", async () => {
-    useTypeScriptEngine("a call with too many arguments");
     const root = await mkGitRepo();
     await fs.writeFile(
       path.join(root, "defaults.ts"),
@@ -451,7 +450,6 @@ describe("agent session", () => {
   });
 
   it("rejects the persisted detailed sidecar after a signature-changing edit and rebuilds consumer edges", async () => {
-    useTypeScriptEngine("a call with too many arguments");
     const root = await mkGitRepo();
     const defaultsPath = path.join(root, "defaults.ts");
     await fs.writeFile(

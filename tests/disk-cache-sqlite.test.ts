@@ -298,7 +298,6 @@ async function seedAbsoluteProjectSnapshotVersion(root: string, version: 4 | 5):
 
 describe("disk cache uses sqlite backend", () => {
   it("persists module cache in sqlite and reuses entries", async () => {
-    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-disk-cache-");
     await fsp.writeFile(path.join(root, "a.ts"), 'import { b } from "./b";\nexport const a = b + 1;\n', "utf8");
     await fsp.writeFile(path.join(root, "b.ts"), "export const b = 2;\n", "utf8");
@@ -1072,7 +1071,6 @@ describe("disk cache uses sqlite backend", () => {
   });
 
   it("migrates absolute-path module cache rows and reuses their payloads", async () => {
-    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-disk-cache-module-abs-migrate-");
     await fsp.writeFile(path.join(root, "a.ts"), "export const migratedModule = 1;\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
@@ -1142,7 +1140,6 @@ describe("disk cache uses sqlite backend", () => {
   });
 
   it("migrates a legacy v3 absolute-path manifest and reuses cached edges", async () => {
-    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-disk-cache-manifest-v3-migrate-");
     await fsp.writeFile(path.join(root, "a.ts"), 'import { b } from "./b";\nexport const a = b;\n', "utf8");
     await fsp.writeFile(path.join(root, "b.ts"), "export const b = 2;\n", "utf8");
@@ -1166,7 +1163,6 @@ describe("disk cache uses sqlite backend", () => {
   });
 
   it.each([4, 5] as const)("migrates a legacy v%s absolute-path project snapshot and reuses it", async (version) => {
-    useTypeScriptEngine("module rows");
     const root = await mkTmpDir(`dg-disk-cache-snapshot-v${version}-migrate-`);
     await fsp.writeFile(path.join(root, "entry.ts"), "export const snapshotMigrated = 1;\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });

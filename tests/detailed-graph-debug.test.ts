@@ -67,7 +67,6 @@ describe("detailed graph debug measurements", () => {
   });
 
   it("measure stages, passes, files, and cut walks without changing the graph", async () => {
-    useTypeScriptEngine("detailed graph units");
     const root = await fixtureRoot();
     const plain = serialized(await buildGraph(root));
     for (const flag of FLAGS) process.env[flag] = "1";

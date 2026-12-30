@@ -56,7 +56,6 @@ nativeDescribe("native worker parity", () => {
 
   for (const { name, dir } of fixtureRoots) {
     it(`produces identical output for ${name} fixtures`, async () => {
-      if (["typescript", "go", "python"].includes(name)) useTypeScriptEngine("native workers");
       const files = await listProjectFiles(dir);
       expect(files.length).toBeGreaterThan(0);
 
@@ -99,7 +98,6 @@ nativeDescribe("native worker parity", () => {
   }
 
   it("records worker startup failures in the build report", async () => {
-    useTypeScriptEngine("native workers");
     const files = await listProjectFiles(path.join(sampleRoot, "typescript"));
     expect(files.length).toBeGreaterThan(0);
 

@@ -19,7 +19,6 @@ describe("Qualified base classes resolve through their qualifier", () => {
   it.each(QUALIFIED_BASE_FIXTURES)(
     "binds $language bases by qualifier, never by a same-named decoy or the qualifier itself",
     async (fixture) => {
-      useTypeScriptEngine("a base that a Python function returns", /\bPython\b/);
       const root = await mkTmpDir("cg-qualified-base-");
       roots.push(root);
       await writeFixtureFiles(root, fixture.files);

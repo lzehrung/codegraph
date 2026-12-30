@@ -6,7 +6,6 @@ import {
   type LanguageExtensionMap,
   type LanguageSupport,
 } from "../languages.js";
-import { isJsTsLanguage } from "../languages/js-family.js";
 import { stringifyUnknown } from "../util/strings.js";
 import { readConfinedUtf8File } from "../util/confined-file.js";
 import { hasExplicitWorkerThreadCount } from "../util/worker-threads.js";
@@ -24,13 +23,7 @@ import type { ProjectFileFacts } from "../util/project-file-facts-types.js";
 import { parseSyntaxTree, readsSyntaxTree } from "../util/syntax-tree.js";
 import { indexLanguagePolicyFor } from "./index-language-policies/index.js";
 import { attemptParsePreparedFileContext, prepareFileForIndexing, type PreparedFileContext } from "./parse-context.js";
-import { decodeModuleRecord, isModuleRecordLanguage } from "./module-record.js";
-import type { ModuleRecordTask } from "./module-record-types.js";
-import type {
-  PreparedBuildFile,
-  PreparedFileContextWithWorkerBloomFilter,
-  PreparedModuleRecordFile,
-} from "./build-file-types.js";
+import type { PreparedFileContextWithWorkerBloomFilter } from "./build-file-types.js";
 import type { BuildOptions, BuildReport, ModuleIndex, WorkerPoolReport } from "./types.js";
 
 /**
@@ -143,14 +136,12 @@ function buildWorkerTask(
   sup: LanguageSupport,
   source?: string,
   includeBloomFilter = false,
-  moduleRecord?: ModuleRecordTask,
 ): NativeExtractTask {
   return {
     filePath,
     languageId: sup.id,
     ...(source !== undefined ? { source, includeSourceInResult: false } : {}),
     ...(includeBloomFilter ? { includeBloomFilter: true } : {}),
-    ...(moduleRecord && isModuleRecordLanguage(sup.id) ? { moduleRecord } : {}),
   };
 }
 
@@ -173,7 +164,6 @@ function workerResultToPrepared(
     ...(result.fallbackReason ? { nativeFallbackReason: result.fallbackReason } : {}),
     ...(result.error ? { nativeError: result.error } : {}),
     ...(result.bloomFilter ? { workerBloomFilter: result.bloomFilter } : {}),
-    ...(result.moduleRecordFallback ? { moduleRecordFallback: result.moduleRecordFallback } : {}),
     ...(result.projectFacts ? { projectFacts: result.projectFacts } : {}),
   };
 }
@@ -305,33 +295,8 @@ export async function prepareFileContextForBuild(
   confinedRoot?: string,
   lexicalRoot?: string,
   trustedSource?: string,
-  includeBloomFilter?: boolean,
-): Promise<PreparedFileContextWithWorkerBloomFilter>;
-/** With `moduleRecord`, a worker builds the module record of a file whose language has them. */
-export async function prepareFileContextForBuild(
-  file: string,
-  support: LanguageSupport,
-  opts: BuildOptions | undefined,
-  workerSetup: WorkerPoolSetupResult,
-  report: BuildReport | undefined,
-  confinedRoot: string | undefined,
-  lexicalRoot: string | undefined,
-  trustedSource: string | undefined,
-  includeBloomFilter: boolean,
-  moduleRecord: ModuleRecordTask | undefined,
-): Promise<PreparedBuildFile>;
-export async function prepareFileContextForBuild(
-  file: string,
-  support: LanguageSupport,
-  opts: BuildOptions | undefined,
-  workerSetup: WorkerPoolSetupResult,
-  report: BuildReport | undefined,
-  confinedRoot?: string,
-  lexicalRoot?: string,
-  trustedSource?: string,
   includeBloomFilter = false,
-  moduleRecord?: ModuleRecordTask,
-): Promise<PreparedBuildFile> {
+): Promise<PreparedFileContextWithWorkerBloomFilter> {
   const source =
     trustedSource ??
     (confinedRoot ? await readConfinedUtf8File(confinedRoot, lexicalRoot ?? confinedRoot, file) : undefined);
@@ -349,27 +314,9 @@ export async function prepareFileContextForBuild(
     if (workerSetup.report) workerSetup.report.tasksSubmitted++;
     try {
       const workerResult = (await workerSetup.pool.run(
-        buildWorkerTask(file, support, source, includeBloomFilter, moduleRecord),
+        buildWorkerTask(file, support, source, includeBloomFilter),
       )) as NativeExtractResult;
-      if (workerResult.moduleRecord) {
-        const recorded: PreparedModuleRecordFile = {
-          file,
-          sup: support,
-          moduleRecord: decodeModuleRecord(workerResult.moduleRecord),
-          ...(workerResult.bloomFilter ? { workerBloomFilter: workerResult.bloomFilter } : {}),
-        };
-        if (workerSetup.report) workerSetup.report.moduleRecords = (workerSetup.report.moduleRecords ?? 0) + 1;
-        // A worker builds a module record only from native query results.
-        recordNativeExecutionOutcome(report, { file, support, languageId: support.id, results: recorded.moduleRecord });
-        return recorded;
-      }
-      const needsFrameworkSource = workerResult.fallbackReason === "sourceTooLarge" && isJsTsLanguage(support.id);
-      if (needsFrameworkSource) {
-        // The worker omits oversized source; the main-thread fallback still needs it for regex-only framework facts.
-        prepared = await prepareFileForIndexing(file, opts?.languageExtensions, source, support);
-      } else {
-        prepared = workerResultToPrepared(workerResult, support, file, source);
-      }
+      prepared = workerResultToPrepared(workerResult, support, file, source);
     } catch (error) {
       if (isNativeRequiredUnavailableError(error) && error instanceof Error) throw error;
       if (workerSetup.report) workerSetup.report.tasksFailed++;

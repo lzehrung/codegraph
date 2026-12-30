@@ -241,7 +241,7 @@ describe("local declaration scope", () => {
         token: "Dir",
         expected: "not_found",
         sameNameDeclaration: { file: "fs.go", line: 3, token: "Dir" },
-        provablyNotAReference: byEngine("a Go selector through an external package", false, true),
+        provablyNotAReference: true,
         edges: [{ label: "calls", from: { file: "use.go", name: "parent" }, absent: true }],
       },
       {

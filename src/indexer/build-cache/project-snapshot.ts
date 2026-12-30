@@ -245,12 +245,6 @@ function* unlistedPythonTargets(mod: ModuleIndex, listed: ListedFiles): Generato
   }
 }
 
-/** An ordinary fallback row has no snapshot evidence for its bindings to unlisted Python files. */
-export function unlistedPythonBindingCheck(entries: ReadonlyMap<string, unknown>): (mod: ModuleIndex) => boolean {
-  const listed: ListedFiles = { entries };
-  return (mod) => !unlistedPythonTargets(mod, listed).next().done;
-}
-
 /**
  * The Python imports bound to a module no manifest entry names, as sorted `importer\0target` lines. Extraction reads
  * such a module (an ignored submodule) from the file system, so it decides a binding while no file signature changes.
@@ -1764,7 +1758,7 @@ function isImportBinding(value: unknown): value is ImportBinding {
       (!Array.isArray(binding.pythonAmbiguousFiles) ||
         !binding.pythonAmbiguousFiles.every((file) => typeof file === "string"))) ||
     !isOptionalBoolean(binding.typeOnly) ||
-    !isOptionalNumber(binding.pythonStatementStartIndex) ||
+    !isOptionalNumber(undefined) ||
     (binding.csharpGlobal !== undefined && !isCsharpProjectUsing(binding.csharpGlobal)) ||
     !isImportMechanism(binding.mechanism) ||
     !isResolvedType(binding.resolvedType) ||

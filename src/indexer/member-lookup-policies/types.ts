@@ -1,12 +1,12 @@
 /** Types of the per-language member lookup policies in this directory. */
 import type { CallResultBinding, ReceiverMemberScope } from "../../graphs/symbol-graph-detailed/receiver-types.js";
 import type { LanguageSupport } from "../../languages.js";
-import type { CallableArity, CallableIdentity, GraphParameterShapes } from "../../languages/callable-arity.js";
+import type { CallableArity, GraphParameterShapes } from "../../languages/callable-arity.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
 import type { MemberAccessRow } from "../../util/member-access-tables.js";
 import type { FileId, Range } from "../../types.js";
 import type { MemberScope, MemberSelectionOptions } from "../member-selection-types.js";
-import type { JvmTypeNameResolver, PositionedNameResolver } from "../name-resolution-types.js";
+import type { JvmTypeNameResolver } from "../name-resolution-types.js";
 import type { ImportNameResolutionOptions } from "../import-name-types.js";
 import type { ParsedFileContext } from "../parse-context.js";
 import type { Binding, ScopeIndex } from "../scope-types.js";
@@ -153,7 +153,6 @@ export type MemberLookupDeps = {
     owner: MemberOwnerRef,
     options?: {
       classOnly: boolean;
-      lexical?: boolean;
       unresolved(this: void, spelling: string, simpleName?: string): void;
     },
   ): Promise<readonly MemberOwnerRef[]>;
@@ -316,37 +315,18 @@ export type AccessTraversalRules = Readonly<{
    * `using` directives apply per namespace block, `X::` reads aliases only, and an unbound dotted root is a namespace.
    */
   namespaceScopes?: true;
-  /** The import binding in force at a use decides it, in source order; a local value never falls back to an import. */
-  positionedImports?: true;
   /** Resolve a bare receiver in expression scope, including through the implicit receiver. */
   positionedReceiverNames?: true;
-  /** An unaliased dotted import (`import a.b`) binds the package `a`, and its dotted phrases name the modules. */
-  dottedImports?: true;
   /** The innermost namespace import of a name binds it first, then a named or default import. */
   innermostNamespaceImports?: true;
   /** A named import of a module (`use crate::util`) names that module's namespace. */
   moduleNamedImports?: true;
   /** An unbound name may name a declaration of the same package or module. */
   unitPeerNames?: true;
-  /** A proven anonymous receiver body can declare a member without an indexed type owner. */
-  anonymousBodyMember?(
-    type: SyntaxNodeLike,
-    receiver: SyntaxNodeLike,
-    member: string,
-    file: FileId,
-    support: LanguageSupport,
-    scopeIndex: () => ScopeIndex,
-  ): SymbolDef | undefined;
   /** A member of a named type resolves on the type, then among the type file's functions that its name reaches. */
   typeFileMembers?: true;
   /** Node types of a scoped name (`a.b.C`) whose scope and name fields read as a receiver chain. */
   scopedNameTypes?: Readonly<Record<string, true>>;
-  /**
-   * A receiver member resolves through the class hierarchy, where instance attributes and properties take part. A
-   * receiver attribute assignment (`self.x = ...`) stands for the member goto proves, and a property's accessors keep
-   * its references partial.
-   */
-  classAttributeMembers?: true;
   /** A property access of this node type inside a trait may name a property that a class using the trait declares. */
   traitPropertyAccessType?: string;
   /**
@@ -421,44 +401,10 @@ export type OwnerHooks = Readonly<{
   lookup?: Readonly<{
     hierarchy?: boolean;
     directFallback?: boolean;
-    namespaceContainers?: Readonly<Record<string, true>>;
   }>;
   /** The body a non-type definition itself declares, never the surrounding statement. */
   valueMemberBody?: (name: SyntaxNodeLike) => SyntaxNodeLike | undefined;
-  /** The declaration owning a named property whose non-dot uses may need a coverage check. */
-  declaredPropertyOwner?: (name: SyntaxNodeLike) => SyntaxNodeLike | null;
   parameterTypeScope?: "namespace-region";
-  /** Plain written type names whose bindings must be resolved at the annotation, not by module-wide spelling. */
-  positionedTypeName?: string;
-  /** A type alias that does not directly declare its own member body. */
-  unrepresentedHeritageAlias?: (declaration: SyntaxNodeLike) => boolean;
-  structuralPropertyOwner?: (name: SyntaxNodeLike) => SyntaxNodeLike | null;
-  structuralPropertyMayBeGlobal?: (owner: SyntaxNodeLike) => boolean;
-  /** A concrete member may supply an independently named structural property at runtime. */
-  possibleStructuralImplementation?: (name: SyntaxNodeLike) => boolean;
-  /** A collision check for a nonlexical structural property. */
-  structuralRenameCollision?: (
-    modules: Iterable<ModuleIndex>,
-    definition: SymbolDef,
-    newName: string,
-    support: LanguageSupport,
-  ) => SymbolDef | undefined;
-  otherParts?: (
-    locals: readonly SymbolDef[],
-    container: SyntaxNodeLike,
-    parsed: ParsedFileContext,
-  ) => Iterable<SyntaxNodeLike>;
-  inheritsMember?: (
-    root: SyntaxNodeLike,
-    ancestor: SyntaxNodeLike,
-    memberName: () => SyntaxNodeLike | null | undefined,
-  ) => boolean;
-  /** Represent same-file merged interface declarations at a module's directly exported name. */
-  mergedInterfaceExport?: (
-    name: string,
-    locals: readonly SymbolDef[],
-    parsed: ParsedFileContext,
-  ) => SymbolDef | undefined;
   memberHidden?: OwnerMemberHidden;
   sharedMemberHidden?: OwnerMemberHidden;
   nonInheritedStaticOwners?: OwnerDeclarationKinds;
@@ -509,45 +455,14 @@ export type OwnerHooks = Readonly<{
   nestedTypePaths?: true;
   /** A type's bases come from all of its parts; an interface offers its base interfaces only to an own receiver. */
   basesFromParts?: true;
-  /** A simple base's named lookup reads the module scope, whose bindings depend on where the class body runs. */
-  scopedBaseNames?: true;
   /**
    * Declaration type of an owner composed into a class body (a trait): selection reads composed owners, to any depth,
    * before the parent, and a supertype walk reads them only past its first, class-only level. A composed owner that is
    * not indexed may declare any member, so it keeps the references of a same-named member partial.
    */
   composedOwnerType?: string;
-  /**
-   * The member of the receiver type `receiverDef` that its own body does not declare: a method of a Rust `impl` block,
-   * a Go method or embedded member across the package. `context`
-   * and `locals` belong to the type's file, and the lookup runs once the body and its parts declare no such member.
-   */
-  receiverMembers?: (
-    index: ProjectIndex,
-    receiverDef: SymbolDef,
-    member: string,
-    context: ParsedFileContext,
-    locals: readonly SymbolDef[],
-    normalizeIdentifier: (name: string) => string,
-    knownArgumentCount: number | undefined,
-    deps: MemberLookupDeps,
-  ) => SymbolDef | undefined | Promise<SymbolDef | undefined>;
-  /** Project a syntax-only field onto its public declaration; null leaves its name unresolved. */
-  receiverMemberTarget?: (
-    index: ProjectIndex,
-    member: SymbolDef,
-    context: ParsedFileContext,
-  ) => SymbolDef | null | undefined | Promise<SymbolDef | null | undefined>;
   /** A syntax hierarchy cannot rule out members declared outside the owner's body. */
   hierarchyOmissionUnproven?: true;
-  /**
-   * Why a member in the receiver file's package cannot be ruled out: a peer has no syntax tree. The unread file may
-   * declare a method on the outer type that hides a promoted member. Neither navigation nor the graph guesses it.
-   */
-  unreadableReceiverPackage?: {
-    (index: ProjectIndex, receiverFile: FileId): Promise<string | undefined>;
-    (index: ProjectIndex, receiverFile: FileId, isUnreadable: (file: FileId) => boolean): string | undefined;
-  };
 }>;
 
 /** Existing graph-pass state used by language-specific graph additions. */
@@ -569,10 +484,6 @@ export type GraphHooks = Readonly<{
   aliasExportOptions?: ImportNameResolutionOptions;
   /** The import resolver enforces this language's member visibility, so a named import of its declarations uses it. */
   importResolverVisibility?: true;
-  collapseLocalAliases?: <T>(
-    group: readonly T[],
-    identityOf: (entry: T) => CallableIdentity | undefined,
-  ) => T | undefined;
   namedNodeTypes?: Readonly<Record<string, true>>;
   abstractMemberOwnerType?: string;
   memberVisibility?: "file-hidden" | "not-exported";
@@ -587,13 +498,6 @@ export type GraphHooks = Readonly<{
       errors: readonly ParseErrorRange[] | undefined,
       targetKind: SymbolKind,
     ) => boolean;
-    splitMethodName?: (node: SyntaxNodeLike) => SyntaxNodeLike | undefined;
-    /** A field initialized from the same bare name as its declared type query. */
-    fieldInitializerMatchesTypeQuery?: (
-      field: SyntaxNodeLike,
-      value: SyntaxNodeLike,
-      normalizeIdentifier: LanguageSupport["normalizeIdentifier"],
-    ) => boolean;
     propertyAccessors?: Readonly<{
       declarationType: string;
       receiverType: (node: SyntaxNodeLike) => SyntaxNodeLike | null;
@@ -601,7 +505,6 @@ export type GraphHooks = Readonly<{
       nameType: string;
       accessorTypes: Readonly<Record<string, true>>;
     }>;
-    objectTypeAlias?: Readonly<{ declarationType: string; valueType: string }>;
     assignedFactoryType?: Readonly<{
       assignmentType: string;
       targetType: string;
@@ -645,8 +548,6 @@ export type GraphHooks = Readonly<{
   rejectAliasAt?: (node: SyntaxNodeLike, bindingAt: (qualifier: SyntaxNodeLike) => Binding | null) => boolean;
   /** A call of a type's name constructs it, so a deferred call that settles on a type records `instantiates`. */
   typeCallsInstantiate?: true;
-  /** A receiver call of an implementation that has overload signatures must fit the argument count of one of them. */
-  overloadSignaturesGateCalls?: true;
   declaration?: (context: GraphHookContext, node: SyntaxNodeLike, definition: SymbolDef) => void | Promise<void>;
   owner?: (context: GraphHookContext, owner: MemberOwnerRef) => void | Promise<void>;
   call?: (context: GraphHookContext, node: SyntaxNodeLike, definition: SymbolDef) => void | Promise<void>;
@@ -857,14 +758,6 @@ export type MemberLookupPolicy = {
     target: SymbolDef,
     targetId: string,
   ): { unsupportedReason: string; ambiguityReason: string } | undefined;
-  /** Member namespace collisions implied by a declaration or by one of its proven rename references. */
-  renameMemberCollisions?(
-    this: void,
-    index: ProjectIndex,
-    target: SymbolDef,
-    newName: string,
-    references: readonly Reference[],
-  ): AsyncIterable<{ file: FileId; range: Range }>;
   /** The Rust engine finds the members of related types itself and hands them out with the references. */
   engineFindsRelatives?: true;
 
@@ -977,25 +870,11 @@ export type ReceiverSyntaxDeps = {
 export type DeclaredReturnRules = Readonly<{
   binding(node: SyntaxNodeLike, receiverName: string, support: LanguageSupport): CallResultBinding | null;
   type(declarationName: SyntaxNodeLike, result: CallResultBinding): SyntaxNodeLike | null;
-  nominalType?(type: SyntaxNodeLike): { name: SyntaxNodeLike; qualifier?: SyntaxNodeLike; pointer?: true } | null;
   /** A local's direct initializer fixes its type; later writes cannot replace that proof. */
   atDeclaration?: true;
-  /** Accept a named declaration when the index's type kind alone cannot prove it is nominal. */
-  acceptsOwner?(name: SyntaxNodeLike, pointer: boolean): boolean;
 }>;
-export type WrittenAttributeOwner = { owner: SymbolDef; inferred: boolean };
-
 export type ReceiverSyntaxRules = Readonly<{
   declaredReturn?: DeclaredReturnRules;
-  /** Read one class's attribute type, or undefined when this class does not declare the attribute. */
-  writtenAttribute?(
-    index: ProjectIndex,
-    ref: ReceiverClassRef,
-    member: string,
-    resolveName: PositionedNameResolver,
-    deps: MemberLookupDeps,
-    instance: boolean,
-  ): Promise<WrittenAttributeOwner | null | undefined>;
   /** Exact declaration's nominal type; null blocks inference, undefined permits direct construction. */
   writtenType?(
     name: SyntaxNodeLike,
@@ -1027,23 +906,6 @@ export type ReceiverSyntaxRules = Readonly<{
   nullableReceiver?(receiver: SyntaxNodeLike): SyntaxNodeLike | null;
   /** The nominal hierarchy alone cannot rule out a use when member lookup fails. */
   receiverOmissionsUnproven?: true;
-  parallelBindings?: Readonly<
-    Record<
-      string,
-      Readonly<{
-        assignment?: true;
-        names: (node: SyntaxNodeLike) => SyntaxNodeLike[];
-        construction: (
-          node: SyntaxNodeLike,
-          receiverName: string,
-          source: string,
-          support: LanguageSupport,
-          syntax: ReceiverSyntaxContext,
-          deps: ReceiverSyntaxDeps,
-        ) => SyntaxNodeLike | null;
-      }>
-    >
-  >;
   /** Node type of a bare `super`, which calls the enclosing method's implementation in a supertype. */
   superCallType?: string;
   keywordConstruction?: (

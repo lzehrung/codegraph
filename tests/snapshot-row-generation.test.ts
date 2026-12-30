@@ -204,7 +204,6 @@ describe("module rows that belong to another generation than the project snapsho
       { name: "without Git", git: false },
       { name: "under Git", git: true },
     ])("does not serve its row once the source returns to the snapshot's bytes ($name)", async ({ git }) => {
-      useTypeScriptEngine("module rows");
       const root = await seededProject({ "export.ts": ORIGINAL, "other.ts": OTHER }, { git });
       await stopAfterRows(root, { "export.ts": MODIFIED }, { git });
       await writeSources(root, { "export.ts": ORIGINAL }, !git);
@@ -219,7 +218,6 @@ describe("module rows that belong to another generation than the project snapsho
     });
 
     it("picks up an edit that outlives the stopped update", async () => {
-      useTypeScriptEngine("module rows");
       const root = await seededProject({ "export.ts": ORIGINAL, "other.ts": OTHER }, { git: false });
       await stopAfterRows(root, { "export.ts": MODIFIED }, { git: false });
       if (reopened) await reopen(root);
@@ -230,7 +228,6 @@ describe("module rows that belong to another generation than the project snapsho
     });
 
     it("serves the rows of the files it did not edit and rejects only the newer ones", async () => {
-      useTypeScriptEngine("module rows");
       const files = Object.fromEntries(
         ["a", "b", "c", "d"].map((name) => [`${name}.ts`, `export const ${name}0 = 1;\n`]),
       );
@@ -251,7 +248,6 @@ describe("module rows that belong to another generation than the project snapsho
     });
 
     it("does not list a file that the stopped update added and the user then deleted", async () => {
-      useTypeScriptEngine("module rows");
       const root = await seededProject({ "export.ts": ORIGINAL, "other.ts": OTHER }, { git: false });
       await stopAfterRows(root, { "added.ts": "export const added = 3;\n" }, { git: false });
       expect(rowSignature(root, "added.ts")).toBeDefined();
@@ -363,7 +359,6 @@ describe("recovery of published answers", () => {
     `import { area as circleArea } from "${specifier}";\nexport function calculate() { return circleArea(); }\n`;
 
   it.each([false, true])("does not use the stopped update's same-content importer (reopen: %s)", async (reopened) => {
-    useTypeScriptEngine("module rows");
     const root = await seededProject(
       { "use.ts": call("./lib"), "lib/index.ts": declare(1), "decoy.ts": declare(2), "witness.ts": call("./decoy") },
       { git: false },
@@ -384,7 +379,6 @@ describe("recovery of published answers", () => {
     { reader: "same process", reopened: false },
     { reader: "reopened", reopened: true },
   ])("keeps the previous publication when an update row write fails ($reader)", async ({ reopened }) => {
-    useTypeScriptEngine("module rows");
     const root = await seededProject(
       { "use.ts": call("./lib"), "lib/index.ts": declare(1), "decoy.ts": declare(2), "witness.ts": call("./decoy") },
       { git: false },
@@ -423,7 +417,6 @@ describe("recovery of published answers", () => {
   });
 
   it("keeps the previous publication when a full build row write fails", async () => {
-    useTypeScriptEngine("module rows");
     const root = await seededProject({ "decoy.ts": declare(1) }, { git: false });
     const manifestPath = path.join(cacheDir(root), "manifest.json");
     const snapshotPath = path.join(cacheDir(root), "project-index-snapshot.json");
@@ -469,7 +462,6 @@ describe("recovery of published answers", () => {
       restoredEdge: "use.php -> src/Gadget.php",
     },
   ])("does not keep unpublished file edges after reverting $manifest", async (fixture) => {
-    if (fixture.manifest === "go.mod") useTypeScriptEngine("module rows");
     const { manifest, before, after, files, editedEdge, restoredEdge } = fixture;
     const root = await seededProject({ ...files, [manifest]: before }, { git: false });
     await writeSources(root, { [manifest]: after }, false);
@@ -515,7 +507,6 @@ describe("recovery of published answers", () => {
   });
 
   it("recovers an importer of an ignored Python module after a stopped update", async () => {
-    useTypeScriptEngine("a Python module that Git ignores");
     const user = "from pkg import hidden\nfrom pkg import other\nhidden.run()\nother.run()\n";
     const other = "def run():\n    return 1\n";
     const root = await seededProject(
@@ -558,7 +549,6 @@ describe("recovery of published answers", () => {
   });
 
   it("recovers a Go module import after a stopped update and go.mod revert", async () => {
-    useTypeScriptEngine("module rows");
     const goMod = "module example.com/m\n\ngo 1.21\n";
     const root = await seededProject(
       {
@@ -726,7 +716,6 @@ describe("module rows written under the key inputs of a build", () => {
     { name: "under Git", git: true },
   ])("$name", ({ git }) => {
     it.each(KEY_INPUTS)("serves the unchanged snapshot with $name", async ({ name, files, options, scoped }) => {
-      if (name === "Go modules") useTypeScriptEngine("module rows");
       const root = await roots.create("cg-row-generation-keys-");
       await writeSources(root, files, !git);
       if (git) {
@@ -896,7 +885,6 @@ describe("an update that finds nothing changed", () => {
   // A row's key records the key options it was written under, so the keys a snapshot recorded under other options prove
   // no row: a load under them serves only the modules the snapshot embeds, here none.
   it("serves rows only under the key options the snapshot recorded their keys with", async () => {
-    useTypeScriptEngine("module rows");
     const root = await seededProject({ "a.ts": ORIGINAL, "b.ts": OTHER }, { git: false });
     await reopen(root);
     const signatures = new Map<string, SnapshotComparableSignature>();

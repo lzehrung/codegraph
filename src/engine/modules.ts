@@ -23,6 +23,7 @@ export type EngineModule = {
   /** Whether the file spells `angular`, the global object of AngularJS. */
   hasAngular: boolean;
   hasGlobs?: boolean;
+  isPython: boolean;
   /** What `scriptOf` said about the files that a component leads to. */
   note?: string;
 };
@@ -75,6 +76,7 @@ export const FLAG = {
   callable: 1 << 12,
   unlisted: 1 << 13,
   overridable: 1 << 14,
+  optional: 1 << 20,
   outlineHidden: 1 << 21,
   guarded: 1 << 18,
   static: 1 << 28,
@@ -286,6 +288,7 @@ export function decodeModules(
       packages,
       edges,
       hasAngular,
+      isPython,
       ...(hasGlobs ? { hasGlobs } : {}),
       ...(note ? { note: strings[note - 1]! } : {}),
       ...(failure ? { failure } : {}),

@@ -1,9 +1,7 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
 import path from "node:path";
 import { supportForFileWithoutHeaderSample, type LanguageExtensionMap } from "../../languages.js";
 import { createRootPathMapper, type FileKey, type PathContext } from "../../util/paths.js";
-import { compareStrings } from "../../util/strings.js";
 import { indexLanguagePolicyFor, SCOPE_MANIFEST_GROUPS } from "../index-language-policies/index.js";
 import type { ScopeManifestGroup } from "../language-hook-types.js";
 
@@ -22,9 +20,7 @@ export type ScopeInputs = {
 export type ScopeManifestChange = { file: string; presenceChanged: boolean };
 
 /** Every file name a language's scope manifests read: the governing manifests and those read below them. */
-const SCOPE_MANIFEST_NAMES: ReadonlySet<string> = new Set(
-  SCOPE_MANIFEST_GROUPS.flatMap((group) => [...group.names, ...(group.readsManifestsBelow ?? [])]),
-);
+const SCOPE_MANIFEST_NAMES: ReadonlySet<string> = new Set(SCOPE_MANIFEST_GROUPS.flatMap((group) => group.names));
 
 function isScopeManifestName(name: string): boolean {
   return SCOPE_MANIFEST_NAMES.has(name);
@@ -137,15 +133,6 @@ function nearestManifestDirectories(paths: PathContext, rootKey: FileKey, listed
   };
 }
 
-function readListedManifest(file: string): string | undefined {
-  try {
-    return fs.readFileSync(file, "utf8");
-  } catch {
-    // A listed manifest can disappear before it is read.
-    return undefined;
-  }
-}
-
 /**
  * Selects governing manifests by directory file key and exact basename. All reads use the spelling the file list
  * supplied, never a path reconstructed from the directory key. The listing is read only when a scope lookup needs it.
@@ -182,50 +169,6 @@ export function createScopeInputs(args: {
     return `${relativeOf(file)}=${args.signatureOf(file) ?? "unsigned"}`;
   };
 
-  // Only a candidate outside the governing directory needs the `use` list. Share one parse within the build.
-  let directoriesByManifest: Map<string, ReadonlySet<FileKey>> | undefined;
-  const memberDirectoriesOf = (
-    file: string,
-    parse: NonNullable<ScopeManifestGroup["referencedMemberDirectories"]>,
-  ): ReadonlySet<FileKey> => {
-    directoriesByManifest ??= new Map();
-    // path-identity: spelling -- This memo reads the exact manifest spelling supplied by the listing.
-    const known = directoriesByManifest.get(file);
-    if (known !== undefined) return known;
-    const source = (args.readManifestSource ?? readListedManifest)(file);
-    const keys = new Set<FileKey>();
-    if (source !== undefined) {
-      for (const directory of parse(file, source)) keys.add(paths.fileKey(directory));
-    }
-    // path-identity: spelling -- Reuse only under the spelling that was read above.
-    directoriesByManifest.set(file, keys);
-    return keys;
-  };
-  const isReferencedMember = (
-    group: ScopeManifestGroup,
-    manifests: readonly string[],
-    directoryKey: FileKey,
-  ): boolean => {
-    const parse = group.referencedMemberDirectories;
-    // path-identity: file-key -- Both the set and lookup use directory file keys.
-    return !!parse && manifests.some((file) => memberDirectoriesOf(file, parse).has(directoryKey));
-  };
-
-  const describeMembers = (group: ScopeManifestGroup, governing: string, manifests: readonly string[]): string[] => {
-    const memberNames = group.readsManifestsBelow;
-    if (!memberNames?.length) return [];
-    const governingKey = paths.fileKey(governing);
-    const members: string[] = [];
-    for (const [directoryKey, files] of listedByDirectory()) {
-      const below = keyIsAtOrBelow(directoryKey, governingKey);
-      for (const [name, file] of files) {
-        if (!memberNames.includes(name)) continue;
-        if (!below && !isReferencedMember(group, manifests, directoryKey)) break;
-        members.push(contentOf(file));
-      }
-    }
-    return members.sort((left, right) => compareStrings(left, right));
-  };
   /** The manifests of `group` above `governing`, nearest first up to the project root, for a resolver that reads them. */
   const manifestsAbove = (group: ScopeManifestGroup, governing: string): string[] => {
     if (!group.readsManifestsAbove) return [];
@@ -249,11 +192,7 @@ export function createScopeInputs(args: {
     }
     if (governing === null) return "-";
     const manifests = listedIn(group, governing);
-    return [
-      ...manifests.map(contentOf),
-      ...describeMembers(group, governing, manifests),
-      ...manifestsAbove(group, governing),
-    ].join("\n");
+    return [...manifests.map(contentOf), ...manifestsAbove(group, governing)].join("\n");
   };
   // Descriptions by group and governing directory key, so a workspace lists its members once.
   const descriptions = new Map<ScopeManifestGroup, Map<FileKey | null, string>>();
@@ -298,7 +237,6 @@ export function createScopeInputs(args: {
       const directory = path.dirname(change.file);
       const directoryKey = paths.fileKey(directory);
       for (const [index, group] of SCOPE_MANIFEST_GROUPS.entries()) {
-        if (group.readsManifestsBelow?.includes(name)) affected.push({ group, directoryKey, member: true });
         if (!group.names.includes(name)) continue;
         if (group.readsContent) {
           affected.push({ group, directoryKey, member: false });
@@ -338,13 +276,6 @@ export function createScopeInputs(args: {
         const governing = governingDirectory(group, directory);
         if (governing === null) return !member && keyIsAtOrBelow(directoryKey, changedKey);
         const governingKey = paths.fileKey(governing);
-        // The workspace reads members below it and members in directories it names.
-        if (member) {
-          return (
-            keyIsAtOrBelow(changedKey, governingKey) ||
-            isReferencedMember(group, listedIn(group, governing), changedKey)
-          );
-        }
         // The changed manifest governs, or governed, a file below it that no nearer manifest of the group governs.
         return keyIsAtOrBelow(directoryKey, changedKey) && keyIsAtOrBelow(changedKey, governingKey);
       });

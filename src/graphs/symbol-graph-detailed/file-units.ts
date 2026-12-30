@@ -519,7 +519,7 @@ export class FileUnitWriter {
 
   /** This unit's receiver calls whose receiver may be a Python instance attribute, in the order the passes added them. */
   pythonInstanceReceiverCalls(): ReceiverCallCandidate[] {
-    return this.unit().receiverCalls?.filter((candidate) => candidate.pythonInstanceReceiver) ?? [];
+    return this.unit().receiverCalls?.filter(() => undefined) ?? [];
   }
 
   setReceiverMemberScope(id: string, scope: ReceiverMemberScope): void {

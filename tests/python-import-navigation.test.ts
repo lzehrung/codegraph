@@ -242,7 +242,6 @@ describe("Python package submodules need a binding", () => {
   const fromSource = "from pkg import child\n\ndef use():\n    return child.value\n";
 
   it("does not infer an unimported child from its file while explicit imports still work", async () => {
-    useTypeScriptEngine("a Python module that this file does not load");
     await withFixture(
       "cg-py-unimported-submodule-",
       {
@@ -336,7 +335,6 @@ describe("Python package submodules need a binding", () => {
   });
 
   it("keeps an unbound nested package path unproven", async () => {
-    useTypeScriptEngine("a Python module that this file does not load");
     const source = "import pkg\n\ndef use():\n    return pkg.sub.child.value\n";
     await withFixture(
       "cg-py-nested-unimported-submodule-",
@@ -596,10 +594,6 @@ describe("Python super() lexical shadowing", () => {
     ],
     ["class-body assignment", "class Derived(Base):\n    super = lambda: object()\n    value = super().helper()\n"],
   ])("does not resolve a %s named super as the built-in receiver", async (_case, derivedBody) => {
-    useTypeScriptEngine(
-      "a Python member of a known value",
-      /parameter|local assignment|module import|module assignment/,
-    );
     const derivedSource = `from base import Base\n${derivedBody}`;
     const derivedLine = derivedSource.split("\n").findIndex((line) => line.includes("super().helper()")) + 1;
     await withFixture(
@@ -1044,7 +1038,6 @@ describe("Python submodule bindings are case-exact and target package initialize
   });
 
   it("does not invent a differently cased submodule for package member navigation", async () => {
-    useTypeScriptEngine("the name of a Python module");
     const source = "import pkg\n\nx = pkg.Widget\n";
     await withFixture(
       "cg-py-case-exact-submodule-",
@@ -1161,7 +1154,6 @@ describe("Python package attributes before submodules", () => {
     ["relative import through the submodule", initSource + "from .name import value\n"],
     ["absolute import of the submodule", initSource + "import pkg.name\n"],
   ])("keeps %s bound to the submodule", async (_label, packageSource) => {
-    useTypeScriptEngine("the name of a Python module", /relative import through the su|absolute import of the submodu/);
     const source = "from pkg import name\n\ndef run():\n    return name.value()\n";
     await withFixture(
       "cg-py-submodule-control-",
@@ -1283,7 +1275,6 @@ describe("Python package attributes before submodules", () => {
   });
 
   it("keeps a submodule binding uncallable for bare calls but reachable through members", async () => {
-    useTypeScriptEngine("the name of a Python module");
     const mainSource = "from pkg import name\n\ndef run():\n    return name()\n\ndef use():\n    return name.value()\n";
     await withFixture(
       "cg-py-submodule-call-",
@@ -1332,7 +1323,6 @@ describe("Python package attributes before submodules", () => {
   });
 
   it("re-resolves unchanged importers on warm disk builds when a package attribute is added and removed", async () => {
-    useTypeScriptEngine("a Python module that this file does not load");
     await withFixture(
       "cg-py-attribute-cache-",
       { "pkg/__init__.py": "", "pkg/name.py": submoduleSource, "main.py": mainSource },
@@ -1424,7 +1414,6 @@ describe("Python module names a later import rebinds", () => {
   ].join("\n");
 
   it("keeps the local's own call and excludes the deferred call the import owns", async () => {
-    useTypeScriptEngine("a Python name read before its binding");
     await withFixture("cg-py-later-import-", { "main.py": mainSource, "other.py": otherSource }, async (root, f) => {
       const index = await buildProjectIndex(root, { cache: "off" });
 
@@ -1620,7 +1609,6 @@ describe("Python module-level use before a later same-named local declaration", 
   });
 
   it("lists the module-level call as an imported reference and keeps it off the local declaration", async () => {
-    useTypeScriptEngine("a Python name read before its binding");
     await withFixture("cg-py-later-local-refs-", { "main.py": source, "other.py": otherSource }, async (root, f) => {
       const index = await buildProjectIndex(root, { cache: "off" });
 
@@ -1653,7 +1641,6 @@ describe("Python module-level use before a later same-named local declaration", 
   });
 
   it("keeps a star-only module-level call before a later local declaration unresolved", async () => {
-    useTypeScriptEngine("a Python name with several bindings");
     // The source-order fallback below supports explicit imports only; star/local arbitration is
     // unchanged and must not confidently choose the later local declaration.
     const starSource = ["from other import *", "print(helper())", "def helper():", "    return 3", ""].join("\n");
@@ -1686,7 +1673,6 @@ describe("Python module-level use before a later same-named local declaration", 
   });
 
   it("does not let a later star import replace the earlier explicit binding", async () => {
-    useTypeScriptEngine("a Python name with several bindings");
     const starSource = [
       "from other import helper",
       "print(helper())",
@@ -1770,7 +1756,6 @@ describe("Python module-level use before a later same-named local declaration", 
   });
 
   it("does not prove a module binding through an earlier conditional star import", async () => {
-    useTypeScriptEngine("a Python name with several bindings");
     const conditionalSource = [
       "from other import helper",
       "if True:",
@@ -1826,7 +1811,6 @@ describe("Python module-level use before a later same-named local declaration", 
       coverage: "complete",
     },
   ])("keeps source-order proof honest with $label", async ({ lines, expectedStatus, referenceLines, coverage }) => {
-    useTypeScriptEngine("a Python name with several bindings", /intervening external star/);
     const mainSource = [...lines, "def exists(path):", "    return False", ""].join("\n");
     const existsSource = "def exists(path):\n    return True\n";
     await withFixture(
@@ -1858,7 +1842,6 @@ describe("Python module-level use before a later same-named local declaration", 
   });
 
   it.each(["unindexed", "incomplete"])("rejects an %s star target before the use", async (state) => {
-    useTypeScriptEngine("a Python name with several bindings");
     const mainSource = [
       "from other import exists",
       "from decoy import *",
@@ -1926,10 +1909,6 @@ describe("Python module-level use before a later same-named local declaration", 
       coverage: "complete",
     },
   ])("handles $label without guessing", async ({ decoy, expectedStatus, referenceLines, coverage }) => {
-    useTypeScriptEngine(
-      "a Python name with several bindings",
-      /n unresolved explicit re-expor|n unresolved star re-export/,
-    );
     const mainSource = [
       "from other import exists",
       "from decoy import *",
@@ -1997,7 +1976,6 @@ describe("Python module-level use before a later same-named local declaration", 
   ])(
     "keeps star fallback source-order proof for $label",
     async ({ imports, wrapperSource, expectedTargetFile, expectedCoverage, wrapperDefinesExists }) => {
-      useTypeScriptEngine("a Python member of a known value");
       const mainSource = [
         ...imports,
         'print(exists("."))',
@@ -2251,7 +2229,6 @@ describe("Python module-level use before a later same-named local declaration", 
   });
 
   it("keeps an unbound eager self-name unresolved while a deferred lambda sees the function", async () => {
-    useTypeScriptEngine("a Python name read before its binding");
     const mainSource = [
       "def missing(value=missing()):",
       "    return value",
@@ -2295,7 +2272,6 @@ describe("Python module-level use before a later same-named local declaration", 
     { label: "no prior local", before: [], expectedLine: undefined },
     { label: "a prior local", before: ["    def run():", "        return 1"], expectedLine: 3 },
   ])("keeps a nested self-named default within its enclosing scope with $label", async (scenario) => {
-    useTypeScriptEngine("a Python name read before its binding", /no/);
     const lines = [
       "from other import run",
       "def outer():",
@@ -2402,7 +2378,6 @@ describe("Python module-level use before a later same-named local declaration", 
   });
 
   it("keeps a local-only module-level call unresolved when its declaration follows", async () => {
-    useTypeScriptEngine("a Python name read before its binding");
     const localOnlySource = ["print(helper())", "def helper():", "    return 3", ""].join("\n");
     await withFixture("cg-py-later-local-only-", { "main.py": localOnlySource }, async (root, f) => {
       const index = await buildProjectIndex(root, { cache: "off" });
@@ -2437,7 +2412,6 @@ describe("Python module-level use before a later same-named local declaration", 
       ["def setup():", "    from other import helper", "print(helper())", "def helper():", "    return 3", ""],
     ],
   ])("leaves a module-level call unresolved after %s import", async (_label, lines) => {
-    useTypeScriptEngine("a Python name read before its binding");
     const guardedSource = lines.join("\n");
     await withFixture(
       "cg-py-guarded-import-",

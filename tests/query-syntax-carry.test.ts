@@ -339,7 +339,6 @@ describe("query syntax views across index generations", () => {
   });
 
   it("keeps rejecting changed source that a carried fingerprint already covers", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await tempDir("cg-carry-stale-");
     const cacheDir = await tempDir("cg-carry-stale-cache-");
     const lib = slash(path.join(root, "lib.ts"));
@@ -454,7 +453,6 @@ describe("query syntax views across index generations", () => {
   });
 
   it("keeps the views taken at invalidate, build-time trees included, within the old index's budgets", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await tempDir("cg-carry-detach-budget-");
     const cacheDir = await tempDir("cg-carry-detach-budget-cache-");
     const files = ["first", "second", "third"].map((name) => slash(path.join(root, `${name}.ts`)));
@@ -820,7 +818,6 @@ describe("query syntax views across index generations", () => {
   });
 
   it("builds the next index and carries nothing when the view handoff fails", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await tempDir("cg-carry-guard-");
     const cacheDir = await tempDir("cg-carry-guard-cache-");
     const lib = slash(path.join(root, "lib.ts"));
@@ -875,7 +872,6 @@ describe("query syntax views across index generations", () => {
   });
 
   it("serves the refreshed index of a library session when the view handoff fails", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await tempDir("cg-carry-guard-review-");
     const lib = slash(path.join(root, "lib.ts"));
     const main = slash(path.join(root, "main.ts"));

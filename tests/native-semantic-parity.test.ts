@@ -1347,7 +1347,6 @@ nativeDescribe("native semantic coverage", () => {
   it.each(Object.values(KEYWORD_ARGUMENT_FIXTURES))(
     "keeps $language argument-label answers identical in cold, warm memory, and reopened disk builds",
     async (fixture) => {
-      useTypeScriptEngine("a Python argument label", /\bpython\b/);
       await expectKeywordArgumentCacheTransitions(fixture);
     },
     // About 30 consumer passes per language. A timed-out case keeps running and clears the shared memory cache,
@@ -1582,7 +1581,7 @@ nativeDescribe("native semantic coverage", () => {
           'import { Host } from "./host"; export function read(host: Host) { return host["repo"]; }',
         );
         const withKey = await check(target);
-        const isRead = byEngine("a member read by key", false, true);
+        const isRead = true;
         expect(withKey.references[0]).toMatchObject({ coverage: isRead ? "complete" : "partial" });
         expect(withKey.renames[0]).toMatchObject({ safe: isRead });
         await fsp.rm(keys);
@@ -1728,7 +1727,7 @@ nativeDescribe("native semantic coverage", () => {
         await fsp.writeFile(files["model.ts"]!, implementer);
         const implemented = await check(line);
         expect(implemented.gotos).toEqual(first.gotos);
-        const isTied = byEngine("an implemented interface", false, true);
+        const isTied = true;
         expect(implemented.references[0]).toMatchObject({ coverage: isTied ? "complete" : "partial" });
         expect(implemented.renames[0]).toMatchObject({ safe: isTied });
         await fsp.writeFile(files["model.ts"]!, sources["model.ts"]);
@@ -5235,7 +5234,7 @@ nativeDescribe("native semantic coverage", () => {
           expect(refs.status).toBe("ok");
           if (refs.status !== "ok") continue;
           // The TypeScript engine doubts the list as long as the link is there. The Rust engine edits both ends then.
-          const isDoubted = linked && byEngine("an implemented interface", true, false);
+          const isDoubted = linked && false;
           expect(refs.referenceCoverage.state).toBe(isDoubted ? "partial" : "complete");
           if (!RUST_ENGINE) continue;
           const edited = new Set<string>([base]);
@@ -5299,7 +5298,7 @@ nativeDescribe("native semantic coverage", () => {
                 const refs = await findReferences(snapshot.index, position);
                 expect(refs.status).toBe("ok");
                 if (refs.status !== "ok") continue;
-                const isTied = byEngine("an implemented interface", false, true);
+                const isTied = true;
                 expect(refs.referenceCoverage.state).toBe(partial && !isTied ? "partial" : "complete");
                 const rename = await previewRenameInSnapshot(snapshot, {
                   root,
@@ -5437,7 +5436,6 @@ nativeDescribe("native semantic coverage", () => {
   it.each(QUALIFIED_BASE_FIXTURES)(
     "keeps $language qualified bases identical across a native disk-cache reload",
     async (fixture) => {
-      useTypeScriptEngine("a base that a Python function returns", /\bPython\b/);
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-qualified-base-"));
       const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-qualified-base-cache-"));
       tempDirs.push(root, cacheDir);
@@ -5572,7 +5570,6 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it("keeps undecorated Python declarations and body bindings distinct after cache reloads", async () => {
-    useTypeScriptEngine("a call of a Python class");
     await withBatch3Fixture("cg-native-python-plain-", PYTHON_PLAIN_DECLARATION_SOURCES, async (fixture) => {
       const { root } = fixture;
       const options = { cacheDir: path.join(root, ".codegraph"), threads: 1 };
@@ -5654,7 +5651,6 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it.each(["memory", "disk"] as const)("keeps Python module export collisions correct with %s cache", async (cache) => {
-    useTypeScriptEngine("a Python name with several bindings");
     await withBatch3Fixture("cg-native-python-module-exports-", PYTHON_MODULE_EXPORT_SOURCES, async (fixture) => {
       const { root, files, sources } = fixture;
       const options = { cacheDir: path.join(root, ".codegraph"), threads: 1 };
@@ -5699,7 +5695,6 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it.each(["memory", "disk"] as const)("keeps Python forward closure bindings correct with %s cache", async (cache) => {
-    useTypeScriptEngine("a Python name with several bindings");
     await withBatch3Fixture("cg-native-python-forward-", PYTHON_FORWARD_SOURCES, async ({ root, files }) => {
       const options = { cache, cacheDir: path.join(root, ".codegraph"), threads: 1, logLevel: "silent" } as const;
       const source = files[EARLY_CALLS.name]!;
@@ -5781,7 +5776,6 @@ nativeDescribe("native semantic coverage", () => {
 
   describe.each(["memory", "disk"] as const)("Python conditional closure %s cache", (cache) => {
     it.each(PYTHON_CONDITIONAL_CLOSURES)("agrees after changing the $shape binding", async (example) => {
-      useTypeScriptEngine("a Python name with several bindings");
       const absent = pythonConditionalClosure(example, "absent");
       await withBatch3Fixture("cg-native-python-conditional-", absent.sources, async ({ root }) => {
         const options = { cache, cacheDir: path.join(root, ".codegraph"), threads: 1, logLevel: "silent" } as const;
@@ -5833,7 +5827,6 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it.each(["memory", "disk"] as const)("keeps Python rebound closure answers correct with %s cache", async (cache) => {
-    useTypeScriptEngine("a Python name with several bindings");
     const decorated = pythonReboundClosure("decorated", false);
     await withBatch3Fixture("cg-native-python-rebound-", decorated.sources, async ({ root }) => {
       const options = { cache, cacheDir: path.join(root, ".codegraph"), threads: 1, logLevel: "silent" } as const;
@@ -5890,7 +5883,6 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it.each(["memory", "disk"] as const)("keeps Python namespace rebindings correct with %s cache", async (cache) => {
-    useTypeScriptEngine("a Python name with several bindings");
     await withBatch3Fixture("cg-native-python-module-rebind-", PYTHON_MODULE_REBIND_SOURCES, async (fixture) => {
       const { root, files } = fixture;
       const { declaration, loop, globalWrite, importedRead, sites } = pythonModuleRebindSites();
@@ -5945,7 +5937,6 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it("gives only the packaged declaration the native call edges for source-root imports", async () => {
-    useTypeScriptEngine("a Python project in another one");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-python-src-layout-"));
     tempDirs.push(root);
     await writeFixtureFiles(root, { ...PYTHON_SRC_LAYOUT_FILES, ...PYTHON_SRC_INSIDE_FILES });
@@ -5962,7 +5953,6 @@ nativeDescribe("native semantic coverage", () => {
   it.each([false, true])(
     "uses the regular packaged child for native calls unless it owns a project (%s)",
     async (nested) => {
-      useTypeScriptEngine("a Python project in another one", /tru/);
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-python-src-child-"));
       tempDirs.push(root);
       await writeFixtureFiles(
@@ -5984,7 +5974,6 @@ nativeDescribe("native semantic coverage", () => {
   );
 
   it("keeps Python dotted import packages identical across a native disk-cache reload", async () => {
-    useTypeScriptEngine("the name of a Python module");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-python-dotted-import-"));
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-python-dotted-import-cache-"));
     tempDirs.push(root, cacheDir);
@@ -6847,7 +6836,6 @@ nativeDescribe("Type-parameter receiver native parity", () => {
   it.each(TYPE_PARAMETER_RECEIVER_ROWS.map((row, position) => ({ row, position })))(
     "keeps goto, references, and graph edges on the class for $row.language row $position",
     async ({ row }) => {
-      useTypeScriptEngine("a Python type parameter", /\bpython\b/);
       await expectTypeParameterReceiverRow(row, "off");
     },
   );

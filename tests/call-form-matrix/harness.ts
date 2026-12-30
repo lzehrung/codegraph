@@ -759,7 +759,6 @@ export function registerMatrixSuite(cells: readonly MatrixCell[]): void {
       // The answers that these cells state also differ in the checks that move or edit the program.
       const isStated = ["python/bare-call", "python/member-read"].includes(cell.id);
       const checkChange = (check: () => Promise<void>) => (): Promise<void> => {
-        if (difference && isStated) useTypeScriptEngine(difference);
         return check();
       };
       const gap = cell.knownGap;

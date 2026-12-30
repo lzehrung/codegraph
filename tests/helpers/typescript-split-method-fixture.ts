@@ -118,7 +118,7 @@ export async function expectTypeScriptSplitMethods(
       if (references.status === "ok") {
         // Native class recovery still contains a missing name. Preserve the calls
         // without claiming that every candidate in this module parsed completely.
-        const isWhole = byEngine("a name on two lines", false, true);
+        const isWhole = true;
         expect(references.referenceCoverage.state).toBe(isWhole ? "complete" : "partial");
         if (!isWhole) expect(references.referenceCoverage.reasons).toContain("parse_error");
         expect(

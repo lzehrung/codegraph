@@ -332,7 +332,6 @@ describe("persisted cache rehydration is confined to the project root", () => {
   });
 
   it("rejects a persisted project snapshot whose reexport target escapes the project root", async () => {
-    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-confine-snapshot-reexport-");
     await fsp.writeFile(path.join(root, "dependency.ts"), "export const dependency = 1;\n", "utf8");
     await fsp.writeFile(path.join(root, "barrel.ts"), "export { dependency } from './dependency';\n", "utf8");
@@ -377,7 +376,6 @@ describe("persisted cache rehydration is confined to the project root", () => {
   });
 
   it("preserves unresolved external reexports through a project-snapshot round trip", async () => {
-    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-confine-snapshot-external-reexport-");
     const externalSpecifier = "external-package/subpath";
     await fsp.writeFile(
@@ -488,7 +486,6 @@ describe("persisted cache rehydration is confined to the project root", () => {
   });
 
   it("rejects persisted bloom filters keyed by a path that escapes the project root", async () => {
-    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-confine-bloom-");
     await fsp.writeFile(path.join(root, "a.ts"), "export const a = 1;\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1, useBloomFilters: true });
@@ -518,7 +515,6 @@ describe("persisted cache paths follow the root of each load", () => {
   }
 
   it("resolves the same stored paths under each root when one process loads a project and its copy", async () => {
-    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-load-root-");
     const copyRoot = `${root}-copy`;
     try {

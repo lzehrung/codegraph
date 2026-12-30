@@ -37,13 +37,6 @@ export interface SyntaxTreeLike {
   };
 }
 
-/** The receiver written next to a property key whose use is not editable. */
-export type PropertyKeyReceiver = {
-  node: SyntaxNodeLike;
-  context: SyntaxNodeLike;
-  typeOnly?: true;
-};
-
 export type NativeQueryKind = "imports" | "exports" | "locals" | "importBindings";
 
 export type NativeCompatibilityQueryKind = NativeQueryKind | "adHoc";

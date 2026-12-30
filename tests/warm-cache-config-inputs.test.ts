@@ -162,7 +162,6 @@ describe("an update that adds the first source below a directory with a config n
   it.each(CASES)(
     "resolves the directories it started from and the added one, and keeps the package manifest edges, below $name in $size directories",
     async ({ size, added, configs }) => {
-      useTypeScriptEngine("resolver reads");
       const root = await roots.create("cg-config-added-source-");
       await writeFiles(root, projectFiles(size));
       await buildProjectIndexIncremental(root, OPTIONS);
@@ -299,7 +298,6 @@ describe("an update that adds or deletes the last source below a config", () => 
   };
 
   it("reopens the snapshot without extracting its modules after first-source adds and last-source deletes", async () => {
-    useTypeScriptEngine("resolver reads");
     const root = await roots.create("cg-config-last-source-");
     await writeFiles(root, FILES);
     const update = async (label: string, target: AliasTarget, client: string | null): Promise<BuildReport> => {

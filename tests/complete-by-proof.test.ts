@@ -58,7 +58,7 @@ const fixtures: readonly Fixture[] = [
     target: { file: "Definition.ts", line: 1, token: "entryPoint" },
     decoy: { file: "Decoy.js", line: 2, token: "entryPoint" },
     omitted: { file: "Use.js", line: 3, token: "entryPoint" },
-    isListed: byEngine("a script beside a script", false, true),
+    isListed: true,
   },
   {
     name: "Python member call",
@@ -279,7 +279,6 @@ function omitVerifiedReferenceAt(
 
 describe("reference coverage accounts for same-name tokens", () => {
   it.each(fixtures)("preserves listed sites and reports the appropriate coverage for $name", async (fixture) => {
-    useTypeScriptEngine("a Python member of a known value", /\bPython\b/);
     if (fixture.omitWithCollector) useTypeScriptEngine("reference collector", /\b(?:Go|Java)\b/);
     const root = await roots.create("cg-proof-");
     const { [fixture.omitted.file]: use, ...available } = fixture.files;
@@ -437,7 +436,6 @@ describe("reference coverage accounts for same-name tokens", () => {
   });
 
   it("reuses the positioned answer at a site omitted after collection lookup", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await roots.create("cg-proof-memo-");
     await writeFiles(root, {
       "Target.ts": "export class Target { calculate() { return 1; } }\n",
@@ -529,7 +527,6 @@ describe("reference coverage accounts for same-name tokens", () => {
       },
     ],
   ])("names an unrelated file that was %s", async (label, edit) => {
-    if (label !== "deleted") useTypeScriptEngine("query syntax cache");
     const root = await roots.create("cg-proof-unavailable-");
     await writeFiles(root, {
       "Definition.ts": "export function entryPoint() { return 1; }\n",
@@ -569,11 +566,7 @@ describe("reference coverage accounts for same-name tokens", () => {
   // that such a key holds is its own.
   it.each([
     ["exports.helper = function helper() { return 1; };", 2, "partial"],
-    [
-      "function helper() { return 1; }\nexports.helper = helper;",
-      1,
-      byEngine("a CommonJS export", "partial", "complete"),
-    ],
+    ["function helper() { return 1; }\nexports.helper = helper;", 1, "complete"],
     ["module.exports.helper = function helper() { return 1; };", 2, "partial"],
     ["function helper() { return 1; }\nmodule.exports = { helper };", 1, "complete"],
     ["export function helper() { return 1; }", 1, "complete"],

@@ -38,13 +38,6 @@ function moduleStem(file: string): string {
   return file;
 }
 
-/** Cheap witness for the filename a named import could resolve via the submodule fallback. */
-export function pythonFileCouldBeSubmodule(file: string, name: string): boolean {
-  const normalized = normalizePath(file);
-  if (moduleStem(normalized).endsWith(`/${name}`)) return true;
-  return name === "__init__" && INITIALIZER_SUFFIXES.some((suffix) => normalized.endsWith(suffix));
-}
-
 /**
  * The modules an unaliased `import a.b.c` names, shortest first: the package `a`, the package `a.b`, and the leaf
  * `a.b.c`. The packages sit beside the leaf on disk, so the leaf's path locates them; a leaf whose path does not end with
@@ -81,22 +74,6 @@ function indexedModuleFile(index: ProjectIndex, files: readonly string[]): strin
 export function pythonDottedImportPackageFile(index: ProjectIndex, imp: ImportBinding): string | undefined {
   const [binding] = pythonImportedModules(imp);
   return binding ? indexedModuleFile(index, binding.files) : undefined;
-}
-
-/**
- * The indexed file of every module an unaliased dotted import names, with the spelling that names it. A package
- * without an indexed `__init__` (a namespace package) is left out.
- */
-export function pythonImportedModuleFiles(
-  index: ProjectIndex,
-  imp: ImportBinding,
-): ReadonlyArray<{ phrase: string; file: string }> {
-  const named: Array<{ phrase: string; file: string }> = [];
-  for (const module of pythonImportedModules(imp)) {
-    const file = indexedModuleFile(index, module.files);
-    if (file) named.push({ phrase: module.phrase, file });
-  }
-  return named;
 }
 
 /** Every file a dotted import's packages can be, whether or not it is indexed: the targets a loaded `__init__` adds. */
@@ -221,10 +198,6 @@ export function pythonImportPosition(
   includeLaterModuleBindings = false,
   allowConditional = false,
 ): { span: number; start: number } | undefined {
-  if (imp.kind === "namespace" && imp.pythonStatementStartIndex !== undefined) {
-    const start = imp.pythonStatementStartIndex;
-    return includeLaterModuleBindings || start < use.startIndex ? { span: Number.POSITIVE_INFINITY, start } : undefined;
-  }
   let best: { span: number; start: number } | undefined;
   for (const site of matchingImportSites(imp, tree)) {
     const statement = site.statement;
@@ -248,40 +221,4 @@ export function pythonImportPosition(
     }
   }
   return best;
-}
-
-/** Only an unconditional earlier import can prove that a package's submodule has loaded. */
-export function pythonImportPrecedesUse(imp: ImportBinding, use: SyntaxNodeLike, tree: SyntaxTreeLike): boolean {
-  return !!pythonImportPosition(imp, use, tree);
-}
-
-/**
- * The imports that may load each package's submodule, keyed by package file and attribute name. A caller must check
- * each import's execution at the use site before excluding a package attribute.
- */
-export function pythonLoadedSubmodules(
-  index: ProjectIndex,
-  imports: readonly ImportBinding[],
-): ReadonlyMap<string, ReadonlyMap<string, readonly ImportBinding[]>> {
-  const byPackage = new Map<string, Map<string, ImportBinding[]>>();
-  for (const imp of imports) {
-    const packages = pythonImportedModules(imp).slice(0, -1);
-    if (!packages.length) continue;
-    const segments = imp.from.split(".");
-    for (const [position, module] of packages.entries()) {
-      const file = indexedModuleFile(index, module.files);
-      const next = segments[position + 1];
-      if (!file || !next) continue;
-      const key = fileIdentityKey(file);
-      let names = byPackage.get(key);
-      if (!names) {
-        names = new Map();
-        byPackage.set(key, names);
-      }
-      const bindings = names.get(next);
-      if (bindings) bindings.push(imp);
-      else names.set(next, [imp]);
-    }
-  }
-  return byPackage;
 }

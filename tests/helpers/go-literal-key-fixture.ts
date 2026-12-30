@@ -257,7 +257,7 @@ const known = [
       at(PEER, 3, "Diagnostic"),
       at(PEER, 4, "Diagnostic"),
       at(PEER, 7, "Diagnostic"),
-      ...byEngine("an embedded field", [embeddedKey], []),
+      ...[],
       at(PEER, 10, "Diagnostic", 2),
       at(CLIENT, 4, "Diagnostic"),
       at(CLIENT, 7, "Diagnostic"),
@@ -274,18 +274,11 @@ export async function expectGoLiteralKeyGoto(fixture: Batch3Fixture, index: Proj
     for (const use of uses) await expectGoto(fixture, index, use, definition);
   }
   const key = at(PEER, 10, "Diagnostic");
-  await expectGoto(
-    fixture,
-    index,
-    key,
-    byEngine("an embedded field", at(MODEL, 2, "Diagnostic"), at(MODEL, 7, "Diagnostic")),
-  );
+  await expectGoto(fixture, index, key, at(MODEL, 7, "Diagnostic"));
   for (const pair of tagPairs) {
     for (const use of pair.nominalUses) {
       const ambiguous = pair === nominalTagPair && use.file === TAG_CLIENT;
-      const target = ambiguous
-        ? byEngine("a Go name selected under different build conditions", "not_found", pair.nominal)
-        : pair.nominal;
+      const target = ambiguous ? pair.nominal : pair.nominal;
       await expectGoto(fixture, index, use, target);
     }
     for (const use of pair.counterpartUses) await expectGoto(fixture, index, use, pair.counterpart);
@@ -373,11 +366,7 @@ export async function expectGoLiteralKeyRename(fixture: Batch3Fixture, index: Pr
   expect(
     detailedEdges(root, snapshot.symbolGraph, "calls").filter((edge) => edge.startsWith(`${TAG_CLIENT}:Use ->`)),
   ).toEqual(
-    byEngine(
-      "a Go name selected under different build conditions",
-      [`${TAG_CLIENT}:Use -> ${TAG_MODEL}:Visit @${TAG_CLIENT}:${line}:${column}`],
-      [TAG_DECOY, TAG_MODEL].map((file) => `${TAG_CLIENT}:Use -> ${file}:Visit @${TAG_CLIENT}:${line}:${column}`),
-    ),
+    [TAG_DECOY, TAG_MODEL].map((file) => `${TAG_CLIENT}:Use -> ${file}:Visit @${TAG_CLIENT}:${line}:${column}`),
   );
 }
 
@@ -411,10 +400,10 @@ export async function expectUnprovenGoLiteralKeys(): Promise<void> {
     const { root } = fixture;
     const index = await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
     const writtenKeys = [at(UNKNOWN, 4), ...[DEFINED, TYPE_ALIAS, FORWARD_USE].map((file) => at(file, 3))];
-    const provenKeys = byEngine("a Go method or field reached through a known value", [], writtenKeys);
+    const provenKeys = writtenKeys;
     const fieldSites = [field, ...fieldUses, alias, ...provenKeys];
     await expectReferences(fixture, index, field, fieldSites, "partial");
-    const writtenTarget = byEngine("a Go method or field reached through a known value", "not_found", field);
+    const writtenTarget = field;
     for (const key of writtenKeys) await expectGoto(fixture, index, key, writtenTarget);
     for (const line of [5, 6]) await expectGoto(fixture, index, at(UNKNOWN, line), "not_found");
     const value = at(UNKNOWN, 7);
@@ -423,11 +412,7 @@ export async function expectUnprovenGoLiteralKeys(): Promise<void> {
     const snapshot = await snapshotOf(root, index);
     const result = await findReferences(index, { file: fixture.files[MODEL]!, ...placeOf(sources, field) });
     if (result.status !== "ok") throw new Error("Expected the named struct field");
-    const unprovenFiles = byEngine(
-      "a Go method or field reached through a known value",
-      [UNKNOWN, DEFINED, TYPE_ALIAS, FORWARD_USE],
-      [UNKNOWN],
-    );
+    const unprovenFiles = [UNKNOWN];
     expect(result.referenceCoverage.affectedFiles).toEqual(
       expect.arrayContaining(unprovenFiles.map((file) => fixture.files[file])),
     );
@@ -449,16 +434,14 @@ export async function expectUnprovenGoLiteralKeys(): Promise<void> {
     );
 
     const promoted = at(PROMOTION, 2, "RemoteListenTimeout");
-    await expectGoto(fixture, index, promoted, byEngine("a promoted key", "not_found", timeout));
+    await expectGoto(fixture, index, promoted, timeout);
     await expectGoto(fixture, index, at(UNKNOWN, 8, "RemoteListenTimeout"), "not_found");
-    const timeoutSites = [timeout, ...timeoutUses, ...byEngine("a promoted key", [], [promoted])];
+    const timeoutSites = [timeout, ...timeoutUses, ...[promoted]];
     await expectReferences(fixture, index, timeout, timeoutSites, "partial");
     const refs = await findReferences(index, { file: fixture.files[MODEL]!, ...placeOf(sources, timeout) });
     if (refs.status !== "ok") throw new Error("Expected the embedded Go field");
-    expect(refs.referenceCoverage.reasons).toContain(
-      byEngine("a promoted key", "strategy_unavailable", "unaccounted_occurrence"),
-    );
-    const affected = byEngine("a promoted key", [PROMOTION, UNKNOWN], [UNKNOWN]);
+    expect(refs.referenceCoverage.reasons).toContain("unaccounted_occurrence");
+    const affected = [UNKNOWN];
     expect(refs.referenceCoverage.affectedFiles).toEqual(
       expect.arrayContaining(affected.map((file) => fixture.files[file])),
     );
@@ -591,11 +574,7 @@ export async function expectUnprovenGoBuildTagCounterparts(): Promise<void> {
       const index = await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
       const snapshot = await snapshotOf(root, index);
       const paired = outcome === "paired";
-      const coverage = byEngine(
-        "a Go name selected under different build conditions",
-        "partial",
-        paired || outcome === "separate" ? "complete" : "partial",
-      );
+      const coverage = paired || outcome === "separate" ? "complete" : "partial";
       for (const { nominal, counterpart, nominalUses, counterpartUses } of [tagPairs[0], nominalTagPair]) {
         const declared = { file, token: nominal.token };
         const linesAdded = constraint.includes("\n") ? 1 : 0;
@@ -612,11 +591,7 @@ export async function expectUnprovenGoBuildTagCounterparts(): Promise<void> {
           const controlHasShared = isNominal === (nominal.token === "Analyzer");
           const hasShared =
             outcome === "separate" || outcome === "both-in-some" || (isNominal && outcome === "nominal-only");
-          const sites = byEngine(
-            "a Go name selected under different build conditions",
-            controlHasShared ? [...local, ...shared] : local,
-            paired ? [...ownSites, ...altSites, ...shared] : [...local, ...(hasShared ? shared : [])],
-          );
+          const sites = paired ? [...ownSites, ...altSites, ...shared] : [...local, ...(hasShared ? shared : [])];
           const refs = await findReferences(index, {
             file: fixture.files[declaration.file]!,
             ...placeOf(contents, declaration),
@@ -642,10 +617,7 @@ export async function expectUnprovenGoBuildTagCounterparts(): Promise<void> {
           );
         }
         if (outcome === "neither") {
-          const target =
-            nominal.token === "Analyzer"
-              ? byEngine("a Go name selected under different build conditions", declared, "not_found")
-              : "not_found";
+          const target = nominal.token === "Analyzer" ? "not_found" : "not_found";
           await expectGoto(fixture, index, shared[0]!, target);
         }
       }
@@ -683,15 +655,11 @@ export async function expectGoBuildTagCacheTransitions(cache: "memory" | "disk")
         closeDiskCacheDatabase(root, options);
         expect(await collect(await buildProjectIndex(root, options))).toEqual(cold);
       }
-      const coverage = byEngine("a Go name selected under different build conditions", state, "complete");
+      const coverage = "complete";
       expect(warm.references).toMatchObject(declarations.map(() => ({ coverage })));
       expect(warm.renames).toMatchObject(
         declarations.map(({ token }) => ({
-          safe: byEngine(
-            "a Go name selected under different build conditions",
-            state === "complete",
-            !hasCounterparts || (state === "partial" && token === "TaggedList"),
-          ),
+          safe: !hasCounterparts || (state === "partial" && token === "TaggedList"),
         })),
       );
     };

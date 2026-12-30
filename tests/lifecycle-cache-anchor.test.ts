@@ -272,7 +272,6 @@ describe("lifecycle cache anchoring", () => {
   });
 
   it("a native-worker initialization warms the same subproject anchor for the next session", async () => {
-    useTypeScriptEngine("native workers");
     expect(resolveNativeWorkerPath()).toBe(
       fileURLToPath(new URL("../dist/worker/native-extract-worker.js", import.meta.url)),
     );

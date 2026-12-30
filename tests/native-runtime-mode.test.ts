@@ -130,7 +130,6 @@ describe("required native runtime", () => {
   });
 
   it("counts a failed native extraction once per file, including single-file component blocks", async () => {
-    useTypeScriptEngine("parser fault injection");
     const root = await mkTmpDir("cg-native-failure-count-");
     await fsp.writeFile(path.join(root, "a.ts"), "export const a = 1;\n");
     await fsp.writeFile(

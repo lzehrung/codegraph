@@ -18,7 +18,6 @@ export type ImportNameResolutionOptions = Readonly<{
   isCallableUse?: boolean;
   typeOnly?: boolean;
   starImport?: true;
-  positionedNamespace?: Extract<ImportBinding, { kind: "namespace" }>;
 }>;
 
 export type ImportNameResult = SymbolDef | { namespace: FileId } | null;

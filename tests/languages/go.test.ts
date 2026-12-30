@@ -338,11 +338,7 @@ describe("Go fields exposed by another package", () => {
         const column = placeOf({ [directUse.file]: holderSource }, directUse).column;
         const sites = [`holder/holder.go:4:${column}`, "store/repo.go:2:20"];
         // Applying the Rust previews compiles, including when the command reaches the field through app.Get().
-        const expected = byEngine(
-          "a field reached through another package",
-          { coverage: indirectSite ? "partial" : "complete", safe: !indirectSite, sites },
-          { coverage: "complete", safe: true, sites: indirectSite ? [indirectSite, ...sites] : sites },
-        );
+        const expected = { coverage: "complete", safe: true, sites: indirectSite ? [indirectSite, ...sites] : sites };
         expect(result.references).toEqual([{ coverage: expected.coverage, sites: expected.sites }]);
         expect(result.renames).toEqual([{ safe: expected.safe, sites: expected.sites }]);
       };
@@ -464,11 +460,11 @@ describe("Go interface method declarations", () => {
       });
       expect(answers.renames).toEqual([
         { safe: false, sites: ["owner/resource.go:3:18"] },
-        { safe: byEngine("an exported Go method", true, false), sites: ["decoy/resource.go:4:18"] },
+        { safe: false, sites: ["decoy/resource.go:4:18"] },
         { safe: false, sites: ["decoy/resource.go:5:18"] },
         { safe: false, sites: ["decoy/resource.go:6:18"] },
         { safe: false, sites: ["builtin/error.go:3:14"] },
-        { safe: byEngine("an exported Go method", true, false), sites: ["builtin/error.go:6:14"] },
+        { safe: false, sites: ["builtin/error.go:6:14"] },
       ]);
     });
   });
@@ -566,7 +562,7 @@ describe("Go receiver owners", () => {
           ],
           rename: true,
         });
-        const fieldTypes = byEngine("a Go method or field reached through a known value", false, true);
+        const fieldTypes = true;
         expect(gotos).toEqual([
           ...(fieldTypes ? ["types.go:6:5", "types.go:7:5", "types.go:6:5"] : ["not_found", "not_found", "not_found"]),
           "use.go:11:5",
@@ -853,17 +849,17 @@ describe("Go receiver chains through a declaration's own type", () => {
         const label = `${use.file}:${use.line} ${use.token}`;
         expect(await answerAt(use.file, use.line, use.token, use.occurrence), label).toBe("not_found");
       }
-      const bytesImport = byEngine("a Go package name", "not_found", "shadow.go:4:2");
+      const bytesImport = "shadow.go:4:2";
       expect(await answerAt("shadow.go", 14, "bytes", 2)).toBe(bytesImport);
       expect(await answerAt("shadow.go", 14, "bytes")).toBe("shadow.go:14:6");
       expect(await answerAt("shadow.go", 15, "bytes")).toBe("shadow.go:14:6");
       // The block of the file lies inside the one of the package.
-      const ownImport = byEngine("a Go package name", "not_found", "pkg/pkg.go:3:8");
+      const ownImport = "pkg/pkg.go:3:8";
       expect(await answerAt("pkg/pkg.go", 5, "bytes", 2)).toBe(ownImport);
       expect(await answerAt("pkg/pkg.go", 7, "bytes")).toBe("pkg/pkg.go:5:5");
       expect(await answerAt("shadow.go", 19, "bug", 2)).toBe("shadow.go:19:18");
       expect(await answerAt("shadow.go", 19, "Handle")).toBe("bug/bug.go:7:6");
-      const bugImport = byEngine("a Go package name", "not_found", "shadow.go:6:2");
+      const bugImport = "shadow.go:6:2";
       expect(await answerAt("shadow.go", 19, "bug")).toBe(bugImport);
       expect(await answerAt("shadow.go", 19, "Bug")).toBe("bug/bug.go:3:6");
       expect(await answerAt("shadow.go", 20, "bug")).toBe("shadow.go:19:18");
@@ -879,7 +875,7 @@ describe("Go receiver chains through a declaration's own type", () => {
       const coverage = answers.references.map((answer) => (typeof answer === "string" ? answer : answer.coverage));
       expect(coverage).toEqual(["complete"]);
       const safe = answers.renames.map((answer) => (typeof answer === "string" ? answer : answer.safe));
-      expect(safe).toEqual([byEngine("an exported Go method", true, false)]);
+      expect(safe).toEqual([false]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

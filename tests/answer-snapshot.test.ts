@@ -268,7 +268,7 @@ describe("cross-language answer snapshots", () => {
         `${file}::${name}`,
       ).toBe(true);
     }
-    const kind = byEngine("an exported default", "default", "function");
+    const kind = "function";
     expect(records.some((line) => line.startsWith(`refs default.js:1:10-1:18 ${kind} "original" ->`))).toBe(true);
     const summaries = records.filter((line) => line.startsWith("refs "));
     const labels = summaries.map((line) => line.split(" -> ")[0]);

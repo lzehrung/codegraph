@@ -1,11 +1,11 @@
-import fsp from "node:fs/promises";
 import path from "node:path";
-import { buildWithEngine, type EngineBuild } from "./engine/build.js";
+import { readWithEngine, type EngineBuild } from "./engine/build.js";
 import { selectEngine } from "./engine/selection.js";
 import { collectWorkspaceManifestDependencyEdges } from "./indexer/build-cache/manifest.js";
 import { normalizeGraphOptions } from "./indexer/build-cache/options.js";
 import { isUnsupportedParserInputError } from "./languages/file-prep.js";
 import type { Edge, Graph } from "./types.js";
+import { listProjectFiles } from "./util/project-files.js";
 import { loadWorkspaceConfig } from "./util/workspace.js";
 import { fileIdentityKey, normalizePath, normalizeResolutionHints } from "./util/paths.js";
 import { currentProbeCache, runWithProbeCache } from "./util/fs-probe-cache.js";
@@ -88,11 +88,26 @@ type CollectGraphOptions = {
   angularJsModules?: Iterable<Pick<ModuleIndex, "file" | "angularJsFacts">>;
 };
 
-/** The dependencies between some files, the same that an index of them has. No cache is read or written. */
+/** The part of a graph that starts in some of its files. */
+export function partOfGraph({ edges, nodes }: Graph, files: readonly string[]): Graph {
+  const own = new Set(files.map((file) => fileIdentityKey(file)));
+  const part = edges.filter(({ from }) => own.has(fileIdentityKey(from)));
+  const targets = new Set(part.flatMap(({ to }) => (to.type === "file" ? [to.path] : [])));
+  return {
+    edges: part,
+    nodes: new Set([...nodes].filter((node) => targets.has(node) || own.has(fileIdentityKey(node)))),
+  };
+}
+
+/**
+ * The dependencies of some files, the same that an index of the project has. Names lead to files that the caller need not
+ * have listed, so the whole project is read unless `allFiles` lists it. No cache is read or written.
+ */
 export async function collectGraph(projectRoot: string, files: string[], opts?: CollectGraphOptions): Promise<Graph> {
   if (!currentProbeCache()) return runWithProbeCache(() => collectGraph(projectRoot, files, opts));
   assertNativeRequiredAvailable();
-  const listed = Array.from(new Set([...(opts?.allFiles ?? []), ...files].map(normalizePath)));
+  const project = opts?.allFiles ?? (await listProjectFiles(projectRoot));
+  const listed = Array.from(new Set([...project, ...files].map(normalizePath)));
   const { threads, logLevel, languageExtensions, report } = opts ?? {};
   const buildOptions: BuildOptions = {
     graph: normalizeGraphOptions(opts),
@@ -103,21 +118,9 @@ export async function collectGraph(projectRoot: string, files: string[], opts?: 
   };
   initNativeBackendReport(report);
   const selection = selectEngine(listed, buildOptions, report);
-  const engineBuild = selection
-    ? await buildWithEngine({
-        selection,
-        projectRoot,
-        files: listed,
-        signatureOf: () => undefined,
-        readBytes: (file) => fsp.readFile(file).catch(() => null),
-        readManifest: (file) => fsp.readFile(file, "utf8"),
-        opts: buildOptions,
-        history: undefined,
-        workspaceConfig: await loadWorkspaceConfig(projectRoot),
-      })
-    : undefined;
+  const engineBuild = selection && (await readWithEngine(selection, projectRoot, listed, { opts: buildOptions }));
   engineBuild?.reportFiles(report);
-  const packages = listed.filter((file) => path.basename(file) === "package.json");
+  const packages = files.map(normalizePath).filter((file) => path.basename(file) === "package.json");
   const packageEdges = await collectWorkspaceManifestDependencyEdges(projectRoot, packages, undefined, logLevel);
   return await assembleGraph(
     projectRoot,

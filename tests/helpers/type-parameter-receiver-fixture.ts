@@ -435,7 +435,6 @@ export function describeTypeParameterReceiverRows(language: TypeParameterReceive
       it.each(rows.map((row) => ({ row, form: row.form })))(
         `never selects the class's members through a type-parameter receiver, and keeps the class (${mode}: $form)`,
         async ({ row }) => {
-          useTypeScriptEngine("a Python type parameter", /PEP 695 function and class/);
           await expectTypeParameterReceiverRow(row, mode);
         },
       );

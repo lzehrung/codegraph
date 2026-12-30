@@ -152,9 +152,7 @@ async function pushStandardBindings(
       typeOnly,
     });
   }
-
-  const cjsMechanism = caps["req"] || caps["cjs"] ? "cjs" : undefined;
-  pushNamespaceBinding(context, caps, from, resolved, typeOnly, byteIndexMap, cjsMechanism);
+  pushNamespaceBinding(context, caps, from, resolved, typeOnly, byteIndexMap, undefined);
 
   const inames = capturesNamed(match, "iname");
   const aliases = capturesNamed(match, "alias");

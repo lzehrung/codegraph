@@ -275,7 +275,7 @@ describe("TypeScript declaration-only symbols", () => {
         expect(imported.status === "ok" && imported.definition.range.start.line, testCase.name).toBe(
           testCase.expectedLine,
         );
-        const isValue = testCase.line < 4 || byEngine("a namespace without a value", true, false);
+        const isValue = testCase.line < 4;
         const result = await goToDefinition(index, { file: consumerFile, line: testCase.line, column: 1 });
         expect(result.status, testCase.name).toBe(isValue ? "ok" : "not_found");
         if (result.status === "ok") {
@@ -313,7 +313,7 @@ it("keeps TypeScript methods partial for object literals with a visible return o
       const refs = await findReferences(index, { file: files["Api.ts"]!, ...at });
       expect(refs.status, token).toBe("ok");
       if (refs.status !== "ok") continue;
-      const isKnown = token === "keyed" && byEngine("a member behind a known type", false, true);
+      const isKnown = token === "keyed";
       if (token === "untyped" || isKnown) {
         expect(refs.referenceCoverage.state, token).toBe("complete");
       } else {
@@ -574,7 +574,7 @@ describe("TypeScript enum and field member navigation", () => {
       const repo = { file, line: 1, token: "save" };
       await expectGoto(fixture, index, { file, line: 6, token: "save" }, repo);
       // The compiler reports the `static` before a constructor and still declares the field.
-      const isField = byEngine("a member behind a known type", false, true);
+      const isField = true;
       for (const line of [8, 9, 10]) {
         const isFound = line === 9 && isField;
         const field = { file, line, token: "repo" };
@@ -812,7 +812,7 @@ describe("TypeScript declaration header tokens", () => {
       const index = await createTestIndexFromFiles(root, [file]);
       const at = (token: string) => ({ file, line: 1, column: source.indexOf(token) + 1 });
       const key = await goToDefinition(index, at("x:"));
-      const column = byEngine("a key of a nested type", "not_found", at("x:").column);
+      const column = at("x:").column;
       expect(key.status === "ok" ? key.definition.range.start.column : key.status).toBe(column);
       expect((await goToDefinition(index, at("number"))).status).toBe("not_found");
       const own = await goToDefinition(index, at("pick"));

@@ -86,7 +86,6 @@ describe("Python import probes in one build", () => {
   const IMPORTERS = 30;
 
   it("lists each package directory and reads each initializer once however many files import them", async () => {
-    useTypeScriptEngine("resolver reads");
     const root = await roots.create("cg-py-probe-count-");
     await write(root, "pyproject.toml", "[project]\nname = 'probe'\n");
     await write(root, "pkg/__init__.py", "from .core import Engine\n");
@@ -119,7 +118,6 @@ describe("Python import probes in one build", () => {
   });
 
   it("reads package directories and initializers again in the next build", async () => {
-    useTypeScriptEngine("resolver reads");
     const root = await roots.create("cg-py-probe-next-build-");
     await write(root, "pyproject.toml", "[project]\nname = 'probe'\n");
     await write(root, "pkg/__init__.py", "");

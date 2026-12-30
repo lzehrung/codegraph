@@ -104,7 +104,7 @@ describe("minified script references through document imports", () => {
               reasons: ["unresolved_import"],
               affectedFiles: [files["page.html"]],
             };
-            const coverage = byEngine("a local value", doubt, { state: "complete" });
+            const coverage = { state: "complete" };
             expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", ...coverage });
             const includesDeclaration = route === "definition" || route === "position";
             const firstUse = source(asset.slice(0, -3)).indexOf("return a") + "return ".length;
@@ -115,7 +115,7 @@ describe("minified script references through document imports", () => {
             expect(result.references.every((reference) => !reference.via)).toBe(true);
             const pageScans = scans.mock.calls.filter(([, candidate]) => candidate === files["page.html"]);
             const names = route === "rename" ? ["a", expect.anything()] : ["a"];
-            expect(pageScans.map(([, , name]) => name)).toEqual(byEngine("a local value", names, []));
+            expect(pageScans.map(([, , name]) => name)).toEqual([]);
           }
         } finally {
           scans.mockRestore();

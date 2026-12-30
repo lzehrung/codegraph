@@ -84,7 +84,6 @@ describe("memory module cache rows of colliding roots", () => {
   });
 
   it("does not delete the other root's row when a build of the sibling retires its candidates", async () => {
-    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-memory-root-collision-");
     const other = `${normalizePath(root)}::b`;
     try {

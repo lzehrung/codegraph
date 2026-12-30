@@ -678,7 +678,6 @@ function hasValidImportBindingRanges(value: unknown): boolean {
     jvmStaticWildcardName?: unknown;
     csharpDirectiveStartIndex?: unknown;
     csharpGlobal?: unknown;
-    pythonStatementStartIndex?: unknown;
     jvmPackageFiles?: unknown;
     jvmPackageLanguageId?: unknown;
     jvmPackageIncomplete?: unknown;
@@ -692,7 +691,6 @@ function hasValidImportBindingRanges(value: unknown): boolean {
     (binding.jvmTypeOwnerStartIndex === undefined || typeof binding.jvmTypeOwnerStartIndex === "number") &&
     (binding.csharpDirectiveStartIndex === undefined || typeof binding.csharpDirectiveStartIndex === "number") &&
     (binding.csharpGlobal === undefined || isCsharpProjectUsing(binding.csharpGlobal)) &&
-    (binding.pythonStatementStartIndex === undefined || typeof binding.pythonStatementStartIndex === "number") &&
     (binding.jvmTypeWildcardName === undefined || typeof binding.jvmTypeWildcardName === "string") &&
     (binding.jvmStaticWildcardName === undefined || typeof binding.jvmStaticWildcardName === "string") &&
     (binding.jvmPackageFiles === undefined ||

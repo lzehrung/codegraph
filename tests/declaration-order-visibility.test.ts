@@ -146,7 +146,6 @@ describe("declaration-order visibility", () => {
   });
 
   it("does not attach an earlier Python module-level read to a later assignment", async () => {
-    useTypeScriptEngine("a Python name read before its binding");
     const source = ["print(value)", "value = 1", "print(value)", ""].join("\n");
     await withFile("module-order.py", source, async (file) => {
       const index = await buildProjectIndex(path.dirname(file), { cache: "off" });
@@ -161,7 +160,6 @@ describe("declaration-order visibility", () => {
   });
 
   it("does not attach a Python module-level call before its function is defined", async () => {
-    useTypeScriptEngine("a Python name read before its binding");
     const source = ["later()", "def read():", "    return later()", "def later():", "    return 1", "later()", ""].join(
       "\n",
     );
@@ -506,7 +504,6 @@ describe("declaration-order visibility", () => {
     });
   });
   it("skips Python class bindings from methods, nested classes, and comprehension elements", async () => {
-    useTypeScriptEngine("a Python list that needs no doubt");
     const source = [
       "x = 1",
       "class C:",

@@ -19,13 +19,9 @@ function expectNamespaceImport(binding: ImportBinding | undefined, localNS: stri
 describe("Complex Monorepo Scenarios", () => {
   const root = readOnlySamplePath("complex-monorepo");
   // The `paths` of the web app replace those of the config that it extends, and the package has no manifest.
-  const sharedTypes = byEngine(
-    "a name without a mapping",
-    expect.stringContaining("packages/shared-types/src/index.ts"),
-    {
-      external: "@complex/shared-types",
-    },
-  );
+  const sharedTypes = {
+    external: "@complex/shared-types",
+  };
 
   it("resolves path aliases from tsconfig.json", async () => {
     const mainFile = path.join(root, "packages/web-app/src/main.ts").replace(/\\/g, "/");

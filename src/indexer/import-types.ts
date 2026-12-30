@@ -9,8 +9,6 @@ export type ImportBinding = LanguageImportBinding & {
   pythonAmbiguousFiles?: string[];
   /** UTF-16 offset of the Rust statement that declares this import. */
   rustStatementStartIndex?: number;
-  /** UTF-16 statement offset for a Python star or the package attribute created by loading a child. */
-  pythonStatementStartIndex?: number;
 };
 
 type LanguageImportBinding =
@@ -23,8 +21,6 @@ type LanguageImportBinding =
       resolved?: FileId | { external: string };
       typeOnly?: boolean;
       mechanism?: "es" | "cjs" | "python" | "php";
-      /** Whether this Python import is declared at the module's top level. */
-      moduleLevel?: boolean;
       resolvedType?: "heuristic" | "precise";
       confidence?: number;
     }
@@ -59,8 +55,6 @@ type LanguageImportBinding =
       resolved?: FileId | { external: string };
       typeOnly?: boolean;
       mechanism?: "es" | "cjs" | "python" | "php";
-      /** Whether this Python import is declared at the module's top level. */
-      moduleLevel?: boolean;
       resolvedType?: "heuristic" | "precise";
       confidence?: number;
       /** Copied from the C/C++ star include this binding was expanded from. */
@@ -83,8 +77,6 @@ type LanguageImportBinding =
       loadedModule?: FileId;
       typeOnly?: boolean;
       mechanism?: "es" | "cjs" | "python" | "php";
-      /** Whether this Python import is declared at the module's top level. */
-      moduleLevel?: boolean;
       resolvedType?: "heuristic" | "precise";
       confidence?: number;
       /** Copied from the C/C++ star include this binding was expanded from. */
@@ -96,8 +88,6 @@ type LanguageImportBinding =
       resolved?: FileId | { external: string };
       typeOnly?: boolean;
       mechanism?: "es" | "cjs" | "python" | "php";
-      /** Whether this Python import is declared at the module's top level. */
-      moduleLevel?: boolean;
       resolvedType?: "heuristic" | "precise";
       confidence?: number;
       /** Present for a C/C++ include. Older cached bindings omit it. */

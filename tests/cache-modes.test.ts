@@ -30,7 +30,6 @@ describe("Incremental cache modes", () => {
   };
 
   it("memory cache avoids recomputation on second run", async () => {
-    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-cache-mem-");
     const util = `export function a(){return 1}`;
     const utilPath = path.join(root, "util.ts");
@@ -56,7 +55,6 @@ describe("Incremental cache modes", () => {
   });
 
   it("disk cache persists across runs in the same directory", async () => {
-    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-cache-disk-");
     const util = `export function a(){return 1}`;
     const utilPath = path.join(root, "util.ts");

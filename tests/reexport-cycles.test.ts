@@ -199,7 +199,6 @@ describe("Circular re-exports resolution", () => {
   });
 
   it.each(["[]", '["other"]'])("keeps __all__ exclusions in Python star re-exports with %s", async (all) => {
-    useTypeScriptEngine("a Python name with several bindings");
     const fixture = await buildConsumerAgreementFixture("cg-python-star-all-", {
       "pkg/__init__.py": "",
       "pkg/left.py": "def target():\n    return 1\n",

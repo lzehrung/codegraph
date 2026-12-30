@@ -114,7 +114,6 @@ const fixtures = [
 
 describe("undocumented public API", () => {
   it.each(fixtures)("classifies $language exports", async (fixture) => {
-    useTypeScriptEngine("the documentation of a Python name", /\bpython\b/);
     const { extension, source, captures } = fixture;
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-undocumented-"));
     try {
@@ -187,7 +186,6 @@ describe("undocumented public API", () => {
   });
 
   it("does not mislabel Python triple-quoted docstrings", async () => {
-    useTypeScriptEngine("the documentation of a Python name");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-undocumented-python-"));
     try {
       const file = path.join(root, "api.py");
@@ -387,7 +385,7 @@ describe("undocumented public API", () => {
       const mod = [...index.byFile.values()][0]!;
       const constant = mod.locals.find((def) => def.localName === "exports" && def.kind === "variable");
       const localExports = mod.exports.filter((entry) => entry.type === "local");
-      const exportedAs = byEngine("a CommonJS export", "exports", "default");
+      const exportedAs = "default";
       const exported = localExports.find((entry) => entry.exportedAs === exportedAs);
       expect(constant?.docstring).toBeUndefined();
       expect(exported?.target.kind).toBe("function");

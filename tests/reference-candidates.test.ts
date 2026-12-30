@@ -170,7 +170,6 @@ describe("reference candidate selection", () => {
   });
 
   it("offers the consumers of an unaliased dotted Python import as candidates of the package's definitions", async () => {
-    useTypeScriptEngine("reference collector");
     const root = await writeProject({ ...PYTHON_DOTTED_IMPORT_FILES });
     const index = await buildProjectIndex(root, { cache: "off" });
 

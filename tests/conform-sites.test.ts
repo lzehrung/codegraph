@@ -81,15 +81,7 @@ describe("engine conformance at every name", () => {
     const names = (rows: { name: string }[]) => rows.map((row) => row.name);
     expect(first.files.map((file) => [file.path, names(file.identifiers), names(file.declarations)])).toEqual([
       ["decoy.ts", ["pick"], ["pick"]],
-      [
-        "lib.ts",
-        ["pick", "value", "value", "Box", "save"],
-        byEngine(
-          "a quoted name",
-          ["pick", "Box", "value", "save", '"as-is"'],
-          ["pick", "value", "Box", "save", "as-is"],
-        ),
-      ],
+      ["lib.ts", ["pick", "value", "value", "Box", "save"], ["pick", "value", "Box", "save", "as-is"]],
       [
         "use.ts",
         // prettier-ignore
@@ -102,13 +94,10 @@ describe("engine conformance at every name", () => {
       expect.stringMatching(`^edit lib.ts:6:${column}`),
       expect.stringMatching(`^doubt lib.ts:6:${column}.*unsupported_syntax`),
     ];
-    expect(first.files[1].declarations.at(-1)).toMatchObject(
-      byEngine(
-        "a quoted name",
-        { newName: '"conformRenamed"', refused: true, rename: doubted(3) },
-        { newName: "conformRenamed", rename: ["unsafe omitted=0", ...doubted(4)] },
-      ),
-    );
+    expect(first.files[1].declarations.at(-1)).toMatchObject({
+      newName: "conformRenamed",
+      rename: ["unsafe omitted=0", ...doubted(4)],
+    });
     const result = await replay(await loadEngine());
     // At three indexes: both ends of 21 names, a word in a comment and in a string, references and a rename for 11
     // declarations, references from 7 uses, 10 renames to a taken name, and the graph. The replaced index is asked for
@@ -146,11 +135,7 @@ describe("engine conformance at every name", () => {
     ],
     [
       "definition: a name in a comment or string",
-      byEngine(
-        "a place without a name",
-        "use.ts:3:40 pick definition of a mention",
-        "use.ts:2:14 pick definition of a mention",
-      ),
+      "use.ts:2:14 pick definition of a mention",
       /^not_found$/,
       /^decoy.ts/,
     ],
@@ -203,7 +188,7 @@ describe("engine conformance at every name", () => {
     // The TypeScript engine answers `word` inside the string next to it, so finding nothing there may be better.
     const gap = "the declaration around a comment, string or keyword";
     const inString = failures.filter(({ visit, at }) => visit === "c1 g1" && at === "use.ts:2:14");
-    expect(inString.map((failure) => failure.gap)).toEqual(byEngine("a place without a name", [gap], []));
+    expect(inString.map((failure) => failure.gap)).toEqual([]);
     expect(failures).not.toContainEqual(expect.objectContaining({ visit: "c1 g1", at: "use.ts:3:26" }));
   });
 

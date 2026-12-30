@@ -281,7 +281,6 @@ describe("Python module names against function-scoped declarations", () => {
   });
 
   it.each(WARM_BUILDS)("keeps a warm build equal to a cold build through edits ($name)", async (warm) => {
-    useTypeScriptEngine("a Python name read before its binding");
     const root = await roots.create("cg-fn-scoped-warm-");
     await writeFiles(root, SOURCES);
     try {
@@ -298,7 +297,6 @@ describe("Python module names against function-scoped declarations", () => {
   });
 
   it("keeps a build that reads only the disk cache equal to a cold build through edits", async () => {
-    useTypeScriptEngine("a Python name read before its binding");
     const root = await roots.create("cg-fn-scoped-reopened-");
     const cacheDir = await roots.create("cg-fn-scoped-reopened-cache-");
     const options: BuildOptions = { cache: "disk", cacheDir, threads: 1, logLevel: "silent" };
@@ -327,7 +325,6 @@ function itAnswersInEveryBuild(
   check: (root: string, snapshot: AgentProjectSnapshot) => Promise<void>,
 ): void {
   it("answers in every index mode", async () => {
-    useTypeScriptEngine("a chain of Python modules", /member chains/);
     await withBatch3Fixture("cg-fn-modes-", sources, async (fixture) => {
       try {
         await eachIndexMode(fixture, async (index) => {
@@ -340,7 +337,6 @@ function itAnswersInEveryBuild(
   });
 
   it.each(WARM_BUILDS)("keeps a warm build equal to a cold build ($name)", async (warm) => {
-    useTypeScriptEngine("a chain of Python modules", /member chains/);
     const root = await roots.create("cg-fn-warm-");
     await writeFiles(root, sources);
     try {
@@ -355,7 +351,6 @@ function itAnswersInEveryBuild(
   });
 
   it("keeps a build that reads only the disk cache equal to a cold build", async () => {
-    useTypeScriptEngine("a chain of Python modules", /member chains/);
     const root = await roots.create("cg-fn-reopened-");
     const cacheDir = await roots.create("cg-fn-reopened-cache-");
     const options: BuildOptions = { cache: "disk", cacheDir, threads: 1, logLevel: "silent" };

@@ -126,8 +126,6 @@ export type WrittenBase = string | [simple: string, qualified: string];
 
 export type InheritedMethodOwnerFact = {
   name?: string;
-  /** A direct default export that is not in the ordinary export table. */
-  defaultExport?: boolean;
   bases?: WrittenBase[];
   /** Name offsets of methods in this module's locals. */
   methods?: number[];

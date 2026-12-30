@@ -87,7 +87,6 @@ describe("detailed symbol graph in native-only installs", () => {
   });
 
   it("builds the project index without per-file warnings when both tree paths are unavailable", async () => {
-    useTypeScriptEngine("native workers");
     const root = await mkTmpDir("cg-index-native-only-");
     await fsp.writeFile(
       path.join(root, "legacy.js"),

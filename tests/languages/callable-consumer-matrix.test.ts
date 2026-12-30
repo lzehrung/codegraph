@@ -150,8 +150,7 @@ nativeDescribe("callable consumer matrix", () => {
           );
           expect(rejectedNodes, `${row.languageId}: expected a ${arityRejected.caller} node`).toHaveLength(1);
           const rejectedTargets = callTargets(graph, rejectedNodes[0]!.id);
-          const isCounted =
-            ["ts", "tsx"].includes(row.languageId) && byEngine("a call with too many arguments", false, true);
+          const isCounted = ["ts", "tsx"].includes(row.languageId);
           expect(
             rejectedTargets.map((target) => `${target.file}::${target.name}`),
             `${row.languageId}: the calls edge of an arity-incompatible call`,

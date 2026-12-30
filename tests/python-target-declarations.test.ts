@@ -303,7 +303,6 @@ async function expectGraphNodes(index: ProjectIndex): Promise<void> {
 describe("Python target declarations", () => {
   for (const [name, group] of Object.entries(GROUPS)) {
     it(`resolves ${name} through goto and references in every index mode`, async () => {
-      useTypeScriptEngine("a Python variable that several places write", /module level and limits/);
       await withBatch3Fixture("cg-py-targets-", SOURCES, async (fixture) => {
         try {
           await eachIndexMode(fixture, async (index) => {
@@ -317,7 +316,6 @@ describe("Python target declarations", () => {
   }
 
   it("lists every declared target in the detailed graph", async () => {
-    useTypeScriptEngine("a Python variable that several places write");
     await withBatch3Fixture("cg-py-targets-graph-", SOURCES, async (fixture) => {
       try {
         await eachIndexMode(fixture, expectGraphNodes);
@@ -622,7 +620,6 @@ async function expectStepAnswers(root: string, snapshot: AgentProjectSnapshot, s
 
 describe("Python target declarations across cache updates", () => {
   it.each(WARM_BUILDS)("keeps a warm build equal to a cold build through edits ($name)", async (warm) => {
-    useTypeScriptEngine("a Python variable that several places write");
     const root = await roots.create("cg-py-targets-warm-");
     await writeFiles(root, SOURCES);
     try {
@@ -639,7 +636,6 @@ describe("Python target declarations across cache updates", () => {
   });
 
   it("keeps a build that reads only the disk cache equal to a cold build through edits", async () => {
-    useTypeScriptEngine("a Python variable that several places write");
     const root = await roots.create("cg-py-targets-reopened-");
     const cacheDir = await roots.create("cg-py-targets-reopened-cache-");
     const options: BuildOptions = { cache: "disk", cacheDir, threads: 1, logLevel: "silent" };

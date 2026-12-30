@@ -868,7 +868,7 @@ nativeDescribe("type hierarchy language parity", () => {
       ["Widget", "implements", "contracts.ts"],
       ["Refined", "extends", "contracts.ts"],
     ];
-    expect(relations).toEqual(byEngine("a base behind a namespace", [], toTheModule));
+    expect(relations).toEqual(toTheModule);
     for (const file of ["contracts.ts", "use.ts"]) {
       const contract = [...graph.nodes.values()].find(
         (node) => node.name === "Contract" && path.basename(node.file) === file,
@@ -878,7 +878,7 @@ nativeDescribe("type hierarchy language parity", () => {
       expect(implementations.status, file).toBe("ok");
       if (implementations.status !== "ok") throw new Error("Expected an implementation result");
       const implementing = implementations.implementations.map((each) => nameOf(each.symbolId));
-      const isBase = file === "contracts.ts" && byEngine("a base behind a namespace", false, true);
+      const isBase = file === "contracts.ts";
       expect(implementing, file).toEqual(isBase ? ["Widget"] : []);
     }
   });

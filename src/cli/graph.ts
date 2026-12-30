@@ -11,14 +11,15 @@ import {
   graphToMermaidSymbolsWithFiles,
 } from "../graphs/symbol-render.js";
 import { buildProjectIndexFromFiles, buildProjectIndexIncremental } from "../indexer/build-index.js";
-import { type BuildOptions, type BuildReport, type CacheLocation } from "../indexer/types.js";
+import { type BuildOptions, type BuildReport, type CacheLocation, type ProjectIndex } from "../indexer/types.js";
+import { partOfGraph } from "../graph-builder.js";
 import { summarizeAnalysis } from "../analysis-summary.js";
 import type { LanguageExtensionMap } from "../languages.js";
 import { updateGraphSqlite, writeGraphSqlite } from "../sqlite.js";
 import { isSqlFilePath } from "../languages/sql/classify-sql-file.js";
 import { buildSqlArtifactGraphFromFiles } from "../languages/sql/index.js";
 import type { Edge, Graph } from "../types.js";
-import { normalizePath, resolveFilePathFromRoot } from "../util/paths.js";
+import { fileIdentityKey, normalizePath, resolveFilePathFromRoot } from "../util/paths.js";
 import { writeJsonAsLines, writeJsonFileInChunks } from "../util/json-chunks.js";
 import { type ProjectFileDiscoveryOptions } from "../util/project-files.js";
 import { type CommandReport } from "./context.js";
@@ -70,6 +71,7 @@ export type GraphCommandContext = {
   hasFlag: (name: string) => boolean;
   cwd: () => string;
   resolveFiles: () => Promise<string[]>;
+  listFilesAround: () => Promise<string[] | undefined>;
   resolveChangedFilesWithDeletes: () => Promise<{
     existingFiles: string[];
     deletedFiles: string[];
@@ -212,6 +214,13 @@ function stabilizeSymbolGraph(graph: SymbolGraph): SymbolGraph {
     return 0;
   });
   return { nodes: new Map(nodeEntries), edges };
+}
+
+/** What an index says about some of its files, for the graph and the summary. */
+function partOfIndex(index: ProjectIndex, files: readonly string[]): ProjectIndex {
+  const own = new Set(files.map((file) => fileIdentityKey(file)));
+  const byFile = new Map([...index.byFile].filter(([key]) => own.has(key)));
+  return { ...index, byFile, graph: partOfGraph(index.graph, files) };
 }
 
 export async function handleGraphCommand(context: GraphCommandContext): Promise<void> {
@@ -364,7 +373,10 @@ export async function handleGraphCommand(context: GraphCommandContext): Promise<
     await finalizeReport();
     return;
   }
-  const index = await buildProjectIndexFromFiles(context.projectRootFs, files, {
+  // Only the whole project says to which files the names in a part of it lead.
+  const project = wantSymbols ? undefined : await context.listFilesAround();
+  const listed = project ? Array.from(new Set([...project, ...files])) : files;
+  const index = await buildProjectIndexFromFiles(context.projectRootFs, listed, {
     onProgress: context.progressHandler,
     threads,
     discovery: context.discoveryOptions,
@@ -379,7 +391,8 @@ export async function handleGraphCommand(context: GraphCommandContext): Promise<
     report: indexReport,
   });
   context.maybeWriteNativeBackendStatus(indexReport, context.showProgress);
-  const analysis = summarizeAnalysis({ index, report: indexReport });
+  const shown = project && partOfIndex(index, files);
+  const analysis = summarizeAnalysis(shown ? { index: shown } : { index, report: indexReport });
   if (wantSymbols) {
     let sgraph: SymbolGraph;
     if (detailedSymbols) {
@@ -420,7 +433,8 @@ export async function handleGraphCommand(context: GraphCommandContext): Promise<
     await finalizeReport();
     return;
   }
-  const graphOut = stable ? stabilizeGraph(index.graph) : index.graph;
+  const { graph } = shown ?? index;
+  const graphOut = stable ? stabilizeGraph(graph) : graph;
   if (format === "mermaid") {
     await writeOut(graphToMermaid(graphOut));
   } else if (format === "dot") {

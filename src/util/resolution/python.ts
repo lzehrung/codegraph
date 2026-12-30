@@ -342,27 +342,6 @@ function packagedChild(
   return initializer;
 }
 
-/** Read an absolute child's target with the same constraints used to resolve a dotted packaged import. */
-export async function resolvePackagedPythonChild(
-  root: string,
-  initializer: string,
-  imported: string,
-): Promise<string | undefined> {
-  if (path.posix.basename(initializer) !== "__init__.py") return undefined;
-  const { layout } = pythonPackagingInputs(root);
-  if (!layout) return undefined;
-  const base = path.posix.dirname(initializer);
-  const source = path.posix.join(normalizePath(path.resolve(root)), "src");
-  const packageName = path.posix.relative(source, base).replaceAll("/", ".");
-  const target = packagedChild(
-    `${base}/${imported}`,
-    `${packageName}.${imported}`,
-    await acceptedPythonPaths(root),
-    layout,
-  );
-  return target ? ((await confineResolvedPath(root, target)) ?? undefined) : undefined;
-}
-
 function packagedDescendant(
   rootTarget: string,
   name: string,

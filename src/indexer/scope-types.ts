@@ -7,14 +7,6 @@ import type { CallableIdentity } from "../languages/callable-arity.js";
 /** Special same-scope binding behavior; absent fields preserve the generic scope walk. */
 export type ScopeBindingRules = Readonly<{
   functionRedeclarations?: "latest" | "shared-occurrences" | "overload-group" | "signature-group";
-  /** Point-of-declaration variable rebindings keep their positions but share one reference group. */
-  localRedeclarations?: "shared-occurrences";
-  /** A directive sends uses of the name straight to the module. Its writes can anchor a name only bound there. */
-  moduleNameDirective?: {
-    statementType: string;
-    body: (scope: Scope, canonicalName: string) => SyntaxNodeLike | undefined;
-    writesName: (name: SyntaxNodeLike) => boolean;
-  };
   usesTagNamespace?: boolean;
   qualifiedFunctionNames?: boolean;
   variablePrefix?: string;
@@ -54,26 +46,9 @@ export type ScopeBindingRules = Readonly<{
     resolve: (index: ScopeIndex, name: string, node: SyntaxNodeLike, support: LanguageSupport) => Binding | null,
     qualifiedNameNode: (node: SyntaxNodeLike) => SyntaxNodeLike | null,
   ) => Binding | null;
-  /** The variable a declaration-shaped name assigns instead of declaring (Go `:=` reusing one of its block). */
-  reassignedBinding?: (name: SyntaxNodeLike, scope: Scope, canonicalName: string) => Binding | undefined;
   /** Type-argument arity and a specialized binding rejection for the current use. */
   typeArgumentArity?: (node: SyntaxNodeLike) => number;
   rejectsTypeArity?: (binding: Binding, use: SyntaxNodeLike, arity: number) => boolean;
-  /** Choose the effective module binding after lexical and import candidates are collected. */
-  effectiveModuleBinding?: (
-    binding: Binding,
-    use: SyntaxNodeLike,
-    runtime: boolean,
-    pendingInDefault: (start: number | undefined, use: SyntaxNodeLike) => boolean,
-    selectExplicitOrLocal: (
-      imports: readonly ImportBinding[],
-      languageId: string,
-      matches: (binding: ImportBinding) => boolean,
-      localStartIndex?: number,
-      referenceIndex?: number,
-      includeLaterModuleBindings?: boolean,
-    ) => { kind: "explicit"; binding: ImportBinding } | { kind: "local" } | undefined,
-  ) => Binding | null;
 }>;
 
 export type BindingKind =
@@ -95,20 +70,6 @@ export type BindingBeforeDeclaration = (
   scope: Pick<Scope, "kind" | "parent" | "map">,
   collectingScopes?: readonly Scope[],
 ) => boolean;
-
-/** A deferred read may wait for an enclosing declaration without being able to select it. */
-export type DeferredBindings = {
-  /** Whether the scope can gain deferred declarations, optionally checking a particular declaration. */
-  canGain: (scope: Scope, declaration?: SyntaxNodeLike) => boolean;
-  /** Reject the binding or fallback, or return a proven use's binding when its references are still incomplete. */
-  unprovenAt: (
-    scope: Scope,
-    canonicalName: string,
-    use: SyntaxNodeLike,
-    hasBinding?: boolean,
-  ) => Binding | "binding" | "fallback" | undefined;
-  markUnproven: (scopes: readonly Scope[], scope: Scope, canonicalName: string) => void;
-};
 
 export type Binding = {
   /** Exact identifier spelling from source, for display and persisted identities. */
@@ -147,8 +108,6 @@ export type Binding = {
    * file scope, so the language decides which uses the member names.
    */
   generatedOwner?: SyntaxNodeLike;
-  /** Same-file module specifier proven by a JS/TS local declaration or its assignments; null if invalidated. */
-  heldModuleSpecifier?: string | null;
   import?: ScopeImportBinding;
   /** The body of the inline Rust module this binding declares. */
   module?: Scope;

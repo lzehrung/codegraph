@@ -41,7 +41,7 @@ function expectHonestCoverageForUnverifiedUse(
 
 /** Only the export key of util.js itself stays unaccounted for: callers reach the function through it. */
 function expectOnlyTheKey(coverage: ReferenceCoverage, root: string): void {
-  if (byEngine("a CommonJS export", true, false)) expectReferenceDoubt(coverage, root, "util.js:1:9");
+  if (false) expectReferenceDoubt(coverage, root, "util.js:1:9");
   else expect(coverage.state).toBe("complete");
 }
 

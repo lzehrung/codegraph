@@ -131,7 +131,6 @@ it.each(edits)(
 it.each(["memory", "disk"] as const)(
   "keeps Python attribute edits and the incremental graph fresh in %s",
   async (cache) => {
-    useTypeScriptEngine("a Python member of a known value");
     const scratch = await mkTmpDir("cg-python-attribute-edits-");
     const root = path.join(scratch, "source");
     const options = { cache, cacheDir: path.join(scratch, "cache"), threads: 1, logLevel: "silent" } as const;

@@ -562,7 +562,6 @@ describe("index order", () => {
     ])(
       "lists the JSON modules in one order across repeated builds with eight threads and $label",
       async ({ workers }) => {
-        if (workers) useTypeScriptEngine("native workers");
         const { files, expectedJsonOrder } = manyImporters(90);
         const project = await createProject("scan", files);
         const seen = new Set<string>();

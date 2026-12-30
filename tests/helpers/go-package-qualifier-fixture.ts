@@ -85,7 +85,7 @@ const localDoubts = [here(13, "token", 2), here(12, "Buffer"), here(14, "Kind"),
 export async function expectGoPackageQualifierGoto(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
   for (const site of external) await expectGoto(fixture, index, site, "not_found");
   for (const [site, binding] of packages) {
-    await expectGoto(fixture, index, site, byEngine<Target>("a Go package name", "not_found", binding));
+    await expectGoto(fixture, index, site, binding);
   }
   await expectGoto(fixture, index, here(15, "Buffer"), imported);
   await expectGoto(fixture, index, here(15, "Buffer", 2), imported);
@@ -101,25 +101,9 @@ export async function expectGoPackageQualifierGoto(fixture: Batch3Fixture, index
 
 export async function expectGoPackageQualifierReferences(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
   for (const [i, sites] of localReferences.entries()) {
-    await expectReferences(
-      fixture,
-      index,
-      sites[0]!,
-      sites,
-      byEngine<Place | "complete">(
-        "a Go selector through an external package",
-        localDoubts[i] ?? "complete",
-        "complete",
-      ),
-    );
+    await expectReferences(fixture, index, sites[0]!, sites, "complete");
   }
-  await expectReferences(
-    fixture,
-    index,
-    imported,
-    [imported, here(15, "Buffer"), here(15, "Buffer", 2)],
-    byEngine<Place | "complete">("a Go selector through an external package", here(12, "Buffer"), "complete"),
-  );
+  await expectReferences(fixture, index, imported, [imported, here(15, "Buffer"), here(15, "Buffer", 2)], "complete");
   await expectReferences(
     fixture,
     index,
@@ -128,22 +112,10 @@ export async function expectGoPackageQualifierReferences(fixture: Batch3Fixture,
     "complete",
   );
   await expectReferences(fixture, index, importedVariable, [importedVariable, here(22, "Value")], "complete");
-  await expectReferences(
-    fixture,
-    index,
-    decoy,
-    [decoy],
-    byEngine<Place | "complete">("a Go selector through an external package", here(12, "Buffer"), "complete"),
-  );
+  await expectReferences(fixture, index, decoy, [decoy], "complete");
   const field = { file: "fields/fields.go", line: 3, token: "Object" };
   const access = { file: field.file, line: 5, token: "Object", nth: 2 };
-  await expectReferences(
-    fixture,
-    index,
-    field,
-    [field, access],
-    byEngine<Place | "complete">("a Go selector through an external package", { ...field, nth: 2 }, "complete"),
-  );
+  await expectReferences(fixture, index, field, [field, access], "complete");
 }
 
 export async function expectGoPackageQualifierRenameAndGraph(
@@ -160,7 +132,7 @@ export async function expectGoPackageQualifierRenameAndGraph(
   });
   expect(renames).toEqual(
     localReferences.map((sites, i) => {
-      const doubt = byEngine("a Go selector through an external package", localDoubts[i], undefined);
+      const doubt = undefined;
       return {
         safe: !doubt,
         warnings: doubt

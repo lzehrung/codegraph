@@ -7,12 +7,10 @@ import {
   kotlinReferenceHooks,
 } from "./jvm-references.js";
 import { phpReferenceHooks } from "./php-references.js";
-import { pythonReferenceHooks } from "./python-references.js";
 import { rubyReferenceHooks } from "./ruby-references.js";
 import { rustGraphImportHooks, rustReferenceHooks } from "./rust-references.js";
 import { scssReferenceHooks } from "./scss-references.js";
 import { swiftGraphImportHooks, swiftReferenceHooks } from "./swift-references.js";
-import { javascriptReferenceHooks, typescriptReferenceHooks } from "./typescript-references.js";
 import { isExportedDeclaration } from "../declaration-visibility.js";
 import type { ImportNameHooks, ReferenceHooks } from "../name-resolution-types.js";
 
@@ -21,21 +19,13 @@ const REFERENCE_RULES: Readonly<Record<string, ReferenceHooks>> = {
   c: cReferenceHooks,
   cpp: cppReferenceHooks,
   csharp: csharpReferenceHooks,
-  js: javascriptReferenceHooks,
   java: javaReferenceHooks,
   kotlin: kotlinReferenceHooks,
-  go: {
-    occurrenceLocalSelector: true,
-    occurrenceRole: (node) => (node.type === "package_identifier" ? "other" : undefined),
-  },
   php: phpReferenceHooks,
-  python: pythonReferenceHooks,
   ruby: rubyReferenceHooks,
   rust: rustReferenceHooks,
   scss: scssReferenceHooks,
   swift: swiftReferenceHooks,
-  ts: typescriptReferenceHooks,
-  tsx: typescriptReferenceHooks,
   zig: {
     occurrenceFileLocal: (node, { sup }) => sup.isDeclarationName(node) && !isExportedDeclaration(sup.id, node),
   },

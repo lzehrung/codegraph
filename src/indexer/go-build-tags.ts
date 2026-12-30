@@ -4,23 +4,6 @@ import { compareCodeUnits } from "../util/collections.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { SymbolKind, type ProjectIndex, type SymbolDef } from "./types.js";
 
-const BUILD_TAG = /^\/\/go:build (!?[\w.]+)$/u;
-
-/** Only an exact, single leading //go:build literal proves a complementary alternative. */
-export function goSingleBuildTag(root: SyntaxNodeLike): string | undefined {
-  let tag: string | undefined;
-  for (let offset = 0, child = root.child(0); child; child = root.child(++offset)) {
-    if (child.type === "package_clause") return tag;
-    if (child.type !== "comment") return;
-    const text = child.text.replace(/\r$/u, "");
-    if (/^\/\/[ \t]*\+build\b/u.test(text)) return;
-    if (!text.startsWith("//go:build")) continue;
-    if (tag) return;
-    tag = BUILD_TAG.exec(text)?.[1];
-    if (!tag) return;
-  }
-}
-
 export function goBuildTagsOppose(left: string | undefined, right: string | undefined): boolean {
   return !!left && !!right && (left === `!${right}` || right === `!${left}`);
 }

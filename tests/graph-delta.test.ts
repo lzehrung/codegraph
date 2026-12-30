@@ -1213,7 +1213,6 @@ describe("Graph delta consumer oracle", () => {
   });
 
   it("withholds the graph proof after a failed edge replacement and reloads after recovery", async () => {
-    useTypeScriptEngine("file edge collector");
     const root = await createProject({ "main.ts": TS_MAIN, "util.ts": TS_UTIL }, "no git");
     await follow(root);
     await writeFiles(root, { "main.ts": "import 'replacement';\n" });

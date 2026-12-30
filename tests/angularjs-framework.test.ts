@@ -89,7 +89,7 @@ describe("AngularJS framework characterization", () => {
       detailed.edges.some(
         (edge) => edge.from === refreshDef?.id && edge.to === serviceDef?.id && edge.label === "uses",
       ),
-    ).toBe(byEngine("a local value", true, false));
+    ).toBe(false);
     expect(
       detailed.edges.some(
         (edge) => edge.from === importedUserService?.id && edge.to === serviceDef?.id && edge.label === "userService",

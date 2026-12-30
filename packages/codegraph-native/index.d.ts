@@ -32,6 +32,8 @@ export declare class EngineGeneration {
   modules(files: Uint32Array, word: string, base?: EngineGeneration | undefined | null): ModuleColumns
   /** The declarations of these files and what they export. */
   declarations(files: Uint32Array): DeclarationColumns
+  /** The scopes of a file with what they bind. Nothing for a file without facts. */
+  scopes(file: number): ScopeColumns | null
   /** The files with an occurrence that code outside the file could name. A caller still needs to resolve each site. */
   spellingCandidates(name: string): Uint32Array
   /** Named graph edges for wildcard imports of a scope, including an enum or a nested module. */
@@ -366,6 +368,21 @@ export declare function runLanguageQueries(source: string, querySetId: number): 
  * only the captures of those names carry their source text; the others have empty `text`.
  */
 export declare function runQuery(source: string, languageId: string, queryText: string, textCaptureNames?: Array<string> | undefined | null): NativeQueryRunResult
+
+/**
+ * What the scopes of one file bind, and where a bare name means it.
+ *
+ * `scopes`: [kind, start, end, parent plus one], in the order of their numbers.
+ * `decls`: [declaration, scope], without labels.
+ * `loaded`: [import, scope], for the names that a declaration takes from `require`.
+ * `uses`: [whether it is an import, the number of the import or declaration, range], without the names in both of those.
+ */
+export interface ScopeColumns {
+  scopes: Uint32Array
+  decls: Uint32Array
+  loaded: Uint32Array
+  uses: Uint32Array
+}
 
 export declare function supportedLanguageIds(): Array<string>
 

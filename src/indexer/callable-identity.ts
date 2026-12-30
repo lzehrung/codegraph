@@ -33,7 +33,7 @@ function callableDeclaration(node: SyntaxNodeLike | undefined): SyntaxNodeLike |
 /** Only syntax and the declaring file are known here; imports and using-directives remain query-time facts. */
 export function callableIdentityForDeclaration(
   args: CallableIdentityArgs,
-  { keyShape, declarationParameters, declarationReceiver }: CallableIdentityPolicy,
+  { keyShape, declarationParameters }: CallableIdentityPolicy,
 ): CallableIdentity {
   const { file, name, range, languageId, source, node } = args;
   const declaration = callableDeclaration(node);
@@ -67,8 +67,6 @@ export function callableIdentityForDeclaration(
     const owner = node ? typescriptCallableContainerKeyForNode(node) : "module";
     return { ...base, owner, key: node ? `${file}\0${owner}\0${name}` : uniqueKey, role: typescriptCallableRole(node) };
   }
-  const receiver = declaration && declarationReceiver?.(declaration);
-  if (receiver) return { ...base, ...receiver, key: uniqueKey };
   if (declaration && declarationParameters) {
     const parameters = declarationParameters(declaration);
     if (parameters) return { ...base, owner: "", key: uniqueKey, swiftParameters: parameters };

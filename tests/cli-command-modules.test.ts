@@ -187,6 +187,7 @@ function createGraphContext(overrides: Partial<GraphCommandContext>): GraphComma
     hasFlag: (name: string) => name === "--json",
     cwd: () => projectRoot,
     resolveFiles: async () => [],
+    listFilesAround: async () => undefined,
     resolveChangedFilesWithDeletes: async () => null,
     writeStdoutLine: () => {
       throw new Error("unexpected stdout");

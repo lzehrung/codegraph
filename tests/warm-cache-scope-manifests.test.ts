@@ -683,7 +683,6 @@ describe("warm builds re-resolve the files below a manifest that changes, like a
         it.each(checked)(
           name,
           async (warm) => {
-            if (fixture.language.startsWith("Go")) useTypeScriptEngine("parsed files");
             const root = await createProject(fixture.files, discovery);
             await expectUses(warm, root, fixture, { name: "seed", resolved: fixture.seeded, untouched: [] });
             let previous = fixture.seeded;

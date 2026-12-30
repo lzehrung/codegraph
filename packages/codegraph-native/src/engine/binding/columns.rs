@@ -11,8 +11,9 @@ use crate::engine::answers::{
     dependencies, Declared, Dependency, Doubt, DoubtKind, EdgeLabel, Graph, Origin, References,
 };
 use crate::engine::facts::{
-    BuildTag, Builder, Decl, DeclId, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Literal,
-    Place, PublicApi, ScopeKind, SignatureId, Standing, Term, TermId, Typing, Usage, UseId, EXPORTS_PATH, WHOLE,
+    Binder, BuildTag, Builder, Decl, DeclId, DeclKind, ExportId, ExportTarget, FileFacts, Flags, Import, ImportId, ImportKind,
+    Lexical, Literal, Place, PublicApi, Scope, ScopeKind, SignatureId, Standing, Term, TermId, Typing, Usage, Use, UseId,
+    EXPORTS_PATH, WHOLE,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::resolve::{ImportResults, ImportTarget};
@@ -73,6 +74,52 @@ pub struct DeclarationColumns {
     pub files: Uint32Array,
     pub decls: Uint32Array,
     pub exports: Uint32Array,
+}
+
+/// What the scopes of one file bind, and where a bare name means it.
+///
+/// `scopes`: [kind, start, end, parent plus one], in the order of their numbers.
+/// `decls`: [declaration, scope], without labels.
+/// `loaded`: [import, scope], for the names that a declaration takes from `require`.
+/// `uses`: [whether it is an import, the number of the import or declaration, range], without the names in both of those.
+#[napi(object)]
+pub struct ScopeColumns {
+    pub scopes: Uint32Array,
+    pub decls: Uint32Array,
+    pub loaded: Uint32Array,
+    pub uses: Uint32Array,
+}
+
+pub(super) fn scopes(facts: &FileFacts) -> ScopeColumns {
+    let parent = |scope: &Scope| scope.parent.map_or(0, |id| id.index() as u32 + 1);
+    let scopes = facts.scopes.iter().flat_map(|(_, each)| [each.kind as u32, each.span.start, each.span.end, parent(each)]);
+    let decls = facts.decls.iter().filter(|(_, decl)| decl.kind != DeclKind::Label && decl.narrows.is_none());
+    let decls = decls.flat_map(|(id, decl)| [id.index() as u32, decl.scope.index() as u32]);
+    let loaded = facts.imports.iter().filter(|(_, each)| each.by_require && each.local.is_some());
+    let loaded = loaded.flat_map(|(id, each)| [id.index() as u32, each.scope.index() as u32]);
+    let bound = |binder| match binder {
+        Binder::Decl(id) => Some([0, facts.meant(id).index() as u32]),
+        Binder::Import(id) => Some([1, id.index() as u32]),
+        Binder::Stars { .. } => None,
+    };
+    // Only resolving binds the names of packages. One without a name of its own is known by the end of its path.
+    let called = |each: &Import| each.local.map(|name| facts.name(name)).or(each.from.rsplit('/').next().map(Name::new));
+    let packages = facts.imports.iter().filter(|(_, each)| matches!(each.kind, ImportKind::Namespace));
+    let packages: HashedMap<_, _> = packages.filter_map(|(id, each)| Some((called(each)?, id))).collect();
+    let means = |each: &Use| match each.lexical {
+        Lexical::Local(id) => bound(Binder::Decl(id)),
+        Lexical::Import(id) => bound(Binder::Import(id)),
+        Lexical::Among(id) => facts.among[id].each.iter().find_map(|each| bound(*each)),
+        Lexical::Free if each.place == Place::Bare => bound(Binder::Import(*packages.get(&facts.name(each.name))?)),
+        Lexical::Free | Lexical::Unsure => None,
+    };
+    let is_use = |each: &Use| !matches!(each.place, Place::Declaration(_));
+    let uses = facts.uses.iter().filter(|(_, each)| is_use(each));
+    let uses = uses.filter_map(|(_, each)| Some((means(each)?, range(facts, each.span))));
+    let uses = uses.flat_map(|(bound, range)| bound.into_iter().chain(range));
+    let [scopes, decls] = [scopes.collect::<Vec<_>>(), decls.collect()].map(Uint32Array::from);
+    let [loaded, uses] = [loaded.collect::<Vec<_>>(), uses.collect()].map(Uint32Array::from);
+    ScopeColumns { scopes, decls, loaded, uses }
 }
 
 /// `edges`: [from file, from declaration, to file, to declaration, label, flags, range of the site], with a line of

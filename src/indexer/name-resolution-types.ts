@@ -2,12 +2,12 @@
  * Types and small result helpers for shared bare-name lookup and its per-language policies.
  * A leaf module, so policies and member navigation can use them without a cycle.
  */
-import type { PropertyKeyReceiver, SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
+import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { FileId, Range } from "../types.js";
 import type { ParsedFileContext } from "./parse-context.js";
 import type { ParsedFileProvider } from "./parsed-cache.js";
 import type { Binding, ScopeIndex } from "./scope-types.js";
-import type { GoToResult, ImportBinding, ModuleIndex, ProjectIndex, ReferenceCoverage, SymbolDef } from "./types.js";
+import type { GoToResult, ModuleIndex, ProjectIndex, ReferenceCoverage, SymbolDef } from "./types.js";
 import type { ImportNameRules } from "./import-name-types.js";
 import type { NamedImportStage } from "./name-import-stage-types.js";
 import type { ParameterReferenceScanFilter } from "./reference-scan-types.js";
@@ -179,15 +179,11 @@ export type SameFileParameterLabel = {
 /** The syntax of a language's same-file label candidates and the declarations they can name. */
 export type SameFileParameterLabels = {
   ownerOfParameter(name: SyntaxNodeLike): SyntaxNodeLike | undefined;
-  /** The original parameter when a later declaration rebinds it. */
-  reboundParameter?(binding: Binding): SyntaxNodeLike | undefined;
   callAt(label: SyntaxNodeLike, parsed: ParsedFileContext): SameFileParameterLabel | undefined;
 };
 
 /** Additional equivalents, candidates, and coverage for a references query. */
 export type ReferenceHooks = Readonly<{
-  /** A token outside the language's identifier node types that can spell a semantic name. */
-  additionalName?: (node: SyntaxNodeLike) => string | undefined;
   /** Additional same-file name candidates that are not assigned lexical occurrences. */
   additionalSameFileReferences?: (name: SyntaxNodeLike) => ((node: SyntaxNodeLike) => boolean) | undefined;
   /** Select the complete specialized visitor once, rather than dispatching on every identifier. */
@@ -200,13 +196,6 @@ export type ReferenceHooks = Readonly<{
     collection: NamedNodeReferenceCollection,
     rangeKey: (range: Range) => string,
   ) => (node: SyntaxNodeLike) => void;
-  /** Literal tokens that participate only in declared-property reference scans. */
-  literalPropertyNameTypes?: Readonly<Record<string, true>>;
-  /** Undefined means not a key; null means unproven; "visible-owner" also requires the owner to be in scope. */
-  unprovenPropertyKey?: (
-    node: SyntaxNodeLike,
-    structural?: boolean,
-  ) => PropertyKeyReceiver | "visible-owner" | null | undefined;
   sameFileParameterLabels?: SameFileParameterLabels;
   /** A namespace-wide spelling scan and its candidate-file partition. */
   globalNameStrategy?: "php_qualified_name";
@@ -217,8 +206,6 @@ export type ReferenceHooks = Readonly<{
   exportedNameSeparator?: string;
   unprobeableNameScan?: "always" | "non-token";
   parseErrorCoverage?: "ignore";
-  /** A known re-export of an unrelated symbol or namespace cannot seed a degraded-file name probe. */
-  unprojectableExportProbes?: "reachable";
   /** Rechecking a lexical binding with unproven occurrence ownership cannot certify coverage. */
   partialOnUnprovenBinding?: true;
   /** Verify the site with positioned lookup; "required" reports partial coverage if it cannot be placed. */
@@ -244,12 +231,6 @@ export type ReferenceHooks = Readonly<{
   occurrenceLocalSelector?: true;
   /** Whether the declaration also names a file, which a rename would have to move. */
   namesFile?: (declaration: SyntaxNodeLike) => boolean;
-  /** A proven named import may bind a use whose lexical ownership is unproven. */
-  unprovenNamedImportReferences?: (
-    binding: Extract<ImportBinding, { kind: "named" }>,
-    parsed: ParsedFileContext,
-    scope: ScopeIndex,
-  ) => boolean;
   callableVerification?: "all" | "overloads" | "binding-collisions";
   callableEquivalence?: Readonly<{
     links: "includes" | "qualified-owners";
@@ -268,14 +249,6 @@ export type ReferenceHooks = Readonly<{
    * namespace, and an export lookup in a namespace also walks the files the starting file includes.
    */
   separateTagNamespace?: true;
-  /**
-   * A package exposes its submodules as attributes: an unaliased dotted import also names each parent package, a named
-   * import from a package can bind a submodule, and an import of a package can reach a submodule's definitions through
-   * the dotted path.
-   */
-  packageSubmodules?: true;
-  /** A file's namespace import of itself can reach its own definitions. */
-  sameFileNamespaceImports?: true;
   /** A namespace import names the directories that hold the namespace's files, rather than one resolved file. */
   namespaceImportDirectories?: true;
   /** A named import may bind a file-backed namespace re-export and reach its members. */

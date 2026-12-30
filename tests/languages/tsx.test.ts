@@ -240,13 +240,13 @@ describe("TSX declaration-only exports", () => {
       });
       expect(imported.status === "ok" && imported.definition.range.start.line).toBe(2);
       const toolkit = await goToDefinition(index, { file: consumerFile, line: 3, column: 1 });
-      expect(toolkit.status).toBe(byEngine("a namespace without a value", "ok", "not_found"));
+      expect(toolkit.status).toBe("not_found");
       if (toolkit.status === "ok") {
         expect(toolkit.definition.file).toBe(apiFile);
         expect(toolkit.definition.range.start.line).toBe(2);
       }
       const namespaceModule = await goToDefinition(index, { file: consumerFile, line: 4, column: 1 });
-      expect(namespaceModule.status).toBe(byEngine("a namespace without a value", "ok", "not_found"));
+      expect(namespaceModule.status).toBe("not_found");
       if (namespaceModule.status === "ok") {
         expect(namespaceModule.definition.file).toBe(apiFile);
         expect(namespaceModule.definition.range.start.line).toBe(3);

@@ -114,7 +114,6 @@ describe("engine conformance", () => {
   });
 
   it("flags only the documented cold answer for judgment without accepting unrelated changes", async () => {
-    useTypeScriptEngine("a Python module that Git ignores");
     const root = await mkTmpDir("cg-record-gap-");
     fs.mkdirSync(path.join(root, "pkg"));
     fs.writeFileSync(path.join(root, ".gitignore"), "pkg/hidden.py\n");
@@ -209,7 +208,6 @@ describe("engine conformance", () => {
   });
 
   it("hydrates a closed disk generation from its own manifest before querying it", async () => {
-    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("cg-record-reopen-");
     const file = path.join(root, "lib.ts");
     fs.writeFileSync(file, "export const value = 42;\n");

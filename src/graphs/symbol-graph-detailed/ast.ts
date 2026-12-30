@@ -2,11 +2,9 @@ import type { LanguageSupport } from "../../languages.js";
 import { generatedMembersIn } from "../../languages/generated-members.js";
 import type { GraphParameterShapes } from "../../languages/callable-arity.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
-import { SymbolKind, type SymbolDef } from "../../indexer/types.js";
+import { type SymbolDef } from "../../indexer/types.js";
 import { graphRulesFor } from "../../indexer/member-lookup-policies/graph-rules.js";
-import { scopeNodesFor } from "../../indexer/scope-nodes.js";
 import { isCommentNode, sliceText, unquote } from "../../util/ast.js";
-import { isJsTsLanguage } from "../../languages/js-family.js";
 import {
   getMemberAccessParts,
   memberExpressionTypeFor,
@@ -18,8 +16,6 @@ export type DetailedFunctionNode = {
   name: string;
   node: SyntaxNodeLike;
   def: SymbolDef;
-  /** The name/modifiers live in a preceding property for recovered split methods. */
-  modifierNode?: SyntaxNodeLike;
 };
 
 export type DetailedClassNode = {
@@ -44,17 +40,9 @@ type UnownedCallSite = {
   recordsOwnCall: boolean;
 };
 
-type ReferencedField = {
-  def: SymbolDef;
-  owner: SymbolDef;
-  declaration: SyntaxNodeLike;
-  initializer: SyntaxNodeLike;
-};
-
 export type DetailedDeclarationPassResult = {
   functionNodes: DetailedFunctionNode[];
   classNodes: DetailedClassNode[];
-  referencedFields: ReferencedField[] | undefined;
   constStringOf: Map<string, string>;
   namedBodies: ReadonlySet<SyntaxNodeLike>;
   unownedCallSites: UnownedCallSite[] | undefined;
@@ -94,20 +82,6 @@ const FUNCTION_NAME_NODE_TYPES = new Set(["identifier", "field_identifier", "ope
 /** C and C++ put the function name in a nested declarator, not a `name` field. */
 const FUNCTION_EXPRESSION_TYPES = new Set(["function_expression", "function", "generator_function"]);
 
-/**
- * A named JavaScript/TypeScript function expression that no binding names: an object property
- * value (`{ value: function render() {} }`), a callback, or an IIFE. It is a caller in its own
- * right. A function expression that a declarator or assignment binds is recorded under that name.
- */
-function isStandaloneNamedFunctionExpression(sup: LanguageSupport, node: SyntaxNodeLike): boolean {
-  if (!isJsTsLanguage(sup.id) || !FUNCTION_EXPRESSION_TYPES.has(node.type) || !node.childForFieldName("name")) {
-    return false;
-  }
-  const parent = node.parent;
-  if (parent?.type === "variable_declarator" && parent.childForFieldName("value")?.id === node.id) return false;
-  return !(parent?.type === "assignment_expression" && parent.childForFieldName("right")?.id === node.id);
-}
-
 function functionNameNode(node: SyntaxNodeLike): SyntaxNodeLike | null {
   const named = node.childForFieldName("name");
   if (named) return named;
@@ -144,8 +118,6 @@ export function collectDetailedDeclarations(
   const constStringOf = new Map<string, string>();
   const namedBodies = new Set<SyntaxNodeLike>();
   let unownedCallSites: UnownedCallSite[] | undefined;
-  let referencedFields: ReferencedField[] | undefined;
-  const comprehensionTypes = callerContextRules ? scopeNodesFor(sup.id).classScopeComprehension?.types : undefined;
   const addFunction = (fn: DetailedFunctionNode): void => {
     functionNodes.push(fn);
     namedBodies.add(fn.node);
@@ -229,16 +201,12 @@ export function collectDetailedDeclarations(
     );
 
   const declarationShapes = graphRulesFor(sup.id).declarationShapes;
-  const splitMethodName = declarationShapes?.splitMethodName;
-  const fieldInitializerMatchesTypeQuery = declarationShapes?.fieldInitializerMatchesTypeQuery;
   const propertyAccessors = declarationShapes?.propertyAccessors;
   const accessorDeclarationType = propertyAccessors?.declarationType;
   const accessorReceiverType = propertyAccessors?.receiverType;
   const accessorVariableType = propertyAccessors?.variableType;
   const accessorNameType = propertyAccessors?.nameType;
   const accessorTypes = propertyAccessors?.accessorTypes;
-  const objectTypeAliasDeclaration = declarationShapes?.objectTypeAlias?.declarationType;
-  const objectTypeAliasValue = declarationShapes?.objectTypeAlias?.valueType;
   const factoryAssignmentType = declarationShapes?.assignedFactoryType?.assignmentType;
   const factoryTargetType = declarationShapes?.assignedFactoryType?.targetType;
   const factoryCallType = declarationShapes?.assignedFactoryType?.callType;
@@ -259,13 +227,10 @@ export function collectDetailedDeclarations(
         if (def) addFunction({ name: member.name, node: member.node, def });
       }
     }
-    const functionLike = functionNodeTypes.has(type) || isStandaloneNamedFunctionExpression(sup, node);
+    const functionLike = functionNodeTypes.has(type);
     const functionName = functionLike ? functionNameNode(node) : undefined;
-    const missingName = functionName && functionName.startIndex === functionName.endIndex;
-    const splitCandidate = missingName || type === "call_signature";
-    const splitName = splitMethodName && splitCandidate ? splitMethodName(node) : undefined;
     if (functionLike) {
-      const nameNode = splitName ?? functionName;
+      const nameNode = functionName;
       const name = nameNode ? sliceText(nameNode, source) : undefined;
       if (name) {
         // A declaration is modeled only through the symbol at its own name. Falling back to a
@@ -273,17 +238,8 @@ export function collectDetailedDeclarations(
         const def = findDefinitionAt(name, nameNode!);
         if (def) {
           const fn: DetailedFunctionNode = { name, node, def };
-          if (splitName?.parent) fn.modifierNode = splitName.parent;
           addFunction(fn);
         }
-      }
-    } else if (splitName) {
-      const name = sliceText(splitName, source);
-      const def = findDefinitionAt(name, splitName);
-      if (def) {
-        const fn: DetailedFunctionNode = { name, node, def };
-        if (splitName.parent) fn.modifierNode = splitName.parent;
-        addFunction(fn);
       }
     } else if (accessorDeclarationType && type === accessorDeclarationType && accessorReceiverType?.(node)) {
       const variable = node.namedChildren.find((child) => child.type === accessorVariableType);
@@ -297,12 +253,7 @@ export function collectDetailedDeclarations(
           }
         }
       }
-    } else if (
-      typeNodeTypes.has(type) ||
-      (objectTypeAliasDeclaration &&
-        type === objectTypeAliasDeclaration &&
-        node.childForFieldName("value")?.type === objectTypeAliasValue)
-    ) {
+    } else if (typeNodeTypes.has(type)) {
       const nameNode = node.childForFieldName("name");
       const name = nameNode ? sliceText(nameNode, source) : undefined;
       if (name) {
@@ -323,13 +274,6 @@ export function collectDetailedDeclarations(
           const name = sliceText(nameNode, source);
           const def = findDefinitionAt(name, nameNode);
           if (def) addFunction({ name, node: valueNode, def });
-        } else if (fieldInitializerMatchesTypeQuery?.(node, valueNode, sup.normalizeIdentifier)) {
-          const def = findDefinitionAt(sliceText(nameNode, source), nameNode);
-          const ownerName = node.parent?.parent?.childForFieldName("name");
-          const owner = ownerName && findDefinitionAt(sliceText(ownerName, source), ownerName);
-          if (def?.kind === SymbolKind.Variable && def.isMember && owner?.kind === SymbolKind.Class) {
-            (referencedFields ??= []).push({ def, owner, declaration: node, initializer: valueNode });
-          }
         }
       }
     } else if (type === "assignment_expression") {
@@ -391,7 +335,7 @@ export function collectDetailedDeclarations(
         if (anonymous && !node.childForFieldName("name")) {
           scope = node;
           syntax = anonymous;
-        } else if (anonymous || (sup.createsFunctionScope(node) && !comprehensionTypes?.has(type))) {
+        } else if (anonymous || sup.createsFunctionScope(node)) {
           // An unindexed named function or unknown callable is not a source context.
           scope = undefined;
         }
@@ -415,7 +359,7 @@ export function collectDetailedDeclarations(
   };
 
   walk(rootNode, callerContextRules ? rootNode : undefined);
-  return { functionNodes, classNodes, referencedFields, constStringOf, namedBodies, unownedCallSites };
+  return { functionNodes, classNodes, constStringOf, namedBodies, unownedCallSites };
 }
 
 export function findFirstNodeByType(node: SyntaxNodeLike, type: string): SyntaxNodeLike | null {

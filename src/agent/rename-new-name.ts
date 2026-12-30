@@ -133,7 +133,7 @@ async function* conflictsInFile(
   const spelling = sup.normalizeIdentifier(newName);
   const probe = sup.referenceSpelling?.(spelling) ?? spelling;
   const positions = owner ? undefined : "nonmember";
-  visitNamedNodeSpellings(index, module.file, parsed, probe, undefined, (node) => tokens.push(node), false, positions);
+  visitNamedNodeSpellings(index, module.file, parsed, probe, undefined, (node) => tokens.push(node), positions);
   const taken = tokens.find(isTaken);
   const reason = owner ? ("name_collision" as const) : ("shadowing" as const);
   const message = `"${newName}" already has a meaning here.`;

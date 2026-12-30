@@ -83,7 +83,7 @@ const valueOwners: Partial<Record<(typeof forms)[number][0], keyof typeof owners
   viaSameTypeRange: "cli",
 };
 const calls = forms.map(([name, , owner], index) => ({
-  owner: byEngine("a Go method or field reached through a known value", owner, valueOwners[name] ?? owner),
+  owner: valueOwners[name] ?? owner,
   use: { file: USE, line: header.length + index + 1, token: METHOD },
   caller: { file: USE, line: header.length + index + 1, token: name },
 }));
@@ -203,17 +203,11 @@ export async function expectGoReceiverOwnerCacheTransitions(cache: "memory" | "d
         expect(await switchAnswer(await buildProjectIndex(root, { ...options, cache }))).toEqual(coldSwitch);
       }
       // The case clause supplies a type. A separate unresolved selector on the empty struct still blocks rename.
-      expect(coldSwitch.gotos).toEqual(
-        byEngine("a Go method or field reached through a known value", ["not_found"], ["owner.go:3:12"]),
-      );
+      expect(coldSwitch.gotos).toEqual(["owner.go:3:12"]);
       expect(coldSwitch.renames).toEqual([
         {
           safe: false,
-          sites: byEngine(
-            "a Go method or field reached through a known value",
-            ["owner.go:3:12"],
-            ["owner.go:3:12", "peer.go:5:7"],
-          ),
+          sites: ["owner.go:3:12", "peer.go:5:7"],
         },
       ]);
     } finally {

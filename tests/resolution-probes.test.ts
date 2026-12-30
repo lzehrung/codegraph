@@ -218,7 +218,7 @@ describe("builtin names and tsconfig mappings", () => {
     const index = await buildProjectIndex(root, { cache: "off", logLevel: "silent" });
     const edges = index.graph.edges.filter((edge) => edge.from === normalizePath(main));
     expect(edges.map((edge) => (edge.to.type === "file" ? edge.to.path : `external:${edge.to.name}`)).sort()).toEqual(
-      [normalizePath(shim), byEngine("a mapped name with a colon", "external:app:util", util)].sort(),
+      [normalizePath(shim), util].sort(),
     );
   });
 

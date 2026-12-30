@@ -16,7 +16,6 @@ describe("default build file failures", () => {
   });
 
   it("returns a failed-file report without caller-supplied reporting or logging", async () => {
-    useTypeScriptEngine("parser fault injection");
     root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-build-file-failure-"));
     const file = path.join(root, "broken.ts");
     await fs.writeFile(file, "export const broken = true;\n", "utf8");

@@ -41,7 +41,6 @@ function cachedCallables(root: string): Array<{ file: string; key: string }> {
 
 describe("portable callable identities", () => {
   it("stores file-relative, file-distinct callable keys in disk rows and embedded snapshots", async () => {
-    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("cg-callable-persist-");
     try {
       await writeFixture(root);

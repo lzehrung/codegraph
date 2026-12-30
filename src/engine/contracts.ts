@@ -41,6 +41,9 @@ export type EngineDeclarationColumns = {
   exports: Uint32Array;
 };
 
+/** What the scopes of one file bind, and where a bare name means it (`ScopeColumns` in the binding). */
+export type EngineScopeColumns = Record<"scopes" | "decls" | "loaded" | "uses", Uint32Array>;
+
 export type EngineGraphColumns = { edges: Uint32Array; calls: Uint32Array };
 
 export type EngineDefinition = {
@@ -92,6 +95,8 @@ export type EngineGeneration = {
   modules(files: Uint32Array, word: string, base?: EngineGeneration): EngineModuleColumns;
   /** The rest of what an index shows of these files, which is most of it. */
   declarations(files: Uint32Array): EngineDeclarationColumns;
+  /** The scopes of a file, or null for one without facts. */
+  scopes(file: number): EngineScopeColumns | null;
   globImports(files: Uint32Array): { strings: string[]; imports: Uint32Array };
   /** Files with a spelling that can name a declaration outside their own local scopes. */
   spellingCandidates(name: string): Uint32Array;

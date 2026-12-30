@@ -91,7 +91,6 @@ describe("package export resolution", () => {
   });
 
   it("takes package declarations from retained parsed source instead of the file", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await createTempProjectRoot("cg-package-go-parsed-", [
       { path: "app/main.go", contents: GO_CALLER },
       { path: "app/widget.go", contents: GO_WIDGET },

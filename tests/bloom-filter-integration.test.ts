@@ -125,7 +125,6 @@ describe("Bloom filter integration", () => {
   });
 
   it("builds bloom filters even when cache is used", async () => {
-    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-bloom-cache-");
     const fileA = path.join(root, "a.ts");
     const fileB = path.join(root, "b.ts");

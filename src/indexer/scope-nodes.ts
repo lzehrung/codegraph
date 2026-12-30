@@ -57,7 +57,6 @@ import { SymbolKind, type ImportBinding, type ParseErrorRange } from "./types.js
 import type {
   Binding,
   BindingBeforeDeclaration,
-  DeferredBindings,
   Scope,
   ScopeBindingRules,
   ScopeIndex,
@@ -66,35 +65,12 @@ import type {
   ScopePatternBinder,
   ScopePatternShadow,
 } from "./scope-types.js";
-import { goReceiverNameNodes, pythonTypeParameterInHeader } from "./type-parameters.js";
 import {
   cppDeclarationOutsidePrototype,
   cppTypeUseSkipsBinding,
   isCppTemplateArgumentName,
 } from "./scope-binding-policies/cpp-binding.js";
 import { csharpQualifiedScopeBinding, wrongCsharpTypeArity } from "./scope-binding-policies/csharp-binding.js";
-import {
-  goBlankIdentifier,
-  goFieldBindingHiddenAt,
-  goPotentialLiteralFieldKey,
-  goReassignedBinding,
-  goParameterBindingVisibleAt,
-  goSelectorNeedsImportProof,
-} from "./scope-binding-policies/go-binding.js";
-import {
-  effectivePythonModuleScopeBinding,
-  pythonClosureBindingBeforeDeclaration,
-  pythonDeferredBindings,
-  pythonGlobalDirective,
-  pythonNonBindingImportPathName,
-  pythonWalrusDeclarationOutsideComprehension,
-} from "./scope-binding-policies/python-binding.js";
-import { PYTHON_COMPREHENSION_TYPES } from "../util/python-comprehension.js";
-import { pythonTargetDirective } from "../util/python-targets.js";
-import {
-  ecmaScriptDeclaratorNames,
-  ecmaScriptStatementDeclarations,
-} from "./scope-binding-policies/ecmascript-binding.js";
 import {
   createRustNameReadWalk,
   rustDoubtfulPatternRead,
@@ -130,8 +106,6 @@ export type ScopeNodeRow = {
   parameterParents?: ReadonlySet<string>;
   /** Header parameters whose names stay in the surrounding type scope rather than its enclosing file. */
   typeScopeParameterParents?: ReadonlySet<string>;
-  /** Field that holds a function's parameter when the grammar does not use `parameters`. */
-  alternateParameterField?: string;
   /** Same-scope binding behavior; absent uses the generic binding rules. */
   bindingRules?: ScopeBindingRules;
   /** Reject a language-specific nonbinding name in native captures and lexical declarations. */
@@ -143,8 +117,6 @@ export type ScopeNodeRow = {
   declarationOutsideScope?: (name: SyntaxNodeLike, scope: SyntaxNodeLike) => boolean;
   /** A declaration can cover an earlier use even though it does not cover the whole scope. */
   bindingCoversBeforeDeclaration?: BindingBeforeDeclaration;
-  /** A queued use's declaration can be deferred, or present without a proven target. */
-  deferredBindings?: DeferredBindings;
   /** Node types whose `name` field is registered in the enclosing scope before the body scope is pushed. */
   functionNameTypes?: ReadonlySet<string>;
   /**
@@ -183,10 +155,6 @@ export type ScopeNodeRow = {
   enumMemberTypes?: ReadonlySet<string>;
   /** Enum-member node types registered in the current scope instead of as extra bindings. */
   enumMemberLocalTypes?: ReadonlySet<string>;
-  /** Node types whose `name` field is registered as a local. */
-  enumAssignmentTypes?: ReadonlySet<string>;
-  /** Node types registered as locals when their parent is an enum body. */
-  enumBodyMemberTypes?: ReadonlySet<string>;
   /** Parent node types that make an `enumBodyMemberTypes` node an enum member. */
   enumBodyParentTypes?: ReadonlySet<string>;
   /** Pattern node types whose `name` field is a bound variable (C# `is` patterns). */
@@ -207,19 +175,6 @@ export type ScopeNodeRow = {
   declaredAfterTypes?: ReadonlySet<string>;
   /** Node types that introduce type parameters (including defaulted and variadic forms). */
   typeParameterTypes?: ReadonlySet<string>;
-  /**
-   * The field of a declaration that holds its type-parameter list. Scope construction declares those parameters when the
-   * declaration's scope opens, because parameter types, constraints, and defaults are read before the list is walked
-   * (TypeScript).
-   */
-  typeParameterListField?: string;
-  /** A function receiver's syntax can declare type parameters without a separate parameter list. */
-  receiverTypeParameterNames?: (declaration: SyntaxNodeLike) => readonly SyntaxNodeLike[] | undefined;
-  /**
-   * Use-node types that occur only in type syntax (TypeScript `type_identifier`). Such a use skips value bindings, and
-   * any other use skips type-parameter bindings, so a value `R` still reaches `import * as R` beside a generic `<R>`.
-   */
-  typeOnlyUseTypes?: ReadonlySet<string>;
   /** Parent types whose child names occur only in a type position. */
   typeOnlyParentTypes?: ReadonlySet<string>;
   /** Special type-position predicate; absent falls back to the type-only node tables. */
@@ -235,16 +190,12 @@ export type ScopeNodeRow = {
   variableDeclarationTypes?: ReadonlySet<string>;
   /** Child node types that carry the declared name inside a variable declaration. */
   variableDeclaratorTypes?: ReadonlySet<string>;
-  /** All names in a declarator that does not bind just its first `name` child. */
-  variableDeclaratorNames?: (node: SyntaxNodeLike) => readonly SyntaxNodeLike[] | undefined;
   /** Variable-declaration node types that also register bare identifier children. */
   assignmentDeclarationTypes?: ReadonlySet<string>;
   /** Child node types registered directly inside an `assignmentDeclarationTypes` node. */
   assignmentIdentifierTypes?: ReadonlySet<string>;
   /** Node types whose `pattern` or `name` field is registered as a local. */
   patternBindingTypes?: ReadonlySet<string>;
-  /** Node types whose left-hand side is a pattern (`:=` style declarations). */
-  shortVariableDeclarationTypes?: ReadonlySet<string>;
   /**
    * The patterns a statement declares as locals of the scope it opens (`hoisting` false) or of the function around it
    * (`hoisting` true, ECMAScript `for (var x of xs)`): a `catch` parameter or the left side of `for (const x of xs)`. A
@@ -259,12 +210,6 @@ export type ScopeNodeRow = {
   destructuringTypeFieldTypes?: ReadonlySet<string>;
   /** Type-field node type that retains its existing pattern binding instead of becoming a read. */
   destructuringTypeFieldBindingTypes?: Readonly<Record<string, string>>;
-  /** Node types that destructure a value reached through their `value` field. */
-  destructuringPairPatternTypes?: ReadonlySet<string>;
-  /** Node types that destructure an object through their named children. */
-  destructuringObjectPatternTypes?: ReadonlySet<string>;
-  /** Child node types inside a `destructuringObjectPatternTypes` node that bind a name. */
-  destructuringShorthandTypes?: ReadonlySet<string>;
   /** Node types that count as member functions when they nest inside a member container. */
   memberFunctionTypes?: ReadonlySet<string>;
   /** Node types that make a nested function a member rather than a file-scope declaration. */
@@ -276,18 +221,6 @@ export type ScopeNodeRow = {
   childSkipNameTypes?: ReadonlySet<string>;
   /** Node types that are the file root, so no block scope is pushed for them. */
   moduleRootTypes?: ReadonlySet<string>;
-  /** Function declaration node types hoisted to the enclosing function scope (ECMAScript). */
-  hoistedFunctionTypes?: ReadonlySet<string>;
-  /** Variable declaration node types hoisted to the enclosing function scope (ECMAScript `var`). */
-  hoistedVariableDeclarationTypes?: ReadonlySet<string>;
-  /** CommonJS `require` call shape. Only the ECMAScript family can reach it: the walker consults it
-   * for the `value` of a `variableDeclaratorTypes` child, and no other registered grammar puts a
-   * `call_expression` there. */
-  requireCall?: {
-    callTypes: ReadonlySet<string>;
-    calleeNames: ReadonlySet<string>;
-    argumentsPattern: RegExp;
-  };
   /** Variable declaration with no `name` field, where the first identifier is the declared name
    * (Zig). An `@import` declaration keeps its namespace binding. */
   namelessVariableDeclaration?: {
@@ -319,28 +252,6 @@ export type ScopeNodeRow = {
   wholeScopeDeclarationTypes?: ReadonlySet<string>;
   /** Declaration forms visible before their text only when directly inside a member container. */
   wholeScopeMemberDeclarationTypes?: ReadonlySet<string>;
-  /** Module names used inside function bodies resolve after module initialization (Python). */
-  moduleBindingsAtFunctionRuntime?: boolean;
-  /**
-   * Put a variable declaration in the nearest scope of one of these kinds. Python: an assignment
-   * anywhere in a function makes that name local to the whole function, not to the block that
-   * holds the statement.
-   */
-  variableTargetScopeKinds?: ReadonlySet<Scope["kind"]>;
-  /**
-   * A scope whose node or parent has one of these types stops `variableTargetScopeKinds` from
-   * lifting past it. Python class bodies are `block` nodes, but an assignment there is a class
-   * attribute, not a function local.
-   */
-  variableScopeBoundaryTypes?: ReadonlySet<string>;
-  /** Class-body scopes crossed by nested definitions are not captured by those definitions. */
-  classScopeBoundaryTypes?: ReadonlySet<string>;
-  /** A comprehension runs outside its class, except for its first iterable expression. */
-  classScopeComprehension?: {
-    types: ReadonlySet<string>;
-    firstClauseType: string;
-    iterableField: string;
-  };
   /**
    * Node types that start a scope the local variables of the enclosing scopes do not reach into (Ruby `def`, `class`,
    * `module`, `class << self`). A block is not one: it closes over the locals around it.
@@ -358,11 +269,6 @@ export type ScopeNodeRow = {
    * read where the `def` stands, so the locals around the `def` are still the receiver's.
    */
   outerEvaluatedFields?: Readonly<Record<string, string>>;
-  /**
-   * Member-access node types whose property name is not a lexical use.
-   * Python `self.run` must not attach to a same-named function; the property is a member.
-   */
-  nonLexicalMemberPropertyTypes?: ReadonlySet<string>;
   /**
    * Node types whose identifier children are selector positions: Swift member suffixes and argument labels, or
    * Rust path segments. The binding policy below distinguishes lexical variables from items and namespaces.
@@ -568,25 +474,6 @@ function rustNamespaceHidesBinding(
 
 const WHOLE_FILE_SCOPE: ReadonlySet<Scope["kind"]> = new Set(["module"]);
 const CPP_MEMBER_SCOPE: ReadonlySet<Scope["kind"]> = new Set(["member"]);
-const WHOLE_LEXICAL_SCOPE: ReadonlySet<Scope["kind"]> = new Set(["module", "function", "block", "type"]);
-
-/** A Python function's own default runs before that function replaces its previous binding. */
-export function pythonFunctionPendingInDefault(defStart: number | undefined, use: SyntaxNodeLike): boolean {
-  if (defStart === undefined) return false;
-  let inDefaultValue = false;
-  for (let current = use.parent; current; current = current.parent) {
-    if (current.type === "default_parameter" || current.type === "typed_default_parameter") {
-      const value = current.childForFieldName("value");
-      if (value && use.startIndex >= value.startIndex && use.endIndex <= value.endIndex) inDefaultValue = true;
-    }
-    if (current.type !== "function_definition" && current.type !== "lambda") continue;
-    const body = current.childForFieldName("body");
-    if (body && use.startIndex >= body.startIndex && use.endIndex <= body.endIndex) return false;
-    if (inDefaultValue && current.childForFieldName("name")?.startIndex === defStart) return true;
-  }
-  return false;
-}
-
 /**
  * C# type syntax does not bind a same-named value. The grammar parses a bare `is A` operand as a constant pattern;
  * alias lookup can prove that spelling is a type, while ordinary constant patterns must remain value reads.
@@ -625,7 +512,7 @@ export function typeOnlyName(row: ScopeNodeRow, node: SyntaxNodeLike): boolean {
     const parent = node.parent;
     return !!parent && row.typeOnlyParentTypes.has(parent.type);
   }
-  return !!row.typeOnlyUseTypes?.has(node.type);
+  return false;
 }
 
 /** A type-position name never binds a variable, parameter, or function of the same spelling. */
@@ -706,12 +593,7 @@ export function bindingHiddenFromUse(
     if (inOwnDeclaration(declaredAfter, binding.node, use)) return true;
   }
   if (use && row.namespaceHidesBinding?.(row, binding, use, normalizeIdentifier)) return true;
-  if (binding.kind !== "type" || !use || !row.typeOnlyUseTypes) return false;
-  // Type syntax reads a type parameter; every other use passes it by.
-  if (row.typeOnlyUseTypes.has(use.type)) return false;
-  if (!isTypeParameterBinding(row, binding)) return false;
-  // A binding's own name token names it, whichever node type the grammar gives that token.
-  return use.startIndex !== binding.node?.startIndex || use.endIndex !== binding.node.endIndex;
+  return false;
 }
 
 /**
@@ -734,8 +616,6 @@ export function bindingCoversUse(
   },
   collectingScopes?: readonly Scope[],
 ): boolean {
-  const pythonFunction = row.moduleBindingsAtFunctionRuntime && binding.kind === "function";
-  if (pythonFunction && useNode && pythonFunctionPendingInDefault(binding.def?.start.index, useNode)) return false;
   const owner = binding.generatedOwner;
   if (owner && !(useNode && support.generatedMemberVisibleAt?.(owner, useNode))) return false;
   if (methodHiddenFrom(binding, useNode, support)) return false;
@@ -745,76 +625,6 @@ export function bindingCoversUse(
   if (defIndex <= useStartIndex) return true;
   return !!useNode && !!row.bindingCoversBeforeDeclaration?.(binding, useNode, scope, collectingScopes);
 }
-
-const ECMASCRIPT_SCOPE_NODES: ScopeNodeRow = {
-  alternateParameterField: "parameter",
-  functionNameTypes: new Set(["function_declaration", "generator_function_declaration", "method_definition"]),
-  classNameTypes: new Set(["class_declaration", "class"]),
-  variableDeclarationTypes: new Set(["variable_declaration", "lexical_declaration"]),
-  variableDeclaratorTypes: new Set(["variable_declarator"]),
-  destructuringPairPatternTypes: new Set(["pair_pattern"]),
-  destructuringObjectPatternTypes: new Set(["object_pattern"]),
-  destructuringShorthandTypes: new Set(["shorthand_property_identifier", "shorthand_property_identifier_pattern"]),
-  memberFunctionTypes: new Set(["method_definition"]),
-  memberContainerTypes: new Set(["class_body", "class_declaration", "class"]),
-  childSkipNameTypes: new Set(["identifier"]),
-  moduleRootTypes: new Set(["program"]),
-  patternDefaultValueFields: { assignment_pattern: "right", object_assignment_pattern: "right" },
-  hoistedFunctionTypes: new Set(["function_declaration", "generator_function_declaration"]),
-  hoistedVariableDeclarationTypes: new Set(["variable_declaration"]),
-  statementDeclarations: ecmaScriptStatementDeclarations,
-  wholeScopeKinds: WHOLE_LEXICAL_SCOPE,
-  requireCall: {
-    callTypes: new Set(["call_expression"]),
-    calleeNames: new Set(["require"]),
-    argumentsPattern: /^\(\s*["'][^"']+["']\s*\)$/,
-  },
-};
-
-/** Only the JavaScript grammar has a `using` declaration node; the TypeScript one reads it as an assignment. */
-const JAVASCRIPT_SCOPE_NODES: ScopeNodeRow = {
-  ...ECMASCRIPT_SCOPE_NODES,
-  variableDeclarationTypes: new Set(["variable_declaration", "lexical_declaration", "using_declaration"]),
-  variableDeclaratorNames: ecmaScriptDeclaratorNames,
-};
-
-const TYPESCRIPT_SCOPE_NODES: ScopeNodeRow = {
-  ...ECMASCRIPT_SCOPE_NODES,
-  bindingRules: { functionRedeclarations: "signature-group" },
-  classNameTypes: new Set(["class_declaration", "abstract_class_declaration", "class", "module"]),
-  typeNameTypes: new Set(["interface_declaration", "type_alias_declaration", "enum_declaration"]),
-  enumAssignmentTypes: new Set(["enum_assignment"]),
-  enumBodyMemberTypes: new Set(["property_identifier"]),
-  enumBodyParentTypes: new Set(["enum_body"]),
-  childSkipNameTypes: new Set(["identifier", "type_identifier"]),
-  // `x: T` keeps its type annotation in the `type` field; skip it for bindings (H1).
-  destructuringTypeFieldTypes: new Set(["required_parameter", "optional_parameter"]),
-  patternDefaultValueFields: {
-    ...ECMASCRIPT_SCOPE_NODES.patternDefaultValueFields,
-    required_parameter: "value",
-    optional_parameter: "value",
-  },
-  // A function, method, or arrow function holds its own type parameters in its function scope. These declarations have
-  // no function scope, so each one opens a scope that holds the parameters for its signature, heritage, and body.
-  typeScopeTypes: new Set([
-    "class_declaration",
-    "abstract_class_declaration",
-    "class",
-    "interface_declaration",
-    "type_alias_declaration",
-    "function_signature",
-    "method_signature",
-    "abstract_method_signature",
-    "call_signature",
-    "construct_signature",
-    "function_type",
-    "constructor_type",
-  ]),
-  typeParameterTypes: new Set(["type_parameter"]),
-  typeParameterListField: "type_parameters",
-  typeOnlyUseTypes: new Set(["type_identifier"]),
-  moduleRootTypes: new Set(["program", "module"]),
-};
 
 const C_SCOPE_NODES: ScopeNodeRow = {
   parameterParents: new Set(["parameter_declaration"]),
@@ -835,46 +645,6 @@ const STYLE_SCOPE_NODES: ScopeNodeRow = {
 const ZIG_MEMBER_CONTAINERS = new Set(["struct_declaration", "enum_declaration", "union_declaration"]);
 
 export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
-  js: JAVASCRIPT_SCOPE_NODES,
-  ts: TYPESCRIPT_SCOPE_NODES,
-  tsx: TYPESCRIPT_SCOPE_NODES,
-  python: {
-    bindingRules: {
-      effectiveModuleBinding: effectivePythonModuleScopeBinding,
-      localRedeclarations: "shared-occurrences",
-      moduleNameDirective: pythonGlobalDirective,
-      nonLexicalUse: pythonTypeParameterInHeader,
-    },
-    parameterParents: new Set(["parameter", "lambda_parameters"]),
-    destructuringTypeFieldTypes: new Set(["default_parameter", "typed_default_parameter", "typed_parameter"]),
-    functionNameTypes: new Set(["function_definition"]),
-    classNameTypes: new Set(["class_definition", "module"]),
-    variableDeclarationTypes: new Set(["assignment"]),
-    assignmentDeclarationTypes: new Set(["assignment"]),
-    assignmentIdentifierTypes: new Set(["identifier"]),
-    memberContainerTypes: new Set(["class_definition"]),
-    childSkipNameTypes: new Set(["identifier", "parameters"]),
-    moduleRootTypes: new Set(["module"]),
-    wholeScopeKinds: new Set(["function"]),
-    bindingCoversBeforeDeclaration: pythonClosureBindingBeforeDeclaration,
-    deferredBindings: pythonDeferredBindings,
-    moduleBindingsAtFunctionRuntime: true,
-    variableTargetScopeKinds: new Set(["function"]),
-    variableScopeBoundaryTypes: new Set(["class_definition"]),
-    classScopeBoundaryTypes: new Set(["function_definition", "lambda", "class_definition"]),
-    classScopeComprehension: {
-      types: new Set(PYTHON_COMPREHENSION_TYPES),
-      firstClauseType: "for_in_clause",
-      iterableField: "right",
-    },
-    nonLexicalMemberPropertyTypes: new Set(["attribute"]),
-    nonLexicalUse: (node) =>
-      (node.parent?.type === "keyword_argument" && fieldIncludesNode(node.parent, "name", node)) ||
-      pythonNonBindingImportPathName(node),
-    declarationOutsideScope: pythonWalrusDeclarationOutsideComprehension,
-    // A target listed in `global` or `nonlocal` assigns an outer variable and declares no local.
-    acceptLocalCapture: (name) => !pythonTargetDirective(name),
-  },
   php: {
     bindingRules: {
       variablePrefix: "$",
@@ -911,48 +681,6 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       "trait_declaration",
       "enum_declaration",
     ]),
-  },
-  go: {
-    acceptLocalCapture: (name) => !goBlankIdentifier(name),
-    parameterParents: new Set(["parameter_declaration"]),
-    conditionalBindingParents: new Set([
-      "parameter_declaration",
-      "variadic_parameter_declaration",
-      "type_elem",
-      "type_arguments",
-    ]),
-    patternBindingVisibleAt: goParameterBindingVisibleAt,
-    functionNameTypes: new Set(["function_declaration", "method_declaration", "method_elem", "func_literal"]),
-    typeNameTypes: new Set(["type_spec", "type_alias"]),
-    typeScopeTypes: new Set(["type_spec", "type_alias"]),
-    typeParameterTypes: new Set(["type_parameter_declaration"]),
-    typeParameterListField: "type_parameters",
-    receiverTypeParameterNames: goReceiverNameNodes,
-    variableDeclarationTypes: new Set([
-      "field_declaration",
-      "var_declaration",
-      // Only a parenthesized `var ( ... )` wraps its specs in a list; `const ( ... )` does not.
-      "var_spec_list",
-      "const_declaration",
-      "short_var_declaration",
-    ]),
-    variableDeclaratorTypes: new Set(["var_spec", "const_spec"]),
-    variableDeclaratorNames: (node) =>
-      node.type === "var_spec"
-        ? node.namedChildren.filter((name) => name.type === "identifier" && fieldIncludesNode(node, "name", name))
-        : undefined,
-    shortVariableDeclarationTypes: new Set(["short_var_declaration"]),
-    declaredAfterTypes: new Set(["expression_list", "short_var_declaration", "var_spec", "const_spec"]),
-    bindingRules: { reassignedBinding: goReassignedBinding },
-    destructuringTypeFieldTypes: new Set(["parameter_declaration", "variadic_parameter_declaration"]),
-    memberFunctionTypes: new Set(["method_declaration", "method_elem"]),
-    memberSelectorFields: { selector_expression: "field" },
-    // A bare result is a direct type_identifier child of the function, so it must still be walked.
-    childSkipNameTypes: new Set(["identifier"]),
-    referenceNeedsVerification: (node, _errors, imports, normalizeIdentifier) =>
-      goPotentialLiteralFieldKey(node) || goSelectorNeedsImportProof(node, imports, normalizeIdentifier),
-    namespaceHidesBinding: (_row, binding, use) => goFieldBindingHiddenAt(binding, use),
-    wholeScopeKinds: WHOLE_FILE_SCOPE,
   },
   java: {
     functionNameTypes: new Set(["method_declaration"]),
@@ -1408,15 +1136,6 @@ function isTypeParameterNameIn(row: ScopeNodeRow, node: SyntaxNodeLike): boolean
 }
 
 /**
- * Whether `binding` is a generic type parameter of a language whose row names its type-only syntax: such a binding
- * exists only in type syntax, so a use anywhere else passes it by.
- */
-export function isTypeParameterBinding(row: ScopeNodeRow, binding: Pick<Binding, "kind" | "node">): boolean {
-  if (binding.kind !== "type" || !row.typeOnlyUseTypes || !binding.node) return false;
-  return isTypeParameterNameIn(row, binding.node);
-}
-
-/**
  * The declaration whose header parameter list declares `name`, a parameter's name node (a record component, or a
  * primary-constructor parameter), per the language's `headerParameters` row. Any other parameter has no such owner.
  */
@@ -1475,15 +1194,6 @@ export function isDeclaredNameNode(
 ): boolean {
   if (!support.isDeclarationName(node)) return false;
   if (row.bindingRules?.declarationNameIsUse?.(node)) return false;
-  if (row.shortVariableDeclarationTypes) {
-    for (let current = node.parent; current; current = current.parent) {
-      if (row.shortVariableDeclarationTypes.has(current.type)) {
-        const left = current.childForFieldName("left");
-        return !!left && node.startIndex >= left.startIndex && node.endIndex <= left.endIndex;
-      }
-      if (support.createsFunctionScope(current) || support.createsBlockScope(current)) break;
-    }
-  }
   return true;
 }
 
@@ -1540,17 +1250,6 @@ export function rejectsLexicalBindingAtSelector(
   return row.memberSelectorRejectsBinding?.(binding) ?? true;
 }
 
-/** Whether `use` lies in the first iterable of `comprehension`, the one expression it evaluates outside itself. */
-function isInFirstIterable(
-  spec: NonNullable<ScopeNodeRow["classScopeComprehension"]>,
-  comprehension: SyntaxNodeLike,
-  use: SyntaxNodeLike,
-): boolean {
-  const firstClause = comprehension.namedChildren.find((child) => child.type === spec.firstClauseType);
-  const iterable = firstClause?.childForFieldName(spec.iterableField);
-  return !!iterable && use.startIndex >= iterable.startIndex && use.endIndex <= iterable.endIndex;
-}
-
 /** Python function signatures use enclosing scopes; class bodies are not closures for nested runtime scopes. */
 export function scopeAllowsUse(row: ScopeNodeRow, scope: Scope, use: SyntaxNodeLike): boolean {
   const scopeType = scope.node.type;
@@ -1574,36 +1273,6 @@ export function scopeAllowsUse(row: ScopeNodeRow, scope: Scope, use: SyntaxNodeL
       if (!declaresParameter) return false;
     }
   }
-  if (row.moduleBindingsAtFunctionRuntime && scope.kind === "function") {
-    const body = scope.node.childForFieldName("body");
-    const isFunctionBodyUse = !!body && use.startIndex >= body.startIndex && use.endIndex <= body.endIndex;
-    if (!isFunctionBodyUse) {
-      for (let child = use, current = use.parent; current; child = current, current = current.parent) {
-        const isScopeNode = current.startIndex === scope.node.startIndex && current.endIndex === scope.node.endIndex;
-        if (isScopeNode) {
-          if (fieldIncludesNode(current, "return_type", child)) return false;
-          break;
-        }
-        if (!row.destructuringTypeFieldTypes?.has(current.type)) continue;
-        if (fieldIncludesNode(current, "type", child) || fieldIncludesNode(current, "value", child)) return false;
-      }
-    }
-  }
-  const comprehension = row.classScopeComprehension;
-  // A comprehension reads its first iterable where it stands, outside the loop variables it binds.
-  if (comprehension && scope.kind === "function" && comprehension.types.has(scopeType)) {
-    if (isInFirstIterable(comprehension, scope.node, use)) return false;
-  }
-  const boundaries = row.classScopeBoundaryTypes;
-  if (!boundaries || !scope.node.parent || !row.variableScopeBoundaryTypes?.has(scope.node.parent.type)) return true;
-  for (let current = use.parent; current; current = current.parent) {
-    if (current.startIndex === scope.node.startIndex && current.endIndex === scope.node.endIndex) break;
-    if (comprehension?.types.has(current.type) && !isInFirstIterable(comprehension, current, use)) return false;
-    if (boundaries.has(current.type)) {
-      const body = current.childForFieldName("body");
-      if (body && use.startIndex >= body.startIndex && use.endIndex <= body.endIndex) return false;
-    }
-  }
   return true;
 }
 
@@ -1616,19 +1285,6 @@ export function laterLocalBlocksOuterUse(
   normalizeIdentifier: (name: string) => string,
   useNode?: SyntaxNodeLike,
 ): boolean {
-  const pythonFunctionScope =
-    row.moduleBindingsAtFunctionRuntime &&
-    (scope.kind === "function" || (scope.kind === "block" && scope.node.parent?.type === "function_definition"));
-  if (pythonFunctionScope && useNode) {
-    const binding = scope.map.get(canonicalName);
-    if (
-      binding?.kind === "function" &&
-      !binding.earlierSameScope &&
-      pythonFunctionPendingInDefault(binding.def?.start.index, useNode)
-    ) {
-      return true;
-    }
-  }
   if (!row.laterLocalBlocksOuterKinds?.has(scope.kind)) return false;
   for (let binding = scope.map.get(canonicalName); binding; binding = binding.earlierSameScope) {
     const declarationIndex = binding.def?.start.index;
@@ -1781,12 +1437,10 @@ export function fileScopeDefinitionCoversUse(
   def: Range,
   useStartIndex: number,
   kind?: SymbolKind,
-  fromFunctionAtRuntime = false,
 ): boolean {
   if (def.start.index === undefined) return false;
   const row = scopeNodesFor(languageId);
   if (row.wholeScopeKinds?.has("module")) return true;
-  if (fromFunctionAtRuntime && row.moduleBindingsAtFunctionRuntime) return true;
   const covering = row.wholeScopeDeclarationTypes;
   let declarationTypes: ReadonlySet<string> | undefined;
   if (kind === SymbolKind.Function) declarationTypes = row.functionNameTypes;

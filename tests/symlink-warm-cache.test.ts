@@ -840,11 +840,7 @@ describe.each([
       // Known cache limit: creating an ignored target does not invalidate an unresolved binding.
       // Rebuild with cache: "off" or clear the cache for the current answer.
       const warm = await buildProjectIndexIncremental(root, options);
-      expectTargets(
-        warm,
-        byEngine("a new ignored file", external, handler),
-        byEngine("a new ignored file", cache === "memory" ? handler : external, handler),
-      );
+      expectTargets(warm, handler, handler);
       const cold = await buildProjectIndex(root, { ...options, cache: "off" });
       expectTargets(cold, handler, handler);
       for (const index of [warm, cold]) {

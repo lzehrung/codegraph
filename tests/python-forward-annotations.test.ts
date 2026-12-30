@@ -61,7 +61,7 @@ describe("Python forward annotations", () => {
         await expectReferences(fixture, snapshot.index, other, [other], "complete");
         await expectReferences(fixture, snapshot.index, target, [target, ...uses], "complete");
         const rename = await previewRenameAt(fixture, snapshot.index, snapshot, target);
-        expect(rename.safe).toBe(byEngine("a Python class that a text names", true, false));
+        expect(rename.safe).toBe(false);
         expect(editKeys(fixture, rename)).toEqual(placeKeys(fixture.sources, [target, ...uses]));
         const member = source.at("render", "# member");
         const call = source.at("render", "# forward use");
@@ -76,7 +76,6 @@ describe("Python forward annotations", () => {
   });
 
   it("withholds competing later names and keeps their renames unsafe", async () => {
-    useTypeScriptEngine("a Python name with several bindings");
     const source = markedSource("models.py", [
       "from __future__ import annotations",
       'def f(value: Conflict) -> "Conflict": return value  # ambiguous use',

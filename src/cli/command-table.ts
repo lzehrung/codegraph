@@ -427,6 +427,7 @@ const CLI_COMMAND_TABLE: Readonly<Record<string, CliCommandEntry>> = {
         hasFlag: ctx.hasFlag,
         cwd: getCwd,
         resolveFiles: ctx.resolveFiles,
+        listFilesAround: ctx.listFilesAround,
         resolveChangedFilesWithDeletes: ctx.resolveChangedFilesWithDeletes,
         writeStdoutLine,
         writeStdoutLineAndWait,

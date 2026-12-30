@@ -1,0 +1,274 @@
+/**
+ * Single texts in the Rust engine, for the functions of the library that take a source and no index. They return what
+ * they returned before the engine read these languages: a module, its imports, or an index of its scopes.
+ */
+import fsp from "node:fs/promises";
+import path from "node:path";
+import type { GraphBuildOptions } from "../graphs/types.js";
+import type { ImportBinding } from "../indexer/import-types.js";
+import type { Binding, BindingKind, Scope, ScopeIndex } from "../indexer/scope-types.js";
+import { SymbolKind, type ModuleIndex, type SymbolDef } from "../indexer/types.js";
+import type { LanguageSupport } from "../languages.js";
+import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
+import type { Range } from "../types.js";
+import { normalizePath } from "../util/paths.js";
+import { resolveImportSpecifier } from "../util/resolution.js";
+import { resolveGoImportPath } from "../util/resolution/go.js";
+import { resolvePythonModule } from "../util/resolution/python.js";
+import { parseSyntaxTree } from "../util/syntax-tree.js";
+import { readWithEngine } from "./build.js";
+import { scriptOf } from "./components.js";
+import type { EngineScopeColumns } from "./contracts.js";
+import {
+  decodeDeclarations,
+  decodeModules,
+  FLAG,
+  readListsFrom,
+  readRange,
+  type EngineDeclarations,
+} from "./modules.js";
+import type { EngineModule } from "./modules.js";
+import { engineOfText } from "./selection.js";
+
+type EngineText = { row: EngineModule; declarations: EngineDeclarations; scopes: EngineScopeColumns | null };
+
+const SCOPE_WORDS = 4;
+const BOUND_WORDS = 2;
+const USE_WORDS = 8;
+
+/** By the number of a `ScopeKind`: a file, a namespace, a function, a block, the head of a type, and its body. */
+const SCOPE_KINDS: readonly Scope["kind"][] = ["module", "block", "function", "block", "type", "member"];
+
+/** What the engine says about a text by itself, or undefined if other rules read the language. */
+function readText(file: string, source: string, language: string): EngineText | undefined {
+  const engine = engineOfText(language);
+  if (!engine) return undefined;
+  const script = scriptOf({ file, language }, source);
+  const update = engine.EngineGeneration.empty(path.dirname(file), false).update([
+    { path: file, language: script?.language ?? language },
+  ]);
+  const generation = update.finish([source], [script], [false], [true], [], 1);
+  const files = generation.files();
+  let row: EngineModule | undefined;
+  let declarations: EngineDeclarations | undefined;
+  decodeModules(
+    generation.modules(files, ""),
+    () => file,
+    (_, decoded) => (row = decoded),
+  );
+  decodeDeclarations(
+    generation.declarations(files),
+    () => file,
+    (_, declared) => (declarations = declared),
+  );
+  const text = { row: row!, declarations: declarations!, scopes: generation.scopes(files[0]!) };
+  readListsFrom(text.row.module, () => text.declarations);
+  return text;
+}
+
+/** What a text declares and exports, with the imports of the caller. */
+export function moduleOfText(
+  file: string,
+  source: string,
+  language: string,
+  imports: ImportBinding[],
+): ModuleIndex | undefined {
+  const module = readText(file, source, language)?.row.module;
+  return module && { ...module, imports };
+}
+
+/** What a file imports, with the targets that an index of the project gives. The source can differ from the file. */
+export async function importsOfText(
+  file: string,
+  projectRoot: string,
+  source: string,
+  support: LanguageSupport,
+  graph: GraphBuildOptions | undefined,
+): Promise<ImportBinding[] | undefined> {
+  const engine = engineOfText(support.id);
+  if (!engine) return undefined;
+  const own = normalizePath(path.resolve(projectRoot, file));
+  const read = async (packages: readonly string[]): Promise<ImportBinding[]> => {
+    const files = [own, ...packages.filter((each) => each !== own)];
+    const languages = new Map(files.map((each) => [each, support.id]));
+    const { rows } = await readWithEngine({ engine, languages, families: [] }, projectRoot, files, {
+      opts: { threads: 1, ...(graph ? { graph } : {}) },
+      knownText: (each) => (each === own ? source : undefined),
+    });
+    return rows.get(own)!.module.imports;
+  };
+  const imports = await read([]);
+  // The engine looks for the file behind a path itself. A name leads only to the files that somebody lists.
+  const filesBehind = FILES_BEHIND[support.rustEngineManifests!]!;
+  const importer = { file: own, projectRoot, language: support.id, graph };
+  const packages = await Promise.all(imports.map((imp) => filesBehind(imp, importer)));
+  const beside = Array.from(new Set(packages.flat()));
+  return beside.length ? await read(beside) : imports;
+}
+
+type Importer = { file: string; projectRoot: string; language: string; graph: GraphBuildOptions | undefined };
+
+/** By the manifests of a family: the files that a name in an import could mean, which an index would have listed. */
+const FILES_BEHIND: Readonly<Record<string, (imp: ImportBinding, importer: Importer) => Promise<string[]>>> = {
+  "go-module": async ({ from }, { file, projectRoot }) => {
+    const entry = await resolveGoImportPath(projectRoot, file, from);
+    if (!entry) return [];
+    const directory = path.dirname(entry);
+    const names = (await fsp.readdir(directory)).filter((name) => name.endsWith(".go"));
+    return names.map((name) => normalizePath(path.join(directory, name)));
+  },
+  "node-package": async ({ from }, { file, projectRoot, language, graph }) => {
+    if (/^[./]/.test(from)) return [];
+    const target = await resolveImportSpecifier(projectRoot, file, from, language, graph ?? {});
+    return typeof target === "string" ? [normalizePath(target)] : [];
+  },
+  "python-project": async (imp, { file, projectRoot }) => {
+    const dots = /^\.*/.exec(imp.from)![0].length;
+    const parts = imp.from.slice(dots).split(".").filter(Boolean);
+    if (imp.kind === "named") parts.push(imp.imported);
+    const modules: (string | null)[] = parts.map((_, at) => parts.slice(0, at + 1).join("."));
+    if (dots) modules.push(null);
+    const found = await Promise.all(modules.map((name) => resolvePythonModule(projectRoot, file, name, dots)));
+    return found.filter((each) => typeof each === "string").filter((each) => /\.pyi?$/.test(each));
+  },
+};
+
+function bindingKind(def: SymbolDef, isParameter: boolean): BindingKind {
+  if (isParameter) return "param";
+  if (def.kind === SymbolKind.Function) return "function";
+  if (def.kind === SymbolKind.Class) return "class";
+  return def.kind === SymbolKind.Variable ? "local" : "type";
+}
+
+function importedBinding(imp: ImportBinding): Pick<Binding, "name" | "kind"> | undefined {
+  if (imp.kind === "namespace") return { name: imp.localNS, kind: "namespace" };
+  if (imp.kind === "star") return undefined;
+  return { name: imp.local, kind: imp.kind === "named" ? "importNamed" : "importDefault" };
+}
+
+function emptyScopes(length: number): EngineScopeColumns {
+  const none = new Uint32Array();
+  return { scopes: Uint32Array.of(0, 0, length, 0), decls: none, loaded: none, uses: none };
+}
+
+/** Whether an import has its name from the declaration there. */
+function isMadeBy(imp: ImportBinding, { start }: Range): boolean {
+  const isLoaded = imp.kind !== "star" && imp.localRange?.start.index === start.index;
+  return isLoaded || (imp.kind === "named" && imp.mechanism === "cjs");
+}
+
+/** The scopes of a text and what each binds. The syntax nodes are looked up when somebody reads them. */
+export function scopesOfText(
+  file: string,
+  source: string,
+  support: LanguageSupport,
+  imports: readonly ImportBinding[],
+  tree: SyntaxTreeLike | undefined,
+): ScopeIndex | undefined {
+  const text = readText(file, source, support.id);
+  if (!text) return undefined;
+  const { row, declarations } = text;
+  let known = tree;
+  const nodeAt = ({ start, end }: { start: number; end: number }, isScope: boolean): SyntaxNodeLike => {
+    known ??= parseSyntaxTree(source, support).tree ?? undefined;
+    if (!known) throw new Error(`Native parser unavailable for ${file}; a syntax node requires parser context.`);
+    const { rootNode } = known;
+    let node = rootNode.descendantForIndex(start, end) ?? rootNode;
+    const isOuter = ({ parent, startIndex, endIndex }: SyntaxNodeLike): boolean =>
+      !!parent?.parent && parent.startIndex === startIndex && parent.endIndex === endIndex;
+    while (isScope && isOuter(node)) node = node.parent!;
+    return node;
+  };
+  const { scopes, decls, loaded, uses } = text.scopes ?? emptyScopes(source.length);
+  const allScopes: Scope[] = [];
+  for (let at = 0; at < scopes.length; at += SCOPE_WORDS) {
+    const [start, end] = [scopes[at + 1]!, scopes[at + 2]!];
+    allScopes.push({
+      kind: SCOPE_KINDS[scopes[at]!]!,
+      map: new Map(),
+      parent: allScopes[scopes[at + 3]! - 1],
+      get node() {
+        return nodeAt({ start, end }, true);
+      },
+    });
+  }
+  const bindings = new Map<string, Binding[]>();
+  const all: Binding[] = [];
+  const bind = (scope: Scope, binding: Binding): Binding => {
+    const { canonicalName: key } = binding;
+    const earlier = scope.map.get(key);
+    if (earlier) binding.earlierSameScope = earlier;
+    scope.map.set(key, binding);
+    const named = bindings.get(key);
+    if (named) named.push(binding);
+    else bindings.set(key, [binding]);
+    all.push(binding);
+    return binding;
+  };
+  const root = allScopes[0]!;
+  const imported = new Map<string, Binding>();
+  for (const imp of imports) {
+    const own = importedBinding(imp);
+    if (!own || imported.has(own.name)) continue;
+    const canonicalName = support.normalizeIdentifier(own.name);
+    // Python counts the name in the clause as the first use.
+    const clause = imp.kind !== "star" && imp.mechanism === "python" && imp.localRange;
+    imported.set(own.name, bind(root, { ...own, canonicalName, occurrences: clause ? [clause] : [], import: imp }));
+  }
+  // To a caller that does not count it among the imports, a name taken from `require` is a local.
+  for (let at = 0; at < loaded.length; at += BOUND_WORDS) {
+    const imp = row.imports[loaded[at]!];
+    const name = imp && importedBinding(imp)?.name;
+    if (!imp || imp.kind === "star" || !name || imported.has(name)) continue;
+    const local = { name, canonicalName: support.normalizeIdentifier(name), kind: "local" as const, occurrences: [] };
+    const def = imp.localRange;
+    imported.set(name, bind(allScopes[loaded[at + 1]!]!, def ? { ...local, def } : local));
+  }
+  const declared = new Map<number, Binding>();
+  for (let at = 0; at < decls.length; at += BOUND_WORDS) {
+    const number = decls[at]!;
+    const def = declarations.at(number);
+    const scope = allScopes[decls[at + 1]!]!;
+    // A bare name never means a member, but in the body of a Python class it means what stands there. An attribute that
+    // a method sets is optional.
+    const isInBody = row.isPython && def?.kind !== SymbolKind.Function && !declarations.is(number, FLAG.optional);
+    if (!def || (declarations.is(number, FLAG.member) && !isInBody)) continue;
+    const { localName: name, range, callable } = def;
+    const canonicalName = support.normalizeIdentifier(name);
+    const kind = bindingKind(def, declarations.is(number, FLAG.parameter));
+    const earlier = scope.map.get(canonicalName);
+    // `const { name } = require("./other")` is an import to the caller, and `const all = await import("./other")`.
+    const isSame = !!earlier?.import && isMadeBy(earlier.import, range);
+    const isRebound = kind === "local" && (earlier?.kind === "local" || earlier?.kind === "param");
+    if (earlier && (isSame || isRebound)) {
+      if (isRebound) {
+        (earlier.mergedDeclarations ??= []).push(range);
+        earlier.occurrences.push(range);
+      }
+      declared.set(number, earlier);
+      continue;
+    }
+    const binding: Binding = {
+      name,
+      canonicalName,
+      kind,
+      def: range,
+      occurrences: [],
+      ...(callable ? { callable } : {}),
+      get node() {
+        return nodeAt({ start: range.start.index!, end: range.end.index! }, false);
+      },
+    };
+    declared.set(number, bind(scope, binding));
+  }
+  for (let at = 0; at < uses.length; at += USE_WORDS) {
+    const number = uses[at + 1]!;
+    const own = uses[at] ? row.imports[number] && importedBinding(row.imports[number])?.name : undefined;
+    const binding = own === undefined ? declared.get(number) : imported.get(own);
+    if (!uses[at] || own !== undefined) binding?.occurrences.push(readRange(uses, at + 2));
+  }
+  for (const { mergedDeclarations, occurrences } of all) {
+    if (mergedDeclarations) occurrences.sort((left, right) => left.start.index! - right.start.index!);
+  }
+  return { bindings, all, allScopes, cppQualifiedFunctionBindings: new Map() };
+}

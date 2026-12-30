@@ -157,7 +157,7 @@ describe("CommonJS spread exports", () => {
     expect(localResult.status).toBe("ok");
     if (localResult.status === "ok") {
       expect(localResult.definition.file).toBe(barrelFile);
-      expect(localResult.definition.range.start.line).toBe(byEngine("a spread object", 3, 7));
+      expect(localResult.definition.range.start.line).toBe(7);
     }
   });
 });

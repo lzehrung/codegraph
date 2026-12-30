@@ -119,7 +119,7 @@ describe("parse-error reference coverage", () => {
 
   it("returns member affected files in path order regardless of input order", async () => {
     // The broken text does not hold the wanted name.
-    const isProven = byEngine("a file with a syntax error", false, true);
+    const isProven = true;
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-member-coverage-order-"));
     const definition = path.join(root, "definition.ts").replace(/\\/g, "/");
     const a = path.join(root, "a.ts").replace(/\\/g, "/");
@@ -222,7 +222,7 @@ describe("parse-error reference coverage", () => {
     if (result.status !== "ok") return;
     const doubt = { state: "partial", reasons: ["parse_error"], affectedFiles: [definitionFile] };
     // The broken text does not hold the wanted name.
-    const coverage = byEngine("a file with a syntax error", doubt, { state: "complete" });
+    const coverage = { state: "complete" };
     expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", ...coverage });
   });
 
@@ -234,7 +234,7 @@ describe("parse-error reference coverage", () => {
     );
 
     // Only a bracket is missing, so the text has every name.
-    const isWhole = byEngine("a file with a syntax error", false, true);
+    const isWhole = true;
     expect(parseErrorRanges.length).toBeGreaterThan(0);
     expect(result.status).toBe("ok");
     if (result.status !== "ok") return;
@@ -315,7 +315,6 @@ describe("parse-error reference coverage", () => {
   });
 
   it("preserves parse-error coverage through a warm per-file cache", async () => {
-    useTypeScriptEngine("module rows");
     const language = languages[0];
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-parse-error-cache-"));
     const definitionFile = path.join(root, "definition" + language.extension).replace(/\\/g, "/");

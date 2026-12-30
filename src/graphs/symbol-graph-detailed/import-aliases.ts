@@ -1,13 +1,7 @@
 import type { ModuleIndex, ProjectIndex, ResolvedExport, SymbolDef } from "../../indexer/types.js";
 import type { ImportBinding } from "../../indexer/types.js";
-import type { Binding, ScopeIndex } from "../../indexer/scope-types.js";
 import { phpNamedImportRole } from "../../indexer/import-types.js";
-import {
-  cjsRequireValueBinding,
-  directModuleValueEntry,
-  memberContainerForDefinition,
-  resolveImported,
-} from "../../indexer/navigation-resolve.js";
+import { memberContainerForDefinition, resolveImported } from "../../indexer/navigation-resolve.js";
 import { resolveRustModuleNamespace } from "../../indexer/navigation-goto.js";
 import { languageHasDeclarationVisibility } from "../../indexer/declaration-visibility.js";
 import { resolvePhpExplicitImport } from "../../indexer/php-namespace-symbols.js";
@@ -15,12 +9,9 @@ import {
   effectiveExplicitOrLocalBinding,
   isExpandedStarBinding,
   resolveStarImportedName,
-  starImportPrecedence,
 } from "../../indexer/star-import-precedence.js";
 import { supportForFileWithoutHeaderSample } from "../../languages.js";
-import { isJsTsLanguage } from "../../languages/js-family.js";
 import { fileIdentityKey, normalizePath } from "../../util/paths.js";
-import { isPythonDottedImportBinding, pythonImportedModuleFiles } from "../../indexer/python-dotted-imports.js";
 import { isModuleNameCandidate } from "../../indexer/name-lookup-policies/imports.js";
 import { graphImportRulesFor } from "../../indexer/name-lookup-policies/reference-rules.js";
 
@@ -76,7 +67,6 @@ export function buildImportAliasMaps(
   moduleEntry: ModuleIndex,
   resolveExportNamespace: ResolveExportNamespace,
   resolveExportFrom: ResolveExportFrom,
-  scopeIndex: ScopeIndex,
 ): ImportAliasMaps {
   const aliasToTargetDef = new Map<string, SymbolDef>();
   const aliasToTargetModule = new Map<string, string>();
@@ -86,43 +76,7 @@ export function buildImportAliasMaps(
   const aliasKey = graphImportRules.aliasKey ?? ((name: string): string => name);
   const moduleNamedImports = !!graphImportRules.moduleNamedImports;
   const starNamesUseTargetSpelling = !!graphImportRules.starNamesUseTargetSpelling;
-  const precedence = starImportPrecedence(languageId);
-  const sourceOrderedBindings = precedence === "last-wins";
   const pythonLocalStartIndexes = new Map<string, number>();
-  if (sourceOrderedBindings) {
-    for (const binding of scopeIndex.allScopes[0]?.map.values() ?? []) {
-      for (let current: Binding | undefined = binding; current; current = current.earlierSameScope) {
-        const startIndex = current.def?.start.index;
-        if (startIndex === undefined) continue;
-        const previous = pythonLocalStartIndexes.get(current.name);
-        if (previous === undefined || startIndex > previous) {
-          pythonLocalStartIndexes.set(current.name, startIndex);
-        }
-      }
-    }
-  }
-
-  /** An unaliased Python import of a module of the package `name`: `import name` or `import name.sub`. */
-  const importsModuleOfPackage = (binding: ImportBinding, name: string): boolean =>
-    binding.kind === "namespace" &&
-    binding.mechanism === "python" &&
-    !binding.explicitAlias &&
-    binding.localNS === name &&
-    binding.from.split(".")[0] === name;
-
-  /**
-   * An unaliased `import a.b.c` binds the package `a` and lets the source spell `a.b` and `a.b.c`. The name maps to the
-   * package and each longer spelling to its module under its dotted key, which no identifier alias can collide with.
-   * A spelling only counts while the name still means that package: its effective binding imports a module of it.
-   */
-  const registerPythonDottedImport = (imp: ImportBinding, effective: ImportBinding): void => {
-    if (imp.kind !== "namespace") return;
-    if (effective !== imp && !importsModuleOfPackage(effective, imp.localNS)) return;
-    for (const { phrase, file } of pythonImportedModuleFiles(index, imp)) {
-      if (phrase.includes(".")) aliasToTargetModule.set(phrase, normalizePath(file));
-      else if (effective === imp) aliasToTargetModule.set(aliasKey(phrase), normalizePath(file));
-    }
-  };
 
   moduleEntry.imports.forEach((imp) => {
     // Star expansion republishes the star's own names as extra bindings with no source range.
@@ -133,19 +87,6 @@ export function buildImportAliasMaps(
     const bindingName = explicitBindingLocalName(imp);
     // C# `@B` and `B` are one binding name, so both reach the same entry; see `aliasKey`.
     const key = bindingName === undefined ? undefined : aliasKey(bindingName);
-    if (sourceOrderedBindings && bindingName) {
-      const effectiveBinding = effectiveExplicitOrLocalBinding(
-        moduleEntry.imports,
-        languageId,
-        (candidate) => explicitBindingLocalName(candidate) === bindingName,
-        pythonLocalStartIndexes.get(bindingName),
-      );
-      if (effectiveBinding?.kind === "explicit" && isPythonDottedImportBinding(imp)) {
-        registerPythonDottedImport(imp, effectiveBinding.binding);
-        return;
-      }
-      if (effectiveBinding?.kind !== "explicit" || effectiveBinding.binding !== imp) return;
-    }
     if (key === undefined) return;
     if (imp.kind === "named") {
       const phpRole = phpNamedImportRole(imp);
@@ -207,22 +148,15 @@ export function buildImportAliasMaps(
       }
     } else if (imp.kind === "default") {
       const defaultExport = resolveExportFrom(targetFile, "default");
-      const fallbackExport = isJsTsLanguage(languageId)
-        ? directModuleValueEntry(targetModule)?.target
-        : targetModule.exports.find((entry) => entry.type === "local")?.target;
+      const fallbackExport = targetModule.exports.find((entry) => entry.type === "local")?.target;
       const raw = defaultExport ?? fallbackExport;
       const container = raw ? memberContainerForDefinition(index, raw) : undefined;
       const def = container ?? raw;
       if (def) aliasToTargetDef.set(key, def);
       // An ES default binding names one value, never the enclosing module namespace.
-      if (!isJsTsLanguage(languageId)) aliasToTargetModule.set(key, targetFile);
+      aliasToTargetModule.set(key, targetFile);
     } else if (imp.kind === "namespace") {
-      const classValue = imp.mechanism === "cjs" ? cjsRequireValueBinding(index, targetFile) : undefined;
-      if (classValue) {
-        aliasToTargetDef.set(key, classValue);
-      } else {
-        aliasToTargetModule.set(key, targetFile);
-      }
+      aliasToTargetModule.set(key, targetFile);
     }
   });
 
@@ -251,10 +185,7 @@ export function buildImportAliasMaps(
     );
     if (effectiveBinding?.kind === "local") continue;
     if (effectiveBinding?.kind === "explicit") {
-      if (precedence !== "last-wins") continue;
-      const starAt = moduleEntry.imports.indexOf(decision.imp);
-      const explicitAt = moduleEntry.imports.indexOf(effectiveBinding.binding);
-      if (explicitAt > starAt) continue;
+      continue;
     }
     aliasToTargetModule.delete(nameKey);
     aliasToTargetDef.set(nameKey, decision.definition);

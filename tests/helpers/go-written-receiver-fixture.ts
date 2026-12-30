@@ -61,12 +61,7 @@ function location(site: Site): string {
 export async function expectGoWrittenReceiverGoto(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
   for (const use of [fieldUse, promotedUse, explicitUse, directUse])
     await expectGoto(fixture, index, use, method(OWNER));
-  await expectGoto(
-    fixture,
-    index,
-    explicitType,
-    byEngine("a Go method or field reached through a known value", repoType, embeddedRepo),
-  );
+  await expectGoto(fixture, index, explicitType, embeddedRepo);
   await expectGoto(fixture, index, { file: "direct/closer.go", line: 6, token: "Close" }, "not_found");
 }
 
@@ -101,7 +96,7 @@ export async function expectGoWrittenReceiverReferences(fixture: Batch3Fixture, 
   const typeEdits = [location(explicitType), ...typeSites];
   expect(typeReferences).toEqual({
     coverage: "complete",
-    sites: byEngine("a Go method or field reached through a known value", typeEdits, typeSites),
+    sites: typeSites,
   });
   expect(answers.renames?.[2]).toEqual({ safe: true, sites: typeEdits });
 }
@@ -135,10 +130,7 @@ export async function expectGoWrittenReceiverTransitions(cache: "memory" | "disk
         closeDiskCacheDatabase(root, options);
         expect(await answers(await buildProjectIndex(root, options))).toEqual(cold);
       }
-      const selectedEmbed =
-        embedded === "not_found"
-          ? embedded
-          : byEngine("a Go method or field reached through a known value", embedded, location(embeddedRepo));
+      const selectedEmbed = embedded === "not_found" ? embedded : location(embeddedRepo);
       expect(cold.gotos).toEqual([field, promoted, explicit, selectedEmbed, `${owner}:2:14`]);
       const calls = [
         `app/main.go:Field -> ${field.split(":")[0]}:Save @${location(fieldUse)}`,

@@ -128,11 +128,8 @@ const at = (file: string, line: number, token = "Run", nth?: number): Place => (
 });
 const widget = at(DECL, 3);
 const runner = at(DECL, 7);
-const widgetReads = [
-  ...byEngine("a Go method or field reached through a known value", [], [at(DECL, 18)]),
-  at(DECL, 19),
-];
-const otherReads = byEngine("a Go method or field reached through a known value", [], [at(DECL, 22)]);
+const widgetReads = [...[at(DECL, 18)], at(DECL, 19)];
+const otherReads = [at(DECL, 22)];
 const runnerReads = [at(DECL, 16), at(DECL, 17)];
 type Call = { use: Place; caller: Place };
 function call(file: string, line: number, caller: string, callerLine = line): Call {
@@ -141,9 +138,9 @@ function call(file: string, line: number, caller: string, callerLine = line): Ca
 // The parameter's declaration and bare use on this line do not name the interface method.
 const parameterSelector = { use: at(USE, 13, "Run", 3), caller: at(USE, 13, "UseParam") };
 const factoryCall = call(NESTED, 6, "CallFactory");
-const factoryCalls = byEngine("a Go method or field reached through a known value", [], [factoryCall]);
+const factoryCalls = [factoryCall];
 const variantCall = call(ALT, 3, "UseAlternate");
-const variantCalls = byEngine("a Go name selected under different build conditions", [], [variantCall]);
+const variantCalls = [variantCall];
 const cases = [
   {
     declaration: widget,
@@ -193,14 +190,14 @@ const cases = [
     declaration: at("alt/default.go", 4),
     owner: at("alt/default.go", 4, "Runner"),
     calls: variantCalls,
-    linked: byEngine("a Go name selected under different build conditions", [], [at("alt/alternate.go", 4)]),
+    linked: [at("alt/alternate.go", 4)],
     partial: true,
   },
   {
     declaration: at("alt/alternate.go", 4),
     owner: at("alt/alternate.go", 4, "Runner"),
     calls: variantCalls,
-    linked: byEngine("a Go name selected under different build conditions", [], [at("alt/default.go", 4)]),
+    linked: [at("alt/default.go", 4)],
     partial: true,
   },
 ];
@@ -254,7 +251,7 @@ export async function expectGoInterfaceMethodReferences(fixture: Batch3Fixture, 
         .sort(),
     );
     if (partial) {
-      const coverage = byEngine("Go interface satisfaction without a textual reference", "partial", "complete");
+      const coverage = "complete";
       expect(refs.referenceCoverage.state, location(fixture, declaration)).toBe(coverage);
       if (coverage === "partial") expect(refs.referenceCoverage.reasons).toContain("strategy_unavailable");
     }
@@ -356,13 +353,13 @@ export async function expectGoInterfaceMethodCacheTransitions(cache: "memory" | 
       expect(cold.references[0]).toMatchObject({ sites: ["main.go:3:15"] });
       if (file) {
         expect(cold.references[1]).toEqual({
-          coverage: byEngine("Go interface satisfaction without a textual reference", "partial", "complete"),
+          coverage: "complete",
           sites: [`${file}:2:24`, "main.go:4:24"].sort(),
         });
         expect(cold.renames[0]).toMatchObject({
           safe: false,
           sites: ["main.go:3:15"],
-          warnings: Array(byEngine("an exported Go method", 1, 2)).fill("ambiguous_target:main.go:3:15"),
+          warnings: Array(2).fill("ambiguous_target:main.go:3:15"),
         });
         expect(cold.calls).toEqual([`main.go:Use -> ${file}:Run @main.go:4:24`]);
       } else {

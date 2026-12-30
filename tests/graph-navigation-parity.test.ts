@@ -54,7 +54,6 @@ suite("goToDefinition and the detailed graph agree on every call site", () => {
     expect(await mismatchesAt(path.resolve(process.cwd(), "tests", "samples", sampleSet))).toEqual([]);
   });
   it.each(CORPUS_CASES)("tests/samples/graph-navigation-parity/%s", async (caseName) => {
-    useTypeScriptEngine("the name of a Python module", /py-module-binding-call/);
     expect(await mismatchesAt(path.join(CORPUS_ROOT, caseName))).toEqual([]);
   });
 });

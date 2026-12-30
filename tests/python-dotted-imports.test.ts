@@ -23,7 +23,6 @@ afterAll(async () => {
 
 describe("Python unaliased dotted imports", () => {
   it("name the package, then each submodule, across go-to-definition, references, and the detailed graph", async () => {
-    useTypeScriptEngine("the name of a Python module");
     const root = await mkTmpDir("cg-python-dotted-import-");
     roots.push(root);
     await writeFixtureFiles(root, PYTHON_DOTTED_IMPORT_FILES);

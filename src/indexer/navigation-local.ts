@@ -1,6 +1,5 @@
 import { withCsharpGlobalUsings } from "./csharp-global-usings.js";
 import type { LanguageSupport } from "../languages.js";
-import { isJsTsLanguage } from "../languages/js-family.js";
 import { getCallArgumentCount } from "../languages/callable-arity.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { FileId } from "../types.js";
@@ -9,7 +8,6 @@ import { typescriptCallableCandidatesInContainer, typescriptSelectOverloadCandid
 import { cTagRole } from "../languages/definitions/c.js";
 import {
   bindingCoversUse,
-  isTypeParameterBinding,
   laterLocalBlocksOuterUse,
   scopeAllowsUse,
   scopeIdentifierKey,
@@ -92,13 +90,6 @@ const DYNAMIC_THIS_FUNCTION_TYPES = new Set([
   "generator_function_declaration",
 ]);
 
-/** A property name or a predefined type, which is never the name of the declaration around it. */
-function isWrittenTypeToken(node: SyntaxNodeLike): boolean {
-  return (
-    node.type === "property_identifier" || node.type === "predefined_type" || node.parent?.type === "predefined_type"
-  );
-}
-
 /**
  * The declared name for a position on a declaration's own header (its keywords, name, or the
  * space between them), and the enclosing class name for a JavaScript/TypeScript `this` whose
@@ -114,8 +105,6 @@ export function findDeclarationNameNode(
   if (!currentNode) return null;
   // `in` and `out` modify a type parameter: they name nothing, not even the declaration that holds them.
   if (currentNode.type === "variance" || currentNode.parent?.type === "variance") return null;
-  // In `(p: { x: number })`, neither `x` nor `number` names the function whose header holds them.
-  if (isJsTsLanguage(sup.id) && isWrittenTypeToken(currentNode)) return null;
   const isThis = currentNode.type === "this";
   let current: SyntaxNodeLike | null = currentNode;
   while (current) {
@@ -183,7 +172,7 @@ export function laterLocalShadowsUse(
 ): boolean {
   const row = selectedRow ?? scopeNodesFor(support.id);
   if (typeOnlyName(row, currentNode)) return false;
-  if (!row.laterLocalBlocksOuterKinds && !row.moduleBindingsAtFunctionRuntime) return false;
+  if (!row.laterLocalBlocksOuterKinds) return false;
   const canonicalName = scopeIdentifierKey(row, bindingName, currentNode, support.normalizeIdentifier);
   let scope = closestContainingScope(scopeIndex, currentNode);
   while (scope) {
@@ -206,8 +195,6 @@ export function laterLocalShadowsUse(
     while (binding && !bindingCoversUse(row, scope, binding, currentNode.startIndex, currentNode, support)) {
       binding = binding.earlierSameScope;
     }
-    const deferred = row.deferredBindings?.unprovenAt(scope, canonicalName, currentNode, !!binding);
-    if (deferred) return typeof deferred !== "object";
     if (binding) return false;
     scope = scope.parent;
   }
@@ -298,7 +285,6 @@ export function definitionForBinding(
     kind,
     range,
     ...(binding.callable ? { callable: binding.callable } : {}),
-    ...(isTypeParameterBinding(row, binding) ? { typeParameter: true } : {}),
     ...(tagRole ? { cTag: tagRole } : {}),
   };
 }

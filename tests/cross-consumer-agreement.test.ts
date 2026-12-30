@@ -920,7 +920,7 @@ const rows: AgreementRow[] = [
     { file: "use.js", line: 2, token: "helper" },
     { file: "util.js", line: 1 },
     calls("use.js", "run"),
-    byEngine("a CommonJS export", { unaccountedOccurrence: "util.js:1:9" }, {}),
+    {},
   ),
   decoyRow(
     "require() module member call",
@@ -1410,16 +1410,12 @@ const rows: AgreementRow[] = [
     "TypeScript",
     defaultExportClass,
     { file: "widget.ts", line: 4, token: "this" },
-    byEngine("a place without a name", { file: "widget.ts", line: 1 }, "not_found"),
+    "not_found",
     undefined,
-    byEngine(
-      "a place without a name",
-      { keywordReceiver: true },
-      {
-        declaration: { file: "widget.ts", line: 1, token: "Widget" },
-        provenNonReference: "`this` is a word of the language",
-      },
-    ),
+    {
+      declaration: { file: "widget.ts", line: 1, token: "Widget" },
+      provenNonReference: "`this` is a word of the language",
+    },
   ),
   decoyRow(
     "default-exported class member call",

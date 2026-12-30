@@ -159,7 +159,6 @@ describe("thin project snapshot", () => {
   });
 
   it("loads a snapshot that embeds every module body", async () => {
-    useTypeScriptEngine("snapshot files");
     const root = await roots.create("cg-thin-snapshot-embedded-");
     await fsp.writeFile(path.join(root, "alpha.ts"), "export const alpha = 1;\n", "utf8");
     await fsp.writeFile(path.join(root, "beta.ts"), "export const beta = 1;\n", "utf8");
@@ -188,7 +187,6 @@ describe("thin project snapshot", () => {
   });
 
   it("rejects a snapshot with a malformed docstring-check marker", async () => {
-    useTypeScriptEngine("snapshot files");
     const root = await roots.create("cg-snapshot-docstring-marker-");
     await fsp.writeFile(path.join(root, "api.ts"), "/** documented */\nexport function documented() {}\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
@@ -211,7 +209,6 @@ describe("thin project snapshot", () => {
   });
 
   it("rebuilds a malformed SQLite module rather than trusting missing documentation", async () => {
-    useTypeScriptEngine("snapshot files");
     const root = await roots.create("cg-module-docstring-marker-");
     await fsp.writeFile(
       path.join(root, "api.ts"),
@@ -250,7 +247,6 @@ describe("thin project snapshot", () => {
   });
 
   it("persists each module's native outcome and rejects a snapshot with a malformed one", async () => {
-    useTypeScriptEngine("snapshot files");
     const root = await roots.create("cg-snapshot-native-outcome-");
     await fsp.writeFile(path.join(root, "api.ts"), "export function api() {}\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
@@ -274,7 +270,6 @@ describe("thin project snapshot", () => {
   });
 
   it("rebuilds a SQLite module with a malformed native outcome instead of reusing it", async () => {
-    useTypeScriptEngine("snapshot files");
     const root = await roots.create("cg-module-native-outcome-");
     await fsp.writeFile(path.join(root, "api.ts"), "export function api() {}\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
@@ -298,7 +293,6 @@ describe("thin project snapshot", () => {
   });
 
   it("keeps a parser-degraded star importer's markers in the module cache and when the snapshot loads", async () => {
-    useTypeScriptEngine("snapshot files");
     const root = await roots.create("cg-snapshot-parser-degraded-");
     await fsp.writeFile(path.join(root, "lib.py"), "def helper():\n    return 1\n", "utf8");
     await fsp.writeFile(path.join(root, "consumer.py"), "# treeless\nfrom lib import *\n", "utf8");
@@ -344,7 +338,6 @@ describe("thin project snapshot", () => {
   });
 
   it("rejects a snapshot with a malformed parser-degraded marker", async () => {
-    useTypeScriptEngine("snapshot files");
     const root = await roots.create("cg-snapshot-parser-degraded-malformed-");
     await fsp.writeFile(path.join(root, "api.ts"), "export function api() {}\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
@@ -367,7 +360,6 @@ describe("thin project snapshot", () => {
   });
 
   it("rebuilds a SQLite module with a malformed parser-degraded marker instead of reusing it", async () => {
-    useTypeScriptEngine("snapshot files");
     const root = await roots.create("cg-module-parser-degraded-");
     await fsp.writeFile(path.join(root, "api.ts"), "export function api() {}\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });

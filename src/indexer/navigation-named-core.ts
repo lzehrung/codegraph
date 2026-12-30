@@ -12,31 +12,21 @@ import { withCsharpGlobalUsings } from "./csharp-global-usings.js";
 import { phpNamedImportRole } from "./import-types.js";
 import type { NamedImportRules, NamedImportStage } from "./name-import-stage-types.js";
 import { okGoToResult } from "./navigation-provenance.js";
-import {
-  cjsRequireValueBinding,
-  exportsOwnImportBinding,
-  resolveExport,
-  resolveImported,
-} from "./navigation-resolve.js";
-import { cachedScopeIndexForIndex } from "./parsed-cache.js";
+import { exportsOwnImportBinding, resolveExport, resolveImported } from "./navigation-resolve.js";
 import { resolvePhpExplicitImport } from "./php-namespace-symbols.js";
-import { isPythonDottedImportBinding, pythonDottedImportPackageFile } from "./python-dotted-imports.js";
-import { fileScopeDefinitionCoversUse, pythonFunctionPendingInDefault, typeOnlyName } from "./scope-nodes.js";
+import { fileScopeDefinitionCoversUse, typeOnlyName } from "./scope-nodes.js";
 import {
   decideStarImportCandidates,
   effectiveExplicitOrLocalBinding,
-  explicitBindingStartIndex,
   isExpandedStarBinding,
   resolveStarImportedDefinition,
   starImportPrecedence,
   type StarImportCandidate,
 } from "./star-import-precedence.js";
 import {
-  SymbolKind,
   type ExportEntry,
   type GoToResult,
   type ImportBinding,
-  type ModuleIndex,
   type ProjectIndex,
   type ResolvedExport,
   type SymbolDef,
@@ -45,19 +35,6 @@ import {
 export function toModuleRef(resolved?: FileId | { external: string }): string | undefined {
   if (!resolved) return undefined;
   return typeof resolved === "string" ? resolved : resolved.external;
-}
-
-/** Whether a source position names an import's source or local declaration token, not a later use. */
-function importBindingCoversIndex(imp: ImportBinding, index: number): boolean {
-  if (imp.kind === "star") return false;
-  const localRange = imp.localRange;
-  const localStart = localRange?.start.index;
-  const localEnd = localRange?.end.index;
-  if (localStart !== undefined && localEnd !== undefined && index >= localStart && index < localEnd) return true;
-  if (imp.kind !== "named") return false;
-  const importedStart = imp.importedRange?.start.index;
-  const importedEnd = imp.importedRange?.end.index;
-  return importedStart !== undefined && importedEnd !== undefined && index >= importedStart && index < importedEnd;
 }
 
 function starImportGoTo(index: ProjectIndex, imp: ImportBinding, def: SymbolDef, name: string): GoToResult {
@@ -141,9 +118,8 @@ function firstLocalExportNamed(
 export function namedImportStage(rules: NamedImportRules): NamedImportStage {
   const scopeRow = rules.scopeRow;
   const typeArgumentArity = scopeRow?.bindingRules?.typeArgumentArity;
-  const moduleBindingsAtFunctionRuntime = !!scopeRow?.moduleBindingsAtFunctionRuntime;
   const typeOnlyUseRow = rules.typeOnlyUses ? scopeRow : undefined;
-  return (index, mod, file, support, name, cNamespace, referenceIndex, callSite, scopeIndex) => {
+  return (index, mod, file, support, name, cNamespace, referenceIndex, callSite) => {
     mod = withCsharpGlobalUsings(index, mod);
     const callArgumentCount = callSite
       ? explicitCallArgumentCount(support.id, callSite.source, callSite.node)
@@ -193,7 +169,7 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
     // `use` and a same-named local item are a compile error, so the order changes nothing there.
     const deferCompilationUnitPeers = precedence === "explicit-beats-star";
     if (!skipsExportLookup) {
-      if (directExport && (rules.directExportIsVisible?.(directExport, callSite?.node) ?? true)) {
+      if (directExport) {
         hit = { kind: "resolved", def: directExport };
       } else if (!deferCompilationUnitPeers) {
         hit = resolveExport(index, file, name, {
@@ -211,46 +187,25 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
     if (hit?.kind === "resolved" && fileIdentityKey(file) === fileIdentityKey(hit.def.file)) {
       localDefinition = hit.def;
     }
-    const usesRuntimeBindings = (): boolean =>
-      moduleBindingsAtFunctionRuntime &&
-      referenceIndex !== undefined &&
-      !!(scopeIndex ?? cachedScopeIndexForIndex(index, file))?.allScopes.some((scope) => {
-        if (scope.kind !== "function") return false;
-        const body = scope.node.childForFieldName("body");
-        return !!body && referenceIndex >= body.startIndex && referenceIndex < body.endIndex;
-      });
-    const moduleLookupAtRuntime = !!localDefinition && usesRuntimeBindings();
     let pendingOwnFunction = false;
-    if (moduleBindingsAtFunctionRuntime && hit?.kind === "resolved" && hit.def.kind === SymbolKind.Function) {
-      const sameFile = fileIdentityKey(file) === fileIdentityKey(hit.def.file);
-      if (sameFile && callSite) {
-        pendingOwnFunction = pythonFunctionPendingInDefault(hit.def.range.start.index, callSite.node);
-      }
-    }
     const effectiveBinding = effectiveExplicitOrLocalBinding(
       lookupImports,
       support.id,
       matchesExplicitBinding,
       pendingOwnFunction ? undefined : localDefinition?.range.start.index,
       referenceIndex,
-      moduleLookupAtRuntime,
+      false,
     );
     const effectiveExplicitImport = effectiveBinding?.kind === "explicit" ? effectiveBinding.binding : undefined;
     const declarationOutOfScope =
       hit?.kind === "resolved" &&
       referenceIndex !== undefined &&
       fileIdentityKey(file) === fileIdentityKey(hit.def.file) &&
-      (pendingOwnFunction ||
-        !fileScopeDefinitionCoversUse(support.id, hit.def.range, referenceIndex, hit.def.kind, moduleLookupAtRuntime));
+      (pendingOwnFunction || !fileScopeDefinitionCoversUse(support.id, hit.def.range, referenceIndex, hit.def.kind));
     if (hit?.kind === "resolved" && (!requiresExplicitReceiver || !hit.def.isMember)) {
-      // Under last-wins order the module binding in force at this use may be an import that a later
-      // same-file declaration replaces, so the source-order veto must not answer for it. Only a
-      // module-level import binds the module scope; a conditional, type-checking, or function-suite
-      // import keeps the veto, and an arbitration that names neither side stays unresolved.
-      const earlierModuleImportWins = precedence === "last-wins" && !!effectiveExplicitImport?.moduleLevel;
-      if (declarationOutOfScope && !earlierModuleImportWins) return null;
+      if (declarationOutOfScope) return null;
       // Under last-wins order the declaration answers only when source order puts it in force.
-      if (!declarationOutOfScope && (precedence !== "last-wins" || effectiveBinding?.kind === "local")) {
+      if (!declarationOutOfScope) {
         const importedFrom =
           rules.crossFileExportsAreImports && fileIdentityKey(file) !== fileIdentityKey(hit.def.file)
             ? hit.def.file
@@ -262,13 +217,7 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
         });
       }
     }
-    if (
-      hit?.kind === "namespace" &&
-      effectiveBinding?.kind !== "explicit" &&
-      !lookupImports.some(
-        (imp) => imp.kind === "namespace" && imp.pythonStatementStartIndex !== undefined && matchesExplicitBinding(imp),
-      )
-    ) {
+    if (hit?.kind === "namespace" && effectiveBinding?.kind !== "explicit" && !lookupImports.some(() => false)) {
       const namespaceExportFile = rules.namespaceExportFile;
       const namespaceFile = namespaceExportFile ? namespaceExportFile(index, mod.imports, name, hit.file) : hit.file;
       const targetMod = namespaceFile ? index.byFile.get(fileIdentityKey(namespaceFile)) : undefined;
@@ -283,17 +232,7 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
     }
 
     const starCandidates: StarImportCandidate[] = [];
-    let lastWinsResult: GoToResult | null = null;
-    const checksEarlierModuleBinding = declarationOutOfScope && precedence === "last-wins";
-    const acceptBinding = (result: GoToResult, imp: ImportBinding): GoToResult | null => {
-      // A click on the binding's own token names that import, not a later rebinding.
-      if (precedence === "last-wins" && referenceIndex !== undefined && importBindingCoversIndex(imp, referenceIndex)) {
-        return result;
-      }
-      if (precedence === "last-wins") {
-        lastWinsResult = result;
-        return null;
-      }
+    const acceptBinding = (result: GoToResult): GoToResult | null => {
       return result;
     };
 
@@ -351,34 +290,6 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
           });
         }
       } else if (imp.kind === "star") {
-        let targetModule: ModuleIndex | undefined;
-        // This fallback is for an earlier explicit module binding, not a star that executes later.
-        if (checksEarlierModuleBinding && referenceIndex !== undefined) {
-          if (imp.pythonStatementStartIndex === undefined) {
-            lastWinsResult = { status: "not_found", reason: AMBIGUOUS_STAR_IMPORT_REASON };
-            continue;
-          }
-          if (imp.pythonStatementStartIndex > referenceIndex) continue;
-          const explicitStartIndex = effectiveExplicitImport
-            ? explicitBindingStartIndex(effectiveExplicitImport)
-            : undefined;
-          // A subsequent explicit import overwrites even an unchecked star.
-          if (explicitStartIndex !== undefined && imp.pythonStatementStartIndex < explicitStartIndex) continue;
-          if (!imp.moduleLevel) {
-            lastWinsResult = { status: "not_found", reason: AMBIGUOUS_STAR_IMPORT_REASON };
-            continue;
-          }
-          targetModule = typeof imp.resolved === "string" ? index.byFile.get(fileIdentityKey(imp.resolved)) : undefined;
-          if (
-            !targetModule ||
-            targetModule.parserDegraded ||
-            targetModule.nativeOutcome === "skipped" ||
-            targetModule.parseErrorRanges?.length
-          ) {
-            lastWinsResult = { status: "not_found", reason: AMBIGUOUS_STAR_IMPORT_REASON };
-            continue;
-          }
-        }
         const def = resolveStarImportedDefinition(
           index,
           imp,
@@ -390,67 +301,13 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
           arityOptions.csharpGenericArity,
           arityOptions.typeOnly,
         );
-        // A resolved export can still be replaced by forwarding of the same name. Keep that
-        // uncertainty until a later proven binding overwrites it; unrelated imports are harmless.
-        if (targetModule) {
-          const hasUncheckedNameImports = targetModule.imports.some((binding) => {
-            if (binding.kind === "star") return true;
-            const bindingName = binding.kind === "namespace" ? binding.localNS : binding.local;
-            return support.normalizeIdentifier(bindingName) === normalizedName;
-          });
-          const hasUncheckedNameExports =
-            hasUncheckedNameImports ||
-            targetModule.exports.some((entry) => {
-              if (entry.type === "exportStar") return true;
-              const exportsRequestedName = support.normalizeIdentifier(entry.exportedAs) === normalizedName;
-              if (entry.type === "local") return !def && exportsRequestedName;
-              return exportsRequestedName;
-            });
-          const cannotProveStarBinding =
-            hasUncheckedNameExports ||
-            (!def &&
-              targetModule.locals.some((local) => support.normalizeIdentifier(local.localName) === normalizedName));
-          if (cannotProveStarBinding) {
-            lastWinsResult = { status: "not_found", reason: AMBIGUOUS_STAR_IMPORT_REASON };
-            continue;
-          }
-        }
         if (def) {
-          const starResult = starImportGoTo(index, imp, def, name);
-          if (precedence === "last-wins") {
-            const taken = acceptBinding(starResult, imp);
-            if (taken) return taken;
-          } else {
-            starCandidates.push({ imp, def });
-          }
+          starCandidates.push({ imp, def });
         }
       } else if (imp.kind === "namespace" && support.normalizeIdentifier(imp.localNS) === normalizedName) {
         // An unaliased `import a.b` binds the package `a`, not the leaf module its binding resolves to.
         let targetFile: string | undefined;
-        if (imp.pythonStatementStartIndex !== undefined) {
-          const selected = resolveExport(index, file, name, {
-            positionedNamespace: imp,
-            ...(referenceIndex !== undefined && !usesRuntimeBindings() ? { referenceIndex } : {}),
-          });
-          if (!selected) return { status: "not_found", reason: AMBIGUOUS_STAR_IMPORT_REASON };
-          if (selected.kind === "resolved")
-            return okGoToResult(index, selected.def, { resolution: "import-star", confidence: "medium" });
-          targetFile = selected.file;
-        } else if (isPythonDottedImportBinding(imp)) targetFile = pythonDottedImportPackageFile(index, imp);
-        else if (typeof imp.resolved === "string") targetFile = normalizePath(imp.resolved);
-        if (imp.mechanism === "cjs" && targetFile) {
-          const classValue = cjsRequireValueBinding(index, targetFile);
-          if (classValue) {
-            matched = okGoToResult(index, classValue, {
-              via: {
-                ...(toModuleRef(imp.resolved) ? { importedFrom: toModuleRef(imp.resolved) } : {}),
-                exportedName: classValue.localName,
-              },
-              resolution: "import",
-              confidence: "high",
-            });
-          }
-        }
+        if (typeof imp.resolved === "string") targetFile = normalizePath(imp.resolved);
         if (!matched) {
           const targetMod = targetFile ? index.byFile.get(fileIdentityKey(targetFile)) : undefined;
           const firstExport = targetMod?.exports.find((entry) => entry.type === "local");
@@ -469,12 +326,11 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
 
       if (!matched) {
         if (matchesExplicit && effectiveExplicitImport === imp) {
-          if (precedence !== "last-wins") return null;
-          lastWinsResult = null;
+          return null;
         }
         continue;
       }
-      const taken = acceptBinding(matched, imp);
+      const taken = acceptBinding(matched);
       if (taken) return taken;
     }
 
@@ -514,43 +370,39 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
       }
     }
 
-    if (precedence === "last-wins") {
-      if (lastWinsResult) return lastWinsResult;
-    } else {
-      if (deferCompilationUnitPeers) {
-        const unitHit = resolveExport(index, file, name, {
-          allowLocalFallback: support.membersAreImplicitlyInScope,
-          ...arityOptions,
+    if (deferCompilationUnitPeers) {
+      const unitHit = resolveExport(index, file, name, {
+        allowLocalFallback: support.membersAreImplicitlyInScope,
+        ...arityOptions,
+      });
+      if (unitHit?.kind === "resolved" && (!requiresExplicitReceiver || !unitHit.def.isMember)) {
+        return okGoToResult(index, unitHit.def, {
+          via: { exportedName: name },
+          resolution: "exact",
+          confidence: "high",
         });
-        if (unitHit?.kind === "resolved" && (!requiresExplicitReceiver || !unitHit.def.isMember)) {
-          return okGoToResult(index, unitHit.def, {
+      }
+      if (unitHit?.kind === "namespace") {
+        const targetMod = index.byFile.get(fileIdentityKey(unitHit.file));
+        const firstExport = targetMod?.exports.find((entry) => entry.type === "local");
+        if (firstExport) {
+          return okGoToResult(index, firstExport.target, {
             via: { exportedName: name },
-            resolution: "exact",
-            confidence: "high",
+            resolution: "namespace",
+            confidence: "medium",
           });
         }
-        if (unitHit?.kind === "namespace") {
-          const targetMod = index.byFile.get(fileIdentityKey(unitHit.file));
-          const firstExport = targetMod?.exports.find((entry) => entry.type === "local");
-          if (firstExport) {
-            return okGoToResult(index, firstExport.target, {
-              via: { exportedName: name },
-              resolution: "namespace",
-              confidence: "medium",
-            });
-          }
-        }
       }
-      if (!starCandidates.length) return null;
-      const starsMayHoldName = rules.starsMayHoldName;
-      const blocked = !!starsMayHoldName && starsMayHoldName(index, mod, name);
-      const decision = decideStarImportCandidates(index, support.id, starCandidates, file, blocked, isCallableUse);
-      if (decision.status === "ambiguous") {
-        return { status: "not_found", reason: AMBIGUOUS_STAR_IMPORT_REASON };
-      }
-      if (decision.status === "resolved") {
-        return starImportGoTo(index, decision.imp, decision.definition, name);
-      }
+    }
+    if (!starCandidates.length) return null;
+    const starsMayHoldName = rules.starsMayHoldName;
+    const blocked = !!starsMayHoldName && starsMayHoldName(index, mod, name);
+    const decision = decideStarImportCandidates(index, support.id, starCandidates, file, blocked, isCallableUse);
+    if (decision.status === "ambiguous") {
+      return { status: "not_found", reason: AMBIGUOUS_STAR_IMPORT_REASON };
+    }
+    if (decision.status === "resolved") {
+      return starImportGoTo(index, decision.imp, decision.definition, name);
     }
 
     return null;

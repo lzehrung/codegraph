@@ -38,7 +38,6 @@ describe("detailed graph dependency recording", () => {
   });
 
   it("serves the incremental graph after it matched a full build, across edits, a rename back, and a restore", async () => {
-    useTypeScriptEngine("detailed graph units");
     process.env[DETAILED_GRAPH_SHADOW_COMPARE_FLAG] = "1";
     const root = await temps.create("codegraph-shadow-on-");
     fs.cpSync(path.resolve("tests/samples/python"), root, { recursive: true });

@@ -162,7 +162,7 @@ describe("TypeScript and JavaScript navigation", () => {
       };
       const baseSite = `base.${extension}:2`;
       const otherSite = `base.${extension}:3`;
-      const propertyCalls = byEngine("a call to a function-typed interface property", false, true);
+      const propertyCalls = true;
       const stages = [
         [without, "", baseSite],
         [withProperty, "", `${fileName}:3`],
@@ -264,7 +264,7 @@ describe("TypeScript and JavaScript navigation", () => {
       const fixture = await project({ [baseFile]: base, [file]: text });
       try {
         const graph = await buildSymbolGraphDetailed(fixture.index);
-        const propertyCalls = byEngine("a call to a function-typed interface property", false, true);
+        const propertyCalls = true;
         const cases = [
           ["optional", file, 2, "run?", propertyCalls],
           ["optionalKeep", baseFile, 1, "run?", true],
@@ -485,11 +485,7 @@ describe("TypeScript and JavaScript navigation", () => {
           post: {
             status: "ok",
             sites: [`${consumerFile}:6`, `${routerFile}:12`],
-            ...byEngine(
-              "a member behind a known type",
-              { coverage: "partial", reasons: ["strategy_unavailable"], affectedFiles: ["decoy.ts"] },
-              { coverage: "complete", reasons: undefined, affectedFiles: undefined },
-            ),
+            ...{ coverage: "complete", reasons: undefined, affectedFiles: undefined },
           },
           router: {
             status: "ok",
@@ -655,7 +651,7 @@ describe("TypeScript and JavaScript navigation", () => {
         expect(refs.status).toBe("ok");
         if (refs.status === "ok") {
           expect(referenceSites(refs)).toEqual([`${fileName}:7`, `${fileName}:8`]);
-          const isRead = byEngine("a name on two lines", false, true);
+          const isRead = true;
           expect(refs.referenceCoverage.state).toBe(isRead ? "complete" : "partial");
           if (!isRead) expect(refs.referenceCoverage.reasons).toContain("parse_error");
         }
@@ -800,7 +796,7 @@ describe("TypeScript and JavaScript navigation", () => {
         expect(refs.status).toBe("ok");
         if (refs.status === "ok") {
           expect(referenceSites(refs)).toEqual([`${fileName}:5`, `${fileName}:6`]);
-          const isElsewhere = byEngine("a file with a syntax error", false, true);
+          const isElsewhere = true;
           expect(refs.referenceCoverage.state).toBe(isElsewhere ? "complete" : "partial");
           if (!isElsewhere) expect(refs.referenceCoverage.reasons).toContain("parse_error");
         }
@@ -886,7 +882,7 @@ describe("TypeScript and JavaScript navigation", () => {
           }
         }
         const wrongLine = declaration.length + 7;
-        const wrongUses = byEngine("a call with too many arguments", [], [wrongLine]);
+        const wrongUses = [wrongLine];
         const refs = await findReferences(fixture.index, { file, line: 3, column: columnOf(source, 3, "m") });
         expect(refs.status).toBe("ok");
         if (refs.status === "ok") {
@@ -958,7 +954,7 @@ describe("TypeScript and JavaScript navigation", () => {
         const compiled = compiler.getDefinitionAtPosition(file, tokenIndex(source, 6, "m<"));
         expect(compiled?.map((definition) => definition.textSpan.start)).toEqual([own]);
         // An engine that puts the member back together finds what the compiler finds.
-        const isWhole = byEngine("a name on two lines", false, true);
+        const isWhole = true;
         const locals = fixture.index.byFile.get(fileIdentityKey(file))?.locals;
         expect(locals?.some((local) => local.range.start.line === 3 && local.callable)).toBe(isWhole);
         const graph = await buildSymbolGraphDetailed(fixture.index);
@@ -1096,7 +1092,7 @@ describe("TypeScript and JavaScript navigation", () => {
           ).toBe(true);
           if (name === "[key]") expect(compiler.findReferences(file, useIndex)).toBeUndefined();
           else expect(compiler.findReferences(file, useIndex)?.length).toBeGreaterThan(0);
-          const localName = byEngine("a quoted name", memberName, memberName.replace(/^\[?"(\w+)"\]?$/, "$1"));
+          const localName = memberName.replace(/^\[?"(\w+)"\]?$/, "$1");
           const local = fixture.index.byFile
             .get(fileIdentityKey(file))
             ?.locals.find((definition) => definition.range.start.line === 4 && definition.localName === localName);
@@ -1228,7 +1224,7 @@ describe("TypeScript and JavaScript navigation", () => {
             );
             if (refs.status === "ok") {
               // The TypeScript engine does not know whether they cover the base method's name.
-              if (owner === "interface A extends B {" && byEngine("an implemented interface", true, false)) {
+              if (owner === "interface A extends B {" && false) {
                 expect(refs.referenceCoverage).toMatchObject({
                   state: "partial",
                   reasons: ["strategy_unavailable"],
@@ -1278,7 +1274,7 @@ describe("TypeScript and JavaScript navigation", () => {
       ].join("\n");
       const fixture = await project({ [fileName]: source });
       const file = fixture.file(fileName);
-      const isListed = byEngine("a property without a type", false, true);
+      const isListed = true;
       try {
         expect(
           fixture.index.byFile
@@ -1533,7 +1529,7 @@ describe("TypeScript and JavaScript navigation", () => {
     ].join("\n");
     const fixture = await project({ "ambiguous.ts": source });
     const calls = [4, 5];
-    const attributed = byEngine("a class with two bases", [], calls);
+    const attributed = calls;
     try {
       for (const line of calls) {
         const request = { file: fixture.file("ambiguous.ts"), line, column: columnOf(source, line, "helper()") };
@@ -1684,7 +1680,7 @@ describe("TypeScript and JavaScript navigation", () => {
     const { files, declared, use, name, impl, accepted, rejected, spread, knownReceiver } = scenario;
     const fileSources: Record<string, string> = files;
     const fixture = await project(fileSources);
-    const isFound = byEngine("a call with too many arguments", false, true);
+    const isFound = true;
     try {
       const source = fileSources[declared]!;
       const useSource = fileSources[use]!;
@@ -1763,13 +1759,13 @@ describe("TypeScript and JavaScript navigation", () => {
       const exportLines = module?.exports.flatMap((entry) =>
         entry.type === "local" && entry.exportedAs === "f" ? [entry.target.range.start.line] : [],
       );
-      expect(exportLines).toEqual(byEngine("a declaration with overloads", [1, 2], [1]));
+      expect(exportLines).toEqual([1]);
 
       const duplicated = fixture.index.byFile.get(fileIdentityKey(fixture.file("duplicates.ts")));
       const duplicateLines = duplicated?.exports.flatMap((entry) =>
         entry.type === "local" && entry.exportedAs === "g" ? [entry.target.range.start.line] : [],
       );
-      expect(duplicateLines).toEqual(byEngine("a declaration with overloads", [1, 2, 3], [2]));
+      expect(duplicateLines).toEqual([2]);
 
       const graph = await buildSymbolGraphDetailed(fixture.index);
       const applyIds = [...graph.nodes.values()]
@@ -1862,7 +1858,7 @@ describe("TypeScript and JavaScript navigation", () => {
         expect(result.definition.range.start.line).toBe(entry.declarationLine);
       }
 
-      const isFound = byEngine("a call with too many arguments", false, true);
+      const isFound = true;
       const wrongArity = await goToDefinition(fixture.index, {
         file: fixture.file("overloads.ts"),
         line: 20,
@@ -1927,7 +1923,7 @@ describe("TypeScript and JavaScript navigation", () => {
       const exportLines = module?.exports.flatMap((entry) =>
         entry.type === "local" && entry.exportedAs === "select" ? [entry.target.range.start.line] : [],
       );
-      expect(exportLines).toEqual(byEngine("an export inside a namespace", [2, 5, 6], []));
+      expect(exportLines).toEqual([]);
 
       const result = await goToDefinition(fixture.index, {
         file: fixture.file("namespaces.ts"),
@@ -1938,7 +1934,7 @@ describe("TypeScript and JavaScript navigation", () => {
       if (result.status !== "ok") return;
       expect(result.definition.range.start.line).toBe(6);
 
-      const isFound = byEngine("a call with too many arguments", false, true);
+      const isFound = true;
       const wrongArity = await goToDefinition(fixture.index, {
         file: fixture.file("namespaces.ts"),
         line: 9,
@@ -2011,7 +2007,7 @@ describe("TypeScript and JavaScript navigation", () => {
           line: entry.line,
           column: columnOf(declarations, entry.line, entry.token),
         });
-        expect(result.status).toBe(byEngine("a call with too many arguments", "not_found", "ok"));
+        expect(result.status).toBe("ok");
       }
 
       const graph = await buildSymbolGraphDetailed(fixture.index);
@@ -2021,7 +2017,7 @@ describe("TypeScript and JavaScript navigation", () => {
       );
       const interfaceTarget = tokenIndex(declarations, 9, "parse");
       expect(callTargetIds(graph, "interfaceRun").some((id) => id.endsWith(`::parse::${interfaceTarget}`))).toBe(true);
-      const wrongCalls = byEngine("a call with too many arguments", 0, 1);
+      const wrongCalls = 1;
       expect(callTargetIds(graph, "namespaceWrong")).toHaveLength(wrongCalls);
       expect(callTargetIds(graph, "interfaceWrong")).toHaveLength(wrongCalls);
     } finally {
@@ -2432,7 +2428,7 @@ describe("TypeScript and JavaScript navigation", () => {
       const esmFile = fixture.file("esm.js");
       const cjs = fixture.index.byFile.get(fileIdentityKey(cjsFile));
       const esm = fixture.index.byFile.get(fileIdentityKey(esmFile));
-      const exportedAs = byEngine("a CommonJS export", "exports", "default");
+      const exportedAs = "default";
       expect(
         cjs?.exports.some(
           (entry) =>
@@ -2489,7 +2485,7 @@ describe("TypeScript and JavaScript navigation", () => {
         });
         expect(refs.status).toBe("ok");
         if (refs.status !== "ok") return;
-        const isDoubted = shape === "anonymous" && byEngine("a CommonJS export", true, false);
+        const isDoubted = shape === "anonymous" && false;
         if (isDoubted) expectReferenceDoubt(refs.referenceCoverage, fixture.root, "decoy.js:1:8");
         else expect(refs.referenceCoverage.state).toBe("complete");
         expect(referenceSites(refs)).toContain("main.js:1");
@@ -2533,7 +2529,7 @@ describe("TypeScript and JavaScript navigation", () => {
       });
       // The default is the object of all exports, and none of them.
       const kind = result.status === "ok" ? result.definition.kind : result.status;
-      expect(kind).toBe(byEngine("a default import of a CommonJS file", "not_found", "module"));
+      expect(kind).toBe("module");
 
       for (const graph of [await buildSymbolGraph(fixture.index), await buildSymbolGraphDetailed(fixture.index)]) {
         const importNode = [...graph.nodes.values()].find(
@@ -2806,7 +2802,7 @@ describe("TypeScript and JavaScript navigation", () => {
       });
       expect(refs.status).toBe("ok");
       if (refs.status !== "ok") return;
-      const isDoubted = byEngine("a CommonJS export", true, false);
+      const isDoubted = false;
       if (isDoubted) expectReferenceDoubt(refs.referenceCoverage, fixture.root, "util.js:1:9");
       else expect(refs.referenceCoverage.state).toBe("complete");
       const sites = referenceSites(refs);
@@ -3088,7 +3084,7 @@ describe("TypeScript and JavaScript navigation", () => {
       await checkRefs(lineOf("  #field = 0"), "#field", [indexOf(lineOf("  #field = 0"), "#field")]);
 
       const accessorSites = [indexOf(3, "#value"), indexOf(4, "#value"), indexOf(11, "#value"), indexOf(12, "#value")];
-      const isKnown = byEngine("a private name", false, true);
+      const isKnown = true;
       const readDecoy = isKnown ? undefined : lineOf("readDecoy()");
       await checkRefs(3, "#value", accessorSites, readDecoy);
       await checkRefs(4, "#value", accessorSites, readDecoy);
@@ -3348,7 +3344,7 @@ describe("TypeScript and JavaScript navigation", () => {
       "",
     ].join("\n");
     const fixture = await project({ "broken.ts": source });
-    const isKnown = byEngine("a duplicate declaration", false, true);
+    const isKnown = true;
     try {
       const file = fixture.file("broken.ts");
       for (const [declarationLine, useLine, token] of [
@@ -4077,7 +4073,7 @@ describe("TypeScript and JavaScript navigation", () => {
           expect(refs.status === "ok" && refs.referenceCoverage.state).toBe("complete");
           // To the TypeScript engine a mapped-type key and an infer name bind nothing: without an outer type of that
           // spelling nothing answers, and with one the outer type answers for them.
-          const isBound = byEngine("a name in a conditional type", false, true);
+          const isBound = true;
           const at = async (line: number, token: string) => where(fixture.index, file, source, line, token, 2);
           expect(await at(11, "Item")).toBe(isBound ? name + ":11:45" : "not_found");
           expect(await at(12, "Key")).toBe(isBound ? name + ":12:32" : "not_found");
@@ -4184,18 +4180,14 @@ describe("TypeScript and JavaScript navigation", () => {
           });
           // The pinned JavaScript grammar does not expose the `default` alias of `export { D as default }`, so the
           // TypeScript engine does not index that clause there and the barrel's consumers stay unresolved.
-          const isHidden = extension === "js" && byEngine("a default alias in JavaScript", true, false);
+          const isHidden = extension === "js" && false;
           const defaultSites = isHidden
             ? ["b2:1:8", "b2:2:10", "x:2:25"]
             : ["b2:1:8", "b2:2:10", "b2:2:15", "c:2:8", "c:3:24", "x:2:25"];
           expect(await refs("x", 2, "D")).toEqual({ sites: sites(defaultSites), coverage: "complete" });
           expect(await refs("decoy", 1, "X")).toEqual({
             sites: sites(["decoy:1:17", "decoy:2:10", "decoy:2:15"]),
-            ...byEngine(
-              "an export under another name",
-              { coverage: "partial", doubt: `b1${ext}:2:15` },
-              { coverage: "complete" },
-            ),
+            ...{ coverage: "complete" },
           });
         } finally {
           await rm(fixture.root, { recursive: true, force: true });
