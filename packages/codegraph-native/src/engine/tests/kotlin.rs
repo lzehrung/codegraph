@@ -1067,6 +1067,16 @@ fn rename_source_sets_rejects_a_missing_or_unrelated_side() {
 }
 
 #[test]
+fn common_kdoc_does_not_name_a_platform_property() {
+    let files = [
+        ("src/commonMain/kotlin/Measure.kt", "/** [Tools.size] and [UnitOfWork] */\n@file:JvmName(\"Tools\")\npackage p\nclass UnitOfWork\n@JvmName(\"size\") fun measure() = 1"),
+        ("src/jvmMain/kotlin/Compat.kt", "package p\nobject Legacy { fun size() = 1 }\nval Tools = Legacy\n/** [Tools.size] */\nfun use() = Tools.size()"),
+    ];
+    renamed(&files, 1, "val |Tools", "Methods", &[(1, "val |Tools"), (1, "[|Tools.size]"), (1, "= |Tools.size()")]);
+    renamed(&files, 0, "class |UnitOfWork", "Job", &[(0, "class |UnitOfWork"), (0, "[|UnitOfWork]")]);
+}
+
+#[test]
 fn rename_keeps_template_spelling_and_every_kdoc_link() {
     let text = "/** [cost] and [price][cost] */\nfun cost() = 7\nfun output() = \"V: ${cost()}\"";
     renamed(

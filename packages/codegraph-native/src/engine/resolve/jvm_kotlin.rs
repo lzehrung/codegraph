@@ -253,6 +253,14 @@ impl<'g> Resolver<'g> {
                 return false;
             }
             if !hit.flags.has(Flags::CONDITIONAL) {
+                // A reference in common code, including a KDoc link, cannot
+                // name a platform-only declaration of the same module.
+                if usage == Usage::ElementName && file != from {
+                    if let Some((root, "commonMain")) = source_set(self.reader.path_of(from)) {
+                        return source_set(self.reader.path_of(file))
+                            .is_none_or(|(module, side)| module != root || side == "commonMain");
+                    }
+                }
                 return true;
             }
             conditional = true;
@@ -723,6 +731,11 @@ impl<'g> Resolver<'g> {
             let owner = self.facts.scopes_from(each.scope).find_map(|(_, scope)| scope.decl);
             if let Some(owner) = owner.filter(|&d| self.facts.name(self.facts.decls[d].name) == name) {
                 return self.declared(owner);
+            }
+            // With no visible source declaration, [Facade.method] can name
+            // this file's generated class. Its explicit JVM name stays fixed.
+            if found.is_missing() && self.facts.exports.iter().any(|(_, export)| export.name == Some(each.name)) {
+                return Resolution::External;
             }
         }
         // A lambda can hide a nonlocal with an implicit receiver. An ordinary
