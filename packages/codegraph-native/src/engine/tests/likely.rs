@@ -56,6 +56,29 @@ pub(super) fn check(files: &[(&str, &str)], expected: &[(&str, &str, &str)]) {
 }
 
 #[test]
+fn captured_local_in_a_field_initializer_keeps_a_library_base_as_a_rival() {
+    let source = "import lib.Base;
+class Entry {
+ void go() {
+  int amount = 7;
+  class Local { Base field = new Base() { int read() { return amount; } }; }
+ }
+}";
+    let files = [("Entry.java", source)];
+    let at = "return |amount";
+    let outer = "int |amount";
+    check(&files, &[(at, "likely", outer)]);
+    let g = Fixture::new(&files).now();
+    let local = declared_in(&g, "Entry.java", source, outer);
+    let list = crate::engine::answers::references(&g, local, Purpose::Read, 1);
+    assert!(!list.is_complete());
+    let edit = crate::engine::answers::rename_references(&g, local, "total", 1);
+    assert!(!edit.is_complete());
+    let base = ("Base.java", "package lib; public class Base { public int amount; }");
+    check(&[base, files[0]], &[(at, "", "public int |amount;")]);
+}
+
+#[test]
 fn capture_in_an_object_precedes_an_import_even_with_an_unread_base() {
     let source = "import okio.Buffer
 import okio.ForwardingSink

@@ -1,0 +1,1 @@
+Keep captured local variables as candidates when an intervening scope can hide them.

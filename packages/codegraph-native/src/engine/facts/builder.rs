@@ -586,7 +586,13 @@ impl<'s> Builder<'s> {
         // A set names its declarations as other files do, and so does a call the parameters.
         let in_sets = self.facts.among.iter().flat_map(|(_, among)| among.each.iter().copied());
         let in_calls = self.facts.tags.iter().filter_map(|(_, tag)| tag.parameter).map(Binder::Decl);
-        let named: HashSet<_> = in_sets.chain(in_calls).collect();
+        // A scope between a captured local and a use can hide it. Even without
+        // a second lexical binding, the open candidate set uses its stable ID.
+        let captures = self.facts.uses.iter().filter_map(|(_, each)| match each.lexical {
+            Lexical::Local(id) if each.opened.is_some() => Some(Binder::Decl(id)),
+            _ => None,
+        });
+        let named: HashSet<_> = in_sets.chain(in_calls).chain(captures).collect();
         let in_tables = |id: DeclId, decl: &Decl| {
             let variable = matches!(decl.kind, DeclKind::Variable | DeclKind::Label);
             // The text around a script can name what a part of it declares.
