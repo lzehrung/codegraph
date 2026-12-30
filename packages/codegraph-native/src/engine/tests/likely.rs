@@ -123,6 +123,25 @@ function f(pair: [Decoy, Row], rows: Row[]) {
 }
 
 #[test]
+fn an_imported_function_can_return_its_argument_or_an_element_of_it() {
+    let model = "export function id<T>(x: T): T { return x }
+export function first<T>(xs: T[]): T { return xs[0] }
+export function size<T>(x: T): number { return 0 }";
+    let code = "import { id, first, size } from './model';
+class Row { visit() {} }
+const row = new Row();
+id(row).visit();
+first([row]).visit();
+size(row).visit();";
+    let row = "class Row { |visit";
+    check(&[("model.ts", model), ("app.ts", code)], &[
+        ("id(row).|visit", "likely", row),
+        ("first([row]).|visit", "likely", row),
+        ("size(row).|visit", "outside", ""),
+    ]);
+}
+
+#[test]
 fn captured_local_in_a_field_initializer_keeps_a_library_base_as_a_rival() {
     let source = "import lib.Base;
 class Entry {

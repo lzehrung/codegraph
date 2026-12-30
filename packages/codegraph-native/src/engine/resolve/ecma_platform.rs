@@ -177,17 +177,26 @@ impl<'g> Resolver<'g> {
         if !simple || signature.max_args != Some(1) {
             return None;
         }
-        let result = self.eval_value(item.place.list(signature.results).next()?);
-        if !matches!(result, Ty::Parameter { .. }) {
-            return None;
-        }
-        let input = self.eval_value(item.place.list(signature.params).next()?);
-        match input {
-            Ty::Sequence(element) if element.is_same(&result) => {
-                let Ty::Sequence(value) = self.eval(arg) else { return None };
-                Some(value.as_ref().clone())
+        let result = item.place.list(signature.results).next()?;
+        let input = item.place.list(signature.params).next()?;
+        // In an imported signature the type parameter is local to the other file. Compare its bindings there.
+        let element = if !item.place.is_own() {
+            let Term::Name(id) = result.term() else { return None };
+            let parameter = result.declared(id).filter(|d| d.flags.has(Flags::TYPE_PARAMETER))?;
+            let sequence = if let Term::Sequence(of) = input.term() { Some(input.at(of)) } else { None };
+            let given = sequence.unwrap_or(input);
+            let Term::Name(id) = given.term() else { return None };
+            std::ptr::eq(parameter, given.declared(id)?).then_some(sequence.is_some())?
+        } else {
+            let result = self.eval_value(result);
+            if !matches!(result, Ty::Parameter { .. }) { return None }
+            match self.eval_value(input) {
+                Ty::Sequence(of) => of.is_same(&result).then_some(true)?,
+                given => given.is_same(&result).then_some(false)?,
             }
-            _ => input.is_same(&result).then(|| self.eval(arg)),
-        }
+        };
+        if !element { return Some(self.eval(arg)) }
+        let Ty::Sequence(value) = self.eval(arg) else { return None };
+        Some(value.as_ref().clone())
     }
 }
