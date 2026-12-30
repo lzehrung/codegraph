@@ -94,31 +94,31 @@ function ecmaGaps(mode: "typescript" | "rust"): KnownFinding[] {
       because: "The package map calls are missing because neither import resolves.",
     },
   ]);
-  findings.push(
-    {
+  if (mode === "typescript") {
+    findings.push({
       step: embedded,
       query: "goto Panel.vue:4:19",
       got: ["not_found"],
       because: "The Vue template expression is not navigable even though the script import resolves.",
-    },
-    {
-      step: embedded,
-      query: "refs second.ts:1:17",
-      got: [
-        "coverage:partial",
-        "reason:unaccounted_occurrence",
-        "unaccounted:Panel.vue:4:19",
-        ...(mode === "rust" ? ["unchecked:Panel.vue"] : []),
-        "second.ts:1:17",
-        "main.ts:1:10",
-        "main.ts:5:10",
-        "Panel.vue:2:10",
-        "Tile.svelte:2:10",
-        "Tile.svelte:3:39",
-      ],
-      because: "Vue's template call is reported as doubt, not a proven use.",
-    },
-  );
+    });
+  }
+  findings.push({
+    step: embedded,
+    query: "refs second.ts:1:17",
+    got: [
+      "coverage:partial",
+      "reason:unaccounted_occurrence",
+      "unaccounted:Panel.vue:4:19",
+      ...(mode === "rust" ? ["unchecked:Panel.vue"] : []),
+      "second.ts:1:17",
+      "main.ts:1:10",
+      "main.ts:5:10",
+      "Panel.vue:2:10",
+      "Tile.svelte:2:10",
+      "Tile.svelte:3:39",
+    ],
+    because: "Vue's template call is reported as doubt, not a proven use.",
+  });
   return findings;
 }
 
