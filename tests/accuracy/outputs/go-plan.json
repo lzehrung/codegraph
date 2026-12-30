@@ -1,7 +1,0 @@
-{
-  "edit": { "file": "service/task.go", "before": "return value", "after": "return value + 1" },
-  "views": ["main.go", "service/task.go"],
-  "paths": [["main.go", "service/task.go"]],
-  "queries": ["Execute"],
-  "hierarchy": { "callers": ["service/task.go::Run", "service/task.go::Free"], "callees": ["main.go::Execute"] }
-}
