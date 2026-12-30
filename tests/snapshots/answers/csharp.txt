@@ -20,7 +20,7 @@ goto .regressions/unicode_verbatim.cs:1:11 "UnicodeFixture" -> ok .regressions/u
 goto .regressions/unicode_verbatim.cs:3:11 "Widget" -> ok .regressions/unicode_verbatim.cs:3:11-3:17 class "Widget" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto .regressions/unicode_verbatim.cs:7:11 "Consumer" -> ok .regressions/unicode_verbatim.cs:7:11-7:19 class "Consumer" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto .regressions/unicode_verbatim.cs:9:17 "field" -> ok .regressions/unicode_verbatim.cs:9:17-9:22 variable "field" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto .regressions/unicode_verbatim.cs:9:9 "@Widget" -> not_found "Several members have this name"
+goto .regressions/unicode_verbatim.cs:9:9 "@Widget" -> ok .regressions/unicode_verbatim.cs:3:11-3:17 class "Widget" prov={"backend":"native","confidence":"low","resolution":"exact"}
 goto AdvancedTypes.cs:12:15 "Mode" -> ok AdvancedTypes.cs:12:15-12:19 type "Mode" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto AdvancedTypes.cs:13:5 "Fast" -> ok AdvancedTypes.cs:13:5-13:9 variable "Fast" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto AdvancedTypes.cs:14:5 "Slow" -> ok AdvancedTypes.cs:14:5-14:9 variable "Slow" prov={"backend":"native","confidence":"high","resolution":"exact"}
