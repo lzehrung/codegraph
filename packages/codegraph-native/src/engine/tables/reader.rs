@@ -456,6 +456,7 @@ pub(crate) struct Item<'g> {
     pub symbol: Symbol,
     pub name: Name,
     pub kind: DeclKind,
+    pub meaning: Meaning,
     pub flags: Flags,
     pub path: TypePath,
     /// The path of the type around it.
@@ -475,6 +476,7 @@ impl<'g> Item<'g> {
             name: facts.name(decl.name),
             kind: decl.kind,
             flags: decl.flags,
+            meaning: decl.meaning,
             path: decl.path,
             container: decl.container,
             typing: decl.typing,

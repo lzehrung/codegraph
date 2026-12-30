@@ -271,8 +271,12 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                 let of = parts(node).map(|part| self.node(part)).last().unwrap_or_else(Builder::unknown);
                 return self.b.term(Term::Channel(of));
             }
+            "binary_expression" => {
+                if let Some(range) = self.range_projection(node) { return range; }
+                self.children(node);
+            }
             "qualified_type" => {
-                let receiver = self.field(node, "type");
+                let receiver = field(node, "type").map(|value| self.receiver(value));
                 let contract = self.field(node, "alias");
                 if let (Some(owner), Some(value)) = (contract, receiver) {
                     return self.b.term(Term::Dispatch(owner, value));
@@ -379,6 +383,11 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                         let own = own.filter(|_| usage == Usage::Type && self.b.text(head) == "Self");
                         return own.map_or(term, |(_, own)| *own);
                     }
+                } else if let Some(word) = name(node) {
+                    // A leading :: starts in the extern prelude, even beside a module of the same name.
+                    let from = format!("::{}", self.b.text(word));
+                    let import = self.b.import(Import::new(from.into(), ImportKind::Around, self.b.scope()));
+                    return self.b.name_term(word, Place::Import(import), Usage::Type);
                 }
             }
             "field_expression" => {
@@ -444,6 +453,27 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
 }
 
 impl Rust<'_, '_> {
+    // The grammar reads `0..<T as Trait>::ITEM` as two comparisons: `(0.. < (T as Trait)) > ::ITEM`.
+    // Recover the qualified upper bound only when the whole tree has that shape.
+    fn range_projection(&mut self, node: Node) -> Option<TermId> {
+        if field(node, "operator")?.kind() != ">" { return None; }
+        let left = field(node, "left")?;
+        let tail = field(node, "right")?;
+        if left.kind() != "binary_expression" || field(left, "operator")?.kind() != "<" { return None; }
+        if tail.kind() != "scoped_identifier" || field(tail, "path").is_some() { return None; }
+        let range = field(left, "left")?;
+        let cast = field(left, "right")?;
+        if range.kind() != "range_expression" || cast.kind() != "type_cast_expression" { return None; }
+        let (value, owner, last) = (field(cast, "value")?, field(cast, "type")?, name(tail)?);
+        self.node(range);
+        let value = self.node(value);
+        self.b.set_usage(value, Usage::Type);
+        let owner = self.node(owner);
+        let of = self.b.term(Term::Dispatch(owner, value));
+        self.b.add_use(last, Place::Member(of), Usage::Read);
+        Some(Builder::unknown())
+    }
+
     /// Whatever has all of these has what each of them has.
     fn all_of(&mut self, bounds: &[TermId]) -> TermId {
         if let [only] = bounds { return *only; }
@@ -556,6 +586,11 @@ impl Rust<'_, '_> {
         let nothing = Default::default;
         let Some(attr) = first_part(node) else { return nothing() };
         let directive = first_part(attr).map_or("", |word| self.b.text(word));
+        if let Some(call) = field(attr, "value").filter(|value| value.kind() == "macro_invocation") {
+            if let Some(key) = first_part(attr) { self.opaque(key); }
+            self.invocation(call);
+            return nothing();
+        }
         if let Some(value) = field(attr, "value").filter(|_| directive == "doc") {
             self.doc(value, docs);
             return nothing();
@@ -569,6 +604,7 @@ impl Rust<'_, '_> {
             }
         }
         self.opaque(attr);
+        if directive == "macro_export" { return (Flags::ROOT_EXPORT, Vec::new()); }
         let Some(args) = field(attr, "arguments") else { return nothing() };
         match directive {
             "cfg" if self.b.text(args) != "(test)" => (Flags::VARIANT, self.conditions(args)),
@@ -908,7 +944,8 @@ impl Rust<'_, '_> {
         // owner; an operator need not spell the trait method at all.
         if flags.has(Flags::OVERRIDABLE) {
             let operator = matches!(self.b.text(word),
-                "deref" | "deref_mut" | "index" | "index_mut" | "not" | "neg"
+                "eq" | "ne" | "lt" | "le" | "gt" | "ge" | "partial_cmp"
+                | "deref" | "deref_mut" | "index" | "index_mut" | "not" | "neg"
                 | "add" | "sub" | "mul" | "div" | "rem" | "bitand" | "bitor" | "bitxor" | "shl" | "shr"
                 | "add_assign" | "sub_assign" | "mul_assign" | "div_assign" | "rem_assign"
                 | "bitand_assign" | "bitor_assign" | "bitxor_assign" | "shl_assign" | "shr_assign");
@@ -926,10 +963,16 @@ impl Rust<'_, '_> {
         if syntax == "macro_definition" {
             decl.meaning = Meaning::NAMESPACE;
             decl.visible_from = decl.span.end;
+            if flags.has(Flags::ROOT_EXPORT) {
+                decl.flags.remove(Flags::LOCAL);
+                decl.flags |= Flags::EXPORTED;
+                let name = Some(decl.name);
+                self.b.facts.exports.push(Export { name, target: ExportTarget::Own(id), type_only: false, is_kept: false });
+            }
             // A body can refer to a name, but its tokens cannot shadow a binding
             // in this scope until there is an expansion here.
             for part in parts(node).filter(|part| part.kind() == "macro_rule").flat_map(parts) {
-                self.expansion(part);
+                self.expansion(part, 0);
             }
             return;
         }
@@ -1027,6 +1070,14 @@ impl Rust<'_, '_> {
         }
     }
 
+    // Primitive names do not have a declaration, but still distinguish implementation blocks.
+    fn receiver(&mut self, node: Node) -> TermId {
+        if node.kind() == "primitive_type" {
+            return self.b.name_term(node, Place::Excluded(Exclusion::Description), Usage::Type);
+        }
+        self.node(node)
+    }
+
     fn implementation(&mut self, node: Node) {
         let condition = std::mem::take(&mut self.condition);
         let scope = self.b.enter(ScopeKind::Type, self.b.span(node));
@@ -1052,7 +1103,7 @@ impl Rust<'_, '_> {
             } else {
                 ty
             };
-            let term = self.node(word);
+            let term = self.receiver(word);
             if word.kind() == "type_identifier" {
                 let name = self.b.spelled(word).1;
                 if let (Some(id), false) = self.b.meant(scope, name) {

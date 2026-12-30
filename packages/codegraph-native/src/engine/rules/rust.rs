@@ -54,7 +54,7 @@ pub(super) static RULES: Rules = Rules {
     free: |r, id, name, usage| r.rust_free(id, name, usage),
     outer: |r, file, name, usage| r.rust_outer(file, name, usage),
     member: |r, ty, name, usage, at| r.rust_behind(ty, name, usage, at),
-    picks: None,
+    picks: Some(|r, id, found| r.rust_picked(id, found)),
     key: |r, _, name, ty| r.rust_key(name, ty),
     outside: |r, at, id, receiver, args| r.rust_outside(at, id, receiver, args),
     built_in_call: |r, at, callee, args| r.rust_call(at, callee, args),

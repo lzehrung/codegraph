@@ -496,6 +496,8 @@ declaration_flags! {
     LIST_VARIABLE = 44,
     /// The binding in a pattern starts before the token that names its field too.
     PREFIXED = 42,
+    /// A declaration published at the root of its unit, even from a nested scope in another file.
+    ROOT_EXPORT = 46,
     ;
     // JVM: a code generator can derive names from this declaration.
     GENERATED = 38,

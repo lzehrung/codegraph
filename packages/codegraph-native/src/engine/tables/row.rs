@@ -346,6 +346,10 @@ impl Rows<'_> {
                     let ty = self.type_key(meant.path);
                     let flags = meant.flags | conditional;
                     let row = Row::Decl { stable: meant.stable, kind: meant.kind, flags, ty };
+                    if flags.has(Flags::ROOT_EXPORT) {
+                        let program = UnitId::program(facts.language.family());
+                        self.push(Key::Name(program, meaning, name), row.clone());
+                    }
                     if decl.flags.has(Flags::EXTENSION) {
                         // Whoever sees the names of the class sees it, and of what holds the class.
                         let class = facts.scopes[decl.scope].decl.map(|class| facts.decls[class].container);

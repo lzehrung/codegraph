@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { rustNames, rustVariants } from "../scripts/accuracy/combos/rust.mjs";
+import { rustPlaces } from "../scripts/accuracy/combos/rust-places.mjs";
 import { findReferences, goToDefinition, type BuildReport } from "../src/index.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 import {
@@ -25,12 +26,61 @@ const ITEM =
 const READ = "./*@price*/price";
 
 const MANIFEST = '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2021"\n';
-const MARK = /\/\*([#@])(\w+)\*\/(\w+)/gu;
+const MARK = /\/\*([#@])(\w+)\*\/('?\w+)/gu;
 
 const ASSOCIATED =
   "pub trait Shape { type /*#Output*/Output; fn get(&self) -> Self::/*@Output*/Output; }\npub struct Disk;\nimpl Shape for Disk { type /*@Output*/Output = u32; fn get(&self) -> Self::/*@Output*/Output { 1 } }\npub fn run<S: Shape</*@Output*/Output = u32>>(it: S) -> u32 { it.get() }\npub fn of<S: Shape>(it: &S) -> S::/*@Output*/Output { it.get() }\npub fn on(it: &Disk) -> <Disk as Shape>::/*@Output*/Output { it.get() }\n";
 
 const PROGRAMS: Record<string, string | Record<string, string>> = {
+  "a standard expression inside nested vectors":
+    "pub struct /*#row*/Row;\nimpl /*@row*/Row { pub fn /*#item*/item() -> u8 { 1 } }\n" +
+    "#[cfg(test)] mod tests { use super::*; #[test] fn check() { " +
+    "assert_eq!(vec![vec![vec![1]]], vec![vec![vec![/*@row*/Row::/*@item*/item()]]]); } }\n",
+  "a qualified call beside an unrelated textual import": {
+    "src/lib.rs":
+      "#[macro_export] macro_rules! /*#a*/stamp { () => { 1 } }\n#[macro_use] mod m;\nfn go() -> u8 { crate::/*@a*/stamp!() + /*@b*/stamp!() }\n",
+    "src/m.rs": "macro_rules! /*#b*/stamp { () => { 2 } }\n",
+  },
+  "a tests module in a source directory is not an integration crate": {
+    "src/lib.rs": "pub mod http;\n",
+    "src/http/mod.rs": "pub struct /*#H*/Header;\n#[cfg(test)] mod tests;\n",
+    "src/http/tests/mod.rs": "use crate::http::{/*@H*/Header};\n#[test] fn check() { let _ = /*@H*/Header; }\n",
+  },
+  "a module named like the package": {
+    "src/main.rs": "mod app;\nuse app::/*@App*/App;\nfn main() { /*@App*/App::/*@build*/build(); }\n",
+    "src/app.rs": "pub struct /*#App*/App;\nimpl /*@App*/App { pub fn /*#build*/build() {} }\n",
+  },
+  "macros exported at the root rather than where they are written": {
+    "Cargo.toml": '[workspace]\nmembers = ["app", "kit"]\n',
+    "app/Cargo.toml": `${MANIFEST}[dependencies]\nt = { package = "kit", path = "../kit" }\n`,
+    "kit/Cargo.toml": MANIFEST.replace("app", "kit"),
+    "kit/src/lib.rs":
+      "pub mod deep { #[macro_export] macro_rules! /*#m*/stamp { ($v:expr) => { $v } } }\n" +
+      "pub fn /*#f*/stamp() -> i32 { self::/*@m*/stamp!(1) }\n" +
+      "macro_rules! twice { () => { $crate::/*@m*/stamp!(2) } }\n" +
+      "mod inner { fn go() -> i32 { super::/*@m*/stamp!(twice!()) } }\n",
+    "app/src/lib.rs": "pub fn run() -> i32 { ::t::/*@m*/stamp!(1) + t::/*@f*/stamp() }\n",
+    "app/tests/it.rs": "#[test] fn test() { assert_eq!(t::/*@m*/stamp!(3), 3); }\n",
+  },
+  "a glob brings an exported macro": {
+    "src/lib.rs": "#[macro_export] macro_rules! /*#m*/stamp { () => { 7 } }\n",
+    "src/main.rs": "use app::*;\nfn main() { let _ = /*@m*/stamp!(); }\n",
+  },
+  "an extern crate brings macros into submodules": {
+    "src/lib.rs": "#[macro_export] macro_rules! /*#m*/stamp { () => { 7 } }\n",
+    "src/main.rs": "#[macro_use] extern crate app;\nmod client;\nfn main() { client::run(); }\n",
+    "src/client.rs": "pub fn run() -> i32 { /*@m*/stamp!() }\n",
+  },
+  "macro_use takes effect at the module in the text": {
+    "src/lib.rs":
+      "macro_rules! /*#old*/stamp { () => { 1 } }\nfn before() -> i32 { /*@old*/stamp!() }\n" +
+      "#[macro_use] mod m;\nfn after() -> i32 { /*@new*/stamp!() }\n",
+    "src/m.rs": "macro_rules! /*#new*/stamp { () => { 7 } }\n",
+  },
+  "a crate-visible macro re-export": {
+    "src/lib.rs": "mod m;\nfn run() -> i32 { m::/*@m*/stamp!() }\n",
+    "src/m.rs": "macro_rules! /*#m*/stamp { () => { 7 } }\npub(crate) use /*@m*/stamp;\n",
+  },
   "parameters with a capital":
     "struct Action { value: usize }\npub fn run(/*#N*/N: usize) -> usize {\n    let take = |/*#Action*/Action: Action| /*@Action*/Action.value;\n    take(Action { value: 1 }) + /*@N*/N\n}\n",
   "a shared cell": `${ITEM}use std::{cell::RefCell, rc::Rc};\npub fn run(it: Rc<RefCell<Item>>) -> u32 { it.borrow()${READ} + it.borrow_mut()./*@cost*/cost() }\n`,
@@ -154,7 +204,7 @@ function marksOf(files: Record<string, string>): Map<string, Mark[]> {
   return marks;
 }
 
-async function probe(program: string | Record<string, string>) {
+async function probe(program: string | Record<string, string>, rename = true) {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
 
   const files = typeof program === "string" ? { "src/lib.rs": program } : program;
@@ -164,13 +214,39 @@ async function probe(program: string | Record<string, string>) {
   const answers = [...marksOf(files)].map(async ([name, marks]) => {
     const uses = marks.map(({ site }) => site);
     const declarations = marks.filter((mark) => mark.isDeclaration).map(({ site }) => site);
-    const { gotos, references, renames } = await probeAnswers(root, snapshot, { uses, declarations, rename: true });
+    const { gotos, references, renames } = await probeAnswers(root, snapshot, { uses, declarations, rename });
     return { name, gotos, references, renames, marks };
   });
   return await Promise.all(answers);
 }
 
 describe("the Rust engine reads Rust like the compiler", () => {
+  it.each([
+    ["src/lib.rs", "http", "src/http.rs"],
+    ["src/lib.rs", "http", "src/http/mod.rs"],
+    ["src/lib.rs", "tests", "src/tests/mod.rs"],
+    ["src/lib.rs", "tests", "src/tests.rs"],
+    ["src/lib.rs", "benches", "src/benches/mod.rs"],
+    ["src/lib.rs", "examples", "src/examples/mod.rs"],
+    ["src/bin/x/main.rs", "tests", "src/bin/x/tests/mod.rs"],
+    ["src/bin/x/main.rs", "client", "src/bin/x/client.rs"],
+    ["benches/x/main.rs", "client", "benches/x/client/mod.rs"],
+    ["examples/x/main.rs", "client", "examples/x/client.rs"],
+    ["tests/x/main.rs", "client", "tests/x/client/mod.rs"],
+  ])("keeps %s as the crate of mod %s in %s", async (root, module, file) => {
+    const { answer, place } = await byMark({
+      "tests/standalone.rs": "struct /*#other*/Header;\n#[test] fn check() { let _ = /*@other*/Header; }\n",
+      [root]: "pub struct /*#own*/Header;\n#[cfg(test)] mod " + module + ";\nfn main() {}\n",
+      [file]: "use crate::/*@own*/Header;\n#[test] fn check() { let _ = /*@own*/Header; }\n",
+    });
+    for (const name of ["own", "other"]) {
+      const result = answer(name);
+      const sites = result.marks.map((m) => m.place).sort();
+      expect(result.gotos).toEqual(sites.map(() => place(name)));
+      expect(result.references).toEqual([{ coverage: "complete", sites }]);
+      expect(result.renames).toEqual([{ safe: true, sites }]);
+    }
+  });
   it.each(Object.entries(PROGRAMS))("%s", async (_, program) => {
     for (const { name, marks, gotos, references, renames } of await probe(program)) {
       const target = marks.find((mark) => mark.isDeclaration)!.place;
@@ -247,6 +323,127 @@ async function byMark(program: string | Record<string, string>) {
   return { answer, place: (name: string) => answer(name).marks[0]!.place };
 }
 
+describe("Rust names in expression and type positions", () => {
+  it("takes an explicit associated constant before a default on a primitive type", async () => {
+    const { answer, place } = await byMark(
+      "trait Size { const /*#default*/LIMIT: usize = 1; }\nimpl Size for u8 { const /*#own*/LIMIT: usize = 2; }\n" +
+        "fn count() -> usize { <u8 as Size>::/*@called*/LIMIT }\n",
+    );
+    expect(answer("called").gotos).toEqual([place("own")]);
+    expect(answer("own").references[0]!.sites).toContain(place("called"));
+  });
+  it.each([...rustPlaces()])("links $id without losing an edit", async ({ id, files }) => {
+    // The alias has the same references, but a rename of the original leaves its spelling alone.
+    const aliasesItem = id.endsWith("-as") && !["variant-as", "method-as", "field-as", "trait-as"].includes(id);
+    const marked = Object.entries(files).map(([file, text]) => [
+      file,
+      aliasesItem ? text.replaceAll("Other", "/*@alias*/Other") : text,
+    ]);
+    const unlisted = ["generic", "type", "lifetime"].includes(id);
+    const results = await probe(Object.fromEntries(marked), !unlisted);
+    const { marks, gotos, references, renames } = results.find((m) => m.name === "x")!;
+    const declaration = marks.find((m) => m.isDeclaration)!.place;
+    const alias = results.find((m) => m.name === "alias");
+    const sites = marks.map((m) => m.place);
+    // A format string cannot carry a mark. Its capture names the constant or the local variable.
+    if (id === "capture") sites.push("src/lib.rs:1:52");
+    if (id === "local" || id === "parameter") sites.push("src/lib.rs:14:12");
+    const targets = marks.map(() => declaration);
+    // In a pattern the one token declares a local as well as naming the field.
+    if (id === "shorthand") targets[1] = sites[1];
+    expect(gotos, id).toEqual(targets);
+    const through = alias?.marks ?? [];
+    const all = [...sites, ...through.map((m) => m.place)].sort();
+    const partial = ["traitType", "doc", "custom"].includes(id);
+    expect(references[0], id).toMatchObject({ coverage: partial ? "partial" : "complete", sites: all });
+    if (unlisted) return; // Like type parameters in Go, these have no rename handles.
+    const fixed = id.startsWith("module-") || id === "label";
+    expect(renames[0], id).toMatchObject({ safe: !fixed && !partial, sites: sites.sort() });
+  });
+});
+
+describe("Rust macro paths", () => {
+  it("uses the default export for navigation and keeps both alternatives for edits", async () => {
+    const { answer, place } = await byMark({
+      "Cargo.toml": `${MANIFEST}[features]\ndefault = ["fast"]\nfast = []\n`,
+      "src/lib.rs":
+        '#[cfg(not(feature = "fast"))]\n#[macro_export] macro_rules! /*#off*/stamp { () => { 1 } }\n' +
+        '#[cfg(feature = "fast")]\n#[macro_export] macro_rules! /*#on*/stamp { () => { 7 } }\n',
+      "src/main.rs": "fn main() { let _ = app::/*@shared*/stamp!(); }\n",
+    });
+    expect(answer("shared").gotos).toEqual([place("on")]);
+    for (const name of ["on", "off"]) {
+      expect(answer(name).references).toEqual([{ coverage: "complete", sites: [place(name), place("shared")].sort() }]);
+      expect(answer(name).renames).toMatchObject([{ safe: false }]);
+    }
+  });
+
+  it.each([
+    "fn f() { missing::stamp!(); }",
+    "#[missing::stamp] fn f() {}",
+    "#[derive(missing::stamp)] struct Row;",
+    "fn f() { wrap!(missing::stamp!()); }",
+    "/// [`missing::stamp!`]\nfn f() {}",
+  ])("does not dismiss an unread path: %s", async (code) => {
+    const { answer } = await byMark({
+      "src/lib.rs": "#[macro_export] macro_rules! /*#own*/stamp { () => {} }\n",
+      "src/main.rs": `macro_rules! /*#other*/stamp { () => {} }\n${code}\nfn main() {}\n`,
+    });
+    for (const name of ["own", "other"]) {
+      expect(answer(name).references).toMatchObject([{ coverage: "partial" }]);
+      expect(answer(name).renames).toMatchObject([{ safe: false }]);
+    }
+  });
+
+  it("does not turn the receiver declared by a macro into its module", async () => {
+    const { answer } = await byMark(
+      "macro_rules! make { ($recv:ident) => { fn f(&$recv) -> u8 { $recv.0 } } }\n" +
+        "struct Row(u8);\nimpl Row { make!(/*@recv*/self); }\n",
+    );
+    expect(answer("recv").gotos).toEqual(["not_found"]);
+  });
+
+  it("leaves room for equality operators in the list of an implementation", async () => {
+    const { answer } = await byMark(
+      "struct Row(u8);\nimpl PartialEq for Row { fn /*#op*/eq(&self, other: &Self) -> bool { self.0 == other.0 } }\n" +
+        "fn equal(a: Row, b: Row) -> bool { a == b }\n",
+    );
+    expect(answer("op").references).toMatchObject([{ coverage: "partial" }]);
+    expect(answer("op").renames).toMatchObject([{ safe: false }]);
+  });
+
+  it.each([...warmBuildsWith(), REOPENED])("follows a moving export: $name", async ({ build }) => {
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const file = "src/main.rs";
+    const root = await createTempProjectRoot("cg-rust-export-", [
+      { path: "Cargo.toml", contents: MANIFEST },
+      { path: "src/lib.rs", contents: "mod deep;\n" },
+      { path: file, contents: "fn main() { let _ = app::stamp!(); }\n" },
+    ]);
+    const body = "macro_rules! stamp { () => { 1 } }\n";
+    const exported = `#[macro_export]\n${body}`;
+    const source = path.join(root, "src/deep.rs");
+    const use = { file, line: 1, token: "stamp" };
+    for (const text of [exported, body, exported, undefined, exported]) {
+      if (text) await fs.writeFile(source, text);
+      else await fs.unlink(source);
+      const published = text === exported;
+      const declarations = published ? [{ ...use, file: "src/deep.rs", line: 2 }] : [];
+      const probe = { uses: [use], declarations, rename: true, detail: true };
+      const warm = await snapshotOf(root, await build(root, {} as BuildReport));
+      const result = await probeAnswers(root, warm, probe);
+      expect(result).toEqual(await probeAnswers(root, await coldSnapshot(root, { logLevel: "silent" }), probe));
+      expect(result.gotos).toEqual([published ? "src/deep.rs:2:14" : "not_found"]);
+      const edge = "src/main.rs:main -> src/deep.rs:stamp @";
+      expect(result.uses?.includes(edge)).toBe(published);
+      if (published) {
+        const sites = ["src/deep.rs:2:14", "src/main.rs:1:26"];
+        expect(result.references).toEqual([{ coverage: "complete", sites }]);
+        expect(result.renames).toMatchObject([{ safe: true, sites }]);
+      }
+    }
+  });
+});
 describe("declarations for different builds", () => {
   const FEATURE =
     '#[cfg(feature = "fast")]\nfn /*#on*/pick() {}\n#[cfg(not(feature = "fast"))]\nfn /*#off*/pick() {}\n';

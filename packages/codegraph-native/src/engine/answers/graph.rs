@@ -356,7 +356,7 @@ impl<'g> FileGraph<'g> {
         let is_wanted = is_behind_module || (is_alias || is_shared) && self.extent == Extent::All;
         if let Some(caller) = self.caller(facts, each.scope, true) {
             let unit = |scope| facts.scopes_from(scope).find(|(_, s)| s.kind == ScopeKind::Namespace).map(|(id, _)| id);
-            let crosses = target.file == self.file && each.usage == Usage::Type
+            let crosses = target.file == self.file && matches!(each.usage, Usage::Type | Usage::Qualifier)
                 && facts.rules().member_edges == MemberEdges::InlineUnits && unit(each.scope) != unit(decl.scope);
             if member_access && named.flags.has(Flags::MEMBER) {
                 self.push(caller, target, EdgeLabel::Uses, Some(at), false);

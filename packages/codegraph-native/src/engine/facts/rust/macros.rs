@@ -21,7 +21,8 @@ impl Rust<'_, '_> {
                 self.b.add_use(path, Place::Bare, Usage::Qualifier);
                 return Some(path);
             }
-            self.node(path);
+            let named = self.node(path);
+            self.b.set_usage(named, Usage::Qualifier);
             let owner = self.b.text(field(path, "path")?);
             let is_known = matches!(owner, "std" | "core" | "alloc" | "log" | "tracing" | "anyhow");
             (is_known && self.b.declaring_scope(owner).is_none()).then(|| name(path)).flatten()
@@ -90,7 +91,8 @@ impl Rust<'_, '_> {
     }
 
     /// Reads the paths in a macro that start at the crate. Where any other name leads, the place of a call decides.
-    pub(super) fn expansion(&mut self, tokens: Node) {
+    pub(super) fn expansion(&mut self, tokens: Node, depth: u8) {
+        if depth >= 64 { return self.opaque(tokens); }
         // What stands before the current `::`.
         let mut path = None;
         for token in tokens.children(&mut tokens.walk()) {
@@ -112,7 +114,7 @@ impl Rust<'_, '_> {
                     Some(self.b.name_term(token, Place::Member(owner), usage))
                 }
                 ("token_tree", _) => {
-                    self.expansion(token);
+                    self.expansion(token, depth + 1);
                     None
                 }
                 _ => {
@@ -178,7 +180,7 @@ impl Rust<'_, '_> {
     fn arguments(&mut self, name: &str, tokens: Node) -> Option<TermId> {
         let array = name == "vec";
         // Bound both the stack and how often the same bytes can be reparsed.
-        if self.fragments >= 3 || tokens.has_error() {
+        if self.fragments >= 192 || tokens.has_error() {
             return None;
         }
         let Some(grammar) = language_for_id("rust") else { return None };
@@ -202,23 +204,25 @@ impl Rust<'_, '_> {
         let Ok(tree) = parse_source(&fragment, "rust", &grammar) else { return None };
         let offset = tokens.start_byte() + 1 - before.len();
         let root = tree.root_node_with_offset(offset, Point::new(0, offset));
-        if root.has_error() || !shallow(root, name.is_empty()) { return None; }
+        if root.has_error() { return None; }
+        let depth = fragment_depth(root, name.is_empty())?;
+        if depth > 192 - self.fragments { return None; }
         let Some(expr) = first_part(root).and_then(first_part) else { return None };
         if name == "matches" {
             let arm = field(expr, "body").and_then(first_part);
             let Some(pattern) = arm.and_then(|a| field(a, "pattern")) else { return None };
             let Some(head) = first_part(pattern) else { return None };
-            self.fragments += 1;
+            self.fragments += depth;
             let value = self.field(expr, "value").unwrap_or_else(Builder::unknown);
             self.b.enter(ScopeKind::Block, self.b.span(pattern));
             self.pattern(pattern, self.b.span(head).end, Flags::default(), value);
             self.b.leave();
-            self.fragments -= 1;
+            self.fragments -= depth;
             return Some(Builder::unknown());
         }
         let args = if array { Some(expr) } else { field(expr, "arguments") };
         let Some(args) = args else { return None };
-        self.fragments += 1;
+        self.fragments += depth;
         let format = match name {
             "" | "vec" | "dbg" => None,
             "write" | "writeln" | "assert" | "debug_assert" | "log" | "ensure" => Some(1),
@@ -264,7 +268,7 @@ impl Rust<'_, '_> {
                 if index == 0 { first = term; }
             }
         }
-        self.fragments -= 1;
+        self.fragments -= depth;
         match name {
             "vec" => Some(self.b.term(Term::Sequence(first))),
             "dbg" => Some(first),
@@ -315,7 +319,9 @@ impl Rust<'_, '_> {
 }
 
 // The original grammar bounds the depth of token trees, not of expressions inside them.
-fn shallow(root: Node, tentative: bool) -> bool {
+fn fragment_depth(root: Node, tentative: bool) -> Option<u8> {
+    // Charge at least eight frames, so no source byte is parsed more than 24 extra times.
+    let mut cost = 8;
     let mut cursor = root.walk();
     // Whether a block stands around the node, for each node on the way to it.
     let mut inside = vec![!tentative];
@@ -326,15 +332,16 @@ fn shallow(root: Node, tentative: bool) -> bool {
         let publishes = item(kind).is_some() && !matches!(kind, "const_item" | "static_item")
             || matches!(kind, "impl_item" | "use_declaration" | "extern_crate_declaration");
         let is_inside = *inside.last().unwrap();
-        if publishes && !is_inside { return false; }
-        if cursor.goto_first_child() {
-            if inside.len() > 64 { return false; }
+        if publishes && !is_inside { return None; }
+        if kind != "token_tree" && cursor.goto_first_child() {
+            if inside.len() > 64 { return None; }
+            cost = cost.max(inside.len() as u8);
             inside.push(is_inside || kind == "block");
             continue;
         }
         while !cursor.goto_next_sibling() {
             inside.pop();
-            if !cursor.goto_parent() { return true; }
+            if !cursor.goto_parent() { return Some(cost); }
         }
     }
 }

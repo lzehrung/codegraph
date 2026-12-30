@@ -68,7 +68,7 @@ impl FileFacts {
         let Decl { name, kind, flags, path, typing, signature, .. } = self.decls[id];
         let conditions = self.conditions_at(self.place_of(Binder::Decl(id)));
         let mut printer = Printer::new(self, (self.name(name), kind, flags, path, self.type_parameters(id), conditions));
-        printer.add((discriminant(&typing), signature.is_some()));
+        printer.add((discriminant(&typing), signature.is_some(), self.decls[id].meaning));
         if let Typing::Written(term) | Typing::Value(term) = typing {
             printer.term(term);
         }

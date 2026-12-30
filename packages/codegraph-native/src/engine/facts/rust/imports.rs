@@ -60,6 +60,15 @@ impl Rust<'_, '_> {
         }
         let condition = std::mem::take(&mut self.condition);
         if let Some(arg) = field(node, "argument").or_else(|| name(node)) {
+            if node.kind() == "extern_crate_declaration" {
+                let before = std::iter::successors(node.prev_named_sibling(), Node::prev_named_sibling);
+                let attrs = before.take_while(|part| part.is_extra() || part.kind() == "attribute_item");
+                if attrs.filter_map(first_part).any(|attr| self.b.text(attr) == "macro_use") {
+                    let from = format!("::{}", self.b.text(arg));
+                    let effect = self.clause(&from, ImportKind::Effect, condition);
+                    self.b.import(effect);
+                }
+            }
             self.tree(arg, "", field(node, "alias"), public, condition, 0);
             if node.kind() == "extern_crate_declaration" && field(node, "alias").is_some() {
                 // The alias declares the new crate name, not the name of the dependency.

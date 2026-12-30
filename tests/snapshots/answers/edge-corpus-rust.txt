@@ -754,9 +754,9 @@ goto inline-module-name-leak/src/lib.rs:66:19 "read" -> not_found "Declared outs
 goto inline-module-name-leak/src/lib.rs:66:25 "ptr" -> ok inline-module-name-leak/src/lib.rs:64:12-64:15 variable "ptr" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto inline-module-name-leak/src/lib.rs:68:21 "Count" -> ok inline-module-name-leak/src/lib.rs:58:6-58:11 type "Count" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto inline-module-name-leak/src/lib.rs:68:4 "outside_count" -> ok inline-module-name-leak/src/lib.rs:68:4-68:17 function "outside_count" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto inline-module-name-leak/src/lib.rs:69:22 "core" -> not_found "The syntax around the name is not supported"
-goto inline-module-name-leak/src/lib.rs:69:28 "option" -> not_found "The type of the receiver is not known"
-goto inline-module-name-leak/src/lib.rs:69:36 "Option" -> not_found "The type of the receiver is not known"
+goto inline-module-name-leak/src/lib.rs:69:22 "core" -> not_found "Declared outside the project"
+goto inline-module-name-leak/src/lib.rs:69:28 "option" -> not_found "Declared outside the project"
+goto inline-module-name-leak/src/lib.rs:69:36 "Option" -> not_found "Declared outside the project"
 goto inline-module-name-leak/src/lib.rs:69:4 "leading_path" -> ok inline-module-name-leak/src/lib.rs:69:4-69:16 function "leading_path" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto inline-module-name-leak/src/lib.rs:6:4 "helper" -> ok inline-module-name-leak/src/lib.rs:6:4-6:10 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto inline-module-name-leak/src/lib.rs:71:5 "count_scope" -> ok inline-module-name-leak/src/lib.rs:71:5-71:16 type "count_scope" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -770,9 +770,9 @@ goto inline-module-name-leak/src/lib.rs:79:14 "io" -> not_found "Declared outsid
 goto inline-module-name-leak/src/lib.rs:79:9 "std" -> not_found "Declared outside the project"
 goto inline-module-name-leak/src/lib.rs:7:8 "Option" -> ok inline-module-name-leak/src/lib.rs:7:8-7:14 class "Option" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto inline-module-name-leak/src/lib.rs:80:8 "run_macro" -> ok inline-module-name-leak/src/lib.rs:80:8-80:17 function "run_macro" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto inline-module-name-leak/src/lib.rs:81:20 "core" -> not_found "Several members have this name"
-goto inline-module-name-leak/src/lib.rs:81:26 "mem" -> not_found "The type of the receiver is not known"
-goto inline-module-name-leak/src/lib.rs:81:31 "size_of" -> not_found "The type of the receiver is not known"
+goto inline-module-name-leak/src/lib.rs:81:20 "core" -> not_found "Declared outside the project"
+goto inline-module-name-leak/src/lib.rs:81:26 "mem" -> not_found "Declared outside the project"
+goto inline-module-name-leak/src/lib.rs:81:31 "size_of" -> not_found "Declared outside the project"
 goto inline-module-name-leak/src/lib.rs:81:41 "Shape" -> ok inline-module-name-leak/src/lib.rs:55:8-55:13 class "Shape" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto inline-module-name-leak/src/lib.rs:81:9 "assert_eq" -> not_found "Declared outside the project"
 goto inline-module-name-leak/src/lib.rs:83:16 "globbed" -> ok inline-module-name-leak/src/lib.rs:56:4-56:11 function "globbed" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -2390,12 +2390,12 @@ refs inline-module-name-leak/src/lib.rs:71:5-71:16 type "count_scope" -> ok inli
 refs inline-module-name-leak/src/lib.rs:72:10-72:15 type "Count" -> ok inline-module-name-leak/src/lib.rs:72:10-72:15 type "Count" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs inline-module-name-leak/src/lib.rs:73:8-73:20 function "inside_count" -> ok inline-module-name-leak/src/lib.rs:73:8-73:20 function "inside_count" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs inline-module-name-leak/src/lib.rs:77:5-77:19 type "macro_and_glob" -> ok inline-module-name-leak/src/lib.rs:77:5-77:19 type "macro_and_glob" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs inline-module-name-leak/src/lib.rs:7:8-7:14 class "Option" -> ok inline-module-name-leak/src/lib.rs:7:8-7:14 class "Option" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=["inline-module-name-leak/src/lib.rs"] at=inline-module-name-leak/src/lib.rs:69:36-69:42 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs inline-module-name-leak/src/lib.rs:7:8-7:14 class "Option" -> ok inline-module-name-leak/src/lib.rs:7:8-7:14 class "Option" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs inline-module-name-leak/src/lib.rs:80:8-80:17 function "run_macro" -> ok inline-module-name-leak/src/lib.rs:80:8-80:17 function "run_macro" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs inline-module-name-leak/src/lib.rs:83:8-83:11 function "run" -> ok inline-module-name-leak/src/lib.rs:83:8-83:11 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs inline-module-name-leak/src/lib.rs:86:5-86:15 type "block_glob" -> ok inline-module-name-leak/src/lib.rs:86:5-86:15 type "block_glob" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs inline-module-name-leak/src/lib.rs:87:12-87:18 function "helper" -> ok inline-module-name-leak/src/lib.rs:87:12-87:18 function "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs inline-module-name-leak/src/lib.rs:88:16-88:22 class "Option" -> ok inline-module-name-leak/src/lib.rs:88:16-88:22 class "Option" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=["inline-module-name-leak/src/lib.rs"] at=inline-module-name-leak/src/lib.rs:69:36-69:42 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs inline-module-name-leak/src/lib.rs:88:16-88:22 class "Option" -> ok inline-module-name-leak/src/lib.rs:88:16-88:22 class "Option" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs inline-module-name-leak/src/lib.rs:8:14-8:22 function "announce" -> ok inline-module-name-leak/src/lib.rs:8:14-8:22 function "announce" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs inline-module-name-leak/src/lib.rs:91:4-91:21 function "block_glob_shadow" -> ok inline-module-name-leak/src/lib.rs:91:4-91:21 function "block_glob_shadow" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs inline-module-name-leak/src/lib.rs:92:9-92:15 variable "before" -> ok inline-module-name-leak/src/lib.rs:92:9-92:15 variable "before" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
