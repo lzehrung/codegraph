@@ -374,6 +374,11 @@ impl<'g> Resolver<'g> {
             }
         }
         let of = self.seen_from(each.scope, self.eval(self.own(of)));
+        if each.usage == Usage::Either && matches!(each.place, Place::Key(_)) {
+            let Some((key, _)) = of.value().unapplied().thing() else { return OPEN };
+            let found = Java(self, Usage::Either).static_import(key, name);
+            return if found == MISSING { self.jvm_type(key, name, self.file) } else { found };
+        }
         let found = self.jvm_member(&of, name, each.usage, self.file);
         let nested = |key| either(key).unwrap_or_else(|| self.jvm_type(key, name, self.file));
         let inside = of.value().unapplied().thing().filter(|_| found == MISSING && each.usage == Usage::Either);

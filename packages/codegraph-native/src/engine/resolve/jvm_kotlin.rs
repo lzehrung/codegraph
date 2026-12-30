@@ -35,8 +35,11 @@ fn here(from: &str, other: &str, expect: bool) -> Option<bool> {
     }
     let (root, set) = split(from_dir);
     let (module, side) = split(other_dir);
-    if root == module && set == "common" && matches!(side, "jvm" | "native" | "js" | "android") {
-        return Some(false);
+    if root == module {
+        let target = |dir: &str| matches!(dir, "jvm" | "native" | "js" | "android");
+        if set == "common" && target(side) || target(set) && (side == "common" || target(side)) {
+            return Some(false);
+        }
     }
     let (root, set) = source_set(from)?;
     let (module, side) = source_set(other)?;
@@ -693,6 +696,21 @@ impl<'g> Resolver<'g> {
         }
         let name = self.name_of(id);
         let mut found = found;
+        // A platform overlay can repeat a classifier. Only inside its own body
+        // is the name unambiguous, and a method or factory can still win a call.
+        if found == MANY && matches!(each.usage, Usage::Type | Usage::Call(_)) {
+            let enclosing = self.facts.scopes_from(each.scope).filter_map(|(_, scope)| scope.decl);
+            if let Some(class) = enclosing.into_iter().find(|&id| {
+                let decl = &self.facts.decls[id];
+                decl.kind == DeclKind::Class && self.facts.name(decl.name) == name
+            }) {
+                let key = self.kt_key(self.facts.decls[class].container);
+                let rivals = self.jvm_named(key, each.usage.meaning(self.rules), name, self.file);
+                if !rivals.is_open && rivals.found.len() > 1 && rivals.found.iter().all(|hit| hit.kind == DeclKind::Class) {
+                    found = self.declared(class);
+                }
+            }
+        }
         let value = matches!(each.usage, Usage::Read | Usage::Write | Usage::Call(_));
         if value {
             found = self.implicit(id, &dispatch, name, found);

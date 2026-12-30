@@ -268,6 +268,18 @@ impl<'g> Java<'_, 'g> {
             _ => MANY,
         }
     }
+    /// A static import names every accessible overload, not a call to one of them.
+    pub(super) fn static_import(&self, key: ThingKey, name: Name) -> Resolution {
+        let hits = self.members(key, name);
+        if hits.is_unclear || !hits.each.iter().all(|(_, hit)| is_function(hit)) {
+            return self.unique(&hits);
+        }
+        let imported = hits.each.iter().filter(|(_, hit)| {
+            hit.flags.has(Flags::STATIC) && self.jvm_accessible(Resolution::Target(hit.symbol)) != OPEN
+        });
+        self.several(imported.map(|(_, hit)| Target::Declaration(hit.symbol)), None).unwrap_or(MISSING)
+    }
+
     pub(super) fn named(&self, key: ThingKey, name: Name) -> Resolution {
         let hits = self.members(key, name);
         if hits.is_empty() && hits.is_open && matches!(self.1, Usage::Read | Usage::Write) {

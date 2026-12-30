@@ -41,6 +41,27 @@ fn static_contexts_cannot_take_an_instance_or_an_inherited_interface_method() {
     );
 }
 #[test]
+fn each_accessible_overload_shares_the_static_import_but_not_the_calls() {
+    let api = "package p; public class Words {
+        public static int pick(int x) { return 1; }
+        public static int pick(String x) { return 2; }
+        private static int pick(char x) { return 3; }
+    }";
+    let text = r#"package q;
+import static p.Words.pick;
+class Use { int run() { return pick(1) + pick("x"); } }"#;
+    let g = Fixture::new(&[("Words.java", api), ("Use.java", text)]).now();
+    for (formal, call) in [("int", 32), ("String", 42)] {
+        let target = declared_in(&g, "Words.java", api, &format!("int |pick({formal}"));
+        let read = references(&g, target, Purpose::Read, 1);
+        assert_eq!(listed_as(&g, &read)[..read.sites.len()], ["Use.java:2:23 pick".to_string(), format!("Use.java:3:{call} pick")]);
+        assert!(!rename_references(&g, target, "choose", 1).obstacles.is_empty());
+    }
+    let private = declared_in(&g, "Words.java", api, "int |pick(char");
+    assert!(references(&g, private, Purpose::Read, 1).sites.is_empty());
+}
+
+#[test]
 fn a_static_import_does_not_open_a_package_or_a_hidden_field() {
     let api = "package p; public class Box { public static int x; static int y; public int z; }";
     let text = "package q; import static p.Box.*; class Test { int value(){ return x+y+z; } }";

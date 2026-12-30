@@ -222,6 +222,75 @@ fn a_loop_parsed_as_an_if_branch_still_shadows_the_outer_value() {
 }
 
 #[test]
+fn overlay_a_constructor_in_its_own_class_does_not_name_the_other_version() {
+    let old = ("src/main/java/fixture/RecordAdapter.kt", "package fixture\nclass RecordAdapter<T>");
+    let current = ("src/main/java16/fixture/RecordAdapter.kt", "package fixture
+class RecordAdapter<T>(value: T) {
+  companion object { fun take() = RecordAdapter<Int>(7) }
+}");
+    let caller = ("src/main/kotlin/Use.kt", "package fixture\nfun read() = RecordAdapter<Int>(7)");
+    check(&[old, current], &[("take() = |RecordAdapter", "", "class |RecordAdapter<T>(value")]);
+    check(&[old, current, caller], &[("read() = |RecordAdapter", "SeveralMembers", "")]);
+    let base = ("src/main/java/fixture/Adapter.kt", "package fixture
+open class Adapter { fun nullSafe() = this }");
+    let derived = current.1.replace("(value: T)", "(value: T) : Adapter()").replace("(7)", "(7).nullSafe()");
+    check(&[old, base, (current.0, &derived)], &[("(7).|nullSafe", "", "fun |nullSafe")]);
+}
+
+#[test]
+fn platform_views_follow_the_actual_supertype_in_each_directory_layout() {
+    for (shared, jvm) in [("common", "jvm"), ("src/commonMain/kotlin", "src/jvmMain/kotlin")] {
+        let common = format!("{shared}/Api.kt");
+        let actual = format!("{jvm}/Api.kt");
+        let user = format!("{jvm}/Use.kt");
+        let a = "package lib
+expect interface Stop { fun close() }
+expect interface Sink : Stop { override fun close() }
+expect sealed interface Buffered : Sink
+internal expect class Real : Buffered { override fun close() }";
+        let b = "package lib
+import java.io.Closeable
+import java.io.OutputStream
+import java.nio.channels.WritableByteChannel
+actual typealias Stop = java.io.Closeable
+actual interface Sink : Closeable { actual override fun close() }
+actual sealed interface Buffered : Sink, WritableByteChannel
+internal actual class Real : Buffered {
+    actual override fun close() {}
+    fun output(): OutputStream = object : OutputStream() {
+        override fun write(n: Int) {}
+        override fun close() { this@Real.close() }
+    }
+}";
+        let c = "package lib
+fun stop(b: Buffered) { b.close() }";
+        let files = [(common.as_str(), a), (actual.as_str(), b)];
+        check(&[files[0], files[1], (&user, c)], &[("b.|close", "", "Closeable { actual override fun |close")]);
+        check(&files, &[("this@Real.|close", "", "actual override fun |close() {}")]);
+    }
+}
+
+#[test]
+fn member_extension_accepts_the_element_of_a_nullable_array() {
+    let code = "package fixture
+open class Stamp : Timeout()
+class Queue {
+    var size = 0
+    var array = arrayOfNulls<Stamp?>(8)
+    fun take(node: Stamp): Int {
+        val oldSize = size
+        val last = array[oldSize]!!
+        return node.compareTo(last)
+    }
+    private inline operator fun Stamp.compareTo(other: Stamp): Int = 0
+}";
+    let base = ("Base.kt", "package fixture
+open class Timeout");
+    check(&[base, ("Queue.kt", code)], &[("node.|compareTo", "", "fun Stamp.|compareTo")]);
+}
+
+
+#[test]
 fn a_receiver_in_an_unread_lambda_is_not_the_enclosing_class() {
     let source = "class Owner { fun go() = outside { this } }";
     check(&[("Use.kt", source)], &[("{ |this", "Unsupported", "")]);

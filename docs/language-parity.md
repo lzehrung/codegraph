@@ -559,7 +559,9 @@ The members of a class with a base from outside the project, such as `class AppE
 
 By default, `codegraph goto` and `codegraph refs` follow calls between Java and Kotlin. For example, `price.getCost()` in Java can refer to `val cost` in Kotlin. When two methods take the same number of arguments, their types can tell them apart: `service.send(3)` refers to `send(int)`, not `send(String)`. Javadoc and KDoc links can count as references too.
 
-If several classes have the same full name, Codegraph looks first in the nearest Maven or Gradle build directory with a match. Files outside all build directories form their own group. Codegraph checks for build files but does not run them or load dependency jars.
+If several classes have the same full name, Codegraph looks first in the nearest Maven or Gradle build directory with a match. Inside a Kotlin class, its own constructor takes precedence over another version of the class. Files outside all build directories form their own group. Codegraph checks for build files but does not run them or load dependency jars.
+
+A captured Kotlin local or parameter takes precedence over an import when the body of an anonymous object reads it. A Java static import of an overloaded method appears on each accessible overload's reference list. A call appears only on the list for the method it selects.
 
 ### Refused on purpose in Java and Kotlin
 
