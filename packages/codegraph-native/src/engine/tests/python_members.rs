@@ -6,6 +6,13 @@ use super::support::{ask, declared_in, everything, listed_as, uses_of, Fixture};
 use crate::engine::answers::{rename_references, Purpose};
 use crate::engine::resolve::MAX_GIVERS;
 
+#[test]
+fn two_dictionary_assignments_keep_the_builtin_type() {
+    let source = "d = {}\nd = {}\nd.update(value=1)";
+    let now = Fixture::new(&[("main.py", source)]).now();
+    assert_eq!(ask(&now, "main.py", source, "d.|update"), ["External"]);
+}
+
 /// A class in another file with one member of each kind.
 const KIT: &str =
     "class Row:|>def save(self):|>>return 1|class Base:|>limit = 1|>note: str|>def __init__(self, row: Row):|\

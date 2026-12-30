@@ -30,7 +30,8 @@ impl<'g> Resolver<'g> {
 
     fn compute(&self, at: Written<'g>) -> Ty<'g> {
         let part = |term| self.eval_value(at.at(term));
-        match at.term() {
+        let term = if self.reader.is_trusting { at.hinted() } else { at.term() };
+        match term {
             Term::Unknown => Ty::Unknown,
             Term::Literal(_) => Ty::Plain,
             Term::Name(id) => self.name_type(at, id),
@@ -61,6 +62,10 @@ impl<'g> Resolver<'g> {
             // With type arguments, `new List<Box>(boxes)` is exactly what is written.
             Term::Construct(of, _) if self.rules.applies_types => self.constructed(part(of)),
             Term::Construct(of, _) | Term::InstanceSuper(of) => match self.constructed(part(of)) {
+                // A likely definition can rely on the written arguments of a known platform type.
+                Ty::Applied(base, args) if self.reader.is_trusting && matches!(*base, Ty::Outside(Origin::Named(_))) => {
+                    Ty::Applied(base, args)
+                }
                 // What a class from outside makes can have what it is given: `new Vue({ methods })`.
                 Ty::Outside(_) | Ty::Applied(..) if matches!(at.term(), Term::Construct(_, args) if self.is_given(at, args)) => {
                     Ty::Unknown

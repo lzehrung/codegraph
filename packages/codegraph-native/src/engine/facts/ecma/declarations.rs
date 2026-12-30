@@ -25,10 +25,15 @@ impl Ecma<'_, '_> {
                 }
             }
             "array_pattern" => {
-                for part in parts(node) {
-                    let is_rest = part.kind() == "rest_pattern";
-                    let element = self.b.term(Term::Element { of: source, part: Part::Value });
-                    self.pattern(part, if is_rest { source } else { element }, binding);
+                let mut index = 0;
+                for part in node.children(&mut node.walk()) {
+                    if part.kind() == "," {
+                        index += 1;
+                    } else if part.is_named() && !part.is_extra() {
+                        let is_rest = part.kind() == "rest_pattern";
+                        let element = self.b.term(Term::Element { of: source, part: Part::Nth(index) });
+                        self.pattern(part, if is_rest { source } else { element }, binding);
+                    }
                 }
             }
             "pair_pattern" => {
@@ -277,6 +282,7 @@ impl Ecma<'_, '_> {
         let mut signature = Signature { max_args: Some(0), construct_only, ..Signature::default() };
         let mut params = Vec::new();
         let mut handed = self.handed.take().filter(|(function, _)| *function == node.id()).map(|(_, value)| value);
+        let callback = self.callback.take().filter(|(function, _)| *function == node.id()).map(|(_, arg)| arg);
         let body = node.child_by_field_name("body");
         let mut param_flags = Flags::PARAMETER;
         if body.is_none() {
@@ -284,12 +290,22 @@ impl Ecma<'_, '_> {
         }
         if let Some(single) = node.child_by_field_name("parameter") {
             let binding = Binding { flags: param_flags, scope };
-            self.pattern(single, handed.unwrap_or(Builder::unknown()), Some(binding));
+            let source = match (handed, callback) {
+                (Some(value), _) => value,
+                (_, Some(of)) => {
+                    let term = self.b.term(Term::Unknown);
+                    self.b.facts.hints.push((term, Term::Element { of, part: Part::Nth(0) }));
+                    term
+                }
+                _ => Builder::unknown(),
+            };
+            self.pattern(single, source, Some(binding));
             params.push(Builder::unknown());
             (signature.min_args, signature.max_args) = (1, Some(1));
         }
         for parameter in node.child_by_field_name("parameters").into_iter().flat_map(parts) {
-            params.extend(self.parameter(parameter, handed.take(), &mut signature, param_flags));
+            let hint = callback.map(|of| Term::Element { of, part: Part::Nth(params.len() as u32) });
+            params.extend(self.parameter(parameter, handed.take(), hint, &mut signature, param_flags));
         }
         // Without a written type nothing is claimed about the result.
         let result = self.field(node, "return_type").or_else(|| self.field(node, "type"));
@@ -319,6 +335,7 @@ impl Ecma<'_, '_> {
         &mut self,
         node: Node,
         handed: Option<TermId>,
+        hint: Option<Term>,
         signature: &mut Signature,
         mut flags: Flags,
     ) -> Option<TermId> {
@@ -363,6 +380,9 @@ impl Ecma<'_, '_> {
         }
         let value = value.map(|value| self.in_context(value, written.unwrap_or(Builder::unknown())));
         self.b.facts.terms[source] = self.typed(written, value.or(handed));
+        if let Some(hint) = hint.filter(|_| self.b.facts.terms[source] == Term::Unknown) {
+            self.b.facts.hints.push((source, hint));
+        }
         Some(written.unwrap_or(Builder::unknown()))
     }
 

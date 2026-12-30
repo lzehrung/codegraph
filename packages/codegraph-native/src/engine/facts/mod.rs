@@ -1190,6 +1190,8 @@ pub(crate) struct Details {
     /// Every name in the file, in source order.
     pub uses: Arena<Use>,
     pub terms: Arena<Term>,
+    /// Alternative readings for go-to-definition alone, sorted by term. They never enter the proof of a use.
+    pub hints: Vec<(TermId, Term)>,
     pub lists: Vec<TermId>,
     /// What an item of the lists says besides its term, by its place. Most say nothing.
     pub tags: Vec<(u32, Tag)>,

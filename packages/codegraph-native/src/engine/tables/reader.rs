@@ -630,6 +630,12 @@ impl<'g> Written<'g> {
         self.facts.terms[self.term]
     }
 
+    pub(crate) fn hinted(&self) -> Term {
+        let hints = &self.facts.hints;
+        let at = hints.binary_search_by_key(&self.term.index(), |(id, _)| id.index());
+        at.map_or_else(|_| self.term(), |i| hints[i].1)
+    }
+
     pub(crate) fn at(&self, term: TermId) -> Self {
         Self { term, ..*self }
     }

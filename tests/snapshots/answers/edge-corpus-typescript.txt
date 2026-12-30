@@ -749,7 +749,7 @@ goto receiver-guards/closure-param-shadows-typed-param/main.ts:3:10 "xs" -> ok r
 goto receiver-guards/closure-param-shadows-typed-param/main.ts:3:13 "map" -> not_found "Declared outside the project"
 goto receiver-guards/closure-param-shadows-typed-param/main.ts:3:18 "p" -> ok receiver-guards/closure-param-shadows-typed-param/main.ts:3:18-3:19 variable "p" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-guards/closure-param-shadows-typed-param/main.ts:3:24 "p" -> ok receiver-guards/closure-param-shadows-typed-param/main.ts:3:18-3:19 variable "p" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto receiver-guards/closure-param-shadows-typed-param/main.ts:3:26 "save" -> not_found "The type of the receiver is not known"
+goto receiver-guards/closure-param-shadows-typed-param/main.ts:3:26 "save" -> ok receiver-guards/closure-param-shadows-typed-param/main.ts:2:33-2:37 function "save" prov={"backend":"native","confidence":"low","resolution":"member-access"}
 goto receiver-guards/nested-ns-shadows-import/a.ts:1:14 "Repo" -> ok receiver-guards/nested-ns-shadows-import/a.ts:1:14-1:18 class "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-guards/nested-ns-shadows-import/a.ts:2:3 "save" -> ok receiver-guards/nested-ns-shadows-import/a.ts:2:3-2:7 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto receiver-guards/nested-ns-shadows-import/main.ts:1:10 "Repo" -> ok receiver-guards/nested-ns-shadows-import/a.ts:1:14-1:18 class "Repo" via={"exportedName":"Repo","importedFrom":"receiver-guards/nested-ns-shadows-import/a.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}

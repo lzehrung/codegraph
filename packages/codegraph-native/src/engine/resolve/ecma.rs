@@ -615,6 +615,9 @@ impl<'g> Resolver<'g> {
     /// What is known about a name that the platform or a package declares.
     pub(crate) fn ecma_outside(&self, at: Written<'g>, id: UseId, receiver: Option<&Ty<'g>>) -> Ty<'g> {
         let (name, way) = (at.name(id), self.way_of(at, id, receiver));
+        if let (true, Some(Ty::Map(_, value))) = (self.reader.is_trusting && !self.facts.is_untyped, receiver) {
+            return value.as_ref().clone();
+        }
         // The key of a literal is no name of the platform, whatever it spells.
         let is_key = at.is_own() && self.facts.uses[id].place != Place::Bare;
         let is_free = name.of.is_none() && way.is_none() && !is_key;
@@ -681,7 +684,13 @@ impl<'g> Resolver<'g> {
             OmitThisParameter Pick Record ReturnType ThisParameterType ThisType";
         let name = at.name(id);
         let passes_on = || PASS_ON.split(' ').any(|each| Name::new(each) == name.name);
-        if name.of.is_some() || self.way_of(at, id, None).is_some() || passes_on() {
+        let global = name.of.is_none() && self.way_of(at, id, None).is_none();
+        if self.reader.is_trusting && !self.facts.is_untyped && global {
+            if let Some(ty) = self.library_type(at, args) {
+                return ty;
+            }
+        }
+        if !global || passes_on() {
             let is_ours = |ty: &Ty| ty.touches_project() && !matches!(ty, Ty::Outside(Origin::Unread | Origin::Handed));
             return if args.iter().any(is_ours) { Ty::Unknown } else { Ty::Outside(Origin::Handed) };
         }

@@ -29,7 +29,14 @@ impl Ecma<'_, '_> {
                 self.publishes = true;
                 return self.exports_object(node);
             }
-            "identifier" => return self.b.name_term(node, Place::Bare, Usage::Read),
+            "identifier" => {
+                let id = self.b.add_use(node, Place::Bare, Usage::Read);
+                let term = self.b.term(Term::Name(id));
+                if let Some((_, ty)) = self.guard.filter(|(name, _)| *name == self.b.facts.uses[id].name) {
+                    self.b.facts.hints.push((term, Term::Cast(ty)));
+                }
+                return term;
+            }
             // `#name in value`
             "private_property_identifier" => return self.private_name(node, Builder::unknown()),
             "member_expression" | "nested_identifier" => return self.member_access(node),
@@ -38,7 +45,7 @@ impl Ecma<'_, '_> {
             "new_expression" => {
                 let class = self.field(node, "constructor").unwrap_or(Builder::unknown());
                 let applied = self.applied(node.child_by_field_name("type_arguments"), class);
-                let (args, spread) = self.arguments(node);
+                let (args, spread) = self.arguments(node, applied);
                 self.b.set_usage(class, Usage::Construct(count(args.len()).filter(|_| !spread)));
                 Term::Construct(applied, self.b.list(&args))
             }
@@ -209,7 +216,8 @@ impl Ecma<'_, '_> {
             // `value[is_on ? "on" : "off"]` only takes names, so the element belongs to a term of its own.
             let all = self.b.term(self.b.facts.terms[of]);
             self.naming(Some(Place::Member(of)), |ecma| ecma.node(index));
-            self.b.term(Term::Element { of: all, part: Part::Value })
+            let index = (index.kind() == "number").then(|| self.b.text(index).parse().ok()).flatten();
+            self.b.term(Term::Element { of: all, part: index.map_or(Part::Value, Part::Nth) })
         };
         self.prefix = prefix;
         term
@@ -230,7 +238,7 @@ impl Ecma<'_, '_> {
                 node.child_by_field_name("arguments").and_then(|all| parts(all).last()).map(|last| last.id());
         }
         let before = self.b.facts.decls.len();
-        let (args, spread) = self.arguments(node);
+        let (args, spread) = self.arguments(node, applied);
         let target = args.first().filter(|_| self.b.facts.is_untyped).map(|target| self.b.facts.terms[*target]);
         let is_unknown = !matches!(target, None | Some(Term::Inline(_) | Term::This { .. } | Term::Exports));
         if is_unknown && function.is_some_and(|callee| self.b.text(callee) == "Object.assign") {
@@ -285,11 +293,17 @@ impl Ecma<'_, '_> {
     }
 
     /// The terms of the arguments, and whether a spread hides their number.
-    fn arguments(&mut self, node: Node) -> (Vec<TermId>, bool) {
+    fn arguments(&mut self, node: Node, callee: TermId) -> (Vec<TermId>, bool) {
         let mut spread = false;
         let mut args = Vec::new();
         for argument in node.child_by_field_name("arguments").into_iter().flat_map(parts) {
             spread |= argument.kind() == "spread_element";
+            if !spread && !self.b.facts.is_untyped && FUNCTIONS.contains(&argument.kind()) {
+                let parameter = self.b.term(Term::Unknown);
+                let hint = Term::Element { of: callee, part: Part::Nth(args.len() as u32) };
+                self.b.facts.hints.push((parameter, hint));
+                self.callback = Some((argument.id(), parameter));
+            }
             args.push(self.naming(None, |ecma| ecma.node(argument)));
         }
         (args, spread)

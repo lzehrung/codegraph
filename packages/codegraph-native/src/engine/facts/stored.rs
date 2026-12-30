@@ -485,7 +485,7 @@ stored_fields! {
     }
     Details {
         scopes, decls, uses, terms, lists, tags, among, signatures, constraints, documented, quotes, also, given, derived,
-        projections, use_names, conditions, by_stable
+        projections, use_names, conditions, by_stable, hints
     }
 }
 

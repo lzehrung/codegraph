@@ -247,6 +247,113 @@ describe("the Rust engine behind its switch", () => {
     expect(callers("first")).toEqual([defNodeId(declared(state, "store/store.go", "Read"))]);
   });
 
+  it("offers likely library definitions without claiming a use, edge or safe rename", async () => {
+    const calls = [
+      "[new Row()].map(x => x.visit())",
+      "rows.map((x) => x.visit())",
+      "rows.forEach(function(x) { x.visit() })",
+      "rows.filter(x => x.id > 0).map(x => x.visit())",
+      "rows.find(Boolean)!.visit()",
+      "rows.at(0)!.visit()",
+      "rows.slice().pop()!.visit()",
+      "rows.toSorted().shift()!.visit()",
+      "rows.some(x => x.visit())",
+      "rows.every(x => x.visit())",
+      "rows.findIndex(x => x.visit())",
+      "rows.sort((a,b) => b.visit())",
+      "byId.get('one')?.visit()",
+      "new WeakMap<Row, Row>().get(rows[0])!.visit()",
+      "for (const [, x] of byId) x.visit()",
+      "for (const [x] of byRow.entries()) x.visit()",
+      "for (const x of byId.values()) x.visit()",
+      "for (const x of byRow.keys()) x.visit()",
+      "byRow.forEach((value, key) => key.visit())",
+      "new Set<Row>().forEach(x => x.visit())",
+      "pending.then(x => x.visit())",
+      "table.item.visit()",
+      "for (const x of Object.values(table)) x.visit()",
+      "for (const [, x] of Object.entries(table)) x.visit()",
+      "const [, item] = pair; item.visit()",
+      "id(new Row()).visit()",
+      "first([new Row()]).visit()",
+      "if (input instanceof Row) input.visit()",
+    ];
+    const file = "web/library.ts";
+    const source = [
+      "export class Row { id = 1;",
+      ...calls.map((_, i) => `visit${i}() { return 1 }`),
+      "}",
+      "function id<T>(x: T): T { return x }",
+      "function first<T>(xs: T[]): T { return xs[0] }",
+      "export function read(rows: Row[], byId: Map<string, Row>, byRow: Map<Row, string>, pending: Promise<Row>,",
+      "  table: Record<string, Row>, pair: [string, Row], input: unknown) {",
+      ...calls.map((call, i) => `${call.replace("visit", `visit${i}`)};`),
+      "}",
+    ].join("\n");
+    await load();
+    const state = await edit(file, source);
+    const graph = await buildSymbolGraphDetailed(state.index, { logLevel: "silent" });
+    for (const [i, call] of calls.entries()) {
+      const name = `visit${i}`;
+      const target = declared(state, file, name);
+      const at = placeAt(file, source, source.indexOf(`.${name}(`) + 1);
+      expect(await goToDefinition(state.index, at), call).toMatchObject({
+        definition: { file: target.file, range: target.range },
+        provenance: { confidence: "low" },
+      });
+      const list = await findReferences(state.index, { def: target });
+      expect(list, call).toMatchObject({
+        referenceCoverage: {
+          state: "partial",
+          unaccountedOccurrence: { file: at.file, range: { start: { line: at.line, column: at.column } } },
+        },
+      });
+      if (list.status === "ok")
+        expect(
+          list.references.map((r) => r.range.start.line),
+          call,
+        ).toEqual([i + 2]);
+      const handle = defNodeId(target);
+      expect(
+        graph.edges.some((edge) => edge.label === "calls" && edge.to === handle),
+        call,
+      ).toBe(false);
+      const preview = await previewRenameInSnapshot(state.snapshot, { root, handle, newName: "openRow" });
+      expect(preview.safe, call).toBe(false);
+    }
+  });
+
+  it("refreshes likely library definitions after edits to a different file, in memory and on disk", async () => {
+    const file = "web/consumer.ts";
+    const model = "web/model.ts";
+    const source = 'import { rows, check } from "./model";\nrows.map(r => { check(r); r.visit() });\n';
+    const original = [
+      "export class Row { visit() {} }",
+      "export class Other { visit() {} }",
+      "export const rows: Row[] = [];",
+      "export function check(r: Row): void {}",
+    ].join("\n");
+    const narrowed = original.replace(": void {}", ": asserts r is Other {}");
+    await load();
+    await edit(file, source);
+    for (const [text, expected] of [
+      [original, "web/model.ts:1:20 visit"],
+      [narrowed, "web/model.ts:1:20 visit"],
+      [original.replace("rows: Row[]", "rows: Other[]"), "web/model.ts:2:22 visit"],
+      [undefined, "none"],
+      [original.replace("rows:", "items:"), "none"],
+      [original, "web/model.ts:1:20 visit"],
+    ] as const) {
+      const state = await edit(model, text);
+      expect(await ask(state, file, "r.|visit")).toBe(expected);
+      const cold = await fresh();
+      expect(await everything(state)).toEqual(cold);
+      session.invalidate();
+      session = openSession();
+      expect(await everything(await load())).toEqual(cold);
+    }
+  });
+
   it("shows a call once that the declarations of two builds answer", async () => {
     await load();
     const state = await edit("app/current.go", "package main\n\nvar current = platform()\n");

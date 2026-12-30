@@ -58,13 +58,13 @@ pub(super) static RULES: Rules = Rules {
     outer: |resolver, file, name, usage| resolver.ecma_outer(file, name, usage),
     member: |resolver, receiver, name, usage, _| resolver.ecma_member(receiver, name, usage),
     picks: None,
-    element: None,
+    element: Some(|resolver, at, ty, part| resolver.ecma_element(at, ty, part)),
     key: |resolver, id, name, of| resolver.ecma_key(id, name, of),
     outside: |resolver, at, id, receiver, args| match args {
         [] => resolver.ecma_outside(at, id, receiver),
         _ => resolver.ecma_applied(at, id, args),
     },
-    built_in_call: |_, _, _, _| None,
+    built_in_call: |resolver, at, callee, args| resolver.ecma_call(at.at(callee), args),
     // A property may hold any of several functions.
     member_edges: MemberEdges::None,
     renames_imports: true,

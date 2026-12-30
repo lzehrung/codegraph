@@ -12,6 +12,7 @@ mod csharp_platform;
 pub(crate) mod csharp_slots;
 pub(crate) mod ecma;
 pub(crate) mod ecma_modules;
+mod ecma_platform;
 mod eval;
 pub(crate) mod go;
 mod go_builtins;

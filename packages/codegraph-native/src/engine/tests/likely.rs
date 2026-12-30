@@ -548,6 +548,29 @@ fn another_build_reads_each_file_once() {
     assert_eq!(built(&now, "class Row { }", &other, 3), 1);
 }
 
+/// Both nesting and chains get longer. Each extra step should take the same work, not revisit all previous ones.
+#[test]
+fn twice_as_many_library_steps_take_at_most_twice_as_many_lookups() {
+    for nested in [false, true] {
+        let reads = |n| {
+            let (ty, body) = if nested {
+                let body = format!("{}rows.forEach(r => r.visit()){}", "rows.forEach(rows => ".repeat(n), ")".repeat(n));
+                (format!("Row[]{}", "[]".repeat(n)), body)
+            } else {
+                ("Row[]".into(), format!("rows{}.forEach(r => r.visit())", ".slice()".repeat(n)))
+            };
+            let source = format!("class Row {{ visit() {{}} }}\nfunction f(rows: {ty}) {{ {body} }}");
+            let files = [("app.ts", source.as_str())];
+            let now = Fixture::new(&files).now();
+            let (found, counts) = counted(|| opened_in(&now, &files, "r.|visit"));
+            assert_eq!(found, "likely app.ts:1:13 visit", "{body}");
+            counts[&Work::TableReads]
+        };
+        let (one, two) = (reads(4), reads(8));
+        assert!(two <= 2 * one, "{nested} {one} {two}");
+    }
+}
+
 /// Whoever asks about one name of a file asks about others as well.
 #[test]
 fn unproven_names_are_worked_out_once() {

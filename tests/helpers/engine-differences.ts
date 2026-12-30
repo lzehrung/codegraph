@@ -808,6 +808,30 @@ export const ENGINE_DIFFERENCES = table({
       calls: [],
     },
   },
+  "a likely member through a generic identity function": {
+    why: "The parameter and result name the same type. That suggests a base for super, without proving a call or a use.",
+    files: {
+      "model.ts": "export class Base { helper() { return 1; } }\n",
+      "app.ts":
+        'import { Base } from "./model";\nfunction mixin<T>(base: T): T { return base; }\nclass Derived extends mixin(Base) { run() { return super.helper(); } }\n',
+    },
+    uses: [{ file: "app.ts", line: 3, token: "helper" }],
+    declarations: [{ file: "model.ts", line: 1, token: "helper" }],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial model.ts:1:21"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["model.ts:1:21"],
+      kinds: ["function"],
+      references: ["partial model.ts:1:21"],
+      safe: [false],
+      calls: [],
+    },
+  },
   "a member behind a known type": {
     why: "The types of the code prove which member the name means, also in an intersection, a pattern or a variable that gets a new value.",
     files: {
