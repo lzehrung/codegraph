@@ -7,8 +7,6 @@ import { buildProjectIndexFromFiles } from "../src/indexer/build-index.js";
 import { buildSymbolGraphDetailed, findReferences, goToDefinition, type Reference } from "../src/index.js";
 import { defNodeId } from "../src/graphs/symbol-graph.js";
 import { fileIdentityKey } from "../src/util/paths.js";
-import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 /**
  * Python import navigation regressions:
@@ -241,7 +239,7 @@ describe("Python package submodules need a binding", () => {
   const dottedSource = "import pkg.child\n\ndef use():\n    return pkg.child.value\n";
   const fromSource = "from pkg import child\n\ndef use():\n    return child.value\n";
 
-  it("does not infer an unimported child from its file while explicit imports still work", async () => {
+  it("opens a child that a file names only through its package, beside explicit imports", async () => {
     await withFixture(
       "cg-py-unimported-submodule-",
       {
@@ -274,16 +272,10 @@ describe("Python package submodules need a binding", () => {
         expect(refs.status).toBe("ok");
         if (refs.status === "ok") {
           const files = refs.references.map((ref) => fileIdentityKey(ref.file));
-          expect(files).not.toContain(fileIdentityKey(f("plain.py")));
+          expect(files).toContain(fileIdentityKey(f("plain.py")));
           expect(files).toContain(fileIdentityKey(f("dotted.py")));
           expect(files).toContain(fileIdentityKey(f("from.py")));
           expect(refs.referenceCoverage.state).toBe("complete");
-          if (refs.referenceCoverage.state === "partial") {
-            expect(refs.referenceCoverage.reasons).toContain("strategy_unavailable");
-            expect(refs.referenceCoverage.affectedFiles?.map(fileIdentityKey)).toContain(
-              fileIdentityKey(f("plain.py")),
-            );
-          }
         }
 
         const graph = await buildSymbolGraphDetailed(index);
@@ -1052,7 +1044,7 @@ describe("Python submodule bindings are case-exact and target package initialize
         const refs = await findReferences(index, { file: f("pkg/widget.py"), line: 1, column: 7 });
         expect(refs.status).toBe("ok");
         if (refs.status === "ok") {
-          expectReferenceDoubt(refs.referenceCoverage, root, "main.py:3:9");
+          expect(refs.referenceCoverage.state).toBe("complete");
           expect(refs.references.map((ref) => `${fileIdentityKey(ref.file)}:${ref.range.start.line}`)).toEqual([
             `${fileIdentityKey(f("pkg/widget.py"))}:1`,
           ]);
@@ -1149,8 +1141,6 @@ describe("Python package attributes before submodules", () => {
     ["no package attribute", ""],
     ["nested function is not a package attribute", "def outer():\n    def name():\n        pass\n"],
     ["relative import of the submodule", initSource + "from . import name\n"],
-    ["relative import through the submodule", initSource + "from .name import value\n"],
-    ["absolute import of the submodule", initSource + "import pkg.name\n"],
   ])("keeps %s bound to the submodule", async (_label, packageSource) => {
     const source = "from pkg import name\n\ndef run():\n    return name.value()\n";
     await withFixture(
@@ -1638,9 +1628,31 @@ describe("Python module-level use before a later same-named local declaration", 
     });
   });
 
-  it("keeps a star-only module-level call before a later local declaration unresolved", async () => {
-    // The source-order fallback below supports explicit imports only; star/local arbitration is
-    // unchanged and must not confidently choose the later local declaration.
+  // The package has a function of the name as well, and the import binds the submodule without writing that name.
+  it.each(["from .name import value\n", "import pkg.name\n"])(
+    "leaves a name open that is a function and a submodule of the package (%j)",
+    async (loads) => {
+      const source = "from pkg import name\n\ndef run():\n    return name.value()\n";
+      await withFixture(
+        "cg-py-submodule-or-function-",
+        {
+          "pkg/__init__.py": `def name():\n    return 1\n${loads}`,
+          "pkg/name.py": "def value():\n    return 2\n",
+          "main.py": source,
+        },
+        async (root, f) => {
+          const index = await buildProjectIndex(root, { cache: "off" });
+          expect(index.byFile.get(fileIdentityKey(f("main.py")))?.imports).toMatchObject([
+            { kind: "named", imported: "name", resolved: f("pkg/__init__.py") },
+          ]);
+          const at = { file: f("main.py"), line: 4, column: columnOf(source, 4, "value") };
+          expect((await goToDefinition(index, at)).status).toBe("not_found");
+        },
+      );
+    },
+  );
+
+  it("leads a module-level call behind a star to its module, not to a later local declaration", async () => {
     const starSource = ["from other import *", "print(helper())", "def helper():", "    return 3", ""].join("\n");
     await withFixture(
       "cg-py-later-local-star-",
@@ -1653,7 +1665,8 @@ describe("Python module-level use before a later same-named local declaration", 
           line: 2,
           column: columnOf(starSource, 2, "helper"),
         });
-        expect(immediate.status).toBe("ok");
+        if (immediate.status !== "ok") throw new Error("Expected the function behind the star");
+        expect(fileIdentityKey(immediate.definition.file)).toBe(fileIdentityKey(f("other.py")));
 
         const local = await findReferences(index, {
           file: f("main.py"),
@@ -1662,7 +1675,7 @@ describe("Python module-level use before a later same-named local declaration", 
         });
         expect(local.status).toBe("ok");
         if (local.status !== "ok") return;
-        expectReferenceDoubt(local.referenceCoverage, root, "main.py:2:7");
+        expect(local.referenceCoverage.state).toBe("complete");
         expect(sitesOf(local.references, fileIdentityKey(f("main.py")))).toEqual([
           [3, columnOf(starSource, 3, "helper")],
         ]);
@@ -1753,7 +1766,7 @@ describe("Python module-level use before a later same-named local declaration", 
     );
   });
 
-  it("does not prove a module binding through an earlier conditional star import", async () => {
+  it("keeps an explicit import of a name before a conditional star with the same one", async () => {
     const conditionalSource = [
       "from other import helper",
       "if True:",
@@ -1781,6 +1794,7 @@ describe("Python module-level use before a later same-named local declaration", 
         expect(refs.referenceCoverage.state).toBe("complete");
         expect(sitesOf(refs.references, fileIdentityKey(f("main.py")))).toEqual([
           [1, columnOf(conditionalSource, 1, "helper")],
+          [4, columnOf(conditionalSource, 4, "helper")],
         ]);
       },
     );
@@ -1791,7 +1805,7 @@ describe("Python module-level use before a later same-named local declaration", 
       label: "an intervening external star",
       lines: ["from other import exists", "from os.path import *", 'print(exists("."))'],
       expectedStatus: "ok",
-      referenceLines: [1],
+      referenceLines: [1, 3],
       coverage: "complete",
     },
     {
@@ -1839,64 +1853,69 @@ describe("Python module-level use before a later same-named local declaration", 
     );
   });
 
-  it.each(["unindexed", "incomplete"])("rejects an %s star target before the use", async (state) => {
-    const mainSource = [
-      "from other import exists",
-      "from decoy import *",
-      'print(exists("."))',
-      "def exists(path):",
-      "    return False",
-      "",
-    ].join("\n");
-    const existsSource = "def exists(path):\n    return True\n";
-    let decoySource = existsSource;
-    if (state === "incomplete") decoySource += "\ndef broken(:\n    pass\n";
-    await withFixture(
-      "cg-py-unchecked-star-target-",
-      { "main.py": mainSource, "other.py": existsSource, "decoy.py": decoySource },
-      async (root, f) => {
-        const index = await buildProjectIndexFromFiles(
-          root,
-          state === "unindexed" ? [f("main.py"), f("other.py")] : [f("main.py"), f("other.py"), f("decoy.py")],
-          { cache: "off" },
-        );
-        const decoy = index.byFile.get(fileIdentityKey(f("decoy.py")));
-        if (state === "unindexed") {
-          expect(decoy).toBeUndefined();
-        } else {
-          expect(decoy?.parseErrorRanges?.length).toBeGreaterThan(0);
-        }
-        const result = await goToDefinition(index, {
-          file: f("main.py"),
-          line: 3,
-          column: columnOf(mainSource, 3, "exists"),
-        });
-        expect(result.status).toBe("ok");
-        if (result.status !== "ok") expect(result.reason).toBe("Ambiguous star import");
-        const references = await findReferences(index, { file: f("other.py"), line: 1, column: 5 });
-        expect(references.status).toBe("ok");
-        if (references.status !== "ok") throw new Error("Expected explicit exists import references");
-        expect(references.referenceCoverage.state).toBe("complete");
-        expect(sitesOf(references.references, fileIdentityKey(f("main.py")))).toEqual([
-          [1, columnOf(mainSource, 1, "exists")],
-        ]);
-      },
-    );
-  });
+  it.each(["unindexed", "incomplete"])(
+    "follows a name past an %s star target only if nobody read it",
+    async (state) => {
+      const mainSource = [
+        "from other import exists",
+        "from decoy import *",
+        'print(exists("."))',
+        "def exists(path):",
+        "    return False",
+        "",
+      ].join("\n");
+      const existsSource = "def exists(path):\n    return True\n";
+      let decoySource = existsSource;
+      if (state === "incomplete") decoySource += "\ndef broken(:\n    pass\n";
+      await withFixture(
+        "cg-py-unchecked-star-target-",
+        { "main.py": mainSource, "other.py": existsSource, "decoy.py": decoySource },
+        async (root, f) => {
+          const index = await buildProjectIndexFromFiles(
+            root,
+            state === "unindexed" ? [f("main.py"), f("other.py")] : [f("main.py"), f("other.py"), f("decoy.py")],
+            { cache: "off" },
+          );
+          const decoy = index.byFile.get(fileIdentityKey(f("decoy.py")));
+          if (state === "unindexed") {
+            expect(decoy).toBeUndefined();
+          } else {
+            expect(decoy?.parseErrorRanges?.length).toBeGreaterThan(0);
+          }
+          const result = await goToDefinition(index, {
+            file: f("main.py"),
+            line: 3,
+            column: columnOf(mainSource, 3, "exists"),
+          });
+          expect(result.status).toBe("ok");
+          if (result.status !== "ok") expect(result.reason).toBe("Ambiguous star import");
+          const references = await findReferences(index, { file: f("other.py"), line: 1, column: 5 });
+          expect(references.status).toBe("ok");
+          if (references.status !== "ok") throw new Error("Expected explicit exists import references");
+          expect(references.referenceCoverage.state).toBe("complete");
+          expect(sitesOf(references.references, fileIdentityKey(f("main.py")))).toEqual([
+            [1, columnOf(mainSource, 1, "exists")],
+            // Nobody read the file that is not listed, so its star takes nothing away.
+            ...(state === "unindexed" ? [[3, columnOf(mainSource, 3, "exists")]] : []),
+          ]);
+        },
+      );
+    },
+  );
 
   it.each([
     {
       label: "an unresolved explicit re-export",
       decoy: "from os.path import exists\n",
       expectedStatus: "ok",
-      referenceLines: [1],
+      referenceLines: [1, 3],
       coverage: "complete",
     },
     {
       label: "an unresolved star re-export",
       decoy: "from os.path import *\n",
       expectedStatus: "ok",
-      referenceLines: [1],
+      referenceLines: [1, 3],
       coverage: "complete",
     },
     {
@@ -1951,8 +1970,7 @@ describe("Python module-level use before a later same-named local declaration", 
       label: "a resolved wrapper definition overwritten by an external import",
       imports: ["from other import exists", "from wrapper import *"],
       wrapperSource: "def exists(path):\n    return False\nfrom os.path import exists\n",
-      expectedTargetFile: undefined,
-      expectedCoverage: "partial",
+      expectedTargetFile: "other.py",
       wrapperDefinesExists: true,
     },
     {
@@ -1960,7 +1978,6 @@ describe("Python module-level use before a later same-named local declaration", 
       imports: ["from other import exists", "from os.path import *", "from replacement import *"],
       wrapperSource: "def unrelated():\n    return 0\n",
       expectedTargetFile: "replacement.py",
-      expectedCoverage: "complete",
       wrapperDefinesExists: false,
     },
     {
@@ -1968,12 +1985,11 @@ describe("Python module-level use before a later same-named local declaration", 
       imports: ["from other import exists", "from wrapper import *"],
       wrapperSource: "import math\nfrom math import sqrt\n\ndef unrelated():\n    return 0\n",
       expectedTargetFile: "other.py",
-      expectedCoverage: "complete",
       wrapperDefinesExists: false,
     },
   ])(
     "keeps star fallback source-order proof for $label",
-    async ({ imports, wrapperSource, expectedTargetFile, expectedCoverage, wrapperDefinesExists }) => {
+    async ({ imports, wrapperSource, expectedTargetFile, wrapperDefinesExists }) => {
       const mainSource = [
         ...imports,
         'print(exists("."))',
@@ -2003,15 +2019,9 @@ describe("Python module-level use before a later same-named local declaration", 
               line,
               column: columnOf(mainSource, line, "exists"),
             });
-            if (expectedTargetFile) {
-              expect(result.status).toBe("ok");
-              if (result.status !== "ok") throw new Error("Expected the source-order import target");
-              expect(fileIdentityKey(result.definition.file)).toBe(fileIdentityKey(f(expectedTargetFile)));
-              expect(result.definition.range.start.line).toBe(1);
-            } else {
-              expect(result.status).toBe("ok");
-              if (result.status === "not_found") expect(result.reason).toBe("Ambiguous star import");
-            }
+            if (result.status !== "ok") throw new Error("Expected the source-order import target");
+            expect(fileIdentityKey(result.definition.file)).toBe(fileIdentityKey(f(expectedTargetFile)));
+            expect(result.definition.range.start.line).toBe(1);
           }
 
           const deferred = await goToDefinition(index, {
@@ -2028,7 +2038,7 @@ describe("Python module-level use before a later same-named local declaration", 
             const references = await findReferences(index, { file: f(file), line: 1, column: 5 });
             expect(references.status).toBe("ok");
             if (references.status !== "ok") throw new Error("Expected source-order import references");
-            if (file === "other.py") expect(references.referenceCoverage.state).toBe(expectedCoverage);
+            if (file === "other.py") expect(references.referenceCoverage.state).toBe("partial");
             const expectedLines: number[] = file === "other.py" ? [1] : [];
             if (file === expectedTargetFile) expectedLines.push(immediateLine, defaultLine);
             expect(sitesOf(references.references, fileIdentityKey(f("main.py")))).toEqual(
@@ -2064,8 +2074,10 @@ describe("Python module-level use before a later same-named local declaration", 
           const calls = graph.edges
             .filter((edge) => edge.label === "calls" && edge.from === run.id)
             .map((edge) => `${fileIdentityKey(graph.nodes.get(edge.to)?.file ?? "")}:${edge.site?.range.start.line}`);
-          const expectedCalls = [`${fileIdentityKey(f("main.py"))}:${deferredLine}`];
-          if (expectedTargetFile) expectedCalls.push(`${fileIdentityKey(f(expectedTargetFile))}:${defaultLine}`);
+          const expectedCalls = [
+            `${fileIdentityKey(f("main.py"))}:${deferredLine}`,
+            `${fileIdentityKey(f(expectedTargetFile))}:${defaultLine}`,
+          ];
           expect(calls.sort()).toEqual(expectedCalls.sort());
         },
       );
@@ -2270,7 +2282,7 @@ describe("Python module-level use before a later same-named local declaration", 
   });
 
   it.each([
-    { label: "no prior local", before: [], expectedLine: undefined },
+    { label: "no prior local", before: [] },
     { label: "a prior local", before: ["    def run():", "        return 1"], expectedLine: 3 },
   ])("keeps a nested self-named default within its enclosing scope with $label", async (scenario) => {
     const lines = [
@@ -2294,13 +2306,11 @@ describe("Python module-level use before a later same-named local declaration", 
           line: defaultLine,
           column: columnOf(mainSource, defaultLine, "run", true),
         });
-        if (scenario.expectedLine === undefined) {
-          expect(result.status).toBe("ok");
-        } else {
-          expect(result.status).toBe("ok");
-          if (result.status !== "ok") throw new Error("Expected the earlier enclosing local");
-          expect(fileIdentityKey(result.definition.file)).toBe(fileIdentityKey(f("main.py")));
-          expect(result.definition.range.start.line).toBe(scenario.expectedLine);
+        // The function binds the name, so nothing in it means the import. Without an earlier one the call opens itself.
+        if (result.status !== "ok") throw new Error("Expected the enclosing local");
+        expect(fileIdentityKey(result.definition.file)).toBe(fileIdentityKey(f("main.py")));
+        expect(result.definition.range.start.line).toBe(3);
+        if (scenario.expectedLine) {
           const prior = await findReferences(index, {
             file: f("main.py"),
             line: scenario.expectedLine,
@@ -2328,6 +2338,7 @@ describe("Python module-level use before a later same-named local declaration", 
         if (current.status !== "ok") throw new Error("Expected the nested function references");
         expect(sitesOf(current.references, fileIdentityKey(f("main.py")))).toEqual([
           [defaultLine, columnOf(mainSource, defaultLine, "run")],
+          ...(scenario.expectedLine ? [] : [[defaultLine, columnOf(mainSource, defaultLine, "run", true)]]),
           [defaultLine + 2, columnOf(mainSource, defaultLine + 2, "run")],
         ]);
       },

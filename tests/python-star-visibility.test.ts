@@ -14,7 +14,6 @@ import {
   writeFiles,
   type Site,
 } from "./helpers/warm-builds.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 afterEach(() => roots.cleanup());
@@ -70,13 +69,9 @@ it("honors a tuple and literal += through two package levels without hiding expl
   });
   expect(answers.gotos).toEqual(cases.map(([, answer]) => answer));
   expect(answers.references).toEqual([
-    {
-      coverage: "partial",
-      sites: ["explicit.py:1:28", "explicit.py:3:12", `${leaf}:6:5`],
-      unaccountedOccurrence: "use.py:4:5",
-    },
+    { coverage: "complete", sites: ["explicit.py:1:28", "explicit.py:3:12", `${leaf}:6:5`] },
   ]);
-  expect(answers.renames).toEqual([{ safe: false, sites: ["explicit.py:1:28", "explicit.py:3:12", `${leaf}:6:5`] }]);
+  expect(answers.renames).toEqual([{ safe: true, sites: ["explicit.py:1:28", "explicit.py:3:12", `${leaf}:6:5`] }]);
   expect(answers.calls).toContain(`use.py:consume -> ${leaf}:member @use.py:6:20`);
   expect(answers.calls).toContain(`explicit.py:consume -> ${leaf}:hidden @explicit.py:3:12`);
   expect(answers.calls.some((entry) => entry.startsWith(`use.py:consume -> ${leaf}:hidden`))).toBe(false);
@@ -96,9 +91,10 @@ it.each([
   ['__all__ = ["shown"]\nif flag:\n    __all__ += extra', "ok"],
   ['__all__ = ["shown"]\nfor name in extra:\n    __all__.append(name)', "ok"],
   ['__all__ = ["shown"]\n__all__.extend(extra)', "ok"],
-  ['__all__ = ["shown"]\ndef replace():\n    global __all__\n    __all__ = other', "ok"],
-  ['__all__ = ["shown"]\n__all__[0] = "_private"', "ok"],
-  ['__all__ = ["shown"]\nexports = __all__\nexports.append("_private")', "ok"],
+  // A change inside of a function, by position or through another name is not followed.
+  ['__all__ = ["shown"]\ndef replace():\n    global __all__\n    __all__ = other', "not_found"],
+  ['__all__ = ["shown"]\n__all__[0] = "_private"', "not_found"],
+  ['__all__ = ["shown"]\nexports = __all__\nexports.append("_private")', "not_found"],
 ] as const)("distinguishes exact, absent, and dynamic lists (%j)", async (all, privateStatus) => {
   const root = await roots.create("cg-python-star-dynamic-");
   await writeFiles(root, {
@@ -142,23 +138,24 @@ it.each(WARM_BUILDS)("rechecks names through star re-exports after list-only edi
   await writeFiles(root, receiverSources);
   const probe = { declarations: [declaration], uses: [direct, use], rename: true };
   try {
-    for (const [list, visible] of [
-      ["__all__ = []\n", false],
-      ['__all__ = ["helpers"]\n', true],
-      ["__all__ = []\n", false],
-      ['__all__ = ["helpers"] if flag else []\n', true],
-      ["", true],
+    // A list that depends on a value opens the name and proves nothing about it.
+    for (const [list, visible, proven] of [
+      ["__all__ = []\n", false, false],
+      ['__all__ = ["helpers"]\n', true, true],
+      ["__all__ = []\n", false, false],
+      ['__all__ = ["helpers"] if flag else []\n', true, false],
+      ["", true, true],
     ] as const) {
       await fsp.writeFile(file, receiverSources[leaf] + list);
       const checked = await warmMatchingCold(warm, root);
       const expected = await probeAnswers(root, await snapshotOf(root, checked.cold), probe);
       expect(expected.gotos).toEqual(visible ? ["dep.py:1:5", "dep.py:1:5"] : ["not_found", "not_found"]);
       expect(expected.calls).toEqual(
-        visible ? ["direct.py:consume -> dep.py:run @direct.py:3:12", "use.py:consume -> dep.py:run @use.py:3:12"] : [],
+        proven ? ["direct.py:consume -> dep.py:run @direct.py:3:12", "use.py:consume -> dep.py:run @use.py:3:12"] : [],
       );
       const refs = expected.references[0];
       if (typeof refs !== "object") throw new Error("Missing references of dep.run");
-      expect(refs.sites).toEqual(visible ? ["dep.py:1:5", "direct.py:3:20", "use.py:3:20"] : ["dep.py:1:5"]);
+      expect(refs.sites).toEqual(proven ? ["dep.py:1:5", "direct.py:3:20", "use.py:3:20"] : ["dep.py:1:5"]);
       expect(await probeAnswers(root, await snapshotOf(root, checked.index), probe)).toEqual(expected);
       if (warm.name.startsWith("disk")) {
         closeDiskCacheDatabase(root);

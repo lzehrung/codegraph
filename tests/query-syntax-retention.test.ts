@@ -17,7 +17,6 @@ import {
 } from "../src/native/tree-sitter-native.js";
 import { loadBinding } from "../src/native/runtime.js";
 import { ProjectedSyntaxNode, ProjectedSyntaxTree } from "../src/native/projected-tree.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 function normalizedGraph(graph: DetailedSymbolGraph) {
   return {

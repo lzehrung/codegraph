@@ -22,7 +22,7 @@ import {
 } from "../src/indexer/build-cache/project-snapshot.js";
 import { cacheRoot, resolveCacheLocation } from "../src/indexer/build-cache/location.js";
 import { isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
-import { cacheFolder, sharedCacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder, sharedCacheFolder } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { tryLoadFromCache, writeToCache } from "./helpers/module-cache.js";
 import { SymbolKind } from "../src/indexer/types.js";

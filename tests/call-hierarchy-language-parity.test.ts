@@ -7,7 +7,7 @@ import { findCallHierarchy } from "../src/indexer/call-hierarchy.js";
 import { buildProjectIndex } from "../src/indexer/build-index.js";
 import * as nativeRuntime from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const nativeDescribe = nativeRuntime.isNativeTreeSitterAvailable() ? describe : describe.skip;
 const roots: string[] = [];

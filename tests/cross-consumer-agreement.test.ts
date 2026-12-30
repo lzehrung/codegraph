@@ -20,7 +20,7 @@ import { formatAgentSymbolHandle } from "../src/agent/handles.js";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { expectReferences, placeOf, withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { headerCallableFixture } from "./helpers/header-callable-fixture.js";
 import { siteOf } from "./helpers/warm-builds.js";
 import {

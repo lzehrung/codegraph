@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import path from "node:path";
 import fsp from "node:fs/promises";
 import { buildProjectIndex, type BuildReport } from "../src/index.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 
 describe("Parsed cache reuse", () => {

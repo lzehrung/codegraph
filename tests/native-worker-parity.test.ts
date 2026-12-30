@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import { buildProjectIndexFromFiles, listProjectFiles, type ProjectIndex, type BuildReport } from "../src/index.js";
 import * as nativeRuntime from "../src/native/tree-sitter-native.js";
 import * as nativeWorkerPool from "../src/worker/native-worker-pool.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const nativeDescribe = nativeRuntime.isNativeTreeSitterAvailable() ? describe : describe.skip;
 

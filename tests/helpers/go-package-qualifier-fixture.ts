@@ -1,15 +1,7 @@
 import { expect } from "vitest";
 import type { ProjectIndex } from "../../src/index.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
-import {
-  expectGoto,
-  expectReferences,
-  placeOf,
-  type Batch3Fixture,
-  type Place,
-  type Target,
-} from "./csharp-java-batch3-fixture.js";
-import { byEngine } from "./engine.js";
+import { expectGoto, expectReferences, placeOf, type Batch3Fixture, type Place } from "./csharp-java-batch3-fixture.js";
 import { probeAnswers, snapshotOf } from "./warm-builds.js";
 
 const FILE = "app/app.go";

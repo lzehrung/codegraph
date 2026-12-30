@@ -2,7 +2,6 @@ import {
   expectTypeScriptSplitMethods,
   typescriptSplitMethodSources,
 } from "../helpers/typescript-split-method-fixture.js";
-import { byEngine } from "../helpers/engine.js";
 import { writeFixtureFiles } from "./callable-consumer-fixtures.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-receiver-fixture.js";

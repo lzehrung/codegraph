@@ -11,7 +11,6 @@ import {
 } from "../src/index.js";
 import type { GoToResult } from "../src/indexer/types.js";
 import { normalizePath } from "../src/util/paths.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { columnOf } from "./languages/callable-consumer-fixtures.js";
 

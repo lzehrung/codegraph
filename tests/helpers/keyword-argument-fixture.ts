@@ -224,12 +224,12 @@ export const KEYWORD_ARGUMENT_FIXTURES: Record<Fixture["language"], Fixture> = {
     file: "main.py",
     files: { "main.py": PYTHON_SOURCE, "defs.py": "shared = 7\n" },
     labels: [
-      { file: "main.py", line: 8, token: "dest" },
-      { file: "main.py", line: 16, token: "shared" },
-      { file: "main.py", line: 26, token: "acc" },
-      { file: "main.py", line: 31, token: "dest" },
+      { file: "main.py", line: 8, token: "dest", target: { file: "main.py", line: 3, token: "dest" } },
+      { file: "main.py", line: 16, token: "shared", target: { file: "main.py", line: 3, token: "shared" } },
+      { file: "main.py", line: 26, token: "acc", target: { file: "main.py", line: 3, token: "acc" } },
+      { file: "main.py", line: 31, token: "dest", target: { file: "main.py", line: 3, token: "dest" } },
       { file: "main.py", line: 39, token: "dest" },
-      { file: "main.py", line: 43, token: "acc" },
+      { file: "main.py", line: 43, token: "acc", target: { file: "main.py", line: 3, token: "acc" } },
     ],
     local: {
       declaration: { file: "main.py", line: 7, token: "dest" },
@@ -278,7 +278,7 @@ export const KEYWORD_ARGUMENT_FIXTURES: Record<Fixture["language"], Fixture> = {
       {
         declaration: { file: "main.py", line: 38, token: "dest" },
         reads: [{ file: "main.py", line: 39, token: "dest", occurrence: 2 }],
-        partial: true,
+        doubt: "main.py:39:22",
       },
       {
         declaration: { file: "main.py", line: 41, token: "acc" },
@@ -290,7 +290,6 @@ export const KEYWORD_ARGUMENT_FIXTURES: Record<Fixture["language"], Fixture> = {
           { file: "main.py", line: 44, token: "acc", occurrence: 2 },
           { file: "main.py", line: 44, token: "acc", occurrence: 3 },
         ],
-        partial: true,
         renameFrom: { file: "main.py", line: 42, token: "acc" },
         renameSafe: false,
       },
@@ -564,7 +563,8 @@ async function positionOf(root: string, site: Site): Promise<string> {
 export async function expectKeywordArgumentGoto(root: string, index: ProjectIndex, fixture: Fixture): Promise<void> {
   for (const label of fixture.labels) {
     const answer = await goToDefinition(index, await requestAt(root, label));
-    const target = byEngine("a Java or Kotlin call among overloads", undefined, label.target);
+    const isKotlin = fixture.language === "kotlin";
+    const target = isKotlin ? byEngine("a Java or Kotlin call among overloads", undefined, label.target) : label.target;
     if (target) {
       expect(answer.status === "ok" && siteOf(root, answer.definition.file, answer.definition.range)).toBe(
         await positionOf(root, target),

@@ -14,7 +14,6 @@ import {
 import { normalizePath } from "../src/util/paths.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { byEngine } from "./helpers/engine.js";
 import { snapshotOf } from "./helpers/warm-builds.js";
 
 /**

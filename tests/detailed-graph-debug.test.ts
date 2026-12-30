@@ -6,7 +6,6 @@ import { takeDetailedGraphDebugRecords, type DetailedGraphBuildRecord } from "..
 import type { DetailedSymbolGraph } from "../src/graphs/symbol-graph-detailed.js";
 import { exportCutObserver } from "../src/indexer/export-cut-observer.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const FLAGS = ["CODEGRAPH_DEBUG_DETAILED_GRAPH_TIMINGS", "CODEGRAPH_DEBUG_EXPORT_CUTS"] as const;
 

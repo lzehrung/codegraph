@@ -14,7 +14,6 @@ import { resolveIncrementalFilePlan } from "../src/indexer/incremental-plan.js";
 import { isFileIdentityCaseInsensitive, resetFileIdentityCaseSensitivityForTests } from "../src/util/paths.js";
 import { parseNavigationContext } from "../src/indexer/parse-context.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { runGit } from "./helpers/git.js";
 import { apply, journal, putBlob } from "../scripts/conform/fixture.mjs";
 import { createCapture } from "../scripts/conform/capture.mjs";

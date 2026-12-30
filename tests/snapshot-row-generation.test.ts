@@ -29,7 +29,7 @@ import { edgeKey, toRelativeEdge } from "../src/util/graph-edges.js";
 import type { BuildOptions } from "../src/indexer/types.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createProjectDiscoveryContext } from "../src/util/project-files.js";
-import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import {

@@ -10,7 +10,6 @@ import {
 import * as nativeRuntime from "../../src/native/tree-sitter-native.js";
 import { normalizePath } from "../../src/util/paths.js";
 import { mkTmpDir } from "../helpers/filesystem.js";
-import { byEngine } from "../helpers/engine.js";
 import {
   CALLABLE_CONSUMER_ROWS,
   columnOf,

@@ -21,7 +21,6 @@ import type { IncrementalBuildOptions } from "../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { createProjectDiscoveryContext } from "../src/util/project-files.js";
 import type { Edge } from "../src/types.js";
-import { byEngine } from "./helpers/engine.js";
 import { createTempRootRegistry, isSymlinkUnavailable } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import { bindings, edges, probeAnswers, snapshotOf, writeFiles } from "./helpers/warm-builds.js";

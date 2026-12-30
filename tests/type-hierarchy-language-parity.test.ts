@@ -6,7 +6,7 @@ import { buildProjectIndex } from "../src/indexer/build-index.js";
 import { findImplementations, findTypeHierarchy } from "../src/indexer/type-hierarchy.js";
 import * as nativeRuntime from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { INTERFACE_INHERITANCE_FIXTURES, expectInterfaceInheritance } from "./helpers/interface-inheritance-fixture.js";
 import { expectKotlinSecondaryConstructorHierarchyInProject } from "./helpers/kotlin-secondary-constructor-fixture.js";
 import { writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";

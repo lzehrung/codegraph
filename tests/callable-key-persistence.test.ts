@@ -9,7 +9,7 @@ import { writeProjectIndexSnapshot } from "../src/indexer/build-cache/project-sn
 import { loadManifest } from "../src/indexer/build-cache/manifest.js";
 import { closeDiskCacheDatabase } from "../src/indexer/build-cache/module-cache.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 
 const files = {

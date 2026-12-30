@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import path from "node:path";
 import fsp from "node:fs/promises";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { buildProjectIndex } from "../src/indexer.js";
 import { fileIdentityKey } from "../src/util/paths.js";

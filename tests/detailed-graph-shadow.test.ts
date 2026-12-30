@@ -9,7 +9,6 @@ import { DETAILED_GRAPH_SHADOW_COMPARE_FLAG, detailedGraphRecords } from "../src
 import type { DetailedGraphShadowRecord } from "../src/graphs/detailed-graph-shadow-record.js";
 import { dependencyRecording } from "../src/indexer/dependency-recorder.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const temps = createTempRootRegistry();
 

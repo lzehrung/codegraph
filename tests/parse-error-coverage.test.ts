@@ -15,7 +15,7 @@ import {
 } from "../src/native/tree-sitter-native.js";
 import { loadBinding } from "../src/native/runtime.js";
 import { createStubNativeSyntaxTree } from "./helpers/native.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine } from "./helpers/engine.js";
 import * as filePrep from "../src/languages/file-prep.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
 import { createAgentSession } from "../src/agent/session.js";

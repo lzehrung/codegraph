@@ -6,7 +6,6 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { mkTmpDirSync } from "./helpers/filesystem.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createStdioTransport } from "./helpers/stdio.js";
 import { NATIVE_WORKER_AUTO_BYTES, NATIVE_WORKER_AUTO_FILE_THRESHOLD } from "../src/indexer/build-workers.js";
 import { isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";

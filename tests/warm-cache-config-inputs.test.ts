@@ -16,7 +16,6 @@ import {
   json,
   type AliasTarget,
 } from "./helpers/config-consumers.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { edges, moveFile, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
 

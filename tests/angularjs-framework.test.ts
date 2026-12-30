@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import path from "node:path";
 import fsp from "node:fs/promises";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import {
   buildProjectIndex,
   buildProjectIndexIncremental,
@@ -12,7 +11,7 @@ import {
 import { extractAngularJsRegistrations } from "../src/languages/frameworks/angularjs.js";
 import { clearMemoryCache } from "../src/indexer/build-cache/module-cache.js";
 import { DEFAULT_NATIVE_SOURCE_MAX_BYTES } from "../src/native/source-limits.js";
-import type { BuildOptions, BuildReport, ProjectIndex } from "../src/indexer/types.js";
+import type { BuildOptions, ProjectIndex } from "../src/indexer/types.js";
 import type { Graph } from "../src/types.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 

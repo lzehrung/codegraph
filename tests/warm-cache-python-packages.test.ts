@@ -40,7 +40,6 @@ import {
 } from "./helpers/python-src-layout-fixture.js";
 import { coldSnapshot, probeAnswers, requestAt, snapshotOf, type ProbeSites } from "./helpers/warm-builds.js";
 import { columnOf } from "./languages/callable-consumer-fixtures.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 

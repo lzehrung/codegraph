@@ -9,7 +9,6 @@ import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { clearResolutionCaches } from "../src/util/resolution.js";
 import { resolvePythonModule, resolvePythonSubmoduleExact } from "../src/util/resolution/python.js";
 import { createTempRootRegistry, tryCreateDirectorySymlink, tryCreateFileSymlink } from "./helpers/filesystem.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 

@@ -18,7 +18,6 @@ import {
   type Batch3Fixture,
   type Place,
 } from "./csharp-java-batch3-fixture.js";
-import { byEngine } from "./engine.js";
 import { detailedEdges, probeAnswers, snapshotOf } from "./warm-builds.js";
 
 const BASE = "base/inner.go";

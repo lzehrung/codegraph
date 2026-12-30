@@ -19,7 +19,6 @@ import {
   type Batch3Fixture,
   type Place,
 } from "./csharp-java-batch3-fixture.js";
-import { byEngine } from "./engine.js";
 import { probeAnswers, siteOf, snapshotOf, type Site } from "./warm-builds.js";
 
 const DECL = "p/a.go";

@@ -10,7 +10,6 @@ import {
   buildSymbolGraphDetailed,
   collectGraph,
   listProjectFiles,
-  type BuildReport,
   type ProjectIndex,
 } from "../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
@@ -18,7 +17,6 @@ import type { IncrementalBuildOptions } from "../src/indexer/types.js";
 import { normalizePath, sortProjectFiles } from "../src/util/paths.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 const diskCaches: Array<{ root: string; cacheDir: string }> = [];

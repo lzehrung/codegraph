@@ -16,7 +16,7 @@ import { expandStarImports } from "../src/indexer/expand-star-imports.js";
 import { SymbolKind, type ModuleIndex } from "../src/indexer/types.js";
 import { __resetNativeTreeSitterBindingForTests } from "../src/native/tree-sitter-native.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { failNativeTreeReconstructionFor } from "./helpers/native-tree.js";
 

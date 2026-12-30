@@ -27,7 +27,6 @@ import {
   writeFiles,
   type WarmBuild,
 } from "./helpers/warm-builds.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 
@@ -192,7 +191,7 @@ describe("Python non-loop writes through scope directives", () => {
     );
   });
 
-  it("does not replace a star-imported callable with a write under global", async () => {
+  it("keeps a star-imported callable beside a write under global", async () => {
     const provider = markedSource("lib.py", ["def tool():  # declaration", "    return 1", ""]);
     const writer = markedSource(FILE, [
       "from lib import *",
@@ -213,7 +212,7 @@ describe("Python non-loop writes through scope directives", () => {
       const declaration = provider.at("tool", "# declaration");
       const call = writer.at("tool", "# imported call");
       const decoy = writer.at("tool", "# local call");
-      await expectGoto(fixture, index, call, declaration);
+      await expectGoto(fixture, index, call, writer.at("tool", "# global write"));
       await expectGoto(fixture, index, decoy, writer.at("tool", "# local declaration"));
 
       const snapshot = await snapshotOf(fixture.root, index);
@@ -227,6 +226,7 @@ describe("Python non-loop writes through scope directives", () => {
 
       const edges = detailedEdges(fixture.root, snapshot.symbolGraph, "calls");
       expect(edges.filter((edge) => edge.endsWith(`@${callKey}`))).toEqual([
+        `${FILE}:run -> ${FILE}:tool @${callKey}`,
         `${FILE}:run -> ${provider.name}:tool @${callKey}`,
       ]);
     });
@@ -280,13 +280,14 @@ describe("Python non-loop writes through scope directives", () => {
         const [callKey] = placeKeys(fixture.sources, [call]);
         const edges = detailedEdges(fixture.root, snapshot.symbolGraph, "calls");
         expect(edges.filter((edge) => edge.endsWith(`@${callKey}`))).toEqual([
+          `${FILE}:run -> ${FILE}:other_tool @${callKey}`,
           `${FILE}:run -> ${provider.name}:other_tool @${callKey}`,
         ]);
       });
     },
   );
 
-  it("anchors a global to the write in the module guard, even when the writer comes first", async () => {
+  it("anchors a global to the first line that gives it a value, also inside of a function", async () => {
     const source = markedSource(FILE, [
       "def bump():",
       "    global count  # directive",
@@ -298,11 +299,11 @@ describe("Python non-loop writes through scope directives", () => {
       "    print(bump(), count)  # module read",
       "",
     ]);
-    const owner = source.at("count", "# declaration");
+    const owner = source.at("count", "# inside function");
     const uses = [
       source.at("count", "# directive"),
-      source.at("count", "# inside function"),
       source.at("count", "# inside function", 2),
+      source.at("count", "# declaration"),
       source.at("count", "# read"),
       source.at("count", "# module read"),
     ];
@@ -312,7 +313,7 @@ describe("Python non-loop writes through scope directives", () => {
     });
   });
 
-  it("uses the first global initializer for same-module readers without publishing it as an export", async () => {
+  it("takes the first write under global for the variable, also in the files that import it", async () => {
     const boot = markedSource(FILE, [
       "__all__ = ('hook', 'pool')",
       "",
@@ -358,25 +359,31 @@ describe("Python non-loop writes through scope directives", () => {
           (marker) => boot.at("hook", `# ${marker}`),
         ),
       ];
-      for (const site of hookSites) await expectGoto(fixture, index, site, anchor);
-      await expectReferences(fixture, index, anchor, hookSites, "partial");
+      const allHookSites = [...hookSites, importer.at("hook", "# named"), importer.at("hook", "# member")];
+      for (const site of allHookSites) await expectGoto(fixture, index, site, anchor);
+      await expectReferences(fixture, index, anchor, allHookSites, "complete");
 
       const pool = boot.at("pool", "# lazy anchor");
-      const lazySites = [pool, boot.at("pool", "# lazy directive"), boot.at("pool", "# lazy read")];
+      const lazySites = [
+        pool,
+        boot.at("pool", "# lazy directive"),
+        boot.at("pool", "# lazy read"),
+        star.at("pool", "# star reader"),
+      ];
       for (const site of lazySites) await expectGoto(fixture, index, site, pool);
-      await expectReferences(fixture, index, pool, lazySites, "partial");
+      await expectReferences(fixture, index, pool, lazySites, "complete");
 
       const decoy = boot.at("hook", "# decoy anchor");
       const decoyRead = boot.at("hook", "# decoy read");
       await expectGoto(fixture, index, decoyRead, decoy);
-      await expectGoto(fixture, index, importer.at("hook", "# named"), "not_found");
-      await expectGoto(fixture, index, importer.at("hook", "# member"), "not_found");
-      await expectGoto(fixture, index, star.at("pool", "# star reader"), "not_found");
 
       const snapshot = await snapshotOf(fixture.root, index);
       const preview = await previewRenameAt(fixture, index, snapshot, boot.at("hook", "# other function"));
       expect(preview.safe).toBe(true);
-      expect(editKeys(fixture, preview)).toEqual(placeKeys(fixture.sources, hookSites));
+      // The rename also reaches the string in `__all__`.
+      expect(editKeys(fixture, preview)).toEqual(
+        placeKeys(fixture.sources, [...allHookSites, boot.at("hook", "__all__")]),
+      );
       const decoyPreview = await previewRenameAt(fixture, index, snapshot, decoyRead);
       expect(editKeys(fixture, decoyPreview)).toEqual(placeKeys(fixture.sources, [decoy, decoyRead]));
       const { symbolGraph } = snapshot;
@@ -402,14 +409,7 @@ describe("Python non-loop writes through scope directives", () => {
       for (const use of uses) await expectGoto(fixture, index, use, owner);
       await expectReferences(fixture, index, write, [owner, ...uses], "complete");
       const preview = await previewRenameAt(fixture, index, await snapshotOf(fixture.root, index), write);
-      // An unaliased top-level from-import can also re-export the name.
-      expect(preview.safe).toBe(true);
-      expect(preview.unsafeSites).toContainEqual(
-        expect.objectContaining({
-          location: expect.objectContaining({ file: MODULE_READER.name }),
-          reason: "unsupported_syntax",
-        }),
-      );
+      expect(preview).toMatchObject({ safe: true, unsafeSites: [] });
       expect(editKeys(fixture, preview)).toEqual(placeKeys(fixture.sources, [owner, ...uses]));
     });
   });
@@ -438,9 +438,7 @@ describe("Python non-loop writes through scope directives", () => {
         const { index, cold } = await warmMatchingCold(warm, root);
         const answers = await probeAnswers(root, await snapshotOf(root, index), probe);
         expect(answers).toEqual(await probeAnswers(root, await snapshotOf(root, cold), probe));
-        expect(answers.gotos).toEqual(
-          text === MODULE_WRITER.text ? [moduleKey, moduleKey, moduleKey] : [writeKey, "not_found", "not_found"],
-        );
+        expect(answers.gotos).toEqual(Array(3).fill(text === MODULE_WRITER.text ? moduleKey : writeKey));
       }
     } finally {
       closeDiskCacheDatabase(root);

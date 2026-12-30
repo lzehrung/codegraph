@@ -4,7 +4,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildProjectIndexFromFiles, getUndocumentedApiSurface } from "../src/index.js";
 import { captureCli } from "./helpers/cli.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 
 const fixtures = [
   {
@@ -130,8 +129,7 @@ describe("undocumented public API", () => {
       expect(!!documented?.target.docstring).toBe(captures);
       expect(undocumented?.target.docstring).toBeUndefined();
       const reported = getUndocumentedApiSurface(index);
-      const checkable = captures && fixture.language !== "python";
-      if (checkable) {
+      if (captures) {
         expect(reported.coverage).toEqual({ state: "complete" });
         expect(reported.symbols.map((item) => item.name.toLowerCase())).toContain("undocumented");
         expect(reported.symbols.map((item) => item.name.toLowerCase())).not.toContain("documented");
@@ -196,9 +194,9 @@ describe("undocumented public API", () => {
       );
       const index = await buildProjectIndexFromFiles(root, [file], { cache: "off" });
       expect([...index.byFile.values()].flatMap((mod) => mod.exports).length).toBeGreaterThan(0);
-      expect(getUndocumentedApiSurface(index)).toEqual({
-        symbols: [],
-        coverage: { state: "partial", uncheckedFiles: [file.replaceAll("\\", "/")] },
+      expect(getUndocumentedApiSurface(index)).toMatchObject({
+        symbols: [{ name: "undocumented" }],
+        coverage: { state: "complete" },
       });
     } finally {
       await rm(root, { recursive: true, force: true });

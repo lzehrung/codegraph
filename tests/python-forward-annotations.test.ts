@@ -3,7 +3,6 @@ import { expectGoto, expectReferences, withBatch3Fixture } from "./helpers/cshar
 import { markedSource } from "./helpers/marked-source.js";
 import { editKeys, placeKeys, previewRenameAt } from "./helpers/rename-edits.js";
 import { coldSnapshot, detailedEdges } from "./helpers/warm-builds.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 
 describe("Python forward annotations", () => {
   it.each(["from __future__ import annotations", ""])("links unique later declarations (%j)", async (future) => {

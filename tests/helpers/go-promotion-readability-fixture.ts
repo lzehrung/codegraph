@@ -4,7 +4,6 @@ import { createAgentSession } from "../../src/agent/session.js";
 import { buildSymbolGraphDetailed } from "../../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
 import { withBatch3Fixture } from "./csharp-java-batch3-fixture.js";
-import { byEngine } from "./engine.js";
 import { coldSnapshot, detailedEdges, probeAnswers } from "./warm-builds.js";
 
 const GENERATED = "p/generated.go";

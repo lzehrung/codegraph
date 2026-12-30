@@ -17,7 +17,6 @@ import {
   buildConsumerAgreementFixture,
   disposeConsumerAgreementFixture,
 } from "./helpers/consumer-agreement.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 describe("graph edge provenance", () => {
   it("retains the precise, higher-confidence edge when target identity collides", () => {

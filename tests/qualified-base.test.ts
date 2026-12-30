@@ -7,7 +7,6 @@ import { findReferences, goToDefinition } from "../src/indexer/navigation.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { QUALIFIED_BASE_FIXTURES, expectQualifiedBases, lines, positionOf } from "./helpers/qualified-base-fixture.js";
 import { writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots: string[] = [];
 

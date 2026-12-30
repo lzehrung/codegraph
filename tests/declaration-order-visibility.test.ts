@@ -12,7 +12,6 @@ import {
 
 import { bindingCoversUse, scopeNodesFor } from "../src/indexer/scope-nodes.js";
 import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 function columnOf(source: string, line: number, token: string, occurrence = 0): number {
   const text = source.split("\n")[line - 1] ?? "";
@@ -173,7 +172,7 @@ describe("declaration-order visibility", () => {
       expect(deferred.status).toBe("ok");
       if (deferred.status === "ok") expect(deferred.definition.range.start.line).toBe(4);
       const refs = await findReferences(index, { file, line: 4, column: columnOf(source, 4, "later") });
-      expect(referenceLines(refs)).toEqual([3, 4, 6]);
+      expect(referenceLines(refs)).toEqual([1, 3, 4, 6]);
       const graph = await buildSymbolGraphDetailed(index);
       const callers = graph.edges
         .filter((edge) => edge.label === "calls" && graph.nodes.get(edge.to)?.name === "later")

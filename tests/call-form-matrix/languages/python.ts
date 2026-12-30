@@ -76,8 +76,6 @@ export const pythonCells: MatrixCell[] = [
     use: PYTHON_SRC_USE,
     expected: PYTHON_SRC_DECLARATION,
     decoy: { file: "elsewhere.py", line: 1, token: "invoke" },
-    targetOccurrence: "examples/tutorial/run.py:1:20",
-    decoyOccurrence: "examples/tutorial/run.py:1:20",
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "tests/use.py", fromName: "exercise" },
   },
@@ -87,7 +85,7 @@ export const pythonCells: MatrixCell[] = [
     callForm: "bare-call",
     files: KEYWORD_ARGUMENT_FIXTURES.python.files,
     use: KEYWORD_ARGUMENT_FIXTURES.python.labels[1]!,
-    expected: "not_found",
+    expected: { file: "main.py", line: 3, token: "shared" },
     decoy: KEYWORD_ARGUMENT_FIXTURES.python.imported.declaration,
     decoyKind: "callable",
   },
@@ -100,8 +98,6 @@ export const pythonCells: MatrixCell[] = [
     expected: { file: "main.py", line: 23, token: "acc" },
     decoy: { file: "main.py", line: 3, token: "acc" },
     decoyKind: "callable",
-    // `g(acc=acc)` passes the decoy by its name, and the label is not listed.
-    decoyOccurrence: "main.py:26:7",
   },
   {
     id: "python/rebound-recursive-keyword-argument-label",
@@ -115,7 +111,6 @@ export const pythonCells: MatrixCell[] = [
     expected: { file: "main.py", line: 41, token: "acc" },
     decoy: { file: "decoy.py", line: 1, token: "acc" },
     decoyKind: "callable",
-    partialCoverageReason: "strategy_unavailable",
   },
   {
     id: "python/self-keyword-argument-label",
@@ -126,7 +121,6 @@ export const pythonCells: MatrixCell[] = [
     expected: { file: "main.py", line: 30, token: "dest" },
     decoy: { file: "main.py", line: 3, token: "dest" },
     decoyKind: "callable",
-    decoyOccurrence: "main.py:8:14",
   },
   {
     id: "python/bare-call",
@@ -149,6 +143,8 @@ export const pythonCells: MatrixCell[] = [
     expected: { file: "calc.py", line: 1, token: "add" },
     decoy: { file: "use.py", line: 1, token: "add" },
     decoyKind: "callable",
+    // The import binds the name of the function again, so its own list keeps a doubt.
+    decoyAmbiguous: true,
     edge: { label: "calls", fromFile: "use.py", fromName: "sum_pair" },
     // Moved: calc.py relocates under lib/, and use.py's import path updates to match -- Python's
     // import names a module path, not a declaration that can move to another file
@@ -187,10 +183,9 @@ export const pythonCells: MatrixCell[] = [
     callForm: "bare-call",
     files: conditionalClosure.sources,
     use: conditionalClosure.use,
-    expected: "not_found",
+    expected: conditionalClosure.candidates[0]!,
     decoy: conditionalClosure.decoy,
     decoyKind: "callable",
-    decoyAmbiguous: true,
     extraEdges: [
       {
         label: "calls",
@@ -208,9 +203,8 @@ export const pythonCells: MatrixCell[] = [
     callForm: "bare-call",
     files: reboundClosure.sources,
     use: reboundClosure.use,
-    expected: "not_found",
+    expected: reboundClosure.bindings[0]!,
     decoy: reboundClosure.decoy,
-    decoyOccurrence: "closures.py:11:20",
     decoyKind: "callable",
     edge: { label: "calls", fromFile: reboundClosure.reader.file, fromName: "reader" },
   },
@@ -223,7 +217,6 @@ export const pythonCells: MatrixCell[] = [
     expected: eagerReboundClosure.assignment!,
     decoy: eagerReboundClosure.def,
     decoyKind: "callable",
-    partialCoverageReason: "strategy_unavailable",
     // The RHS legitimately calls the def. The closure fixture checks both callsites separately.
     extraEdges: [{ label: "calls", fromFile: eagerReboundClosure.owner.file, fromName: "factory" }],
   },
@@ -285,6 +278,8 @@ export const pythonCells: MatrixCell[] = [
     expected: { file: "api.py", line: 9, token: "render" },
     decoy: { file: "use.py", line: 1, token: "render" },
     decoyKind: "callable",
+    // The import binds the name of the function again, so its own list keeps a doubt.
+    decoyAmbiguous: true,
     edge: { label: "calls", fromFile: "use.py", fromName: "outside" },
   },
   {
@@ -429,7 +424,7 @@ export const pythonCells: MatrixCell[] = [
     expected: { file: "widget.py", line: 1, token: "Widget" },
     decoy: { file: "decoy.py", line: 1, token: "Decoy" },
     decoyKind: "type",
-    edge: { label: "calls", fromFile: "use.py", fromName: "make_widget" },
+    edge: { label: "instantiates", fromFile: "use.py", fromName: "make_widget" },
   },
   {
     id: "python/imported-alias",
@@ -564,7 +559,6 @@ export const pythonCells: MatrixCell[] = [
     use: { file: "scope.py", line: 9, token: "target" },
     expected: "not_found",
     decoy: { file: "scope.py", line: 5, token: "target" },
-    decoyOccurrence: "scope.py:9:16",
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "scope.py", fromName: "defaults" },
   },

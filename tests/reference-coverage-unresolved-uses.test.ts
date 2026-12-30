@@ -7,7 +7,7 @@ import type { FindReferencesResult, ProjectIndex, SymbolDef } from "../src/index
 import { fileIdentityKey } from "../src/util/paths.js";
 import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
 import type { ReferenceCoverage } from "../src/indexer/types.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createTestIndexFromFiles } from "./test-utils.js";
 
 function definitionFor(index: ProjectIndex, file: string, localName: string): SymbolDef {

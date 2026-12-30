@@ -7,7 +7,7 @@ import { findRenameReferences, findUsageReferences } from "../src/indexer/naviga
 import * as navigationReferences from "../src/indexer/navigation-references.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 type Route = "definition" | "usages" | "rename";
 

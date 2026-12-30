@@ -151,35 +151,28 @@ it.each(["memory", "disk"] as const)(
         "use.py": "from host import Host\ndef run(h: Host): h.repo.save()\n",
         "parent.py": parent("    pass"),
       });
-      for (const [step, files, expected, complete] of [
-        ["annotation", { "host.py": annotated }, "repo.py", true],
-        ["remove annotation", { "host.py": host(construction) }, "repo.py", false],
+      for (const [step, files, expected] of [
+        ["annotation", { "host.py": annotated }, "repo.py"],
+        ["remove annotation", { "host.py": host(construction) }, "repo.py"],
         [
           "add subclass write",
           {
             "child.py": `${imports}from host import Host\nclass Child(Host):\n    def replace(self): self.repo = Other()\n`,
           },
-          "repo.py",
-          false,
+          null,
         ],
-        ["remove subclass write", {}, "repo.py", false],
-        ["restore annotation", { "host.py": annotated }, "repo.py", true],
-        ["change annotation", { "host.py": host("    repo: Other") }, "decoy.py", true],
+        ["remove subclass write", {}, "repo.py"],
+        ["restore annotation", { "host.py": annotated }, "repo.py"],
+        ["change annotation", { "host.py": host("    repo: Other") }, "decoy.py"],
         [
           "competing write",
           { "host.py": host("    def init(self): self.repo = Repo()\n    def replace(self): self.repo = Other()") },
           null,
-          false,
         ],
-        [
-          "move class",
-          { "host.py": "from moved import Host\n", "moved.py": host("    repo: Other") },
-          "decoy.py",
-          true,
-        ],
-        ["no declaration", { "moved.py": host("    pass") }, null, false],
-        ["base gains attribute", { "parent.py": parent("    repo: Repo") }, "repo.py", true],
-        ["restore", { "parent.py": parent("    pass"), "host.py": annotated }, "repo.py", true],
+        ["move class", { "host.py": "from moved import Host\n", "moved.py": host("    repo: Other") }, "decoy.py"],
+        ["no declaration", { "moved.py": host("    pass") }, null],
+        ["base gains attribute", { "parent.py": parent("    repo: Repo") }, "repo.py"],
+        ["restore", { "parent.py": parent("    pass"), "host.py": annotated }, "repo.py"],
       ] as const) {
         await writeFiles(root, files);
         if (step === "remove subclass write") await rm(path.join(root, "child.py"));
@@ -194,8 +187,9 @@ it.each(["memory", "disk"] as const)(
         ).toEqual(expected ? [`use.py:run -> ${expected}:save @${site}`] : []);
         for (const [i, { file }] of targets.entries()) {
           const sites = [`${file}:3:9`, ...(file === expected ? [site] : [])];
-          expect(cold.references[i], step).toEqual({ coverage: complete ? "complete" : "partial", sites });
-          expect(cold.renames[i], step).toMatchObject({ safe: complete, sites });
+          const coverage = expected ? { coverage: "complete" } : { coverage: "partial", unaccountedOccurrence: site };
+          expect(cold.references[i], step).toEqual({ ...coverage, sites });
+          expect(cold.renames[i], step).toMatchObject({ safe: !!expected, sites });
         }
         session.invalidate();
         const warm = await session.loadProject();

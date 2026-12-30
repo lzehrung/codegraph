@@ -35,7 +35,6 @@ import {
 } from "../src/util/git.js";
 import { fileIdentityKey, normalizePath, resetFileIdentityCaseSensitivityForTests } from "../src/util/paths.js";
 import { createProjectDiscoveryContext } from "../src/util/project-files.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry, tryCreateDirectorySymlink } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 

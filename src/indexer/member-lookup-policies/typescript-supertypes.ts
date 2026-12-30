@@ -5,15 +5,25 @@ import { ensureParsedContextForIndex } from "../parsed-cache.js";
 import type { ProjectIndex, SymbolDef } from "../types.js";
 
 const TYPES = new Set(["abstract_class_declaration", "class", "class_declaration", "interface_declaration"]);
+const ALIAS = "type_alias_declaration";
 const HERITAGE = new Set(["class_heritage", "extends_clause", "extends_type_clause", "implements_clause"]);
 const NAMES = new Set(["identifier", "member_expression", "nested_type_identifier", "type_identifier"]);
 
-/** The names that a heritage clause lists, without their type arguments. */
-function namesIn(clause: SyntaxNodeLike): SyntaxNodeLike[] {
-  return clause.namedChildren.flatMap((child) => {
-    if (NAMES.has(child.type)) return [child];
-    return HERITAGE.has(child.type) || child.type === "generic_type" ? namesIn(child) : [];
+const AROUND = new Set([...HERITAGE, "generic_type", "intersection_type"]);
+
+/** The types that these parts of a heritage clause or of an alias name, without their type arguments. */
+function namesIn(parts: readonly SyntaxNodeLike[]): SyntaxNodeLike[] {
+  return parts.flatMap((part) => {
+    if (NAMES.has(part.type)) return [part];
+    return AROUND.has(part.type) ? namesIn(part.namedChildren) : [];
   });
+}
+
+/** The types above a type, or those that an alias stands for. */
+function basesOf(type: SyntaxNodeLike): SyntaxNodeLike[] {
+  if (type.type !== ALIAS) return namesIn(type.namedChildren.filter((child) => HERITAGE.has(child.type)));
+  const value = type.childForFieldName("value");
+  return value ? namesIn([value]) : [];
 }
 
 function hasMember(index: ProjectIndex, file: string, type: SyntaxNodeLike, name: string): boolean {
@@ -25,13 +35,13 @@ function hasMember(index: ProjectIndex, file: string, type: SyntaxNodeLike, name
 }
 
 /**
- * The nearest type outside of the project above the type of `member`, as the code spells it. A type of the project that
- * has the member itself ends the search there, because both take the new name.
+ * The nearest type outside of the project above the type of `member`, as the code spells it, which can be an alias. A type
+ * of the project that has the member itself ends the search there, because both take the new name.
  */
 export async function outsideSupertype(index: ProjectIndex, member: SymbolDef): Promise<string | undefined> {
-  const pending = [member];
+  const pending: Array<{ definition: SymbolDef; alias?: string }> = [{ definition: member }];
   const seen = new Set<string>();
-  for (const definition of pending) {
+  for (const { definition, alias } of pending) {
     const { file, range } = definition;
     const start = range.start.index ?? 0;
     const key = `${fileIdentityKey(file)}:${start}`;
@@ -39,14 +49,14 @@ export async function outsideSupertype(index: ProjectIndex, member: SymbolDef): 
     seen.add(key);
     const { tree } = await ensureParsedContextForIndex(index, file);
     let type: SyntaxNodeLike | null = tree.rootNode.descendantForIndex(start, start);
-    while (type && !TYPES.has(type.type)) type = type.parent;
+    while (type && !TYPES.has(type.type) && type.type !== ALIAS) type = type.parent;
     if (!type || (definition !== member && hasMember(index, file, type, member.localName))) continue;
-    const clauses = type.namedChildren.filter((child) => HERITAGE.has(child.type));
-    for (const name of clauses.flatMap(namesIn)) {
+    for (const name of basesOf(type)) {
+      const written = (type.type === ALIAS && alias) || name.text;
       const { row, column } = (name.namedChildren.at(-1) ?? name).startPosition;
       const base = engineDefinition(index, { file, line: row + 1, column: column + 1 });
-      if (base?.status !== "ok") return name.text;
-      pending.push(base.definition);
+      if (base?.status !== "ok") return written;
+      pending.push({ definition: base.definition, alias: written });
     }
   }
   return undefined;

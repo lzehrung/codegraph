@@ -5,7 +5,6 @@ import { buildProjectIndex } from "../src/index.js";
 import { buildSymbolGraphDetailed } from "../src/graphs/symbol-graph-detailed.js";
 import { isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import { collectGraphNavigationMismatches, type GraphNavigationMismatch } from "./helpers/graph-navigation-parity.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 // The detailed graph needs the native parser; every sample set is read-only.
 const suite = isNativeTreeSitterAvailable() ? describe : describe.skip;

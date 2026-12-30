@@ -9,7 +9,7 @@ import {
   type ConsumerAgreementFixture,
   type ConsumerAgreementSite,
 } from "./helpers/consumer-agreement.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 /**
  * `super`, `this`, and bare member calls inside an unnamed type body (Java `new Base() { ... }`, Kotlin

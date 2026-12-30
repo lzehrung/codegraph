@@ -15,7 +15,7 @@ import { fileIdentityKey } from "../src/util/paths.js";
 import type { ModuleIndex } from "../src/indexer/types.js";
 import { supportById } from "../src/languages.js";
 import { testGoToDefinition } from "./test-utils.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 function tokenColumn(line: string, token: string): number {
   const index = line.indexOf(token);

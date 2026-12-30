@@ -13,7 +13,6 @@ import {
 } from "./helpers/consumer-agreement.js";
 import { findReferences, goToDefinition } from "../src/indexer/navigation.js";
 import { writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots: string[] = [];
 

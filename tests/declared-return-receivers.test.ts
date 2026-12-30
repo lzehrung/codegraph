@@ -7,7 +7,6 @@ import { defNodeId } from "../src/graphs/symbol-graph.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import * as parsedCache from "../src/indexer/parsed-cache.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { coldSnapshot, requestAt, siteOf, writeFiles, type Site } from "./helpers/warm-builds.js";
 
 const temps = createTempRootRegistry();

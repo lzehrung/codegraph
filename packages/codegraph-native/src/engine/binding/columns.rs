@@ -724,7 +724,12 @@ pub(super) fn references(generation: &Generation, found: &References) -> EngineR
         let member = site.through.filter(|through| through.is_member);
         let member = member.map_or(0, |_| names.add(facts.text(each.name)) + 1);
         let imported = site.through.is_some_and(|via| facts.imports[via.import].imported_span == Some(each.span));
-        let role = if imported && matches!(each.place, Place::Key(_)) { 1 } else { place(each.place) };
+        let role = match each.place {
+            Place::Key(_) if imported => 1,
+            // `from kit import load as load`
+            Place::Import(id) if !imported && facts.imports[id].local_span == Some(each.span) => 2,
+            other => place(other),
+        };
         sites.extend([site.how as u32, role, import, member]);
     }
     let twins: Vec<_> = found.twins.iter().flat_map(|Declared { file, decl }| [file.0, decl.index() as u32]).collect();

@@ -13,7 +13,6 @@ import {
 import { RootBucketedLru, type MemoryCacheRow } from "../src/indexer/build-cache/memory-row-cache.js";
 import { SymbolKind, type ModuleIndex, type ProjectIndex } from "../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { tryLoadFromCache, writeToCache } from "./helpers/module-cache.js";
 

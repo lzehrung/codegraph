@@ -15,7 +15,6 @@ import {
 import { loadWorkspaceConfig } from "../src/util/workspace.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createTempRootRegistry, tryCreateDirectorySymlink } from "./helpers/filesystem.js";
-import { byEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 

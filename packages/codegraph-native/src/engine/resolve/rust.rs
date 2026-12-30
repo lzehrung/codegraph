@@ -227,7 +227,8 @@ impl<'g> Resolver<'g> {
 
     /// The clauses that load a file from a directory by its name, or by a path: `mod kit;`, `#[path = "kit.rs"] mod other;`
     fn clauses(&self, dir: &str, source: &str) -> impl Iterator<Item = (FileId, &'g ImportShape)> + use<'g> {
-        self.reader.sources(self.reader.rules().key(dir), Name::new(source))
+        let rules = self.reader.rules();
+        self.reader.sources(rules.key(dir), rules.key(source))
     }
 
     /// The files whose path attribute leads to this one.

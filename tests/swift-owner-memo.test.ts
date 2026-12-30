@@ -8,7 +8,6 @@ import { closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { enableDependencyRecording } from "../src/indexer/dependency-recorder.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { coldSnapshot, detailedEdges, requestAt, siteOf, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 afterEach(() => roots.cleanup());

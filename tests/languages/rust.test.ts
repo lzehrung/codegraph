@@ -62,7 +62,7 @@ import { collectLocalsAndExportsFromSource, parseFile } from "../../src/indexer.
 import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
 import { exportedNameOf } from "../helpers/narrow.js";
 import { runLanguageTests } from "./runner.js";
-import type { LanguageTestDefinition } from "./types.js";
+import type { DependencyGraphExpectation, LanguageTestDefinition } from "./types.js";
 import { WARM_BUILDS, probeAnswers, snapshotOf, warmMatchingCold, writeFiles } from "../helpers/warm-builds.js";
 import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
 
@@ -103,6 +103,8 @@ async function expectReachableRustPathOwner(options: {
   imported: string;
   files: string[];
   excludedBasenames: string[];
+  /** The file that the graph of the Rust engine has instead, or null for none. */
+  engineOwner?: string | null;
 }): Promise<void> {
   const owner = await resolveRustImportPath(options.root, options.fromFile, "super");
   expect(owner?.replace(/\\/g, "/")).toBe(options.ownerFile.replace(/\\/g, "/"));
@@ -119,26 +121,25 @@ async function expectReachableRustPathOwner(options: {
   }
 
   const graph = await collectGraph(options.root, options.files);
-  expect(
-    graph.edges.some(
-      (edge) =>
-        path.basename(edge.from) === path.basename(options.fromFile) &&
-        edge.raw === `super::${options.imported}` &&
-        edge.to.type === "file" &&
-        path.basename(edge.to.path) === path.basename(options.ownerFile),
-    ),
-  ).toBe(true);
-  for (const excluded of options.excludedBasenames) {
-    expect(
-      graph.edges.some(
-        (edge) =>
-          path.basename(edge.from) === path.basename(options.fromFile) &&
-          edge.to.type === "file" &&
-          path.basename(edge.to.path) === excluded,
-      ),
-    ).toBe(false);
-  }
+  const owners = graph.edges.flatMap(({ from, raw, to }) => {
+    const isImport = path.basename(from) === path.basename(options.fromFile) && raw === `super::${options.imported}`;
+    return isImport && to.type === "file" ? [path.basename(to.path)] : [];
+  });
+  const expected = RUST_ENGINE && options.engineOwner !== undefined ? options.engineOwner : options.ownerFile;
+  expect(owners).toEqual(expected === null ? [] : [path.basename(expected)]);
 }
+
+const SCOPED = [
+  ["grouped-use-scoped.rs", "grouped_bar"],
+  ["grouped-use-scoped.rs", "grouped_baz"],
+  ["scoped-path-use.rs", "grouped_bar"],
+] as const;
+const OUTSIDE_SELF = SCOPED.map(([from, name]): DependencyGraphExpectation => {
+  return { from, to: { type: "external", name: `self::grouped_targets::${name}` } };
+});
+const SELF_AS_NEIGHBOR = [...new Set(SCOPED.map(([from]) => from))].map((from): DependencyGraphExpectation => {
+  return { from, to: { type: "file", path: "grouped_targets.rs" } };
+});
 
 const definition: LanguageTestDefinition = {
   id: "rust",
@@ -175,14 +176,8 @@ const definition: LanguageTestDefinition = {
           from: "grouped-use.rs",
           to: { type: "file", path: "grouped_targets.rs" },
         },
-        {
-          from: "grouped-use-scoped.rs",
-          to: { type: "file", path: "grouped_targets.rs" },
-        },
-        {
-          from: "scoped-path-use.rs",
-          to: { type: "file", path: "grouped_targets.rs" },
-        },
+        // `self::` starts in the file itself, which declares no such module.
+        ...(RUST_ENGINE ? OUTSIDE_SELF : SELF_AS_NEIGHBOR),
         {
           from: "aliased-use.rs",
           to: { type: "file", path: "utils.rs" },
@@ -1762,7 +1757,7 @@ describe("Rust nested grouped use and path attributes", () => {
       if (typeof leaked?.resolved === "string") {
         expect(leaked.resolved.replace(/\\/g, "/")).not.toBe(outsidePath);
       }
-      expect(edgeTargets).toContain("external:leaked");
+      expect(edgeTargets).toContain(`external:${RUST_ENGINE ? "../outside.rs" : "leaked"}`);
       expect(edgeTargets).not.toContain(outsidePath);
     } finally {
       await rm(sandbox, { recursive: true, force: true });
@@ -2590,6 +2585,8 @@ describe("Rust nested grouped use and path attributes", () => {
           imported: "ExtlessThing",
           files: [ownerFile, decoy, shared],
           excludedBasenames: ["aaa_decoy.rs", "lib.rs"],
+          // Nothing says that a file without an ending is Rust, so the engine has none.
+          engineOwner: null,
         });
       } finally {
         await rm(root, { recursive: true, force: true });
@@ -2620,6 +2617,8 @@ describe("Rust nested grouped use and path attributes", () => {
         imported: "OwnerThing",
         files: [strayBuild, ownerFile, shared],
         excludedBasenames: ["build.rs"],
+        // Cargo compiles neither file. By its name `build.rs` is the root of a crate.
+        engineOwner: strayBuild,
       });
     } finally {
       await rm(root, { recursive: true, force: true });
@@ -2722,6 +2721,8 @@ describe("Rust nested grouped use and path attributes", () => {
           imported: "RealThing",
           files: [lib, real, linked, decoy, shared],
           excludedBasenames: ["aaa_decoy.rs", "escaped.rs"],
+          // The list names the link itself, so the engine reads it and finds two owners.
+          engineOwner: null,
         });
       } finally {
         await rm(sandbox, { recursive: true, force: true });

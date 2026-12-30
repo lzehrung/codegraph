@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { buildProjectIndex } from "../src/index.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 
 describe("parsed AST cache eviction", () => {

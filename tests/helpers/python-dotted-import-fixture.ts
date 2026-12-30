@@ -205,11 +205,11 @@ const GOTOS: readonly GotoCase[] = [
   { file: "use_one.py", marker: "pkg.Base", offset: 4, expect: "Base@pkg/__init__.py" },
   { file: "use_one.py", marker: "pkg.mod.Base", offset: 8, expect: "Base@pkg/mod.py" },
   { file: "use_one.py", marker: "init_only()", expect: "init_only@pkg/__init__.py" },
-  { file: "use_one.py", marker: "pkg_only()", expect: "pkg_only@pkg/mod.py" },
-  // The name `pkg` itself is the package, in the import statement and at a use: it lands on the first export of
-  // `pkg/__init__.py`.
-  { file: "use_one.py", marker: "pkg", occurrence: 0, expect: "Base@pkg/__init__.py" },
-  { file: "use_one.py", marker: "pkg", occurrence: 1, expect: "Base@pkg/__init__.py" },
+  // The package has a function `mod` beside the module, so nobody proves what the base is.
+  { file: "use_one.py", marker: "pkg_only()", expect: null },
+  // The name `pkg` itself is the package, in the import statement and at a use.
+  { file: "use_one.py", marker: "pkg", occurrence: 0, expect: "__init__@pkg/__init__.py" },
+  { file: "use_one.py", marker: "pkg", occurrence: 1, expect: "__init__@pkg/__init__.py" },
   { file: "use_deep.py", marker: "sub_helper()", expect: "sub_helper@pkg/sub/__init__.py" },
   { file: "use_deep.py", marker: "deep_helper()", expect: "deep_helper@pkg/sub/mod.py" },
   { file: "use_deep.py", marker: "helper()", occurrence: 2, expect: "helper@pkg/__init__.py" },
@@ -250,7 +250,7 @@ const REFERENCES: readonly ReferencesCase[] = [
     marker: "helper",
     includes: ["use_one.py:5", "use_deep.py:7", "use_plain.py:5", "use_both.py:6", "use_both2.py:6"],
     excludes: ["use_one.py:6", "use_alias.py:5", "use_both.py:7", "use_both2.py:7"],
-    coverage: "use_function_rebind.py:6:21",
+    coverage: "complete",
   },
   {
     file: "pkg/mod.py",
@@ -264,7 +264,7 @@ const REFERENCES: readonly ReferencesCase[] = [
       "use_both2.py:6",
       "use_function_rebind.py:6",
     ],
-    coverage: "use_function_rebind.py:6:21",
+    coverage: "complete",
   },
   {
     file: "other/__init__.py",
@@ -285,15 +285,16 @@ const REFERENCES: readonly ReferencesCase[] = [
     marker: "helper",
     includes: ["use_rebound.py:9", "use_function_rebind.py:4"],
     excludes: ["use_rebound.py:12"],
-    coverage: "use_function_rebind.py:6:21",
+    coverage: "complete",
   },
   {
     file: "pkg/__init__.py",
     marker: "def sub",
     offset: 4,
-    includes: ["lazy.py:5", "order.py:2", "conditional.py:5"],
-    excludes: ["lazy.py:8", "order.py:5", "use_deep.py:5", "use_rebound.py:9"],
-    coverage: "conditional.py:3:16",
+    // The package keeps its function where a file also loads the module of that name.
+    includes: ["lazy.py:5", "lazy.py:8", "order.py:2", "order.py:5", "conditional.py:5", "use_deep.py:5"],
+    excludes: ["use_rebound.py:9"],
+    coverage: "complete",
   },
   { file: "pkg/__init__.py", marker: "Thing", includes: ["use_one.py:9"], excludes: [], coverage: "complete" },
   { file: "pkg/mod.py", marker: "Thing", includes: [], excludes: ["use_one.py:9"], coverage: "complete" },
@@ -323,20 +324,20 @@ const REFERENCES: readonly ReferencesCase[] = [
     marker: "init_func",
     includes: ["use_one.py:8"],
     excludes: ["use_alias.py:6"],
-    coverage: "use_alias.py:6:7",
+    coverage: "complete",
   },
-  // `import pkg.mod` makes `pkg.mod` the submodule, so these uses are not references to the package's function `mod`.
+  // `import pkg.mod` loads the submodule, and the package has a function of the name: `pkg.mod` stands in both lists.
   {
     file: "pkg/__init__.py",
     marker: "def mod",
     offset: 4,
-    includes: [],
-    excludes: ["use_one.py:6", "use_both.py:7", "use_both2.py:7"],
-    coverage: "conditional.py:3:20",
+    includes: ["use_one.py:6", "use_both.py:7", "use_both2.py:7"],
+    excludes: [],
+    coverage: "complete",
   },
-  { file: "pkg/mod.py", marker: "mod_only", includes: [], excludes: ["use_one.py:7"], coverage: "use_one.py:7:9" },
+  { file: "pkg/mod.py", marker: "mod_only", includes: [], excludes: ["use_one.py:7"], coverage: "complete" },
   { file: "pkg/__init__.py", marker: "init_only", includes: ["use_one.py:14"], excludes: [], coverage: "complete" },
-  { file: "pkg/mod.py", marker: "pkg_only", includes: ["use_one.py:19"], excludes: [], coverage: "complete" },
+  { file: "pkg/mod.py", marker: "pkg_only", includes: [], excludes: [], coverage: "use_one.py:19:21" },
   {
     file: "pkg/sub/__init__.py",
     marker: "sub_helper",
@@ -350,7 +351,7 @@ const REFERENCES: readonly ReferencesCase[] = [
     marker: "ns_helper",
     includes: ["use_ns.py:5"],
     excludes: ["use_ns.py:6"],
-    coverage: "use_ns.py:6:11",
+    coverage: "complete",
   },
   {
     file: "use_self/selfimp.py",
@@ -358,8 +359,7 @@ const REFERENCES: readonly ReferencesCase[] = [
     offset: 4,
     includes: ["use_self/selfimp.py:7", "use_self/selfimp.py:8"],
     excludes: ["use_self/selfimp.py:10"],
-    // The namespace exports can cycle back to this module through either alias.
-    coverage: "partial",
+    coverage: "complete",
   },
 ];
 
@@ -375,7 +375,6 @@ const EDGES: readonly string[] = [
   "rebound@use_function_rebind.py -calls-> helper@other/sub.py",
   "bound@use_function_rebind.py -calls-> helper@pkg/mod.py",
   "go@use_one.py -calls-> init_only@pkg/__init__.py",
-  "go@use_one.py -calls-> pkg_only@pkg/mod.py",
   "run@use_alias.py -calls-> helper@pkg/mod.py",
   "run@use_both.py -calls-> helper@pkg/__init__.py",
   "run@use_both.py -calls-> helper@pkg/mod.py",
@@ -385,7 +384,7 @@ const EDGES: readonly string[] = [
   "run@use_deep.py -calls-> helper@pkg/__init__.py",
   "run@use_deep.py -calls-> sub_helper@pkg/sub/__init__.py",
   "run@use_ns.py -calls-> ns_helper@nspkg/mod.py",
-  "run@use_one.py -calls-> Thing@pkg/__init__.py",
+  "run@use_one.py -instantiates-> Thing@pkg/__init__.py",
   "run@use_one.py -calls-> helper@pkg/__init__.py",
   "run@use_one.py -calls-> helper@pkg/mod.py",
   "run@use_one.py -calls-> init_func@pkg/__init__.py",
@@ -399,9 +398,6 @@ const ABSENT_EDGES: readonly string[] = [
   "run@use_one.py -uses-> mod_only@pkg/mod.py",
   "run@use_one.py -uses-> Thing@pkg/mod.py",
   "run@use_alias.py -uses-> init_func@pkg/__init__.py",
-  "run@use_one.py -uses-> mod@pkg/__init__.py",
-  "run@use_both.py -uses-> mod@pkg/__init__.py",
-  "run@use_both2.py -uses-> mod@pkg/__init__.py",
   "Child@use_rebound.py -extends-> Base@pkg/__init__.py",
   "After@use_before_rebind.py -extends-> Base@pkg/__init__.py",
   "Before@use_before_rebind.py -extends-> Base@other/__init__.py",

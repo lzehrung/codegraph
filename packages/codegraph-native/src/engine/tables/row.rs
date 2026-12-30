@@ -218,7 +218,7 @@ impl Row {
             let source = join(directory_of(path).unwrap_or_default(), &import.from);
             let (around, last) = source.rsplit_once('/').unwrap_or(("", &source));
             let clause = Row::Import(Arc::new(facts.import_shape(id)));
-            contribution.push(Key::Source(rules.key(around), Name::new(last)), clause);
+            contribution.push(Key::Source(rules.key(around), rules.key(last)), clause);
         }
         match (facts.rules().sharing, package) {
             (Sharing::Program, Some(package)) => contribution.push(Key::Package(unit, package), Row::Open),

@@ -412,6 +412,8 @@ export async function collectGraphNavigationMismatches(
         }
         continue;
       }
+      // Nobody calls a module, so the graph has no edge where the name opens one.
+      if (goto.definition.kind === SymbolKind.Module) continue;
       const targetId = defNodeId(goto.definition);
       const targetFile = normalizePath(goto.definition.file);
       const targetNode = graph.nodes.get(targetId);

@@ -19,7 +19,6 @@ import {
 } from "./helpers/python-module-export-fixture.js";
 import { editKeys, placeKeys, previewRenameAt } from "./helpers/rename-edits.js";
 import { snapshotOf } from "./helpers/warm-builds.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 afterEach(() => {
   clearMemoryCache();
@@ -58,6 +57,19 @@ async function expectGroup(
   const preview = await previewRenameAt(fixture, index, await snapshotOf(fixture.root, index), declaration);
   if (doubt) expectRenameDoubt(preview, doubt);
   else expect(preview.safe, "rename is safe").toBe(true);
+  expect(editKeys(fixture, preview)).toEqual(placeKeys(fixture.sources, group));
+}
+
+/** The same for a variable that the code also deletes or reads by its name, so that no rename of it is safe. */
+async function expectUnsafeGroup(
+  fixture: Batch3Fixture,
+  index: ProjectIndex,
+  group: readonly Place[],
+  declaration: Place,
+): Promise<void> {
+  await expectGroup(fixture, index, group, declaration, false);
+  const preview = await previewRenameAt(fixture, index, await snapshotOf(fixture.root, index), declaration);
+  expect(preview.safe).toBe(false);
   expect(editKeys(fixture, preview)).toEqual(placeKeys(fixture.sources, group));
 }
 
@@ -169,7 +181,12 @@ describe("Python keyword labels beside rebound parameters and loop locals", () =
         param: at("acc", "def rec"),
         target: at("acc", "loop target"),
         label: at("acc", "return rec"),
-        reads: [at("acc", "loop body"), at("acc", "return rec", 2), at("acc", "return rec", 3)],
+        reads: [
+          at("acc", "loop body"),
+          at("acc", "return rec", 2),
+          at("acc", "return rec", 3),
+          at("acc", "other caller"),
+        ],
       },
       {
         param: at("acc", "def unpack"),
@@ -184,13 +201,13 @@ describe("Python keyword labels beside rebound parameters and loop locals", () =
         await expectGoto(fixture, index, target, param);
         await expectGoto(fixture, index, label, param);
         const sites = [param, target, label, ...reads];
-        await expectReferences(fixture, index, target, sites, "partial");
-        await expectReferences(fixture, index, param, sites, "partial");
+        await expectReferences(fixture, index, target, sites, "complete");
+        await expectReferences(fixture, index, param, sites, "complete");
         const preview = await previewRenameAt(fixture, index, await snapshotOf(fixture.root, index), target);
         expect(editKeys(fixture, preview)).toEqual(placeKeys(sources, sites));
         expect(preview.safe).toBe(false);
       }
-      await expectGoto(fixture, index, at("acc", "other caller"), "not_found");
+      await expectGoto(fixture, index, at("acc", "other caller"), at("acc", "def rec"));
     });
   });
 
@@ -212,7 +229,7 @@ describe("Python keyword labels beside rebound parameters and loop locals", () =
         [param, rebound, at("acc", "uncertain body"), at("acc", "return uncertain", 2)],
         "partial",
       );
-      await expectGoto(fixture, index, localLabel, "not_found");
+      await expectGoto(fixture, index, localLabel, at("dest", "def g(dest)"));
       await expectGoto(fixture, index, localValue, local);
       await expectReferences(fixture, index, local, [local, localValue, at("dest", "local return")], "complete");
     });
@@ -244,7 +261,7 @@ it("keeps dotted import module paths out of same-named loop references and edits
   await inEveryIndexMode("cg-py-loop-import-paths-", sources, async (fixture, index) => {
     await expectGroup(fixture, index, localSites, target, true);
     for (const marker of ["dotted import", "from import", "relative import"]) {
-      await expectGoto(fixture, index, at("items", marker), "not_found");
+      await expectGoto(fixture, index, at("items", marker), module.at("def", "def emit"));
     }
     const callee = module.at("emit", "def emit");
     await expectGoto(fixture, index, at("send", "alias reads value"), callee);
@@ -356,9 +373,9 @@ describe("Python module and class variable rebindings", () => {
     const source = moduleLoops(count);
     const sites = moduleLoopSites(source, count);
     await inEveryIndexMode("cg-py-module-loops-", { [source.name]: source.text }, async (fixture, index) => {
-      await expectGroup(fixture, index, sites, source.at("c", "# first target"), true);
-      await expectGoto(fixture, index, source.at("c", "# second read"), source.at("c", "# second target"));
-      await expectGoto(fixture, index, source.at("c", "# delete"), source.at("c", "# reassignment"));
+      await expectUnsafeGroup(fixture, index, sites, source.at("c", "# first target"));
+      await expectGoto(fixture, index, source.at("c", "# second read"), source.at("c", "# first target"));
+      await expectGoto(fixture, index, source.at("c", "# delete"), source.at("c", "# first target"));
       const element = source.at("c", "# comprehension");
       const comprehension = source.at("c", "# comprehension", 2);
       await expectGoto(fixture, index, element, comprehension);
@@ -373,7 +390,7 @@ describe("Python module and class variable rebindings", () => {
   it("answers one variable from an assignment, a loop, a global writer and an importing reader", async () => {
     const { declaration, loop, globalWrite, importedRead, sites } = pythonModuleRebindSites();
     await inEveryIndexMode("cg-py-module-rebind-", PYTHON_MODULE_REBIND_SOURCES, async (fixture, index) => {
-      await expectGoto(fixture, index, globalWrite, loop);
+      await expectGoto(fixture, index, globalWrite, declaration);
       await expectGoto(fixture, index, importedRead, declaration);
       await expectGroup(fixture, index, sites, loop, true);
       const local = PYTHON_MODULE_REBIND.at("c", "# enclosing local");
@@ -390,7 +407,7 @@ describe("Python module and class variable rebindings", () => {
   });
 
   it.each(["import m", "from m import c as drawn"])(
-    "keeps an unproven import of a loop-only name partial and unsafe via %s",
+    "follows an import of a name that only loops bind via %s",
     async (statement) => {
       const module = markedSource("m.py", [
         "for c in (1,):  # first target",
@@ -401,17 +418,19 @@ describe("Python module and class variable rebindings", () => {
       const member = statement === "import m";
       const user = markedSource("user.py", [statement, member ? "value = m.c" : "value = drawn"]);
       const sources = { [module.name]: module.text, [user.name]: user.text };
-      const sites = ["first target", "first read", "second target", "second read"].map((marker) =>
+      const own = ["first target", "first read", "second target", "second read"].map((marker) =>
         module.at("c", `# ${marker}`),
       );
+      const edited = [...own, user.at("c", member ? "value =" : statement)];
+      const sites = member ? edited : [...edited, user.at("drawn", statement), user.at("drawn", "value =")];
       await inEveryIndexMode("cg-py-unproven-loop-export-", sources, async (fixture, index) => {
-        await expectGoto(fixture, index, user.at(member ? "c" : "drawn", "value ="), "not_found");
+        await expectGoto(fixture, index, user.at(member ? "c" : "drawn", "value ="), own[0]!);
         const snapshot = await snapshotOf(fixture.root, index);
-        for (const declaration of [sites[0]!, sites[2]!]) {
-          await expectReferences(fixture, index, declaration, sites, "partial");
+        for (const declaration of [own[0]!, own[2]!]) {
+          await expectReferences(fixture, index, declaration, sites, "complete");
           const preview = await previewRenameAt(fixture, index, snapshot, declaration);
           expect(preview.safe).toBe(true);
-          expect(editKeys(fixture, preview)).toEqual(placeKeys(sources, sites));
+          expect(editKeys(fixture, preview)).toEqual(placeKeys(sources, edited));
         }
       });
     },
@@ -422,13 +441,12 @@ describe("Python module and class variable rebindings", () => {
       CLASS_LOOPS.at("c", `# ${marker}`),
     );
     await inEveryIndexMode("cg-py-class-loops-", { [CLASS_LOOPS.name]: CLASS_LOOPS.text }, async (fixture, index) => {
-      // `'c' in vars(Box)` reads the member by its name.
-      await expectGroup(fixture, index, sites, sites[0]!, true, "class_loops.py:10:22");
-      await expectGoto(fixture, index, CLASS_LOOPS.at("c", "# second read"), CLASS_LOOPS.at("c", "# second target"));
+      await expectUnsafeGroup(fixture, index, sites, sites[0]!);
+      await expectGoto(fixture, index, CLASS_LOOPS.at("c", "# second read"), sites[0]!);
       const decoy = CLASS_LOOPS.at("c", "# module decoy");
       const read = CLASS_LOOPS.at("c", "# module read");
       await expectGoto(fixture, index, read, decoy);
-      await expectReferences(fixture, index, decoy, [decoy, read], "complete");
+      await expectReferences(fixture, index, decoy, [decoy, read], "partial");
     });
   });
 });
@@ -484,8 +502,8 @@ it.skipIf(spawnSync("python3", ["--version"], { windowsHide: true, timeout: 5000
           await withBatch3Fixture("cg-py-renamed-rebind-", updated, async (renamed) => {
             expect(runPython(renamed.root, script), `${anchor.file}:${anchor.line}`).toBe(output);
           });
-          // Only the class variable is also read by its name, `'c' in vars(Box)`.
-          expect(preview.safe).toBe(script !== CLASS_LOOPS.name);
+          // The two other scripts delete the name and read it from `globals()` or `vars(Box)`.
+          expect(preview.safe).toBe(script === PYTHON_MODULE_REBIND_USER.name);
         }
       }
     });
@@ -528,13 +546,10 @@ describe("Python PEP 695 type parameters beside same-named value bindings", () =
     const alias = [at("T", "T, = Alias"), at("T", "type PlainAlias"), at("T", "# alias read")];
     const decoy = [at("T", "# decoy binding"), at("T", "# decoy read")];
     const typeNames = [
-      at("T", "class Box"),
-      at("T", "class Other"),
-      at("T", "def identity"),
-      at("T", "def identity", 2),
-      at("T", "def identity", 3),
-      at("T", "type Alias["),
-      at("T", "type Alias[", 2),
+      [at("T", "class Box")],
+      [at("T", "class Other")],
+      [at("T", "def identity"), at("T", "def identity", 2), at("T", "def identity", 3)],
+      [at("T", "type Alias["), at("T", "type Alias[", 2)],
     ];
     await inEveryIndexMode(
       "cg-py-type-params-",
@@ -546,7 +561,9 @@ describe("Python PEP 695 type parameters beside same-named value bindings", () =
           await expectGroup(fixture, index, binding, binding[0]!, true);
         }
         await expectGoto(fixture, index, group[3]!, group[0]!);
-        for (const typeName of typeNames) await expectGoto(fixture, index, typeName, "not_found");
+        for (const uses of typeNames) {
+          for (const use of uses) await expectGoto(fixture, index, use, uses[0]!);
+        }
       },
     );
   });
@@ -662,11 +679,10 @@ describe("Python module names and class members of the same name", () => {
       await expectGoto(fixture, index, CONSUMER.at("encode", "module member without declaration"), "not_found");
       await expectGoto(fixture, index, STAR.at("encode", "star reads"), "not_found");
       await expectReferences(fixture, index, declaration, moduleSites, "complete");
-      // The class members keep their own group, an instance access included, and read nothing of the consumers.
+      // The class members keep their own list and read nothing of the consumers. An access through an instance stays open.
       const property = LIBRARY.at("firstweekday", "class property");
-      const attribute = LIBRARY.at("firstweekday", "instance attribute");
       const access = LIBRARY.at("firstweekday", "module declaration", 2);
-      await expectReferences(fixture, index, property, [property, attribute, access], "complete");
+      await expectReferences(fixture, index, property, [property, access], "partial");
       const method = LIBRARY.at("encode", "class method");
       await expectReferences(fixture, index, method, [method], "partial");
     });

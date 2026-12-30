@@ -15,7 +15,7 @@ import { closeDiskCacheDatabase } from "../../src/indexer/build-cache/module-cac
 import { defNodeId } from "../../src/graphs/symbol-graph.js";
 import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "../languages/callable-consumer-fixtures.js";
-import { byEngine, useTypeScriptEngine } from "./engine.js";
+import { byEngine } from "./engine.js";
 import type { MatrixCell } from "../call-form-matrix/types.js";
 
 /** A call through a receiver typed by `T`: either the class `T` (a member is expected) or a type parameter `T` (none). */
@@ -390,6 +390,7 @@ export const TYPE_PARAMETER_RECEIVER_ROWS: readonly TypeParameterReceiverRow[] =
     },
     use: "m.py",
     declaration: { file: "t.py", line: 2, token: "hello" },
+    constraint: { file: "i.py", line: 2, token: "hello" },
     sites: [
       { line: 5, token: "hello", caller: "bounded", resolves: false },
       { line: 9, token: "hello", caller: "method", resolves: false },
@@ -456,8 +457,8 @@ async function expectRowConsumers(
   const useLines = row.files[row.use]!.split("\n");
   const declarationFile = paths[row.declaration.file]!;
   const declarationLines = row.files[row.declaration.file]!.split("\n");
-  const difference = row.language === "go" ? "a Go constraint method" : "a type parameter";
-  const constraint = row.constraint && byEngine(difference, undefined, row.constraint);
+  const isOnlyInRust = ["go", "js", "python", "ts", "tsx"].includes(row.language);
+  const constraint = isOnlyInRust ? row.constraint : byEngine("a type parameter", undefined, row.constraint);
 
   for (const site of row.sites) {
     const label = `${scope}: ${row.language} ${row.use}:${site.line}`;

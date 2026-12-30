@@ -27,7 +27,7 @@ import {
   resolveNativeWorkerThreadCount,
 } from "../src/worker/native-worker-pool.js";
 import type { BuildOptions, BuildReport, ProjectIndex } from "../src/indexer/types.js";
-import { useTypeScriptEngine, withTypeScriptEngine } from "./helpers/engine.js";
+import { withTypeScriptEngine } from "./helpers/engine.js";
 
 async function makeProject(fileCount: number, extension = ".php", paddingBytes = 0): Promise<string> {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-sizing-"));

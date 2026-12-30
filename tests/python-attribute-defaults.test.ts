@@ -7,7 +7,6 @@ import { expectGoto, expectReferences, withBatch3Fixture } from "./helpers/cshar
 import { markedSource } from "./helpers/marked-source.js";
 import { placeKeys } from "./helpers/rename-edits.js";
 import { coldSnapshot, probeAnswers, snapshotOf } from "./helpers/warm-builds.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const PLAIN = [
   "    def __init__(self, name=None):",
@@ -42,16 +41,16 @@ const NESTED_WRITE = [
 ];
 
 const cases = [
-  { name: "conditional initializer", body: PLAIN, declaration: true, safe: false },
-  { name: "initializer with an early return", body: EARLY_RETURN, declaration: true, safe: false },
-  { name: "initializer with an early raise", body: EARLY_RAISE, declaration: true, safe: false },
-  { name: "initializer with an early yield", body: EARLY_YIELD, declaration: true, safe: false },
-  { name: "write in another method", body: LATER_METHOD, declaration: true, safe: false },
-  { name: "unconditional initializer", body: ALWAYS, declaration: true, safe: true },
-  { name: "decorated unconditional initializer", body: ["    @preserve", ...ALWAYS], declaration: true, safe: true },
-  { name: "default beside a nested class write", body: NESTED_WRITE, declaration: true, safe: true },
-  { name: "class default only", body: [], declaration: true, safe: true },
-  { name: "instance write only", body: PLAIN, declaration: false, safe: true },
+  { name: "conditional initializer", body: PLAIN, declaration: true },
+  { name: "initializer with an early return", body: EARLY_RETURN, declaration: true },
+  { name: "initializer with an early raise", body: EARLY_RAISE, declaration: true },
+  { name: "initializer with an early yield", body: EARLY_YIELD, declaration: true },
+  { name: "write in another method", body: LATER_METHOD, declaration: true },
+  { name: "unconditional initializer", body: ALWAYS, declaration: true },
+  { name: "decorated unconditional initializer", body: ["    @preserve", ...ALWAYS], declaration: true },
+  { name: "default beside a nested class write", body: NESTED_WRITE, declaration: true },
+  { name: "class default only", body: [], declaration: true },
+  { name: "instance write only", body: PLAIN, declaration: false },
 ] as const;
 
 function attributeFixture(body: readonly string[], declaration: boolean) {
@@ -75,41 +74,29 @@ function attributeFixture(body: readonly string[], declaration: boolean) {
 }
 
 describe("Python class attribute defaults", () => {
-  it.each(cases)("reports appropriate coverage and rename safety for $name", async ({ body, declaration, safe }) => {
-    const source = attributeFixture(body, declaration);
-    const sources = { [source.name]: source.text };
-    await withBatch3Fixture("cg-python-default-", sources, async (fixture) => {
-      const snapshot = await coldSnapshot(fixture.root);
-      const instanceRead = source.at("value", "# instance read");
-      const classRead = declaration ? source.at("value", "# class read") : undefined;
-      const defaultName = declaration ? source.at("value", "# default") : undefined;
-      const hasWrite = body.some((line: string) => line.endsWith("# write"));
-      const write = hasWrite ? source.at("value", "# write") : undefined;
-      const readTarget = write ?? defaultName!;
-      await expectGoto(fixture, snapshot.index, instanceRead, readTarget);
-      if (classRead && defaultName) await expectGoto(fixture, snapshot.index, classRead, defaultName);
-      const expectedEdits = [];
-      if (defaultName && classRead) {
-        const sites = [defaultName, classRead, ...(write ? [] : [instanceRead])];
-        await expectReferences(fixture, snapshot.index, defaultName, sites, safe ? "complete" : "partial");
-        expectedEdits.push({ safe, sites: placeKeys(sources, sites) });
-      }
-      if (write) {
-        const sites = [write, instanceRead];
-        await expectReferences(fixture, snapshot.index, write, sites, safe ? "complete" : "partial");
-        expectedEdits.push({ safe, sites: placeKeys(sources, sites) });
-      }
-      const answers = await probeAnswers(fixture.root, snapshot, {
-        uses: [],
-        declarations: [
-          ...(declaration ? [source.site("value", "# default")] : []),
-          ...(hasWrite ? [source.site("value", "# write")] : []),
-        ],
-        rename: true,
+  it.each(cases)(
+    "takes the default and every write through self for one attribute: $name",
+    async ({ body, declaration }) => {
+      const source = attributeFixture(body, declaration);
+      const sources = { [source.name]: source.text };
+      await withBatch3Fixture("cg-python-default-", sources, async (fixture) => {
+        const snapshot = await coldSnapshot(fixture.root);
+        const hasWrite = body.some((line: string) => line.endsWith("# write"));
+        const declared = [...(declaration ? ["# default"] : []), ...(hasWrite ? ["# write"] : [])];
+        const reads = ["# instance read", ...(declaration ? ["# class read"] : [])];
+        const sites = [...declared, ...reads].map((marker) => source.at("value", marker));
+        // The first place that gives the class the name stands for all of them.
+        for (const site of sites) await expectGoto(fixture, snapshot.index, site, sites[0]!);
+        for (const site of sites) await expectReferences(fixture, snapshot.index, site, sites, "complete");
+        const answers = await probeAnswers(fixture.root, snapshot, {
+          uses: [],
+          declarations: declared.map((marker) => source.site("value", marker)),
+          rename: true,
+        });
+        expect(answers.renames).toEqual(declared.map(() => ({ safe: true, sites: placeKeys(sources, sites) })));
       });
-      expect(answers.renames).toEqual(expectedEdits);
-    });
-  });
+    },
+  );
 
   it.each(["memory", "disk"] as const)(
     "agrees with cold builds after adding and removing the default (%s)",
@@ -127,8 +114,13 @@ describe("Python class attribute defaults", () => {
               rename: true,
             };
             const cold = await probeAnswers(root, await coldSnapshot(root), probe);
-            expect(cold.references[0]).toMatchObject({ coverage: declaration ? "partial" : "complete" });
-            expect(cold.renames[0]).toMatchObject({ safe: !declaration });
+            const markers = ["# write", "# instance read", ...(declaration ? ["# default", "# class read"] : [])];
+            const sites = placeKeys(
+              { [source.name]: source.text },
+              markers.map((marker) => source.at("value", marker)),
+            );
+            expect(cold.references[0]).toEqual({ coverage: "complete", sites });
+            expect(cold.renames[0]).toEqual({ safe: true, sites });
             const warm = await buildProjectIndexIncremental(root, options);
             expect(await probeAnswers(root, await snapshotOf(root, warm), probe)).toEqual(cold);
             if (cache === "disk") {

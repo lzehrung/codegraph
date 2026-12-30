@@ -28,7 +28,7 @@ import {
 import { loadBinding } from "../src/native/runtime.js";
 import { CodeReviewSession } from "../src/session.js";
 import { fileIdentityKey } from "../src/util/paths.js";
-import { RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
+import { RUST_ENGINE } from "./helpers/engine.js";
 import { runGit } from "./helpers/git.js";
 
 type Site = { file: string; line: number; column: number };

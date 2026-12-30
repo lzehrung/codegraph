@@ -9,7 +9,7 @@ import type { ProjectIndex } from "../src/indexer/types.js";
 import { expectReferenceDoubt, expectRenameDoubt } from "./helpers/coverage-witness.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { requestAt, siteOf, snapshotOf, writeFiles, type Site } from "./helpers/warm-builds.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine } from "./helpers/engine.js";
 
 const FORMS = ["read", "call", "write", "chain"] as const;
 const DECOYS = ["none", "local", "parameter", "function", "none"] as const;
@@ -220,7 +220,7 @@ function fixture(row: Row, decoy: Decoy) {
 }
 
 const PARTIAL_FUNCTIONS = new Set(["java", "csharp", "c", "ruby", "swift"]);
-const FUNCTION_SELECTOR_DOUBTS = new Set(["go", "js", "python", "rust", "ts", "tsx"]);
+const FUNCTION_SELECTOR_DOUBTS = new Set(["go", "js", "rust", "ts", "tsx"]);
 const POSITION_RENAME_LIMITS: Readonly<Record<string, readonly Decoy[]>> = {
   php: ["local", "parameter"],
   python: ["parameter"],

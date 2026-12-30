@@ -7,7 +7,7 @@ import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-c
 import type { BuildOptions } from "../src/indexer/types.js";
 import { normalizePath } from "../src/util/paths.js";
 import { eachIndexMode, withBatch3Fixture, type Place, type Sources } from "./helpers/csharp-java-batch3-fixture.js";
-import { RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
+import { RUST_ENGINE } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { markedSource, type MarkedSource } from "./helpers/marked-source.js";
 import { placeKeys } from "./helpers/rename-edits.js";

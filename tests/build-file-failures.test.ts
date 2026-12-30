@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildProjectIndex } from "../src/indexer/build-index.js";
 import * as filePrep from "../src/languages/file-prep.js";
-import { RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
+import { RUST_ENGINE } from "./helpers/engine.js";
 
 describe("default build file failures", () => {
   let root: string | undefined;

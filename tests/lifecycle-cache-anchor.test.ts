@@ -15,7 +15,7 @@ import {
   type CodegraphLifecycleSyncResult,
 } from "../src/lifecycle/manifest.js";
 import { resolveNativeWorkerPath } from "../src/worker/native-worker-pool.js";
-import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 
 const execFileAsync = promisify(execFile);

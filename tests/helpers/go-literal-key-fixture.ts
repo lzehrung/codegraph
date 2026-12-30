@@ -19,7 +19,7 @@ import {
   type Batch3Fixture,
   type Place,
 } from "./csharp-java-batch3-fixture.js";
-import { byEngine, RUST_ENGINE } from "./engine.js";
+import { RUST_ENGINE } from "./engine.js";
 import { detailedEdges, probeAnswers, siteOf, snapshotOf, type Site } from "./warm-builds.js";
 
 const MODEL = "model/types.go";

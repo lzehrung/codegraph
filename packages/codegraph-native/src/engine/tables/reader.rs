@@ -338,7 +338,7 @@ impl<'g> Reader<'g> {
     pub(crate) fn sources(
         &self,
         directory: PathKey,
-        name: Name,
+        name: PathKey,
     ) -> impl Iterator<Item = (FileId, &'g ImportShape)> + use<'g> {
         self.rows(Key::Source(directory, name)).filter_map(|(file, row)| match row {
             Row::Import(import) => Some((file, import.as_ref())),

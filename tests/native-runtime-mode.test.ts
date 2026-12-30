@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { runCliOrThrow } from "./helpers/cli.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { buildProjectIndex, type BuildReport } from "../src/index.js";
 import { collectModuleSpecifiersFromSource } from "../src/graphs.js";

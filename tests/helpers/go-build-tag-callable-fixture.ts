@@ -22,7 +22,6 @@ import {
   type Batch3Fixture,
   type Place,
 } from "./csharp-java-batch3-fixture.js";
-import { byEngine } from "./engine.js";
 import { probeAnswers, siteOf, snapshotOf } from "./warm-builds.js";
 
 const DEFAULT = "binding/binding.go";

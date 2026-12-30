@@ -27,7 +27,6 @@ import {
   type ConsumerAgreementFixture,
 } from "./helpers/consumer-agreement.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { byEngine } from "./helpers/engine.js";
 import {
   coldSnapshot,
   probeAnswers,

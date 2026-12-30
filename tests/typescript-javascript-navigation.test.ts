@@ -2,7 +2,6 @@ import {
   expectTypeScriptSplitMethods,
   typescriptSplitMethodSources,
 } from "./helpers/typescript-split-method-fixture.js";
-import { byEngine } from "./helpers/engine.js";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";

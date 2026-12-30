@@ -24,7 +24,6 @@ import { normalizePath } from "../src/util/paths.js";
 import * as projectFilesModule from "../src/util/project-files.js";
 import type { ProjectFileDiscoveryOptions } from "../src/util/project-files.js";
 import { createRootAliasRegistry } from "./helpers/aliased-roots.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import { gitCommandsOf } from "./helpers/git-trace.js";

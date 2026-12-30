@@ -3,7 +3,6 @@ import ts from "typescript";
 import { expect } from "vitest";
 import { buildSymbolGraphDetailed, findReferences, goToDefinition, type ProjectIndex } from "../../src/index.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
-import { byEngine } from "./engine.js";
 
 export function typescriptSplitMethodSources(extension: "ts" | "tsx"): Record<string, string> {
   return {

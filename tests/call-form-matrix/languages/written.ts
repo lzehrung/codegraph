@@ -346,6 +346,9 @@ export function writtenReceivers(language: Language): { cells: MatrixCell[]; omi
     const other = append(owner("Other"));
     const site = append(use);
     const from = { fromFile: file, fromName: "run" };
+    // Only Go knows the type of the shadowing variable, because a slice says the one of its elements.
+    let expected: MatrixCell["expected"] = repo;
+    if (shadow) expected = language === "go" ? other : "not_found";
     const reason = shadow
       ? "References report complete coverage despite the unknown lambda parameter."
       : "The receiver does not reach its declared member.";
@@ -362,11 +365,11 @@ export function writtenReceivers(language: Language): { cells: MatrixCell[]; omi
       callForm,
       files: { [file]: `${lines.join("\n")}\n` },
       use: site,
-      expected: shadow ? "not_found" : repo,
+      expected,
       decoy: shadow ? repo : other,
       decoyKind: "callable",
       ...(extraEdges ? { extraEdges } : { edge: { label: "calls" as const, ...from, atUse: true } }),
-      ...(shadow ? { decoyAmbiguous: true } : {}),
+      ...(expected === "not_found" ? { decoyAmbiguous: true } : {}),
       ...(missing[language]?.includes(callForm)
         ? { knownGap: { reason, repro: use, classification: "common-code-miss" } }
         : {}),

@@ -3,7 +3,6 @@ import { expect } from "vitest";
 import { buildProjectIndex, buildProjectIndexIncremental, type ProjectIndex } from "../../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
 import { expectGoto, placeOf, withBatch3Fixture, type Batch3Fixture } from "./csharp-java-batch3-fixture.js";
-import { byEngine } from "./engine.js";
 import { probeAnswers, snapshotOf, type Site } from "./warm-builds.js";
 
 const OWNER = "store/methods.go";

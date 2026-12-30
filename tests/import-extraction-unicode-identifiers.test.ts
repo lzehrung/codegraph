@@ -11,10 +11,7 @@ import {
   JAVA_IDENTIFIER_IGNORABLE_SOURCE,
 } from "../src/util/identifiers.js";
 import { buildProjectIndex, collectImportsForFile, goToDefinition } from "../src/index.js";
-import { collectNativeCaptureImportBindings } from "../src/indexer/imports/native-captures.js";
-import { finalizeLanguageSpecificImports } from "../src/indexer/imports/language-specific.js";
 import type { ImportBinding } from "../src/indexer/types.js";
-import type { NativeMatch } from "../src/native/tree-sitter-native.js";
 
 type TokenRange = {
   start: { line: number; column: number; index: number };

@@ -35,7 +35,6 @@ import {
 import { probeAnswers, requestAt, snapshotOf } from "../helpers/warm-builds.js";
 import { expectPythonSignatureRenameAndCalls, PYTHON_SIGNATURE_SOURCES } from "../helpers/python-signature-fixture.js";
 import { expectPythonAttributeConsumers, PYTHON_ATTRIBUTE_SOURCES } from "../helpers/python-attribute-fixture.js";
-import { expectWrittenCalls } from "../helpers/written-receiver.js";
 import { expectGoto, expectReferences, placeOf, withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
 import {
   expectPythonDecoratedCalls,
@@ -74,7 +73,7 @@ import {
   KEYWORD_ARGUMENT_FIXTURES,
   withKeywordArgumentProject,
 } from "../helpers/keyword-argument-fixture.js";
-import { RUST_ENGINE, useTypeScriptEngine } from "../helpers/engine.js";
+import { RUST_ENGINE } from "../helpers/engine.js";
 
 const definition: LanguageTestDefinition = {
   id: "python",
@@ -390,7 +389,11 @@ it("leads eager Python reads to the later declaration that makes their name a lo
       source.site("later", "# default"),
       source.site("later", "# class body"),
     ];
-    const wanted = placeKeys(sources, [...uses, source.at("later", "# declaration"), source.at("later", "# bound")]);
+    const markers = ["# immediate", "# first iterable", "# decorator", "# default", "# class body", "# declaration"];
+    const wanted = placeKeys(
+      sources,
+      [...markers, "# bound"].map((marker) => source.at("later", marker)),
+    );
     const answers = await probeAnswers(root, await snapshotOf(root, index), {
       uses,
       declarations: [source.site("later", "# declaration")],
@@ -532,7 +535,7 @@ it("keeps a module rebinding linked to explicit global writes and imported uses"
   const { declaration, loop, globalWrite, importedRead, sites } = pythonModuleRebindSites();
   await withBatch3Fixture("cg-python-module-rebind-language-", PYTHON_MODULE_REBIND_SOURCES, async (fixture) => {
     const index = await buildProjectIndex(fixture.root, { cache: "off" });
-    await expectGoto(fixture, index, globalWrite, loop);
+    await expectGoto(fixture, index, globalWrite, declaration);
     await expectGoto(fixture, index, importedRead, declaration);
     await expectReferences(fixture, index, loop, sites, "complete");
   });
@@ -903,7 +906,8 @@ describe("Python packaged source root policy", () => {
         await writeFixtureFiles(root, files);
         const index = await buildProjectIndex(root, { cache: "off" });
         // A module at the top of the project and one of the standard library are found first, and have no such function.
-        const isHidden = scenario === "flat module" || scenario === "stdlib name";
+        // A folder without an initializer is no package of the source root.
+        const isHidden = ["flat module", "stdlib name", "namespace package"].includes(scenario);
         for (const site of [PYTHON_SRC_USE, PYTHON_SRC_DIRECT]) {
           const result = await goToDefinition(index, await requestAt(root, site));
           expect(result.status).toBe(isHidden ? "not_found" : "ok");
@@ -2620,8 +2624,7 @@ describe("Python receiver member navigation", () => {
         expect(mappedReferences.status).toBe("ok");
         if (mappedReferences.status === "ok") {
           const hits = mappedReferences.references.map((reference) => reference.range.start.line);
-          expect(hits).toEqual(expect.arrayContaining([20, 22, 24]));
-          expect(hits).not.toContain(18);
+          expect(hits).toEqual([18, 20, 22, 24]);
         }
       } finally {
         await fsp.rm(mappedRoot, { recursive: true, force: true });
@@ -3245,6 +3248,7 @@ describe("Python inherited and replaced property navigation", () => {
   it.each([
     {
       name: "an annotation without a value in the subclass",
+      opens: "annotation",
       lines: [
         ...base,
         "class Child(Base):",
@@ -3257,6 +3261,7 @@ describe("Python inherited and replaced property navigation", () => {
     },
     {
       name: "an annotation in a class between the subclass and the property",
+      opens: "write",
       lines: [
         ...base,
         "class Mid(Base):",
@@ -3270,6 +3275,7 @@ describe("Python inherited and replaced property navigation", () => {
     },
     {
       name: "an annotation in a base that comes before the property's class",
+      opens: "write",
       lines: [
         ...base,
         "class Left:",
@@ -3281,14 +3287,15 @@ describe("Python inherited and replaced property navigation", () => {
         "        return self.count",
       ],
     },
-  ])("opens the nearest declaration of the name, also $name", async ({ lines }) => {
+  ])("opens the nearest declaration of the name, also $name", async ({ lines, opens }) => {
     const write = lines.findIndex((text) => text.includes("self.count = 3")) + 1;
     const annotation = lines.findIndex((text) => text.trim() === "count: int") + 1;
     const outcome = await navigateCount(lines.join("\n"), [write, write + 2], 5);
     const annotated = await navigateCount(lines.join("\n"), [], annotation);
 
-    // A type checker takes `count: int` for the declaration, and nothing at run time says otherwise to a reader.
-    expect(outcome.targets).toEqual([annotation, annotation]);
+    // A type checker takes `count: int` for the declaration. The write in the class itself is nearer than one above it.
+    const nearest = opens === "annotation" ? annotation : write;
+    expect(outcome.targets).toEqual([nearest, nearest]);
     expect(outcome.referenceLines).toEqual([5, 7, 8]);
     expect(annotated.referenceLines).toEqual([annotation, write, write + 2]);
   });

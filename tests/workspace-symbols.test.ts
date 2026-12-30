@@ -35,7 +35,6 @@ import {
   isFileIdentityCaseInsensitive,
   resetFileIdentityCaseSensitivityForTests,
 } from "../src/util/paths.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 const SEMANTIC_ANALYSIS = {
   mode: "semantic" as const,
   backend: "unknown" as const,

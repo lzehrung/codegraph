@@ -9,7 +9,7 @@ import {
   expectRustSelectorNamespace,
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { expectRustSuperGoto, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import {
   RUST_BLOCK_PARENT_GLOB_SOURCES,
@@ -5546,10 +5546,10 @@ describe("Python receiver member resolution", () => {
     }
   });
 
-  it("does not resolve an ambiguous Python inherited member at the same level", async () => {
+  it("opens the member of the first base that has it in Python", async () => {
     const { root, file, index } = await buildReceiverFixture();
     try {
-      await testGoToDefinition(index, file, 56, columnOf(56, "shared"), undefined, undefined, "not_found");
+      await testGoToDefinition(index, file, 56, columnOf(56, "shared"), file, 47);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }

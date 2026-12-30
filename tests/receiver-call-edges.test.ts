@@ -21,7 +21,7 @@ import * as filePrep from "../src/languages/file-prep.js";
 import { ProjectedSyntaxTree } from "../src/native/projected-tree.js";
 import { getNativeSyntaxTreeExecution, isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { cppCells } from "./call-form-matrix/languages/cpp.js";
 import { goCells } from "./call-form-matrix/languages/go.js";
 import { phpCells } from "./call-form-matrix/languages/php.js";
@@ -67,6 +67,7 @@ function membersOwnedBy(
     (node) =>
       node.name === ownerName &&
       node.kind !== "function" &&
+      node.kind !== "variable" &&
       (ownerFile === undefined || path.basename(node.file) === ownerFile),
   );
   expect(owners, `expected exactly one ${ownerName} type`).toHaveLength(1);
@@ -848,7 +849,7 @@ nativeDescribe("receiver method call edge language parity", () => {
       prepareSpy.mockRestore();
     }
   });
-  it("does not attribute Python instance-shadowed calls to class methods", async () => {
+  it("leads a call of a method that the instance replaces to its declaration in Python", async () => {
     const files: Record<string, string> = {
       "pyexample.py": [
         "class PyExample:",
@@ -862,7 +863,7 @@ nativeDescribe("receiver method call edge language parity", () => {
     const graph = await buildFixture("cg-receiver-py-instance-shadow-", files);
     const helper = nodeIn(graph, "pyexample.py", "py_helper");
     const run = nodeIn(graph, "pyexample.py", "py_run");
-    expect(callsiteTexts(graph, helper, run, files)).toBeNull();
+    expect(callsiteTexts(graph, helper, run, files)).toEqual(["py_helper"]);
     expect(outgoingCallCount(graph, run)).toBe(1);
   });
 

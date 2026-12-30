@@ -47,7 +47,6 @@ import {
 import {
   GO_CROSS_PACKAGE_PROMOTION_SOURCES,
   expectGoCrossPackagePromotionReferences,
-  expectGoFieldSkipsOwnerOnlyImporters,
 } from "./helpers/go-cross-package-promotion-fixture.js";
 import {
   GO_INTERFACE_METHOD_SOURCES,
@@ -897,7 +896,7 @@ describe("Find References", () => {
     }
   });
 
-  it("follows an alias through a deeply nested Python file, and not the names of unrelated imports", async () => {
+  it("keeps an alias open in a Python file that is nested too deeply, and not the names of unrelated imports", async () => {
     const nested = `nested = ${"[".repeat(600)}0${"]".repeat(600)}\n`;
     const sources = {
       "library.py": "default_repeat = 5\n\ndef main():\n    repeat = default_repeat\n    return repeat\n",
@@ -925,7 +924,12 @@ describe("Find References", () => {
       });
       const withAlias = await buildProjectIndex(fixture.root, options);
       const references = await findReferences(withAlias, { file: fixture.files["library.py"]!, line: 1, column: 1 });
-      expect(references).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+      // Nobody reads more than the words of such a file, and one of them is the name of the alias.
+      const at = expect.objectContaining({ file: expect.stringMatching(/consumer\.py$/) });
+      expect(references).toMatchObject({
+        status: "ok",
+        referenceCoverage: { state: "partial", reasons: ["parser_degraded"], unaccountedOccurrence: at },
+      });
     });
   });
 
@@ -3818,7 +3822,9 @@ describe("Find References", () => {
       async ({ declaration, imported, call }) => {
         await withBatch3Fixture("cg-python-module-export-refs-", PYTHON_MODULE_EXPORT_SOURCES, async (fixture) => {
           const index = await buildProjectIndex(fixture.root, { cache: "off" });
-          await expectReferences(fixture, index, declaration, [declaration, imported, call], "complete");
+          // The signatures of an overloaded function belong to it.
+          const signatures = declaration.token === "over" ? [30, 32].map((line) => ({ ...declaration, line })) : [];
+          await expectReferences(fixture, index, declaration, [...signatures, declaration, imported, call], "complete");
         });
       },
     );
@@ -7676,10 +7682,13 @@ describe("Find References: Python receiver member resolution", () => {
     }
   });
 
-  it("does not resolve references for an ambiguous Python inherited member", async () => {
+  it("finds the uses of a Python member through the first base that has it", async () => {
     const { root, file, index } = await buildReceiverFixture();
     try {
-      await testFindReferences(index, file, 56, columnOf(56, "shared"), 0, "not_found");
+      await testFindReferences(index, file, 56, columnOf(56, "shared"), [
+        { file, line: 47, column: columnOf(47, "shared") },
+        { file, line: 56, column: columnOf(56, "shared") },
+      ]);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -11181,7 +11190,7 @@ describe("Python packaged source root references", () => {
         expect(result.referenceCoverage).toMatchObject({
           state: "partial",
           reasons: ["unresolved_import"],
-          affectedFiles: [expect.stringContaining("/tests/use.py")],
+          affectedFiles: ["/examples/tutorial/run.py", "/tests/use.py"].map((file) => expect.stringContaining(file)),
         });
         expect(result.references.map((ref) => siteOf(root, ref.file, ref.range))).not.toContain("tests/use.py:4:30");
       }
@@ -11205,7 +11214,7 @@ describe("qualified reopening and dotted import references", () => {
           PYTHON_DOTTED_IMPORT_FILES,
           { file: "pkg/__init__.py", marker: "def sub", offset: 4 },
           ["lazy.py", 5],
-          ["lazy.py", 8],
+          ["use_rebound.py", 9],
         ],
         [
           PYTHON_DOTTED_IMPORT_FILES,

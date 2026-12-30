@@ -20,7 +20,6 @@ import { PHP_SUPPORT, TS_SUPPORT } from "../src/languages.js";
 import { BloomFilter, buildBloomFilterFromSource } from "../src/util/bloom-filter.js";
 
 import type { NativeBinding, NativeSyntaxTree } from "../src/native/contracts.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createStubNativeSyntaxTree } from "./helpers/native.js";
 import { writeToCache } from "./helpers/module-cache.js";
 import type { BuildReport } from "../src/indexer/types.js";

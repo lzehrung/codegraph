@@ -14,7 +14,7 @@ import {
   updateAnswerSnapshots,
 } from "../scripts/answer-snapshot-lib.mjs";
 import type { AnswerProject } from "../scripts/answer-snapshot-lib.mjs";
-import { byEngine, RUST_ENGINE } from "./helpers/engine.js";
+import { RUST_ENGINE } from "./helpers/engine.js";
 import { createTempRootRegistry, isSymlinkUnavailable } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import { absoluteSnapshotPathPatterns } from "../scripts/snapshot-paths-lib.mjs";

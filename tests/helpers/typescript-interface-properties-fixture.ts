@@ -99,7 +99,6 @@ export function interfacePropertyCell(language: "ts" | "tsx"): MatrixCell {
     expected: { file: types, line: 1, token: "sku" },
     decoy: { file: types, line: 2, token: "sku" },
     decoyKind: "type",
-    partialCoverageReason: "strategy_unavailable",
     extraEdges: [{ label: "calls", fromFile: use, fromName: "read", absent: true }],
   };
 }
@@ -123,19 +122,8 @@ export function redeclaredPropertyCell(language: "ts" | "tsx"): MatrixCell {
     expected: { file: derived, line: 2, token: "run" },
     decoy: { file: derived, line: 3, token: "run" },
     decoyKind: "type",
-    partialCoverageReason: "strategy_unavailable",
-    extraEdges: [
-      {
-        label: "calls",
-        fromFile: use,
-        fromName: "invoke",
-        // The core fixture runs on the TypeScript engine; the edit tests use the selected engine.
-        get absent() {
-          return process.env.CODEGRAPH_ENGINE === "typescript";
-        },
-      },
-      { label: "calls", fromFile: use, fromName: "invoke", toFile: base, toName: "run", absent: true },
-    ],
+    edge: { label: "calls", fromFile: use, fromName: "invoke" },
+    extraEdges: [{ label: "calls", fromFile: use, fromName: "invoke", toFile: base, toName: "run", absent: true }],
   };
 }
 
