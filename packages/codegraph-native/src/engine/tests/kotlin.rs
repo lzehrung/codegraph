@@ -25,6 +25,26 @@ fn check(others: &[(&str, &str)], text: &str, sites: &[(&str, &str)]) {
     }
 }
 
+#[test]
+fn bare_defaults_are_reads_not_extra_constructor_properties() {
+    let text = "const val amount = 7
+class Probe(val start: Int = amount) { val n = amount }
+fun outside() = amount";
+    check(&[], text, &[("start: Int = |amount", "val |amount"), ("n = |amount", "val |amount"), ("outside() = |amount", "val |amount")]);
+    renamed(&[("Use.kt", text)], 0, "val |amount", "total", &[
+        (0, "val |amount"), (0, "start: Int = |amount"), (0, "n = |amount"), (0, "outside() = |amount"),
+    ]);
+}
+
+#[test]
+fn nullable_callback_results_do_not_make_the_callback_optional() {
+    let text = "class Child(val transform: () -> String?, val optional: (() -> String)?) {
+        fun read() = transform()
+        fun broken() = optional()
+    }";
+    check(&[], text, &[("read() = |transform", "val |transform"), ("broken() = |optional", "")]);
+}
+
 /// Forms from everyday code that lost their target with a base, a scope or a package that nobody has read.
 #[test]
 fn what_nobody_has_read_never_hides_what_stands_further_out() {
@@ -1086,6 +1106,60 @@ class C { val x = READY }";
         (0, "State { |READY"), (0, "State.|READY"), (0, "x = |READY"),
     ]);
 }
+
+#[test]
+fn member_lookup_scheduler_object_override() {
+    let source = r#"interface Scheduler { fun execute(task: () -> Unit) }
+object DefaultScheduler : Scheduler { override fun execute(task: () -> Unit) { task() } }
+fun query() { DefaultScheduler.execute {} }
+"#;
+    check(&[], source, &[("DefaultScheduler.|execute", "override fun |execute")]);
+}
+
+#[test]
+fn member_lookup_companion_annotation() {
+    let source = r#"class Holder {
+  companion object { annotation class State }
+  @State var value = 7
+}
+"#;
+    check(&[], source, &[("@|State", "annotation class |State")]);
+}
+
+#[test]
+fn member_lookup_invoke_generic_property() {
+    let source = r#"import external.Parent
+open class Child<in A, B>(private val transform: (A?) -> B?) : Parent<B>() {
+  private var last: A? = null
+  fun update() { postValue(transform(last)) }
+}
+"#;
+    check(&[], source, &[("postValue(|transform", "private val |transform"), ("transform(|last", "var |last")]);
+}
+
+#[test]
+fn member_lookup_inside_an_input_stream_sees_the_actual_close() {
+    let common = "expect interface Closeable { fun close() }
+interface Source : Closeable { override fun close() }
+expect sealed interface BufferedSource : Source
+internal expect class RealBufferedSource : BufferedSource { override fun close() }";
+    let actual = r#"import java.io.InputStream
+import java.nio.channels.ReadableByteChannel
+actual typealias Closeable = java.io.Closeable
+actual sealed interface BufferedSource : Source, ReadableByteChannel
+internal actual class RealBufferedSource : BufferedSource {
+    fun stream() = object : InputStream() {
+        override fun read() = 0
+        override fun close() = this@RealBufferedSource.close()
+    }
+    actual override fun close(): Unit = Unit
+}"#;
+    let file = "src/jvmMain/kotlin/RealBufferedSource.kt";
+    let files = [("src/commonMain/kotlin/Source.kt", common), (file, actual)];
+    let g = Fixture::new(&files).now();
+    assert_eq!(ask(&g, file, actual, "@RealBufferedSource.|close"), ask(&g, file, actual, "actual override fun |close"));
+}
+
 
 #[test]
 fn labels_follow_the_override_but_a_parameter_cannot_leave_the_contract_alone() {

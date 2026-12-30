@@ -103,8 +103,10 @@ pub(crate) fn roles<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t
     if node.kind() == "this_expression" && child(node, "identifier").is_some() {
         return None;
     }
-    let property =
-        node.kind() == "identifier" && around.next().is_some_and(|p| p.kind() == "class_parameter" && is_property(p));
+    // A bare default value is another direct identifier of the same parameter.
+    let property = node.kind() == "identifier" && around.next().is_some_and(|p| {
+        p.kind() == "class_parameter" && is_property(p) && child(p, "identifier") == Some(node)
+    });
     Some(if property { Roles::VALUE | Roles::DECLARES } else { Roles::ANY })
 }
 
@@ -198,8 +200,9 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
                         ty = term;
                     }
                 }
-                // A nullable receiver is one indirection away from its members.
-                if node.kind() == "nullable_type" {
+                // The grammar wraps both () -> T? and (() -> T)? in nullable_type.
+                // Only the parenthesized callback is itself nullable.
+                if node.kind() == "nullable_type" && child(node, "function_type").is_none() {
                     return self.b.term(Term::Pointer(ty));
                 }
                 return ty;

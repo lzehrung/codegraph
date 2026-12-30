@@ -345,7 +345,7 @@ impl<'g> Resolver<'g> {
         }
         let own = self.kt_named(key, name, usage, from);
         if let Some(symbol) = symbol {
-            if own == MISSING && usage == Usage::ElementName {
+            if own == MISSING && matches!(usage, Usage::Type | Usage::ElementName) {
                 if let Some(item) = self.item_of(symbol).filter(|it| it.flags.has(Flags::STATIC)) {
                     let nested = path_of(item.path, Name::new("Companion"));
                     return self.nested_key(item, nested).map_or(MISSING, |key| self.kt_named(key, name, usage, from));

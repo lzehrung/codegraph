@@ -60,6 +60,25 @@ impl<'g> Inheritance<'g> for Dispatch<'_, 'g> {
         if matches!(value, Ty::Unknown | Ty::Plain) || matches!(wanted, Ty::Unknown) {
             return Fit::Unknown;
         }
+        // Two separately written callback types have different signature IDs.
+        // Compare the receiver, inputs and result that define the override slot.
+        let (v, w) = (value.clone().unapplied(), wanted.clone().unapplied());
+        if let (Ty::Function(a, left, _), Ty::Function(b, right, _)) = (&v, &w) {
+            let (one, two) = (a.signature(*left), b.signature(*right));
+            if one.receiver.is_some() != two.receiver.is_some() || one.params.range().len() != two.params.range().len()
+                || one.results.range().len() != two.results.range().len()
+            {
+                return Fit::No;
+            }
+            let first = one.receiver.map(|ty| a.at(ty)).into_iter().chain(a.list(one.params)).chain(a.list(one.results));
+            let second = two.receiver.map(|ty| b.at(ty)).into_iter().chain(b.list(two.params)).chain(b.list(two.results));
+            let component = |part, ty: &Ty<'g>| {
+                let inner = self.eval_value(part);
+                if let Ty::Applied(_, given) = ty { inner.with(given) } else { inner }
+            };
+            let same = first.zip(second).all(|(x, y)| component(x, value).is_same(&component(y, wanted)));
+            return if same { Fit::Same } else { Fit::Unknown };
+        }
         if value.is_same(wanted) {
             return Fit::Same;
         }
@@ -93,7 +112,6 @@ impl<'g> Inheritance<'g> for Dispatch<'_, 'g> {
         if let Ty::Parameter { constraint, .. } = wanted {
             return self.takes(value, constraint, true).min(Fit::Yes);
         }
-        let (v, w) = (value.clone().unapplied(), wanted.clone().unapplied());
         if matches!(w,Ty::Outside(Origin::Named(n)) if n==Name::new("Any")) {
             return Fit::Yes;
         }
@@ -186,6 +204,20 @@ impl<'g> Dispatch<'_, 'g> {
         let class = self.item_of(symbol);
         let by_class = matches!(of, Ty::TypeName(_)) && !class.is_some_and(|it| it.flags.has(Flags::VALUE_TYPE));
         if !by_class {
+            // A declared no-argument method wins over inherited defaults and varargs.
+            // A missing platform contract higher up cannot add a competing signature.
+            if self.1 == Usage::Call(Some(0)) {
+                let here = self.declared(key, name, Meaning::VALUE);
+                let exact = |hit: &Found| {
+                    hit.kind == DeclKind::Function && self.item_of(hit.symbol).is_some_and(|item| {
+                        item.signature.is_some_and(|sig| item.place.signature(sig).max_args == Some(0))
+                    })
+                };
+                if !here.is_open && here.found.iter().any(exact) {
+                    return self.select(here.found.into_iter().filter(exact));
+                }
+            }
+
             let hits = self.hits(key, name, Meaning::VALUE);
             // An unread declaration can override a known inherited member.
             if hits.is_unclear || hits.is_lost && hits.each.is_empty() {

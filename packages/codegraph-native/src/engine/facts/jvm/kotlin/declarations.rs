@@ -533,7 +533,9 @@ impl Kotlin<'_, '_> {
                 let term = self.node(part);
                 if is_type(part) {
                     if got_params {
-                        sig.results = self.b.list(&[term]);
+                        let nullable = node.parent().is_some_and(|parent| parent.kind() == "nullable_type");
+                        let result = if nullable { self.b.term(Term::Pointer(term)) } else { term };
+                        sig.results = self.b.list(&[result]);
                     } else {
                         sig.receiver = Some(term);
                     }
