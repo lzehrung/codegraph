@@ -233,8 +233,8 @@ const definition: LanguageTestDefinition = {
 
 runLanguageTests(definition);
 
-it("keeps Kotlin named argument labels out of rename edits even before comments", async () => {
-  useTypeScriptEngine("a member of a known Java or Kotlin value");
+it("distinguishes Kotlin argument labels from the values being renamed even before comments", async () => {
+  // Both engines keep the label when renaming a local; only Rust also links it to the parameter.
   const fixture = KEYWORD_ARGUMENT_FIXTURES.kotlin;
   await withKeywordArgumentProject(fixture, async (root) => {
     await expectKeywordArgumentConsumers(root, await buildProjectIndex(root, { cache: "off" }), fixture);
