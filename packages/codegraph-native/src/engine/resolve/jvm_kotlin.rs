@@ -37,6 +37,9 @@ fn distance(from: &str, other: &str, expect: bool) -> Option<u8> {
     if a == b { return Some(1); }
     let (set, side) = match (source_set(from), source_set(other)) {
         (Some((root, set)), Some((module, side))) if root == module => (set, side),
+        // A declaration imported from another module can describe a type
+        // through its common contract. The build may select another library.
+        (_, Some((_, "commonMain"))) if expect => return Some(7),
         (None, None) => {
             let (root, set) = a.rsplit_once('/')?;
             let (module, side) = b.rsplit_once('/')?;
@@ -174,7 +177,14 @@ impl<'g> Resolver<'g> {
             return OPEN;
         };
         let role = if usage == Usage::Listed { Usage::Either } else { usage };
-        let holder = path.rsplit_once('.').map_or(ROOT_PATH, |(prefix, _)| self.jvm_path(prefix));
+        let holder = path.rsplit_once('.').map_or(ROOT_PATH, |(prefix, _)| {
+            if at.is_own() {
+                if let Some(local) = self.script_class(self.facts.imports[id].scope, Name::new(prefix)) {
+                    return self.facts.decls[local].path;
+                }
+            }
+            self.jvm_path(prefix)
+        });
         let found = self.kt_named(self.kt_key(holder), name, role, at.file());
         // The explicit import also supplies a nominal JVM parameter type when
         // callers see only the signature, not that type's library.
@@ -228,7 +238,11 @@ impl<'g> Resolver<'g> {
         if self.facts.imports[id].kind == ImportKind::Star {
             return self.jvm_package_files(from).unwrap_or_else(|| self.jvm_import(Some(id), from));
         }
-        match self.kotlin_imported(self.own(TermId::new(0)), id, Usage::Either) {
+        // File dependencies are read from the import list alone, including
+        // for a closed file. Script-local bindings cannot supply another file.
+        let ImportKind::Named(name) = self.facts.imports[id].kind else { return missing };
+        let holder = from.rsplit_once('.').map_or(ROOT_PATH, |(prefix, _)| self.jvm_path(prefix));
+        match self.kt_named(self.kt_key(holder), self.facts.name(name), Usage::Either, self.file) {
             Resolution::Target(symbol) => Lead::only(ImportTarget::File(symbol.file)),
             Resolution::Several(set) => {
                 let sets = self.sets.borrow();
@@ -297,7 +311,8 @@ impl<'g> Resolver<'g> {
         }
         // On a tie only the likely pass selects a path. References and rename
         // still have an open occurrence, independent of the input order.
-        hits.is_open |= tied && !self.reader.is_trusting;
+        let foreign = best.is_some_and(|(rank, _)| rank == 7);
+        hits.is_open |= (tied || foreign) && !self.reader.is_trusting;
         hits.found.retain(|hit| !hit.flags.has(Flags::CONDITIONAL) || best.is_some_and(|(near, file)| {
             rank(hit) == Some(near) && (!tied || source_set(file) == source_set(path(hit)))
         }));
@@ -414,6 +429,11 @@ impl<'g> Resolver<'g> {
             return self.kt_label(callee, name).unwrap_or_else(|| self.parameter(of, name));
         }
         let usage = self.facts.uses[id].usage;
+        if self.facts.terms[of] == Term::Space(ROOT_PATH) {
+            if let Some(decl) = self.script_class(self.facts.uses[id].scope, name) {
+                return self.declared(decl);
+            }
+        }
         let mut path = Vec::new();
         let key = loop {
             match self.facts.terms[of] {
@@ -460,10 +480,23 @@ impl<'g> Resolver<'g> {
         self.kt_named(key, name, usage, self.file)
     }
 
+    // A script can import entries of a class it declares itself. Use its
+    // file-local identity, never a same-named class from another script.
+    fn script_class(&self, scope: ScopeId, name: Name) -> Option<DeclId> {
+        if !self.reader.path_of(self.file).ends_with(".kts") { return None; }
+        if self.facts.scopes[scope].kind != ScopeKind::Block { return None; }
+        let parent = self.facts.scopes[scope].parent?;
+        if self.facts.scopes[parent].kind != ScopeKind::Namespace { return None; }
+        self.kt_inner(name).iter().copied().find(|&id| {
+            let decl = &self.facts.decls[id];
+            decl.scope == scope && is_type(decl.kind)
+        })
+    }
     fn kt_inner(&self, name: Name) -> &[DeclId] {
         let inner = self.memory.jvm.inner.get_or_init(|| {
             let mut by_name = HashedMap::<_, Vec<_>>::default();
-            let is_inner = |decl: &Decl| decl.kind == DeclKind::Variable && decl.flags.has(Flags::LOCAL | Flags::PARAMETER);
+            let is_inner = |decl: &Decl| decl.flags.has(Flags::LOCAL | Flags::PARAMETER)
+                && (decl.kind == DeclKind::Variable || is_type(decl.kind));
             for (id, decl) in self.facts.decls.iter().filter(|(_, decl)| is_inner(decl)) {
                 by_name.entry(self.facts.name(decl.name)).or_default().push(id);
             }
@@ -478,7 +511,10 @@ impl<'g> Resolver<'g> {
             let scope = self.facts.decls[**id].scope;
             self.facts.scopes_from(each.scope).position(|(around, _)| around == scope)
         };
-        let is_bound = |id: &&DeclId| self.facts.decls[**id].visible_from <= each.span.start && around(id).is_some();
+        let is_bound = |id: &&DeclId| {
+            let decl = &self.facts.decls[**id];
+            decl.kind == DeclKind::Variable && decl.visible_from <= each.span.start && around(id).is_some()
+        };
         let own = self.kt_inner(name).iter().filter(is_bound);
         let found = self.declared(*own.min_by_key(around)?);
         match self.type_of(found).value().unapplied() {
@@ -807,6 +843,16 @@ impl<'g> Resolver<'g> {
                 let ty = self.type_of(found);
                 let callable = matches!(ty, Ty::Function(..)) || dispatch.members(&ty, Name::new("invoke")).is_found();
                 if !callable {
+                    // The imported parameter type may implement invoke in a library.
+                    if self.reader.is_trusting && local.flags.has(Flags::PARAMETER) && dispatch.kind(&ty).is_none() {
+                        if let Typing::Written(term) = local.typing {
+                            if let Term::Name(at) = self.facts.terms[term] {
+                                if matches!(self.facts.uses[at].lexical, Lexical::Import(_)) && self.resolve(at) == Resolution::External {
+                                    return found;
+                                }
+                            }
+                        }
+                    }
                     return OPEN;
                 }
             }

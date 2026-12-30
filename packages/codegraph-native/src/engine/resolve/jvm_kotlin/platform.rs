@@ -212,6 +212,14 @@ impl<'g> Resolver<'g> {
             return Ty::Unknown;
         }
         if key && is("apply run") {
+            if at.is_own() && name.of.is_none() && !matches!(name.bound, crate::engine::facts::Bound::Import(_)) {
+                for (_, opening) in self.facts.openings(id).take_while(|(kind, _)| *kind != ScopeKind::Namespace) {
+                    if let Opening::MembersOf(term) = opening {
+                        let ty = self.eval_value(at.at(term));
+                        if !matches!(ty, Ty::Plain) { return ty; }
+                    }
+                }
+            }
             return receiver();
         }
         if key && is("with") && slot == 1 && at.is_own() {

@@ -1,0 +1,1 @@
+Resolve script imports and Kotlin receivers with file-local owners.

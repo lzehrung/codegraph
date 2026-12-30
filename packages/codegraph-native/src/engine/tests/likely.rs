@@ -54,6 +54,124 @@ pub(super) fn check(files: &[(&str, &str)], expected: &[(&str, &str, &str)]) {
         assert_eq!(opened(files, quote), wanted.trim(), "{quote}");
     }
 }
+#[test]
+fn script_enum_imports_and_implicit_apply_use_their_own_class() {
+    let src = "import Mode.ONE
+import Mode.TWO
+
+enum class Mode { ONE, TWO }
+class Builder {
+    private var title: String = \"\"
+    fun title(title: String) = apply { this.title = title }
+}
+val mode = ONE
+fun next() = if (mode == ONE) TWO else Mode.ONE";
+    for path in ["build.gradle.kts", "src/main/kotlin/Modes.kt", "Modes.kt"] {
+        let rival = ("other/build.gradle.kts", "enum class Mode { TWO, ONE }");
+        check(&[rival, (path, src)], &[
+            ("import |Mode.ONE", "", "enum class |Mode { ONE, TWO }"),
+            ("import Mode.|ONE", "", "Mode { |ONE, TWO }"),
+            ("mode == |ONE", "", "Mode { |ONE, TWO }"),
+            (") |TWO else", "", "ONE, |TWO }"),
+            ("this.|title", "", "var |title"),
+            ("this.title = |title", "", "title(|title"),
+        ]);
+    }
+}
+#[test]
+fn implicit_overrides_and_imported_callbacks_need_evidence() {
+    let src = "import android.widget.Checkable
+import library.Callback
+class Button : Checkable {
+    fun attach() = object : Delegate() { fun send(event: Event) { event.isChecked = isChecked } }
+    override fun isChecked(): Boolean = false
+    fun onStart(action: Callback) { action() }
+    fun isBusy() = false
+    fun broken() = isBusy
+}";
+    let rival = ("Other.kt", "class Other { fun isChecked() = true; fun action() {} }");
+    for path in ["Use.kt", "src/jvmMain/kotlin/Use.kt", "build.gradle.kts"] {
+        let files = [rival, (path, src)];
+        check(&files, &[("= |isChecked", "likely", "override fun |isChecked"), ("{ |action()", "likely", "onStart(|action"), ("= |isBusy", "Unsupported", "")]);
+        let g = Fixture::new(&files).now();
+        for target in ["override fun |isChecked", "onStart(|action"] {
+            let decl = declared_in(&g, path, src, target);
+            assert!(!crate::engine::answers::references(&g, decl, Purpose::Read, 1).is_complete());
+            assert!(!crate::engine::answers::rename_references(&g, decl, "other", 1).is_complete());
+        }
+    }
+}
+
+#[test]
+fn smart_cast_to_a_nested_sibling_can_see_the_inherited_member() {
+    let src = "package demo
+import demo.Host.Node.Leaf
+import library.Base
+class Host : Base() {
+    private sealed class Node {
+        class Leaf : Node()
+        fun access(now: Long, modified: Boolean = false) {}
+    }
+    private fun use(first: Node, follow: Boolean) {
+        var current: Node = first
+        if (current is Leaf && follow) { current.access(now = 1L) }
+    }
+}";
+    let rival = ("Other.kt", "package other\nclass Leaf { fun access(now: String) {} }");
+    for path in ["Use.kt", "src/commonMain/kotlin/Use.kt"] {
+        let common = ("lib/src/commonMain/kotlin/Base.kt", "package library\nexpect abstract class Base()");
+        let jvm = ("lib/src/jvmMain/kotlin/Base.kt", "package library\nactual abstract class Base");
+        check(&[rival, common, jvm, (path, src)], &[("is |Leaf", "", "class |Leaf : Node"), ("current.|access", "", "fun |access(now: Long")]);
+    }
+}
+
+#[test]
+fn a_foreign_common_signature_can_disambiguate_a_sample_call() {
+    let sample = "package app
+import files.Path
+import files.Path.Companion.toPath
+fun read(path: Path) = 1
+fun run() = read(\"a\".toPath())";
+    let common = ("lib/src/commonMain/kotlin/Path.kt", "package files\nexpect class Path { companion object { fun String.toPath(normalize: Boolean = false): Path } }");
+    let actual = ("lib/src/jvmMain/kotlin/Path.kt", "package files\nactual class Path { actual companion object { actual fun String.toPath(normalize: Boolean): Path = Path() } }");
+    let rival = ("app/src/jvmMain/kotlin/Other.kt", "package app\nimport java.io.File\nfun read(file: File) = 2");
+    check(&[common, actual, rival, ("app/src/jvmMain/kotlin/Use.kt", sample)], &[("run() = |read", "likely", "fun |read(path")]);
+}
+
+#[test]
+fn an_imported_contract_does_not_hide_the_local_companion() {
+    let src = "package app
+import library.Base
+private class Host : Base() {
+    fun use() = ROOT
+    private companion object { val ROOT = 1 }
+}";
+    let common = ("lib/src/commonMain/kotlin/Base.kt", "package library\nexpect abstract class Base()");
+    let js = ("lib/src/jsMain/kotlin/Base.kt", "package library\nactual abstract class Base");
+    let jvm = ("lib/src/jvmMain/kotlin/Base.kt", "package library\nactual abstract class Base");
+    let rival = ("Other.kt", "package app\nclass Decoy { val ROOT = 2 }");
+    check(&[rival, common, js, jvm, ("app/src/main/kotlin/Host.kt", src)], &[("use() = |ROOT", "likely", "val |ROOT = 1")]);
+}
+#[test]
+fn private_companion_and_nested_interface_names_have_local_owners() {
+    let src = "class Host : Outside() {
+        private companion object { val ROOT = 1 }
+        fun use() = ROOT
+        val worker = thread { Task.End }
+        fun send() = Task.End
+        private sealed interface Task { data object End : Task }
+    }";
+    let decoy = ("Other.kt", "class Decoy { val ROOT = 2; class Task { object End } }");
+    for path in ["Use.kt", "src/jvmTest/kotlin/Host.kt", "run.main.kts"] {
+        check(&[decoy, (path, src)], &[
+            ("use() = |ROOT", "", "val |ROOT = 1"),
+            ("thread { |Task", "", "sealed interface |Task"),
+            ("thread { Task.|End", "", "data object |End"),
+            ("send() = |Task", "", "sealed interface |Task"),
+            ("send() = Task.|End", "", "data object |End"),
+        ]);
+    }
+}
 
 #[test]
 fn a_pattern_takes_an_element_of_a_set_even_when_a_script_leaves_the_global_open() {
