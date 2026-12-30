@@ -398,6 +398,9 @@ impl Java<'_, '_> {
         let space = self.b.term(Term::Space(package));
         self.b.facts.scopes[scope].opening = Some(Opening::MembersOf(space));
         self.b.enter_value(package);
+        if let Some(clause) = child(node, "package_declaration") {
+            self.documented(clause, scope);
+        }
         self.children(node);
         self.b.leave_container();
         self.b.leave();
@@ -435,15 +438,14 @@ impl Java<'_, '_> {
         import.type_only = !is_static;
         import.imported_span = (!star).then(|| self.b.span(name));
         self.b.import(import);
-        self.absolute(path, ROOT_PATH, (is_static && !star).then_some(name));
+        let root = self.b.term(Term::Space(ROOT_PATH));
+        self.absolute(path, root, (is_static && !star).then_some(name));
     }
     /// In an import a package name starts at the root, never at another import.
-    fn absolute(&mut self, node: Node, mut parent: TypePath, member: Option<Node>) -> TypePath {
+    fn absolute(&mut self, node: Node, mut parent: TermId, member: Option<Node>) -> TermId {
         if is_name(node) {
-            let here = self.b.term(Term::Space(parent));
             let usage = if member == Some(node) { Usage::Either } else { Usage::Type };
-            self.b.add_use(node, Place::Key(here), usage);
-            return path_of(parent, Name::new(&normal(self.b.text(node).into())));
+            return self.b.name_term(node, Place::Key(parent), usage);
         }
         for part in parts(node) {
             parent = self.absolute(part, parent, member);

@@ -4,10 +4,14 @@
 use super::jvm_members::Java;
 use super::jvm_platform::{platform_type, qualified_platform};
 use super::*;
-use crate::engine::facts::{jvm::package_path, path_of, ROOT_PATH};
+use crate::engine::facts::{jvm::package_path, of_name, path_of, ROOT_PATH};
 use crate::engine::tables::Candidates;
 pub(super) const MISSING: Resolution = Resolution::Unresolved(Reason::UnknownName);
 pub(super) const OPEN: Resolution = Resolution::Unresolved(Reason::Unsupported);
+/// An import leads to nothing here, so a package has what it names.
+pub(super) const UNREAD: Resolution = Resolution::Unresolved(Reason::MissingModule);
+/// Nothing known has the name, but something here can have it that nobody has read.
+pub(super) const HIDDEN: Resolution = Resolution::Unresolved(Reason::MayBeHidden);
 pub(super) const MANY: Resolution = Resolution::Ambiguous(Reason::SeveralMembers);
 
 impl<'g> Resolver<'g> {
@@ -52,7 +56,7 @@ impl<'g> Resolver<'g> {
             owner
         };
         if let Some((prefix, name)) = path.rsplit_once('.') {
-            if let Resolution::Target(owner) = self.jvm_in(package_path(prefix), Name::new(name)) {
+            if let Resolution::Target(owner) = self.jvm_in(self.jvm_path(prefix), Name::new(name)) {
                 return Lead::only(ImportTarget::File(owner.file));
             }
             if !star || !import.type_only {
@@ -72,6 +76,16 @@ impl<'g> Resolver<'g> {
         let target = files.next()?;
         let others: Vec<_> = files.collect();
         Some(Lead { target, others: (!others.is_empty()).then(|| others.into()) })
+    }
+    /// What the path in an import leads to. The types inside an enum stand behind its name, which no spelling shows.
+    pub(super) fn jvm_path(&self, path: &str) -> TypePath {
+        path.split('.').fold(ROOT_PATH, |space, part| {
+            let (name, is_type) = (Name::new(part), part.starts_with(char::is_uppercase));
+            let found = if is_type { self.jvm_in(space, name) } else { MISSING };
+            let is_enum = self.item_behind(found).is_some_and(|item| item.kind == DeclKind::Enum);
+            let path = path_of(space, name);
+            if is_enum { of_name(path) } else { path }
+        })
     }
     fn jvm_in(&self, path: TypePath, name: Name) -> Resolution {
         self.jvm_type(ThingKey::new(self.unit, self.file, path), name, self.file)
@@ -99,13 +113,13 @@ impl<'g> Resolver<'g> {
     }
     pub(super) fn jvm_type(&self, key: ThingKey, name: Name, from: FileId) -> Resolution {
         let hits = self.jvm_named(key, Meaning::TYPE, name, from);
-        if hits.is_open || self.reader.has_unread_program(self.unit) {
+        if hits.is_open {
             return OPEN;
         }
         self.thing(&hits.found, Reason::SeveralMembers).unwrap_or(MISSING)
     }
     fn jvm_package(&self, file: FileId, key: ThingKey, name: Name) -> Resolution {
-        let in_package = |path| self.jvm_type(ThingKey::new(self.unit, file, package_path(path)), name, file);
+        let in_package = |path| self.jvm_type(ThingKey::new(self.unit, file, self.jvm_path(path)), name, file);
         let mut explicit = None;
         for import in self.reader.imports(file).filter(|i| i.kind == ImportKind::Named(name)) {
             let Some((prefix, _)) = import.from.rsplit_once('.') else { continue };
@@ -119,7 +133,7 @@ impl<'g> Resolver<'g> {
             explicit = Some(found);
         }
         if let Some(single) = explicit {
-            return if single == MISSING { OPEN } else { single };
+            return if single == MISSING { UNREAD } else { single };
         }
         let own = self.jvm_type(key, name, file);
         if own != MISSING {
@@ -142,6 +156,15 @@ impl<'g> Resolver<'g> {
             Resolution::External
         } else {
             brought
+        }
+    }
+    /// Whether nobody understood what a type extends. One from a package is known to stand there.
+    pub(super) fn is_lost(&self, base: Written<'g>) -> bool {
+        match base.term() {
+            Term::Unknown => true,
+            Term::Cast(of) | Term::Applied { base: of, .. } => self.is_lost(base.at(of)),
+            Term::Name(id) => self.meaning(base, id) == OPEN,
+            _ => false,
         }
     }
     pub(crate) fn reads_kotlin(&self, file: FileId) -> bool {
@@ -222,29 +245,29 @@ impl<'g> Resolver<'g> {
             return match selector {
                 Ty::Named { key, kind: DeclKind::Enum, .. } => Java(self, Usage::Read).named(key, name),
                 Ty::Outside(Origin::Named(_)) => self.bare(id, name),
-                _ => OPEN,
+                // A label of an enum that nobody has read, or a constant of ours for a number.
+                _ => match self.bare(id, name) {
+                    found if found.is_found() => self.unless_hidden(found),
+                    _ => OPEN,
+                },
             };
         }
         if self.facts.uses[id].usage == Usage::Qualifier {
             return OPEN;
         }
+        // An import and a link can name a member or a type inside, also of an enum.
+        let either = |key: ThingKey| {
+            let mut both = [key, key.of_name()].into_iter().map(|key| Java(self, Usage::Either).named(key, name));
+            both.find(|found| each.usage == Usage::Either && *found != MISSING)
+        };
         let mut path = Vec::new();
         let mut term = of;
         loop {
             match self.facts.terms[term] {
-                Term::Space(space) => {
-                    if self.facts.uses[id].usage == Usage::Either {
-                        let key = ThingKey::new(self.unit, self.file, space);
-                        let import = Java(self, Usage::Either);
-                        let mut other = import.named(key, name);
-                        if other == MISSING {
-                            other = import.named(key.of_name(), name);
-                        }
-                        if other != MISSING {
-                            return other;
-                        }
-                    }
-                    return self.jvm_in(space, name);
+                Term::Space(root) => {
+                    let space = path.into_iter().rev().fold(root, path_of);
+                    let found = either(ThingKey::new(self.unit, self.file, space));
+                    return found.unwrap_or_else(|| self.jvm_in(space, name));
                 }
                 Term::Name(before) => {
                     let prefix = &self.facts.uses[before];
@@ -272,6 +295,10 @@ impl<'g> Resolver<'g> {
                         return self.jvm_in(parts.fold(from, path_of), name);
                     }
                     let found = self.resolve(before);
+                    // A type inside one from a package stands there as well.
+                    if matches!(found, Resolution::External | UNREAD) {
+                        return found;
+                    }
                     if found != MISSING {
                         if !path.is_empty() || !found.is_found() {
                             return OPEN;
@@ -295,7 +322,10 @@ impl<'g> Resolver<'g> {
                 _ => break,
             }
         }
-        let of = self.eval(self.own(of));
-        self.jvm_member(&self.seen_from(each.scope, of), name, each.usage, self.file)
+        let of = self.seen_from(each.scope, self.eval(self.own(of)));
+        let found = self.jvm_member(&of, name, each.usage, self.file);
+        let nested = |key| either(key).unwrap_or_else(|| self.jvm_type(key, name, self.file));
+        let inside = of.value().unapplied().thing().filter(|_| found == MISSING && each.usage == Usage::Either);
+        inside.map_or(found, |(key, _)| nested(key))
     }
 }

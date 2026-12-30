@@ -11,6 +11,9 @@ pub(super) struct Flow {
     refinements: Vec<(DeclId, TermId)>,
     pub(super) guards: Vec<(ScopeId, DeclId, TermId)>,
     pub(super) test: Option<Test>,
+    /// Whether the innermost `when` asks for `this`, and what a test has just found out about it.
+    pub(super) is_this: bool,
+    this: Option<TermId>,
 }
 
 #[derive(Clone, Copy)]
@@ -103,12 +106,26 @@ impl Kotlin<'_, '_> {
                 decl = self.local(term);
             }
         }
+        let is_this = match node.kind() {
+            "is_expression" => first_part(node).is_some_and(|part| self.b.text(part) == "this"),
+            _ => self.flow.is_this,
+        };
+        self.flow.this = ty.filter(|_| is_this && !has(node, "!is")).map(|ty| self.b.term(Term::Cast(ty)));
         self.flow.test = decl.zip(ty).map(|(decl, ty)| Test {
             decl,
             value: self.b.term(Term::Cast(ty)),
             positive: !has(node, "!is"),
         });
         self.builtin("Boolean")
+    }
+    /// Reads code in which `this` has another type as well, and with it the names in there.
+    fn narrowed(&mut self, node: Node, this: Option<TermId>) -> TermId {
+        let Some(this) = this else { return self.node(node) };
+        let scope = self.b.enter(ScopeKind::Block, self.b.span(node));
+        self.b.facts.scopes[scope].opening = Some(Opening::MembersOf(this));
+        let value = self.node(node);
+        self.b.leave();
+        value
     }
     pub(super) fn statement(&mut self, node: Node) -> TermId {
         let result = self.node(node);
@@ -131,6 +148,7 @@ impl Kotlin<'_, '_> {
         let mut items = parts(node);
         let Some(condition) = items.next() else { return Builder::unknown() };
         self.node(condition);
+        let this = self.flow.this.take().filter(|_| condition.kind() == "is_expression");
         let test = self.flow.test.filter(|_| matches!(condition.kind(), "is_expression" | "binary_expression"));
         let start = self.flow.guards.len();
         let mut values = Vec::new();
@@ -138,7 +156,7 @@ impl Kotlin<'_, '_> {
         for (index, branch) in items.enumerate() {
             let positive = index == 0;
             self.assume(test, positive);
-            let value = self.node(branch);
+            let value = self.narrowed(branch, this.filter(|_| positive));
             if leaves(branch) {
                 survives = Some(!positive);
             } else {
@@ -153,19 +171,21 @@ impl Kotlin<'_, '_> {
     }
     pub(super) fn entry_result(&mut self, node: Node, subject: Option<DeclId>) -> TermId {
         let start = self.flow.guards.len();
-        let mut value = Builder::unknown();
+        let (mut value, mut this) = (Builder::unknown(), None);
         for part in parts(node) {
             if part.kind() == "type_test" && !has(node, ",") {
                 self.test(part, subject);
+                this = self.flow.this.take();
                 self.assume(self.flow.test, true);
             } else if matches!(part.kind(), "binary_expression" | "is_expression")
                 && !has(node, ",")
                 && part.next_named_sibling().is_some()
             {
                 self.node(part);
+                this = self.flow.this.take().filter(|_| part.kind() == "is_expression");
                 self.assume(self.flow.test, true);
             } else {
-                value = self.node(part);
+                value = self.narrowed(part, this);
             }
         }
         self.flow.guards.truncate(start);

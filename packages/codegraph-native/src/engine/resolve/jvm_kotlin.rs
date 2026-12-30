@@ -1,6 +1,9 @@
 //! Kotlin's file scope: one explicit binding, the package, then star and default
 //! imports. Each step asks only for the spelling in question, even for a star.
-use super::jvm::{MANY, MISSING, OPEN};
+use super::calls::tagged;
+use super::jvm::{HIDDEN, MANY, MISSING, OPEN, UNREAD};
+use super::collections::Collections;
+use super::overloads::Fit;
 use super::*;
 use crate::engine::facts::{jvm::package_path, path_of, Unnamed, ROOT_PATH};
 mod dispatch;
@@ -20,6 +23,10 @@ pub(crate) fn source_set(path: &str) -> Option<(&str, &str)> {
 }
 
 fn here(from: &str, other: &str, expect: bool) -> Option<bool> {
+    let directory = |path: &str| path.rsplit_once('/').map(|(directory, _)| directory.to_owned());
+    if directory(from) == directory(other) {
+        return Some(true);
+    }
     let (root, set) = source_set(from)?;
     let (module, side) = source_set(other)?;
     if root != module {
@@ -60,9 +67,6 @@ impl<'g> Resolver<'g> {
     }
 
     fn kt_named(&self, key: ThingKey, name: Name, usage: Usage, from: FileId) -> Resolution {
-        if self.reader.has_unread_program(self.unit) {
-            return OPEN;
-        }
         let typed = usage == Usage::Type;
         let all = matches!(usage, Usage::Either | Usage::ElementName);
         let mut hits = self.jvm_named(key, if typed { Meaning::TYPE } else { Meaning::VALUE }, name, from);
@@ -157,7 +161,8 @@ impl<'g> Resolver<'g> {
             return OPEN;
         };
         let role = if usage == Usage::Listed { Usage::Either } else { usage };
-        let found = self.kt_named(self.kt_key(owner(path)), name, role, at.file());
+        let holder = path.rsplit_once('.').map_or(ROOT_PATH, |(prefix, _)| self.jvm_path(prefix));
+        let found = self.kt_named(self.kt_key(holder), name, role, at.file());
         // The explicit import also supplies a nominal JVM parameter type when
         // callers see only the signature, not that type's library.
         let signature = self.facts.language == crate::engine::facts::Language::Java && !at.is_own();
@@ -190,7 +195,7 @@ impl<'g> Resolver<'g> {
             }
         }
         if found == MISSING {
-            OPEN
+            UNREAD
         } else {
             found
         }
@@ -257,7 +262,7 @@ impl<'g> Resolver<'g> {
             unsure |= visible.is_none();
             visible == Some(true)
         });
-        hits.is_open |= unsure || hits.found.is_empty() && conditional;
+        hits.is_open |= unsure && !self.reader.is_trusting || hits.found.is_empty() && conditional;
     }
     pub(crate) fn kotlin_member(&self, of: &Ty<'g>, name: Name, usage: Usage, from: FileId) -> Resolution {
         let runtime = matches!(usage, Usage::Read | Usage::Write | Usage::Call(_));
@@ -270,8 +275,11 @@ impl<'g> Resolver<'g> {
         if runtime && matches!(of, Ty::Plain | Ty::Outside(_) | Ty::Applied(..) | Ty::Function(..)) {
             return Dispatch(self, usage, from).members(of, name);
         }
+        if let Ty::Parameter { constraint, .. } = of {
+            return self.kotlin_member(constraint, name, usage, from);
+        }
         let Some((key, symbol)) = of.clone().value().unapplied().thing() else {
-            return if matches!(usage, Usage::Type | Usage::ElementName) { MISSING } else { OPEN };
+            return if matches!(usage, Usage::Type | Usage::ElementName) { MISSING } else { HIDDEN };
         };
         if symbol.is_some() && runtime {
             return Dispatch(self, usage, from).members(of, name);
@@ -334,9 +342,24 @@ impl<'g> Resolver<'g> {
             if let Term::Name(at) = self.facts.terms[of] {
                 return self.resolve(at);
             }
+            // `this@Box` and `return@close` name a class or a function around them.
+            let written = self.facts.uses[id].name;
+            let around = self.facts.scopes_from(self.facts.uses[id].scope).filter_map(|(_, scope)| scope.decl);
+            let labelled = around.into_iter().find(|&decl| self.facts.decls[decl].name == written);
+            return labelled.map_or(OPEN, |decl| self.declared(decl));
         }
         // Labels of a generated copy name the corresponding constructor property.
         if let Term::Call { callee, .. } = self.facts.terms[of] {
+            // `constructor() : this(size = 1)`
+            if matches!(self.facts.terms[callee], Term::This { .. }) {
+                let class = self.eval_value(self.own(callee)).thing().and_then(|(_, symbol)| self.item_of(symbol?));
+                let Some((class, signature)) = class.and_then(|class| Some((class, class.signature?))) else {
+                    return OPEN;
+                };
+                let tags = tagged(class.place, class.place.signature(signature).params);
+                let own = tags.iter().find(|tag| tag.label == Some(name)).and_then(|tag| tag.parameter);
+                return own.map_or(OPEN, |stable| Resolution::Target(Symbol { file: class.symbol.file, stable }));
+            }
             if let Some(callee) = crate::engine::facts::name_in(self.facts, callee) {
                 if self.resolve(callee).is_missing() {
                     if let Place::Member(receiver) = self.facts.uses[callee].place {
@@ -362,7 +385,7 @@ impl<'g> Resolver<'g> {
                     let found = self.resolve(prefix);
                     if !found.is_missing() {
                         let Some(item) = self.item_behind(found) else {
-                            return OPEN;
+                            return if matches!(found, Resolution::External | UNREAD) { found } else { OPEN };
                         };
                         if !is_type(item.kind) {
                             return OPEN;
@@ -388,7 +411,7 @@ impl<'g> Resolver<'g> {
                     }
                     path.push(self.name_of(prefix));
                     match self.facts.uses[prefix].place {
-                        Place::Key(parent) => of = parent,
+                        Place::Key(parent) | Place::Member(parent) => of = parent,
                         Place::Bare => break self.kt_key(path.into_iter().rev().fold(ROOT_PATH, path_of)),
                         _ => return OPEN,
                     }
@@ -411,42 +434,101 @@ impl<'g> Resolver<'g> {
                 return self.declared(decl);
             }
         }
+        // What nobody has read never ends the search. It leaves a doubt about what stands further out.
+        let (mut doubt, mut receivers) = (MISSING, Vec::new());
         for (kind, opening) in self.facts.openings(id) {
             let Opening::MembersOf(term) = opening else { continue };
             if kind == ScopeKind::Namespace {
                 break;
             }
-            let ty = self.seen_from(each.scope, self.eval(self.own(term)));
+            let mut ty = self.seen_from(each.scope, self.eval(self.own(term)));
+            if let Ty::Parameter { constraint, .. } = &ty {
+                ty = constraint.as_ref().clone();
+            }
+            receivers.extend((!matches!(ty, Ty::TypeName(_))).then(|| ty.clone()));
             if matches!(ty, Ty::Plain | Ty::Unknown | Ty::TypeName(_)) {
+                // `is Closeable -> close()` has the members of a type that nobody has read.
+                if kind == ScopeKind::Block && doubt == MISSING {
+                    doubt = HIDDEN;
+                }
                 continue;
             }
             if platform::owns(&ty, name, each.usage) {
                 return Resolution::External;
             }
             let member = self.kotlin_member(&ty, name, each.usage, self.file);
-            if !member.is_missing() && !dispatch.rejects(id, member) {
-                return member;
+            if member == OPEN || member == HIDDEN && doubt == MISSING {
+                doubt = member;
             }
-            let extension = dispatch.extension(id, &ty, name);
-            if extension != MISSING {
-                return extension;
+            if !matches!(member, MISSING | OPEN | HIDDEN) && !dispatch.rejects(id, member) {
+                return self.unless(doubt, member);
+            }
+            let extension = dispatch.extension(id, &ty, name, Fit::Yes);
+            if extension == OPEN {
+                doubt = OPEN;
+            }
+            if !matches!(extension, MISSING | OPEN) {
+                return self.unless(doubt, extension);
+            }
+            // The body of a class also sees the companions of the classes above it.
+            let above = if kind == ScopeKind::Type { dispatch.further_above(&ty) } else { Vec::new() };
+            let has_companion = |ty: &Ty<'g>| {
+                let item = ty.clone().unapplied().thing().and_then(|(_, symbol)| self.item_of(symbol?));
+                item.is_some_and(|item| item.flags.has(Flags::STATIC))
+            };
+            let inherited = above.into_iter().filter(has_companion).map(|ty| dispatch.members(&ty.type_name(), name));
+            if let Some(found) = inherited.into_iter().find(|found| !matches!(*found, MISSING | OPEN | HIDDEN)) {
+                return self.unless(doubt, found);
             }
         }
-        fallback
+        let mut found = fallback;
+        // An import finds no extension, because that depends on the receiver.
+        if matches!(fallback, MISSING | OPEN | UNREAD) {
+            // A lambda for a library has a receiver that nobody knows. An extension with no other receiver is for that.
+            let unknown = receivers.iter().filter(|ty| matches!((*ty).clone().unapplied(), Ty::Unknown));
+            let each = unknown.map(|ty| dispatch.extension(id, ty, name, Fit::Unknown));
+            found = each.into_iter().find(|found| !matches!(*found, MISSING | OPEN)).unwrap_or(fallback);
+        }
+        if doubt != MISSING && found == MISSING { OPEN } else { self.unless(doubt, found) }
+    }
+    /// What stands further out, although something nearer is in doubt: a type from a package can only have another
+    /// member there, and a type that nobody understood can have any of ours.
+    pub(super) fn unless(&self, doubt: Resolution, found: Resolution) -> Resolution {
+        match doubt {
+            HIDDEN => self.unless_hidden(found),
+            OPEN if !self.reader.is_trusting => OPEN,
+            _ => found,
+        }
+    }
+    /// The package that words before a dot spell, if nothing here has the name of one of them.
+    fn kt_space(&self, of: TermId) -> Option<TypePath> {
+        let Term::Name(id) = self.facts.terms[of] else { return None };
+        let around = match self.facts.uses[id].place {
+            Place::Bare => ROOT_PATH,
+            Place::Member(of) => self.kt_space(of)?,
+            _ => return None,
+        };
+        (!self.resolve(id).is_found()).then(|| path_of(around, self.name_of(id)))
     }
     pub(crate) fn kotlin_pick(&self, id: UseId, found: Resolution) -> Resolution {
         let each = &self.facts.uses[id];
         let dispatch = Dispatch(self, each.usage, self.file);
+        if let (Place::Member(of), Usage::Type) = (each.place, each.usage) {
+            return self.kotlin_key(id, self.name_of(id), of);
+        }
         if let Place::Member(of) = each.place {
             let found = if found.is_missing() || dispatch.rejects(id, found) {
                 let receiver = self.eval(self.own(of));
                 let name = self.name_of(id);
-                let extended = dispatch.extension(id, &receiver, name);
+                let mut extended = dispatch.extension(id, &receiver, name, Fit::Yes);
                 if extended == MISSING && matches!(receiver, Ty::Pointer(_)) {
-                    dispatch.members(&receiver.dereferenced(), name)
-                } else {
-                    extended
+                    extended = dispatch.members(&receiver.clone().dereferenced(), name);
                 }
+                if matches!(extended, MISSING | OPEN) {
+                    let space = self.kt_space(of).map(|space| self.kt_named(self.kt_key(space), name, each.usage, self.file));
+                    extended = space.filter(|found| *found != MISSING).unwrap_or(extended);
+                }
+                extended
             } else {
                 found
             };

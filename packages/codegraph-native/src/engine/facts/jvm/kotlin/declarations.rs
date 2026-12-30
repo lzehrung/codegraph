@@ -145,7 +145,7 @@ impl Kotlin<'_, '_> {
         }
         let outer = self.variant;
         let parent = self.companion_of;
-        let enclosing = self.parent.take();
+        let enclosing = std::mem::take(&mut self.parents);
         self.companion_of = (node.kind() == "companion_object").then(|| self.b.container());
         let init = self.init.take();
         self.variant = Flags::from_bits(flags.bits() & (Flags::CONDITIONAL | Flags::SIGNATURE).bits());
@@ -201,11 +201,7 @@ impl Kotlin<'_, '_> {
                             _ => self.node(spec),
                         };
                         self.b.base(path, BaseKind::Extends, base, decl.map(|_| self.b.span(spec)));
-                        self.parent = Some(if self.parent.is_none() {
-                            self.b.term(Term::Cast(base))
-                        } else {
-                            Builder::unknown()
-                        });
+                        self.parents.push(base);
                     }
                     self.b.stand_in(ty);
                 }
@@ -229,7 +225,19 @@ impl Kotlin<'_, '_> {
         self.init = init;
         self.variant = outer;
         self.companion_of = parent;
-        self.parent = enclosing;
+        self.parents = enclosing;
+    }
+
+    /// The value of `super`, which has what all types above the class have.
+    pub(super) fn superclass(&mut self) -> TermId {
+        if self.parents.len() > 1 {
+            let path = self.b.unnamed_path();
+            for &base in &self.parents {
+                self.b.base(path, BaseKind::Extends, base, None);
+            }
+            self.parents = vec![self.b.term(Term::This { class: path, instance: true })];
+        }
+        self.parents.first().map_or_else(Builder::unknown, |&base| self.b.term(Term::Cast(base)))
     }
 
     pub(super) fn body(&mut self, node: Node) {

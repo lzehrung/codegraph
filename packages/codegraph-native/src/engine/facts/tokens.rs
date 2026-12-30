@@ -92,6 +92,8 @@ impl Roles {
     pub(crate) const WORDS: Self = Self(1 << 4);
     /// The same as something elsewhere, to which the block around it adds.
     pub(crate) const ADDS: Self = Self(1 << 5);
+    /// A word in a comment. It can name something, and declares nothing.
+    const SAID: Self = Self(1 << 6);
 
     /// What a use accounts for.
     pub(crate) fn of(place: Place, decls: &Arena<Decl>) -> Self {
@@ -298,7 +300,7 @@ impl<'t> Walk<'_, 't> {
         }
         if let Some(names) = self.rules.documented.filter(|_| kind.has(Kind::COMMENT)) {
             let (start, names) = (node.start_byte(), names(&self.source[node.byte_range()]));
-            let names = names.into_iter().map(|name| (start + name.start..start + name.end, Roles::ANY));
+            let names = names.into_iter().map(|name| (start + name.start..start + name.end, Roles::ANY | Roles::SAID));
             return self.found.names.extend(names);
         }
         // C# writes `@class` for the name `class`.
@@ -388,6 +390,8 @@ impl Builder<'_> {
         // The first recorded use that does not stand before the current name.
         let mut next = 0;
         for (range, needed) in names {
+            let is_said = needed.0 & Roles::SAID.0 != 0;
+            let needed = Roles(needed.0 & !Roles::SAID.0);
             let span = self.byte_span(&range);
             let is_spaced = self.source[..range.start].ends_with([' ', '\t', '"', '\'', '`']);
             let Details { uses, decls, .. } = &mut *self.facts.details;
@@ -410,7 +414,8 @@ impl Builder<'_> {
             let place = needed.open(served).and_then(|_| needed.open(served | lacking()));
             if let Some(place) = place {
                 let name = self.name(&self.facts.rules().spelled(canonical(&self.source[range])));
-                open.push(Open { place, usage: Usage::Read, span, name, is_spaced });
+                let usage = if is_said { Usage::Perhaps } else { Usage::Read };
+                open.push(Open { place, usage, span, name, is_spaced });
             }
             // A path that no rule takes can be the address of a module, and a broken clause can say more about one.
             for end in ends.filter(|_| place.is_some() || is_lost) {

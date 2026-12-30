@@ -67,10 +67,11 @@ impl<'g> Inheritance<'g> for Java<'_, 'g> {
             match self.eval_value(base.written).unapplied() {
                 Ty::Outside(origin) if known_base(origin) => {}
                 ty => {
+                    hits.is_lost |= matches!(ty, Ty::Unknown) && self.is_lost(base.written);
                     if let Some((key, _)) = ty.thing() {
                         keys.push(key)
                     } else {
-                        hits.is_open = true
+                        hits.is_open |= !self.reader.is_trusting
                     }
                 }
             }
@@ -285,7 +286,7 @@ impl<'g> Java<'_, 'g> {
                 let Some(path) = path else { continue };
                 let mut key = ThingKey::new(self.unit, self.file, package_path(path));
                 if let Some((prefix, owner)) = path.rsplit_once('.') {
-                    let holder = ThingKey::new(self.unit, self.file, package_path(prefix));
+                    let holder = ThingKey::new(self.unit, self.file, self.jvm_path(prefix));
                     let found = self.jvm_type(holder, Name::new(owner), self.file);
                     if let Some(item) = self.item_behind(found) {
                         key = self.class_key(item.symbol.file, item.path).unwrap_or(key);
@@ -412,9 +413,12 @@ impl<'g> Java<'_, 'g> {
             }
             return self.facade(of).map_or_else(Hits::default, |key| self.members(key, name));
         }
+        let mut is_lost = false;
         for (_, scope) in self.facts.scopes_from(each.scope).filter(|(_, scope)| scope.kind == ScopeKind::Type) {
             let Some(key) = self.class_key(self.file, scope.container) else { continue };
             let mut hits = self.members(key, name);
+            is_lost |= hits.is_lost;
+            hits.is_lost = is_lost;
             if !hits.is_empty()
                 || object_method(name)
                 || self.bases(key).iter().any(|base| {
@@ -428,7 +432,7 @@ impl<'g> Java<'_, 'g> {
                 return hits;
             }
         }
-        self.imports(name)
+        Hits { is_lost, ..self.imports(name) }
     }
 }
 impl<'g> Resolver<'g> {
@@ -449,10 +453,22 @@ impl<'g> Resolver<'g> {
                     && access.static_context(each.scope, item.container)
             });
             if instance || found == OPEN && each.usage != Usage::ElementName {
-                let name = self.name_of(id);
-                for (_, scope) in self.facts.scopes_from(each.scope).filter(|(_, scope)| scope.kind == ScopeKind::Type)
-                {
+                let (name, mut doubt) = (self.name_of(id), MISSING);
+                for (id, scope) in self.facts.scopes_from(each.scope) {
+                    // A variable of the method around an anonymous class is nearer than any field further out.
+                    if let Lexical::Local(local) = each.lexical {
+                        let decl = &self.facts.decls[local];
+                        if decl.scope == id && decl.flags.has(Flags::LOCAL) {
+                            return self.declared(local);
+                        }
+                    }
+                    if scope.kind != ScopeKind::Type {
+                        continue;
+                    }
                     let mut hits = access.members(ThingKey::new(self.unit, self.file, scope.container), name);
+                    if hits.is_lost {
+                        doubt = OPEN;
+                    }
                     if !hits.is_empty() {
                         if access.static_context(each.scope, scope.container) {
                             hits.each.retain(|(_, f)| f.flags.has(Flags::STATIC));
@@ -460,10 +476,10 @@ impl<'g> Resolver<'g> {
                                 return OPEN;
                             }
                         }
-                        return access.unique(&hits);
+                        return self.unless(doubt, access.unique(&hits));
                     }
                 }
-                return access.imported(name);
+                return self.unless(doubt, access.imported(name));
             }
         }
         if !matches!(each.usage, Usage::Call(_)) {
@@ -476,7 +492,13 @@ impl<'g> Resolver<'g> {
             }
         }
         let java = Java(self, each.usage);
-        let mut hits = java.for_call(id, self.name_of(id));
+        let hits = java.for_call(id, self.name_of(id));
+        let doubt = if hits.is_lost { OPEN } else { MISSING };
+        self.unless(doubt, self.jvm_run(id, &java, hits))
+    }
+    /// Which of the methods with its name a call runs.
+    fn jvm_run(&self, id: UseId, java: &Java<'_, 'g>, mut hits: Hits) -> Resolution {
+        let each = &self.facts.uses[id];
         if hits.is_empty() {
             if let Some((stem, _)) = self.facts.text(each.name).rsplit_once('$') {
                 hits = java.for_call(id, Name::new(stem));

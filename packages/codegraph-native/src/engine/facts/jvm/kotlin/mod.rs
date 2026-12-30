@@ -123,7 +123,7 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
         init: None,
         variant: Flags::default(),
         companion_of: None,
-        parent: None,
+        parents: Vec::new(),
         callback: None,
         enum_aliases: Vec::new(),
         lambdas: Vec::new(),
@@ -145,7 +145,8 @@ struct Kotlin<'b, 's> {
     init: Option<ScopeId>,
     variant: Flags,
     companion_of: Option<TypePath>,
-    parent: Option<TermId>,
+    /// What the class around the code extends.
+    parents: Vec<TermId>,
     callback: Option<(TermId, u32)>,
     enum_aliases: Vec<(NameId, NameId)>,
     lambdas: Vec<Lambda>,
@@ -227,7 +228,7 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
                 // A label can select an outer instance. With multiple parents
                 // an unqualified super can dispatch to more than one type.
                 if child(node, "identifier").is_none() {
-                    return self.parent.unwrap_or_else(Builder::unknown);
+                    return self.superclass();
                 }
             }
             "string_content" if token(node, self.b.source).is_some() => return self.bare(node, Usage::Read),
@@ -398,7 +399,7 @@ impl Kotlin<'_, '_> {
         for part in parts(node) {
             match part.kind() {
                 "navigation_expression" => ty = Some(self.user_type(part)),
-                "identifier" => ty = Some(self.b.name_term(part, ty.map_or(Place::Bare, Place::Key), Usage::Type)),
+                "identifier" => ty = Some(self.b.name_term(part, ty.map_or(Place::Bare, Place::Member), Usage::Type)),
                 "type_arguments" => ty = Some(self.applied(Some(part), ty.unwrap_or_else(Builder::unknown))),
                 _ => {
                     self.node(part);

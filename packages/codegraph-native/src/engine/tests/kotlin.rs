@@ -34,8 +34,9 @@ fn unread_files_can_introduce_package_overloads_until_repaired() {
     {
         let mut f = Fixture::new(&[("Api.kt", api), ("Gap.kt", bad), ("Use.kt", text)]);
         let broken = f.now();
-        for site in ["= |Service", "Service(|select"] {
-            assert!(!ask(&broken, "Use.kt", text, site)[0].starts_with("Api.kt"), "{bad}: {site}");
+        for name in ["class |Service", "fun |select"] {
+            let target = declared_in(&broken, "Api.kt", api, name);
+            assert!(!references(&broken, target, Purpose::Read, 1).is_complete(), "{bad}: {name}");
         }
         let g = f.edit("Gap.kt", Some("package lib\nclass Other"));
         for site in ["= |Service", "Service(|select"] {
@@ -1122,8 +1123,8 @@ fn an_implicit_receiver_can_reach_an_outer_class_across_an_anonymous_object() {
     let files = [("Use.kt", text)];
     let g = Fixture::new(&files).now();
     let decl = declared_in(&g, "Use.kt", text, "class |Channel");
-    assert!(!references(&g, decl, Purpose::Read, 1).is_complete());
-    renamed(&files, 0, "class |Channel", "Pipe", &[]);
+    assert!(references(&g, decl, Purpose::Read, 1).is_complete());
+    renamed(&files, 0, "class |Channel", "Pipe", &[(0, "class |Channel"), (0, "this@|Channel")]);
     renamed(&files, 0, "fun |done", "finish", &[(0, "fun |done"), (0, "Channel.|done")]);
 }
 

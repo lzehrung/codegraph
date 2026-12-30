@@ -84,11 +84,6 @@ impl Kotlin<'_, '_> {
         };
         if label.is_some() {
             self.b.facts.uses[use_id].scope = scope;
-            // A labelled receiver can name an outer class through a nested
-            // object. Its implicit this is not an editable class spelling.
-            if let Some(owner) = self.b.facts.scopes[scope].decl {
-                self.b.facts.decls[owner].flags |= Flags::OPEN_USES;
-            }
         }
         if unnamed == Unnamed::Lambda {
             // A plain callback has no receiver of its own. Its this can
@@ -180,6 +175,14 @@ impl Kotlin<'_, '_> {
             term = self.b.term(Term::Dereference(term));
         }
         let usage = if has(node, "::") {
+            // `T::class` asks for the type behind a type parameter.
+            let is_parameter = |b: &Builder, id: UseId| {
+                let (decl, _) = b.meant(b.scope(), b.facts.uses[id].name);
+                decl.is_some_and(|decl| b.facts.decls[decl].flags.has(Flags::TYPE_PARAMETER))
+            };
+            if matches!(self.b.facts.terms[term], Term::Name(id) if is_parameter(self.b, id)) {
+                self.b.set_usage(term, Usage::Type);
+            }
             term = self.b.term(Term::Cast(term));
             Usage::ElementName
         } else {
@@ -248,6 +251,15 @@ impl Kotlin<'_, '_> {
             list.push((value, tag));
         }
     }
+    /// What `this(...)` or `super(...)` behind the head of a constructor runs.
+    fn constructed(&mut self, node: Node) -> TermId {
+        if has(node, "super") {
+            return if let [base] = self.parents[..] { base } else { Builder::unknown() };
+        }
+        let class = self.b.facts.scopes_from(self.b.scope()).find(|(_, scope)| scope.kind == ScopeKind::Type);
+        let class = class.filter(|_| has(node, "this")).map(|(_, scope)| scope.container);
+        class.map_or_else(Builder::unknown, |class| self.b.term(Term::This { class, instance: false }))
+    }
     pub(super) fn call(&mut self, node: Node) -> TermId {
         let Some(first) = first_part(node) else {
             return Builder::unknown();
@@ -269,7 +281,7 @@ impl Kotlin<'_, '_> {
         let mut callee = match head.kind() {
             "identifier" => self.bare(head, Usage::Call(None)),
             "navigation_expression" => self.navigation(head, Usage::Call(None)),
-            "value_arguments" => Builder::unknown(),
+            "value_arguments" => self.constructed(node),
             _ => self.node(head),
         };
         let original = callee;
@@ -294,7 +306,7 @@ impl Kotlin<'_, '_> {
             list.push((value, Tag { marks: Marks::BEHIND, ..Tag::default() }));
         }
         let count = (!list.iter().any(|(_, tag)| tag.marks.has(Marks::MANY))).then_some(list.len() as u16);
-        if !is_type(head) {
+        if !is_type(head) && head.kind() != "value_arguments" {
             self.b.set_usage(original, Usage::Call(count));
         }
         let args = self.b.tagged(&list);
@@ -305,8 +317,9 @@ impl Kotlin<'_, '_> {
         let call = self.b.term(Term::Call { callee, args });
         let copy = !names.is_empty()
             && name_in(&self.b.facts, callee).is_some_and(|id| self.b.facts.text(self.b.facts.uses[id].name) == "copy");
+        let own = matches!(self.b.facts.terms[callee], Term::This { .. });
         for id in names {
-            self.b.facts.uses[id].place = if copy { Place::Key(call) } else { Place::Argument(call) };
+            self.b.facts.uses[id].place = if copy || own { Place::Key(call) } else { Place::Argument(call) };
         }
         if has(head, "?.") {
             self.nullable(call)
@@ -430,6 +443,7 @@ impl Kotlin<'_, '_> {
             if is_binding(part) {
                 binding = self.binding(part, Flags::LOCAL, self.b.span(node).end, self.b.scope());
             } else {
+                self.flow.is_this = self.b.text(part) == "this";
                 value = self.node(part);
             }
         }
@@ -446,6 +460,7 @@ impl Kotlin<'_, '_> {
         }
         let scope = self.b.enter(ScopeKind::Block, self.b.span(node));
         let start = self.flow.guards.len();
+        let is_this = std::mem::take(&mut self.flow.is_this);
         let mut subject = None;
         let mut result = Builder::unknown();
         let mut choices = Vec::new();
@@ -507,6 +522,7 @@ impl Kotlin<'_, '_> {
             }
         }
         self.flow.guards.truncate(start);
+        self.flow.is_this = is_this;
         self.b.leave();
         if choices.is_empty() {
             result

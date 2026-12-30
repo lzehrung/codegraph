@@ -32,10 +32,11 @@ impl<'g> Inheritance<'g> for Dispatch<'_, 'g> {
         let mut next = Vec::new();
         for base in self.bases(key) {
             let value = self.eval_value(base.written).unapplied();
+            hits.is_lost |= matches!(value, Ty::Unknown) && self.is_lost(base.written);
             if let Some((key, _)) = value.thing() {
                 next.push(key)
             } else {
-                hits.is_open = true;
+                hits.is_open |= !self.reader.is_trusting;
             }
         }
         hits.include(types, &next);
@@ -155,7 +156,7 @@ impl<'g> Dispatch<'_, 'g> {
         let by_class = matches!(of, Ty::TypeName(_)) && !class.is_some_and(|it| it.flags.has(Flags::VALUE_TYPE));
         if !by_class {
             let hits = self.hits(key, name, Meaning::VALUE);
-            if hits.is_unclear && hits.each.is_empty() {
+            if (hits.is_unclear || hits.is_lost) && hits.each.is_empty() {
                 return OPEN;
             }
             let found = self.select(hits.each.into_iter().map(|(_, item)| item));
@@ -315,7 +316,13 @@ impl<'g> Dispatch<'_, 'g> {
         };
         self.takes(receiver, &self.eval_value(item.written(written)), true)
     }
-    fn extended(&self, id: UseId, keys: impl Iterator<Item = (TypePath, Name)>, receiver: &Ty<'g>) -> Resolution {
+    fn extended(
+        &self,
+        id: UseId,
+        keys: impl Iterator<Item = (TypePath, Name)>,
+        receiver: &Ty<'g>,
+        least: Fit,
+    ) -> Resolution {
         let mut best = Fit::Unknown;
         let mut found = Vec::new();
         for (path, name) in keys {
@@ -325,15 +332,14 @@ impl<'g> Dispatch<'_, 'g> {
             if hits.is_open {
                 return OPEN;
             }
-            let overloaded = hits.found.len() > 1;
-            for hit in hits.found {
-                let Some(item) = self.item_of(hit.symbol) else {
-                    continue;
-                };
+            let items = hits.found.into_iter().filter_map(|hit| {
+                let item = self.item_of(hit.symbol)?;
                 let fit = self.applicable(&item, receiver);
-                if fit < Fit::Yes {
-                    continue;
-                }
+                (fit >= least).then_some((hit, item, fit))
+            });
+            let items: Vec<_> = items.collect();
+            let overloaded = items.len() > 1;
+            for (hit, item, fit) in items {
                 // A more specific receiver has priority only among overloads
                 // whose parameters accept this call (including its labels).
                 if item.kind == DeclKind::Function && matches!(self.1, Usage::Call(Some(_))) {
@@ -362,9 +368,10 @@ impl<'g> Dispatch<'_, 'g> {
         }
         self.select(found.into_iter())
     }
-    pub(super) fn extension(&self, id: UseId, of: &Ty<'g>, name: Name) -> Resolution {
+    /// `least` says how much has to be known of the receiver for an extension to count.
+    pub(super) fn extension(&self, id: UseId, of: &Ty<'g>, name: Name, least: Fit) -> Resolution {
         let receiver = of.clone().value();
-        if matches!(receiver, Ty::Unknown | Ty::Plain) {
+        if matches!(receiver, Ty::Plain) || least >= Fit::Yes && matches!(receiver, Ty::Unknown) {
             return OPEN;
         }
         let memory = &self.memory.jvm;
@@ -382,14 +389,14 @@ impl<'g> Dispatch<'_, 'g> {
             if let Some(local) = locals.get(&(scope, name)) {
                 let mut found = local.iter().copied().filter(|&decl| {
                     self.facts.decls[decl].span.start < each.span.start
-                        && self.applicable(&Item::own(self.file, self.facts, decl), &receiver) >= Fit::Yes
+                        && self.applicable(&Item::own(self.file, self.facts, decl), &receiver) >= least
                 });
                 if let Some(first) = found.next() {
                     return if found.next().is_none() { self.0.declared(first) } else { MANY };
                 }
             }
             if around.kind == ScopeKind::Type {
-                let own = self.extended(id, std::iter::once((around.container, name)), &receiver);
+                let own = self.extended(id, std::iter::once((around.container, name)), &receiver, least);
                 if own != MISSING {
                     return own;
                 }
@@ -419,13 +426,13 @@ impl<'g> Dispatch<'_, 'g> {
             by_name
         });
         if let Some(imports) = single.get(&name) {
-            let named = self.extended(id, imports.iter().copied(), &receiver);
+            let named = self.extended(id, imports.iter().copied(), &receiver, least);
             if named != MISSING {
                 return named;
             }
         }
         let package = self.facts.package.map_or(ROOT_PATH, |id| package_path(self.facts.text(id)));
-        let own = self.extended(id, std::iter::once((package, name)), &receiver);
+        let own = self.extended(id, std::iter::once((package, name)), &receiver, least);
         if own != MISSING {
             return own;
         }
@@ -436,6 +443,6 @@ impl<'g> Dispatch<'_, 'g> {
                 .map(|imp| package_path(&imp.from))
                 .collect()
         });
-        self.extended(id, stars.iter().map(|path| (*path, name)), &receiver)
+        self.extended(id, stars.iter().map(|path| (*path, name)), &receiver, least)
     }
 }
