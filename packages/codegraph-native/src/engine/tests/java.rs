@@ -41,6 +41,22 @@ fn static_contexts_cannot_take_an_instance_or_an_inherited_interface_method() {
     );
 }
 #[test]
+fn imported_names_from_a_static_star_include_enum_constants_and_nested_types() {
+    let api = "package p; public enum Traffic {
+        WAIT, GO;
+        public static class Signal {}
+        public static int ready() { return 1; }
+        public int hidden() { return 0; }
+    }";
+    let text = "import static p.Traffic.*;
+class Use { Signal s; Object value = GO; int n = ready() + hidden(); }";
+    check(&[("Traffic.java", api)], text, &[
+        ("{ |Signal", "Traffic.java:class |Signal"), ("= |GO", "Traffic.java:WAIT, |GO"),
+        ("= |ready", "Traffic.java:int |ready"), ("+ |hidden", ""),
+    ]);
+}
+
+#[test]
 fn each_accessible_overload_shares_the_static_import_but_not_the_calls() {
     let api = "package p; public class Words {
         public static int pick(int x) { return 1; }

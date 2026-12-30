@@ -382,7 +382,7 @@ impl<'g> Dispatch<'_, 'g> {
         let star = matches!(self.facts.uses[id].lexical, Lexical::Free)
             && self.facts.uses[id].place == Place::Bare
             && self.memory.jvm.stars.get().is_some_and(|paths| {
-                !paths.is_empty() && self.item_behind(found).is_some_and(|it| paths.contains(&it.container))
+                self.item_behind(found).is_some_and(|it| paths.iter().any(|star| star.path == it.container))
             });
         // The standard arithmetic overloads are not methods of a project class.
         // A member extension has already matched its receiver and arguments.
@@ -569,14 +569,9 @@ impl<'g> Dispatch<'_, 'g> {
         if own != MISSING {
             return if unread && own.is_found() { self.behind_import(id, own) } else { own };
         }
-        let stars = memory.stars.get_or_init(|| {
-            self.reader
-                .imports(self.file)
-                .filter(|imp| imp.kind == ImportKind::Star)
-                .map(|imp| package_path(&imp.from))
-                .collect()
-        });
-        let other = self.extended(id, stars.iter().map(|path| (*path, name)), &receiver, least);
+        let stars = memory.stars.get_or_init(|| self.kt_stars(self.file));
+        let packages = stars.iter().filter(|star| !star.class).map(|star| (star.path, name));
+        let other = self.extended(id, packages, &receiver, least);
         if unread && other.is_found() {
             return self.behind_import(id, other);
         }

@@ -1015,6 +1015,79 @@ fn rename_expects_all_platforms_and_their_uses() {
 }
 
 #[test]
+fn imported_names_in_property_and_constructor_scopes_keep_their_uses() {
+    let text = "package p
+import p.State.READY
+
+enum class State { READY, DONE }
+open class Parent(s: State)
+class C(s: State = READY) : Parent(READY) {
+    val x = READY
+    init { println(READY) }
+    val y by lazy { READY }
+    val z get() = READY
+    object O { val a = READY }
+    companion object { val b = READY }
+    class Nested { val c = READY }
+}";
+    let sites = [
+        "State.|READY", "State = |READY", "Parent(|READY", "x = |READY", "println(|READY",
+        "lazy { |READY", "get() = |READY", "a = |READY", "b = |READY", "c = |READY",
+    ];
+    let target = "State { |READY";
+    check(&[], text, &sites.map(|site| (site, target)));
+    let edits: Vec<_> = [target].into_iter().chain(sites).map(|s| (0, s)).collect();
+    renamed(&[("Use.kt", text)], 0, target, "WAIT", &edits);
+}
+
+#[test]
+fn imported_names_from_a_star_belong_to_the_class_not_an_instance() {
+    let lib = "package p
+enum class State { READY, DONE; class Child; fun read() = READY }
+object Registry { val hidden = 0 }
+class Api { class Child; val instance = 0 }";
+    let text = "import p.State.*
+class C { val c: Child = Child(); val x = READY }
+fun f() = read()";
+    check(&[("Lib.kt", lib)], text, &[
+        ("= |READY", "Lib.kt#State { |READY"), (": |Child", "Lib.kt#class |Child"),
+        ("= |Child", "Lib.kt#class |Child"), ("= |read", ""),
+    ]);
+    let illegal = "import p.Registry.*\nimport p.Api.*\nfun f() = hidden + instance";
+    check(&[("Lib.kt", lib)], illegal, &[("= |hidden", ""), ("+ |instance", "")]);
+    let api = "package javaapi; public class Sources {
+        public static int answer; public static int read() { return answer; }
+        public static class Child {} public int instance;
+    }";
+    let text = "import javaapi.Sources.*
+val a: Child = Child()
+fun f() = answer + read() + instance";
+    check(&[("Sources.java", api)], text, &[
+        (": |Child", "Sources.java#class |Child"), ("= |answer", "Sources.java#int |answer"),
+        ("+ |read", "Sources.java#int |read"), ("+ |instance", ""),
+    ]);
+
+    let use_star = "import p.State.*\nval x = READY";
+    renamed(&[("Lib.kt", lib), ("Use.kt", use_star)], 0, "State { |READY", "WAIT",
+        &[(0, "State { |READY"), (0, "= |READY"), (1, "= |READY")]);
+}
+
+
+#[test]
+fn imported_names_retain_their_owner_in_a_field_initializer() {
+    let text = "package p
+
+import p.State.READY
+
+enum class State { READY, DONE }
+class C { val x = READY }";
+    check(&[], text, &[("x = |READY", "State { |READY")]);
+    renamed(&[("Use.kt", text)], 0, "State { |READY", "WAIT", &[
+        (0, "State { |READY"), (0, "State.|READY"), (0, "x = |READY"),
+    ]);
+}
+
+#[test]
 fn a_platform_signature_cannot_rename_one_parameter_in_isolation() {
     let files = [
         ("src/commonMain/kotlin/Api.kt", "expect class Api(size: Int) { fun send(text: String) }\nexpect fun read(key: Int): Int"),

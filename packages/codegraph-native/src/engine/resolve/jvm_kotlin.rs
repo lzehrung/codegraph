@@ -13,6 +13,12 @@ use crate::engine::tables::Candidates;
 use dispatch::Dispatch;
 pub(crate) use renames::inherited;
 
+pub(super) struct Star {
+    path: TypePath,
+    class: bool,
+}
+
+
 /// Conventional Gradle layout. A custom hierarchy cannot be recovered from a
 /// build script without running it. In particular, two actuals are not rivals
 /// in the common source set, nor is one an alternative for the other.
@@ -81,6 +87,9 @@ impl<'g> Resolver<'g> {
     }
 
     fn kt_named(&self, key: ThingKey, name: Name, usage: Usage, from: FileId) -> Resolution {
+        self.kt_lookup(key, name, usage, from, false)
+    }
+    fn kt_lookup(&self, key: ThingKey, name: Name, usage: Usage, from: FileId, by_class: bool) -> Resolution {
         let typed = usage == Usage::Type;
         let all = matches!(usage, Usage::Either | Usage::ElementName);
         let mut hits = self.jvm_named(key, if typed { Meaning::TYPE } else { Meaning::VALUE }, name, from);
@@ -101,6 +110,9 @@ impl<'g> Resolver<'g> {
                     hits.found.push(hit);
                 }
             }
+        }
+        if by_class {
+            hits.found.retain(|hit| is_type(hit.kind) || hit.flags.has(Flags::STATIC));
         }
         if hits.found.is_empty() {
             return if hits.is_open { OPEN } else { MISSING };
@@ -295,6 +307,22 @@ impl<'g> Resolver<'g> {
         });
         hits.is_open |= unsure || hits.found.is_empty() && conditional;
     }
+    // A class star exports nested classifiers and static members (including enum
+    // entries). An object has no star import. Resolve the owner once per file,
+    // since an enum's members live behind its name, not at the package path.
+    fn kt_stars(&self, file: FileId) -> Vec<Star> {
+        self.reader.imports(file).filter(|imp| imp.kind == ImportKind::Star).filter_map(|imp| {
+            let (prefix, last) = imp.from.rsplit_once('.').map_or((ROOT_PATH, imp.from.as_ref()), |(p, n)| (self.jvm_path(p), n));
+            let holder = self.kt_key(prefix);
+            let owner = self.jvm_type(holder, Name::new(last), file);
+            match self.item_behind(owner) {
+                Some(item) if item.flags.has(Flags::VALUE_TYPE) => None,
+                Some(item) => Some(Star { path: item.path, class: true }),
+                None => Some(Star { path: package_path(&imp.from), class: false }),
+            }
+        }).collect()
+    }
+
     pub(crate) fn kotlin_member(&self, of: &Ty<'g>, name: Name, usage: Usage, from: FileId) -> Resolution {
         let runtime = matches!(usage, Usage::Read | Usage::Write | Usage::Call(_));
         if runtime && platform::owns(of, name, usage) {
@@ -330,23 +358,16 @@ impl<'g> Resolver<'g> {
         }
         let mut found = MISSING;
         let foreign;
-        let stars = || {
-            self.reader
-                .imports(from)
-                .filter(|imp| imp.kind == ImportKind::Star)
-                .map(|imp| package_path(&imp.from))
-                .collect::<Vec<_>>()
-        };
         let packages = if from == self.file {
-            self.memory.jvm.stars.get_or_init(stars)
+            self.memory.jvm.stars.get_or_init(|| self.kt_stars(from))
         } else {
-            foreign = stars();
+            foreign = self.kt_stars(from);
             &foreign
         };
         // Only stars of the same rank compete with one another.
         for rank in [packages.as_slice(), defaults()] {
-            for &path in rank {
-                let candidate = self.kt_named(self.kt_key(path), name, usage, from);
+            for star in rank {
+                let candidate = self.kt_lookup(self.kt_key(star.path), name, usage, from, star.class);
                 if candidate == MISSING {
                     continue;
                 }
@@ -820,8 +841,8 @@ impl<'g> Resolver<'g> {
     }
 }
 
-fn defaults() -> &'static [TypePath] {
-    static DEFAULTS: std::sync::LazyLock<[TypePath; 10]> = std::sync::LazyLock::new(|| {
+fn defaults() -> &'static [Star] {
+    static DEFAULTS: std::sync::LazyLock<[Star; 10]> = std::sync::LazyLock::new(|| {
         [
             "kotlin",
             "kotlin.annotation",
@@ -834,7 +855,7 @@ fn defaults() -> &'static [TypePath] {
             "java.lang",
             "kotlin.jvm",
         ]
-        .map(package_path)
+        .map(|package| Star { path: package_path(package), class: false })
     });
     DEFAULTS.as_slice()
 }

@@ -13,7 +13,7 @@ use crate::engine::tables::{Candidates, Item};
 #[derive(Default)]
 pub(crate) struct Memory {
     calls: OnceCell<HashedMap<UseId, TermId>>,
-    pub(super) stars: OnceCell<Vec<TypePath>>,
+    pub(super) stars: OnceCell<Vec<super::jvm_kotlin::Star>>,
     pub(super) incomplete: OnceCell<HashSet<TypePath>>,
     pub(super) singles: OnceCell<HashedMap<Name, Vec<(TypePath, Name)>>>,
     pub(super) explicit: OnceCell<HashedMap<Name, (ImportId, UseId)>>,
