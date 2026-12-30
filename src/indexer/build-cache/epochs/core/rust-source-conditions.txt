@@ -1,0 +1,1 @@
+Keep the condition on the clause that loads a Rust file, and mark no declaration as missing in the usual build.

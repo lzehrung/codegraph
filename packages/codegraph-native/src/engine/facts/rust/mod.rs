@@ -546,8 +546,8 @@ impl Rust<'_, '_> {
         value
     }
 
-    /// What an attribute says about the next item: that another build can have something else in its place, whether the
-    /// usual one does whatever its features are, and when a build has the item.
+    /// What an attribute says about the next item: that another build can have something else in its place, and when a build
+    /// has the item.
     fn attribute(&mut self, node: Node, docs: &mut Docs) -> (Flags, Vec<Condition>) {
         let nothing = Default::default;
         let Some(attr) = first_part(node) else { return nothing() };
@@ -567,11 +567,7 @@ impl Rust<'_, '_> {
         self.opaque(attr);
         let Some(args) = field(attr, "arguments") else { return nothing() };
         match directive {
-            "cfg" if self.b.text(args) != "(test)" => {
-                let conditions = self.conditions(args);
-                let lacks = conditions.iter().any(|one| one.holds(&usual) == Some(false));
-                (Flags::VARIANT | if lacks { Flags::OPTIONAL } else { Flags::default() }, conditions)
-            }
+            "cfg" if self.b.text(args) != "(test)" => (Flags::VARIANT, self.conditions(args)),
             "cfg_attr" if parts(args).any(|part| matches!(self.b.text(part), "cfg" | "path")) => (Flags::VARIANT, Vec::new()),
             _ => nothing(),
         }

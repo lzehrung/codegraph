@@ -51,7 +51,9 @@ pub(super) fn link(facts: &mut FileFacts, mut bindings: Bindings, flow: Option<&
         shorten(facts, chain);
     }
     let (open, labels) = (open_names(facts), labels(facts));
-    let linker = Linker { facts, bindings, flow, sets: RefCell::default(), open, labels };
+    let globs = facts.imports.as_slice().iter().filter(|import| import.kind == ImportKind::Star && flow.is_none());
+    let globs = globs.map(|import| import.scope).collect();
+    let linker = Linker { facts, bindings, flow, sets: RefCell::default(), open, labels, globs };
     let found: Vec<_> = facts.uses.iter().map(|(_, each)| linker.answer(each)).collect();
     facts.among = linker.sets.into_inner();
     let (imports, details) = (&mut facts.imports, &mut *facts.details);
@@ -102,6 +104,8 @@ struct Linker<'f> {
     open: HashSet<(ScopeId, Name)>,
     /// Labels have a namespace of their own that spans the whole function, also before the label.
     labels: HashMap<(ScopeId, NameId), DeclId>,
+    /// The scopes that import all names of something.
+    globs: HashSet<ScopeId>,
 }
 
 fn open_names(facts: &FileFacts) -> HashSet<(ScopeId, Name)> {
@@ -216,28 +220,22 @@ impl Linker<'_> {
         let condition = |binder: Binder| self.facts.condition_at(self.facts.place_of(binder).1);
         let both = (others[before..].last().and_then(|last| condition(*last)), condition(next));
         others.push(next);
-        matches!(both, (Some(Condition::Not(each)), Some(one)) | (Some(one), Some(Condition::Not(each))) if each[..] == [one.clone()])
+        matches!(both, (Some(last), Some(next)) if last.is_opposite(next))
     }
 
     /// What a name is that some builds bind to one of `each`, and the others to `last`. The nearest binding comes first.
     fn beside(&self, mut each: Vec<Binder>, last: Lexical) -> Lexical {
-        let is_optional = |binder: Binder| match binder {
-            Binder::Decl(id) => self.facts.decls[id].flags.has(Flags::OPTIONAL),
-            Binder::Import(id) => self.facts.imports[id].by_require,
-            Binder::Stars { .. } => false,
-        };
-        let is_top = |binder: Binder| self.facts.place_of(binder).0 == Builder::module_scope();
         match last {
             _ if each.is_empty() => return last,
             Lexical::Local(id) => each.push(Binder::Decl(id)),
             Lexical::Import(id) => each.push(Binder::Import(id)),
-            // The tables have these as well, together with whatever else can have the name in the usual build.
-            Lexical::Free if each.iter().all(|each| is_optional(*each) && is_top(*each)) => return last,
             _ => {}
         }
+        // A build without the only one has what a glob of the same scope brings.
+        let is_alone = each.iter().all(|one| !self.globs.contains(&self.facts.place_of(*one).0));
         match (last, &each[..]) {
-            (Lexical::Free, [Binder::Decl(id)]) => Lexical::Local(*id),
-            (Lexical::Free, [Binder::Import(id)]) => Lexical::Import(*id),
+            (Lexical::Free, [Binder::Decl(id)]) if is_alone => Lexical::Local(*id),
+            (Lexical::Free, [Binder::Import(id)]) if is_alone => Lexical::Import(*id),
             _ => Lexical::Among(self.sets.borrow_mut().push(Among { each, is_open: last == Lexical::Unsure })),
         }
     }

@@ -129,7 +129,7 @@ impl<'g> Resolver<'g> {
             Some(Lexical::Local(decl)) if self.facts.decls[decl].narrows.is_some() => {
                 return self.type_of_item(Item::own(self.file, self.facts, decl));
             }
-            Some(Lexical::Among(among)) => {
+            Some(Lexical::Among(among)) if self.rules.ordered.is_none() => {
                 let (each, is_open) = self.each_of(id, among, name.name, name.usage);
                 let types = each.into_iter().map(|found| self.type_of(found));
                 return self.per_build(types.chain(is_open.then_some(Ty::Unknown)).collect());

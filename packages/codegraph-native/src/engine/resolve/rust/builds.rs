@@ -6,6 +6,36 @@
 use super::*;
 use crate::engine::facts::{rust::usual, Binder, Condition};
 
+/// What conditions that hold say about a word.
+fn told(around: &[&Condition], word: &str) -> Option<bool> {
+    let mut words = Vec::new();
+    around.iter().for_each(|one| one.told(true, &mut words));
+    words.into_iter().find(|(each, _)| *each == word).map(|(_, holds)| holds)
+}
+
+/// Whether all of them hold. If one does not, no other one can change that.
+fn all_hold<'c>(all: impl IntoIterator<Item = &'c Condition>, is: &dyn Fn(&str) -> Option<bool>) -> Option<bool> {
+    let each = all.into_iter().map(|one| one.holds(is));
+    each.min_by_key(|holds| holds.map_or(1, |holds| u8::from(holds) * 2)).unwrap_or(Some(true))
+}
+
+/// Whether every build has one of several things, by the conditions of each.
+pub(super) fn cover<'c>(each: impl Iterator<Item = Vec<&'c Condition>>) -> bool {
+    let mut seen: Vec<&Condition> = Vec::new();
+    for conditions in each {
+        let is_covered = match conditions[..] {
+            [] => true,
+            [one] => seen.iter().any(|other| other.is_opposite(one)),
+            _ => false,
+        };
+        if is_covered {
+            return true;
+        }
+        seen.extend(Some(&conditions).filter(|each| each.len() == 1).into_iter().flatten());
+    }
+    false
+}
+
 impl<'g> Resolver<'g> {
     /// Whether a word of a condition holds in the usual build of the crate around a file. Nothing for one that a flag sets.
     fn is_set(&self, file: FileId, word: &str) -> Option<bool> {
@@ -46,25 +76,82 @@ impl<'g> Resolver<'g> {
         all.into_iter().map(|(unmet, flags, found)| (flags | lacking(unmet), found)).collect()
     }
 
+    /// What must hold for a build to have a file, by the clauses that load it: `#[cfg(windows)] mod windows;`
+    fn file_conditions(&self, file: FileId) -> Rc<[Condition]> {
+        let known = &self.memory.rust.conditions;
+        if let Some(known) = known.borrow().get(&file) {
+            return known.clone();
+        }
+        known.borrow_mut().insert(file, Rc::default());
+        let mut all = Vec::new();
+        if let Some(parent) = self.rust_parent(file) {
+            let path = self.reader.path_of(file);
+            let (dir, last) = path.rsplit_once('/').unwrap_or(("", path));
+            let named = module_name(path).into_iter().flat_map(|module| {
+                let around = directory_of(module.directory).unwrap_or_default();
+                self.clauses(module.directory, module.name).chain(self.clauses(around, module.name))
+            });
+            let mut loading = self.clauses(dir, last).chain(named).filter(|(from, _)| *from == parent);
+            // Two clauses can load one file, each in builds of its own.
+            if let (Some((_, only)), None) = (loading.next(), loading.next()) {
+                all.extend(only.conditions.iter().cloned());
+            }
+            all.extend(self.file_conditions(parent).iter().cloned());
+        }
+        let all: Rc<[_]> = all.into();
+        known.borrow_mut().insert(file, all.clone());
+        all
+    }
+
+    /// The conditions of the code around a use, also those of the clauses that load its file.
+    fn conditions_around<'c>(&'c self, at: UseId, file: &'c [Condition]) -> Vec<&'c Condition> {
+        let Use { scope, span, .. } = self.facts.uses[at];
+        self.facts.conditions_at((scope, span.start)).into_iter().chain(file).collect()
+    }
+
+    /// Where code stands under a condition, that one holds for all that it names.
+    pub(crate) fn rust_in_build(&self, at: UseId, all: &[Target]) -> Vec<Target> {
+        let around = self.file_conditions(self.file);
+        let around = self.conditions_around(at, &around);
+        if around.is_empty() {
+            return all.to_vec();
+        }
+        let place = |target: &Target| match *target {
+            Target::Declaration(symbol) => (symbol.file, self.item_of(symbol).map(|item| item.conditions())),
+            Target::File(file) => (file, None),
+        };
+        let places: Vec<_> = all.iter().map(place).map(|(file, own)| (self.file_conditions(file), own)).collect();
+        let each: Vec<Vec<_>> =
+            places.iter().map(|(file, own)| own.iter().flatten().copied().chain(file.iter()).collect()).collect();
+        let holds = |own: &[&Condition]| all_hold(own.iter().copied(), &|word| told(&around, word));
+        let certain: Vec<_> = each.iter().filter(|own| holds(own) == Some(true)).collect();
+        // No build has two of one name, so whatever is there excludes what can be without it. If the other one never is, it
+        // only hides this one, which a glob brings. A macro can take the place of one before it.
+        let is_only = self.facts.uses[at].usage != Usage::Qualifier;
+        let is_excluded =
+            |own: &[&Condition]| certain.iter().any(|other| other.iter().any(|one| is_only && !own.contains(one)));
+        let kept = all.iter().zip(&each).filter(|(_, own)| holds(own) != Some(false) && !is_excluded(own));
+        kept.map(|(target, _)| *target).collect()
+    }
+
     /// Bindings of one name in a file, for the use at a place. The usual build means the nearest one that it has. If only a flag
     /// can tell which it has, the first one in the text counts.
     pub(crate) fn rust_ordered(&self, at: UseId, each: &[Binder], found: Vec<Resolution>) -> Vec<Resolution> {
         let facts = self.facts;
-        let Use { name, scope, span, usage, .. } = facts.uses[at];
+        let Use { name, usage, .. } = facts.uses[at];
         // Where code stands under a condition, that one holds. If the usual build lacks the code, it says nothing about it.
-        let (around, mut told) = (facts.conditions_at((scope, span.start)), Vec::new());
-        around.iter().for_each(|one| one.told(true, &mut told));
-        let is_told = |word: &str| told.iter().find(|(each, _)| *each == word).map(|(_, holds)| *holds);
+        let file = self.file_conditions(self.file);
+        let around = self.conditions_around(at, &file);
+        let is_told = |word: &str| told(&around, word);
         let is_usual = self.unmet(self.file, around.iter().copied()) == 0;
         let is = |word: &str| is_told(word).or_else(|| self.is_set(self.file, word).filter(|_| is_usual));
         // For each binding whether it is there, its scope and place, and what it means.
         let mut all: Vec<(Option<bool>, (Option<ScopeId>, u32), Resolution)> = Vec::new();
         // No scope has two of a name for one use, so the one is meant that is known. Otherwise an import from outside may have
         // nothing for this use.
-        let has_it = |found: &Resolution| found.is_found() || matches!(found, Resolution::Module(_));
         let is_known_in =
-            |scope| each.iter().zip(&found).any(|(one, found)| has_it(found) && facts.place_of(*one).0 == scope);
-        let mut is_open = false;
+            |scope| each.iter().zip(&found).any(|(one, found)| is_known(*found) && facts.place_of(*one).0 == scope);
+        let (mut is_open, mut seen) = (false, Vec::new());
         for (binder, found) in each.iter().zip(&found) {
             let (scope, place) = facts.place_of(*binder);
             // Of two items in one scope no build has both. A variable can hide the one before it.
@@ -82,17 +169,23 @@ impl<'g> Resolver<'g> {
             if found.is_missing() || own.iter().any(|one| one.holds(&is_told) == Some(false)) {
                 continue;
             }
-            let holds =
-                own.iter().map(|one| one.holds(&is)).min_by_key(|holds| holds.map_or(1, |holds| u8::from(holds) * 2));
-            let holds = holds.unwrap_or(Some(true));
+            let holds = all_hold(own.iter().copied(), &is);
             if own.is_empty() {
                 all.retain(|(_, (other, _), _)| other.is_none() || *other != scope_of_item);
             }
             all.push((holds, (scope_of_item, place), *found));
             // No build gets to what stands further out.
-            if own.is_empty() {
+            let is_last = own.is_empty();
+            seen.push(own);
+            if is_last {
                 break;
             }
+        }
+        // A build with none of them has what a glob of the same scope brings.
+        if !cover(seen.into_iter()) {
+            let scopes = each.iter().map(|one| facts.place_of(*one).0);
+            let mut brought = scopes.filter_map(|scope| self.rust_opened(scope, facts.name(name), usage));
+            all.extend(brought.find(|found| is_known(*found)).map(|found| (Some(true), (None, u32::MAX), found)));
         }
         let sure = all.iter().position(|(holds, ..)| *holds == Some(true)).unwrap_or(all.len());
         let room = all.get(sure).and_then(|(_, (scope, _), _)| *scope);

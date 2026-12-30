@@ -35,6 +35,7 @@ pub(super) static RULES: Rules = Rules {
     imported: |resolver, at, import, _| resolver.go_import(at, import),
     // No order decides between the file and a dot import, so nobody asks.
     ordered: None,
+    in_build: None,
     brought: |_, _, _, _| None,
     module_name: |_| None,
     holds: None,

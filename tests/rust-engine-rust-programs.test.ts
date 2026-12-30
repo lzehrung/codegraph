@@ -321,6 +321,144 @@ describe("declarations for different builds", () => {
     }
   });
 
+  const on = '#[cfg(feature = "fast")]\n';
+  const off = '#[cfg(not(feature = "fast"))]\n';
+  const item = (name: string) => `pub fn /*#${name}*/pick() -> i32 { 1 }\n`;
+  const base = { "src/lib.rs": `mod base { ${item("off")} }\npub use base::*;\n${on}${item("on")}mod user;\n` };
+  const files = { "src/one.rs": item("on"), "src/two.rs": item("off") };
+  // With `#[deprecated]` on the declarations, rustc names the same ones in every build.
+  const WAYS: Record<string, { files: Record<string, string>; head?: string; use: string }> = {
+    "in another file": {
+      files: { "src/lib.rs": "mod kit;\nmod user;\n", "src/kit.rs": on + item("on") + off + item("off") },
+      use: "crate::kit::$pick()",
+    },
+    "in a module for each build": {
+      files: { "src/lib.rs": `${on}mod imp { ${item("on")} }\n${off}mod imp { ${item("off")} }\nmod user;\n` },
+      use: "crate::imp::$pick()",
+    },
+    "in a file for each build": {
+      files: {
+        ...files,
+        "src/lib.rs": `${on}#[path = "one.rs"]\nmod imp;\n${off}#[path = "two.rs"]\nmod imp;\nmod user;\n`,
+      },
+      use: "crate::imp::$pick()",
+    },
+    "passed on by another file": {
+      files: {
+        ...files,
+        "src/lib.rs": `${on}mod one;\n${off}mod two;\n${on}use one::/*@on*/pick;\n${off}use two::/*@off*/pick;\nmod user;\n`,
+      },
+      use: "crate::$pick()",
+    },
+    "in a block for each build": {
+      files: {
+        "src/lib.rs": `pub struct Own;\n${on}impl Own { pub fn /*#on*/pick(&self) -> i32 { 1 } }\n${off}impl Own { pub fn /*#off*/pick(&self) -> i32 { 2 } }\nmod user;\n`,
+      },
+      use: "crate::Own.$pick()",
+    },
+    "as a field": {
+      files: {
+        "src/lib.rs": `pub struct Row {\n${on}pub /*#on*/pick: i32,\n${off}pub /*#off*/pick: i32,\n}\npub fn row() -> Row { loop {} }\nmod user;\n`,
+      },
+      use: "crate::row().$pick",
+    },
+    "beside a glob that brings one": { files: base, use: "crate::$pick()" },
+    "beside a glob of the file itself": {
+      files: { "src/lib.rs": `mod base { ${item("off")} }\nmod user;\n` },
+      head: `use crate::base::*;\n${on}${item("on")}`,
+      use: "$pick()",
+    },
+    "through imports of the file itself": {
+      files: { ...files, "src/lib.rs": "mod one;\nmod two;\nmod user;\n" },
+      head: `${on}use crate::one::/*@on*/pick;\n${off}use crate::two::/*@off*/pick;\n`,
+      use: "$pick()",
+    },
+  };
+  it.each(Object.entries(WAYS))("means under a condition the one of the same build: %s", async (_, way) => {
+    const as = (name: string) => way.use.replace("$", `/*@${name}*/`);
+    const told =
+      `${way.head ?? ""}${on}pub fn a() -> i32 { ${as("on")} }\npub fn b() -> i32 {\nlet mut n = 0;\n` +
+      `#[cfg(all(unix, not(feature = "fast")))]\n{ n += ${as("off")}; }\nn\n}\n`;
+    for (const untold of ["", `pub fn c() -> i32 { ${as("both")} }\n`]) {
+      const source = { ...way.files, "Cargo.toml": manifest(""), "src/user.rs": told + untold };
+      const { answer, place } = await byMark(source);
+      if (untold) expect(answer("both").gotos).toEqual([place("off")]);
+      for (const name of ["on", "off"]) {
+        const { marks, gotos, references, renames } = answer(name);
+        const sites = [...marks, ...(untold ? answer("both").marks : [])].map((mark) => mark.place).sort();
+        expect(gotos, name).toEqual(marks.map(() => place(name)));
+        expect(references, name).toEqual([{ coverage: "complete", sites }]);
+        expect(renames, name).toEqual([{ safe: !untold, sites }]);
+      }
+    }
+  });
+
+  it("reads a file under the condition of its clause, also after an edit of that alone", async () => {
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+    const library = (condition: string) => `mod kit;\n${condition}mod user;\n`;
+    const root = await createTempProjectRoot("cg-rust-clause-", [
+      { path: "Cargo.toml", contents: manifest("") },
+      { path: "src/lib.rs", contents: library("") },
+      { path: "src/kit.rs", contents: `${on}pub fn pick() {}\n${off}pub fn pick() {}\n` },
+      { path: "src/user.rs", contents: "pub fn go() { crate::kit::pick() }\n" },
+    ]);
+    const declarations = [2, 4].map((line) => ({ file: "src/kit.rs", line, token: "pick" }));
+    const probe = { uses: [{ file: "src/user.rs", line: 1, token: "pick" }], declarations, rename: true };
+    const options = { logLevel: "silent", threads: 1 } as const;
+    for (const build of [...warmBuildsWith(options), REOPENED]) {
+      for (const [turn, [condition, line]] of [[on, 2] as const, [off, 4] as const, ["", 4] as const].entries()) {
+        await fs.writeFile(path.join(root, "src/lib.rs"), library(condition));
+        const cold = await probeAnswers(root, await coldSnapshot(root, options), probe);
+        expect(cold.gotos).toEqual([`src/kit.rs:${line}:8`]);
+        expect(cold.renames.map((rename) => typeof rename === "object" && rename.safe)).toEqual(
+          Array(2).fill(!!condition),
+        );
+        const report: BuildReport = { timings: {} };
+        const updated = await build.build(root, report);
+        expect(await probeAnswers(root, await snapshotOf(root, updated), probe), build.name).toEqual(cold);
+        if (turn) expect(report.files?.cached, build.name).toBe(2);
+      }
+    }
+  });
+
+  it("knows a type that a file imports under a condition beside a glob", async () => {
+    const x = '#[cfg(feature = "x")]\n';
+    const { answer, place } = await byMark({
+      "Cargo.toml": `${MANIFEST}[dependencies]\noutside = "1"\n[features]\nx = []\n`,
+      "src/lib.rs": "mod kit;\nmod options;\nmod parts;\nmod user;\n",
+      "src/kit.rs":
+        "pub struct /*#Proxy*/Proxy;\nimpl /*@Proxy*/Proxy { pub fn /*#connect*/connect(&self) -> i32 { 1 } }\n" +
+        "pub struct Row;\nimpl Row { pub fn connect(&self) -> i32 { 2 } pub fn /*#made*/made(_: &str) -> i32 { 3 } }\n",
+      "src/parts.rs": "pub struct Part;\n",
+      "src/options.rs":
+        `use crate::parts::*;\n${x}use crate::kit::/*@Proxy*/Proxy;\n${x}use outside::ServerName;\npub struct Options { pub part: Part }\n` +
+        `impl Options { ${x}pub fn proxy(&self) -> Option<&/*@Proxy*/Proxy> { None } }\n${x}pub fn name(it: &str) { ServerName::made(it); }\n`,
+      "src/user.rs": `use crate::options::Options;\n${x}pub fn go(it: &Options) -> i32 { it.proxy().unwrap()./*@connect*/connect() }\n`,
+    });
+    for (const name of ["Proxy", "connect", "made"]) {
+      const { marks, gotos, references, renames } = answer(name);
+      const sites = marks.map((mark) => mark.place).sort();
+      expect(gotos, name).toEqual(marks.map(() => place(name)));
+      expect(references, name).toEqual([{ coverage: "complete", sites }]);
+      expect(renames, name).toEqual([{ safe: true, sites }]);
+    }
+  });
+
+  it("claims nothing where no build has both, or where one can take the place of the other", async () => {
+    const pair = (one: string, other: string) =>
+      `#[cfg(${one})]\n$ /*#one*/pick$ }\n#[cfg(${other})]\n$ /*#other*/pick$ }\n`;
+    const functions = pair("unix", "windows").replaceAll("$ }", "() {}").replaceAll("$", "pub fn");
+    const apart = await byMark(`${functions}#[cfg(not(any(unix, windows)))]\npub fn go() { /*@use*/pick() }\n`);
+    expect(apart.answer("use").gotos).toEqual(["not_found"]);
+    const macros = pair("unix", 'feature = "x"').replaceAll("$ }", " { () => {} }").replaceAll("$", "macro_rules!");
+    const later = await byMark(`${macros}#[cfg(unix)]\npub fn go() { /*@use*/pick!() }\n`);
+    expect(later.answer("use").gotos).toEqual([later.place("one")]);
+    for (const { answer } of [apart, later])
+      for (const name of ["one", "other"]) expect(answer(name).renames).toMatchObject([{ safe: false }]);
+    expect(apart.answer("one").references).toMatchObject([{ coverage: "partial" }]);
+  });
+
   it("keeps a variable apart from a module that a block imports under its name", async () => {
     const { answer, place } = await byMark(
       "mod config { pub fn load() -> u32 { 1 } }\npub fn own(/*#own*/config: u32) -> u32 { use crate::config; config::load() + /*@own_use*/config }\n" +

@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use super::{directory_of, join, FileId, Key, KeyHash, Manifest, PathKey, PathRules, Symbol, ThingKey, UnitId};
 use crate::engine::facts::{
-    has_parts, is_reachable, BaseKind, BuildTag, Decl, DeclKind, ExportTarget, FileFacts, Flags, Import, ImportKind, ImportShape, Language,
-    Meaning, Place, Print, Scope, ScopeKind, Standing, Term, TypePath, Typing, Usage, GLOBAL_PATH,
+    has_parts, is_reachable, BaseKind, BuildTag, Decl, DeclKind, ExportTarget, FileFacts, Flags, Import, ImportKind,
+    ImportShape, Language, Meaning, Place, Print, Scope, ScopeKind, Standing, Term, TypePath, Typing, Usage,
+    GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::rules::{ModuleName, Sharing};
@@ -180,13 +181,13 @@ impl Row {
         contribution.given();
         contribution.imports_and_exports();
         // `mod kit;`, `#[path = "../kit.rs"] mod kit;`
-        let is_whole = |import: &&Import| {
-            import.kind == ImportKind::Whole && facts.scopes[import.scope].kind == ScopeKind::Module
-        };
-        for import in facts.imports.as_slice().iter().filter(is_whole) {
+        let is_whole =
+            |import: &Import| import.kind == ImportKind::Whole && facts.scopes[import.scope].kind == ScopeKind::Module;
+        for (id, import) in facts.imports.iter().filter(|(_, import)| is_whole(import)) {
             let source = join(directory_of(path).unwrap_or_default(), &import.from);
             let (around, last) = source.rsplit_once('/').unwrap_or(("", &source));
-            contribution.push(Key::Source(rules.key(around), Name::new(last)), Row::Open);
+            let clause = Row::Import(Arc::new(facts.import_shape(id)));
+            contribution.push(Key::Source(rules.key(around), Name::new(last)), clause);
         }
         match (facts.rules().sharing, package) {
             // Nobody can import what is only there for tests.

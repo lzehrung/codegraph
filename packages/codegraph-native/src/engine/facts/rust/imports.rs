@@ -3,10 +3,10 @@
 use super::*;
 
 impl Rust<'_, '_> {
-    /// An import that other builds may lack. No Rust module is loaded by a call, so that mark says that the usual one does.
+    /// An import that other builds may lack.
     fn clause(&mut self, from: &str, kind: ImportKind, condition: Flags) -> Import {
         let standing = if condition.has(Flags::VARIANT) { Standing::Shared } else { Standing::Sole };
-        Import { standing, by_require: condition.has(Flags::OPTIONAL), ..Import::new(from.into(), kind, self.b.scope()) }
+        Import { standing, ..Import::new(from.into(), kind, self.b.scope()) }
     }
 
     pub(super) fn module(&mut self, node: Node, word: Node, condition: Flags) {

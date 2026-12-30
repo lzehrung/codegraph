@@ -139,9 +139,18 @@ impl FileFacts {
                 Bound::Import(import)
             }
             (Place::Bare, Lexical::Free | Lexical::Import(_)) if is_told() => Bound::Outer,
+            // The tables know what the top of a file has in each build.
+            (Place::Bare, Lexical::Among(among)) if is_told() && self.is_at_top(among) => Bound::Outer,
             _ => Bound::Inside,
         };
         NameShape { name: self.name(each.name), of, usage: each.usage, bound }
+    }
+
+    /// Whether builds choose between bindings that all stand at the top of the file.
+    fn is_at_top(&self, among: AmongId) -> bool {
+        let Among { each, is_open } = &self.among[among];
+        let is_top = |one: &Binder| self.place_of(*one).0 == Builder::module_scope();
+        self.rules().ordered.is_some() && !is_open && each.iter().all(is_top)
     }
 
     /// An explicit receiver that is itself the receiver parameter of a method.

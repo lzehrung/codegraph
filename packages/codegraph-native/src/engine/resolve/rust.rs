@@ -8,10 +8,10 @@ mod holders;
 use std::cell::LazyCell;
 
 use super::*;
-use crate::engine::facts::{Builder, Decl, DeclKind, Import, ImportShape, Language, ROOT_PATH, Scope};
+use crate::engine::facts::{Builder, Condition, Decl, DeclKind, Import, ImportShape, Language, ROOT_PATH, Scope};
 use crate::engine::name::HashedSet;
 use crate::engine::rules::ModuleName;
-use crate::engine::tables::{directory_of, join, Clause, ExportRow, Key, Manifest, Stars};
+use crate::engine::tables::{directory_of, join, Clause, ExportRow, Manifest, Stars};
 
 /// Read the target rows prepared by the manifest resolver, not the TOML again.
 pub(crate) fn targets(directory: &str, text: &str) -> Manifest {
@@ -33,6 +33,8 @@ pub(crate) struct Memory {
     names: RefCell<HashedMap<(FileId, Name, Meaning), Resolution>>,
     roots: RefCell<HashedMap<FileId, Option<FileId>>>,
     imports: OnceCell<HashedMap<(ScopeId, Option<Name>), Vec<ImportId>>>,
+    /// What must hold for a build to have each file.
+    conditions: RefCell<HashedMap<FileId, Rc<[Condition]>>>,
     imported_traits: OnceCell<HashedSet<(ScopeId, Symbol)>>,
     implementations: RefCell<HashedMap<ThingKey, Rc<[ThingKey]>>>,
     /// The names that the file declares or imports.
@@ -55,10 +57,14 @@ fn module(file: FileId) -> Resolution {
     Resolution::Module(Module::File(file))
 }
 
+/// Whether something of the project is certainly meant.
+fn is_known(found: Resolution) -> bool {
+    found.is_found() || matches!(found, Resolution::Module(_))
+}
+
 /// What imports of one scope bring for a use. The compiler refuses a name that two of them have for it in one build, so one
 /// that surely has it answers for those that nobody here has read.
 fn brought(each: impl Iterator<Item = (Flags, Resolution)>) -> Vec<(Flags, Resolution)> {
-    let is_known = |found: Resolution| found.is_found() || matches!(found, Resolution::Module(_));
     let mut each: Vec<_> = each.filter(|(_, found)| !found.is_missing()).collect();
     if each.iter().any(|(_, found)| is_known(*found)) {
         each.retain(|(flags, found)| is_known(*found) || flags.has(Flags::VARIANT));
@@ -172,8 +178,12 @@ impl<'g> Resolver<'g> {
     }
 
     fn sources(&self, dir: &str, source: &str) -> impl Iterator<Item = FileId> + use<'g> {
-        let key = Key::Source(self.reader.rules().key(dir), Name::new(source));
-        self.reader.rows(key).map(|(file, _)| file)
+        self.clauses(dir, source).map(|(file, _)| file)
+    }
+
+    /// The clauses that load a file from a directory by its name, or by a path: `mod kit;`, `#[path = "kit.rs"] mod other;`
+    fn clauses(&self, dir: &str, source: &str) -> impl Iterator<Item = (FileId, &'g ImportShape)> + use<'g> {
+        self.reader.sources(self.reader.rules().key(dir), Name::new(source))
     }
 
     /// The files whose path attribute leads to this one.
@@ -470,26 +480,30 @@ impl<'g> Resolver<'g> {
                     return direct;
                 }
             }
-            let (mut all, mut is_open) = (Vec::new(), false);
-            for own in meaning.each().map(|part| self.reader.names(unit, part, name)) {
-                is_open |= own.is_open;
-                all.extend(self.rust_found(own.found.iter()));
-            }
+            let own: Vec<_> = meaning.each().map(|part| self.reader.names(unit, part, name)).collect();
+            let (own, is_open) = (own.iter().flat_map(|own| &own.found), own.iter().any(|own| own.is_open));
+            let mut all = self.rust_found(own.clone());
             // No import can bring another item of this name and kind.
             if all.iter().any(|(flags, _)| !flags.has(Flags::VARIANT)) { return self.rust_one(all, is_open); }
-            let bound = self.reader.bindings(unit, name).map(|i| (self.rust_builds(file, i), self.rust_taken(file, &i.from, i.kind, usage)));
+            let bound = self.reader.bindings(unit, name).map(|i| (i, self.rust_taken(file, &i.from, i.kind, usage)));
             let means = |kind: DeclKind| if kind == DeclKind::Namespace { Meaning::TYPE } else { kind.meaning(self.rules) };
-            all.extend(brought(bound.filter(|(_, found)| match found {
+            let bound = bound.filter(|(_, found)| !found.is_missing() && match found {
                 Resolution::Module(_) => meaning.overlaps(Meaning::TYPE),
                 _ => self.item_behind(*found).is_none_or(|item| means(item.kind).overlaps(meaning)),
-            })));
-            if is_open || all.iter().any(|(flags, _)| !flags.has(Flags::OPTIONAL)) {
+            });
+            let bound: Vec<_> = bound.collect();
+            all.extend(brought(bound.iter().map(|(i, found)| (self.rust_builds(file, i), *found))));
+            // Where some builds have none of these, a glob can bring the name.
+            let own = own.filter_map(|each| self.item_of(each.symbol)).map(|item| item.conditions());
+            let is_everywhere = || builds::cover(own.chain(bound.iter().map(|(i, _)| i.conditions.iter().collect())));
+            if is_open || is_everywhere() {
                 return self.rust_one(all, is_open);
             }
             let stars = self.reader.imports(file).filter(|i| i.file_scope && i.kind == ImportKind::Star);
             let brings = |i: &ImportShape| self.rust_brings(file, self.rust_path(file, &i.from), name, usage);
             let opened = self.rust_brought(stars.map(|i| (self.rust_builds(file, i), brings(i))));
-            all.extend((opened != UNKNOWN).then_some((Flags::default(), opened)));
+            // Nobody knows what comes from outside or from a missing file, but hardly what the file has as well.
+            all.extend((is_known(opened) || all.is_empty() && opened != UNKNOWN).then_some((Flags::default(), opened)));
             // A signature evaluated in another file uses the defining file's
             // prelude, never the caller's imports.
             if usage == Usage::Type && self.rust_prelude(name) && all.is_empty() {

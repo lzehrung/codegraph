@@ -26,7 +26,7 @@ use super::facts::{
 };
 use super::generation::Generation;
 use super::name::{HashedSet, Name};
-use super::resolve::{self, ImportTarget, Lead, Resolution, Resolver, Ty};
+use super::resolve::{self, ImportTarget, Lead, Resolution, Resolver, Target, Ty};
 use super::tables::{FileId, Item, Passes, Reader, ThingKey, Written};
 
 impl Family {
@@ -167,6 +167,9 @@ pub(crate) struct Rules {
     /// Of several bindings in a file, which one does the usual build have at a use? It gives their results in the order for a
     /// reader. Nothing if the order in the code decides.
     pub ordered: Option<for<'g> fn(&Resolver<'g>, UseId, &[Binder], Vec<Resolution>) -> Vec<Resolution>>,
+    /// Which of several things that a use may mean can stand in one build with it, by the conditions of all of them? Without
+    /// the question, every build has all code.
+    pub in_build: Option<fn(&Resolver, UseId, &[Target]) -> Vec<Target>>,
     /// What does a name mean that an import of all names brings along? Nothing if it certainly brings none of that name.
     pub brought: fn(&Resolver, ImportId, Name, Usage) -> Option<Resolution>,
     /// Under which name does a directory give the file at a path to imports? Nothing if imports name files or packages.

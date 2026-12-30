@@ -41,6 +41,7 @@ pub(super) static RULES: Rules = Rules {
     imported: |resolver, at, import, usage| resolver.ecma_import(at, import, usage),
     // `export *` gives names to other files, and none to this one.
     ordered: None,
+    in_build: None,
     brought: |_, _, _, _| None,
     module_name: |_| None,
     holds: None,

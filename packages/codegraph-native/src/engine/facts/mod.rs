@@ -1064,6 +1064,14 @@ pub(crate) enum Condition {
     All(Vec<Condition>),
 }
 
+impl Condition {
+    /// Whether every build meets one of both, and none meets both.
+    pub(crate) fn is_opposite(&self, other: &Self) -> bool {
+        let is_not = |one: &Self, other: &Self| matches!(one, Self::Not(each) if matches!(&each[..], [only] if only == other));
+        is_not(self, other) || is_not(other, self)
+    }
+}
+
 /// A written public-name list, independently of the facts used for name lookup and rename.
 #[derive(Clone, Debug, Default)]
 pub(crate) enum PublicApi {
@@ -1363,7 +1371,8 @@ impl FileFacts {
         let bound = match self.uses[id].lexical {
             Lexical::Local(decl) => Some(self.decls[decl].scope),
             Lexical::Import(import) => Some(self.imports[import].scope),
-            _ => None,
+            Lexical::Among(among) => self.among[among].each.first().map(|nearest| self.place_of(*nearest).0),
+            Lexical::Free | Lexical::Unsure => None,
         };
         let around = self.uses[id].opened.into_iter().flat_map(|scope| self.scopes_from(scope));
         let between = around.take_while(move |(scope, _)| Some(*scope) != bound);
@@ -1385,13 +1394,6 @@ impl FileFacts {
         let mut each: Vec<_> = std::iter::once(at).chain(around).filter_map(|at| self.condition_at(at)).collect();
         each.dedup();
         each
-    }
-
-    /// Whether the bindings in a set take turns, on several ways through the code or in several builds. If not, the nearest one
-    /// counts that has the name for the use.
-    pub(crate) fn takes_turns(&self, id: AmongId) -> bool {
-        let is_conditional = |binder: &Binder| self.condition_at(self.place_of(*binder).1).is_some();
-        self.rules().ordered.is_none() || self.among[id].each.iter().any(is_conditional)
     }
 
     /// The scope and the place of something that binds a name.

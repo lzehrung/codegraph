@@ -551,9 +551,21 @@ impl<'g> Resolver<'g> {
         // Whoever comes back here while the answer is being worked out must not run in a circle.
         self.uses.borrow_mut().resize(self.facts.uses.len(), None);
         self.uses.borrow_mut()[id.index()] = Some(Resolution::Unresolved(Reason::TooFar));
-        let resolution = self.look_up(id);
+        let found = self.look_up(id);
+        let resolution = self.in_one_build(id, found);
         self.uses.borrow_mut()[id.index()] = Some(resolution);
         resolution
+    }
+
+    /// What a use means of several things of which each build has others: only what stands in one build with it.
+    fn in_one_build(&self, id: UseId, found: Resolution) -> Resolution {
+        let (Some(in_build), Resolution::Several(set)) = (self.rules.in_build, found) else { return found };
+        let Set { targets, rest } = self.sets.borrow()[set as usize].clone();
+        let kept = in_build(self, id, &targets);
+        if kept.len() == targets.len() {
+            return found;
+        }
+        self.several(kept.into_iter(), rest).unwrap_or(Resolution::Ambiguous(Reason::BuildVariants))
     }
 
     fn look_up(&self, id: UseId) -> Resolution {

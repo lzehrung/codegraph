@@ -256,6 +256,18 @@ impl<'g> Reader<'g> {
         })
     }
 
+    /// The clauses that load a file under a name in a directory, and the files that have them.
+    pub(crate) fn sources(
+        &self,
+        directory: PathKey,
+        name: Name,
+    ) -> impl Iterator<Item = (FileId, &'g ImportShape)> + use<'g> {
+        self.rows(Key::Source(directory, name)).filter_map(|(file, row)| match row {
+            Row::Import(import) => Some((file, import.as_ref())),
+            _ => None,
+        })
+    }
+
     pub(crate) fn unit(&self, file: FileId) -> Option<UnitId> {
         Contribution::unit_of(self.rows(Key::Unit(file)))
     }
