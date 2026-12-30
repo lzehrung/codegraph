@@ -469,13 +469,21 @@ impl<'s> CSharp<'_, 's> {
     pub(super) fn function_declaration(&mut self, node: Node, docs: &[Node]) {
         let name = node.child_by_field_name("name").filter(|_| node.kind() == "constructor_declaration");
         if name.is_some_and(|name| self.b.text(name) == "extension") {
-            self.lost_from.get_or_insert(self.b.span(node).start);
-            return self.lose(node);
+            return self.extension(node);
         }
+        let receiver = self.receiver.take();
         let scope = self.function(node);
         self.documented(docs, [scope; 2], node);
-        let is_local = node.kind() == "local_function_statement";
+        // The grammar puts the functions behind a block that it cannot read outside of their class.
+        let is_misplaced = self.lost_from.is_some_and(|from| from < self.b.span(node).start)
+            && self.b.facts.enclosing_function(self.b.scope(), false).is_none();
+        let is_local = node.kind() == "local_function_statement" && receiver.is_none() && !is_misplaced;
         let mut flags = if is_local { Flags::default() } else { self.modifiers(node) | Flags::MEMBER | Flags::METHOD };
+        // `Box.Make()` calls a static one, and only the class around the block has it by its name.
+        let receiver = receiver.filter(|_| !flags.has(Flags::STATIC));
+        if receiver.is_some() {
+            flags |= Flags::STATIC | Flags::EXTENSION;
+        }
         // The other part of a partial method has the body.
         if !is_local && node.child_by_field_name("body").is_none() && !flags.has(Flags::PART) {
             flags |= Flags::SIGNATURE;
@@ -545,9 +553,58 @@ impl<'s> CSharp<'_, 's> {
             }
         }
         if let Some(decl) = decl {
+            parameters.each.splice(..0, receiver);
             let signature = self.signature(&parameters, result);
             self.b.facts.decls[decl].signature = Some(signature);
         }
+    }
+
+    /// Reads `extension(Box box) { public int Twice() => 2 * box.Size; }`, which the grammar takes for a constructor with
+    /// functions inside. Each is one of the type around the block that takes the value before the dot first. The grammar
+    /// knows nothing else that can stand there, such as a property.
+    fn extension(&mut self, node: Node) {
+        if let Some(word) = node.child_by_field_name("name").filter(|_| node.has_error()) {
+            self.lose_from(word);
+        }
+        let (around, scope) = (self.b.scope(), self.function(node));
+        let mut receiver = (Builder::unknown(), Tag::default());
+        if let Some(value) = node.child_by_field_name("parameters").and_then(first_part) {
+            self.within(scope, |csharp| match value.child_by_field_name("type") {
+                Some(_) => {
+                    let mut found = Parameters::default();
+                    csharp.parameter(value, &mut found);
+                    receiver = found.each.pop().unwrap_or(receiver);
+                }
+                // `extension(Box)` only holds static ones.
+                None => receiver.0 = csharp.ty(value),
+            });
+        }
+        receiver.1.marks = receiver.1.marks | Marks::RECEIVER;
+        let mut docs = Vec::new();
+        for part in node.child_by_field_name("body").map_or(Vec::new(), named) {
+            match part.kind() {
+                "comment" => {
+                    docs.push(part);
+                    continue;
+                }
+                "local_function_statement" => {
+                    (self.receiver, self.declaring_scope) = (Some(receiver), Some(around));
+                    self.within(scope, |csharp| csharp.function_declaration(part, &docs));
+                    let is_static = parts(part).any(|word| word.kind() == "modifier" && self.b.text(word) == "static");
+                    if let Some(name) = part.child_by_field_name("name").filter(|_| is_static) {
+                        self.lose(name);
+                    }
+                }
+                _ => self.lose(part),
+            }
+            docs.clear();
+        }
+    }
+
+    /// Nobody knows where anything behind the word `extension` stands that starts a block which the grammar cannot read.
+    pub(super) fn lose_from(&mut self, word: Node) {
+        self.lost_from.get_or_insert(self.b.span(word).start);
+        self.lose(word);
     }
 
     /// Takes note of names that can be declared anywhere.

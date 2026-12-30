@@ -208,9 +208,11 @@ impl<'g> Resolver<'g> {
     /// What a name means that nothing of the project has. A package has it, unless nobody knows where the declarations of
     /// this file stand, or where one of the name does.
     pub(super) fn of_package(&self, name: Name) -> Resolution {
+        // An `extension` block that nobody could read is one of the names that can be declared anywhere.
+        let is_broken = || self.facts.given.iter().any(|name| self.facts.text(*name) == "extension");
         if self.reader.is_damaged(self.unit) {
             Resolution::Unresolved(Reason::IncompleteUnit)
-        } else if self.facts.given.is_empty() && !self.reader.is_given(name) {
+        } else if self.reader.is_trusting || !is_broken() && !self.reader.is_given(name) {
             Resolution::External
         } else {
             LOST

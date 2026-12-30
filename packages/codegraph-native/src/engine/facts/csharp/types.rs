@@ -28,13 +28,17 @@ impl CSharp<'_, '_> {
                 self.b.term(Term::Pointer(of))
             }
             "ref_type" | "scoped_type" => first_part(node).map_or(Builder::unknown(), |of| self.ty(of)),
-            "tuple_type" => {
+            // The grammar takes it for a value where it takes a call for two comparisons.
+            "tuple_type" | "tuple_expression" => {
                 let inside = self.b.unnamed_path();
                 let (mut each, mut has_names) = (Vec::new(), false);
                 for element in parts(node) {
-                    let ty = element.child_by_field_name("type").map_or(Builder::unknown(), |ty| self.ty(ty));
+                    let element = first_part(element).filter(|_| element.kind() == "argument").unwrap_or(element);
+                    let is_whole = !matches!(element.kind(), "tuple_element" | "declaration_expression");
+                    let ty = Some(element).filter(|_| is_whole).or_else(|| element.child_by_field_name("type"));
+                    let ty = ty.map_or(Builder::unknown(), |ty| self.ty(ty));
                     each.push(ty);
-                    if let Some(name) = element.child_by_field_name("name") {
+                    if let Some(name) = element.child_by_field_name("name").filter(|_| !is_whole) {
                         let decls = self.item_of(inside, name, each.len());
                         decls.into_iter().for_each(|decl| self.typing(decl, Typing::Written(ty)));
                         has_names = true;

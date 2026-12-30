@@ -19,6 +19,9 @@ const ASKING: [&str; 9] = [
 impl CSharp<'_, '_> {
     /// `wanted` is the type that the place of the expression asks for, or a value of it.
     pub(super) fn expression(&mut self, node: Node, wanted: TermId) -> TermId {
+        if let Some((_, call)) = self.split.filter(|(at, _)| *at == node.start_byte() && is_brackets(node)) {
+            return call;
+        }
         match node.kind() {
             "identifier" => {
                 let place = self.place();
@@ -44,10 +47,7 @@ impl CSharp<'_, '_> {
                 if is_chained(node) {
                     term = self.b.term(Term::Pointer(term));
                 }
-                for (operator, left) in self.before.split_off(before).into_iter().rev() {
-                    term = self.combined(&operator, left, term);
-                }
-                term
+                self.behind_all(before, term)
             }
             "object_creation_expression" => self.creation(node),
             "implicit_object_creation_expression" => {
@@ -351,18 +351,30 @@ impl CSharp<'_, '_> {
     /// Reads what stands before a `?.`. The grammar takes too much for it: `one + box?.Size` is `one + (box?.Size)`, and
     /// `await box?.Load()` waits for what the method gives.
     fn before_question(&mut self, node: Node) -> TermId {
+        let last = self.behind_operators(node);
+        self.before_dot(last)
+    }
+
+    /// The last value of a node. Reads everything in front of it, and keeps the operators for [`Self::behind_all`].
+    fn behind_operators<'t>(&mut self, node: Node<'t>) -> Node<'t> {
         let (operator, last) = match node.kind() {
             "binary_expression" => (node.child_by_field_name("operator"), node.child_by_field_name("right")),
             "cast_expression" if self.split_cast(node).is_none() => (Some(node), node.child_by_field_name("value")),
             "await_expression" => (Some(node), first_part(node)),
             "prefix_unary_expression" => (node.child(0), first_part(node)),
-            _ => return self.before_dot(node),
+            _ => return node,
         };
         let left = node.child_by_field_name("left").map(|left| self.node(left));
         let left = left.or_else(|| node.child_by_field_name("type").map(|ty| self.ty(ty)));
         let operator = operator.map_or(String::new(), |operator| operator.kind().to_string());
         self.before.push((operator, left.unwrap_or(Builder::unknown())));
-        last.map_or(Builder::unknown(), |last| self.before_question(last))
+        last.map_or(node, |last| self.behind_operators(last))
+    }
+
+    /// What the operators kept since then make of a value.
+    fn behind_all(&mut self, since: usize, value: TermId) -> TermId {
+        let operators = self.before.split_off(since).into_iter().rev();
+        operators.fold(value, |term, (operator, left)| self.combined(&operator, left, term))
     }
 
     /// The two values and the operator in `(size) - 1`, which the grammar takes for a cast. For C# it never is one if a name
@@ -407,16 +419,20 @@ impl CSharp<'_, '_> {
             return self.value_of("string");
         }
         let call = self.b.term(Term::Unknown);
-        let (usage, place, function) = (Usage::Call(count_of(list)), self.place(), unsigned(function));
-        let callee = match function.kind() {
+        let callee = self.callee(unsigned(function), Usage::Call(count_of(list)));
+        let args = self.arguments(list, call, callee);
+        self.b.facts.terms[call] = Term::Call { callee, args };
+        call
+    }
+
+    fn callee(&mut self, function: Node, usage: Usage) -> TermId {
+        let place = self.place();
+        match function.kind() {
             "identifier" | "generic_name" => self.method_name(function, place, usage),
             "member_access_expression" => self.behind_dot(function, usage, false),
             "conditional_access_expression" => self.behind_question(function, usage),
             _ => self.node(function),
-        };
-        let args = self.arguments(list, call, callee);
-        self.b.facts.terms[call] = Term::Call { callee, args };
-        call
+        }
     }
 
     /// Reads the arguments of the call that is the term, or of a construction. `of` is what it calls or constructs.
@@ -462,11 +478,18 @@ impl CSharp<'_, '_> {
                     } else {
                         self.b.add_use(last, Place::Unplaced, Usage::Type);
                     }
-                    self.children(rest);
+                    if let Some(inner) = rest.child_by_field_name("left") {
+                        if is_one {
+                            self.ty(inner)
+                        } else {
+                            self.node(inner)
+                        };
+                    }
+                    rest.child_by_field_name("right").into_iter().for_each(|rest| self.behind_unknown(rest));
                 }
                 Some((last, rest)) => {
                     self.ty(last);
-                    self.node(rest);
+                    self.behind_unknown(rest);
                 }
             }
         }
@@ -681,33 +704,66 @@ impl CSharp<'_, '_> {
         self.one_of(&values)
     }
 
-    /// The grammar takes `(int)kit.Get<Box>(1)` for two comparisons. No program can have such a pair of them.
-    fn call_behind_cast(&mut self, node: Node) -> Option<TermId> {
-        let [cast, given, list] = split_brackets(node)?;
-        let is_list = matches!(list.kind(), "parenthesized_expression" | "tuple_expression");
-        if cast.kind() != "cast_expression" || !is_list || !matches!(given.kind(), "generic_name" | "identifier") {
+    /// Reads `(int)kit.Get<Box>(1)` and `await kit.Get<(int Id, Box Of)>(1)`, which the grammar takes for two comparisons. No
+    /// program can have such a pair of them. What stands in front of the function belongs to all of it.
+    fn split_call(&mut self, node: Node) -> Option<TermId> {
+        let before = self.before.len();
+        let rest = self.open_call(node)?;
+        let term = self.node(rest);
+        self.split = None;
+        Some(self.behind_all(before, term))
+    }
+
+    /// Reads such a call and gives back what starts with its brackets: `(1).Of.Size`. There, [`Self::split`] puts what the
+    /// call gives in their place.
+    fn open_call<'t>(&mut self, node: Node<'t>) -> Option<Node<'t>> {
+        let [left, given, rest] = split_brackets(node)?;
+        let is_name = matches!(given.kind(), "generic_name" | "identifier");
+        let is_call = is_named_tuple(given) && left.kind() != "object_creation_expression";
+        if !is_call && !(is_name && left.kind() == "cast_expression") {
             return None;
         }
-        let (ty, function) = cast.child_by_field_name("type").zip(cast.child_by_field_name("value"))?;
-        let (ty, call) = (self.ty(ty), self.b.term(Term::Unknown));
-        let usage = Usage::Call(count(parts(list).count()));
-        let place = self.place();
-        let base = match function.kind() {
-            "identifier" => self.method_name(function, place, usage),
-            "member_access_expression" => self.behind_dot(function, usage, false),
-            _ => self.node(function),
-        };
+        let list = first_brackets(rest)?;
+        // `kit.Get<(int Id, Box Of)>(1).Of.Get<(int Id, Lid Of)>(2)`
+        let function = self.open_call(left).unwrap_or_else(|| self.behind_operators(left));
+        let call = self.b.term(Term::Unknown);
+        let base = self.callee(function, Usage::Call(count(parts(list).count())));
         let given = self.ty(given);
         let args = self.b.list(&[given]);
         let callee = self.b.term(Term::Applied { base, args });
         let args = self.arguments(Some(list), call, callee);
         self.b.facts.terms[call] = Term::Call { callee, args };
-        Some(self.b.term(Term::Cast(ty)))
+        self.split = Some((list.start_byte(), call));
+        Some(rest)
+    }
+
+    /// Reads `(1).Of` behind something that calls or makes what nobody knows here.
+    fn behind_unknown(&mut self, rest: Node) {
+        if let Some(list) = first_brackets(rest) {
+            self.children(list);
+            self.split = Some((list.start_byte(), Builder::unknown()));
+        }
+        self.node(rest);
+        self.split = None;
     }
 
     fn binary(&mut self, node: Node, wanted: TermId) -> TermId {
-        if let Some(call) = self.call_behind_cast(node).or_else(|| self.split_creation(node)) {
+        if let Some(call) = self.split_call(node).or_else(|| self.split_creation(node)) {
             return call;
+        }
+        // `Get<List<(int Id, Box Of)>>(1).Of` and `new List<(int Id, Box Of)>(1)[0].Of`
+        let sides = node.child_by_field_name("left").zip(node.child_by_field_name("right"));
+        if let Some((left, right)) = sides.filter(|_| compares(node, ">") || compares(node, ">>")) {
+            let last = left.child_by_field_name("right").filter(|_| compares(left, "<"));
+            if is_named_tuple(last.unwrap_or(left)) {
+                if last.is_some() {
+                    self.node(left)
+                } else {
+                    self.ty(left)
+                };
+                self.behind_unknown(right);
+                return Builder::unknown();
+            }
         }
         let operator = node.child_by_field_name("operator").map_or("", |operator| operator.kind());
         let left = self.field(node, "left").unwrap_or(Builder::unknown());
@@ -715,8 +771,9 @@ impl CSharp<'_, '_> {
         // `box ?? new()` makes what stands before it, whatever the place asks for.
         let wanted = if is_choice && left != Builder::unknown() { left } else { wanted };
         let right = node.child_by_field_name("right");
-        let right = right.map_or(Builder::unknown(), |right| {
-            self.wanting(if is_choice { wanted } else { Builder::unknown() }, right)
+        let right = right.map_or(Builder::unknown(), |right| match right {
+            right if operator == "<" && is_named_tuple(right) => self.ty(right),
+            right => self.wanting(if is_choice { wanted } else { Builder::unknown() }, right),
         });
         // C# compares no truth values, so this is something else: `Make<Shelf<Box>>(all)[0]`.
         let is_split = |node: Node| compares(node, "<") || compares(node, ">");
@@ -883,6 +940,22 @@ fn is_unfinished(made: Node) -> bool {
 /// What stands behind the sign in `* box.Size`, which belongs to all of it and not to `box` alone.
 fn unsigned(node: Node) -> Node {
     first_part(node).filter(|_| node.kind() == "prefix_unary_expression").unwrap_or(node)
+}
+
+/// Whether a node is the arguments of a call, if the grammar takes them for a value.
+fn is_brackets(node: Node) -> bool {
+    matches!(node.kind(), "parenthesized_expression" | "tuple_expression")
+}
+
+/// Those with which a value starts: `(1)` in `(1).Of.Size`.
+fn first_brackets(value: Node) -> Option<Node> {
+    std::iter::successors(Some(value), |node| node.child(0)).find(|node| is_brackets(*node))
+}
+
+/// Whether something is `(int Id, Box Of)`, which cannot be compared with anything.
+fn is_named_tuple(node: Node) -> bool {
+    let is_named = |part: Node| first_part(part).is_some_and(|only| only.kind() == "declaration_expression");
+    node.kind() == "tuple_expression" && parts(node).any(is_named)
 }
 
 /// What stands before, between and behind the brackets of `Make<Box>(size)`, if the grammar took them for two comparisons.
