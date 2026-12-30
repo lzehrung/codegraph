@@ -9,6 +9,29 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 ## [Unreleased]
 
+## [3.17.0] - 2026-12-30
+
+### Added
+
+- Go-to-definition now opens the most likely declaration where nobody can prove what a name means, and says so: `codegraph goto` adds the line `note: likely definition, not certain`, and JSON has `confidence: "low"`. This goes for JavaScript, TypeScript, Python, Go and C#. Examples are a name in the template of a Vue or Svelte component, a method beside a file that could not be read, and a helper in a class whose base comes from a package. Before, these names had no definition. Reference lists stay `partial` there, and renames stay unsafe.
+
+### Changed
+
+- C# answers are more accurate. The code that finds C# definitions, references and callers, and checks whether a rename is safe, is now written in Rust, as it is for Go, JavaScript, TypeScript and Python. For example, if the class `Order` is split over two files, go-to-definition on `order.Total()` opens the method without parameters, and the list of references leaves out calls of `Total(currency)`. If an answer looks wrong, set the environment variable `CODEGRAPH_ENGINE=typescript` to use the older code.
+
+### Fixed
+
+- `previewRename` no longer refuses a rename because a file starts with a byte order mark. Many C# files do.
+- References of a C# declaration are no longer called complete, and a rename no longer safe, when a Razor or XAML file spells the name. Nothing parses the C# in these files, so they now count as an open question. `.razor`, `.cshtml`, `.xaml` and `.axaml` files are part of the index and of text search from now on.
+
+### Internal
+
+- Add an independent Roslyn judge for C# definitions, references, and rename previews, plus runnable combinations that check whether a rename changes program output.
+- Use the Java and Kotlin compilers to check Java and Kotlin go-to-definition results, reference lists, and rename previews in contributor tests. The tests include Java calls to Kotlin properties, such as `price.getCost()` resolving to `val cost`.
+- Add `node scripts/accuracy/shared/lost.mjs <old-dist> <new-dist> <root>` for contributors. It asks two builds for go-to-definition at every name of a project and lists the answers that only the old build gives, for example after an engine takes over a language.
+- Adds checks that compare Rust go-to-definition, references, and rename previews with Rust's own tools. For example, the checks flag a rename that changes a trait implementation without updating its matching declaration.
+- Share the Rust engine rules for inherited members, overload selection and collection element types without changing C# answers.
+
 ## [3.16.0] - 2026-12-29
 
 ### Changed
@@ -1552,7 +1575,8 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.16.0...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.17.0...HEAD
+[3.17.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.17.0
 [3.16.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.16.0
 [3.15.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.15.0
 [3.14.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.14.1
