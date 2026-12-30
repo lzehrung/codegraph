@@ -74,12 +74,6 @@ function declaredNodeTypeLists(row: MemberAccessRow): Array<{ field: string; typ
   for (const [index, clause] of (row.receiverAncestry?.clauses ?? []).entries()) {
     lists.push({ field: `receiverAncestry.clauses[${index}]`, types: [clause.nodeType] });
   }
-  for (const [index, embed] of (row.receiverAncestry?.embeds ?? []).entries()) {
-    lists.push({
-      field: `receiverAncestry.embeds[${index}]`,
-      types: [embed.body, ...(embed.memberList ? [embed.memberList] : []), embed.member],
-    });
-  }
   for (const [index, form] of (row.anonymousOwners ?? []).entries()) {
     lists.push({ field: `anonymousOwners[${index}]`, types: [form.nodeType, form.bodyType] });
   }

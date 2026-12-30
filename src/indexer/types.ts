@@ -490,6 +490,8 @@ export type WorkerPoolReport = {
   threads: number;
   tasksSubmitted: number;
   tasksFailed: number;
+  /** @deprecated Always absent, because workers no longer build the modules of JavaScript and TypeScript files. */
+  moduleRecords?: number;
   /**
    * Why a pool failed to start. With `enabled: false` no worker ran. With `enabled: true` the first pool started and
    * the one that was to add the remaining slots did not, so the build finished on the first pool's slots, which
@@ -532,7 +534,8 @@ export type EngineBuildReport = {
       files: number;
       fallback?: {
         files: number;
-        reason: "unported-family" | "addon-unavailable";
+        /** Nothing gives `resolver-options` any more. The Rust engine follows those options itself. */
+        reason: "unported-family" | "resolver-options" | "addon-unavailable";
       };
     }
   >;

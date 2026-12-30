@@ -2392,10 +2392,6 @@ describe("createScopeInputs", () => {
     "mod-a/src/A.java",
     "mod-b/src/B.kt",
     "src/Root.java",
-    "ws/cmd/main.go",
-    "ws/tools/t.go",
-    "ws/unused/u.go",
-    "other/x.go",
   ].map(at);
   const MANIFESTS = [
     "composer.json",
@@ -2405,26 +2401,15 @@ describe("createScopeInputs", () => {
     "mod-b/build.gradle",
     "mod-b/settings.gradle",
     "pom.xml",
-    // A workspace and three modules below it, whichever of them it uses.
-    "ws/go.work",
-    "ws/go.mod",
-    "ws/tools/go.mod",
-    "ws/unused/go.mod",
-    "other/go.mod",
-    SIBLING_GO_MANIFEST,
   ].map(at);
-  const WORKSPACE_FILES = ["ws/cmd/main.go", "ws/tools/t.go", "ws/unused/u.go"];
-  const workspaceSource = (file: string): string | undefined =>
-    file === at("ws/go.work") ? "go 1.21\n\nuse (\n\t.\n\t../shared\n)\n" : undefined;
-
   const FILES = [...SOURCES, ...MANIFESTS];
   const relative = (files: readonly string[]): string[] =>
     files.map((file) => normalizePath(path.relative(root, file))).sort();
 
   it("knows only the manifest names a language reads", () => {
-    const names = ["composer.json", "pom.xml", "build.gradle.kts", "settings.gradle.kts", "go.work", "go.mod"];
+    const names = ["composer.json", "pom.xml", "build.gradle.kts", "settings.gradle.kts"];
     expect(names.filter((name) => isScopeManifest(`/project/${name}`))).toEqual(names);
-    const files = ["/project/package.json", "/project/go.sum", "/project/a.php", "/project/lib/pom.xml"];
+    const files = ["/project/package.json", "/project/go.mod", "/project/a.php", "/project/lib/pom.xml"];
     expect(listIndexManifestFiles(files).scope).toEqual(["/project/lib/pom.xml"]);
   });
 
@@ -2435,7 +2420,6 @@ describe("createScopeInputs", () => {
         paths,
         listedManifests: () => listIndexManifestFiles(FILES.filter((file) => file !== options.unlisted)).scope,
         signatureOf: (file) => options.signature?.(file) ?? "v1",
-        readManifestSource: workspaceSource,
       });
     const governed = (scope: ScopeInputs, file: string, presenceChanged = false): string[] =>
       relative(scope.governedFiles([{ file: at(file), presenceChanged }], SOURCES));
@@ -2458,52 +2442,6 @@ describe("createScopeInputs", () => {
       expect(before.identity(at("mod-a/src/A.java"))).not.toBe(before.identity(at("src/Root.java")));
     });
 
-    it("records every go.mod below a workspace for the files it governs, whether the workspace uses it or not", () => {
-      const before = lookups();
-      const identityAfterEdit = (manifest: string, file: string): string | undefined =>
-        lookups({ signature: (signed) => (signed === at(manifest) ? "v2" : "v1") }).identity(at(file));
-      expect(identityAfterEdit("ws/tools/go.mod", "ws/cmd/main.go")).not.toBe(before.identity(at("ws/cmd/main.go")));
-      expect(identityAfterEdit("ws/unused/go.mod", "ws/cmd/main.go")).not.toBe(before.identity(at("ws/cmd/main.go")));
-      expect(identityAfterEdit("other/go.mod", "other/x.go")).not.toBe(before.identity(at("other/x.go")));
-      expect(identityAfterEdit("other/go.mod", "ws/cmd/main.go")).toBe(before.identity(at("ws/cmd/main.go")));
-    });
-
-    it("signs only listed sibling manifests in directories named by use", () => {
-      const importer = at("ws/cmd/main.go");
-      const sibling = at(SIBLING_GO_MANIFEST);
-      const signature = (file: string): string => (file === sibling ? "v2" : "v1");
-      const before = lookups().identity(importer);
-      const unlisted = lookups({ unlisted: sibling });
-      expect(lookups({ signature }).identity(importer)).not.toBe(before);
-      expect(unlisted.identity(importer)).not.toBe(before);
-      expect(lookups({ unlisted: sibling, signature }).identity(importer)).toBe(unlisted.identity(importer));
-      expect(governed(lookups(), SIBLING_GO_MANIFEST)).toEqual(WORKSPACE_FILES);
-      expect(governed(unlisted, SIBLING_GO_MANIFEST, true)).toEqual(WORKSPACE_FILES);
-    });
-
-    it("reads the go.work once, however many files and changed manifests ask what it names", () => {
-      let reads = 0;
-      const scope = createScopeInputs({
-        paths,
-        listedManifests: () => MANIFESTS,
-        signatureOf: () => "v1",
-        readManifestSource: (file) => {
-          reads += 1;
-          return workspaceSource(file);
-        },
-      });
-      for (const file of [...WORKSPACE_FILES, "other/x.go"]) {
-        scope.identity(at(file));
-        scope.identity(at(file));
-      }
-      expect(reads, "after signing").toBe(1);
-      for (const manifest of [SIBLING_GO_MANIFEST, "ws/tools/go.mod", "other/go.mod"]) {
-        expect(governed(scope, manifest)).not.toEqual([]);
-        expect(governed(scope, manifest, true)).not.toEqual([]);
-      }
-      expect(reads, "after deciding what each changed manifest governs").toBe(1);
-    });
-
     it("re-extracts the files a changed manifest governs and no others", () => {
       const scope = lookups();
       // A PHP file reads its own composer.json and every one above it, so each change reaches every PHP file below it.
@@ -2516,12 +2454,6 @@ describe("createScopeInputs", () => {
       expect(governed(scope, "mod-a/pom.xml", true)).toEqual(["mod-a/src/A.java"]);
       // mod-b still holds another build file, so its files keep their build.
       expect(governed(scope, "mod-b/build.gradle", true)).toEqual([]);
-      // A change to any go.mod below the workspace, used or not, or to the workspace, reaches every file it governs.
-      expect(governed(scope, "ws/tools/go.mod")).toEqual(WORKSPACE_FILES);
-      expect(governed(scope, "ws/unused/go.mod")).toEqual(WORKSPACE_FILES);
-      expect(governed(scope, "ws/go.mod")).toEqual(WORKSPACE_FILES);
-      expect(governed(scope, "ws/go.work", true)).toEqual(WORKSPACE_FILES);
-      expect(governed(scope, "other/go.mod")).toEqual(["other/x.go"]);
     });
 
     it("re-extracts every PHP file below a deleted composer.json, its own or the one above its own", () => {

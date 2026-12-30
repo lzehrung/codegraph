@@ -83,6 +83,8 @@ export type RenameObstacle = {
   range?: Range;
   reason: "ambiguous_target" | "dynamic_access" | "unaccounted_occurrence" | "unsupported_syntax";
   message: string;
+  /** What can need the name: a type outside the project, whose name can stand at the place, or a declaration in it. */
+  neededBy?: "outside type" | "declaration";
 };
 
 /** What a new name already means where a rename would write it. */
@@ -91,11 +93,19 @@ export type NewNameConflict = Omit<RenameObstacle, "reason"> & {
 };
 
 /** By the kind of a doubt: what stands against a new name although every use is known. */
-const OBSTACLES: Readonly<Record<number, Pick<RenameObstacle, "reason" | "message">>> = {
-  3: { reason: "ambiguous_target", message: "Another declaration can belong to this one, and no use connects them." },
+const OBSTACLES: Readonly<Record<number, Omit<RenameObstacle, "file" | "range">>> = {
+  3: {
+    reason: "ambiguous_target",
+    message: "Another declaration can belong to this one, and no use connects them.",
+    neededBy: "declaration",
+  },
   4: { reason: "unsupported_syntax", message: "This name stands for the declaration and for another one at once." },
   5: { reason: "unsupported_syntax", message: "The language itself looks for this name." },
-  6: { reason: "ambiguous_target", message: "A type from outside the project can have this member as well." },
+  6: {
+    reason: "ambiguous_target",
+    message: "A type from outside the project can have this member as well.",
+    neededBy: "outside type",
+  },
   7: { reason: "unaccounted_occurrence", message: "A comment that the compiler reads has this name." },
   8: {
     reason: "dynamic_access",

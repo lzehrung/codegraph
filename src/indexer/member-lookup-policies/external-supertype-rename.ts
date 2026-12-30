@@ -75,7 +75,7 @@ function sameTypeLanguage(left: string, right: string): boolean {
   return left === right || (isJvmLanguage(left) && isJvmLanguage(right));
 }
 
-const outsideContract = (spelling: string) =>
+export const outsideContract = (spelling: string) =>
   `Renaming this member may break its contract with the outside supertype ${spelling}.`;
 const PROJECT_OVERRIDE = "Rename the overriding member and its project base member together.";
 const projectContract = (name: string) => `The override link to the project type ${name} could not be proven.`;

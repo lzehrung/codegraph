@@ -1,6 +1,5 @@
 import path from "node:path";
 import { supportForFileWithoutHeaderSample } from "../../src/languages.js";
-import { isJsTsLanguage } from "../../src/languages/js-family.js";
 import { getCompilationUnitPeers, getPackageDeclarationName } from "../../src/indexer/compilation-units.js";
 import { isJvmPackageSymbolVisible } from "../../src/indexer/declaration-visibility.js";
 import {
@@ -8,7 +7,6 @@ import {
   csharpNamespaceImportTargetsDefinition,
   importCanReferenceDefinition,
   moduleExportProbeNames,
-  pythonParentPackageNamespacePaths,
 } from "../../src/indexer/navigation-references.js";
 import { hasNamespaceReexport, resolveExport } from "../../src/indexer/navigation-resolve.js";
 import { referenceRulesFor } from "../../src/indexer/name-lookup-policies/reference-rules.js";
@@ -123,7 +121,7 @@ export function referenceCandidatesByFullScan(
   }
 
   // The files a module-wide scan would offer: importers of an exporting file, then any other module with a star,
-  // namespace, or Python/JavaScript-family named import that can reach the definition.
+  // namespace, or namespace-member import that can reach the definition.
   const offered = new Map<string, string>();
   for (const exportingFile of exportingFileIds) {
     for (const importingFile of candidateFilesImportingTarget(index.referenceCandidates, exportingFile) ?? []) {
@@ -136,11 +134,12 @@ export function referenceCandidatesByFullScan(
     if (fileKey === definitionKey) {
       const reachesThroughOwnImport = moduleIndex.imports.some(
         (imp) =>
-          ((imp.kind === "named" && imp.importedRange && imp.rustStatementStartIndex !== undefined) ||
-            (languageId === "python" && imp.kind === "namespace")) &&
+          imp.kind === "named" &&
+          imp.importedRange &&
+          imp.rustStatementStartIndex !== undefined &&
           typeof imp.resolved === "string" &&
           fileIdentityKey(imp.resolved) === definitionKey &&
-          importCanReferenceDefinition(index, imp, def, exportedNames, languageId, rules),
+          importCanReferenceDefinition(index, imp, def, exportedNames, rules),
       );
       if (reachesThroughOwnImport) candidates.set(fileKey, fileId);
       continue;
@@ -152,9 +151,8 @@ export function referenceCandidatesByFullScan(
           (languageId === "csharp" && csharpNamespaceImportTargetsDefinition(index, imp, def)) ||
           ((imp.kind === "star" ||
             imp.kind === "namespace" ||
-            (imp.kind === "named" &&
-              (imp.mechanism === "python" || rules.namespaceReexportMembers || isJsTsLanguage(languageId)))) &&
-            importCanReferenceDefinition(index, imp, def, exportedNames, languageId, rules)),
+            (imp.kind === "named" && rules.namespaceReexportMembers)) &&
+            importCanReferenceDefinition(index, imp, def, exportedNames, rules)),
       )
     ) {
       offered.set(fileIdentityKey(fileId), fileId);
@@ -170,7 +168,7 @@ export function referenceCandidatesByFullScan(
         if (typeof imp.resolved !== "string") return false;
         return (
           exportingFiles.has(fileIdentityKey(imp.resolved)) ||
-          importCanReferenceDefinition(index, imp, def, exportedNames, languageId, rules)
+          importCanReferenceDefinition(index, imp, def, exportedNames, rules)
         );
       })
     ) {
@@ -204,13 +202,6 @@ export function referenceCandidatesByFullScan(
         ) {
           candidates.set(fileKey, moduleIndex.file);
         }
-      }
-    }
-  }
-  if (languageId === "python" && !def.isMember) {
-    for (const moduleIndex of index.byFile.values()) {
-      if (pythonParentPackageNamespacePaths(moduleIndex, def.file).length) {
-        candidates.set(fileIdentityKey(moduleIndex.file), moduleIndex.file);
       }
     }
   }

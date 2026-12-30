@@ -87,7 +87,7 @@ export function specifiersOfText(
   opts?: CollectModuleSpecifiersOptions,
 ): ModuleSpecifier[] {
   const isCaptured = opts?.nativeQueries !== undefined || opts?.compactNativeImports !== undefined;
-  const row = isCaptured ? undefined : readText(opts?.file ?? "text", source, support.id)?.row;
+  const row = isCaptured ? undefined : readText("text", source, support.id)?.row;
   if (!row) return collectModuleSpecifiersFromSource(support, source, opts);
   return row.edges.map(({ raw, typeOnly }) => ({
     spec: raw,

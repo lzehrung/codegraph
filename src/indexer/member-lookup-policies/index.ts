@@ -9,7 +9,7 @@ import { cFieldArgumentUnproven, cFieldReferenceSyntax } from "./c-references.js
 import { resolveCFieldAccess } from "./c-receiver.js";
 import { cppUnprovenDeclarationCounterpart } from "../navigation-cpp.js";
 import { csharpMemberLookupPolicy } from "./csharp.js";
-import { externalSupertypeRenames } from "./external-supertype-rename.js";
+import { externalSupertypeRenames, outsideContract } from "./external-supertype-rename.js";
 import { phpMemberLookupPolicy } from "./php.js";
 import { rubyMemberLookupPolicy } from "./ruby.js";
 import { swiftMemberLookupPolicy } from "./swift.js";
@@ -67,6 +67,24 @@ const KOTLIN_DEFAULT_BASE_PACKAGES = new Set([
   "kotlin.text",
 ]);
 
+/** A Go type satisfies an interface without naming it, also one of another module. */
+const interfaceContract: MemberLookupPolicy["engineContract"] = async (target, obstacles) => {
+  const isMethodNeeded = target.isMember || obstacles.some(({ neededBy }) => !!neededBy);
+  if (target.kind !== SymbolKind.Function || !isMethodNeeded) return undefined;
+  return "Go interface satisfaction is implicit; renaming this method may change which types satisfy an interface.";
+};
+
+/** Names the outside type that a class or an interface around the member extends. */
+const supertypeContract: MemberLookupPolicy["engineContract"] = async (_target, obstacles, readSource) => {
+  for (const { file, range, neededBy } of obstacles) {
+    if (neededBy !== "outside type" || !range) continue;
+    const before = (await readSource(file))?.slice(0, range.end.index);
+    const base = before?.match(/[\p{ID_Continue}$.]+$/u)?.[0];
+    if (base) return outsideContract(base);
+  }
+  return undefined;
+};
+
 export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>> = {
   c: {
     graph: graphRulesFor("c"),
@@ -93,10 +111,10 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     renameCompanions: externalSupertypeRenames.cpp,
     graph: graphRulesFor("cpp"),
   },
-  go: { callableDeclarationPairs: goCallableDeclarationPairs },
-  js: { engineFindsRelatives: true },
-  ts: { engineFindsRelatives: true },
-  tsx: { engineFindsRelatives: true },
+  go: { callableDeclarationPairs: goCallableDeclarationPairs, engineContract: interfaceContract },
+  js: { engineFindsRelatives: true, engineContract: supertypeContract },
+  ts: { engineFindsRelatives: true, engineContract: supertypeContract },
+  tsx: { engineFindsRelatives: true, engineContract: supertypeContract },
   kotlin: {
     ...kotlinPropertyReferences,
     separateMemberScopes: true,

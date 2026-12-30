@@ -556,35 +556,21 @@ describe("index order", () => {
   });
 
   describe("imported JSON modules under parse concurrency", () => {
-    it.each([
-      { workers: true, label: "native workers" },
-      { workers: false, label: "no native workers" },
-    ])(
-      "lists the JSON modules in one order across repeated builds with eight threads and $label",
-      async ({ workers }) => {
-        const { files, expectedJsonOrder } = manyImporters(90);
-        const project = await createProject("scan", files);
-        const seen = new Set<string>();
-        for (let attempt = 0; attempt < 3; attempt += 1) {
-          const report: BuildReport = { timings: {} };
-          const index = await buildProjectIndex(
-            project.root,
-            buildOptions(project, "off", { threads: 8, useNativeWorkers: workers, report }),
-          );
-          // A pool that never started would pass for the wrong reason.
-          expect(report.workerPool?.enabled).toBe(workers);
-          if (workers) expect(report.workerPool?.moduleRecords).toBeGreaterThan(0);
-          const modules = relativePaths(project.root, moduleFiles(index));
-          expect(modules.filter((file) => file.endsWith(".json"))).toEqual(expectedJsonOrder);
-          expect(modules.filter((file) => file.endsWith(".ts"))).toEqual(
-            sortProjectFiles(modules.filter((file) => file.endsWith(".ts"))),
-          );
-          seen.add(JSON.stringify(await listings(index)));
-        }
-        expect(seen.size).toBe(1);
-      },
-      120_000,
-    );
+    it("lists the JSON modules in one order across repeated builds with eight threads", async () => {
+      const { files, expectedJsonOrder } = manyImporters(90);
+      const project = await createProject("scan", files);
+      const seen = new Set<string>();
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const index = await buildProjectIndex(project.root, buildOptions(project, "off", { threads: 8 }));
+        const modules = relativePaths(project.root, moduleFiles(index));
+        expect(modules.filter((file) => file.endsWith(".json"))).toEqual(expectedJsonOrder);
+        expect(modules.filter((file) => file.endsWith(".ts"))).toEqual(
+          sortProjectFiles(modules.filter((file) => file.endsWith(".ts"))),
+        );
+        seen.add(JSON.stringify(await listings(index)));
+      }
+      expect(seen.size).toBe(1);
+    }, 120_000);
   });
 
   it("lists the retained edges of a cached graph and the recollected ones by file, in the order of allFiles", async () => {

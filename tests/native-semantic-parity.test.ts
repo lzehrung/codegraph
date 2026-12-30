@@ -4903,7 +4903,6 @@ nativeDescribe("native semantic coverage", () => {
       const star = main?.imports.find((binding) => binding.kind === "star" && binding.from === "decoy");
       expect(star?.kind).toBe("star");
       if (star?.kind !== "star") throw new Error("Expected the Python star import");
-      expect(star.pythonStatementStartIndex).toBe("from other import helper\nprint(helper())\n".length);
       const graph = await buildSymbolGraphDetailed(index);
       const aliasFile = normalizeFile(path.join(root, KOTLIN_QUOTED_SCOPE_FILES.aliases));
       const aliasUses = graph.edges.flatMap((edge) => {

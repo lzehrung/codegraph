@@ -1223,15 +1223,7 @@ describe("TypeScript and JavaScript navigation", () => {
               [3, callLine, callLine + 1, callLine + 2].map((line) => `${fileName}:${line}`),
             );
             if (refs.status === "ok") {
-              // The TypeScript engine does not know whether they cover the base method's name.
-              if (owner === "interface A extends B {" && false) {
-                expect(refs.referenceCoverage).toMatchObject({
-                  state: "partial",
-                  reasons: ["strategy_unavailable"],
-                });
-              } else {
-                expect(refs.referenceCoverage.state).toBe("complete");
-              }
+              expect(refs.referenceCoverage.state).toBe("complete");
             }
             const inherited = await findReferences(index, { file, line: 1, column: columnOf(source, 1, "m") });
             expect(referenceSites(inherited)).toEqual([`${fileName}:1`]);

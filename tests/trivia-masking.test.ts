@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   maskJsLikeCommentsAndStrings,
-  maskPythonCommentsAndStrings,
   stripJsLikeComments,
   stripPythonCommentsAndStrings,
 } from "../src/util/comments.js";
@@ -65,7 +64,7 @@ describe("trivia masking keeps following code visible per language", () => {
 
   it("does not let an apostrophe in a Python comment open a string literal", () => {
     const source = "# don't\nimport os\nx = 'value'\n";
-    const masked = maskPythonCommentsAndStrings(source);
+    const masked = maskTrivia(source, "python");
     expectMaskedWithFollowingCode(source, masked, "don't", "import os");
     expect(masked).toContain("import os");
     // The real string literal on a later line is still located and masked on its own.
@@ -260,7 +259,7 @@ describe("trivia masking keeps following code visible per language", () => {
 
   it("preserves offsets across an astral character inside masked trivia", () => {
     const source = "# \u{1F389} don't\nimport os\n";
-    const masked = maskPythonCommentsAndStrings(source);
+    const masked = maskTrivia(source, "python");
     expectOffsetsPreserved(source, masked);
     expect(source.indexOf("import os")).toBe(masked.indexOf("import os"));
   });

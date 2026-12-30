@@ -131,21 +131,16 @@ export async function expectGoPackageQualifierRenameAndGraph(
     detail: true,
   });
   expect(renames).toEqual(
-    localReferences.map((sites, i) => {
-      const doubt = undefined;
-      return {
-        safe: !doubt,
-        warnings: doubt
-          ? [`unaccounted_occurrence:${FILE}:${doubt.line}:${placeOf(fixture.sources, doubt).column}`]
-          : [],
-        sites: sites
-          .map((site) => {
-            const { line, column } = placeOf(fixture.sources, site);
-            return `${site.file}:${line}:${column}`;
-          })
-          .sort(),
-      };
-    }),
+    localReferences.map((sites) => ({
+      safe: true,
+      warnings: [],
+      sites: sites
+        .map((site) => {
+          const { line, column } = placeOf(fixture.sources, site);
+          return `${site.file}:${line}:${column}`;
+        })
+        .sort(),
+    })),
   );
 
   const graph = snapshot.symbolGraph;

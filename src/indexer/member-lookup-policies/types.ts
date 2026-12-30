@@ -5,6 +5,7 @@ import type { CallableArity, GraphParameterShapes } from "../../languages/callab
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
 import type { MemberAccessRow } from "../../util/member-access-tables.js";
 import type { FileId, Range } from "../../types.js";
+import type { RenameObstacle } from "../../engine/navigation.js";
 import type { MemberScope, MemberSelectionOptions } from "../member-selection-types.js";
 import type { JvmTypeNameResolver } from "../name-resolution-types.js";
 import type { ImportNameResolutionOptions } from "../import-name-types.js";
@@ -707,6 +708,12 @@ export type MemberLookupPolicy = {
   ): { unsupportedReason: string; ambiguityReason: string } | undefined;
   /** The Rust engine finds the members of related types itself and hands them out with the references. */
   engineFindsRelatives?: true;
+  /** The contract that a new name for `target` may break, from what the Rust engine says against the rename. */
+  engineContract?(
+    target: SymbolDef,
+    obstacles: readonly RenameObstacle[],
+    readSource: (file: string) => Promise<string | null>,
+  ): Promise<string | undefined>;
 
   /**
    * The declarations the language requires to share `target`'s name (the witnesses of a protocol requirement), and why

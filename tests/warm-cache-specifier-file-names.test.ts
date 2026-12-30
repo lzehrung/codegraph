@@ -326,7 +326,7 @@ describe("added-file stems read a specifier like the resolver does", () => {
     // `benchmarks/jsx/index.ts` is added; `src/jsx/children.test.ts` imports its own directory by dots.
     const stems = addedResolutionStems(["/proj/benchmarks/jsx/index.ts"]);
     const dots = (importer: string): boolean =>
-      externalSpecifierMatchesAddedStem(".", "ts", stems, [], [], undefined, importer);
+      externalSpecifierMatchesAddedStem(".", "ts", stems, [], undefined, importer);
     expect(dots("/proj/src/jsx/children.test.ts")).toBe(false);
     expect(dots("/proj/benchmarks/jsx/a.test.ts")).toBe(true);
   });

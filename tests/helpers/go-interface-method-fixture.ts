@@ -147,7 +147,6 @@ const cases = [
     owner: at(DECL, 2, "Widget"),
     calls: [call(USE, 4, "UseStruct"), call(FOREIGN, 6, "UseWidget")],
     reads: widgetReads,
-    partial: true,
   },
   {
     declaration: at(DECL, 5),
@@ -170,35 +169,30 @@ const cases = [
       ...factoryCalls,
     ],
     reads: runnerReads,
-    partial: true,
   },
   {
     declaration: at(FOREIGN, 3),
     owner: at(FOREIGN, 3, "Runner"),
     calls: [call(FOREIGN, 4, "UseOwn")],
-    partial: true,
   },
   {
     declaration: at(NESTED, 2),
     owner: at(NESTED, 2, "Nested"),
     calls: [call(NESTED, 3, "UseNestedIface")],
-    partial: true,
   },
-  { declaration: at(NESTED, 2, "Run", 2), owner: null, calls: [], partial: true },
+  { declaration: at(NESTED, 2, "Run", 2), owner: null, calls: [] },
   { declaration: at(EMBED, 3), owner: at(EMBED, 2, "Wrapper"), calls: [] },
   {
     declaration: at("alt/default.go", 4),
     owner: at("alt/default.go", 4, "Runner"),
     calls: variantCalls,
     linked: [at("alt/alternate.go", 4)],
-    partial: true,
   },
   {
     declaration: at("alt/alternate.go", 4),
     owner: at("alt/alternate.go", 4, "Runner"),
     calls: variantCalls,
     linked: [at("alt/default.go", 4)],
-    partial: true,
   },
 ];
 
@@ -240,7 +234,7 @@ export async function expectGoInterfaceMethodGoto(fixture: Batch3Fixture, index:
 }
 
 export async function expectGoInterfaceMethodReferences(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
-  for (const { declaration, calls, reads, linked, partial } of cases) {
+  for (const { declaration, calls, reads, linked } of cases) {
     const refs = await findReferences(index, query(fixture, declaration));
     expect(refs.status, location(fixture, declaration)).toBe("ok");
     if (refs.status !== "ok") continue;
@@ -250,11 +244,7 @@ export async function expectGoInterfaceMethodReferences(fixture: Batch3Fixture, 
         .map((site) => location(fixture, site))
         .sort(),
     );
-    if (partial) {
-      const coverage = "complete";
-      expect(refs.referenceCoverage.state, location(fixture, declaration)).toBe(coverage);
-      if (coverage === "partial") expect(refs.referenceCoverage.reasons).toContain("strategy_unavailable");
-    }
+    expect(refs.referenceCoverage.state, location(fixture, declaration)).toBe("complete");
   }
 }
 

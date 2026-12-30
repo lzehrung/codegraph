@@ -14,13 +14,10 @@ describe("named/import stages", () => {
     }
   });
 
-  it("keeps generic arity and runtime module bindings out of the generic stage", () => {
-    const rowsWithNamedLookupFacts = Object.entries(SCOPE_NODE_ROWS)
-      .filter(([, row]) => row.bindingRules?.typeArgumentArity || row.moduleBindingsAtFunctionRuntime)
-      .map(([languageId]) => languageId)
-      .sort();
-    expect(rowsWithNamedLookupFacts).toEqual(["csharp", "python"]);
-    for (const languageId of rowsWithNamedLookupFacts) {
+  it("keeps generic arity out of the generic stage", () => {
+    const rowsWithArity = Object.entries(SCOPE_NODE_ROWS).filter(([, row]) => row.bindingRules?.typeArgumentArity);
+    expect(rowsWithArity.map(([languageId]) => languageId)).toEqual(["csharp"]);
+    for (const [languageId] of rowsWithArity) {
       expect(namedImportStageFor(languageId), languageId).not.toBe(genericNamedImportStage);
     }
   });

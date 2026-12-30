@@ -390,15 +390,9 @@ describe("AngularJS framework characterization", () => {
     ).toBe(false);
   });
 
-  it.each([
-    { cache: "disk", workers: false },
-    { cache: "memory", workers: false },
-    { cache: "disk", workers: true },
-    { cache: "memory", workers: true },
-  ] as const)(
-    "keeps cold, incremental, and full AngularJS graphs equal with $cache cache and workers=$workers",
-    async ({ cache, workers }) => {
-      if (workers) useTypeScriptEngine("native workers");
+  it.each(["disk", "memory"] as const)(
+    "keeps cold, incremental, and full AngularJS graphs equal with %s cache",
+    async (cache) => {
       const root = await mkTmpDir("cg-angularjs-incremental-");
       const cacheDir = `${root}-cache`;
       const controller = path.join(root, "user.controller.js");
@@ -411,8 +405,7 @@ describe("AngularJS framework characterization", () => {
         cacheDir,
         cacheStrict: true,
         threads: 1,
-        useNativeWorkers: workers,
-        nativeThreads: 1,
+        useNativeWorkers: false,
       };
       const controllerSource = (name: string, body = "") =>
         `angular.module('admin').controller('${name}', function ${name}() { ${body} });\n`;
@@ -435,10 +428,7 @@ describe("AngularJS framework characterization", () => {
         await fsp.writeFile(other, "const unrelated = { controller: 'UserCtrl', templateUrl: './fake.html' };\n");
         await fsp.writeFile(template, "<section>card</section>\n");
 
-        const coldReport: BuildReport = { timings: {} };
-        const cold = await buildProjectIndex(root, { ...options, report: coldReport });
-        expect(coldReport.workerPool?.enabled).toBe(workers);
-        if (workers) expect(coldReport.workerPool?.moduleRecords).toBeGreaterThan(0);
+        const cold = await buildProjectIndex(root, options);
         expect(cold.byFile.get(fileIdentityKey(controller.replace(/\\/g, "/")))?.angularJsFacts?.registrations).toEqual(
           [{ kind: "controller", name: "UserCtrl" }],
         );
