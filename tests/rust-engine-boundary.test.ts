@@ -927,7 +927,8 @@ describe("a native addon without the engine that this version reads", () => {
   const left = { ...owned, fallback: { reason: "addon-unavailable", files: 1 } };
   const unported = { ...owned, fallback: { reason: "unported-family", files: 1 } };
 
-  it.each([1, undefined])("is an error only for whoever asks for that engine (layout %s)", async (layout) => {
+  // Layout 25 predates the import visibility bits and the additional JVM import kind.
+  it.each([1, 25, undefined])("is an error only for whoever asks for that engine (layout %s)", async (layout) => {
     const root = await project({ "api.ts": API });
     loadOtherAddon(layout);
     await expect(build(root, "rust")).rejects.toThrow("does not contain the Rust engine");

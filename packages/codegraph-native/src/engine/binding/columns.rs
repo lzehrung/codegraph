@@ -686,7 +686,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    25
+    26
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].
