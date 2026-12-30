@@ -499,7 +499,7 @@ stored_variants! {
     Place {
         0 Declaration(decl), 1 Bare, 2 Member(term), 3 Key(term), 4 Import(import), 5 ImportAlias(import),
         6 ExportAlias(export), 7 ReExport(export), 8 Label, 9 Excluded(why), 10 Unplaced,
-        11 KeyOrName(term), 12 Argument(term), 13 Also(term), 14 Address(import)
+        11 KeyOrName(term), 12 Argument(term), 13 Also(term), 14 Address(import), 15 Hint(term)
     }
     Binder { 0 Decl(decl), 1 Import(import), 2 Stars { from, sure, to } }
     Standing { 0 Sole, 1 Shared, 2 Replaced }

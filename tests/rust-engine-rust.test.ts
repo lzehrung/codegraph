@@ -15,7 +15,7 @@ import {
 import { buildDiscoveredProjectIndex } from "../src/indexer/build-index.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { everything } from "./helpers/engine-answers.js";
-import { coldSnapshot, probeAnswers, REOPENED, snapshotOf, warmBuildsWith } from "./helpers/warm-builds.js";
+import { coldSnapshot, probeAnswers, REOPENED, requestAt, snapshotOf, warmBuildsWith } from "./helpers/warm-builds.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
 const options = { logLevel: "silent", threads: 1, useNativeWorkers: false } as const;
@@ -477,6 +477,71 @@ it("rechecks the implementation behind a method after trait edits and reopening"
       const step = await buildProjectIndexIncremental(root, { ...options, cache: "disk" });
       expect(await inspect(step), mode).toEqual(expected);
     }
+  }
+});
+
+it("suggests paths in attribute arguments without trusting the macro or opening its name", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  const file = "src/lib.rs";
+  const contents = [
+    "fn case() {} fn test() {} fn Debug() {}",
+    "const Tar: u8 = 1;",
+    "enum Kind { Tar }",
+    'const DIRS: [&str; 1] = ["a"];',
+    "fn validate() {}",
+    "mod fixtures { pub fn server(n: u8) -> u8 { n } }",
+    "use fixtures::server;",
+    "#[cfg(test)]",
+    "#[case(server(1), Kind::Tar)]",
+    "#[case(DIRS[0])]",
+    "fn check(#[case] n: u8) {}",
+    "#[derive(Debug)]",
+    "struct Args { #[arg(value_parser(validate))] dir: String }",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-", [{ path: file, contents }]);
+  const uses = [
+    { file, line: 9, token: "server" },
+    { file, line: 9, token: "Kind" },
+    { file, line: 9, token: "Tar" },
+    { file, line: 10, token: "DIRS" },
+    { file, line: 13, token: "validate" },
+  ];
+  const snapshot = await coldSnapshot(root, options);
+  const probe = {
+    uses: [
+      ...uses,
+      { file, line: 8, token: "test" },
+      { file, line: 9, token: "case" },
+      { file, line: 12, token: "Debug" },
+    ],
+    declarations: [
+      { file, line: 6, token: "server" },
+      { file, line: 3, token: "Tar" },
+    ],
+    rename: true,
+  };
+  const answer = await probeAnswers(root, snapshot, probe);
+  expect(answer.gotos).toEqual([
+    "src/lib.rs:6:23",
+    "src/lib.rs:3:6",
+    "src/lib.rs:3:13",
+    "src/lib.rs:4:7",
+    "src/lib.rs:5:4",
+    "not_found",
+    "not_found",
+    "not_found",
+  ]);
+  for (const site of uses) {
+    expect(await goToDefinition(snapshot.index, await requestAt(root, site))).toMatchObject({
+      status: "ok",
+      provenance: { confidence: "low" },
+    });
+  }
+  for (const list of answer.references) expect(list).toMatchObject({ coverage: "partial" });
+  for (const rename of answer.renames) expect(rename).toMatchObject({ safe: false });
+  for (const build of [...warmBuildsWith(options), REOPENED]) {
+    const warm = await snapshotOf(root, await build.build(root, { timings: {} }));
+    expect(await probeAnswers(root, warm, probe)).toEqual(answer);
   }
 });
 

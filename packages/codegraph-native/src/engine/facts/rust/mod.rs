@@ -353,7 +353,9 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                 let context = if self.in_custom { macros::Text::Possible } else { macros::Text::Literal };
                 self.words(node, context);
             }
-            "attribute_item" | "inner_attribute_item" => self.opaque(node),
+            "attribute_item" | "inner_attribute_item" => {
+                if let Some(attr) = first_part(node) { self.attribute_paths(attr); }
+            }
             "token_tree"
             | "string_literal"
             | "raw_string_literal" => {}
@@ -607,7 +609,7 @@ impl Rust<'_, '_> {
                 return nothing();
             }
         }
-        self.opaque(attr);
+        self.attribute_paths(attr);
         if directive == "macro_export" { return (Flags::ROOT_EXPORT, Vec::new()); }
         let Some(args) = field(attr, "arguments") else { return nothing() };
         match directive {

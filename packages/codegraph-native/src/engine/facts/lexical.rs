@@ -146,7 +146,7 @@ impl Linker<'_> {
             // A rule has said which variable a plain write belongs to.
             (Place::Bare, _) if wanted.lexical != Lexical::Free => (wanted.lexical, None),
             (Place::Bare | Place::KeyOrName(_), Some(flow)) => (self.in_force(flow, wanted), None),
-            (Place::Bare | Place::KeyOrName(_), None) => self.look_up(wanted),
+            (Place::Bare | Place::KeyOrName(_) | Place::Hint(None), None) => self.look_up(wanted),
             (Place::Label, _) => {
                 let label = self.labels.get(&(function_scope(self.facts, wanted.scope), wanted.name));
                 (label.map_or(Lexical::Free, |label| Lexical::Local(*label)), None)

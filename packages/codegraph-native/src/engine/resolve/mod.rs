@@ -667,7 +667,9 @@ impl<'g> Resolver<'g> {
             Place::Declaration(decl) => self.declared(decl),
             Place::Excluded(_) => Resolution::NotAReference,
             Place::Unplaced if self.reader.is_trusting => self.beyond(id, name),
-            Place::Unplaced => Resolution::Unresolved(Reason::Unsupported),
+            Place::Hint(None) if self.reader.is_trusting => self.bare(id, name),
+            Place::Hint(Some(of)) if self.reader.is_trusting => self.behind_dot(each, of, name),
+            Place::Unplaced | Place::Hint(_) => Resolution::Unresolved(Reason::Unsupported),
             Place::Also(of) => self.added_to(id, of, name),
             Place::Argument(call) => self.picked(id, self.parameter(call, name)),
             Place::Label => match each.lexical {

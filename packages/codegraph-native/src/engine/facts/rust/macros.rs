@@ -123,6 +123,56 @@ impl Rust<'_, '_> {
         }
     }
 
+    /// Only the arguments of a custom attribute can be expressions. The head and the words of a directive
+    /// such as `cfg(test)` or `derive(Debug)` are not names of values.
+    pub(super) fn attribute_paths(&mut self, attr: Node) {
+        let Some(key) = first_part(attr) else { return };
+        let directive = matches!(self.b.text(key), "cfg" | "cfg_attr" | "derive" | "allow" | "deny" | "warn"
+            | "forbid" | "expect" | "repr" | "doc" | "macro_use" | "feature");
+        for part in parts(attr) {
+            if !directive && part.kind() == "token_tree" {
+                self.argument_paths(part, 0);
+            } else {
+                self.opaque(part);
+            }
+        }
+    }
+
+    fn argument_paths(&mut self, tokens: Node, depth: u8) {
+        if depth >= 64 { return self.opaque(tokens); }
+        let mut path = None;
+        for token in tokens.children(&mut tokens.walk()).filter(|token| !token.is_extra()) {
+            path = match token.kind() {
+                "::" => path,
+                "token_tree" => {
+                    self.argument_paths(token, depth + 1);
+                    None
+                }
+                "identifier" | "crate" | "self" | "super" => self.path_hint(token, path),
+                _ => {
+                    self.opaque(token);
+                    None
+                }
+            };
+        }
+    }
+
+    fn path_hint(&mut self, token: Node, owner: Option<TermId>) -> Option<TermId> {
+        let next = token.next_sibling().map(|next| next.kind());
+        let follows_dot = token.prev_sibling().is_some_and(|prev| prev.kind() == ".");
+        if follows_dot || matches!(next, Some("=" | ":")) {
+            self.opaque(token);
+            return None;
+        }
+        let usage = match next {
+            Some("::") => Usage::Type,
+            Some("!") => Usage::Qualifier,
+            _ => Usage::Read,
+        };
+        let id = self.b.add_use(token, Place::Hint(owner), usage);
+        (usage == Usage::Type).then(|| self.b.term(Term::Name(id)))
+    }
+
     /// Reads the paths in a macro that start at the crate. Where any other name leads, the place of a call decides.
     /// Returns whether the replacement can bind one of its arguments in a `let` pattern.
     pub(super) fn expansion(&mut self, tokens: Node, depth: u8, mut pattern: bool) -> bool {
