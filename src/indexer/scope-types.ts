@@ -6,7 +6,7 @@ import type { CallableIdentity } from "../languages/callable-arity.js";
 
 /** Special same-scope binding behavior; absent fields preserve the generic scope walk. */
 export type ScopeBindingRules = Readonly<{
-  functionRedeclarations?: "latest" | "shared-occurrences" | "overload-group" | "signature-group";
+  functionRedeclarations?: "shared-occurrences" | "overload-group";
   usesTagNamespace?: boolean;
   qualifiedFunctionNames?: boolean;
   variablePrefix?: string;

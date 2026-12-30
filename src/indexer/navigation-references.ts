@@ -4,7 +4,7 @@ import { JS_SUPPORT, supportForFileWithoutHeaderSample, type LanguageSupport } f
 import { detectSFCFramework } from "../languages/sfc.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { FileId, Range } from "../types.js";
-import { fileIdentityKey, isFilePathWithinRoot, normalizePath } from "../util/paths.js";
+import { fileIdentityKey, normalizePath } from "../util/paths.js";
 import { sliceText, toRange } from "../util/ast.js";
 import { bloomFilterMayContainName, isBloomIdentifierToken } from "../util/bloom-filter.js";
 import { normalizeKotlinIdentifier } from "../util/identifiers.js";
@@ -13,7 +13,7 @@ import { MEMBER_ACCESS_ROWS } from "../util/member-access-tables.js";
 import { MEMBER_LOOKUP_POLICIES, memberLookupPolicyFor } from "./member-lookup-policies/index.js";
 import type { UnprovenReferenceContext } from "./member-lookup-policies/types.js";
 import type { ParameterReferenceScanFilter } from "./reference-scan-types.js";
-import { findTemplateUse, stringsNaming } from "./text-uses.js";
+import { stringsNaming } from "./text-uses.js";
 import {
   classifyReceiver,
   receiverConstructorExpression,
@@ -111,7 +111,6 @@ import {
 } from "./php-namespace-symbols.js";
 import {
   SymbolKind,
-  type ExportEntry,
   type ImportBindingRole,
   type ModuleIndex,
   type ProjectIndex,
@@ -121,7 +120,7 @@ import {
   type SymbolDef,
 } from "./types.js";
 import type { ImportBinding } from "./import-types.js";
-import { ECMASCRIPT_IDENTIFIER_SOURCE, foldPhpIdentifierCase } from "../util/identifiers.js";
+import { foldPhpIdentifierCase } from "../util/identifiers.js";
 import { JAVA_UNICODE_ESCAPE_BLOOM_TOKEN } from "../util/bloom-filter.js";
 import { compareStrings } from "../util/strings.js";
 import { isJvmLanguage } from "../util/syntax-tree.js";
@@ -135,16 +134,7 @@ import type {
 } from "./name-resolution-types.js";
 import { scopeNodesFor } from "./scope-nodes.js";
 import { dependencyFamilyOfLanguage } from "./dependency-recorder.js";
-import { findUnreadScriptUse, reachesDefinition, unreadScriptCoverage } from "./unread-script.js";
-
-const EXPORT_FROM_PATTERN = new RegExp(String.raw`\bexport\s+(?:type\s+)?\{([^}]*)\}\s*from\s*(["'])([^"']+)\2`, "gu");
-const NAMESPACE_EXPORT_PATTERN = new RegExp(
-  String.raw`\bexport\s*\*\s*as\s*(${ECMASCRIPT_IDENTIFIER_SOURCE})\s*from\s*(["'])([^"']+)\2`,
-  "gu",
-);
-const EXPORT_FROM_SPECIFIER_PATTERN = new RegExp(String.raw`^(${ECMASCRIPT_IDENTIFIER_SOURCE})`, "u");
-
-type ReexportEntry = Extract<ExportEntry, { type: "reexport" }>;
+import { findUnreadScriptUse, unreadScriptCoverage } from "./unread-script.js";
 
 const importClosureCache = new WeakMap<ProjectIndex, Map<string, ReadonlySet<string>>>();
 
@@ -176,102 +166,6 @@ function importClosure(index: ProjectIndex, file: FileId): ReadonlySet<string> {
   return reached;
 }
 
-type ExportFromIdentifier = {
-  isExportFrom: boolean;
-  sourceSpecifier?: string;
-  entry?: ReexportEntry;
-};
-
-type ExportFromItem = {
-  start: number;
-  end: number;
-  sourceSpecifier?: string;
-  sourceEnd?: number;
-  fromSpecifier?: string;
-};
-type ExportFromScan = {
-  items: ExportFromItem[];
-  namespaces: Array<{ start: number; end: number }>;
-};
-
-const exportFromScanCache = new WeakMap<SyntaxTreeLike, ExportFromScan>();
-
-/** Preserve the existing text scan's ranges and match order, but run it once per parsed tree. */
-function exportFromScanFor(parsed: Pick<ParsedFileContext, "source" | "tree">): ExportFromScan {
-  const cached = exportFromScanCache.get(parsed.tree);
-  if (cached) return cached;
-
-  const items: ExportFromItem[] = [];
-  const namespaces: ExportFromScan["namespaces"] = [];
-  EXPORT_FROM_PATTERN.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = EXPORT_FROM_PATTERN.exec(parsed.source))) {
-    const listText = match[1]!;
-    const listOffset = match[0].indexOf(listText);
-    if (listOffset < 0) continue;
-    const listStart = match.index + listOffset;
-    let itemOffset = 0;
-    for (const item of listText.split(",")) {
-      const leadingWhitespace = item.search(/\S/);
-      if (leadingWhitespace >= 0) {
-        const itemText = item.trim();
-        const start = listStart + itemOffset + leadingWhitespace;
-        const sourceSpecifier = EXPORT_FROM_SPECIFIER_PATTERN.exec(itemText)?.[1];
-        items.push({
-          start,
-          end: start + itemText.length,
-          ...(sourceSpecifier
-            ? { sourceSpecifier, sourceEnd: start + sourceSpecifier.length, fromSpecifier: match[3]! }
-            : {}),
-        });
-      }
-      itemOffset += item.length + 1;
-    }
-  }
-  NAMESPACE_EXPORT_PATTERN.lastIndex = 0;
-  while ((match = NAMESPACE_EXPORT_PATTERN.exec(parsed.source))) {
-    const namespace = match[1]!;
-    const start = match.index + match[0].indexOf(namespace);
-    namespaces.push({ start, end: start + namespace.length });
-  }
-  const scan = { items, namespaces };
-  exportFromScanCache.set(parsed.tree, scan);
-  return scan;
-}
-
-export function exportFromIdentifier(
-  index: ProjectIndex,
-  fileId: string,
-  range: Range,
-  parsed: ParsedFileContext,
-): ExportFromIdentifier | null {
-  if (!parsed.sup.supportsExportFromReferences) return null;
-  const startIndex = range.start.index;
-  if (typeof startIndex !== "number") return null;
-  const moduleIndex = index.byFile.get(fileIdentityKey(fileId));
-  if (!moduleIndex) return null;
-
-  const scan = exportFromScanFor(parsed);
-  for (const item of scan.items) {
-    if (startIndex < item.start || startIndex >= item.end) continue;
-    const { sourceSpecifier, sourceEnd, fromSpecifier } = item;
-    if (!sourceSpecifier || sourceEnd === undefined || startIndex >= sourceEnd) return { isExportFrom: true };
-    const matchingEntries = moduleIndex.exports.filter(
-      (candidate): candidate is ReexportEntry =>
-        candidate.type === "reexport" && candidate.sourceSpecifier === sourceSpecifier,
-    );
-    const entry =
-      matchingEntries.find(
-        (candidate) => candidate.moduleSpecifier === fromSpecifier || candidate.fromModule === fromSpecifier,
-      ) ?? (matchingEntries.length === 1 ? matchingEntries[0] : undefined);
-    return { isExportFrom: true, sourceSpecifier, ...(entry ? { entry } : {}) };
-  }
-  for (const namespace of scan.namespaces) {
-    if (startIndex >= namespace.start && startIndex < namespace.end) return { isExportFrom: true };
-  }
-  return null;
-}
-
 const filteredScopeOccurrences = new WeakSet<ScopeIndex>();
 
 export function getCachedScope(
@@ -288,11 +182,10 @@ export function getCachedScope(
   const scopeIndex = getOrBuildScopeIndex(index, fileId, parsedCtx.source, parsedCtx.sup, moduleIndex, parsedCtx.tree);
   // Where names live in roles, a scope occurrence names only a binding of its own role.
   const roleScopedNames = !!MEMBER_LOOKUP_POLICIES[parsedCtx.sup.id]?.roleQualifiedImports;
-  if (!roleScopedNames && !parsedCtx.sup.supportsExportFromReferences) return scopeIndex;
+  if (!roleScopedNames) return scopeIndex;
   if (filteredScopeOccurrences.has(scopeIndex)) return scopeIndex;
   filteredScopeOccurrences.add(scopeIndex);
   const keepOccurrence = (binding: Binding, occurrence: Range): boolean => {
-    if (exportFromIdentifier(index, fileId, occurrence, parsedCtx)?.isExportFrom) return false;
     if (!roleScopedNames || !binding.def || occurrence.start.index === binding.def.start.index) return true;
     const kind = bindingKindToSymbolKind(binding.kind);
     if (kind === SymbolKind.Variable) return true;
@@ -601,7 +494,7 @@ export function visitNamedNodeSpellings(
   const { occurrenceNameNode, occurrenceTokenTypes } = referenceRulesFor(sup.id);
   // A reference table can omit unrelated member declarations, but a member proof must still see them.
   const needsMemberDeclarations = proofTokens === "member" && !!sup.isDeclarationSpelling;
-  const rewritesIdentifiers = !!sup.referenceSpelling && !sup.supportsExportFromReferences && !occurrenceNameNode;
+  const rewritesIdentifiers = !!sup.referenceSpelling && !occurrenceNameNode;
   const raw = proofTokens && (needsMemberDeclarations || rewritesIdentifiers || !!occurrenceTokenTypes);
   const cached = raw ? false : identifierSpellingsForIndex(index, file, parsed, false);
   if (cached && cached !== "estimate") {
@@ -820,16 +713,11 @@ export async function findUnprovenNamedOccurrenceFile(
     referenceRulesFor(origin.sup.id).occurrenceFileLocal?.(definitionName, origin, originModule);
   const unread = fileLocal ? undefined : findUnreadScriptUse(index, definition, { isRename });
   if (unread) return unreadScriptCoverage(unread);
-  const reaches = reachesDefinition(index, definition);
   for (const entry of referenceModuleTable(index).entries) {
     const { file, key, support } = entry;
     if (!support || dependencyFamilyOfLanguage(support.id) !== family) continue;
     const filter = index.bloomFilters?.get(key);
     if (!bloomFilterMayContainName(filter, support, names)) continue;
-    if (detectSFCFramework(file) && (key === originKey || reaches(entry))) {
-      const use = await findTemplateUse(index, file, definition.localName);
-      if (use) return unaccountedAt(file, use);
-    }
     const readsLabels = onlyLabels || (!!fileLocal && key !== originKey);
     if (readsLabels && !checksStrings && !bloomFilterMayContainName(filter, support, callNames.slice(-1))) continue;
     try {
@@ -1060,10 +948,8 @@ export async function collectVerifiedNamedNodeReferences(
   candidateCallDigest?: Buffer,
   occurrences?: Map<string, "bound" | "unresolved">,
   receiverMemberDefinition = false,
-  propertyOwner?: SyntaxNodeLike,
   requireOccurrenceProof = false,
 ): Promise<VerifiedNamedNodeReference[]> {
-  const structuralProperty = !!propertyOwner && !!expectedDef.structuralProperty;
   const collected = await collectNamedNodeReferences(
     index,
     fileId,
@@ -1122,18 +1008,6 @@ export async function collectVerifiedNamedNodeReferences(
     sameDef(definition, expectedDef, index.languageExtensions) ||
     equivalentDefinitions.some((equivalent) => sameDef(definition, equivalent, index.languageExtensions));
   const candidateFileKey = fileIdentityKey(fileId);
-  const isLexicalReference = (node: SyntaxNodeLike): boolean => {
-    if (candidateFileKey !== fileIdentityKey(expectedDef.file)) return false;
-    const module = index.byFile.get(candidateFileKey);
-    if (!module) return false;
-    const binding = findClosestScopeBinding(
-      getCachedScope(index, fileId, module, parsed),
-      sliceText(node, parsed.source),
-      node,
-      parsed.sup,
-    );
-    return binding?.def?.start.index === expectedNameNode.startIndex;
-  };
   const cppNamespaceFunction = scopedMemberPath && !expectedDef.isMember && expectedDef.kind === SymbolKind.Function;
   const candidateModule =
     scopedTypePath || cppCallableOwner || cppFieldOwner || cppNamespaceFunction
@@ -1321,16 +1195,6 @@ export async function collectVerifiedNamedNodeReferences(
       // A struct function-pointer field is not a declaration or use of a free function.
       if (enclosing?.type === "field_declaration") continue;
     }
-    const exportFrom = exportFromIdentifier(index, fileId, range, parsed);
-    if (exportFrom?.entry) {
-      const reexported = resolveExport(index, exportFrom.entry.fromModule, exportFrom.entry.sourceSpecifier);
-      if (reexported?.kind === "resolved") {
-        if (matchesExpectedDefinition(reexported.def)) {
-          pushVerified({ range, via: { reexport: true } });
-        }
-        continue;
-      }
-    }
     const nameNode = scopedTypePath ? scopedTypeSpellingNode(node) : node;
     const parent = scopedTypePath ? nameNode.parent : undefined;
     const typePath = parent && parent.type === scopedTypePath ? parent : undefined;
@@ -1421,7 +1285,6 @@ export async function collectVerifiedNamedNodeReferences(
         if (counterpart === "shared-reference") onReceiverProofUnavailable?.(fileId);
         pushVerified({
           range,
-          ...(exportFrom?.isExportFrom ? { via: { reexport: true } } : {}),
           ...(resolved.provenance ? { provenance: resolved.provenance } : {}),
         });
       } else if (
@@ -1444,10 +1307,7 @@ export async function collectVerifiedNamedNodeReferences(
     if (resolved.reason === CSHARP_NAMESPACE_NAME_REASON || resolved.reason === EXTERNAL_PACKAGE_SELECTOR_REASON) {
       continue;
     }
-    if (
-      policy.unprovenReferenceCandidate &&
-      !policy.unprovenReferenceCandidate(node, expectedNameNode, isLexicalReference)
-    ) {
+    if (policy.unprovenReferenceCandidate && !policy.unprovenReferenceCandidate(node, expectedNameNode)) {
       continue;
     }
     if (!useBoundByOtherImport?.(index, fileId, expectedDef, resolved.reason)) unresolved = true;
@@ -1455,7 +1315,7 @@ export async function collectVerifiedNamedNodeReferences(
     if (phpCanonicalNames && expectedDef.isMember) {
       const memberMatch = await phpCaseInsensitiveReceiverMemberMatch(index, fileId, node, parsed, expectedDef);
       if (memberMatch === "matched") {
-        pushVerified({ range, ...(exportFrom?.isExportFrom ? { via: { reexport: true } } : {}) });
+        pushVerified({ range });
         recoveredByLanguageFallback = true;
       } else if (memberMatch === "unverified") {
         markPhpNameEquivalenceGap(index, expectedDef);
@@ -1492,7 +1352,7 @@ export async function collectVerifiedNamedNodeReferences(
             markPhpNameEquivalenceGap(index, expectedDef);
           }
         }
-        pushVerified({ range, ...(exportFrom?.isExportFrom ? { via: { reexport: true } } : {}) });
+        pushVerified({ range });
         recoveredByLanguageFallback = true;
       }
     }
@@ -1752,30 +1612,6 @@ function importTargetCanReferenceDefinition(
   return exportedNames.some((exportedName) => resolvesToDefinition(exportedName));
 }
 
-function ambiguousPackageContains(imp: ImportBinding, file: string): boolean {
-  return !!imp.pythonAmbiguousFiles?.some((target) => {
-    const initializer = path.posix.basename(target);
-    return (
-      (initializer === "__init__.py" || initializer === "__init__.pyi") &&
-      isFilePathWithinRoot(path.posix.dirname(target), file)
-    );
-  });
-}
-
-function ambiguousImportMayReach(
-  index: ProjectIndex,
-  imp: ImportBinding,
-  def: SymbolDef,
-  exportedNames: readonly string[],
-  rules: ReferenceHooks,
-): boolean {
-  if (ambiguousPackageContains(imp, def.file)) return true;
-  return !!imp.pythonAmbiguousFiles?.some((target) => {
-    const alternative = { ...imp, resolved: target };
-    return importTargetCanReferenceDefinition(index, alternative, target, def, exportedNames, rules);
-  });
-}
-
 /** The export names a module can answer for `exportedNames`: those names, the names it re-exports, and its `export *` targets'. */
 export function moduleExportProbeNames(
   index: ProjectIndex,
@@ -1898,7 +1734,7 @@ type ImporterSearch = {
 };
 
 function reachesThroughOwnImport(search: ImporterSearch, moduleIndex: ModuleIndex): boolean {
-  const { index, def, exportedNames, languageId, rules } = search;
+  const { index, def, exportedNames, rules } = search;
   const definitionKey = fileIdentityKey(def.file);
   return moduleIndex.imports.some((imp) => {
     if (!canReferenceThroughOwnImport(imp)) return false;
@@ -1920,7 +1756,7 @@ function reachesThroughOwnImport(search: ImporterSearch, moduleIndex: ModuleInde
  * and nothing else; an index without an importer table keeps the scan of every module.
  */
 function importersReachingDefinition(search: ImporterSearch): Map<string, string> {
-  const { index, def, exportedNames, languageId, rules, exportingFileIds, exportingFiles, reachKeys } = search;
+  const { index, def, exportedNames, rules, exportingFileIds, exportingFiles, reachKeys } = search;
   // A namespace import that names directories can reach the definition through its directory.
   const namespaceImportDirectories = !!rules.namespaceImportDirectories;
   const definitionKey = fileIdentityKey(def.file);
@@ -1935,7 +1771,6 @@ function importersReachingDefinition(search: ImporterSearch): Map<string, string
     importsExportingFile(moduleIndex) ||
     moduleIndex.imports.some(
       (imp) =>
-        ambiguousImportMayReach(index, imp, def, exportedNames, rules) ||
         (namespaceImportDirectories && csharpNamespaceImportTargetsDefinition(index, imp, def)) ||
         (typeof imp.resolved === "string" && importCanReferenceDefinition(index, imp, def, exportedNames, rules)),
     );
@@ -1950,7 +1785,6 @@ function importersReachingDefinition(search: ImporterSearch): Map<string, string
     moduleIndex.imports.some(
       (imp) =>
         (namespaceImportDirectories && csharpNamespaceImportTargetsDefinition(index, imp, def)) ||
-        ambiguousImportMayReach(index, imp, def, exportedNames, rules) ||
         ((imp.kind === "star" ||
           imp.kind === "namespace" ||
           (imp.kind === "named" && rules.namespaceReexportMembers)) &&
@@ -2384,7 +2218,6 @@ function isUnresolvedIndexedImport(
   exportedNames: readonly string[],
   rules: ReferenceHooks,
 ): boolean {
-  if (ambiguousImportMayReach(index, imp, def, exportedNames, rules)) return true;
   if (typeof imp.resolved !== "string") return false;
   let importedName: string;
   if (imp.kind === "named") importedName = imp.imported;

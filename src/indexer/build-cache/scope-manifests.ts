@@ -142,7 +142,6 @@ export function createScopeInputs(args: {
   listedManifests: () => readonly string[];
   signatureOf: (file: string) => string | undefined;
   languageExtensions?: LanguageExtensionMap | undefined;
-  readManifestSource?: (file: string) => string | undefined;
 }): ScopeInputs {
   const { paths } = args;
   const rootKey = paths.fileKey(path.resolve(paths.logicalRoot));

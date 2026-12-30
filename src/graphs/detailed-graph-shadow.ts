@@ -119,7 +119,7 @@ function compareGraphs(
 function unitFields(unit: FileUnit): Array<[string, string]> {
   const fields: Array<[string, string]> = [];
   for (const [field, value] of Object.entries(unit)) {
-    if (field === "dependencies" || field === "pythonMemberAccessResolver") continue;
+    if (field === "dependencies") continue;
     fields.push([field, JSON.stringify(value, unitFieldReplacer)]);
   }
   return fields;

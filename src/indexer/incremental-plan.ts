@@ -379,40 +379,6 @@ function spellingMatchesAddedStem(
 }
 
 /**
- * tsconfig `paths` substitutions for a specifier, ignoring whether each target exists. The
- * longest matching prefix selects the pattern, matching tsconfig-paths; every fallback target
- * of that pattern is returned in order, because an added file can satisfy any of them.
- */
-export function tsconfigAliasMappedTails(
-  specifier: string,
-  paths: Readonly<Record<string, readonly string[]>>,
-): string[] {
-  let best: { rank: number; tails: string[] } | null = null;
-  for (const [pattern, targets] of Object.entries(paths)) {
-    const star = pattern.indexOf("*");
-    let captured = "";
-    let rank = 0;
-    if (star === -1) {
-      if (specifier !== pattern) continue;
-      rank = pattern.length + 1000;
-    } else {
-      const prefix = pattern.slice(0, star);
-      const suffix = pattern.slice(star + 1);
-      if (!specifier.startsWith(prefix) || !specifier.endsWith(suffix)) continue;
-      if (specifier.length < prefix.length + suffix.length) continue;
-      captured = specifier.slice(prefix.length, specifier.length - suffix.length);
-      rank = prefix.length;
-    }
-    const tails = targets
-      .filter(Boolean)
-      .map((target) => (target.includes("*") ? target.replace("*", captured) : target));
-    if (!tails.length) continue;
-    if (!best || rank > best.rank) best = { rank, tails };
-  }
-  return best?.tails ?? [];
-}
-
-/**
  * True when an added file can satisfy `specifier`, written in a file of `languageId`. `importer`, the path of that
  * file, lets a specifier of only dots (`import "."`) name its directory.
  */
@@ -420,7 +386,6 @@ export function externalSpecifierMatchesAddedStem(
   specifier: string,
   languageId: string,
   addedStems: ReadonlySet<string>,
-  mappedTails: readonly string[] = [],
   addedFiles: readonly string[] = [],
   addedFileLanguageId?: (file: string) => string | undefined,
   importer?: string,
@@ -429,8 +394,7 @@ export function externalSpecifierMatchesAddedStem(
   const rule = externalSpecifierResolutionRule(languageId);
   if (hasAddedFileMatchingRule(rule, languageId, addedFiles, addedFileLanguageId)) return true;
   if (!addedStems.size) return false;
-  if (specifierMatchesAddedStem(specifier, rule, addedStems, importer)) return true;
-  return mappedTails.some((tail) => specifierMatchesAddedStem(tail, rule, addedStems));
+  return specifierMatchesAddedStem(specifier, rule, addedStems, importer);
 }
 
 /**

@@ -113,7 +113,7 @@ function firstLocalExportNamed(
 
 /**
  * The complete named/import traversal for one language, built once per rules row. The generic rules (`{}`) read no
- * scope facts; a stage that needs type-only names, generic arity or runtime module bindings carries its scope row.
+ * scope facts; a stage that needs type-only names or generic arity carries its scope row.
  */
 export function namedImportStage(rules: NamedImportRules): NamedImportStage {
   const scopeRow = rules.scopeRow;
@@ -187,12 +187,11 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
     if (hit?.kind === "resolved" && fileIdentityKey(file) === fileIdentityKey(hit.def.file)) {
       localDefinition = hit.def;
     }
-    let pendingOwnFunction = false;
     const effectiveBinding = effectiveExplicitOrLocalBinding(
       lookupImports,
       support.id,
       matchesExplicitBinding,
-      pendingOwnFunction ? undefined : localDefinition?.range.start.index,
+      localDefinition?.range.start.index,
       referenceIndex,
       false,
     );
@@ -201,26 +200,21 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
       hit?.kind === "resolved" &&
       referenceIndex !== undefined &&
       fileIdentityKey(file) === fileIdentityKey(hit.def.file) &&
-      (pendingOwnFunction || !fileScopeDefinitionCoversUse(support.id, hit.def.range, referenceIndex, hit.def.kind));
+      !fileScopeDefinitionCoversUse(support.id, hit.def.range, referenceIndex, hit.def.kind);
     if (hit?.kind === "resolved" && (!requiresExplicitReceiver || !hit.def.isMember)) {
       if (declarationOutOfScope) return null;
-      // Under last-wins order the declaration answers only when source order puts it in force.
-      if (!declarationOutOfScope) {
-        const importedFrom =
-          rules.crossFileExportsAreImports && fileIdentityKey(file) !== fileIdentityKey(hit.def.file)
-            ? hit.def.file
-            : undefined;
-        return okGoToResult(index, hit.def, {
-          via: { exportedName: name, ...(importedFrom ? { importedFrom } : {}) },
-          resolution: importedFrom ? "import" : "exact",
-          confidence: "high",
-        });
-      }
+      const importedFrom =
+        rules.crossFileExportsAreImports && fileIdentityKey(file) !== fileIdentityKey(hit.def.file)
+          ? hit.def.file
+          : undefined;
+      return okGoToResult(index, hit.def, {
+        via: { exportedName: name, ...(importedFrom ? { importedFrom } : {}) },
+        resolution: importedFrom ? "import" : "exact",
+        confidence: "high",
+      });
     }
-    if (hit?.kind === "namespace" && effectiveBinding?.kind !== "explicit" && !lookupImports.some(() => false)) {
-      const namespaceExportFile = rules.namespaceExportFile;
-      const namespaceFile = namespaceExportFile ? namespaceExportFile(index, mod.imports, name, hit.file) : hit.file;
-      const targetMod = namespaceFile ? index.byFile.get(fileIdentityKey(namespaceFile)) : undefined;
+    if (hit?.kind === "namespace" && effectiveBinding?.kind !== "explicit") {
+      const targetMod = index.byFile.get(fileIdentityKey(hit.file));
       const firstExport = targetMod?.exports.find((entry) => entry.type === "local");
       if (firstExport) {
         return okGoToResult(index, firstExport.target, {
@@ -232,9 +226,6 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
     }
 
     const starCandidates: StarImportCandidate[] = [];
-    const acceptBinding = (result: GoToResult): GoToResult | null => {
-      return result;
-    };
 
     for (const imp of lookupImports) {
       // Star expansion republishes the same names. Judging those copies as explicit
@@ -305,38 +296,28 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
           starCandidates.push({ imp, def });
         }
       } else if (imp.kind === "namespace" && support.normalizeIdentifier(imp.localNS) === normalizedName) {
-        // An unaliased `import a.b` binds the package `a`, not the leaf module its binding resolves to.
-        let targetFile: string | undefined;
-        if (typeof imp.resolved === "string") targetFile = normalizePath(imp.resolved);
-        if (!matched) {
-          const targetMod = targetFile ? index.byFile.get(fileIdentityKey(targetFile)) : undefined;
-          const firstExport = targetMod?.exports.find((entry) => entry.type === "local");
-          if (firstExport) {
-            matched = okGoToResult(index, firstExport.target, {
-              via: {
-                ...(toModuleRef(imp.resolved) ? { importedFrom: toModuleRef(imp.resolved) } : {}),
-                exportedName: firstExport.exportedAs,
-              },
-              resolution: "namespace",
-              confidence: "medium",
-            });
-          }
+        const targetFile = typeof imp.resolved === "string" ? normalizePath(imp.resolved) : undefined;
+        const targetMod = targetFile ? index.byFile.get(fileIdentityKey(targetFile)) : undefined;
+        const firstExport = targetMod?.exports.find((entry) => entry.type === "local");
+        if (firstExport) {
+          matched = okGoToResult(index, firstExport.target, {
+            via: {
+              ...(toModuleRef(imp.resolved) ? { importedFrom: toModuleRef(imp.resolved) } : {}),
+              exportedName: firstExport.exportedAs,
+            },
+            resolution: "namespace",
+            confidence: "medium",
+          });
         }
       }
 
-      if (!matched) {
-        if (matchesExplicit && effectiveExplicitImport === imp) {
-          return null;
-        }
-        continue;
-      }
-      const taken = acceptBinding(matched);
-      if (taken) return taken;
+      if (matched) return matched;
+      if (matchesExplicit) return null;
     }
 
     // A local binding name always wins above so a grouped import's own aliases never collide with
     // each other. An aliased import's source spelling is not itself a bound name anywhere in the
-    // file (Python: `from a import helper as h` binds only `h`; a bare `helper()` elsewhere is
+    // file (Kotlin: `import a.helper as h` binds only `h`; a bare `helper()` elsewhere is
     // unbound and must stay not_found), so only resolve it when the click falls inside that exact
     // import statement's own source-name token, never by re-matching the spelling anywhere else.
     if (referenceIndex !== undefined) {

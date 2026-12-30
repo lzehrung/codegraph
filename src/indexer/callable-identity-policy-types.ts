@@ -18,7 +18,7 @@ export type CallableIdentityPolicy = Readonly<{
   /** Complete file-local callable identities after all declarations have been collected. */
   completeLocals?: (file: string, locals: readonly SymbolDef[]) => void;
   /** Key components used to group declarations; absent uses the source range. */
-  keyShape?: "file-name" | "qualified-signature" | "file-owner-name";
+  keyShape?: "file-name" | "qualified-signature";
   /** Additional declaration parameter facts, when the language records them. */
   declarationParameters?: (declaration: SyntaxNodeLike) => SwiftCallableParameter[] | null;
 }>;

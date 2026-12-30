@@ -64,19 +64,8 @@ export type ReceiverAncestorClause = {
   supertype?: "all" | "first-child" | "first-match";
 };
 
-export type ReceiverAncestorEmbed = {
-  body: string;
-  memberList?: string;
-  member: string;
-  typeField?: string;
-  nameless?: boolean;
-  /** Edge label for each embedded type: an interface embedding an interface extends it; a struct embedding a type implements it. */
-  relation: ReceiverAncestryRelation;
-};
-
 export type ReceiverAncestry = {
   clauses: readonly ReceiverAncestorClause[];
-  embeds?: readonly ReceiverAncestorEmbed[];
   /** Call names that add mixins to the declaring type, such as Ruby `include` and `prepend`. */
   mixinCalls?: readonly string[];
 };
@@ -258,20 +247,6 @@ export const MEMBER_ACCESS_ROWS: Record<string, MemberAccessRow> = {
     // Go has no receiver keyword: a method call's receiver is an ordinary value. The row still
     // exists so go receivers must be proven rather than falling back to a bare name.
     receiverKeywords: { own: [], instanceOwn: [], supertype: [] },
-    receiverAncestry: {
-      clauses: [],
-      embeds: [
-        { body: "interface_type", member: "type_elem", relation: "extends" },
-        {
-          body: "struct_type",
-          memberList: "field_declaration_list",
-          member: "field_declaration",
-          typeField: "type",
-          nameless: true,
-          relation: "implements",
-        },
-      ],
-    },
     memberCallNamesFreeFunction: true,
   },
   "dotnet-markup": { omittedReason: "Razor and XAML document format; nothing parses the C# in it." },

@@ -28,12 +28,7 @@ import {
   type SymlinkTarget,
 } from "../util/project-files.js";
 import { isGitRepo, getGitBlobHashes, listChangedFiles } from "../util/git.js";
-import {
-  clearResolutionCaches,
-  loadNearestTsconfigFor,
-  resolveImportSpecifier,
-  type MatchPathFn,
-} from "../util/resolution.js";
+import { clearResolutionCaches, resolveImportSpecifier, type MatchPathFn } from "../util/resolution.js";
 import { collectJvmFileFacts } from "../util/jvm-tree.js";
 import { projectFactsSlot } from "../util/project-file-facts.js";
 import { isJvmLanguage, readsSyntaxTree } from "../util/syntax-tree.js";
@@ -42,7 +37,6 @@ import { primeCsharpNamespaceFacts, setCsharpNamespaceFactsReader } from "../uti
 import { primeJvmFileFacts, resolveJvmPackageImportPaths, setJvmFileFactsReader } from "../util/resolution/jvm.js";
 import { primePhpModuleImportNames, setPhpModuleImportNamesReader } from "../util/resolution/php-module-facts-cache.js";
 import { runWithProjectScanDiscovery } from "../util/resolution/project-symbols.js";
-import { loadTsconfigResolutionInputsFor } from "../util/resolution/tsconfig.js";
 import { isCppNamedModuleSpecifier } from "../util/resolution/cpp.js";
 import { resolveModuleSpecifierEdges } from "../graphs/edge-resolution.js";
 import { resolveSpecifierTargets } from "../util/resolution/specifier-targets.js";
@@ -227,7 +221,6 @@ import {
   collectTrackedFileDependents,
   collectSpecifierEdgeCandidates,
   externalSpecifierMatchesAddedStem,
-  tsconfigAliasMappedTails,
   isMissingGitRevisionError,
   listUntrackedProjectFiles,
   findIndexedFilesNoLongerListed,
@@ -1233,7 +1226,6 @@ async function specifierResolutionChanged(
   languageExtensions: BuildOptions["languageExtensions"],
   addedFiles: readonly string[],
   addedResolutionForLanguage: AddedResolutionForLanguage,
-  loadTsconfigPaths: (file: string) => Promise<Record<string, readonly string[]> | undefined>,
 ): Promise<boolean> {
   const support = supportForFileWithoutHeaderSample(file, languageExtensions);
   if (!support) return false;
@@ -1254,14 +1246,12 @@ async function specifierResolutionChanged(
   const matchesAddedSpecifier = matcher ? (await matcher)(file) : undefined;
 
   const matching: Edge[] = [];
-  const needsAlias: Edge[] = [];
   for (const edge of specifierEdges) {
     const specifier = edgeSpecifier(edge);
     const matchesAddedStem = externalSpecifierMatchesAddedStem(
       specifier,
       support.id,
       stems,
-      [],
       addedFiles,
       addedFileLanguageId,
       file,
@@ -1284,27 +1274,6 @@ async function specifierResolutionChanged(
       if (wasReachedThroughLink || mayReachThroughLink) {
         matching.push(edge);
         continue;
-      }
-    }
-  }
-  if (needsAlias.length) {
-    const paths = await loadTsconfigPaths(file);
-    if (paths && Object.keys(paths).length) {
-      for (const edge of needsAlias) {
-        const mapped = tsconfigAliasMappedTails(edgeSpecifier(edge), paths);
-        if (
-          mapped.length &&
-          externalSpecifierMatchesAddedStem(
-            edgeSpecifier(edge),
-            support.id,
-            stems,
-            mapped,
-            addedFiles,
-            addedFileLanguageId,
-          )
-        ) {
-          matching.push(edge);
-        }
       }
     }
   }
@@ -1843,8 +1812,6 @@ async function collectStaleCachedModules(args: {
     if (args.previousModules.get(file)?.syntaxTreeUnavailableReason) return true;
     return !!unknownPreviousFiles?.has(fileIdentityKey(file));
   };
-  const loadTsconfigPaths = (importer: string) =>
-    loadTsconfigResolutionInputsFor(importer, args.projectRoot, args.opts?.logLevel).then((inputs) => inputs?.paths);
   if (manifestFiles) {
     const currentKeys = new Set(args.files.map(fileIdentityKey));
     // A cache miss proves a change, even when a non-strict manifest signature (mtime:size) matches.
@@ -1960,7 +1927,6 @@ async function collectStaleCachedModules(args: {
           args.opts?.languageExtensions,
           checkOnlyAdditions ? added : resolutionInputs,
           checkOnlyAdditions ? additionsResolution : addedResolutionForLanguage,
-          loadTsconfigPaths,
         );
       });
       candidates.forEach((candidate, index) => {
@@ -1975,7 +1941,6 @@ async function collectStaleCachedModules(args: {
           importers: cachedImporters,
           addedFiles: added,
           addedResolutionForLanguage: additionsResolution,
-          loadTsconfigPaths,
           languageExtensions: args.opts?.languageExtensions,
           concurrency: args.concurrency,
         });
@@ -2014,7 +1979,6 @@ async function collectStaleCachedModules(args: {
           anyLanguageFile: true,
           addedResolutionForLanguage,
           cachedModule: mod,
-          loadTsconfigPaths,
           languageExtensions: args.opts?.languageExtensions,
         });
         if (addedCanSatisfy) stale.add(file);
@@ -2271,7 +2235,6 @@ async function addedFileCanSatisfy(args: {
   anyLanguageFile: boolean;
   addedResolutionForLanguage: AddedResolutionForLanguage;
   cachedModule?: ModuleIndex;
-  loadTsconfigPaths: (file: string) => Promise<Record<string, readonly string[]> | undefined>;
   languageExtensions: BuildOptions["languageExtensions"];
 }): Promise<boolean> {
   const languageId = supportForFileWithoutHeaderSample(args.file, args.languageExtensions)?.id ?? "default";
@@ -2284,7 +2247,6 @@ async function addedFileCanSatisfy(args: {
         specifier,
         languageId,
         stems,
-        [],
         args.anyLanguageFile ? args.addedFiles : [],
         addedFileLanguageId,
         args.file,
@@ -2436,7 +2398,6 @@ async function importersOfAddedFilesWithoutEdges(args: {
   importers: Iterable<readonly [file: string, mod: ModuleIndex, edges: readonly Edge[]]>;
   addedFiles: readonly string[];
   addedResolutionForLanguage: AddedResolutionForLanguage;
-  loadTsconfigPaths: (file: string) => Promise<Record<string, readonly string[]> | undefined>;
   languageExtensions: BuildOptions["languageExtensions"];
   concurrency: number;
 }): Promise<string[]> {
@@ -2456,7 +2417,6 @@ async function importersOfAddedFilesWithoutEdges(args: {
       addedFiles: args.addedFiles,
       anyLanguageFile,
       addedResolutionForLanguage: args.addedResolutionForLanguage,
-      loadTsconfigPaths: args.loadTsconfigPaths,
       languageExtensions: args.languageExtensions,
     });
   const satisfied = await mapLimit(candidates, args.concurrency, async ({ file, specifiers }) => {
@@ -2932,14 +2892,6 @@ async function buildIndexFromFileListInProbeCache(
     listedManifests: () => scopeManifestFiles,
     signatureOf: (file) => fileSignatures.get(file)?.cacheSig,
     languageExtensions: opts?.languageExtensions,
-    ...(trustedSources
-      ? {
-          readManifestSource: (file: string) => {
-            // path-identity: spelling -- The confined reads and scope lookups use the same listed spellings.
-            return trustedSources.get(file);
-          },
-        }
-      : {}),
   });
   let sqlFactCachePromise: Promise<SqlFactCache> | undefined;
   const getSqlFactCache = (): Promise<SqlFactCache> => {
@@ -4990,8 +4942,6 @@ async function buildProjectIndexIncrementalInProbeCache(
     dependentFilesOfDeletedTracked.forEach(markAsChanged);
     if (fileReport) fileReport.changed = changedFiles.size;
 
-    const loadTsconfigPaths = (importer: string) =>
-      loadTsconfigResolutionInputsFor(importer, projectRoot, opts?.logLevel).then((inputs) => inputs?.paths);
     const recheckSpecifierEdges = async (
       addedFiles: readonly string[],
       addedResolutionForLanguage: AddedResolutionForLanguage,
@@ -5013,7 +4963,6 @@ async function buildProjectIndexIncrementalInProbeCache(
           opts.languageExtensions,
           addedFiles,
           addedResolutionForLanguage,
-          loadTsconfigPaths,
         );
       });
       return candidates.filter((_, index) => stale[index]);
@@ -5536,7 +5485,6 @@ async function buildProjectIndexIncrementalInProbeCache(
           importers: loadedImporters,
           addedFiles,
           addedResolutionForLanguage,
-          loadTsconfigPaths,
           languageExtensions: opts?.languageExtensions,
           concurrency: conc,
         });

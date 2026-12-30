@@ -5,14 +5,8 @@ import type { AccessTraversalRules } from "./member-lookup-policies/types.js";
 import { referenceRulesFor } from "./name-lookup-policies/reference-rules.js";
 import type { CppIncludeOffsetMemo, ReferenceHooks, SameFileParameterLabelLookup } from "./name-resolution-types.js";
 import path from "node:path";
-import {
-  JS_SUPPORT,
-  supportForFileWithoutHeaderSample,
-  type LanguageExtensionMap,
-  type LanguageSupport,
-} from "../languages.js";
+import { supportForFileWithoutHeaderSample, type LanguageExtensionMap, type LanguageSupport } from "../languages.js";
 import { isUnsupportedParserInputError } from "../languages/file-prep.js";
-import { detectSFCFramework } from "../languages/sfc.js";
 import { engineDefinition, engineReferences, type NewNameOptions } from "../engine/navigation.js";
 import { engineFileOf } from "../engine/view.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
@@ -67,10 +61,8 @@ import { findClosestBinding, findDeclarationNameNode, getOrBuildScopeIndex } fro
 import { toModuleRef } from "./navigation-named-core.js";
 import { rustBindsImport } from "./scope-binding-policies/rust-modules.js";
 import { findClosestScopeBinding } from "./scope-lookup.js";
-import { typescriptCallableCandidatesInContainer } from "./ts-callables.js";
 import { headerParameterOwner, isExplicitMethodCall, scopeNodesFor } from "./scope-nodes.js";
 import { NON_LEXICAL_SELECTOR_REASON, UNPLACED_NAME_REASON } from "./ambiguous-resolution.js";
-import { resolveEcmaPrivateName } from "./member-selection.js";
 import {
   findRubyReopenedConstantParts,
   isExpandedStarBinding,
@@ -100,7 +92,6 @@ import {
   isMemberAccessPropertyRange,
   type VerifiedNamedNodeReference,
   getCachedScope,
-  exportFromIdentifier,
   getCachedReferenceCandidateFiles,
   getCandidateReferenceNames,
   hasExpandedNamedImport,
@@ -140,7 +131,7 @@ import { inheritedContractImplementationFiles } from "./inherited-contract-imple
 import { unlinkedInheritedMethodFile } from "./inherited-method-coverage.js";
 import { fileBindingIsUnshadowed, type ScopeIndex } from "./scope.js";
 import { type FileId, type Range } from "../types.js";
-import { loadNearestTsconfigFor, resolveImportSpecifier } from "../util/resolution.js";
+import { resolveImportSpecifier } from "../util/resolution.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
 import { sliceText, toRange } from "../util/ast.js";
 import { foldPhpIdentifierCase } from "../util/identifiers.js";
@@ -498,42 +489,6 @@ async function goToDefinitionInternal(
     ? (phpImport?.phpImportType ?? (phpImport && "class") ?? inferPhpQualifiedReferenceImportType(node))
     : undefined;
 
-  if (node && sup.supportsExportFromReferences && index.projectRoot) {
-    const exportFrom = exportFromIdentifier(index, file, toRange(node), context);
-    if (exportFrom?.entry) {
-      // Index construction normalizes in-root re-export targets, so the common relative
-      // case needs no resolver at all. Re-resolving a POSIX absolute path would instead
-      // treat its leading slash as project-root-relative. Only a path alias or package
-      // specifier reaches the resolver, so defer the nearest-tsconfig walk until then
-      // rather than paying it on every re-export goto.
-      let resolvedTarget: FileId | { external: string };
-      if (index.byFile.has(fileIdentityKey(exportFrom.entry.fromModule))) {
-        resolvedTarget = exportFrom.entry.fromModule;
-      } else {
-        const { matchPath } = await loadNearestTsconfigFor(file, index.projectRoot);
-        resolvedTarget = await resolveImportSpecifier(
-          index.projectRoot,
-          file,
-          exportFrom.entry.moduleSpecifier ?? exportFrom.entry.fromModule,
-          sup.id,
-          {
-            ...(matchPath ? { matchPath } : {}),
-          },
-        );
-      }
-      if (typeof resolvedTarget === "string") {
-        const hit = resolveExport(index, resolvedTarget, exportFrom.entry.sourceSpecifier);
-        if (hit?.kind === "resolved") {
-          return okGoToResult(index, hit.def, {
-            via: { importedFrom: resolvedTarget, exportedName: exportFrom.entry.sourceSpecifier },
-            resolution: "import",
-            confidence: "high",
-          });
-        }
-      }
-    }
-  }
-
   // A lambda's receiver comes from its callee's declaration, which go-to-definition resolves at the callee.
   const resolveLambdaCallee = async (callee: SyntaxNodeLike): Promise<SymbolDef | null> => {
     const { line: calleeLine, column: calleeColumn } = toRange(callee).start;
@@ -682,8 +637,7 @@ async function goToDefinitionInternal(
     }
   }
 
-  const spelling = name;
-  if (spelling) {
+  if (name) {
     const scopeIndex = getOrBuildScopeIndex(index, file, source, sup, mod, tree);
     const files = createLoadingParsedFileProvider(index, { file, parsed: context });
     const use: BareNameUse = {
@@ -695,7 +649,7 @@ async function goToDefinitionInternal(
       files,
       cppIncludeOffsets,
       node,
-      name: spelling,
+      name,
       ...(phpImportType ? { phpImportType } : {}),
       ...(phpImport ? { phpImport } : {}),
     };
@@ -704,22 +658,9 @@ async function goToDefinitionInternal(
         recoverIncludedCallableStar(index, mod, sup.id, lookupName, cNamespace, use.node, source),
       resolveCallee: resolveLambdaCallee,
     };
-    for (;;) {
-      const resolution = await withParsedFiles(files, () => resolveBareName(use));
-      const settled = await settleNameResolution(use, resolution, nameOptions);
-      if (
-        name &&
-        name !== use.name &&
-        use.name === undefined &&
-        settled?.status === "not_found" &&
-        settled.reason === UNPLACED_NAME_REASON
-      ) {
-        use.name = name;
-        continue;
-      }
-      if (settled) return settled;
-      break;
-    }
+    const resolution = await withParsedFiles(files, () => resolveBareName(use));
+    const settled = await settleNameResolution(use, resolution, nameOptions);
+    if (settled) return settled;
   }
 
   const localAtPosition = mod.locals.find(
@@ -1161,16 +1102,12 @@ async function findReferencesInternal(
   const definitionFile = def.file;
   const definitionSiteKey = referenceSiteKey(definitionFile, def.range);
   let counterpartSiteKey: string | undefined;
-  const explicitNamespaceMemberAliasFiles = new Set<string>();
   const includeReference = (ref: Reference): boolean => {
     if (collectionMode === "all") return true;
     const site = referenceSiteKey(ref.file, ref.range);
     if (ref.via?.reexport || site === definitionSiteKey || site === counterpartSiteKey) return false;
     if (collectionMode === "usages") return ref.via?.importBinding === undefined;
-    if (ref.via?.namespaceMember) {
-      const hasExplicitAlias = namespaceBindingHasExplicitAlias(ref.via.import);
-      return ref.via.namespaceMember === def.localName && !hasExplicitAlias;
-    }
+    if (ref.via?.namespaceMember) return ref.via.namespaceMember === def.localName;
     const binding = ref.via?.import;
     if (!binding || binding.kind === "star" || binding.kind === "namespace") return true;
     if (ref.via?.importBinding === "imported" && binding.kind === "named" && binding.imported === def.localName) {
@@ -1307,85 +1244,6 @@ async function findReferencesInternal(
   const matchesReferenceDefinition = (candidate: SymbolDef): boolean =>
     sameDef(candidate, definition, index.languageExtensions) ||
     equivalentDefinitions.some((equivalent) => sameDef(candidate, equivalent, index.languageExtensions));
-  const hasExplicitExportAliasForDefinition = async (candidateModule: ModuleIndex): Promise<boolean> => {
-    const definitionExportNames = new Set<string>();
-    for (const entry of candidateModule.exports) {
-      if (!("exportedAs" in entry)) continue;
-      const hit = resolveExport(index, candidateModule.file, entry.exportedAs, exportOptions);
-      if (hit?.kind === "resolved" && matchesReferenceDefinition(hit.def)) {
-        definitionExportNames.add(entry.exportedAs);
-      }
-    }
-    if (!definitionExportNames.size) return false;
-    const parsedModule = await ensureParsedContextForIndex(index, candidateModule.file);
-    const pending: SyntaxNodeLike[] = [parsedModule.tree.rootNode];
-    while (pending.length) {
-      const node = pending.pop()!;
-      const alias = node.type === "export_specifier" ? node.childForFieldName("alias") : undefined;
-      if (alias && definitionExportNames.has(alias.text)) return true;
-      pushAll(pending, node.namedChildren);
-    }
-    return false;
-  };
-  // Alias uncertainty only affects rename safety; reference and usage queries skip the scan. Only a module that can
-  // resolve one of its exports to the definition or an equivalent declaration can hold such an alias.
-  const aliasProbeModules =
-    collectionMode === "rename"
-      ? reverseReachableModules(
-          index,
-          [definition, ...equivalentDefinitions].map((candidate) => candidate.file),
-          // An export lookup in a separate tag namespace also walks the includes.
-          { throughImports: cNamespace !== undefined },
-        ).modules
-      : [];
-  for (const candidateModule of aliasProbeModules) {
-    // Check the exporting language, not the target's. A component exports through its script block.
-    const support = detectSFCFramework(candidateModule.file)
-      ? JS_SUPPORT
-      : supportForFileWithoutHeaderSample(candidateModule.file, index.languageExtensions);
-    if (!support?.supportsExportFromReferences) continue;
-    if (await hasExplicitExportAliasForDefinition(candidateModule)) {
-      explicitNamespaceMemberAliasFiles.add(fileIdentityKey(candidateModule.file));
-    }
-  }
-  let namespaceExportAliasUncertainty = false;
-  const namespaceBindingHasExplicitAlias = (binding: ImportBinding | undefined): boolean => {
-    if (!binding) return false;
-    const namespaceFiles: string[] = [];
-    if (binding.kind === "namespace" && typeof binding.resolved === "string") {
-      namespaceFiles.push(binding.resolved);
-    } else if (binding.kind === "named" && typeof binding.resolved === "string") {
-      const target = resolveExport(index, binding.resolved, binding.imported);
-      if (target?.kind === "namespace") namespaceFiles.push(target.file);
-    }
-    const visited = new Set<string>();
-    const modulePathHasAlias = (file: string): boolean => {
-      const fileKey = fileIdentityKey(file);
-      if (visited.has(fileKey)) return false;
-      visited.add(fileKey);
-      if (explicitNamespaceMemberAliasFiles.has(fileKey)) return true;
-      const targetModule = index.byFile.get(fileKey);
-      for (const entry of targetModule?.exports ?? []) {
-        // A star or namespace forward keeps an aliased export reachable under the forwarding module's own names.
-        if (
-          (entry.type === "namespaceReexport" || entry.type === "exportStar") &&
-          modulePathHasAlias(entry.fromModule)
-        ) {
-          return true;
-        }
-        if (entry.type !== "reexport") continue;
-        const hit = resolveExport(index, file, entry.exportedAs, exportOptions);
-        // A named re-export forwards the definition itself or a namespace that can reach it.
-        const forwardsDefinition = hit?.kind === "resolved" && matchesReferenceDefinition(hit.def);
-        if ((forwardsDefinition || hit?.kind === "namespace") && modulePathHasAlias(entry.fromModule)) return true;
-      }
-      return false;
-    };
-    const hasAlias = namespaceFiles.some(modulePathHasAlias);
-    if (hasAlias) namespaceExportAliasUncertainty = true;
-    return hasAlias;
-  };
-
   const exportedNames: string[] = [];
   for (const candidate of [definition, ...equivalentDefinitions]) {
     const candidateModule = index.byFile.get(fileIdentityKey(candidate.file));
@@ -1485,23 +1343,6 @@ async function findReferencesInternal(
     (definition.kind === SymbolKind.Class ||
       definition.kind === SymbolKind.Interface ||
       definition.kind === SymbolKind.TypeAlias);
-  let requiresOverloadVerifiedScan = false;
-  if (
-    callableVerification === "overloads" &&
-    definition.kind === SymbolKind.Function &&
-    !receiverMemberDefinition &&
-    localBinding?.sameScopeFunctionBindings
-  ) {
-    const overloadBindings = typescriptCallableCandidatesInContainer(
-      localBinding.sameScopeFunctionBindings,
-      (binding) => binding.callable,
-      definition.callable?.key,
-    );
-    requiresOverloadVerifiedScan = overloadBindings.length > 1;
-  }
-  // Scope occurrences do not select between a module declaration and a later import.
-  // Reuse goto's shared source-order/runtime-binding decision for these collisions.
-  let requiresRuntimeBindingVerifiedScan = false;
   const extensionShape = referenceRules.extensionDeclaration;
   const extensionNeedsReceiverProof =
     !!extensionShape &&
@@ -1532,11 +1373,7 @@ async function findReferencesInternal(
   const partialScopeBinding = referenceRules.partialOnUnprovenBinding && unprovenBinding;
   // A language that reports unresolved lexical ownership keeps the baseline's known sites; a broader
   // rescan cannot choose among the candidates and can misread a competing declaration as a use.
-  const bindingNeedsVerifiedScan =
-    requiresOverloadVerifiedScan ||
-    requiresRuntimeBindingVerifiedScan ||
-    requiresHeaderParameterVerifiedScan ||
-    (unprovenBinding && !partialScopeBinding);
+  const bindingNeedsVerifiedScan = requiresHeaderParameterVerifiedScan || (unprovenBinding && !partialScopeBinding);
   const receiverProofNeedsVerifiedScan = extensionNeedsReceiverProof || callableBindingCollision;
   const requiresSameFileVerifiedScan =
     alwaysVerifyFreeCallable ||
@@ -1558,12 +1395,7 @@ async function findReferencesInternal(
   const unprovenCounterpart = counterpart?.unprovenFile;
   if (unprovenCounterpart) receiverProofUnavailableFiles.set(fileIdentityKey(unprovenCounterpart), unprovenCounterpart);
   let memberCallOccurrencesNeedVerification = false;
-  if (
-    localBinding &&
-    !requiresSameFileVerifiedScan &&
-    (!scansReceiverReferences || additionalReceiverSites) &&
-    !requiresOverloadVerifiedScan
-  ) {
+  if (localBinding && !requiresSameFileVerifiedScan && (!scansReceiverReferences || additionalReceiverSites)) {
     const verifyMemberCalls = memberSyntaxNamesFreeFunction(parsedContext.sup.id);
     const implicitReceiverCalls = !!receiverRules?.lambdaReceiverThis;
     const verifyLexicalOccurrence = referenceRules.verifyLexicalOccurrence;
@@ -1952,32 +1784,6 @@ async function findReferencesInternal(
     };
 
     const fileSupport = supportForFileWithoutHeaderSample(fileId, index.languageExtensions);
-    if (fileSupport?.supportsExportFromReferences) {
-      for (const entry of module.exports) {
-        if (hasReachedCollectionLimit()) break;
-        if (entry.type !== "reexport" || entry.forwardsImportBinding) continue;
-        if (!exportedNameSet.has(entry.sourceSpecifier)) continue;
-        const resolved = resolveExport(index, entry.fromModule, entry.sourceSpecifier);
-        if (resolved?.kind === "resolved" && !matchesReferenceDefinition(resolved.def)) continue;
-        const remainingReferences = remainingCollectionSlots();
-        const ranges = await collectVerifiedNamedNodeReferences(
-          index,
-          fileId,
-          entry.sourceSpecifier,
-          definition,
-          referenceDefinitionName,
-          resolveCandidateDefinition,
-          remainingReferences,
-          verifiedReferenceFilter(fileId),
-          (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
-        );
-        for (const { range, provenance, via } of ranges) {
-          if (hasReachedCollectionLimit()) break;
-          if (!via?.reexport) continue;
-          pushRef({ file: fileId, range, via, ...(provenance ? { provenance } : {}) });
-        }
-      }
-    }
     const memberNamePattern = fileSupport?.exportedNamePattern;
     for (const imp of module.imports) {
       if (hasReachedCollectionLimit()) break;
@@ -2086,8 +1892,7 @@ async function findReferencesInternal(
           : exportedNames;
       for (const exportedName of importExportNames) {
         if (hasReachedCollectionLimit()) break;
-        const cjsModuleValue = undefined === exportedName;
-        if (imp.kind === "namespace" && !cjsModuleValue) {
+        if (imp.kind === "namespace") {
           if (memberNamePattern && !memberNamePattern.test(exportedName)) {
             continue;
           }
@@ -2229,7 +2034,7 @@ async function findReferencesInternal(
           }
         } else {
           let exported = exportedName;
-          const importedLocalName = imp.kind === "namespace" ? imp.localNS : imp.local;
+          const importedLocalName = imp.local;
           if (imp.kind === "named") {
             exported = imp.imported;
           } else if (imp.kind === "default") {
@@ -2501,59 +2306,11 @@ async function findReferencesInternal(
         entry.key === parameterFileKey ? undefined : parameterCallDigest,
         undefined,
         receiverMemberDefinition,
-        undefined,
         requiresReceiverOccurrenceProof,
       );
       for (const { range, provenance, via } of ranges) {
         if (hasReachedCollectionLimit()) break;
         pushRef({ file: fileId, range, ...(via ? { via } : {}), ...(provenance ? { provenance } : {}) });
-      }
-    }
-  }
-
-  // An export alias token (`export { X as Y }` names `Y` for the same declaration) is a reference that only
-  // find-references reports, so rename and usages skip it (`via.reexport`).
-  if (parsedContext.sup.supportsExportFromReferences) {
-    // Only a file whose indexed exports publish this declaration under another name holds such a token, so no other
-    // candidate is parsed for it.
-    const publishesAliased = (moduleEntry: ModuleIndex): boolean =>
-      moduleEntry.exports.some((entry) => {
-        if (entry.type === "local") {
-          return entry.exportedAs !== entry.target.localName && matchesReferenceDefinition(entry.target);
-        }
-        if (entry.type !== "reexport") return false;
-        // An export clause with a source names the source spelling, so it holds an alias token only under another name.
-        // A forwarded import names its local binding, which the entry does not record: `import D from "./x"; export { D
-        // as default }` aliases a name that equals the source spelling.
-        if (!entry.forwardsImportBinding && entry.exportedAs === entry.sourceSpecifier) return false;
-        const hit = resolveExport(index, entry.fromModule, entry.sourceSpecifier);
-        return hit?.kind === "resolved" && matchesReferenceDefinition(hit.def);
-      });
-    for (const fileId of [definitionFile, ...candidateFiles]) {
-      if (hasReachedCollectionLimit()) break;
-      const moduleEntry = index.byFile.get(fileIdentityKey(fileId));
-      if (!moduleEntry || !publishesAliased(moduleEntry)) continue;
-      const sameFile = fileIdentityKey(fileId) === fileIdentityKey(definitionFile);
-      const parsed = sameFile ? parsedContext : await ensureParsedContextForIndex(index, fileId);
-      for (const statement of parsed.tree.rootNode.namedChildren) {
-        if (statement.type !== "export_statement") continue;
-        for (const clause of statement.namedChildren) {
-          if (clause.type !== "export_clause") continue;
-          for (const specifier of clause.namedChildren) {
-            const exported = specifier.childForFieldName("alias");
-            const source = specifier.childForFieldName("name");
-            if (specifier.type !== "export_specifier" || !exported || !source) continue;
-            const range = toRange(source);
-            const { start } = range;
-            const target = await resolveUnrestrictedSite({ file: fileId, ...start }, parsed);
-            if (target.status === "ok" && matchesReferenceDefinition(target.definition)) {
-              if (collectionMode === "usages" && verifiesProjectOccurrences) {
-                (collectedWithoutEditing ??= []).push({ file: fileId, range });
-              }
-              pushRef({ file: fileId, range: toRange(exported), via: { reexport: true } });
-            }
-          }
-        }
       }
     }
   }
@@ -2675,7 +2432,6 @@ async function findReferencesInternal(
     ...(rubyReopen?.incomplete ? [definition.file] : []),
     // A compact opening's declaration range includes its qualifier, not just the name a rename would replace.
     ...(collectionMode === "rename" && referenceName !== referenceDef.localName ? [definition.file] : []),
-    ...(namespaceExportAliasUncertainty ? [definition.file] : []),
     ...(localParameterLabelUnproven ? [definition.file] : []),
     ...(partialScopeBinding ? [definition.file] : []),
   ];
@@ -3440,12 +3196,10 @@ export async function collectNamespaceMemberRefs(
               : null;
           const aliasQualified = isCsharpAliasQualifier(receiver, memberAccess);
           const inFileScope =
-            namespaceBindingScope === "effective-import"
-              ? !closest || !!closest.import
-              : aliasQualified ||
-                !scopeIndex ||
-                rustBindsImport(closest, importBinding) ||
-                fileBindingIsUnshadowed(scopeIndex, closest, importBinding?.from);
+            aliasQualified ||
+            !scopeIndex ||
+            rustBindsImport(closest, importBinding) ||
+            fileBindingIsUnshadowed(scopeIndex, closest);
           const inAliasScope =
             namespaceBindingScope !== "lexical-alias" ||
             !importBinding ||

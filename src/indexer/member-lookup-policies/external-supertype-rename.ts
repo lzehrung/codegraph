@@ -18,7 +18,7 @@ type Rules = {
   constructorName?: string;
   methodsWithoutMemberFlag?: true;
   classOnly?: true;
-  staticMembers?: "exclude" | "class-only";
+  staticMembers?: "exclude";
   sharedParts?: true;
   marked?: (name: SyntaxNodeLike) => boolean | undefined;
   virtualMember?: (name: SyntaxNodeLike) => boolean;
@@ -99,7 +99,7 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
   const mayImplement = rules.unmarked !== false && !rules.hidden?.(name, owner) && !isPrivateDeclaration(id, name);
   if (!marked && !mayImplement && !rules.virtualMember) return undefined;
   const isStatic = rules.staticMembers && deps.hasStaticModifier(target, context, container);
-  if (isStatic && rules.staticMembers === "exclude") return undefined;
+  if (isStatic) return undefined;
   let outside: string | undefined;
   let possibleProjectType: string | undefined;
   let indexedMatch = false;
@@ -117,7 +117,7 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
       const other = candidate.callable?.arity?.maxArgs;
       if (candidate.kind !== target.kind) return false;
       if (match !== "name" && arity !== undefined && other !== undefined && arity !== other) return false;
-      if (rules.staticMembers && !!isStatic !== deps.hasStaticModifier(candidate, context, container)) return false;
+      if (rules.staticMembers && deps.hasStaticModifier(candidate, context, container)) return false;
       if (match !== "virtual" && rules.methodsWithoutMemberFlag) return true; // C++ can override a private base member.
       const token = deps.nameNodeForDef(context, candidate);
       if (match === "virtual") return !!token && !!(rules.marked?.(token) || rules.virtualMember?.(token));

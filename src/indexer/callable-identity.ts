@@ -13,18 +13,10 @@ import {
   cppCallableOwnerPath,
   cppCallableSignatureForNode,
 } from "./cpp-callables.js";
-import { typescriptCallableContainerKeyForNode, typescriptCallableRole } from "./ts-callables.js";
 
 function callableDeclaration(node: SyntaxNodeLike | undefined): SyntaxNodeLike | undefined {
   for (let current = node; current; current = current.parent ?? undefined) {
-    if (
-      CALLABLE_DECLARATION_NODE_TYPES[current.type] ||
-      current.type === "function_signature" ||
-      current.type === "method_signature" ||
-      current.type === "call_signature" ||
-      current.type === "abstract_method_signature"
-    )
-      return current;
+    if (CALLABLE_DECLARATION_NODE_TYPES[current.type]) return current;
     if (current.type === "program") break;
   }
   return undefined;
@@ -62,10 +54,6 @@ export function callableIdentityForDeclaration(
       ...(signature ? { signature } : {}),
       definition: !!node && cppCallableIsDefinition(node),
     };
-  }
-  if (keyShape === "file-owner-name") {
-    const owner = node ? typescriptCallableContainerKeyForNode(node) : "module";
-    return { ...base, owner, key: node ? `${file}\0${owner}\0${name}` : uniqueKey, role: typescriptCallableRole(node) };
   }
   if (declaration && declarationParameters) {
     const parameters = declarationParameters(declaration);

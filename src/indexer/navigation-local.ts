@@ -1,10 +1,8 @@
 import { withCsharpGlobalUsings } from "./csharp-global-usings.js";
 import type { LanguageSupport } from "../languages.js";
-import { getCallArgumentCount } from "../languages/callable-arity.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { FileId } from "../types.js";
 import { cppSelectCallableBinding } from "./cpp-callables.js";
-import { typescriptCallableCandidatesInContainer, typescriptSelectOverloadCandidate } from "./ts-callables.js";
 import { cTagRole } from "../languages/definitions/c.js";
 import {
   bindingCoversUse,
@@ -201,27 +199,6 @@ export function laterLocalShadowsUse(
   return false;
 }
 
-function selectTypeScriptOverloadBinding(
-  binding: Binding,
-  currentNode: SyntaxNodeLike,
-  source: string,
-  languageId: string,
-): Binding | null {
-  const call = currentNode.parent;
-  if (!call || call.type !== "call_expression") return binding;
-  const candidates = typescriptCallableCandidatesInContainer(
-    binding.sameScopeFunctionBindings ?? [binding],
-    (candidate) => candidate.callable,
-    binding.callable?.key,
-  );
-  const selected = typescriptSelectOverloadCandidate({
-    group: candidates,
-    identityOf: (candidate) => candidate.callable,
-    argumentCount: getCallArgumentCount({ languageId, source, call }),
-  });
-  return selected ?? null;
-}
-
 export function findClosestBinding(
   scopeIndex: ScopeIndex,
   file: FileId,
@@ -235,9 +212,9 @@ export function findClosestBinding(
   return binding ? definitionForBinding(binding, file, currentNode, support, source, tree) : null;
 }
 
-/** The definition a scope binding names at a use, choosing C++ and TypeScript overloads by arity. */
+/** The definition a scope binding names at a use, choosing C++ overloads by arity. */
 export function definitionForBinding(
-  closest: Binding,
+  binding: Binding,
   file: FileId,
   currentNode: SyntaxNodeLike,
   support: LanguageSupport,
@@ -245,7 +222,6 @@ export function definitionForBinding(
   tree?: SyntaxTreeLike,
   selectedRow?: ScopeNodeRow,
 ): SymbolDef | null {
-  let binding = closest;
   if (!binding.def) return null;
   const row = selectedRow ?? scopeNodesFor(support.id);
   const callableGrouping = row.bindingRules?.functionRedeclarations;
@@ -262,11 +238,6 @@ export function definitionForBinding(
         ...(selected.callable ? { callable: selected.callable } : {}),
       };
     }
-  }
-  if (callableGrouping === "signature-group" && binding.kind === "function" && source && tree) {
-    const selected = selectTypeScriptOverloadBinding(binding, currentNode, source, support.id);
-    if (!selected?.def) return null;
-    binding = selected;
   }
   let kind = SymbolKind.Variable;
   if (binding.kind === "function") {

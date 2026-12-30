@@ -39,8 +39,6 @@ export type DeferredNameRequest =
       expectedKind: SymbolDef["kind"];
       jvmTypeOnly: boolean;
     }
-  /** A Go composite literal's type decides whether its key is a field or a value expression. */
-  | { kind: "go-literal-key"; type: SyntaxNodeLike | "elided"; valueFallback: () => NameResolution | null }
   /**
    * A C# header parameter (a record's positional parameter or a primary-constructor parameter) read in a member body
    * binds after a member of another `partial` part or a project base class of the same name. `owner` is the declaration
@@ -202,7 +200,7 @@ export type ReferenceHooks = Readonly<{
   /** Imported candidate names may use another language's quoted identifier syntax. */
   candidateName?: (name: string) => string;
   unitPeerOptions?: Readonly<{ csharpQualifiedName: true }>;
-  namespaceBindingScope?: "effective-import" | "lexical-alias";
+  namespaceBindingScope?: "lexical-alias";
   exportedNameSeparator?: string;
   unprobeableNameScan?: "always" | "non-token";
   parseErrorCoverage?: "ignore";
@@ -231,7 +229,7 @@ export type ReferenceHooks = Readonly<{
   occurrenceLocalSelector?: true;
   /** Whether the declaration also names a file, which a rename would have to move. */
   namesFile?: (declaration: SyntaxNodeLike) => boolean;
-  callableVerification?: "all" | "overloads" | "binding-collisions";
+  callableVerification?: "all" | "binding-collisions";
   callableEquivalence?: Readonly<{
     links: "includes" | "qualified-owners";
   }>;

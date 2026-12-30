@@ -50,7 +50,6 @@ export type LanguageSpecificImportContext = ImportBindingSink & {
   /** Reports that this file's imports are incomplete, so the module that holds them is marked parser-degraded. */
   onDegraded?: ImportDegradedHook;
   getBindings: () => ImportBinding[];
-  replaceBindings: (bindings: ImportBinding[]) => void;
 };
 
 /** The file an import binding resolved to, or `undefined` when it resolved to an external name or was not resolved. */

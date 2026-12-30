@@ -88,7 +88,7 @@ function languageDefinitionFingerprintDescriptor(
       // CLI and library builds invalidate one another's caches.
       usesQueryDrivenLocals: definition.usesQueryDrivenLocals ?? false,
       membersAreImplicitlyInScope: definition.membersAreImplicitlyInScope ?? false,
-      supportsExportFromReferences: definition.supportsExportFromReferences ?? false,
+      supportsExportFromReferences: false,
       callableKeyShape: callableIdentityPolicyFor(definition.id).keyShape,
       ...(definition.exportedNamePattern ? { exportedNamePattern: definition.exportedNamePattern.toString() } : {}),
       capturesDocstrings: definition.capturesDocstrings ?? false,

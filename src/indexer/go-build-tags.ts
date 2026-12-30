@@ -1,26 +1,10 @@
 import path from "node:path";
-import type { SyntaxNodeLike } from "../languages/types.js";
 import { compareCodeUnits } from "../util/collections.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { SymbolKind, type ProjectIndex, type SymbolDef } from "./types.js";
 
 export function goBuildTagsOppose(left: string | undefined, right: string | undefined): boolean {
   return !!left && !!right && (left === `!${right}` || right === `!${left}`);
-}
-
-/** The same base receiver name owns `T`, `*T` and `T[P]` methods. */
-export function goMethodReceiverName(method: SyntaxNodeLike): SyntaxNodeLike | null {
-  const parameter = method
-    .childForFieldName("receiver")
-    ?.namedChildren.find((child) => child.type === "parameter_declaration");
-  let type = parameter?.childForFieldName("type") ?? null;
-  while (type) {
-    if (type.type === "type_identifier") return type;
-    if (type.type === "generic_type") type = type.childForFieldName("type");
-    else if (type.type === "pointer_type" || type.type === "parenthesized_type") type = type.namedChildren[0] ?? null;
-    else return null;
-  }
-  return null;
 }
 
 export function isGoPackageFunction(definition: SymbolDef): boolean {

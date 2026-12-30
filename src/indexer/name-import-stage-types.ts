@@ -32,8 +32,8 @@ export type NamedImportStage = (
 /** One language's facts for its named stage, fixed when the stage is built; an absent field keeps the generic step. */
 export type NamedImportRules = Readonly<{
   /**
-   * The language's scope row, for a stage that reads its generic-arity operation, runtime module bindings or type-only
-   * names. The generic stage reads no scope facts, so a language whose scope row declares one needs its own stage.
+   * The language's scope row, for a stage that reads its generic-arity operation or type-only names.
+   * The generic stage reads no scope facts, so a language whose scope row declares one needs its own stage.
    */
   scopeRow?: ScopeNodeRow;
   /** A callable reference whose last named child is the use (Kotlin `::Name`) names a callable, not a type receiver. */
@@ -53,13 +53,6 @@ export type NamedImportRules = Readonly<{
   positionedExportLookup?: true;
   /** A declaration the export lookup finds in another file arrived through an include and is reported as imported. */
   crossFileExportsAreImports?: true;
-  /** The file whose first export a namespace export names, when it is not the export's own file. */
-  namespaceExportFile?: (
-    index: ProjectIndex,
-    imports: readonly ImportBinding[],
-    name: string,
-    file: string,
-  ) => string | undefined;
   /** Whether a star import that an enclosing namespace shadows may still bring the name in, leaving stars ambiguous. */
   starsMayHoldName?: (index: ProjectIndex, module: ModuleIndex, name: string) => boolean;
 }>;

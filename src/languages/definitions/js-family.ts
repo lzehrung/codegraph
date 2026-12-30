@@ -8,7 +8,6 @@ import type {
 import { CHUNK_BINDING_CAPTURE, CHUNK_DECLARED_BODY_CAPTURE } from "../query-generator.js";
 import { stripJsLikeComments } from "../../util/comments.js";
 import { isNameFieldOnParent, isNameOrPropertyFieldOnParent } from "./shared.js";
-import { ecmaPrivateNameKey } from "../../util/identifiers.js";
 
 /** Enclosing blocks preferred for reference context in ECMAScript sources. */
 export const ECMASCRIPT_REFERENCE_BLOCK_PRIORITIES = {
@@ -20,11 +19,6 @@ export const ECMASCRIPT_REFERENCE_BLOCK_PRIORITIES = {
   statement_block: 1,
   class_body: 1,
 } as const;
-
-/** Private identifier escapes share one reference key without changing public identifier spelling. */
-export function ecmaReferenceSpelling(name: string, node?: SyntaxNodeLike): string {
-  return node?.type === "private_property_identifier" ? ecmaPrivateNameKey(name) : name;
-}
 
 function isStatementLevelTypeKeywordClause(clause: string): boolean {
   const trimmed = clause.trim();
@@ -58,26 +52,6 @@ export const ECMASCRIPT_DECLARATION_NAME_PARENTS = [
   // A named function expression binds its own name; `$scope.x = function x() {}` and
   // `const f = function inner() {}` are the common shapes.
   "function_expression",
-] as const;
-
-/** Statements and bodies that open a scope. A `catch` clause and a `for` statement hold what their header declares. */
-export const ECMASCRIPT_BLOCK_SCOPE_TYPES = [
-  "program",
-  "statement_block",
-  "block",
-  "class_body",
-  "class_static_block",
-  "catch_clause",
-  "for_in_statement",
-  "for_statement",
-] as const;
-
-export const ECMASCRIPT_FUNCTION_SCOPE_TYPES = [
-  "function_declaration",
-  "generator_function_declaration",
-  "function_expression",
-  "arrow_function",
-  "method_definition",
 ] as const;
 
 /** A `variable_declarator`'s declared name (field identity; `const x = y` must not match `y`). */

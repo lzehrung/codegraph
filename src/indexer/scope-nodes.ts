@@ -155,8 +155,6 @@ export type ScopeNodeRow = {
   enumMemberTypes?: ReadonlySet<string>;
   /** Enum-member node types registered in the current scope instead of as extra bindings. */
   enumMemberLocalTypes?: ReadonlySet<string>;
-  /** Parent node types that make an `enumBodyMemberTypes` node an enum member. */
-  enumBodyParentTypes?: ReadonlySet<string>;
   /** Pattern node types whose `name` field is a bound variable (C# `is` patterns). */
   declarationPatternTypes?: ReadonlySet<string>;
   /** Pattern names without a `name` field, their scope boundaries, and flow-sensitive visibility. */
@@ -197,11 +195,10 @@ export type ScopeNodeRow = {
   /** Node types whose `pattern` or `name` field is registered as a local. */
   patternBindingTypes?: ReadonlySet<string>;
   /**
-   * The patterns a statement declares as locals of the scope it opens (`hoisting` false) or of the function around it
-   * (`hoisting` true, ECMAScript `for (var x of xs)`): a `catch` parameter or the left side of `for (const x of xs)`. A
-   * statement that declares any in its own scope must create a block scope.
+   * The patterns a statement declares as locals of the scope it opens. A statement that declares any must create a
+   * block scope.
    */
-  statementDeclarations?: (node: SyntaxNodeLike, hoisting: boolean) => readonly SyntaxNodeLike[] | undefined;
+  statementDeclarations?: (node: SyntaxNodeLike) => readonly SyntaxNodeLike[] | undefined;
   /** Explicit unqualified calls use the method namespace, not same-named local variables. */
   explicitMethodCallTypes?: ReadonlySet<string>;
   /** A command-call shape whose method token is proven to read a local instead (Ruby operands). */
@@ -695,7 +692,6 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       leavesTypeNamedUnbound: true,
     },
     enumMemberTypes: new Set(["enum_constant"]),
-    enumBodyParentTypes: new Set(["enum_body"]),
     // Enhanced-`for`, `catch`, and try-with-resources variables bind in their statement's own scope, like a pattern
     // variable in its statement; `patternBindingVisibleAt` limits each to the code the language puts in its scope.
     declarationPatternTypes: new Set([
@@ -826,7 +822,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     patternBinder: bindRustPattern,
     patternMayShadow: rustDoubtfulPatternRead,
     acceptLocalCapture: rustAcceptsOrdinaryLocal,
-    statementDeclarations: (node, hoisting) => (hoisting ? undefined : rustStatementPatterns(node)),
+    statementDeclarations: rustStatementPatterns,
     bindingRules: { nonLexicalUse: (node) => rustMacroFieldSelector(node) || !!rustImportAlias(node) },
     nonLexicalUse: rustFieldReadSelector,
     memberContainerTypes: new Set(["impl_item"]),
@@ -1181,14 +1177,10 @@ export function scopeIdentifierKey(
 /**
  * Whether an identifier node is a declaration's own name rather than a use.
  * Combines `LanguageSupport.isDeclarationName` with `ScopeNodeRow` refinements
- * such as C++ template arguments and Go short-variable right-hand operands.
+ * such as C++ template arguments.
  */
 export function isDeclaredNameNode(
-  support: {
-    isDeclarationName: (node: SyntaxNodeLike) => boolean;
-    createsFunctionScope: (node: SyntaxNodeLike) => boolean;
-    createsBlockScope: (node: SyntaxNodeLike) => boolean;
-  },
+  support: { isDeclarationName: (node: SyntaxNodeLike) => boolean },
   row: ScopeNodeRow,
   node: SyntaxNodeLike,
 ): boolean {

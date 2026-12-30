@@ -101,12 +101,7 @@ export const PYTHON_SPECIFIER_POLICY: SpecifierTargetPolicy = {
     const moduleName = match ? match[2] || null : specifier;
     const resolved = await resolvePythonModuleDetails(metadata.projectRoot, file, moduleName, relDots);
     if (typeof resolved === "string") return { files: [resolved], externalName: specifier };
-    if ("file" in resolved) return { files: [resolved.file], externalName: specifier, pythonPackaged: true };
-    return {
-      files: [],
-      externalName: specifier,
-      ...(resolved.candidates ? { pythonAmbiguousFiles: resolved.candidates } : {}),
-    };
+    return { files: "file" in resolved ? [resolved.file] : [], externalName: specifier };
   },
 };
 

@@ -3,11 +3,7 @@ import type { SymbolDef } from "../types.js";
 import { resolvePythonSubmoduleExact } from "../../util/resolution/python.js";
 import { goBuildTagPair, isGoPackageFunction, isGoPackageVariable } from "../go-build-tags.js";
 import { fileIdentityKey } from "../../util/paths.js";
-import {
-  pythonChildMayBeReplaced,
-  pythonLoadedChildMayBind,
-  pythonStarAllowsName,
-} from "../index-language-policies/python-index.js";
+import { pythonStarAllowsName } from "../index-language-policies/python-index.js";
 import { CSHARP_IMPORT_NAME_RULES } from "./csharp-imports.js";
 import { JAVA_IMPORT_NAME_RULES, KOTLIN_IMPORT_NAME_RULES } from "./jvm-imports.js";
 import { RUBY_IMPORT_NAME_RULES } from "./ruby-imports.js";
@@ -64,9 +60,7 @@ const RULES: Readonly<Record<string, ImportNameRules>> = {
     exportStars: "last-wins",
     submoduleMechanism: "python",
     resolveSubmodule: (file, name) => resolvePythonSubmoduleExact(file, name),
-    moduleLocals: { excludeMembers: true, explicitName: "__all__" },
-    exportFallbackUnproven: pythonLoadedChildMayBind,
-    childMayBeReplaced: pythonChildMayBeReplaced,
+    moduleLocals: { excludeMembers: true },
     starExpansion: { excludeFunctionScoped: true, excludeMembers: true, allowsName: pythonStarAllowsName },
   },
   ts: TYPESCRIPT_IMPORT_RULES,

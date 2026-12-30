@@ -311,14 +311,6 @@ export async function loadNearestTsconfigFor(
   return (await loadTsconfigFor(file, projectRoot, logLevel)).result;
 }
 
-export async function loadTsconfigResolutionInputsFor(
-  file: string,
-  projectRoot: string,
-  logLevel?: LogLevel,
-): Promise<TsconfigResolutionInputs | undefined> {
-  return (await loadTsconfigFor(file, projectRoot, logLevel)).inputs;
-}
-
 /** What the nearest config of a file resolves to, and every config file that resolution read or looked for. */
 export type TsconfigResolution = {
   inputs: TsconfigResolutionInputs | undefined;

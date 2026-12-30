@@ -53,7 +53,6 @@ export const receiverSyntaxDeps: ReceiverSyntaxDeps = {
   declarationMemberArity,
   findFirstNodeByType,
   isIdentifierType,
-  constructionTypeName,
   unwrapNamedType,
   sameSyntaxNode,
 };
@@ -1007,7 +1006,7 @@ function findPriorConstructorInContainer(
         const name = typeEvidence.declaration;
         const type = name?.parent?.childForFieldName("type");
         if (name && type) {
-          typeEvidence = { origin: "declared-return", result: { binding, declared: { name, type } } };
+          typeEvidence = { origin: "declared-return", result: { binding, declared: { name } } };
           return true;
         }
       }

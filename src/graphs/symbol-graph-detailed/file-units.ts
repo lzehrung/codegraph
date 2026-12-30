@@ -46,8 +46,6 @@ function isCallerContextId(id: string): boolean {
   return id.startsWith(CALLER_CONTEXT_PREFIX);
 }
 
-export type PythonMemberAccessResolver = (node: SyntaxNodeLike) => Promise<SymbolDef | null>;
-
 /** The node properties a unit writes, in the order it first wrote each. */
 type NodePatch = { implementationTarget?: true; memberArity?: number; kind?: SymbolNodeKind; callable?: true };
 
@@ -81,7 +79,6 @@ export type FileUnit = {
   receiverCalls?: ReceiverCallCandidate[];
   receiverMemberScopes?: Map<string, ReceiverMemberScope>;
   receiverMemberArities?: Map<string, MemberArityRange>;
-  receiverProperties?: Map<string, ReceiverProperty>;
   sharedOwnerAnchors?: Map<string, string>;
   sharedOwnerAccessibleMembers?: Map<string, Set<string>>;
   fileHiddenMemberIds?: Set<string>;
@@ -92,8 +89,6 @@ export type FileUnit = {
   generatedMemberIds?: Set<string>;
   replacedByGeneratedMemberIds?: Set<string>;
   callableNameNotes?: CallableNameNote[];
-  /** Resolves the file's Python instance receivers in the global phase, with the file's own context. */
-  pythonMemberAccessResolver?: PythonMemberAccessResolver;
   /** What the passes read, when the index records dependencies; never reused while a key changed or a doubt is set. */
   dependencies?: RecordedDependencies;
   /** No syntax tree was available for the file. */
@@ -211,7 +206,6 @@ export class DetailedGraphAssembly {
   readonly phpUnprovenTraitOwners: Set<string> | undefined;
   generatedMemberIds: Set<string> | undefined;
   replacedByGeneratedMemberIds: Set<string> | undefined;
-  readonly pythonMemberAccessResolvers = new Map<string, PythonMemberAccessResolver>();
   skippedSyntaxTreeFiles?: Set<string>;
 
   constructor(
@@ -370,7 +364,6 @@ export class DetailedGraphAssembly {
     if (unit.receiverCalls) for (const candidate of unit.receiverCalls) this.receiverCalls.push(candidate);
     mergeMap(this.receiverMemberScopes, unit.receiverMemberScopes);
     mergeMap(this.receiverMemberArities, unit.receiverMemberArities);
-    mergeMap(this.receiverProperties, unit.receiverProperties);
     mergeMap(this.sharedOwnerAnchors, unit.sharedOwnerAnchors);
     if (unit.sharedOwnerAccessibleMembers) {
       for (const [ownerId, memberIds] of unit.sharedOwnerAccessibleMembers) {
@@ -399,9 +392,6 @@ export class DetailedGraphAssembly {
       for (const note of unit.callableNameNotes) {
         this.callableNames.note(note.name, note.caseInsensitive, note.normalizeIdentifier);
       }
-    }
-    if (unit.pythonMemberAccessResolver) {
-      this.pythonMemberAccessResolvers.set(unit.fileKey, unit.pythonMemberAccessResolver);
     }
     if (unit.skippedSyntaxTree) (this.skippedSyntaxTreeFiles ??= new Set()).add(unit.fileKey);
     if (unit.failure) {
@@ -480,15 +470,6 @@ export class FileUnitWriter {
     this.patch(id).callable = true;
   }
 
-  /**
-   * Whether the node of `def`, which is not a function, was proven to hold one. Only the unit of a definition's own
-   * file proves its binding, so a definition of another file never counts.
-   */
-  definitionIsProvenCallable(def: SymbolDef): boolean {
-    const unit = this.unit();
-    return fileIdentityKey(def.file) === unit.fileKey && !!unit.nodePatches?.get(defNodeId(def))?.callable;
-  }
-
   recordEdge(fromId: string, toId: string, label?: string, site?: EdgeSite): void {
     const unit = this.unit();
     unit.edgeFrom.push(fromId);
@@ -517,21 +498,12 @@ export class FileUnitWriter {
     (this.unit().receiverCalls ??= []).push(candidate);
   }
 
-  /** This unit's receiver calls whose receiver may be a Python instance attribute, in the order the passes added them. */
-  pythonInstanceReceiverCalls(): ReceiverCallCandidate[] {
-    return this.unit().receiverCalls?.filter(() => undefined) ?? [];
-  }
-
   setReceiverMemberScope(id: string, scope: ReceiverMemberScope): void {
     (this.unit().receiverMemberScopes ??= new Map()).set(id, scope);
   }
 
   setReceiverMemberArity(id: string, arity: MemberArityRange): void {
     (this.unit().receiverMemberArities ??= new Map()).set(id, arity);
-  }
-
-  setReceiverProperty(id: string, property: ReceiverProperty): void {
-    (this.unit().receiverProperties ??= new Map()).set(id, property);
   }
 
   setSharedOwnerAnchor(ownerId: string, anchorId: string): void {
@@ -590,10 +562,6 @@ export class FileUnitWriter {
       this.assembly.callableNames.indexedFunctionNamed(name) ||
       !!this.unit().callableNameNotes?.some((note) => note.name === name)
     );
-  }
-
-  setPythonMemberAccessResolver(resolver: PythonMemberAccessResolver): void {
-    this.unit().pythonMemberAccessResolver = resolver;
   }
 
   markSkippedSyntaxTree(): void {

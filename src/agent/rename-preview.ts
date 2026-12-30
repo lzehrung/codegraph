@@ -467,8 +467,8 @@ export async function previewRenameInSnapshot(
   if (implementationAmbiguityReason) {
     unsafeSites.push({
       location: {
-        file: normalizeAgentFilePath(snapshot.root, companions?.unprovenSite?.file ?? resolved.def.file),
-        range: companions?.unprovenSite?.range ?? resolved.def.range,
+        file: normalizeAgentFilePath(snapshot.root, resolved.def.file),
+        range: resolved.def.range,
       },
       text: resolved.def.localName,
       reason: "ambiguous_target",

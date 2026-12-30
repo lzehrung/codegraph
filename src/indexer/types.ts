@@ -492,8 +492,6 @@ export type WorkerPoolReport = {
   threads: number;
   tasksSubmitted: number;
   tasksFailed: number;
-  /** Files whose JavaScript or TypeScript module record the workers built, so the main thread only finished it. */
-  moduleRecords?: number;
   /**
    * Why a pool failed to start. With `enabled: false` no worker ran. With `enabled: true` the first pool started and
    * the one that was to add the remaining slots did not, so the build finished on the first pool's slots, which

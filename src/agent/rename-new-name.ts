@@ -152,8 +152,7 @@ function starExportersOf(index: ProjectIndex, target: SymbolDef): ReadonlySet<Mo
       const isStar = module.exports.some(
         (entry) => entry.type === "exportStar" && fileIdentityKey(entry.fromModule) === key,
       );
-      // `{ ...required }` counts as a star too, but its keys keep their names.
-      if (!isStar || module.imports.some((binding) => binding.mechanism === "cjs")) continue;
+      if (!isStar) continue;
       const hit = resolveExport(index, module.file, localName, { allowLocalFallback: false });
       if (hit?.kind !== "resolved" || hit.def.kind !== kind || hit.def.localName !== localName) continue;
       if (fileIdentityKey(hit.def.file) !== fileIdentityKey(file)) continue;

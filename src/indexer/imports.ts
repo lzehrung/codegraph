@@ -12,7 +12,6 @@ import { collectModuleSpecifiersFromSource } from "../graphs/specifiers.js";
 import type { GraphBuildOptions } from "../graphs/types.js";
 import type { LanguageExtensionMap } from "../languages.js";
 import { isGraphOnlyLanguage } from "../document-links.js";
-import { replaceContents } from "../util/collections.js";
 import {
   assertNativeRequiredAvailable,
   getNativeExtractionExecution,
@@ -282,7 +281,6 @@ export async function collectImportsForFile(
       }),
     pushBinding: (binding: ImportBinding) => imports.push(binding),
     getBindings: () => imports,
-    replaceBindings: (bindings: ImportBinding[]) => replaceContents(imports, bindings),
   };
   const statementOverrideState = createStatementImportOverrideState();
 

@@ -1754,11 +1754,7 @@ function isImportBinding(value: unknown): value is ImportBinding {
   if (
     typeof binding.from !== "string" ||
     !isResolvedImportTarget(binding.resolved) ||
-    (binding.pythonAmbiguousFiles !== undefined &&
-      (!Array.isArray(binding.pythonAmbiguousFiles) ||
-        !binding.pythonAmbiguousFiles.every((file) => typeof file === "string"))) ||
     !isOptionalBoolean(binding.typeOnly) ||
-    !isOptionalNumber(undefined) ||
     (binding.csharpGlobal !== undefined && !isCsharpProjectUsing(binding.csharpGlobal)) ||
     !isImportMechanism(binding.mechanism) ||
     !isResolvedType(binding.resolvedType) ||
@@ -1785,7 +1781,6 @@ function isImportBinding(value: unknown): value is ImportBinding {
       isOptionalBoolean(binding.explicitAlias) &&
       isOptionalRange(binding.importedRange) &&
       isOptionalRange(binding.localRange) &&
-      (binding.pythonPackaged === undefined || binding.pythonPackaged === true) &&
       (binding.jvmTypeOwnerStartIndex === undefined || typeof binding.jvmTypeOwnerStartIndex === "number") &&
       (binding.jvmStaticWildcardName === undefined || typeof binding.jvmStaticWildcardName === "string") &&
       isOptionalBoolean(binding.jvmSamePackage) &&

@@ -9,7 +9,6 @@ import { declarationKindToBindingKind } from "./declarations.js";
 import { callableIdentityForDeclaration, callableIdentityForGeneratedMember } from "./callable-identity.js";
 import { callableIdentityPolicyFor } from "./callable-identity-policies/index.js";
 import { cppSelectCallableBinding } from "./cpp-callables.js";
-import { typescriptCallableCandidatesInContainer } from "./ts-callables.js";
 import { cppQualifiedNameSegments, nearestMemberContainer } from "../graphs/symbol-graph-detailed/receiver-calls.js";
 import { phpConstructorPromotedVariable } from "./navigation-php.js";
 import { cScopeName, cTagRole } from "../languages/definitions/c.js";
@@ -39,13 +38,9 @@ import { declaredNameNodes } from "./type-parameters.js";
 
 export type { Binding, BindingKind, Scope, ScopeIndex };
 
-/** A closer lexical binding hides a file alias unless that local holds the same module. */
-export function fileBindingIsUnshadowed(scopeIndex: ScopeIndex, binding: Binding | null, aliasFrom?: string): boolean {
-  return (
-    !binding ||
-    (!!binding.import && scopeIndex.allScopes[0]?.map.get(binding.canonicalName) === binding) ||
-    (binding.kind === "local" && aliasFrom !== undefined && undefined === aliasFrom)
-  );
+/** A closer lexical binding hides a file alias. */
+export function fileBindingIsUnshadowed(scopeIndex: ScopeIndex, binding: Binding | null): boolean {
+  return !binding || (!!binding.import && scopeIndex.allScopes[0]?.map.get(binding.canonicalName) === binding);
 }
 
 const FUNCTION_DECLARATOR_NAME_TYPES: Record<string, true> = {
@@ -445,32 +440,6 @@ export function buildScopeIndexFromSource(
         cppFunctionCollisionGroups.add(collisions);
         preserveExtraBinding(existing);
       }
-      if (bindingRules?.functionRedeclarations === "signature-group") {
-        const candidates = existing.sameScopeFunctionBindings ?? [existing];
-        const collisions = typescriptCallableCandidatesInContainer(
-          candidates,
-          (candidate) => candidate.callable,
-          binding.callable?.key,
-        );
-        if (collisions.includes(existing)) {
-          let grouped: Binding[] = candidates;
-          if (collisions !== candidates) grouped = [...collisions];
-          grouped.push(binding);
-          for (const collision of grouped) collision.sameScopeFunctionBindings = grouped;
-          const existingRole = existing.callable?.role ?? "other";
-          const nextRole = binding.callable?.role ?? "other";
-          if (existingRole === "implementation" && nextRole === "signature") {
-            preserveExtraBinding(binding);
-            return;
-          }
-          if (existingRole === "signature" && nextRole === "implementation") {
-            preserveExtraBinding(existing);
-          } else if (existingRole === "signature" && nextRole === "signature") {
-            preserveExtraBinding(binding);
-            return;
-          }
-        }
-      }
     }
     const sameSpan =
       !!existing?.def &&
@@ -478,11 +447,8 @@ export function buildScopeIndexFromSource(
       existing.def.start.index === binding.def.start.index &&
       existing.def.end.index === binding.def.end.index;
     // Pattern walks can register one name node twice. A second pass with a different kind is the
-    // real classification (`module` is pre-registered as a class, then as a type) and replaces it.
+    // real classification and replaces it.
     if (sameSpan && existing?.kind === kind) return;
-    if (!sameSpan && existing && kind === "local" && !tagRole) {
-      // Function-local bindings cover the whole function, so keep the first declaration.
-    }
     // Preserving an overload as an extra binding must not hide it from earlier C++ uses.
     if (
       !sameSpan &&
@@ -539,25 +505,8 @@ export function buildScopeIndexFromSource(
     return true;
   };
 
-  const addHoistedDecl = (nameNode: SyntaxNodeLike, kind: BindingKind): void => {
-    const target = [...stack].reverse().find((scope) => scope.kind === "function") ?? rootScope;
-    const canonicalName = normalizeIdentifier(sliceText(nameNode, source));
-    if (!target.map.has(canonicalName)) addBinding(target, nameNode, kind);
-  };
-
-  // Field-like declarations reached through the generic `scopeDeclarationNames`
-  // hook (below) must land in the type's *enclosing* scope, not inside the
-  // dedicated "type" scope a `typeScopeTypes` node pushes for isolating its own
-  // type parameter: Go struct fields are accessed through a receiver from
-  // anywhere in the file, unlike a type parameter, which is scoped to its own
-  // declaration.
-  const variableDeclarationScope = (): Scope => {
-    const current = stack[stack.length - 1] ?? rootScope;
-    return current;
-  };
-
   const addVariableDecl = (nameNode: SyntaxNodeLike, kind: BindingKind): void => {
-    addBinding(variableDeclarationScope(), nameNode, kind);
+    addBinding(stack[stack.length - 1] ?? rootScope, nameNode, kind);
   };
 
   const addDeclSkippingTypeScope = (nameNode: SyntaxNodeLike, kind: BindingKind): void => {
@@ -728,14 +677,6 @@ export function buildScopeIndexFromSource(
     if (defaultNode && kind === "param") walk(defaultNode);
   };
 
-  const isAwaitedDynamicImport = (node: SyntaxNodeLike | null): boolean => {
-    if (!node || node.type !== "await_expression") return false;
-    const call = node.namedChildren.find((child) => child.type === "call_expression");
-    if (!call) return false;
-    const callee = call.childForFieldName("function") ?? call.child(0);
-    return callee?.type === "import";
-  };
-
   const hasImportBinding = (nameNode: SyntaxNodeLike): boolean => {
     const name = normalizeIdentifier(sliceText(nameNode, source));
     const binding = rootScope.map.get(name);
@@ -755,18 +696,6 @@ export function buildScopeIndexFromSource(
       current = current.parent;
     }
     return false;
-  };
-
-  const addUnsupportedRequirePatternDecls = (
-    pattern: SyntaxNodeLike,
-    addBindingToScope: (nameNode: SyntaxNodeLike, kind: BindingKind) => void = addDecl,
-  ): void => {
-    if (idSet.has(pattern.type)) {
-      if (!hasImportBinding(pattern)) addPatternDecls(pattern, "local", addBindingToScope);
-      return;
-    }
-    addPatternDecls(pattern, "local", addBindingToScope);
-    return;
   };
 
   const addVariableDeclarations = (
@@ -792,12 +721,7 @@ export function buildScopeIndexFromSource(
     for (const child of node.namedChildren) {
       if (row.variableDeclaratorTypes?.has(child.type)) {
         const name = child.childForFieldName("name");
-        const value = child.childForFieldName("value");
-        if (name) {
-          if (isAwaitedDynamicImport(value)) {
-            addUnsupportedRequirePatternDecls(name, addBindingToScope);
-          } else addPatternDecls(name, "local", addBindingToScope);
-        }
+        if (name) addPatternDecls(name, "local", addBindingToScope);
       } else if (row.assignmentIdentifierTypes?.has(child.type) && row.assignmentDeclarationTypes?.has(node.type)) {
         const left = node.childForFieldName("left");
         // `y = x` names both identifiers. Only the left-hand side declares; the right-hand side
@@ -808,37 +732,9 @@ export function buildScopeIndexFromSource(
     }
   };
 
-  /** Declares the patterns a statement binds as locals: in the scope it just opened, or hoisted into its function. */
-  const declareStatementPatterns = (node: SyntaxNodeLike, hoisting: boolean): void => {
-    const patterns = row.statementDeclarations?.(node, hoisting);
-    if (!patterns) return;
-    const addBindingToScope = hoisting ? addHoistedDecl : addDecl;
-    for (const pattern of patterns) addPatternDecls(pattern, "local", addBindingToScope);
-  };
-
-  const rememberPatternNames = (pattern: SyntaxNodeLike, names: Set<string>): void => {
-    if (idSet.has(pattern.type)) {
-      names.add(normalizeIdentifier(sliceText(pattern, source)));
-      return;
-    }
-    const defaultNode = patternDefaultValue(pattern);
-    if (row.destructuringTypeFieldTypes?.has(pattern.type)) {
-      const typeNode = pattern.childForFieldName("type");
-      const typeIsBinding = !!typeNode && typeNode.type === row.destructuringTypeFieldBindingTypes?.[pattern.type];
-      for (const child of pattern.namedChildren) {
-        if (typeNode && !typeIsBinding) {
-          const sameTypeField = child.startIndex === typeNode.startIndex && child.endIndex === typeNode.endIndex;
-          if (sameTypeField) continue;
-        }
-        if (defaultNode && child.id === defaultNode.id) continue;
-        rememberPatternNames(child, names);
-      }
-      return;
-    }
-    for (const child of pattern.namedChildren) {
-      if (defaultNode && child.id === defaultNode.id) continue;
-      rememberPatternNames(child, names);
-    }
+  /** Declares the patterns a statement binds as locals of the scope it just opened. */
+  const declareStatementPatterns = (node: SyntaxNodeLike): void => {
+    for (const pattern of row.statementDeclarations?.(node) ?? []) addPatternDecls(pattern, "local", addDecl);
   };
 
   const isMemberFunction = (node: SyntaxNodeLike): boolean => {
@@ -848,10 +744,7 @@ export function buildScopeIndexFromSource(
     const containers = row.memberContainerTypes;
     if (!containers) return false;
     for (let current = node.parent; current; current = current.parent) {
-      if (containers.has(current.type)) {
-        // A method's suite may own an unambiguous direct def without making it a class member.
-        return true;
-      }
+      if (containers.has(current.type)) return true;
     }
     return false;
   };
@@ -1192,7 +1085,7 @@ export function buildScopeIndexFromSource(
           boundParameters = blockParams;
           addPatternDecls(blockParams, "param");
         }
-        declareStatementPatterns(node, false);
+        declareStatementPatterns(node);
       }
     } else if (row.localOnlyScopeTypes?.has(nodeType)) {
       // A Ruby class, module, or `class << self` body starts its own local scope.
@@ -1226,7 +1119,7 @@ export function buildScopeIndexFromSource(
       addVariableDeclarations(node, addVariableDecl);
     }
     // A statement can declare in the scope that holds it without opening one (`using x = v`).
-    if (nodeType === "expression_statement") declareStatementPatterns(node, false);
+    if (nodeType === "expression_statement") declareStatementPatterns(node);
 
     if (row.declarationPatternTypes?.has(nodeType)) {
       const patternScope = stack[stack.length - 1];

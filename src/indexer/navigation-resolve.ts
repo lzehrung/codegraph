@@ -388,24 +388,11 @@ export function memberContainerForDefinition(index: ProjectIndex, def: SymbolDef
   if (sameRange.length === 1) return sameRange[0];
 }
 
-/** A directly declared default type that the export query did not capture (for example, an empty interface). */
-export function directDefaultBase(index: ProjectIndex, binding: ImportBinding) {
-  const isDefault = binding.kind === "default" || (binding.kind === "named" && binding.imported === "default");
-  if (!isDefault || !binding.localRange || binding.resolvedType === "heuristic") return undefined;
-  if (typeof binding.resolved !== "string") return undefined;
-  const module = index.byFile.get(fileIdentityKey(binding.resolved));
-  if (!module || module.parseErrorRanges?.length) return undefined;
-  if (module.exports.some((entry) => entry.type !== "exportStar" && entry.exportedAs === "default")) return undefined;
-  for (const {} of module.inheritedMethodOwners ?? []) {
-    continue;
-  }
-}
-
-/** The export entry that proves a direct CommonJS or TypeScript module value, whatever its public name. */
+/** The export entry that proves a direct CommonJS module value, whatever its public name. */
 export function directModuleValueEntry(moduleEntry: ModuleIndex): Extract<ExportEntry, { type: "local" }> | undefined {
   return moduleEntry.exports.find(
     (entry): entry is Extract<ExportEntry, { type: "local" }> =>
-      entry.type === "local" && (entry.mechanism === "cjs-module-value" || entry.mechanism === "ts-export-assignment"),
+      entry.type === "local" && entry.mechanism === "cjs-module-value",
   );
 }
 
@@ -689,7 +676,6 @@ export function resolveExport(
     }
     if (reexportCandidates.length) return remember("ambiguous");
     if (explicitExportsTakePrecedence && explicitReexports.length) return remember(null);
-    if (importRules.exportFallbackUnproven?.(moduleEntry, canonicalName)) return remember("ambiguous");
 
     if (importRules.exportStars === "last-wins") {
       for (let entryIndex = moduleEntry.exports.length - 1; entryIndex >= 0; entryIndex -= 1) {
@@ -1353,12 +1339,7 @@ export function resolveImported(
 
   // A named `from pkg import child` may load child as a submodule. A plain
   // namespace import of pkg cannot gain child solely because child.py exists.
-  if (
-    importRules.resolveSubmodule &&
-    imp.kind === "named" &&
-    !imp.pythonPackaged &&
-    imp.mechanism === importRules.submoduleMechanism
-  ) {
+  if (importRules.resolveSubmodule && imp.kind === "named" && imp.mechanism === importRules.submoduleMechanism) {
     if (dependencyRecording.enabled) recordSubmoduleProbes(targetFile, exportedName);
     const submodule = importRules.resolveSubmodule(targetFile, exportedName, moduleFor(index, targetFile));
     if (submodule) return { namespace: submodule };

@@ -13,7 +13,6 @@ import type { Binding, ScopeIndex } from "../scope-types.js";
 import type { ParameterReferenceScanFilter } from "../reference-scan-types.js";
 import type {
   GoToResult,
-  ImportBinding,
   ModuleIndex,
   ParseErrorRange,
   ProjectIndex,
@@ -106,32 +105,6 @@ export type MemberLookupDeps = {
     support: LanguageSupport,
     tree: SyntaxTreeLike,
   ): ScopeIndex;
-  pythonImportAtUse(
-    module: ModuleIndex,
-    node: SyntaxNodeLike,
-    source: string,
-    tree: SyntaxTreeLike,
-    support: LanguageSupport,
-    scope: ScopeIndex,
-    name?: string,
-  ): ImportBinding | null | undefined;
-  pythonDottedPhraseAtUse(
-    index: ProjectIndex,
-    module: ModuleIndex,
-    node: SyntaxNodeLike,
-    phrase: string,
-    source: string,
-    tree: SyntaxTreeLike,
-    support: LanguageSupport,
-    scope: ScopeIndex,
-    rootName?: string,
-  ): string | null | undefined;
-  resolveExportPath(
-    index: ProjectIndex,
-    file: string,
-    path: readonly string[],
-    support: LanguageSupport,
-  ): SymbolDef | undefined;
   nameNodeForDef(context: ParsedFileContext, def: SymbolDef): SyntaxNodeLike | null;
   sameParameterTypes(index: ProjectIndex, left: SymbolDef, right: SymbolDef): Promise<boolean>;
   memberAcceptsCallAt(
@@ -256,19 +229,6 @@ export type MemberAccessRules = {
   unnameableMember(member: SymbolDef, isStatic: () => boolean): string | undefined;
 };
 
-/** Parsed class facts cached by the existing receiver-resolution path. */
-export type ReceiverClassRef = {
-  def: SymbolDef;
-  container: SyntaxNodeLike;
-  context: ParsedFileContext;
-  module: ModuleIndex;
-};
-
-export type ReceiverResolutionCache = {
-  classRefs: Map<string, Promise<ReceiverClassRef | null>>;
-  members: Map<string, Promise<SymbolDef | undefined>>;
-};
-
 /** Arguments already available to positioned member access resolution. */
 export type ReceiverAccessContext = {
   index: ProjectIndex;
@@ -283,7 +243,6 @@ export type ReceiverAccessContext = {
   loadParsedFile?: (file: string) => Promise<ParsedFileContext | null>;
   resolveWrittenOwner(receiver: SyntaxNodeLike): Promise<SymbolDef | null | undefined>;
   deps: MemberLookupDeps;
-  pythonReceiverResolutionCache?: ReceiverResolutionCache;
 };
 
 /**
@@ -434,7 +393,7 @@ export type OwnerHooks = Readonly<{
     path: readonly string[],
     normalize: (name: string) => string,
     sup: LanguageSupport,
-    use: { node: SyntaxNodeLike; source: string; tree: SyntaxTreeLike; scopeIndex?: ScopeIndex } | undefined,
+    use: { node: SyntaxNodeLike } | undefined,
     deps: MemberLookupDeps,
   ) => SymbolDef | null | undefined | Promise<SymbolDef | null | undefined>;
   bases?: (
@@ -524,21 +483,13 @@ export type GraphHooks = Readonly<{
   /** A selector whose proven member is recorded as a detailed uses edge, not a call target. */
   memberReadSelector?: (node: SyntaxNodeLike) => boolean;
   /**
-   * Where a member declared outside its type's own body names its owner: the receiver parameter of a method declaration
-   * (`func (t T) m()`, read before any enclosing body), a qualified declarator (`void T::m()`), an extension receiver
-   * (`fun T.m()`), the self type of an `impl` block, or the declaration a struct body is assigned to
+   * Where a member declared outside its type's own body names its owner: a qualified declarator (`void T::m()`), an
+   * extension receiver (`fun T.m()`), the self type of an `impl` block, or the declaration a struct body is assigned to
    * (`const T = struct { ... }`).
    */
-  memberOwnerSyntax?:
-    | "receiver-parameter"
-    | "qualified-declarator"
-    | "extension-receiver"
-    | "impl-self-type"
-    | "assigned-struct";
+  memberOwnerSyntax?: "qualified-declarator" | "extension-receiver" | "impl-self-type" | "assigned-struct";
   /** A qualified type name (`pkg.Type{}`, `ns.Type{}`) names the declaration its member chain reaches. */
   qualifiedTypeChains?: true;
-  /** A call or construction through the name of a same-file namespace (`N.f()`, `new N.C()`) names its member. */
-  namespaceDeclarationMembers?: true;
   /**
    * The file-wide alias tables answer for a name only where the positioned lookup agrees: a value hides an alias only in
    * an expression, a deferred lookup settles first, and a star import of an incomplete package may bind any other name.
@@ -727,12 +678,8 @@ export type MemberLookupPolicy = {
   ): Iterable<readonly [representative: SymbolDef, alternate: SymbolDef]> | undefined;
   /** Apply receiver exclusions before retaining an unresolved member reference marked by this policy. */
   unprovenMembersRespectReceiverProof?: boolean;
-  /** Whether an unplaced use can name the target, with positioned lexical proof available on demand. */
-  unprovenReferenceCandidate?(
-    node: SyntaxNodeLike,
-    definitionName: SyntaxNodeLike,
-    isLexicalReference: (node: SyntaxNodeLike) => boolean,
-  ): boolean;
+  /** Whether an unplaced use can name the target. */
+  unprovenReferenceCandidate?(node: SyntaxNodeLike, definitionName: SyntaxNodeLike): boolean;
   /**
    * A function's name inside a struct field declaration names a function-pointer field, not the function, so a
    * reference scan of a free function skips it.
@@ -838,7 +785,6 @@ export type RenameCompanions = {
   unprovenReason?: string;
   /** An outside or unproven supertype contract that can keep a member rename unsafe. */
   supertypeReason?: string;
-  unprovenSite?: Pick<Reference, "file" | "range">;
 };
 
 /** File/query-owned facts passed through receiver and binding walks. */
@@ -850,12 +796,6 @@ export type ReceiverSyntaxContext = Readonly<{
 
 /** Existing syntax helpers supplied by the receiver consumer, without a graph-to-policy cycle. */
 export type ReceiverSyntaxDeps = {
-  constructionTypeName(
-    node: SyntaxNodeLike,
-    source: string,
-    support: LanguageSupport,
-    syntax: ReceiverSyntaxContext,
-  ): SyntaxNodeLike | null;
   unwrapNamedType(node: SyntaxNodeLike, support: LanguageSupport): SyntaxNodeLike | null;
   sameSyntaxNode(left: SyntaxNodeLike | null, right: SyntaxNodeLike): boolean;
   constructorNameNode(node: SyntaxNodeLike, support: LanguageSupport): SyntaxNodeLike | null;

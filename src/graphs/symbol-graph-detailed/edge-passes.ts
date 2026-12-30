@@ -11,7 +11,6 @@ import {
   isSwiftCrossFileHiddenSharedOwnerMember,
   isSwiftFileHiddenSharedOwnerMember,
 } from "../../indexer/declaration-visibility.js";
-import { goMethodReceiverName } from "../../indexer/go-build-tags.js";
 import {
   cppCallIsInFunctionBody,
   cppLocalQualifiedMemberContainer,
@@ -103,7 +102,6 @@ import { isJvmLanguage } from "../../util/syntax-tree.js";
 import {
   MEMBER_ACCESS_ROWS,
   type ReceiverAncestorClause,
-  type ReceiverAncestorEmbed,
   type ReceiverAncestryRelation,
 } from "../../util/member-access-tables.js";
 import { localExportsNamed } from "../../indexer/reference-query-index.js";
@@ -112,7 +110,6 @@ import { defNodeId, type SymbolGraph } from "../symbol-graph.js";
 import {
   declarationMemberArity,
   DETAILED_CALL_NODE_TYPES,
-  findFirstNodeByType,
   isIdentifierType,
   type CallerContextSyntaxRules,
   type DetailedClassNode,
@@ -168,7 +165,6 @@ type EdgePassContext = ReceiverSyntaxContext & {
   membersNeedReceiver: GraphHooks["membersNeedReceiver"];
   memberOwnerSyntax: GraphHooks["memberOwnerSyntax"];
   qualifiedTypeChains: GraphHooks["qualifiedTypeChains"];
-  namespaceDeclarationMembers: GraphHooks["namespaceDeclarationMembers"];
   positionedAliasProof: GraphHooks["positionedAliasProof"];
   typeCallsInstantiate: GraphHooks["typeCallsInstantiate"];
   memberReadSelector: GraphHooks["memberReadSelector"];
@@ -608,11 +604,7 @@ function memberScopeForDefinition(
   // Kotlin has no `static` keyword; a member of a `companion object` or a named `object`
   // declaration is the language's static-equivalent mechanism (reachable as `Outer.member()`).
   if (declarationIsStaticEquivalent(context.sup.id, fn.node)) return "static";
-  let declarationNode = fn.node;
-  if (fn.node.parent?.type === "public_field_definition" || fn.node.parent?.type === "field_definition") {
-    declarationNode = fn.node.parent;
-  }
-  return declarationNodeIsStatic(declarationNode, context.source) ? "static" : "instance";
+  return declarationNodeIsStatic(fn.node, context.source) ? "static" : "instance";
 }
 
 type MemberOwner = { def: SymbolDef; container: SyntaxNodeLike | null; cppOutOfLine: boolean };
@@ -620,7 +612,7 @@ type MemberOwner = { def: SymbolDef; container: SyntaxNodeLike | null; cppOutOfL
 /** Peer owner defs sharing one type identity, with the container's Swift extension kind. */
 export type SharedOwnerPeer = { def: SymbolDef; isExtension: boolean; visibleMemberIds?: string[] };
 
-/** Lexical type body, named Go receiver type, or named C++ out-of-line owner. */
+/** Lexical type body, or the named owner of a member outside of it. */
 async function memberOwner(
   context: EdgePassContext,
   fn: DetailedFunctionNode,
@@ -628,20 +620,6 @@ async function memberOwner(
 ): Promise<MemberOwner | null> {
   if (!isClassMemberFunction(fn)) return null;
   const ownerSyntax = context.memberOwnerSyntax;
-  if (ownerSyntax === "receiver-parameter") {
-    if (fn.node.type === "method_declaration") {
-      const def = goMethodReceiverTypeDef(context, fn.node);
-      return def ? { def, container: null, cppOutOfLine: false } : null;
-    }
-    if (fn.node.type === "method_elem") {
-      const body = fn.node.parent;
-      const container = body?.parent;
-      // An interface nested in a signature or struct field does not belong to the enclosing named type.
-      if (body?.type !== "interface_type" || container?.type !== "type_spec") return null;
-      const def = memberContainerDef(context.moduleEntry, container);
-      return def ? { def, container, cppOutOfLine: false } : null;
-    }
-  }
   const owners = classNodes
     .filter(
       (candidate) => candidate.node.startIndex <= fn.node.startIndex && candidate.node.endIndex >= fn.node.endIndex,
@@ -667,7 +645,7 @@ async function memberOwner(
     return def ? { def, container: null, cppOutOfLine: false } : null;
   }
   if (ownerSyntax === "impl-self-type") {
-    // A Rust impl method sits beside its self type, not inside it (like Go's receiver type);
+    // A Rust impl method sits beside its self type, not inside it;
     // the `impl` block's self type is the owner, and only direct impl members count.
     const container = nearestMemberContainer(fn.node);
     if (
@@ -709,14 +687,6 @@ async function cppOutOfLineMemberDeclaration(
     receiverSyntaxDeps,
   );
   return declaration ? { node: declaration.node, nameNode: declaration.nameNode, source: parsed.source } : null;
-}
-
-/** Receiver type of `func (b *T) M()` / `func (b T) M()`, unwrapped through pointers. */
-function goMethodReceiverTypeDef(context: EdgePassContext, methodNode: SyntaxNodeLike): SymbolDef | null {
-  const namedType = goMethodReceiverName(methodNode);
-  if (!namedType) return null;
-  const target = context.resolveIdentifier(sliceText(namedType, context.source), namedType);
-  return target && declaresMembers(target) ? target : null;
 }
 
 /** Type-like defs only, so a PHP `use function` alias cannot steal `Example::m()`. */
@@ -805,13 +775,8 @@ function provesCallableBinding(context: EdgePassContext, fn: DetailedFunctionNod
 
   const sameNodeRange = (candidate: SyntaxNodeLike | null): boolean =>
     !!candidate && candidate.startIndex === fn.node.startIndex && candidate.endIndex === fn.node.endIndex;
-  if (
-    (parent.type === "variable_declarator" ||
-      parent.type === "public_field_definition" ||
-      parent.type === "field_definition") &&
-    sameNodeRange(parent.childForFieldName("value"))
-  ) {
-    const bindingName = parent.childForFieldName("name") ?? parent.childForFieldName("property");
+  if (parent.type === "variable_declarator" && sameNodeRange(parent.childForFieldName("value"))) {
+    const bindingName = parent.childForFieldName("name");
     return (
       !!bindingName &&
       (isIdentifierType(context.sup, bindingName.type) || context.propertyIdentifierTypes.includes(bindingName.type)) &&
@@ -828,16 +793,6 @@ function provesCallableBinding(context: EdgePassContext, fn: DetailedFunctionNod
   }
 
   return false;
-}
-
-/**
- * Whether a resolved member can be a `calls` target: a function, or a binding of this file that the declaration pass
- * proved holds a function. A plain value (`export const value = 1`) is not, and neither is a function-valued binding of
- * another file, which only that file's own unit proves. A JS/TS class is not callable without `new`; construction is an
- * `instantiates` edge instead.
- */
-function isCallTarget(context: EdgePassContext, def: SymbolDef): boolean {
-  return def.kind === SymbolKind.Function || context.unit.definitionIsProvenCallable(def);
 }
 
 /** The edge a resolved dotted member call records, or null when its target cannot be the callee. */
@@ -1188,13 +1143,10 @@ export async function emitFunctionBodyEdges(
   const dottedReceiverCalls: Array<{ fromId: string; access: ReceiverCallAccess }> = [];
   const { memberReadSelector } = context;
   let memberReads: { fromId: string; node: SyntaxNodeLike }[] | undefined;
-  // An arrow field declared later becomes known callable when its own body is visited.
-  const pendingPrivateCalls: Array<{ fromId: string; member: SymbolDef; access: ReceiverCallAccess }> = [];
   const newNodeTypes: Record<string, true> = {
     new_expression: true,
     object_creation_expression: true,
     struct_expression: true,
-    composite_literal: true,
     // tree-sitter-zig's own struct-literal node, e.g. `Widget{}` or a qualified `ns.Widget{}`.
     struct_initializer: true,
   };
@@ -1922,9 +1874,6 @@ export async function emitFunctionBodyEdges(
   if (deferredSpecializedCalls) {
     for (const call of deferredSpecializedCalls) await call();
   }
-  for (const { fromId, member, access } of pendingPrivateCalls) {
-    if (isCallTarget(context, member)) recordDefEdge(context, fromId, member, "calls", access.property);
-  }
   if (memberReads) {
     for (const { fromId, node } of memberReads) {
       const member = await context.resolveMemberAccessTarget(node);
@@ -2182,7 +2131,7 @@ async function resolveQualifiedPathBase(
     path,
     context.sup.normalizeIdentifier,
     context.sup,
-    { node: qualified, source: context.source, tree: context.tree, scopeIndex: context.scopeIndex },
+    { node: qualified },
   );
   return container ?? null;
 }
@@ -2339,29 +2288,6 @@ async function baseClauseRelation(
   return "extends";
 }
 
-/** Records an edge for every embedded type of a Go interface or struct declaration, labeled by the embedding rule. */
-async function recordEmbedRelations(
-  context: EdgePassContext,
-  fromId: string,
-  declaration: SyntaxNodeLike,
-  embeds: readonly ReceiverAncestorEmbed[],
-): Promise<void> {
-  const declaredType = declaration.childForFieldName("type");
-  if (!declaredType) return;
-  for (const rule of embeds) {
-    if (declaredType.type !== rule.body) continue;
-    const list = rule.memberList ? findFirstNodeByType(declaredType, rule.memberList) : declaredType;
-    if (!list) continue;
-    for (const member of list.namedChildren ?? []) {
-      if (member.type !== rule.member) continue;
-      if (rule.nameless && member.childForFieldName("name")) continue;
-      const specifier = rule.typeField ? member.childForFieldName(rule.typeField) : member;
-      if (!specifier) continue;
-      await recordIdentifierRelations(context, fromId, specifier, () => rule.relation);
-    }
-  }
-}
-
 export async function emitClassInheritanceEdges(
   context: EdgePassContext,
   classNodes: DetailedClassNode[],
@@ -2434,8 +2360,6 @@ export async function emitClassInheritanceEdges(
         if (args) await recordIdentifierRelations(context, fromId, args, () => "mixin");
       }
     }
-
-    if (rules.embeds) await recordEmbedRelations(context, fromId, cls.node, rules.embeds);
   }
 }
 

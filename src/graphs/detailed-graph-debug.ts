@@ -23,8 +23,6 @@ export type DetailedGraphStage =
   | "base"
   | "files"
   | "kotlinProperties"
-  | "pythonReceivers"
-  | "typeScriptOverloads"
   | "memberIdentities"
   | "inheritedSignatures"
   | "receiverEdges"
@@ -43,7 +41,6 @@ export type DetailedGraphPass =
   | "ownership"
   | "inheritance"
   | "afterModule"
-  | "pythonReceivers"
   | "other";
 
 export type DetailedGraphTiming = { cpuMs: number; wallMs: number };
@@ -63,7 +60,6 @@ export type DetailedGraphBuildCounts = {
   edges: number;
   receiverCandidates: number;
   callableReceiverCandidates: number;
-  pythonInstanceReceivers: number;
   nodeAliases: number;
 };
 

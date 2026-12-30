@@ -42,7 +42,6 @@ export function buildReferenceCandidateIndex(modules: ReadonlyMap<FileId, Module
         if (files) files.add(importerKey);
         else unresolvedRustImportsByName.set(name, new Set([importerKey]));
       }
-      for (const targetFile of imp.pythonAmbiguousFiles ?? []) recordTarget(targetFile);
     }
   }
   return { byTargetFile, ...(unresolvedRustImportsByName ? { unresolvedRustImportsByName } : {}) };

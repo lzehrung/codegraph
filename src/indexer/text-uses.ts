@@ -1,12 +1,8 @@
 import type { PreparedSFCEmbeddedBlock } from "../languages/file-prep.js";
 import type { SyntaxNodeLike } from "../languages/types.js";
-import type { FileId, Range } from "../types.js";
-import { collectLineStartOffsets, positionAtOffset } from "../util/lines.js";
 import { escapeRegExp } from "../util/strings.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
 import type { ParsedFileContext } from "./parse-context.js";
-import { ensureParsedContextForIndex } from "./parsed-cache.js";
-import type { ProjectIndex } from "./types.js";
 
 /** Attributes that hold or name code: Vue bindings, events, directives and template refs, and Svelte directives. */
 const CODE_ATTRIBUTE = /^(?:[:@#.]|v-|ref=|(?:animate|bind|class|in|let|out|style|transition|use):)/;
@@ -94,19 +90,6 @@ function isInCodeAttribute(node: SyntaxNodeLike): boolean {
 function isAttributeOfComponent({ type, parent }: SyntaxNodeLike): boolean {
   const tag = type === "attribute_name" ? parent?.parent?.namedChildren[0]?.text : undefined;
   return !!tag && /^\p{Lu}|[-.]|^(?:svelte:)?component$|^svelte:self$/u.test(tag);
-}
-
-/** The first place where the markup or styles of a component write `name` as code (`templateUses`). */
-export async function findTemplateUse(index: ProjectIndex, file: FileId, name: string): Promise<Range | undefined> {
-  // A component `MyCard` can also be written `<my-card>`, a directive `vFocus` is `v-focus`, and `:is-on` reads `isOn`.
-  const kebab = escapeRegExp(name.replace(/\B[A-Z]/g, "-$&").toLowerCase());
-  const spelled = `(?:${escapeRegExp(name)}|(?<=</?|\\s(?=v-))${kebab}|(?<=:)${kebab}(?=[\\s/>]))`;
-  const pattern = new RegExp(`(?<!\\p{ID_Continue})${spelled}(?![\\p{ID_Continue}$])`, "gu");
-  const { source, embeddedBlocks = [] } = await ensureParsedContextForIndex(index, file);
-  for (const { text, start } of templateUses(embeddedBlocks, pattern)) {
-    const lines = collectLineStartOffsets(source);
-    return { start: positionAtOffset(lines, start), end: positionAtOffset(lines, start + text.length) };
-  }
 }
 
 /** The strings of a file whose text is `name` (`getattr(x, "save")`) or that read it as a template field (`{{.Title}}`). */

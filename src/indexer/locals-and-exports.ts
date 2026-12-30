@@ -30,7 +30,7 @@ import type { ExportEntry, ImportBinding, ModuleIndex, SymbolDef } from "./types
 import type { CallableIdentity } from "../languages/callable-arity.js";
 import type { Range } from "../types.js";
 
-import { ECMASCRIPT_IDENTIFIER_SOURCE, XID_IDENTIFIER_SOURCE } from "../util/identifiers.js";
+import { XID_IDENTIFIER_SOURCE } from "../util/identifiers.js";
 import { isExportedDeclaration } from "./declaration-visibility.js";
 import { InheritedMethodFactCollector } from "./inherited-method-facts.js";
 
@@ -69,15 +69,6 @@ function isFunctionScopedDeclaration(
   }
   return false;
 }
-
-const JS_DEFAULT_FUNCTION_PATTERN = new RegExp(
-  String.raw`\bexport\s+default\s+(?:async\s+)?function\b\s*\*?\s*(${ECMASCRIPT_IDENTIFIER_SOURCE})`,
-  "u",
-);
-const JS_DEFAULT_CLASS_PATTERN = new RegExp(
-  String.raw`\bexport\s+default\s+(?:abstract\s+)?class\s+(${ECMASCRIPT_IDENTIFIER_SOURCE})`,
-  "u",
-);
 
 // TypeScript/TSX and JavaScript class field declarations are absent from
 // those languages' native `locals` query (only method-like declarations
@@ -673,10 +664,6 @@ export function collectLocalsAndExportsFromSource(
       return treeForEnrichment.rootNode.descendantForIndex(range.start.index ?? 0, range.end.index ?? 0) ?? undefined;
     };
 
-    const hasDefaultExport = (): boolean =>
-      exports.some((entry) => entry.type === "local" && entry.exportedAs === "default");
-    // A second `module.exports = X` makes the required value depend on control flow.
-
     const excludedCaptures: NativeCapture[] = [];
     for (const match of matches) {
       for (const capture of match.captures) {
@@ -763,29 +750,13 @@ export function collectLocalsAndExportsFromSource(
           local = locals.find((def) => def.localName === nameText);
         }
         if (local) {
-          const isDefaultExport = /^\s*export\s+default\b/.test(stmtText);
-          if (!isDefaultExport) {
-            const entry: ExportEntry = { type: "local", exportedAs: nameText, target: local };
-            if (visibilityNameNode) qualifyExport?.(visibilityNameNode, source, entry);
-            exports.push(entry);
-            const exportedName = entry.exportedAs;
-            if (alternateExportName && visibilityNameNode && exportedName !== nameText) {
-              const visibleAs = alternateExportName(visibilityNameNode, source, nameText);
-              if (visibleAs !== exportedName) {
-                exports.push({
-                  type: "local",
-                  exportedAs: visibleAs,
-                  target: local,
-                });
-              }
-            }
-          }
-          if (isDefaultExport && !hasDefaultExport()) {
-            exports.push({
-              type: "local",
-              exportedAs: "default",
-              target: { ...local, kind: SymbolKind.Default },
-            });
+          const entry: ExportEntry = { type: "local", exportedAs: nameText, target: local };
+          if (visibilityNameNode) qualifyExport?.(visibilityNameNode, source, entry);
+          exports.push(entry);
+          const exportedName = entry.exportedAs;
+          if (alternateExportName && visibilityNameNode && exportedName !== nameText) {
+            const visibleAs = alternateExportName(visibilityNameNode, source, nameText);
+            if (visibleAs !== exportedName) exports.push({ type: "local", exportedAs: visibleAs, target: local });
           }
         }
         continue;
@@ -797,21 +768,6 @@ export function collectLocalsAndExportsFromSource(
     try {
       const enrichmentTree = ensureTree();
       appendExportsFromMatches(declarationMatches("exports", enrichmentTree), enrichmentTree ?? undefined);
-      if (!exports.some((entry) => entry.type === "local" && entry.exportedAs === "default")) {
-        const mDefFn = JS_DEFAULT_FUNCTION_PATTERN.exec(source);
-        const mDefCls = JS_DEFAULT_CLASS_PATTERN.exec(source);
-        const name = mDefFn?.[1] ?? mDefCls?.[1];
-        if (name) {
-          const local = locals.find((def) => def.localName === name);
-          if (local) {
-            exports.push({
-              type: "local",
-              exportedAs: "default",
-              target: { ...local, kind: SymbolKind.Default },
-            });
-          }
-        }
-      }
     } catch (error) {
       if (isNativeRequiredUnavailableError(error)) throw error;
     }
@@ -821,11 +777,6 @@ export function collectLocalsAndExportsFromSource(
   if (completeUsingExports) {
     completeUsingExports(ensureTree(), source, imports, exports, support, matchesExportScopeBlocker);
   }
-
-  // The native query does not cover CommonJS member assignments and some
-  // re-export forms. Always run the deduplicating fallback for JS-like files:
-  // source-form probes are too error-prone to risk silently dropping exports.
-  // Comment- and string-masked JS-like source, shared by the export fallbacks below.
 
   // Type-body names are native captures, not lexical declarations or independent exports.
   // Collect them after export binding and method recovery have selected their own names.

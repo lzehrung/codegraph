@@ -57,7 +57,6 @@ import {
   resolveWrittenReceiverOwner,
   sameParameterTypes,
   warmCsharpOwnerChains,
-  type PythonReceiverResolutionCache,
 } from "../indexer/navigation-goto.js";
 import { inferPhpQualifiedReferenceImportType } from "../indexer/navigation-php.js";
 import { ensurePhpNamespaceSymbolIndex } from "../indexer/php-namespace-symbols.js";
@@ -301,8 +300,6 @@ type FileUnitInputs = {
   writtenOwners?: Map<string, Promise<SymbolDef | null | undefined>>;
   sharedOwnerPeers: Map<string, Promise<SharedOwnerPeer[]>>;
   mayNameFreeFunction: (name: string) => boolean;
-  /** Created by the first Python member lookup and shared by every later one. */
-  pythonReceiverResolutionCache: PythonReceiverResolutionCache | undefined;
 };
 
 export async function buildSymbolGraphDetailed(
@@ -554,7 +551,6 @@ async function buildDetailedGraph(
     resolveDeclaredReturn: createDeclaredReturnResolver(index, loadParsedFile),
     sharedOwnerPeers: new Map(),
     mayNameFreeFunction: (name: string): boolean => callableNames.freeFunctionNamed(name),
-    pythonReceiverResolutionCache: undefined,
   };
   // Each file's unit replays as soon as its passes finish, in `index.byFile` order. A unit reads only the base graph,
   // the index, and its own writes, so the order its passes run in does not change the graph.
@@ -654,20 +650,9 @@ async function buildDetailedGraph(
       }
     }
   }
-  debug?.enterStage("pythonReceivers");
   // Function-valued bindings are proven while each file is processed. Apply the callable-name
   // prefilter only after that pass so receiver calls do not depend on file iteration order.
   const callableReceiverCalls = receiverCalls.filter(hasCallableNamed);
-  const pythonReceiverTargets = new Map<ReceiverCallCandidate, string | null>();
-  for (const {} of callableReceiverCalls) {
-    continue;
-  }
-  debug?.enterStage("typeScriptOverloads");
-  for (const candidate of callableReceiverCalls) {
-    if (candidate.argumentCount === null) continue;
-    continue;
-  }
-
   debug?.enterStage("memberIdentities");
   const trailingLambdaCalls = new Set<ReceiverCallCandidate>();
   const trailingLambdaNames = new Set<string>();
@@ -759,9 +744,6 @@ async function buildDetailedGraph(
         if (property.invocationArity === undefined) return false;
         // An instance field lives on the object, not on the parent prototype reached by super.
         if (candidate.viaSupertypes && receiverMemberScopes.get(targetId) === "instance") return false;
-      }
-      if (pythonReceiverTargets.has(candidate) && pythonReceiverTargets.get(candidate) !== targetId) {
-        return false;
       }
       return true;
     },
@@ -874,14 +856,11 @@ async function buildDetailedGraph(
       : {}),
   };
   if (nodeAliases.size) Object.defineProperty(graph, "nodeAliases", { value: nodeAliases });
-  // A kept unit outlives this build: its resolver would hold this generation's per-file context.
-  if (hooks) for (const unit of hooks.replayed) delete unit.pythonMemberAccessResolver;
   debug?.finish({
     nodes: nodes.size,
     edges: edges.length,
     receiverCandidates: receiverCalls.length,
     callableReceiverCandidates: callableReceiverCalls.length,
-    pythonInstanceReceivers: pythonReceiverTargets.size,
     nodeAliases: nodeAliases.size,
   });
   return graph;
@@ -1068,7 +1047,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     ? await csharpAliasUsesHiddenByMembers(index, moduleEntry, parsed, scopeIndex)
     : undefined;
   if (namespaceScopes) await warmCsharpOwnerChains(index, moduleEntry, parsed);
-  const aliasToSpecifier = new Map<string, string>();
   const aliasExportOptions = graphRules.aliasExportOptions;
   if (aliasExportOptions) {
     for (const [alias, def] of [...aliasToTargetDef]) {
@@ -1128,13 +1106,8 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
         ? innermostNamespaceImport(moduleEntry.imports, alias, useNode, sup.normalizeIdentifier)
         : undefined;
       if (hiddenAliasUses?.has(useNode.startIndex)) return undefined;
-      if (!moduleAliasIsUnshadowed(bareNameUse(alias, useNode), imported?.from ?? aliasToSpecifier.get(alias))) {
-        return undefined;
-      }
-      if (scopedNamespaceImports) {
-        if (typeof imported?.resolved === "string") return imported.resolved;
-        if (scopedNamespaceImports) return undefined;
-      }
+      if (!moduleAliasIsUnshadowed(bareNameUse(alias, useNode))) return undefined;
+      if (scopedNamespaceImports) return typeof imported?.resolved === "string" ? imported.resolved : undefined;
       return aliasToTargetModule.get(aliasKey(alias));
     },
   });
@@ -1226,7 +1199,7 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   const unshadowedModuleAlias = (name: string, node: SyntaxNodeLike): boolean =>
     !hiddenAliasUses?.has(node.startIndex) &&
     !boundByOuterOwner(name, node) &&
-    moduleAliasIsUnshadowed(bareNameUse(name, node), aliasToSpecifier.get(name));
+    moduleAliasIsUnshadowed(bareNameUse(name, node));
   // Kotlin values shadow aliases only in expressions. Deferred member lookup must settle
   // before its import fallback can prove a use; a type-position alias keeps its type namespace,
   // so only a type binding (a type parameter or a same-named type) can hide it there.
@@ -1285,7 +1258,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     membersNeedReceiver: graphRules.membersNeedReceiver,
     memberOwnerSyntax: graphRules.memberOwnerSyntax,
     qualifiedTypeChains: graphRules.qualifiedTypeChains,
-    namespaceDeclarationMembers: graphRules.namespaceDeclarationMembers,
     positionedAliasProof: graphRules.positionedAliasProof,
     typeCallsInstantiate: graphRules.typeCallsInstantiate,
     memberReadSelector: graphRules.memberReadSelector,
@@ -1352,7 +1324,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
         );
         if (viaThis) return viaThis.status === "ok" ? viaThis.definition : null;
       }
-      const pythonReceiverResolutionCache = inputs.pythonReceiverResolutionCache;
       const resolved = await resolveMemberAccessDefinition({
         index,
         mod: moduleEntry,
@@ -1393,7 +1364,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
           return resolveIdentifier(name, expression);
         },
         loadParsedFile,
-        ...(pythonReceiverResolutionCache ? { pythonReceiverResolutionCache } : {}),
       });
       return resolved?.status === "ok" ? resolved.definition : null;
     },
@@ -1412,5 +1382,4 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   debug?.lap("inheritance");
   await specialized?.afterModule?.(edgePassContext, tree.rootNode);
   debug?.lap("afterModule");
-  debug?.lap("pythonReceivers");
 }
