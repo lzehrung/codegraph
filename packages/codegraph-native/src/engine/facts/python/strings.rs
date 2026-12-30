@@ -3,12 +3,16 @@
 use std::ops::Range;
 
 use super::super::spelling::words;
+use super::super::tokens::is_shallow;
 use super::*;
 use crate::languages::language_for_id;
 use crate::parser_pool::parse_range;
 
 /// The variable that lists what `import *` takes.
 const LIST: &str = "__all__";
+
+/// How deep a type between quotes may nest. It stands somewhere in a file that can be deep itself.
+const QUOTED_DEPTH: usize = 128;
 
 /// What can stand around a type inside of a written one.
 const IN_TYPES: [&str; 9] = [
@@ -295,30 +299,43 @@ impl Python<'_, '_> {
         }
     }
 
-    /// `"module.Type[Other]"` between quotes. A text that is no expression stays without a rule.
+    /// `"module.Type[Other]"` between quotes. Of a text that nobody can read, each word can be a use.
     fn quoted_type(&mut self, node: Node) -> TermId {
-        let content = parts(node).find(|part| part.kind() == "string_content");
-        let Some((range, content)) = quoted(node).zip(content) else { return Builder::unknown() };
+        if let Some(ty) = self.read_quoted(node) {
+            return ty;
+        }
+        let (source, range) = (self.b.source, quoted(node).unwrap_or_default());
+        for word in words(&source[range.clone()]) {
+            let word = range.start + word.start..range.start + word.end;
+            let (name, span) = (self.b.name(&source[word.clone()]), self.b.byte_span(&word));
+            self.b.push_use(name, span, Place::Unplaced, Usage::Read);
+        }
+        Builder::unknown()
+    }
+
+    fn read_quoted(&mut self, node: Node) -> Option<TermId> {
+        let content = parts(node).find(|part| part.kind() == "string_content")?;
+        let range = quoted(node)?;
         let source = self.b.source;
         let text = &source[range.clone()];
         let blank = text.len() - text.trim_start().len();
         if text.contains(['\\', '\n']) || text.trim().is_empty() {
-            return Builder::unknown();
+            return None;
         }
         let mut place = content.start_position();
         place.column += blank;
         let inside = range.start + blank..range.start + text.trim_end().len();
         let id = Language::Python.id();
         let tree = language_for_id(id).and_then(|grammar| parse_range(source, inside, place, id, &grammar).ok());
-        let Some(tree) = tree.filter(|tree| !tree.root_node().has_error()) else { return Builder::unknown() };
+        let is_readable = |root: Node| !root.has_error() && is_shallow(root, QUOTED_DEPTH);
+        let tree = tree.filter(|tree| is_readable(tree.root_node()))?;
         let root = tree.root_node();
         let statement =
             first_part(root).filter(|only| root.named_child_count() == 1 && only.kind() == "expression_statement");
-        let ty = statement.and_then(first_part).filter(|ty| !ty.kind().ends_with("assignment"));
-        let Some(ty) = ty else { return Builder::unknown() };
+        let ty = statement.and_then(first_part).filter(|ty| !ty.kind().ends_with("assignment"))?;
         // The words in it have their own roles now.
         self.b.lacks(node, Roles::KEY);
-        self.node(ty)
+        Some(self.node(ty))
     }
 
     /// Whether a name is `__all__` at the top of the file, the list of what `import *` takes.
