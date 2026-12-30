@@ -835,6 +835,8 @@ pub(crate) enum Part {
     Each,
     /// What the name at this place takes: `first, second = pair`.
     Nth(u32),
+    /// What remains after the preceding elements of a pattern.
+    Rest,
 }
 
 /// A written type or a value expression, reduced to what decides its members. One form serves both, because in many
@@ -1203,6 +1205,8 @@ pub(crate) struct Details {
     /// Every name in the file, in source order.
     pub uses: Arena<Use>,
     pub terms: Arena<Term>,
+    /// Alternative readings for go-to-definition alone, sorted by term. They never enter the proof of a use.
+    pub hints: Vec<(TermId, Term)>,
     pub lists: Vec<TermId>,
     /// What an item of the lists says besides its term, by its place. Most say nothing.
     pub tags: Vec<(u32, Tag)>,

@@ -485,7 +485,7 @@ stored_fields! {
     }
     Details {
         scopes, decls, uses, terms, lists, tags, among, signatures, constraints, documented, quotes, also, given, derived,
-        projections, use_names, conditions, by_stable
+        projections, use_names, conditions, by_stable, hints
     }
 }
 
@@ -509,7 +509,7 @@ stored_variants! {
     Usage { 0 Read, 1 Write, 2 Call(args), 3 Construct(args), 4 Type, 5 Qualifier, 6 Either, 7 ElementName, 8 Perhaps, 9 Listed, 10 Decorator, 11 Literal }
     Lexical { 0 Free, 1 Local(decl), 2 Import(import), 3 Unsure, 4 Among(among) }
     Literal { 0 String, 1 Number, 2 Bool, 3 Nothing, 4 Other }
-    Part { 0 Key, 1 Value, 2 Each, 3 Nth(at) }
+    Part { 0 Key, 1 Value, 2 Each, 3 Nth(at), 4 Rest }
     Term {
         0 Unknown, 1 Name(name), 2 This { class, instance }, 3 Literal(literal), 4 Call { callee, args },
         5 Construct(of, args), 6 Cast(term), 7 Element { of, part }, 8 Item { of, index, count }, 9 Address(term),

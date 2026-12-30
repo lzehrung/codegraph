@@ -6708,7 +6708,7 @@ describe("Supertype keyword member navigation", () => {
     }
   });
 
-  it("does not infer a superclass from inside a computed TypeScript extends expression", async () => {
+  it("offers only a likely superclass member through a generic TypeScript identity function", async () => {
     const source = [
       "class Base {",
       "  helper(): number { return 1; }",
@@ -6726,7 +6726,11 @@ describe("Supertype keyword member navigation", () => {
         line: 6,
         column: columnOf(source, 6, "helper()"),
       });
-      expect(result.status).toBe("not_found");
+      expect(result.status).toBe(byEngine("a likely member through a generic identity function", "not_found", "ok"));
+      if (result.status === "ok") {
+        expect(result.provenance?.confidence).toBe("low");
+        expect(result.definition.range.start.line).toBe(2);
+      }
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }

@@ -17,7 +17,7 @@ use super::lowering::Lowering;
 use super::*;
 
 /// Forms that only stand around statements, expressions or types, each of which keeps its meaning inside.
-const TRANSPARENT: [&str; 32] = [
+const TRANSPARENT: [&str; 31] = [
     "adding_type_annotation",
     "break_statement",
     "continue_statement",
@@ -27,7 +27,6 @@ const TRANSPARENT: [&str; 32] = [
     "expression_statement",
     "finally_clause",
     "flow_maybe_type",
-    "if_statement",
     "jsx_element",
     "jsx_expression",
     "omitting_type_annotation",
@@ -107,6 +106,8 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         last_body: None,
         factory: None,
         handed: None,
+        callback: None,
+        guard: None,
         has_documented_types: false,
         keys: Vec::new(),
         key_owner: None,
@@ -145,6 +146,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     ecma.settle_values();
     ecma.mark_published();
     let facts = &mut builder.facts;
+    facts.hints.sort_unstable_by_key(|(id, _)| id.index());
     let is_block = |scope: &Scope| scope.kind == ScopeKind::Namespace && scope.decl.is_none();
     let given = facts.exports.iter().filter_map(|(_, export)| export.name);
     // The compiler looks for a namespace `JSX` in the module that makes the elements.
@@ -332,6 +334,10 @@ struct Ecma<'b, 's> {
     factory: Option<usize>,
     /// The next function that gets a known value for its first parameter, by the id of its node, with the value.
     handed: Option<(usize, TermId)>,
+    /// The literal and the parameter of the call that receives it.
+    callback: Option<(usize, TermId)>,
+    /// A positive `instanceof` test around the expression.
+    guard: Option<(NameId, Term)>,
     /// Whether some comment of the file gives a type.
     has_documented_types: bool,
     /// The type parameters that stand for the keys of a type, by their names.
@@ -454,6 +460,7 @@ impl<'s> Lowering<'s> for Ecma<'_, 's> {
             "statement_block" if self.last_body == Some(node.id()) => {}
             "statement_block" | "switch_body" | "for_statement" => self.scoped(node),
             "for_in_statement" => self.for_in(node),
+            "if_statement" => self.guarded(node),
             "catch_clause" => self.catch(node),
             "labeled_statement" => {
                 if let Some(label) = node.child_by_field_name("label") {
@@ -528,6 +535,39 @@ impl Ecma<'_, '_> {
         self.b.leave();
     }
 
+    /// A direct `if (x instanceof C)` suggests C in the positive arm only, as a fallback for this binding of x.
+    fn guarded(&mut self, node: Node) {
+        let test = || {
+            let condition = node.child_by_field_name("condition")?;
+            let test = first_part(condition)?;
+            let left = test.child_by_field_name("left")?;
+            let right = test.child_by_field_name("right")?;
+            let simple = left.kind() == "identifier" && right.kind() == "identifier";
+            (simple && !self.b.facts.is_untyped && has_token(test, "instanceof")).then_some((condition, left, right))
+        };
+        let Some((condition, left, right)) = test() else { return self.children(node) };
+        let arm = node.child_by_field_name("consequence");
+        let outer = self.guard;
+        let mut guard = None;
+        for child in parts(node) {
+            if Some(child) == arm {
+                self.guard = guard;
+            }
+            let start = self.b.facts.uses.len();
+            self.node(child);
+            self.guard = outer;
+            if child == condition {
+                let [tested, class] = &self.b.facts.uses.as_slice()[start..] else { continue };
+                if tested.span == self.b.span(left) && class.span == self.b.span(right) {
+                    let name = tested.name;
+                    let value = self.b.term(Term::Name(Id::new(start)));
+                    let ty = self.b.term(Term::Name(Id::new(start + 1)));
+                    guard = Some((name, Term::Either(value, ty)));
+                }
+            }
+        }
+    }
+
     /// `for (const each of all)`, which can also assign to names that exist.
     fn for_in(&mut self, node: Node) {
         let whole = self.b.span(node);
@@ -542,7 +582,7 @@ impl Ecma<'_, '_> {
         let of = self.field(node, "right").unwrap_or(Builder::unknown());
         let values = node.child_by_field_name("operator").is_some_and(|operator| operator.kind() == "of");
         self.b.facts.terms[element] =
-            if values { Term::Element { of, part: Part::Value } } else { Term::Literal(Literal::String) };
+            if values { Term::Element { of, part: Part::Each } } else { Term::Literal(Literal::String) };
         self.field(node, "body");
         self.b.leave();
     }

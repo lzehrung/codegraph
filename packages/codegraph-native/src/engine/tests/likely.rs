@@ -56,6 +56,92 @@ pub(super) fn check(files: &[(&str, &str)], expected: &[(&str, &str, &str)]) {
 }
 
 #[test]
+fn a_pattern_takes_an_element_of_a_set_even_when_a_script_leaves_the_global_open() {
+    let code = "class Row { visit() {} }
+export function f(rows: Set<Row>) { const [row] = rows; row.visit(); }";
+    let files = [("legacy.js", "if (window.Set && ) { cache = new Set(; }"), ("app.ts", code)];
+    check(&files, &[("row.|visit", "likely", "class Row { |visit")]);
+}
+
+#[test]
+fn a_guard_only_fills_a_missing_type_of_the_name_it_tests() {
+    let code = "class Row { visit() {} }
+class Sub extends Row { visit() {} }
+function f(x: unknown, rows: Sub[]) {
+  if (x instanceof Row) {
+    x.visit();
+    rows.map(x => x.visit());
+    const call = (x: any) => x.visit();
+  }
+  rows.map(y => { if (y instanceof Row) y.visit(); });
+}";
+    let sub = "extends Row { |visit";
+    check(&[("app.ts", code)], &[
+        ("    x.|visit", "likely", "class Row { |visit"),
+        ("map(x => x.|visit", "likely", sub),
+        ("any) => x.|visit", "UnknownReceiver", ""),
+        ("y.|visit", "likely", sub),
+    ]);
+}
+
+#[test]
+fn callback_parameters_need_agreement_among_the_overloads_that_take_the_call() {
+    let model = "export class Row { visit() {} }
+export class Other { visit() {} }
+export interface Bus {
+  on(key: 'a', fn: (r: Row, o: Other) => void): void;
+  on(key: 'b', fn: (r: Row, o: Row) => void): void;
+  each(fn: (r: Row) => void): void;
+  each(fn: (o: Other) => void, options: object): void;
+}";
+    let code = "import { Bus } from './model';
+function f(bus: Bus) {
+  bus.on('b', (same, different) => { same.visit(); different.visit(); });
+  bus.each(only => only.visit(), {});
+}";
+    check(&[("model.ts", model), ("app.ts", code)], &[
+        ("same.|visit", "likely", "class Row { |visit"),
+        ("different.|visit", "UnknownReceiver", ""),
+        ("only.|visit", "likely", "class Other { |visit"),
+    ]);
+}
+
+#[test]
+fn a_rest_pattern_does_not_restart_a_tuple_at_the_first_element() {
+    let code = "class Decoy { visit() {} }
+class Row { visit() {} }
+function f(pair: [Decoy, Row], rows: Row[]) {
+  const [, ...rest] = pair;
+  rest[0].visit();
+  const [, ...tail] = rows;
+  tail[0].visit();
+}";
+    check(&[("app.ts", code)], &[
+        ("rest[0].|visit", "UnknownReceiver", ""),
+        ("tail[0].|visit", "", "class Row { |visit"),
+    ]);
+}
+
+#[test]
+fn an_imported_function_can_return_its_argument_or_an_element_of_it() {
+    let model = "export function id<T>(x: T): T { return x }
+export function first<T>(xs: T[]): T { return xs[0] }
+export function size<T>(x: T): number { return 0 }";
+    let code = "import { id, first, size } from './model';
+class Row { visit() {} }
+const row = new Row();
+id(row).visit();
+first([row]).visit();
+size(row).visit();";
+    let row = "class Row { |visit";
+    check(&[("model.ts", model), ("app.ts", code)], &[
+        ("id(row).|visit", "likely", row),
+        ("first([row]).|visit", "likely", row),
+        ("size(row).|visit", "outside", ""),
+    ]);
+}
+
+#[test]
 fn captured_local_in_a_field_initializer_keeps_a_library_base_as_a_rival() {
     let source = "import lib.Base;
 class Entry {
@@ -546,6 +632,29 @@ fn another_build_reads_each_file_once() {
     assert_eq!(built(&now, "class Row { }", &two, 3), 0);
     let now = project.edit("two.cs", Some(&other));
     assert_eq!(built(&now, "class Row { }", &other, 3), 1);
+}
+
+/// Both nesting and chains get longer. Each extra step should take the same work, not revisit all previous ones.
+#[test]
+fn twice_as_many_library_steps_take_at_most_twice_as_many_lookups() {
+    for nested in [false, true] {
+        let reads = |n| {
+            let (ty, body) = if nested {
+                let body = format!("{}rows.forEach(r => r.visit()){}", "rows.forEach(rows => ".repeat(n), ")".repeat(n));
+                (format!("Row[]{}", "[]".repeat(n)), body)
+            } else {
+                ("Row[]".into(), format!("rows{}.forEach(r => r.visit())", ".slice()".repeat(n)))
+            };
+            let source = format!("class Row {{ visit() {{}} }}\nfunction f(rows: {ty}) {{ {body} }}");
+            let files = [("app.ts", source.as_str())];
+            let now = Fixture::new(&files).now();
+            let (found, counts) = counted(|| opened_in(&now, &files, "r.|visit"));
+            assert_eq!(found, "likely app.ts:1:13 visit", "{body}");
+            counts[&Work::TableReads]
+        };
+        let (one, two) = (reads(4), reads(8));
+        assert!(two <= 2 * one, "{nested} {one} {two}");
+    }
 }
 
 /// Whoever asks about one name of a file asks about others as well.
