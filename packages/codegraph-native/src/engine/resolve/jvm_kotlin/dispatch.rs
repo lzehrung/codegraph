@@ -239,7 +239,7 @@ impl<'g> Dispatch<'_, 'g> {
         };
         let is_value = |item: Item| item.kind == DeclKind::Variable;
         if matches!(self.1, Usage::Call(_)) && self.item_of(symbol).is_some_and(is_value) {
-            return self.is_never_called(id, &self.type_of(found).value());
+            return self.is_never_called(symbol, &self.type_of(found).value());
         }
         if !matches!(self.1,Usage::Call(Some(n)) if n!=0) {
             return false;
@@ -253,14 +253,25 @@ impl<'g> Dispatch<'_, 'g> {
         let f = Found { symbol, kind: item.kind, flags: item.flags, ty: self.kt_key(item.path) };
         self.choice(&call, 0, f, false).is_none_or(|choice| self.fit(&call, &choice, &[]) == Fit::No)
     }
-    /// Whether no call can mean a value of this type: `size("x")` beside `val size: Int` runs a function further out.
-    fn is_never_called(&self, id: UseId, ty: &Ty<'g>) -> bool {
+    /// Whether no call can mean a property of this type: `size("x")` beside `val size: Int` runs a function further out.
+    fn is_never_called(&self, property: Symbol, ty: &Ty<'g>) -> bool {
         let is_known = match self.kind(ty) {
             Some((kind, _)) => !matches!(kind, Kind::Any | Kind::Function | Kind::Action | Kind::Test),
             None => ty.clone().unapplied().thing().is_some(),
         };
         let invoke = Name::new("invoke");
-        is_known && self.members(ty, invoke) == MISSING && self.extension(id, ty, invoke, Fit::Yes) == MISSING
+        // The class of the property can also say what a call of it runs: `operator fun Int.invoke(tag: String)`.
+        let holder = self.item_of(property).and_then(|item| self.class_key(property.file, item.container));
+        let own = holder.map(|holder| self.reader.members(holder, Meaning::VALUE, invoke));
+        let has_own = own.is_some_and(|own| own.is_open || own.found.iter().any(|it| it.flags.has(Flags::EXTENSION)));
+        is_known && !has_own && self.members(ty, invoke) == MISSING
+    }
+    /// Whether an extension around the code makes a call of a value: `operator fun Int.invoke()`. It counts less than a
+    /// member of a class further out, and nobody works out here what else it hides.
+    pub(super) fn may_be_called(&self, id: UseId, value: Resolution) -> bool {
+        let is_value = self.item_behind(value).is_some_and(|item| item.kind == DeclKind::Variable);
+        let is_called = is_value && matches!(self.1, Usage::Call(_));
+        is_called && self.extension(id, &self.type_of(value).value(), Name::new("invoke"), Fit::Yes) != MISSING
     }
     pub(super) fn pick_call(&self, id: UseId, found: Resolution) -> Resolution {
         if !matches!(self.1, Usage::Call(_)) {
@@ -341,7 +352,9 @@ impl<'g> Dispatch<'_, 'g> {
         };
         let sig = item.place.signature(sig);
         if let Usage::Call(Some(n)) = self.1 {
-            if item.kind != DeclKind::Function || !sig.takes(n) {
+            // `val Box.show: (String) -> Unit` can stand before arguments as well.
+            let is_called = || matches!(self.type_of_item(*item).value().unapplied(), Ty::Function(..));
+            if if item.kind == DeclKind::Function { !sig.takes(n) } else { !is_called() } {
                 return Fit::No;
             }
         } else if item.kind == DeclKind::Function {

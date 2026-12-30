@@ -104,11 +104,12 @@ fn beside(generation: &Generation, target: Declared, found: &mut Related) {
                 Tie::Part => found.members.push(at),
                 Tie::Variant if (rules.variant)(facts, decl, them, own) => variants.push(at),
                 Tie::Variant | Tie::Apart => {}
-                // Overloads are things of their own, of which each call means one.
+                // Overloads are things of their own, of which each call means one. So is a method beside a field, and
+                // an extension for another type.
                 Tie::Rival
                     if !makes_one(facts)
                         && rules.has_overloads
-                        && [decl, own].iter().all(|each| each.kind == DeclKind::Function)
+                        && [decl, own].iter().any(|it| it.kind == DeclKind::Function || it.flags.has(Flags::EXTENSION))
                         && (rules.relation)(&reader, target.file, file) == Relation::Together => {}
                 // Nobody knows which of two declarations in one build counts, nor what takes whose place.
                 Tie::Rival if !makes_one(facts) => return found.doubts.push(linked(generation, at)),

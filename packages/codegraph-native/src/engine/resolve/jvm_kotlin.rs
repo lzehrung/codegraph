@@ -502,7 +502,9 @@ impl<'g> Resolver<'g> {
             // So has a lambda for a function of ours of which nobody can say which one runs.
             let is_ours = kind == ScopeKind::Function && matches!(ty, Ty::Unknown);
             let is_foreign = kind == ScopeKind::Block && ty.clone().unapplied().thing().is_none();
-            if (is_foreign || is_ours) && doubt == MISSING {
+            if is_ours {
+                doubt = OPEN;
+            } else if is_foreign && doubt == MISSING {
                 doubt = HIDDEN;
             }
             if matches!(ty, Ty::Plain | Ty::Unknown | Ty::TypeName(_)) {
@@ -518,6 +520,9 @@ impl<'g> Resolver<'g> {
             let is_seen = kind == ScopeKind::Type || self.kt_reaches(id, &dispatch, member);
             if !matches!(member, MISSING | OPEN | HIDDEN) && is_seen && !dispatch.rejects(id, member) {
                 return self.unless(doubt, member);
+            }
+            if is_seen && dispatch.may_be_called(id, member) {
+                doubt = OPEN;
             }
             let extension = dispatch.extension(id, &ty, name, Fit::Yes);
             if extension == OPEN {

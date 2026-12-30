@@ -1738,3 +1738,46 @@ fn an_import_from_outside_leaves_a_function_of_the_package_in_doubt() {
     assert!(is_open("a, a"));
     assert!(!is_open("1, 2"));
 }
+
+/// `size("x")` beside `val size: Int`: a call runs a property only through `invoke`, which can stand in several places.
+#[test]
+fn a_property_that_is_no_function_leaves_its_calls_to_others() {
+    let kit = "class Sized { val size: Int = 1 }\nfun sized(b: Sized.() -> Unit) {}\n";
+    let host = "class Host { fun size(t: String) {}\n fun go() { sized { size(\"a\") } } }\n";
+    let own = "class Sized { val size: Int = 1\n operator fun Int.invoke(t: String) {} }\nfun sized(b: Sized.() -> Unit) {}\n";
+    let around = "operator fun Int.invoke(t: String) {}\n";
+    for (text, is_known) in
+        [(format!("{kit}{host}"), true), (format!("{own}{host}"), false), (format!("{kit}{around}{host}"), false)]
+    {
+        let g = Fixture::new(&[("Use.kt", &text)]).now();
+        for declared in ["val |size", "Host { fun |size"] {
+            let read = references(&g, declared_in(&g, "Use.kt", &text, declared), Purpose::Read, 1);
+            assert_eq!(read.is_complete(), is_known, "{text} {declared}");
+        }
+    }
+    let text = "class R\nval R.show: (String) -> String get() = { it }\nfun R.go() = show(\"a\")\n";
+    check(&[], text, &[("= |show", "R.|show")]);
+}
+
+/// Nobody works out which constructor takes the lambda, so each function of the name can be the one that runs there.
+#[test]
+fn a_lambda_for_one_of_several_constructors_doubts_every_function_in_it() {
+    let text = "class Page { fun stamp() {} }\nclass Panel(b: Page.() -> Unit) { constructor(n: String, b: Page.() -> Unit) : this(b) }\nclass Host { fun mark() {}\n fun go() { Panel(\"x\") { stamp() } }\n fun two() { Panel { stamp() } } }";
+    let g = Fixture::new(&[("Use.kt", text)]).now();
+    let read = references(&g, declared_in(&g, "Use.kt", text, "fun |stamp"), Purpose::Read, 1);
+    assert!(!read.is_complete());
+    assert_eq!(read.sites.len(), 1);
+}
+
+#[test]
+fn a_function_beside_a_property_of_its_name_is_another_thing() {
+    let text = "open class Timer { private var late = false\n open fun late() = late\n fun go() = late() }\nval Int.tag get() = 1\nval String.tag get() = 2\nval b = \"x\".tag\n";
+    let g = Fixture::new(&[("Use.kt", text)]).now();
+    for (declared, uses) in
+        [("var |late", 1), ("fun |late", 1), ("Int.|tag", 0), ("String.|tag", 1)]
+    {
+        let read = references(&g, declared_in(&g, "Use.kt", text, declared), Purpose::Read, 1);
+        assert!(read.is_complete(), "{declared} {:?}", listed_as(&g, &read));
+        assert_eq!(read.sites.len(), uses, "{declared} {:?}", listed_as(&g, &read));
+    }
+}

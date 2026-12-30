@@ -1005,3 +1005,16 @@ int c(Object o) { if (o instanceof Integer n) { return n + 5; } return n + 6; } 
     ];
     check(&[], text, &sites);
 }
+
+#[test]
+fn a_field_beside_a_method_of_its_name_is_another_thing() {
+    let text = "class A { private int mark; void mark(int n) { mark = n; } void go() { mark(1); } }";
+    let g = Fixture::new(&[("Use.java", text)]).now();
+    for declared in ["int |mark", "void |mark"] {
+        let read = references(&g, declared_in(&g, "Use.java", text, declared), Purpose::Read, 1);
+        assert!(read.is_complete(), "{declared}");
+        assert_eq!(read.sites.len(), 1, "{declared}");
+    }
+    renamed(text, "int |mark", "limit", 2);
+    renamed(text, "void |mark", "limit", 2);
+}
