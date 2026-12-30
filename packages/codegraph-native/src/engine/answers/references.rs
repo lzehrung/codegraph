@@ -10,15 +10,15 @@ use super::renames::{new_name_obstacles, obstacles};
 use super::things::{block_name, keep_way, other_names, same, together};
 use super::{is_type, name_in, qualifier, Declared, How, Through};
 use crate::engine::facts::{
-    is_inner, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Term, Usage, Use,
-    UseId, EXPORTS_PATH, WHOLE,
+    is_inner, of_values, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Meaning, Place,
+    Term, Usage, Use, UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::resolve::{ImportTarget, Module, Reason, Resolution, Set};
 use crate::engine::rules::{At, Reach, Sharing};
-use crate::engine::tables::{FileId, Given, Modules, UnitId};
+use crate::engine::tables::{FileId, Given, Modules, ThingKey, UnitId};
 use crate::engine::text::Span;
 use crate::engine::work::{count, Work};
 
@@ -159,7 +159,47 @@ pub(crate) enum Purpose {
 }
 
 pub(crate) fn references(generation: &Generation, target: Declared, purpose: Purpose, threads: usize) -> References {
-    find(generation, target, purpose, threads, None, OnceCell::new())
+    let ty = spelled_like(generation, target);
+    let found = find(generation, ty.unwrap_or(target), purpose, threads, None, OnceCell::new());
+    match ty {
+        Some(ty) => constructing(generation, target, ty, found),
+        None => found,
+    }
+}
+
+/// Of the places that name a type, those that run one of its constructors, and those that name the constructor itself. It is
+/// open which one runs if several take as many arguments, or none. One can stand in the head of the type.
+fn constructing(generation: &Generation, own: Declared, ty: Declared, mut found: References) -> References {
+    let Some((facts, decl)) = generation.facts(own.file).zip(own.get(generation)) else { return found };
+    let holder = generation.unit(own.file).map(|unit| ThingKey::new(unit, own.file, of_values(decl.container)));
+    let members = |ty| generation.reader().members(ty, Meaning::VALUE, facts.name(decl.name)).found;
+    let written = holder.map(members).into_iter().flatten();
+    let written = written.filter_map(|each| Declared::of_symbol(generation, each.symbol)).filter(|each| *each != own);
+    let others: Vec<_> = written.chain([ty]).chain(found.twins.iter().copied()).collect();
+    let takes = |each: &Declared, count: Option<u16>| {
+        let Some((facts, decl)) = generation.facts(each.file).zip(each.get(generation)) else { return false };
+        let signature = decl.signature.filter(|_| !decl.flags.has(Flags::STATIC)).map(|id| &facts.signatures[id]);
+        signature.is_some_and(|signature| count.is_none_or(|count| signature.takes(count)))
+    };
+    // No code runs a static one.
+    let is_run = !decl.flags.has(Flags::STATIC);
+    for site in std::mem::take(&mut found.sites).into_iter().filter(|_| is_run) {
+        let usage = generation.facts(site.file).map(|facts| facts.uses[site.at].usage);
+        let Some(Usage::Construct(count)) = usage else { continue };
+        match (takes(&own, count), others.iter().any(|other| takes(other, count))) {
+            (true, false) => found.sites.push(site),
+            (false, true) => {}
+            _ => {
+                let kind = DoubtKind::OpenUse(Reason::SeveralMembers);
+                found.doubts.push(Doubt { kind, file: site.file, at: Some(site.at) });
+            }
+        }
+    }
+    found.sites.extend(places(generation, own));
+    let mut files: Vec<_> = found.sites.iter().map(|site| site.file).collect();
+    generation.mentions().sort(&mut files);
+    found.sites.sort_by_key(|site| (files.iter().position(|file| *file == site.file), site.at.index()));
+    found
 }
 
 /// The places alone. Whether they are all is left open, so that this asks nothing about other declarations.
@@ -177,7 +217,8 @@ pub(crate) fn rename_references(generation: &Generation, asked: Declared, name: 
     found
 }
 
-/// The type of a constructor that is spelled like it, and so only gets another name together with the type.
+/// The type of a constructor that is spelled like it. Code writes the name of the type to run one, so both have the same uses
+/// and only get another name together.
 fn spelled_like(generation: &Generation, asked: Declared) -> Option<Declared> {
     let (facts, decl) = generation.facts(asked.file).zip(asked.get(generation))?;
     let owner = facts.scopes[decl.scope].decl.filter(|_| decl.flags.has(Flags::MEMBER))?;

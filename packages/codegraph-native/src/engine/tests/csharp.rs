@@ -661,3 +661,41 @@ fn a_list_of_any_arguments_has_no_name() {
     let text = "class Use { static int Any(__arglist) => 1; int Go() => Any(__arglist(1, 2)); }";
     check(&[], text, &[("Any(|__arglist)", "NotAReference"), ("=> |Any", "a.cs:1:24 Any")]);
 }
+
+/// Code writes the name of a type to run one of its constructors, and the number of arguments says which one.
+#[test]
+fn a_constructor_has_the_places_that_run_it() {
+    let text = "/// <see cref=\"Box.Box(int)\"/>
+class Box {
+public Box(int size) { }
+public Box() { }
+static Box() { }
+Box One() =>
+new Box(1);
+object None() =>
+new Box();
+}
+[Mark(1)]
+class Row(int by) {
+public Row() : this(1) { }
+object One() =>
+new Row(1);
+object None() =>
+new Row();
+}
+class MarkAttribute : System.Attribute {
+public MarkAttribute(int by) { } }
+class Open {
+public Open(int by) { }
+public Open(string by) { }
+object One() =>
+new Open(1);
+}";
+    let own = |quote| listed(&[], text, quote);
+    assert_eq!(own("|Box(int size)"), ["a.cs:1:20 Box", "a.cs:7:5 Box"]);
+    assert_eq!(own("public |Box()"), ["a.cs:9:5 Box"]);
+    assert_eq!(own("static |Box()"), [""; 0]);
+    assert_eq!(own("public |Row()"), ["a.cs:17:5 Row"]);
+    assert_eq!(own("public |MarkAttribute"), ["a.cs:11:2 Mark"]);
+    assert_eq!(own("|Open(int by)"), ["OpenUse(SeveralMembers) a.cs:25:5 Open"]);
+}
