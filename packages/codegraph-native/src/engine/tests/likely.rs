@@ -85,6 +85,28 @@ function f(x: unknown, rows: Sub[]) {
 }
 
 #[test]
+fn callback_parameters_need_agreement_among_the_overloads_that_take_the_call() {
+    let model = "export class Row { visit() {} }
+export class Other { visit() {} }
+export interface Bus {
+  on(key: 'a', fn: (r: Row, o: Other) => void): void;
+  on(key: 'b', fn: (r: Row, o: Row) => void): void;
+  each(fn: (r: Row) => void): void;
+  each(fn: (o: Other) => void, options: object): void;
+}";
+    let code = "import { Bus } from './model';
+function f(bus: Bus) {
+  bus.on('b', (same, different) => { same.visit(); different.visit(); });
+  bus.each(only => only.visit(), {});
+}";
+    check(&[("model.ts", model), ("app.ts", code)], &[
+        ("same.|visit", "likely", "class Row { |visit"),
+        ("different.|visit", "UnknownReceiver", ""),
+        ("only.|visit", "likely", "class Other { |visit"),
+    ]);
+}
+
+#[test]
 fn captured_local_in_a_field_initializer_keeps_a_library_base_as_a_rival() {
     let source = "import lib.Base;
 class Entry {

@@ -3,7 +3,7 @@
 
 use super::collections::{platform, Collections, Gives, Kind};
 use super::*;
-use crate::engine::facts::{List, Part};
+use crate::engine::facts::{numbered_path, List, Part};
 
 impl<'g> Collections<'g> for &Resolver<'g> {
     const SEQUENCE: &'static str = "Iterable";
@@ -62,6 +62,11 @@ impl<'g> Resolver<'g> {
         if !self.reader.is_trusting || self.facts.is_untyped {
             return self.element(ty.clone(), Part::Value);
         }
+        if let (Term::Unknown, Part::Nth(_)) = (at.term(), part) {
+            if let Some(input) = self.overloaded_input(at, part) {
+                return input;
+            }
+        }
         if let (Term::Name(id), Part::Nth(0)) = (at.term(), part) {
             let name = at.name(id);
             if let (Some(of), Usage::Call(_)) = (name.of, name.usage) {
@@ -75,6 +80,30 @@ impl<'g> Resolver<'g> {
             return value.as_ref().clone();
         }
         self.part(&ty, part)
+    }
+
+    /// Compare the callback parameter itself, not the results of the callbacks or the implementation signature.
+    fn overloaded_input(&self, at: Written<'g>, part: Part) -> Option<Ty<'g>> {
+        let Term::Element { of, part: slot } = at.hinted() else { return None };
+        let callee = at.at(of);
+        let Term::Name(id) = callee.term() else { return None };
+        let Ty::Function(place, _, Some(path)) = self.eval(callee) else { return None };
+        let Usage::Call(count) = callee.name(id).usage else { return None };
+        let numbered = |n| self.item_of(Symbol { file: place.file(), stable: numbered_path(path, n) });
+        numbered(2)?;
+        if numbered(MAX_PARTS as u32 + 1).is_some() {
+            return Some(Ty::Unknown);
+        }
+        let overloads = (1..).map_while(numbered).filter(|item| item.flags.has(Flags::SIGNATURE));
+        let inputs = overloads.filter_map(|item| {
+            let Some(id) = item.signature else { return Some(Ty::Unknown) };
+            if count.is_some_and(|n| !item.place.signature(id).takes(n)) {
+                return None;
+            }
+            let callback = self.part(&Ty::Function(item.place, id, None), slot);
+            Some(self.part(&callback, part))
+        });
+        Some(self.common(inputs).unwrap_or(Ty::Unknown))
     }
 
     fn library_method(&self, before: Written<'g>, method: &str, callback: bool) -> Option<Ty<'g>> {
