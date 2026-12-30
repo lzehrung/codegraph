@@ -491,6 +491,148 @@ public class Entry {
   }
 }
 
+// Keep one declaration per program. Each independent read of it occupies a
+// line of its own so the compiler and the index can be compared site by site.
+function* places(language) {
+  const kotlin = language === "kotlin";
+  const kinds = ["local", "parameter", "field", "companion", "enum", "object", "named", "star", "package"];
+  if (kotlin) kinds.push("alias", "top level");
+  for (const kind of kinds) {
+    const files = kotlin ? kotlinPlaces(kind) : javaPlaces(kind);
+    yield { language, id: `place ${kind}`, files, names: ["Renamed"], runner: "main", prints: "7" };
+  }
+}
+
+function kotlinPlaces(kind) {
+  const captured = kind === "local" || kind === "parameter";
+  const at = (where, text) => (kind === where ? text : "");
+  const files = {};
+  const imports = { named: "State.amount", star: "State.*", alias: "State.amount as input" };
+  const path = imports[kind];
+  if (path) files["lib/State.kt"] = "package combo.lib\nenum class State(val n: Int) { amount(7) }";
+  if (kind === "package") files["Other.kt"] = "package combo\nconst val amount = 7";
+  let value = "amount";
+  if (kind === "object") value = "Config.amount";
+  if (kind === "companion") value = "Config.amount";
+  if (kind === "enum") value = "State.amount.n";
+  if (path) value = kind === "alias" ? "input.n" : "amount.n";
+  if (kind === "field") value = "owner.amount";
+  const before = kind === "field" ? "Owner().amount" : value;
+  const fixed = !captured && kind !== "field";
+  let annotation = "";
+  if (fixed) {
+    const arg = value.replace(/\.n$/, "");
+    const type = arg === value ? "Int" : "State";
+    const owner = path ? "combo.lib.State" : type;
+    annotation = `annotation class Mark(val num: ${owner})\n@Mark(${arg}) class Marked`;
+  }
+  const outer = captured
+    ? ""
+    : `val top = ${before}
+object Singleton { val entry = ${before} }
+class Holder { companion object { val entry = ${before} } }
+${annotation}`;
+  const enclosing = captured
+    ? `fun run(${at("parameter", "amount: Int")}): Int {\n${at("local", "val amount = 7")}`
+    : "";
+  const setup = kind === "parameter" ? "run(7)" : "run()";
+  const ending = captured
+    ? `return Probe().result()\n}\nfun main() { print(${setup}) }`
+    : "fun main() { print(Probe().result()) }";
+  files["Entry.kt"] = `package combo
+${path ? "import combo.lib." + path : ""}
+${at("object", "object Config { const val amount = 7 }")}
+${at("companion", "class Config { companion object { const val amount = 7 } }")}
+${at("enum", "enum class State(val n: Int) { amount(7) }")}
+${at("top level", "const val amount = 7")}
+${at("field", "class Owner { val amount = 7 }")}
+open class Parent(val first: Int)
+${outer}
+${enclosing}
+class Probe(val start: Int = ${before}) :
+    Parent(${before}) {
+    ${at("field", "val owner = Owner()")}
+    val member = ${value}
+    init { check(${value} == 7) }
+    val deferred by lazy { ${value} }
+    val arm = when (start) { 7 -> ${value}; else -> 0 }
+    val subject = when (${value}) { 7 -> 7; else -> 0 }
+    val text = "\${${value}}"
+    val run = { ${value} }
+    val anon = object { val inside = ${value} }
+    val calculated get() = ${value}
+    fun read(x: Int = ${value}) = x
+    fun give(): Int { return ${value} }
+    fun index() = IntArray(8) { it }[${value}]
+    fun test() = if (${value} == 7) 7 else 0
+    fun result() = listOf(first, start, member, deferred, arm, subject, text.toInt(), run(), calculated, read(), give(), index(), test()).min()
+}
+${ending}`;
+  return files;
+}
+
+function javaPlaces(kind) {
+  const captured = kind === "local" || kind === "parameter";
+  const at = (where, text) => (kind === where ? text : "");
+  const files = {};
+  const imported = kind === "named" || kind === "star";
+  if (imported) files["lib/State.java"] = "package combo.lib; public enum State { amount }";
+  if (kind === "package") files["Other.java"] = "package combo; class Config { static final int amount = 7; }";
+  let value = "amount";
+  if (["package", "companion"].includes(kind)) value = "Config.amount";
+  if (kind === "object") value = "Config.INSTANCE.amount";
+  if (kind === "enum") value = "State.amount.ordinal()+7";
+  if (imported) value = "amount.ordinal()+7";
+  if (kind === "field") value = "owner.amount";
+  const before = kind === "field" ? "new Owner().amount" : value;
+  let annotation = "";
+  if (!captured && kind !== "field" && kind !== "object") {
+    const enumeration = imported || kind === "enum";
+    const type = imported ? "combo.lib.State" : "State";
+    const arg = imported ? "combo.lib.State.amount" : value.split(".ordinal")[0];
+    annotation = `@interface Mark { ${enumeration ? type : "int"} value() default ${arg}; }\n@Mark(${arg}) class Marked {}`;
+  }
+  const outer = captured
+    ? ""
+    : `static final int top = ${before};
+static class Holder { static final int entry = ${before}; }
+${annotation}`;
+  const enclosing = captured
+    ? `static int go(${at("parameter", "int amount")}) {\n${at("local", "int amount = 7;")}`
+    : "";
+  const run = kind === "parameter" ? "go(7)" : "go()";
+  const result = captured ? run : "new Probe().result()";
+  files["Entry.java"] = `package combo;
+${imported ? "import static combo.lib.State." + (kind === "star" ? "*" : "amount") + ";" : ""}
+${at("companion", "class Config { static final int amount = 7; }")}
+${at("object", "class Config { static final Config INSTANCE = new Config(); final int amount = 7; }")}
+${at("enum", "enum State { amount }")}
+${at("field", "class Owner { int amount = 7; }")}
+class Parent { int first; Parent(int n) { first = n; } }
+public class Entry {
+${outer}
+${enclosing}
+${captured ? "" : "static "}class Probe extends Parent {
+    Probe() { super(${before}); }
+    ${at("field", "Owner owner = new Owner();")}
+    int member = ${value};
+    { if (${value} != 7) throw new Error(); }
+    int arm = switch (first) { case 7 -> ${value}; default -> 0; };
+    int subject = switch (${value}) { case 7 -> 7; default -> 0; };
+    String text = "" + (${value});
+    java.util.function.IntSupplier run = () -> ${value};
+    java.util.function.IntSupplier anon = new java.util.function.IntSupplier() { public int getAsInt() { return ${value}; } };
+    int getValue() { return ${value}; }
+    int index() { return (new int[]{0,1,2,3,4,5,6,7})[${value}]; }
+    int test() { return ${value} == 7 ? 7 : 0; }
+    int result() { return java.util.stream.IntStream.of(first, member, arm, subject, Integer.parseInt(text), run.getAsInt(), anon.getAsInt(), getValue(), index(), test()).min().getAsInt(); }
+}
+${captured ? "return new Probe().result(); }" : ""}
+public static void main(String[] args) { System.out.print(${result}); }
+}`;
+  return files;
+}
+
 // Use the same spelling four times in one body. A safe rename must preserve
 // the read, assignment, call and argument together, including inside a capture.
 function* captures(language) {
@@ -601,6 +743,7 @@ export function* javaPrograms() {
   yield* programs("java");
   yield* javaValues();
   yield* captures("java");
+  yield* places("java");
   yield {
     language: "java",
     id: "unread import | competing single static methods",
@@ -796,6 +939,7 @@ export function* kotlinPrograms() {
   yield* programs("kotlin");
   yield* kotlinValues();
   yield* captures("kotlin");
+  yield* places("kotlin");
   yield* implicitPrograms();
 }
 
