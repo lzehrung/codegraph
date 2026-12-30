@@ -2678,7 +2678,6 @@ function collectDeclaredBaseTypes(
   source: string,
   sup: LanguageSupport,
   index: ProjectIndex,
-  mod: ModuleIndex,
   superclassOnly = false,
   selectedPolicy?: MemberLookupPolicy,
   readUnresolved = false,
@@ -3141,7 +3140,7 @@ async function containerBasesOmitMember(
   const { source, sup } = context;
   const policy = memberLookupPolicyFor(sup.id);
   if (containerHeritageIsUnproven(container, source, sup)) return false;
-  const bases = collectDeclaredBaseTypes(container, source, sup, index, module, false, policy);
+  const bases = collectDeclaredBaseTypes(container, source, sup, index, false, policy);
   for (const base of bases) {
     const baseDef = await resolveDeclaredBase(
       index,
@@ -3218,7 +3217,7 @@ export async function declarationReaches(
       unknown = true;
       return false;
     }
-    const bases = collectDeclaredBaseTypes(container, source, sup, index, module, false, policy);
+    const bases = collectDeclaredBaseTypes(container, source, sup, index, false, policy);
     for (const base of bases) {
       const baseDef = await resolveDeclaredBase(index, ref.module, ref.context, base, policy.ownerResolution);
       if (!baseDef) unknown ||= !ignoreExternalBases || !isExternalBase(index, ref, base);
@@ -3305,7 +3304,7 @@ export async function provenClassifiedReceiverOmitsMember(
   if (receiver.kind === "supertype") {
     if (containerHeritageIsUnproven(container, parsed.source, parsed.sup)) return false;
     const policy = memberLookupPolicyFor(parsed.sup.id);
-    const bases = collectDeclaredBaseTypes(container, parsed.source, parsed.sup, index, mod, true, policy);
+    const bases = collectDeclaredBaseTypes(container, parsed.source, parsed.sup, index, true, policy);
     if (!bases.length) return false;
     const seen = new Set<string>();
     for (const base of bases) {
@@ -3378,7 +3377,7 @@ async function baseRefsFromContainer(
   }
   const typeNameKey = memberPolicy?.typeNameKey;
   const report = !!unresolved;
-  const bases = collectDeclaredBaseTypes(container, source, sup, index, mod, superclassOnly, memberPolicy, report);
+  const bases = collectDeclaredBaseTypes(container, source, sup, index, superclassOnly, memberPolicy, report);
   const refs: KeywordClassRef[] = [];
   const seen = new Set<string>();
   const normalize = (name: string): string => {
@@ -5285,7 +5284,7 @@ function resolvePhpProvenBaseClass(
   source: string,
   sup: LanguageSupport,
 ): SymbolDef | null {
-  const bases = collectDeclaredBaseTypes(classNode, source, sup, index, mod, true);
+  const bases = collectDeclaredBaseTypes(classNode, source, sup, index, true);
   if (bases.length !== 1) return null;
   const base = bases[0];
   if (!base || base.kind !== "simple") return null;

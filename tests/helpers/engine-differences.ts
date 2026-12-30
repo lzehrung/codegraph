@@ -671,13 +671,6 @@ export const ENGINE_DIFFERENCES = table({
     },
     uses: [{ file: "app.ts", line: 3, token: "helper" }],
     declarations: [{ file: "model.ts", line: 1, token: "helper" }],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial model.ts:1:21"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["model.ts:1:21"],
       kinds: ["function"],

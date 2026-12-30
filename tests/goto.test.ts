@@ -6720,11 +6720,10 @@ describe("Supertype keyword member navigation", () => {
         line: 6,
         column: columnOf(source, 6, "helper()"),
       });
-      expect(result.status).toBe(byEngine("a likely member through a generic identity function", "not_found", "ok"));
-      if (result.status === "ok") {
-        expect(result.provenance?.confidence).toBe("low");
-        expect(result.definition.range.start.line).toBe(2);
-      }
+      expect(result.status).toBe("ok");
+      if (result.status !== "ok") return;
+      expect(result.provenance?.confidence).toBe("low");
+      expect(result.definition.range.start.line).toBe(2);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
