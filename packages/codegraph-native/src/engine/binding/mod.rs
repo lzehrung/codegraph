@@ -96,6 +96,8 @@ pub struct EngineWork {
 /// that plus one, and `exported` the name there. If the asked name is that of a declaration of the file and leads nowhere
 /// else, `declares` is the number of the declaration plus one. A module opens at the start of `file`, or if it is a package
 /// of several files at the import there whose number plus one is `decl`.
+/// `how` is a number of `How`, plus [`LIKELY`] for a declaration that nobody can prove. Kind 8 is a place that only another
+/// build reads, for which [`EngineGeneration::in_other_build`] needs the texts of `files`.
 #[derive(Default)]
 #[napi(object)]
 pub struct EngineDefinition {
@@ -107,6 +109,7 @@ pub struct EngineDefinition {
     pub from: u32,
     pub exported: Option<String>,
     pub declares: u32,
+    pub files: Option<Uint32Array>,
 }
 
 /// Sites as [file, range, how, place, import, member], doubts as [kind, file, range], and twins as [file, declaration].
@@ -127,6 +130,9 @@ pub struct EngineReferences {
     /// Whether the new name of a member is also the one of a variable, such as the parameter that declares a field.
     pub is_variable: bool,
 }
+
+/// How many ways there are to reach a declaration.
+const LIKELY: u32 = 4;
 
 /// A bug in the engine must surface as an error of this one call, never as a crash of the process.
 fn guarded<T>(work: impl FnOnce() -> T) -> Result<T> {
@@ -387,6 +393,14 @@ impl EngineGeneration {
         guarded(|| self.generation.holds(FileId(file), &text))
     }
 
+    /// The state in which some build reads a line of the first file, and these files as that build has them.
+    #[napi]
+    pub fn in_other_build(&self, env: Env, files: Uint32Array, texts: Vec<String>, line: u32) -> Result<Option<Self>> {
+        let files = files.iter().map(|file| FileId(*file)).zip(texts).collect();
+        let next = guarded(|| self.generation.in_other_build(files, line as usize - 1, self.threads))?;
+        next.map(|next| Self::new(env, next, UpdateStats::default(), self.threads)).transpose()
+    }
+
     #[napi]
     pub fn definition(&mut self, file: u32, line: u32, column: u32) -> Result<EngineDefinition> {
         let file = FileId(file);
@@ -401,6 +415,10 @@ impl EngineGeneration {
                 Answer::Found(to, how, _) => {
                     EngineDefinition { kind: 0, file: to.file.0, decl: to.decl.index() as u32, how: how as u32, ..none }
                 }
+                Answer::Likely(to, how) => {
+                    let how = how as u32 + LIKELY;
+                    EngineDefinition { kind: 0, file: to.file.0, decl: to.decl.index() as u32, how, ..none }
+                }
                 Answer::Module(to, _) => {
                     let decl = to.import.map_or(0, |import| import.index() as u32 + 1);
                     EngineDefinition { kind: 1, file: to.file.0, decl, ..none }
@@ -411,6 +429,10 @@ impl EngineGeneration {
                 Answer::Nothing => none,
                 Answer::Open(reason) => EngineDefinition { kind: 4, reason: reason as u32, ..none },
                 Answer::Unavailable(outcome) => EngineDefinition { kind: 5, reason: outcome.code(), ..none },
+                Answer::LeftOut => {
+                    let files = answers::left_out(generation, file, line, column).into_iter().map(|file| file.0);
+                    EngineDefinition { kind: 8, files: Some(files.collect::<Vec<_>>().into()), ..none }
+                }
             }
         })
     }

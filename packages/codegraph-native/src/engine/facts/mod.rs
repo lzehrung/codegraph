@@ -30,8 +30,8 @@ use crate::engine::rules::Rules;
 use crate::engine::text::{LineStarts, Span};
 pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, ROOT_PATH, WHOLE};
 pub(crate) use language::{Family, Language, JSON_GRAMMAR, LANGUAGES};
-pub(crate) use lexical::has_parts;
-pub(crate) use lower::{lower, words_of, Beside, LowerError, Script};
+pub(crate) use lexical::{bound_around, has_parts};
+pub(crate) use lower::{in_other_build, lower, words_of, Beside, LowerError, Script};
 pub(crate) use shape::{Bound, ImportShape, NameShape, Print, GENERIC};
 use stored::Later;
 pub(crate) use stored::{AtRest, Bytes, Stored};
@@ -75,7 +75,7 @@ pub(crate) mod testing {
     pub(crate) fn read_arms(language: Language, source: &str) -> String {
         let grammar = crate::languages::language_for_id(language.id()).unwrap();
         let tree = crate::parser_pool::parse_source(source, language.id(), &grammar).unwrap();
-        let active = language.rules().symbols.and_then(|has| super::arms::active(source, tree.root_node(), has));
+        let active = language.rules().symbols.and_then(|has| super::arms::active(source, tree.root_node(), &has));
         active.map_or(source.to_string(), |(text, _)| text)
     }
 

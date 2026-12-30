@@ -52,6 +52,8 @@ export type EngineDefinition = {
   from: number;
   exported?: string;
   declares: number;
+  /** For a place that only another build reads: the files whose texts `inOtherBuild` needs, its own one first. */
+  files?: Uint32Array;
 };
 
 export type EngineReferences = {
@@ -100,6 +102,11 @@ export type EngineGeneration = {
   keep(files: Uint32Array): (Uint8Array<ArrayBuffer> | null | undefined)[];
   /** Whether a text is the one that the positions of the file belong to. */
   holds(file: number, text: string): boolean;
+  /**
+   * The state in which some build reads a line of the first file, and these files as that build has them. Null if no
+   * build is known to read it.
+   */
+  inOtherBuild(files: Uint32Array, texts: string[], line: number): EngineGeneration | null;
   definition(file: number, line: number, column: number): EngineDefinition;
   references(file: number, decl: number, newName?: string): EngineReferences;
   /** The places that write the name of a module, by the `file` and `decl` of its definition. */

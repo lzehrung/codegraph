@@ -1,7 +1,8 @@
 use super::{qualifier, Declared, How, ModuleName, Through};
 use crate::engine::facts::{DeclId, ExportTarget, FileFacts, Flags, ImportKind, Lexical, Place, UseId};
 use crate::engine::generation::{Generation, Outcome};
-use crate::engine::resolve::{FileResults, ImportTarget, Module, Reason, Resolution, Target};
+use crate::engine::mentions::About;
+use crate::engine::resolve::{likely, FileResults, ImportTarget, Module, Reason, Resolution, Target};
 use crate::engine::rules::Sharing;
 use crate::engine::tables::FileId;
 
@@ -16,7 +17,11 @@ pub(crate) enum Answer<'g> {
     External,
     /// There is no identifier, or one that never names anything.
     Nothing,
+    /// The declaration that it most likely means, which nobody can prove.
+    Likely(Declared, How),
     Open(Reason),
+    /// Only another build reads the place. See [`Generation::in_other_build`].
+    LeftOut,
     /// The file itself could not be read, which says nothing about the name.
     Unavailable(Outcome),
 }
@@ -80,6 +85,17 @@ fn role_at(facts: &FileFacts, results: &FileResults, line: u32, column: u32) -> 
     own.or(answered).or_else(|| facts.uses_at(offset).next())
 }
 
+/// The files that can have what a name means in another build: the asked one, then those that leave out the name as well. If
+/// they are many, the name belongs to no project.
+pub(crate) fn left_out(generation: &Generation, file: FileId, line: u32, column: u32) -> Vec<FileId> {
+    const MOST_FILES: usize = 64;
+    let Some(facts) = generation.facts(file) else { return Vec::new() };
+    let mut uses = facts.lines.offset(line, column).into_iter().flat_map(|offset| facts.uses_at(offset));
+    let others = uses.next().map(|id| generation.mentions().of([About::Lost(facts.name(facts.uses[id].name))]));
+    let others = others.filter(|all| all.len() <= MOST_FILES).into_iter().flatten().filter(|other| *other != file);
+    std::iter::once(file).chain(others).collect()
+}
+
 /// What the identifier at a 1-based line and column refers to.
 pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, column: u32) -> Answer<'_> {
     let outcome = generation.file(file).outcome;
@@ -102,8 +118,15 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
             data_behind(generation, file, facts, id).map_or(Answer::External, |data| Answer::Data(data.file))
         }
         Resolution::NotAReference => Answer::Nothing,
+        _ if facts.uses[id].place == Place::Unplaced && !facts.uses[id].can_declare() => Answer::LeftOut,
         Resolution::Ambiguous(_) | Resolution::Unresolved(_) | Resolution::OneOf(_) => {
-            results.open(id).map_or(Answer::Nothing, Answer::Open)
+            let Some(reason) = results.open(id) else { return Answer::Nothing };
+            // Lists and renames keep the doubt. A reader is better off with the declaration that it is about.
+            let roles = facts.uses_at(facts.uses[id].span.start);
+            let mut led = roles.filter(|role| !matches!(facts.uses[*role].place, Place::Declaration(_)));
+            let found = led.find_map(|role| likely(file, facts, generation.reader(), role));
+            let target = found.and_then(|found| Declared::one(generation, file, found));
+            target.map_or(Answer::Open(reason), |target| Answer::Likely(target, How::of(generation, file, id, target)))
         }
         Resolution::Local(_) | Resolution::Target(_) | Resolution::Several(_) => {
             let Some(target) = Declared::all(generation, file, results, id).next() else { return Answer::Nothing };

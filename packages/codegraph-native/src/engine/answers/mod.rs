@@ -24,7 +24,7 @@ use super::generation::Generation;
 use super::resolve::{FileResults, Resolution, Target};
 use super::rules::Sharing;
 use super::tables::{FileId, Symbol};
-pub(crate) use definition::{declared_at, definition, Answer};
+pub(crate) use definition::{declared_at, definition, left_out, Answer};
 pub(crate) use dependencies::{dependencies, Dependency};
 pub(crate) use graph::{graph, EdgeLabel, Extent, Graph, Origin};
 pub(crate) use members::Related;
@@ -55,13 +55,19 @@ impl Declared {
         results: &'g FileResults,
         id: UseId,
     ) -> impl Iterator<Item = Self> + use<'g> {
-        let (one, several) = match results.of(id) {
-            Resolution::Local(decl) => (Some(Self { file, decl }), &[][..]),
-            Resolution::Target(symbol) => (Self::of_symbol(generation, symbol), &[][..]),
-            Resolution::Several(set) => (None, &results.sets[set as usize].targets[..]),
-            _ => (None, &[][..]),
-        };
-        one.into_iter().chain(several.iter().filter_map(|target| Self::of_target(generation, *target)))
+        let found = results.of(id);
+        let several = if let Resolution::Several(set) = found { &results.sets[set as usize].targets[..] } else { &[] };
+        let one = Self::one(generation, file, found).into_iter();
+        one.chain(several.iter().filter_map(|target| Self::of_target(generation, *target)))
+    }
+
+    /// The only declaration that a result in `file` stands for.
+    fn one(generation: &Generation, file: FileId, found: Resolution) -> Option<Self> {
+        match found {
+            Resolution::Local(decl) => Some(Self { file, decl }),
+            Resolution::Target(symbol) => Self::of_symbol(generation, symbol),
+            _ => None,
+        }
     }
 
     fn of_target(generation: &Generation, target: Target) -> Option<Self> {

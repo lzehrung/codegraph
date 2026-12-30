@@ -519,7 +519,7 @@ Coverage is `partial` when the answer may miss uses. Pretty output adds `note: r
 - `partial` lists ordered `reasons`: `parser_degraded`, `parse_error`, `unresolved_import`, `strategy_unavailable`, `name_equivalence_unavailable`, `unindexed_trait`, `unaccounted_occurrence`, `truncated`.
 - `unaccounted_occurrence` points to a same-name token that Codegraph read but could not account for, such as an argument label (`area(width=2)`) or a use in the markup of a Vue or Svelte component. Pretty output shows `unaccounted at <file>:<line>:<column>`; JSON gives `referenceCoverage.unaccountedOccurrence` with a file and range.
 - Import references include `via.importBinding`: `imported` (source name) or `local` (alias/default binding).
-- `provenance.resolution` and `provenance.confidence` describe target selection, not reference coverage.
+- `provenance.resolution` and `provenance.confidence` describe target selection, not reference coverage. `low` means that code which Codegraph cannot read, such as a base class from a package, might declare the name instead.
 - For JSON module targets (including imported ones), `refs` returns `not_found` with exit code `1`; `goto` still resolves the synthetic default export.
 - Terraform declarations use kinds `resource`, `data`, `module`, `output`, and `variable`. See [Language parity](./language-parity.md#terraform).
 

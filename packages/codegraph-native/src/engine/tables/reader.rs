@@ -25,6 +25,8 @@ pub(crate) struct Reader<'g> {
     ends: RefCell<HashedMap<Given, Ends>>,
     /// Declarations that have a new name as well for this reader.
     pub renamed: Option<&'g Renamed>,
+    /// Whether whatever nobody has read counts as empty, for a reader who wants to see the likely declaration.
+    pub is_trusting: bool,
 }
 
 /// Declarations that somebody wants to give another name.
@@ -101,7 +103,7 @@ pub(crate) struct FoundBase<'g> {
 impl<'g> Reader<'g> {
     pub(crate) fn new(tables: &'g Tables, modules: &'g dyn Modules) -> Self {
         let (reads, own, ends) = Default::default();
-        Self { tables, modules, reads, own, ends, renamed: None }
+        Self { tables, modules, reads, own, ends, renamed: None, is_trusting: false }
     }
 
     pub(crate) fn into_reads(self) -> Reads {
@@ -127,7 +129,8 @@ impl<'g> Reader<'g> {
     fn rows(&self, key: Key) -> impl Iterator<Item = (FileId, &'g Row)> + use<'g> {
         let key = KeyHash::from(key);
         self.reads.borrow_mut().insert(key);
-        self.tables.rows(key)
+        let is_trusting = self.is_trusting;
+        self.tables.rows(key).filter(move |(_, row)| !is_trusting || !matches!(row, Row::Open))
     }
 
     /// The declarations of a unit with this name and the one meaning.
