@@ -10,9 +10,9 @@ Linux CI and `npm run check:fixtures` run `npm run docs:examples:check`, rejecti
 
 ## Engine conformance cases
 
-The engine finds definitions, references and graph edges. It moves from TypeScript to Rust, one language family at a time; Go and the JavaScript family have moved. The conformance cases show whether another engine gives the same answers.
+The engine finds definitions, references and graph edges. It moves from TypeScript to Rust, one language family at a time. Go, Python, C#, Java, Kotlin, Rust and the JavaScript family have moved, and Go, Python and the JavaScript family have no rules in TypeScript any more. The conformance cases show whether another engine gives the same answers.
 
-A recording holds the projects that our language tests build, the edits that they make, and what the TypeScript engine answered. It has two layers of questions:
+A recording holds the projects that our language tests build, the edits that they make, and what the TypeScript engine answered, or the Rust engine where no other one is left. It has two layers of questions:
 
 - **recorded**: what the tests ask themselves.
 - **everything**: a test asks about one name in ten at most. So the recording also asks for the definition at every other name, for the references and a rename of every declaration, and for the whole graph, after each build and each edit.
@@ -84,7 +84,7 @@ npm run conform:mutants -- <recording> --new --jobs 8
 npm run conform:pin -- <recording>
 ```
 
-- `conform:record` and `conform:mutants` ask the TypeScript engine. `conform:replay` asks the Rust engine, unless `CODEGRAPH_ENGINE=typescript` is set, and says which one it asked.
+- `conform:record` and `conform:mutants` ask the TypeScript engine about the languages that it reads. `conform:replay` asks the Rust engine, unless `CODEGRAPH_ENGINE=typescript` is set, and says which one it asked.
 - `conform:record` runs the language tests, then asks about every other name (about 35 minutes). A `STALE` line is an update after which the engine answers differently than after a fresh build.
 - Both replays must pass: in another directory and in reverse order, the answers must be the same.
 - `conform:mutants` replays engines that are broken on purpose. Each one must be caught. `PASSED` and `UNTRIED` show a hole in the cases. When you think of a mistake that a new engine could make, add it to `scripts/conform/mutants.mjs`.
@@ -124,21 +124,21 @@ It runs Go and C# in sealed containers and Python with `python3` on this machine
 
 A build can be right wherever a compiler checks it and still stop answering names that the last release found. `scripts/accuracy/shared/lost.mjs` asks two builds of Codegraph for go-to-definition at every name of a project, and shows what only the old one finds. It needs no compiler and takes seconds for a project of 50,000 names.
 
-To compare the two engines on [Flask](https://github.com/pallets/flask), with the TypeScript one (`CODEGRAPH_ENGINE=typescript`) as the old side:
+To compare the two engines on [NCalc](https://github.com/ncalc/ncalc), with the TypeScript one (`CODEGRAPH_ENGINE=typescript`) as the old side:
 
 ```sh
 npm run build
-node scripts/accuracy/shared/lost.mjs dist dist ../flask --old-env CODEGRAPH_ENGINE=typescript
+node scripts/accuracy/shared/lost.mjs dist dist ../ncalc --old-env CODEGRAPH_ENGINE=typescript
 ```
 
 ```text
-names 24808
-old engines: css=typescript html=typescript markdown=typescript python=typescript rst=typescript sql=typescript
-new engines: css=typescript html=typescript markdown=typescript python=rust rst=typescript sql=typescript
-same 22891 gained 1719 elsewhere 193 lost 5
-lost by extension: .py 5
-lost 4 .py: Declared outside the project
-  tests/test_instance_config.py:41:36 app -> tests/test_instance_config.py:31:5 | from config_package_app import app
+names 22034
+old engines: csharp=typescript css=typescript markdown=typescript
+new engines: csharp=rust css=typescript markdown=typescript
+same 17820 gained 4113 elsewhere 91 lost 10
+lost by extension: .cs 10
+lost 5 .cs: Declared outside the project
+  src/NCalc.Core/ExpressionContextBase.cs:8:52 CultureInfo -> src/NCalc.Core/ExpressionContextBase.cs:8:24 | public CultureInfo CultureInfo { get; set; } = CultureInfo.CurrentCulture;
   ...
 ```
 
@@ -155,7 +155,7 @@ The names come from the syntax tree, so words in strings and comments are not as
 - While iterating, run the narrowest affected tests plus `npm run check:fixtures`.
 - Before merging source changes, run `npm run check:pr` once on the final rebased head. It runs static checks, builds, runs affected Vitest tests (based on the merge base with `origin/main`), and checks fixtures, snapshots and generated documentation examples.
 - Preview which tests run and why with `npm run test:affected -- --dry-run`. Changes to native packages, dependency fields in `package.json`, `package-lock.json`, Vitest config, or heavily shared helpers select the full Vitest suite. `npm run merge:pr` skips that full local run, because it merges only after CI has run every suite.
-- `npm test` and the coverage shards ask the Rust engine about Go, Python, C#, JavaScript and TypeScript, as users do. `npm run test:engine:guard` runs the suites about these languages with the TypeScript engine; CI has a job for it until that code is deleted. `npm run test:engine:off` runs every suite with the TypeScript engine, except for those that ask no engine (`scripts/test-engine.mjs`). A test that checks TypeScript engine internals says so with `useTypeScriptEngine` (`tests/helpers/engine.ts`). Intentional differences have a program and reason in `tests/helpers/engine-differences.ts`.
+- `npm test` and the coverage shards ask the Rust engine about its languages, as users do. `npm run test:engine:guard` runs the suites about C#, Java, Kotlin and Rust with the older rules of the TypeScript engine; CI has a job for it until those are deleted. `npm run test:engine:off` runs every suite with the TypeScript engine, except for those that ask no engine (`scripts/test-engine.mjs`). A test that checks TypeScript engine internals says so with `useTypeScriptEngine` (`tests/helpers/engine.ts`). Intentional differences have a program and reason in `tests/helpers/engine-differences.ts`.
 - Run `npm run check` before a release or for a wide change (includes Rust tests and JavaScript coverage).
 - Docs-only PRs check formatting and change records in CI and skip the Codegraph build and test lanes. The site workflow separately checks the published site.
 - CI runs Linux coverage in six shards of two workers each, one Linux job with the TypeScript engine, and Windows checks. Trigger the macOS source lane manually (`coverage_workers` overrides the shard worker count).

@@ -226,9 +226,13 @@ impl<'g> Resolver<'g> {
     }
 
     /// The clauses that load a file from a directory by its name, or by a path: `mod kit;`, `#[path = "kit.rs"] mod other;`
+    ///
+    /// The file system opens a path, in its own way with case. A name has to be the one of the file, as in [`Self::rust_file`].
     fn clauses(&self, dir: &str, source: &str) -> impl Iterator<Item = (FileId, &'g ImportShape)> + use<'g> {
         let rules = self.reader.rules();
-        self.reader.sources(rules.key(dir), rules.key(source))
+        let (is_path, name) = (source.ends_with(".rs"), Name::new(source));
+        let clauses = self.reader.sources(rules.key(dir), rules.key(source));
+        clauses.filter(move |(_, clause)| is_path || Name::new(&clause.from) == name)
     }
 
     /// The files whose path attribute leads to this one.
