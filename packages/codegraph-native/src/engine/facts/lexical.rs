@@ -165,7 +165,7 @@ impl Linker<'_> {
             // Whatever the scope declares comes before what it imports.
             let chain = self.bindings.get(&(scope, name));
             let candidates = chain.into_iter().flat_map(Chain::decls).inspect(|_| count(Work::PartsCompared, 1));
-            let (mut found, before, mut is_covered) = (None, others.len(), false);
+            let (mut found, before) = (None, others.len());
             for id in candidates.filter(|id| binds(&facts.decls[*id], wanted, meaning)) {
                 let flags = facts.decls[id].flags;
                 // A build without this one means whatever comes next. In `let size = grow(size)` for one build, that is
@@ -175,9 +175,10 @@ impl Linker<'_> {
                         other.flags.has(Flags::VARIANT)
                             && (other.span.end..other.visible_from).contains(&wanted.span.start)
                     };
-                    if !chain.is_some_and(|chain| chain.decls().any(|other| is_around(&facts.decls[other]))) {
-                        others.push(Binder::Decl(id));
-                        is_covered |= flags.has(Flags::COVERING);
+                    let is_hidden =
+                        chain.is_some_and(|chain| chain.decls().any(|other| is_around(&facts.decls[other])));
+                    if !is_hidden && self.adds(&mut others, before, Binder::Decl(id)) {
+                        return (self.beside(others, Lexical::Free), opened);
                     }
                     continue;
                 }
@@ -190,9 +191,6 @@ impl Linker<'_> {
             if let Some(id) = found {
                 return (self.beside(others, Lexical::Local(id)), opened);
             }
-            if is_covered && others.len() > before + 1 {
-                break;
-            }
             if facts.scopes[scope].opening.is_some() {
                 opened = opened.or(Some(scope));
             }
@@ -201,7 +199,9 @@ impl Linker<'_> {
                 if facts.imports[import].standing == Standing::Sole {
                     return (self.beside(others, Lexical::Import(import)), opened);
                 }
-                others.push(Binder::Import(import));
+                if self.adds(&mut others, before, Binder::Import(import)) {
+                    return (self.beside(others, Lexical::Free), opened);
+                }
             }
             if !self.open.is_empty() && self.open.contains(&(scope, name)) {
                 return (self.beside(others, Lexical::Unsure), opened);
@@ -210,31 +210,29 @@ impl Linker<'_> {
         (self.beside(others, Lexical::Free), opened)
     }
 
-    /// What a name is that some builds bind to one of `each`, and the others to `last`. A reader is shown the one of the
-    /// usual build.
+    /// Adds a binding that other builds lack to those of its scope from `before` on. Says whether every build has either this
+    /// one or the last, so that none goes on to what stands behind them.
+    fn adds(&self, others: &mut Vec<Binder>, before: usize, next: Binder) -> bool {
+        let condition = |binder: Binder| self.facts.condition_at(self.facts.place_of(binder).1);
+        let both = (others[before..].last().and_then(|last| condition(*last)), condition(next));
+        others.push(next);
+        matches!(both, (Some(Condition::Not(each)), Some(one)) | (Some(one), Some(Condition::Not(each))) if each[..] == [one.clone()])
+    }
+
+    /// What a name is that some builds bind to one of `each`, and the others to `last`. The nearest binding comes first.
     fn beside(&self, mut each: Vec<Binder>, last: Lexical) -> Lexical {
-        // Whether the usual build lacks it, and its scope and place.
-        let of = |binder: &Binder| match *binder {
-            Binder::Decl(id) => {
-                let decl = &self.facts.decls[id];
-                (decl.flags.has(Flags::OPTIONAL), decl.scope, decl.span.start)
-            }
-            Binder::Import(id) => {
-                let import = &self.facts.imports[id];
-                (import.by_require, import.scope, import.local_span.map_or(0, |span| span.start))
-            }
-            Binder::Stars { .. } => (true, Builder::module_scope(), 0),
+        let is_optional = |binder: Binder| match binder {
+            Binder::Decl(id) => self.facts.decls[id].flags.has(Flags::OPTIONAL),
+            Binder::Import(id) => self.facts.imports[id].by_require,
+            Binder::Stars { .. } => false,
         };
-        each.sort_by_key(|binder| (of(binder).0, of(binder).2));
-        let last_place = each.iter().position(|binder| of(binder).0).unwrap_or(each.len());
+        let is_top = |binder: Binder| self.facts.place_of(binder).0 == Builder::module_scope();
         match last {
             _ if each.is_empty() => return last,
-            Lexical::Local(id) => each.insert(last_place, Binder::Decl(id)),
-            Lexical::Import(id) => each.insert(last_place, Binder::Import(id)),
+            Lexical::Local(id) => each.push(Binder::Decl(id)),
+            Lexical::Import(id) => each.push(Binder::Import(id)),
             // The tables have these as well, together with whatever else can have the name in the usual build.
-            Lexical::Free if last_place == 0 && each.iter().all(|binder| of(binder).1 == Builder::module_scope()) => {
-                return last;
-            }
+            Lexical::Free if each.iter().all(|each| is_optional(*each) && is_top(*each)) => return last,
             _ => {}
         }
         match (last, &each[..]) {

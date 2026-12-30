@@ -370,6 +370,26 @@ function workspacePathDependency(workspace: TomlTable, identifier: string): Path
 }
 const DEPENDENCY_TABLES = ["dependencies", "dev-dependencies", "build-dependencies"];
 
+/**
+ * The features of a package that a build turns on without being asked: `default`, and whatever that turns on in turn.
+ * `dep:tls` and `tls/std` are features of a dependency, but `tls/std` also turns on the one that an optional dependency
+ * is by itself. No feature is, once something names `dep:tls`.
+ */
+function defaultFeatures(source: TomlTable, optional: ReadonlySet<string>): Set<string> {
+  const features = isTomlTable(source.features) ? source.features : {};
+  const listed = Object.values(features).flat();
+  const given = new Set("default" in features ? ["default"] : []);
+  // The loop also goes over what it adds.
+  for (const feature of given) {
+    for (const each of [features[feature] ?? []].flat()) {
+      const [owner = "", ofOwner] = String(each).split("/");
+      const isImplicit = optional.has(owner) && (owner in features || !listed.includes(`dep:${owner}`));
+      if (ofOwner === undefined ? !owner.startsWith("dep:") : isImplicit) given.add(owner);
+    }
+  }
+  return given;
+}
+
 /** Project-local Cargo targets, from only the manifests observed by this build. A crate from outside has no path. */
 export async function readCargoManifests(
   directories: ReadonlySet<string>,
@@ -401,6 +421,7 @@ export async function readCargoManifests(
         if (packageAutoFlag(source, group.flag)) add("*", group.directory);
       }
     }
+    const optional = new Set<string>();
     const systems = isTomlTable(source.target) ? Object.values(source.target).filter(isTomlTable) : [];
     for (const table of [source, ...systems].flatMap((of) => DEPENDENCY_TABLES.map((key) => of[key]))) {
       if (!isTomlTable(table)) continue;
@@ -410,6 +431,7 @@ export async function readCargoManifests(
           add(name, "");
           continue;
         }
+        if (spec.optional) optional.add(raw);
         let base = directory;
         let dependency = pathDependencyEntry(spec);
         if (spec.workspace) {
@@ -435,6 +457,8 @@ export async function readCargoManifests(
         if (root) add(dependency.packageName ? name : (libraryIdentifier(dep) ?? name), path.resolve(target, root));
       }
     }
+    // As a condition in the code writes it. A name with a space is no crate.
+    for (const feature of defaultFeatures(source, optional)) add(`feature = ${JSON.stringify(feature)}`, "");
     return { path: entry.path, text: rows.join("\n") };
   });
 }

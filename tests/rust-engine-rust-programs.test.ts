@@ -3,8 +3,12 @@
  * declaration and `/*@name*\/` before each other place that a rename of it has to change.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { rustVariants } from "../scripts/accuracy/combos/rust.mjs";
+import type { BuildReport } from "../src/index.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
-import { coldSnapshot, probeAnswers, type Site } from "./helpers/warm-builds.js";
+import { coldSnapshot, probeAnswers, REOPENED, snapshotOf, warmBuildsWith, type Site } from "./helpers/warm-builds.js";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -19,6 +23,8 @@ const ASSOCIATED =
   "pub trait Shape { type /*#Output*/Output; fn get(&self) -> Self::/*@Output*/Output; }\npub struct Disk;\nimpl Shape for Disk { type /*@Output*/Output = u32; fn get(&self) -> Self::/*@Output*/Output { 1 } }\npub fn run<S: Shape</*@Output*/Output = u32>>(it: S) -> u32 { it.get() }\npub fn of<S: Shape>(it: &S) -> S::/*@Output*/Output { it.get() }\npub fn on(it: &Disk) -> <Disk as Shape>::/*@Output*/Output { it.get() }\n";
 
 const PROGRAMS: Record<string, string | Record<string, string>> = {
+  "parameters with a capital":
+    "struct Action { value: usize }\npub fn run(/*#N*/N: usize) -> usize {\n    let take = |/*#Action*/Action: Action| /*@Action*/Action.value;\n    take(Action { value: 1 }) + /*@N*/N\n}\n",
   "a shared cell": `${ITEM}use std::{cell::RefCell, rc::Rc};\npub fn run(it: Rc<RefCell<Item>>) -> u32 { it.borrow()${READ} + it.borrow_mut()./*@cost*/cost() }\n`,
   "a lock": `${ITEM}use std::sync::{Arc, Mutex, RwLock};\npub fn run(one: Arc<Mutex<Item>>, two: &RwLock<Vec<Item>>) -> u32 { let held = one.lock().unwrap(); held${READ} + two.read().unwrap()[0]./*@cost*/cost() }\n`,
   "a future": `${ITEM}async fn /*#load*/load() -> Result<Item, String> { Err(String::new()) }\npub async fn run() -> Result<u32, String> { let it = /*@load*/load().await?; Ok(it${READ}) }\n`,
@@ -164,5 +170,121 @@ describe("the Rust engine reads Rust like the compiler", () => {
     });
     const [declared] = split!.marks.map(({ place }) => place);
     expect(split!.gotos).toEqual([declared, declared, declared, "not_found"]);
+  });
+});
+
+/** The answers for each mark of a program, and the place of the first token with it. */
+async function byMark(program: string | Record<string, string>) {
+  const found = new Map((await probe(program)).map((each) => [each.name, each]));
+  const answer = (name: string) => found.get(name)!;
+  return { answer, place: (name: string) => answer(name).marks[0]!.place };
+}
+
+describe("declarations for different builds", () => {
+  const FEATURE =
+    '#[cfg(feature = "fast")]\nfn /*#on*/pick() {}\n#[cfg(not(feature = "fast"))]\nfn /*#off*/pick() {}\n';
+  const PAIR = `${FEATURE}pub fn go() { /*@use*/pick() }\n`;
+  const manifest = (features: string) =>
+    `${MANIFEST}[dependencies]\nfast = { version = "1", optional = true }\n[features]\n${features}\n`;
+
+  // `scripts/accuracy/combos` compiles and runs these programs. Each prints 7, which its usual build declares.
+  const forms = Map.groupBy(rustVariants(), ({ id }) => id.split("-")[0]!);
+  it.each([...forms])("opens the one of the default features and lists the use for both: %s", async (_, programs) => {
+    for (const { id, files } of programs) {
+      const marked = Object.entries(files).map(([file, text]) => {
+        const usual = text.replace("/*7*/", "/*#usual*/").replace("/*8*/", "/*#other*/");
+        return [file, usual.replace("/*use*/", "/*@use*/")];
+      });
+      const { answer, place } = await byMark(Object.fromEntries(marked));
+      expect(answer("use").gotos, id).toEqual([place("usual")]);
+      for (const each of ["usual", "other"]) {
+        expect(answer(each).references[0], `${id}: ${each}`).toMatchObject({
+          sites: expect.arrayContaining([place("use")]),
+        });
+      }
+    }
+  });
+
+  it.each([
+    ["fast = []", "off"],
+    ['default = ["fast"]\nfast = []', "on"],
+    ['default = ["more"]\nmore = ["fast"]\nfast = ["more"]', "on"],
+    ['default = ["fast"]', "on"],
+    ['default = ["dep:fast"]', "off"],
+    ['default = ["fast/std"]', "on"],
+    ['default = ["fast?/std"]', "off"],
+    ['default = ["fast/std"]\nmore = ["dep:fast"]', "off"],
+  ])("knows like Cargo what %s turns on", async (features, expected) => {
+    const { answer, place } = await byMark({ "Cargo.toml": manifest(features), "src/lib.rs": PAIR });
+    expect(answer("use").gotos).toEqual([place(expected)]);
+  });
+
+  it("asks the nearest manifest, and takes the first of two that only a flag tells apart", async () => {
+    const files = {
+      "Cargo.toml": manifest('default = ["fast"]'),
+      "inner/Cargo.toml": manifest(""),
+      "inner/src/lib.rs": PAIR,
+    };
+    const inner = await byMark(files);
+    expect(inner.answer("use").gotos).toEqual([inner.place("off")]);
+    const flag = await byMark(PAIR.replaceAll('feature = "fast"', "fast"));
+    expect(flag.answer("use").gotos).toEqual([flag.place("on")]);
+  });
+
+  it("follows an edit of the features without reading a source again", async () => {
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+    const root = await createTempProjectRoot("cg-rust-features-", [
+      { path: "Cargo.toml", contents: manifest("") },
+      { path: "src/lib.rs", contents: "mod kit;\npub fn go() { kit::pick() }\n" },
+      { path: "src/kit.rs", contents: FEATURE.replaceAll(/fn .*\*\//gu, "pub fn ") },
+    ]);
+    const uses = [{ file: "src/lib.rs", line: 2, token: "pick" }];
+    const probe = { uses, declarations: [], rename: false };
+    const options = { logLevel: "silent", threads: 1 } as const;
+    for (const build of [...warmBuildsWith(options), REOPENED]) {
+      for (const [turn, line] of [4, 2, 4, 2].entries()) {
+        await fs.writeFile(path.join(root, "Cargo.toml"), manifest(line === 2 ? 'default = ["fast"]' : ""));
+        const cold = await probeAnswers(root, await coldSnapshot(root, options), probe);
+        expect(cold.gotos).toEqual([`src/kit.rs:${line}:8`]);
+        const report: BuildReport = { timings: {} };
+        const updated = await build.build(root, report);
+        expect(await probeAnswers(root, await snapshotOf(root, updated), probe), build.name).toEqual(cold);
+        if (turn) expect(report.files?.cached, build.name).toBe(2);
+      }
+    }
+  });
+
+  it("reads code under a condition like the builds that have it", async () => {
+    const { answer, place } = await byMark({
+      "src/lib.rs":
+        "#[cfg(unix)]\nfn /*#unix*/open() {}\n#[cfg(windows)]\nfn /*#windows*/open() {}\n#[cfg(windows)]\npub fn go() { /*@there*/open() }\npub fn here() { /*@here*/open() }\n" +
+        'pub fn run(/*#given*/path: u8) -> u8 {\n    #[cfg(feature = "x")]\n    let /*#again*/path = path + 1;\n    #[cfg(feature = "x")]\n    return /*@with*/path;\n    #[cfg(not(feature = "x"))]\n    /*@without*/path\n}\n',
+    });
+    const wanted = { there: "windows", here: "unix", with: "again", without: "given" };
+    for (const [use, declaration] of Object.entries(wanted))
+      expect(answer(use).gotos, use).toEqual([place(declaration)]);
+    // No build that has the use has the other one.
+    for (const [use, other] of [
+      ["there", "unix"],
+      ["with", "given"],
+      ["without", "again"],
+    ] as const) {
+      expect(answer(other).references[0], other).not.toMatchObject({ sites: expect.arrayContaining([place(use)]) });
+    }
+  });
+
+  it("keeps a variable apart from a module that a block imports under its name", async () => {
+    const { answer, place } = await byMark(
+      "mod config { pub fn load() -> u32 { 1 } }\npub fn own(/*#own*/config: u32) -> u32 { use crate::config; config::load() + /*@own_use*/config }\n" +
+        "pub fn outside(/*#outside*/mem: &[u8]) -> usize { use std::mem; mem::size_of::<u8>() + /*@outside_use*/mem.len() }\n",
+    );
+    for (const name of ["own", "outside"]) {
+      const sites = [place(name), place(`${name}_use`)].sort();
+      expect(answer(`${name}_use`).gotos).toEqual([place(name)]);
+      expect(answer(name).references).toEqual([{ coverage: "complete", sites }]);
+      // The import could go on to have the name as well, so nobody offers the rename.
+      expect(answer(name).renames).toEqual([{ safe: false, sites }]);
+    }
   });
 });

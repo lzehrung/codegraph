@@ -10,6 +10,7 @@ impl Rust<'_, '_> {
     }
 
     pub(super) fn module(&mut self, node: Node, word: Node, condition: Flags) {
+        self.b.arrive(node);
         let (span, name) = self.b.spelled(word);
         let mut from = format!("{}{}", self.namespace, self.b.facts.text(name));
         let before = std::iter::successors(node.prev_named_sibling(), Node::prev_named_sibling);
@@ -51,6 +52,7 @@ impl Rust<'_, '_> {
     }
 
     pub(super) fn imports(&mut self, node: Node) {
+        self.b.arrive(node);
         let visibility = child(node, "visibility_modifier");
         let public = visibility.is_some();
         if let Some(visibility) = visibility {
@@ -133,7 +135,11 @@ impl Rust<'_, '_> {
             } else {
                 ImportKind::Named(imported)
             };
-            let import = self.clause(&path, kind, condition);
+            let mut import = self.clause(&path, kind, condition);
+            // A module is no value, so a variable further out can keep its name. Only the resolver knows what the import brings.
+            if let (Some(id), true) = self.b.meant(scope, local) {
+                if self.b.facts.decls[id].kind == DeclKind::Variable { import.standing = Standing::Shared; }
+            }
             let names = (Some(local), Some(local_span), Some(span));
             let id = self.b.import(Import { local: names.0, local_span: names.1, imported_span: names.2, ..import });
             self.b.add_use(word, Place::Import(id), Usage::Either);

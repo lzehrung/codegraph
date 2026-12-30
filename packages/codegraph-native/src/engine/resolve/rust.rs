@@ -2,6 +2,7 @@
 //! The same table reads (even a miss) make adding or losing a module invalidate the answer.
 
 pub(crate) mod globs;
+mod builds;
 mod holders;
 
 use std::cell::LazyCell;
@@ -52,26 +53,9 @@ fn module(file: FileId) -> Resolution {
     Resolution::Module(Module::File(file))
 }
 
-/// What an import says about the builds that have it, like the flags of a declaration.
-fn builds(import: &ImportShape) -> Flags {
-    let shared = if import.is_sole { Flags::default() } else { Flags::VARIANT };
-    if import.by_require { shared | Flags::OPTIONAL } else { shared }
-}
-
 fn unique(mut entries: impl Iterator<Item = Resolution>) -> Resolution {
     let Some(first) = entries.next() else { return UNKNOWN };
     if entries.all(|other| other == first) { first } else { Resolution::Ambiguous(Reason::SeveralMembers) }
-}
-
-/// What the globs of one scope bring together. The compiler refuses a name that two of them have, so one that surely has it
-/// answers for those that nobody here has read.
-fn brought(each: impl Iterator<Item = Resolution>) -> Resolution {
-    let each: Vec<_> = each.filter(|found| !found.is_missing()).collect();
-    let is_known = |found: &Resolution| found.is_found() || matches!(found, Resolution::Module(_));
-    match unique(each.iter().copied().filter(is_known)) {
-        UNKNOWN => unique(each.into_iter()),
-        known => known,
-    }
 }
 
 /// A binding cannot take the name of a visible constant, static or constructor.
@@ -154,6 +138,15 @@ impl<'g> Resolver<'g> {
                 self.at_most(self.parted(each).0.into_iter().filter_map(symbol), Reason::Unsupported)
             }
         }
+    }
+
+    /// What the globs of one scope bring together. The compiler refuses a name that two of them have in one build, so one that
+    /// surely has it answers for those that nobody here has read.
+    fn rust_brought(&self, each: impl Iterator<Item = (Flags, Resolution)>) -> Resolution {
+        let each: Vec<_> = each.filter(|(_, found)| !found.is_missing()).collect();
+        let is_known = |found: Resolution| found.is_found() || matches!(found, Resolution::Module(_));
+        let known: Vec<_> = each.iter().copied().filter(|(_, found)| is_known(*found)).collect();
+        self.rust_one(if known.is_empty() { each } else { known }, false)
     }
 
     fn rust_file(&self, path: &str) -> Option<FileId> {
@@ -465,7 +458,7 @@ impl<'g> Resolver<'g> {
             // Asking for the path prefix must not enter the function's own import.
             if meaning == Meaning::TYPE {
                 let modules = self.reader.bindings(unit, name).filter(|i| i.kind == ImportKind::Whole);
-                let direct = self.rust_one(modules.map(|i| (builds(i), self.rust_child(file, &i.from))).collect(), false);
+                let direct = self.rust_one(modules.map(|i| (self.rust_builds(file, i), self.rust_child(file, &i.from))).collect(), false);
                 if direct != UNKNOWN {
                     return direct;
                 }
@@ -473,11 +466,11 @@ impl<'g> Resolver<'g> {
             let (mut all, mut is_open) = (Vec::new(), false);
             for own in meaning.each().map(|part| self.reader.names(unit, part, name)) {
                 is_open |= own.is_open;
-                all.extend(own.found.iter().map(|found| (found.flags, self.found(found))));
+                all.extend(self.rust_found(own.found.iter()));
             }
             // No import can bring another item of this name and kind.
             if all.iter().any(|(flags, _)| !flags.has(Flags::VARIANT)) { return self.rust_one(all, is_open); }
-            let bound = self.reader.bindings(unit, name).map(|i| (builds(i), self.rust_taken(file, &i.from, i.kind, usage)));
+            let bound = self.reader.bindings(unit, name).map(|i| (self.rust_builds(file, i), self.rust_taken(file, &i.from, i.kind, usage)));
             let means = |kind: DeclKind| if kind == DeclKind::Namespace { Meaning::TYPE } else { kind.meaning(self.rules) };
             all.extend(bound.filter(|(_, found)| match found {
                 Resolution::Module(_) => meaning.overlaps(Meaning::TYPE),
@@ -487,7 +480,8 @@ impl<'g> Resolver<'g> {
                 return self.rust_one(all, is_open);
             }
             let stars = self.reader.imports(file).filter(|i| i.file_scope && i.kind == ImportKind::Star);
-            let opened = brought(stars.map(|i| self.rust_brings(file, self.rust_path(file, &i.from), name, usage)));
+            let brings = |i: &ImportShape| self.rust_brings(file, self.rust_path(file, &i.from), name, usage);
+            let opened = self.rust_brought(stars.map(|i| (self.rust_builds(file, i), brings(i))));
             all.extend((opened != UNKNOWN).then_some((Flags::default(), opened)));
             // A signature evaluated in another file uses the defining file's
             // prelude, never the caller's imports.
@@ -614,7 +608,7 @@ impl<'g> Resolver<'g> {
         let (mut all, mut is_open) = (Vec::new(), false);
         for methods in blocks.iter().filter(implements).map(|block| self.reader.members(*block, Meaning::VALUE, name)) {
             is_open |= methods.is_open;
-            all.extend(methods.found.iter().map(|found| (found.flags, self.found(found))));
+            all.extend(self.rust_found(methods.found.iter()));
         }
         self.rust_one(all, is_open)
     }
@@ -691,8 +685,7 @@ impl<'g> Resolver<'g> {
             for (block, part) in blocks.iter().flat_map(|block| meaning.each().map(|part| (*block, part))) {
                 let members = self.reader.members(block, part, name);
                 is_open |= members.is_open;
-                let fitting = members.found.iter().filter(|m| fits(m));
-                all.extend(fitting.map(|m| (m.flags, self.found(m))));
+                all.extend(self.rust_found(members.found.iter().filter(|m| fits(m))));
             }
             self.rust_one(all, is_open)
         };
@@ -724,6 +717,7 @@ impl<'g> Resolver<'g> {
             let direct = candidates(&inherent);
             if direct != UNKNOWN { return direct; }
             let Some(scope) = scope else { return UNKNOWN };
+            let mut said = Vec::new();
             let visible = blocks.iter().filter_map(|&block| {
                 let base = self.reader.bases(block).find(|base| base.kind == BaseKind::Implements)?;
                 let own = candidates(&[block]);
@@ -737,13 +731,19 @@ impl<'g> Resolver<'g> {
                         _ if is_behind => Resolution::Unresolved(Reason::UnknownReceiver),
                         _ => own,
                     };
+                    if found == own { said.push(block); }
                     return (own != UNKNOWN).then_some(found);
                 };
                 if !self.visible_trait(scope, symbol?) { return None; }
                 let found = if own == UNKNOWN || is_said { candidates(&[contract]) } else { own };
+                if found == own { said.push(block); }
                 (found != UNKNOWN).then_some(found)
             });
-            let found = unique(visible);
+            let found = match unique(visible) {
+                // Blocks for different builds say it together.
+                Resolution::Ambiguous(_) if said.len() > 1 => candidates(&said),
+                found => found,
+            };
             if found != UNKNOWN { return found; }
             // A trait has what those that it asks for have, and so does whatever has several bounds.
             let above = self.bases(key).into_iter().filter(|base| base.kind == BaseKind::Extends);
@@ -853,8 +853,12 @@ impl<'g> Resolver<'g> {
     fn rust_opened(&self, scope: ScopeId, name: Name) -> Option<Resolution> {
         if relative(name) { return None; }
         let imports = self.stars().get(&scope)?;
-        let opened = imports.iter().map(|&id| self.rust_brings(self.file, self.rust_from(id), name, Usage::Either));
-        let found = brought(opened);
+        let builds = |id: ImportId| match self.facts.imports[id].standing {
+            Standing::Sole => Flags::default(),
+            _ => self.rust_builds(self.file, &self.facts.import_shape(id)),
+        };
+        let brings = |id| self.rust_brings(self.file, self.rust_from(id), name, Usage::Either);
+        let found = self.rust_brought(imports.iter().map(|&id| (builds(id), brings(id))));
         (found != UNKNOWN).then_some(found)
     }
 

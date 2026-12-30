@@ -1,6 +1,7 @@
 //! A module owns items, not its parent's locals. A pattern binds names only after its input,
 //! and only on the arm that matched. Uses are emitted in source order, including a guard.
 
+mod conditions;
 mod imports;
 mod macros;
 
@@ -8,6 +9,8 @@ use super::lexical::Chain;
 use super::lowering::Lowering;
 use super::*;
 use tree_sitter::Node;
+
+pub(crate) use conditions::usual;
 
 pub(crate) const NOT_NAMES: &[&str] = &[
     "line_comment",
@@ -46,18 +49,17 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
         types: Vec::new(),
     }
     .body(root);
+    b.facts.conditions.sort_by_key(|(from, _)| *from);
     // In `let x = x;`, the initializer still reads the previous x. Give the lexical linker
-    // the newest binding first, with its start of visibility, then each earlier one. Of two
-    // modules for different builds, the one that the usual build has comes first.
+    // the newest binding first, with its start of visibility, then each earlier one.
     for chain in b.bindings.values_mut() {
         if chain.iter().nth(1).is_none() {
             continue;
         }
         let mut all: Vec<_> = chain.iter().collect();
         all.sort_by_key(|binder| match binder {
-            Binder::Decl(id) => (std::cmp::Reverse(b.facts.decls[*id].visible_from), false),
-            Binder::Import(id) => (std::cmp::Reverse(0), b.facts.imports[*id].by_require),
-            Binder::Stars { .. } => (std::cmp::Reverse(0), false),
+            Binder::Decl(id) => std::cmp::Reverse(b.facts.decls[*id].visible_from),
+            _ => std::cmp::Reverse(0),
         });
         *chain = Chain::new(all[0]);
         for binder in all.into_iter().skip(1) {
@@ -493,7 +495,7 @@ impl Rust<'_, '_> {
     /// Reads a body, and gives the value of its last expression.
     fn body(&mut self, node: Node) -> TermId {
         let mut value = Builder::unknown();
-        let (mut condition, mut last) = (Flags::default(), String::new());
+        let (mut condition, mut conditions) = (Flags::default(), Vec::new());
         let mut docs = Docs::default();
         for part in node.named_children(&mut node.walk()) {
             let kind = part.kind();
@@ -504,9 +506,12 @@ impl Rust<'_, '_> {
                 continue;
             }
             if matches!(kind, "attribute_item" | "inner_attribute_item") {
-                let said = self.attribute(part, &mut docs, &mut last);
+                let (said, when) = self.attribute(part, &mut docs);
                 // `#![cfg(unix)]` is about the whole body.
-                if kind == "attribute_item" { condition |= said; }
+                if kind == "attribute_item" {
+                    condition |= said;
+                    conditions.extend(when);
+                }
                 continue;
             }
             docs = Docs::default();
@@ -515,7 +520,8 @@ impl Rust<'_, '_> {
             let binds = item(kind).is_some()
                 || matches!(kind, "impl_item" | "use_declaration" | "extern_crate_declaration" | "let_declaration");
             self.condition = if binds { condition | self.inherited } else { Flags::default() };
-            value = self.node(part);
+            let conditions = std::mem::take(&mut conditions);
+            value = if conditions.is_empty() { self.node(part) } else { self.under(conditions, part) };
             (self.condition, condition) = Default::default();
             if kind == "use_declaration" && self.b.facts.imports.len() == before {
                 // A clause without a target can have introduced names not written here.
@@ -529,67 +535,34 @@ impl Rust<'_, '_> {
     }
 
     /// What an attribute says about the next item: that another build can have something else in its place, whether the
-    /// usual one does, and whether every build has either this or what stood under the last condition.
-    fn attribute(&mut self, node: Node, docs: &mut Docs, last: &mut String) -> Flags {
-        let Some(attr) = first_part(node) else { return Flags::default() };
+    /// usual one does whatever its features are, and when a build has the item.
+    fn attribute(&mut self, node: Node, docs: &mut Docs) -> (Flags, Vec<Condition>) {
+        let nothing = Default::default;
+        let Some(attr) = first_part(node) else { return nothing() };
         let directive = first_part(attr).map_or("", |word| self.b.text(word));
         if let Some(value) = field(attr, "value").filter(|_| directive == "doc") {
             self.doc(value, docs);
-            return Flags::default();
+            return nothing();
         }
         if let (Some(key), Some(value)) = (first_part(attr), field(attr, "value")) {
             if key.kind() == "identifier" {
                 // The head of an attribute is never the value of a same-named function.
                 self.b.add_use(key, Place::Bare, Usage::Qualifier);
                 self.opaque(value);
-                return Flags::default();
+                return nothing();
             }
         }
         self.opaque(attr);
-        let Some(args) = field(attr, "arguments") else { return Flags::default() };
-        let lacks = match directive {
-            "cfg" if self.b.text(args) != "(test)" => self.holds(args).contains(&Some(false)),
-            "cfg_attr" if parts(args).any(|part| matches!(self.b.text(part), "cfg" | "path")) => false,
-            _ => return Flags::default(),
-        };
-        let mut said = if lacks { Flags::VARIANT | Flags::OPTIONAL } else { Flags::VARIANT };
-        let own = self.b.text(args);
-        if own == format!("(not{last})") || *last == format!("(not{own})") {
-            said |= Flags::COVERING;
-        }
-        last.clear();
-        last.push_str(own);
-        said
-    }
-
-    /// Whether each condition of a list holds in the usual build: the tests of a Unix machine. Nothing for an option.
-    fn holds(&self, list: Node) -> Vec<Option<bool>> {
-        let words = parts(list).filter(|word| word.kind() == "identifier");
-        words.map(|word| {
-            let (text, next) = (self.b.text(word), word.next_sibling());
-            match next.map_or("", |next| next.kind()) {
-                "token_tree" => {
-                    let (each, wanted) = (self.holds(next?), text == "any");
-                    match text {
-                        "not" => each.first().copied().flatten().map(|holds| !holds),
-                        "any" | "all" if each.contains(&Some(wanted)) => Some(wanted),
-                        "any" | "all" if !each.contains(&None) => Some(!wanted),
-                        _ => None,
-                    }
-                }
-                "=" => match (text, self.b.text(next?.next_sibling()?)) {
-                    ("target_os", os) => Some(os == "\"linux\""),
-                    ("target_family", family) => Some(family == "\"unix\""),
-                    _ => None,
-                },
-                _ => match text {
-                    "test" | "unix" | "debug_assertions" => Some(true),
-                    "windows" => Some(false),
-                    _ => None,
-                },
+        let Some(args) = field(attr, "arguments") else { return nothing() };
+        match directive {
+            "cfg" if self.b.text(args) != "(test)" => {
+                let conditions = self.conditions(args);
+                let lacks = conditions.iter().any(|one| one.holds(&usual) == Some(false));
+                (Flags::VARIANT | if lacks { Flags::OPTIONAL } else { Flags::default() }, conditions)
             }
-        })
-        .collect()
+            "cfg_attr" if parts(args).any(|part| matches!(self.b.text(part), "cfg" | "path")) => (Flags::VARIANT, Vec::new()),
+            _ => nothing(),
+        }
     }
 
     /// `base` with its type arguments. A lifetime takes no place among them.
@@ -764,7 +737,7 @@ impl Rust<'_, '_> {
             "identifier" | "shorthand_field_identifier" => {
                 let word = self.b.text(node);
                 let previous = self.b.bound_here(word);
-                if word.chars().next().is_some_and(char::is_uppercase)
+                if word.starts_with(char::is_uppercase) && !self.is_parameter(node)
                     || previous.is_some_and(|d| self.b.facts.decls[d].flags.has(Flags::STATIC))
                 {
                     self.node(node);
@@ -833,6 +806,15 @@ impl Rust<'_, '_> {
                 }
             }
         }
+    }
+
+    /// Whether a name with a capital is a whole parameter. That takes every value, so only a struct without fields can be
+    /// meant there instead, or the `None` of a type whose other case has no value.
+    fn is_parameter(&mut self, node: Node) -> bool {
+        let is_whole = node.parent().is_some_and(|around| matches!(around.kind(), "parameter" | "closure_parameters"));
+        let name = self.b.name(self.b.text(node));
+        let known = self.b.meant(self.b.scope(), name).0;
+        is_whole && self.b.text(node) != "None" && !known.is_some_and(|id| self.b.facts.decls[id].meaning.overlaps(Meaning::VALUE))
     }
 
     // A data format or arbitrary derive can depend on the old spelling.

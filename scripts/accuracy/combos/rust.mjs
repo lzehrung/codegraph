@@ -58,6 +58,116 @@ fn opaque() -> impl Contents { Slot(Shelf::new()) }
 fn make() -> Shelf { Shelf::new() }
 `;
 
+/** Which features the crate has without being asked: `on`, and `inner` through it. */
+const FEATURES = `${MANIFEST}
+[features]
+default = ["on"]
+on = ["inner"]
+inner = []
+off = []
+`;
+/** Two conditions of which each build meets one, and whether the usual build meets the first. */
+const not = (condition, isFirst) => [condition, `not(${condition})`, isFirst];
+const either = 'any(feature = "off", feature = "inner")';
+const conditions = {
+  on: not('feature = "on"', true),
+  off: not('feature = "off"', false),
+  notOn: ['not(feature = "on")', 'feature = "on"', false],
+  notOff: ['not(feature = "off")', 'feature = "off"', true],
+  inner: not('feature = "inner"', true),
+  any: not(either, true),
+  all: not(`all(unix, not(${either}))`, false),
+};
+/**
+ * What two builds declare differently. `A` and `B` stand for their conditions, `a` and `b` for the number of each. `$` marks
+ * the use, `$a` and `$b` the declarations that it has in the two builds.
+ */
+const modules = "mod fast { pub fn $a pick() -> i32 { a } }\nmod slow { pub fn $b pick() -> i32 { b } }";
+const shelves = `struct First;
+impl First { fn $a pick(&self) -> i32 { a } }
+struct Second;
+impl Second { fn $b pick(&self) -> i32 { b } }`;
+const shown = (code) => `fn shown() -> i32 { ${code} }`;
+const files = {
+  "src/fast.rs": "pub fn $a pick() -> i32 { a }\n",
+  "src/slow.rs": "pub fn $b pick() -> i32 { b }\n",
+};
+const variants = {
+  function: { text: `A fn $a pick() -> i32 { a }\nB fn $b pick() -> i32 { b }\n${shown("$ pick()")}` },
+  constant: { text: `A const $a PICK: i32 = a;\nB const $b PICK: i32 = b;\n${shown("$ PICK")}` },
+  letAlone: { text: shown("A let $a value = a; B let $b value = b; $ value") },
+  letAgain: {
+    text: shown(
+      "let value = 1; A let $a value = { let more = value; more + a - 1 }; let one = 1; B let $b value = value + b - 1; $ value * one",
+    ),
+  },
+  letOnce: {
+    text: `fn over($b value: i32) -> i32 { A let $a value = value + a - b; $ value }\n${shown("over(b)")}`,
+  },
+  receiver: { text: `${shelves}\n${shown("A let shelf = First; B let shelf = Second; shelf.$ pick()")}` },
+  import: { text: `${modules}\nA use fast::pick;\nB use slow::pick;\n${shown("$ pick()")}` },
+  importInside: { text: `${modules}\n${shown("A use fast::pick; B use slow::pick; $ pick()")}` },
+  importAlias: { text: `${modules}\nA use fast as chosen;\nB use slow as chosen;\n${shown("chosen::$ pick()")}` },
+  importAll: { text: `${modules}\nA use fast::*;\nB use slow::*;\n${shown("$ pick()")}` },
+  module: {
+    text: `A mod chosen { pub fn $a pick() -> i32 { a } }\nB mod chosen { pub fn $b pick() -> i32 { b } }\n${shown("chosen::$ pick()")}`,
+  },
+  moduleFile: { text: `A mod fast;\nA use fast::pick;\nB mod slow;\nB use slow::pick;\n${shown("$ pick()")}`, files },
+  modulePath: {
+    text: `A #[path = "fast.rs"] mod chosen;\nB #[path = "slow.rs"] mod chosen;\n${shown("chosen::$ pick()")}`,
+    files,
+  },
+  type: {
+    text: `${shelves}\nA type Kind = First;\nB type Kind = Second;\nfn of(kind: Kind) -> i32 { kind.$ pick() }\n${shown("A let kind = First; B let kind = Second; of(kind)")}`,
+  },
+  field: {
+    text: `struct Shelf { A $a item: i32, B $b item: i64 }\n${shown("let shelf = Shelf { item: 7 }; shelf.$ item as i32")}`,
+  },
+  method: {
+    text: `struct Shelf;\nimpl Shelf { A fn $a pick(&self) -> i32 { a } B fn $b pick(&self) -> i32 { b } }\n${shown("Shelf.$ pick()")}`,
+  },
+  block: {
+    text: `struct Shelf;\nA impl Shelf { fn $a pick(&self) -> i32 { a } }\nB impl Shelf { fn $b pick(&self) -> i32 { b } }\n${shown("Shelf.$ pick()")}`,
+  },
+  trait: {
+    text: `trait Pick { fn pick(&self) -> i32; }\nstruct Shelf;\nA impl Pick for Shelf { fn $a pick(&self) -> i32 { a } }\nB impl Pick for Shelf { fn $b pick(&self) -> i32 { b } }\n${shown("Shelf.$ pick()")}`,
+  },
+};
+
+/**
+ * Programs whose usual build prints 7. The declaration behind the comment `7` is the one that is used behind `use`.
+ * @returns {Generator<{ id: string, files: Record<string, string>, names: string[], runner: string, prints: string }>}
+ */
+export function* rustVariants() {
+  for (const [form, { text, files: others = {} }] of Object.entries(variants)) {
+    for (const [name, [first, second, isFirst]] of Object.entries(conditions)) {
+      const [a, b] = isFirst ? ["7", "8"] : ["8", "7"];
+      const values = {
+        A: `#[cfg(${first})]`,
+        B: `#[cfg(${second})]`,
+        a,
+        b,
+        "$ ": "/*use*/",
+        "$a ": `/*${a}*/`,
+        "$b ": `/*${b}*/`,
+      };
+      const written = (source) => source.replaceAll(/\$[ab]? |\b[ABab]\b/g, (word) => values[word]);
+      const main = `${text}\nfn main() {\n    println!("{}:3", shown());\n}\n`;
+      const sources = Object.entries({ "src/main.rs": main, ...others }).map(([file, source]) => [
+        file,
+        written(source),
+      ]);
+      yield {
+        id: `${form}-${name}`,
+        files: { "Cargo.toml": FEATURES, ...Object.fromEntries(sources) },
+        names: ["changed", "pick", "value"],
+        runner: "main",
+        prints: "7:3",
+      };
+    }
+  }
+}
+
 export function* rustPrograms() {
   for (const [holder, setup] of Object.entries(holders)) {
     for (const [use, expression] of Object.entries(uses)) {
@@ -82,38 +192,39 @@ export function* rustPrograms() {
 
 export function checkRust(programs) {
   const actual = new Set(programs.map(({ id }) => id));
-  for (const holder of Object.keys(holders)) {
-    for (const use of Object.keys(uses)) {
-      const id = `${holder}-${use}`;
-      if (!actual.delete(id)) throw new Error(`No runnable Rust program for ${id}`);
-    }
+  const crossed = (left, right) =>
+    Object.keys(left).flatMap((one) => Object.keys(right).map((other) => `${one}-${other}`));
+  for (const id of [...crossed(variants, conditions), ...crossed(holders, uses)]) {
+    if (!actual.delete(id)) throw new Error(`No runnable Rust program for ${id}`);
   }
   if (actual.size || new Set(programs.map(({ id }) => id)).size !== programs.length) {
     throw new Error("Rust combinations contain unexpected or repeated forms");
   }
 }
 
+export function* allRustPrograms() {
+  yield* rustPrograms();
+  yield* rustVariants();
+}
+
 const BATCH = 24;
 const MARK = "@@codegraph-rust-case:";
 
 function runtimeBatch(programs, { start, end }) {
-  const files = { "Cargo.toml": MANIFEST };
-  const modules = [];
+  // The features change nothing for a program that asks for none.
+  const files = { "Cargo.toml": FEATURES };
   const cases = [];
   for (let i = start; i < end; i++) {
-    const main = programs[i].files["src/main.rs"];
-    if (Object.keys(programs[i].files).length !== 2 || typeof main !== "string") {
-      throw new Error("Rust combination runner requires a standalone generated program");
+    // Each program has a folder, in which an included file finds its modules.
+    for (const [file, text] of Object.entries(programs[i].files)) {
+      if (file.startsWith("src/")) files[`src/case_${i}/${file.slice("src/".length)}`] = text;
     }
-    const module = `case_${i}`;
-    const file = `${module}.rs`;
-    files[`src/${file}`] = main;
-    modules.push(`mod ${module} { include!("${file}"); pub(super) fn run() { main(); } }`);
-    cases.push(`${module}::run`);
+    cases.push(`case_${i}`);
   }
+  const modules = cases.map((name) => `mod ${name} { include!("${name}/main.rs"); pub(super) fn run() { main(); } }`);
   files["src/main.rs"] = `${modules.join("\n")}
 fn main() {
-    let cases: &[fn()] = &[${cases.join(", ")}];
+    let cases: &[fn()] = &[${cases.map((name) => `${name}::run`).join(", ")}];
     for (i, run) in cases.iter().enumerate() {
         println!("${MARK}{}:start", i);
         let status = if std::panic::catch_unwind(run).is_ok() { "ok" } else { "panic" };

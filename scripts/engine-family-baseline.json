@@ -16,6 +16,7 @@
       "conditions": "A source set decides which files a build has."
     },
     "cpp": {
+      "ordered": "`#ifdef` and `#else` each declare the function that one build has.",
       "globs": "`using enum Color;` imports the enumerators of Color, not every name in the header."
     }
   },

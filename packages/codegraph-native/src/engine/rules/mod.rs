@@ -21,8 +21,8 @@ use tree_sitter::Node;
 
 use super::answers::{Declared, Doubt, DoubtKind, Related, Site};
 use super::facts::{
-    is_inner, BuildTag, Builder, Decl, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Roles, TermId, Usage,
-    ScopeId, UseId,
+    is_inner, Binder, BuildTag, Builder, Decl, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Roles,
+    ScopeId, TermId, Usage, UseId,
 };
 use super::generation::Generation;
 use super::name::{HashedSet, Name};
@@ -164,6 +164,9 @@ pub(crate) struct Rules {
     pub import_target: fn(&Resolver, Option<ImportId>, &str) -> Lead<ImportTarget>,
     /// What does a name mean that an import binds, or that an import clause takes? The term is one from the same file.
     pub imported: for<'g> fn(&Resolver<'g>, Written<'g>, ImportId, Usage) -> Resolution,
+    /// Of several bindings in a file, which one does the usual build have at a use? It gives their results in the order for a
+    /// reader. Nothing if the order in the code decides.
+    pub ordered: Option<for<'g> fn(&Resolver<'g>, UseId, &[Binder], Vec<Resolution>) -> Vec<Resolution>>,
     /// What does a name mean that an import of all names brings along? Nothing if it certainly brings none of that name.
     pub brought: fn(&Resolver, ImportId, Name) -> Option<Resolution>,
     /// Under which name does a directory give the file at a path to imports? Nothing if imports name files or packages.

@@ -478,7 +478,7 @@ stored_fields! {
     }
     Details {
         scopes, decls, uses, terms, lists, tags, among, signatures, constraints, documented, quotes, given, derived,
-        by_stable
+        conditions, by_stable
     }
 }
 
@@ -513,4 +513,5 @@ stored_variants! {
     ImportKind { 0 Namespace, 1 Named(name), 2 Default, 3 Whole, 4 Star, 5 Effect, 6 Dynamic, 7 Around }
     ExportTarget { 0 Local(name), 1 From { from, imported }, 2 Namespace { from }, 3 Star { from }, 4 Own(decl), 5 Open }
     BuildTag { 0 Is(tag), 1 Not(tag), 2 Other(tag), 3 Test }
+    Condition { 0 Is(word), 1 Not(each), 2 Any(each), 3 All(each) }
 }

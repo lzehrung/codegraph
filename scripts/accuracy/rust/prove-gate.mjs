@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { checkRust, runRust, rustPrograms } from "../combos/rust.mjs";
+import { allRustPrograms, checkRust, runRust } from "../combos/rust.mjs";
 import { positionKey } from "../shared/scorer.mjs";
 import { BREAKS, brokenAnswers, contradictions, sourceMarks } from "./cases.mjs";
 import { MANIFEST, projectInput, projects, runJudge } from "./projects.mjs";
@@ -95,7 +95,7 @@ for (const [i, { input, expected, why }] of controls.entries()) {
 }
 
 if (process.argv.includes("--runtime")) {
-  const generated = [...rustPrograms()];
+  const generated = [...allRustPrograms()];
   const printed = await runRust(generated);
   checkRust(generated.filter(({ prints }, i) => prints === printed[i]));
   const [base] = generated;

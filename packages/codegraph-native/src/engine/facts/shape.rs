@@ -44,6 +44,8 @@ pub(crate) struct ImportShape {
     pub file_scope: bool,
     /// Whether nothing else can have the name in the end.
     pub is_sole: bool,
+    /// What must hold for a build to have it.
+    pub conditions: Vec<Condition>,
 }
 
 /// More terms than any written type has. The type of a larger table of data counts as unknown.
@@ -61,7 +63,8 @@ impl FileFacts {
 
     pub(crate) fn item_print(&self, id: DeclId) -> Print {
         let Decl { name, kind, flags, path, typing, signature, .. } = self.decls[id];
-        let mut printer = Printer::new(self, (self.name(name), kind, flags, path));
+        let conditions = self.conditions_at(self.place_of(Binder::Decl(id)));
+        let mut printer = Printer::new(self, (self.name(name), kind, flags, path, conditions));
         printer.add((discriminant(&typing), signature.is_some()));
         if let Typing::Written(term) | Typing::Value(term) = typing {
             printer.term(term);
@@ -94,12 +97,13 @@ impl FileFacts {
     }
 
     pub(crate) fn import_shape(&self, id: ImportId) -> ImportShape {
-        let Import { from, local, by_require, is_rebound, kind, standing, .. } = &self.imports[id];
+        let Import { from, local, by_require, is_rebound, kind, standing, scope, .. } = &self.imports[id];
         // Nobody knows the value of a name that is set again.
         let kind = if *is_rebound { ImportKind::Dynamic } else { kind.shared(self) };
         let (local, is_sole) = (local.map(|name| self.name(name)), *standing == Standing::Sole);
-        let file_scope = self.scopes[self.imports[id].scope].kind == ScopeKind::Module;
-        ImportShape { from: from.clone(), kind, local, by_require: *by_require, is_sole, file_scope }
+        let file_scope = self.scopes[*scope].kind == ScopeKind::Module;
+        let conditions = self.conditions_at(self.place_of(Binder::Import(id))).into_iter().cloned().collect();
+        ImportShape { from: from.clone(), kind, local, by_require: *by_require, is_sole, file_scope, conditions }
     }
 
     /// Whether other files find exactly this import when they ask for its name.

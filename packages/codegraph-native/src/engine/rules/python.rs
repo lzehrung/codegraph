@@ -43,6 +43,7 @@ pub(super) static RULES: Rules = Rules {
     telling_decls: usize::MAX,
     import_target: |resolver, import, _| resolver.python_target(import),
     imported: |resolver, at, import, _| resolver.python_import(at, import),
+    ordered: None,
     brought: |resolver, import, name| resolver.python_brought(import, name),
     module_name: python_modules::module_name,
     holds: Some(|resolver, import| resolver.python_holds(import)),

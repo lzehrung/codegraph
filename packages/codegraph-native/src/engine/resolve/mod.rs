@@ -801,7 +801,7 @@ impl<'g> Resolver<'g> {
             Lexical::Local(decl) => self.declared(decl),
             Lexical::Import(import) => self.bound(Binder::Import(import), usage),
             Lexical::Unsure => Resolution::Unresolved(Reason::Unsupported),
-            Lexical::Among(id) => self.among(id, name, usage),
+            Lexical::Among(among) => self.among(id, among, name, usage),
             Lexical::Free => (self.rules.free)(self, id, name, usage),
         }
     }
@@ -815,9 +815,9 @@ impl<'g> Resolver<'g> {
     }
 
     /// What a name means that is one of several bindings: whatever one of them means.
-    fn among(&self, id: AmongId, name: Name, usage: Usage) -> Resolution {
+    fn among(&self, at: UseId, id: AmongId, name: Name, usage: Usage) -> Resolution {
         let unknown = Resolution::Ambiguous(Reason::SeveralMembers);
-        let (each, is_open) = self.each_of(id, name, usage);
+        let (each, is_open) = self.each_of(at, id, name, usage);
         let results = each.into_iter().map(|found| match found {
             // It has room for a file, and not for a whole package.
             Resolution::Module(module) if !matches!(module, Module::File(_)) => unknown,
@@ -836,7 +836,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// What a name means by each binding in a set, and whether it can be something else as well.
-    fn each_of(&self, id: AmongId, name: Name, usage: Usage) -> (Vec<Resolution>, bool) {
+    fn each_of(&self, at: UseId, id: AmongId, name: Name, usage: Usage) -> (Vec<Resolution>, bool) {
         let Among { each, is_open } = &self.facts.among[id];
         let mut found = Vec::with_capacity(each.len());
         for binder in each {
@@ -858,6 +858,7 @@ impl<'g> Resolver<'g> {
             }
             found.extend(all.into_iter().rev());
         }
+        let found = if let Some(ordered) = self.rules.ordered { ordered(self, at, each, found) } else { found };
         (found, *is_open)
     }
 

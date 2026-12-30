@@ -9,9 +9,9 @@ use super::{
 };
 use crate::engine::arena::Id;
 use crate::engine::facts::{
-    tags_in, BaseKind, BuildTag, Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, ImportKind, ImportShape, Language,
-    List, Meaning, NameId, NameShape, Opening, ScopeKind, Signature, SignatureId, Tag, Term, TermId, TypePath, Typing,
-    UseId,
+    tags_in, BaseKind, Binder, BuildTag, Condition, Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, ImportKind,
+    ImportShape, Language, List, Meaning, NameId, NameShape, Opening, ScopeKind, Signature, SignatureId, Tag, Term,
+    TermId, TypePath, Typing, UseId,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 
@@ -427,6 +427,13 @@ impl<'g> Item<'g> {
             signature: decl.signature,
             place: Written::own(file, facts, Id::new(0)),
         }
+    }
+
+    /// What must hold for a build to have the declaration.
+    pub(crate) fn conditions(&self) -> Vec<&'g Condition> {
+        let facts = self.place.facts;
+        let decl = facts.decl_with_stable(self.symbol.stable);
+        decl.map_or(Vec::new(), |id| facts.conditions_at(facts.place_of(Binder::Decl(id))))
     }
 
     pub(crate) fn written(&self, term: TermId) -> Written<'g> {

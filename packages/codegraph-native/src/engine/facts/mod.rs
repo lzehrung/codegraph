@@ -472,8 +472,6 @@ declaration_flags! {
     LIST_VARIABLE = 44,
     /// The binding in a pattern starts before the token that names its field too.
     PREFIXED = 42,
-    /// A variant for every build that lacks the one before it: `#[cfg(not(unix))]` behind `#[cfg(unix)]`.
-    COVERING = 45,
     ;
     // C# and JVM: a function available on a type that does not declare it.
     EXTENSION = 29,
@@ -1055,6 +1053,17 @@ pub(crate) enum BuildTag {
     Test,
 }
 
+/// What must hold for code to be in a build, as the code itself says it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Condition {
+    /// A word, or a setting with its value: `unix`, `feature = "tls"`.
+    Is(Box<str>),
+    /// None of these, one of them, or all.
+    Not(Vec<Condition>),
+    Any(Vec<Condition>),
+    All(Vec<Condition>),
+}
+
 /// A written public-name list, independently of the facts used for name lookup and rename.
 #[derive(Clone, Debug, Default)]
 pub(crate) enum PublicApi {
@@ -1119,6 +1128,8 @@ pub(crate) struct Details {
     pub given: Vec<NameId>,
     /// The types from whose member names a type puts other names together: `on${Capitalize<keyof Model>}`.
     pub derived: Vec<TermId>,
+    /// From where on in the text which condition is in force, if there is one. The next entry ends it.
+    pub conditions: Vec<(u32, Option<Condition>)>,
     /// Declarations that the tables can lead to, by their stable identity.
     pub(super) by_stable: Vec<(u64, DeclId)>,
 }
@@ -1357,6 +1368,29 @@ impl FileFacts {
         let around = self.uses[id].opened.into_iter().flat_map(|scope| self.scopes_from(scope));
         let between = around.take_while(move |(scope, _)| Some(*scope) != bound);
         between.filter_map(|(_, scope)| Some((scope.kind, scope.opening?)))
+    }
+
+    /// The nearest condition around a place in the text.
+    fn condition_at(&self, at: u32) -> Option<&Condition> {
+        let before = self.conditions.partition_point(|(from, _)| *from <= at).checked_sub(1)?;
+        self.conditions[before].1.as_ref()
+    }
+
+    /// What must hold for a build to have something at a place in a scope: each condition around it, the nearest first.
+    pub(crate) fn conditions_at(&self, (scope, at): (ScopeId, u32)) -> Vec<&Condition> {
+        let around = self.scopes_from(scope).map(|(_, each)| each.span.start);
+        let mut each: Vec<_> = std::iter::once(at).chain(around).filter_map(|at| self.condition_at(at)).collect();
+        each.dedup();
+        each
+    }
+
+    /// The scope and the place of something that binds a name.
+    pub(crate) fn place_of(&self, binder: Binder) -> (ScopeId, u32) {
+        match binder {
+            Binder::Decl(id) => (self.decls[id].scope, self.decls[id].span.start),
+            Binder::Import(id) => (self.imports[id].scope, self.imports[id].place),
+            Binder::Stars { .. } => (Builder::module_scope(), 0),
+        }
     }
 
     /// A scope and those around it, from the inside out.
