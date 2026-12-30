@@ -5,7 +5,7 @@ use crate::engine::facts::{
     jvm::{self, kotlin},
     Kind, Meaning, Roles,
 };
-use crate::engine::resolve::{Origin, Reason, Resolution, Ty};
+use crate::engine::resolve::{Reason, Resolution};
 use crate::engine::tables::Passes;
 
 pub(super) const RULES: Rules = Rules {
@@ -62,14 +62,7 @@ pub(super) const RULES: Rules = Rules {
     picks: Some(|resolver, id, found| resolver.jvm_selection(id, resolver.jvm_picked(id, found))),
     element: Some(|resolver, at, of, part| resolver.jvm_element(at, of, part)),
     key: |resolver, id, name, of| resolver.jvm_selection(id, resolver.jvm_qualified(id, name, of)),
-    outside: |resolver, at, id, _, given| {
-        let ty = Ty::Outside(Origin::Named(resolver.jvm_outside(at, id)));
-        if given.is_empty() {
-            ty.type_name()
-        } else {
-            Ty::Applied(ty.into(), given.into()).type_name()
-        }
-    },
+    outside: |resolver, at, id, receiver, given| resolver.jvm_outside(at, id, receiver, given),
     built_in_call: |resolver, at, callee, args| Some(resolver.jvm_called(at, callee, args)),
     member_edges: super::MemberEdges::None,
     renames_imports: false,

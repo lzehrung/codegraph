@@ -787,6 +787,8 @@ These rules and limits hold where [that engine](#engines) reads the file.
 
 Kotlin shares [Java's rename limits](#refused-on-purpose-in-java-and-kotlin). `codegraph goto` follows import aliases, named arguments, extension calls and calls inside lambdas when it can identify the receiver. In `import lib.Widget as Box`, renaming `Widget` changes the imported name but keeps the local spelling `Box`.
 
+In `Status.entries.map { it.label }`, Codegraph follows `label` to the enum class. It also follows an element of `Status.values()`, a property such as `val box by lazy { Box() }`, and the fields of a data class in `val (key, value) = row`. A local or private `val panel = object : View { ... }` exposes the object's own members. A public property of that form exposes only the members of `View`.
+
 For multiplatform projects, Codegraph uses conventional source directories such as `commonMain` and `jvmMain` to connect `expect` and `actual` declarations. Shared code can open the `expect` declaration without choosing between platform implementations. Codegraph does not run Gradle to discover custom source sets. If it cannot tell which implementation is visible, it can leave the name unresolved.
 
 ### Kotlin with the TypeScript engine

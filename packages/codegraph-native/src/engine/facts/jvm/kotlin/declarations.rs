@@ -59,7 +59,7 @@ impl Kotlin<'_, '_> {
         }
     }
 
-    pub(super) fn class(&mut self, node: Node) {
+    pub(super) fn class(&mut self, node: Node) -> TermId {
         let mut flags = self.flags(node);
         // The compiler makes a function of that name, which takes a lambda.
         if has(node, "interface") && has(node, "fun") {
@@ -207,7 +207,28 @@ impl Kotlin<'_, '_> {
         self.init = init;
         self.variant = outer;
         self.companion_of = parent;
+        // A public property or function exposes the single supertype, not the
+        // anonymous implementation. A local or private one keeps its own type.
+        let exposed = || {
+            let mut parents = std::iter::successors(node.parent(), |p| p.parent());
+            let owner = parents.find(|p| !matches!(p.kind(), "parenthesized_expression" | "function_body" | "getter"))?;
+            let declared = matches!(owner.kind(), "property_declaration" | "function_declaration");
+            let outside = matches!(owner.parent()?.kind(), "source_file" | "class_body" | "enum_class_body");
+            Some(declared && outside && !modified(owner, self.b, "private"))
+        };
+        let value = if node.kind() != "object_literal" {
+            Builder::unknown()
+        } else if exposed() == Some(true) {
+            match self.parents.as_slice() {
+                [base] => self.b.term(Term::Cast(*base)),
+                _ => Builder::unknown(),
+            }
+        } else {
+            let ty = self.b.term(Term::This { class: path, instance: false });
+            self.b.term(Term::Cast(ty))
+        };
         self.parents = enclosing;
+        value
     }
 
     /// The value of `super`, which has what all types above the class have.
@@ -259,6 +280,8 @@ impl Kotlin<'_, '_> {
             self.node(modifiers);
         }
         let id = self.b.declare(name, DeclKind::Variable, Flags::MEMBER | Flags::STATIC);
+        let base = self.b.term(Term::This { class: self.b.container(), instance: false });
+        self.b.facts.decls[id].typing = Typing::Written(base);
         self.project(id, node);
         for part in parts(node) {
             match part.kind() {
@@ -268,7 +291,6 @@ impl Kotlin<'_, '_> {
                     self.b.facts.scopes[scope].decl = Some(id);
                     // The body is an anonymous subclass. Its name denotes the value, not the class.
                     let path = self.b.unnamed_path();
-                    let base = self.b.term(Term::This { class: self.b.container(), instance: false });
                     self.b.base(path, BaseKind::Extends, base, None);
                     self.b.enter_container(path);
                     self.body(part);
@@ -550,25 +572,10 @@ impl Kotlin<'_, '_> {
         // A destructuring declaration has one initializer and a separate
         // slot for each binding, including an ignored slot before a name.
         if local && binding.kind() == "multi_variable_declaration" {
-            let mut slots = Vec::new();
-            let mutable = has(node, "var");
-            for (i, part) in parts(binding).filter(|p| is_binding(*p)).enumerate() {
-                let Some(id) = self.binding(part, flags, start, head) else { continue };
-                if mutable {
-                    self.flow.mutable.insert(id);
-                }
-                if self.b.facts.decls[id].typing == Typing::Unknown {
-                    slots.push((i, id));
-                }
-            }
-            self.b.stand_in(head);
-            if let Some(input) = parts(node).skip_while(|p| *p != binding).nth(1) {
-                let of = self.node(input);
-                for (i, id) in slots {
-                    let term = self.b.term(Term::Element { of, part: Part::Nth(i as u32) });
-                    self.b.facts.decls[id].typing = Typing::Value(term);
-                }
-            }
+            self.pattern(binding, flags, start, head, |this| {
+                this.b.stand_in(head);
+                parts(node).skip_while(|p| *p != binding).nth(1).map_or_else(Builder::unknown, |n| this.node(n))
+            });
             self.b.leave();
             return;
         }
@@ -603,10 +610,10 @@ impl Kotlin<'_, '_> {
                         self.b.stand_in(init);
                     }
                 }
-                let term = self.node(part);
-                if part.kind() != "property_delegate" {
-                    value = Some(term);
-                }
+                value = Some(match (part.kind(), field.map(|id| self.b.facts.decls[id].typing)) {
+                    ("lambda_literal", Some(Typing::Written(ty))) => self.lambda(part, Some(ty)),
+                    _ => self.node(part),
+                });
                 self.b.stand_in(head);
             }
         }
@@ -627,13 +634,42 @@ impl Kotlin<'_, '_> {
         self.b.leave();
     }
 
-    pub(super) fn binding(&mut self, node: Node, flags: Flags, start: u32, written: ScopeId) -> Option<DeclId> {
-        if node.kind() == "multi_variable_declaration" {
-            for each in parts(node) {
-                self.binding(each, flags, start, written);
+    /// Declare names in source order, then read their one initializer in the right scope.
+    pub(super) fn pattern(
+        &mut self,
+        node: Node,
+        flags: Flags,
+        start: u32,
+        written: ScopeId,
+        input: impl FnOnce(&mut Self) -> TermId,
+    ) {
+        if node.kind() != "multi_variable_declaration" {
+            let decl = self.binding(node, flags, start, written);
+            let value = input(self);
+            if let Some(id) = decl.filter(|&id| self.b.facts.decls[id].typing == Typing::Unknown) {
+                self.b.facts.decls[id].typing = Typing::Value(value);
             }
-            return None;
+            return;
         }
+        let mut slots = Vec::new();
+        let mutable = node.parent().is_some_and(|p| has(p, "var"));
+        for (i, part) in parts(node).filter(|p| is_binding(*p)).enumerate() {
+            let Some(id) = self.binding(part, flags, start, written) else { continue };
+            if mutable {
+                self.flow.mutable.insert(id);
+            }
+            if self.b.facts.decls[id].typing == Typing::Unknown {
+                slots.push((i, id));
+            }
+        }
+        let of = input(self);
+        for (i, id) in slots {
+            let term = self.b.term(Term::Element { of, part: Part::Nth(i as u32) });
+            self.b.facts.decls[id].typing = Typing::Value(term);
+        }
+    }
+
+    pub(super) fn binding(&mut self, node: Node, flags: Flags, start: u32, written: ScopeId) -> Option<DeclId> {
         let name = child(node, "identifier")?;
         let mut pieces = parts(node);
         for part in pieces.by_ref().take_while(|p| *p != name) {

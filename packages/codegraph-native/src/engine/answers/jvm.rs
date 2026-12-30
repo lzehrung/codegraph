@@ -4,7 +4,7 @@ use super::references::{Doubt, DoubtKind, Site};
 use super::{is_type, Declared};
 use crate::engine::facts::{
     jvm::{property, CONSTRUCTOR},
-    name_in, tags_in, Decl, DeclKind, Family, FileFacts, Flags, Language, Marks, ScopeKind, Term, Unnamed,
+    name_in, of_name, tags_in, Decl, DeclKind, Family, FileFacts, Flags, Language, Marks, ScopeKind, Term, Unnamed,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
@@ -205,6 +205,9 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
         kin.enter((at.file, d.container), true);
         while let Some((file, path)) = kin.next_below(&mut found.doubts) {
             let Some(f) = g.facts(file) else { continue };
+            // Descendants arrive on the value side. An enum holds its members behind its name.
+            let is_enum = f.first_with_path(of_name(path)).is_some_and(|decl| f.decls[decl].kind == DeclKind::Enum);
+            let path = if is_enum { of_name(path) } else { path };
             // Static methods have no overrides, but their new name can collide in a subclass.
             if is_static {
                 if let Some(other) = new.and_then(|next| f.declared_in(path, next).next()) {
@@ -220,7 +223,7 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
                 found.obstacles.push(obstacle(DoubtKind::Fixed));
             }
             // A constant body extends its enum without writing the name of its base.
-            if f.first_with_path(path).is_some_and(|decl| f.decls[decl].kind == DeclKind::Enum) {
+            if is_enum {
                 for base in &f.bases {
                     if matches!(f.terms[base.term], Term::This{class,..} if class == path) {
                         kin.enter((file, base.of), true);

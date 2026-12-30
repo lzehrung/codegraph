@@ -175,13 +175,18 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
             }
             "import" => self.import(node),
             "class_declaration" | "object_declaration" | "companion_object" | "object_literal" | "type_alias" => {
-                self.class(node)
+                return self.class(node);
             }
             "class_body" | "enum_class_body" => self.body(node),
             "enum_entry" => self.entry(node),
             "anonymous_initializer" => self.initializer(node),
             "function_declaration" | "secondary_constructor" | "anonymous_function" => return self.function(node),
             "property_declaration" => self.property(node),
+            // Delegation asks for the supplied value, not an element at an index.
+            "property_delegate" => {
+                let of = self.content(node);
+                return self.b.term(Term::Element { of, part: Part::Key });
+            }
             "type_parameters" => self.type_parameters(node),
             "function_type" => return self.function_type(node),
             "user_type" => return self.user_type(node),
@@ -246,7 +251,7 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
             "binary_expression" => return self.generic_call(node).unwrap_or_else(|| self.binary(node)),
             "assignment" => self.assign(node),
             "parenthesized_expression" | "function_body" => return self.content(node),
-            "lambda_literal" => return self.lambda(node),
+            "lambda_literal" => return self.lambda(node, None),
             "block" | "catch_block" | "for_statement" | "while_statement" | "do_while_statement"
             | "when_expression" | "labeled_expression" => return self.block(node),
             "when_subject" => {
@@ -273,7 +278,6 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
             | "type_modifiers"
             | "type_constraints"
             | "type_arguments"
-            | "property_delegate"
             | "interpolation"
             | "spread_expression"
             | "range_expression"

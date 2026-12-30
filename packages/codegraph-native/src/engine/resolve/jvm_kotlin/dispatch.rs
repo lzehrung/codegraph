@@ -181,6 +181,18 @@ impl<'g> Dispatch<'_, 'g> {
             if found != MISSING {
                 return found;
             }
+            // A declared entry of the same name precedes the generated property.
+            if class.is_some_and(|it| it.kind == DeclKind::Enum) {
+                let generated = match self.1 {
+                    Usage::Read => name == Name::new("entries"),
+                    Usage::Call(Some(0)) => name == Name::new("values"),
+                    Usage::Call(Some(1)) => name == Name::new("valueOf"),
+                    _ => false,
+                };
+                if generated {
+                    return Resolution::External;
+                }
+            }
             // A nested Java classifier has only a type binding, even where
             // Kotlin calls its constructor without a new-expression. So has a
             // `fun interface`, which `Adapter.Factory { ... }` makes a value of.

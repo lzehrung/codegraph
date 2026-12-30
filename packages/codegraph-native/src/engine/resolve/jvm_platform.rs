@@ -39,6 +39,7 @@ fn library(name: Name) -> Option<&'static Library> {
             ("", "Array MutableList MutableSet Sequence", None, Some(List), None),
             ("", "MutableMap", None, Some(Map), None),
             ("", "Int", None, Some(Number), None),
+            ("", "Lazy", None, Some(Holder), None),
             ("", "Pair", None, Some(Pair), None),
             ("java.io", "Serializable", None, None, Some("")),
             ("java.io", "Closeable", None, None, Some("close")),
@@ -65,7 +66,7 @@ fn library(name: Name) -> Option<&'static Library> {
             ("java.util.function", "Supplier", Some(Function), None, Some("get")),
             ("java.util.function", "Function BiFunction", Some(Function), None, None),
             ("java.util.function", "Predicate", Some(Test), None, None),
-            ("java.util.Map", "Entry", Some(Pair), None, None),
+            ("java.util.Map", "Entry", Some(Pair), Some(Pair), None),
             ("java.util.stream", "Stream", Some(Lists), None, None),
             ("java.util.stream", "Collectors", None, None, None),
             ("java.util", "Optional", Some(Holder), None, None),
@@ -139,13 +140,23 @@ pub(super) fn kotlin_primitive(name: Name) -> Option<Name> {
     let (index, boxed) = primitive(name)?;
     (!boxed).then(|| Name::new(KOTLIN_PRIMITIVES[index]))
 }
-impl Resolver<'_> {
-    /// The name that a type from outside has there, also behind `import java.io.File as Source`.
-    pub(crate) fn jvm_outside(&self, at: Written<'_>, id: UseId) -> Name {
+impl<'g> Resolver<'g> {
+    /// What a platform name gives, also behind `import java.io.File as Source`.
+    pub(crate) fn jvm_outside(&self, at: Written<'g>, id: UseId, receiver: Option<&Ty<'g>>, given: &[Ty<'g>]) -> Ty<'g> {
         let shape = at.name(id);
+        if let Some(ty @ Ty::Named { kind: DeclKind::Enum, .. }) = receiver {
+            if shape.name == Name::new("entries") {
+                return platform("List", [ty.clone()]);
+            }
+        }
         let known = if let crate::engine::facts::Bound::Import(import) = shape.bound { Some(at.import(import).1) } else { None };
         let name = if let Some(ImportKind::Named(name)) = known { name } else { shape.name };
-        self.java_spelling(at.file(), name)
+        let ty = Ty::Outside(Origin::Named(self.java_spelling(at.file(), name)));
+        if given.is_empty() {
+            ty.type_name()
+        } else {
+            Ty::Applied(ty.into(), given.into()).type_name()
+        }
     }
     pub(crate) fn java_spelling(&self, file: FileId, name: Name) -> Name {
         if self.facts.language != crate::engine::facts::Language::Java || !self.reads_kotlin(file) {
@@ -360,6 +371,14 @@ impl<'g> Resolver<'g> {
         }
         let Some(receiver) = name.of else { return Ty::Unknown };
         let ty = self.eval_value(at.at(receiver));
+        if matches!(ty, Ty::Named { kind: DeclKind::Enum, .. }) {
+            if name.name == Name::new("values") && args.range().is_empty() {
+                return Ty::Sequence(Rc::new(ty));
+            }
+            if name.name == Name::new("valueOf") && args.range().len() == 1 {
+                return ty;
+            }
+        }
         if let Ty::Outside(Origin::Named(owner)) = &ty {
             let is = |class: &str, methods: &str| *owner == Name::new(class) && among(name.name, methods);
 
@@ -443,6 +462,7 @@ impl<'g> Resolver<'g> {
             (Kind::Map, [_, value]) if is("values") => platform("Collection", [value.clone()]),
             (Kind::Map, [key, _]) if is("keySet") => platform("Set", [key.clone()]),
             (Kind::Map, _) if is("entrySet") => platform("Set", [java.each(&ty)]),
+            (Kind::Function, [result]) if is("get") && args.range().is_empty() => result.clone(),
             (Kind::Pair, [key, _]) if is("getKey") => key.clone(),
             (Kind::Pair, [_, value]) if is("getValue setValue") => value.clone(),
             (Kind::List | Kind::Lists | Kind::Holder, [item]) => {

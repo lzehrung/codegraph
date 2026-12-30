@@ -453,8 +453,47 @@ function* programs(language) {
     }
   }
 }
+
+function* javaValues() {
+  const status =
+    "enum Status implements Rate { PAID { public int fee(){return 7;} }, OPEN; int amount = 7; public int fee(){return amount;} }";
+  for (const [id, source, value] of [
+    ["entry", status, "Status.OPEN"],
+    ["entry with body", status, "Status.PAID"],
+    ["values", status, "Status.values()[0]"],
+    ["valueOf", status, 'Status.valueOf("PAID")'],
+    ["anonymous", "", "new Rate(){ int amount = 7; public int fee(){return amount;} }"],
+  ]) {
+    for (const [use, expression] of [
+      ["field", "x.amount"],
+      ["method", "x.fee()"],
+      ["parameter", "total(x)"],
+      ["switch", "switch(x.amount) { case 7 -> x.fee(); default -> 0; }"],
+      ["collection", "java.util.List.<Rate>of(x).get(0).fee()"],
+    ]) {
+      const text = `package combo;
+interface Rate { int fee(); }
+${source}
+public class Entry {
+  static int total(Rate r){return r.fee();}
+  public static void main(String[] args) { var x = ${value}; System.out.print(${expression}); }
+}
+`;
+      yield {
+        language: "java",
+        id: `value ${id} | ${use}`,
+        files: { "Entry.java": text },
+        names: ["Renamed", "fee"],
+        runner: "main",
+        prints: "7",
+      };
+    }
+  }
+}
+
 export function* javaPrograms() {
   yield* programs("java");
+  yield* javaValues();
   yield {
     language: "java",
     id: "unread import | competing single static methods",
@@ -599,8 +638,56 @@ fun main() { print(Shop(Service()).total(1)) }
   }
 }
 
+// Cross each way of obtaining a value with the same ways of consuming it.
+// The compiler, not the index, decides whether a renamed program still works.
+function* kotlinValues() {
+  const rate = "interface Rate { val amount: Int; fun fee(): Int }";
+  const members = "override val amount = 7; override fun fee() = amount";
+  const status = `enum class Status : Rate { PAID { override fun fee() = 7 }, OPEN; ${members} }`;
+  const object = `object : Rate { ${members} }`;
+  const box = `class Box : Rate { ${members} }`;
+  for (const [id, source, value] of [
+    ["entry", status, "Status.OPEN"],
+    ["entry with body", status, "Status.PAID"],
+    ["entries", status, "Status.entries.first()"],
+    ["values", status, "Status.values().first()"],
+    ["valueOf", status, 'Status.valueOf("PAID")'],
+    ["singleton", `object One : Rate { ${members} }`, "One"],
+    ["anonymous", "", object],
+    ["private object", `private val one = ${object}`, "one"],
+    ["public object", `val one = ${object}`, "one"],
+    ["lazy", `${box}\nval one by lazy { Box() }`, "one"],
+  ]) {
+    for (const [use, expression] of [
+      ["property", "x.amount"],
+      ["method", "x.fee()"],
+      ["extension", "x.price()"],
+      ["parameter", "total(x)"],
+      ["when", "when (val y = x) { is Rate -> y.fee(); else -> 0 }"],
+      ["collection", "listOf<Rate>(x).map { it.fee() }.first()"],
+    ]) {
+      const text = `package combo
+${rate}
+${source}
+fun Rate.price() = fee()
+fun total(r: Rate) = r.fee()
+fun main() { val x = ${value}; print(${expression}) }
+`;
+      yield {
+        language: "kotlin",
+        id: `value ${id} | ${use}`,
+        files: { "Entry.kt": text },
+        names: ["Renamed", "fee"],
+        runner: "main",
+        prints: "7",
+      };
+    }
+  }
+}
+
 export function* kotlinPrograms() {
   yield* programs("kotlin");
+  yield* kotlinValues();
   yield* implicitPrograms();
 }
 

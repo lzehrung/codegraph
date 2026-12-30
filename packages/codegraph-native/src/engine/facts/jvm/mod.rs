@@ -329,7 +329,7 @@ impl<'s> Lowering<'s> for Java<'_, 's> {
             | "catch_clause" => self.scoped(node, |this| this.children(node)),
             "enhanced_for_statement" | "try_with_resources_statement" => self.header(node),
             "catch_formal_parameter" | "resource" => self.header_name(node),
-            "if_statement" | "while_statement" | "ternary_expression" | "for_statement" => self.branch(node),
+            "if_statement" | "while_statement" | "ternary_expression" | "for_statement" => return self.branch(node),
             "instanceof_expression" | "binary_expression" => {
                 self.condition(node);
             }
@@ -389,10 +389,11 @@ impl<'s> Lowering<'s> for Java<'_, 's> {
 }
 
 impl Java<'_, '_> {
-    fn scoped(&mut self, node: Node, work: impl FnOnce(&mut Self)) {
+    fn scoped<T>(&mut self, node: Node, work: impl FnOnce(&mut Self) -> T) -> T {
         self.b.enter(ScopeKind::Block, self.b.span(node));
-        work(self);
+        let value = work(self);
         self.b.leave();
+        value
     }
 
     fn describe(&mut self, node: Node) {

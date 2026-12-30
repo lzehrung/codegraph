@@ -231,6 +231,41 @@ switch(o){ case Pair(String z, var v) when ok(z) -> print(v); default -> print(z
 }
 
 #[test]
+fn everyday_suppliers_and_both_matching_branches_provide_the_value_type() {
+    let source = "import java.util.function.Supplier;
+class T { int hit(){return 1;} }
+class U { int hit(){return 2;} }
+class Use { void read(boolean b, Supplier<T> s){
+    var a = b ? new T() : new T();
+    var mixed = b ? new T() : new U();
+    a.hit(); s.get().hit(); mixed.hit();
+} }";
+    check(&[], source, &[("a.|hit", "int |hit(){return 1"), ("get().|hit", "int |hit(){return 1"), ("mixed.|hit", "")]);
+}
+#[test]
+fn everyday_enum_values_and_anonymous_objects_keep_their_members() {
+    let source = "enum State { PAID { int cost(){return 2;} }; int cost(){return 1;} int n; }
+interface View { int show(); }
+class Use { void test(){
+    var s = State.PAID;
+    int n = s.n + State.PAID.cost() + State.values()[0].n + State.valueOf(\"PAID\").cost();
+    var v = new View() { public int show(){return 3;} int extra; };
+    int m = v.show() + v.extra;
+} }";
+    check(
+        &[],
+        source,
+        &[
+            ("s.|n", "int |n;"),
+            ("PAID.|cost", "; int |cost"),
+            ("[0].|n", "int |n;"),
+            ("PAID\").|cost", "; int |cost"),
+            ("v.|show", "public int |show"),
+            ("v.|extra", "int |extra"),
+        ],
+    );
+}
+#[test]
 fn records_annotations_enums_and_documented_parameters() {
     let text = "@interface Mark { Class<?> type(); } enum Color { RED, BLUE }
 /** @param <V> the value */

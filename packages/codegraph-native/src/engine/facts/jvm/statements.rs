@@ -121,14 +121,14 @@ impl Java<'_, '_> {
         let span = &mut self.b.facts.scopes[scope].span;
         span.end = span.end.max(end);
     }
-    fn matched(&mut self, node: Node, bound: &[DeclId]) {
+    fn matched(&mut self, node: Node, bound: &[DeclId]) -> TermId {
         if bound.is_empty() {
-            self.node(node);
+            self.node(node)
         } else {
             self.scoped(node, |this| {
                 this.bind_all(bound);
-                this.node(node);
-            });
+                this.node(node)
+            })
         }
     }
     pub(super) fn condition(&mut self, node: Node) -> Matches {
@@ -182,7 +182,7 @@ impl Java<'_, '_> {
         }
         result
     }
-    pub(super) fn branch(&mut self, node: Node) {
+    pub(super) fn branch(&mut self, node: Node) -> TermId {
         let looping = matches!(node.kind(), "for_statement" | "while_statement");
         if looping {
             self.b.enter(ScopeKind::Block, self.b.span(node));
@@ -198,11 +198,11 @@ impl Java<'_, '_> {
                 self.matched(update, &bound.yes);
             }
         }
-        if let Some(yes) = yes {
-            self.matched(yes, &bound.yes);
-        }
-        if let Some(no) = no {
-            self.matched(no, &bound.no);
+        let left = yes.map_or_else(Builder::unknown, |n| self.matched(n, &bound.yes));
+        let right = no.map_or_else(Builder::unknown, |n| self.matched(n, &bound.no));
+        if node.kind() == "ternary_expression" {
+            let choices = self.b.list(&[left, right]);
+            return self.b.term(Term::OneOf(choices));
         }
         if looping {
             self.b.leave();
@@ -212,7 +212,7 @@ impl Java<'_, '_> {
             let after = match (yes.is_some_and(exits), no.is_some_and(exits)) {
                 (true, false) => bound.no,
                 (false, true) => bound.yes,
-                _ => return,
+                _ => return Builder::unknown(),
             };
             for decl in after {
                 self.reaches(decl);
@@ -220,5 +220,6 @@ impl Java<'_, '_> {
                 self.b.narrow(decl, typing, self.b.span(node).end);
             }
         }
+        Builder::unknown()
     }
 }

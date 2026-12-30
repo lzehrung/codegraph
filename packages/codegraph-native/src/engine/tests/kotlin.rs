@@ -939,6 +939,18 @@ fn sibling_implementations_in_java_and_kotlin_share_their_contract() {
 }
 
 #[test]
+fn everyday_enum_implementations_and_their_entry_bodies_rename_from_the_interface() {
+    let java = "interface Rate { int fee(); default int total() { return fee(); } }
+        enum Status implements Rate { PAID { public int fee(){return 7;} }, OPEN; public int fee(){return 8;} }";
+    let methods = [(0, "Rate { int |fee"), (0, "int |fee(){return 7"), (0, "int |fee(){return 8")];
+    check_contract(&[("Use.java", java)], &methods, (0, "return |fee"));
+    let kt = "interface Rate { fun fee(): Int; fun total() = fee() }\n\
+        enum class Status : Rate { PAID { override fun fee() = 7 }, OPEN; override fun fee() = 8 }";
+    let methods = [(0, "Rate { fun |fee"), (0, "fun |fee() = 7"), (0, "fun |fee() = 8")];
+    check_contract(&[("Use.kt", kt)], &methods, (0, "total() = |fee"));
+}
+
+#[test]
 fn sibling_implementations_in_enum_bodies_are_not_independent_methods() {
     let java = "enum Size { A { int make() { return 1; } }, B { int make() { return 2; } }; abstract int make(); int use(){return make();} }";
     let methods = [(0, "abstract int |make"), (0, "int |make() { return 1"), (0, "int |make() { return 2")];
@@ -1210,6 +1222,204 @@ fn this_in_an_actual_class_leaves_both_lists_complete() {
 fn inherited_operator_names_still_count_implicit_uses() {
     let text = "interface Bill { operator fun plus(n: Int): Int }\nclass Charge : Bill { override fun plus(n: Int) = n }\nfun call(b: Bill) = b + 7";
     renamed(&[("Use.kt", text)], 0, "override fun |plus", "add", &[]);
+}
+
+#[test]
+fn everyday_components_use_their_position_and_the_declared_element_type() {
+    let lib = "package model\nclass Key { fun hit() = 0 }\nclass T { fun hit() = 1 }\ndata class Row<V>(val key: Key, val value: V)";
+    let source = "import model.*
+fun use(data: Row<T>, pairs: Pair<T, Key>, map: Map<Key, T>, entry: Map.Entry<Key, T>) {
+    val (_, row) = data
+    val (first, _) = pairs
+    val (_, value) = entry
+    row.hit()
+    first.hit()
+    value.hit()
+    for ((k, a) in map) { k.hit(); a.hit() }
+}";
+    let hit = "Lib.kt#fun |hit() = 1";
+    check(
+        &[("Lib.kt", lib)],
+        source,
+        &[
+            ("row.|hit", hit), ("first.|hit", hit), ("value.|hit", hit),
+            ("k.|hit", "Lib.kt#fun |hit() = 0"), ("a.|hit", hit),
+        ],
+    );
+}
+
+#[test]
+fn everyday_lambdas_use_written_inputs_and_only_the_immediate_list_contents() {
+    let source = "class T { fun hit() = 1 }
+class U { fun hit() = 2 }
+val read: (T) -> Int = { a -> a.hit() }
+val mixed: (U, T) -> Int = { s, t -> s.hit() + t.hit() }
+val implicit: (T) -> Int = { it.hit() }
+fun use(flag: Boolean) {
+    listOf(T(), T()).forEach { x -> x.hit() }
+    listOf(T(), U()).forEach { y -> y.hit() }
+    val stored = mutableListOf(T())
+    stored.forEach { z -> z.hit() }
+    val one = if (flag) T() else T()
+    val two = when (flag) { true -> U(); else -> U() }
+    val three = if (flag) T() else U()
+    one.hit(); two.hit(); three.hit()
+}";
+    let hit = "fun |hit() = 1";
+    check(
+        &[],
+        source,
+        &[
+            ("a.|hit", hit), ("s.|hit", "fun |hit() = 2"), ("t.|hit", hit), ("it.|hit", hit),
+            ("x.|hit", hit), ("y.|hit", ""), ("z.|hit", ""),
+            ("one.|hit", hit), ("two.|hit", "fun |hit() = 2"), ("three.|hit", ""),
+        ],
+    );
+}
+
+#[test]
+fn everyday_value_edits_recheck_unchanged_callers_in_memory_and_from_disk() {
+    let client = "fun use(r: Row) { val (a, _) = r; a.hit(); one.hit(); publicView.hit() }";
+    let original = "class T { fun hit() = 1 }\nclass U { fun hit() = 2 }\ndata class Row(val a: T, val k: Int)\nval one by lazy { T() }\nval publicView = object : V { override fun hit() = 0 }\ninterface V { fun hit(): Int }";
+    let changed = original.replace("a: T", "a: U").replace("{ T() }", "{ U() }").replace(" V ", " W ");
+    let mut f = Fixture::new(&[("Use.kt", client), ("Types.kt", original)]);
+    let compare = |f: &Fixture| {
+        let expected = everything(&f.fresh());
+        let g = f.now();
+        assert_eq!(everything(&g), expected);
+        let (restored, stale) = reopen(f, &kept(&g));
+        assert!(stale.is_empty());
+        assert_eq!(everything(&restored), expected);
+    };
+    for (source, line) in [(original, 1), (&changed[..], 2)] {
+        f.edit("Types.kt", Some(source));
+        compare(&f);
+        for site in ["a.|hit", "one.|hit"] {
+            assert!(ask(&f.now(), "Use.kt", client, site)[0].starts_with(&format!("Types.kt:{line}:")), "{site}");
+        }
+    }
+    f.rename("Types.kt", "Rates.kt");
+    compare(&f);
+    f.rename("Rates.kt", "Types.kt");
+    compare(&f);
+    f.edit("Types.kt", None);
+    compare(&f);
+    f.edit("Types.kt", Some(original));
+    compare(&f);
+}
+
+#[test]
+fn everyday_enum_values_have_the_enum_type_not_the_entry_body() {
+    let lib = "package model
+enum class Status(val label: Int) {
+    PAID(1) { override fun cost() = 2 }, OPEN(3);
+    open fun cost() = label
+}";
+    let source = "package app
+import model.Status
+import model.Status.OPEN
+fun Status.show() = label
+fun read() {
+    val s = Status.PAID
+    s.label
+    Status.PAID.cost()
+    model.Status.OPEN.show()
+    OPEN.label
+    Status.entries.map { it.cost() }
+    Status.values().first().label
+    Status.valueOf(\"PAID\").cost()
+    Status.entries[0].show()
+    for (state in Status.entries) state.cost()
+    for (entry in Status.values()) entry.label
+}";
+    check(
+        &[("Status.kt", lib)],
+        source,
+        &[
+            ("s.|label", "Status.kt#val |label"),
+            ("PAID.|cost", "Status.kt#open fun |cost"),
+            ("OPEN.|show", "Status.|show"),
+            ("OPEN.|label", "Status.kt#val |label"),
+            ("it.|cost", "Status.kt#open fun |cost"),
+            ("first().|label", "Status.kt#val |label"),
+            ("PAID\").|cost", "Status.kt#open fun |cost"),
+            ("[0].|show", "Status.|show"),
+            ("state.|cost", "Status.kt#open fun |cost"),
+            ("entry.|label", "Status.kt#val |label"),
+        ],
+    );
+}
+
+#[test]
+fn everyday_synthetic_results_do_not_replace_a_declared_value_or_factory() {
+    let source = "enum class Code { entries; fun key() = 1 }
+class Item { fun key() = 2 }
+fun listOf(x: Item): List<Code> = kotlin.collections.listOf(Code.entries)
+fun show() {
+    Code.entries.key()
+    listOf(Item()).forEach { it.key() }
+}";
+    check(&[], source, &[
+        ("Code.|entries.key", "Code { |entries"),
+        ("entries.|key", "fun |key() = 1"),
+        ("it.|key", "fun |key() = 1"),
+    ]);
+}
+#[test]
+fn everyday_object_values_hide_implementation_members_at_the_public_boundary() {
+    let lib = "package model
+interface View { fun show(): Int }
+val exposed = object : View { override fun show() = 1; val size = 1 }
+fun factory() = object : View { override fun show() = 2 }
+object Registry { val view = Widget() }
+class Widget { companion object { val one = Widget() }
+ fun paint() = 1 }";
+    let source = "package app
+import model.*
+private val hidden = object : View { override fun show() = 3; val size = 2 }
+class Window {
+    private val field = object : View { override fun show() = 4 }
+    fun read() {
+        val a = object : View { override fun show() = 5; val data = 6 }
+        a.data
+        a.show()
+        field.show()
+        hidden.size
+        exposed.show()
+        factory().show()
+        exposed.size
+        Registry.view.paint()
+        Widget.one.paint()
+    }
+}";
+    check(
+        &[("Model.kt", lib)],
+        source,
+        &[
+            ("a.|data", "val |data"),
+            ("a.|show", "fun |show() = 5"),
+            ("field.|show", "fun |show() = 4"),
+            ("hidden.|size", "val |size"),
+            ("exposed.|show", "Model.kt#fun |show():"),
+            ("factory().|show", "Model.kt#fun |show():"),
+            ("exposed.|size", ""),
+            ("view.|paint", "Model.kt#fun |paint"),
+            ("one.|paint", "Model.kt#fun |paint"),
+        ],
+    );
+}
+
+#[test]
+fn everyday_lazy_values_use_the_platform_result_not_an_arbitrary_delegate() {
+    let text = "class Box { fun hit() = 1 }
+class C { val b by lazy { Box() }
+    fun read() = b.hit() }
+fun check() { val local by lazy { Box() }; local.hit() }";
+    check(&[], text, &[("b.|hit", "fun |hit"), ("local.|hit", "fun |hit")]);
+    for prefix in ["fun lazy(block: () -> Box) = Other()", "import vendor.lazy"] {
+        let text = format!("{prefix}\nclass Other\nclass Box {{ fun hit() = 1 }}\nval b by lazy {{ Box() }}\nfun f() = b.hit()");
+        check(&[], &text, &[("b.|hit", "")]);
+    }
 }
 
 #[test]

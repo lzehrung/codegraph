@@ -406,7 +406,7 @@ impl Kotlin<'_, '_> {
         }
         self.b.leave();
     }
-    pub(super) fn lambda(&mut self, node: Node) -> TermId {
+    pub(super) fn lambda(&mut self, node: Node, expected: Option<TermId>) -> TermId {
         let scope = self.b.enter(ScopeKind::Function, self.b.span(node));
         self.b.facts.scopes[scope].unnamed = Unnamed::Lambda;
         let (callee, index) = self.callback.take().unwrap_or((Builder::unknown(), 0));
@@ -418,7 +418,7 @@ impl Kotlin<'_, '_> {
         } else {
             (name_in(&self.b.facts, callee).map(|id| self.b.facts.uses[id].name), callee)
         };
-        let argument = self.b.term(Term::Element { of: callee, part: Part::Nth(index) });
+        let argument = expected.unwrap_or_else(|| self.b.term(Term::Element { of: callee, part: Part::Nth(index) }));
         let receiver = self.b.term(Term::Element { of: argument, part: Part::Key });
         self.b.facts.scopes[scope].opening = Some(Opening::MembersOf(receiver));
         let implicit = child(node, "lambda_parameters")
@@ -433,11 +433,7 @@ impl Kotlin<'_, '_> {
             if part.kind() == "lambda_parameters" {
                 for each in parts(part) {
                     let input = self.b.term(Term::Element { of: argument, part: Part::Nth(parameters.len() as u32) });
-                    if let Some(id) = self.binding(each, Flags::PARAMETER, 0, scope) {
-                        if self.b.facts.decls[id].typing == Typing::Unknown {
-                            self.b.facts.decls[id].typing = Typing::Value(input);
-                        }
-                    }
+                    self.pattern(each, Flags::PARAMETER, 0, scope, |_| input);
                     parameters.push(input);
                 }
             } else {
@@ -529,17 +525,11 @@ impl Kotlin<'_, '_> {
                     }
                 }
                 ("for_statement", _) if is_binding(part) => {
-                    let input = parts(node).skip_while(|p| *p != part).nth(1);
-                    let starts = input.map_or(self.b.span(node).end, |expr| self.b.span(expr).end);
-                    let variable = self.binding(part, Flags::LOCAL, starts, scope);
                     if let Some(input) = contents.next() {
-                        let of = self.node(input);
-                        if let Some(id) = variable {
-                            if self.b.facts.decls[id].typing == Typing::Unknown {
-                                let each = self.b.term(Term::Element { of, part: Part::Each });
-                                self.b.facts.decls[id].typing = Typing::Value(each);
-                            }
-                        }
+                        self.pattern(part, Flags::LOCAL, self.b.span(input).end, scope, |this| {
+                            let of = this.node(input);
+                            this.b.term(Term::Element { of, part: Part::Each })
+                        });
                     }
                 }
                 (_, "label") if matches!(self.b.text(part), "break@" | "continue@") => {}

@@ -108,11 +108,37 @@ impl<'g> Resolver<'g> {
     }
     fn kt_element(&self, at: Written<'g>, ty: &Ty<'g>, part: Part) -> Ty<'g> {
         let dispatch = Dispatch(self, Usage::Read, at.file());
-        // A callback carries the name of the callee and its position in the call.
-        // Its receiver and its positional parameters are separate questions.
+        let input = |wanted: &Ty<'g>| {
+            let Ty::Function(place, sig, _) = wanted.clone().unapplied() else { return Ty::Unknown };
+            let sig = place.signature(sig);
+            let value = match part {
+                Part::Key => sig.receiver.map_or(Ty::Plain, |ty| self.eval_value(place.at(ty))),
+                Part::Nth(i) => place.list(sig.params).nth(i as usize).map_or(Ty::Unknown, |ty| self.eval_value(ty)),
+                _ => Ty::Unknown,
+            };
+            if let Ty::Applied(_, given) = wanted { value.with(given) } else { value }
+        };
+        // A callback has either a written type or a callee and its argument position.
         let Term::Element { of, part: Part::Nth(slot) } = at.term() else {
-            if matches!(part, Part::Nth(_)) && !matches!(dispatch.kind(ty), Some((Kind::Pair, _))) {
-                return Ty::Unknown;
+            if matches!(at.term(), Term::Function(_)) {
+                return input(ty);
+            }
+            if part == Part::Key {
+                return match dispatch.kind(ty) {
+                    Some((Kind::Holder, [value])) => value.clone(),
+                    _ => Ty::Unknown,
+                };
+            }
+            if let Part::Nth(n) = part {
+                if let Some((Kind::Pair, _)) = dispatch.kind(ty) {
+                    return dispatch.part(ty, part);
+                }
+                let Some((_, Some(symbol))) = ty.clone().unapplied().thing() else { return Ty::Unknown };
+                let data = |it: &crate::engine::tables::Item| it.kind == DeclKind::Class && it.flags.has(Flags::GENERATED);
+                let Some(item) = self.item_of(symbol).filter(data) else { return Ty::Unknown };
+                let Some(sig) = item.signature else { return Ty::Unknown };
+                let slot = item.place.list(item.place.signature(sig).params).nth(n as usize);
+                return slot.map_or(Ty::Unknown, |p| dispatch.for_owner(ty, &item, self.eval_value(p)));
             }
             if let Ty::Sequence(inner) = ty {
                 return inner.as_ref().clone();
@@ -165,14 +191,7 @@ impl<'g> Resolver<'g> {
                     return inputs.into_iter().nth(index as usize).unwrap_or(Ty::Unknown);
                 }
             }
-            let Ty::Function(place, sig, _) = wanted.clone().unapplied() else { return Ty::Unknown };
-            let sig = place.signature(sig);
-            let value = match part {
-                Part::Key => sig.receiver.map_or(Ty::Plain, |ty| self.eval_value(place.at(ty))),
-                Part::Nth(i) => place.list(sig.params).nth(i as usize).map_or(Ty::Unknown, |ty| self.eval_value(ty)),
-                _ => Ty::Unknown,
-            };
-            return if let Ty::Applied(_, given) = wanted { value.with(&given) } else { value };
+            return input(&wanted);
         }
         let key = part == Part::Key;
         let receiver = || name.of.map_or(Ty::Unknown, |of| self.eval_value(at.at(of)));
@@ -213,6 +232,16 @@ impl<'g> Resolver<'g> {
             }
             if part == Part::Nth(0) && is("forEachIndexed mapIndexed") {
                 return platform("Int", []);
+            }
+            // Only a literal factory in the receiver position still has known contents.
+            if let Some(Term::Call { callee, args }) = name.of.map(|of| at.at(of).term()) {
+                if let Term::Name(fun) = at.at(callee).term() {
+                    let factory = at.name(fun);
+                    let literal = factory.of.is_none() && factory.name == Name::new("listOf");
+                    if literal && self.meaning(at, fun).is_missing() {
+                        return self.common(at.list(args).map(|arg| self.eval_value(arg))).unwrap_or(Ty::Unknown);
+                    }
+                }
             }
             return dispatch.each(&receiver());
         }
@@ -280,6 +309,21 @@ impl<'g> Resolver<'g> {
         let receiver = || name.of.map(|of| self.eval_value(at.at(of)));
         if is("copy") && found.is_missing() {
             return receiver().filter(|ty| self.data_class(ty).is_some());
+        }
+        if is("values valueOf") && found == Resolution::External {
+            let ty = receiver()?;
+            if matches!(ty, Ty::Named { kind: DeclKind::Enum, .. }) {
+                return Some(if is("values") { platform("Array", [ty]) } else { ty });
+            }
+        }
+        if is("lazy") && name.of.is_none() {
+            if let crate::engine::facts::Bound::Import(import) = name.bound {
+                if at.import(import).0 != "kotlin.lazy" {
+                    return None;
+                }
+            }
+            let Ty::Function(place, sig, _) = self.eval_value(at.list(args).last()?) else { return None };
+            return Some(platform("Lazy", [self.results(place, sig)]));
         }
         if is("let run with use synchronized withLock") {
             let block = at.list(args).last()?;
