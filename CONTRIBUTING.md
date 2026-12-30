@@ -118,6 +118,36 @@ It runs Go in the sealed container of `corpus:compile` and Python with `python3`
 
 `tests/accuracy/combos.test.ts` keeps about 130 of the programs without a container or Python. It fails when the engine offers a rename in a Go or Python program that nobody has proven: `--sample` runs those programs and stores the proof.
 
+### Compare two builds name by name
+
+A build can be right wherever a compiler checks it and still stop answering names that the last release found. `scripts/accuracy/shared/lost.mjs` asks two builds of Codegraph for go-to-definition at every name of a project, and shows what only the old one finds. It needs no compiler and takes seconds for a project of 50,000 names.
+
+To compare the two engines on [Flask](https://github.com/pallets/flask), with the TypeScript one (`CODEGRAPH_ENGINE=typescript`) as the old side:
+
+```sh
+npm run build
+node scripts/accuracy/shared/lost.mjs dist dist ../flask --old-env CODEGRAPH_ENGINE=typescript
+```
+
+```text
+names 24808
+old engines: css=typescript html=typescript markdown=typescript python=typescript rst=typescript sql=typescript
+new engines: css=typescript html=typescript markdown=typescript python=rust rst=typescript sql=typescript
+same 22891 gained 1719 elsewhere 193 lost 5
+lost by extension: .py 5
+lost 4 .py: Declared outside the project
+  tests/test_instance_config.py:41:36 app -> tests/test_instance_config.py:31:5 | from config_package_app import app
+  ...
+```
+
+- `same` counts names that both builds answer alike, including names that neither finds. `gained` is found by the new build only, `lost` by the old build only, and `elsewhere` by both at different places.
+- Lost answers are grouped by file extension and by the reason that the new build gives, with up to five examples. `--json <file>` writes all of them.
+- The two paths are the `dist` folders of two builds, such as one from an installed release and one from your checkout. `--old-env` and `--new-env` set an environment variable for one side.
+- `--fail-above <n>` exits with 1 if more than `n` answers are lost. `--language <id>` and `--every <n>` ask less.
+- `--lists` also checks the new build against itself: a use whose go-to-definition finds a declaration must be in that declaration's reference list, if the list claims to be complete. A name in an import statement, an object or pattern shorthand and `Self` are counted apart, as known gaps that are harmless.
+
+The names come from the syntax tree, so words in strings and comments are not asked. The project is indexed without a cache and is not written to.
+
 ## Local checks and CI
 
 - While iterating, run the narrowest affected tests plus `npm run check:fixtures`.
