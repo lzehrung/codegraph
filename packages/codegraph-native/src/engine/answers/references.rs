@@ -182,8 +182,9 @@ fn constructing(generation: &Generation, own: Declared, ty: Declared, mut found:
         let signature = decl.signature.filter(|_| !decl.flags.has(Flags::STATIC)).map(|id| &facts.signatures[id]);
         signature.is_some_and(|signature| count.is_none_or(|count| signature.takes(count)))
     };
-    // No code runs a static one.
-    let is_run = !decl.flags.has(Flags::STATIC);
+    // No code runs a static one, or one that cleans up.
+    let is_constructor = facts.rules().constructor.is_some_and(|name| facts.name(decl.name) == Name::new(name));
+    let is_run = is_constructor && !decl.flags.has(Flags::STATIC);
     for site in std::mem::take(&mut found.sites).into_iter().filter(|_| is_run) {
         let usage = generation.facts(site.file).map(|facts| facts.uses[site.at].usage);
         let Some(Usage::Construct(count)) = usage else { continue };

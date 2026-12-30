@@ -669,7 +669,7 @@ fn a_constructor_has_the_places_that_run_it() {
 class Box {
 public Box(int size) { }
 public Box() { }
-static Box() { }
+static Box() { } ~Box() { }
 Box One() =>
 new Box(1);
 object None() =>
@@ -695,6 +695,7 @@ new Open(1);
     assert_eq!(own("|Box(int size)"), ["a.cs:1:20 Box", "a.cs:7:5 Box"]);
     assert_eq!(own("public |Box()"), ["a.cs:9:5 Box"]);
     assert_eq!(own("static |Box()"), [""; 0]);
+    assert_eq!(own("~|Box()"), [""; 0]);
     assert_eq!(own("public |Row()"), ["a.cs:17:5 Row"]);
     assert_eq!(own("public |MarkAttribute"), ["a.cs:11:2 Mark"]);
     assert_eq!(own("|Open(int by)"), ["OpenUse(SeveralMembers) a.cs:25:5 Open"]);
