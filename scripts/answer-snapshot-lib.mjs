@@ -112,13 +112,14 @@ function unavailableAnswer(api, error, place) {
   throw error;
 }
 
+const PATH_FIELDS = new Set(["resolved", "loadedModule", "importedFrom", "jvmPackageFiles"]);
+
 // Public metadata has stable key order; only path-bearing fields become project-relative.
 function snapshotMetadata(value, place, key = "") {
   if (value === undefined || value === null) return value;
   if (Array.isArray(value)) return value.map((entry) => snapshotMetadata(entry, place, key));
   if (typeof value === "string") {
-    const isFilePath = key === "resolved" || key === "importedFrom" || key === "jvmPackageFiles";
-    return isFilePath && path.isAbsolute(value) ? place(value) : value;
+    return PATH_FIELDS.has(key) && path.isAbsolute(value) ? place(value) : value;
   }
   if (typeof value !== "object") return value;
   const isBindingRange = key === "localRange" || key === "importedRange";
