@@ -1663,6 +1663,6 @@ it("links each Rust glob to its own items, including re-exports, across edits", 
   expect(await imports(index)).toEqual(expected("run"));
   await fs.writeFile(path.join(root, "data.rs"), "pub enum Mode { On, Off } pub fn next() {} fn private() {}");
   for (const { build } of [...warmBuildsWith(options), REOPENED]) {
-    expect(await imports(await build(root))).toEqual(expected("next"));
+    expect(await imports(await build(root, { timings: {} }))).toEqual(expected("next"));
   }
 });
