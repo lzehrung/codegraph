@@ -116,6 +116,7 @@ impl<'g> FileGraph<'g> {
         self.memberships(facts, results);
         self.bases(facts, results);
         for (id, each) in facts.uses.iter() {
+            if each.tentative { continue; }
             let resolved = results.of(id);
             let is_from_here = match resolved {
                 Resolution::Local(_) => true,

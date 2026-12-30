@@ -695,6 +695,9 @@ impl Search<'_> {
             if is_broken && self.unlike.iter().any(is_near) {
                 found.doubts.push(doubt(DoubtKind::SyntaxError));
             }
+            if each.tentative && self.unlike.iter().any(is_near) {
+                found.doubts.push(doubt(DoubtKind::OpenUse(Reason::Unsupported)));
+            }
             let mut meant = None;
             let mut is_shared = false;
             for reached in Declared::all(self.generation, file, results, id) {

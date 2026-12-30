@@ -33,6 +33,7 @@ const PROVENANCE: readonly ResolutionProvenance[] = [
   createNavigationProvenance("import", "high"),
   createNavigationProvenance("import-star", "high"),
   createNavigationProvenance("member-access", "high"),
+  createNavigationProvenance("exact", "medium"),
 ];
 
 /** The `kind` of an answer that is a whole module. */
@@ -153,7 +154,7 @@ function definitionOf(
 
 /** The import in the same file proves the name of a package. Every other name for a module came through a clause. */
 function provenanceOf({ kind, decl, how }: EngineDefinition): ResolutionProvenance {
-  return PROVENANCE[kind === MODULE ? Number(!decl) : how]!;
+  return PROVENANCE[kind === MODULE && !how ? Number(!decl) : how]!;
 }
 
 /** The module that a name at this place stands for, in a file that the engine owns. */
@@ -306,7 +307,8 @@ function readSites(
     const via = viaOf(place!, imports[binding! - 1], names[member! - 1]);
     const isBare = !via || (!via.namespaceMember && !via.importBinding && !via.reexport);
     // The scopes of its own file prove a name without further words.
-    const isProven = !isBare || (how === 0 && module.file === definition.file);
+    const isLocal = how === 0 && module.file === definition.file;
+    const isProven = (!isBare || isLocal) && PROVENANCE[how!]!.confidence === "high";
     sites.push({
       file: module.file,
       range: readRange(words, at + 1),

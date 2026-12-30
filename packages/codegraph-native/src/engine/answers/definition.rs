@@ -9,7 +9,7 @@ use crate::engine::tables::FileId;
 pub(crate) enum Answer<'g> {
     Found(Declared, How, Option<Taken<'g>>),
     /// The name of a whole module.
-    Module(ModuleName, Option<Taken<'g>>),
+    Module(ModuleName, How, Option<Taken<'g>>),
     /// The name stands for all that a file without code holds, such as JSON.
     Data(FileId),
     Directory,
@@ -84,7 +84,8 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
     let module = ModuleName::all(file, facts, results, id).first().copied();
     if let Some(module) = module.filter(|_| !matches!(shown, Some(Target::Declaration(_)))) {
         let is_way = |way: &Taken| module.import.is_none() && way.from != module.file;
-        return Answer::Module(module, taken(generation, file, facts, id).filter(is_way));
+        let how = if facts.uses[id].tentative { How::Tentative } else { How::Exact };
+        return Answer::Module(module, how, taken(generation, file, facts, id).filter(is_way));
     }
     match results.of(id) {
         Resolution::Module(Module::Directory(path)) if generation.reader().space_path(path).is_some() => {

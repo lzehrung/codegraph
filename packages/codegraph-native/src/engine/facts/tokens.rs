@@ -477,7 +477,7 @@ fn add_uses(facts: &mut FileFacts, open: Vec<Open>) {
             scope = parent;
         }
         let (lexical, opened) = (Lexical::Free, None);
-        facts.uses.push(Use { name, span, scope, place, usage, lexical, opened, is_spaced });
+        facts.uses.push(Use { name, span, scope, place, usage, lexical, opened, is_spaced, tentative: false });
     };
     for each in old.into_iter() {
         while let Some(before) = open.next_if(|open| open.span.start < each.span.start) {

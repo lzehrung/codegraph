@@ -445,7 +445,7 @@ stored_rows! {
     Use after last {
         name;
         lexical = Lexical::Free, place = Place::Bare, usage = Usage::Read, is_spaced = false,
-        scope = last.map_or(ScopeId::new(0), |last| last.scope), opened = None
+        scope = last.map_or(ScopeId::new(0), |last| last.scope), opened = None, tentative = false
     }
     Decl after last {
         name, kind, meaning, flags, stable;

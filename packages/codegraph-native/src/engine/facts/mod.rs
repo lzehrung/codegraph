@@ -702,6 +702,8 @@ pub(crate) struct Use {
     pub opened: Option<ScopeId>,
     /// Whether a space, a tab or a quote stands directly before the token. Its first role says so.
     pub is_spaced: bool,
+    /// The syntax is plausible but may be interpreted by an unread construct.
+    pub tentative: bool,
 }
 
 /// A run of terms in [`FileFacts::lists`].

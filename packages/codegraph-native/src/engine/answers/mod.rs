@@ -74,11 +74,13 @@ pub(crate) enum How {
     Import,
     StarImport,
     Member,
+    Tentative,
 }
 
 impl How {
     fn of(generation: &Generation, file: FileId, id: UseId, target: Declared) -> Self {
         let Some(facts) = generation.facts(file) else { return Self::Exact };
+        if facts.uses[id].tentative { return Self::Tentative; }
         let is_member = target.get(generation).is_some_and(|decl| decl.flags.has(Flags::MEMBER));
         match facts.uses[id].place {
             // The key of a Go map is an ordinary expression.

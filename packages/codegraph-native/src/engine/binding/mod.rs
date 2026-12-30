@@ -395,16 +395,16 @@ impl EngineGeneration {
             let answer = answers::definition(generation, file, line, column);
             let declares = answers::declared_at(generation, file, line, column);
             let declares = declares.map_or(0, |decl| decl.index() as u32 + 1);
-            let way = if let Answer::Found(_, _, way) | Answer::Module(_, way) = answer { way } else { None };
+            let way = if let Answer::Found(_, _, way) | Answer::Module(_, _, way) = answer { way } else { None };
             let (from, exported) = (way.map_or(0, |way| way.from.0 + 1), way.map(|way| way.name.to_string()));
             let none = EngineDefinition { kind: 3, from, exported, declares, ..Default::default() };
             match answer {
                 Answer::Found(to, how, _) => {
                     EngineDefinition { kind: 0, file: to.file.0, decl: to.decl.index() as u32, how: how as u32, ..none }
                 }
-                Answer::Module(to, _) => {
+                Answer::Module(to, how, _) => {
                     let decl = to.import.map_or(0, |import| import.index() as u32 + 1);
-                    EngineDefinition { kind: 1, file: to.file.0, decl, ..none }
+                    EngineDefinition { kind: 1, file: to.file.0, decl, how: how as u32, ..none }
                 }
                 Answer::Data(file) => EngineDefinition { kind: 6, file: file.0, ..none },
                 Answer::Directory => EngineDefinition { kind: 7, ..none },

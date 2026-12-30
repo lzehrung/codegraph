@@ -19,20 +19,58 @@ impl Rust<'_, '_> {
                 .then(|| name(path)).flatten()
         });
         let Some(tokens) = child(node, "token_tree") else { return };
-        if !word.is_some_and(|id| self.arguments(self.b.text(id), tokens)) {
-            self.opaque(tokens);
+        let name = word.map(|node| self.b.text(node)).unwrap_or_default();
+        let standard = matches!(name, "vec" | "assert" | "assert_eq" | "assert_ne" | "debug_assert"
+            | "debug_assert_eq" | "debug_assert_ne" | "panic" | "format" | "println" | "print" | "eprintln"
+            | "write" | "writeln" | "dbg" | "matches") && self.b.declaring_scope(name).is_none();
+        if standard {
+            if !self.arguments(name, tokens) { self.opaque(tokens); }
+            return;
+        }
+
+        // Whatever the expansion does, names in an argument can still be
+        // useful for reading. Nothing here proves an edge or a safe edit.
+        let start = self.b.facts.uses.len();
+        let declarations = self.b.facts.decls.len();
+        self.b.enter(ScopeKind::Block, self.b.span(tokens));
+        if !self.arguments("", tokens) {
+            self.hints(tokens, 0);
+        }
+        self.b.leave();
+        for decl in &mut self.b.facts.decls.as_mut_slice()[declarations..] {
+            decl.flags |= Flags::UNLISTED | Flags::OPEN_USES;
+        }
+        for each in &mut self.b.facts.uses.as_mut_slice()[start..] {
+            each.tentative = true;
+            if matches!(each.place, Place::Key(_)) || each.usage == Usage::Qualifier {
+                each.place = Place::Unplaced;
+                each.usage = Usage::Perhaps;
+            }
+        }
+    }
+
+    // When the arguments are not expressions, a bare word can still
+    // read a name. Punctuation distinguishes labels and metavariables.
+    fn hints(&mut self, tokens: Node, depth: u8) {
+        if depth >= 64 { return self.opaque(tokens); }
+        for token in parts(tokens) {
+            if token.kind() == "token_tree" {
+                self.hints(token, depth + 1);
+            } else if token.kind() == "identifier"
+                && !token.prev_sibling().is_some_and(|p| matches!(p.kind(), "$" | "." | "::"))
+                && !token.next_sibling().is_some_and(|p| matches!(p.kind(), "=>" | ":" | "!"))
+            {
+                self.b.add_use(token, Place::Bare, Usage::Read);
+            } else {
+                self.opaque(token);
+            }
         }
     }
 
     fn arguments(&mut self, name: &str, tokens: Node) -> bool {
-        let array = match name {
-            "vec" => true,
-            "assert" | "assert_eq" | "assert_ne" | "debug_assert" | "debug_assert_eq" | "debug_assert_ne" | "panic" | "format"
-            | "println" | "print" | "eprintln" | "write" | "writeln" | "dbg" | "matches" => false,
-            _ => return false,
-        };
+        let array = name == "vec";
         // Bound both the stack and how often the same bytes can be reparsed.
-        if self.fragments >= 3 || tokens.has_error() || self.b.declaring_scope(name).is_some() {
+        if self.fragments >= 3 || tokens.has_error() {
             return false;
         }
         let Some(grammar) = language_for_id("rust") else { return false };
@@ -56,7 +94,7 @@ impl Rust<'_, '_> {
         let Ok(tree) = parse_source(&fragment, "rust", &grammar) else { return false };
         let offset = tokens.start_byte() + 1 - before.len();
         let root = tree.root_node_with_offset(offset, Point::new(0, offset));
-        if root.has_error() || !shallow(root) { return false; }
+        if root.has_error() || !shallow(root, name.is_empty()) { return false; }
         let Some(expr) = first_part(root).and_then(first_part) else { return false };
         if name == "matches" {
             let arm = field(expr, "body").and_then(first_part);
@@ -74,7 +112,7 @@ impl Rust<'_, '_> {
         let Some(args) = args else { return false };
         self.fragments += 1;
         let format = match name {
-            "vec" | "dbg" => None,
+            "" | "vec" | "dbg" => None,
             "write" | "writeln" | "assert" | "debug_assert" => Some(1),
             "assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne" => Some(2),
             _ => Some(0),
@@ -85,7 +123,7 @@ impl Rust<'_, '_> {
                 self.words(arg, true);
                 continue;
             }
-            if arg.kind() == "assignment_expression" && !array {
+            if arg.kind() == "assignment_expression" && !array && !name.is_empty() {
                 // A named format argument is a label here, not a write to a same-named local.
                 if let Some(left) = field(arg, "left") {
                     if left.kind() == "identifier" {
@@ -141,9 +179,18 @@ impl Rust<'_, '_> {
 }
 
 // The original grammar bounds the depth of token trees, not of expressions inside them.
-fn shallow(root: Node) -> bool {
+fn shallow(root: Node, tentative: bool) -> bool {
     let mut cursor = root.walk();
     loop {
+        if tentative {
+            let kind = cursor.node().kind();
+            // Constants and statics shadow outer bindings inside a block.
+            // Other items and imports could publish names outside the fragment.
+            let publishes = item(kind).is_some() && !matches!(kind, "const_item" | "static_item");
+            if publishes || matches!(kind, "impl_item" | "use_declaration" | "extern_crate_declaration") {
+                return false;
+            }
+        }
         if cursor.goto_first_child() {
             if cursor.depth() > 64 { return false; }
             continue;

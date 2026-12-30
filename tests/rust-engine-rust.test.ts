@@ -48,7 +48,7 @@ it("respects shadowing, guard and closure scopes and leaves custom macro tokens 
   expect(await target(index, file, 3, 27)).toBe("lib.rs:2");
   expect(await target(index, file, 4, 22)).toBe("lib.rs:3");
   expect(await target(index, file, 5, 22)).toBe("lib.rs:2");
-  expect(await target(index, file, 6, 13)).toBe("not_found");
+  expect(await target(index, file, 6, 13)).toBe("lib.rs:2");
   const refs = await findReferences(index, { file, line: 2, column: 9 });
   expect(refs.status === "ok" && refs.referenceCoverage.state).toBe("partial");
   vi.stubEnv("CODEGRAPH_ENGINE", "typescript");
@@ -461,7 +461,7 @@ it("resolves repeated super from an inline module through either layout", async 
   expect(await target(index, file, 1, 53)).toBe("mod.rs:1");
 });
 
-it("reads standard macro expressions but not labels or shadowed macro arguments", async () => {
+it("reads standard macro expressions, skips labels and marks shadowed macro arguments as possible", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
   vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
   const contents = [
@@ -480,7 +480,12 @@ it("reads standard macro expressions but not labels or shadowed macro arguments"
   expect(await target(index, file, 3, 18)).toBe("lib.rs:1");
   expect(await target(index, file, 4, 32)).toBe("not_found");
   expect(await target(index, file, 4, 40)).toBe("lib.rs:1");
-  expect(await target(index, file, 6, 13)).toBe("not_found");
+  expect(await target(index, file, 6, 13)).toBe("lib.rs:1");
+  const refs = await findReferences(index, { file, line: 1, column: 9 });
+  expect(refs.status).toBe("ok");
+  if (refs.status !== "ok") return;
+  expect(refs.referenceCoverage.state).toBe("partial");
+  expect(refs.references.find((ref) => ref.range.start.line === 6)?.provenance?.confidence).toBe("medium");
 });
 
 it("keeps a dynamic format width out of complete lists and rename offers", async () => {
@@ -1460,4 +1465,67 @@ it("reads nested standard macro arguments and keeps a matches guard in its own a
   });
   expect(answer.gotos).toEqual(["lib.rs:2:6", "lib.rs:1:15", "lib.rs:3:41", "lib.rs:2:21", "lib.rs:2:21"]);
   expect(answer.references[0]).toMatchObject({ sites: ["lib.rs:2:21", "lib.rs:4:24", "lib.rs:5:11"] });
+});
+
+it("offers a possible use inside an unread macro, not a label, macro name, metavariable or out-of-scope binding", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const contents = [
+    "fn visit(x: i32) {",
+    "  custom!(x, |x: i32| x, x);",
+    "  custom!(x => x, x: x, x!(), $x, missing);",
+    "  consume(x);",
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-macro-hints-", [{ path: "lib.rs", contents }]);
+  const file = normalizePath(path.join(root, "lib.rs"));
+  const probe = {
+    uses: [
+      { file: "lib.rs", line: 2, token: "x", occurrence: 3 },
+      { file: "lib.rs", line: 2, token: "x", occurrence: 4 },
+      { file: "lib.rs", line: 3, token: "x", occurrence: 2 },
+    ],
+    declarations: [{ file: "lib.rs", line: 1, token: "x" }],
+    rename: true,
+  };
+
+  const snap = await coldSnapshot(root, options);
+  const answer = await probeAnswers(root, snap, probe);
+  expect(answer.gotos).toEqual(["lib.rs:2:15", "lib.rs:1:10", "lib.rs:1:10"]);
+  expect(answer.references[0]).toMatchObject({
+    coverage: "partial",
+    sites: ["lib.rs:1:10", "lib.rs:2:11", "lib.rs:2:26", "lib.rs:3:16", "lib.rs:3:22", "lib.rs:4:11"],
+  });
+  expect(answer.renames[0]).toMatchObject({ safe: false });
+  expect(await goToDefinition(snap.index, { file, line: 2, column: 11 })).toMatchObject({
+    status: "ok",
+    provenance: { confidence: "medium" },
+  });
+  for (const column of [11, 19, 25, 32, 35]) expect(await target(snap.index, file, 3, column)).toBe("not_found");
+  for (const build of [...warmBuildsWith(options), REOPENED]) {
+    expect(await probeAnswers(root, await snapshotOf(root, await build.build(root, { timings: {} })), probe)).toEqual(
+      answer,
+    );
+  }
+});
+
+it("keeps a constant in a macro closure separate from a visible constant", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const file = "lib.rs";
+  const contents = [
+    "const LIMIT: usize = 4;",
+    "custom!(run, || {",
+    "    const LIMIT: usize = 2;",
+    "    consume(LIMIT);",
+    "});",
+    "fn elsewhere() { consume(LIMIT); }",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-macro-constant-", [{ path: file, contents }]);
+  const answer = await probeAnswers(root, await coldSnapshot(root, options), {
+    uses: [4, 6].map((line) => ({ file, line, token: "LIMIT" })),
+    declarations: [{ file, line: 1, token: "LIMIT" }],
+  });
+  expect(answer.gotos).toEqual(["lib.rs:3:11", "lib.rs:1:7"]);
+  expect(answer.references[0]).toMatchObject({ sites: ["lib.rs:1:7", "lib.rs:6:26"] });
 });
