@@ -8,7 +8,9 @@ fn check(files: &[(&str, &str)], source: &str, sites: &[(&str, &str)]) {
     let g = Fixture::new(&files).now();
     for &(at, wanted) in sites {
         let found = ask(&g, "Use.java", source, at);
-        if wanted.is_empty() {
+        if wanted == "External" {
+            assert_eq!(found, ["External"], "{at}");
+        } else if wanted.is_empty() {
             assert!(
                 matches!(&found[..],[one] if one.starts_with("Unresolved(")||one.starts_with("Ambiguous(")),
                 "{at}: {found:?}"
@@ -171,7 +173,7 @@ class Use { A a; B b; Item i; A.Item j; second.A k; }",
             ("second.|A k", "B.java:class |A"),
         ],
     );
-    check(&files, "package here; import missing.A; class Use { A a; }", &[("|A a", "")]);
+    check(&files, "package here; import missing.A; class Use { A a; }", &[("|A a", "External")]);
     check(&files, "import first.*; import second.*; class Use { A a; B b; }", &[("|A a", ""), ("|B b", "")]);
 }
 
@@ -553,7 +555,7 @@ fn unresolved_formals_and_bases_do_not_leave_a_certain_winner() {
     check(
         &files,
         source,
-        &[("|parse(\"file", ""), ("return |value", "Api.java:int |value"), ("+ |calc", "Api.java:int |calc")],
+        &[("|parse(\"file", "Use.java:void |parse(String"), ("return |value", "Api.java:int |value"), ("+ |calc", "Api.java:int |calc")],
     );
     let g = Fixture::new(&[files[0], ("Use.java", source)]).now();
     for name in ["int |value", "int |calc"] {

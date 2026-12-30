@@ -79,7 +79,7 @@ impl<'g> Collections<'g> for Dispatch<'_, 'g> {
 
 impl<'g> Resolver<'g> {
     pub(crate) fn kotlin_free(&self, name: Name, usage: Usage) -> Resolution {
-        if usage == Usage::Type && known(name) {
+        if usage == Usage::Type && (known(name) || super::super::jvm_platform::platform_type("java.lang", name)) {
             Resolution::External
         } else {
             MISSING
@@ -127,6 +127,18 @@ impl<'g> Resolver<'g> {
         let is = |words| among(name.name, words);
         if key && name.of.is_none() && is("run") {
             return Ty::Plain;
+        }
+        let built = [
+            ("StringBuilder", "buildString"),
+            ("MutableList", "buildList"),
+            ("MutableSet", "buildSet"),
+            ("MutableMap", "buildMap"),
+        ];
+        if let Some((builder, _)) = built.iter().find(|(_, words)| key && name.of.is_none() && is(words)) {
+            return platform(builder, []);
+        }
+        if key && is("sequence iterator") {
+            return Ty::Unknown;
         }
         if key && is("apply run") {
             return receiver();

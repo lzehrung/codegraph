@@ -194,11 +194,8 @@ impl<'g> Resolver<'g> {
                 return OPEN;
             }
         }
-        if found == MISSING {
-            UNREAD
-        } else {
-            found
-        }
+        let prefix = path.rsplit_once('.').map_or("", |(prefix, _)| prefix);
+        if found == MISSING { self.jvm_absent(prefix) } else { found }
     }
     pub(crate) fn kotlin_import(&self, id: Option<ImportId>, from: &str) -> Lead<ImportTarget> {
         let missing = Lead::only(ImportTarget::Missing);
@@ -446,11 +443,11 @@ impl<'g> Resolver<'g> {
                 ty = constraint.as_ref().clone();
             }
             receivers.extend((!matches!(ty, Ty::TypeName(_))).then(|| ty.clone()));
+            // `is Closeable -> close()` has the members of a type that nobody has read.
+            if kind == ScopeKind::Block && doubt == MISSING && ty.clone().unapplied().thing().is_none() {
+                doubt = HIDDEN;
+            }
             if matches!(ty, Ty::Plain | Ty::Unknown | Ty::TypeName(_)) {
-                // `is Closeable -> close()` has the members of a type that nobody has read.
-                if kind == ScopeKind::Block && doubt == MISSING {
-                    doubt = HIDDEN;
-                }
                 continue;
             }
             if platform::owns(&ty, name, each.usage) {

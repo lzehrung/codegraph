@@ -42,6 +42,9 @@ impl<'g> Inheritance<'g> for Dispatch<'_, 'g> {
         hits.include(types, &next);
     }
     fn takes(&self, value: &Ty<'g>, wanted: &Ty<'g>, receiver: bool) -> Fit {
+        if matches!(wanted, Ty::Parameter { constraint, .. } if matches!(**constraint, Ty::Unknown)) {
+            return Fit::Yes;
+        }
         if matches!(value, Ty::Unknown | Ty::Plain) || matches!(wanted, Ty::Unknown) {
             return Fit::Unknown;
         }
@@ -76,11 +79,7 @@ impl<'g> Inheritance<'g> for Dispatch<'_, 'g> {
             return self.takes(inner, wanted, receiver).min(Fit::Yes);
         }
         if let Ty::Parameter { constraint, .. } = wanted {
-            return if matches!(**constraint, Ty::Unknown) {
-                Fit::Yes
-            } else {
-                self.takes(value, constraint, true).min(Fit::Yes)
-            };
+            return self.takes(value, constraint, true).min(Fit::Yes);
         }
         let (v, w) = (value.clone().unapplied(), wanted.clone().unapplied());
         if matches!(w,Ty::Outside(Origin::Named(n)) if n==Name::new("Any")) {
@@ -429,6 +428,14 @@ impl<'g> Dispatch<'_, 'g> {
             let named = self.extended(id, imports.iter().copied(), &receiver, least);
             if named != MISSING {
                 return named;
+            }
+            // One from a package that nobody has read comes before ours, unless the receiver is ours as well.
+            let is_here = |(path, name): &(TypePath, Name)| {
+                let hits = self.reader.members(self.kt_key(*path), Meaning::VALUE, *name);
+                hits.is_open || !hits.found.is_empty()
+            };
+            if receiver.clone().unapplied().thing().is_none() && !imports.iter().all(is_here) {
+                return Resolution::External;
             }
         }
         let package = self.facts.package.map_or(ROOT_PATH, |id| package_path(self.facts.text(id)));

@@ -148,7 +148,7 @@ fn aliases_explicit_imports_package_and_stars_in_order() {
         "package app\nimport lib.Item\nfun f(x: Item): lib.Id = x",
         &[("x: |Item", "A.kt#class |Item"), ("lib.|Id", "A.kt#typealias |Id")],
     );
-    check(&files, "package app\nimport absent.Item\nfun f(x: Item) = x", &[("x: |Item", "")]);
+    check(&files, "package app\nimport absent.Item\nfun f(x: Item) = x", &[("x: |Item", "External")]);
 }
 
 #[test]
@@ -420,7 +420,7 @@ fn ordinary_types_precede_defaults_but_a_missing_import_is_not_a_default() {
     let lib = [("K.kt", "package kotlin\nclass Width"), ("Mine.kt", "package app\nclass Width")];
     check(&lib, "package app\nfun own(x: Width) = x", &[("x: |Width", "Mine.kt#class |Width")]);
     check(&lib, "package user\nfun fallback(x: Width) = x", &[("x: |Width", "K.kt#class |Width")]);
-    check(&lib, "package user\nimport absent.Width\nfun blocked(x: Width) = x", &[("x: |Width", "")]);
+    check(&lib, "package user\nimport absent.Width\nfun blocked(x: Width) = x", &[("x: |Width", "External")]);
 }
 
 #[test]

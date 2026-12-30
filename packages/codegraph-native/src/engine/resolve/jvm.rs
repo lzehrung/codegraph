@@ -124,8 +124,8 @@ impl<'g> Resolver<'g> {
         for import in self.reader.imports(file).filter(|i| i.kind == ImportKind::Named(name)) {
             let Some((prefix, _)) = import.from.rsplit_once('.') else { continue };
             let mut found = in_package(prefix);
-            if found == MISSING && platform_type(prefix, name) {
-                found = Resolution::External;
+            if found == MISSING {
+                found = self.jvm_absent(prefix);
             }
             if explicit.is_some_and(|other| other != found) {
                 return MANY;
@@ -133,7 +133,7 @@ impl<'g> Resolver<'g> {
             explicit = Some(found);
         }
         if let Some(single) = explicit {
-            return if single == MISSING { UNREAD } else { single };
+            return single;
         }
         let own = self.jvm_type(key, name, file);
         if own != MISSING {
@@ -158,12 +158,23 @@ impl<'g> Resolver<'g> {
             brought
         }
     }
+    /// What an import means that leads to nothing here: something of a package that is not ours, or what nobody has read.
+    pub(super) fn jvm_absent(&self, prefix: &str) -> Resolution {
+        let mut package = prefix;
+        while let Some((around, _)) = package.rsplit_once('.').filter(|(_, last)| last.starts_with(char::is_uppercase)) {
+            package = around;
+        }
+        let is_ours = self.reader.in_package(self.unit, Name::new(package)).next().is_some();
+        if is_ours { UNREAD } else { Resolution::External }
+    }
     /// Whether nobody understood what a type extends. One from a package is known to stand there.
     pub(super) fn is_lost(&self, base: Written<'g>) -> bool {
         match base.term() {
             Term::Unknown => true,
             Term::Cast(of) | Term::Applied { base: of, .. } => self.is_lost(base.at(of)),
-            Term::Name(id) => self.meaning(base, id) == OPEN,
+            Term::Name(id) => {
+                self.meaning(base, id) == OPEN && base.name(id).of.is_none_or(|of| self.is_lost(base.at(of)))
+            }
             _ => false,
         }
     }
