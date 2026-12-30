@@ -182,6 +182,24 @@ it("rename-preview --cache-verify edits only the sites bound to the selected dec
   expect(await edits(alt, ["--cache-verify"])).toEqual([`${alt}:1:17`, ...useSites]);
 });
 
+it("graph prints the same without a cache, into a new one, and from an old one", async () => {
+  const root = await roots.create("codegraph-cli-graph-cache-");
+  await createProject(root);
+  const graph = async (...flags: string[]) =>
+    (await runCliOrThrow(["graph", "--root", root, "--json", ...flags])).stdout;
+  const targets = (json: string) =>
+    decompactFileGraph(JSON.parse(json) as CompactFileProjection).edges.map((edge) =>
+      edge.to.type === "file" ? fixturePath(root, edge.to.path) : edge.to.name,
+    );
+  const first = await graph("--cache", "off");
+  expect(targets(first)).toEqual([lib]);
+  expect([await graph(), await graph()]).toEqual([first, first]);
+  await redirectImport(root);
+  const edited = await graph("--cache", "off");
+  expect(targets(edited)).toEqual([alt]);
+  expect([await graph(), await graph("--cache-strict")]).toEqual([edited, edited]);
+});
+
 it.each(["--symbols", "--symbols-detailed"])(
   "graph %s --cache-verify updates the file and symbol edges",
   async (mode) => {
@@ -237,12 +255,6 @@ describe("cache flag usage errors", () => {
       args: ["drift"],
       flags: [cache, directory, strict, verify],
       message: (flag: string) => `Unknown option for drift: ${flag}`,
-    },
-    {
-      args: ["graph"],
-      flags: [cache, directory, strict],
-      message: (flag: string) =>
-        `${flag} for graph requires --symbols, --symbols-only, --symbols-detailed, --sqlite, or --cache-verify.`,
     },
     {
       args: ["cycles", "src"],

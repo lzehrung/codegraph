@@ -621,8 +621,6 @@ Usage: codegraph graph [roots...] [--root <path>] [--json | --pretty | --mermaid
 Output:
   Emits a file dependency graph for the selected roots. Use --json/--pretty/--mermaid/--dot/--sqlite for machine-readable or explicit human formats.
 
-Plain graph does not use a cache. Cache flags require --symbols, --symbols-only, --symbols-detailed, --sqlite, or --cache-verify.
-
 ${SHARED_INDEX_OPTIONS_HELP}
 `;
 

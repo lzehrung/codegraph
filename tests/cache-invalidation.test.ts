@@ -3684,12 +3684,12 @@ describe("Cache invalidation and strict hashing", () => {
 
     let activeCollections = 0;
     let maxActiveCollections = 0;
-    const originalCollectGraph = graphBuilder.collectGraph;
-    const graphSpy = vi.spyOn(graphBuilder, "collectGraph").mockImplementation(async (projectRoot, files, options) => {
+    const { assembleGraph } = graphBuilder;
+    const graphSpy = vi.spyOn(graphBuilder, "assembleGraph").mockImplementation(async (projectRoot, files, options) => {
       activeCollections += 1;
       maxActiveCollections = Math.max(maxActiveCollections, activeCollections);
       try {
-        return await originalCollectGraph(projectRoot, files, options);
+        return await assembleGraph(projectRoot, files, options);
       } finally {
         activeCollections -= 1;
       }

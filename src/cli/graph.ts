@@ -3,7 +3,6 @@ import fsp from "node:fs/promises";
 import { performance } from "node:perf_hooks";
 import { buildSymbolGraph, type SymbolEdge, type SymbolGraph, type SymbolNode } from "../graphs/symbol-graph.js";
 import { buildSymbolGraphDetailed } from "../graphs/symbol-graph-detailed.js";
-import { collectGraph } from "../graph-builder.js";
 import { graphToDOT, graphToMermaid } from "../graphs/render.js";
 import {
   graphToDOTSymbols,
@@ -12,7 +11,7 @@ import {
   graphToMermaidSymbolsWithFiles,
 } from "../graphs/symbol-render.js";
 import { buildProjectIndexFromFiles, buildProjectIndexIncremental } from "../indexer/build-index.js";
-import { type BuildOptions, type BuildReport, type CacheLocation, type ProjectIndex } from "../indexer/types.js";
+import { type BuildOptions, type BuildReport, type CacheLocation } from "../indexer/types.js";
 import { summarizeAnalysis } from "../analysis-summary.js";
 import type { LanguageExtensionMap } from "../languages.js";
 import { updateGraphSqlite, writeGraphSqlite } from "../sqlite.js";
@@ -365,23 +364,23 @@ export async function handleGraphCommand(context: GraphCommandContext): Promise<
     await finalizeReport();
     return;
   }
+  const index = await buildProjectIndexFromFiles(context.projectRootFs, files, {
+    onProgress: context.progressHandler,
+    threads,
+    discovery: context.discoveryOptions,
+    ...context.workerOpts,
+    ...cacheOptions,
+    ...languageExtensionOptions,
+    graph: {
+      resolveNodeModules,
+      dynamicImportHeuristics,
+      ...(resolutionHints.length ? { resolutionHints } : {}),
+    },
+    report: indexReport,
+  });
+  context.maybeWriteNativeBackendStatus(indexReport, context.showProgress);
+  const analysis = summarizeAnalysis({ index, report: indexReport });
   if (wantSymbols) {
-    const index = await buildProjectIndexFromFiles(context.projectRootFs, files, {
-      onProgress: context.progressHandler,
-      threads,
-      discovery: context.discoveryOptions,
-      ...context.workerOpts,
-      ...cacheOptions,
-      ...languageExtensionOptions,
-      graph: {
-        resolveNodeModules,
-        dynamicImportHeuristics,
-        ...(resolutionHints.length ? { resolutionHints } : {}),
-      },
-      report: indexReport,
-    });
-    context.maybeWriteNativeBackendStatus(indexReport, context.showProgress);
-    const analysis = summarizeAnalysis({ index, report: indexReport });
     let sgraph: SymbolGraph;
     if (detailedSymbols) {
       const scope = parseSymbolGraphScopeOption(context.getOpt("--symbols-detailed-scope"), "--symbols-detailed-scope");
@@ -421,39 +420,7 @@ export async function handleGraphCommand(context: GraphCommandContext): Promise<
     await finalizeReport();
     return;
   }
-  let graph: Graph;
-  // A cache-verify build serves unchanged files from the module cache, so its report counts only the files it
-  // parsed. The index also records how native handled the files it reused, so the summary reads both.
-  let verifiedIndex: ProjectIndex | undefined;
-  if (cacheOptions.cacheVerify) {
-    verifiedIndex = await buildProjectIndexFromFiles(context.projectRootFs, files, {
-      onProgress: context.progressHandler,
-      threads,
-      discovery: context.discoveryOptions,
-      ...context.workerOpts,
-      ...cacheOptions,
-      ...languageExtensionOptions,
-      graph: {
-        resolveNodeModules,
-        dynamicImportHeuristics,
-        ...(resolutionHints.length ? { resolutionHints } : {}),
-      },
-      report: indexReport,
-    });
-    graph = verifiedIndex.graph;
-  } else {
-    graph = await collectGraph(context.projectRootFs, files, {
-      threads,
-      ...languageExtensionOptions,
-      resolveNodeModules,
-      dynamicImportHeuristics,
-      ...(resolutionHints.length ? { resolutionHints } : {}),
-      report: indexReport,
-    });
-  }
-  context.maybeWriteNativeBackendStatus(indexReport, context.showProgress);
-  const analysis = summarizeAnalysis({ index: verifiedIndex, report: indexReport });
-  const graphOut = stable ? stabilizeGraph(graph) : graph;
+  const graphOut = stable ? stabilizeGraph(index.graph) : index.graph;
   if (format === "mermaid") {
     await writeOut(graphToMermaid(graphOut));
   } else if (format === "dot") {

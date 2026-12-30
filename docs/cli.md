@@ -1049,7 +1049,7 @@ codegraph graph --root . --sql-artifacts --json
 | `--git-base <ref>`, `--git-head <ref>`, `--changed-since <ref>` | Scope graph build to Git-changed files (see [Git-scoped runs](#git-scoped-runs)). | none        |
 | `--include-root-glob <glob>`, `--ignore-root-glob <glob>`       | Project-root-relative glob filters.                                               | none        |
 
-Plain `graph` uses no cache; cache flags require `--symbols`, `--symbols-only`, `--symbols-detailed`, `--sqlite`, or `--cache-verify`. Document links (HTML, Astro, Handlebars, Markdown, MDX, reStructuredText, AsciiDoc) and SQL participate in file edges. `--dynamic-import-heuristics` adds confidence `0.7` edges for Python `importlib.import_module`/`__import__` and JS/TS loader calls. Supports `--report`/`--report-file`.
+The file edges are those of the project index, which `graph` builds or updates like the other commands. Document links (HTML, Astro, Handlebars, Markdown, MDX, reStructuredText, AsciiDoc) and SQL participate in file edges. `--dynamic-import-heuristics` adds confidence `0.7` edges for Python `importlib.import_module`/`__import__` and JS/TS loader calls. Supports `--report`/`--report-file`.
 
 #### `index`
 

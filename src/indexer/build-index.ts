@@ -71,7 +71,7 @@ import { runWithProbeCache } from "../util/fs-probe-cache.js";
 import { pythonPackagingInputs, setPythonResolutionFiles } from "../util/resolution/python.js";
 import { PYTHON_MANIFEST } from "../util/resolution/python-source-layout.js";
 import { logWithLevel } from "../logging.js";
-import { collectGraph } from "../graph-builder.js";
+import { assembleGraph } from "../graph-builder.js";
 import { extractAngularJsFileFacts } from "../languages/frameworks/angularjs.js";
 import { collectAngularJsFrameworkEdges } from "../graphs/angularjs.js";
 import { EMPTY_PROJECT_EDGE_DIGEST, isProjectEdgeDigest, projectEdgeDigest } from "../graphs/project-edge-digest.js";
@@ -6008,7 +6008,7 @@ async function buildProjectIndexIncrementalInProbeCache(
           : []);
       const graphStart = performance.now();
       let writtenProjectDigest: string | undefined;
-      const graph = await collectGraph(projectRoot, filesList, {
+      const graph = await assembleGraph(projectRoot, filesList, {
         parsed: parsedMap,
         ...(edgeSources ? { edgeSources } : {}),
         resolveNodeModules: !!graphOptions.resolveNodeModules,
