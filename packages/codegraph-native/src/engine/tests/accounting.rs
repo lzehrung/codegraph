@@ -141,7 +141,9 @@ fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize
     let needs_account = |word: &Range<usize>| {
         let leaf = root.descendant_for_byte_range(word.start, word.end).unwrap();
         let mut around = std::iter::successors(Some(leaf), |node| node.parent());
-        if language == Language::Kotlin && leaf.kind() == "label" {
+        // A secondary constructor puts its declaration on a keyword, not an identifier.
+        let secondary = leaf.kind() == "constructor" && leaf.parent().is_some_and(|p| p.kind() == "secondary_constructor");
+        if language == Language::Kotlin && (leaf.kind() == "label" || secondary) {
             return true;
         }
         // The anonymous token at the start of this@Owner also names a

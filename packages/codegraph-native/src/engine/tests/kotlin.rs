@@ -1804,7 +1804,15 @@ fn only_the_class_can_take_super_constructor_arguments() {
 fn a_discard_is_not_a_catch_binding() {
     let text = "fun run() { try { fail() } catch (_: Exception) {} }";
     let g = Fixture::new(&[("Use.kt", text)]).now();
-    assert!(ask(&g, "Use.kt", text, "catch (|_").is_empty());
+    assert_eq!(ask(&g, "Use.kt", text, "catch (|_"), ["NotAReference"]);
+}
+
+#[test]
+fn a_secondary_constructor_keyword_cannot_take_a_new_name() {
+    let text = "class Box { constructor(n: Int) { print(n) } }";
+    let files = [("Box.kt", text)];
+    renamed(&files, 0, "|constructor(", "make", &[]);
+    renamed(&files, 0, "constructor(|n", "size", &[(0, "constructor(|n"), (0, "print(|n")]);
 }
 
 #[test]

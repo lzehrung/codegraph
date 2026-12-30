@@ -516,7 +516,9 @@ impl Kotlin<'_, '_> {
                 self.documented(part, scope);
             }
             match (node.kind(), part.kind()) {
-                ("catch_block", "identifier") if self.b.text(part) == "_" => self.b.lacks(part, Roles::ANY),
+                ("catch_block", "identifier") if self.b.text(part) == "_" => {
+                    self.b.add_use(part, Place::Excluded(Exclusion::Blank), Usage::Write);
+                }
                 ("catch_block", "identifier") => {
                     caught = Some(self.b.declare(part, DeclKind::Variable, Flags::LOCAL));
                 }

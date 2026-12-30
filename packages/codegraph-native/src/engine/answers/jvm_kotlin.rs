@@ -23,7 +23,7 @@ pub(crate) fn unproven(_: &Generation, facts: &FileFacts, d: &Decl) -> Option<Do
         return d.flags.has(Flags::MAPPED).then_some(DoubtKind::Framework);
     }
     let text = facts.text(d.name);
-    if fixed(text) || text == "field" {
+    if fixed(text) || text == "field" || facts.name(d.name) == Name::new(crate::engine::facts::jvm::CONSTRUCTOR) {
         return Some(DoubtKind::Fixed);
     }
     if is_type(d.kind) && d.flags.has(Flags::MAPPED) {
