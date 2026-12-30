@@ -330,7 +330,7 @@ describe("Rust names in expression and type positions", () => {
         "fn count() -> usize { <u8 as Size>::/*@called*/LIMIT }\n",
     );
     expect(answer("called").gotos).toEqual([place("own")]);
-    expect(answer("own").references[0]!.sites).toContain(place("called"));
+    expect(answer("own").references[0]).toMatchObject({ sites: expect.arrayContaining([place("called")]) });
   });
   it.each([...rustPlaces()])("links $id without losing an edit", async ({ id, files }) => {
     // The alias has the same references, but a rename of the original leaves its spelling alone.
