@@ -18,7 +18,7 @@ private class Hidden {
   private fun Repo.saveHere() = -3 // @def hidden=saveHere
 }
 
-fun generic(x: Item<String>) = x.refresh() // @goto not_found=refresh @not-ref wrongItem @not-ref rightItem
+fun generic(x: Item<String>) = x.refresh() // @goto rightItem @ref rightItem @not-ref wrongItem @known-gap generic_extension_hidden_by_import observed=not_found
 
 class Timer {
   val ready = false // @def readyValue=ready

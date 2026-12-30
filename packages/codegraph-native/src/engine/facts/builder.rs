@@ -481,7 +481,7 @@ impl<'s> Builder<'s> {
 
     /// The range and the one spelling of the name at `node`, which can also be written as a string.
     pub(crate) fn spelled(&mut self, node: Node) -> (Span, NameId) {
-        let range = (self.facts.rules().quoted)(node).unwrap_or(node.byte_range());
+        let range = (self.facts.rules().quoted)(node, self.source).unwrap_or(node.byte_range());
         let span = self.byte_span(&range);
         let name = self.facts.rules().spelled(canonical(&self.source[range]));
         (span, self.name(&name))
@@ -489,7 +489,7 @@ impl<'s> Builder<'s> {
 
     /// The range of the name at `node`, without the quotes of a string.
     fn spelled_range(&self, node: Node) -> Span {
-        self.byte_span(&(self.facts.rules().quoted)(node).unwrap_or(node.byte_range()))
+        self.byte_span(&(self.facts.rules().quoted)(node, self.source).unwrap_or(node.byte_range()))
     }
 
     pub(crate) fn add_use(&mut self, node: Node, place: Place, usage: Usage) -> UseId {
@@ -517,7 +517,7 @@ impl<'s> Builder<'s> {
     /// Says that the name at `node` has none of the roles here, although the syntax allows them: a string that is only a
     /// value, or a key where no type is expected.
     pub(crate) fn lacks(&mut self, node: Node, roles: Roles) {
-        let range = (self.facts.rules().quoted)(node).unwrap_or(node.byte_range());
+        let range = (self.facts.rules().quoted)(node, self.source).unwrap_or(node.byte_range());
         self.lacking.insert(range.start, roles);
     }
 
@@ -586,7 +586,13 @@ impl<'s> Builder<'s> {
         // A set names its declarations as other files do, and so does a call the parameters.
         let in_sets = self.facts.among.iter().flat_map(|(_, among)| among.each.iter().copied());
         let in_calls = self.facts.tags.iter().filter_map(|(_, tag)| tag.parameter).map(Binder::Decl);
-        let named: HashSet<_> = in_sets.chain(in_calls).collect();
+        // A scope between a captured local and a use can hide it. Even without
+        // a second lexical binding, the open candidate set uses its stable ID.
+        let captures = self.facts.uses.iter().filter_map(|(_, each)| match each.lexical {
+            Lexical::Local(id) if each.opened.is_some() => Some(Binder::Decl(id)),
+            _ => None,
+        });
+        let named: HashSet<_> = in_sets.chain(in_calls).chain(captures).collect();
         let in_tables = |id: DeclId, decl: &Decl| {
             let variable = matches!(decl.kind, DeclKind::Variable | DeclKind::Label);
             // The text around a script can name what a part of it declares.

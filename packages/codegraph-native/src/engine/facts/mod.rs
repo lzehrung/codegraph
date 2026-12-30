@@ -10,6 +10,7 @@ mod docs;
 pub(crate) mod ecma;
 mod flow;
 pub(crate) mod go;
+pub(crate) mod jvm;
 mod language;
 mod lexical;
 mod lower;
@@ -481,13 +482,13 @@ declaration_flags! {
     OVERRIDES = 35,
     /// This declaration is not visible from other projects.
     INTERNAL = 36,
+    /// Not every form that can name this declaration is modeled.
+    OPEN_USES = 37,
+    /// A code generator can derive names from this declaration.
+    GENERATED = 38,
     /// Something outside of the project finds this member by its name.
     MAPPED = 39,
     ;
-    // JVM: not every form that can name this declaration is modeled.
-    OPEN_USES = 37,
-    // JVM: a code generator can derive names from this declaration.
-    GENERATED = 38,
 }
 
 impl Flags {
@@ -754,7 +755,7 @@ impl Tag {
 
 /// How a value gets from a call to a parameter, combined with `|`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub(crate) struct Marks(u8);
+pub(crate) struct Marks(u16);
 
 #[allow(dead_code, reason = "`BEHIND` waits for a language with functions behind the brackets")]
 impl Marks {
@@ -774,6 +775,8 @@ impl Marks {
     pub(crate) const PLACE: Self = Self(1 << 6);
     /// The parameter takes a value of any type, although its own type is unknown: `dynamic`.
     pub(crate) const ANY_TYPE: Self = Self(1 << 7);
+    /// The parameters must repeat the components of their enclosing type.
+    pub(crate) const REPEATS: Self = Self(1 << 8);
 
     pub(crate) fn has(self, mark: Self) -> bool {
         self.0 & mark.0 != 0
@@ -887,6 +890,11 @@ pub(crate) enum Term {
     Space(TypePath),
     /// A type that is a word of the language: `int`.
     BuiltIn(NameId),
+    /// A value whose member is selected in the context of a written function type.
+    WithTarget {
+        value: TermId,
+        target: TermId,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1109,6 +1117,27 @@ pub(crate) struct FileFacts {
     pub(super) details: Later,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ProjectedSpelling {
+    Source,
+    /// A generated spelling that would change with the source name.
+    Derived,
+    /// An independent, explicitly assigned name.
+    Pinned,
+}
+
+/// Another surface of a declaration, visible only through a projected lookup.
+/// Without a container it belongs to the file's qualified module.
+#[derive(Debug)]
+pub(crate) struct Projection {
+    pub decl: DeclId,
+    pub owner: Option<TypePath>,
+    pub name: NameId,
+    pub usage: Usage,
+    pub flags: Flags,
+    pub spelling: ProjectedSpelling,
+}
+
 /// The rest of the facts, and most of them: what only questions about the code of the file need.
 #[derive(Debug, Default)]
 pub(crate) struct Details {
@@ -1129,10 +1158,13 @@ pub(crate) struct Details {
     pub quotes: Vec<(NameId, Span)>,
     /// Other words that code can write for a declaration. Of a word that nobody understood, no more is known.
     pub also: Vec<(DeclId, NameId)>,
+    pub projections: Vec<Projection>,
+    /// A use can have an extra spelling when another source language names it.
+    pub use_names: Vec<(NameId, NameId)>,
     /// The names that code gives a value for an object that nobody here knows, or that no scope declares:
     /// `window.app = new App()`.
     pub given: Vec<NameId>,
-    /// The types from whose member names a type puts other names together: `on${Capitalize<keyof Model>}`.
+    /// Types whose member names feed computed names or lookups.
     pub derived: Vec<TermId>,
     /// Declarations that the tables can lead to, by their stable identity.
     pub(super) by_stable: Vec<(u64, DeclId)>,
@@ -1288,7 +1320,9 @@ impl FileFacts {
             (Place::Declaration(decl), _) => is_inner(&self.decls[decl]),
             // An export clause passes on everything that has the name.
             (Place::Bare, Lexical::Local(decl)) => {
-                is_inner(&self.decls[decl]) && each.opened.is_none() && each.usage != Usage::Either
+                // Overload selection can prefer a member to a local of the same name, as in `int f = f()`.
+                let picked = matches!(each.usage, Usage::Call(_)) && self.rules().picks.is_some();
+                is_inner(&self.decls[decl]) && each.opened.is_none() && each.usage != Usage::Either && !picked
             }
             (Place::Label | Place::Excluded(_) | Place::Address(_), _) => true,
             _ => false,

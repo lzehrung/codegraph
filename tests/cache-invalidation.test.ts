@@ -2860,6 +2860,7 @@ describe("Cache invalidation and strict hashing", () => {
   it.each(["star", "named"] as const)(
     "rejects malformed JVM package completeness in a %s module binding",
     async (kind) => {
+      useTypeScriptEngine("snapshot files");
       const root = await mkTmpDir("cg-jvm-package-completeness-row-");
       const declaration = path.join(root, "Only.kt");
       const consumer = path.join(root, "Use.kt");
@@ -2901,6 +2902,7 @@ describe("Cache invalidation and strict hashing", () => {
   it.each(["star", "named"] as const)(
     "rejects malformed JVM package completeness in a %s snapshot binding",
     async (kind) => {
+      useTypeScriptEngine("snapshot files");
       const root = await mkTmpDir("cg-jvm-package-completeness-snapshot-");
       const declaration = path.join(root, "Only.kt");
       const consumer = path.join(root, "Use.kt");
@@ -3000,6 +3002,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rebuilds module rows with a malformed Java package-private flag", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-java-package-private-row-");
     const hidden = path.join(root, "p", "Hidden.java");
     const use = path.join(root, "q", "Use.java");
@@ -3042,6 +3045,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rebuilds module rows with a malformed type-parameter flag", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-type-parameter-row-");
     const main = path.join(root, "Main.kt");
     await fsp.mkdir(path.join(root, "lib"), { recursive: true });
@@ -3079,6 +3083,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rejects a project snapshot with a malformed type-parameter flag", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-type-parameter-snapshot-");
     const main = path.join(root, "Main.kt");
     await fsp.mkdir(path.join(root, "lib"), { recursive: true });

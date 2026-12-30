@@ -51,6 +51,8 @@ impl Kind {
     pub(crate) const BLOCK: Self = Self(1 << 12);
     /// What stands between its parts is no code, and the grammar has no token for it.
     pub(crate) const HOLES: Self = Self(1 << 13);
+    /// Unattached documentation links can still be uses, but cannot introduce names.
+    pub(crate) const LINKS: Self = Self(1 << 14);
 
     fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
@@ -92,6 +94,8 @@ impl Roles {
     pub(crate) const WORDS: Self = Self(1 << 4);
     /// The same as something elsewhere, to which the block around it adds.
     pub(crate) const ADDS: Self = Self(1 << 5);
+    /// A word in a comment. It can name something, and declares nothing.
+    const SAID: Self = Self(1 << 6);
 
     /// What a use accounts for.
     pub(crate) fn of(place: Place, decls: &Arena<Decl>) -> Self {
@@ -227,7 +231,7 @@ impl<'t> Walk<'_, 't> {
                 }
                 broken = broken.max(node.end_byte());
             }
-            let text = if kind.has(Kind::STRING) { (self.rules.quoted)(node) } else { None };
+            let text = if kind.has(Kind::STRING) { (self.rules.quoted)(node, self.source) } else { None };
             let name = text.and_then(|text| Some((text, self.roles(node)?)));
             // Some grammars make an escape in a text a token of its own.
             if name.is_none() && !kind.has(Kind::TEXT) && cursor.goto_first_child() {
@@ -312,11 +316,15 @@ impl<'t> Walk<'_, 't> {
             return self.text(node.byte_range());
         }
         if kind.has(Kind::TEXT) {
+            if !is_broken && self.is_below(Kind::ROLES) && self.roles(node).is_none() {
+                return;
+            }
             return self.quote(node.byte_range(), is_broken);
         }
         if let Some(names) = self.rules.documented.filter(|_| kind.has(Kind::COMMENT)) {
             let (start, names) = (node.start_byte(), names(&self.source[node.byte_range()]));
-            let names = names.into_iter().map(|name| (start + name.start..start + name.end, Roles::ANY));
+            let role = if kind.has(Kind::LINKS) { Roles::ANY | Roles::SAID } else { Roles::ANY };
+            let names = names.into_iter().map(|name| (start + name.start..start + name.end, role));
             return self.found.names.extend(names);
         }
         // C# writes `@class` for the name `class`.
@@ -406,6 +414,8 @@ impl Builder<'_> {
         // The first recorded use that does not stand before the current name.
         let mut next = 0;
         for (range, needed) in names {
+            let is_said = needed.0 & Roles::SAID.0 != 0;
+            let needed = Roles(needed.0 & !Roles::SAID.0);
             let span = self.byte_span(&range);
             let is_spaced = self.source[..range.start].ends_with([' ', '\t', '"', '\'', '`']);
             let Details { uses, decls, .. } = &mut *self.facts.details;
@@ -428,7 +438,8 @@ impl Builder<'_> {
             let place = needed.open(served).and_then(|_| needed.open(served | lacking()));
             if let Some(place) = place {
                 let name = self.name(&self.facts.rules().spelled(canonical(&self.source[range])));
-                open.push(Open { place, usage: Usage::Read, span, name, is_spaced });
+                let usage = if is_said { Usage::Perhaps } else { Usage::Read };
+                open.push(Open { place, usage, span, name, is_spaced });
             }
             // A path that no rule takes can be the address of a module, and a broken clause can say more about one.
             for end in ends.filter(|_| place.is_some() || is_lost) {

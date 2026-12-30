@@ -17,8 +17,8 @@ use std::collections::HashSet;
 use super::references::{self, Doubt, DoubtKind, Site};
 use super::{is_type, name_in, share_names, Declared};
 use crate::engine::facts::{
-    has_parts, BaseKind, Builder, Decl, DeclId, DeclKind, ExportTarget, FileFacts, Flags, Lexical, Meaning, Place,
-    ScopeId, ScopeKind, Term, TypePath, UseId, EXPORTS_PATH,
+    has_parts, BaseKind, Builder, Decl, DeclId, DeclKind, ExportTarget, Family, FileFacts, Flags, Lexical, Meaning,
+    Place, ScopeId, ScopeKind, Term, TypePath, UseId, EXPORTS_PATH,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
@@ -49,6 +49,19 @@ pub(super) fn conflicts(
     found.extend(in_scopes(generation, &each, sites, new));
     found.extend(in_modules(generation, targets, (old, new)));
     found
+}
+
+/// A package that reads members by name need not mention the member at the call site.
+/// Return a use of the API as evidence, not a same-named declaration in another language.
+pub(super) fn name_reader(generation: &Generation, family: Family, names: impl Iterator<Item = Name>) -> Option<Doubt> {
+    let mut names = names;
+    names.find_map(|name| {
+        generation.mentions().of([About::Name(name)]).into_iter().find_map(|file| {
+            let facts = generation.facts(file).filter(|facts| facts.language.family() == family)?;
+            let at = uses_of(facts, name).next()?;
+            Some(Doubt { kind: DoubtKind::Exposed, file, at: Some(at) })
+        })
+    })
 }
 
 /// The uses of a name in one file.

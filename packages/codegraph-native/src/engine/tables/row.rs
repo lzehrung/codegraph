@@ -60,6 +60,7 @@ pub(crate) enum Row {
     Unit {
         unit: UnitId,
         package: Option<Name>,
+        language: Language,
     },
     /// What must hold for a file to be built. Files that every build has do not say so.
     Conditions(Arc<[BuildTag]>),
@@ -124,9 +125,15 @@ struct Rows<'a> {
     rows: Vec<(KeyHash, Row)>,
 }
 
-/// Under which name the directories around a file give it to imports, and those around them the directories.
+/// Under which name a directory or package gives this file to imports.
 fn module_rows(path: &str, module: ModuleName, rules: &PathRules, rows: &mut Vec<(KeyHash, Row)>) {
-    let ModuleName { directory, name, rank } = module;
+    let (directory, name, rank) = match module {
+        ModuleName::Directory { directory, name, rank } => (directory, name, rank),
+        ModuleName::Qualified(name, _) => {
+            rows.push((Key::QualifiedModule(name).into(), Row::Open));
+            return;
+        }
+    };
     let inside = directory_of(path).filter(|own| *own != directory).map(|own| rules.key(own));
     let name = Name::new(name);
     rows.push((Key::Module(rules.key(directory), name).into(), Row::Module { rank, inside }));
@@ -158,7 +165,11 @@ impl Row {
             (Key::Path(rules.key(path)).into(), Row::File { language }),
             (Key::Location(file).into(), Row::Location(path.into())),
         ];
-        if let Some(module) = language.and_then(|language| (language.rules().module_name)(path)) {
+        let mut module_type = None;
+        if let Some(module) = language.and_then(|language| (language.rules().module_name)(path, facts)) {
+            if let ModuleName::Qualified(_, ty) = module {
+                module_type = Some(ty);
+            }
             module_rows(path, module, rules, &mut rows);
         }
         let directory = rules.key(directory_of(path).unwrap_or_default());
@@ -185,12 +196,21 @@ impl Row {
         let mut contribution = Rows { file, facts, unit, conditions, rows };
         contribution.unit_rows(package);
         contribution.declarations();
+        for view in &facts.projections {
+            let Some(owner) = view.owner.or(module_type) else { continue };
+            let decl = &facts.decls[view.decl];
+            let key = Key::Projected(contribution.type_key(owner), facts.name(view.name), view.usage);
+            let ty = contribution.type_key(decl.path);
+            let row = Row::Decl { stable: decl.stable, kind: decl.kind, flags: view.flags, ty };
+            contribution.push(key, row);
+        }
         contribution.open_names();
         contribution.bases();
         contribution.constraints();
         contribution.given();
         contribution.imports_and_exports();
         match (facts.rules().sharing, package) {
+            (Sharing::Program, Some(package)) => contribution.push(Key::Package(unit, package), Row::Open),
             // Nobody can import what is only there for tests.
             (Sharing::Package, Some(package)) if !contribution.conditions.contains(&BuildTag::Test) => {
                 let is_conditional = !contribution.conditions.is_empty();
@@ -249,7 +269,7 @@ impl Rows<'_> {
     }
 
     fn unit_rows(&mut self, package: Option<Name>) {
-        self.push(Key::Unit(self.file), Row::Unit { unit: self.unit, package });
+        self.push(Key::Unit(self.file), Row::Unit { unit: self.unit, package, language: self.facts.language });
         if !self.conditions.is_empty() {
             self.push(Key::Unit(self.file), Row::Conditions(self.conditions.as_slice().into()));
         }
@@ -318,6 +338,9 @@ impl Rows<'_> {
                 self.push(Key::Namespace(self.type_key(decl.container), name), Row::Namespace(decl.stable));
             }
             for meaning in decl.meaning.each().filter(|_| !is_replaced && !is_private && !is_space) {
+                if member && meaning == Meaning::TYPE && facts.rules().sharing == Sharing::Program {
+                    self.push(Key::Nested(self.unit, name), Row::Open);
+                }
                 let key = self.key_of(scope, decl.container, meaning, name);
                 if let Key::Member(holder, meaning, name) = key {
                     self.member_name(holder, meaning, name);

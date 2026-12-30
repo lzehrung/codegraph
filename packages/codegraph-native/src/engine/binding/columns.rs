@@ -16,7 +16,7 @@ use crate::engine::facts::{
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::resolve::{ImportResults, ImportTarget};
-use crate::engine::rules::Sharing;
+use crate::engine::rules::{ModuleName, OverloadOwner, Sharing};
 use crate::engine::tables::FileId;
 use crate::engine::text::Span;
 
@@ -132,6 +132,15 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
         let is_loading = facts.imports.iter().any(|(_, import)| import.kind == ImportKind::Dynamic);
         let opened = if is_loading { generation.facts(file) } else { None };
         let loaded = opened.map(loaded_names).unwrap_or_default();
+        // A shared program's source imports carry visibility. Inferred dependencies
+        // have no such mark and must not expand like a written wildcard.
+        let visibility = |from: &str, target: ImportTarget, members: bool| {
+            let ImportTarget::File(file) = target else { return 0 };
+            let Some(other) = generation.head(file) else { return 0 };
+            let same = facts.package.map(|n| facts.name(n)) == other.package.map(|n| other.name(n));
+            let package = other.package.is_some_and(|n| other.text(n) == from);
+            u32::from(members) << 1 | u32::from(package) << 2 | u32::from(same) << 3
+        };
         for (id, import) in facts.imports.iter() {
             let name = loaded.get(&id);
             let lead = targets.targets[id.index()];
@@ -156,7 +165,11 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
             let imported = imported.map_or(0, |name| strings.add(facts.text(name)) + 1);
             imports.extend([kind, strings.add(&import.from), local, imported]);
             imports.extend(strings.target(lead));
-            imports.push(u32::from(import.type_only));
+            imports.push(if is_program(facts) {
+                visibility(&import.from, lead, !import.type_only)
+            } else {
+                u32::from(import.type_only)
+            });
             imports.extend(optional_range(facts, import.local_span.or(name.map(|decl| decl.span))));
             imports.extend(optional_range(facts, import.imported_span));
         }
@@ -177,9 +190,10 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
         let mut loads = facts.imports.len() as u32;
         for (from, other, type_only) in others.chain(passed_on).chain(exported) {
             loads += 1;
-            imports.extend([4, strings.add(from), 0, 0]);
+            let kind = if is_program(facts) { 3 } else { 4 };
+            imports.extend([kind, strings.add(from), 0, 0]);
             imports.extend(strings.target(other));
-            imports.push(u32::from(type_only));
+            imports.push(if is_program(facts) { visibility(from, other, false) } else { u32::from(type_only) });
             imports.extend([0; 12]);
         }
         for Dependency { from, target: other, is_brought } in dependencies.get(&file).into_iter().flatten() {
@@ -241,6 +255,7 @@ pub(super) fn declarations(
             continue;
         };
         let receivers: HashedMap<u32, &str> = receivers(facts).collect();
+        let overloads = facts.rules().overloads;
         let mut above_overloads = HashMap::new();
         let mut listed = 0;
         for (id, decl) in facts.decls.iter() {
@@ -249,10 +264,27 @@ pub(super) fn declarations(
             }
             listed += 1;
             let [least, most] = decl.signature.map_or([0, 0], |id| arity(facts, id));
+            let top = is_program(facts) && !decl.flags.has(Flags::MEMBER) && facts.scopes[decl.scope].kind == ScopeKind::Namespace;
             let callable_field = decl.flags.has(Flags::MEMBER) && decl.flags.has(Flags::CALLABLE) && least != 0;
+            let mut flags = decl.flags;
             let owner = match receivers.get(&(id.index() as u32)) {
+                _ if top => 0,
                 Some(receiver) => strings.add(receiver) + 1,
-                None if (decl.kind == DeclKind::Function || callable_field) && facts.rules().has_overloads => {
+                None if overloads == Some(OverloadOwner::StaticImports)
+                    && decl.flags.has(Flags::MEMBER)
+                    && decl.flags.has(Flags::EXPORTED)
+                    && decl.flags.has(Flags::STATIC)
+                    && facts.scopes[decl.scope].kind == ScopeKind::Type =>
+                {
+                    // Both visibilities keep a static member inside its package for imports.
+                    if flags.has(Flags::INTERNAL) {
+                        flags |= Flags::GUARDED;
+                    }
+                    facts.scopes[decl.scope]
+                        .decl
+                        .map_or(0, |owner| strings.add_owned(format!("member:{}", facts.decls[owner].span.start)) + 1)
+                }
+                None if (decl.kind == DeclKind::Function || callable_field) && overloads.is_some() => {
                     strings.add_owned(container(facts, decl)) + 1
                 }
                 None => 0,
@@ -260,19 +292,22 @@ pub(super) fn declarations(
             let is_inside = decl.flags.has(Flags::EXPRESSION_LOCAL)
                 || facts.scopes_from(decl.scope).any(|(_, scope)| scope.kind == ScopeKind::Function);
             // No import finds a member, so what a TypeScript module exports without a declaration is none.
-            let mut flags = decl.flags;
             if decl.container == EXPORTS_PATH && !facts.is_untyped {
                 flags.remove(Flags::MEMBER);
             }
             if is_inside {
                 flags |= Flags::IN_FUNCTION;
             }
+            // A written program name can have an exact handle without its own graph node.
+            if flags.has(Flags::OUTLINE_HIDDEN) && is_program(facts) {
+                flags.remove(Flags::UNLISTED);
+            }
             let flags = flags.bits() as u32;
             decls.extend([id.index() as u32, shown(facts, decl, &mut strings), decl.kind as u32, flags]);
             decls.extend(range(facts, decl.span));
             // The implementation answers for its overloads, which stand before it, also with the words above the first.
             let mut doc = decl.doc.as_deref();
-            if decl.kind == DeclKind::Function && facts.rules().has_overloads {
+            if decl.kind == DeclKind::Function && overloads.is_some() {
                 let place = (decl.scope, decl.container, decl.name);
                 if decl.flags.has(Flags::SIGNATURE) {
                     if let Some(doc) = doc {
@@ -288,7 +323,7 @@ pub(super) fn declarations(
         let before = exports.len();
         exported(file, facts, targets, &mut strings, exports);
         let count = ((exports.len() - before) / 8) as u32;
-        let marks = u32::from(facts.rules().exported.is_some()) | u32::from(facts.rules().renames_imports) << 1;
+        let marks = u32::from(facts.rules().exported.is_some()) | u32::from(imports_publish(facts)) << 1;
         let marks = marks | u32::from(is_program(facts)) << 2;
         heads.extend([file.0, listed, count, marks]);
     }
@@ -331,6 +366,11 @@ fn is_program(facts: &FileFacts) -> bool {
     facts.rules().sharing == Sharing::Program
 }
 
+/// A program can bind imported aliases without publishing them again.
+fn imports_publish(facts: &FileFacts) -> bool {
+    facts.rules().renames_imports && !is_program(facts)
+}
+
 fn is_type_only(decl: &Decl) -> bool {
     matches!(decl.kind, DeclKind::Interface | DeclKind::Type)
 }
@@ -343,7 +383,7 @@ fn arity(facts: &FileFacts, id: SignatureId) -> [u32; 2] {
 fn exported<'g>(
     file: FileId, facts: &'g FileFacts, leads: &ImportResults, strings: &mut Strings<'g>, rows: &mut Vec<u32>,
 ) {
-    if facts.rules().exported.is_none() && facts.rules().renames_imports {
+    if facts.rules().exported.is_none() && imports_publish(facts) {
         return given_away(file, facts, leads, strings, rows);
     }
     if facts.rules().exported.is_none() {
@@ -444,7 +484,9 @@ fn given_away<'g>(
     let is_top = |scope: Id<_>| scope == Builder::module_scope();
     let path = strings.reader.path_of(file);
     let directory = crate::engine::tables::directory_of(path);
-    let package = directory.filter(|directory| (facts.rules().module_name)(path).is_some_and(|module| module.directory != *directory));
+    let package = directory.filter(|parent| {
+        matches!((facts.rules().module_name)(path, Some(facts)), Some(ModuleName::Directory { directory, .. }) if directory != *parent)
+    });
     let mut bound = HashedSet::default();
     let imports = || facts.imports.iter().filter(|(_, import)| {
         is_top(import.scope) && !import.type_only && import.standing != Standing::Replaced
@@ -495,11 +537,13 @@ fn given_away<'g>(
     if let Some(package) = package {
         for (id, import) in imports() {
             let ImportTarget::File(target) = leads.targets[id.index()] else { continue };
-            let Some(child) = (facts.rules().module_name)(strings.reader.path_of(target)) else { continue };
-            if child.directory != package { continue; }
-            let name = Name::new(child.name);
+            let Some(ModuleName::Directory { directory, name: child, .. }) =
+                (facts.rules().module_name)(strings.reader.path_of(target), None)
+            else { continue };
+            if directory != package { continue; }
+            let name = Name::new(child);
             if public(name) && bound.insert(name) {
-                rows.extend([3, strings.add(child.name) + 1, 0, strings.add(&import.from) + 1, 0, 1, target.0, 0]);
+                rows.extend([3, strings.add(child) + 1, 0, strings.add(&import.from) + 1, 0, 1, target.0, 0]);
             }
         }
     }
@@ -597,7 +641,9 @@ pub(super) fn references(generation: &Generation, found: &References) -> EngineR
         let import = site.through.map_or(0, |through| through.import.index() as u32 + 1);
         let member = site.through.filter(|through| through.is_member);
         let member = member.map_or(0, |_| names.add(facts.text(each.name)) + 1);
-        sites.extend([site.how as u32, place(each.place), import, member]);
+        let imported = site.through.is_some_and(|via| facts.imports[via.import].imported_span == Some(each.span));
+        let role = if imported && matches!(each.place, Place::Key(_)) { 1 } else { place(each.place) };
+        sites.extend([site.how as u32, role, import, member]);
     }
     let twins: Vec<_> = found.twins.iter().flat_map(|Declared { file, decl }| [file.0, decl.index() as u32]).collect();
     let shorthands = found.shorthands.iter().flat_map(|(file, start, is_key)| [file.0, *start, u32::from(*is_key)]);
@@ -640,7 +686,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    25
+    26
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

@@ -17,6 +17,11 @@ pub(crate) mod go;
 mod go_builtins;
 mod go_imports;
 mod inheritance;
+mod jvm;
+pub(crate) mod jvm_kotlin;
+pub(crate) mod jvm_members;
+mod jvm_platform;
+pub(crate) mod jvm_slots;
 mod overloads;
 pub(crate) mod python;
 pub(crate) mod python_members;
@@ -635,7 +640,7 @@ impl<'g> Resolver<'g> {
             Place::Unplaced if self.reader.is_trusting => self.beyond(id, name),
             Place::Unplaced => Resolution::Unresolved(Reason::Unsupported),
             Place::Also(of) => self.added_to(id, of, name),
-            Place::Argument(call) => self.parameter(call, name),
+            Place::Argument(call) => self.picked(id, self.parameter(call, name)),
             Place::Label => match each.lexical {
                 Lexical::Local(decl) => Resolution::Local(decl),
                 _ => Resolution::NotAReference,

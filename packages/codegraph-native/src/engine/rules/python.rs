@@ -25,7 +25,7 @@ pub(super) static RULES: Rules = Rules {
         (Kind::STATEMENT, &["expression_statement"]),
     ],
     symbols: None,
-    quoted: python::quoted,
+    quoted: |node, _| python::quoted(node),
     documented: None,
     // `\u{fb01}le` is `file`, and `account._Account__limit` is what the class calls `__limit`.
     normal: Some(|name| match python::behind_class(&name) {
@@ -36,8 +36,10 @@ pub(super) static RULES: Rules = Rules {
     type_names: None,
     applies_types: true,
     sharing: Sharing::File,
+    build_marker: None,
     conditions: |_, _| Vec::new(),
     relation: |_, one, other| if one == other { Relation::Together } else { Relation::Separate },
+    variant: super::same_position,
     settles: |resolver, class, name, items| resolver.python_settles(class, name, items),
     reaches: |resolver, one, other| resolver.python_reaches(one, other),
     constructor: Some("__init__"),
@@ -46,7 +48,7 @@ pub(super) static RULES: Rules = Rules {
     import_target: |resolver, import, _| resolver.python_target(import),
     imported: |resolver, at, import, _| resolver.python_import(at, import),
     brought: |resolver, import, name| resolver.python_brought(import, name),
-    module_name: python_modules::module_name,
+    module_name: |path, _| python_modules::module_name(path),
     holds: Some(|resolver, import| resolver.python_holds(import)),
     // A lookup goes from import to import itself, because their order decides.
     passes: |_| Passes::NOTHING,
@@ -74,7 +76,7 @@ pub(super) static RULES: Rules = Rules {
     unproven: answers::python::unproven,
     new_name_obstacle: answers::python::new_name_obstacle,
     parted: Some(answers::python::alike),
-    has_overloads: false,
+    overloads: None,
     files_behind: |_, _, _| Vec::new(),
     held: Some(answers::python::held),
     // Code can use a module as a value, and no object holds the names of all files.

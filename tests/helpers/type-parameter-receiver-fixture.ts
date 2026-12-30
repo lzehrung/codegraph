@@ -123,6 +123,7 @@ export const TYPE_PARAMETER_RECEIVER_ROWS: readonly TypeParameterReceiverRow[] =
     },
     use: "Main.kt",
     declaration: { file: "lib/T.kt", line: 2, token: "hello" },
+    constraint: { file: "lib/T.kt", line: 3, token: "hello" },
     sites: [
       { line: 5, token: "hello", caller: "bounded", resolves: false },
       { line: 6, token: "hello", caller: "declared", resolves: false },
@@ -144,6 +145,7 @@ export const TYPE_PARAMETER_RECEIVER_ROWS: readonly TypeParameterReceiverRow[] =
     },
     use: "Main.kt",
     declaration: { file: "Main.kt", line: 2, token: "hello" },
+    constraint: { file: "Main.kt", line: 1, token: "hello" },
     sites: [
       { line: 3, token: "hello", caller: "bounded", resolves: false },
       { line: 4, token: "hello", caller: "declared", resolves: false },
@@ -290,6 +292,7 @@ export const TYPE_PARAMETER_RECEIVER_ROWS: readonly TypeParameterReceiverRow[] =
     },
     use: "p/M.java",
     declaration: { file: "p/T.java", line: 2, token: "hello" },
+    constraint: { file: "p/I.java", line: 2, token: "hello" },
     sites: [
       { line: 3, token: "hello", caller: "classLevel", resolves: false },
       { line: 6, token: "hello", caller: "methodLevel", resolves: false },

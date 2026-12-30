@@ -7,6 +7,7 @@ import {
   hasDetailedEdge,
   type ConsumerAgreementFixture,
 } from "./helpers/consumer-agreement.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 
 /**
  * A bare call inside a Kotlin lambda binds to a member of the lambda's implicit receiver before any member of the
@@ -291,6 +292,7 @@ async function expectUnproven(
   caller: string,
   token: string,
   decoy: Target,
+  provablyNotAReference = false,
 ) {
   await assertConsumerAgreement(fixture, {
     file,
@@ -298,6 +300,7 @@ async function expectUnproven(
     token,
     expected: "not_found",
     sameNameDeclaration: decoy,
+    provablyNotAReference,
     edges: [{ label: "calls", from: { file, name: caller }, absent: true }],
   });
 }
@@ -346,6 +349,10 @@ describe("a bare call inside a lambda with an implicit receiver", () => {
       ],
     ];
     it.each(cases)("%s: %s", async (caller, _form, target, decoy) => {
+      useTypeScriptEngine(
+        "a receiver in Kotlin",
+        /LabeledCall: a call beside a same-named property of the receiver|RingedProperty: a plain property beside a file-level function|ThisLabeled: a call beside a same-named property of the receiver|ThisTypedProperty: a function-typed property of the receiver/,
+      );
       await expectCall("app/Owner.kt", OWNER, caller, caller, target, decoy);
     });
 
@@ -354,6 +361,7 @@ describe("a bare call inside a lambda with an implicit receiver", () => {
     });
 
     it("a call never binds the receiver's property of the same name", async () => {
+      useTypeScriptEngine("a receiver in Kotlin");
       await assertConsumerAgreement(fixture, {
         file: "app/Owner.kt",
         line: lineOf(OWNER, '"viaLabeledCall"'),
@@ -417,6 +425,7 @@ describe("a bare call inside a lambda with an implicit receiver", () => {
     const decoyToString = { file: "app/Careful.kt", line: lineOf(UNPROVEN, "fun toString"), token: "toString(" };
 
     it("apply on a receiver of an external type", async () => {
+      useTypeScriptEngine("a Kotlin lambda for a library");
       await expectUnproven(
         "app/Careful.kt",
         UNPROVEN,
@@ -428,10 +437,12 @@ describe("a bare call inside a lambda with an implicit receiver", () => {
     });
 
     it("buildString, whose receiver is a StringBuilder", async () => {
+      useTypeScriptEngine("a Kotlin lambda for a library");
       await expectUnproven("app/Careful.kt", UNPROVEN, "viaBuildString", "viaBuildString", "append(2)", decoyAppend);
     });
 
     it("a trailing lambda of a callee the project does not declare", async () => {
+      useTypeScriptEngine("a Kotlin lambda for a library");
       await expectUnproven(
         "app/Careful.kt",
         UNPROVEN,
@@ -443,6 +454,7 @@ describe("a bare call inside a lambda with an implicit receiver", () => {
     });
 
     it("a receiver type with a supertype outside the project", async () => {
+      useTypeScriptEngine("a receiver in Kotlin");
       await expectUnproven(
         "app/Careful.kt",
         UNPROVEN,
@@ -454,10 +466,12 @@ describe("a bare call inside a lambda with an implicit receiver", () => {
     });
 
     it("a receiver expression whose type no declaration proves", async () => {
+      useTypeScriptEngine("a Kotlin lambda for a library");
       await expectUnproven("app/Careful.kt", UNPROVEN, '"viaUnseenCall"', "viaUnseenCall", "ping(", decoyPing);
     });
 
     it("a member every type has, through with(x)", async () => {
+      useTypeScriptEngine("a receiver in Kotlin");
       await expectUnproven("app/Careful.kt", UNPROVEN, "viaAny", "viaAny", "toString(", decoyToString);
     });
 
@@ -473,6 +487,7 @@ describe("a bare call inside a lambda with an implicit receiver", () => {
     });
 
     it("a property typed by an alias, which may be a function type", async () => {
+      useTypeScriptEngine("a member of a known Java or Kotlin value");
       await expectUnproven(
         "app/Owner.kt",
         OWNER,
@@ -484,6 +499,7 @@ describe("a bare call inside a lambda with an implicit receiver", () => {
     });
 
     it("a property typed by a class that may declare invoke", async () => {
+      useTypeScriptEngine("a member of a known Java or Kotlin value");
       await expectUnproven(
         "app/Owner.kt",
         OWNER,
@@ -495,10 +511,12 @@ describe("a bare call inside a lambda with an implicit receiver", () => {
     });
 
     it("a property typed by an alias hides a file-level function of its name", async () => {
+      useTypeScriptEngine("a member of a known Java or Kotlin value");
       await expectFileLevelHidden("viaRenderedProperty", "render(", "render");
     });
 
     it("a property typed by a class that may declare invoke hides a file-level function of its name", async () => {
+      useTypeScriptEngine("a member of a known Java or Kotlin value");
       await expectFileLevelHidden("viaFormattedProperty", "format(", "format");
     });
   });
@@ -537,7 +555,15 @@ describe("an explicit this inside a lambda", () => {
     const decoyPing = { file: "app/Careful.kt", line: lineOf(UNPROVEN, "fun ping"), token: "ping(" };
 
     it("apply on a receiver of an external type", async () => {
-      await expectUnproven("app/Careful.kt", UNPROVEN, "viaThisApplySb", "viaThisApplySb", "append(", decoyAppend);
+      await expectUnproven(
+        "app/Careful.kt",
+        UNPROVEN,
+        "viaThisApplySb",
+        "viaThisApplySb",
+        "append(",
+        decoyAppend,
+        byEngine("a Kotlin lambda for a library", false, true),
+      );
     });
 
     it("buildString, whose receiver is a StringBuilder", async () => {
@@ -548,6 +574,7 @@ describe("an explicit this inside a lambda", () => {
         "viaThisBuildString",
         "append(",
         decoyAppend,
+        byEngine("a Kotlin lambda for a library", false, true),
       );
     });
 
@@ -556,6 +583,17 @@ describe("an explicit this inside a lambda", () => {
     });
 
     it("a property typed by an alias, which may be a function type", async () => {
+      if (byEngine("a receiver in Kotlin", false, true)) {
+        const target = { file: "app/Dsl.kt", line: lineOf(DSL, "class Converted"), token: "transform" };
+        return expectCall(
+          "app/This.kt",
+          THIS,
+          "viaThisConvertedProperty",
+          "viaThisConvertedProperty",
+          target,
+          HOLDER_TRANSFORM,
+        );
+      }
       await expectUnproven(
         "app/This.kt",
         THIS,
@@ -567,6 +605,23 @@ describe("an explicit this inside a lambda", () => {
     });
 
     it("a property typed by a class that may declare invoke", async () => {
+      if (byEngine("a receiver in Kotlin", false, true)) {
+        const site = { file: "app/This.kt", line: lineOf(THIS, '"viaThisOperatedProperty"'), token: "operation(" };
+        const from = { file: site.file, name: "viaThisOperatedProperty" };
+        await assertConsumerAgreement(fixture, {
+          ...site,
+          expected: { file: "app/Dsl.kt", line: lineOf(DSL, "class Operated") },
+          requireCompleteCoverage: true,
+          // The property holds the receiver. Its invoke method, not the property, runs.
+          edges: [{ label: "calls", from, absent: true }],
+        });
+        return assertConsumerAgreement(fixture, {
+          ...site,
+          mustNotMatch: HOLDER_OPERATION,
+          provablyNotAReference: true,
+          absentEdge: { label: "calls", from },
+        });
+      }
       await expectUnproven(
         "app/This.kt",
         THIS,
@@ -638,6 +693,7 @@ describe("a plain property of the receiver beside an invoke operator extension",
   });
 
   it("a top-level extension ranks below the enclosing type's members and leaves the call there", async () => {
+    useTypeScriptEngine("a receiver in Kotlin");
     await assertConsumerAgreement(topLevel, {
       ...site,
       expected: { file: ownerSize.file, line: ownerSize.line },
@@ -647,6 +703,7 @@ describe("a plain property of the receiver beside an invoke operator extension",
   });
 
   it("a member extension may take the call, so it stays unproven", async () => {
+    useTypeScriptEngine("a receiver in Kotlin");
     await assertConsumerAgreement(member, {
       ...site,
       expected: "not_found",

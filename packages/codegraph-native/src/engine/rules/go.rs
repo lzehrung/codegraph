@@ -18,15 +18,17 @@ pub(super) static RULES: Rules = Rules {
     ],
     symbols: None,
     // No string is a name.
-    quoted: |_| None,
+    quoted: |_, _| None,
     documented: None,
     normal: None,
     type_names: None,
     applies_types: true,
     sharing: Sharing::Package,
+    build_marker: None,
     // A constraint, a platform in the file name, and `_test.go`.
     conditions: conditions_of,
     relation: |reader, one, other| relation(reader.conditions(one), reader.conditions(other)),
+    variant: super::same_position,
     settles: |_, _, _, _| None,
     reaches: |_, _, _| None,
     constructor: None,
@@ -37,7 +39,7 @@ pub(super) static RULES: Rules = Rules {
     imported: |resolver, at, import, _| resolver.go_import(at, import),
     // No order decides between the file and a dot import, so nobody asks.
     brought: |_, _, _| None,
-    module_name: |_| None,
+    module_name: |_, _| None,
     holds: None,
     // A package gives away nothing but its own declarations.
     passes: |_| Passes::NOTHING,
@@ -64,7 +66,7 @@ pub(super) static RULES: Rules = Rules {
     unproven: answers::go::unproven,
     new_name_obstacle: |generation, target, _, sites, name| answers::go::hidden(generation, target, sites, name),
     parted: Some(answers::go_structs::parted),
-    has_overloads: false,
+    overloads: None,
     // The engine finds packages among the files that it has, and never asks for another one.
     files_behind: |_, _, _| Vec::new(),
     held: None,

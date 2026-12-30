@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefinition } from "../src/index.js";
 import { mkTmpDir, normalizeTestPath } from "./helpers/filesystem.js";
-import { byEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import {
   CSHARP_NEARER_RECEIVER_CASES,
   csharpNearerReceiverFixture,
@@ -549,6 +549,7 @@ describe("declared-type receiver proof", () => {
 
     for (const { language, extension, member, source } of cases) {
       it(`resolves ${language} typed field hops without attributing unannotated or unrelated members`, async () => {
+        useTypeScriptEngine("a member of a known Java or Kotlin value", /\bkotlin\b/);
         const filename = `fields.${extension}`;
         const p = await fixture(`cg-field-chain-${language}-`, { [filename]: source });
         const file = p.f(filename);

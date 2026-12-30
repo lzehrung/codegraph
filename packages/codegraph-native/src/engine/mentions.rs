@@ -44,7 +44,7 @@ pub(crate) enum About<'a> {
     HandsOut(FileId),
     /// It imports something under a specifier that leads to no file.
     TakesFromOutside(&'a str),
-    /// It belongs to the family, and one of its types makes names out of those of members.
+    /// One of its types supplies member names for a computed name or lookup.
     Derives(Family),
     /// It belongs to the family, and one of its classes has a base that is made when the code runs.
     Makes(Family),
@@ -135,7 +135,7 @@ fn names(facts: &FileFacts) -> impl Iterator<Item = Name> + use<'_> {
     for (_, each) in facts.uses.iter() {
         is_open[each.name.index()] |= !facts.is_confined(each);
     }
-    let quoted = facts.quotes.iter().map(|(name, _)| name);
+    let quoted = facts.quotes.iter().map(|(name, _)| name).chain(facts.use_names.iter().map(|(_, name)| name));
     for name in facts.documented.iter().map(|(name, _)| name).chain(quoted) {
         is_open[name.index()] = true;
     }

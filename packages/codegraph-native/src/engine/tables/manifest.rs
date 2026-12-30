@@ -19,6 +19,8 @@ pub(crate) enum Manifest {
     /// What a project of C# has for each of its files as if a `using` stood there, one per line. TypeScript has read it from
     /// the project files of the directory.
     Usings(Vec<Box<str>>),
+    /// A directory boundary, regardless of what the build file says.
+    Directory,
     /// There is a manifest, and nobody knows what it says.
     Unread,
 }
@@ -35,6 +37,7 @@ impl Manifest {
             // The package manager takes nothing from a broken `package.json`. A config still tells that there is one.
             "package.json" => Package::parse(directory, text).map(Self::Package),
             "node_modules" => Some(Self::Linked(text.lines().map(Into::into).collect())),
+            ".build-directory" => Some(Self::Directory),
             ".csproj" => Some(Self::Usings(text.lines().map(Into::into).collect())),
             "pyproject.toml" => Some(Self::Roots(text.lines().map(|root| join(directory, root).into()).collect())),
             _ => Some(Config::parse(directory, text).map_or(Self::Unread, Self::Config)),

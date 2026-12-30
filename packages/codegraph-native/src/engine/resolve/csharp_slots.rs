@@ -6,7 +6,7 @@
 
 use super::csharp::{Csharp, LOST};
 use super::csharp_platform::{can_ask, is_harmless, OF_OBJECT};
-use super::inheritance::{Hits, Inheritance, Slots};
+use super::inheritance::{is_shown, Hits, Inheritance, Slots};
 use super::overloads::Fit;
 use super::*;
 use crate::engine::tables::Candidates;
@@ -47,17 +47,109 @@ impl<'g> Inheritance<'g> for Csharp<'_, 'g> {
     fn hides(&self, near: &Found) -> bool {
         !near.flags.has(Flags::PRIVATE | Flags::GUARDED | Flags::INTERNAL) || near.flags.has(Flags::OVERRIDES)
     }
-    fn overrides(&self, near: &Found) -> bool {
-        near.flags.has(Flags::OVERRIDES)
-    }
-    fn is_harmless(&self, origin: Origin) -> bool {
-        is_harmless(origin)
-    }
-    fn can_ask(&self, interface: Option<Name>, name: Name) -> bool {
-        can_ask(interface, name)
-    }
     fn takes(&self, value: &Ty<'g>, wanted: &Ty<'g>, is_receiver: bool) -> Fit {
         self.csharp_takes(value, wanted, is_receiver)
+    }
+}
+
+/// What stands above a type.
+#[derive(Default)]
+struct Above {
+    /// The type itself, if it is no interface, and the classes that it extends, the nearest first.
+    classes: Vec<ThingKey>,
+    /// What it asks for itself, and what those ask for.
+    interfaces: Vec<ThingKey>,
+    /// The same from outside, by their names.
+    asked: Vec<Option<Name>>,
+    /// Whether a class from outside is above it that can find members by their names, or something that nobody knows.
+    is_open: bool,
+}
+
+impl<'g> Csharp<'_, 'g> {
+    fn all_above(&self, own: ThingKey, is_interface: bool) -> Above {
+        let mut found = Above::default();
+        if is_interface {
+            found.interfaces.push(own);
+        } else {
+            found.classes.push(own);
+        }
+        let mut open = vec![(own, is_interface)];
+        while let Some((key, is_interface)) = open.pop() {
+            for base in self.bases(key) {
+                let is_class = base.kind == BaseKind::Extends && !is_interface;
+                // What a class above asks for has its members there already.
+                let is_asked = is_interface || key == own;
+                match self.eval_value(base.written).unapplied() {
+                    Ty::Named { key, kind: DeclKind::Interface, .. } if !found.interfaces.contains(&key) => {
+                        if is_asked {
+                            found.interfaces.push(key);
+                            open.push((key, true));
+                        }
+                    }
+                    Ty::Named { key, kind: DeclKind::Class, .. } if !found.classes.contains(&key) => {
+                        found.classes.push(key);
+                        open.push((key, false));
+                    }
+                    Ty::Named { .. } => {}
+                    Ty::Outside(origin) if is_class => found.is_open |= !is_harmless(origin),
+                    Ty::Outside(Origin::Named(name)) if is_asked => found.asked.push(Some(name)),
+                    Ty::Outside(_) | Ty::Plain if is_asked => found.asked.push(None),
+                    Ty::Outside(_) | Ty::Plain => {}
+                    _ => found.is_open = true,
+                }
+            }
+        }
+        found
+    }
+
+    fn slots(&self, own: &Ty<'g>, name: Name) -> Slots {
+        let mut found = Slots::default();
+        let Some((key, Some(symbol))) = own.thing() else { return found };
+        let is_interface = self.item_of(symbol).is_some_and(|item| item.kind == DeclKind::Interface);
+        let above = self.all_above(key, is_interface);
+        let declared = |key: &ThingKey| {
+            let known = self.declared(*key, name, Meaning::VALUE).found.into_iter();
+            known.filter(|each| !is_type(each.kind)).collect::<Vec<_>>()
+        };
+        let here: Vec<_> = above.classes.first().map(&declared).unwrap_or_default();
+        let further: Vec<_> = above.classes.iter().skip(1).flat_map(&declared).collect();
+        for near in here.iter().filter(|each| each.flags.has(Flags::OVERRIDES)) {
+            if !self.tie(own, near, &further, &mut found) {
+                found.outside.push(near.symbol);
+            }
+        }
+        // Only what every code can call stands for what an interface asks for.
+        let open: Vec<_> = here.iter().chain(&further).filter(|each| is_shown(each.flags)).copied().collect();
+        for asked in above.interfaces.iter().filter(|_| !is_interface).flat_map(&declared) {
+            if !self.tie(own, &asked, &open, &mut found) {
+                found.missing.push(asked.symbol);
+            }
+        }
+        let is_asked = above.asked.iter().any(|asked| can_ask(*asked, name));
+        found.outside.extend(open.iter().filter(|_| is_asked).map(|each| each.symbol));
+        let seen = here.iter().filter(|each| above.is_open && !each.flags.has(Flags::PRIVATE));
+        found.outside.extend(seen.map(|each| each.symbol));
+        found
+    }
+
+    /// Ties a member to the first of some others that takes the same. No if there certainly is none.
+    fn tie(&self, own: &Ty<'g>, one: &Found, others: &[Found], found: &mut Slots) -> bool {
+        let is_static = |each: &Found| each.flags.has(Flags::STATIC);
+        let mut is_known = true;
+        for other in others.iter().filter(|other| is_static(other) == is_static(one)) {
+            match self.is_alike(Some(own), one, other) {
+                Some(true) => {
+                    found.tied.push((one.symbol, other.symbol));
+                    return true;
+                }
+                Some(false) => {}
+                None => {
+                    found.unknown.push((one.symbol, other.symbol));
+                    is_known = false;
+                }
+            }
+        }
+        !is_known
     }
 }
 

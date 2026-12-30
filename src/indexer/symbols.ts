@@ -1,4 +1,4 @@
-import { localAt, visitLocals } from "../engine/modules.js";
+import { hasOwnSymbolPath, localAt, visitLocals } from "../engine/modules.js";
 import { engineFileOf } from "../engine/view.js";
 import type {
   ApiSurface,
@@ -87,7 +87,9 @@ export function resolveSymbolTarget(index: ProjectIndex, input: string): SymbolT
   const qualified = parseQualifiedSymbolPath(input);
   if (qualified) {
     const file = resolveIndexedFile(index, qualified.file);
-    const definitions = file ? findLocalSymbolDefinitions(index, file, qualified.name) : [];
+    if (!file) return resolutionForDefinitions(input, []);
+    const definitions = findLocalSymbolDefinitions(index, file, qualified.name);
+    if (definitions.length > 1) return resolutionForDefinitions(input, definitions.filter(hasOwnSymbolPath));
     return resolutionForDefinitions(input, definitions);
   }
 

@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "waiting": {
     "rust": {
+      "build_marker": "A Cargo.toml marks a crate boundary for files that reuse a module name.",
       "brought": "`use kit::*` gives way to a name of the module.",
       "module_name": "`mod kit` is `kit.rs` or `kit/mod.rs`.",
       "holds": "`use kit::tools` binds a module or a type.",
@@ -15,15 +16,10 @@
       "reaches": "`class Own < Base`, and both give `@near` a value."
     },
     "kotlin": {
-      "conditions": "A source set decides which files a build has.",
-      "element": "`for ((name, size) in boxes)` takes a data class apart."
+      "conditions": "A source set decides which files a build has."
     },
     "cpp": {
       "symbols": "`#ifdef DEBUG` leaves out what a build does not have."
-    },
-    "java": {
-      "documented": "`{@link Box#open}` names a method.",
-      "picks": "`show(1)` runs one of several methods."
     }
   },
   "sites": []

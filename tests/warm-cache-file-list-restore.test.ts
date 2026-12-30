@@ -1393,6 +1393,7 @@ describe("declaration languages", () => {
   it.each(MATRIX.flatMap((matrix) => [true, false].map((omitsLiveFile) => ({ ...matrix, omitsLiveFile }))))(
     "binds a Java import after its declarer returns ($mode cache, Git $git, a live Java file outside the lists: $omitsLiveFile)",
     async ({ mode, git, omitsLiveFile }) => {
+      useTypeScriptEngine("module rows");
       const files: Record<string, string> = {
         "lib/Gadget.java": "package lib;\npublic class Gadget {}\n",
         "app/Use.java": "package app;\nimport lib.Gadget;\nclass Use { Gadget value; }\n",
@@ -1492,6 +1493,7 @@ describe("declaration languages", () => {
       renameSites,
       call,
     }) => {
+      useTypeScriptEngine("module rows");
       const fixture = await createFixture(sources, { mode, git: false });
       const all = [importer, target, decoy];
       const probe: ProbeSites = {

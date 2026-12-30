@@ -16,17 +16,16 @@ file main.java -> helpers/Helpers.java raw=helpers.Helpers
 file main.java -> utils/Utils.java raw=utils.Utils
 file static-imports.java -> helpers/Helpers.java raw=helpers.Helpers.helperFromHelpers
 file static-imports.java -> utils/Utils.java raw=utils.Utils.helperFunction
-symbol .regressions/Foo.java::value@4:14 -[member_of]-> .regressions/Foo.java::Foo\u{200c}@3:7
-symbol .regressions/unicode_consumer.java::Cafe\u{301}@import -[Cafe\u{301}]-> .regressions/unicode_def.java::Cafe\u{301}@3:7
+symbol .regressions/Foo.java::value@4:14 -[member_of]-> .regressions/Foo.java::Foo@3:7
 symbol .regressions/unicode_consumer.java::value@6:7 -[calls]-> .regressions/unicode_def.java::value@4:14 site=7:18
 symbol .regressions/unicode_consumer.java::value@6:7 -[member_of]-> .regressions/unicode_consumer.java::UnicodeConsumer@5:7
 symbol .regressions/unicode_consumer.java::value@6:7 -[uses]-> .regressions/unicode_def.java::Cafe\u{301}@3:7
 symbol .regressions/unicode_def.java::value@4:14 -[member_of]-> .regressions/unicode_def.java::Cafe\u{301}@3:7
-symbol .regressions/unicode_ignorable_consumer.java::Foo@import -[Foo]-> .regressions/Foo.java::Foo\u{200c}@3:7
 symbol .regressions/unicode_ignorable_consumer.java::value@6:7 -[calls]-> .regressions/Foo.java::value@4:14 site=7:16
 symbol .regressions/unicode_ignorable_consumer.java::value@6:7 -[member_of]-> .regressions/unicode_ignorable_consumer.java::UnicodeIgnorableConsumer@5:7
-symbol .regressions/unicode_ignorable_consumer.java::value@6:7 -[uses]-> .regressions/Foo.java::Foo\u{200c}@3:7
+symbol .regressions/unicode_ignorable_consumer.java::value@6:7 -[uses]-> .regressions/Foo.java::Foo@3:7
 symbol AnnotationConsumer.java::AnnotatedMarker@import -[AnnotatedMarker]-> AnnotationTypes.java::AnnotatedMarker@3:19
+symbol AnnotationTypes.java::value@4:10 -[member_of]-> AnnotationTypes.java::AnnotatedMarker@3:19
 symbol EnumMemberAccess.java::ScopedEnums@import -[ScopedEnums]-> pkg/ScopedEnums.java::ScopedEnums@3:14
 symbol NestedTypes.java::execute@11:10 -[member_of]-> NestedTypes.java::Contract@10:13
 symbol NestedTypes.java::run@7:17 -[member_of]-> NestedTypes.java::InnerHelper@6:23
@@ -40,7 +39,6 @@ symbol StaticWildcardImports.java::UtilityClass@import -[UtilityClass]-> utils/U
 symbol StaticWildcardImports.java::helperFunction@import -[helperFunction]-> utils/Utils.java::helperFunction@4:22
 symbol StaticWildcardImports.java::run@6:15 -[calls]-> utils/Utils.java::helperFunction@4:22 site=7:5
 symbol StaticWildcardImports.java::run@6:15 -[member_of]-> StaticWildcardImports.java::StaticWildcardImports@5:14
-symbol StaticWildcardImports.java::run@6:15 -[uses]-> utils/Utils.java::helperFunction@4:22
 symbol WildcardImports.java::Mode@import -[Mode]-> pkg/Mode.java::Mode@3:13
 symbol WildcardImports.java::PackageService@import -[PackageService]-> pkg/PackageService.java::PackageService@3:18
 symbol WildcardImports.java::PackageTypes@import -[PackageTypes]-> pkg/PackageTypes.java::PackageTypes@3:14

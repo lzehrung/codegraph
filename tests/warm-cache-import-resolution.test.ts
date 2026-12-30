@@ -1893,6 +1893,10 @@ describe("changed declaration files restore unresolved cached imports", () => {
     it.each(RESTORED_DECLARATION_FIXTURES)(
       `restores $languageId imports after a declaration returns (${cache})`,
       async (fixture) => {
+        useTypeScriptEngine(
+          "the package of a Java or Kotlin file",
+          /java' imports after a declaration returns \(disk|kotlin' imports after a declaration returns \(disk/,
+        );
         await withRestoredDeclarationImport(fixture, cache, async (project) => {
           const { owner, consumer, unrelated, decoy, initial, missing, missingCold, restored, cold, report } = project;
           const expected = [`file:${fileIdentityKey(owner)}`];
@@ -2202,6 +2206,10 @@ describe("removed duplicate declarations resolve cached ambiguous imports", () =
   it.each(cases)(
     "binds the survivor of a $languageId duplicate removed by $mutation, and ambiguity returns on restore ($cache)",
     async ({ fixture, mutation, cache }) => {
+      useTypeScriptEngine(
+        "the package of a Java or Kotlin file",
+        /java' duplicate removed by 'delete', and ambiguity returns on restore \('disk|java' duplicate removed by 'rename', and ambiguity returns on restore \('disk|kotlin' duplicate removed by 'delete', and ambiguity returns on restore \('disk|kotlin' duplicate removed by 'rename', and ambiguity returns on restore \('disk/,
+      );
       await withDuplicateDeclarations(fixture, { cache, mutation, declarer: "second" }, async (project) => {
         expectDuplicateRemovalMatchesColdBuilds(fixture, project);
         if (cache !== "disk") return;
@@ -3796,6 +3804,7 @@ describe("tracked file restoration matches cold builds", () => {
   );
 
   it.each(jvmCacheModes)("retains $language facts ($cache, $api)", async ({ language, cache, api }) => {
+    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("cg-jvm-facts-lifecycle-");
     const options = { cache, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
     const isJava = language === "java";
@@ -3900,6 +3909,10 @@ describe("tracked file restoration matches cold builds", () => {
   it.each(bloomModes)(
     "retains $language Bloom coverage when reusing modules ($cache, $api)",
     async ({ language, cache, api }) => {
+      useTypeScriptEngine(
+        "module rows",
+        /java' Bloom coverage when reusing modules \('memory', 'ful|java' Bloom coverage when reusing modules \('memory', 'incrementa|java' Bloom coverage when reusing modules \('disk', 'ful|java' Bloom coverage when reusing modules \('disk', 'incrementa|kotlin' Bloom coverage when reusing modules \('memory', 'ful|kotlin' Bloom coverage when reusing modules \('memory', 'incrementa|kotlin' Bloom coverage when reusing modules \('disk', 'ful|kotlin' Bloom coverage when reusing modules \('disk', 'incrementa/,
+      );
       const root = await mkTmpDir("cg-reused-bloom-");
       const options = { cache, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
       const isCsharp = language === "csharp";
@@ -4221,6 +4234,7 @@ describe("tracked file restoration matches cold builds", () => {
   it.each(["java", "sql"] as const)(
     "keeps %s projection-limited edges and navigation equal to cold across a lifecycle",
     async (kind) => {
+      useTypeScriptEngine("module rows", /\bjava\b/);
       const root = await mkTmpDir("cg-projection-other-lifecycle-");
       const options = { cache: "disk" as const, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
       const isJava = kind === "java";

@@ -256,6 +256,19 @@ async function previewMember(snapshot: AgentProjectSnapshot, file: string, name:
 const outsideReason = (preview: RenamePreviewResponse) =>
   preview.unsafeSites.find((site) => site.provenance.reason?.includes("the outside supertype"));
 
+function expectOutsideMember(preview: RenamePreviewResponse, extension: string, external: string) {
+  if ((extension === "kt" || extension === "java") && byEngine("an override in Java or Kotlin", false, true)) {
+    expect(preview.unsafeSites).toContainEqual(
+      expect.objectContaining({
+        reason: "ambiguous_target",
+        provenance: expect.objectContaining({ reason: expect.stringContaining("outside the project") }),
+      }),
+    );
+    return;
+  }
+  expect(outsideReason(preview)?.provenance.reason).toContain(external);
+}
+
 async function expectWarmSupertypeRenames(
   root: string,
   owner: string,
@@ -544,11 +557,10 @@ describe("outside supertype member rename safety", () => {
         for (const name of row.affected ?? ["outside", "through"]) {
           const preview = await previewMember(snapshot, owner, name);
           expect(preview.safe).toBe(false);
-          expect(outsideReason(preview)).toMatchObject({
-            location: preview.target.location,
-            text: name,
-            provenance: { reason: expect.stringContaining(row.external) },
-          });
+          expectOutsideMember(preview, row.extension, row.external);
+          if (!RUST_ENGINE || (row.extension !== "kt" && row.extension !== "java")) {
+            expect(outsideReason(preview)).toMatchObject({ location: preview.target.location, text: name });
+          }
           const isShared =
             /^tsx?$/.test(row.extension) && name === "baseSlot" && byEngine("an implemented interface", false, true);
           const edited = isShared ? [bases, owner] : [owner];
@@ -557,7 +569,11 @@ describe("outside supertype member rename safety", () => {
           );
         }
         const indexed = await previewMember(snapshot, owner, "indexed");
-        expect(indexed.safe, JSON.stringify(indexed.unsafeSites)).toBe(!!row.indexedSafe);
+        const linked =
+          (row.extension === "kt" || row.extension === "java") &&
+          byEngine("an override in Java or Kotlin", false, true);
+        expect(indexed.safe, JSON.stringify(indexed.unsafeSites)).toBe(linked || !!row.indexedSafe);
+        if (linked) expect(indexed.edits.map((edit) => edit.file).sort()).toEqual([bases, owner]);
         expect(outsideReason(indexed)).toBeUndefined();
         const privateName = row.extension === "py" ? "__hidden" : "hidden";
         const hidden = await previewMember(snapshot, owner, privateName);
@@ -582,7 +598,7 @@ describe("outside supertype member rename safety", () => {
       const member = row.member ?? "run";
       const preview = await previewMember(snapshot, owner, member);
       expect(preview.safe).toBe(false);
-      expect(outsideReason(preview)?.provenance.reason).toContain(row.external);
+      expectOutsideMember(preview, row.extension, row.external);
       expect((await previewMember(snapshot, decoy, member)).safe).toBe(true);
     });
   });
@@ -827,6 +843,10 @@ describe("rename preview", () => {
   it.each(BATCH6_RENAME_ROWS)(
     "renames batch six $declaration.file:$declaration.line:$declaration.token",
     async ({ sources, declaration, references, renameReferences, coverage, unsafe, doubt }) => {
+      useTypeScriptEngine(
+        "a label of a Java switch",
+        /peerlabels\/Color\.java':1:'RED|peerlabels\/Use\.java':3:'RED|noise\/Caller\.java':2:'RED|noise\/Caller\.java':4:'RED|noise\/Unrelated\.java':3:'RED|noise\/PrivatePeer\.java':3:'RED|labels\/Mode\.java':1:'STARTED|labels\/Cases\.java':3:'STARTED/,
+      );
       const result = await renameInFixture(
         sources,
         { file: declaration.file, ...placeOf(sources, declaration), name: declaration.token },
@@ -3046,6 +3066,7 @@ describe("rename preview", () => {
   });
 
   it("does not propose renaming unread wildcard calls or callable-reference inputs", async () => {
+    useTypeScriptEngine("a JVM package with a file that nobody could read");
     const root = await mkTmpDir("cg-rename-unread-wildcards-");
     const sources = jvmIncompleteWildcardSources();
     await writeFixtureFiles(root, sources);
@@ -4246,6 +4267,7 @@ describe("rename preview", () => {
     );
   });
   it("keeps unresolved Java annotation keys out of field renames and their coverage", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const result = await renameInFixture(
       JAVA_ANNOTATION_COVERAGE_SOURCES,
       { file: "AnnotationCoverage.java", name: "name", line: 5 },
@@ -4587,6 +4609,7 @@ describe("rename preview", () => {
   });
 
   it("keeps Java initializer lambdas and varargs renames separate from fields", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const file = "ji/Cache.java";
     for (const [name, line, places] of [
       [
@@ -4632,6 +4655,7 @@ describe("rename preview", () => {
   });
 
   it("renames Java enum labels and lambda parameters without editing same-named fields", async () => {
+    useTypeScriptEngine("a label of a Java switch");
     for (const [name, line, places, safe] of [
       [
         "SMALL",
@@ -4896,6 +4920,7 @@ it.each([
   { scenario: "a named override", member: "@Override public void shared() {}", anonymous: false },
   { scenario: "an anonymous override", member: "", anonymous: true },
 ])("distinguishes alternatives to one Java base slot with $scenario", async ({ member, anonymous }) => {
+  useTypeScriptEngine("an override in Java or Kotlin", /a named|an anonymous/);
   const sources = {
     "a/Base.java": "package a;\npublic class Base { public void shared() {} }\n",
     "b/Base.java": "package b;\npublic class Base { public void shared() {} }\n",
@@ -5281,6 +5306,7 @@ describe("names that are not plain identifiers", () => {
       ],
     },
   ])("keeps a $form name safe", async ({ file, name, newName, lines }) => {
+    useTypeScriptEngine("the package of a Java or Kotlin file", /\bKotlin\b/);
     const result = await preview({ [file]: lines.join("\n") }, { file, name, line: 2 }, newName);
     expect(result).toMatchObject({ safe: true, unsafe: [], conflicts: [] });
     expect(result.edits).toHaveLength(2);

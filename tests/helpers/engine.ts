@@ -1,5 +1,5 @@
 /**
- * The Rust engine answers for Go, JavaScript, TypeScript and Python unless `CODEGRAPH_ENGINE=typescript` asks for the
+ * The Rust engine answers for its supported languages unless `CODEGRAPH_ENGINE=typescript` asks for the
  * other one. The same tests run with both (`npm test` and `npm run test:engine:off`), and here stands everything that
  * keeps a test from asking both for the same.
  */
@@ -107,6 +107,8 @@ type DifferenceAfterEdit =
   | "the place of a doubt"
   /** Declarations stand in the order of the text. */
   | "the order of declarations"
+  /** Kotlin outlines list enums as types and leave type parameters in the declaration that introduces them. */
+  | "a Kotlin outline"
   /** The list for a rename holds every edit, also the one in the export clause of another file. */
   | "the list of a rename"
   /** The scripts of a project share their names, also those of the other language. */

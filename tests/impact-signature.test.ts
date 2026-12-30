@@ -23,6 +23,7 @@ import {
   listWithComment,
   type CommentPlace,
 } from "./helpers/comment-placement.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 describe("impact signature hint", () => {
   const expectImpactReport = (report: ImpactReport | CompactImpactReport): ImpactReport => {
@@ -774,6 +775,7 @@ describe("impact call-form binding (#378 consumer behavior)", () => {
       expectedStatus: null,
     },
   ])("$label", async ({ fileName, after, beforeSignature, afterSignature, callsiteNeedle, expectedStatus }) => {
+    useTypeScriptEngine("a Java or Kotlin call among overloads", /'still flags Java calls above the maxi…'/);
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "dg-impact-call-form-"));
     try {
       const targetFile = path.join(root, fileName).replace(/\\/g, "/");

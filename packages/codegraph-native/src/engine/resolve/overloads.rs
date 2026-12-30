@@ -40,7 +40,9 @@ pub(super) struct Choice<'g> {
 
 pub(super) trait Overloads<'g>: Inheritance<'g> + Collections<'g> {
     fn call(&self, id: UseId) -> Option<Call<'g>>;
-    fn before(&self, id: UseId, item: &Item<'g>) -> Vec<Ty<'g>>;
+    fn before(&self, _: UseId, _: &Item<'g>) -> Vec<Ty<'g>> {
+        Vec::new()
+    }
     fn takes_function(&self, literal: SignatureId, wanted: &Ty<'g>) -> Fit;
     /// The same for a function that code passes by its name.
     fn takes_group(&self, _: &Ty<'g>) -> Fit {
@@ -48,6 +50,12 @@ pub(super) trait Overloads<'g>: Inheritance<'g> + Collections<'g> {
     }
     fn function_type<'t>(&self, ty: &'t Ty<'g>) -> Option<(&'t Ty<'g>, &'t [Ty<'g>])>;
     fn prefer(&self, call: &Call<'g>, left: &mut Vec<&Choice<'g>>);
+    /// The type of an argument of a call.
+    fn argument(&self, id: UseId, place: usize) -> Option<Ty<'g>> {
+        let call = self.call(id)?;
+        call.args.get(place).map(|(_, arg)| self.eval_value(*arg))
+    }
+
     /// The types that code writes behind the name of the method that it calls.
     fn given_types(&self, id: UseId) -> Vec<Ty<'g>> {
         let callee = self.call(id).map(|call| self.own(call.callee));

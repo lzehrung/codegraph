@@ -44,7 +44,7 @@ fn opened_in(now: &Generation, files: &[(&str, &str)], quote: &str) -> String {
 }
 
 /// An expected declaration is quoted with a `|` in front of its name, behind the word for how sure the answer is.
-fn check(files: &[(&str, &str)], expected: &[(&str, &str, &str)]) {
+pub(super) fn check(files: &[(&str, &str)], expected: &[(&str, &str, &str)]) {
     let now = Fixture::new(files).now();
     for (quote, how, declared) in expected {
         let has = |text: &str| !declared.is_empty() && text.contains(&declared.replacen('|', "", 1));
@@ -53,6 +53,299 @@ fn check(files: &[(&str, &str)], expected: &[(&str, &str, &str)]) {
         let wanted = [*how, &at.unwrap_or_default()].join(" ");
         assert_eq!(opened(files, quote), wanted.trim(), "{quote}");
     }
+}
+
+#[test]
+fn captured_local_in_a_field_initializer_keeps_a_library_base_as_a_rival() {
+    let source = "import lib.Base;
+class Entry {
+ void go() {
+  int amount = 7;
+  class Local { Base field = new Base() { int read() { return amount; } }; }
+ }
+}";
+    let files = [("Entry.java", source)];
+    let at = "return |amount";
+    let outer = "int |amount";
+    check(&files, &[(at, "likely", outer)]);
+    let g = Fixture::new(&files).now();
+    let local = declared_in(&g, "Entry.java", source, outer);
+    let list = crate::engine::answers::references(&g, local, Purpose::Read, 1);
+    assert!(!list.is_complete());
+    let edit = crate::engine::answers::rename_references(&g, local, "total", 1);
+    assert!(!edit.is_complete());
+    let base = ("Base.java", "package lib; public class Base { public int amount; }");
+    check(&[base, files[0]], &[(at, "", "public int |amount;")]);
+}
+
+#[test]
+fn capture_in_an_object_precedes_an_import_even_with_an_unread_base() {
+    let source = "import okio.Buffer
+import okio.ForwardingSink
+import okio.buffer
+class Writer {
+ fun sink() = Buffer().let {
+   val buffer = Buffer()
+   object : ForwardingSink(buffer) {
+     override fun close() { Reader.of(buffer).read() }
+   }.buffer()
+ }
+}
+object Reader { fun of(buffer: Buffer) = Reader; fun read() = 7 }";
+    let files = [("Capture.kt", source)];
+    check(&files, &[("Sink(|buffer", "", "val |buffer"), ("of(|buffer).read", "", "val |buffer")]);
+    let g = Fixture::new(&files).now();
+    let list = uses_of(&g, "Capture.kt", source, "val |buffer", Purpose::Read);
+    assert_eq!(list, ["Capture.kt:7:28 buffer", "Capture.kt:8:39 buffer"]);
+    let local = declared_in(&g, "Capture.kt", source, "val |buffer");
+    let edit = crate::engine::answers::rename_references(&g, local, "sinkBuffer", 1);
+    assert!(edit.is_complete() && edit.obstacles.is_empty(), "{:?}", super::support::listed_as(&g, &edit));
+}
+
+#[test]
+fn capture_uses_the_nearest_receiver_and_then_the_enclosing_value() {
+    let source = "package app
+import lib.Base
+import kotlin.math.max
+class Owner {
+ var max = 1
+ fun read(max: Int) = object : Base() { fun n() = max }
+ fun write() { class Local : Base() { fun set() { max = 7 } } }
+ inner class Inner : Base() { fun n() = max + 1 }
+}";
+    let sites = [("n() = |max }", "read(|max"), ("set() { |max", "var |max"), ("n() = |max +", "var |max")];
+    let mut project = Fixture::new(&[("Use.kt", source)]);
+    for base in [None, Some("package lib\nopen class Base"), Some("package lib\nopen class Base { var max = 0 }"), None] {
+        let files = [("Base.kt", base.unwrap_or_default()), ("Use.kt", source)];
+        let g = project.edit("Base.kt", base);
+        for (at, outer) in sites {
+            let captured = outer == "read(|max";
+            let target = if !captured && base.is_some_and(|b| b.contains("var max")) {
+                declared_in(&g, "Base.kt", files[0].1, "var |max")
+            } else {
+                declared_in(&g, "Use.kt", source, outer)
+            };
+            let confidence = if !captured && base.is_none() { "likely " } else { "" };
+            assert_eq!(opened_in(&g, &files, at), format!("{confidence}{}", shown(&g, target)), "{base:?}: {at}");
+        }
+        let fresh = super::support::everything(&project.fresh());
+        assert_eq!(super::support::everything(&g), fresh);
+        let (restored, stale) = super::stored::reopen(&project, &super::stored::kept(&g));
+        assert!(stale.is_empty());
+        assert_eq!(super::support::everything(&restored), fresh);
+    }
+}
+
+#[test]
+fn capture_in_java_keeps_the_uncertainty_of_an_unread_base() {
+    let source = "import lib.Base;
+import static java.lang.Math.max;
+class Owner {
+ int max; int twice(int x) { return x + x; }
+ void go(int max) { new Base() { int read() { return twice(max); } }; }
+ class Inner extends Base { void write() { max = 7; } }
+}";
+    let files = [("Owner.java", source)];
+    let sites = [("twice(|max", "go(int |max"), ("return |twice", "int |twice"), ("{ |max = 7", "int |max;")];
+    let g = Fixture::new(&files).now();
+    for (at, outer) in sites {
+        check(&files, &[(at, "likely", outer)]);
+        let list = uses_of(&g, "Owner.java", source, outer, Purpose::Read);
+        assert!(list.iter().any(|site| site.starts_with("OpenUse(")), "{at}: {list:?}");
+    }
+    let lib = ("Base.java", "package lib; public class Base { public int max; }");
+    check(&[lib, files[0]], &[("twice(|max", "", "public int |max;"), ("{ |max = 7", "", "public int |max;")]);
+}
+
+#[test]
+fn capture_a_read_of_a_package_value_does_not_mean_an_imported_function() {
+    let own = ("App.kt", "package app\nvar max = 7");
+    let lib = ("Lib.kt", "package lib\nfun max(a: Int, b: Int) = a + b");
+    let user = ("Use.kt", "package app\nimport lib.max\nfun go() { max = max(1, 2); print(max) }");
+    check(&[own, lib, user], &[("{ |max =", "", "var |max"), ("= |max(", "", "fun |max"), ("print(|max", "", "var |max")]);
+}
+
+#[test]
+fn capture_a_non_callable_local_does_not_prove_which_receiver_handles_the_call() {
+    let source = "import lib.Base
+class Owner { fun total() = 7
+ fun go(total: Int) = object : Base() { fun count() = total() + total } }";
+    check(&[("Use.kt", source)], &[("count() = |total", "likely", "fun |total"), ("+ |total", "", "go(|total")]);
+    let lib = ("Base.kt", "package lib\nopen class Base { fun total() = 5 }");
+    check(&[lib, ("Use.kt", source)], &[("count() = |total", "", "fun |total() = 5"), ("+ |total", "", "go(|total")]);
+}
+
+
+#[test]
+fn an_unread_explicit_import_keeps_compatible_package_calls_open() {
+    let own = "package app\nimport ui.Modifier\nclass Gap(val size: Int)\nfun Modifier.padding(g: Gap) = this\nfun load(g: Gap) = g";
+    let user = "package app\nimport ui.Modifier\nimport lib.padding\nimport lib.load\nfun card(m: Modifier) = m.padding(Gap(4))\nfun read() = load(Gap(4))";
+    let files = [("Gap.kt", own), ("Use.kt", user)];
+    check(&files, &[("m.|padding", "likely", "Modifier.|padding"), ("= |load", "likely", "fun |load")]);
+    for (name, use_site) in [("Modifier.|padding", "Use.kt:5:27 padding"), ("fun |load", "Use.kt:6:14 load")] {
+        let g = Fixture::new(&files).now();
+        let list = uses_of(&g, "Gap.kt", own, name, Purpose::Read);
+        assert_eq!(list, [format!("OpenUse(MayBeHidden) {use_site}")]);
+    }
+}
+
+#[test]
+fn matching_builtin_arguments_do_not_favour_the_package_over_an_import() {
+    let own = "fun max(a: Int, b: Int) = 0";
+    let user = "import kotlin.math.max\nfun main() = max(1, 2)";
+    let files = [("Math.kt", own), ("Use.kt", user)];
+    let g = Fixture::new(&files).now();
+    assert!(!opened_in(&g, &files, "= |max").contains("Math.kt"));
+    let list = uses_of(&g, "Math.kt", own, "fun |max", Purpose::Read);
+    assert_eq!(list, ["OpenUse(MayBeHidden) Use.kt:2:14 max"]);
+}
+
+#[test]
+fn an_unread_import_is_not_evidence_against_an_incompatible_call() {
+    let own = "package app\nimport ui.Modifier\nclass Gap\nfun Modifier.padding(g: Gap) = this";
+    for (argument, partial) in [("4.dp", true), ("Gap()", true), ("4", false)] {
+        let user = format!("package app\nimport ui.Modifier\nimport lib.padding\nfun card(m: Modifier) = m.padding({argument})");
+        let files = [("Gap.kt", own), ("Use.kt", &user)];
+        let g = Fixture::new(&files).now();
+        let list = uses_of(&g, "Gap.kt", own, "Modifier.|padding", Purpose::Read);
+        assert_eq!(list.len(), usize::from(partial), "{user}: {list:?}");
+        for reason in list {
+            assert!(reason.starts_with("OpenUse(") && reason.ends_with("Use.kt:4:27 padding"), "{reason}");
+        }
+        let target = declared_in(&g, "Gap.kt", own, "Modifier.|padding");
+        let rename = crate::engine::answers::rename_references(&g, target, "inset", 1);
+        assert_eq!(rename.is_complete() && rename.obstacles.is_empty(), !partial, "{user}");
+        if argument == "4.dp" {
+            assert!(!opened_in(&g, &files, "m.|padding").contains("Gap.kt"));
+        }
+    }
+}
+
+#[test]
+fn an_unread_static_import_can_compete_with_another_java_method() {
+    let own = "package app; public class Local { public static int load(Row row) { return 1; } } class Row {}";
+    let user = "package app; import static lib.Api.load; import static app.Local.load; class Use { int f(Row row){ return load(row); } }";
+    let files = [("Local.java", own), ("Use.java", user)];
+    let g = Fixture::new(&files).now();
+    let list = uses_of(&g, "Local.java", own, "int |load", Purpose::Read);
+    assert!(list.iter().any(|site| site.starts_with("OpenUse(") && site.ends_with(" load")), "{list:?}");
+}
+
+#[test]
+fn a_loop_parsed_as_an_if_branch_still_shadows_the_outer_value() {
+    let source = "val step = 0\nfun walk(flag: Boolean, steps: List<Int>) {\n if (flag)\n  for (step in steps)\n   println(step)\n println(step + 1)\n}";
+    check(
+        &[("Walk.kt", source)],
+        &[
+            ("println(|step)", "", "for (|step"),
+            ("println(|step +", "", "val |step"),
+            ("in |steps", "", "flag: Boolean, |steps"),
+        ],
+    );
+}
+
+#[test]
+fn overlay_a_constructor_in_its_own_class_does_not_name_the_other_version() {
+    let old = ("src/main/java/fixture/RecordAdapter.kt", "package fixture\nclass RecordAdapter<T>");
+    let current = ("src/main/java16/fixture/RecordAdapter.kt", "package fixture
+class RecordAdapter<T>(value: T) {
+  companion object { fun take() = RecordAdapter<Int>(7) }
+}");
+    let caller = ("src/main/kotlin/Use.kt", "package fixture\nfun read() = RecordAdapter<Int>(7)");
+    check(&[old, current], &[("take() = |RecordAdapter", "", "class |RecordAdapter<T>(value")]);
+    check(&[old, current, caller], &[("read() = |RecordAdapter", "SeveralMembers", "")]);
+    let base = ("src/main/java/fixture/Adapter.kt", "package fixture
+open class Adapter { fun nullSafe() = this }");
+    let derived = current.1.replace("(value: T)", "(value: T) : Adapter()").replace("(7)", "(7).nullSafe()");
+    check(&[old, base, (current.0, &derived)], &[("(7).|nullSafe", "", "fun |nullSafe")]);
+}
+
+#[test]
+fn platform_views_follow_the_actual_supertype_in_each_directory_layout() {
+    for (shared, jvm) in [("common", "jvm"), ("src/commonMain/kotlin", "src/jvmMain/kotlin")] {
+        let common = format!("{shared}/Api.kt");
+        let actual = format!("{jvm}/Api.kt");
+        let user = format!("{jvm}/Use.kt");
+        let a = "package lib
+expect interface Stop { fun close() }
+expect interface Sink : Stop { override fun close() }
+expect sealed interface Buffered : Sink
+internal expect class Real : Buffered { override fun close() }";
+        let b = "package lib
+import java.io.Closeable
+import java.io.OutputStream
+import java.nio.channels.WritableByteChannel
+actual typealias Stop = java.io.Closeable
+actual interface Sink : Closeable { actual override fun close() }
+actual sealed interface Buffered : Sink, WritableByteChannel
+internal actual class Real : Buffered {
+    actual override fun close() {}
+    fun output(): OutputStream = object : OutputStream() {
+        override fun write(n: Int) {}
+        override fun close() { this@Real.close() }
+    }
+}";
+        let c = "package lib
+fun stop(b: Buffered) { b.close() }";
+        let files = [(common.as_str(), a), (actual.as_str(), b)];
+        check(&[files[0], files[1], (&user, c)], &[("b.|close", "", "Closeable { actual override fun |close")]);
+        check(&files, &[("this@Real.|close", "", "actual override fun |close() {}")]);
+    }
+}
+
+#[test]
+fn member_extension_accepts_the_element_of_a_nullable_array() {
+    let code = "package fixture
+open class Stamp : Timeout()
+class Queue {
+    var size = 0
+    var array = arrayOfNulls<Stamp?>(8)
+    fun take(node: Stamp): Int {
+        val oldSize = size
+        val last = array[oldSize]!!
+        return node.compareTo(last)
+    }
+    private inline operator fun Stamp.compareTo(other: Stamp): Int = 0
+}";
+    let base = ("Base.kt", "package fixture
+open class Timeout");
+    check(&[base, ("Queue.kt", code)], &[("node.|compareTo", "", "fun Stamp.|compareTo")]);
+}
+
+
+#[test]
+fn a_receiver_in_an_unread_lambda_is_not_the_enclosing_class() {
+    let source = "class Owner { fun go() = outside { this } }";
+    check(&[("Use.kt", source)], &[("{ |this", "Unsupported", "")]);
+}
+
+#[test]
+fn a_smart_cast_to_a_library_type_can_hide_an_outer_extension_property() {
+    let text = "import java.lang.reflect.Type\nimport java.lang.reflect.ParameterizedType\nval Type.rawType: Int get() = 1\nfun Type.read() = when(this) { is ParameterizedType -> rawType; else -> rawType }";
+    check(
+        &[("Use.kt", text)],
+        &[("ParameterizedType -> |rawType", "MayBeHidden", ""), ("else -> |rawType", "", "Type.|rawType")],
+    );
+}
+
+#[test]
+fn a_common_folder_does_not_see_actuals_in_sibling_platform_folders() {
+    let common = ("common/Api.kt", "package p\nexpect class Lock\nexpect fun Lock.locked(): Int");
+    let jvm = ("jvm/Api.kt", "package p\nactual class Lock\nactual fun Lock.locked() = 1");
+    let native = ("native/Api.kt", "package p\nactual class Lock\nactual fun Lock.locked() = 2");
+    let caller = ("common/Use.kt", "package p\nfun read(l: Lock) = l.locked()");
+    check(
+        &[common, jvm, native, caller],
+        &[(": |Lock", "", "expect class |Lock"), ("l.|locked", "", "expect fun Lock.|locked")],
+    );
+}
+
+#[test]
+fn unknown_source_sets_do_not_choose_an_actual_type_by_proximity() {
+    let common = ("shared/Api.kt", "package lib\nexpect class Lock");
+    let first = ("one/Api.kt", "package lib\nactual class Lock");
+    let other = ("two/Api.kt", "package lib\nactual class Lock\nfun Lock.go() = 1");
+    check(&[common, first, other], &[("fun |Lock", "Unsupported", "")]);
 }
 
 /// The base of a class comes from a package and could have each of these names.
@@ -172,6 +465,17 @@ fn a_loose_word_hides_no_variable() {
         ("- |from]", "likely", "int |from"),
     ];
     check(&[("a.cs", user)], &expected);
+}
+
+#[test]
+fn a_pragma_between_documentation_and_a_property_does_not_switch_builds() {
+    let text = "class Item {
+    /// <see cref=\"Size\"/>
+#pragma warning disable CS0618
+    public int Size => 1;
+#pragma warning restore CS0618
+}";
+    check(&[("a.cs", text)], &[("cref=\"|Size", "likely", "int |Size")]);
 }
 
 /// Each build takes other parts of a text. A name in one of them means what it means in a build that has it.

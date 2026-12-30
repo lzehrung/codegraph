@@ -280,7 +280,7 @@ function omitVerifiedReferenceAt(
 describe("reference coverage accounts for same-name tokens", () => {
   it.each(fixtures)("preserves listed sites and reports the appropriate coverage for $name", async (fixture) => {
     useTypeScriptEngine("a Python member of a known value", /\bPython\b/);
-    if (fixture.name.startsWith("Go") && fixture.omitWithCollector) useTypeScriptEngine("reference collector");
+    if (fixture.omitWithCollector) useTypeScriptEngine("reference collector", /\b(?:Go|Java)\b/);
     const root = await roots.create("cg-proof-");
     const { [fixture.omitted.file]: use, ...available } = fixture.files;
     await writeFiles(root, available);
@@ -289,7 +289,11 @@ describe("reference coverage accounts for same-name tokens", () => {
     expect(baseline.preview.safe).toBe(!fixture.alreadyUnsafeRename);
 
     await writeFiles(root, { [fixture.omitted.file]: use! });
-    const at = await requestAt(root, fixture.omitted);
+    const site =
+      fixture === kotlin
+        ? byEngine("the place of a doubt", fixture.omitted, { file: "Use.kt", line: 3, token: "max" })
+        : fixture.omitted;
+    const at = await requestAt(root, site);
     const index = await buildProjectIndex(root, options);
     if (fixture.omitWithCollector) {
       const actual = await findReferences(index, await requestAt(root, fixture.target));
@@ -335,7 +339,9 @@ describe("reference coverage accounts for same-name tokens", () => {
         range: { start: { line: at.line, column: at.column } },
       },
     });
-    expect(result.referenceCoverage.affectedFiles).toBeUndefined();
+    const affected =
+      fixture === kotlin ? byEngine("the place of a doubt", undefined, [at.file.split(path.sep).join("/")]) : undefined;
+    expect(result.referenceCoverage.affectedFiles).toEqual(affected);
     expect(preview.safe).toBe(false);
     expect(preview.edits).toEqual(baseline.preview.edits);
     expect(preview.unsafeSites).toEqual([
@@ -348,6 +354,7 @@ describe("reference coverage accounts for same-name tokens", () => {
   });
 
   it("prints the token in CLI refs text and JSON and sends its project-relative range through MCP", async () => {
+    useTypeScriptEngine("module rows");
     const root = await roots.create("cg-proof-presentation-");
     await writeFiles(root, kotlin.files);
     const at = await requestAt(root, kotlin.omitted);

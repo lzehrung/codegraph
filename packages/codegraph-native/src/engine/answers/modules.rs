@@ -117,7 +117,10 @@ fn ways_to_file(
     let mentions = generation.mentions();
     let mut files = mentions.of([About::Takes(module), About::Runs(module), About::PassesOn(module)]);
     // An import that finds no package can lead to every file.
-    let own = (family.rules().module_name)(&generation.file(module).path).map(|own| Name::new(own.name));
+    let own = match (family.rules().module_name)(&generation.file(module).path, generation.facts(module)) {
+        Some(crate::engine::rules::ModuleName::Directory { name, .. }) => Some(Name::new(name)),
+        _ => None,
+    };
     let can_mean = |file: &FileId| own.is_none_or(|own| misses(generation, *file, own));
     let astray = mentions.of([About::Strays(family)]).into_iter().filter(can_mean);
     doubts.extend(astray.map(|file| Doubt { kind: DoubtKind::UnresolvedImport, file, at: None }));

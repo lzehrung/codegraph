@@ -132,10 +132,21 @@ impl FileFacts {
         self.scopes_from(scope).filter(is_generic).count() * GENERIC
     }
 
-    /// How many type parameters a declaration has that names them directly behind its own name.
+    /// Count adjacent type parameters, not a following method's leading parameters.
     pub(crate) fn type_parameters(&self, id: DeclId) -> usize {
+        // A method may write its type parameters before the result and its name.
+        let before = self.decls.as_slice()[..id.index()].iter().rev();
+        let own = before.take_while(|other| {
+            other.flags.has(Flags::TYPE_PARAMETER) && self.scopes[other.scope].decl == Some(id)
+        });
+        let count = own.count();
+        if count != 0 {
+            return count;
+        }
         let behind = self.decls.as_slice()[id.index() + 1..].iter();
-        behind.take_while(|other| other.flags.has(Flags::TYPE_PARAMETER)).count()
+        behind.take_while(|other| {
+            other.flags.has(Flags::TYPE_PARAMETER) && self.scopes[other.scope].decl.is_none_or(|owner| owner == id)
+        }).count()
     }
 
     /// The name that a declaration has with another spelling. That of a generic type can say how many types it is given.
@@ -287,7 +298,7 @@ impl<'f> Printer<'f> {
                 self.term(of);
                 self.list(args);
             }
-            Term::Either(one, other) | Term::Map(one, other) => {
+            Term::Either(one, other) | Term::Map(one, other) | Term::WithTarget { value: one, target: other } => {
                 self.term(one);
                 self.term(other);
             }

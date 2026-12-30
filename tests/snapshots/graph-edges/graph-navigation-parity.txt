@@ -48,6 +48,9 @@ file ts-receivers/calls.ts -> ts-receivers/named-face.ts raw=./named-face
 file ts-typeof-import-receiver/use.ts -> ts-typeof-import-receiver/decoy.ts raw=./decoy.js
 file ts-typeof-import-receiver/use.ts -> ts-typeof-import-receiver/lifecycle.ts raw=./lifecycle.js
 file vis-java-private/demo/Consumer.java -> vis-java-private/demo/Lib.java raw=demo.Lib.hidden
+file vis-java-private/demo/Consumer.java -> vis-java-private/demo/Lib.java raw=demo.Lib.visible
+file vis-kotlin-private/Consumer.kt -> vis-kotlin-private/vis/Lib.kt raw=vis.hidden
+file vis-kotlin-private/Consumer.kt -> vis-kotlin-private/vis/Lib.kt raw=vis.intern
 file vis-kotlin-private/Consumer.kt -> vis-kotlin-private/vis/Lib.kt raw=vis.visible
 file vis-rust-private/src/consumer.rs -> external:crate::vis::visible raw=crate::vis::visible
 file vis-rust-private/src/lib.rs -> vis-rust-private/src/consumer.rs raw=consumer
@@ -209,6 +212,8 @@ symbol jvm-java-static-qualified/unicode/Caf\u{e9}.java::value@4:22 -[member_of]
 symbol jvm-java-static-qualified/utils/Utils.java::helperFunction@4:22 -[member_of]-> jvm-java-static-qualified/utils/Utils.java::Utils@3:14
 symbol jvm-kotlin-object-members/app/Consumer.kt::CompanionCarrier@import -[CompanionCarrier]-> jvm-kotlin-object-members/carrier/CompanionCarrier.kt::CompanionCarrier@3:7
 symbol jvm-kotlin-object-members/app/Consumer.kt::UtilityFactory@import -[UtilityFactory]-> jvm-kotlin-object-members/factory/UtilityFactory.kt::UtilityFactory@3:8
+symbol jvm-kotlin-object-members/app/Consumer.kt::build@import -[build]-> jvm-kotlin-object-members/carrier/CompanionCarrier.kt::build@5:9
+symbol jvm-kotlin-object-members/app/Consumer.kt::create@import -[create]-> jvm-kotlin-object-members/factory/UtilityFactory.kt::create@4:7
 symbol jvm-kotlin-object-members/app/Consumer.kt::run@7:7 -[calls]-> jvm-kotlin-object-members/carrier/CompanionCarrier.kt::build@5:9 site=9:29
 symbol jvm-kotlin-object-members/app/Consumer.kt::run@7:7 -[calls]-> jvm-kotlin-object-members/factory/UtilityFactory.kt::create@4:7 site=8:20
 symbol jvm-kotlin-object-members/app/Consumer.kt::run@7:7 -[member_of]-> jvm-kotlin-object-members/app/Consumer.kt::Consumer@6:7
@@ -220,12 +225,10 @@ symbol jvm-kotlin-object-members/factory/UtilityFactory.kt::create@4:7 -[member_
 symbol jvm-kotlin-package-over-wildcard/p/Use.kt::hit@import -[hit]-> jvm-kotlin-package-over-wildcard/q/Other.kt::hit@3:5
 symbol jvm-kotlin-package-over-wildcard/p/Use.kt::hit@import -[hit]-> kotlin-other-method-local-over-wildcard/q/Other.kt::hit@3:5
 symbol jvm-kotlin-package-over-wildcard/p/Use.kt::hit@import -[hit]-> kotlin-unrelated-member-over-package/q/Other.kt::hit@3:5
-symbol jvm-kotlin-package-over-wildcard/p/Use.kt::run@5:5 -[calls]-> jvm-kotlin-package-over-wildcard/p/Peer.kt::hit@3:5 site=5:18
 symbol kotlin-other-method-local-over-wildcard/p/Use.kt::hit@import -[hit]-> jvm-kotlin-package-over-wildcard/q/Other.kt::hit@3:5
 symbol kotlin-other-method-local-over-wildcard/p/Use.kt::hit@import -[hit]-> kotlin-other-method-local-over-wildcard/q/Other.kt::hit@3:5
 symbol kotlin-other-method-local-over-wildcard/p/Use.kt::hit@import -[hit]-> kotlin-unrelated-member-over-package/q/Other.kt::hit@3:5
 symbol kotlin-other-method-local-over-wildcard/p/Use.kt::other@6:9 -[member_of]-> kotlin-other-method-local-over-wildcard/p/Use.kt::Use@5:7
-symbol kotlin-other-method-local-over-wildcard/p/Use.kt::run@10:9 -[calls]-> kotlin-other-method-local-over-wildcard/p/Peer.kt::hit@3:5 site=10:22
 symbol kotlin-other-method-local-over-wildcard/p/Use.kt::run@10:9 -[member_of]-> kotlin-other-method-local-over-wildcard/p/Use.kt::Use@5:7
 symbol kotlin-unrelated-member-over-package/p/Use.kt::hit@6:9 -[member_of]-> kotlin-unrelated-member-over-package/p/Use.kt::Holder@5:7
 symbol kotlin-unrelated-member-over-package/p/Use.kt::hit@import -[hit]-> jvm-kotlin-package-over-wildcard/q/Other.kt::hit@3:5
@@ -233,7 +236,6 @@ symbol kotlin-unrelated-member-over-package/p/Use.kt::hit@import -[hit]-> kotlin
 symbol kotlin-unrelated-member-over-package/p/Use.kt::hit@import -[hit]-> kotlin-unrelated-member-over-package/q/Other.kt::hit@3:5
 symbol kotlin-unrelated-member-over-package/p/Use.kt::own@7:9 -[calls]-> kotlin-unrelated-member-over-package/p/Use.kt::hit@6:9 site=7:22
 symbol kotlin-unrelated-member-over-package/p/Use.kt::own@7:9 -[member_of]-> kotlin-unrelated-member-over-package/p/Use.kt::Holder@5:7
-symbol kotlin-unrelated-member-over-package/p/Use.kt::run@10:5 -[calls]-> kotlin-unrelated-member-over-package/p/Peer.kt::hit@3:5 site=10:18
 symbol py-module-binding-call/main.py::name@import -[name]-> py-module-binding-call/pkg/name.py::name@1:5
 symbol py-module-binding-call/main.py::name@import -[value]-> py-module-binding-call/pkg/name.py::value@5:5
 symbol py-module-binding-call/main.py::use@8:5 -[calls]-> py-module-binding-call/pkg/name.py::value@5:5 site=9:12
@@ -372,7 +374,9 @@ symbol vis-java-private/demo/Consumer.java::run@4:23 -[uses]-> vis-java-private/
 symbol vis-java-private/demo/Consumer.java::visible@import -[visible]-> vis-java-private/demo/Lib.java::visible@2:64
 symbol vis-java-private/demo/Lib.java::hidden@2:33 -[member_of]-> vis-java-private/demo/Lib.java::Lib@2:7
 symbol vis-java-private/demo/Lib.java::visible@2:64 -[member_of]-> vis-java-private/demo/Lib.java::Lib@2:7
+symbol vis-kotlin-private/Consumer.kt::run@4:5 -[calls]-> vis-kotlin-private/vis/Lib.kt::intern@4:14 site=4:34
 symbol vis-kotlin-private/Consumer.kt::run@4:5 -[calls]-> vis-kotlin-private/vis/Lib.kt::visible@2:5 site=4:13
+symbol vis-kotlin-private/Consumer.kt::run@4:5 -[uses]-> vis-kotlin-private/vis/Lib.kt::intern@4:14
 symbol vis-kotlin-private/Consumer.kt::run@4:5 -[uses]-> vis-kotlin-private/vis/Lib.kt::visible@2:5
 symbol vis-kotlin-private/Consumer.kt::visible@import -[visible]-> vis-kotlin-private/vis/Lib.kt::visible@2:5
 symbol vis-rust-private/src/lib.rs::vis@import -[inner_self]-> vis-rust-private/src/vis.rs::inner_self@5:17

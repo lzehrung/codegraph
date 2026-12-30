@@ -10,6 +10,7 @@
 mod csharp;
 mod ecma;
 mod go;
+pub(crate) mod jvm;
 mod python;
 
 use std::borrow::Cow;
@@ -40,6 +41,7 @@ impl Family {
             Self::Ecma => &ecma::RULES,
             Self::Python => &python::RULES,
             Self::CSharp => &csharp::RULES,
+            Self::Jvm => &jvm::RULES,
         }
     }
 }
@@ -58,6 +60,14 @@ pub(crate) enum Sharing {
     File,
 }
 
+/// Where the index groups overloads and looks up the members that can be imported.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OverloadOwner {
+    Scope,
+    /// A static import needs the containing type's declaration, not its body.
+    StaticImports,
+}
+
 /// Extra graph edges for member expressions beyond module-qualified uses and calls to declared functions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MemberEdges {
@@ -66,12 +76,12 @@ pub(crate) enum MemberEdges {
     Accesses,
 }
 
-/// Under which name a directory gives a file to imports.
-pub(crate) struct ModuleName<'p> {
-    pub directory: &'p str,
-    pub name: &'p str,
-    /// Of two files with one name, the lower one counts.
-    pub rank: u8,
+/// The address of a file that code can import by name.
+pub(crate) enum ModuleName<'p> {
+    /// In a directory. Of two files with one name the lower rank counts.
+    Directory { directory: &'p str, name: &'p str, rank: u8 },
+    /// The fully qualified name of a file in its package.
+    Qualified(Name, crate::engine::facts::TypePath),
 }
 
 /// How two files stand to each other that declare one name in one place.
@@ -122,6 +132,7 @@ pub(crate) struct Memory {
     pub ecma: resolve::ecma_modules::Memory,
     pub python: resolve::python_modules::Memory,
     pub csharp: resolve::csharp::Memory,
+    pub jvm: resolve::jvm_members::Memory,
 }
 
 type NewNameObstacle = fn(&Generation, Declared, &HashSet<Declared>, &[Site], &str) -> Option<Doubt>;
@@ -137,7 +148,7 @@ pub(crate) struct Rules {
     /// Which symbols of `#if` hold in the build that is read? Nothing in a language where a text is all one build.
     pub symbols: Option<fn(&str) -> bool>,
     /// What stands between the quotes of a string without holes? Nothing for any other node.
-    pub quoted: fn(Node) -> Option<Range<usize>>,
+    pub quoted: fn(Node, &str) -> Option<Range<usize>>,
     /// The names in a comment that the compiler looks up like those in code, in their order.
     pub documented: Option<fn(&str) -> Vec<Range<usize>>>,
     /// What is the one spelling of a name that can be written with other characters?
@@ -149,10 +160,14 @@ pub(crate) struct Rules {
     pub applies_types: bool,
     /// Which files share the names at the top of a file?
     pub sharing: Sharing,
+    /// A presence-only manifest under directories that take precedence for names.
+    pub build_marker: Option<&'static str>,
     /// What must hold for a file at a path to be in a build? Every build has a file without any condition.
     pub conditions: fn(&str, Option<&BuildTag>) -> Vec<BuildTag>,
     /// How do two files of the family stand to each other?
     pub relation: fn(&Reader, FileId, FileId) -> Relation,
+    /// Which same-named declarations from alternative builds share their uses?
+    pub variant: fn(&FileFacts, &Decl, &FileFacts, &Decl) -> bool,
     /// Do these declarations say all that an attribute of a type can hold? Nothing if that is not certain.
     pub settles: for<'g> fn(&Resolver<'g>, ThingKey, Name, &[Item<'g>]) -> Option<bool>,
     /// Does code of the second type run on values of the first: is one below the other, or some type below both?
@@ -168,8 +183,8 @@ pub(crate) struct Rules {
     pub imported: for<'g> fn(&Resolver<'g>, Written<'g>, ImportId, Usage) -> Resolution,
     /// What does a name mean that an import of all names brings along? Nothing if it certainly brings none of that name.
     pub brought: fn(&Resolver, ImportId, Name) -> Option<Resolution>,
-    /// Under which name does a directory give the file at a path to imports? Nothing if imports name files or packages.
-    pub module_name: fn(&str) -> Option<ModuleName>,
+    /// Which name can an import use for the file itself?
+    pub module_name: for<'p> fn(&'p str, Option<&FileFacts>) -> Option<ModuleName<'p>>,
     /// Which modules does an import bind that takes a name? Nothing where only a path can name one.
     pub holds: Option<fn(&Resolver, ImportId) -> Vec<FileId>>,
     /// What does a file give to others, and which of it comes from elsewhere?
@@ -212,8 +227,8 @@ pub(crate) struct Rules {
     /// Which members of other types keep one of these from a new name, because values of the types can meet as long as
     /// both write the same? All of them stand in the given files, which spell the name.
     pub parted: Option<fn(&Generation, &HashSet<Declared>, &[FileId], usize) -> Vec<Doubt>>,
-    /// Are functions of one name in one place overloads of each other?
-    pub has_overloads: bool,
+    /// Where do functions of one name overload each other, if at all?
+    pub overloads: Option<OverloadOwner>,
     /// Which files that nobody lists could stand behind a path in an import, with a suffix of its ends, although none of
     /// the first ones that both can mean is listed?
     pub files_behind: fn(&str, &str, usize) -> Vec<String>,
@@ -228,6 +243,11 @@ pub(crate) struct Rules {
     /// What does a name need below a node of [`Kind::ROLES`], or a string without holes anywhere? Nothing if it spells no
     /// name there. The nodes around it come from the inside out, and the last argument is the whole text.
     pub roles: for<'t> fn(Node<'t>, &mut dyn Iterator<Item = Node<'t>>, &str) -> Option<Roles>,
+}
+
+/// Where an overload cannot move from one build to another, its position in the file's group decides.
+fn same_position(_: &FileFacts, left: &Decl, _: &FileFacts, right: &Decl) -> bool {
+    left.stable == right.stable
 }
 
 impl Rules {
