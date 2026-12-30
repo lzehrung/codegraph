@@ -34,7 +34,7 @@ export function engineGraphUnits(
     markDeclarations(view.declarationsOf(number), nodes);
   }
   const columns = view.generation.graph(Uint32Array.from(byNumber.keys()), membersOnly);
-  const idOf = nodeIds(index, view, nodes, !!fileKeys);
+  const idOf = nodeIds(index, view, nodes);
   addEdges(columns.edges, view.binding.engineEdgeLabels(), view, byNumber, idOf, nodes);
   addOuterCalls(columns.calls, byNumber, idOf, nodes);
   return units;
@@ -70,12 +70,7 @@ function markMember(
 type NodeIds = (file: number, decl: number, unit?: FileUnit) => string | undefined;
 
 /** Node ids of declarations, each built once. A node that is there already lends its own, so that no edge has a copy. */
-function nodeIds(
-  index: ProjectIndex,
-  view: EngineView,
-  nodes: ReadonlyMap<string, SymbolNode>,
-  isPartial: boolean,
-): NodeIds {
+function nodeIds(index: ProjectIndex, view: EngineView, nodes: ReadonlyMap<string, SymbolNode>): NodeIds {
   const known = new Map<number, (string | undefined)[]>();
   return (file, decl, unit) => {
     let ids = known.get(file);
@@ -87,7 +82,8 @@ function nodeIds(
     const def = declared && place !== undefined ? declared.look(place) : dataIn(index, view.generation.path(file));
     if (!def) return undefined;
     const id = (ids[decl] ??= nodes.get(defNodeId(def))?.id ?? defNodeId(def));
-    if (isPartial && unit && !nodes.has(id) && !unit.newNodes?.has(id)) {
+    // Even the complete graph can refer to an unlisted declaration, such as the T in impl<T> Trait for T.
+    if (unit && !nodes.has(id) && !unit.newNodes?.has(id)) {
       const node = nodeForDef(def);
       if (declared && place !== undefined && declared.has(place, FLAG.callable)) node.callable = true;
       (unit.newNodes ??= new Map()).set(id, node);

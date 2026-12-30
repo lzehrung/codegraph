@@ -76,6 +76,7 @@ import {
 import { createAgentSession } from "../../src/agent/session.js";
 import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
 import { answersAt, doubtedBy, unaccountedAt } from "../helpers/jvm-ambiguous-package.js";
+import { byEngine, useTypeScriptEngine } from "../helpers/engine.js";
 
 type TokenRange = {
   start: { line: number; column: number; index: number };
@@ -147,13 +148,13 @@ const definition: LanguageTestDefinition = {
         {
           file: "Models.kt",
           symbols: [
-            { name: "Mode", kind: "class" },
+            { name: "Mode", kind: byEngine("a Kotlin outline", "class", "type") },
             { name: "Fast", kind: "variable" },
             { name: "Slow", kind: "variable" },
             { name: "UserId", kind: "type" },
             { name: "topLevelValue", kind: "variable" },
             { name: "Service", kind: "class" },
-            { name: "T", kind: "type" },
+            ...byEngine("a Kotlin outline", [{ name: "T", kind: "type" }], []),
             { name: "value", kind: "variable" },
           ],
         },
@@ -232,7 +233,8 @@ const definition: LanguageTestDefinition = {
 
 runLanguageTests(definition);
 
-it("keeps Kotlin named argument labels out of rename edits even before comments", async () => {
+it("distinguishes Kotlin argument labels from the values being renamed even before comments", async () => {
+  // Both engines keep the label when renaming a local; only Rust also links it to the parameter.
   const fixture = KEYWORD_ARGUMENT_FIXTURES.kotlin;
   await withKeywordArgumentProject(fixture, async (root) => {
     await expectKeywordArgumentConsumers(root, await buildProjectIndex(root, { cache: "off" }), fixture);
@@ -240,6 +242,7 @@ it("keeps Kotlin named argument labels out of rename edits even before comments"
 });
 
 it("keeps Kotlin methods partial when a Kotlin object inherits its interface implementation", async () => {
+  useTypeScriptEngine("a member of a known Java or Kotlin value");
   const sources = {
     "Api.kt": "package fixture\ninterface Contract { fun work() }\nopen class Base { fun work() {} }\n",
     "Use.kt": "package fixture\nfun make() = object : Base(), Contract {}\nclass Decoy { fun work() {} }\n",
@@ -262,6 +265,7 @@ it("keeps Kotlin methods partial when a Kotlin object inherits its interface imp
 it.each(["import missing.Base", "import model.*"])(
   "keeps a possible Kotlin override unsafe when '%s' cannot prove the base",
   async (importLine) => {
+    useTypeScriptEngine("a JVM package with a file that nobody could read");
     const sources = {
       "model/Base.kt": "package model\nopen class Base { open fun work() {} }\n",
       "consumer/Base.kt": "package consumer\nprivate open class Base { fun other() {} }\n",
@@ -293,6 +297,7 @@ it.each(["import missing.Base", "import model.*"])(
 
 describe("Kotlin accessor and receiver type identities", () => {
   it("agrees across navigation, references, and detailed calls without property or factory decoys", async () => {
+    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-receiver-review-"));
     try {
       const files = await writeFixtureFiles(root, KOTLIN_RECEIVER_REVIEW_SOURCES);
@@ -306,6 +311,7 @@ describe("Kotlin accessor and receiver type identities", () => {
 });
 
 it("uses written Kotlin properties, parameters and loop variable types at their own declarations", async () => {
+  useTypeScriptEngine("a member of a known Java or Kotlin value");
   await expectWrittenCalls(
     {
       "lib/Repo.kt": "package lib\nclass Repo { fun save() = 1 }\n",
@@ -373,6 +379,7 @@ class Other(val repo: Repo) {
 });
 
 it("does not take a nullable Kotlin extension for a member or strip nullability at a plain dot", async () => {
+  useTypeScriptEngine("a member of a known Java or Kotlin value");
   await expectWrittenCalls(
     {
       "Repo.kt": "package app\nclass Repo { fun save() = 1 }\n",
@@ -934,6 +941,7 @@ describe("Kotlin .ktm script files", () => {
 
 describe("Kotlin imports with a same-named package", () => {
   it("binds an imported class to its declaration and a star import to the package", async () => {
+    useTypeScriptEngine("a constructor in Kotlin");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-package-class-import-"));
     try {
       const useLines = ["package client", "import p.C", "fun make(): C = C()"];
@@ -993,6 +1001,7 @@ describe("Kotlin declarations in one-line class bodies", () => {
   const importedNames = ["Early", "DefaultHandler", "Registry", "createHandler", "Handler", "HandlerAlias"];
 
   it("resolves named imports of those declarations from Kotlin and Java, and leaves a member unresolved", async () => {
+    useTypeScriptEngine("a constructor in Kotlin");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-error-declarations-"));
     try {
       const paths = await writeFixtureFiles(root, {
@@ -1088,6 +1097,7 @@ describe("Kotlin backtick-quoted top-level names", () => {
   });
 
   it("keeps type aliases beside value bindings and settles inherited members before alias uses", async () => {
+    useTypeScriptEngine("a constructor in Kotlin");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-positioned-alias-"));
     try {
       await writeFixtureFiles(root, KOTLIN_QUOTED_SCOPE_SOURCES);
@@ -1118,6 +1128,7 @@ describe("Kotlin backtick-quoted top-level names", () => {
 
   // A declaration is read from the syntax tree with its backticks, as an import spells it.
   it("resolves named imports of backtick-quoted declarations and leaves a missing name external", async () => {
+    useTypeScriptEngine("a constructor in Kotlin");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-backtick-imports-"));
     try {
       const library = ["package com.acme.lib", "", "class `Quoted Type`", "fun `quoted function`() {}", ""];
@@ -1188,6 +1199,7 @@ describe("Kotlin backtick-quoted top-level names", () => {
   });
 
   it("resolves class and function type parameters to their declaration, with and without a same-named import alias", async () => {
+    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-type-parameters-"));
     try {
       const files = await writeFixtureFiles(root, KOTLIN_TYPE_PARAMETER_FILES);
@@ -1296,6 +1308,7 @@ describe("Kotlin backtick-quoted top-level names", () => {
   });
 
   it("binds quoted and plain spellings of one declaration from Kotlin and Java and leaves a missing name external", async () => {
+    useTypeScriptEngine("a constructor in Kotlin");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-quoted-bindings-"));
     try {
       const paths = await writeFixtureFiles(root, KOTLIN_QUOTED_SOURCES);
@@ -1367,6 +1380,7 @@ describe("Kotlin backtick-quoted top-level names", () => {
   });
 
   it("keeps quoted Kotlin import boundaries distinct in named, wildcard, and Java lookups", async () => {
+    useTypeScriptEngine("a constructor in Kotlin");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-quoted-boundaries-"));
     try {
       const paths = await writeFixtureFiles(root, KOTLIN_QUOTED_BOUNDARY_SOURCES);
@@ -1434,6 +1448,7 @@ describe("Kotlin backtick-quoted top-level names", () => {
   });
 
   it("does not confuse malformed dotted or unterminated quoted imports with a real segmented name", async () => {
+    useTypeScriptEngine("a label of a Java switch");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-malformed-quoted-imports-"));
     try {
       // Kotlin/JVM rejects dots inside a quoted identifier and empty quoted names.
@@ -1592,6 +1607,7 @@ describe("Kotlin package files without a usable syntax tree", () => {
   // A file over the native source limit is never parsed whole, so it keeps its package but its declarations are
   // unknown, not empty. A Kotlin import names every declaration of its name: a class, a function, a typealias.
   it("leaves every name an incomplete package file may declare unresolved and marks the importer", async () => {
+    useTypeScriptEngine("a JVM package with a file that nobody could read");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-no-tree-package-"));
     try {
       const padding = "// padding\n".repeat(Math.ceil(DEFAULT_NATIVE_SOURCE_MAX_BYTES / 11) + 1);
@@ -1667,6 +1683,7 @@ describe("Kotlin package files without a usable syntax tree", () => {
   // Kotlin sees a package-private Java class of its own package, and an import of `Service` names it as well as a factory
   // `fun Service()`. An incomplete Java file may declare it whatever its name; another package sees only public types.
   it("keeps an incomplete Java file as a possible declarer for an importer in its package", async () => {
+    useTypeScriptEngine("a JVM package with a file that nobody could read");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-java-peer-"));
     try {
       const padding = "// padding\n".repeat(Math.ceil(DEFAULT_NATIVE_SOURCE_MAX_BYTES / 11) + 1);
@@ -1704,6 +1721,7 @@ describe("Kotlin package files without a usable syntax tree", () => {
   // `import p.*` names every declaration of package `p`, so a file of `p` that was not read in full may declare names the
   // wildcard binds. The wildcard still lists the file; its importer is marked, as a named import is.
   it("marks the importer of a package wildcard while a package file was not read in full, and still lists the file", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-wildcard-incomplete-"));
     try {
       const padding = "// padding\n".repeat(Math.ceil(DEFAULT_NATIVE_SOURCE_MAX_BYTES / 11) + 1);
@@ -1749,6 +1767,7 @@ describe("Kotlin package files without a usable syntax tree", () => {
   });
 
   it("does not prove wildcard calls past unread overloads or factories, while retaining class type navigation", async () => {
+    useTypeScriptEngine("a JVM package with a file that nobody could read");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-unread-wildcard-calls-"));
     try {
       const sources = jvmIncompleteWildcardSources();
@@ -1783,6 +1802,7 @@ describe("Kotlin package files without a usable syntax tree", () => {
   });
 
   it("keeps the wildcard edge after a warm edit and rename", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-wildcard-"));
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-wildcard-cache-"));
     const fields = Array.from({ length: 70000 }, (_, index) => `  val f${index}: Int = ${index}`).join("\n");
@@ -1832,6 +1852,7 @@ describe("Kotlin package files with a syntax error", () => {
   // The error leaves `select(String)` unread (an unterminated string takes the rest of the file), so Gap.kt may overload
   // what Peer.kt declares. `Before` was read first.
   it("keeps the names read before the error and leaves a name it may declare unresolved", async () => {
+    useTypeScriptEngine("a JVM package with a file that nobody could read");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-error-file-package-"));
     try {
       const paths = await writeFixtureFiles(root, {
@@ -1876,6 +1897,7 @@ describe("Kotlin package files with a syntax error", () => {
 
   // Error recovery resumes at the next declaration, so a stray token costs the token and not the rest of the file.
   it("reads the declarations after a stray token, and binds an import of one", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-stray-token-package-"));
     try {
       const paths = await writeFixtureFiles(root, {
@@ -1930,6 +1952,7 @@ describe("Kotlin files that error recovery used to stall on", () => {
     "fun h() = when {\n  !is\u0967 -> 1\n  else -> 2\n}\n";
 
   it("indexes the file beside a normal file, with the error and the declarations around it", async () => {
+    useTypeScriptEngine("module rows");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-stray-dollar-"));
     try {
       expect(Buffer.byteLength(STRAY_DOLLAR_SOURCE)).toBe(225);
@@ -2233,6 +2256,7 @@ describe("Kotlin implicit-receiver precedence", () => {
   });
 
   it("keeps spread and same-count calls ambiguous across a fixed-arity and a vararg inherited overload", async () => {
+    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-spread-overloads-"));
     try {
       const lines = [
@@ -2274,6 +2298,7 @@ describe("Kotlin implicit-receiver precedence", () => {
   });
 
   it("resolves an imported overload by argument count and leaves a shared count unresolved", async () => {
+    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-import-overload-"));
     const calc = [
       "package calc2",
@@ -2484,6 +2509,7 @@ describe("Kotlin names that two files of a package declare", () => {
   // `Widget` is a class in one file and a factory function in another, as `SerialDescriptor` is in kotlinx.serialization.
   // An import names both, so it binds neither.
   it("distinguishes the class and its same-named factory from a decoy without claiming complete coverage", async () => {
+    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-class-factory-"));
     try {
       await writeFixtureFiles(root, {
@@ -2537,6 +2563,7 @@ describe("Kotlin restored declaration imports", () => {
 
 describe("Kotlin default-package imports", () => {
   it("binds declarations, aliases and calls, not named-package decoys", async () => {
+    useTypeScriptEngine("a constructor in Kotlin");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-default-import-"));
     try {
       const files = await writeFixtureFiles(root, KOTLIN_DEFAULT_PACKAGE_SOURCES);
@@ -2560,6 +2587,7 @@ describe("Kotlin default-package imports", () => {
     ["syntax error", `class Before\n${KOTLIN_UNREAD_TAIL_LINE}\nfun defaultFn(): Int = 0\n`],
     ["oversized", `//${"x".repeat(DEFAULT_NATIVE_SOURCE_MAX_BYTES)}\nclass DefaultThing\n`],
   ])("does not prove an import past an unread %s file", async (_kind, unread) => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-default-unread-"));
     try {
       const files = await writeFixtureFiles(root, { ...KOTLIN_DEFAULT_PACKAGE_SOURCES, "Unread.kt": unread });
@@ -2654,6 +2682,7 @@ describe("Kotlin qualified package and nested type identities", () => {
 });
 
 it("retains extension alias uses on value receivers beside qualified constructors", async () => {
+  useTypeScriptEngine("the package of a Java or Kotlin file");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-extension-alias-use-"));
   try {
     const files = await writeFixtureFiles(root, {
@@ -2776,6 +2805,7 @@ describe("Kotlin interface inheritance", () => {
   });
 
   it("leaves super.run() in an interface default method unresolved in go-to-definition and the graph alike", async () => {
+    useTypeScriptEngine("a label of a Java switch");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-interface-super-"));
     try {
       const lines = [
@@ -2821,6 +2851,7 @@ describe("Kotlin base classes named without a constructor call", () => {
       .map((edge) => `${graph.nodes.get(edge.to)?.name}@${graph.nodes.get(edge.to)?.file}`);
 
   it("records a class with only secondary constructors as extending its base, like a constructor-call subclass", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     await expectKotlinSecondaryConstructorHierarchyInProject();
   });
 
@@ -2918,6 +2949,7 @@ describe("Kotlin base classes named without a constructor call", () => {
   });
 
   it("records no edge, and keeps super unresolved, where a bare entry does not prove its target", async () => {
+    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-unproven-bare-base-"));
     try {
       const lines = [
@@ -3056,6 +3088,7 @@ describe("Kotlin base classes named without a constructor call", () => {
   });
 
   it("records no edge for a function-type supertype and keeps its parameter and return types out of member lookup", async () => {
+    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-function-type-base-"));
     try {
       const lines = [
@@ -3129,6 +3162,7 @@ describe("Kotlin base classes named without a constructor call", () => {
   });
 
   it("keeps references partial when a qualified base leaves a super call unproven", async () => {
+    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-qualified-super-"));
     try {
       const lines = [

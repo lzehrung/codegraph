@@ -115,7 +115,7 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
         Family::Ecma if leaf.kind() == "undefined" => leaf.parent().is_some_and(|up| up.kind() == "literal_type"),
         Family::Ecma => !is_name && RESERVED.contains(&word),
         Family::Rust => !is_name && !matches!(leaf.kind(), "self" | "crate" | "super"),
-        Family::Python | Family::CSharp => {
+        Family::Python | Family::CSharp | Family::Jvm => {
             // The parser skipped what stands directly in an error, or in the file itself.
             let is_skipped = leaf.child_count() > 0 && (leaf.is_error() || leaf.parent().is_none());
             !is_name && !is_skipped
@@ -134,6 +134,9 @@ fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize
             }
         }
         let leaf = node.byte_range();
+        if language == Language::Kotlin && text[leaf.clone()].starts_with('`') && text[leaf.clone()].ends_with('`') {
+            return leaf;
+        }
         let is_marked = text[leaf.clone()].starts_with('@') && leaf.start + 1 == word.start;
         let has_parts = text[leaf.clone()].contains('-');
         if is_marked || has_parts && text[leaf.clone()].split('-').all(|part| words(part).len() == 1) {
@@ -145,6 +148,26 @@ fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize
     let needs_account = |word: &Range<usize>| {
         let leaf = root.descendant_for_byte_range(word.start, word.end).unwrap();
         let mut around = std::iter::successors(Some(leaf), |node| node.parent());
+        // A secondary constructor puts its declaration on a keyword, not an identifier.
+        let secondary = leaf.kind() == "constructor" && leaf.parent().is_some_and(|p| p.kind() == "secondary_constructor");
+        if language == Language::Kotlin && (leaf.kind() == "label" || secondary) {
+            return true;
+        }
+        // The anonymous token at the start of this@Owner also names a
+        // receiver. Require its own account, separate from the label.
+        if language == Language::Kotlin && &text[word.clone()] == "this"
+            && around.clone().take(2).any(|node| node.kind() == "this_expression")
+        {
+            return true;
+        }
+        // An identifier followed by a rejected combining mark spans a parent
+        // expression. Require an account for the whole word even inside a call.
+        if language == Language::Kotlin && leaf.has_error() {
+            let first = leaf.descendant_for_byte_range(word.start, word.start + 1);
+            if first.is_some_and(|part| part.kind() == "identifier" && part.end_byte() < word.end) {
+                return true;
+            }
+        }
         if TEXT.contains(&leaf.kind()) || text[word.clone()].starts_with(|first: char| first.is_numeric()) {
             return false;
         }
@@ -189,6 +212,7 @@ fn every_name_in_a_text_is_accounted_for() {
     let files = every_source();
     on_deep_stack(move || {
         let (mut roles, mut excluded, mut open) = (0, 0, 0);
+        let (mut missing, mut invented_names) = (Vec::new(), Vec::new());
         for path in &files {
             let language = path.to_str().and_then(language_of).unwrap();
             let text = std::fs::read_to_string(path).unwrap();
@@ -231,7 +255,7 @@ fn every_name_in_a_text_is_accounted_for() {
                         && node.byte_range() == (start..end)
                 };
                 leaf.is_some_and(|leaf| {
-                    matches!(leaf.kind(), "comment" | "string_content")
+                    matches!(leaf.kind(), "comment" | "block_comment" | "string_content")
                         || language == Language::Rust
                             && matches!(leaf.kind(), "doc_comment" | "[" | "?" | "integer_literal")
                         || is_name(leaf)
@@ -250,8 +274,10 @@ fn every_name_in_a_text_is_accounted_for() {
                 is_blank(*start, *end) || is_quoted(*start) || is_text(*start, *end) || makes_value(*start, *end)
             };
             let invented = accounted.difference(&expected).filter(|at| !is_known(at));
-            assert_eq!((show(expected.difference(&accounted).collect()), show(invented.collect())), (vec![], vec![]));
+            missing.extend(show(expected.difference(&accounted).collect()));
+            invented_names.extend(show(invented.collect()));
         }
+        assert_eq!((missing, invented_names), (vec![], vec![]));
         println!("{} files: {roles} roles, {excluded} excluded, {open} open", files.len());
     });
 }
@@ -284,7 +310,7 @@ fn lists(generation: &Generation, purpose: Purpose) -> BTreeMap<String, (BTreeSe
         let imports: Vec<_> = match facts.language.family() {
             Family::Go => facts.imports.ids().map(Some).collect(),
             Family::Ecma | Family::Python | Family::Rust => vec![None],
-            Family::CSharp => Vec::new(),
+            Family::CSharp | Family::Jvm => Vec::new(),
         };
         for import in imports {
             let found = module_references(generation, ModuleName { file, import }, 1);
@@ -404,7 +430,9 @@ impl Whole {
         for (purpose, all) in PURPOSES.into_iter().zip(&self.lists) {
             // What stands against a rename can hang on a form and not on a name, and is gone with the rule for the form.
             let is_same = |(used, was_claimed): &(BTreeSet<_>, _), now: &BTreeSet<_>, of_module: bool| {
-                let is_same = used == now || of_module && hides_values && used.is_subset(now);
+                // `Price.Companion` leads to the class only by the rule for its unnamed companion.
+                let is_hidden = what == "companion_object" && now.is_subset(used);
+                let is_same = used == now || is_hidden || of_module && hides_values && used.is_subset(now);
                 is_same && (*was_claimed || purpose == Purpose::Rename)
             };
             for (decl, (used, _)) in lists(broken, purpose).into_iter().filter(|(_, (_, is_claimed))| *is_claimed) {
@@ -859,4 +887,29 @@ fn static_imports_search_by_name() {
         });
         assert!(steps[0] > 0 && steps.windows(2).all(|pair| pair[1] <= 2 * pair[0]), "{extension}: {steps:?}");
     }
+}
+
+#[test]
+fn duplicate_names_search_the_asking_build_directory() {
+    use crate::engine::work::{counted, Work};
+    let call = "package app; import lib.Config; class Main { int port() { return Config.port(); } }";
+    let config = "package lib; public class Config { public static int port() { return 1; } }";
+    let steps = [20, 40].map(|size| {
+        let sources: Vec<_> = (0..size)
+            .flat_map(|i| [
+                (format!("m{i}/.build-directory"), ""),
+                (format!("m{i}/app/Main.java"), call),
+                (format!("m{i}/lib/Config.java"), config),
+            ]).collect();
+        let listed: Vec<_> = sources.iter().map(|(file, text)| (file.as_str(), *text)).collect();
+        let now = Fixture::new(&listed).now();
+        let (_, work) = counted(|| {
+            for i in 0..size {
+                let file = format!("m{i}/app/Main.java");
+                assert_eq!(ask(&now, &file, call, "Config.|port"), [format!("m{i}/lib/Config.java:1:54 port")]);
+            }
+        });
+        work[&Work::TableReads] + work[&Work::RowsSeen] + work[&Work::PartsCompared]
+    });
+    assert!(steps[0] > 0 && steps[1] * 10 <= steps[0] * 23, "{steps:?}");
 }

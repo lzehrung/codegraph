@@ -19,10 +19,17 @@ const KOTLIN_DECLARATION_NAME_PARENT_TYPES = [
 
 export const KOTLIN_DEF: LanguageDefinition = {
   id: "kotlin",
+  rustEngineManifests: "none",
   extensions: [".kt", ".kts", ".ktm"],
   capturesDocstrings: true,
   usesQueryDrivenLocals: true,
   identifierValidation: {
+    engineSpelling(name) {
+      if (/^[_\p{L}][_\p{L}\p{Nd}]*$/u.test(name) && !/^_+$/.test(name) && !this.reservedNames?.test(name)) return name;
+      // JVM method and field names exclude punctuation that is legal inside Kotlin backticks.
+      if (/^[^`.;[\]<>:\/\\\p{Cc}]+$/u.test(name)) return "`" + name + "`";
+      return undefined;
+    },
     reservedNames:
       /^\.?(?:_|as|break|class|continue|do|else|false|for|fun|if|in|interface|is|null|object|package|return|super|this|throw|true|try|typealias|typeof|val|var|when|while)$/,
     fixedNames: /^(?:equals|hashCode|main|toString)$/,

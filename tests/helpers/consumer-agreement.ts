@@ -35,6 +35,8 @@ import type { ReferenceCoverage, ReferenceCoverageReason } from "../../src/index
 import { normalizePath } from "../../src/util/paths.js";
 import { expectReferenceDoubt } from "./coverage-witness.js";
 import { mkTmpDir } from "./filesystem.js";
+import { engineChoice } from "../../src/engine/choice.js";
+import { askTypeScriptEngine, RUST_ENGINE } from "./engine.js";
 
 export type ConsumerAgreementFixture = {
   root: string;
@@ -61,9 +63,27 @@ export async function buildConsumerAgreementFixture(
     paths[relative] = normalizePath(target);
     sources[relative] = source;
   }
-  const index = await buildProjectIndex(root, { cache: "off" });
-  const graph = await buildSymbolGraphDetailed(index);
-  return { root, index, graph, paths, sources };
+  const build = async (): Promise<Pick<ConsumerAgreementFixture, "index" | "graph">> => {
+    const index = await buildProjectIndex(root, { cache: "off" });
+    return { index, graph: await buildSymbolGraphDetailed(index) };
+  };
+  const byDefault = await build();
+  // One fixture serves a whole suite, of which some tests ask for the TypeScript engine.
+  const restore = askTypeScriptEngine();
+  const byTypeScript = RUST_ENGINE ? await build().finally(restore) : byDefault;
+  restore();
+  const chosen = (): typeof byDefault => (engineChoice().isRust ? byDefault : byTypeScript);
+  return {
+    root,
+    paths,
+    sources,
+    get index() {
+      return chosen().index;
+    },
+    get graph() {
+      return chosen().graph;
+    },
+  };
 }
 
 export async function disposeConsumerAgreementFixture(fixture: ConsumerAgreementFixture): Promise<void> {

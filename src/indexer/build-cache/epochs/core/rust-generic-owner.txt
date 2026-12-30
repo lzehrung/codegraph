@@ -1,0 +1,1 @@
+Count only type parameters belonging to a declaration when matching generic functions and their implementations.

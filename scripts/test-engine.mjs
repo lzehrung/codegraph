@@ -1,5 +1,5 @@
 /**
- * Runs the tests with one engine for Go, Python, C#, Rust, JavaScript and TypeScript. `npm test` has the Rust engine, as users do.
+ * Runs the tests with one engine for every supported language family. `npm test` uses Rust where available.
  *
  *   rust   every suite with the Rust engine, also where the shell asks for the other one
  *   off    the TypeScript engine, without the suites that ask no engine
@@ -45,7 +45,9 @@ const GUARD = [
   "angularjs-framework",
   "call-form-matrix.csharp",
   "call-form-matrix.go",
+  "call-form-matrix.java",
   "call-form-matrix.js",
+  "call-form-matrix.kotlin",
   "call-form-matrix.python",
   "call-form-matrix.rust",
   "call-form-matrix.ts",
@@ -65,10 +67,21 @@ const GUARD = [
   "go-workspace-resolution",
   "goto",
   "graph-navigation-parity",
+  "java-import-resolution-regression",
+  "jvm-ambiguous-package-declarers",
+  "jvm-package-star-edges",
+  "jvm-tree",
+  "kotlin-extension-receiver",
+  "kotlin-import-resolution-regression",
+  "kotlin-lambda-receiver-scope",
+  "kotlin-lambda-receiver",
+  "kotlin-receiver-scope",
   "languages/callable-consumer-matrix",
   "languages/csharp",
   "languages/go",
+  "languages/java",
   "languages/javascript",
+  "languages/kotlin",
   "languages/python",
   "languages/rust",
   "languages/tsx",
@@ -121,6 +134,8 @@ const probe = fs.mkdtempSync(path.join(os.tmpdir(), "cg-engine-route-"));
 try {
   const sources = {
     "Route.cs": "class Route { }\n",
+    "Route.java": "class Route { }\n",
+    "Route.kt": "fun route() = Route()\n",
     "route.go": "package route\nfunc Route() int { return 1 }\n",
     "route.ts": "export function typed(): number { return 1; }\n",
     "route.js": "export function plain() { return 1; }\n",
@@ -131,7 +146,7 @@ try {
   const files = Object.keys(sources).map((name) => path.join(probe, name));
   const index = await api.buildProjectIndexFromFiles(probe, files, { cache: "off", threads: 1, logLevel: "silent" });
   api.checkEngine(index, files, "test-engine positive control");
-  for (const family of ["js", "go", "python", "csharp", "rust"]) {
+  for (const family of ["js", "go", "python", "csharp", "jvm", "rust"]) {
     if (index.buildReport.engine.families[family].fallback) {
       throw new Error(`ENGINE_ROUTE test-engine positive control fell back for ${family}`);
     }

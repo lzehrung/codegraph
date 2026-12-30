@@ -23,6 +23,7 @@ pub(crate) struct Reader<'g> {
     reads: RefCell<HashedSet<KeyHash>>,
     own: RefCell<HashedSet<Given>>,
     ends: RefCell<HashedMap<Given, Ends>>,
+    holders: RefCell<HashedMap<ThingKey, (ThingKey, FileId)>>,
     /// Declarations that have a new name as well for this reader.
     pub renamed: Option<&'g Renamed>,
     /// Whether whatever nobody has read counts as empty, for a reader who wants to see the likely declaration.
@@ -103,7 +104,16 @@ pub(crate) struct FoundBase<'g> {
 impl<'g> Reader<'g> {
     pub(crate) fn new(tables: &'g Tables, modules: &'g dyn Modules) -> Self {
         let (reads, own, ends) = Default::default();
-        Self { tables, modules, reads, own, ends, renamed: None, is_trusting: false }
+        Self {
+            tables,
+            modules,
+            reads,
+            own,
+            ends,
+            holders: RefCell::default(),
+            renamed: None,
+            is_trusting: false,
+        }
     }
 
     pub(crate) fn into_reads(self) -> Reads {
@@ -127,11 +137,15 @@ impl<'g> Reader<'g> {
     }
 
     pub(in crate::engine) fn rows(&self, key: Key) -> impl Iterator<Item = (FileId, &'g Row)> + use<'g> {
+        self.rows_at(key, None)
+    }
+
+    fn rows_at<'p>(&self, key: Key, at: Option<&'p str>) -> impl Iterator<Item = (FileId, &'g Row)> + use<'p, 'g> {
         // A file that nobody may read still stands in front of others.
         let is_trusting = self.is_trusting && !matches!(key, Key::Path(_));
         let key = KeyHash::from(key);
         self.reads.borrow_mut().insert(key);
-        self.tables.rows(key).filter(move |(_, row)| !is_trusting || !matches!(row, Row::Open))
+        self.tables.rows_at(key, at).filter(move |(_, row)| !is_trusting || !matches!(row, Row::Open))
     }
 
     /// The declarations of a unit with this name and the one meaning.
@@ -148,17 +162,49 @@ impl<'g> Reader<'g> {
     }
 
     /// The declarations under a key with a name, and those that somebody wants to give the name.
-    fn named(&self, name: Name, key: impl Fn(Name) -> Key) -> Candidates {
-        let mut known: Candidates = self.rows(key(name)).collect();
+    fn named(&self, name: Name, key: impl Fn(Name) -> Key, at: Option<&str>) -> Candidates {
+        let mut known: Candidates = self.rows_at(key(name), at).collect();
         if let Some(Renamed { members, old, .. }) = self.renamed.filter(|renamed| renamed.new == name) {
-            let own: Candidates = self.rows(key(*old)).collect();
+            let own: Candidates = self.rows_at(key(*old), at).collect();
             known.found.extend(own.found.into_iter().filter(|each| members.contains(&each.symbol)));
         }
         known
     }
 
     pub(crate) fn members(&self, ty: ThingKey, meaning: Meaning, name: Name) -> Candidates {
-        self.named(name, |name| Key::Member(ty, meaning, name))
+        let (ty, at) = self.holder(ty);
+        self.members_at(ty, meaning, name, at)
+    }
+
+    pub(crate) fn members_at(&self, ty: ThingKey, meaning: Meaning, name: Name, at: Option<&str>) -> Candidates {
+        self.named(name, |name| Key::Member(ty, meaning, name), at)
+    }
+
+    pub(crate) fn member_rivals(&self, ty: ThingKey, meaning: Meaning, name: Name) -> bool {
+        let key = KeyHash::from(Key::Member(ty, meaning, name));
+        self.reads.borrow_mut().insert(key);
+        self.renamed.is_some_and(|r| r.new == name) || self.tables.has_rivals(key)
+    }
+
+    /// A proven owner can read its rows from one file without changing the shared index.
+    pub(crate) fn own_holder(&self, key: ThingKey, file: FileId) -> ThingKey {
+        let root = ThingKey(key.0 & !1);
+        let alias = ThingKey(crate::engine::name::hash_of((root, file)) & !1);
+        self.holders.borrow_mut().insert(alias, (root, file));
+        ThingKey(alias.0 | (key.0 & 1))
+    }
+
+    pub(crate) fn holder(&self, key: ThingKey) -> (ThingKey, Option<&'g str>) {
+        let owner = self.holders.borrow().get(&ThingKey(key.0 & !1)).copied();
+        owner.map_or((key, None), |(root, file)| (ThingKey(root.0 | (key.0 & 1)), Some(self.path_of(file))))
+    }
+
+    pub(crate) fn projected(&self, owner: ThingKey, name: Name, usage: crate::engine::facts::Usage) -> Candidates {
+        let (owner, at) = self.holder(owner);
+        self.named(name, |name| Key::Projected(owner, name, usage), at)
+    }
+    pub(crate) fn has_nested_type(&self, unit: UnitId, name: Name) -> bool {
+        self.renamed.is_some() || self.rows(Key::Nested(unit, name)).next().is_some()
     }
 
     pub(crate) fn member_names(&self, ty: ThingKey) -> impl Iterator<Item = (Meaning, Name)> + use<'g> {
@@ -170,7 +216,7 @@ impl<'g> Reader<'g> {
 
     /// The functions of a name that can stand behind the dot of a value of another type.
     pub(crate) fn extensions(&self, unit: UnitId, name: Name) -> Candidates {
-        self.named(name, |name| Key::Extension(unit, name))
+        self.named(name, |name| Key::Extension(unit, name), None)
     }
 
     /// Whether the settings of a project have the name of a declaration in them.
@@ -186,21 +232,22 @@ impl<'g> Reader<'g> {
     }
 
     pub(crate) fn bases(&self, ty: ThingKey) -> impl Iterator<Item = FoundBase<'g>> + use<'g> {
-        self.bases_of(Key::Bases(ty))
+        let (ty, at) = self.holder(ty);
+        self.bases_of(Key::Bases(ty), at)
     }
 
     /// The types whose values some code can give any attribute.
     pub(crate) fn opened(&self) -> impl Iterator<Item = FoundBase<'g>> + use<'g> {
-        self.bases_of(Key::Opened)
+        self.bases_of(Key::Opened, None)
     }
 
     pub(crate) fn receiver_uses(&self, name: Name) -> impl Iterator<Item = Written<'g>> + use<'g> {
-        self.bases_of(Key::ReceiverUse(name)).map(|base| base.written)
+        self.bases_of(Key::ReceiverUse(name), None).map(|base| base.written)
     }
 
-    fn bases_of(&self, key: Key) -> impl Iterator<Item = FoundBase<'g>> + use<'g> {
+    fn bases_of(&self, key: Key, at: Option<&'g str>) -> impl Iterator<Item = FoundBase<'g>> + use<'g> {
         let modules = self.modules;
-        self.rows(key).filter_map(move |(file, row)| {
+        self.rows_at(key, at).filter_map(move |(file, row)| {
             let Row::Base(told) = row else { return None };
             let written = Self::told(modules, file, told, |facts| facts.bases[told.at as usize].term);
             let base = &written.facts.bases[told.at as usize];
@@ -303,6 +350,20 @@ impl<'g> Reader<'g> {
         Contribution::unit_of(self.rows(Key::Unit(file)))
     }
 
+    pub(crate) fn package_of(&self, file: FileId) -> Option<Name> {
+        self.rows(Key::Unit(file)).find_map(|(_, row)| match row {
+            Row::Unit { package, .. } => *package,
+            _ => None,
+        })
+    }
+
+    pub(crate) fn language(&self, file: FileId) -> Option<Language> {
+        self.rows(Key::Unit(file)).find_map(|(_, row)| match row {
+            Row::Unit { language, .. } => Some(*language),
+            _ => None,
+        })
+    }
+
     /// What must hold for a file to be built.
     pub(crate) fn conditions(&self, file: FileId) -> &'g [BuildTag] {
         let conditions = self.rows(Key::Unit(file)).find_map(|(_, row)| match row {
@@ -368,6 +429,14 @@ impl<'g> Reader<'g> {
         })
     }
 
+    pub(crate) fn in_package(&self, unit: UnitId, package: Name) -> impl Iterator<Item = FileId> + use<'g> {
+        self.rows(Key::Package(unit, package)).map(|(file, _)| file)
+    }
+
+    pub(crate) fn qualified_module(&self, name: Name) -> impl Iterator<Item = FileId> + use<'g> {
+        self.rows(Key::QualifiedModule(name)).map(|(file, _)| file)
+    }
+
     pub(crate) fn space_path(&self, key: PathKey) -> Option<&'g str> {
         self.rows(Key::SpacePath(key)).find_map(|(file, row)| match row {
             Row::SpaceEnd(end) => Some(&self.path_of(file)[..*end]),
@@ -394,6 +463,19 @@ impl<'g> Reader<'g> {
             Row::Manifest(manifest) => Some(manifest.as_ref()),
             _ => None,
         })
+    }
+
+    pub(crate) fn build_directories(&self, file: FileId, marker: &'static str) -> impl Iterator<Item = &'g str> + '_ {
+        self.build_manifests(file, marker).map(|(directory, _)| directory)
+    }
+
+    /// The file's build and those outside it, nearest first. Record the search even when a manifest is missing.
+    pub(crate) fn build_manifests(
+        &self, file: FileId, marker: &'static str,
+    ) -> impl Iterator<Item = (&'g str, &'g Manifest)> + '_ {
+        let directory = super::directory_of(self.path_of(file));
+        directory.into_iter().flat_map(|dir| self.rules().upwards(dir))
+            .filter_map(move |dir| Some((dir, self.manifest(&format!("{dir}/{marker}"))?)))
     }
 
     /// The packages of the project with a name, by path.

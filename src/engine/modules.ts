@@ -49,6 +49,11 @@ const REPLACED_BYTES = 7;
 const LOADED = 4;
 const AROUND = 5;
 
+/** Program import marks in binding/columns.rs; zero also marks inferred dependencies. */
+const MEMBER_IMPORT = 2;
+const PACKAGE_IMPORT = 4;
+const SAME_PACKAGE = 8;
+
 const FILE_WORDS = 8;
 const IMPORT_WORDS = 19;
 const DECLARED_WORDS = 4;
@@ -68,6 +73,7 @@ export const FLAG = {
   unlisted: 1 << 13,
   overridable: 1 << 14,
   outlineHidden: 1 << 21,
+  guarded: 1 << 18,
   static: 1 << 28,
   extension: 1 << 29,
   inFunction: 1 << 30,
@@ -105,7 +111,12 @@ type ReadLists = (module: ModuleIndex) => EngineDeclarations;
 
 /** Who says what the lists of a module hold that nobody has read yet. */
 const listsOf = new WeakMap<ModuleIndex, ReadLists>();
-const hiddenFromOutline = new WeakSet<SymbolDef>();
+const hiddenFromOutline = new WeakMap<SymbolDef, "constructor" | "local">();
+
+/** A constructor has an exact position, but is not a second meaning of the type's path. */
+export function hasOwnSymbolPath(definition: SymbolDef): boolean {
+  return hiddenFromOutline.get(definition) !== "constructor";
+}
 
 /** A list that the first read works out. From then on, or once somebody has set it, it is a property like any other. */
 function readLater(name: ModuleList): PropertyDescriptor & ThisType<ModuleIndex> {
@@ -160,11 +171,12 @@ export function decodeModules(
     const failure = FAILURES[code];
     const marks = files[at + 5]!;
     const isEcma = (marks & 1) !== 0;
-    // Python has no clauses that export a name, and its imports can give one.
-    const isPython = !isEcma && (marks & 4) !== 0;
+    const aliases = (marks & 4) !== 0;
     // Nobody imports a file, so what its names lead to stands here as if somebody had.
     const isProgram = (marks & 32) !== 0;
     const isRust = (marks & 64) !== 0;
+    // Only a module without export clauses publishes its imported aliases again.
+    const isPython = !isProgram && !isEcma && aliases;
     const hasAngular = isEcma && (marks & 2) !== 0;
     const eager: Omit<ModuleIndex, ModuleList> = { file, imports: [], parseErrorRanges: [] };
     const module = Object.defineProperties(eager, LISTS) as ModuleIndex;
@@ -212,7 +224,15 @@ export function decodeModules(
       const pathDecoder = kind === 1 && isRust ? decodeEcmaImport : decodeOther;
       const decode = isPython ? decodePythonImport : pathDecoder;
       const binding = decode(columns.imports, importAt, strings, target, loadedModule);
-      if (isProgram && binding?.kind === "star") binding.isExpanded = true;
+      if (isProgram && !aliases && (binding?.kind === "star" || binding?.kind === "named")) {
+        const visibility = columns.imports[importAt + 6]!;
+        if (visibility & SAME_PACKAGE) binding.jvmSamePackage = true;
+        if (binding.kind === "star") {
+          if (visibility & MEMBER_IMPORT) binding.jvmStaticWildcardName = from.slice(from.lastIndexOf(".") + 1);
+          else if (visibility & PACKAGE_IMPORT && typeof target === "string") binding.jvmPackageFiles = [target];
+          else binding.isExpanded = true;
+        }
+      }
       imports.push(binding ?? undefined);
       if (!isEcma && !isPython && !isProgram) {
         // A name of its own stands before the path.
@@ -372,7 +392,10 @@ export class EngineDeclarations {
     const known = this.made[place];
     if (known) return known;
     const def = this.look(place);
-    if (this.has(place, FLAG.outlineHidden)) hiddenFromOutline.add(def);
+    if (this.has(place, FLAG.outlineHidden)) {
+      const constructor = this.family.isProgram && this.has(place, FLAG.method);
+      hiddenFromOutline.set(def, constructor ? "constructor" : "local");
+    }
     return (this.made[place] = def);
   }
 
@@ -499,6 +522,14 @@ function decodeDeclaration(
   if (isFunction || kind === SymbolKind.Class) def.complexity = 1;
   // The index marks the members of a type, but among Go's only the methods of an interface.
   if (flags & FLAG.member && (isEcma || isPython || isProgram || flags & FLAG.signature)) def.isMember = true;
+  if (isProgram && flags & FLAG.static) {
+    const owner = strings[words[at + 12]! - 1];
+    if (owner?.startsWith("member:")) {
+      def.jvmStaticMember = true;
+      def.jvmTypeOwnerStartIndex = Number(owner.slice(7));
+      if (flags & FLAG.guarded) def.javaPackagePrivate = true;
+    }
+  }
   if (flags & FLAG.structural) def.structuralProperty = true;
   if (flags & FLAG.typeParameter) def.typeParameter = true;
   if (flags & FLAG.inFunction) def.functionScoped = true;
@@ -518,7 +549,7 @@ function decodeCallable(
   const key = `${file}\0${localName}\0${range.start.index}\0${range.end.index}`;
   const arity = decodeArity(words, at);
   const flags = words[at + 3]!;
-  if (flags & FLAG.extension && arity) return instanceArity(arity, owner, key);
+  if (flags & FLAG.extension && flags & FLAG.static && arity) return instanceArity(arity, owner, key);
   if (flags & FLAG.static) return { kind: "static-method", arity, owner, key };
   return { kind: owner ? "instance-method" : "function", arity, owner, key };
 }
@@ -602,6 +633,13 @@ function decodeImport(
   switch (words[at]) {
     case 0:
       return { kind: "namespace", localNS: packageName(words, at, strings), from, resolved };
+    case 1: {
+      const imported = strings[words[at + 3]! - 1]!;
+      const local = words[at + 2] ? strings[words[at + 2]! - 1]! : imported;
+      const importedRange = readRange(words, at + 13);
+      const localRange = words[at + 7] ? readRange(words, at + 7) : importedRange;
+      return { kind: "named", local, imported, from, resolved, importedRange, localRange };
+    }
     case 3:
       return { kind: "star", from, resolved };
     default:

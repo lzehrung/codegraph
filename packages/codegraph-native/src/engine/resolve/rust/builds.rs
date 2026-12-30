@@ -129,7 +129,7 @@ impl<'g> Resolver<'g> {
         if let Some(parent) = self.rust_parent(file) {
             let path = self.reader.path_of(file);
             let (dir, last) = path.rsplit_once('/').unwrap_or(("", path));
-            let named = module_name(path).into_iter().flat_map(|module| {
+            let named = source_module(path).into_iter().flat_map(|module| {
                 let around = directory_of(module.directory).unwrap_or_default();
                 self.clauses(module.directory, module.name).chain(self.clauses(around, module.name))
             });

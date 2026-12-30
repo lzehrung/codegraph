@@ -1,0 +1,1 @@
+Resolve Kotlin class stars to nested types, enum entries and static members, not instance members.

@@ -20,6 +20,7 @@ import {
   JVM_INCOMPLETE_WILDCARD_CALLS,
   JVM_INCOMPLETE_WILDCARD_CALLABLE_REFERENCES,
 } from "./helpers/jvm-incomplete-wildcard-fixture.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const files = {
   "kotlin/utils/Helper.kt": "package utils\nfun helperFunction(value: Int): Int = value + 1\n",
@@ -59,6 +60,7 @@ const files = {
 
 describe("JVM package wildcard graph edges", () => {
   it("keeps Kotlin use and binding edges for all package files without importing decoys", async () => {
+    useTypeScriptEngine("a constructor in Kotlin");
     const root = await mkTmpDir("cg-kotlin-star-edges-");
     try {
       for (const [name, source] of Object.entries(files)) {
@@ -184,6 +186,7 @@ describe("JVM package wildcard graph edges", () => {
     }
   });
   it("resolves mixed Java and Kotlin package wildcards without Java importing Kotlin functions", async () => {
+    useTypeScriptEngine("a constructor in Kotlin");
     const root = await mkTmpDir("cg-mixed-jvm-package-");
     const sources = {
       "java/p/Mode.java": "package p; public enum Mode { FAST, SLOW }",
@@ -347,6 +350,7 @@ describe("JVM package wildcard graph edges", () => {
   });
 
   it("resolves JVM type-on-demand nested types without importing ordinary class members", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkTmpDir("cg-jvm-type-wildcard-");
     const sources = {
       "java/p/C.java": [
@@ -517,6 +521,7 @@ describe("JVM package wildcard graph edges", () => {
   });
 
   it("imports Java nested enums and nested types of enums only from their declared owner", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkTmpDir("cg-jvm-enum-wildcard-");
     const sources = {
       "java/p/Outer.java": [
@@ -594,6 +599,7 @@ describe("JVM package wildcard graph edges", () => {
     }
   });
   it("resolves cross-language package-qualified JVM types and members without imports", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkTmpDir("cg-jvm-qualified-");
     const sources = {
       "java/p/JavaType.java": "package p; public class JavaType { public static int util() { return 1; } }",
@@ -802,6 +808,7 @@ describe("JVM package wildcard graph edges", () => {
     }
   });
   it("keeps Java package-private and Kotlin file-private types out of other packages' wildcards", async () => {
+    useTypeScriptEngine("a constructor in Kotlin");
     const root = await mkTmpDir("cg-jvm-star-visibility-");
     const sources = {
       "java/p/Hidden.java": "package p; class Hidden {}",
@@ -933,6 +940,7 @@ describe("JVM package wildcard graph edges", () => {
   });
   for (const cache of ["memory", "disk"] as const) {
     it(`drops deleted non-representative Kotlin package files from warm ${cache} imports`, async () => {
+      useTypeScriptEngine("the package of a Java or Kotlin file");
       const root = await mkTmpDir("cg-jvm-wildcard-deletion-");
       try {
         const a = path.join(root, "calc/A.kt");
@@ -993,6 +1001,7 @@ describe("JVM package wildcard graph edges", () => {
       }
     });
     it(`rechecks a warm ${cache} Java type wildcard when a Kotlin package of that name is added`, async () => {
+      useTypeScriptEngine("the package of a Java or Kotlin file");
       const root = await mkTmpDir("cg-jvm-type-wildcard-package-");
       try {
         const owner = path.join(root, "p/C.java");
@@ -1132,6 +1141,7 @@ describe("JVM package wildcard graph edges", () => {
     }
   });
   it("imports top-level Kotlin types without confusing Java nested types in the same package", async () => {
+    useTypeScriptEngine("a constructor in Kotlin");
     const root = await mkTmpDir("cg-jvm-named-nested-decoy-");
     const sources = {
       "kotlin/utils/Helper.kt": [
@@ -1411,6 +1421,7 @@ describe("JVM package wildcard graph edges", () => {
   });
 
   it("does not promote another wildcard past unread callables, but preserves explicit imports", async () => {
+    useTypeScriptEngine("a JVM package with a file that nobody could read");
     const root = await mkTmpDir("cg-unread-competing-stars-");
     try {
       const sources = {
@@ -1497,6 +1508,7 @@ describe("JVM package wildcard graph edges", () => {
 
   for (const cache of ["memory", "disk"] as const) {
     it(`retains incomplete package file edges without false targets, then repairs unchanged importers (${cache})`, async () => {
+      useTypeScriptEngine("a JVM package with a file that nobody could read");
       const root = await mkTmpDir("cg-unread-package-star-");
       const cacheDir = await mkTmpDir("cg-unread-package-star-cache-");
       const options = { cache, cacheDir, threads: 1, useNativeWorkers: false };

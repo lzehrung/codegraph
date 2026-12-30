@@ -28,6 +28,7 @@ import {
   type Site,
   type WarmBuild,
 } from "./helpers/warm-builds.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 
@@ -711,6 +712,10 @@ describe("a file that an ignore rule hides takes its callers' answers with it", 
   ] as const)(
     "drops a hidden $probe.language target's calls, references and rename edits, and restores them ($discovery)",
     async ({ probe, discovery }) => {
+      useTypeScriptEngine(
+        "module rows",
+        /Java' target's calls, references and rename edits, and restores them \('git un|Java' target's calls, references and rename edits, and restores them \('git |Kotlin' target's calls, references and rename edits, and restores them \('git un|Kotlin' target's calls, references and rename edits, and restores them \('git /,
+      );
       await expectAnswersFollowTheDirectory({ ...probe, discovery, policy: "check" });
     },
   );
@@ -1036,6 +1041,7 @@ describe("a file that an ignore rule hides takes its callers' answers with it", 
     });
 
     it("refreshes in the same session when an untracked directory hides itself without changing the configuration, and when it shows again", async () => {
+      useTypeScriptEngine("module rows");
       const root = await createProject(JAVA_PROBE.files, "git untracked");
       const session = createAgentSession({
         root,

@@ -36,6 +36,8 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
         "py" | "pyi" => Some(Language::Python),
         "rs" => Some(Language::Rust),
         "cs" => Some(Language::CSharp),
+        "java" => Some(Language::Java),
+        "kt" => Some(Language::Kotlin),
         _ => None,
     }
 }
@@ -95,7 +97,8 @@ fn script_in(path: &str, source: &str) -> Option<Script> {
 }
 
 fn is_manifest(path: &str) -> bool {
-    const NAMES: [&str; 8] = [
+    const NAMES: [&str; 9] = [
+        ".build-directory",
         ".csproj",
         "go.mod",
         "go.work",

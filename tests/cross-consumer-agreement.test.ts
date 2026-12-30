@@ -20,7 +20,7 @@ import { formatAgentSymbolHandle } from "../src/agent/handles.js";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { expectReferences, placeOf, withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
-import { byEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { headerCallableFixture } from "./helpers/header-callable-fixture.js";
 import { siteOf } from "./helpers/warm-builds.js";
 import {
@@ -1580,6 +1580,7 @@ suite("cross-consumer agreement", () => {
     const languageRows = rows.filter((row) => row.language === language);
     describe(language, () => {
       it.each(languageRows.filter((row) => !row.fails))("$id $role", async (row) => {
+        useTypeScriptEngine("a Java or Kotlin call among overloads", /'Kotlin explicit import beside a same-…' 'use'/);
         await runAgreementRow(row);
       });
       // Beyond the named sites, every call site in each fixture must agree between goto and the graph.

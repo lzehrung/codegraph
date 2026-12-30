@@ -1358,6 +1358,7 @@ nativeDescribe("native semantic coverage", () => {
   it.each(Object.values(DESIGNATOR_USES_FIXTURES))(
     "excludes $language designator uses of decoys in cold, memory, and reopened disk builds",
     async (fixture) => {
+      useTypeScriptEngine("the package of a Java or Kotlin file", /\bjava\b/);
       await withBatch3Fixture("cg-designator-uses-", fixture.sources, async (project) => {
         const { root } = project;
         const options = { threads: 1, logLevel: "silent" } as const;
@@ -1392,6 +1393,10 @@ nativeDescribe("native semantic coverage", () => {
   it.each(BATCH3_CASES)(
     "keeps $language $name identical through the native runtime and a reopened disk cache",
     async ({ sources, check }) => {
+      useTypeScriptEngine(
+        "a label of a Java switch",
+        /java' 'unproven switch subject enum and fiel…|java' 'same-package enum label uncertainty|java' 'unrelated switch label constants|java' 'switch labels, lambda parameters, and…|java' 'pattern variables and annotation elem…|java' 'annotation key coverage/,
+      );
       await withBatch3Fixture("cg-batch3-native-", sources, async (fixture) => {
         await eachIndexMode(fixture, async (index) => {
           for (const module of index.byFile.values()) {
@@ -1805,6 +1810,7 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it("keeps native semantics stable for representative language fixtures", async () => {
+    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const cases: SemanticExpectation[] = [
       sampleExpectation(
         "typescript",
@@ -2495,6 +2501,7 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it("keeps native Kotlin accessor and factory receiver targets stable after cache reload", async () => {
+    useTypeScriptEngine("a receiver in Kotlin");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-kotlin-receiver-review-"));
     tempDirs.push(root);
     const files = await writeFixtureFiles(root, KOTLIN_RECEIVER_REVIEW_SOURCES);
@@ -2749,6 +2756,7 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it("keeps native Kotlin type parameters ahead of a same-named import alias after cache reload", async () => {
+    useTypeScriptEngine("a receiver in Kotlin");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-kotlin-type-parameters-"));
     tempDirs.push(root);
     const files = await writeFixtureFiles(root, KOTLIN_TYPE_PARAMETER_FILES);
@@ -4062,6 +4070,7 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it("keeps authoritative JVM package imports consistent across a disk-cache reload", async () => {
+    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-authoritative-jvm-package-"));
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-authoritative-jvm-cache-"));
     tempDirs.push(root, cacheDir);
@@ -5181,6 +5190,7 @@ nativeDescribe("native semantic coverage", () => {
   it.each(INHERITED_METHOD_LANGUAGES)(
     "keeps %s inherited method rename safety in cold, warm memory, and reopened disk builds",
     async (language) => {
+      useTypeScriptEngine("an override in Java or Kotlin", /java|kt/);
       await withBatch3Fixture("cg-inherited-method-rename-", INHERITED_METHOD_SOURCES[language], async (fixture) => {
         const { root } = fixture;
         const options = { threads: 1, cacheDir: path.join(root, ".codegraph") };
@@ -5312,6 +5322,7 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it("updates Java method safety after a cross-file base edit and override or anonymous implementer edits", async () => {
+    useTypeScriptEngine("an override in Java or Kotlin");
     const sources = {
       "a/Base.java": "package a;\npublic class Base { public void work() {} }\n",
       "b/Base.java": "package b;\npublic class Base { public void work() {} }\n",
@@ -5405,6 +5416,7 @@ nativeDescribe("native semantic coverage", () => {
   );
 
   it("keeps Kotlin secondary-constructor base classes identical across a native disk-cache reload", async () => {
+    useTypeScriptEngine("an override in Java or Kotlin");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-kotlin-secondary-constructor-"));
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-kotlin-secondary-constructor-cache-"));
     tempDirs.push(root, cacheDir);
@@ -6198,6 +6210,7 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it("keeps unread wildcard calls and references conservative on a native disk-cache reload", async () => {
+    useTypeScriptEngine("a JVM package with a file that nobody could read");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-unread-wildcards-"));
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-unread-wildcards-cache-"));
     tempDirs.push(root, cacheDir);
@@ -6280,6 +6293,7 @@ nativeDescribe("native semantic coverage", () => {
     }
   });
   it("keeps unread default-package imports unresolved on a disk-cache reload", async () => {
+    useTypeScriptEngine("a JVM package with a file that nobody could read");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-kotlin-default-unread-"));
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-kotlin-default-unread-cache-"));
     tempDirs.push(root, cacheDir);

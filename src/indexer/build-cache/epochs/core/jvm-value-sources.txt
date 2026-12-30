@@ -1,0 +1,1 @@
+Follow enum entries, anonymous objects, destructuring and known function results in Java and Kotlin.

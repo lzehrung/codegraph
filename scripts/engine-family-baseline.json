@@ -16,9 +16,6 @@
       "in_build": "Code under `#ifdef DEBUG` calls the function that the same build has.",
       "is_decided": "Only a flag says whether `#ifdef TRACE` holds.",
       "globs": "`using enum Color;` imports the enumerators of Color, not every name in the header."
-    },
-    "java": {
-      "documented": "`{@link Box#open}` names a method."
     }
   },
   "sites": []

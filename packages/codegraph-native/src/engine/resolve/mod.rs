@@ -16,7 +16,12 @@ mod eval;
 pub(crate) mod go;
 mod go_builtins;
 mod go_imports;
-mod inheritance;
+pub(crate) mod inheritance;
+mod jvm;
+pub(crate) mod jvm_kotlin;
+pub(crate) mod jvm_members;
+mod jvm_platform;
+pub(crate) mod jvm_slots;
 mod overloads;
 pub(crate) mod python;
 pub(crate) mod python_members;
@@ -663,7 +668,7 @@ impl<'g> Resolver<'g> {
             Place::Unplaced if self.reader.is_trusting => self.beyond(id, name),
             Place::Unplaced => Resolution::Unresolved(Reason::Unsupported),
             Place::Also(of) => self.added_to(id, of, name),
-            Place::Argument(call) => self.parameter(call, name),
+            Place::Argument(call) => self.picked(id, self.parameter(call, name)),
             Place::Label => match each.lexical {
                 Lexical::Local(decl) => Resolution::Local(decl),
                 _ => Resolution::NotAReference,
@@ -1103,7 +1108,10 @@ impl<'g> Resolver<'g> {
             let Term::Name(owner) = self.facts.terms[receiver] else { return None };
             match self.resolve(owner) {
                 // A type inside a function can have methods as well.
-                Resolution::Local(decl) => Some(Symbol { file: self.file, stable: self.facts.decls[decl].stable }),
+                // A generic extension on T does not belong to its type parameter. An implementation for T does.
+                Resolution::Local(id) if !decl.flags.has(Flags::EXTENSION) => {
+                    Some(Symbol { file: self.file, stable: self.facts.decls[id].stable })
+                }
                 other => self.first_target(other),
             }
         };

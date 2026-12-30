@@ -49,7 +49,8 @@ pub(crate) fn module_references(generation: &Generation, module: ModuleName, thr
     let mut found = References::default();
     let Some(own) = generation.facts(module.file) else { return found };
     let (mentions, family) = (generation.mentions_with(threads), own.language.family());
-    if (family.rules().module_name)(&generation.file(module.file).path).is_some_and(|name| name.relative) {
+    let address = (family.rules().module_name)(&generation.file(module.file).path, Some(own));
+    if matches!(address, Some(crate::engine::rules::ModuleName::Relative(_))) {
         found.doubts.push(Doubt { file: module.file, at: None, kind: DoubtKind::UnresolvedImport });
     }
     let (files, names, public) = match module.import {
@@ -122,7 +123,10 @@ fn ways_to_file(
     let mentions = generation.mentions();
     let mut files = mentions.of([About::Takes(module), About::Runs(module), About::PassesOn(module)]);
     // An import that finds no package can lead to every file.
-    let own = (family.rules().module_name)(&generation.file(module).path).map(|own| Name::new(own.name));
+    let own = match (family.rules().module_name)(&generation.file(module).path, generation.facts(module)) {
+        Some(crate::engine::rules::ModuleName::Directory { name, .. } | crate::engine::rules::ModuleName::Relative(name)) => Some(Name::new(name)),
+        _ => None,
+    };
     let can_mean = |file: &FileId| own.is_none_or(|own| misses(generation, *file, own));
     let astray = mentions.of([About::Strays(family)]).into_iter().filter(can_mean);
     doubts.extend(astray.map(|file| Doubt { kind: DoubtKind::UnresolvedImport, file, at: None }));

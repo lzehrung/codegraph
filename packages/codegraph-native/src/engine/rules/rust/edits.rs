@@ -6,16 +6,9 @@ use crate::engine::facts::{is_inner, BaseKind, Decl, DeclKind, FileFacts, Flags,
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
+use crate::engine::resolve::inheritance::Slots;
 use crate::engine::resolve::Resolution;
 use crate::engine::tables::{FileId, Symbol};
-
-// Same two link sets as inheritance::Slots: a proven pair, or a name
-// constrained by a trait we cannot see. Rust has no overload ranking.
-#[derive(Default)]
-struct Slots {
-    tied: Vec<(Symbol, Symbol)>,
-    outside: Vec<Symbol>,
-}
 
 fn slots(g: &Generation, file: FileId, name: Name, links: &mut Slots) {
     let Some(facts) = g.facts(file) else { return };

@@ -102,15 +102,16 @@ fn beside(generation: &Generation, target: Declared, found: &mut Related) {
             let (at, own) = (Declared { file, decl: other }, &them.decls[other]);
             match Tie::of(rules, &reader, (target.file, decl.flags), (file, own.flags)) {
                 Tie::Part => found.members.push(at),
-                Tie::Variant if own.stable == decl.stable => variants.push(at),
+                Tie::Variant if (rules.variant)(facts, decl, them, own) => variants.push(at),
                 Tie::Variant | Tie::Apart => {}
                 // A type and a value may be distinct without either competing for the other's uses.
                 Tie::Rival if !makes_one(facts) && rules.type_names.is_some() && !decl.meaning.overlaps(own.meaning) => {}
-                // Overloads are things of their own, of which each call means one.
+                // Overloads are things of their own, of which each call means one. So is a method beside a field, and
+                // an extension for another type.
                 Tie::Rival
                     if !makes_one(facts)
-                        && rules.has_overloads
-                        && [decl, own].iter().all(|each| each.kind == DeclKind::Function)
+                        && rules.overloads.is_some()
+                        && [decl, own].iter().any(|it| it.kind == DeclKind::Function || it.flags.has(Flags::EXTENSION))
                         && (rules.relation)(&reader, target.file, file) == Relation::Together => {}
                 // Nobody knows which of two declarations in one build counts, nor what takes whose place.
                 Tie::Rival if !makes_one(facts) => return found.doubts.push(linked(generation, at)),
@@ -119,6 +120,10 @@ fn beside(generation: &Generation, target: Declared, found: &mut Related) {
                 Tie::Rival => found.obstacles.push(linked(generation, at)),
             }
         }
+    }
+    let open = variants.iter().any(|v| v.get(generation).is_some_and(|d| d.flags.has(Flags::OPEN_USES)));
+    if (variants.is_empty() || open) && decl.flags.has(Flags::VARIANT) && decl.flags.has(Flags::CONDITIONAL) {
+        found.doubts.push(linked(generation, target));
     }
     found.members.extend(variants);
 }
@@ -253,12 +258,15 @@ pub(super) fn together(
 ) -> Related {
     let mut found = Related::default();
     let Some(facts) = targets.first().and_then(|first| generation.facts(first.file)) else { return found };
-    // No build has both a declaration and its variant, so none proves an edit of the two.
+    // Disjoint builds cannot prove an edit across variants. A conditional contract
+    // and its implementations are checked together by their language instead.
     let reader = generation.reader();
     let side = |each: &Declared| Some((each.file, each.get(generation)?.flags));
     let is_variant = |other: &&Declared| {
         let both = side(&targets[0]).zip(side(other));
-        both.is_some_and(|(one, other)| Tie::of(facts.rules(), &reader, one, other) == Tie::Variant)
+        both.is_some_and(|(one, other)| {
+            !one.1.has(Flags::CONDITIONAL) && Tie::of(facts.rules(), &reader, one, other) == Tie::Variant
+        })
     };
     found.obstacles.extend(targets[1..].iter().find(is_variant).map(|variant| linked(generation, *variant)));
     let mut known: HashSet<_> = targets.iter().copied().collect();

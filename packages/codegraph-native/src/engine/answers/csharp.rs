@@ -12,7 +12,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::members::{Kin, Related};
-use super::new_names::{members_of, uses_of};
+use super::new_names::{members_of, name_reader, uses_of};
 use super::references::{references, Doubt, DoubtKind, Purpose, Site};
 use super::things::same;
 use super::{is_type, name_in, Declared};
@@ -173,13 +173,16 @@ fn looked_up(generation: &Generation, at: Declared, facts: &FileFacts, decl: &De
     let files = |name| generation.mentions().of([About::Name(name)]);
     let place = |file, name| uses_of(generation.facts(file)?, name).next().map(|id| (file, id));
     let mut names = LOOKING.split(' ').map(Name::new);
-    let anywhere = names.clone().find_map(|name| place(*files(name).first()?, name));
+    let anywhere = name_reader(generation, Family::CSharp, names.clone());
     let of_enums = || {
         let all = files(Name::new("Enum")).into_iter().filter(|_| is_of_enum);
         all.flat_map(|file| LOOKING_IN_ENUMS.map(|name| (file, Name::new(name))))
             .find_map(|(file, name)| place(file, name))
     };
-    if let Some((file, id)) = anywhere.or_else(of_enums) {
+    if let Some(doubt) = anywhere {
+        return Some(doubt);
+    }
+    if let Some((file, id)) = of_enums() {
         return Some(Doubt { kind: DoubtKind::Exposed, file, at: Some(id) });
     }
     let is_in_settings = names.any(|name| generation.reader().is_in_settings(name));

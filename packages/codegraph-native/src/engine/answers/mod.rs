@@ -8,6 +8,8 @@ pub(crate) mod ecma;
 pub(crate) mod go;
 pub(crate) mod go_structs;
 mod graph;
+pub(crate) mod jvm;
+pub(crate) mod jvm_kotlin;
 mod labels;
 pub(crate) mod members;
 mod modules;
@@ -132,7 +134,7 @@ impl Declared {
     fn fitting(self, generation: &Generation, usage: Usage) -> Self {
         let (Usage::Call(Some(count)), Some(facts)) = (usage, generation.facts(self.file)) else { return self };
         let is_signature = |decl: DeclId| is_overload(&facts.decls[decl]);
-        if !facts.rules().has_overloads || !is_signature(self.decl) {
+        if facts.rules().overloads.is_none() || !is_signature(self.decl) {
             return self;
         }
         let takes = |decl: &DeclId| facts.decls[*decl].signature.is_some_and(|id| facts.signatures[id].takes(count));
@@ -185,7 +187,7 @@ fn share_names(generation: &Generation, one: FileId, other: FileId) -> bool {
     match left.rules().sharing {
         _ if one == other => true,
         Sharing::Package => generation.unit(one) == generation.unit(other),
-        Sharing::Program => true,
+        Sharing::Program => left.language.family() == right.language.family(),
         Sharing::Scripts => !left.is_module && !right.is_module,
         Sharing::File => false,
     }

@@ -8,7 +8,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
 import { type AgentProjectSnapshot } from "../src/agent/session.js";
-import { type EngineHistory } from "../src/engine/view.js";
+import { FLAG } from "../src/engine/modules.js";
+import { engineFileOf, type EngineHistory } from "../src/engine/view.js";
 import {
   buildProjectIndex,
   buildProjectIndexIncremental,
@@ -79,6 +80,29 @@ async function types(index: ProjectIndex): Promise<string[]> {
 }
 
 describe("C# in the Rust engine", () => {
+  it("keeps internal and protected internal methods distinct in declaration columns", async () => {
+    await write(
+      "Generated.cs",
+      `partial class Generated {
+  internal static partial int Fill();
+  protected internal static partial int Extend();
+  int Read() => Fill();
+}
+`,
+    );
+    const index = await buildProjectIndex(root, COLD);
+    const site = await requestAt(root, { file: "Generated.cs", line: 4, token: "Fill" });
+    const answer = await goToDefinition(index, site);
+    expect(answer).toMatchObject({ status: "ok", definition: { localName: "Fill", range: { start: { line: 2 } } } });
+    const file = engineFileOf(index, at("Generated.cs"))!;
+    const declarations = file.view.declarationsOf(file.number);
+    const guarded: string[] = [];
+    for (let place = 0; place < declarations.length; place += 1) {
+      if (declarations.has(place, FLAG.guarded)) guarded.push(declarations.nameAt(place));
+    }
+    expect(guarded).toEqual(["Extend"]);
+  });
+
   it("distinguishes static methods from instance calls and extension receivers", async () => {
     await write(
       "Calls.cs",
@@ -109,6 +133,33 @@ public class Caller {
     const graph = await buildSymbolGraphDetailed(index);
     const calls = graph.edges.filter(({ from, label }) => label === "calls" && graph.nodes.get(from)!.name === "Read");
     expect(calls.map(({ to }) => graph.nodes.get(to)!.name).sort()).toEqual(["Twice", "Width"]);
+  });
+
+  it("keeps JVM static import metadata off C# methods, including those in extension blocks", async () => {
+    await write(
+      "Methods.cs",
+      `namespace Forms {
+class Lid57 { public static Lid57 Create() => new Lid57(); }
+class Box57 { public int Size57; }
+static class More57 {
+  extension(Box57 box) { public int Double57 => box.Size57 * 2; public int Grow57(int by) => box.Size57 + by; }
+  extension(Lid57) { public static Lid57 Small57() => new Lid57(); }
+}
+}`,
+    );
+    await write("Factory.java", "public class Factory { public static int make() { return 1; } }");
+    const index = await buildProjectIndex(root, COLD);
+    const locals = [...index.byFile.values()].flatMap((module) => module.locals);
+    for (const name of ["Create", "Small57"]) {
+      const method = locals.find(({ localName }) => localName === name);
+      expect(method?.callable?.kind, name).toBe("static-method");
+      expect(method).not.toHaveProperty("jvmStaticMember");
+      expect(method).not.toHaveProperty("jvmTypeOwnerStartIndex");
+    }
+    expect(locals.find(({ localName }) => localName === "make")).toMatchObject({
+      jvmStaticMember: true,
+      jvmTypeOwnerStartIndex: "public class ".length,
+    });
   });
 
   it("knows what a project file uses for all of its files", async () => {

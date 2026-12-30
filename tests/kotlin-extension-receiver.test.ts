@@ -14,6 +14,7 @@ import {
   expectKotlinReceiverReview,
   KOTLIN_RECEIVER_REVIEW_SOURCES,
 } from "./helpers/kotlin-receiver-review-fixture.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 // These bindings follow the compiled and executed kotlinc 2.4.21 receiver-precedence oracle.
 const TYPES = [
@@ -237,10 +238,12 @@ afterAll(async () => {
 
 describe("Kotlin extension-body implicit receivers", () => {
   it("keeps accessor calls callable, receiver-compatible, and arity-compatible beside factory-named types", async () => {
+    useTypeScriptEngine("a member of a known Java or Kotlin value");
     await expectKotlinReceiverReview(fixture.index, fixture.paths);
   });
 
   it("keeps same-file member extensions positioned when top-level answers are cached", async () => {
+    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const declarations = [
       { caller: "outside", target: "fun Receiver.choose", decoy: "    fun Receiver.choose" },
       { caller: "inside", target: "    fun Receiver.choose", decoy: "fun Receiver.choose" },
@@ -306,6 +309,7 @@ describe("Kotlin extension-body implicit receivers", () => {
   it.each(cases)(
     "%s binds %s to the accessible receiver declaration",
     async (caller, token, expected, decoy, doubt) => {
+      useTypeScriptEngine("a receiver in Kotlin", /memberSpecific binds specific\(/);
       const site = { file: "app/Use.kt", line: lineOf(USE, `\"${caller}\"`), token };
       await assertConsumerAgreement(fixture, {
         ...site,
@@ -323,6 +327,7 @@ describe("Kotlin extension-body implicit receivers", () => {
   );
 
   it("leaves an unproven generic receiver unresolved before an enclosing member", async () => {
+    useTypeScriptEngine("a receiver in Kotlin");
     await assertConsumerAgreement(fixture, {
       file: "app/Use.kt",
       line: lineOf(USE, '"genericReceiver"'),
@@ -334,6 +339,7 @@ describe("Kotlin extension-body implicit receivers", () => {
   });
 
   it("leaves a function-type receiver's members unproven before an enclosing member", async () => {
+    useTypeScriptEngine("a receiver in Kotlin");
     await assertConsumerAgreement(fixture, {
       file: "app/Use.kt",
       line: lineOf(USE, "functionTypeInvoke"),
@@ -373,6 +379,7 @@ describe("known and unknown external extension receivers", () => {
     ["externalKnownMember", "add"],
     ["externalUnknown", "free"],
   ])("%s keeps the enclosing member unproven", async (caller, token) => {
+    useTypeScriptEngine("a receiver in Kotlin");
     await assertConsumerAgreement(fixture, {
       file: "external/Use.kt",
       line: lineOf(EXTERNAL, `\"${caller}\"`),
@@ -412,6 +419,7 @@ describe("nullable extension receivers", () => {
 
 describe("Kotlin extension cache freshness", () => {
   it("rejects a changed extension declaration after its parsed source is evicted", async () => {
+    useTypeScriptEngine("module rows");
     const lib = "package scoped\nclass Receiver\nfun Receiver.choose(tag: String) {}\n";
     const use = 'package scoped\nfun call(receiver: Receiver) { receiver.run { choose("one") } }\n';
     const scoped = await buildConsumerAgreementFixture("cg-kotlin-extension-stale-", {

@@ -20,7 +20,7 @@ pub(super) static RULES: Rules = Rules {
         (Kind::OF_PARENT, &["identifier", "type_identifier", "field_identifier"]),
     ],
     symbols: None,
-    quoted: |node| Some(node.byte_range()),
+    quoted: |node, _| Some(node.byte_range()),
     documented: None,
     normal: Some(|name| {
         let raw = name.strip_prefix("r#");
@@ -34,8 +34,10 @@ pub(super) static RULES: Rules = Rules {
     type_names: Some(Meaning::VALUE),
     applies_types: true,
     sharing: Sharing::File,
+    build_marker: Some("Cargo.toml"),
     conditions: |_, _| Vec::new(),
     relation: |_, a, b| if a == b { Relation::Together } else { Relation::Separate },
+    variant: super::same_position,
     settles: |_, _, _, _| None,
     reaches: |_, _, _| None,
     constructor: None,
@@ -46,7 +48,7 @@ pub(super) static RULES: Rules = Rules {
     in_build: Some(|r, at, all| r.rust_in_build(at, all)),
     is_decided: Some(|r, at, shown, is_only| r.rust_is_decided(at, shown, is_only)),
     brought: |r, id, name, usage| r.rust_glob(id, name, usage),
-    module_name: paths::module_name,
+    module_name: |path, _| paths::module_name(path),
     holds: Some(|r, id| r.rust_holds(id)),
     globs: Some(paths::globs::globs),
     passes: |r| r.rust_passes(),
@@ -100,7 +102,7 @@ pub(super) static RULES: Rules = Rules {
         (special || taken).then_some(Doubt { kind: DoubtKind::Taken, file: target.file, at: None })
     },
     parted: None,
-    has_overloads: false,
+    overloads: None,
     files_behind: |_, _, _| Vec::new(),
     held: None,
     global_objects: None,

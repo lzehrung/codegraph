@@ -9,6 +9,10 @@ if (!toolchain || extra.length) throw new Error("Usage: node scripts/accuracy/jv
 const controls = [
   ["Control.java", "class Control {\n    int next = 20;\n    int run() { int old = 7; return next + old; }\n}\n"],
   ["Control.kt", "class Control {\n    val next = 20\n    fun run(): Int { val old = 7; return next + old }\n}\n"],
+  [
+    "Range.java",
+    "class Choices {\n    static int next = 20;\n    record Range(int old) { Range { if (next < old) throw new IllegalArgumentException(); } }\n}\n",
+  ],
 ];
 const jobs = [];
 const originals = [];

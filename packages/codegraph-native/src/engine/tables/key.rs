@@ -67,6 +67,7 @@ pub(crate) struct Symbol {
     pub stable: u64,
 }
 
+/// Append new variants. Hashing includes the discriminant, which decides which index shards an edit copies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Key {
     /// A module-level name of a unit, under one meaning.
@@ -134,6 +135,14 @@ pub(crate) enum Key {
     SpacePath(PathKey),
     /// A site that may supply its own receiver to this method.
     ReceiverUse(Name),
+    /// A nested type with this name in any class of the unit.
+    Nested(UnitId, Name),
+    /// The files whose written package an import can open as a whole.
+    Package(UnitId, Name),
+    /// The name of a single file in a package, not a declaration of the file.
+    QualifiedModule(Name),
+    /// A name available through another surface of the same family.
+    Projected(ThingKey, Name, crate::engine::facts::Usage),
 }
 
 /// A key as stored. 64 bits keep the index and the read sets small; at ten million keys the chance of one collision is

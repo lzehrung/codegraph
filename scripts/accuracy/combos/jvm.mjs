@@ -453,8 +453,495 @@ function* programs(language) {
     }
   }
 }
-export const javaPrograms = () => programs("java");
-export const kotlinPrograms = () => programs("kotlin");
+
+function* javaValues() {
+  const status =
+    "enum Status implements Rate { PAID { public int fee(){return 7;} }, OPEN; int amount = 7; public int fee(){return amount;} }";
+  for (const [id, source, value] of [
+    ["entry", status, "Status.OPEN"],
+    ["entry with body", status, "Status.PAID"],
+    ["values", status, "Status.values()[0]"],
+    ["valueOf", status, 'Status.valueOf("PAID")'],
+    ["anonymous", "", "new Rate(){ int amount = 7; public int fee(){return amount;} }"],
+  ]) {
+    for (const [use, expression] of [
+      ["field", "x.amount"],
+      ["method", "x.fee()"],
+      ["parameter", "total(x)"],
+      ["switch", "switch(x.amount) { case 7 -> x.fee(); default -> 0; }"],
+      ["collection", "java.util.List.<Rate>of(x).get(0).fee()"],
+    ]) {
+      const text = `package combo;
+interface Rate { int fee(); }
+${source}
+public class Entry {
+  static int total(Rate r){return r.fee();}
+  public static void main(String[] args) { var x = ${value}; System.out.print(${expression}); }
+}
+`;
+      yield {
+        language: "java",
+        id: `value ${id} | ${use}`,
+        files: { "Entry.java": text },
+        names: ["Renamed", "fee"],
+        runner: "main",
+        prints: "7",
+      };
+    }
+  }
+}
+
+// Keep one declaration per program. Each independent read of it occupies a
+// line of its own so the compiler and the index can be compared site by site.
+function* places(language) {
+  const kotlin = language === "kotlin";
+  const kinds = ["local", "parameter", "field", "companion", "enum", "object", "named", "star", "package"];
+  if (kotlin) kinds.push("alias", "top level");
+  for (const kind of kinds) {
+    const files = kotlin ? kotlinPlaces(kind) : javaPlaces(kind);
+    yield { language, id: `place ${kind}`, files, names: ["Renamed"], runner: "main", prints: "7" };
+  }
+}
+
+function kotlinPlaces(kind) {
+  const captured = kind === "local" || kind === "parameter";
+  const at = (where, text) => (kind === where ? text : "");
+  const files = {};
+  const imports = { named: "State.amount", star: "State.*", alias: "State.amount as input" };
+  const path = imports[kind];
+  if (path) files["lib/State.kt"] = "package combo.lib\nenum class State(val n: Int) { amount(7) }";
+  if (kind === "package") files["Other.kt"] = "package combo\nconst val amount = 7";
+  let value = "amount";
+  if (kind === "object") value = "Config.amount";
+  if (kind === "companion") value = "Config.amount";
+  if (kind === "enum") value = "State.amount.n";
+  if (path) value = kind === "alias" ? "input.n" : "amount.n";
+  if (kind === "field") value = "owner.amount";
+  const before = kind === "field" ? "Owner().amount" : value;
+  const fixed = !captured && kind !== "field";
+  let annotation = "";
+  if (fixed) {
+    const arg = value.replace(/\.n$/, "");
+    const type = arg === value ? "Int" : "State";
+    const owner = path ? "combo.lib.State" : type;
+    annotation = `annotation class Mark(val num: ${owner})\n@Mark(${arg}) class Marked`;
+  }
+  const outer = captured
+    ? ""
+    : `val top = ${before}
+object Singleton { val entry = ${before} }
+class Holder { companion object { val entry = ${before} } }
+${annotation}`;
+  const enclosing = captured
+    ? `fun run(${at("parameter", "amount: Int")}): Int {\n${at("local", "val amount = 7")}`
+    : "";
+  const setup = kind === "parameter" ? "run(7)" : "run()";
+  const ending = captured
+    ? `return Probe().result()\n}\nfun main() { print(${setup}) }`
+    : "fun main() { print(Probe().result()) }";
+  files["Entry.kt"] = `package combo
+${path ? "import combo.lib." + path : ""}
+${at("object", "object Config { const val amount = 7 }")}
+${at("companion", "class Config { companion object { const val amount = 7 } }")}
+${at("enum", "enum class State(val n: Int) { amount(7) }")}
+${at("top level", "const val amount = 7")}
+${at("field", "class Owner { val amount = 7 }")}
+open class Parent(val first: Int)
+${outer}
+${enclosing}
+class Probe(val start: Int = ${before}) :
+    Parent(${before}) {
+    ${at("field", "val owner = Owner()")}
+    val member = ${value}
+    init { check(${value} == 7) }
+    val deferred by lazy { ${value} }
+    val arm = when (start) { 7 -> ${value}; else -> 0 }
+    val subject = when (${value}) { 7 -> 7; else -> 0 }
+    val text = "\${${value}}"
+    val run = { ${value} }
+    val anon = object { val inside = ${value} }
+    val calculated get() = ${value}
+    fun read(x: Int = ${value}) = x
+    fun give(): Int { return ${value} }
+    fun index() = IntArray(8) { it }[${value}]
+    fun test() = if (${value} == 7) 7 else 0
+    fun result() = listOf(first, start, member, deferred, arm, subject, text.toInt(), run(), calculated, read(), give(), index(), test()).min()
+}
+${ending}`;
+  return files;
+}
+
+function javaPlaces(kind) {
+  const captured = kind === "local" || kind === "parameter";
+  const at = (where, text) => (kind === where ? text : "");
+  const files = {};
+  const imported = kind === "named" || kind === "star";
+  if (imported) files["lib/State.java"] = "package combo.lib; public enum State { amount }";
+  if (kind === "package") files["Other.java"] = "package combo; class Config { static final int amount = 7; }";
+  let value = "amount";
+  if (["package", "companion"].includes(kind)) value = "Config.amount";
+  if (kind === "object") value = "Config.INSTANCE.amount";
+  if (kind === "enum") value = "State.amount.ordinal()+7";
+  if (imported) value = "amount.ordinal()+7";
+  if (kind === "field") value = "owner.amount";
+  const before = kind === "field" ? "new Owner().amount" : value;
+  let annotation = "";
+  if (!captured && kind !== "field" && kind !== "object") {
+    const enumeration = imported || kind === "enum";
+    const type = imported ? "combo.lib.State" : "State";
+    const arg = imported ? "combo.lib.State.amount" : value.split(".ordinal")[0];
+    annotation = `@interface Mark { ${enumeration ? type : "int"} value() default ${arg}; }\n@Mark(${arg}) class Marked {}`;
+  }
+  const outer = captured
+    ? ""
+    : `static final int top = ${before};
+static class Holder { static final int entry = ${before}; }
+${annotation}`;
+  const enclosing = captured
+    ? `static int go(${at("parameter", "int amount")}) {\n${at("local", "int amount = 7;")}`
+    : "";
+  const run = kind === "parameter" ? "go(7)" : "go()";
+  const result = captured ? run : "new Probe().result()";
+  files["Entry.java"] = `package combo;
+${imported ? "import static combo.lib.State." + (kind === "star" ? "*" : "amount") + ";" : ""}
+${at("companion", "class Config { static final int amount = 7; }")}
+${at("object", "class Config { static final Config INSTANCE = new Config(); final int amount = 7; }")}
+${at("enum", "enum State { amount }")}
+${at("field", "class Owner { int amount = 7; }")}
+class Parent { int first; Parent(int n) { first = n; } }
+public class Entry {
+${outer}
+${enclosing}
+${captured ? "" : "static "}class Probe extends Parent {
+    Probe() { super(${before}); }
+    ${at("field", "Owner owner = new Owner();")}
+    int member = ${value};
+    { if (${value} != 7) throw new Error(); }
+    int arm = switch (first) { case 7 -> ${value}; default -> 0; };
+    int subject = switch (${value}) { case 7 -> 7; default -> 0; };
+    String text = "" + (${value});
+    java.util.function.IntSupplier run = () -> ${value};
+    java.util.function.IntSupplier anon = new java.util.function.IntSupplier() { public int getAsInt() { return ${value}; } };
+    int getValue() { return ${value}; }
+    int index() { return (new int[]{0,1,2,3,4,5,6,7})[${value}]; }
+    int test() { return ${value} == 7 ? 7 : 0; }
+    int result() { return java.util.stream.IntStream.of(first, member, arm, subject, Integer.parseInt(text), run.getAsInt(), anon.getAsInt(), getValue(), index(), test()).min().getAsInt(); }
+}
+${captured ? "return new Probe().result(); }" : ""}
+public static void main(String[] args) { System.out.print(${result}); }
+}`;
+  return files;
+}
+
+// Use the same spelling four times in one body. A safe rename must preserve
+// the read, assignment, call and argument together, including inside a capture.
+function* captures(language) {
+  const scopes = ["local", "parameter", "field", "outer member", "top level"];
+  for (const scope of scopes) {
+    for (const form of ["anonymous", "inner", "local class", "lambda"]) {
+      for (const base of ["Base", "Random"]) {
+        for (const rival of ["single", "star", "package"]) {
+          const files =
+            language === "java" ? javaCapture(scope, form, base, rival) : kotlinCapture(scope, form, base, rival);
+          yield {
+            language,
+            id: `capture ${scope} | ${form} | ${base} | ${rival}`,
+            files,
+            names: ["Renamed"],
+            runner: "main",
+            prints: "7",
+          };
+        }
+      }
+    }
+  }
+}
+
+function kotlinCapture(scope, form, base, rival) {
+  const at = (where) => (scope === where ? "var max = Slot()" : "");
+  const parameter = scope === "parameter";
+  const write = `val saved = max; ${parameter ? "" : "max = saved;"} max.n = 7;`;
+  const value = "if (saved === max && check(max)) max() else 0";
+  const method = `fun test(): Int { ${write} return ${value} }`;
+  const enter = {
+    anonymous: `return object : ${base}() { ${method} }.test()`,
+    inner: `class Host { inner class Inner : ${base}() { ${method} } }; return Host().Inner().test()`,
+    "local class": `class Local : ${base}() { ${method} }; return Local().test()`,
+    lambda: `return ${base}().run { ${write} ${value} }`,
+  };
+  const imports = { single: "import kotlin.math.max", star: "import kotlin.math.*", package: "" };
+  const text = `package combo
+import java.util.Random
+${imports[rival]}
+${base === "Base" ? "open class Base" : ""}
+class Slot { var n = 0; operator fun invoke() = n }
+fun check(x: Slot) = x.n == 7
+class Outer {
+  ${at("outer member")}
+  inner class Owner {
+    ${at("field")}
+    fun go(${parameter ? "max: Slot" : ""}): Int {
+      ${at("local")}
+      ${enter[form]}
+    }
+  }
+}
+fun main() { print(Outer().Owner().go(${parameter ? "Slot()" : ""})) }
+`;
+  const files = { "Entry.kt": text };
+  if (rival === "package" || scope === "top level")
+    files["Peer.kt"] =
+      `package combo\n${at("top level")}\n${rival === "package" ? "fun max(a: Int, b: Int) = 0" : ""}\n`;
+  return files;
+}
+
+function javaCapture(scope, form, base, rival) {
+  // Java captures only effectively final locals. Write through their array,
+  // and call a method of the same name in the separate method namespace.
+  const at = (where) => (scope === where ? "int[] max = {0};" : "");
+  const parameter = scope === "parameter";
+  const assign = parameter || scope === "local" ? "" : "max = saved;";
+  const body = `int[] saved = max; ${assign} max[0] = 7; return saved == max && check(max) ? max() : 0;`;
+  const method = `int test() { ${body} }`;
+  const enter = {
+    anonymous: `return new ${base}() { ${method} }.test();`,
+    inner: `class Host { class Inner extends ${base} { ${method} } } return new Host().new Inner().test();`,
+    "local class": `class Local extends ${base} { ${method} } return new Local().test();`,
+    lambda: `return new ${base}() { int test() { java.util.function.IntSupplier f = () -> { ${body} }; return f.getAsInt(); } }.test();`,
+  };
+  const imports = { single: "import static java.lang.Math.max;", star: "import static java.lang.Math.*;", package: "" };
+  // A Java file can give away only a type at top level. Its static field is
+  // the counterpart of the value supplied by the other Kotlin file.
+  const top = scope === "top level";
+  const text = `package combo;
+import java.util.Random;
+${imports[rival]}
+${top ? "import static combo.Peer.max;" : ""}
+${base === "Base" ? "class Base {}" : ""}
+public class Entry {
+  ${at("outer member")}
+  int max() { return 7; }
+  boolean check(int[] x) { return x[0] == 7; }
+  class Owner {
+    ${at("field")}
+    int go(${parameter ? "int[] max" : ""}) {
+      ${at("local")}
+      ${enter[form]}
+    }
+  }
+  public static void main(String[] args) { System.out.print(new Entry().new Owner().go(${parameter ? "new int[1]" : ""})); }
+}
+`;
+  const files = { "Entry.java": text };
+  if (rival === "package" || top)
+    files["Peer.java"] =
+      `package combo; ${top ? "class Peer { static int[] max = {0}; }" : ""} ${rival === "package" ? "class max {}" : ""}\n`;
+  return files;
+}
+
+export function* javaPrograms() {
+  yield* programs("java");
+  yield* javaValues();
+  yield* captures("java");
+  yield* places("java");
+  yield {
+    language: "java",
+    id: "unread import | competing single static methods",
+    files: {
+      "Local.java":
+        "package combo; public class Local { public static int max(Row r) { return r.n(); } } record Row(int n) {}",
+      "Entry.java":
+        "package combo; import static java.lang.Math.max; import static combo.Local.max; public class Entry { public static void main(String[] a) { System.out.print(max(new Row(5)) + max(1, 2)); } }",
+    },
+    names: ["Renamed", "max"],
+    runner: "main",
+    prints: "7",
+  };
+  for (const [type, method] of [
+    ["Runnable", "run"],
+    ["java.util.concurrent.ThreadFactory", "newThread"],
+  ]) {
+    const params = method === "run" ? "" : "Runnable event";
+    const arg = params ? "null" : "";
+    const body = "answer = load(n) + LIMIT + twice(1);" + (params ? " return null;" : "");
+    const impl = `public ${params ? "Thread" : "void"} ${method}(${params}) { ${body} }`;
+    for (const [form, declaration, value] of [
+      ["anonymous", "", `new ${type}() { ${impl} }`],
+      ["inner", `class Inner implements ${type} { ${impl} }`, "new Inner()"],
+      ["lambda", "", `(${params}) -> { ${body} }`],
+    ]) {
+      yield {
+        language: "java",
+        id: `outer members | ${form} | ${type}`,
+        files: {
+          "Entry.java": `package combo;
+public class Entry {
+  private static final int LIMIT = 3;
+  private int n = 2, answer;
+  private int load(int value) { return value; }
+  private static int twice(int value) { return 2 * value; }
+  ${declaration}
+  int read() {
+    ${type} listener = ${value};
+    listener.${method}(${arg});
+    return answer;
+  }
+  public static void main(String[] args) { System.out.print(new Entry().read()); }
+}
+`,
+        },
+        names: ["Renamed", "load", "twice"],
+        runner: "main",
+        prints: "7",
+      };
+    }
+  }
+}
+
+// Remove one candidate set at a time. A capture still compiles, so the
+// entry point checks the result of each call, including in a nested scope.
+function* implicitPrograms() {
+  const entry = (id, files) => ({ language: "kotlin", id, files, names: kotlinRivals, runner: "main", prints: "7" });
+  yield entry("unread import | extension and package", {
+    "Local.kt": "package combo\nclass Gap(val n: Int)\nfun String.repeat(gap: Gap) = gap.n\n",
+    "Entry.kt":
+      'package combo\nimport kotlin.text.repeat\nfun main() { print("a".repeat(Gap(5)) + "b".repeat(2).length) }\n',
+  });
+  yield entry("unread import | function and package", {
+    "Local.kt": "package combo\nclass Row(val n: Int)\nfun max(a: Row, b: Row) = a.n + b.n\n",
+    "Entry.kt": "package combo\nimport kotlin.math.max\nfun main() { print(max(Row(2), Row(3)) + max(1, 2)) }\n",
+  });
+  yield entry("member or extension | argument type", {
+    "Entry.kt":
+      'package combo\nclass Box { fun cost(n: Int) = n }\nfun Box.cost(s: String) = s.length\nfun main() { print(Box().cost(5) + Box().cost("ab")) }\n',
+  });
+  yield entry("outside routing | member and package", {
+    "Routing.kt": `package combo.routing
+class Handler { val call = 3; val application = 4 }
+fun get(path: String, f: Handler.() -> Int) = Handler().f()
+`,
+    "Entry.kt": `package combo
+import combo.routing.get
+fun application() = 1
+class Scope {
+  fun call() = 2
+  fun sum() = get("/") { call + application }
+  fun check() = call() + application()
+}
+fun main() { val scope = Scope(); print(if (scope.check() == 3) scope.sum() else 0) }
+`,
+  });
+  for (const [rank, winner] of ["member", "member extension", "import", "package", "top level"].entries()) {
+    const present = (level, text) => (rank <= level ? text : "");
+    yield entry(`bare call | ${winner}`, {
+      "Library.kt": "package combo.lib\nimport combo.Box\nfun Box.fee() = 3\n",
+      "Entry.kt": `package combo
+${present(2, "import combo.lib.fee")}
+open class Box { ${present(0, "fun fee() = 1")} }
+${present(3, "fun Box.fee() = 4")}
+fun fee() = 5
+fun build(block: Box.() -> Int) = Box().block()
+class Scope {
+  ${present(1, "fun Box.fee() = 2")}
+  fun Box.direct() = fee()
+  fun <T : Box> T.bounded() = fee()
+  fun check(box: Box): Boolean {
+    var applied = 0
+    box.apply { applied = fee() }
+    val results = listOf(box.direct(), applied, with(box) { fee() }, box.run { fee() }, build { fee() }, box.bounded())
+    return results.all { it == ${rank + 1} }
+  }
+}
+fun main() { print(if (Scope().check(Box())) 7 else 0) }
+`,
+    });
+  }
+  for (const [form, wrap] of [
+    ["outside call", (body) => `java.util.concurrent.Callable { ${body} }.call()`],
+    ["outside receiver", (body) => `build { ${body} }`],
+  ]) {
+    let body =
+      "val row: Row = Row(Prices.all()); row.n + loadRows() + service.count() + helper() + limit + amount + starred()";
+    for (const depth of [1, 2]) {
+      body = wrap(body);
+      yield entry(`${form} | depth ${depth}`, {
+        "Library.kt": "package combo.lib\nobject Prices { fun all() = 1 }\nclass Row(val n: Int)\nfun loadRows() = 1\n",
+        "Star.kt": "package combo.star\nfun starred() = 1\n",
+        "Entry.kt": `package combo
+import combo.lib.Prices
+import combo.lib.Row
+import combo.lib.loadRows
+import combo.star.*
+fun build(block: StringBuilder.() -> Int) = StringBuilder().block()
+class Service { fun count() = 1 }
+fun helper() = 1
+class Shop(val service: Service) {
+  fun total(amount: Int): Int {
+    val limit = 1
+    return ${body}
+  }
+}
+fun main() { print(Shop(Service()).total(1)) }
+`,
+      });
+    }
+  }
+}
+
+// Cross each way of obtaining a value with the same ways of consuming it.
+// The compiler, not the index, decides whether a renamed program still works.
+function* kotlinValues() {
+  const rate = "interface Rate { val amount: Int; fun fee(): Int }";
+  const members = "override val amount = 7; override fun fee() = amount";
+  const status = `enum class Status : Rate { PAID { override fun fee() = 7 }, OPEN; ${members} }`;
+  const object = `object : Rate { ${members} }`;
+  const box = `class Box : Rate { ${members} }`;
+  for (const [id, source, value] of [
+    ["entry", status, "Status.OPEN"],
+    ["entry with body", status, "Status.PAID"],
+    ["entries", status, "Status.entries.first()"],
+    ["values", status, "Status.values().first()"],
+    ["valueOf", status, 'Status.valueOf("PAID")'],
+    ["singleton", `object One : Rate { ${members} }`, "One"],
+    ["anonymous", "", object],
+    ["private object", `private val one = ${object}`, "one"],
+    ["public object", `val one = ${object}`, "one"],
+    ["lazy", `${box}\nval one by lazy { Box() }`, "one"],
+  ]) {
+    for (const [use, expression] of [
+      ["property", "x.amount"],
+      ["method", "x.fee()"],
+      ["extension", "x.price()"],
+      ["parameter", "total(x)"],
+      ["when", "when (val y = x) { is Rate -> y.fee(); else -> 0 }"],
+      ["collection", "listOf<Rate>(x).map { it.fee() }.first()"],
+    ]) {
+      const text = `package combo
+${rate}
+${source}
+fun Rate.price() = fee()
+fun total(r: Rate) = r.fee()
+fun main() { val x = ${value}; print(${expression}) }
+`;
+      yield {
+        language: "kotlin",
+        id: `value ${id} | ${use}`,
+        files: { "Entry.kt": text },
+        names: ["Renamed", "fee"],
+        runner: "main",
+        prints: "7",
+      };
+    }
+  }
+}
+
+export function* kotlinPrograms() {
+  yield* programs("kotlin");
+  yield* kotlinValues();
+  yield* captures("kotlin");
+  yield* places("kotlin");
+  yield* implicitPrograms();
+}
 
 const mixedForms = [
   [

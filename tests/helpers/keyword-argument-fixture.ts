@@ -14,6 +14,7 @@ import { clearMemoryCache, closeDiskCacheDatabase } from "../../src/indexer/buil
 import type { BuildReport, ProjectIndex } from "../../src/indexer/types.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
 import { expectReferenceDoubt, expectRenameDoubt } from "./coverage-witness.js";
+import { byEngine } from "./engine.js";
 import { mkTmpDir } from "./filesystem.js";
 import { requestAt, siteOf, snapshotOf, type Site, writeFiles } from "./warm-builds.js";
 
@@ -31,7 +32,7 @@ type Fixture = {
   language: "python" | "kotlin" | "php" | "swift";
   file: string;
   files: Record<string, string>;
-  labels: readonly Site[];
+  labels: readonly (Site & { target?: Site })[];
   local: Target;
   imported: Target;
   parameters?: readonly Target[];
@@ -318,14 +319,19 @@ fun Factory(metric: Int = 0, spare: Int = 0): Factory {
 `,
     },
     labels: [
-      { file: "Main.kt", line: 9, token: "dest" },
-      { file: "Main.kt", line: 14, token: "shared" },
-      { file: "Main.kt", line: 19, token: "dest" },
-      { file: "Main.kt", line: 31, token: "dest" },
+      { file: "Main.kt", line: 9, token: "dest", target: { file: "Main.kt", line: 5, token: "dest" } },
+      { file: "Main.kt", line: 14, token: "shared", target: { file: "Main.kt", line: 5, token: "shared" } },
+      { file: "Main.kt", line: 19, token: "dest", target: { file: "Main.kt", line: 5, token: "dest" } },
+      { file: "Main.kt", line: 31, token: "dest", target: { file: "Main.kt", line: 5, token: "dest" } },
       { file: "Main.kt", line: 35, token: "dest", occurrence: 4 },
-      { file: "Factory.kt", line: 5, token: "metric" },
-      { file: "Factory.kt", line: 5, token: "flag" },
-      { file: "Constructors.kt", line: 21, token: "count" },
+      { file: "Factory.kt", line: 5, token: "metric", target: { file: "defs/Defs.kt", line: 5, token: "metric" } },
+      { file: "Factory.kt", line: 5, token: "flag", target: { file: "defs/Defs.kt", line: 5, token: "flag" } },
+      {
+        file: "Constructors.kt",
+        line: 21,
+        token: "count",
+        target: { file: "Constructors.kt", line: 19, token: "count" },
+      },
     ],
     local: {
       declaration: { file: "Main.kt", line: 8, token: "dest" },
@@ -358,8 +364,11 @@ fun Factory(metric: Int = 0, spare: Int = 0): Factory {
           { file: "Main.kt", line: 22, token: "amount" },
           { file: "Main.kt", line: 22, token: "amount", occurrence: 2 },
         ],
-        renameSafe: false,
-        doubt: "Constructors.kt:11:38",
+        ...byEngine(
+          "a constructor in Kotlin",
+          { renameSafe: false, doubt: "Constructors.kt:11:38" },
+          { renameSafe: true },
+        ),
       },
       {
         declaration: { file: "Main.kt", line: 21, token: "step" },
@@ -392,7 +401,7 @@ fun Factory(metric: Int = 0, spare: Int = 0): Factory {
           { file: "Main.kt", line: 35, token: "dest", occurrence: 3 },
           { file: "Main.kt", line: 35, token: "dest", occurrence: 5 },
         ],
-        partial: true,
+        ...byEngine("a Java or Kotlin call among overloads", { partial: true as const }, { doubt: "Main.kt:35:60" }),
         renameSafe: false,
       },
       {
@@ -408,9 +417,7 @@ fun Factory(metric: Int = 0, spare: Int = 0): Factory {
       {
         declaration: { file: "Factory.kt", line: 4, token: "metric" },
         reads: [{ file: "Factory.kt", line: 5, token: "metric", occurrence: 2 }],
-        renameSafe: false,
-        // The label names the class of the same name, which a call by name does not tell apart.
-        doubt: "Factory.kt:5:20",
+        ...byEngine("a constructor in Kotlin", { renameSafe: false, doubt: "Factory.kt:5:20" }, { renameSafe: true }),
       },
       {
         declaration: { file: "Constructors.kt", line: 3, token: "level" },
@@ -439,15 +446,26 @@ fun Factory(metric: Int = 0, spare: Int = 0): Factory {
       },
       {
         declaration: { file: "Constructors.kt", line: 19, token: "count" },
-        reads: [{ file: "Constructors.kt", line: 20, token: "count", occurrence: 2 }],
-        partial: true,
-        renameSafe: false,
+        ...byEngine(
+          "a constructor in Kotlin",
+          {
+            reads: [{ file: "Constructors.kt", line: 20, token: "count", occurrence: 2 }],
+            partial: true as const,
+            renameSafe: false,
+          },
+          {
+            reads: [
+              { file: "Constructors.kt", line: 20, token: "count", occurrence: 2 },
+              { file: "Constructors.kt", line: 21, token: "count" },
+            ],
+            renameSafe: true,
+          },
+        ),
       },
       {
         declaration: { file: "Constructors.kt", line: 20, token: "count" },
         reads: [{ file: "Constructors.kt", line: 20, token: "count", occurrence: 3 }],
-        partial: true,
-        renameSafe: false,
+        ...byEngine("a constructor in Kotlin", { partial: true as const, renameSafe: false }, { renameSafe: true }),
       },
       {
         declaration: { file: "Constructors.kt", line: 24, token: "duration" },
@@ -545,9 +563,15 @@ async function positionOf(root: string, site: Site): Promise<string> {
 
 export async function expectKeywordArgumentGoto(root: string, index: ProjectIndex, fixture: Fixture): Promise<void> {
   for (const label of fixture.labels) {
-    expect((await goToDefinition(index, await requestAt(root, label))).status, await positionOf(root, label)).toBe(
-      "not_found",
-    );
+    const answer = await goToDefinition(index, await requestAt(root, label));
+    const target = byEngine("a Java or Kotlin call among overloads", undefined, label.target);
+    if (target) {
+      expect(answer.status === "ok" && siteOf(root, answer.definition.file, answer.definition.range)).toBe(
+        await positionOf(root, target),
+      );
+    } else {
+      expect(answer.status, await positionOf(root, label)).toBe("not_found");
+    }
   }
   for (const target of targetsOf(fixture)) {
     const expected = await positionOf(root, target.declaration);
@@ -791,6 +815,7 @@ export async function expectKeywordArgumentCacheTransitions(fixture: Fixture): P
       const movedTarget = (target: Target): Target => ({
         ...target,
         declaration: movedSite(target.declaration),
+        ...(target.doubt ? { doubt: target.doubt.replace(fixture.file, movedName) } : {}),
         reads: target.reads.map(movedSite),
         ...(target.importedAt ? { importedAt: movedSite(target.importedAt) } : {}),
         ...(target.renameFrom ? { renameFrom: movedSite(target.renameFrom) } : {}),
@@ -801,7 +826,10 @@ export async function expectKeywordArgumentCacheTransitions(fixture: Fixture): P
           ...fixture,
           file: movedName,
           files: { ...otherFiles, [movedName]: edited },
-          labels: fixture.labels.slice(1).map(movedSite),
+          labels: fixture.labels.slice(1).map((site) => ({
+            ...movedSite(site),
+            ...(site.target ? { target: movedSite(site.target) } : {}),
+          })),
           local: {
             ...fixture.local,
             declaration: movedSite(fixture.local.declaration),

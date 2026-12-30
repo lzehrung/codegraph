@@ -22,7 +22,7 @@ import type { Edge } from "../src/types.js";
 import type { FileChange, ImpactItem } from "../src/impact/types.js";
 import { goToSqlDefinition } from "../src/languages/sql/navigation.js";
 import { createTestIndex } from "./test-utils.js";
-import { byEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { makeTestProjectIndex } from "./helpers/narrow.js";
 import { withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
 import { locateChangedSymbols } from "./helpers/changed-symbols.js";
@@ -750,6 +750,7 @@ describe("Impact Analyzer Edge Cases", () => {
         after: "fn helper(a: i32, b: i32) i32 { return a; }\nfn run() void { _ = helper(1); }\n",
       },
     ])("flags same-file likely mismatches for changed $label signatures", async ({ file, before, after }) => {
+      useTypeScriptEngine("a Java or Kotlin call among overloads", /Java|Kotlin/);
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "dg-impact-cross-call-"));
       try {
         const targetFile = path.join(root, file);
@@ -1243,6 +1244,7 @@ describe("Impact Analyzer Edge Cases", () => {
         compatibleArgCount,
         incompatibleArgCount,
       }) => {
+        useTypeScriptEngine("a Java or Kotlin call among overloads", /Java vararg|Kotlin trailing lambda/);
         const root = await fsp.mkdtemp(path.join(os.tmpdir(), "dg-impact-call-compat-regression-"));
         try {
           const targetFile = path.join(root, file);
@@ -1374,6 +1376,7 @@ describe("Impact Analyzer Edge Cases", () => {
     });
 
     it("keeps call compatibility hints for same-name Java methods in different classes", async () => {
+      useTypeScriptEngine("a Java or Kotlin call among overloads");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "dg-impact-call-same-name-java-"));
       try {
         const file = "Main.java";

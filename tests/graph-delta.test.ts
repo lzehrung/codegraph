@@ -2670,6 +2670,7 @@ describe("Graph delta consumer oracle", () => {
     );
 
     it("patches the edges of a Maven build file deletion and restoration, but not a body edit", async () => {
+      useTypeScriptEngine("detailed graph units");
       const root = await createProject(
         {
           "mod-a/pom.xml": "<project/>\n",

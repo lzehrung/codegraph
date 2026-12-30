@@ -15,6 +15,7 @@ import {
   writeFiles,
   type ProbeSites,
 } from "./helpers/warm-builds.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 afterEach(async () => {
@@ -297,6 +298,7 @@ async function answers(root: string, snapshot: AgentProjectSnapshot, probe: Prob
 
 describe.each(FIXTURES)("$name with mixed-case Git paths", (fixture) => {
   it.for(["memory", "disk"] as const)("keeps the listed scope (%s)", async (cache, test) => {
+    useTypeScriptEngine("the package of a Java or Kotlin file", /memory|disk/);
     const root = await fsp.realpath(await roots.create("cg-scope-case-"));
     const caseProbe = path.join(root, "case-probe");
     await fsp.writeFile(caseProbe, "");

@@ -7,6 +7,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { findCallersWithSession } from "../src/agent/call-hierarchy.js";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
+import { searchCodegraphWithSession } from "../src/agent/search.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { selectEngine } from "../src/engine/selection.js";
 import { engineFileOf, engineViewOf } from "../src/engine/view.js";
@@ -17,7 +18,10 @@ import {
   buildSymbolGraphDetailed,
   findReferences,
   goToDefinition,
+  getUnresolvedImports,
+  listSymbols,
   resolveExport,
+  resolveSymbolTarget,
   symbolId,
   type BuildOptions,
   type BuildReport,
@@ -82,6 +86,370 @@ const GO = "package main\n\nfunc run() {}\n\nfunc main() { run() }\n";
 const SCRIPT = 'import { send } from "./api";\nsend();\n';
 
 describe("the files of the Rust engine", () => {
+  it("finds method parameters after another reader has listed the module's declarations", async () => {
+    const root = await project({ "Child.java": "class Child { int find(int keyword) { return keyword; } }" });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const session = createAgentSession({ root, buildOptions: BUILD });
+    const { index } = await session.loadProject({ symbolGraph: "basic" });
+    const file = at(root, "Child.java");
+    const module = index.byFile.get(fileIdentityKey(file))!;
+    expect(module.locals.some((def) => def.localName === "find")).toBe(true);
+    const { results } = await searchCodegraphWithSession(session, { root, mode: "symbol", query: "keyword" });
+    expect(results).toContainEqual(expect.objectContaining({ kind: "symbol", label: "keyword", file: "Child.java" }));
+    expect(resolveSymbolTarget(index, "Child.java::keyword")).toMatchObject({ status: "exact" });
+    expect(listSymbols(index, { file }).map(({ name }) => name)).not.toContain("keyword");
+  });
+
+  it("keeps a parameter as a candidate when its name also belongs to a class", async () => {
+    const root = await project({ "Item.java": "class Item { Item() {} int read(int Item) { return Item; } }" });
+    const index = await build(root, "rust");
+    const result = resolveSymbolTarget(index, "Item.java::Item");
+    if (result.status !== "ambiguous") throw new Error(result.status);
+    expect(result.candidates.map(({ definition }) => definition.kind).sort()).toEqual(["class", "variable"]);
+  });
+
+  it("resolves hidden parameter and constructor handles without listing them or retaining deleted names", async () => {
+    const java = "class Box { Box(int amount) { this.value = amount; } int value; }";
+    const csharp = "class Price { int Read(int count) { return count; } }";
+    const root = await project({ "Box.java": java, "Price.cs": csharp });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const load = () => createAgentSession({ root, buildOptions: BUILD }).loadProject();
+    const snapshot = await load();
+    const preview = async (file: string, column: number, listed = false) => {
+      const found = await goToDefinition(snapshot.index, { file: at(root, file), line: 1, column });
+      if (found.status !== "ok") throw new Error(found.reason);
+      const def = found.definition;
+      const symbols = listSymbols(snapshot.index, { file: def.file });
+      expect(symbols.some((local) => local.id === symbolId(def))).toBe(listed);
+      const result = await previewRenameInSnapshot(snapshot, { root, handle: symbolId(def), newName: "fresh" });
+      expect(result.target.location.range.start.column).toBe(column);
+      return result;
+    };
+    const amount = await preview("Box.java", java.indexOf("amount") + 1);
+    expect(amount.safe).toBe(true);
+    expect(amount.edits.map((edit) => edit.oldText)).toEqual(["amount", "amount"]);
+    const count = await preview("Price.cs", csharp.indexOf("count") + 1, true);
+    expect(count.edits.map((edit) => edit.oldText)).toEqual(["count", "count"]);
+    expect(count.safe).toBe(true);
+    const ctor = await preview("Box.java", java.indexOf("Box(") + 1);
+    expect(ctor.target.localName).toBe("Box");
+    expect(resolveSymbolTarget(snapshot.index, "Box.java::Box")).toMatchObject({
+      status: "exact",
+      target: { definition: { range: { start: { column: java.indexOf("Box") + 1 } } } },
+    });
+    const request = { root, handle: amount.target.handle, newName: "fresh" };
+    expect((await previewRenameInSnapshot(snapshot, request)).edits).toEqual(amount.edits);
+    await fsp.writeFile(at(root, "Box.java"), "class Box { Box() {} }");
+    await expect(previewRenameInSnapshot(await load(), request)).rejects.toThrow(/stale or missing/);
+  });
+
+  it("renames one Java overload without taking a different signature along", async () => {
+    const root = await project({
+      "Use.java":
+        'class Use { int read(int n){return n;} int read(String s){return 0;} int go(){return read(1)+read("x");} }',
+    });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
+    const snapshot = await session.loadProject();
+    const result = await previewRenameInSnapshot(snapshot, {
+      root,
+      handle: symbolId(declared(snapshot.index, "read")),
+      newName: "load",
+    });
+    expect(result.safe).toBe(true);
+    expect(result.edits.map((e) => e.range.start.column).sort((a, b) => a - b)).toEqual([17, 86]);
+  });
+
+  it("previews Java overrides together and explains runtime and source-file names", async () => {
+    const root = await project({
+      "Api.java": "package example; public interface Api { int quote(); }",
+      "Invoice.java": [
+        "package example;",
+        "@Entity public class Invoice implements Api {",
+        "  private int fee;",
+        "  public int quote(){return fee;}",
+        "  public static int cost(Api api){return api.quote();}",
+        "}",
+        "@Data class Entry { int count; }",
+      ].join("\n"),
+    });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
+    const snapshot = await session.loadProject();
+    const rename = (name: string) =>
+      previewRenameInSnapshot(snapshot, {
+        root,
+        handle: symbolId(declared(snapshot.index, name)),
+        newName: "fresh",
+      });
+    const quote = await rename("quote");
+    expect(quote.safe).toBe(true);
+    expect(quote.edits.map(({ file, range }) => [path.basename(file), range.start.line]).sort()).toEqual([
+      ["Api.java", 1],
+      ["Invoice.java", 4],
+      ["Invoice.java", 5],
+    ]);
+    for (const [name, reason] of [
+      ["Invoice", /source file/],
+      ["fee", /framework/],
+      ["count", /getter/],
+    ] as const) {
+      const preview = await rename(name);
+      expect(preview.safe, name).toBe(false);
+      expect(
+        preview.unsafeSites.some((site) => reason.test(site.provenance.reason ?? "")),
+        name,
+      ).toBe(true);
+    }
+  });
+
+  it("does not make a JVM class compete with a namesake in another language", async () => {
+    const root = await project({
+      "Box.java": "class Box { int target() { return 1; } }",
+      "elsewhere.py": "class Box:\n    def target(self): return 1\n",
+      "another.ts": "class Box {} export const use = new Box();",
+    });
+    const index = await build(root, "rust");
+    const [box] = index.byFile.get(fileIdentityKey(at(root, "Box.java")))!.locals;
+    const found = await findReferences(index, { def: box! });
+    expect(found).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+    if (found.status === "ok") expect(placesOf(root, found.references).sort()).toEqual(["Box.java:1:7"]);
+  });
+
+  it("distinguishes a blanket implementation from a generic extension", async () => {
+    const root = await project({
+      "Api.kt": "fun <T> T.read() = value()\nfun value() = 42",
+      "lib.rs": "trait Show { fn show(&self); } impl<I> Show for I { fn show(&self) {} }",
+    });
+    const graph = await buildSymbolGraphDetailed(await build(root, "rust"));
+    const edges = graph.edges.map(
+      ({ from, label, to }) => `${graph.nodes.get(from)!.name} ${label} ${graph.nodes.get(to)!.name}`,
+    );
+    expect(edges).toContain("read calls value");
+    expect(edges).not.toContain("read member_of T");
+    expect(edges).toContain("show member_of I");
+  });
+
+  it("keeps named and wildcard Java dependencies and the members of imported files", async () => {
+    const root = await project({
+      "Factory.java":
+        "package clinic; public class Factory { public static int make() { return next(); } static int count; private static int next() { return 1; } }",
+      "Use.java": "package app; import static clinic.Factory.make; class Use { int run() { return make(); } }",
+      "Peer.java": "package clinic; import static clinic.Factory.count; public class Peer { int value = count; }",
+      "One.java": "package app; import clinic.Peer; class One { Peer peer() { return new Peer(); } }",
+      "All.java": "package app; import clinic.*; class All { Peer peer; }",
+      "Static.java": "package app; import static clinic.Factory.*; class Static { int get() { return make(); } }",
+      "Other.java": "package other; public class Factory {}",
+      "Missing.java": "package app; import clinic.Missing; class Broken {}",
+    });
+    const index = await build(root, "rust");
+    const graph = await buildSymbolGraphDetailed(index, { scope: "imported" });
+    const edges = graph.edges.map(
+      ({ from, label, to }) => `${graph.nodes.get(from)!.name} ${label} ${graph.nodes.get(to)!.name}`,
+    );
+    expect(edges).toEqual(
+      expect.arrayContaining([
+        "run calls make",
+        "make calls next",
+        "next member_of Factory",
+        "get calls make",
+        "peer member_of One",
+      ]),
+    );
+    const basic = await buildSymbolGraph(index);
+    const imported = basic.edges.filter(({ from }) => basic.nodes.get(from)?.file === at(root, "Static.java"));
+    expect(imported.map(({ to }) => basic.nodes.get(to)?.name)).toEqual(["make"]);
+    const targets = (file: string) =>
+      basic.edges
+        .filter(({ from }) => basic.nodes.get(from)?.file === at(root, file))
+        .map(({ to }) => basic.nodes.get(to)?.name)
+        .sort();
+    expect(targets("All.java")).toEqual(["Factory", "Peer"]);
+    expect(targets("Peer.java")).toEqual(["count"]);
+    const dependencies = (file: string) =>
+      index.graph.edges
+        .filter(({ from }) => from === at(root, file))
+        .flatMap(({ to }) => (to.type === "file" ? [path.basename(to.path)] : []))
+        .sort();
+    expect(dependencies("Use.java")).toEqual(["Factory.java"]);
+    expect(dependencies("One.java")).toEqual(["Peer.java"]);
+    expect(dependencies("All.java")).toEqual(["Factory.java", "Peer.java"]);
+    expect(dependencies("Static.java")).toEqual(["Factory.java"]);
+    expect(getUnresolvedImports(index.graph, { projectRoot: root }).map(({ name }) => name)).toEqual([
+      "clinic.Missing",
+    ]);
+  });
+
+  it("keeps Java methods, constructors and parameters searchable without publishing hidden names", async () => {
+    const root = await project({
+      "Task.java": "package p; public interface Task { int work(int input); }",
+      "Job.java":
+        "package p; public class Job implements Task { public Job() {} private int secret; public int work(int count) { return twice(count); } public static int twice(int by) { return 2 * by; } }",
+    });
+    const index = await build(root, "rust");
+    const graph = await buildSymbolGraphDetailed(index);
+    const edges = graph.edges.map(
+      ({ from, label, to }) => `${graph.nodes.get(from)!.name} ${label} ${graph.nodes.get(to)!.name}`,
+    );
+    expect(edges).toEqual(
+      expect.arrayContaining([
+        "Job implements Task",
+        "work implements_member work",
+        "work calls twice",
+        "twice member_of Job",
+      ]),
+    );
+    expect(declared(index, "Job").functionScoped).toBeUndefined();
+    const published = [...index.byFile.values()].flatMap(({ exports }) =>
+      exports.map((item) => ("exportedAs" in item ? item.exportedAs : undefined)),
+    );
+    expect(published).toContain("twice");
+    expect(published).not.toContain("secret");
+    const vertices = [...graph.nodes.values()];
+    expect(vertices.filter((node) => node.name === "Job").map((node) => node.kind)).toEqual(["class", "function"]);
+    expect(vertices.find((node) => node.name === "twice")?.memberArity).toBe(1);
+    expect(declared(index, "twice").callable).toMatchObject({
+      kind: "static-method",
+      arity: { minArgs: 1, maxArgs: 1 },
+    });
+    expect(vertices.map(({ name }) => name)).toContain("count");
+    expect(published).not.toContain("count");
+    const outline = listSymbols(index, { file: at(root, "Job.java") });
+    expect(outline.filter(({ name }) => name === "Job").map(({ kind }) => kind)).toEqual(["class"]);
+    expect(outline.map(({ name }) => name)).not.toContain("count");
+  });
+
+  it("uses Rust by default for Java and calls into Java from Kotlin", async () => {
+    const java = "package p; class Box { Box peer; int size; void test(Box x) { x.test(x); } }";
+    const root = await project({ "Box.java": java });
+    const index = await build(root, "");
+    expect(index.buildReport?.engine?.families.jvm?.engine).toBe("rust");
+    expect(await uses(root, index, "Box")).toEqual(["complete", "Box.java:1:18", "Box.java:1:24", "Box.java:1:54"]);
+    expect(await uses(root, index, "test")).toEqual(["complete", "Box.java:1:49", "Box.java:1:65"]);
+    expect(engineViewOf(await build(root, "typescript"))).toBeUndefined();
+    await fsp.writeFile(at(root, "Other.kt"), "package p\nval other = Box()\n");
+    await fsp.writeFile(at(root, "api.ts"), API);
+    const mixed = await build(root, "");
+    expect(mixed.buildReport?.engine?.families.jvm).toEqual({ engine: "rust", files: 2 });
+    expect(mixed.buildReport?.engine?.families.js?.engine).toBe("rust");
+    const use = await goToDefinition(mixed, { file: at(root, "Other.kt"), line: 2, column: 13 });
+    expect(use).toMatchObject({ status: "ok", definition: { file: at(root, "Box.java"), localName: "Box" } });
+    expect(engineViewOf(await build(root, "typescript"))).toBeUndefined();
+  });
+
+  it("keeps an anonymous object's supertype out of unresolved imports", async () => {
+    const root = await project({
+      "Host.kt": "package app\nimport external.View\nfun create() = object : View.Listener() { fun tick() = 1 }",
+    });
+    const index = await build(root, "rust");
+    expect(getUnresolvedImports(index.graph, { projectRoot: root }).map(({ name }) => name)).toEqual(["external.View"]);
+  });
+
+  it("uses Rust by default for Kotlin imports, aliases and named arguments", async () => {
+    const root = await project({
+      "Api.kt": "package kit\nclass Item\nfun cost(n: Int) = n",
+      "Use.kt": "package app\nimport kit.Item as Entry\nimport kit.cost\nfun read(i: Entry) = cost(n = 3)",
+      "Star.kt": "package app\nimport kit.*\nfun use(i: Item) = cost(4)",
+    });
+    const index = await build(root, "");
+    expect(index.buildReport?.engine?.families.jvm?.engine).toBe("rust");
+    const graph = await buildSymbolGraphDetailed(index, { scope: "imported" });
+    expect(
+      graph.edges.map(({ from, label, to }) => `${graph.nodes.get(from)!.name} ${label} ${graph.nodes.get(to)!.name}`),
+    ).toEqual(expect.arrayContaining(["read calls cost", "Entry Item Item", "Item Item Item", "cost cost cost"]));
+    expect(getUnresolvedImports(index.graph, { projectRoot: root })).toEqual([]);
+    const found = await goToDefinition(index, { file: at(root, "Use.kt"), line: 4, column: 13 });
+    expect(found).toMatchObject({ status: "ok", definition: { file: at(root, "Api.kt"), localName: "Item" } });
+    expect(engineViewOf(await build(root, "typescript"))).toBeUndefined();
+  });
+
+  it("lists Kotlin parameters once and exports public declarations, not implementation details", async () => {
+    const root = await project({
+      "Api.kt": [
+        "package kit",
+        "class Item(val id: Int) { private fun helper() = id }",
+        "private val hidden = 0",
+        "internal fun inside() = hidden",
+        "fun make(n: Int) = Item(n)",
+      ].join("\n"),
+    });
+    const index = await build(root, "rust");
+    const module = index.byFile.get(fileIdentityKey(at(root, "Api.kt")))!;
+    expect(module.locals.map(({ localName }) => localName)).toEqual([
+      "Item",
+      "id",
+      "helper",
+      "hidden",
+      "inside",
+      "make",
+      "n",
+    ]);
+    expect(module.exports.map((entry) => entry.type === "local" && entry.exportedAs).sort()).toEqual(["Item", "make"]);
+    expect(module.locals.find(({ localName }) => localName === "make")?.callable).toMatchObject({
+      kind: "function",
+      owner: "",
+    });
+  });
+
+  it("edits Kotlin bindings, KDoc and templates while preserving the imported alias", async () => {
+    const root = await project({
+      "Api.kt": 'package kit\n/** [fee] */\nfun fee() = 7\nfun text() = "${fee()}"',
+      "Use.kt": "package app\nimport kit.fee as amount\nfun view() = amount()",
+    });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
+    const snapshot = await session.loadProject();
+    const handle = symbolId(declared(snapshot.index, "fee"));
+    const preview = await previewRenameInSnapshot(snapshot, { root, handle, newName: "cost" });
+    expect(preview.safe).toBe(true);
+    expect(preview.edits.map(({ file, range }) => [path.basename(file), range.start.line]).sort()).toEqual([
+      ["Api.kt", 2],
+      ["Api.kt", 3],
+      ["Api.kt", 4],
+      ["Use.kt", 2],
+    ]);
+    expect((await previewRenameInSnapshot(snapshot, { root, handle, newName: "text" })).safe).toBe(false);
+  });
+
+  it("renames just the selected Kotlin overload through the engine", async () => {
+    const root = await project({
+      "Print.kt":
+        'class Printer { fun show(n:Int)=n\nfun show(s:String)=s }\nfun run(p:Printer)=p.show(1).toString()+p.show("a")',
+    });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
+    const snapshot = await session.loadProject();
+    const handle = symbolId(declared(snapshot.index, "show"));
+    const result = await previewRenameInSnapshot(snapshot, { root, handle, newName: "display" });
+    expect(result.safe).toBe(true);
+    expect(result.edits.map(({ range }) => [range.start.line, range.start.column]).sort()).toEqual([
+      [1, 21],
+      [3, 22],
+    ]);
+  });
+
+  it("quotes Kotlin replacements only where the new identifier needs it", async () => {
+    const root = await project({ "Test.kt": "class Spec { fun `adds two`() = 2\n fun run() = `adds two`() }" });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const session = createAgentSession({ root, buildOptions: BUILD, freshness: { policy: "manual" } });
+    const snapshot = await session.loadProject();
+    const handle = symbolId(declared(snapshot.index, "adds two"));
+    const preview = (newName: string) => previewRenameInSnapshot(snapshot, { root, handle, newName });
+    for (const [name, written] of [
+      ["sums", "sums"],
+      ["sums two", "`sums two`"],
+      ["`when`", "`when`"],
+    ] as const) {
+      const result = await preview(name);
+      expect(result.safe, name).toBe(true);
+      expect(result.edits.map((e) => [e.oldText, e.newText])).toEqual([
+        ["`adds two`", written],
+        ["`adds two`", written],
+      ]);
+    }
+    for (const name of ["`run`", "bad.name", "bad`name"]) expect((await preview(name)).safe).toBe(false);
+  });
+
   it("belong to families that it reads as a whole", () => {
     const ported = new Map<string, Set<boolean>>();
     for (const { id, rustEngineManifests } of getAllLanguages()) {
@@ -90,7 +458,7 @@ describe("the files of the Rust engine", () => {
     }
     expect([...ported].filter(([, each]) => each.size > 1)).toEqual([]);
     const isPorted = [...ported].filter(([, each]) => each.has(true)).map(([family]) => family);
-    expect(isPorted.sort()).toEqual(["csharp", "go", "js", "python", "rust"]);
+    expect(isPorted.sort()).toEqual(["csharp", "go", "js", "jvm", "python", "rust"]);
   });
 
   it("stand beside Astro pages, whose script nobody reads", async () => {
@@ -581,7 +949,8 @@ describe("a native addon without the engine that this version reads", () => {
   const left = { ...owned, fallback: { reason: "addon-unavailable", files: 1 } };
   const unported = { ...owned, fallback: { reason: "unported-family", files: 1 } };
 
-  it.each([1, undefined])("is an error only for whoever asks for that engine (layout %s)", async (layout) => {
+  // Layout 25 predates the import visibility bits and the additional JVM import kind.
+  it.each([1, 25, undefined])("is an error only for whoever asks for that engine (layout %s)", async (layout) => {
     const root = await project({ "api.ts": API });
     loadOtherAddon(layout);
     await expect(build(root, "rust")).rejects.toThrow("does not contain the Rust engine");

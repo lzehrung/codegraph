@@ -50,6 +50,7 @@ public final class JavaBindings {
     private final Map<Place, Site> sites = new LinkedHashMap<>();
     private final Set<String> knownPackages = new HashSet<>();
     private final DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
+    private final Map<JavaFileObject, Set<Integer>> failures = new HashMap<>();
     private final Path root;
     private Trees trees;
     private DocTrees docs;
@@ -126,6 +127,16 @@ public final class JavaBindings {
         // A package can have a package-info.java, but its name is a namespace,
         // not an identifier declaration associated with that particular file.
         if (element == null || element instanceof PackageElement || element instanceof ModuleElement) return null;
+        // A compact constructor has no parameter tokens. Its implicit parameters
+        // take their names from the header, unlike a written canonical constructor.
+        if (element.getKind() == ElementKind.PARAMETER
+                && element.getEnclosingElement() instanceof com.sun.tools.javac.code.Symbol.MethodSymbol ctor
+                && (ctor.flags() & com.sun.tools.javac.code.Flags.COMPACT_RECORD_CONSTRUCTOR) != 0
+                && ctor.getEnclosingElement() instanceof TypeElement record) {
+            for (var component : record.getRecordComponents()) {
+                if (component.getSimpleName().equals(element.getSimpleName())) return target(component);
+            }
+        }
         var tree = trees.getPath(element);
         if (tree != null && !(tree.getLeaf() instanceof CompilationUnitTree)) {
             var place = definition(tree);
@@ -180,11 +191,13 @@ public final class JavaBindings {
         final CompilationUnitTree unit;
         final Source source;
         final String text;
+        final Set<Integer> errors;
 
         Names(CompilationUnitTree unit) throws IOException {
             this.unit = unit;
             source = sources.get(file(unit.getSourceFile()));
             text = unit.getSourceFile().getCharContent(false).toString();
+            errors = failures.getOrDefault(unit.getSourceFile(), Set.of());
         }
 
         private void declaration() {
@@ -250,9 +263,26 @@ public final class JavaBindings {
             }.scan(new DocTreePath(getCurrentPath(), comment), null);
         }
 
+        // javac can report a real overload after recovery treated a missing
+        // parameter or argument type as compatible with every other type.
+        private boolean inDoubt(Tree call, List<? extends ExpressionTree> arguments, Element symbol) {
+            if (errors.contains(((JCTree) call).pos)) return true;
+            if (symbol instanceof ExecutableElement method && method.getParameters().stream()
+                    .anyMatch(parameter -> parameter.asType().getKind() == TypeKind.ERROR)) return true;
+            for (var argument : arguments) {
+                var type = ((JCTree) argument).type;
+                if (type != null && type.getKind() == TypeKind.ERROR) return true;
+            }
+            return false;
+        }
+
         private void use(Tree node, String name, int first, String role, Element symbol) {
             Token token = source.name(first, end(unit, node), name, true);
-            if (token != null) put(new Place(source.file, token.pos), name, role, symbol);
+            if (token == null) return;
+            var parent = getCurrentPath().getParentPath().getLeaf();
+            if (parent instanceof MethodInvocationTree call && call.getMethodSelect() == node
+                    && (errors.contains(token.pos) || inDoubt(call, call.getArguments(), symbol))) symbol = null;
+            put(new Place(source.file, token.pos), name, role, symbol);
         }
 
         @Override public Void visitClass(ClassTree node, Void unused) { declaration(); return super.visitClass(node, unused); }
@@ -319,6 +349,7 @@ public final class JavaBindings {
             if (token == null) return null;
             var at = new Place(source.file, token.pos);
             var type = sites.get(at);
+            if (errors.contains(token.pos) || inDoubt(node, node.getArguments(), symbol)) return null;
             if (type == null || type.targets.contains(binding)) return null;
             var targets = new ArrayList<>(type.targets);
             targets.add(binding);
@@ -357,6 +388,11 @@ public final class JavaBindings {
                 sources.put(file, new Source(file, tokens(source.getCharContent(false).toString())));
             }
             task.analyze();
+            for (var error : diagnostics.getDiagnostics()) {
+                if (error.getKind() == Diagnostic.Kind.ERROR) {
+                    failures.computeIfAbsent(error.getSource(), ignored -> new HashSet<>()).add((int) error.getPosition());
+                }
+            }
             for (var unit : units) new Names(unit).scan(unit, null);
             for (var site : sites.values()) {
                 var target = site.targets.isEmpty() ? null : site.targets.getFirst();

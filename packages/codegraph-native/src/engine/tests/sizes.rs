@@ -11,7 +11,7 @@ use crate::engine::tables::{KeyHash, Row};
 #[test]
 fn what_a_project_has_most_of_stays_small() {
     let sizes = [
-        // Name 4, token 8, description 16, kind 1, meaning 1, flags 4, scope 4. Container, path and stable identity: 8
+        // Name 4, token 8, description 16, kind 1, meaning 1, flags 6, scope 4. Container, path and stable identity: 8
         // each. Visible from 4, type 8, signature 4, what it narrows 4, the implementation behind an overload 4.
         ("Decl", size_of::<Decl>(), 88),
         // Name 4, token 8, scope 4, place 8, usage with the number of arguments 6, what the file says about it 8, the open
@@ -32,7 +32,7 @@ fn what_a_project_has_most_of_stays_small() {
         ("Base", size_of::<Base>(), 40),
         // Item 4, label 4, parameter 4, marks 1. Only arguments and parameters that say more than a value have one.
         ("Tag", size_of::<(u32, Tag)>(), 16),
-        // The hash of the key 8, and in the row a declaration: stable identity 8, type 8, flags 4, kind 1.
+        // The hash of the key 8, and in the row a declaration: stable identity 8, type 8, flags 6, kind 1.
         ("KeyHash and Row", size_of::<(KeyHash, Row)>(), 40),
         // What it is 4, and a file with a stable identity 12.
         ("Resolution", size_of::<Resolution>(), 24),

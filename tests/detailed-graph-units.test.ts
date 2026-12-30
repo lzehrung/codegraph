@@ -17,7 +17,7 @@ import {
   FileUnitWriter,
 } from "../src/graphs/symbol-graph-detailed/file-units.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
-import { RUST_ENGINE } from "./helpers/engine.js";
+import { RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
 
 const TIMINGS_FLAG = "CODEGRAPH_DEBUG_DETAILED_GRAPH_TIMINGS";
 
@@ -335,6 +335,7 @@ describe("detailed graph file units", () => {
   });
 
   it("assembles a multi-file build into the graph the unsplit build produced, in every unit order", async () => {
+    useTypeScriptEngine("a Java or Kotlin call among overloads");
     const root = await writeProject(MULTI_FILE_FIXTURE);
 
     expect(graphRecords((await buildInEveryUnitOrder(root)).graph, root).sort()).toEqual([...MULTI_FILE_GRAPH].sort());

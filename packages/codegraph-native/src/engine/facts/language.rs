@@ -12,6 +12,8 @@ pub(crate) enum Language {
     Python,
     CSharp,
     Rust,
+    Java,
+    Kotlin,
 }
 
 /// Languages whose files can refer to each other. Shared code only compares families with each other. How one differs
@@ -23,13 +25,23 @@ pub(crate) enum Family {
     Python,
     CSharp,
     Rust,
+    Jvm,
 }
 
 /// The grammar that also reads JSON with comments, by its id.
 pub(crate) const JSON_GRAMMAR: &str = "js";
 
-pub(crate) const LANGUAGES: [Language; 7] =
-    [Language::Go, Language::JavaScript, Language::TypeScript, Language::Tsx, Language::Python, Language::CSharp, Language::Rust];
+pub(crate) const LANGUAGES: [Language; 9] = [
+    Language::Go,
+    Language::JavaScript,
+    Language::TypeScript,
+    Language::Tsx,
+    Language::Python,
+    Language::CSharp,
+    Language::Rust,
+    Language::Java,
+    Language::Kotlin,
+];
 
 impl Language {
     pub(crate) fn from_id(id: &str) -> Option<Self> {
@@ -45,6 +57,8 @@ impl Language {
             Self::Python => "python",
             Self::CSharp => "csharp",
             Self::Rust => "rust",
+            Self::Java => "java",
+            Self::Kotlin => "kotlin",
         }
     }
 
@@ -55,10 +69,14 @@ impl Language {
             Self::Python => Family::Python,
             Self::CSharp => Family::CSharp,
             Self::Rust => Family::Rust,
+            Self::Java | Self::Kotlin => Family::Jvm,
         }
     }
 
     pub(crate) fn rules(self) -> &'static Rules {
-        self.family().rules()
+        match self {
+            Self::Kotlin => &crate::engine::rules::jvm::KOTLIN,
+            _ => self.family().rules(),
+        }
     }
 }

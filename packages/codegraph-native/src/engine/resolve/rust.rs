@@ -47,9 +47,18 @@ pub(crate) struct Memory {
 }
 
 pub(crate) fn module_name(path: &str) -> Option<ModuleName<'_>> {
+    source_module(path).map(|source| ModuleName::Relative(source.name))
+}
+
+struct SourceModule<'p> {
+    directory: &'p str,
+    name: &'p str,
+}
+
+fn source_module(path: &str) -> Option<SourceModule<'_>> {
     let (directory, stem) = path.strip_suffix(".rs")?.rsplit_once('/')?;
     let (directory, name) = if stem == "mod" { directory.rsplit_once('/')? } else { (directory, stem) };
-    Some(ModuleName { directory, name, rank: 0, relative: true })
+    Some(SourceModule { directory, name })
 }
 
 fn relative(name: Name) -> bool {
@@ -205,9 +214,8 @@ impl<'g> Resolver<'g> {
     }
 
     fn cargo(&self, file: FileId) -> Option<&'g [(Name, Box<str>)]> {
-        let dir = directory_of(self.reader.path_of(file))?;
-        let dirs = self.reader.rules().upwards(dir);
-        match dirs.filter_map(|dir| self.reader.manifest(&format!("{dir}/Cargo.toml"))).next()? {
+        let (_, manifest) = self.reader.build_manifests(file, self.rules.build_marker?).next()?;
+        match manifest {
             Manifest::Targets(items) => Some(items),
             _ => None,
         }
@@ -245,7 +253,7 @@ impl<'g> Resolver<'g> {
     /// Whether a target or a module leads to a file. Any other one can only be compiled by itself.
     fn is_attached(&self, file: FileId) -> bool {
         let path = self.reader.path_of(file);
-        let Some(ModuleName { directory, name, .. }) = module_name(path) else { return true };
+        let Some(SourceModule { directory, name }) = source_module(path) else { return true };
         let around = directory_of(directory).unwrap_or_default();
         let is_beside = |owner: FileId| self.is_target(owner) || self.reader.path_of(owner).ends_with("/mod.rs");
         let is_above = |owner: FileId| self.reader.path_of(owner).strip_suffix(".rs") == Some(directory) && !self.is_target(owner);
@@ -282,7 +290,7 @@ impl<'g> Resolver<'g> {
         } else if let Some(&parent) = owners.first() {
             let common = self.bounded(None, || self.rust_root(parent));
             common.filter(|&root| {
-                let Some(module) = module_name(path) else { return false };
+                let Some(module) = source_module(path) else { return false };
                 let conflicting = self.rust_sources(module.directory, module.name).any(|file| {
                     let source = self.reader.path_of(file);
                     file != root && (source.ends_with("/main.rs") || source.ends_with("/lib.rs"))
@@ -329,7 +337,7 @@ impl<'g> Resolver<'g> {
     fn rust_parent(&self, file: FileId) -> Option<FileId> {
         let path = self.reader.path_of(file);
         let root = self.rust_root(file)?;
-        let dir = module_name(path)?.directory;
+        let dir = source_module(path)?.directory;
         let conventional = || {
             if directory_of(self.reader.path_of(root)) == Some(dir) {
                 return (file != root).then_some(root);
@@ -343,7 +351,7 @@ impl<'g> Resolver<'g> {
         let Some(parent) = owners.next() else { return conventional() };
         if owners.any(|other| other != parent) { return None; }
         if let Some(other) = conventional().filter(|other| *other != parent) {
-            let source = module_name(path)?.name;
+            let source = source_module(path)?.name;
             let directory = directory_of(self.reader.path_of(other))?;
             if self.rust_sources(directory, source).any(|f| f == other) { return None; }
         }

@@ -81,6 +81,8 @@ export type IdentifierValidation = Readonly<{
   sigil?: string;
   /** A wider spelling a declared name may have; it does not widen the new names a rename accepts. */
   writtenPattern?: RegExp;
+  /** Source spelling of a normalized rename in an engine-owned file, or undefined for an illegal name. */
+  engineSpelling?(name: string): string | undefined;
   /** The spelling of a function or method name where it is wider than `pattern` (Ruby `ready?`, `save!`). */
   callablePattern?: RegExp;
   /** Words that cannot name a declaration. A member is tested as `.name`, which some languages allow for any word. */
@@ -300,11 +302,11 @@ export interface LanguageDefinition {
   unreadScriptFamily?: string;
 
   /**
-   * Set for a language that the Rust engine can index: the kind of manifest that places its imports. A family has it in all
-   * of its languages or in none. Its files name each other's declarations, so an engine that sees only some of them would
+   * Set for a language the Rust engine can index: the kind of manifest that places its imports, or "none". A family has it
+   * in all of its languages or in none. Its files name each other's declarations, so an engine that sees only some of them would
    * call a list of uses complete although another file uses the name too.
    */
-  rustEngineManifests?: "csharp-project" | "go-module" | "node-package" | "python-project" | "cargo" | undefined;
+  rustEngineManifests?: "csharp-project" | "go-module" | "node-package" | "python-project" | "cargo" | "none";
 
   /** Mark files whose identifier spellings cannot be ruled out by a single normalized Bloom probe. */
   bloomUnprobeableIdentifiers?: boolean;

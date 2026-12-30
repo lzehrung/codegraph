@@ -15,6 +15,7 @@ import {
   type Probe,
 } from "./helpers/jvm-ambiguous-package.js";
 import { WARM_BUILDS, coldSnapshot, snapshotOf, warmMatchingCold, writeFiles } from "./helpers/warm-builds.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 
@@ -52,6 +53,7 @@ function subset(probe: Probe, step: Step): Probe {
 /** Each step must answer as `expected`, and as a cold build of the same files. */
 function declareWarmSteps(suite: Suite): void {
   it.each(WARM_BUILDS)("answers like a cold build as the declarers and the importers change ($name)", async (warm) => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await roots.create("cg-jvm-ambiguous-package-warm-");
     await writeFiles(root, suite.files);
     for (const step of suite.steps) {
@@ -65,6 +67,7 @@ function declareWarmSteps(suite: Suite): void {
   });
 
   it("answers like a cold build when a later process reads the disk cache alone", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await roots.create("cg-jvm-ambiguous-package-reopened-");
     const cacheDir = await roots.create("cg-jvm-ambiguous-package-reopened-cache-");
     const options: BuildOptions = { cache: "disk", cacheDir, threads: 1, logLevel: "silent" };
@@ -285,6 +288,7 @@ const KOTLIN_STEPS: readonly Step[] = [
 
 describe("a Kotlin function and class that two files of one package declare", () => {
   it("makes the references of each declaration partial and its rename unsafe, naming the importers, in a cold build", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await roots.create("cg-kotlin-ambiguous-package-");
     await writeFiles(root, KOTLIN_FILES);
     const answers = await answersAt(root, await coldSnapshot(root), KOTLIN_PROBE);
@@ -293,6 +297,7 @@ describe("a Kotlin function and class that two files of one package declare", ()
   });
 
   it("keeps a name with one declarer, and a name nothing imports, complete and safe to rename", async () => {
+    useTypeScriptEngine("a member of a known Java or Kotlin value");
     // `lib/B.kt` declares neither name: `lib.greet` and `lib.Gadget` have one declarer, which every importer binds.
     const single = await roots.create("cg-kotlin-single-declarer-");
     await writeFiles(single, { ...KOTLIN_FILES, "lib/B.kt": "package lib\nclass Other\n" });
@@ -437,12 +442,14 @@ describe("a Java class that two files of one package declare", () => {
   ];
 
   it("keeps the exact sites while marking both unbound declarations and the decoy unsafe", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await roots.create("cg-java-ambiguous-package-");
     await writeFiles(root, FILES);
     expect(await answersAt(root, await coldSnapshot(root), PROBE)).toEqual(AMBIGUOUS);
   });
 
   it("names a file that imports a member of the class statically, which two declarations of the class may own", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await roots.create("cg-java-ambiguous-static-import-");
     const withMember = (pkg: string) =>
       `package ${pkg};\npublic class Gadget { public static int make() { return 1; } }\n`;
@@ -552,6 +559,7 @@ describe("what a Java and a Kotlin importer can name", () => {
   };
 
   it("counts a Kotlin function beside its class for a Kotlin importer only, as a Java import names a type", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await roots.create("cg-kotlin-factory-beside-class-");
     await writeFiles(root, CLASS_FACTORY_FILES);
     expect(await answersAt(root, await coldSnapshot(root), CLASS_FACTORY_PROBE)).toEqual(CLASS_FACTORY);
@@ -571,6 +579,7 @@ describe("what a Java and a Kotlin importer can name", () => {
   });
 
   it("counts a Java class and a Kotlin class of one name for importers of both languages", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await roots.create("cg-java-kotlin-same-class-");
     await writeFiles(root, {
       "lib/Widget.java": "package lib;\npublic class Widget {}\n",
@@ -698,6 +707,7 @@ const PEER_KOTLIN_STEPS: readonly Step[] = [
 
 describe("a Kotlin name that two files of one package declare, used from the package without an import", () => {
   it("makes the references partial and the rename unsafe, naming only the file that may use the name", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await roots.create("cg-kotlin-ambiguous-peer-");
     await writeFiles(root, PEER_KOTLIN_FILES);
     // `lib/Quiet.kt` shares the package and names neither declaration, and the decoy's package has one declarer.
@@ -788,6 +798,7 @@ describe("a Java class that two files of one package declare, used from the pack
   ];
 
   it("makes the references partial and the rename unsafe, naming only the file that may use the class", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await roots.create("cg-java-ambiguous-peer-");
     await writeFiles(root, FILES);
     // `lib/Quiet.java` shares the package and names no `Gadget`, and the decoy's package has one declarer.
@@ -923,6 +934,7 @@ const STAR_KOTLIN_STEPS: readonly Step[] = [
 
 describe("a Kotlin name that two files of one package declare, used through a star import of the package", () => {
   it("makes the references partial and the rename unsafe, naming only the star importer that may use the name", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await roots.create("cg-kotlin-ambiguous-star-");
     await writeFiles(root, STAR_KOTLIN_FILES);
     // `star/Quiet.kt` imports `lib` and names neither declaration, and `star/Other.kt` imports the decoy's package.
@@ -1016,6 +1028,7 @@ describe("a Java class that two files of one package declare, used through a sta
   ];
 
   it("makes the references partial and the rename unsafe, naming only the star importer that may use the class", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await roots.create("cg-java-ambiguous-star-");
     await writeFiles(root, FILES);
     // `star/Quiet.java` imports `lib` and names no `Gadget`, and `star/Other.java` imports the decoy's package.
@@ -1036,6 +1049,7 @@ function collidingKotlinSource(): string {
 
 describe("a package file whose Bloom filter holds the Java marker by chance", () => {
   it("leaves two Kotlin declarations that no file uses complete and safe to rename", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await roots.create("cg-kotlin-marker-collision-");
     await writeFiles(root, {
       "samples/WriteFile.kt": "package okio.samples\n\nfun writeEnv(path: String) {}\n",
@@ -1168,6 +1182,7 @@ describe("a Kotlin name that two files of one package declare as extensions of t
   });
 
   it("still names a file whose import of the name is unresolved, beside peers whose calls bind", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await roots.create("cg-kotlin-receiver-peers-import-");
     await writeFiles(root, {
       ...FILES,
@@ -1752,6 +1767,7 @@ describe("a bounded find-references of a name that two files of one package decl
   const declarations = ["byPath", "byFile", "decoy"];
 
   it("holds the Java marker in a Kotlin filter that never saw the name, and the name in the peer that spells it", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await roots.create("cg-kotlin-bounded-filters-");
     await writeFiles(root, { ...FILES, "samples/Maybe.kt": MAYBE });
     const filters = (await coldSnapshot(root)).index.bloomFilters;

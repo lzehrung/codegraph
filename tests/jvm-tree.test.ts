@@ -23,6 +23,7 @@ import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { parseSyntaxTree, type JvmLanguageId } from "../src/util/syntax-tree.js";
 import { DEFAULT_NATIVE_SOURCE_MAX_BYTES } from "../src/native/source-limits.js";
 import { KOTLIN_UNREAD_TAIL_LINE } from "./helpers/kotlin-unread-tail-fixture.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 function treeFor(languageId: JvmLanguageId, source: string): SyntaxTreeLike {
   const tree = parseSyntaxTree(source, supportById(languageId)!).tree;
@@ -541,6 +542,7 @@ describe("JVM package scan after a touched-file build", () => {
   ];
   for (const { mode, build, reads } of builds) {
     it(`parses no unchanged file for the package scan (${mode} build)`, async () => {
+      useTypeScriptEngine("the package of a Java or Kotlin file");
       const root = await mkdtemp(path.join(os.tmpdir(), "cg-jvm-touched-scan-"));
       const cacheDir = await mkdtemp(path.join(os.tmpdir(), "cg-jvm-touched-scan-cache-"));
       try {
@@ -612,6 +614,7 @@ describe("JVM importers while a package file has no readable syntax tree", () =>
   }
 
   it("extracts an importer again once a package file whose tree failed reads again (memory cache)", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-jvm-lookup-recovery-"));
     try {
       const marker = "// JVM_PACKAGE_FILE_UNREADABLE";
@@ -652,6 +655,7 @@ describe("JVM importers while a package file has no readable syntax tree", () =>
   // A file that no parse can read, not even its head, has no known package: it may declare a name in any package, so a
   // file that declares the name elsewhere is not the only one. It must not drop out of the lookup.
   it("leaves a name unresolved while a file whose package cannot be read may declare it, until that file reads (memory cache)", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-jvm-unplaced-recovery-"));
     try {
       const marker = "// JVM_PACKAGE_UNKNOWN";
@@ -704,6 +708,7 @@ describe("JVM importers while a package file has no readable syntax tree", () =>
   // change to any importer, each resolves again, for its binding and for its dependency edge.
   for (const cache of ["memory", "disk"] as const) {
     it(`resolves a static or wildcard import again once its owner reads (${cache} cache)`, async () => {
+      useTypeScriptEngine("a JVM package with a file that nobody could read");
       const root = await mkdtemp(path.join(os.tmpdir(), "cg-jvm-owner-recovery-"));
       const cacheDir = await mkdtemp(path.join(os.tmpdir(), "cg-jvm-owner-recovery-cache-"));
       try {
@@ -766,6 +771,7 @@ describe("JVM importers while a package file has no readable syntax tree", () =>
   // `import p.*` names every file of package `p`. A file whose package cannot be read may be one of them, whichever
   // package the wildcard names, so no wildcard of the project proves its package while such a file exists.
   it("marks a package wildcard importer while a file whose package cannot be read may belong to the package", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-jvm-wildcard-unplaced-"));
     try {
       const marker = "// JVM_WILDCARD_PACKAGE_UNREADABLE";
@@ -829,6 +835,7 @@ describe("JVM importers while a package file has no readable syntax tree", () =>
   // row. The marked wildcard importer is how the next build lists it.
   for (const cache of ["memory", "disk"] as const) {
     it(`lists a file in a package wildcard once it reads, though discovery ignores it (${cache} cache)`, async () => {
+      useTypeScriptEngine("the package of a Java or Kotlin file");
       const root = await mkdtemp(path.join(os.tmpdir(), "cg-jvm-wildcard-recovery-"));
       const cacheDir = await mkdtemp(path.join(os.tmpdir(), "cg-jvm-wildcard-recovery-cache-"));
       try {
@@ -926,6 +933,7 @@ describe("JVM importers beside a package file with a syntax error", () => {
   }
 
   it("gives the same answer from a cold build, a warm disk build, and a build from the project snapshot", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-jvm-error-file-cache-"));
     const cacheDir = await mkdtemp(path.join(os.tmpdir(), "cg-jvm-error-file-cache-dir-"));
     try {
@@ -958,6 +966,7 @@ describe("JVM importers beside a package file with a syntax error", () => {
   });
 
   it("reads the file's own tree for the package scan when no module holds its facts", async () => {
+    useTypeScriptEngine("a JVM package with a file that nobody could read");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-jvm-error-file-fresh-"));
     try {
       await writeProject(root);
@@ -1011,6 +1020,10 @@ describe("JVM files whose package clause was not read", () => {
   ];
   for (const { name, contents, hidden } of cases) {
     it(`${hidden ? "leaves a name unresolved and marks importers" : "binds a name and leaves importers unmarked"} beside ${name}`, async () => {
+      useTypeScriptEngine(
+        "the package of a Java or Kotlin file",
+        /leaves a name unresolved and marks importers beside a syntax error before the clause|leaves a name unresolved and marks importers beside comments that fill the parsed head of an oversized file|leaves a name unresolved and marks importers beside a clause that the end of the parsed head cuts short|leaves a name unresolved and marks importers beside a clause on a first line that the end of the parsed head cuts short|binds a name and leaves importers unmarked beside a file with no clause, read to its end/,
+      );
       const root = await mkdtemp(path.join(os.tmpdir(), "cg-jvm-unread-clause-"));
       try {
         const sources: Record<string, string> = {
@@ -1055,6 +1068,7 @@ describe("JVM files whose package clause was not read", () => {
   // A stray token before the clause costs the token: the clause is read, so the file is in `p` and incomplete. Wildcards
   // list it and are marked, while `select` is declared by two files and stays unresolved whether or not one is complete.
   it("places a file whose package clause follows a stray token in its package", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-jvm-stray-before-clause-"));
     try {
       const sources: Record<string, string> = {
@@ -1098,6 +1112,7 @@ describe("JVM files whose package clause was not read", () => {
   // Only an importer in the package itself can name a package-private Java type of it, and Gap.java may declare one
   // under any name. An importer whose own clause was not read may be in that package.
   it("counts an incomplete Java file as a possible declarer for an importer whose own package is unread", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-jvm-unread-importer-"));
     try {
       const sources: Record<string, string> = {
