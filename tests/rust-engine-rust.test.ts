@@ -41,7 +41,7 @@ it("respects shadowing, guard and closure scopes and leaves custom macro tokens 
   const root = await createTempProjectRoot("cg-rust-scope-", [{ path: "lib.rs", contents }]);
   const file = normalizePath(path.join(root, "lib.rs"));
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const index = await buildProjectIndex(root, options);
   expect(index.buildReport?.engine?.families.rust?.engine).toBe("rust");
   expect(await target(index, file, 2, 13)).toBe("lib.rs:1");
@@ -58,7 +58,7 @@ it("respects shadowing, guard and closure scopes and leaves custom macro tokens 
 
 it("retargets renamed dependencies, module declarations, glob re-exports and alias calls after edits", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const manifest = (dependency: string) =>
     '[package]\nname = "app"\nversion = "1.0.0"\nedition = "2021"\n[dependencies]\n' +
     `kit = { package = "model", path = "../${dependency}" }\n`;
@@ -119,7 +119,7 @@ it("retargets renamed dependencies, module declarations, glob re-exports and ali
 
 it("distinguishes written receivers, literal fields, methods and bounded parameters", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = [
     "struct Boxed { value: usize }",
     "struct Other { value: usize }",
@@ -149,7 +149,7 @@ it("distinguishes written receivers, literal fields, methods and bounded paramet
 
 it("follows a known written call result directly and through a let binding", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = [
     "struct Packet { answer: i32 }",
     "struct Other { answer: f32 }",
@@ -173,7 +173,7 @@ it("follows a known written call result directly and through a let binding", asy
 
 it("shows public Rust items and field owners without listing the implicit receiver", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const root = await createTempProjectRoot("cg-rust-api-", [
     { path: "lib.rs", contents: "mod data; pub fn run(x: data::Row) { x.read(); }" },
     {
@@ -194,7 +194,7 @@ it("shows public Rust items and field owners without listing the implicit receiv
 
 it("publishes a trait, restricted items and public variants with callable and type edges", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = [
     "/// Parse a record.",
     "/// Return its state.",
@@ -239,7 +239,7 @@ it("publishes a trait, restricted items and public variants with callable and ty
 
 it("links a type used across inline modules but not one used in its declaring module", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = ["pub struct Row;", "fn local(_: Row) {}", "mod tests { use super::Row; fn check(_: Row) {} }"].join(
     "\n",
   );
@@ -252,7 +252,7 @@ it("links a type used across inline modules but not one used in its declaring mo
 
 it("edits both spellings of a raw identifier without editing another scope", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "src/main.rs";
   const contents = ["fn r#read() {}", "fn main() { read(); r#read(); }", "mod other { fn read() {} }"].join("\n");
   const root = await createTempProjectRoot("cg-rust-raw-", [{ path: file, contents }]);
@@ -270,7 +270,7 @@ it("edits both spellings of a raw identifier without editing another scope", asy
 
 it("follows a named module import and reports its true origin, with no empty or self edges", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const root = await createTempProjectRoot("cg-rust-paths-", [
     { path: "src/main.rs", contents: "mod data; mod caller; extern crate external;" },
     { path: "src/data.rs", contents: "pub mod nested;" },
@@ -289,7 +289,7 @@ it("follows a named module import and reports its true origin, with no empty or 
 
 it("keeps inline self and super inside their own module", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = [
     "fn shared() {}",
     "mod outer {",
@@ -311,7 +311,7 @@ it("keeps inline self and super inside their own module", async () => {
 
 it("distinguishes named structs from values and parenthesized fields from methods", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = [
     "struct render { go: fn() }",
     "fn render() {}",
@@ -335,7 +335,7 @@ it("distinguishes named structs from values and parenthesized fields from method
 
 it("resolves a block glob before a file binding without leaking out of the block", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = [
     "fn helper() {}",
     "mod tools { pub fn helper() {} }",
@@ -355,7 +355,7 @@ it("resolves a block glob before a file binding without leaking out of the block
 
 it("reads guarded expressions and paths in alternative patterns without hiding other uses", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = [
     "enum Mode { First, Last }",
     "fn read(m: Mode) {",
@@ -377,7 +377,7 @@ it("reads guarded expressions and paths in alternative patterns without hiding o
 
 it("keeps the item when only a derive is conditional, and takes the end of a name for the name", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = [
     '#[cfg_attr(feature = "checks", derive(Debug))]',
     "struct Entry;",
@@ -395,7 +395,7 @@ it("keeps the item when only a derive is conditional, and takes the end of a nam
 
 it("rechecks the implementation behind a method after trait edits and reopening", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const source = "mod model;\nuse model::{View, Row};\nfn read(row: Row) { row.view(); }";
   const model = "pub struct Row;\npub trait View { fn view(&self); }\n";
   const implementation = "impl View for Row { fn view(&self) {} }\n";
@@ -422,7 +422,7 @@ it("rechecks the implementation behind a method after trait edits and reopening"
 
 it("does not mistake an implementation alias for the associated type of its trait", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = [
     "struct Input;",
     "impl std::str::FromStr for Input {",
@@ -438,7 +438,7 @@ it("does not mistake an implementation alias for the associated type of its trai
 
 it("keeps tuple slot names separate from the type they contain", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = ["struct Row;", "struct Pair(Row, Row);", "struct Wrap(Row);"].join("\n");
   const root = await createTempProjectRoot("cg-rust-", [{ path: "lib.rs", contents }]);
   const file = normalizePath(path.join(root, "lib.rs"));
@@ -449,7 +449,7 @@ it("keeps tuple slot names separate from the type they contain", async () => {
 });
 it("resolves repeated super from an inline module through either layout", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const root = await createTempProjectRoot("cg-rust-super-", [
     { path: "lib.rs", contents: "mod outer; pub struct Row;" },
     { path: "outer/mod.rs", contents: "pub struct Row; mod checks;" },
@@ -463,7 +463,7 @@ it("resolves repeated super from an inline module through either layout", async 
 
 it("reads standard macro expressions, skips labels and marks shadowed macro arguments as possible", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = [
     "fn run(value: i32) {",
     "    assert_eq!(value, 2);",
@@ -490,7 +490,7 @@ it("reads standard macro expressions, skips labels and marks shadowed macro argu
 
 it("separates format labels, escaped braces and ordinary string data from captures", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "src/main.rs";
   const contents = [
     '#![recursion_limit = "256"]',
@@ -527,7 +527,7 @@ it("separates format labels, escaped braces and ordinary string data from captur
 
 it("does not mistake a macro for a local when a glob can also supply macros", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "src/main.rs";
   const contents = "fn run() {\n    use other::*;\n    let mut vec = vec![1];\n    vec.push(2);\n}";
   const root = await createTempProjectRoot("cg-rust-macro-glob-", [{ path: file, contents }]);
@@ -544,7 +544,7 @@ it("does not mistake a macro for a local when a glob can also supply macros", as
 
 it("reads the width of a format as a use, and renames it without its dollar", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "src/main.rs";
   const contents = [
     "fn print(width: usize, plain: usize) {",
@@ -566,7 +566,7 @@ it("reads the width of a format as a use, and renames it without its dollar", as
 
 it("reads standard holders and slices but not same-named user types", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = [
     "struct Data { key: u8 }",
     "struct Other { key: u8 }",
@@ -599,7 +599,7 @@ it("reads standard holders and slices but not same-named user types", async () =
 
 it("expands shorthand and format captures but refuses conflicting names and outside contracts", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = [
     "fn add(value: i32, taken: i32) -> i32 { value + taken }",
     "struct Row { item: i32 }",
@@ -629,7 +629,7 @@ it("expands shorthand and format captures but refuses conflicting names and outs
 
 it("follows a written trait result through a try, match or iterator and edits its whole private family", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "src/main.rs";
   const records = "src/records.rs";
   const root = await createTempProjectRoot("cg-rust-family-", [
@@ -704,7 +704,7 @@ it("follows a written trait result through a try, match or iterator and edits it
 
 it("keeps field shorthand, explicitly labeled patterns and tuple constructors distinct on rename", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "src/main.rs";
   const contents = [
     "struct Row { item: i32 }",
@@ -744,7 +744,7 @@ it("keeps field shorthand, explicitly labeled patterns and tuple constructors di
 });
 it("resolves literal path attributes and repeated super prefixes without choosing a decoy file", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const root = await createTempProjectRoot("cg-rust-path-", [
     {
       path: "src/lib.rs",
@@ -767,7 +767,7 @@ it("resolves literal path attributes and repeated super prefixes without choosin
 
 it("keeps a standalone module's own children and does not publish pub(self) to siblings", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const root = await createTempProjectRoot("cg-rust-standalone-", [
     { path: "tool.rs", contents: "mod data;\nuse data::{read, internal};\nfn run(){ read(); internal(); }" },
     { path: "data.rs", contents: "pub fn read() {}\npub(self) fn internal() {}" },
@@ -786,7 +786,7 @@ it("keeps a standalone module's own children and does not publish pub(self) to s
 
 it("does not give an ignored custom Cargo library's children to a decoy lib.rs", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const root = await createTempProjectRoot("cg-rust-hidden-root-", [
     { path: "Cargo.toml", contents: '[package]\nname="app"\nversion="1.0.0"\n[lib]\npath="src/custom.rs"\n' },
     { path: "src/custom.rs", contents: "mod data; fn read() {}" },
@@ -800,7 +800,7 @@ it("does not give an ignored custom Cargo library's children to a decoy lib.rs",
 
 it("uses the bound of an impl Trait, as an argument and as a result", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = [
     "trait Read { fn contents(&self); }",
     "struct Row; impl Read for Row { fn contents(&self) {} }",
@@ -816,7 +816,7 @@ it("uses the bound of an impl Trait, as an argument and as a result", async () =
 
 it("moves a module between Cargo roots without choosing one when both declare it", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const root = await createTempProjectRoot("cg-rust-roots-", [
     { path: "Cargo.toml", contents: '[package]\nname="app"\nversion="1.0.0"\n' },
     { path: "src/consumer.rs", contents: "fn call(){crate::run();}" },
@@ -836,7 +836,7 @@ it("moves a module between Cargo roots without choosing one when both declare it
 
 it("shows the field of the usual build, and follows a constant in a type argument", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = [
     "const N:usize=1; struct Buf<const M:usize>;",
     "struct State { #[cfg(unix)] x:u32, #[cfg(not(unix))] x:u32 }",
@@ -851,7 +851,7 @@ it("shows the field of the usual build, and follows a constant in a type argumen
 
 it("follows the implementation chosen by a trait-qualified call, not an inherent namesake", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = [
     "trait Store { fn find(&self, key:&str); }",
     "struct Memory;",
@@ -873,7 +873,7 @@ it("follows the implementation chosen by a trait-qualified call, not an inherent
 
 it("retargets super on a moved path and follows only public inline forwards", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const child = '#[path="nested/check.rs"] mod check;';
   const root = await createTempProjectRoot("cg-rust-forward-", [
     { path: "nested/check.rs", contents: "fn run(){super::ping();}" },
@@ -895,7 +895,7 @@ it("retargets super on a moved path and follows only public inline forwards", as
 
 it("lists the functions of each build and opens the one of the usual build", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = "#[cfg(unix)] pub fn run() {}\n#[cfg(windows)] pub fn run() {}\nfn test(){run();}";
   const root = await createTempProjectRoot("cg-rust-cfg-", [{ path: "lib.rs", contents }]);
   const file = normalizePath(path.join(root, "lib.rs"));
@@ -909,7 +909,7 @@ it("lists the functions of each build and opens the one of the usual build", asy
 
 it("keeps the members of a block's module reachable beside a same-named function", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = [
     "fn main() {",
     "    fn same() -> i32 { 1 }",
@@ -930,7 +930,7 @@ it("keeps the members of a block's module reachable beside a same-named function
 
 it("keeps the file behind mod navigable and its source name addressable but unsafe to rename", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const root = await createTempProjectRoot("cg-rust-file-mod-", [
     { path: "main.rs", contents: "mod data;\nfn main() { data::start(); }" },
     { path: "data.rs", contents: "pub fn start() {}" },
@@ -949,7 +949,7 @@ it("keeps the file behind mod navigable and its source name addressable but unsa
 
 it("reads a file that no target of the crate has as a root of its own", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const root = await createTempProjectRoot("cg-rust-detached-", [
     { path: "Cargo.toml", contents: '[package]\nname="app"\nversion="1.0.0"\n' },
     { path: "main.rs", contents: "mod data;\nfn main() { data::start(); }" },
@@ -968,7 +968,7 @@ it("reads a file that no target of the crate has as a root of its own", async ()
 
 it("renames a public library item within the index but refuses ABI names and unedited doctests", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "src/lib.rs";
   const contents = [
     "pub fn start() {}",
@@ -1003,7 +1003,7 @@ it("renames a public library item within the index but refuses ABI names and une
 
 it("lets Debug print renamed variants and fields but preserves names consumed by other derives", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "main.rs";
   const contents = [
     "#[derive(Debug)] enum Kind { Heavy { weight: u32 } }",
@@ -1038,7 +1038,7 @@ it("lets Debug print renamed variants and fields but preserves names consumed by
 
 it("checks only glob bindings that can replace the renamed pattern", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "consumer.rs";
   const contents = [
     "use super::*;",
@@ -1074,7 +1074,7 @@ it("checks only glob bindings that can replace the renamed pattern", async () =>
 
 it("rechecks a pattern rename after adding or removing a constant behind a glob", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "consumer.rs";
   const source = "mod consumer;\n";
   const root = await createTempProjectRoot("cg-rust-star-cache-", [
@@ -1096,7 +1096,7 @@ it("rechecks a pattern rename after adding or removing a constant behind a glob"
 
 it("keeps super relative to the caller across a prelude glob", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const root = await createTempProjectRoot("cg-rust-super-star-", [
     { path: "lib.rs", contents: "mod other; mod app;" },
     { path: "other/mod.rs", contents: "pub mod prelude;\npub fn ping() {}" },
@@ -1122,7 +1122,7 @@ it("keeps super relative to the caller across a prelude glob", async () => {
 
 it("keeps fields out of associated calls and trait method edits", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "lib.rs";
   const root = await createTempProjectRoot("cg-rust-trait-field-", [
     {
@@ -1163,7 +1163,7 @@ it("keeps fields out of associated calls and trait method edits", async () => {
 
 it("only selects the trait visible at each call, including a default and a block import", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "lib.rs";
   const root = await createTempProjectRoot("cg-rust-visible-trait-", [
     {
@@ -1201,7 +1201,7 @@ it("only selects the trait visible at each call, including a default and a block
 
 it("renames a trait method in conditional implementations as well, and not without a specialized one", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "lib.rs";
   const contents = [
     "trait Run { fn run(&self); }",
@@ -1231,7 +1231,7 @@ it.each(["pub(crate)", "pub(super)", "pub(in crate)"])(
   "checks %s collisions through glob forwards",
   async (visibility) => {
     vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-    vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
     const root = await createTempProjectRoot("cg-rust-export-collision-", [
       { path: "lib.rs", contents: "mod a; mod b; mod hub;\nfn run() { hub::one(); hub::two(); }" },
       { path: "a.rs", contents: `${visibility} fn one() {}` },
@@ -1251,7 +1251,7 @@ it.each(["pub(crate)", "pub(super)", "pub(in crate)"])(
 
 it("separates constructor patterns and associated bindings from the names they resemble", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "lib.rs";
   const contents = [
     "fn residual(None: Option<std::convert::Infallible>) -> Option<i32> { None }",
@@ -1284,7 +1284,7 @@ it("separates constructor patterns and associated bindings from the names they r
 
 it("collects a block alias without editing it, and leaves implicit operators open", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "lib.rs";
   const contents = [
     "enum Cause { Bad }",
@@ -1316,7 +1316,7 @@ it.each([
   ["src/bin", "autobins"],
 ])("treats a file in %s as a Cargo root unless the package disables %s", async (dir, option) => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = dir + "/sample.rs";
   const manifest = '[package]\nname = "shop"\nversion = "0.1.0"\nedition = "2021"\n';
   const root = await createTempProjectRoot("cg-rust-discover-", [
@@ -1339,7 +1339,7 @@ it.each([
 
 it("keeps ordinary reads around cfg statements, block globs and debug assertions", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "lib.rs";
   const contents = [
     "mod left { pub const INC: i32 = 1; }",
@@ -1365,7 +1365,7 @@ it("keeps ordinary reads around cfg statements, block globs and debug assertions
 
 it("binds both sides of an alternative to the arm, not to the outer name", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "lib.rs";
   const contents = [
     "enum E { A(u32), B(u32), C }",
@@ -1385,7 +1385,7 @@ it("binds both sides of an alternative to the arm, not to the outer name", async
 
 it("follows a public inline star and a private parent item from its child", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "lib.rs";
   const root = await createTempProjectRoot("cg-rust-inline-star-", [
     {
@@ -1410,7 +1410,7 @@ it("follows a public inline star and a private parent item from its child", asyn
 
 it("shows a conditional destructuring binding of the usual build before the outer variable", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = "fn run(x: i32, y: i32) {\n    #[cfg(unix)] let (x, _) = (1, y);\n    consume(x, y);\n}";
   const root = await createTempProjectRoot("cg-rust-cfg-pattern-", [{ path: "lib.rs", contents }]);
   const file = normalizePath(path.join(root, "lib.rs"));
@@ -1421,7 +1421,7 @@ it("shows a conditional destructuring binding of the usual build before the oute
 
 it("reads the body of a conditional function but does not choose a same-named primitive module", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "lib.rs";
   const contents = [
     "mod extras { pub mod str {} pub fn read() {} }",
@@ -1446,7 +1446,7 @@ it("reads the body of a conditional function but does not choose a same-named pr
 
 it("reads a block and a method that only some builds have", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "lib.rs";
   const contents = [
     "fn limit() {}",
@@ -1472,7 +1472,7 @@ it("reads a block and a method that only some builds have", async () => {
 
 it("visits a trait family once when renaming across 150 and 300 implementations", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   async function work(count: number) {
     const implementations = Array.from(
       { length: count },
@@ -1511,7 +1511,7 @@ it("visits a trait family once when renaming across 150 and 300 implementations"
 
 it("reads nested standard macro arguments and keeps a matches guard in its own arm", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "lib.rs";
   const contents = [
     "enum Choice { Ready(i32), Other }",
@@ -1539,7 +1539,7 @@ it("reads nested standard macro arguments and keeps a matches guard in its own a
 
 it("offers a possible use inside an unread macro, not a label, macro name, metavariable or out-of-scope binding", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const contents = [
     "fn visit(x: i32) {",
     "  custom!(x, |x: i32| x, x);",
@@ -1584,7 +1584,7 @@ it("offers a possible use inside an unread macro, not a label, macro name, metav
 
 it("keeps a constant in a macro closure separate from a visible constant", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const file = "lib.rs";
   const contents = [
     "const LIMIT: usize = 4;",
@@ -1606,7 +1606,7 @@ it("keeps a constant in a macro closure separate from a visible constant", async
 
 it("links a case that a pattern names, and the methods of a type inside a function", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const kinds = "pub enum Kind { Utf8 { pos: u32 }, Plain }\npub struct Utf8 { pub pos: u32 }";
   const user = [
     "use crate::kinds::Kind;",
@@ -1638,7 +1638,7 @@ it("links a case that a pattern names, and the methods of a type inside a functi
 
 it("links each Rust glob to its own items, including re-exports, across edits", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const root = await createTempProjectRoot("cg-rust-glob-graph-", [
     { path: "lib.rs", contents: "mod data; mod facade; mod use_it; mod cases;" },
     { path: "facade.rs", contents: "pub use crate::data::*;" },

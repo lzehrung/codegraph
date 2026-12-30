@@ -7,26 +7,27 @@ file aliased-use.rs -> helpers.rs raw=helpers
 file aliased-use.rs -> utils.rs raw=utils
 file extern-crate.rs -> external:serde raw=serde
 file extern-crate.rs -> utils.rs raw=utils
-file grouped-use-scoped.rs -> grouped_targets.rs raw=self::grouped_targets::grouped_bar
+file grouped-use-scoped.rs -> external:self::grouped_targets::grouped_bar raw=self::grouped_targets::grouped_bar
+file grouped-use-scoped.rs -> external:self::grouped_targets::grouped_baz raw=self::grouped_targets::grouped_baz
 file grouped-use.rs -> grouped_targets.rs raw=grouped_targets
 file main.rs -> helpers.rs raw=helpers
 file main.rs -> utils.rs raw=utils
 file nested.rs -> nested_service.rs raw=nested_service
 file reexports.rs -> helpers.rs raw=helpers
 file reexports.rs -> utils.rs raw=utils
-file scoped-path-use.rs -> grouped_targets.rs raw=self::grouped_targets::grouped_bar
-symbol .regressions/unicode_consumer.rs::alias\u{301}@import -[cr\u{e9}er]-> .regressions/unicode_def.rs::cr\u{e9}er@1:8
+file scoped-path-use.rs -> external:self::grouped_targets::grouped_bar raw=self::grouped_targets::grouped_bar
+symbol .regressions/unicode_consumer.rs::alia\u{15b}@import -[cr\u{e9}er]-> .regressions/unicode_def.rs::cr\u{e9}er@1:8
 symbol .regressions/unicode_consumer.rs::main@5:4 -[calls]-> .regressions/unicode_def.rs::cr\u{e9}er@1:8 site=6:5
 symbol .regressions/unicode_consumer.rs::main@5:4 -[uses]-> .regressions/unicode_def.rs::cr\u{e9}er@1:8
 symbol .regressions/unicode_consumer.rs::unicode_def@import -[cr\u{e9}er]-> .regressions/unicode_def.rs::cr\u{e9}er@1:8
-symbol .regressions/unicode_nfc_consumer.rs::cafe\u{301}@import -[cafe\u{301}]-> .regressions/unicode_nfc_def.rs::caf\u{e9}@1:8
+symbol .regressions/unicode_nfc_consumer.rs::caf\u{e9}@import -[caf\u{e9}]-> .regressions/unicode_nfc_def.rs::caf\u{e9}@1:8
 symbol .regressions/unicode_nfc_consumer.rs::main@5:4 -[calls]-> .regressions/unicode_nfc_def.rs::caf\u{e9}@1:8 site=6:5
 symbol .regressions/unicode_nfc_consumer.rs::main@5:4 -[uses]-> .regressions/unicode_nfc_def.rs::caf\u{e9}@1:8
 symbol .regressions/unicode_nfc_consumer.rs::unicode_nfc_def@import -[caf\u{e9}]-> .regressions/unicode_nfc_def.rs::caf\u{e9}@1:8
-symbol .regressions/unicode_nfd_consumer.rs::caf\u{e9}@import -[caf\u{e9}]-> .regressions/unicode_nfd_def.rs::cafe\u{301}@1:8
-symbol .regressions/unicode_nfd_consumer.rs::main@5:4 -[calls]-> .regressions/unicode_nfd_def.rs::cafe\u{301}@1:8 site=6:5
-symbol .regressions/unicode_nfd_consumer.rs::main@5:4 -[uses]-> .regressions/unicode_nfd_def.rs::cafe\u{301}@1:8
-symbol .regressions/unicode_nfd_consumer.rs::unicode_nfd_def@import -[cafe\u{301}]-> .regressions/unicode_nfd_def.rs::cafe\u{301}@1:8
+symbol .regressions/unicode_nfd_consumer.rs::caf\u{e9}@import -[caf\u{e9}]-> .regressions/unicode_nfd_def.rs::caf\u{e9}@1:8
+symbol .regressions/unicode_nfd_consumer.rs::main@5:4 -[calls]-> .regressions/unicode_nfd_def.rs::caf\u{e9}@1:8 site=6:5
+symbol .regressions/unicode_nfd_consumer.rs::main@5:4 -[uses]-> .regressions/unicode_nfd_def.rs::caf\u{e9}@1:8
+symbol .regressions/unicode_nfd_consumer.rs::unicode_nfd_def@import -[caf\u{e9}]-> .regressions/unicode_nfd_def.rs::caf\u{e9}@1:8
 symbol aliased-use.rs::alias_example@7:4 -[calls]-> helpers.rs::helper_from_helpers@1:8 site=8:5
 symbol aliased-use.rs::alias_example@7:4 -[calls]-> utils.rs::helper_function@1:8 site=9:5
 symbol aliased-use.rs::alias_example@7:4 -[uses]-> helpers.rs::helper_from_helpers@1:8
@@ -41,12 +42,6 @@ symbol extern-crate.rs::main@6:4 -[calls]-> utils.rs::helper_function@1:8 site=7
 symbol extern-crate.rs::main@6:4 -[uses]-> utils.rs::helper_function@1:8
 symbol extern-crate.rs::utils@import -[UtilityStruct]-> utils.rs::UtilityStruct@3:12
 symbol extern-crate.rs::utils@import -[helper_function]-> utils.rs::helper_function@1:8
-symbol grouped-use-scoped.rs::grouped_bar@import -[grouped_bar]-> grouped_targets.rs::grouped_bar@1:8
-symbol grouped-use-scoped.rs::renamed_baz@import -[grouped_baz]-> grouped_targets.rs::grouped_baz@5:8
-symbol grouped-use-scoped.rs::run_scoped@3:4 -[calls]-> grouped_targets.rs::grouped_bar@1:8 site=4:5
-symbol grouped-use-scoped.rs::run_scoped@3:4 -[calls]-> grouped_targets.rs::grouped_baz@5:8 site=4:21
-symbol grouped-use-scoped.rs::run_scoped@3:4 -[uses]-> grouped_targets.rs::grouped_bar@1:8
-symbol grouped-use-scoped.rs::run_scoped@3:4 -[uses]-> grouped_targets.rs::grouped_baz@5:8
 symbol grouped-use.rs::grouped_bar@import -[grouped_bar]-> grouped_targets.rs::grouped_bar@1:8
 symbol grouped-use.rs::grouped_baz@import -[grouped_baz]-> grouped_targets.rs::grouped_baz@5:8
 symbol grouped-use.rs::grouped_targets@import -[grouped_bar]-> grouped_targets.rs::grouped_bar@1:8
@@ -64,8 +59,8 @@ symbol main.rs::main@7:4 -[uses]-> helpers.rs::helper_from_helpers@1:8
 symbol main.rs::main@7:4 -[uses]-> utils.rs::helper_function@1:8
 symbol main.rs::utils@import -[UtilityStruct]-> utils.rs::UtilityStruct@3:12
 symbol main.rs::utils@import -[helper_function]-> utils.rs::helper_function@1:8
-symbol models.rs::Engine@10:12 -[implements]-> models.rs::Runner@1:11 site=12:1
-symbol models.rs::run@13:8 -[implements_member]-> models.rs::run@2:8 site=12:1
+symbol models.rs::Engine@10:12 -[implements]-> models.rs::Runner@1:11 site=12:6
+symbol models.rs::run@13:8 -[implements_member]-> models.rs::run@2:8 site=12:6
 symbol models.rs::run@13:8 -[member_of]-> models.rs::Engine@10:12
 symbol models.rs::run@2:8 -[member_of]-> models.rs::Runner@1:11
 symbol nested.rs::NestedRunner@import -[NestedRunner]-> nested_service.rs::NestedRunner@1:12
@@ -80,6 +75,3 @@ symbol reexports.rs::helper_from_helpers@import -[helper_from_helpers]-> helpers
 symbol reexports.rs::helpers@import -[helper_from_helpers]-> helpers.rs::helper_from_helpers@1:8
 symbol reexports.rs::utils@import -[UtilityStruct]-> utils.rs::UtilityStruct@3:12
 symbol reexports.rs::utils@import -[helper_function]-> utils.rs::helper_function@1:8
-symbol scoped-path-use.rs::grouped_bar@import -[grouped_bar]-> grouped_targets.rs::grouped_bar@1:8
-symbol scoped-path-use.rs::run_scoped_single@3:4 -[calls]-> grouped_targets.rs::grouped_bar@1:8 site=4:5
-symbol scoped-path-use.rs::run_scoped_single@3:4 -[uses]-> grouped_targets.rs::grouped_bar@1:8

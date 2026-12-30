@@ -237,10 +237,6 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
     reason: "The rename of a dataclass field is refused where a string has its name.",
     failures: ["cautious: rename field to title: says unsafe"],
   },
-};
-
-/** The gaps for Rust sources, which the Rust engine reads only on request so far (`RUST_SOURCE_ENGINE`). */
-export const RUST_SOURCE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   "rust/build-variants": {
     frequency: "usual",
     reason: "Of two functions for a feature and for its absence the first opens, whatever the manifest turns on.",
@@ -249,9 +245,9 @@ export const RUST_SOURCE_GAPS: Readonly<Record<string, ScenarioGap>> = {
 };
 
 /** The gaps of the engines that answer: those of the TypeScript engine, except where the Rust engine owns the language. */
-export function scenarioGaps(isRust: boolean, readsRustSources = false): Readonly<Record<string, ScenarioGap>> {
+export function scenarioGaps(isRust: boolean): Readonly<Record<string, ScenarioGap>> {
   if (!isRust) return SCENARIO_GAPS;
-  const owned = readsRustSources ? /^(?:go|js|python|rust|ts|tsx)\//u : /^(?:go|js|python|ts|tsx)\//u;
+  const owned = /^(?:go|js|python|rust|ts|tsx)\//u;
   const others = Object.entries(SCENARIO_GAPS).filter(([id]) => !owned.test(id));
-  return { ...Object.fromEntries(others), ...RUST_ENGINE_GAPS, ...(readsRustSources ? RUST_SOURCE_GAPS : {}) };
+  return { ...Object.fromEntries(others), ...RUST_ENGINE_GAPS };
 }

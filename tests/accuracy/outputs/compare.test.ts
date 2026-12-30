@@ -2,7 +2,6 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { compareOutputs } from "../../../scripts/accuracy/outputs/compare.mjs";
-import { readsRustSources } from "../../../src/engine/choice.js";
 
 type Delta = { digest: string; removed: number; added: number };
 type Reviewed = Record<string, { reason: string; before?: string; after?: string }>;
@@ -10,7 +9,7 @@ type Reviewed = Record<string, { reason: string; before?: string; after?: string
 const routes = {
   csharp: ["csharp", "rust"],
   go: ["go", "rust"],
-  rust: ["rust", readsRustSources() ? "rust" : "typescript"],
+  rust: ["rust", "rust"],
   typescript: ["js", "rust"],
 } as const;
 

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 3,
   "source": "tests/languages/*.test.ts via vitest",
-  "numTotalTests": 1906,
+  "numTotalTests": 1903,
   "numFailedTests": 0,
   "languages": [
     {
@@ -218,10 +218,10 @@
       "files": [
         "tests/languages/rust.test.ts"
       ],
-      "tests": 110,
-      "passed": 109,
+      "tests": 107,
+      "passed": 107,
       "failed": 0,
-      "skipped": 1,
+      "skipped": 0,
       "status": "passing"
     },
     {

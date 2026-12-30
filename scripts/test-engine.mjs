@@ -1,5 +1,5 @@
 /**
- * Runs the tests with one engine for Go, Python, C#, JavaScript and TypeScript. `npm test` has the Rust engine, as users do.
+ * Runs the tests with one engine for Go, Python, C#, Rust, JavaScript and TypeScript. `npm test` has the Rust engine, as users do.
  *
  *   rust   every suite with the Rust engine, also where the shell asks for the other one
  *   off    the TypeScript engine, without the suites that ask no engine
@@ -47,6 +47,7 @@ const GUARD = [
   "call-form-matrix.go",
   "call-form-matrix.js",
   "call-form-matrix.python",
+  "call-form-matrix.rust",
   "call-form-matrix.ts",
   "call-form-matrix.tsx",
   "complete-by-proof",
@@ -69,6 +70,7 @@ const GUARD = [
   "languages/go",
   "languages/javascript",
   "languages/python",
+  "languages/rust",
   "languages/tsx",
   "languages/typescript",
   "loop-catch-shadow",
@@ -91,6 +93,12 @@ const GUARD = [
   "references",
   "rename-preview",
   "resolution",
+  "rust-cargo-and-impl-navigation",
+  "rust-go-zig-navigation",
+  "rust-let-initializer",
+  "rust-macro-name-uses",
+  "rust-pattern-bindings",
+  "rust-super-import-cache",
   "session-journey-ecma",
   "session-journey-go",
   "shared-wrong-claims",
@@ -117,12 +125,13 @@ try {
     "route.ts": "export function typed(): number { return 1; }\n",
     "route.js": "export function plain() { return 1; }\n",
     "route.py": "def script(): return 1\n",
+    "route.rs": "pub fn route() -> i32 { 1 }\n",
   };
   for (const [name, text] of Object.entries(sources)) fs.writeFileSync(path.join(probe, name), text);
   const files = Object.keys(sources).map((name) => path.join(probe, name));
   const index = await api.buildProjectIndexFromFiles(probe, files, { cache: "off", threads: 1, logLevel: "silent" });
   api.checkEngine(index, files, "test-engine positive control");
-  for (const family of ["js", "go", "python", "csharp"]) {
+  for (const family of ["js", "go", "python", "csharp", "rust"]) {
     if (index.buildReport.engine.families[family].fallback) {
       throw new Error(`ENGINE_ROUTE test-engine positive control fell back for ${family}`);
     }

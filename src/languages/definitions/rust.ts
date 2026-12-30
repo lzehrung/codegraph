@@ -1,4 +1,4 @@
-import { engineChoice, readsRustSources } from "../../engine/choice.js";
+import { engineChoice } from "../../engine/choice.js";
 import type { LanguageDefinition } from "../types.js";
 import { registerLanguage } from "../registry.js";
 import { classifyByParentType, isNameFieldOnParent, nodeTypeIn } from "./shared.js";
@@ -13,9 +13,7 @@ import {
 
 export const RUST_DEF: LanguageDefinition = {
   id: "rust",
-  get rustEngineManifests(): "cargo" | undefined {
-    return readsRustSources() ? "cargo" : undefined;
-  },
+  rustEngineManifests: "cargo",
   extensions: [".rs"],
   capturesDocstrings: true,
   usesQueryDrivenLocals: true,
@@ -171,11 +169,11 @@ export const RUST_DEF: LanguageDefinition = {
     ]) ||
     (rustAcceptsOrdinaryLocal(node) && isNameFieldOnParent(node, ["let_declaration", "parameter"], "pattern")),
   normalizeIdentifier(name) {
-    if (name.startsWith("r#") && readsRustSources() && engineChoice().isRust) return rustPatternName(name);
+    if (name.startsWith("r#") && engineChoice().isRust) return rustPatternName(name);
     return normalizeRustIdentifier(name);
   },
   get renameMatchesNormalizedIdentifiers() {
-    return readsRustSources() && engineChoice().isRust;
+    return engineChoice().isRust;
   },
 };
 registerLanguage(RUST_DEF);

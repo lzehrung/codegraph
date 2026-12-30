@@ -143,7 +143,7 @@ function marksOf(files: Record<string, string>): Map<string, Mark[]> {
 
 async function probe(program: string | Record<string, string>) {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
   const files = typeof program === "string" ? { "src/lib.rs": program } : program;
   const all = Object.entries({ "Cargo.toml": MANIFEST, ...files }).map(([path, contents]) => ({ path, contents }));
   const root = await createTempProjectRoot("cg-rust-programs-", all);
@@ -178,7 +178,7 @@ describe("the Rust engine reads Rust like the compiler", () => {
 
   it("says that a name comes through an import, also if something else around it has the name", async () => {
     vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-    vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
     const file = "src/lib.rs";
     const contents =
       "mod kit { pub fn pick() -> i32 { 1 } }\nfn pick() -> i32 { 2 }\n" +
@@ -287,7 +287,7 @@ describe("declarations for different builds", () => {
 
   it("follows an edit of the features without reading a source again", async () => {
     vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-    vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
     const root = await createTempProjectRoot("cg-rust-features-", [
       { path: "Cargo.toml", contents: manifest("") },
       { path: "src/lib.rs", contents: "mod kit;\npub fn go() { kit::pick() }\n" },
@@ -402,7 +402,7 @@ describe("declarations for different builds", () => {
 
   it("reads a file under the condition of its clause, also after an edit of that alone", async () => {
     vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-    vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
     const library = (condition: string) => `mod kit;\n${condition}mod user;\n`;
     const root = await createTempProjectRoot("cg-rust-clause-", [
       { path: "Cargo.toml", contents: manifest("") },
@@ -507,7 +507,7 @@ describe("declarations for different builds", () => {
     ["a system that has the only one", "#[cfg(windows)]\nfn pick() {}\npub fn go() { pick() }", "high"],
   ])("is as sure of a definition as of its build: %s", async (_, contents, confidence) => {
     vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-    vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+
     const file = "src/lib.rs";
     const root = await createTempProjectRoot("cg-rust-sure-", [
       { path: "Cargo.toml", contents: manifest("") },

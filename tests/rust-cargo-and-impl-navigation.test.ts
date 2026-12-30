@@ -16,7 +16,7 @@ import {
   type BuildReport,
 } from "../src/index.js";
 import { fileIdentityKey } from "../src/util/paths.js";
-import { RUST_SOURCE_ENGINE } from "./helpers/engine.js";
+import { RUST_ENGINE } from "./helpers/engine.js";
 import { isSymlinkUnavailable } from "./helpers/filesystem.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { runGit } from "./helpers/git.js";
@@ -337,7 +337,7 @@ describe("Rust Cargo manifests are resolution inputs for the warm cache", () => 
           reopen();
           const delta = await buildGraphDelta(root, options);
           // The Rust reader retains the imported leaf on both sides of a delta.
-          const raw = RUST_SOURCE_ENGINE ? "crate_a::greet" : "crate_a";
+          const raw = RUST_ENGINE ? "crate_a::greet" : "crate_a";
           expect(delta.added).toContainEqual({
             from: "b/src/main.rs",
             to: { type: "file", path: lib },
@@ -414,7 +414,7 @@ describe("Rust Cargo manifests are resolution inputs for the warm cache", () => 
         },
         { coverage: "complete", sites: [`${decoy}:1:8`] },
       ]);
-      if (restoresCrate || RUST_SOURCE_ENGINE) {
+      if (restoresCrate || RUST_ENGINE) {
         expect(await probeAnswers(root, await snapshotOf(root, warm), probe)).toEqual(expected);
         expect(bindings(warm, root)).toEqual(bindings(cold.index, root));
         expect(edges(warm, root)).toEqual(edges(cold.index, root));
@@ -472,7 +472,7 @@ describe("Rust Cargo manifests are resolution inputs for the warm cache", () => 
       const expected = await probeAnswers(root, cold, probe);
       expect(expected).toEqual(greetAnswers([target, decoy], target));
       const actual = await probeAnswers(root, await snapshotOf(root, warm), probe);
-      if (RUST_SOURCE_ENGINE) {
+      if (RUST_ENGINE) {
         expect(actual).toEqual(expected);
         expect(bindings(warm, root)).toEqual(bindings(cold.index, root));
         expect(edges(warm, root)).toEqual(edges(cold.index, root));
@@ -510,8 +510,8 @@ describe("Rust Cargo manifests are resolution inputs for the warm cache", () => 
       expect(edges(warm, root)).toEqual(edges(cold.index, root));
       // Source facts are reused independently of the manifests refreshed by the planner.
       const added = cargo ? 2 : 1;
-      expect(report.files?.parsed).toBe(RUST_SOURCE_ENGINE ? added + 1 : added);
-      if (RUST_SOURCE_ENGINE) expect(report.files?.cached).toBe(2);
+      expect(report.files?.parsed).toBe(RUST_ENGINE ? added + 1 : added);
+      if (RUST_ENGINE) expect(report.files?.cached).toBe(2);
     } finally {
       closeDiskCacheDatabase(root, options);
       clearMemoryCache();
@@ -1159,7 +1159,7 @@ describe("Rust written receiver review cases", () => {
         ],
         rename: true,
       });
-      if (RUST_SOURCE_ENGINE) {
+      if (RUST_ENGINE) {
         const sites = ["src/lib.rs:1:17", "src/lib.rs:2:38"];
         expect(answers.gotos).toEqual([sites[0]]);
         expect(answers.references[0]).toEqual({ coverage: "complete", sites });
@@ -1215,8 +1215,8 @@ describe("Rust module bases follow the index generation", () => {
           expect(bindings(warm, root), label).toEqual(bindings(cold, root));
           expect(edges(warm, root), label).toEqual(edges(cold, root));
           // The Rust engine rereads the edit and three manifests, not the importers.
-          expect(report.files?.parsed, label).toBe(RUST_SOURCE_ENGINE ? 4 : parsed);
-          if (RUST_SOURCE_ENGINE) expect(report.files?.cached, label).toBe(10);
+          expect(report.files?.parsed, label).toBe(RUST_ENGINE ? 4 : parsed);
+          if (RUST_ENGINE) expect(report.files?.cached, label).toBe(10);
         };
         await check("body only", p, body, bodyOnly);
         await check("q: one relative importer", q, `${body}mod e;\n`, oneImporter);
@@ -1282,7 +1282,7 @@ describe("Rust module bases follow the index generation", () => {
             detailedGraphRecords(await buildSymbolGraphDetailed(cold)),
           );
           // A configured root outside the index never licenses a fallback to the decoy lib.rs.
-          const useFallback = !RUST_SOURCE_ENGINE && (phase === "missing" || phase === "removed");
+          const useFallback = !RUST_ENGINE && (phase === "missing" || phase === "removed");
           const status = useFallback ? "ok" : "not_found";
           for (const call of calls) {
             const expected = await goToDefinition(cold, call);

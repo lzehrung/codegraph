@@ -1,19 +1,15 @@
 /**
- * The Rust engine answers for Go, JavaScript, TypeScript and Python unless `CODEGRAPH_ENGINE=typescript` asks for the
+ * The Rust engine answers for Go, Python, C#, Rust, JavaScript and TypeScript unless `CODEGRAPH_ENGINE=typescript` asks for the
  * other one. The same tests run with both (`npm test` and `npm run test:engine:off`), and here stands everything that
  * keeps a test from asking both for the same.
  */
 import path from "node:path";
 import { expect, onTestFinished } from "vitest";
-import { readsRustSources } from "../../src/engine/choice.js";
 import { __setNativeTreeSitterBindingForTests, loadBinding } from "../../src/native/runtime.js";
 import type { EngineDifference } from "./engine-differences.js";
 
 /** Whether the Rust engine reads the languages that it owns in this run. */
 export const RUST_ENGINE = process.env.CODEGRAPH_ENGINE !== "typescript";
-
-/** Rust source is still opt-in even when this run uses the Rust engine. */
-export const RUST_SOURCE_ENGINE = RUST_ENGINE && readsRustSources();
 
 /** Where the engine of this run, or of the current test, keeps an index. The TypeScript engine has a folder inside. */
 export function cacheFolder(root: string, ...namespace: string[]): string {
