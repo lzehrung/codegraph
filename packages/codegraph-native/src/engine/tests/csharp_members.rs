@@ -920,10 +920,11 @@ fn a_value_between_brackets_is_no_type() {
     let user = "class Box { public int Size; } class User { Box box; int[] sizes; void Fill(int by) { } void Fill(string by) { }
 void Check(bool one) { } void Check(bool one, bool two) { } void Go(int one, int two, int three) { Fill(|box.|Size * two);
 Fill((|box.|Size) - |two); Fill((|one) * |box.|Size); Fill(\"a\" + (|sizes[|one]) + \"b\"); int[] all = { (|one) & |two };
+int[] more = [1, |one * |two, .. |sizes, (|box.|Size) * |two];
 |Check(|one < |two, |three > |one); |Check(|one < box.|Size, |two >= |one); var it = (|one < |two, |three > |one); } }";
     let (field, size, one, two) = ("Box |box", "int |Size", "int |one", "int |two");
     let (list, three, check) = ("int[] |sizes", "int |three", "void |Check(bool one, bool two)");
-    let sums = [field, size, field, size, two, one, field, size, list, one, one, two];
+    let sums = [field, size, field, size, two, one, field, size, list, one, one, two, one, two, list, field, size, two];
     let pairs = [check, one, two, three, one, check, one, size, two, one, one, two, three, one];
     check_members(&[], user, &[&sums[..], &pairs[..]].concat());
 }

@@ -79,12 +79,22 @@ impl CSharp<'_, '_> {
                 self.initializer(node, Builder::unknown());
                 Builder::unknown()
             }
-            // `{ one, two }` behind the type of an array, and `[one, two]`
-            "initializer_expression" | "element_binding_expression" => {
+            // `{ one, two }` behind the type of an array
+            "initializer_expression" => {
                 let each = self.part_of_all(wanted, Part::Value);
-                for part in parts(node) {
-                    let value = if part.kind() == "argument" { first_part(part).unwrap_or(part) } else { part };
-                    self.wanting(each, value);
+                parts(node).for_each(|part| {
+                    self.wanting(each, part);
+                });
+                self.b.term(Term::Cast(wanted))
+            }
+            // `[one, two]`, which the grammar reads like the arguments of a call
+            "element_binding_expression" => {
+                let each = self.part_of_all(wanted, Part::Value);
+                for joined in grouped(Some(node)) {
+                    match joined[..] {
+                        [one] => self.argument(one, Builder::unknown(), each),
+                        _ => self.joined(&joined, Builder::unknown()),
+                    };
                 }
                 self.b.term(Term::Cast(wanted))
             }
