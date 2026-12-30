@@ -27,7 +27,7 @@ import type { Edge } from "../src/types.js";
 import { createRootAliasRegistry } from "./helpers/aliased-roots.js";
 import { captureCli } from "./helpers/cli.js";
 import { runGit } from "./helpers/git.js";
-import { cacheFolder, RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import {
   createTempProjectRoot,
   createTempRootRegistry,
@@ -1254,8 +1254,6 @@ describe("Graph delta consumer oracle", () => {
         expect(buildReport.files?.failed).toBe(1);
         const initial = JSON.parse(await fsp.readFile(manifestPathFor(root), "utf8")) as IndexManifest;
         expect(initial.projectEdgesDigest).toBeUndefined();
-        // Rust can reuse its own file facts even when a read failure prevents a project snapshot.
-        if (!RUST_ENGINE) await fsp.stat(path.join(path.dirname(manifestPathFor(root)), "project-index-snapshot.json"));
 
         const next = externalEdge("main.ts", "replacement");
         await writeFiles(root, { "main.ts": "import 'replacement';\n" });
@@ -2502,9 +2500,7 @@ describe("Graph delta consumer oracle", () => {
           },
           {
             // The identically spelled import is from api.ts, not the export declared in this file.
-            ...(RUST_ENGINE
-              ? { coverage: "complete" }
-              : { coverage: "partial", unaccountedOccurrence: "hidden/dropped.custom:1:10" }),
+            coverage: "complete",
             sites: ["dropped.ts:1:10", "dropped.ts:1:18", "dropped.ts:2:36", "hidden/dropped.custom:2:17"],
           },
           {
@@ -2537,7 +2533,7 @@ describe("Graph delta consumer oracle", () => {
         ],
         renames: [
           { safe: true, sites: ["hidden/retained.custom:1:17", "retained.ts:1:10"] },
-          { safe: RUST_ENGINE, sites: ["dropped.ts:1:10", "hidden/dropped.custom:2:17"] },
+          { safe: true, sites: ["dropped.ts:1:10", "hidden/dropped.custom:2:17"] },
           { safe: true, sites: ["api.ts:1:17", "hidden/dropped.custom:1:10"] },
           { safe: true, sites: ["decoy.ts:1:17", "dynamic/caller.custom:1:10", "near.ts:1:10", "near.ts:2:33"] },
         ],

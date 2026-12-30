@@ -19,7 +19,6 @@ import {
   type Batch3Fixture,
   type Place,
 } from "./csharp-java-batch3-fixture.js";
-import { RUST_ENGINE } from "./engine.js";
 import { detailedEdges, probeAnswers, siteOf, snapshotOf, type Site } from "./warm-builds.js";
 
 const MODEL = "model/types.go";
@@ -319,7 +318,7 @@ export async function expectGoLiteralKeyRename(fixture: Batch3Fixture, index: Pr
       origin,
       declarations: [origin],
       // The key of an embedded field is no use of its type, but it has to take the new name of the type.
-      uses: RUST_ENGINE && origin === embeddedType ? [...uses, embeddedKey] : uses,
+      uses: origin === embeddedType ? [...uses, embeddedKey] : uses,
     })),
     ...tagPairs.flatMap((pair) => {
       const { nominal, counterpart, nominalUses, counterpartUses } = pair;
@@ -344,7 +343,7 @@ export async function expectGoLiteralKeyRename(fixture: Batch3Fixture, index: Pr
       const { line, column } = placeOf(fixture.sources, use);
       return { site: `${use.file}:${line}:${column}`, text: use.token };
     });
-    expect(renamed.safe).toBe(!RUST_ENGINE || declarations.length === 1);
+    expect(renamed.safe).toBe(declarations.length === 1);
     expect(
       renamed.edits.map((edit) => ({
         site: `${edit.file}:${edit.range.start.line}:${edit.range.start.column}`,

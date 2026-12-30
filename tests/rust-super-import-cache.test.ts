@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { buildProjectIndex, buildProjectIndexIncremental, type BuildReport, type ProjectIndex } from "../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { placeOf, withBatch3Fixture, type Sources } from "./helpers/csharp-java-batch3-fixture.js";
-import { RUST_ENGINE } from "./helpers/engine.js";
+import { isInRust } from "./helpers/engine.js";
 import { runGit } from "./helpers/git.js";
 import {
   RUST_PARENT_PATHS,
@@ -13,6 +13,8 @@ import {
   rustSuperSources,
 } from "./helpers/rust-super-import-fixture.js";
 import { bindings, coldSnapshot, edges, probeAnswers, snapshotOf } from "./helpers/warm-builds.js";
+
+const RUST_ENGINE = isInRust("rust");
 
 const [legacy, modern] = RUST_PARENT_PATHS;
 const moved = "src/archived.rs";

@@ -8,7 +8,6 @@ import { createTestIndexFromFiles, findSymbolsByName } from "../test-utils.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
 import { findReferences, goToDefinition } from "../../src/index.js";
 import { findRenameReferences, findUsageReferences } from "../../src/indexer/navigation.js";
-import { byEngine } from "../helpers/engine.js";
 
 const definition: LanguageTestDefinition = {
   id: "javascript",
@@ -117,8 +116,7 @@ describe("F3 graph-linked candidate discovery for a re-export chain", () => {
     const rename = await findRenameReferences(index, def);
     expect(rename.status).toBe("ok");
     if (rename.status !== "ok") return;
-    const isEdit = byEngine("the list of a rename", false, true);
-    expect(rename.references.some((reference) => reference.file === utilsFile)).toBe(isEdit);
+    expect(rename.references.some((reference) => reference.file === utilsFile)).toBe(true);
   });
 });
 

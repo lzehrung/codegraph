@@ -15,7 +15,7 @@ import { closeDiskCacheDatabase } from "../../src/indexer/build-cache/module-cac
 import { defNodeId } from "../../src/graphs/symbol-graph.js";
 import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "../languages/callable-consumer-fixtures.js";
-import { byEngine } from "./engine.js";
+import { isInRust } from "./engine.js";
 import type { MatrixCell } from "../call-form-matrix/types.js";
 
 /** A call through a receiver typed by `T`: either the class `T` (a member is expected) or a type parameter `T` (none). */
@@ -457,8 +457,7 @@ async function expectRowConsumers(
   const useLines = row.files[row.use]!.split("\n");
   const declarationFile = paths[row.declaration.file]!;
   const declarationLines = row.files[row.declaration.file]!.split("\n");
-  const isOnlyInRust = ["go", "js", "python", "ts", "tsx"].includes(row.language);
-  const constraint = isOnlyInRust ? row.constraint : byEngine("a type parameter", undefined, row.constraint);
+  const constraint = isInRust(row.language) ? row.constraint : undefined;
 
   for (const site of row.sites) {
     const label = `${scope}: ${row.language} ${row.use}:${site.line}`;

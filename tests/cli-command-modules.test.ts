@@ -38,7 +38,7 @@ import { handleSkillCommand, type SkillCommandContext } from "../src/cli/skill.j
 import { handleSqlCommand } from "../src/cli/sql.js";
 import { runCli } from "../src/cli.js";
 import { captureCli, stripCliProgressLines } from "./helpers/cli.js";
-import { RUST_ENGINE } from "./helpers/engine.js";
+import { isInRust } from "./helpers/engine.js";
 import * as indexerBuild from "../src/indexer/build-index.js";
 import { diffBuildOptions, summarizeBuildOptions } from "../src/indexer/build-cache.js";
 import type { ProjectIndex } from "../src/indexer.js";
@@ -564,14 +564,14 @@ describe("CLI command modules", () => {
         }),
       );
       // The TypeScript engine cannot choose between these two one-argument overloads.
-      if (RUST_ENGINE) await command;
+      if (isInRust("csharp")) await command;
       else await expect(command).rejects.toThrow("navigation exit 1");
       return stdout.join("\n");
     };
 
     const likely = await goto("log.Write(client");
     const certain = await goto("log.Write(2)");
-    if (RUST_ENGINE) {
+    if (isInRust("csharp")) {
       expect(likely).toContain("shop.cs:2:");
       expect(likely).toContain("note: likely definition, not certain");
       expect(certain).toContain("shop.cs:2:");

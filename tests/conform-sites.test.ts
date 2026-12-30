@@ -18,7 +18,6 @@ import { labelStale, recordSites, replaySites } from "../scripts/conform/sites.m
 import type { ProjectState, SiteFile } from "../scripts/conform/sites.mjs";
 import { projectStates, siteCases, visits } from "../scripts/conform/states.mjs";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { byEngine } from "./helpers/engine.js";
 
 const files = {
   "decoy.ts": "export function pick() {}\n",
@@ -34,7 +33,7 @@ const files = {
 };
 
 /** The first name whose rename an engine refuses. */
-const firstUnsafe = byEngine("the order of declarations", "lib.ts:1:17 pick rename to Box", "lib.ts:5:3 save rename");
+const firstUnsafe = "lib.ts:5:3 save rename";
 
 type States = Record<string, ProjectState>;
 type Case = { id: string; steps: { op: string }[] };
@@ -157,12 +156,7 @@ describe("engine conformance at every name", () => {
       /^definition decoy/,
     ],
     ["references: always complete", "lib.ts:5:3 save references", /^partial .*"use.ts"/, /^complete/],
-    [
-      "rename: taken names not reported",
-      byEngine("the order of declarations", "lib.ts:1:17 pick rename to Box", "use.ts:2:7 word rename to run"),
-      /^unsafe/,
-      /^safe/,
-    ],
+    ["rename: taken names not reported", "use.ts:2:7 word rename to run", /^unsafe/, /^safe/],
     ["rename: always safe", firstUnsafe, /^unsafe/, /^safe/],
     [
       "graph: a call site dropped",

@@ -2,7 +2,6 @@ import {
   expectTypeScriptSplitMethods,
   typescriptSplitMethodSources,
 } from "../helpers/typescript-split-method-fixture.js";
-import { byEngine } from "../helpers/engine.js";
 import {
   TYPESCRIPT_MEMBER_CALL_CASES,
   TYPESCRIPT_MEMBER_CALL_SOURCES,
@@ -315,9 +314,8 @@ it("keeps TypeScript methods partial for object literals with a visible return o
       if (token === "untyped" || isKnown) {
         expect(refs.referenceCoverage.state, token).toBe("complete");
       } else {
-        const reason = byEngine("the place of a doubt", "strategy_unavailable", "unaccounted_occurrence");
         expect(refs.referenceCoverage.state, token).toBe("partial");
-        expect(refs.referenceCoverage.reasons, token).toContain(reason);
+        expect(refs.referenceCoverage.reasons, token).toContain("unaccounted_occurrence");
       }
       expect(
         refs.references.map((ref) => ref.file),

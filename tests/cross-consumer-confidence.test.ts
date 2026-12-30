@@ -15,7 +15,7 @@ import {
   symbolId,
 } from "../src/index.js";
 import { ensureParsedContextForIndex } from "../src/indexer/parsed-cache.js";
-import { RUST_ENGINE } from "./helpers/engine.js";
+import { PREFERS_RUST } from "./helpers/engine.js";
 import { readScenarioSources } from "./call-form-matrix/harness.js";
 import { ALL_CELLS } from "./call-form-matrix/index.js";
 import { scenarioCells } from "./call-form-matrix/scenarios/cells.js";
@@ -24,7 +24,7 @@ import { LANGUAGE_ORDER } from "./call-form-matrix/types.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
 /** A likely target can help a reader. It cannot prove a reference list or an edit. Only the Rust engine gives one. */
-it.runIf(RUST_ENGINE)(
+it.runIf(PREFERS_RUST)(
   "keeps every low-confidence target partial and unsafe across edge and call-form projects",
   async () => {
     const failures: string[] = [];

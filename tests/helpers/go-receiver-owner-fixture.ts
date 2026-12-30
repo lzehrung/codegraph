@@ -12,7 +12,6 @@ import {
   type Batch3Fixture,
   type Place,
 } from "./csharp-java-batch3-fixture.js";
-import { byEngine } from "./engine.js";
 import { probeAnswers, siteOf, snapshotOf, type Site } from "./warm-builds.js";
 
 const TYPES = "p/types.go";
@@ -104,7 +103,7 @@ export async function expectGoReceiverOwnerReferences(fixture: Batch3Fixture, in
   // The receiver from the missing package is still an exact location of doubt, not a use of either method.
   const unknown = calls.find(({ caller }) => caller.token === "viaExternal")!.use;
   const { line, column } = placeOf(fixture.sources, unknown);
-  const witness = byEngine("the place of a doubt", {}, { unaccountedOccurrence: `${unknown.file}:${line}:${column}` });
+  const witness = { unaccountedOccurrence: `${unknown.file}:${line}:${column}` };
   expect(references).toEqual(
     declarations.map(([owner, declaration]) => {
       const uses = calls.filter((call) => call.owner === owner).map((call) => call.use);

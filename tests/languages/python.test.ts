@@ -73,7 +73,6 @@ import {
   KEYWORD_ARGUMENT_FIXTURES,
   withKeywordArgumentProject,
 } from "../helpers/keyword-argument-fixture.js";
-import { RUST_ENGINE } from "../helpers/engine.js";
 
 const definition: LanguageTestDefinition = {
   id: "python",
@@ -1205,7 +1204,7 @@ describe("Python dynamic imports", () => {
         .filter((edge) => edge.from === normalizedSource && edge.to.type === "file")
         .map((edge) => (edge.to.type === "file" ? path.basename(edge.to.path) : ""));
       // `import pkg.precise` runs the package first.
-      expect(disabledLocalNames.sort()).toEqual(RUST_ENGINE ? ["__init__.py", "precise.py"] : ["precise.py"]);
+      expect(disabledLocalNames.sort()).toEqual(["__init__.py", "precise.py"]);
 
       const enabled = await collectGraph(root, files, { dynamicImportHeuristics: true });
       const localEdges = enabled.edges.filter((edge) => edge.from === normalizedSource && edge.to.type === "file");

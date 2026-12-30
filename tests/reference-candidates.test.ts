@@ -24,7 +24,7 @@ import {
 import type { ProjectIndex, SymbolDef } from "../src/indexer/types.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { exportedNamesOf, referenceCandidatesByFullScan, relativeTo } from "./helpers/reference-candidate-oracle.js";
 import { PYTHON_DOTTED_IMPORT_FILES } from "./helpers/python-dotted-import-fixture.js";
 
@@ -524,7 +524,7 @@ describe("reference coverage of a member lookup", () => {
 
   it("reports only the files the receiver scan reached before the reference limit", async () => {
     // The Rust engine knows the names of every broken file before anybody asks.
-    const affected = byEngine("the place of a doubt", ["0-broken.ts"], ["0-broken.ts", "c-broken.ts", "z-broken.ts"]);
+    const affected = ["0-broken.ts", "c-broken.ts", "z-broken.ts"];
     expect(await coverageOf(1)).toEqual({ reasons: ["parse_error", "truncated"], affected });
   });
 });
