@@ -15,6 +15,7 @@ import org.jetbrains.kotlin.analysis.api.diagnostics.KaSeverity
 import org.jetbrains.kotlin.analysis.api.resolution.resolveSuccessfulSymbols
 import org.jetbrains.kotlin.analysis.api.standalone.buildStandaloneAnalysisAPISession
 import org.jetbrains.kotlin.analysis.api.symbols.*
+import org.jetbrains.kotlin.analysis.api.types.KaErrorType
 import org.jetbrains.kotlin.analysis.project.structure.builder.*
 import org.jetbrains.kotlin.asJava.elements.KtLightElement
 import org.jetbrains.kotlin.asJava.findFacadeClass
@@ -138,6 +139,7 @@ private class Collector(private val root: Path) {
             for (error in errors) {
                 println(listOf("E", b64(fileName), error.psi.textOffset, error.factoryName, b64(error.defaultMessage)).joinToString("\t"))
             }
+            val failed = errors.mapTo(mutableSetOf()) { it.psi.textOffset }
             // Package declarations introduce namespaces, not identifier queries.
             for (element in PsiTreeUtil.collectElements(file) {
                 it is KtNamedDeclaration || it is KtSimpleNameExpression || it is KDocName || it is PsiErrorElement
@@ -171,7 +173,10 @@ private class Collector(private val root: Path) {
                             PsiTreeUtil.getParentOfType(element, KtImportDirective::class.java) != null -> "import"
                             else -> "name"
                         }
-                        val symbols = bindings(element)
+                        val call = element.parent as? KtCallExpression
+                        val uncertain = call?.calleeExpression == element && (element.textOffset in failed ||
+                            call.valueArguments.any { it.getArgumentExpression()?.expressionType is KaErrorType })
+                        val symbols = if (uncertain) emptyList() else bindings(element)
                         reference(Anchor(fileName, token.textOffset), token.text, role, symbols)
                     }
                     is KDocName -> {

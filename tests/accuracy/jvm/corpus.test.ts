@@ -80,6 +80,8 @@ describe("independent JVM source answers", () => {
     const declaration = file.endsWith("java") ? "int base()" : "fun base()";
     const local = at(file, declaration, "base");
     expect(lookup(at(file, "quote() + base()", "base"))?.targets).toEqual([local]);
+    expect(lookup(at(file, "calculate(value)", "calculate"))).toMatchObject({ unknown: true, targets: [] });
+    expect(lookup(at(file, "calculate(value) + base()", "base"))?.targets).toEqual([local]);
     expect(lookup(at(file, "peer.base()", "base"))?.targets).toEqual([local]);
   });
 
