@@ -39,7 +39,7 @@ goto Aliases.kt:3:5 "aliasExample" -> ok Aliases.kt:3:5-3:17 function "aliasExam
 goto Aliases.kt:4:10 "RenamedUtilityClass" -> ok utils/helperFunction.kt:7:7-7:19 class "UtilityClass" via={"exportedName":"UtilityClass","importedFrom":"utils/helperFunction.kt"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto Models.kt:10:21 "Mode" -> ok Models.kt:3:12-3:16 type "Mode" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto Models.kt:10:26 "Fast" -> ok Models.kt:4:3-4:7 variable "Fast" prov={"backend":"native","confidence":"high","resolution":"member-access"}
-goto Models.kt:10:31 "name" -> not_found "The syntax around the name is not supported"
+goto Models.kt:10:31 "name" -> not_found "No declaration of the name is visible here"
 goto Models.kt:10:5 "topLevelValue" -> ok Models.kt:10:5-10:18 variable "topLevelValue" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto Models.kt:12:15 "T" -> ok Models.kt:12:15-12:16 type "T" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto Models.kt:12:22 "value" -> ok Models.kt:12:22-12:27 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}

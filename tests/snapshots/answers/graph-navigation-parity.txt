@@ -1149,7 +1149,7 @@ goto ts-typeof-import-receiver/use.ts:5:22 "create" -> ok ts-typeof-import-recei
 goto vis-java-private/demo/Consumer.java:1:9 "demo" -> not_found "No name to resolve at position"
 goto vis-java-private/demo/Consumer.java:2:15 "demo" -> not_found "No declaration of the name is visible here"
 goto vis-java-private/demo/Consumer.java:2:20 "Lib" -> ok vis-java-private/demo/Lib.java:2:7-2:10 class "Lib" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto vis-java-private/demo/Consumer.java:2:24 "hidden" -> not_found "The syntax around the name is not supported"
+goto vis-java-private/demo/Consumer.java:2:24 "hidden" -> not_found "No declaration of the name is visible here"
 goto vis-java-private/demo/Consumer.java:3:15 "demo" -> not_found "No declaration of the name is visible here"
 goto vis-java-private/demo/Consumer.java:3:20 "Lib" -> ok vis-java-private/demo/Lib.java:2:7-2:10 class "Lib" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto vis-java-private/demo/Consumer.java:3:24 "visible" -> ok vis-java-private/demo/Lib.java:2:64-2:71 function "visible" via={"exportedName":"visible","importedFrom":"vis-java-private/demo/Lib.java"} prov={"backend":"native","confidence":"high","resolution":"member-access"}

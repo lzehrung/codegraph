@@ -308,9 +308,11 @@ symbol platform-extension/east/Ext.kt::inspect@4:22 -[uses]-> platform-extension
 symbol platform-extension/jvm/Locks.kt::actualOnly@5:22 -[member_of]-> platform-extension/common/Api.kt::PlainLock@5:7
 symbol platform-extension/jvm/Locks.kt::actualOnly@5:22 -[uses]-> platform-extension/common/Api.kt::PlainLock@5:7
 symbol platform-extension/jvm/Locks.kt::withLock@4:17 -[calls]-> platform-extension/jvm/Locks.kt::action@4:26 site=4:48
+symbol platform-extension/jvm/Locks.kt::withLock@4:17 -[member_of]-> platform-extension/jvm/Locks.kt::Lock@3:18
 symbol platform-extension/native/Locks.kt::actualOnly@5:22 -[member_of]-> platform-extension/common/Api.kt::PlainLock@5:7
 symbol platform-extension/native/Locks.kt::actualOnly@5:22 -[uses]-> platform-extension/common/Api.kt::PlainLock@5:7
 symbol platform-extension/native/Locks.kt::withLock@4:17 -[calls]-> platform-extension/native/Locks.kt::action@4:26 site=4:48
+symbol platform-extension/native/Locks.kt::withLock@4:17 -[member_of]-> platform-extension/native/Locks.kt::Lock@3:14
 symbol platform-extension/west/Ext.kt::PlainLock@import -[PlainLock]-> platform-extension/common/Api.kt::PlainLock@5:7
 symbol platform-extension/west/Ext.kt::inspect@4:22 -[member_of]-> platform-extension/common/Api.kt::PlainLock@5:7
 symbol platform-extension/west/Ext.kt::inspect@4:22 -[uses]-> platform-extension/common/Api.kt::PlainLock@5:7
@@ -334,6 +336,7 @@ symbol receiver-guards/object-expression-override/Main.kt::named@9:7 -[calls]-> 
 symbol receiver-guards/object-expression-override/Main.kt::named@9:7 -[instantiates]-> receiver-guards/object-expression-override/Base.kt::Base@2:12 site=10:13
 symbol receiver-guards/object-expression-override/Main.kt::named@9:7 -[member_of]-> receiver-guards/object-expression-override/Main.kt::Main@2:7
 symbol receiver-guards/object-expression-override/Main.kt::named@9:7 -[uses]-> receiver-guards/object-expression-override/Base.kt::Base@2:12
+symbol receiver-guards/object-expression-override/Main.kt::run@3:7 -[calls]-> receiver-guards/object-expression-override/Main.kt::save@5:20 site=7:14
 symbol receiver-guards/object-expression-override/Main.kt::run@3:7 -[member_of]-> receiver-guards/object-expression-override/Main.kt::Main@2:7
 symbol receiver-guards/object-expression-override/Main.kt::run@3:7 -[uses]-> receiver-guards/object-expression-override/Base.kt::Base@2:12
 symbol receiver-guards/object-expression-override/Other.kt::save@3:7 -[member_of]-> receiver-guards/object-expression-override/Other.kt::Other@2:7
@@ -348,6 +351,7 @@ symbol receiver-scope/app/Main.kt::Repo@import -[Repo]-> receiver-scope/a/Repo.k
 symbol receiver-scope/app/Main.kt::al@10:9 -[calls]-> receiver-scope/b/Repo.kt::save@2:18 site=10:18
 symbol receiver-scope/app/Main.kt::al@10:9 -[member_of]-> receiver-scope/app/Main.kt::Main@4:7
 symbol receiver-scope/app/Main.kt::cmp@16:9 -[member_of]-> receiver-scope/app/Main.kt::Main@4:7
+symbol receiver-scope/app/Main.kt::d@11:9 -[calls]-> receiver-scope/b/Repo.kt::save@2:18 site=11:24
 symbol receiver-scope/app/Main.kt::d@11:9 -[member_of]-> receiver-scope/app/Main.kt::Main@4:7
 symbol receiver-scope/app/Main.kt::fn@6:9 -[member_of]-> receiver-scope/app/Main.kt::Main@4:7
 symbol receiver-scope/app/Main.kt::it2@15:9 -[calls]-> receiver-scope/a/Repo.kt::save@2:18 site=15:35
