@@ -49,6 +49,7 @@ export function freshName(base, spellings) {
  *
  * The probe returns positions in the compiler file table, or file -1 for a
  * target outside the input. It must not use the expected answer to query.
+ * A definition that the engine calls unproven has `isLikely`. If it is wrong, it counts as `unlucky`.
  */
 export async function prepareScore(model, probe, counts, renameCounts) {
   const show = (position) => describePosition(model.files, position);
@@ -78,9 +79,15 @@ export async function prepareScore(model, probe, counts, renameCounts) {
   for (const site of model.sites) {
     const actual = await probe.definition(site.at);
     const result = model.definition(site, actual);
+    const isWrong = result === "wrong" || result === "claimsNonProject";
+    if (isWrong && actual?.isLikely) {
+      // The engine says itself that nobody has proven this definition, so it claims nothing.
+      counts.unlucky = (counts.unlucky ?? 0) + 1;
+      continue;
+    }
     counts[result]++;
     if (result === "right" || result === "refusesCorrectly") claims.right.push([site.at, "definition"]);
-    if (result !== "wrong" && result !== "claimsNonProject") continue;
+    if (!isWrong) continue;
     claims.wrong.push([site.at, "definition", actual]);
     wrong.push({
       at: show(site.at),
@@ -95,7 +102,9 @@ export async function prepareScore(model, probe, counts, renameCounts) {
   const declarations = new Map(model.declarations);
   for (const [key, decl] of declarations) {
     const refs = await probe.references(decl.at);
-    if (refs === null) {
+    // The engine says itself that nobody has proven which declaration this place means, so it lists the uses of another one.
+    const isGuess = refs?.isLikely && !model.isTarget(decl, positionKey(refs.target));
+    if (refs === null || isGuess) {
       refCounts.unavailable++;
       continue;
     }

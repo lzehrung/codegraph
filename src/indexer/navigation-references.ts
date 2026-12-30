@@ -837,7 +837,7 @@ export async function findUnprovenNamedOccurrenceFile(
     !definition.isMember &&
     originModule &&
     referenceRulesFor(origin.sup.id).occurrenceFileLocal?.(definitionName, origin, originModule);
-  const unread = fileLocal ? undefined : findUnreadScriptUse(index, definition, isRename);
+  const unread = fileLocal ? undefined : findUnreadScriptUse(index, definition, { isRename });
   if (unread) return unreadScriptCoverage(unread);
   const reaches = reachesDefinition(index, definition);
   for (const entry of referenceModuleTable(index).entries) {

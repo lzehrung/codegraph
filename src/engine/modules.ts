@@ -27,7 +27,7 @@ export type EngineModule = {
 };
 
 /** Which rules of its own the index has for the family of a file. */
-type FamilyMarks = { isEcma: boolean; isPython: boolean };
+type FamilyMarks = { isEcma: boolean; isPython: boolean; isProgram: boolean };
 
 /** Why a file has no symbols, by the number of its outcome (`Outcome::code`). */
 export const FAILURES: Readonly<Record<number, string>> = {
@@ -60,6 +60,7 @@ export const FLAG = {
   method: 1 << 2,
   classMethod: 1 << 5,
   typeParameter: 1 << 4,
+  parameter: 1 << 8,
   signature: 1 << 9,
   structural: 1 << 10,
   callable: 1 << 12,
@@ -67,6 +68,7 @@ export const FLAG = {
   overridable: 1 << 14,
   outlineHidden: 1 << 21,
   static: 1 << 28,
+  extension: 1 << 29,
   inFunction: 1 << 30,
 } as const;
 
@@ -80,6 +82,9 @@ const KINDS: readonly SymbolKind[] = [
   SymbolKind.TypeAlias,
   SymbolKind.Variable,
 ];
+
+/** The number of an interface, which only C# has a kind of its own for. */
+const INTERFACE = 2;
 
 /** The bits of the last word of an export: it is about types only, and it is the one value that the module hands out. */
 const TYPE_ONLY = 1;
@@ -156,6 +161,8 @@ export function decodeModules(
     const isEcma = (marks & 1) !== 0;
     // Python has no clauses that export a name, and its imports can give one.
     const isPython = !isEcma && (marks & 4) !== 0;
+    // Nobody imports a file, so what its names lead to stands here as if somebody had.
+    const isProgram = (marks & 32) !== 0;
     const hasAngular = isEcma && (marks & 2) !== 0;
     const eager: Omit<ModuleIndex, ModuleList> = { file, imports: [], parseErrorRanges: [] };
     const module = Object.defineProperties(eager, LISTS) as ModuleIndex;
@@ -198,8 +205,9 @@ export function decodeModules(
       if (kind === LOADED) loadedModule = target;
       const decode = isPython ? decodePythonImport : decodeOther;
       const binding = decode(columns.imports, importAt, strings, target, loadedModule);
+      if (isProgram && binding?.kind === "star") binding.isExpanded = true;
       imports.push(binding ?? undefined);
-      if (!isEcma && !isPython) {
+      if (!isEcma && !isPython && !isProgram) {
         // A name of its own stands before the path.
         const range = readRange(columns.imports, importAt + (columns.imports[importAt + 2] ? 7 : 13));
         packages.push({
@@ -309,6 +317,12 @@ export class EngineDeclarations {
 
   has(place: number, flag: number): boolean {
     return (this.word(place, 3) & flag) !== 0;
+  }
+
+  /** Whether the declaration with this number has the flag. */
+  is(number: number, flag: number): boolean {
+    const place = this.placeOf(number);
+    return place !== undefined && this.has(place, flag);
   }
 
   get locals(): SymbolDef[] {
@@ -446,8 +460,10 @@ export function decodeDeclarations(
   for (let at = 0; at < files.length; at += DECLARED_WORDS) {
     const own = decls.subarray(declAt, (declAt += files[at + 1]! * DECL_WORDS));
     const exported = exports.subarray(exportAt, (exportAt += files[at + 2]! * EXPORT_WORDS));
-    // The marks of a file with export clauses, and of one whose imports can give a name.
-    const family = { isEcma: (files[at + 3]! & 1) !== 0, isPython: files[at + 3] === 2 };
+    // The marks of a file with export clauses, of one whose imports can give a name, and of one that shares its names with
+    // all others.
+    const marks = files[at + 3]!;
+    const family = { isEcma: (marks & 1) !== 0, isPython: marks === 2, isProgram: marks === 4 };
     add(files[at]!, new EngineDeclarations(pathOf(files[at]!), family, strings, own, exported, pathOf));
   }
 }
@@ -457,11 +473,12 @@ function decodeDeclaration(
   at: number,
   strings: readonly string[],
   file: string,
-  { isEcma, isPython }: FamilyMarks,
+  { isEcma, isPython, isProgram }: FamilyMarks,
 ): SymbolDef {
   const flags = words[at + 3]!;
   const localName = strings[words[at + 1]!]!;
-  const kind = KINDS[words[at + 2]!]!;
+  const isInterface = isProgram && words[at + 2] === INTERFACE;
+  const kind = isInterface ? SymbolKind.Interface : KINDS[words[at + 2]!]!;
   const range = readRange(words, at + 4);
   const def: SymbolDef = { file, localName, kind, range, lineSpan: 1 };
   const isFunction = kind === SymbolKind.Function;
@@ -473,7 +490,7 @@ function decodeDeclaration(
   }
   if (isFunction || kind === SymbolKind.Class) def.complexity = 1;
   // The index marks the members of a type, but among Go's only the methods of an interface.
-  if (flags & FLAG.member && (isEcma || isPython || flags & FLAG.signature)) def.isMember = true;
+  if (flags & FLAG.member && (isEcma || isPython || isProgram || flags & FLAG.signature)) def.isMember = true;
   if (flags & FLAG.structural) def.structuralProperty = true;
   if (flags & FLAG.typeParameter) def.typeParameter = true;
   if (flags & FLAG.inFunction) def.functionScoped = true;
@@ -488,13 +505,14 @@ function decodeCallable(
   strings: readonly string[],
   { file, localName, range }: SymbolDef,
 ): CallableIdentity {
-  const owner = words[at + 12]!;
-  return {
-    kind: owner ? "instance-method" : "function",
-    arity: decodeArity(words, at),
-    owner: owner ? strings[owner - 1]! : "",
-    key: `${file}\0${localName}\0${range.start.index}\0${range.end.index}`,
-  };
+  const number = words[at + 12]!;
+  const owner = number ? strings[number - 1]! : "";
+  const key = `${file}\0${localName}\0${range.start.index}\0${range.end.index}`;
+  const arity = decodeArity(words, at);
+  const flags = words[at + 3]!;
+  if (flags & FLAG.extension && arity) return instanceArity(arity, owner, key);
+  if (flags & FLAG.static) return { kind: "static-method", arity, owner, key };
+  return { kind: owner ? "instance-method" : "function", arity, owner, key };
 }
 
 function decodeArity(words: Uint32Array, at: number): CallableIdentity["arity"] {
@@ -511,8 +529,13 @@ function decodePythonCallable(words: Uint32Array, at: number, { file, localName,
   if (flags & FLAG.static) return { kind: "static-method", arity, owner: "", key };
   if (flags & FLAG.classMethod) return { kind: "class-method", arity, owner: "", key };
   if (!(flags & FLAG.method) || !arity) return { kind: "function", arity, owner: "", key };
+  return instanceArity(arity, "", key);
+}
+
+/** A receiver is the first parameter of the declaration, not an argument to a bound call. */
+function instanceArity(arity: NonNullable<CallableIdentity["arity"]>, owner: string, key: string): CallableIdentity {
   const bound = { minArgs: Math.max(arity.minArgs - 1, 0), maxArgs: arity.maxArgs && arity.maxArgs - 1 };
-  return { kind: "instance-method", arity: bound, unboundArity: arity, owner: "", key };
+  return { kind: "instance-method", arity: bound, unboundArity: arity, owner, key };
 }
 
 function decodeEcmaCallable(

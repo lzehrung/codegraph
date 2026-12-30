@@ -5,12 +5,19 @@
 //! did not change.
 
 mod calls;
+mod collections;
+pub(crate) mod csharp;
+mod csharp_members;
+mod csharp_platform;
+pub(crate) mod csharp_slots;
 pub(crate) mod ecma;
 pub(crate) mod ecma_modules;
 mod eval;
 pub(crate) mod go;
 mod go_builtins;
 mod go_imports;
+mod inheritance;
+mod overloads;
 pub(crate) mod python;
 pub(crate) mod python_members;
 pub(crate) mod python_modules;
@@ -21,14 +28,15 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
+use super::answers::is_type;
 use super::arena::Id;
 use super::facts::{
-    Among, AmongId, Base, BaseKind, Binder, DeclId, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind,
-    Lexical, Meaning, NameShape, Opening, Place, ScopeId, ScopeKind, Standing, Term, TermId, TypePath, Typing, Usage,
-    Use, UseId,
+    bound_around, Among, AmongId, Base, BaseKind, Binder, Decl, DeclId, DeclKind, ExportId, ExportTarget, FileFacts,
+    Flags, ImportId, ImportKind, Lexical, Meaning, NameShape, Opening, Place, ScopeId, ScopeKind, Standing, Term,
+    TermId, TypePath, Typing, Usage, Use, UseId, GLOBAL_PATH,
 };
 use super::name::{hash_of, HashedMap, Name};
-use super::rules::{Memory, Relation, Rules};
+use super::rules::{At, Memory, Reach, Relation, Rules, Sharing};
 use super::tables::{FileId, Found, KeyHash, Passes, PathKey, Reader, Reads, Symbol, ThingKey, UnitId, Written};
 use super::work::{count, Work};
 #[cfg(test)]
@@ -130,6 +138,8 @@ pub(crate) struct Set {
     pub targets: Box<[Target]>,
     /// What the token means in a build that has none of them: something outside the project, or what nobody knows.
     pub rest: Option<Resolution>,
+    /// Whether they are the parts of one thing.
+    pub is_one: bool,
 }
 
 /// How two declarations stand to each other that have one key.
@@ -167,8 +177,11 @@ pub(crate) struct FileResults {
     /// The import of each name that only the imported package gives away: a Go package without an alias, or what a dot
     /// import brings along. Of every other one the facts know it ([`Lexical::Import`]). Sorted by use.
     pub imports: Box<[(UseId, ImportId)]>,
-    /// The owner of each member that is declared outside the body of its type, such as a Go method.
+    /// The owner of each member that is declared outside the body of its type, such as a Go method, and behind each type its
+    /// parts in other places. Sorted by declaration.
     pub owners: Box<[(DeclId, Symbol)]>,
+    /// The calls whose function does not take the arguments, as after a changed signature. Nothing runs there. Sorted.
+    pub unfit: Box<[UseId]>,
     /// ECMAScript modules that the file uses as values and not only for one of their names: `const all = module`. The
     /// global object is one as well.
     pub handed_on: Box<[(UseId, Module)]>,
@@ -342,10 +355,14 @@ pub(crate) struct Resolver<'g> {
     /// What the file itself writes about where its types get further members from.
     own_bases: OnceCell<HashedMap<ThingKey, Vec<&'g Base>>>,
     depth: Cell<u32>,
+    /// See [`FileResults::unfit`].
+    unfit: RefCell<Vec<UseId>>,
 }
 
 /// How far a chain of types and aliases is followed. Ordinary code needs a handful of steps.
 const MAX_STEPS: u32 = 64;
+/// How many other parts of a type its members belong to as well. Generated code can have thousands.
+const MAX_PARTS: usize = 64;
 
 /// How many blocks that add to something of one name are looked at, before nobody knows what a type of the name has.
 /// Every file that misses a member of such a type looks at all of them.
@@ -371,7 +388,11 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> F
     let mut imports = imports.into_inner();
     imports.sort_unstable_by_key(|(id, _)| id.index());
     let (sets, imports) = (sets.into_inner().into(), imports.into());
-    let mut found = FileResults { sets, uses, imports, owners, handed_on: Box::default(), reads: reader.into_reads() };
+    let reads = reader.into_reads();
+    let mut unfit = resolver.unfit.take();
+    unfit.sort_unstable_by_key(|id| id.index());
+    let unfit = unfit.into();
+    let mut found = FileResults { sets, uses, imports, owners, unfit, handed_on: Box::default(), reads };
     found.handed_on = handed_on(facts, &found).into();
     found
 }
@@ -456,28 +477,63 @@ fn opened(facts: &FileFacts, results: &FileResults) -> (HashSet<UseId>, HashSet<
     (names, loads.filter(|import| !known.contains(import)).collect())
 }
 
-/// The first of some names behind a dot that means something else as soon as it is spelled `name`, and some members are,
-/// which only `then` knows.
-pub(crate) fn changed_behind_dot(
+/// The first of some uses that means something else as soon as some declarations have another name, which only `then` knows.
+pub(crate) fn changed(
     file: FileId,
     facts: &FileFacts,
     (now, then): (Reader, Reader),
-    name: Name,
     mut uses: impl Iterator<Item = UseId>,
 ) -> Option<UseId> {
     let (now, then) = (Resolver::new(file, facts, now), Resolver::new(file, facts, then));
-    let parted = |resolver: &Resolver, found| resolver.parted(std::iter::once(found));
+    // The number of a set means nothing to another resolver.
+    let meant = |resolver: &Resolver, found| match found {
+        Resolution::OneOf(set) => (Vec::new(), Vec::new(), Some(resolver.sets.borrow()[set as usize].clone())),
+        found => {
+            let (targets, others) = resolver.parted(std::iter::once(found));
+            (targets, others, None)
+        }
+    };
+    // Where a bare name can be a member, the lookup of each name says all that there is to know about it.
+    let is_whole = facts.rules().reaches(At::Bare, Reach::Member);
     uses.find(|id| {
-        let each = &facts.uses[*id];
-        let Place::Member(of) = each.place else { return false };
-        let found = then.behind_dot(each, of, name);
+        if !is_whole && !matches!(facts.uses[*id].place, Place::Member(_)) {
+            return false;
+        }
+        let found = then.resolve(*id);
         // What a module exports is no member, so nothing finds it here.
-        let is_known = found.is_found() || matches!(found, Resolution::Ambiguous(_));
+        let is_known = is_whole || found.is_found() || matches!(found, Resolution::Ambiguous(_));
         // A value that nobody follows can be of a type that gets both, unless the family has compared the types.
         let is_unseen = facts.rules().related.is_none() && matches!(found, Resolution::Unresolved(_));
-        is_unseen && !found.is_missing() || is_known && parted(&now, now.resolve(*id)) != parted(&then, found)
+        is_unseen && !found.is_missing() || is_known && meant(&now, now.resolve(*id)) != meant(&then, found)
     })
 }
+
+/// The declarations that the open uses of a file most likely mean. A base from a package, or a word that no rule knows,
+/// could have the name as well. It ends no search here: what stands further out counts.
+pub(crate) fn likely(file: FileId, facts: &FileFacts, mut reader: Reader, results: &FileResults) -> Likely {
+    reader.is_trusting = true;
+    let resolver = Resolver::new(file, facts, reader);
+    let one = |id: UseId| {
+        resolver.forget();
+        let found = match resolver.resolve(id) {
+            Resolution::OneOf(set) => match resolver.sets.borrow()[set as usize].targets[..] {
+                [only] => only.into(),
+                // Only the rules of the language can say which of several is likely.
+                _ => return None,
+            },
+            found => found,
+        };
+        match found {
+            Resolution::Local(_) => Some(found),
+            _ => resolver.first_target(found).map(Resolution::Target),
+        }
+    };
+    let open = facts.uses.ids().filter(|id| results.open(*id).is_some());
+    open.filter_map(|id| Some((id, one(id)?))).collect()
+}
+
+/// See [`likely`]. A use without a likely declaration is not in here.
+pub(crate) type Likely = HashedMap<UseId, Resolution>;
 
 /// Whether the type with a path has a member of this name, its own or one that it gets from another type.
 pub(crate) fn has_member(file: FileId, facts: &FileFacts, reader: Reader, ty: TypePath, name: Name) -> bool {
@@ -533,12 +589,22 @@ impl<'g> Resolver<'g> {
             uses: RefCell::default(),
             terms: RefCell::default(),
             calls: RefCell::default(),
+            unfit: RefCell::default(),
             memory: Memory::default(),
             sought: RefCell::default(),
             reached: RefCell::default(),
             own_bases: OnceCell::new(),
             depth: Cell::new(0),
         }
+    }
+
+    /// Starts again for another name. The type of `it` in `Read(text, out var it)` follows from the method that runs, which
+    /// follows from the types of the arguments. What comes out in the middle of such a circle only holds for the name that
+    /// somebody has asked about.
+    fn forget(&self) {
+        self.uses.borrow_mut().fill(None);
+        self.terms.borrow_mut().clear();
+        self.calls.borrow_mut().clear();
     }
 
     fn resolve(&self, id: UseId) -> Resolution {
@@ -553,12 +619,20 @@ impl<'g> Resolver<'g> {
         resolution
     }
 
+    /// What a use is called, or will be once somebody has given what it means another name.
+    fn name_of(&self, id: UseId) -> Name {
+        match self.reader.renamed {
+            Some(renamed) if renamed.sites.contains(&(self.file, id)) => renamed.new,
+            _ => self.facts.name(self.facts.uses[id].name),
+        }
+    }
+
     fn look_up(&self, id: UseId) -> Resolution {
-        let each = &self.facts.uses[id];
-        let name = self.facts.name(each.name);
+        let (each, name) = (&self.facts.uses[id], self.name_of(id));
         match each.place {
             Place::Declaration(decl) => self.declared(decl),
             Place::Excluded(_) => Resolution::NotAReference,
+            Place::Unplaced if self.reader.is_trusting => self.beyond(id, name),
             Place::Unplaced => Resolution::Unresolved(Reason::Unsupported),
             Place::Also(of) => self.added_to(id, of, name),
             Place::Argument(call) => self.parameter(call, name),
@@ -576,7 +650,7 @@ impl<'g> Resolver<'g> {
             }
             Place::Bare if each.usage == Usage::Perhaps => self.perhaps(self.bare(id, name)),
             Place::Bare => self.bare(id, name),
-            Place::Member(of) => self.behind_dot(each, of, name),
+            Place::Member(of) => self.picked(id, self.behind_dot(each, of, name)),
             Place::Key(of) | Place::KeyOrName(of) => (self.rules.key)(self, id, name, of),
             Place::Import(import) | Place::ImportAlias(import) => self.bound(Binder::Import(import), each.usage),
             Place::ExportAlias(export) | Place::ReExport(export) => {
@@ -662,11 +736,11 @@ impl<'g> Resolver<'g> {
             return Some(self.found(first));
         }
         let side = |each: &Found| (each.symbol.file, each.flags);
-        let is_one =
-            |other| matches!(Tie::of(self.rules, &self.reader, side(first), side(other)), Tie::Part | Tie::Variant);
+        let tie = |other| Tie::of(self.rules, &self.reader, side(first), side(other));
         let symbols = found.iter().map(|each| each.symbol);
-        if others.iter().all(is_one) {
-            return self.several(symbols.map(Target::Declaration), None);
+        let is_one = others.iter().all(|other| tie(other) == Tie::Part);
+        if is_one || others.iter().all(|other| matches!(tie(other), Tie::Part | Tie::Variant)) {
+            return self.joined(symbols.map(Target::Declaration), None, is_one);
         }
         Some(self.at_most(symbols, reason))
     }
@@ -737,6 +811,16 @@ impl<'g> Resolver<'g> {
 
     /// The one result for a token that stands for each of these, or nothing without any.
     fn several(&self, targets: impl Iterator<Item = Target>, rest: Option<Resolution>) -> Option<Resolution> {
+        self.joined(targets, rest, false)
+    }
+
+    /// [`Self::several`] for what can also be the parts of one thing. Overloads can all lead to the one with a body.
+    fn joined(
+        &self,
+        targets: impl Iterator<Item = Target>,
+        rest: Option<Resolution>,
+        is_one: bool,
+    ) -> Option<Resolution> {
         let mut kept = Vec::new();
         for target in targets {
             if !kept.contains(&target) {
@@ -746,19 +830,22 @@ impl<'g> Resolver<'g> {
         match kept[..] {
             [] => None,
             [only] if rest.is_none() => Some(only.into()),
-            _ => Some(Resolution::Several(self.set(Set { targets: kept.into(), rest }))),
+            _ => Some(Resolution::Several(self.set(Set { targets: kept.into(), rest, is_one }))),
         }
     }
 
     /// The result for a token that means one of these declarations or nothing in the project.
     fn at_most(&self, symbols: impl Iterator<Item = Symbol>, reason: Reason) -> Resolution {
         let rest = Some(Resolution::Ambiguous(reason));
-        Resolution::OneOf(self.set(Set { targets: symbols.map(Target::Declaration).collect(), rest }))
+        Resolution::OneOf(self.set(Set { targets: symbols.map(Target::Declaration).collect(), rest, is_one: false }))
     }
 
     /// The result for what means `found` if it is a use of the name. Nobody works out whether it is, but it can be nothing
     /// else of that name.
     fn perhaps(&self, found: Resolution) -> Resolution {
+        if self.reader.is_trusting {
+            return found;
+        }
         let only = match found {
             Resolution::Target(symbol) => Target::Declaration(symbol),
             Resolution::Local(decl) => {
@@ -769,7 +856,7 @@ impl<'g> Resolver<'g> {
             _ => return Resolution::Unresolved(Reason::SeveralMembers),
         };
         let rest = Some(Resolution::Ambiguous(Reason::Unsupported));
-        Resolution::OneOf(self.set(Set { targets: [only].into(), rest }))
+        Resolution::OneOf(self.set(Set { targets: [only].into(), rest, is_one: false }))
     }
 
     /// The number of a set, which is the same for equal ones.
@@ -792,15 +879,76 @@ impl<'g> Resolver<'g> {
 
     fn bare(&self, id: UseId, name: Name) -> Resolution {
         let usage = self.facts.uses[id].usage;
-        if let Some(found) = self.opened(self.own(TermId::new(0)), id) {
-            return found;
-        }
-        match self.facts.uses[id].lexical {
+        let (found, is_hidden) = self.opened(self.own(TermId::new(0)), id);
+        let found = found.unwrap_or_else(|| match self.facts.uses[id].lexical {
             Lexical::Local(decl) => self.declared(decl),
             Lexical::Import(import) => self.bound(Binder::Import(import), usage),
+            Lexical::Unsure if self.reader.is_trusting => self.beyond(id, name),
             Lexical::Unsure => Resolution::Unresolved(Reason::Unsupported),
             Lexical::Among(id) => self.among(id, name, usage),
             Lexical::Free => (self.rules.free)(self, id, name, usage),
+        });
+        let found = self.picked(id, found);
+        // What the head of a type declares counts before anything that the type could have from outside.
+        let is_of_head = |decl: DeclId| self.facts.scopes[self.facts.decls[decl].scope].kind == ScopeKind::Head;
+        let is_proven = || matches!(found, Resolution::Local(decl) if is_of_head(decl)) || self.is_confirmed(id, found);
+        if is_hidden && !is_proven() {
+            self.unless_hidden(found)
+        } else {
+            found
+        }
+    }
+
+    /// What a name means if no word is one more declaration of it that nobody knows here.
+    fn beyond(&self, id: UseId, name: Name) -> Resolution {
+        let free = || (self.rules.free)(self, id, name, self.facts.uses[id].usage);
+        bound_around(self.facts, id).map_or_else(free, |decl| self.declared(decl))
+    }
+
+    /// What a use means out of several declarations of its name, if the code around it says so.
+    fn picked(&self, id: UseId, found: Resolution) -> Resolution {
+        self.rules.picks.map_or(found, |picks| picks(self, id, found))
+    }
+
+    /// The name behind the dot that follows a name.
+    fn behind(&self, id: UseId) -> Option<&'g Use> {
+        let is_of_name = |each: &&Use| {
+            let Place::Member(of) = each.place else { return false };
+            let of = if let Term::Applied { base, .. } = self.facts.terms[of] { base } else { of };
+            self.facts.terms[of] == Term::Name(id)
+        };
+        // Only the type arguments stand between the two.
+        const NEAR: usize = 16;
+        self.facts.uses.as_slice().iter().skip(id.index() + 1).take(NEAR).find(is_of_name)
+    }
+
+    /// Whether the member that code asks of a name is one that the type `found` has. Only by chance something else has both
+    /// names. That goes for no value: an exception has a `Message.Length` too.
+    fn is_confirmed(&self, id: UseId, found: Resolution) -> bool {
+        if self.item_behind(found).is_some_and(|item| !is_type(item.kind) && item.kind != DeclKind::Namespace) {
+            return false;
+        }
+        let has = |each: &Use| self.member(&self.type_of(found), self.facts.name(each.name), each.usage, self.file);
+        self.behind(id).is_some_and(|each| has(each).is_found())
+    }
+
+    /// The result for what means `found` unless something nearer has the name that nobody here can see.
+    fn unless_hidden(&self, found: Resolution) -> Resolution {
+        let (targets, _) = self.parted(std::iter::once(self.as_shared(found)));
+        if targets.is_empty() || self.reader.is_trusting {
+            return found;
+        }
+        let rest = Some(Resolution::Ambiguous(Reason::MayBeHidden));
+        Resolution::OneOf(self.set(Set { targets: targets.into(), rest, is_one: false }))
+    }
+
+    /// A set names the declarations of this file as other files do.
+    fn as_shared(&self, found: Resolution) -> Resolution {
+        match found {
+            Resolution::Local(decl) => {
+                Resolution::Target(Symbol { file: self.file, stable: self.facts.decls[decl].stable })
+            }
+            other => other,
         }
     }
 
@@ -879,31 +1027,44 @@ impl<'g> Resolver<'g> {
     }
 
     /// What the open scopes around a name in any file say about it, before anything that the file itself binds further
-    /// out. Nothing if certainly none of them has it.
-    fn opened(&self, at: Written<'g>, id: UseId) -> Option<Resolution> {
-        at.openings(id).find_map(|(kind, opening)| {
+    /// out. Nothing if none of them has it, together with whether one could have it from outside the project.
+    fn opened(&self, at: Written<'g>, id: UseId) -> (Option<Resolution>, bool) {
+        let mut is_hidden = false;
+        let found = at.openings(id).find_map(|(kind, opening)| {
             let ty = match opening {
                 Opening::MembersOf(term) => self.eval(at.at(term)),
                 Opening::ReceiverOfArgument { call, argument } => self.receiver_of_argument(call, argument)?,
                 Opening::Unsaid => Ty::Unknown,
             };
             let NameShape { name, usage, .. } = at.name(id);
+            let name = if at.is_own() { self.name_of(id) } else { name };
             let found = self.member(&ty, name, usage, at.file());
+            let is_doubt = self.reader.is_trusting && matches!(found, Resolution::Unresolved(_));
+            if is_doubt || found == Resolution::Unresolved(Reason::MayBeHidden) {
+                is_hidden = true;
+                return None;
+            }
+            let term = if let Opening::MembersOf(term) = opening { at.at(term).term() } else { Term::Unknown };
             // A namespace can have the name of a class or an enum, and sees no members. The body of an enum sees nothing else.
+            // A block that has its names from elsewhere has whatever is there.
             let is_space = kind == ScopeKind::Namespace;
-            let is_name = |flags: Flags| kind == ScopeKind::Function || flags.has(Flags::MEMBER) != is_space;
-            if !found.is_missing() && self.item_behind(found).is_none_or(|item| is_name(item.flags)) {
+            let is_free = kind == ScopeKind::Function || matches!(term, Term::Space(_));
+            let is_name = |flags: Flags| flags.has(Flags::MEMBER) != is_space;
+            if !found.is_missing() && (is_free || self.item_behind(found).is_none_or(|item| is_name(item.flags))) {
                 return Some(found);
             }
             // Other files can have parts of the same body, and nothing says which of them run in one program.
-            let Opening::MembersOf(term) = opening else { return None };
-            let Term::This { class, .. } = at.at(term).term() else { return None };
+            let Term::This { class, .. } = term else { return None };
+            if class & GLOBAL_PATH == 0 {
+                return None;
+            }
             let all = ThingKey::new(UnitId::global(), at.file(), class);
             let parts = usage.meaning(self.rules).each().flat_map(|one| self.reader.members(all, one, name).found);
             let mut parts = parts.filter(|part| is_name(part.flags)).peekable();
             parts.peek()?;
             Some(self.at_most(parts.map(|part| part.symbol), Reason::SeveralMembers))
-        })
+        });
+        (found, is_hidden)
     }
 
     /// The member of a receiver, as code in the file `from` writes it.
@@ -911,14 +1072,34 @@ impl<'g> Resolver<'g> {
         (self.rules.member)(self, receiver, name, usage, from)
     }
 
-    /// The owners of members that stand outside the body of their type, possibly in another file.
+    /// See [`FileResults::owners`].
     fn owners(&self) -> Box<[(DeclId, Symbol)]> {
-        let owned = self.facts.decls.iter().filter_map(|(id, decl)| {
+        let owner = |decl: &Decl| {
             let receiver = self.facts.signatures[decl.signature?].receiver?;
             let Term::Name(owner) = self.facts.terms[receiver] else { return None };
-            Some((id, self.first_target(self.resolve(owner))?))
-        });
+            self.first_target(self.resolve(owner))
+        };
+        let owned =
+            self.facts.decls.iter().flat_map(|(id, decl)| {
+                owner(decl).into_iter().chain(self.other_parts(decl)).map(move |owner| (id, owner))
+            });
         owned.collect()
+    }
+
+    /// The other parts of a type that several files can declare.
+    fn other_parts(&self, decl: &Decl) -> Vec<Symbol> {
+        if self.rules.sharing != Sharing::Program || !is_type(decl.kind) || !decl.flags.has(Flags::PART) {
+            return Vec::new();
+        }
+        let Some(around) = self.type_key(self.file, decl.container) else { return Vec::new() };
+        let own = Symbol { file: self.file, stable: decl.stable };
+        let side = |symbol: Symbol, flags| (symbol.file, flags);
+        let is_part = |other: &Found| {
+            let tie = || Tie::of(self.rules, &self.reader, side(own, decl.flags), side(other.symbol, other.flags));
+            other.symbol != own && tie() == Tie::Part
+        };
+        let all = self.reader.members(around, Meaning::TYPE, self.facts.name(decl.name)).found;
+        all.into_iter().filter(is_part).take(MAX_PARTS).map(|other| other.symbol).collect()
     }
 
     fn field_is_callable(&self, decl: DeclId) -> bool {

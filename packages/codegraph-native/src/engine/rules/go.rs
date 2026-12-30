@@ -16,10 +16,12 @@ pub(super) static RULES: Rules = Rules {
         (Kind::TEXT, &["interpreted_string_literal_content", "raw_string_literal_content"]),
         (Kind::ROLES, &["field_declaration", "generic_type", "qualified_type"]),
     ],
+    symbols: None,
     // No string is a name.
     quoted: |_| None,
+    documented: None,
     normal: None,
-    has_type_names: false,
+    type_names: None,
     applies_types: true,
     sharing: Sharing::Package,
     // A constraint, a platform in the file name, and `_test.go`.
@@ -43,6 +45,8 @@ pub(super) static RULES: Rules = Rules {
     free: |resolver, id, name, usage| resolver.go_free(id, name, usage),
     outer: |resolver, file, name, usage| resolver.go_outer(file, name, usage).0,
     member: |resolver, receiver, name, _, from| resolver.go_member(receiver, name, from),
+    picks: None,
+    element: None,
     key: |resolver, id, name, of| resolver.go_key(id, name, of),
     outside: |resolver, at, id, _, args| match args {
         [] => resolver.go_outside(at, id),

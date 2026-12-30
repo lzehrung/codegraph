@@ -7,13 +7,14 @@ type Delta = { digest: string; removed: number; added: number };
 type Reviewed = Record<string, { reason: string; before?: string; after?: string }>;
 
 const routes = {
+  csharp: ["csharp", "rust"],
   go: ["go", "rust"],
   // Until Rust source is ported, both modes use the TypeScript implementation.
   rust: ["rust", "typescript"],
   typescript: ["js", "rust"],
 } as const;
 
-it.each(["go", "rust", "typescript"] as const)(
+it.each(["csharp", "go", "rust", "typescript"] as const)(
   "compares reviewed %s outputs before and after an edit",
   async (project) => {
     const dist = fileURLToPath(new URL("../../../dist/", import.meta.url));

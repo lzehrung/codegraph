@@ -7,18 +7,22 @@ use napi::bindgen_prelude::Uint32Array;
 use napi_derive::napi;
 
 use super::{EngineReferences, Generation, Id};
-use crate::engine::answers::{Declared, Doubt, DoubtKind, EdgeLabel, Graph, Origin, References};
+use crate::engine::answers::{
+    dependencies, Declared, Dependency, Doubt, DoubtKind, EdgeLabel, Graph, Origin, References,
+};
 use crate::engine::facts::{
-    BuildTag, Builder, Decl, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Literal,
+    BuildTag, Builder, Decl, DeclId, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Literal,
     Place, PublicApi, ScopeKind, SignatureId, Standing, Term, TermId, Typing, Usage, UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::resolve::{ImportResults, ImportTarget};
+use crate::engine::rules::Sharing;
 use crate::engine::tables::FileId;
 use crate::engine::text::Span;
 
 /// `files`: [file, outcome, imports, errors, build tag, marks, note, public-name count]. The marks are 1 for a file with
-/// export clauses, 2 if it spells the given word, 4 for renameable imports, 8 for an unchecked list, 16 for a literal one.
+/// export clauses, 2 if it spells the given word, 4 for renameable imports, 8 for an unchecked list, 16 for a literal one,
+/// and 32 for a program whose files share their names.
 /// `imports`: [kind, from, local, imported, target kind, target file or path string, type only, local range,
 /// imported range]. The kind 5 is a package around another import, on which the file does not depend by itself.
 /// What other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
@@ -112,11 +116,12 @@ fn optional_range(facts: &FileFacts, span: Option<Span>) -> [u32; 6] {
     span.map_or([0; 6], |span| range(facts, span))
 }
 
-pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileId>, word: Name) -> ModuleColumns {
+pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, threads: usize) -> ModuleColumns {
+    let dependencies = dependencies(generation, files, threads);
     let mut strings = Strings::new(generation);
     let mut rows: [Vec<u32>; 3] = Default::default();
     let mut public_names = Vec::new();
-    for file in files {
+    for &file in files {
         let [heads, imports, errors] = &mut rows;
         let outcome = generation.file(file).code();
         let Some((facts, targets)) = generation.head(file).zip(generation.imports(file)) else {
@@ -177,6 +182,12 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
             imports.push(u32::from(type_only));
             imports.extend([0; 12]);
         }
+        for Dependency { from, target: other, is_brought } in dependencies.get(&file).into_iter().flatten() {
+            loads += 1;
+            imports.extend([if *is_brought { 3 } else { 4 }, strings.add(from), 0, 0]);
+            imports.extend(strings.target(*other));
+            imports.extend([0; 13]);
+        }
         errors.extend(facts.errors.iter().flat_map(|error| [error.start, error.end]));
         let tag = facts.build_tag.as_ref().and_then(|tag| match tag {
             BuildTag::Is(tag) => Some(strings.add(tag)),
@@ -189,6 +200,7 @@ pub(super) fn modules(generation: &Generation, files: impl Iterator<Item = FileI
         let marks = u32::from(facts.rules().exported.is_some()) | u32::from(is_spelled) << 1;
         let marks = marks | u32::from(facts.rules().renames_imports) << 2;
         let marks = marks | u32::from(matches!(facts.public_api, PublicApi::Unchecked)) << 3;
+        let marks = marks | u32::from(is_program(facts)) << 5;
         let before = public_names.len();
         let marks = if let PublicApi::Listed(names) = &facts.public_api {
             public_names.extend(names.iter().map(|name| strings.add(facts.text(*name))));
@@ -214,7 +226,12 @@ fn loaded_names(facts: &FileFacts) -> HashMap<ImportId, &Decl> {
     named.collect()
 }
 
-pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = FileId>) -> DeclarationColumns {
+/// What these files declare, or only that one declaration.
+pub(super) fn declarations(
+    generation: &Generation,
+    files: impl Iterator<Item = FileId>,
+    only: Option<DeclId>,
+) -> DeclarationColumns {
     let mut strings = Strings::new(generation);
     let mut rows: [Vec<u32>; 3] = Default::default();
     for file in files {
@@ -227,7 +244,7 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
         let mut above_overloads = HashMap::new();
         let mut listed = 0;
         for (id, decl) in facts.decls.iter() {
-            if decl.narrows.is_some() || decl.kind == DeclKind::Label {
+            if decl.narrows.is_some() || decl.kind == DeclKind::Label || only.is_some_and(|only| only != id) {
                 continue;
             }
             listed += 1;
@@ -251,7 +268,7 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
                 flags |= Flags::IN_FUNCTION;
             }
             let flags = flags.bits() as u32;
-            decls.extend([id.index() as u32, strings.add(facts.text(decl.name)), decl.kind as u32, flags]);
+            decls.extend([id.index() as u32, shown(facts, decl, &mut strings), decl.kind as u32, flags]);
             decls.extend(range(facts, decl.span));
             // The implementation answers for its overloads, which stand before it, also with the words above the first.
             let mut doc = decl.doc.as_deref();
@@ -272,10 +289,21 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
         exported(file, facts, targets, &mut strings, exports);
         let count = ((exports.len() - before) / 8) as u32;
         let marks = u32::from(facts.rules().exported.is_some()) | u32::from(facts.rules().renames_imports) << 1;
+        let marks = marks | u32::from(is_program(facts)) << 2;
         heads.extend([file.0, listed, count, marks]);
     }
     let [files, decls, exports] = rows.map(Uint32Array::from);
     DeclarationColumns { strings: strings.list, files, decls, exports }
+}
+
+/// The name of a declaration as code has to write it.
+fn shown<'g>(facts: &'g FileFacts, decl: &Decl, strings: &mut Strings<'g>) -> u32 {
+    let name = facts.text(decl.name);
+    if decl.flags.has(Flags::MARKED) {
+        strings.add_owned(format!("@{name}"))
+    } else {
+        strings.add(name)
+    }
 }
 
 /// The place whose functions of one name are overloads of each other, as the TypeScript side spells it.
@@ -298,6 +326,11 @@ fn receivers(facts: &FileFacts) -> impl Iterator<Item = (u32, &str)> {
     })
 }
 
+/// Whether all files of the language share their names.
+fn is_program(facts: &FileFacts) -> bool {
+    facts.rules().sharing == Sharing::Program
+}
+
 fn is_type_only(decl: &Decl) -> bool {
     matches!(decl.kind, DeclKind::Interface | DeclKind::Type)
 }
@@ -314,14 +347,21 @@ fn exported<'g>(
         return given_away(file, facts, leads, strings, rows);
     }
     if facts.rules().exported.is_none() {
-        // Every package-level name and method can be reached from other files of the package.
+        // Every package-level name and method can be reached from other files of the package, and in a program whatever does
+        // not keep to its type.
         let shared = |decl: &Decl| {
             let hidden = decl.flags.has(Flags::LOCAL) || decl.flags.has(Flags::TYPE_PARAMETER);
-            let field = decl.flags.has(Flags::MEMBER) && !decl.flags.has(Flags::METHOD);
-            !hidden && !field && !decl.flags.has(Flags::SIGNATURE) && decl.narrows.is_none()
+            let is_internal = || decl.flags.has(Flags::INTERNAL) && !decl.flags.has(Flags::MEMBER);
+            let kept = if is_program(facts) {
+                [Flags::PRIVATE, Flags::UNLISTED, Flags::PARAMETER].iter().any(|flag| decl.flags.has(*flag))
+                    || is_internal()
+            } else {
+                decl.flags.has(Flags::MEMBER) && !decl.flags.has(Flags::METHOD) || decl.flags.has(Flags::SIGNATURE)
+            };
+            !hidden && !kept && decl.narrows.is_none()
         };
         for (id, decl) in facts.decls.iter().filter(|(_, decl)| shared(decl)) {
-            rows.extend([0, strings.add(facts.text(decl.name)) + 1, id.index() as u32 + 1, 0, 0, 0, 0, 0]);
+            rows.extend([0, shown(facts, decl, strings) + 1, id.index() as u32 + 1, 0, 0, 0, 0, 0]);
         }
         return;
     }
@@ -600,7 +640,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    22
+    25
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

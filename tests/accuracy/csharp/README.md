@@ -19,7 +19,7 @@ Wrong includes a project target for an outside name. Missing means no answer whe
 
 ### Causes
 
-Counts are distinct definition queries, reference lists and rename requests, respectively. The [repros](repros/) are excluded from the baseline counts.
+Counts are distinct definition queries, reference lists and rename requests, respectively. A wrong definition that Codegraph itself calls unproven (`confidence: "low"`) counts as `unlucky` and not as wrong. The [repros](repros/) are excluded from the baseline counts.
 
 | Cause                                                                                      | Wrong | False complete | False safe |
 | ------------------------------------------------------------------------------------------ | ----: | -------------: | ---------: |

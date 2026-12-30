@@ -1,0 +1,66 @@
+//! What C# answers.
+
+use super::{At, MemberEdges, Reach, Rules, Sharing};
+use crate::engine::answers;
+use crate::engine::facts::{csharp, Kind, Meaning};
+use crate::engine::resolve::csharp::relation;
+use crate::engine::resolve::{ImportTarget, Lead, Reason, Resolution};
+use crate::engine::tables::Passes;
+
+pub(super) static RULES: Rules = Rules {
+    lower: csharp::lower,
+    skim: csharp::skim,
+    kinds: &[
+        (Kind::NO_NAME, &csharp::NOT_NAMES),
+        (Kind::OF_PARENT, &["identifier"]),
+        (Kind::TEXT, &["raw_string_content", "string_literal_content"]),
+        (Kind::HOLES, &["interpolation_format_clause"]),
+        (Kind::ROLES, &["anonymous_object_creation_expression", "parameter", "tuple_expression"]),
+    ],
+    symbols: Some(csharp::has_symbol),
+    // No string is a name.
+    quoted: |_| None,
+    documented: Some(csharp::names_in_comment),
+    normal: Some(csharp::normal),
+    // `new Size()` makes a type, also where a property has the name.
+    type_names: Some(Meaning::TYPE),
+    applies_types: true,
+    sharing: Sharing::Program,
+    conditions: |_, _| Vec::new(),
+    relation,
+    settles: |_, _, _, _| None,
+    reaches: |_, _, _| None,
+    constructor: Some(csharp::CONSTRUCTOR),
+    // Each overload counts.
+    telling_decls: usize::MAX,
+    // A `using` is no import: it names a namespace or a type, whichever files have parts of it.
+    import_target: |_, _, _| Lead::only(ImportTarget::Missing),
+    imported: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
+    brought: |_, _, _| None,
+    module_name: |_| None,
+    holds: None,
+    passes: |_| Passes::NOTHING,
+    exported: None,
+    // The scopes around a name lead to everything in the project that it can mean.
+    free: |resolver, id, name, usage| resolver.csharp_free(id, name, usage),
+    outer: |_, _, _, _| Resolution::External,
+    member: |resolver, receiver, name, usage, from| resolver.csharp_member(receiver, name, usage, from),
+    picks: Some(|resolver, id, found| resolver.csharp_picked(id, found)),
+    element: Some(|resolver, at, of, part| resolver.csharp_element(at, of, part)),
+    key: |resolver, id, name, of| resolver.csharp_key(id, name, of),
+    outside: |resolver, at, id, before, given| resolver.csharp_outside(at, id, before, given),
+    built_in_call: |resolver, at, callee, args| Some(resolver.csharp_called(at, callee, args)),
+    member_edges: MemberEdges::None,
+    renames_imports: false,
+    reach: &[(At::Key, &[Reach::Member]), (At::Label, &[Reach::Parameter])],
+    related: Some(answers::csharp::related),
+    unproven: answers::csharp::unproven,
+    new_name_obstacle: answers::csharp::new_name_obstacle,
+    parted: None,
+    has_overloads: true,
+    files_behind: |_, _, _| Vec::new(),
+    held: None,
+    global_objects: None,
+    given_names: |_| &[],
+    roles: csharp::roles,
+};

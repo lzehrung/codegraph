@@ -82,7 +82,7 @@ export type ReferenceModuleTable = {
   readonly rankByKey: ReadonlyMap<string, number>;
   /** Files that admit references without imports, in `entries` order. */
   readonly globalNameFiles: readonly FileId[];
-  /** Files that import something into script that no parser reads, by the family of that script, in `entries` order. */
+  /** Files with script that no parser reads and that can name something, by the family of that script, in `entries` order. */
   readonly unreadScripts: ReadonlyMap<string, readonly ReferenceModuleEntry[]>;
 };
 
@@ -102,7 +102,8 @@ export const referenceModuleTable = perIndexCache((index): ReferenceModuleTable 
     rankByKey.set(entry.key, rank);
     if (entry.globalNameReferences) globalNameFiles.push(entry.file);
     const unreadFamily = entry.support?.unreadScriptFamily;
-    if (unreadFamily && entry.module.imports.length) pushDistinct(unreadScripts, unreadFamily, entry);
+    const canName = unreadFamily && (entry.module.imports.length || IMPLICIT_UNIT_LANGUAGES[unreadFamily]);
+    if (canName) pushDistinct(unreadScripts, unreadFamily, entry);
   }
   return { entries, rankByKey, globalNameFiles, unreadScripts };
 });

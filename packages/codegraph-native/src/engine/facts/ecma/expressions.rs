@@ -391,9 +391,7 @@ impl Ecma<'_, '_> {
             match part.kind() {
                 "pair" => {
                     let (Some(key), Some(value)) = (part.child_by_field_name("key"), part.child_by_field_name("value"))
-                    else {
-                        continue;
-                    };
+                    else { continue };
                     let (expected, decl) = self.key(key, expected);
                     let documented = self.documented(part);
                     // What a module exports goes by its key.

@@ -18,6 +18,7 @@ import "./definitions/ruby.js";
 import "./definitions/go.js";
 import "./definitions/java.js";
 import "./definitions/csharp.js";
+import "./definitions/dotnet-markup.js";
 import "./definitions/rust.js";
 import "./definitions/c.js";
 import "./definitions/cpp.js";

@@ -1,7 +1,7 @@
 //! What names and imports mean in Python projects, and that an update gives what a fresh build gives.
 
 use super::support::{ask, declared_in, everything, listed_as, uses_of, Fixture};
-use crate::engine::answers::{rename_references, Purpose};
+use crate::engine::answers::{graph, rename_references, EdgeLabel, Extent, Purpose};
 
 const RUN: &str = "def run(): pass\n";
 
@@ -432,4 +432,17 @@ fn an_update_gives_what_a_fresh_build_gives() {
         let now = project.rename(from, to);
         assert_eq!(everything(&now), everything(&project.fresh()), "after {from} became {to}");
     }
+}
+
+/// Each signature leads to the function with a body, and one call of it is one edge.
+#[test]
+fn a_call_of_an_overloaded_function_is_one_call() {
+    let kit = "from typing import overload\n@overload\ndef load(at: int) -> int: ...\n@overload\n\
+        def load(at: str) -> str: ...\ndef load(at): return at\n";
+    let user = "from kit import load\ndef run(): return load(1)\n";
+    let now = Fixture::new(&[("kit.py", kit), ("user.py", user)]).now();
+    let graph = graph(&now, now.listed(), Extent::All, 1);
+    let calls = graph.edges.iter().filter(|edge| edge.label == EdgeLabel::Calls);
+    let called: Vec<_> = calls.map(|edge| edge.to.get(&now).unwrap().span.start as usize).collect();
+    assert_eq!(called, [kit.rfind("load").unwrap()]);
 }

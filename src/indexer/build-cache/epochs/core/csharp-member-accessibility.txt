@@ -1,0 +1,1 @@
+Track access modifiers and assembly grants when resolving C# members.

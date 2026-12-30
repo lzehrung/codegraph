@@ -14,11 +14,12 @@ import {
   type ResolutionProvenance,
   type SymbolDef,
 } from "../indexer/types.js";
+import { readQuerySourceForIndexSync } from "../indexer/parsed-cache.js";
 import { findUnreadScriptUse, unreadScriptCoverage } from "../indexer/unread-script.js";
 import type { Range } from "../types.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { EngineDefinition, EngineReferences } from "./contracts.js";
-import { FAILURES, readRange } from "./modules.js";
+import { decodeDeclarations, FAILURES, FLAG, readRange } from "./modules.js";
 import { dataIn, declarationAt, engineFileOf, type EngineFile, type EngineView } from "./view.js";
 
 const SITE_WORDS = 11;
@@ -37,6 +38,9 @@ const PROVENANCE: readonly ResolutionProvenance[] = [
 
 /** The `kind` of an answer that is a whole module. */
 const MODULE = 1;
+
+/** The `kind` of an answer about a place that only another build reads, because `#if` leaves it out. */
+const LEFT_OUT = 8;
 
 /** By the `kind` of an answer without a definition. */
 const NOT_FOUND: Readonly<Record<number, string>> = {
@@ -103,6 +107,11 @@ const OBSTACLES: Readonly<Record<number, Pick<RenameObstacle, "reason" | "messag
   },
   13: { reason: "dynamic_access", message: "A type makes other names out of this one." },
   14: { reason: "unaccounted_occurrence", message: "A string equals this name, and code can look for a member by it." },
+  17: { reason: "unaccounted_occurrence", message: "A project file has this name." },
+  18: {
+    reason: "dynamic_access",
+    message: "The project finds members by their names here, as a serializer, a mapper or ASP.NET does.",
+  },
 };
 
 /** By the kind of a doubt: why the new name itself does not fit. */
@@ -120,6 +129,7 @@ export function engineDefinition(index: ProjectIndex, request: GoToRequest): GoT
   if (!owned) return undefined;
   const { view, number } = owned;
   const answer = view.generation.definition(number, request.line, request.column);
+  if (answer.kind === LEFT_OUT) return leftOutDefinition(index, owned, request, answer);
   const data = answer.kind === 6 ? dataIn(index, view.generation.path(answer.file)) : undefined;
   if (data) {
     const via = { importedFrom: data.file, exportedName: "default" };
@@ -138,6 +148,36 @@ export function engineDefinition(index: ProjectIndex, request: GoToRequest): GoT
   });
 }
 
+/** What a name means that the usual build leaves out, in the build that has every symbol the other way round. */
+function leftOutDefinition(
+  index: ProjectIndex,
+  { view, number }: EngineFile,
+  { line, column }: GoToRequest,
+  asked: EngineDefinition,
+): GoToResult {
+  const pathOf = (file: number): string => view.files.get(file)!.module.file;
+  let answer = asked;
+  if (answer.files) {
+    const texts = Array.from(answer.files, (file) => readQuerySourceForIndexSync(index, pathOf(file)));
+    view.generation.readElsewhere(answer.files, texts);
+    answer = view.generation.definition(number, line, column);
+  }
+  let definition: SymbolDef | undefined;
+  if (answer.declared) {
+    decodeDeclarations(answer.declared, pathOf, (_file, declared) => {
+      definition = declared.at(answer.decl);
+    });
+  }
+  if (!definition) return { status: "not_found", reason: "Only another build reads this name" };
+  const { resolution, confidence } = provenanceOf(answer);
+  const own = view.declarationsOf(answer.file);
+  const known = own.numberOf(definition.localName, definition.range.start.index);
+  return okGoToResult(index, known === undefined ? definition : own.at(known)!, {
+    resolution: resolution!,
+    confidence: confidence === "high" ? "medium" : confidence!,
+  });
+}
+
 /** What an answer leads to: a declaration of the index, or a whole module. A file as a whole opens at its start. */
 function definitionOf(
   view: EngineView,
@@ -153,7 +193,10 @@ function definitionOf(
 
 /** The import in the same file proves the name of a package. Every other name for a module came through a clause. */
 function provenanceOf({ kind, decl, how }: EngineDefinition): ResolutionProvenance {
-  return PROVENANCE[kind === MODULE ? Number(!decl) : how]!;
+  if (kind === MODULE) return PROVENANCE[Number(!decl)]!;
+  // From there on, something that nobody has read could have the name as well.
+  const isLikely = how >= PROVENANCE.length;
+  return isLikely ? { ...PROVENANCE[how - PROVENANCE.length]!, confidence: "low" } : PROVENANCE[how]!;
 }
 
 /** The module that a name at this place stands for, in a file that the engine owns. */
@@ -204,6 +247,13 @@ function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest):
     return isRequested(module) ? { ...own(at, module!), isModule: true } : null;
   }
   const answer = view.generation.definition(number, request.line, request.column);
+  if (answer.kind === LEFT_OUT) {
+    const found = leftOutDefinition(index, owned, request, answer);
+    const target = found.status === "ok" ? requestedTarget(index, { def: found.definition }) : null;
+    return (
+      target && { ...target, ...(found.status === "ok" && found.provenance ? { provenance: found.provenance } : {}) }
+    );
+  }
   // The place means what go-to-definition opens there. Only a name that leads nowhere else means its declaration.
   const declared = answer.declares ? all.at(answer.declares - 1) : undefined;
   if (declared) return own(answer.declares - 1, declared);
@@ -269,7 +319,7 @@ export function engineReferences(
     definition: target.definition,
     references: truncated ? sites.slice(0, maxReferences) : sites,
     provenance: target.provenance,
-    referenceCoverage: readCoverage(view, found, truncated) ?? completeCoverage(index, target.definition, mode),
+    referenceCoverage: readCoverage(view, found, truncated) ?? completeCoverage(index, target, mode),
   };
 }
 
@@ -343,14 +393,19 @@ function readObstacles(
 }
 
 /** The engine accounts for every name it reads. Script that no parser reads can still hold a use. */
-function completeCoverage(index: ProjectIndex, definition: SymbolDef, mode: string): ReferenceCoverage {
+function completeCoverage(
+  index: ProjectIndex,
+  { owned, file, decl, definition }: Target,
+  mode: string,
+): ReferenceCoverage {
   const exports = index.byFile.get(fileIdentityKey(definition.file))?.exports ?? [];
   // A module hides what it does not export, but not itself. Its list of exports leaves out types. A script exports
   // nothing, and shares its names.
   const isExported = exports.some((entry) => entry.type === "local" && entry.target.localName === definition.localName);
   const canHide = !definition.isMember && ![SymbolKind.Module, SymbolKind.TypeAlias].includes(definition.kind);
   const isHidden = canHide && !!exports.length && !isExported;
-  const unread = isHidden ? undefined : findUnreadScriptUse(index, definition, mode === "rename");
+  const isParameter = owned.view.declarationsOf(file).is(decl, FLAG.parameter);
+  const unread = findUnreadScriptUse(index, definition, { isRename: mode === "rename", isHidden, isParameter });
   return unread ? unreadScriptCoverage(unread) : { scope: "indexed_candidates", state: "complete" };
 }
 

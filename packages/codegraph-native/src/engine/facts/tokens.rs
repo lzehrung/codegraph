@@ -293,7 +293,14 @@ impl<'t> Walk<'_, 't> {
         if kind.has(Kind::TEXT) {
             return self.quote(node.byte_range(), is_broken);
         }
-        if kind.has(Kind::NAME) && self.source[node.byte_range()].starts_with(starts_word) {
+        if let Some(names) = self.rules.documented.filter(|_| kind.has(Kind::COMMENT)) {
+            let (start, names) = (node.start_byte(), names(&self.source[node.byte_range()]));
+            let names = names.into_iter().map(|name| (start + name.start..start + name.end, Roles::ANY));
+            return self.found.names.extend(names);
+        }
+        // C# writes `@class` for the name `class`.
+        let text = self.source[node.byte_range()].trim_start_matches('@');
+        if kind.has(Kind::NAME) && text.starts_with(starts_word) {
             let is_open = self.is_below(Kind::ROLES) || self.is_below(Kind::BLOCK);
             let roles = if is_open { self.roles(node) } else { Some(Roles::ANY) };
             self.found.names.extend(roles.map(|roles| (node.byte_range(), roles)));
@@ -413,18 +420,18 @@ impl Builder<'_> {
         }
     }
 
-    /// Adds what the text around a script says to what the script has said.
-    pub(super) fn surround(&mut self, script: &Script) {
+    /// Adds the names that stand beside what the rules have read.
+    pub(super) fn beside(&mut self, words: &[Beside]) {
         let mut open = Vec::new();
-        self.scope = self.part.unwrap_or(self.scope);
         let written = self.facts.names.len();
-        for Beside { name, span, is_bare, is_member, is_key, is_own_key, is_set, is_stored } in &script.beside {
+        for Beside { name, span, is_bare, is_member, is_key, is_own_key, is_set, is_stored, is_left_out } in words {
             if *is_stored && (self.declaring_scope(name).is_none() || self.made.contains(&Name::new(name))) {
                 continue;
             }
             let (name, span) = (self.name(name), *span);
             let is_key = *is_key || *is_own_key && name.index() < written;
             let roles = [
+                is_left_out.then_some((Place::Unplaced, Usage::Perhaps)),
                 is_bare.then_some((Place::Bare, Usage::Perhaps)),
                 is_member.then_some((Place::Member(Self::unknown()), Usage::Read)),
                 is_key.then_some((Place::Argument(Self::unknown()), Usage::Perhaps)),
@@ -435,7 +442,15 @@ impl Builder<'_> {
             open.extend(roles.map(|(place, usage)| Open { place, usage, span, name, is_spaced: false }));
         }
         open.sort_by_key(|each| each.span.start);
-        add_uses(&mut self.facts, open);
+        if !open.is_empty() {
+            add_uses(&mut self.facts, open);
+        }
+    }
+
+    /// Adds what the text around a script says to what the script has said.
+    pub(super) fn surround(&mut self, script: &Script) {
+        self.scope = self.part.unwrap_or(self.scope);
+        self.beside(&script.beside);
         if let Some(part) = self.part {
             // The text around it sees what the part declares before the rest.
             let is_around = |each: &&mut Use| each.usage == Usage::Perhaps && each.scope == Self::module_scope();

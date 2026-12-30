@@ -5,16 +5,16 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::definition::data_behind;
-use super::{is_type, name_in, qualifier, Declared, Through};
+use super::{is_type, name_in, named_by, qualifier, Declared, Through};
 use crate::engine::facts::{
-    BaseKind, Builder, DeclId, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Typing, Unnamed, Usage,
-    UseId, EXPORTS_PATH,
+    BaseKind, Builder, Decl, DeclId, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Typing, Unnamed,
+    Usage, UseId, EXPORTS_PATH,
 };
 use crate::engine::generation::Generation;
 use crate::engine::name::HashedSet;
 use crate::engine::parallel;
 use crate::engine::resolve::{FileResults, Resolution};
-use crate::engine::rules::MemberEdges;
+use crate::engine::rules::{MemberEdges, Sharing};
 use crate::engine::tables::FileId;
 use crate::engine::text::Span;
 use crate::engine::work::{count, Work};
@@ -74,6 +74,26 @@ pub(crate) enum Extent {
 /// The edges that start in `files`, file by file. What members of related types mean to each other is left to the
 /// pass over the finished graph, which also sees the files of other engines.
 pub(crate) fn graph(generation: &Generation, files: &[FileId], extent: Extent, threads: usize) -> Graph {
+    let parts = in_turn(generation, files, threads, |generation, file| {
+        let mut part = FileGraph { generation, file, extent, graph: Graph::default(), seen: HashedSet::default() };
+        part.collect();
+        part.graph
+    });
+    let mut whole = Graph::default();
+    for part in parts {
+        whole.edges.extend(part.edges);
+        whole.outer_calls.extend(part.outer_calls);
+    }
+    whole
+}
+
+/// Asks the same of many files side by side. The answers come in the order of the files.
+pub(super) fn in_turn<T: Send>(
+    generation: &Generation,
+    files: &[FileId],
+    threads: usize,
+    ask: impl Fn(&Generation, FileId) -> T + Sync,
+) -> impl Iterator<Item = T> {
     let view = Mutex::new(Arc::new(generation.aside()));
     let latest = || view.lock().unwrap_or_else(PoisonError::into_inner);
     // Whoever starts the largest file last keeps all other threads waiting, so it goes first.
@@ -81,23 +101,16 @@ pub(crate) fn graph(generation: &Generation, files: &[FileId], extent: Extent, t
     order.sort_by_key(|(_, file)| Reverse(generation.head(*file).map_or(0, FileFacts::bytes_at_rest)));
     let mut parts = parallel::map(&order, parallel::threads_for(files.len(), threads), |&(place, file)| {
         let generation = latest().clone();
-        let mut part =
-            FileGraph { generation: &generation, file, extent, graph: Graph::default(), seen: HashedSet::default() };
-        part.collect();
+        let part = ask(&generation, file);
         // Nobody waits for the others. A view that has opened much goes with the last file that still reads it.
         let mut latest = latest();
         if let Some(next) = generation.settled().filter(|_| Arc::ptr_eq(&latest, &generation)) {
             *latest = Arc::new(next);
         }
-        (place, part.graph)
+        (place, part)
     });
     parts.sort_unstable_by_key(|(place, _)| *place);
-    let mut whole = Graph::default();
-    for (_, part) in parts {
-        whole.edges.extend(part.edges);
-        whole.outer_calls.extend(part.outer_calls);
-    }
-    whole
+    parts.into_iter().map(|(_, part)| part)
 }
 
 struct FileGraph<'g> {
@@ -122,6 +135,10 @@ impl<'g> FileGraph<'g> {
                 Resolution::Target(symbol) => symbol.file == self.file,
                 _ => false,
             };
+            let targets = || Declared::all(self.generation, self.file, results, id);
+            // An alias stands for something else, mostly from another file.
+            let is_alias =
+                |target: Declared| target.file == self.file && facts.stands_for(&facts.decls[target.decl]).is_some();
             let attribute = facts.rules().member_edges == MemberEdges::Accesses
                 && matches!(each.usage, Usage::Read | Usage::Write)
                 && matches!(each.place, Place::Member(_));
@@ -129,13 +146,11 @@ impl<'g> FileGraph<'g> {
                 && matches!(each.place, Place::Member(receiver)
                 if matches!(facts.terms[receiver], Term::Name(base) if matches!(facts.uses[base].place, Place::Member(_))));
             // Most names are neither called nor taken from another file, and leave no edge.
-            if is_from_here
-                && !chained
-                && !matches!(each.usage, Usage::Call(_) | Usage::Construct(_) | Usage::Decorator)
-            {
+            let is_call = matches!(each.usage, Usage::Call(_) | Usage::Construct(_) | Usage::Decorator);
+            if is_from_here && !chained && !is_call && !targets().next().is_some_and(is_alias) {
                 continue;
             }
-            for target in Declared::all(self.generation, self.file, results, id) {
+            for target in targets() {
                 let member_access = chained || attribute && each.usage == Usage::Read && target.file != self.file;
                 self.usage(facts, results, id, target, member_access);
             }
@@ -155,23 +170,30 @@ impl<'g> FileGraph<'g> {
     }
 
     fn memberships(&mut self, facts: &FileFacts, results: &FileResults) {
-        let owners: HashMap<_, _> = results.owners.iter().map(|(method, owner)| (*method, *owner)).collect();
-        for (id, decl) in facts.decls.iter() {
+        let owners = |id: DeclId| {
+            let first = results.owners.partition_point(|(owned, _)| owned.index() < id.index());
+            results.owners[first..].iter().take_while(move |(owned, _)| *owned == id).map(|(_, owner)| *owner)
+        };
+        let is_member = |decl: &Decl| {
+            let is_function = decl.kind == DeclKind::Function && decl.flags.has(Flags::MEMBER);
+            is_function || decl.flags.has(Flags::METHOD | Flags::STRUCTURAL | Flags::CALLABLE)
+        };
+        for (id, decl) in facts.decls.iter().filter(|(_, decl)| !is_hidden_function(decl)) {
             let from = Declared { file: self.file, decl: id };
             // Structural properties already have membership. Check their callability only when invoked.
             let callable = decl.flags.has(Flags::CHECK_CALLABLE)
                 && !decl.flags.has(Flags::STRUCTURAL)
                 && self.generation.field_is_callable(self.file, id);
-            let owner = match owners.get(&id) {
-                Some(owner) => Declared::of_symbol(self.generation, *owner),
-                None => {
-                    let member_function = decl.kind == DeclKind::Function && decl.flags.has(Flags::MEMBER);
-                    let owned = decl.flags.has(Flags::METHOD | Flags::STRUCTURAL | Flags::CALLABLE) || callable;
-                    (member_function || owned).then(|| self.enclosing_type(facts, decl.scope)).flatten()
+            let around = self.enclosing_type(facts, decl.scope).filter(|_| is_member(decl) || callable);
+            // A member also belongs to the other parts of its type. A receiver method can have a separate owner.
+            let of = around.map_or(Some(id).filter(|_| !is_type(decl.kind)), |around| Some(around.decl));
+            for owner in of.into_iter().flat_map(owners) {
+                if let Some(owner) = Declared::of_symbol(self.generation, owner) {
+                    self.push(from, owner, EdgeLabel::MemberOf, None, callable);
                 }
-            };
-            if let Some(owner) = owner {
-                self.push(from, owner, EdgeLabel::MemberOf, None, callable);
+            }
+            if let Some(around) = around {
+                self.push(from, around, EdgeLabel::MemberOf, None, callable);
             }
         }
     }
@@ -205,19 +227,40 @@ impl<'g> FileGraph<'g> {
             // What a block declares for the first time is all that its own name leads to.
             let is_itself = |target: &Declared| target.file == self.file && facts.decls[target.decl].path == decl.path;
             let Some(target) = target.filter(|target| !is_itself(target)) else { continue };
+            let is_interface = |decl: &Decl| decl.kind == DeclKind::Interface;
             let label = match base.kind {
-                BaseKind::Embeds if decl.kind != DeclKind::Interface => EdgeLabel::Implements,
+                BaseKind::Embeds if !is_interface(decl) => EdgeLabel::Implements,
                 BaseKind::Implements => EdgeLabel::Implements,
+                // Where the clause does not say it, the interface itself does.
+                _ if !is_interface(decl) && target.get(self.generation).is_some_and(is_interface) => {
+                    EdgeLabel::Implements
+                }
                 _ => EdgeLabel::Extends,
             };
             self.push(Declared { file: self.file, decl: owner }, target, label, Some(at), false);
         }
     }
 
-    /// The function around a scope. The types in the signature of an overload are taken by the one that it belongs to.
+    /// An overload belongs to its implementation; a hidden constructor belongs to its type.
     fn caller(&self, facts: &FileFacts, scope: ScopeId, include_key: bool) -> Option<Declared> {
-        let decl = facts.enclosing_function(scope, include_key)?;
-        Some(Declared { file: self.file, decl: facts.meant(decl) })
+        let decl = facts.meant(facts.enclosing_function(scope, include_key)?);
+        let own = Declared { file: self.file, decl };
+        let of = Some(&facts.decls[decl]).filter(|decl| is_hidden_function(decl));
+        of.and_then(|of| self.enclosing_type(facts, of.scope)).or(Some(own))
+    }
+
+    /// What is a node for something that is none: the type of a constructor, and what another name stands for.
+    fn listed(&self, target: Declared) -> Declared {
+        let next = |at: &Declared| {
+            let (facts, decl) = self.generation.facts(at.file).zip(at.get(self.generation))?;
+            if is_hidden_function(decl) {
+                let around =
+                    facts.scopes[decl.scope].decl.filter(|_| facts.scopes[decl.scope].kind == ScopeKind::Type)?;
+                return Some(Declared { decl: around, ..*at });
+            }
+            named_by(self.generation, *at)
+        };
+        std::iter::successors(Some(target), next).take(16).last().unwrap_or(target)
     }
 
     /// What a property only repeats that a module publishes. `module.exports = { run: go }` hands out the function `go`,
@@ -239,7 +282,7 @@ impl<'g> FileGraph<'g> {
         let at_module = named.scope == Builder::module_scope();
         let is_receiver_method = at_module && named.flags.has(Flags::METHOD);
         let is_public = at_module && named.flags.has(Flags::EXPORTED);
-        let target = self.behind_property(target).fitting(self.generation, each.usage);
+        let target = self.listed(self.behind_property(target).fitting(self.generation, each.usage));
         let Some(decl) = target.get(self.generation) else { return };
         if decl.flags.has(Flags::UNLISTED) {
             return;
@@ -260,6 +303,7 @@ impl<'g> FileGraph<'g> {
         let label = match each.usage {
             // What is called by the name of a type only converts to it, and no function runs, unless a member says what does.
             Usage::Call(_) if is_type(decl.kind) => facts.rules().constructor.map(|_| EdgeLabel::Instantiates),
+            Usage::Call(_) if results.unfit.binary_search_by_key(&id.index(), |unfit| unfit.index()).is_ok() => None,
             // A bare name or the one of a module's export that is called is a function or holds one.
             Usage::Call(_) if (callable || is_sole) && !(instance_super && decl.kind == DeclKind::Variable) => {
                 Some(EdgeLabel::Calls)
@@ -284,7 +328,7 @@ impl<'g> FileGraph<'g> {
                 self.push(caller, target, label, Some(at), callable && decl.kind == DeclKind::Variable);
                 method_call = is_receiver_method && label == EdgeLabel::Calls;
             } else if label == EdgeLabel::Calls && callable && self.extent == Extent::All {
-                if facts.scopes_from(each.scope).any(|(_, scope)| scope.is_discarded) {
+                if is_unrun(facts, each.scope) {
                     return;
                 }
                 let function = facts.unnamed_function(each.scope);
@@ -294,7 +338,9 @@ impl<'g> FileGraph<'g> {
         }
         // What a function takes from another module is a relation of its own; names of its own file are not.
         let is_alias = each.place == Place::Bare && Through::of(facts, results, id).is_some();
-        let is_wanted = is_behind_module || is_alias && self.extent == Extent::All;
+        // Where files share their names, nobody writes where a type comes from.
+        let is_shared = facts.rules().sharing == Sharing::Program && is_type(decl.kind) && !is_unrun(facts, each.scope);
+        let is_wanted = is_behind_module || (is_alias || is_shared) && self.extent == Extent::All;
         if let Some(caller) = self.caller(facts, each.scope, true) {
             if member_access && named.flags.has(Flags::MEMBER) {
                 self.push(caller, target, EdgeLabel::Uses, Some(at), false);
@@ -303,4 +349,14 @@ impl<'g> FileGraph<'g> {
             }
         }
     }
+}
+
+/// Whether nothing in a scope ever runs.
+pub(super) fn is_unrun(facts: &FileFacts, scope: ScopeId) -> bool {
+    facts.scopes_from(scope).any(|(_, scope)| scope.is_discarded)
+}
+
+/// Whether a function is no node of its own.
+fn is_hidden_function(decl: &Decl) -> bool {
+    decl.kind == DeclKind::Function && decl.flags.has(Flags::UNLISTED)
 }

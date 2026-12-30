@@ -3,7 +3,9 @@
 //! A language module walks the tree once and fills a [`FileFacts`]. Resolving, updates and answers only read facts, so
 //! the tree is dropped as soon as they are built, and equal text always gives equal facts.
 
+mod arms;
 mod builder;
+pub(crate) mod csharp;
 mod docs;
 pub(crate) mod ecma;
 mod flow;
@@ -28,9 +30,9 @@ use crate::engine::rules::Rules;
 use crate::engine::text::{LineStarts, Span};
 pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, ROOT_PATH, WHOLE};
 pub(crate) use language::{Family, Language, JSON_GRAMMAR, LANGUAGES};
-pub(crate) use lexical::has_parts;
-pub(crate) use lower::{lower, words_of, Beside, LowerError, Script};
-pub(crate) use shape::{Bound, ImportShape, NameShape, Print};
+pub(crate) use lexical::{bound_around, has_parts};
+pub(crate) use lower::{in_other_build, lower, words_of, Beside, LowerError, Script};
+pub(crate) use shape::{Bound, ImportShape, NameShape, Print, GENERIC};
 use stored::Later;
 pub(crate) use stored::{AtRest, Bytes, Stored};
 pub(crate) use tokens::{Kind, Roles};
@@ -40,7 +42,7 @@ pub(crate) use tokens::{Kind, Roles};
 pub(crate) mod testing {
     use std::cell::{Cell, RefCell};
 
-    use super::{Arc, FileFacts, Place, Roles, Rules, Term};
+    use super::{Arc, FileFacts, Language, Place, Roles, Rules, Term};
 
     pub(crate) use super::builder::{Builder, ROOT_PATH};
     pub(crate) use super::ecma::lower as lower_ecma;
@@ -67,6 +69,14 @@ pub(crate) mod testing {
         static DEFECT: RefCell<Option<Defect>> = const { RefCell::new(None) };
         static RULES: Cell<Option<fn(&str) -> FileFacts>> = const { Cell::new(None) };
         static TABLE: Cell<Option<&'static Rules>> = const { Cell::new(None) };
+    }
+
+    /// The text that the rules of a language read, with blanks for what the build leaves out.
+    pub(crate) fn read_arms(language: Language, source: &str) -> String {
+        let grammar = crate::languages::language_for_id(language.id()).unwrap();
+        let tree = crate::parser_pool::parse_source(source, language.id(), &grammar).unwrap();
+        let active = language.rules().symbols.and_then(|has| super::arms::active(source, tree.root_node(), &has));
+        active.map_or(source.to_string(), |(text, _)| text)
     }
 
     /// Runs `work` as if every text were written in the language that `rules` read.
@@ -281,7 +291,7 @@ pub(crate) struct Scope {
     pub container: TypePath,
     /// What a function is called that has no name. Callers of the graph are told.
     pub unnamed: Unnamed,
-    /// Checked by the compiler but never called, such as the body of a Go blank function.
+    /// Checked by the compiler but never run, such as the body of a Go blank function or the names in documentation.
     pub is_discarded: bool,
     /// The function or class this is the body of; nothing for a function literal.
     pub decl: Option<DeclId>,
@@ -330,7 +340,7 @@ impl DeclKind {
     /// What the name of such a declaration stands for, unless its content says otherwise.
     pub(crate) fn meaning(self, rules: &Rules) -> Meaning {
         match self {
-            _ if !rules.has_type_names => Meaning::VALUE,
+            _ if rules.type_names.is_none() => Meaning::VALUE,
             Self::Interface | Self::Type => Meaning::TYPE,
             Self::Class => Meaning::VALUE | Meaning::TYPE,
             Self::Enum => Meaning::ANY,
@@ -437,7 +447,7 @@ declaration_flags! {
     GUARDED = 18,
     /// A class with such a member or one with a `#`.
     NOMINAL = 19,
-    /// Written with `?`, so that a value of the type can lack it, or bound on some ways only, so that the module can.
+    /// Written with `?`, bound only on some paths, or inferred from the name of a tuple element.
     OPTIONAL = 20,
     /// A written name that can be found but is not part of a module outline.
     OUTLINE_HIDDEN = 21,
@@ -457,27 +467,27 @@ declaration_flags! {
     EXPRESSION_LOCAL = 27,
     /// A member of the type, not an instance; a static method has no implicit receiver.
     STATIC = 28,
+    /// A function available on a type that does not declare it.
+    EXTENSION = 29,
     /// Column projection only: the declaration is inside a function.
     IN_FUNCTION = 30,
-    ;
-    // C# and JVM: a function available on a type that does not declare it.
-    EXTENSION = 29,
-    // C# and JVM: the text marks a name with a prefix that is not part of its spelling.
+    /// The text marks a name with a prefix that is not part of its spelling.
     MARKED = 32,
-    // C# and JVM: a value type that needs a different type to represent absence.
+    /// A value type that needs a different type to represent absence.
     VALUE_TYPE = 33,
-    // C# and JVM: only code in the declaring type can name this member.
+    /// Only code in the declaring type can name this member.
     PRIVATE = 34,
-    // C# and JVM: this declaration takes the place of a member of a base type.
+    /// This declaration takes the place of a member of a base type.
     OVERRIDES = 35,
-    // C# and JVM: this declaration is not visible from other projects.
+    /// This declaration is not visible from other projects.
     INTERNAL = 36,
+    /// Something outside of the project finds this member by its name.
+    MAPPED = 39,
+    ;
     // JVM: not every form that can name this declaration is modeled.
     OPEN_USES = 37,
     // JVM: a code generator can derive names from this declaration.
     GENERATED = 38,
-    // JVM: a framework reads the declaration's name or properties.
-    MAPPED = 39,
 }
 
 impl Flags {
@@ -622,7 +632,7 @@ pub(crate) enum Usage {
     /// Put around the next declaration of the scope: `@name`.
     Decorator,
     /// What may be a use of the name: a string that can hold another one, as in `object[flag ? "one" : "two"]`, or a name
-    /// in the text around a script.
+    /// in the text around a script or in a part that only another build reads.
     Perhaps,
 }
 
@@ -630,7 +640,8 @@ impl Usage {
     /// The meanings under which a name in such a place is looked up.
     pub(crate) fn meaning(self, rules: &Rules) -> Meaning {
         match self {
-            _ if !rules.has_type_names => Meaning::VALUE,
+            _ if rules.type_names.is_none() => Meaning::VALUE,
+            Self::Construct(_) => rules.type_names.unwrap_or(Meaning::VALUE),
             Self::Type => Meaning::TYPE,
             Self::Qualifier => Meaning::NAMESPACE,
             Self::Either => Meaning::ANY,
@@ -691,6 +702,18 @@ pub(crate) struct Use {
     pub is_spaced: bool,
 }
 
+impl Use {
+    /// Whether the usual build leaves the name out.
+    pub(crate) fn is_left_out(&self) -> bool {
+        self.place == Place::Unplaced && self.usage == Usage::Perhaps
+    }
+
+    /// Whether nobody knows what the name is, so that it can also declare something here.
+    pub(crate) fn can_declare(&self) -> bool {
+        self.place == Place::Unplaced && self.usage != Usage::Perhaps
+    }
+}
+
 /// A run of terms in [`FileFacts::lists`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct List {
@@ -747,6 +770,10 @@ impl Marks {
     pub(crate) const BEHIND: Self = Self(1 << 4);
     /// What stands before the dot of the callee takes the parameter, if it is a value.
     pub(crate) const RECEIVER: Self = Self(1 << 5);
+    /// Code passes a variable and not its value: `out`, `ref`.
+    pub(crate) const PLACE: Self = Self(1 << 6);
+    /// The parameter takes a value of any type, although its own type is unknown: `dynamic`.
+    pub(crate) const ANY_TYPE: Self = Self(1 << 7);
 
     pub(crate) fn has(self, mark: Self) -> bool {
         self.0 & mark.0 != 0
@@ -852,7 +879,14 @@ pub(crate) enum Term {
     /// The object that holds the exports of the module itself.
     Exports,
     /// A method parameter whose usual value is only known if the method keeps its receiver.
-    Receiver { method: DeclId, value: TermId },
+    Receiver {
+        method: DeclId,
+        value: TermId,
+    },
+    /// The namespace with this path, in whichever files its parts stand.
+    Space(TypePath),
+    /// A type that is a word of the language: `int`.
+    BuiltIn(NameId),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1093,6 +1127,8 @@ pub(crate) struct Details {
     pub documented: Vec<(NameId, bool)>,
     /// The names that strings spell, by which code can look for a member.
     pub quotes: Vec<(NameId, Span)>,
+    /// Other words that code can write for a declaration. Of a word that nobody understood, no more is known.
+    pub also: Vec<(DeclId, NameId)>,
     /// The names that code gives a value for an object that nobody here knows, or that no scope declares:
     /// `window.app = new App()`.
     pub given: Vec<NameId>,
@@ -1117,10 +1153,24 @@ impl DerefMut for FileFacts {
     }
 }
 
+/// Whether it only says how to call something of the same name that has a body.
+pub(crate) fn is_overload(decl: &Decl) -> bool {
+    decl.flags.has(Flags::SIGNATURE) && decl.flags.has(Flags::PART)
+}
+
 /// Whether only a bare name inside its own scope can mean the declaration. A member of a type that a function writes in
 /// its signature is used wherever the function is, and code in a function can export a name of it.
 pub(crate) fn is_inner(decl: &Decl) -> bool {
     decl.flags.has(Flags::LOCAL) && !decl.flags.has(Flags::MEMBER | Flags::EXPORTED)
+}
+
+/// The name that a called or written type comes down to: `(*kit.Box[int])` is `Box`.
+pub(crate) fn name_in(facts: &FileFacts, term: TermId) -> Option<UseId> {
+    match facts.terms[term] {
+        Term::Name(name) => Some(name),
+        Term::Pointer(inner) | Term::Dereference(inner) | Term::Applied { base: inner, .. } => name_in(facts, inner),
+        _ => None,
+    }
 }
 
 /// Whether anything can lead other files to the declaration. An object can come from a class inside a function.
@@ -1332,6 +1382,16 @@ impl FileFacts {
         let around = self.uses[id].opened.into_iter().flat_map(|scope| self.scopes_from(scope));
         let between = around.take_while(move |(scope, _)| Some(*scope) != bound);
         between.filter_map(|(_, scope)| Some((scope.kind, scope.opening?)))
+    }
+
+    /// The name of what a declaration only gives another name, as in `using Near = Kit.Box;`. A type of that form that a listing
+    /// shows is one of its own.
+    pub(crate) fn stands_for(&self, decl: &Decl) -> Option<UseId> {
+        let is_name = decl.flags.has(Flags::ALIAS) && decl.flags.has(Flags::UNLISTED);
+        match decl.typing {
+            Typing::Written(term) if is_name => name_in(self, term),
+            _ => None,
+        }
     }
 
     /// A scope and those around it, from the inside out.

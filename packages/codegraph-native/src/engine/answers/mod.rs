@@ -1,7 +1,9 @@
 //! Answers, read from the results of a generation. Nothing here looks up a name: whatever a rule decides, it decided
 //! in `resolve`, so go-to-definition, references and the graph cannot disagree.
 
+pub(crate) mod csharp;
 mod definition;
+mod dependencies;
 pub(crate) mod ecma;
 pub(crate) mod go;
 pub(crate) mod go_structs;
@@ -15,16 +17,22 @@ mod references;
 mod renames;
 mod things;
 
-use super::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, Lexical, Place, Term, TermId, Usage, UseId};
+use super::facts::{
+    is_overload, name_in, Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, Lexical, Place, Term, Usage, UseId,
+};
 use super::generation::Generation;
 use super::resolve::{FileResults, Resolution, Target};
 use super::rules::Sharing;
 use super::tables::{FileId, Symbol};
 pub(crate) use definition::{declared_at, definition, Answer};
+pub(crate) use dependencies::{dependencies, Dependency};
 pub(crate) use graph::{graph, EdgeLabel, Extent, Graph, Origin};
 pub(crate) use members::Related;
 pub(crate) use modules::{module_references, ModuleName};
 pub(crate) use references::{references, rename_references, Doubt, DoubtKind, Purpose, References, Site};
+
+/// How many names that stand for each other are followed.
+const MAX_NAMES: usize = 16;
 
 /// A declaration of one generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -34,6 +42,12 @@ pub(crate) struct Declared {
 }
 
 impl Declared {
+    /// What it stands for in the end, if it only gives something another name.
+    fn unaliased(self, generation: &Generation) -> Self {
+        let next = |at: &Self| named_by(generation, *at);
+        std::iter::successors(Some(self), next).take(MAX_NAMES).last().unwrap_or(self)
+    }
+
     /// The declarations that the result of a use in `file` stands for.
     fn all<'g>(
         generation: &'g Generation,
@@ -41,13 +55,19 @@ impl Declared {
         results: &'g FileResults,
         id: UseId,
     ) -> impl Iterator<Item = Self> + use<'g> {
-        let (one, several) = match results.of(id) {
-            Resolution::Local(decl) => (Some(Self { file, decl }), &[][..]),
-            Resolution::Target(symbol) => (Self::of_symbol(generation, symbol), &[][..]),
-            Resolution::Several(set) => (None, &results.sets[set as usize].targets[..]),
-            _ => (None, &[][..]),
-        };
-        one.into_iter().chain(several.iter().filter_map(|target| Self::of_target(generation, *target)))
+        let found = results.of(id);
+        let several = if let Resolution::Several(set) = found { &results.sets[set as usize].targets[..] } else { &[] };
+        let one = Self::one(generation, file, found).into_iter();
+        one.chain(several.iter().filter_map(|target| Self::of_target(generation, *target)))
+    }
+
+    /// The only declaration that a result in `file` stands for.
+    fn one(generation: &Generation, file: FileId, found: Resolution) -> Option<Self> {
+        match found {
+            Resolution::Local(decl) => Some(Self { file, decl }),
+            Resolution::Target(symbol) => Self::of_symbol(generation, symbol),
+            _ => None,
+        }
     }
 
     fn of_target(generation: &Generation, target: Target) -> Option<Self> {
@@ -109,7 +129,7 @@ impl Declared {
     /// The one of several overloads that takes as many arguments as a use passes. One with a body answers for all.
     fn fitting(self, generation: &Generation, usage: Usage) -> Self {
         let (Usage::Call(Some(count)), Some(facts)) = (usage, generation.facts(self.file)) else { return self };
-        let is_signature = |decl: DeclId| facts.decls[decl].flags.has(Flags::SIGNATURE);
+        let is_signature = |decl: DeclId| is_overload(&facts.decls[decl]);
         if !facts.rules().has_overloads || !is_signature(self.decl) {
             return self;
         }
@@ -162,18 +182,17 @@ fn share_names(generation: &Generation, one: FileId, other: FileId) -> bool {
     match left.rules().sharing {
         _ if one == other => true,
         Sharing::Package => generation.unit(one) == generation.unit(other),
+        Sharing::Program => true,
         Sharing::Scripts => !left.is_module && !right.is_module,
         Sharing::File => false,
     }
 }
 
-/// The name that a called or written type comes down to: `(*kit.Box[int])` is `Box`.
-fn name_in(facts: &FileFacts, term: TermId) -> Option<UseId> {
-    match facts.terms[term] {
-        Term::Name(name) => Some(name),
-        Term::Pointer(inner) | Term::Dereference(inner) | Term::Applied { base: inner, .. } => name_in(facts, inner),
-        _ => None,
-    }
+/// What a declaration stands for that only gives something another name.
+fn named_by(generation: &Generation, other: Declared) -> Option<Declared> {
+    let facts = generation.facts(other.file)?;
+    let name = facts.stands_for(&facts.decls[other.decl])?;
+    Declared::all(generation, other.file, generation.results(other.file)?, name).next()
 }
 
 pub(crate) fn is_type(kind: DeclKind) -> bool {

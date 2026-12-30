@@ -281,14 +281,12 @@ function importScanTarget(
   return typeof imp.resolved === "string" && !csharpShadowedImports(index).has(imp) ? imp.resolved : undefined;
 }
 
-export function goToDefinition(
+export async function goToDefinition(
   index: ProjectIndex,
   req: GoToRequest,
   parsedContext?: ParsedFileContext,
 ): Promise<GoToResult> {
-  const engineAnswer = engineDefinition(index, req);
-  if (engineAnswer) return Promise.resolve(engineAnswer);
-  return goToDefinitionInternal(index, req, parsedContext);
+  return engineDefinition(index, req) ?? (await goToDefinitionInternal(index, req, parsedContext));
 }
 
 type WrittenReturnOwner = { definition: SymbolDef; pointer: boolean; alternateCallee?: SymbolDef };

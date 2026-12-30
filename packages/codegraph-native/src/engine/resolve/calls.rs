@@ -28,6 +28,9 @@ pub(crate) fn fit(args: &[Tag<Name, u64>], params: &[Tag<Name, u64>]) -> Option<
             None if is_behind => params.len().checked_sub(1)?,
             None => (next..params.len()).find(|at| !params[*at].marks.has(by_label))?,
         };
+        if arg.marks.has(Marks::PLACE) != params[at].marks.has(Marks::PLACE) {
+            return None;
+        }
         let takes_more = params[at].marks.has(Marks::MANY | Marks::ANY_NAME);
         next = if takes_more { at } else { at + 1 };
         (!std::mem::replace(&mut taken[at], !takes_more)).then_some(Some(at))
@@ -99,9 +102,14 @@ impl<'g> Resolver<'g> {
         }
         let mut found = Matches::default();
         let at = self.own(call);
-        if let Term::Call { callee, args } = at.term() {
+        let called = match at.term() {
+            Term::Call { callee, args } => Some((callee, args, self.eval(at.at(callee)))),
+            Term::Construct(of, args) => Some((of, args, self.eval_value(at.at(of)).as_written())),
+            _ => None,
+        };
+        if let Some((callee, args, ty)) = called {
             found.args = tagged(at, args);
-            self.add_functions(self.eval(at.at(callee)), self.is_bound(at.at(callee)), &mut found);
+            self.add_functions(ty, self.is_bound(at.at(callee)), &mut found);
             // `partial(send, port=1)`: an outside function can call what it is given, with the labels that it gets.
             let is_outside = found.others.iter().any(|ty| matches!(ty, Ty::Outside(_)));
             let mut by_place = at.list(args).zip(&found.args).filter(|(_, tag)| tag.label.is_none());
@@ -127,8 +135,22 @@ impl<'g> Resolver<'g> {
             (Ty::Function(place, id, _), Some(is_bound)) => self.add_function(place, id, is_bound, found),
             (Ty::Applied(of, _), _) => self.add_functions(of.as_ref().clone(), is_bound, found),
             (Ty::PerBuild(types), _) => types.iter().for_each(|ty| self.add_functions(ty.clone(), is_bound, found)),
-            (Ty::TypeName(ty), _) => match self.constructor(&ty) {
+            (Ty::TypeName(ty), _) => match self.constructor(&ty, found.args.len()) {
                 Some(Ty::Function(place, id, _)) => self.add_function(place, id, true, found),
+                // The labels can say which of several it is.
+                Some(Ty::PerBuild(types)) => {
+                    let first = found.functions.len();
+                    for ty in types.iter() {
+                        match ty {
+                            Ty::Function(place, id, _) => self.add_function(*place, *id, true, found),
+                            _ => found.others.push(Ty::Unknown),
+                        }
+                    }
+                    if found.functions.len() > first + 1 {
+                        found.functions.truncate(first);
+                        found.others.push(Ty::Unknown);
+                    }
+                }
                 Some(_) => found.others.push(Ty::Unknown),
                 None => found.others.push(Ty::TypeName(ty)),
             },
@@ -138,14 +160,21 @@ impl<'g> Resolver<'g> {
     }
 
     /// What runs when code calls a type: what its declaration says itself, or a member. Nothing if nobody here wrote it.
-    fn constructor(&self, ty: &Ty<'g>) -> Option<Ty<'g>> {
-        let item = if let Ty::Named { symbol, .. } = ty { self.item_of(*symbol) } else { None };
+    fn constructor(&self, ty: &Ty<'g>, args: usize) -> Option<Ty<'g>> {
+        let item = if let Ty::Named { symbol, .. } = ty.clone().unapplied() { self.item_of(symbol) } else { None };
         if let Some((item, id)) = item.and_then(|item| Some((item, item.signature?))) {
             return Some(Ty::Function(item.place, id, None));
         }
-        let runs = self.member(ty, Name::new(self.rules.constructor?), Usage::Read, self.file);
-        let is_elsewhere = matches!(runs, Resolution::External | Resolution::Unresolved(Reason::NoSuchMember));
-        (!is_elsewhere).then(|| self.type_of(runs))
+        let usage = Usage::Construct(u16::try_from(args).ok());
+        let runs = self.member(ty, Name::new(self.rules.constructor?), usage, self.file);
+        match runs {
+            Resolution::External | Resolution::Unresolved(Reason::NoSuchMember) => None,
+            Resolution::OneOf(set) => {
+                let targets = self.sets.borrow()[set as usize].targets.clone();
+                Some(self.per_build(targets.iter().map(|target| self.type_of(Resolution::from(*target))).collect()))
+            }
+            runs => Some(self.type_of(runs)),
+        }
     }
 
     /// Adds a function if the arguments fit. What stands before the dot can have taken its first parameter.
@@ -172,7 +201,7 @@ impl<'g> Resolver<'g> {
 }
 
 /// What each item of a list says besides its term.
-fn tagged(place: Written, list: List) -> Vec<Tag<Name, u64>> {
+pub(super) fn tagged(place: Written, list: List) -> Vec<Tag<Name, u64>> {
     let mut all = vec![Tag::default(); list.range().len()];
     place.tags(list).into_iter().for_each(|(at, tag)| all[at] = tag);
     all

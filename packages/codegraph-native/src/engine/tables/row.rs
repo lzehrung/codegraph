@@ -33,6 +33,8 @@ pub(crate) enum Row {
         inside: Option<PathKey>,
     },
     Space(PathKey),
+    /// A part of a namespace, by its stable identity.
+    Namespace(u64),
     SpaceEnd(usize),
     Decl {
         stable: u64,
@@ -40,6 +42,7 @@ pub(crate) enum Row {
         flags: Flags,
         ty: ThingKey,
     },
+    MemberName(Meaning, Name),
     /// Something that nobody understood stands where a declaration could: a name, or a whole file.
     Open,
     Item(Told),
@@ -138,6 +141,11 @@ fn module_rows(path: &str, module: ModuleName, rules: &PathRules, rows: &mut Vec
 }
 
 impl Row {
+    /// Whether all files that have such a row say the same, so that a new one is no news for those who asked.
+    pub(super) fn is_one_for_all(&self) -> bool {
+        matches!(self, Self::Space(_) | Self::Namespace(_))
+    }
+
     /// What a listed file contributes. `facts` is nothing for a file of another engine and for one without a text.
     pub(crate) fn of_file(
         rules: &PathRules,
@@ -159,14 +167,18 @@ impl Row {
             let place = language.and_then(|language| match language.rules().sharing {
                 Sharing::Package => Some(directory),
                 Sharing::Scripts => Some(rules.key(&rules.root)),
-                Sharing::File => None,
+                Sharing::Program | Sharing::File => None,
             });
             rows.extend(place.map(|place| (Key::Unread(place).into(), Row::Open)));
+            let program = language.filter(|language| language.rules().sharing == Sharing::Program);
+            let program = program.map(|language| UnitId::program(language.family()));
+            rows.extend(program.map(|unit| (Key::Damaged(unit).into(), Row::Open)));
             return Contribution::new(rows);
         };
         let package = facts.package.map(|name| facts.name(name));
         let unit = match facts.rules().sharing {
             Sharing::Package => UnitId::package(directory, package.unwrap_or(Name::new(""))),
+            Sharing::Program => UnitId::program(facts.language.family()),
             Sharing::Scripts | Sharing::File => UnitId::file(file),
         };
         let conditions = (facts.rules().conditions)(path, facts.build_tag.as_ref());
@@ -213,9 +225,13 @@ impl Row {
                 rows.extend(is_replacing.then(|| (Key::Replacing.into(), Row::Open)));
                 let names = manifest.factories().iter().flat_map(|factory| factory.split('.').enumerate());
                 rows.extend(names.map(|(at, name)| (Key::Factory(Name::new(name), at > 0).into(), Row::Open)));
-                let keys = [Some(Key::Manifest(rules.key(path))), manifest.name(path).map(Key::Named)];
+                let mut keys: Vec<KeyHash> =
+                    manifest.names(path).into_iter().map(|name| Key::Named(name).into()).collect();
+                keys.push(Key::Manifest(rules.key(path)).into());
+                keys.sort_unstable();
+                keys.dedup();
                 let manifest = Arc::new(manifest);
-                rows.extend(keys.into_iter().flatten().map(|key| (key.into(), Row::Manifest(manifest.clone()))));
+                rows.extend(keys.into_iter().map(|key| (key, Row::Manifest(manifest.clone()))));
             }
             None => {}
         }
@@ -258,14 +274,17 @@ impl Rows<'_> {
     fn open_names(&mut self) {
         let facts = self.facts;
         let mut keys = HashedSet::default();
-        for (_, each) in facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced) {
+        for (_, each) in facts.uses.iter().filter(|(_, each)| each.can_declare()) {
             // It can declare something in any scope around it, as `constructor(private name)` does inside a function.
             let around = facts.scopes_from(each.scope).map(|(_, scope)| scope);
-            let is_inner =
-                |scope: &&Scope| matches!(scope.kind, ScopeKind::Block | ScopeKind::Head | ScopeKind::Function);
+            let is_inner = |scope: &&Scope| matches!(scope.kind, ScopeKind::Block | ScopeKind::Function);
             for scope in around.filter(|scope| !is_inner(scope)) {
                 for meaning in Usage::Either.meaning(facts.rules()).each() {
-                    let key = self.key_of(scope.kind, scope.container, meaning, facts.name(each.name));
+                    let name = facts.name(each.name);
+                    let key = self.key_of(scope.kind, scope.container, meaning, name);
+                    if let Key::Member(holder, meaning, name) = key {
+                        self.member_name(holder, meaning, name);
+                    }
                     keys.insert(KeyHash::from(key));
                 }
             }
@@ -287,12 +306,23 @@ impl Rows<'_> {
             let name = facts.name(decl.name);
             // Nobody finds a declaration by its name that is replaced or inside a function, but an export can mean it, or a
             // term that was written before.
-            let is_replaced = decl.flags.has(Flags::REPLACED) || decl.flags.has(Flags::LOCAL) && !member;
+            let is_replaced = decl.flags.has(Flags::REPLACED)
+                || decl.flags.has(Flags::TYPE_PARAMETER)
+                || decl.flags.has(Flags::LOCAL) && !member;
             // A Go method stands at the top of its file and still belongs to its type.
             let scope = if member { ScopeKind::Type } else { facts.scopes[decl.scope].kind };
             let is_private = scope == ScopeKind::Namespace && !decl.flags.has(Flags::EXPORTED);
-            for meaning in decl.meaning.each().filter(|_| !is_replaced && !is_private) {
-                let key = KeyHash::from(self.key_of(scope, decl.container, meaning, name));
+            // Thousands of files can have a part of one, and whoever names it asks for no more than the first.
+            let is_space = decl.kind == DeclKind::Namespace && facts.rules().sharing == Sharing::Program;
+            if is_space {
+                self.push(Key::Namespace(self.type_key(decl.container), name), Row::Namespace(decl.stable));
+            }
+            for meaning in decl.meaning.each().filter(|_| !is_replaced && !is_private && !is_space) {
+                let key = self.key_of(scope, decl.container, meaning, name);
+                if let Key::Member(holder, meaning, name) = key {
+                    self.member_name(holder, meaning, name);
+                }
+                let key = KeyHash::from(key);
                 if decl.flags.has(Flags::VARIANT) && decl.flags.has(Flags::LOOSE) {
                     // Nobody knows what has the name in the end.
                     self.rows.push((key, Row::Open));
@@ -305,6 +335,15 @@ impl Rows<'_> {
                     let ty = self.type_key(meant.path);
                     let flags = meant.flags | conditional;
                     let row = Row::Decl { stable: meant.stable, kind: meant.kind, flags, ty };
+                    if decl.flags.has(Flags::EXTENSION) {
+                        // Whoever sees the names of the class sees it, and of what holds the class.
+                        let class = facts.scopes[decl.scope].decl.map(|class| facts.decls[class].container);
+                        for holder in std::iter::once(decl.container).chain(class) {
+                            let ty = self.type_key(holder);
+                            let row = Row::Decl { stable: meant.stable, kind: meant.kind, flags, ty };
+                            self.push(Key::Extension(self.unit, name), row);
+                        }
+                    }
                     if decl.container & GLOBAL_PATH != 0 && has_parts(facts, &facts.scopes[decl.scope]) {
                         let all = ThingKey::new(UnitId::global(), self.file, decl.container);
                         self.push(Key::Member(all, meaning, name), row.clone());
@@ -314,6 +353,12 @@ impl Rows<'_> {
             }
             let symbol = Symbol { file: self.file, stable: decl.stable };
             self.push(Key::Item(symbol), Row::Item(Told { at: id.index() as u32, print: facts.item_print(id) }));
+        }
+    }
+
+    fn member_name(&mut self, holder: ThingKey, meaning: Meaning, name: Name) {
+        if self.facts.rules().sharing == Sharing::Program {
+            self.push(Key::MemberNames(holder), Row::MemberName(meaning, name));
         }
     }
 

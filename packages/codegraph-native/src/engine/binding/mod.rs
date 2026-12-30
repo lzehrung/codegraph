@@ -70,6 +70,7 @@ impl EngineScript {
             is_key: place[2] & 8 != 0,
             is_set: place[2] & 16 != 0,
             is_own_key: place[2] & 32 != 0,
+            is_left_out: false,
         });
         let beside = beside.collect();
         let part = (part[1] > 0).then(|| Span { start: part[0], end: part[1] });
@@ -95,6 +96,9 @@ pub struct EngineWork {
 /// that plus one, and `exported` the name there. If the asked name is that of a declaration of the file and leads nowhere
 /// else, `declares` is the number of the declaration plus one. A module opens at the start of `file`, or if it is a package
 /// of several files at the import there whose number plus one is `decl`.
+/// `how` is a number of `How`, plus [`LIKELY`] for a declaration that nobody can prove. Kind 8 is a place that only another
+/// build reads. If [`EngineGeneration::read_elsewhere`] needs the texts of `files` first, there are some. Otherwise
+/// `declared` is the declaration that the name means there.
 #[derive(Default)]
 #[napi(object)]
 pub struct EngineDefinition {
@@ -106,6 +110,8 @@ pub struct EngineDefinition {
     pub from: u32,
     pub exported: Option<String>,
     pub declares: u32,
+    pub files: Option<Uint32Array>,
+    pub declared: Option<DeclarationColumns>,
 }
 
 /// Sites as [file, range, how, place, import, member], doubts as [kind, file, range], and twins as [file, declaration].
@@ -126,6 +132,9 @@ pub struct EngineReferences {
     /// Whether the new name of a member is also the one of a variable, such as the parameter that declares a field.
     pub is_variable: bool,
 }
+
+/// How many ways there are to reach a declaration.
+const LIKELY: u32 = 4;
 
 /// A bug in the engine must surface as an error of this one call, never as a crash of the process.
 fn guarded<T>(work: impl FnOnce() -> T) -> Result<T> {
@@ -319,13 +328,11 @@ impl EngineGeneration {
         let (files, word) = (files.iter().map(|file| FileId(*file)), Name::new(&word));
         guarded(|| {
             let generation = &self.generation.aside();
-            match base {
-                Some(base) => {
-                    let news = generation.news_since(&base.generation, files);
-                    columns::modules(generation, news.into_iter(), word)
-                }
-                None => columns::modules(generation, files, word),
-            }
+            let files = match base {
+                Some(base) => generation.news_since(&base.generation, files),
+                None => files.collect(),
+            };
+            columns::modules(generation, &files, word, self.threads)
         })
     }
 
@@ -339,7 +346,7 @@ impl EngineGeneration {
             let own = if files.len() > 1 { Some(generation.aside()) } else { None };
             let generation = own.as_ref().unwrap_or(generation);
             parallel::map(&files, threads, |file| generation.facts(*file).is_some());
-            columns::declarations(generation, files.iter().copied())
+            columns::declarations(generation, files.iter().copied(), None)
         })
     }
 
@@ -388,9 +395,16 @@ impl EngineGeneration {
         guarded(|| self.generation.holds(FileId(file), &text))
     }
 
+    /// Takes the texts of the files that an answer of kind 8 names, with nothing for one that nobody could read.
+    #[napi]
+    pub fn read_elsewhere(&self, files: Uint32Array, texts: Vec<Option<String>>) -> Result<()> {
+        let texts = files.iter().map(|file| FileId(*file)).zip(texts).collect();
+        guarded(|| self.generation.read_elsewhere(texts, self.threads))
+    }
+
     #[napi]
     pub fn definition(&mut self, file: u32, line: u32, column: u32) -> Result<EngineDefinition> {
-        let file = FileId(file);
+        let (file, threads) = (FileId(file), self.threads);
         self.answer(|generation| {
             let answer = answers::definition(generation, file, line, column);
             let declares = answers::declared_at(generation, file, line, column);
@@ -402,6 +416,10 @@ impl EngineGeneration {
                 Answer::Found(to, how, _) => {
                     EngineDefinition { kind: 0, file: to.file.0, decl: to.decl.index() as u32, how: how as u32, ..none }
                 }
+                Answer::Likely(to, how) => {
+                    let how = how as u32 + LIKELY;
+                    EngineDefinition { kind: 0, file: to.file.0, decl: to.decl.index() as u32, how, ..none }
+                }
                 Answer::Module(to, _) => {
                     let decl = to.import.map_or(0, |import| import.index() as u32 + 1);
                     EngineDefinition { kind: 1, file: to.file.0, decl, ..none }
@@ -412,6 +430,28 @@ impl EngineGeneration {
                 Answer::Nothing => none,
                 Answer::Open(reason) => EngineDefinition { kind: 4, reason: reason as u32, ..none },
                 Answer::Unavailable(outcome) => EngineDefinition { kind: 5, reason: outcome.code(), ..none },
+                Answer::LeftOut => match generation.elsewhere(file, threads) {
+                    Err(files) => {
+                        let files = files.into_iter().map(|file| file.0).collect::<Vec<_>>();
+                        EngineDefinition { kind: 8, files: Some(files.into()), ..none }
+                    }
+                    Ok(other) => {
+                        let (to, how) = match answers::definition(&other, file, line, column) {
+                            Answer::Found(to, how, _) => (to, how as u32),
+                            Answer::Likely(to, how) => (to, how as u32 + LIKELY),
+                            _ => return EngineDefinition { kind: 8, ..none },
+                        };
+                        let declared = Some(columns::declarations(&other, std::iter::once(to.file), Some(to.decl)));
+                        EngineDefinition {
+                            kind: 8,
+                            file: to.file.0,
+                            decl: to.decl.index() as u32,
+                            how,
+                            declared,
+                            ..none
+                        }
+                    }
+                },
             }
         })
     }

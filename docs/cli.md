@@ -230,7 +230,7 @@ Native:
 
 `Available: yes` means the native parser loaded, and the list names the languages it can parse. Full output also shows the version, cache and file locations, and the update status.
 
-In a project, the `Engine:` lines name the language families that the Rust engine reads (`go`, `python`, and `js` for JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components) and those of the TypeScript engine, with the reason: `not in the Rust engine` is normal for every other language. See [Native runtime](#native-runtime) for the way back.
+In a project, the `Engine:` lines name the language families that the Rust engine reads (`go`, `python`, `csharp`, and `js` for JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components) and those of the TypeScript engine, with the reason: `not in the Rust engine` is normal for every other language. See [Native runtime](#native-runtime) for the way back.
 
 Key JSON fields:
 
@@ -485,6 +485,8 @@ Resolved via src/pricing.ts as priceWithTax
 
 The first line is the definition. Here `src/invoice.ts:6:19` is the call in `renderInvoice`, and `Resolved via` names the import it came through. With a multi-definition file alone, `goto` returns candidate locations instead of guessing. Exits `1` on `not_found`.
 
+A line `note: likely definition, not certain` means that Codegraph opened the best match but could not prove it. For example, in `log.Write(client.Read())` with two `Write` methods, the right one depends on what `client.Read()` returns, and `client` comes from a package that Codegraph does not read. In JSON, such an answer has `provenance.confidence` set to `low`.
+
 For an imported Go declaration resolved by the Rust engine, `Resolved via` names the file that declares the selected symbol. For a single-file module such as a JavaScript barrel, it still names the imported file.
 
 #### `refs`
@@ -519,7 +521,7 @@ Coverage is `partial` when the answer may miss uses. Pretty output adds `note: r
 - `partial` lists ordered `reasons`: `parser_degraded`, `parse_error`, `unresolved_import`, `strategy_unavailable`, `name_equivalence_unavailable`, `unindexed_trait`, `unaccounted_occurrence`, `truncated`.
 - `unaccounted_occurrence` points to a same-name token that Codegraph read but could not account for, such as an argument label (`area(width=2)`) or a use in the markup of a Vue or Svelte component. Pretty output shows `unaccounted at <file>:<line>:<column>`; JSON gives `referenceCoverage.unaccountedOccurrence` with a file and range.
 - Import references include `via.importBinding`: `imported` (source name) or `local` (alias/default binding).
-- `provenance.resolution` and `provenance.confidence` describe target selection, not reference coverage.
+- `provenance.resolution` and `provenance.confidence` describe target selection, not reference coverage. `low` means that code which Codegraph cannot read, such as a base class from a package, might declare the name instead.
 - For JSON module targets (including imported ones), `refs` returns `not_found` with exit code `1`; `goto` still resolves the synthetic default export.
 - Terraform declarations use kinds `resource`, `data`, `module`, `output`, and `variable`. See [Language parity](./language-parity.md#terraform).
 
@@ -1328,7 +1330,7 @@ Commands that scan a project read `codegraph.config.json` from `--root` when pre
 
 The CLI requires `@lzehrung/codegraph-native` for source parsing; there is no reduced mode. The `--native` flag is removed. If the addon cannot load, the command fails.
 
-The addon also holds the Rust engine, which reads Go, Python, JavaScript, and TypeScript; [Engines](./language-parity.md#engines) says when the TypeScript engine reads them instead. To compare an answer, or to go back, set `CODEGRAPH_ENGINE=typescript`. Unset and `rust` mean the default, and any other value is an error. Stop a running [shared server](#mcp) after you change it.
+The addon also holds the Rust engine, which reads Go, Python, C#, JavaScript, and TypeScript; [Engines](./language-parity.md#engines) says when the TypeScript engine reads them instead. To compare an answer, or to go back, set `CODEGRAPH_ENGINE=typescript`. Unset and `rust` mean the default, and any other value is an error. Stop a running [shared server](#mcp) after you change it.
 
 Oversized source files appear as `sourceTooLarge` in backend reports (`backend.native.byLanguage`), and failed native queries appear as `queryFailure` with no regex fallback. Graph-only document and stylesheet formats keep their supported extractors.
 

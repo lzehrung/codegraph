@@ -40,7 +40,7 @@ impl Tables {
     pub(crate) fn with(&self, changes: Vec<(FileId, FileState)>) -> (Self, ChangedKeys) {
         let mut next = self.clone();
         let mut changed = ChangedKeys::default();
-        let mut moves = Moves::default();
+        let (mut moves, mut led) = (Moves::default(), Vec::new());
         for (file, state) in changes {
             if file.index() == next.files.len() {
                 next.files.push(FileState { path: state.path.clone(), rows: Contribution::default() });
@@ -56,16 +56,27 @@ impl Tables {
             }
             // They are kept even if they say the same, because they lead into the facts that they were made from.
             compare(&old, &state.rows, |key, was, is| {
-                changed.insert(key);
-                if was != is {
-                    next.index.turn(key, file, is, &mut moves);
+                if was.or(is).is_some_and(|rows| rows.iter().all(|(_, row)| row.is_one_for_all())) {
+                    led.push(key);
+                } else {
+                    changed.insert(key);
+                }
+                if was.is_some() != is.is_some() {
+                    next.index.turn(key, file, is.is_some(), &mut moves);
                 }
             });
             next.files[file.index()] = state;
         }
         let Self { index, files, .. } = &mut next;
         index.finish(moves, |file| &*files[file.index()].path);
+        changed.extend(led.into_iter().filter(|key| self.first(*key) != next.first(*key)));
         (next, changed)
+    }
+
+    /// The first row under a key, and whose it is.
+    fn first(&self, key: KeyHash) -> Option<(FileId, &Row)> {
+        let file = *self.index.files(key).first()?;
+        Some((file, self.files[file.index()].rows.under(key).next()?))
     }
 
     /// Only a [`super::Reader`] may look something up, because it notes the key first.
@@ -88,8 +99,10 @@ impl Tables {
     }
 }
 
-/// Calls `differs(key, was_there, is_there)` for every key whose rows are not the same in both.
-fn compare(old: &Contribution, new: &Contribution, mut differs: impl FnMut(KeyHash, bool, bool)) {
+type Group<'r> = Option<&'r [(KeyHash, Row)]>;
+
+/// Calls `differs(key, old_rows, new_rows)` for every key whose rows are not the same in both.
+fn compare(old: &Contribution, new: &Contribution, mut differs: impl FnMut(KeyHash, Group, Group)) {
     let (mut old, mut new) = (old.groups().peekable(), new.groups().peekable());
     loop {
         let order = match (old.peek(), new.peek()) {
@@ -101,9 +114,9 @@ fn compare(old: &Contribution, new: &Contribution, mut differs: impl FnMut(KeyHa
         let was = if order.is_le() { old.next() } else { None };
         let is = if order.is_ge() { new.next() } else { None };
         match (was, is) {
-            (Some((key, was)), Some((_, is))) if was != is => differs(key, true, true),
-            (Some((key, _)), None) => differs(key, true, false),
-            (None, Some((key, _))) => differs(key, false, true),
+            (Some((key, was)), Some((_, is))) if was != is => differs(key, Some(was), Some(is)),
+            (Some((key, was)), None) => differs(key, Some(was), None),
+            (None, Some((key, is))) => differs(key, None, Some(is)),
             _ => {}
         }
     }

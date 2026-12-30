@@ -7,18 +7,18 @@ use std::collections::HashSet;
 use super::labels::called_as;
 use super::members::{are_wanted, files_that_see, form, Form};
 use super::renames::{new_name_obstacles, obstacles};
-use super::things::{block_name, keep_way, same, together};
+use super::things::{block_name, keep_way, other_names, same, together};
 use super::{is_type, name_in, qualifier, Declared, How, Through};
 use crate::engine::facts::{
-    is_inner, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Place, Term, Usage, Use,
-    UseId, EXPORTS_PATH, WHOLE,
+    is_inner, of_values, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Meaning, Place,
+    Term, Usage, Use, UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::resolve::{ImportTarget, Module, Reason, Resolution, Set};
 use crate::engine::rules::{At, Reach, Sharing};
-use crate::engine::tables::{FileId, Given, Modules, UnitId};
+use crate::engine::tables::{FileId, Given, Modules, ThingKey, UnitId};
 use crate::engine::text::Span;
 use crate::engine::work::{count, Work};
 
@@ -69,6 +69,10 @@ pub(crate) enum DoubtKind {
     Tag,
     /// A module that exports the declaration exports the new name already.
     Exported,
+    /// The settings of a project have the name in them.
+    Configured,
+    /// Code that finds members by their names, whichever types it is given.
+    Exposed,
 }
 
 impl DoubtKind {
@@ -101,6 +105,8 @@ impl DoubtKind {
             Self::Quoted(_) => 14,
             Self::Tag => 15,
             Self::Exported => 16,
+            Self::Configured => 17,
+            Self::Exposed => 18,
             Self::OpenUse(reason) => 32 + reason as u32,
         }
     }
@@ -153,7 +159,49 @@ pub(crate) enum Purpose {
 }
 
 pub(crate) fn references(generation: &Generation, target: Declared, purpose: Purpose, threads: usize) -> References {
-    find(generation, target, purpose, threads, None, OnceCell::new())
+    let ty = spelled_like(generation, target);
+    let found = find(generation, ty.unwrap_or(target), purpose, threads, None, OnceCell::new());
+    match ty {
+        Some(ty) => constructing(generation, target, ty, found),
+        None => found,
+    }
+}
+
+/// Of the places that name a type, those that run one of its constructors, and those that name the constructor itself. It is
+/// open which one runs if several take as many arguments, or none. One can stand in the head of the type.
+fn constructing(generation: &Generation, own: Declared, ty: Declared, mut found: References) -> References {
+    let Some((facts, decl)) = generation.facts(own.file).zip(own.get(generation)) else { return found };
+    let holder = generation.unit(own.file).map(|unit| ThingKey::new(unit, own.file, of_values(decl.container)));
+    let members = |ty| generation.reader().members(ty, Meaning::VALUE, facts.name(decl.name)).found;
+    let written = holder.map(members).into_iter().flatten();
+    let written = written.filter_map(|each| Declared::of_symbol(generation, each.symbol)).filter(|each| *each != own);
+    // The other parts of the type are no parts of the constructor.
+    let others: Vec<_> = written.chain([ty]).chain(std::mem::take(&mut found.twins)).collect();
+    let takes = |each: &Declared, count: Option<u16>| {
+        let Some((facts, decl)) = generation.facts(each.file).zip(each.get(generation)) else { return false };
+        let signature = decl.signature.filter(|_| !decl.flags.has(Flags::STATIC)).map(|id| &facts.signatures[id]);
+        signature.is_some_and(|signature| count.is_none_or(|count| signature.takes(count)))
+    };
+    // No code runs a static one, or one that cleans up.
+    let is_constructor = facts.rules().constructor.is_some_and(|name| facts.name(decl.name) == Name::new(name));
+    let is_run = is_constructor && !decl.flags.has(Flags::STATIC);
+    for site in std::mem::take(&mut found.sites).into_iter().filter(|_| is_run) {
+        let usage = generation.facts(site.file).map(|facts| facts.uses[site.at].usage);
+        let Some(Usage::Construct(count)) = usage else { continue };
+        match (takes(&own, count), others.iter().any(|other| takes(other, count))) {
+            (true, false) => found.sites.push(site),
+            (false, true) => {}
+            _ => {
+                let kind = DoubtKind::OpenUse(Reason::SeveralMembers);
+                found.doubts.push(Doubt { kind, file: site.file, at: Some(site.at) });
+            }
+        }
+    }
+    found.sites.extend(places(generation, own));
+    let mut files: Vec<_> = found.sites.iter().map(|site| site.file).collect();
+    generation.mentions().sort(&mut files);
+    found.sites.sort_by_key(|site| (files.iter().position(|file| *file == site.file), site.at.index()));
+    found
 }
 
 /// The places alone. Whether they are all is left open, so that this asks nothing about other declarations.
@@ -161,8 +209,30 @@ pub(super) fn places(generation: &Generation, target: Declared) -> Vec<Site> {
     find(generation, target, Purpose::Read, 1, None, OnceCell::from(false)).sites
 }
 
-pub(crate) fn rename_references(generation: &Generation, target: Declared, name: &str, threads: usize) -> References {
-    find(generation, target, Purpose::Rename, threads, Some(name), OnceCell::new())
+pub(crate) fn rename_references(generation: &Generation, asked: Declared, name: &str, threads: usize) -> References {
+    let target = spelled_like(generation, asked).unwrap_or(asked);
+    let mut found = find(generation, target, Purpose::Rename, threads, Some(name), OnceCell::new());
+    if target != asked {
+        found.twins.retain(|twin| *twin != asked);
+        found.twins.push(target);
+    }
+    found
+}
+
+/// The type of a constructor that is spelled like it. Code writes the name of the type to run one, so both have the same uses
+/// and only get another name together.
+fn spelled_like(generation: &Generation, asked: Declared) -> Option<Declared> {
+    let (facts, decl) = generation.facts(asked.file).zip(asked.get(generation))?;
+    let owner = facts.scopes[decl.scope].decl.filter(|_| decl.flags.has(Flags::MEMBER))?;
+    let is_own = facts.name(decl.name) == Name::new(facts.text(decl.name));
+    let is_like = !is_own && facts.text(facts.decls[owner].name) == facts.text(decl.name);
+    is_like.then_some(Declared { decl: owner, ..asked })
+}
+
+/// The declarations among some that are known by a name. The constructors of a type go with it under one of their own.
+fn named<'g>(generation: &'g Generation, among: &[Declared], name: Name) -> Vec<&'g Decl> {
+    let known = among.iter().filter_map(|each| generation.facts(each.file).zip(each.get(generation)));
+    known.filter(|(facts, decl)| facts.name(decl.name) == name).map(|(_, decl)| decl).collect()
 }
 
 fn find(
@@ -194,14 +264,19 @@ fn find(
             found.doubts.extend(others.doubts);
             found.obstacles.extend(others.obstacles);
         }
-        let decls: Vec<_> = targets.iter().filter_map(|each| each.get(generation)).collect();
+        // The uses of `import { box as near }` lead to `box` by themselves, unlike those of `using Near = Kit.Box;`.
+        let has_others = purpose == Purpose::Read && !facts.rules().renames_imports;
+        let others = if has_others { other_names(generation, &targets) } else { Vec::new() };
+        let decls = named(generation, &targets, name);
         let one_file = decls.iter().all(|decl| facts.rules().confines(decl));
         found.doubts.extend(decls.iter().find(|decl| decl.flags.has(Flags::HANDED_OUT)).map(|own| {
-            // `exports.run = function run() {}`: others find the function under the name of the export.
+            // `exports.run = function run() {}`: others find the function under the name of the export, and a constructor
+            // under the one of its type.
             let is_same =
                 |other: &Decl| own.signature.is_some() && other.signature == own.signature && other.span != own.span;
             let export = facts.decls.iter().find(|(_, other)| other.flags.has(Flags::EXPORTED) && is_same(other));
-            let at = export.and_then(|(decl, _)| facts.declaring_use(decl));
+            let class = facts.scopes[own.scope].decl.filter(|_| own.flags.has(Flags::UNLISTED));
+            let at = export.map(|(decl, _)| decl).or(class).and_then(|decl| facts.declaring_use(decl));
             let several = DoubtKind::OpenUse(Reason::SeveralMembers);
             let kind = if at.is_some() { several } else { DoubtKind::UnresolvedImport };
             Doubt { kind, file: target.file, at }
@@ -210,11 +285,11 @@ fn find(
         let mut public = known_as.clone();
         // A call can name a parameter in another way than its function does: `func send(to port: Int)`.
         let own = facts.tags.iter().filter(|(_, tag)| tag.parameter == Some(target.decl));
-        let labels: Vec<_> = own.filter_map(|(_, tag)| tag.label).map(|label| facts.name(label)).collect();
-        // It can also pass the new name already, or run a method that overrides this one. Nobody looks for that yet.
-        let linked = Doubt { kind: DoubtKind::Linked, file: target.file, at: None };
-        found.obstacles.extend(labels.contains(&name).then_some(linked));
-        known_as.extend(labels);
+        known_as.extend(own.filter_map(|(_, tag)| tag.label).map(|label| facts.name(label)));
+        known_as.extend(facts.also.iter().filter(|(decl, _)| *decl == target.decl).map(|(_, word)| facts.name(*word)));
+        let spelled = |each: &Declared| Some(generation.facts(each.file)?.name(each.get(generation)?.name));
+        known_as.extend(others.iter().filter_map(spelled));
+        targets.extend(others);
         if facts.rules().renames_imports && !one_file {
             let modules = targets.iter().map(|each| each.file).collect();
             spellings(generation, name, modules, &mut known_as, &mut public);
@@ -248,7 +323,7 @@ fn find(
         targets.extend(fields);
     }
     let is_global = !facts.is_module && !one_file;
-    let unlike = unlike(targets.iter().filter_map(|each| each.get(generation)).collect());
+    let unlike = unlike(named(generation, &targets, name));
     let targets: HashSet<_> = targets.into_iter().collect();
     let form_of = |each: &Declared| form(generation.facts(each.file)?, each.get(generation)?);
     let is_in_literal = targets.iter().all(|each| form_of(each) == Some(Form::Object));
@@ -786,7 +861,7 @@ impl Search<'_> {
             };
             let is_among = matches!(each.lexical, Lexical::Among(id) if facts.among[id].is_open);
             let is_open = has_no_role || each.lexical == Lexical::Unsure || each.opened.is_some() || is_among || is_key;
-            let is_label = has_no_role || matches!(each.place, Place::Argument(_));
+            let is_label = each.can_declare() || matches!(each.place, Place::Argument(_));
             let is_confined = !is_label || rules.confines(decl) || self.is_other_call(facts, each);
             return is_confined && (!is_open || !self.is_in_scope(decl, file, facts, each));
         }
@@ -884,6 +959,7 @@ impl Search<'_> {
             // has the name of the block.
             let is_renamed = match (each.place, place) {
                 (Place::Declaration(_), Place::Declaration(_)) | (Place::Also(_), _) | (_, Place::Also(_)) => true,
+                (Place::Excluded(_), _) => true,
                 (Place::Declaration(decl), _) | (_, Place::Declaration(decl)) => {
                     facts.decls[decl].flags.has(Flags::EMBEDDED) && self.targets.contains(&Declared { file, decl })
                 }

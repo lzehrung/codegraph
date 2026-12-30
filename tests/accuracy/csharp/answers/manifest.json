@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roslyn": "5.9.0.0",
-  "judgeSha256": "a8d36f6d13b6fc2d50c8407e992f4316fa24cc63b76e127890949f7c04ec2067",
+  "judgeSha256": "903461b20d231902380a5984815fa1414c4cadfa9fd524b521e4b7f33e50b0d2",
   "sets": [
     {
       "id": "accuracy-csharp-cases-bindings",
@@ -135,8 +135,8 @@
     {
       "id": "forms",
       "source": "scripts/accuracy/csharp/forms.mjs",
-      "inputSha256": "394da53033bee47850ff3929f0759eb51597b4c48ee6ced5c025c2dd9aac4f1f",
-      "answerSha256": "0e03982b93afd9bd3aa4f6777ff231ebe4eb6ee856279ebb7971d5a62d7b1610"
+      "inputSha256": "b5b3fabe36456ebc079a73e11a51c47f2274618542c32587750a785b5450e8ee",
+      "answerSha256": "b703e74560c33647338145be0e778b97826fe0aea9b7a2501906962e077e010b"
     },
     {
       "id": "humanizer",

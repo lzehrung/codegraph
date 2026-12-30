@@ -3312,10 +3312,10 @@ describe("Find References", () => {
         fileName: "Service.cs",
         source: [
           "class Service {",
-          "  int Run(int value) { return value; }",
+          "  public int Run(int value) { return value; }",
           "}",
           "class Other {",
-          "  int Run(int value) { return value; }",
+          "  public int Run(int value) { return value; }",
           "}",
           "class Consumer {",
           "  int Test() {",
@@ -3325,7 +3325,7 @@ describe("Find References", () => {
           "}",
           "",
         ].join("\n"),
-        definition: { line: 2, column: 7 },
+        definition: { line: 2, column: 14 },
         expectedLines: [2, 10],
         rejectedLines: [5],
       },
@@ -6365,15 +6365,15 @@ describe("Find References", () => {
       const index = await createTestIndex("csharp");
       const samplePath = path.resolve(process.cwd(), "tests", "samples", "csharp");
       const utilsFile = path.join(samplePath, "Utils.cs").replace(/\\/g, "/");
-      // UtilsClass definition line 2 col ~20
-      await testFindReferences(index, utilsFile, 2, 20, 3);
+      // UtilsClass definition line 2 col 23
+      await testFindReferences(index, utilsFile, 2, 23, 3);
     });
 
     it("should find references to aliased member", async () => {
       const index = await createTestIndex("csharp");
       const samplePath = path.resolve(process.cwd(), "tests", "samples", "csharp");
       const utilsFile = path.join(samplePath, "Utils.cs").replace(/\\/g, "/");
-      await testFindReferences(index, utilsFile, 2, 20, 3);
+      await testFindReferences(index, utilsFile, 2, 23, 3);
     });
 
     it("keeps C# alias targets out of dynamic parameter and local references", async () => {

@@ -5,6 +5,7 @@
 //! | in the same place of the file, or at the same token | the same thing, if the language has it so |
 //! | in the same place of another file | what the two say with their files ([`Tie`]) |
 //! | in a block that adds to this one: `declare module "./other" { interface Name {} }` | the same thing |
+//! | that only gives it another name: `using Near = Kit.Box;` | the same thing for a reader, and left alone by a new name |
 
 use std::collections::HashSet;
 
@@ -12,7 +13,7 @@ use super::members::{of_token, Related};
 use super::new_names::uses_of;
 use super::references::{Doubt, DoubtKind};
 use super::renames::is_global;
-use super::{share_names, Declared};
+use super::{named_by, share_names, Declared};
 use crate::engine::facts::{
     is_own_file, of_name, of_values, DeclId, DeclKind, FileFacts, Flags, Place, Term, TermId, UseId,
 };
@@ -20,8 +21,9 @@ use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
 use crate::engine::resolve::{ImportTarget, Resolution, Tie};
-use crate::engine::rules::Sharing;
+use crate::engine::rules::{Relation, Sharing};
 use crate::engine::tables::FileId;
+use crate::engine::work::{count, Work};
 
 /// Whether several declarations of a name in one place of a file are one thing, and not a mistake.
 fn makes_one(facts: &FileFacts) -> bool {
@@ -40,10 +42,9 @@ fn linked(generation: &Generation, with: Declared) -> Doubt {
 pub(super) fn same(generation: &Generation, target: Declared) -> Related {
     let mut found = Related::default();
     let Some((facts, decl)) = generation.facts(target.file).zip(target.get(generation)) else { return found };
-    if makes_one(facts) {
-        let own = facts.namesakes(target.decl).into_iter().chain(of_token(facts, target.decl));
-        found.members.extend(own.map(|decl| Declared { decl, ..target }));
-    }
+    let alike = if makes_one(facts) { facts.namesakes(target.decl) } else { Vec::new() };
+    let own = alike.into_iter().chain(of_token(facts, target.decl));
+    found.members.extend(own.map(|decl| Declared { decl, ..target }));
     let is_unknown_elsewhere = decl.flags.has(Flags::LOCAL) || decl.flags.has(Flags::REPLACED);
     if !is_unknown_elsewhere && decl.kind != DeclKind::Label {
         beside(generation, target, &mut found);
@@ -54,13 +55,36 @@ pub(super) fn same(generation: &Generation, target: Declared) -> Related {
     found
 }
 
+/// What gives one of these declarations another name, whose uses are uses of the declaration.
+pub(super) fn other_names(generation: &Generation, of: &[Declared]) -> Vec<Declared> {
+    let mut known: HashSet<_> = of.iter().copied().collect();
+    let name_of = |each: &Declared| Some(generation.facts(each.file)?.name(each.get(generation)?.name));
+    let mut names: Vec<_> = of.first().and_then(name_of).into_iter().collect();
+    let mut found = Vec::new();
+    while let Some(name) = names.pop() {
+        for file in generation.mentions().of([About::Renames(name)]) {
+            let Some(facts) = generation.facts(file) else { continue };
+            count(Work::PartsCompared, facts.decls.len());
+            let others = facts.decls.iter().filter(|(_, decl)| facts.stands_for(decl).is_some());
+            for other in others.map(|(decl, _)| Declared { file, decl }) {
+                let is_meant = named_by(generation, other).is_some_and(|meant| known.contains(&meant));
+                if is_meant && known.insert(other) {
+                    names.extend(name_of(&other));
+                    found.push(other);
+                }
+            }
+        }
+    }
+    found
+}
+
 /// Adds the declarations of the name in the same place of all files that share their names.
 fn beside(generation: &Generation, target: Declared, found: &mut Related) {
     let Some((facts, decl)) = generation.facts(target.file).zip(target.get(generation)) else { return };
     let (rules, reader, name) = (facts.rules(), generation.reader(), facts.name(decl.name));
     let is_shared = !is_own_file(decl.container)
         && match rules.sharing {
-            Sharing::Package => true,
+            Sharing::Package | Sharing::Program => true,
             Sharing::Scripts => !facts.is_module,
             Sharing::File => false,
         };
@@ -80,6 +104,12 @@ fn beside(generation: &Generation, target: Declared, found: &mut Related) {
                 Tie::Part => found.members.push(at),
                 Tie::Variant if own.stable == decl.stable => variants.push(at),
                 Tie::Variant | Tie::Apart => {}
+                // Overloads are things of their own, of which each call means one.
+                Tie::Rival
+                    if !makes_one(facts)
+                        && rules.has_overloads
+                        && [decl, own].iter().all(|each| each.kind == DeclKind::Function)
+                        && (rules.relation)(&reader, target.file, file) == Relation::Together => {}
                 // Nobody knows which of two declarations in one build counts, nor what takes whose place.
                 Tie::Rival if !makes_one(facts) => return found.doubts.push(linked(generation, at)),
                 // Two parts are one thing if their files ever belong together. Two classes of one name only collide then.

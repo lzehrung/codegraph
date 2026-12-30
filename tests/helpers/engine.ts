@@ -60,7 +60,7 @@ type TypeScriptEnginePart =
   | "query syntax cache";
 
 /** Asks for the TypeScript engine, and returns what takes that back. */
-function askTypeScriptEngine(): () => void {
+export function askTypeScriptEngine(): () => void {
   const selected = process.env.CODEGRAPH_ENGINE;
   process.env.CODEGRAPH_ENGINE = "typescript";
   return () => {
@@ -97,6 +97,8 @@ export async function withTypeScriptEngine<T>(
 
 /** Differences that the answers in the table do not show, or that need an edit between two builds. */
 type DifferenceAfterEdit =
+  /** What a name most likely means is opened with low confidence, although nobody can prove it. */
+  | "a likely definition"
   /** What the source proves has high confidence, also a member or a star import. */
   | "the confidence of a proof"
   /** The JavaScript grammar hides the last word of `export { name as default }`. */

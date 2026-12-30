@@ -44,6 +44,8 @@ impl<'g> Resolver<'g> {
             }
             Term::Call { callee, args } => self.call(at, callee, args),
             Term::Cast(ty) => part(ty),
+            // With type arguments, `new List<Box>(boxes)` is exactly what is written.
+            Term::Construct(of, _) if self.rules.applies_types => self.constructed(part(of)),
             Term::Construct(of, _) | Term::InstanceSuper(of) => match self.constructed(part(of)) {
                 // What a class from outside makes can have what it is given: `new Vue({ methods })`.
                 Ty::Outside(_) | Ty::Applied(..) if matches!(at.term(), Term::Construct(_, args) if self.is_given(at, args)) => {
@@ -52,7 +54,10 @@ impl<'g> Resolver<'g> {
                 Ty::Outside(Origin::Handed) => Ty::Outside(Origin::Unread),
                 ty => ty,
             },
-            Term::Element { of, part: which } => self.element(self.eval(at.at(of)), which),
+            Term::Element { of, part: which } => match self.rules.element {
+                Some(rule) => rule(self, at.at(of), &self.eval(at.at(of)), which),
+                None => self.element(self.eval(at.at(of)), which),
+            },
             Term::Item { of, index, count } => {
                 let comma_ok = count <= 2 && !matches!(at.at(of).term(), Term::Call { .. });
                 self.item(part(of), index, count, comma_ok)
@@ -80,6 +85,10 @@ impl<'g> Resolver<'g> {
             Term::TypeOf(value) => self.eval(at.at(value)).as_written(),
             Term::Loaded(import) => self.loaded(at, import),
             Term::Exports => Ty::Module(Module::File(at.file())),
+            Term::BuiltIn(name) => Ty::Outside(Origin::Named(at.spelling(name))).type_name(),
+            Term::Space(path) => {
+                self.type_key(at.file(), path).map_or(Ty::Unknown, |key| Ty::Inline(key, None).type_name())
+            }
         }
     }
 
@@ -104,7 +113,10 @@ impl<'g> Resolver<'g> {
         let name = at.name(id);
         // What is known about an outside package or value also holds for its members; a resolution cannot carry it.
         let receiver = name.of.map(|of| self.eval_value(at.at(of)));
-        if let Some(outside @ Ty::Outside(_)) = receiver {
+        // The project can have a function for the values of an outside type.
+        let is_added = || at.is_own() && matches!(self.meaning(at, id), Resolution::Target(_) | Resolution::OneOf(_));
+        let is_told = |ty: &Ty| matches!(ty, Ty::Outside(Origin::Named(_)));
+        if let Some(outside @ Ty::Outside(_)) = receiver.clone().filter(|ty| !is_told(ty) && !is_added()) {
             let is_given = self.facts.is_untyped && self.reader.is_given(name.name);
             return match outside {
                 _ if is_given => Ty::Unknown,
@@ -137,10 +149,7 @@ impl<'g> Resolver<'g> {
         }
         match (receiver, self.item_behind(resolution)) {
             (Some(receiver), Some(item)) => {
-                let known = || {
-                    let ty = self.type_of_item(item);
-                    self.arguments(&receiver, &item, name.name).map_or(ty.clone(), |args| ty.with(&args))
-                };
+                let known = || self.member_type(&item, std::iter::once(receiver.clone()));
                 match item.typing {
                     Typing::Unknown => known(),
                     Typing::Written(term) | Typing::Value(term) => {
@@ -148,6 +157,8 @@ impl<'g> Resolver<'g> {
                     }
                 }
             }
+            // A type can have the member from one that it gives arguments: `class Users : Store<User>`.
+            (None, Some(item)) if item.flags.has(Flags::MEMBER) => self.member_type(&item, self.types_around(at, id)),
             _ => self.type_of(resolution),
         }
     }
@@ -181,13 +192,59 @@ impl<'g> Resolver<'g> {
         Some(if is_open { self.per_build([ty, Ty::Unknown].into()) } else { ty })
     }
 
-    /// The type arguments of a receiver, for the types that one of its own members is written with. What it only promotes
-    /// belongs to another declaration.
-    fn arguments(&self, receiver: &Ty<'g>, member: &Item<'g>, name: Name) -> Option<Rc<[Ty<'g>]>> {
-        let Ty::Applied(of, args) = receiver.clone().dereferenced() else { return None };
-        let Ty::Named { symbol, .. } = *of else { return None };
-        let is_own = member.path == of_name(path_of(self.item_of(symbol)?.path, name));
-        (is_own && self.unit_of(member.symbol.file) == self.unit_of(symbol.file)).then_some(args)
+    /// The types whose members stand open around a name, from the inside out.
+    pub(super) fn types_around(&self, at: Written<'g>, id: UseId) -> impl Iterator<Item = Ty<'g>> + use<'_, 'g> {
+        at.openings(id).filter_map(move |(_, opening)| match opening {
+            Opening::MembersOf(term) => Some(self.eval_value(at.at(term))),
+            _ => None,
+        })
+    }
+
+    /// The type of a member for whoever has it through one of these.
+    fn member_type(&self, item: &Item<'g>, mut receivers: impl Iterator<Item = Ty<'g>>) -> Ty<'g> {
+        let ty = self.type_of_item(*item);
+        if !self.rules.applies_types || !ty.is_generic() {
+            return ty;
+        }
+        receivers.find_map(|receiver| self.arguments(&receiver, item)).map_or(ty.clone(), |own| ty.with_each(&[own]))
+    }
+
+    /// The type arguments for the types that a member of a receiver is written with, and the number of the parameter that
+    /// takes the first one. They can also stand in what the type of the receiver extends. What it only promotes belongs to
+    /// another declaration.
+    pub(super) fn arguments(&self, receiver: &Ty<'g>, member: &Item<'g>) -> Option<(usize, Rc<[Ty<'g>]>)> {
+        self.arguments_above(receiver, member, &mut Vec::new())
+    }
+
+    /// `seen` holds the types that somebody has asked already, because several ways can lead to one.
+    fn arguments_above(
+        &self,
+        receiver: &Ty<'g>,
+        member: &Item<'g>,
+        seen: &mut Vec<ThingKey>,
+    ) -> Option<(usize, Rc<[Ty<'g>]>)> {
+        let receiver = receiver.clone().dereferenced();
+        let (of, args) = if let Ty::Applied(of, args) = &receiver { (&**of, Some(args)) } else { (&receiver, None) };
+        let (key, symbol) = of.thing()?;
+        if let (Ty::Named { .. }, Some(symbol), Some(args)) = (of, symbol, args) {
+            let item = self.item_of(symbol)?;
+            let is_own = member.path == of_name(path_of(item.path, member.name));
+            if is_own && self.unit_of(member.symbol.file) == self.unit_of(symbol.file) {
+                return Some((item.first_type_parameter(), args.clone()));
+            }
+        }
+        // Nothing above gives arguments to a member that stands in no generic type.
+        if member.first_type_parameter() == 0 || seen.contains(&key) {
+            return None;
+        }
+        seen.push(key);
+        let is_above = |base: &FoundBase| matches!(base.kind, BaseKind::Extends | BaseKind::Implements);
+        let mut above = self.bases(key).into_iter().filter(is_above);
+        above.find_map(|base| {
+            let ty = self.eval_value(base.written);
+            let ty = args.map_or(ty.clone(), |args| ty.with(args));
+            self.bounded(None, || self.arguments_above(&ty, member, seen))
+        })
     }
 
     pub(super) fn item_behind(&self, resolution: Resolution) -> Option<Item<'g>> {
@@ -225,15 +282,25 @@ impl<'g> Resolver<'g> {
             return self.resolve(id);
         }
         let name = at.name(id);
-        if let (Bound::Here(_) | Bound::Import(_) | Bound::Outer, Some(found)) = (name.bound, self.opened(at, id)) {
-            return found;
+        let mut is_hidden = false;
+        if matches!(name.bound, Bound::Here(_) | Bound::Import(_) | Bound::Outer) {
+            let (found, hides) = self.opened(at, id);
+            if let Some(found) = found {
+                return if hides { self.unless_hidden(found) } else { found };
+            }
+            is_hidden = hides;
         }
-        match (name.of, name.bound) {
+        let found = match (name.of, name.bound) {
             (Some(of), _) => self.member(&self.eval(at.at(of)), name.name, name.usage, at.file()),
             (None, Bound::Here(stable)) => Resolution::Target(Symbol { file: at.file(), stable }),
             (None, Bound::Outer) => (self.rules.outer)(self, at.file(), name.name, name.usage),
             (None, Bound::Import(import)) => (self.rules.imported)(self, at, import, name.usage),
             (None, Bound::Inside | Bound::Parameter(_)) => Resolution::Unresolved(Reason::Unsupported),
+        };
+        if is_hidden {
+            self.unless_hidden(found)
+        } else {
+            found
         }
     }
 
@@ -242,8 +309,10 @@ impl<'g> Resolver<'g> {
             Resolution::Local(decl) => self.type_of_item(Item::own(self.file, self.facts, decl)),
             Resolution::Target(symbol) => self.item_of(symbol).map_or(Ty::Unknown, |item| self.type_of_item(item)),
             Resolution::Several(set) => {
-                let Set { targets, rest } = self.sets.borrow()[set as usize].clone();
-                let each = targets.iter().map(|target| Resolution::from(*target)).chain(rest);
+                let Set { targets, rest, is_one } = self.sets.borrow()[set as usize].clone();
+                // Whoever has one part of a type has all of it.
+                let count = if is_one { 1 } else { targets.len() };
+                let each = targets[..count].iter().map(|target| Resolution::from(*target)).chain(rest);
                 let types = each.map(|each| match each {
                     Resolution::External => Ty::Outside(self.origin()),
                     each => self.type_of(each),
@@ -292,7 +361,7 @@ impl<'g> Resolver<'g> {
             if found.written.is_own() || found.written.file() != self.file {
                 return Some(found);
             }
-            own.next().map(|base| FoundBase { kind: base.kind, written: self.own(base.term) })
+            own.next().map(|base| FoundBase { kind: base.kind, of: base.of, written: self.own(base.term) })
         };
         let mut found: Vec<_> = self.reader.bases(ty).filter_map(known).collect();
         // A namespace in a block has what one of the project has to which it adds, and nothing that a class extends.
@@ -378,6 +447,10 @@ impl<'g> Resolver<'g> {
         }
         let Ty::Named { symbol, .. } = ty else { return ty };
         let Some(item) = self.item_of(symbol) else { return ty };
+        // `delegate int Measure(Box box);`
+        if let (DeclKind::Type, Some(id)) = (item.kind, item.signature) {
+            return Ty::Function(item.place, id, None);
+        }
         let (Typing::Written(term) | Typing::Value(term)) = item.typing else { return ty };
         self.bounded(Ty::Unknown, || self.structure(self.eval_value(item.written(term))))
     }
@@ -511,12 +584,16 @@ impl<'g> Resolver<'g> {
                 of => Ty::Applied(Rc::new(of), args),
             };
         }
-        if !is_made && (!outside || !args.iter().any(Ty::touches_project)) {
+        let is_told = matches!(ty.clone().value(), Ty::Outside(Origin::Named(_)));
+        if !is_made && (!outside || !is_told && !args.iter().any(Ty::touches_project)) {
             return ty;
         }
         let at = at.at(base);
-        let Term::Name(id) = at.term() else { return Ty::Outside(Origin::Carrier) };
-        (self.rules.outside)(self, at, id, None, &args)
+        match at.term() {
+            Term::Name(id) => (self.rules.outside)(self, at, id, None, &args),
+            Term::BuiltIn(_) => Ty::Applied(Rc::new(ty.value()), args.into()).type_name(),
+            _ => Ty::Outside(Origin::Carrier),
+        }
     }
 
     fn union(&self, at: Written<'g>, list: List) -> Ty<'g> {
@@ -530,6 +607,9 @@ impl<'g> Resolver<'g> {
             (_, Ty::Plain) => Some(all),
             (Ty::Plain, _) => Some(next),
             _ if self.is_same(&all, &next) => Some(all),
+            // `isKnown ? size : null` can lack a value, as soon as one of the two can.
+            (Ty::Pointer(of), other) if self.is_same(of, other) => Some(all),
+            (other, Ty::Pointer(of)) if self.is_same(of, other) => Some(next),
             _ if [&all, &next].iter().any(|ty| matches!(ty, Ty::Outside(Origin::Unread) | Ty::Applied(..))) => None,
             _ if all.is_of_platform() && next.is_of_platform() => Some(Ty::Outside(Origin::Carrier)),
             _ => None,

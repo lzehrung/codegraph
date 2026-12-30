@@ -40,7 +40,7 @@ use crate::engine::tables::{FileId, DATA};
 use crate::engine::work::{count, Work};
 
 /// A type by its file and its path there. Not every type has a declaration.
-type Holder = (FileId, TypePath);
+pub(super) type Holder = (FileId, TypePath);
 
 /// How many types behind each other are followed.
 const MAX_DEPTH: u32 = 32;
@@ -172,8 +172,11 @@ pub(crate) fn related(
 /// What the token of a declaration declares: `constructor(private store: Store)` makes a field and a parameter.
 pub(super) fn of_token(facts: &FileFacts, id: DeclId) -> impl Iterator<Item = DeclId> + '_ {
     let near = [id.index().checked_sub(1), Some(id.index()), Some(id.index() + 1)].into_iter().flatten();
-    let is_same =
-        move |at: &usize| facts.decls.as_slice().get(*at).is_some_and(|decl| decl.span == facts.decls[id].span);
+    let is_same = move |at: &usize| {
+        let both = facts.decls.as_slice().get(*at).map(|decl| [decl, &facts.decls[id]]);
+        // What only narrows a type is no declaration of its own.
+        both.is_some_and(|both| both[0].span == both[1].span && both.iter().all(|decl| decl.narrows.is_none()))
+    };
     near.filter(is_same).map(DeclId::new)
 }
 
@@ -201,7 +204,7 @@ fn gives(base: &Base, is_static: bool) -> bool {
 }
 
 /// The types around one that have the member too, step by step.
-struct Kin<'g> {
+pub(super) struct Kin<'g> {
     generation: &'g Generation,
     family: Family,
     is_static: bool,
@@ -214,12 +217,23 @@ struct Kin<'g> {
 }
 
 impl<'g> Kin<'g> {
-    fn new(generation: &'g Generation, family: Family) -> Self {
+    pub(super) fn new(generation: &'g Generation, family: Family) -> Self {
         let (seen, open, above) = (HashMap::new(), Vec::new(), RefCell::default());
         Self { generation, family, is_static: false, threads: 1, seen, open, above }
     }
 
-    fn enter(&mut self, holder: Holder, is_whole: bool) {
+    pub(super) fn with(self, threads: usize) -> Self {
+        Self { threads, ..self }
+    }
+
+    /// The next of the types that somebody has entered, or of those below them.
+    pub(super) fn next_below(&mut self, doubts: &mut Vec<Doubt>) -> Option<Holder> {
+        let (holder, _) = self.open.pop()?;
+        self.enter_extending(holder, doubts);
+        Some(holder)
+    }
+
+    pub(super) fn enter(&mut self, holder: Holder, is_whole: bool) {
         let was = self.seen.get(&holder).copied();
         if was.is_none_or(|was| is_whole && !was) {
             self.seen.insert(holder, is_whole);

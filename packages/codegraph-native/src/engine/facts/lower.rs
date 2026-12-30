@@ -2,7 +2,7 @@
 
 use super::builder::Builder;
 use super::tokens::{known_kinds, Tokens};
-use super::{FileFacts, Language, ScopeKind};
+use super::{arms, FileFacts, Language, ScopeKind};
 use crate::engine::text::Span;
 use crate::languages::language_for_id;
 use crate::parser_pool::parse_source;
@@ -54,6 +54,16 @@ pub(crate) struct Beside {
     pub is_set: bool,
     /// Whether it stands behind a `$`, and so is nothing if the script has no such name or makes it of the same `$name`.
     pub is_stored: bool,
+    /// Whether another build reads it, where it can be anything. It declares nothing in this one.
+    pub is_left_out: bool,
+}
+
+impl Beside {
+    /// A name that nobody knows more about.
+    pub(super) fn new(name: &str, span: Span) -> Self {
+        let (is_bare, is_member, is_key, is_own_key, is_set, is_stored, is_left_out) = Default::default();
+        Self { name: name.into(), span, is_bare, is_member, is_key, is_own_key, is_set, is_stored, is_left_out }
+    }
 }
 
 /// The facts of a text, together with the reason if they are no more than its words. If the text holds script between other
@@ -78,7 +88,13 @@ fn read(language: Language, source: &str, script: Option<&Script>) -> Result<Fil
         return Err(LowerError::TooLarge);
     }
     let grammar = language_for_id(language.id()).ok_or(LowerError::Parse)?;
-    let tree = parse_source(source, language.id(), &grammar).map_err(|_| LowerError::Parse)?;
+    let parse = |source: &str| parse_source(source, language.id(), &grammar).map_err(|_| LowerError::Parse);
+    let mut tree = parse(source)?;
+    let active = language.rules().symbols.and_then(|has| arms::active(source, tree.root_node(), &has));
+    let (source, left_out) = active.as_ref().map_or((source, &[][..]), |(text, left_out)| (text, left_out));
+    if active.is_some() {
+        tree = parse(source)?;
+    }
     let root = tree.root_node();
     let tokens = Tokens::of_tree(root, source, known_kinds(language, &grammar), language.rules())?;
     let mut builder = Builder::new(language, source);
@@ -87,10 +103,18 @@ fn read(language: Language, source: &str, script: Option<&Script>) -> Result<Fil
         builder.leave();
     }
     builder.read_tree(tokens, |builder| (language.rules().lower)(root, builder));
+    builder.beside(left_out);
     if let Some(script) = script {
         builder.surround(script);
     }
     Ok(builder.finish())
+}
+
+/// The text as a build has it in which every symbol is the other way round, so that it reads what the usual one leaves out.
+pub(crate) fn in_other_build(language: Language, text: &str) -> Option<String> {
+    let has = language.rules().symbols?;
+    let tree = parse_source(text, language.id(), &language_for_id(language.id())?).ok()?;
+    arms::active(text, tree.root_node(), &|symbol| !has(symbol)).map(|(text, _)| text)
 }
 
 /// What is known about a text that nobody could read: each of its words can be a name for anything. So a list stays

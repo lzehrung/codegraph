@@ -9,19 +9,21 @@
       "exported": "`pub use kit::Row as Line`."
     },
     "ruby": {
-      "constructor": "`Box.new` runs `initialize`.",
       "files_behind": "`require_relative \"kit\"` finds `kit.rb`.",
       "held": "`Kit.public_send(name)`, and a module as a value.",
       "settles": "`instance_variable_set` can give any `@near` a value.",
       "reaches": "`class Own < Base`, and both give `@near` a value."
     },
-    "csharp": {
-      "has_type_names": "A place for a type sees only types: `Color Color`.",
-      "normal": "An accent can be a character of its own.",
-      "has_overloads": "`Show(int)` and `Show(string)`."
-    },
     "kotlin": {
-      "conditions": "A source set decides which files a build has."
+      "conditions": "A source set decides which files a build has.",
+      "element": "`for ((name, size) in boxes)` takes a data class apart."
+    },
+    "cpp": {
+      "symbols": "`#ifdef DEBUG` leaves out what a build does not have."
+    },
+    "java": {
+      "documented": "`{@link Box#open}` names a method.",
+      "picks": "`show(1)` runs one of several methods."
     }
   },
   "sites": []

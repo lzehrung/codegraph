@@ -16,7 +16,11 @@ pub(crate) enum Answer<'g> {
     External,
     /// There is no identifier, or one that never names anything.
     Nothing,
+    /// The declaration that it most likely means, which nobody can prove.
+    Likely(Declared, How),
     Open(Reason),
+    /// Only another build reads the place. See [`Generation::elsewhere`].
+    LeftOut,
     /// The file itself could not be read, which says nothing about the name.
     Unavailable(Outcome),
 }
@@ -64,7 +68,15 @@ fn taken<'g>(generation: &'g Generation, file: FileId, facts: &'g FileFacts, id:
 fn role_at(facts: &FileFacts, results: &FileResults, line: u32, column: u32) -> Option<UseId> {
     let offset = facts.lines.offset(line, column)?;
     let is_found = |id: &UseId| matches!(results.of(*id), Resolution::Several(_)) || results.open(*id).is_none();
-    let answered = facts.uses_at(offset).find(is_found);
+    // The member that a tuple gets from what stands in it says nothing about that: `(box.Size, 1)`.
+    let is_copy = |flags: Flags| flags.has(Flags::UNLISTED) && flags.has(Flags::OPTIONAL);
+    let repeats = |id: &UseId| match facts.uses[*id].place {
+        Place::Declaration(decl) if is_copy(facts.decls[decl].flags) => {
+            facts.uses_at(offset).any(|other| results.open(other).is_some())
+        }
+        _ => false,
+    };
+    let answered = facts.uses_at(offset).find(|id| is_found(id) && !repeats(id));
     // Nobody can open the type from outside that a literal is for, but its member here.
     let is_key = |id: UseId| matches!(facts.uses[id].place, Place::Key(_));
     let is_outside = answered.is_some_and(|id| is_key(id) && results.of(id) == Resolution::External);
@@ -94,11 +106,21 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
             data_behind(generation, file, facts, id).map_or(Answer::External, |data| Answer::Data(data.file))
         }
         Resolution::NotAReference => Answer::Nothing,
+        _ if facts.uses[id].is_left_out() => Answer::LeftOut,
         Resolution::Ambiguous(_) | Resolution::Unresolved(_) | Resolution::OneOf(_) => {
-            results.open(id).map_or(Answer::Nothing, Answer::Open)
+            let Some(reason) = results.open(id) else { return Answer::Nothing };
+            // Lists and renames keep the doubt. A reader is better off with the declaration that it is about.
+            let roles = facts.uses_at(facts.uses[id].span.start);
+            let mut led = roles.filter(|role| !matches!(facts.uses[*role].place, Place::Declaration(_)));
+            let found = led.find_map(|role| generation.likely(file, role));
+            let target = found.and_then(|found| Declared::one(generation, file, found));
+            target.map_or(Answer::Open(reason), |target| Answer::Likely(target, How::of(generation, file, id, target)))
         }
         Resolution::Local(_) | Resolution::Target(_) | Resolution::Several(_) => {
             let Some(target) = Declared::all(generation, file, results, id).next() else { return Answer::Nothing };
+            // `using Near = Kit.Box;`: only there the name is something itself.
+            let is_declared = matches!(facts.uses[id].place, Place::Declaration(_));
+            let target = if is_declared { target } else { target.unaliased(generation) };
             let target = target.fitting(generation, facts.uses[id].usage);
             let via = taken(generation, file, facts, id).map(|mut taken| {
                 // A package has no file of its own. Unlike a barrel, it takes its place from the declaration.

@@ -1,0 +1,3 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:shop="using:Shop">
+  <shop:Box Size="{Binding Width}" Tapped="Open" />
+</Window>
