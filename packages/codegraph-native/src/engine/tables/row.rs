@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use super::{directory_of, FileId, Key, KeyHash, Manifest, PathKey, PathRules, Symbol, ThingKey, UnitId};
+use super::{directory_of, join, FileId, Key, KeyHash, Manifest, PathKey, PathRules, Symbol, ThingKey, UnitId};
 use crate::engine::facts::{
-    has_parts, is_reachable, BaseKind, BuildTag, Decl, DeclKind, ExportTarget, FileFacts, Flags, ImportShape, Language,
+    has_parts, is_reachable, BaseKind, BuildTag, Decl, DeclKind, ExportTarget, FileFacts, Flags, Import, ImportKind, ImportShape, Language,
     Meaning, Place, Print, Scope, ScopeKind, Standing, Term, TypePath, Typing, Usage, GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
@@ -178,7 +178,16 @@ impl Row {
         contribution.bases();
         contribution.constraints();
         contribution.given();
-        contribution.imports_and_exports(directory);
+        contribution.imports_and_exports();
+        // `mod kit;`, `#[path = "../kit.rs"] mod kit;`
+        let is_whole = |import: &&Import| {
+            import.kind == ImportKind::Whole && facts.scopes[import.scope].kind == ScopeKind::Module
+        };
+        for import in facts.imports.as_slice().iter().filter(is_whole) {
+            let source = join(directory_of(path).unwrap_or_default(), &import.from);
+            let (around, last) = source.rsplit_once('/').unwrap_or(("", &source));
+            contribution.push(Key::Source(rules.key(around), Name::new(last)), Row::Open);
+        }
         match (facts.rules().sharing, package) {
             // Nobody can import what is only there for tests.
             (Sharing::Package, Some(package)) if !contribution.conditions.contains(&BuildTag::Test) => {
@@ -259,7 +268,9 @@ impl Rows<'_> {
     fn open_names(&mut self) {
         let facts = self.facts;
         let mut keys = HashedSet::default();
-        for (_, each) in facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced) {
+        // What may be a use declares nothing.
+        let lost = facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced && each.usage != Usage::Perhaps);
+        for (_, each) in lost {
             // It can declare something in any scope around it, as `constructor(private name)` does inside a function.
             let around = facts.scopes_from(each.scope).map(|(_, scope)| scope);
             let is_inner =
@@ -375,16 +386,13 @@ impl Rows<'_> {
         }
     }
 
-    fn imports_and_exports(&mut self, directory: PathKey) {
+    fn imports_and_exports(&mut self) {
         let facts = self.facts;
         for (id, import) in facts.imports.iter().filter(|(_, import)| import.standing != Standing::Replaced) {
             let shape = facts.import_shape(id);
             let is_shared = facts.scopes[import.scope].kind == ScopeKind::Module;
             // An import binds its name in one file. Where files share a unit, a reader takes all imports of a file at once.
             let is_own_unit = self.unit == UnitId::file(self.file);
-            if is_shared && shape.kind == crate::engine::facts::ImportKind::Whole {
-                self.push(Key::Source(directory, Name::new(&shape.from)), Row::Open);
-            }
             let key = match shape.local {
                 Some(local) if is_shared && is_own_unit => Key::Binding(self.unit, local),
                 _ => Key::Imports(self.file),

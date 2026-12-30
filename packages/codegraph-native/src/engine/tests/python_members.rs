@@ -490,7 +490,7 @@ fn a_type_variable_on_self_is_the_class_of_the_value() {
         (">def more[S](self: S) -> S: pass|Own().more().save", first),
         (">def more(self: T):|>>def inner(it: T):|>>>it.save", first),
         (">@classmethod|>def more(cls: type[T]) -> T: pass|Own.more().save", first),
-        (">def more(self: T) -> Optional[T]: pass|Own().more().save", unknown),
+        (">def more(self: T) -> Optional[T]: pass|Own().more().save", first),
         // Another variable says nothing about the class, and nobody works out what an argument was.
         (">def more(self: T, it: U) -> U: pass|Own().more(1).save", unknown),
         (">def more(self) -> T: pass|Own().more().save", unknown),

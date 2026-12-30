@@ -2,7 +2,7 @@
 //! its name from an exact trait item, not from every method of that name.
 
 use crate::engine::answers::{Declared, Doubt, DoubtKind, Related};
-use crate::engine::facts::{is_inner, BaseKind, Decl, DeclKind, FileFacts, Flags, Meaning, Term};
+use crate::engine::facts::{is_inner, BaseKind, Decl, DeclKind, FileFacts, Flags, Term};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
@@ -81,7 +81,7 @@ pub(super) fn related(g: &Generation, targets: &[Declared], _: Option<Name>, _: 
 
 pub(super) fn unproven(_: &Generation, facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
     let name = facts.text(decl.name);
-    let fixed = decl.flags.has(Flags::UNLISTED) || name.starts_with('\'') || decl.meaning == Meaning::NAMESPACE;
+    let fixed = decl.flags.has(Flags::UNLISTED) || name.starts_with('\'') || decl.kind == DeclKind::Namespace;
     if fixed || name == "main" && decl.kind == DeclKind::Function {
         return Some(DoubtKind::Fixed);
     }

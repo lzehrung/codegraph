@@ -116,7 +116,8 @@ impl<'g> FileGraph<'g> {
         self.memberships(facts, results);
         self.bases(facts, results);
         for (id, each) in facts.uses.iter() {
-            if each.tentative { continue; }
+            // What looks like a call in a place that nobody read hardly is anything else.
+            if each.tentative && !matches!(each.usage, Usage::Call(_)) { continue; }
             let resolved = results.of(id);
             let is_from_here = match resolved {
                 Resolution::Local(_) => true,
@@ -297,7 +298,9 @@ impl<'g> FileGraph<'g> {
             }
         }
         // A type in an inline module can be consumed from another module of the same file.
-        let is_alias = each.place == Place::Bare && Through::of(facts, results, id).is_some();
+        // There a bare name of another file always came through an import, also through one of all names.
+        let is_brought = facts.rules().member_edges == MemberEdges::InlineUnits || Through::of(facts, results, id).is_some();
+        let is_alias = each.place == Place::Bare && is_brought;
         let is_wanted = is_behind_module || is_alias && self.extent == Extent::All;
         if let Some(caller) = self.caller(facts, each.scope, true) {
             let unit = |scope| facts.scopes_from(scope).find(|(_, s)| s.kind == ScopeKind::Namespace).map(|(id, _)| id);

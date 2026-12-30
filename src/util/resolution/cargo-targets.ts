@@ -368,7 +368,9 @@ function workspacePathDependency(workspace: TomlTable, identifier: string): Path
   }
   return undefined;
 }
-/** Project-local Cargo targets, from only the manifests observed by this build. */
+const DEPENDENCY_TABLES = ["dependencies", "dev-dependencies", "build-dependencies"];
+
+/** Project-local Cargo targets, from only the manifests observed by this build. A crate from outside has no path. */
 export async function readCargoManifests(
   directories: ReadonlySet<string>,
   read: (files: string[]) => Promise<{ path: string; text?: string }[]>,
@@ -391,18 +393,23 @@ export async function readCargoManifests(
       add(identifier, lib);
       add("", lib);
     }
-    for (const target of explicitTargetPaths(source)) add("", target);
+    const script = packageBuildScriptPath(source);
+    for (const target of [...explicitTargetPaths(source), ...(script ? [script] : [])]) add("", target);
     if (isTomlTable(source.package)) {
+      if (packageAutoFlag(source, "autobins")) add("", "src/main.rs");
       for (const group of AUTO_DISCOVERY_GROUPS) {
         if (packageAutoFlag(source, group.flag)) add("*", group.directory);
       }
     }
-    for (const key of ["dependencies", "dev-dependencies"]) {
-      const table = source[key];
+    const systems = isTomlTable(source.target) ? Object.values(source.target).filter(isTomlTable) : [];
+    for (const table of [source, ...systems].flatMap((of) => DEPENDENCY_TABLES.map((key) => of[key]))) {
       if (!isTomlTable(table)) continue;
       for (const [raw, spec] of Object.entries(table)) {
-        if (!isTomlTable(spec)) continue;
         const name = cargoIdentifier(raw);
+        if (!isTomlTable(spec)) {
+          add(name, "");
+          continue;
+        }
         let base = directory;
         let dependency = pathDependencyEntry(spec);
         if (spec.workspace) {
@@ -417,7 +424,10 @@ export async function readCargoManifests(
             base = parent;
           }
         }
-        if (!dependency) continue;
+        if (!dependency) {
+          add(name, "");
+          continue;
+        }
         const target = path.resolve(base, dependency.depPath);
         const dep = parsed.get(fileIdentityKey(target));
         if (!dep || !dependencyNamesPackage(dep, dependency, name)) continue;

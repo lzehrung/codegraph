@@ -3,17 +3,24 @@
 use super::*;
 
 impl Rust<'_, '_> {
-    pub(super) fn module(&mut self, node: Node, word: Node) {
+    /// An import that other builds may lack. No Rust module is loaded by a call, so that mark says that the usual one does.
+    fn clause(&mut self, from: &str, kind: ImportKind, condition: Flags) -> Import {
+        let standing = if condition.has(Flags::VARIANT) { Standing::Shared } else { Standing::Sole };
+        Import { standing, by_require: condition.has(Flags::OPTIONAL), ..Import::new(from.into(), kind, self.b.scope()) }
+    }
+
+    pub(super) fn module(&mut self, node: Node, word: Node, condition: Flags) {
         let (span, name) = self.b.spelled(word);
         let mut from = format!("{}{}", self.namespace, self.b.facts.text(name));
-        let attribute = node.prev_named_sibling().filter(|part| part.kind() == "attribute_item");
-        if let Some(attr) = attribute.and_then(first_part).and_then(first_part) {
-            match self.b.text(attr) {
+        let before = std::iter::successors(node.prev_named_sibling(), Node::prev_named_sibling);
+        let attributes = before.take_while(|part| part.is_extra() || part.kind() == "attribute_item");
+        for attr in attributes.filter_map(first_part).filter(|part| part.kind() == "attribute") {
+            match first_part(attr).map_or("", |word| self.b.text(word)) {
                 "macro_use" => {
                     self.b.import(Import::new(from.as_str().into(), ImportKind::Effect, self.b.scope()));
                 }
                 "path" => {
-                    let Some(value) = attr.parent().and_then(|a| field(a, "value")) else { return };
+                    let Some(value) = field(attr, "value") else { return };
                     let Some(literal) = self.b.text(value).strip_prefix('"').and_then(|s| s.strip_suffix('"')) else { return };
                     if !self.namespace.is_empty() || !literal.ends_with(".rs") || literal.contains(['\\', ':']) {
                         return;
@@ -23,12 +30,8 @@ impl Rust<'_, '_> {
                 _ => {}
             }
         }
-        let id = self.b.import(Import {
-            local: Some(name),
-            local_span: Some(span),
-            imported_span: Some(span),
-            ..Import::new(from.into(), ImportKind::Whole, self.b.scope())
-        });
+        let import = self.clause(&from, ImportKind::Whole, condition);
+        let id = self.b.import(Import { local: Some(name), local_span: Some(span), imported_span: Some(span), ..import });
         self.b.add_use(word, Place::Import(id), Usage::Type);
         // The import leads to the file. The same token also declares the name
         // that an outline and a rename handle need. It is not a second binding.
@@ -48,9 +51,14 @@ impl Rust<'_, '_> {
     }
 
     pub(super) fn imports(&mut self, node: Node) {
-        let public = child(node, "visibility_modifier").is_some();
+        let visibility = child(node, "visibility_modifier");
+        let public = visibility.is_some();
+        if let Some(visibility) = visibility {
+            self.children(visibility);
+        }
+        let condition = std::mem::take(&mut self.condition);
         if let Some(arg) = field(node, "argument").or_else(|| name(node)) {
-            self.tree(arg, "", field(node, "alias"), public, 0);
+            self.tree(arg, "", field(node, "alias"), public, condition, 0);
             if node.kind() == "extern_crate_declaration" && field(node, "alias").is_some() {
                 // The alias declares the new crate name, not the name of the dependency.
                 self.b.facts.uses.as_mut_slice().last_mut().unwrap().place = Place::Unplaced;
@@ -58,19 +66,19 @@ impl Rust<'_, '_> {
         }
     }
 
-    fn tree(&mut self, node: Node, prefix: &str, alias: Option<Node>, public: bool, depth: u32) {
+    fn tree(&mut self, node: Node, prefix: &str, alias: Option<Node>, public: bool, condition: Flags, depth: u32) {
         if depth > 64 {
             return;
         }
         if node.kind() == "use_list" {
             for part in parts(node) {
-                self.tree(part, prefix, None, public, depth + 1);
+                self.tree(part, prefix, None, public, condition, depth + 1);
             }
             return;
         }
         if node.kind() == "use_as_clause" {
             if let Some(path) = field(node, "path") {
-                self.tree(path, prefix, field(node, "alias"), public, depth + 1);
+                self.tree(path, prefix, field(node, "alias"), public, condition, depth + 1);
             }
             return;
         }
@@ -89,12 +97,13 @@ impl Rust<'_, '_> {
             self.b.add_use(word, Place::Import(id), Usage::Type);
         }
         if let Some(list) = field(node, "list") {
-            self.tree(list, &path, None, public, depth + 1);
+            self.tree(list, &path, None, public, condition, depth + 1);
         } else if wildcard {
             if public {
                 self.export(None, ExportTarget::Star { from: path.as_str().into() }, false);
             }
-            let id = self.b.import(Import::new(path.into(), ImportKind::Star, scope));
+            let import = self.clause(&path, ImportKind::Star, condition);
+            let id = self.b.import(import);
             match self.b.facts.scopes[scope].kind {
                 ScopeKind::Block => {
                     self.b.facts.scopes[scope].opening.get_or_insert(Opening::Globs(id));
@@ -124,21 +133,9 @@ impl Rust<'_, '_> {
             } else {
                 ImportKind::Named(imported)
             };
-            // A type-only import does not shadow a value from an outer scope. Without
-            // the imported namespace, a list for that value cannot be called complete.
-            let text = self.b.facts.text(local);
-            if let Some(outer) = self.b.declaring_scope(text).filter(|outer| *outer != scope) {
-                let key = (outer, Name::new(text));
-                for id in self.b.bindings[&key].decls() {
-                    self.b.facts.decls[id].flags |= Flags::OPEN_USES;
-                }
-            }
-            let id = self.b.import(Import {
-                local: Some(local),
-                local_span: Some(local_span),
-                imported_span: Some(span),
-                ..Import::new(path.into(), kind, scope)
-            });
+            let import = self.clause(&path, kind, condition);
+            let names = (Some(local), Some(local_span), Some(span));
+            let id = self.b.import(Import { local: names.0, local_span: names.1, imported_span: names.2, ..import });
             self.b.add_use(word, Place::Import(id), Usage::Either);
             self.b.add_name(alias, Place::ImportAlias(id), Usage::Either);
             if public {

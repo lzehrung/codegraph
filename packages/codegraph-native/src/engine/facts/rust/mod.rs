@@ -16,6 +16,7 @@ pub(crate) const NOT_NAMES: &[&str] = &[
     "escape_sequence",
     "string_literal",
     "raw_string_literal",
+    "string_content",
     "boolean_literal",
     "char_literal",
     "float_literal",
@@ -34,23 +35,28 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
         b,
         owner: None,
         associated: Flags::default(),
+        condition: Flags::default(),
         namespace: String::new(),
         fragments: 0,
-        match_input: None,
+        handed: Vec::new(),
+        declares: None,
+        bound: Default::default(),
+        inherited: Flags::default(),
+        types: Vec::new(),
     }
     .body(root);
     // In `let x = x;`, the initializer still reads the previous x. Give the lexical linker
-    // the newest binding first, with its start of visibility, then each earlier one.
+    // the newest binding first, with its start of visibility, then each earlier one. Of two
+    // modules for different builds, the one that the usual build has comes first.
     for chain in b.bindings.values_mut() {
         if chain.iter().nth(1).is_none() {
             continue;
         }
         let mut all: Vec<_> = chain.iter().collect();
-        all.sort_by_key(|binder| {
-            std::cmp::Reverse(match binder {
-                Binder::Decl(id) => b.facts.decls[*id].visible_from,
-                _ => 0,
-            })
+        all.sort_by_key(|binder| match binder {
+            Binder::Decl(id) => (std::cmp::Reverse(b.facts.decls[*id].visible_from), false),
+            Binder::Import(id) => (std::cmp::Reverse(0), b.facts.imports[*id].by_require),
+            Binder::Stars { .. } => (std::cmp::Reverse(0), false),
         });
         *chain = Chain::new(all[0]);
         for binder in all.into_iter().skip(1) {
@@ -63,9 +69,28 @@ struct Rust<'b, 's> {
     b: &'b mut Builder<'s>,
     owner: Option<TermId>,
     associated: Flags,
+    /// What the attributes before the next item say about the builds that have it.
+    condition: Flags,
     namespace: String,
     fragments: u8,
-    match_input: Option<TermId>,
+    /// What the next closure gets for its parameters, the last one first.
+    handed: Vec<TermId>,
+    /// The scope in which the macro whose arguments are being read can declare one of its words, if it stands for an item.
+    declares: Option<ScopeId>,
+    /// The words that a pattern among the arguments of a macro can bind.
+    bound: std::collections::HashSet<Name>,
+    /// What the conditions around the current body say. Two types for different builds have their members under one path.
+    inherited: Flags,
+    /// The types that the current implementation gives the names of its trait.
+    types: Vec<(String, TermId)>,
+}
+
+/// Where the lines of a documentation stand.
+#[derive(Default)]
+struct Docs {
+    is_fenced: bool,
+    /// Behind an empty line, or in the code that is indented there.
+    is_apart: bool,
 }
 
 fn field<'a>(node: Node<'a>, key: &str) -> Option<Node<'a>> {
@@ -78,6 +103,10 @@ fn name(node: Node) -> Option<Node> {
 
 fn child<'a>(node: Node<'a>, kind: &str) -> Option<Node<'a>> {
     parts(node).find(|part| part.kind() == kind)
+}
+
+fn child_token<'a>(node: Node<'a>, kind: &str) -> Option<Node<'a>> {
+    node.children(&mut node.walk()).find(|part| part.kind() == kind)
 }
 
 fn item(kind: &str) -> Option<DeclKind> {
@@ -125,24 +154,44 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
         }
         match kind {
             "impl_item" => self.implementation(node),
-            "declaration_list" | "enum_variant_list" | "field_declaration_list" => self.body(node),
-            "match_expression" => {
-                let previous = self.match_input;
-                self.match_input = self.field(node, "value");
-                self.field(node, "body");
-                self.match_input = previous;
+            "declaration_list" | "enum_variant_list" | "field_declaration_list" => {
+                self.body(node);
             }
-            "block"
-            | "loop_expression"
-            | "match_arm"
-            | "for_expression"
-            | "while_expression"
-            | "if_expression"
-            | "closure_expression"
-            | "higher_ranked_trait_bound"
-            | "for_lifetimes" => self.scope(node),
+            "match_expression" => {
+                let value = self.field(node, "value").unwrap_or_else(Builder::unknown);
+                let arms: Vec<_> = field(node, "body").into_iter().flat_map(parts).map(|arm| self.arm(arm, value)).collect();
+                return self.first_of(&arms);
+            }
+            "block" | "loop_expression" | "for_expression" | "while_expression" | "if_expression"
+            | "higher_ranked_trait_bound" | "for_lifetimes" => return self.scope(node),
+            "closure_expression" => return self.closure(node),
+            "await_expression" => {
+                let of = self.content(node);
+                return self.b.term(Term::Await(of));
+            }
+            "unsafe_block" | "async_block" | "else_clause" => {
+                return parts(node).map(|part| self.node(part)).last().unwrap_or_else(Builder::unknown);
+            }
+            "expression_statement" => {
+                let value = self.content(node);
+                let is_last = node.child(node.child_count().saturating_sub(1) as u32).is_some_and(|end| end.kind() != ";");
+                return if is_last { value } else { Builder::unknown() };
+            }
             "parameter" | "let_declaration" | "let_condition" | "closure_parameters" => {
                 self.binding(node)
+            }
+            // A list with a type at each place.
+            "tuple_expression" | "tuple_type" => {
+                let each: Vec<_> = parts(node).map(|part| self.node(part)).collect();
+                // `(dyn Shape + Send)` is a type in brackets.
+                if let ([only], None) = (&each[..], child_token(node, ",")) { return *only; }
+                let (list, args) = (self.b.term(Term::Sequence(Builder::unknown())), self.b.list(&each));
+                return self.b.term(Term::Applied { base: list, args });
+            }
+            "array_expression" => {
+                let each: Vec<_> = parts(node).map(|part| self.node(part)).collect();
+                let first = self.first_of(&each);
+                return self.b.term(Term::Sequence(first));
             }
             "self_parameter" => {
                 for part in parts(node) {
@@ -166,22 +215,15 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                     self.b.declare(node, DeclKind::Variable, Flags::LOCAL);
                 }
             }
-            "macro_invocation" => self.invocation(node),
+            "macro_invocation" => return self.invocation(node),
             "index_expression" | "try_expression" => {
                 let mut operand = None;
-                let mut cursor = node.walk();
-                for part in node.children(&mut cursor) {
-                    if matches!(part.kind(), "[" | "?") {
-                        let id = self.b.add_use(part, Place::Unplaced, Usage::Perhaps);
-                        // An index can be a second reference to its operand or to Index::index.
-                        if let Some(base) = first_part(node).filter(|n| n.kind() == "identifier") {
-                            self.b.facts.uses[id].name = self.b.spelled(base).1;
-                        }
-                    } else if part.is_named() {
-                        let value = self.node(part);
-                        operand.get_or_insert(value);
-                    }
+                for part in parts(node) {
+                    let value = self.node(part);
+                    operand.get_or_insert(value);
                 }
+                // `items[1..]` is a list again.
+                if let Some(range) = operand.filter(|_| child(node, "range_expression").is_some()) { return range; }
                 if let Some(of) = operand {
                     let part = if kind == "try_expression" { Part::Nth(0) } else { Part::Value };
                     return self.b.term(Term::Element { of, part });
@@ -192,8 +234,22 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                 self.field(node, "length");
                 return self.b.term(Term::Sequence(element));
             }
+            "unary_expression" if child_token(node, "*").is_some() => {
+                let of = self.content(node);
+                return self.b.term(Term::Dereference(of));
+            }
             "parenthesized_expression" | "bracketed_type" | "unary_expression" => {
                 return self.content(node)
+            }
+            "type_cast_expression" => {
+                self.field(node, "value");
+                let ty = self.field(node, "type").unwrap_or_else(Builder::unknown);
+                return self.b.term(Term::Cast(ty));
+            }
+            // Like a channel of Go, it gives what it holds to an operator and never behind a dot.
+            "pointer_type" => {
+                let of = parts(node).map(|part| self.node(part)).last().unwrap_or_else(Builder::unknown);
+                return self.b.term(Term::Channel(of));
             }
             "qualified_type" => {
                 let receiver = self.field(node, "type");
@@ -202,7 +258,7 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                     return self.b.term(Term::Dispatch(owner, value));
                 }
             }
-            "abstract_type" if node.parent().is_some_and(|up| up.kind() == "parameter") => {
+            "abstract_type" => {
                 return self.field(node, "trait").unwrap_or_else(Builder::unknown)
             }
             "reference_expression" => {
@@ -215,28 +271,24 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                 }
                 return ty;
             }
-            "trait_bounds" => {
-                let mut bound = None;
+            "trait_bounds" | "bounded_type" => {
+                let mut bounds = Vec::new();
                 for part in parts(node) {
                     let term = self.node(part);
-                    if part.kind() != "lifetime" {
-                        bound = Some(if bound.is_some() {
-                            Builder::unknown()
-                        } else {
-                            term
-                        });
-                    }
+                    if !matches!(part.kind(), "lifetime" | "removed_trait_bound") { bounds.push(term); }
                 }
-                return bound.unwrap_or_else(Builder::unknown);
+                return self.all_of(&bounds);
             }
             "where_predicate" => {
                 if let Some(left) = field(node, "left") {
                     self.node(left);
                     if let Some(bound) = self.field(node, "bounds") {
                         if let Some(id) = self.b.bound_here(self.b.text(left)) {
-                            let decl = &mut self.b.facts.decls[id];
+                            let decl = &self.b.facts.decls[id];
                             if decl.flags.has(Flags::TYPE_PARAMETER) {
-                                decl.typing = Typing::Written(bound);
+                                let first = if let Typing::Written(first) = decl.typing { Some(first) } else { None };
+                                let all: Vec<_> = first.into_iter().chain([bound]).collect();
+                                self.b.facts.decls[id].typing = Typing::Written(self.all_of(&all));
                             }
                         }
                     }
@@ -248,6 +300,7 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                 let mut index = 0;
                 for part in parts(node) {
                     if part.kind() == "visibility_modifier" {
+                        self.node(part);
                         visibility = Some(part);
                         continue;
                     }
@@ -273,21 +326,16 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
             }
             "use_declaration" | "extern_crate_declaration" => self.imports(node),
             "string_literal" | "raw_string_literal" if self.fragments > 0 => self.captures(node),
-            "attribute_item"
-            | "inner_attribute_item"
-            | "token_tree"
-            | "visibility_modifier"
+            "attribute_item" | "inner_attribute_item" => self.opaque(node),
+            "token_tree"
             | "string_literal"
             | "raw_string_literal" => {}
             "type_identifier" | "lifetime" | "identifier" if self.b.text(node) == "Self" => {
-                    // A type can be spelled Self inside its body. Those reads
-                    // have no entry under the ordinary name in the use index.
-                    if let Some(scope) = self.b.declaring_scope("Self") {
-                        if let Some(id) = self.b.facts.scopes[scope].decl {
-                            self.b.facts.decls[id].flags |= Flags::OPEN_USES;
-                        }
-                    }
-                return self.b.name_term(node, Place::Bare, Usage::Type)
+                let own = self.b.name_term(node, Place::Bare, Usage::Type);
+                let around = node.parent().map_or("", |up| up.kind());
+                let is_type = matches!(around, "type_arguments" | "reference_type" | "pointer_type" | "tuple_type" | "array_type" | "slice_type"
+                    | "function_item" | "function_signature_item" | "parameter" | "field_declaration" | "type_binding");
+                return self.owner.filter(|_| is_type).unwrap_or(own);
             }
             "type_identifier" | "lifetime" => return self.b.name_term(node, Place::Bare, Usage::Type),
             "identifier" | "self" => return self.b.name_term(node, Place::Bare, Usage::Read),
@@ -302,7 +350,11 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                         } else {
                             Usage::Read
                         };
-                        return self.b.name_term(tail, Place::Member(base), usage);
+                        let term = self.b.name_term(tail, Place::Member(base), usage);
+                        // What `Self::Item` is, the implementation says and not the trait.
+                        let own = self.types.iter().find(|(own, _)| *own == self.b.text(tail));
+                        let own = own.filter(|_| usage == Usage::Type && self.b.text(head) == "Self");
+                        return own.map_or(term, |(_, own)| *own);
                     }
                 }
             }
@@ -310,27 +362,33 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                 if let (Some(receiver), Some(word)) =
                     (self.field(node, "value"), field(node, "field"))
                 {
-                    return self.b.name_term(word, Place::Member(receiver), Usage::Read);
+                    let member = self.b.name_term(word, Place::Member(receiver), Usage::Read);
+                    let index = self.b.text(word).parse();
+                    return index.map_or(member, |at| self.b.term(Term::Element { of: receiver, part: Part::Nth(at) }));
                 }
             }
             "call_expression" => {
                 let callee = self.field(node, "function");
                 if let Some(args) = field(node, "arguments") {
-                    let first = self.b.facts.decls.len();
-                    let values: Vec<_> = parts(args).map(|arg| self.node(arg)).collect();
+                    let mut values = Vec::new();
+                    for arg in parts(args) {
+                        if let (Some(callee), "closure_expression") = (callee, arg.kind()) { self.hand(callee, arg); }
+                        values.push(self.node(arg));
+                        self.handed.clear();
+                    }
                     if let Some(callee) = callee {
-                        if values.len() == 1 && self.b.facts.decls.len() > first {
-                            self.iterator_binding(callee, args, DeclId::new(first));
-                        }
                         let field_value = field(node, "function").is_some_and(|f| {
                             f.kind() == "parenthesized_expression" &&
                                 first_part(f).is_some_and(|inner| inner.kind() == "field_expression")
                         });
                         if !field_value {
-                            self.b.set_usage(callee, Usage::Call(count(values.len())));
+                            // `read::<u8>(x)` calls what stands before the types.
+                            let called = if let Term::Applied { base, .. } = self.b.facts.terms[callee] { base } else { callee };
+                            self.b.set_usage(called, Usage::Call(count(values.len())));
                             // In `Trait::method(&x)`, the first argument supplies Self. A
                             // written `<Type as Trait>` already supplied it above.
-                            if field(node, "function").is_some_and(|f| f.kind() == "scoped_identifier") {
+                            let path = field(node, "function").filter(|f| f.kind() == "scoped_identifier").and_then(|f| field(f, "path"));
+                            if path.is_some_and(|path| self.b.text(path) != "Self") {
                                 if let (Term::Name(id), Some(&value)) = (self.b.facts.terms[callee], values.first()) {
                                     if let Place::Member(owner) = self.b.facts.uses[id].place {
                                         if !matches!(self.b.facts.terms[owner], Term::Dispatch(..)) {
@@ -346,11 +404,7 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                     }
                 }
             }
-            "type_binding" => {
-                // In `Iterator<Item = Item>` only the right side names a lexical type.
-                self.b.add_name(name(node), Place::Unplaced, Usage::Perhaps);
-                self.field(node, "type");
-            }
+            "type_binding" => return self.field(node, "type").unwrap_or_else(Builder::unknown),
             "type_arguments" => {
                 for argument in parts(node) {
                     self.type_argument(argument);
@@ -358,7 +412,7 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
             }
             "generic_type" | "generic_function" | "generic_type_with_turbofish" => {
                 let head = self.content(node);
-                return self.applied(field(node, "type_arguments"), head);
+                return self.with_arguments(node, head);
             }
             _ => self.children(node),
         }
@@ -367,34 +421,58 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
 }
 
 impl Rust<'_, '_> {
-    fn opaque(&mut self, node: Node) {
-        self.unplaced(node, Usage::Perhaps);
+    /// Whatever has all of these has what each of them has.
+    fn all_of(&mut self, bounds: &[TermId]) -> TermId {
+        if let [only] = bounds { return *only; }
+        let path = self.b.unnamed_path();
+        for bound in bounds { self.b.base(path, BaseKind::Extends, *bound, None); }
+        self.b.term(Term::Inline(path))
     }
 
-    fn unplaced(&mut self, node: Node, usage: Usage) {
+    /// Takes note of names that may be uses, and declares nothing.
+    fn opaque(&mut self, node: Node) {
         match node.kind() {
             "identifier" | "type_identifier" | "field_identifier" | "shorthand_field_identifier" | "crate" | "super" | "self" => {
-                self.b.add_use(node, Place::Unplaced, usage);
+                self.b.add_use(node, Place::Unplaced, Usage::Perhaps);
             }
             "string_literal" | "raw_string_literal" => self.captures(node),
-            _ => for part in parts(node) { self.unplaced(part, usage); },
+            _ => for part in parts(node) { self.opaque(part); },
         }
     }
 
-    // A link or a doctest can mention an item without an editable Rust token.
-    fn doc(&mut self, node: Node, fenced: &mut bool) {
+    /// A link names an item, and an example can use one. No edit reaches the example, so only a rename asks for its words.
+    fn doc(&mut self, node: Node, docs: &mut Docs) {
         let text = self.b.text(node);
-        let fence = text.contains("```") || text.contains("~~~");
-        let indented = || text.lines().any(|line| line.starts_with("    ") || line.starts_with('\t'));
-        if *fenced || fence || text.contains('[') || indented() {
-            for word in spelling::words(text) {
-                let name = self.b.name(&text[word.clone()]);
-                let span = self.b.byte_span(&(node.start_byte() + word.start..node.start_byte() + word.end));
-                self.b.push_use(name, span, Place::Unplaced, Usage::Perhaps);
+        for line in text.split_inclusive('\n') {
+            let start = line.trim_start();
+            let is_fence = start.starts_with("```") || start.starts_with("~~~");
+            let is_indented = docs.is_apart && line.starts_with("    ") && !start.is_empty();
+            docs.is_fenced ^= is_fence;
+            docs.is_apart = start.is_empty() || is_indented;
+            if is_fence {
+                continue;
             }
-        }
-        if fence {
-            *fenced ^= (text.matches("```").count() + text.matches("~~~").count()) % 2 != 0;
+            if docs.is_fenced || is_indented {
+                let words = spelling::words(line).map(|word| self.b.name(&line[word])).map(|name| (name, false));
+                let words: Vec<_> = words.collect();
+                self.b.facts.documented.extend(words);
+                continue;
+            }
+            // [`Row`], [a row](kit::Row), [row]: kit::Row
+            for part in line.split(|each: char| each.is_whitespace() || "[]()".contains(each)) {
+                let at = part.as_ptr() as usize - text.as_ptr() as usize;
+                let is_link = ["[", "](", "]: "].iter().any(|edge| text[..at].ends_with(edge));
+                let is_path = part.chars().all(|each| each.is_alphanumeric() || "_:`!<>,'&@".contains(each));
+                if !is_link || !is_path || text[at + part.len()..].starts_with(' ') {
+                    continue;
+                }
+                for word in spelling::words(part) {
+                    let name = self.b.name(&part[word.clone()]);
+                    let at = node.start_byte() + at;
+                    let span = self.b.byte_span(&(at + word.start..at + word.end));
+                    self.b.push_use(name, span, Place::Unplaced, Usage::Perhaps);
+                }
+            }
         }
     }
 
@@ -407,188 +485,201 @@ impl Rust<'_, '_> {
         (only && list.kind() == "token_tree").then_some(list)
     }
 
-    fn body(&mut self, node: Node) {
-        let mut unknown = false;
-        let mut fenced = false;
+    /// Reads a body, and gives the value of its last expression.
+    fn body(&mut self, node: Node) -> TermId {
+        let mut value = Builder::unknown();
+        let (mut condition, mut last) = (Flags::default(), String::new());
+        let mut docs = Docs::default();
         for part in node.named_children(&mut node.walk()) {
+            let kind = part.kind();
             if part.is_extra() {
                 for doc in parts(part).filter(|part| part.kind() == "doc_comment") {
-                    self.doc(doc, &mut fenced);
+                    self.doc(doc, &mut docs);
                 }
-            } else if matches!(part.kind(), "attribute_item" | "inner_attribute_item") {
-                if let Some(attr) = first_part(part) {
-                    let directive = first_part(attr).map(|word| self.b.text(word));
-                    if directive == Some("doc") {
-                        if let Some(value) = field(attr, "value") { self.doc(value, &mut fenced); }
-                    }
-                    let Some(args) = field(attr, "arguments") else { continue };
-                    let mut tokens = parts(args);
-                    let known = matches!(
-                        tokens.next().map(|word| self.b.text(word)),
-                        Some("test")
-                    ) && tokens.next().is_none();
-                    let conditional = directive == Some("cfg_attr") && parts(args).any(|p| matches!(self.b.text(p), "cfg" | "path"));
-                    unknown |= conditional
-                        || directive == Some("cfg") && !known;
+                continue;
+            }
+            if matches!(kind, "attribute_item" | "inner_attribute_item") {
+                let said = self.attribute(part, &mut docs, &mut last);
+                // `#![cfg(unix)]` is about the whole body.
+                if kind == "attribute_item" { condition |= said; }
+                continue;
+            }
+            docs = Docs::default();
+            let before = self.b.facts.imports.len();
+            // Only what binds a name here can take the place of another one.
+            let binds = item(kind).is_some()
+                || matches!(kind, "impl_item" | "use_declaration" | "extern_crate_declaration" | "let_declaration");
+            self.condition = if binds { condition | self.inherited } else { Flags::default() };
+            value = self.node(part);
+            (self.condition, condition) = Default::default();
+            if kind == "use_declaration" && self.b.facts.imports.len() == before {
+                // A clause without a target can have introduced names not written here.
+                let scope = self.b.scope();
+                if self.b.facts.scopes[scope].kind == ScopeKind::Block {
+                    self.b.facts.scopes[scope].opening = Some(Opening::Unsaid);
                 }
-            } else if !std::mem::take(&mut unknown) {
-                fenced = false;
-                let before = self.b.facts.imports.len();
-                self.node(part);
-                if part.kind() == "use_declaration" && self.b.facts.imports.len() == before {
-                    // A clause without a target can have introduced names not written here.
-                    let scope = self.b.scope();
-                    if self.b.facts.scopes[scope].kind == ScopeKind::Block {
-                        self.b.facts.scopes[scope].opening = Some(Opening::Unsaid);
-                    }
-                }
-            } else if part.kind() == "let_declaration" {
-                // The initializer reads the enclosing scope either way. The binding
-                // may hide an earlier one, but only when the condition holds.
-                if let Some(pattern) = field(part, "pattern") {
-                    self.unplaced(pattern, Usage::Read);
-                }
-                self.field(part, "type");
-                self.field(part, "value");
-            } else if part.kind() == "expression_statement" {
-                // An alternative block can introduce an entirely different set
-                // of bindings. Do not pick one configuration for the caller.
-                if child(part, "block").is_some() {
-                    self.opaque(part);
-                } else {
-                    self.node(part);
-                }
-            } else if part.kind() == "impl_item" {
-                let path = self.b.unnamed_path();
-                self.b.enter_value(path);
-                let mut flags = Flags::MEMBER;
-                if let Some(contract) = self.field(part, "trait") {
-                    self.b.base(path, BaseKind::Implements, contract, None);
-                    flags |= Flags::OVERRIDABLE;
-                }
-                if let Some(body) = field(part, "body") {
-                    for member in parts(body) { self.conditional(member, flags); }
-                }
-                self.b.leave_container();
-            } else {
-                self.conditional(part, self.associated);
             }
         }
+        value
     }
 
-    // An outline can show alternatives without admitting any as a lexical
-    // binding or publishing a member to another file.
-    fn conditional(&mut self, node: Node, flags: Flags) {
-        let (Some(kind), Some(word)) = (item(node.kind()), name(node)) else { return };
-        let scope = self.b.open(ScopeKind::Type, self.b.span(node));
-        let flags = flags | Flags::CONDITIONAL | Flags::REPLACED | Flags::OPEN_USES;
-        let id = self.b.declare_in(word, kind, flags, scope, self.b.container());
-        if node.kind() == "function_item" {
-            if field(node, "parameters").and_then(|p| child(p, "self_parameter")).is_some() {
-                // No active implementation is known to supply this receiver.
-                if let Some(block) = field(node, "body") { self.opaque(block); }
-                return;
-            }
-            let body = self.b.enter(ScopeKind::Function, self.b.span(node));
-            self.b.facts.scopes[body].opening = None;
-            self.b.facts.scopes[body].decl = Some(id);
-            self.b.enter_value(self.b.facts.decls[id].path);
-            for part in parts(node).filter(|p| p.start_byte() >= word.end_byte()) {
-                self.node(part);
-            }
-            self.b.leave_container();
-            self.b.leave();
+    /// What an attribute says about the next item: that another build can have something else in its place, whether the
+    /// usual one does, and whether every build has either this or what stood under the last condition.
+    fn attribute(&mut self, node: Node, docs: &mut Docs, last: &mut String) -> Flags {
+        let Some(attr) = first_part(node) else { return Flags::default() };
+        let directive = first_part(attr).map_or("", |word| self.b.text(word));
+        if let Some(value) = field(attr, "value").filter(|_| directive == "doc") {
+            self.doc(value, docs);
+            return Flags::default();
         }
+        self.opaque(attr);
+        let Some(args) = field(attr, "arguments") else { return Flags::default() };
+        let lacks = match directive {
+            "cfg" if self.b.text(args) != "(test)" => self.holds(args).contains(&Some(false)),
+            "cfg_attr" if parts(args).any(|part| matches!(self.b.text(part), "cfg" | "path")) => false,
+            _ => return Flags::default(),
+        };
+        let mut said = if lacks { Flags::VARIANT | Flags::OPTIONAL } else { Flags::VARIANT };
+        let own = self.b.text(args);
+        if own == format!("(not{last})") || *last == format!("(not{own})") {
+            said |= Flags::COVERING;
+        }
+        last.clear();
+        last.push_str(own);
+        said
     }
 
-    // Only the direct, single-parameter callback receives the element. Resolving
-    // the receiver still has to establish that it is a standard sequence.
-    fn iterator_binding(&mut self, callee: TermId, args: Node, id: DeclId) {
+    /// Whether each condition of a list holds in the usual build: the tests of a Unix machine. Nothing for an option.
+    fn holds(&self, list: Node) -> Vec<Option<bool>> {
+        let words = parts(list).filter(|word| word.kind() == "identifier");
+        words.map(|word| {
+            let (text, next) = (self.b.text(word), word.next_sibling());
+            match next.map_or("", |next| next.kind()) {
+                "token_tree" => {
+                    let (each, wanted) = (self.holds(next?), text == "any");
+                    match text {
+                        "not" => each.first().copied().flatten().map(|holds| !holds),
+                        "any" | "all" if each.contains(&Some(wanted)) => Some(wanted),
+                        "any" | "all" if !each.contains(&None) => Some(!wanted),
+                        _ => None,
+                    }
+                }
+                "=" => match (text, self.b.text(next?.next_sibling()?)) {
+                    ("target_os", os) => Some(os == "\"linux\""),
+                    ("target_family", family) => Some(family == "\"unix\""),
+                    _ => None,
+                },
+                _ => match text {
+                    "test" | "unix" | "debug_assertions" => Some(true),
+                    "windows" => Some(false),
+                    _ => None,
+                },
+            }
+        })
+        .collect()
+    }
+
+    /// `base` with its type arguments. A lifetime takes no place among them.
+    fn with_arguments(&mut self, node: Node, base: TermId) -> TermId {
+        let mut args = Vec::new();
+        for argument in field(node, "type_arguments").into_iter().flat_map(parts) {
+            if argument.kind() == "type_binding" {
+                // `Iterator<Item = Row>`: the trait declares `Item`.
+                self.b.add_name(name(argument), Place::Member(base), Usage::Type);
+            }
+            let term = self.type_argument(argument);
+            if argument.kind() != "lifetime" { args.push(term); }
+        }
+        if args.is_empty() { return base; }
+        let args = self.b.list(&args);
+        self.b.term(Term::Applied { base, args })
+    }
+
+    /// The first of these that is known. All of them have one type.
+    fn first_of(&mut self, each: &[TermId]) -> TermId {
+        let known = each.iter().copied().filter(|term| *term != Builder::unknown());
+        known.rev().reduce(|rest, first| self.b.term(Term::Either(first, rest))).unwrap_or_else(Builder::unknown)
+    }
+
+    /// Says what a closure gets that is handed to a method: what the receiver holds. What that is, only the resolver knows.
+    fn hand(&mut self, callee: TermId, closure: Node) {
+        let callee = if let Term::Applied { base, .. } = self.b.facts.terms[callee] { base } else { callee };
         let Term::Name(word) = self.b.facts.terms[callee] else { return };
-        let method = &self.b.facts.uses[word];
-        let Place::Member(of) = method.place else { return };
-        if !matches!(self.b.facts.text(method.name), "map" | "filter" | "find" | "any" | "all" | "for_each" | "position") {
-            return;
-        }
-        let Some(closure) = first_part(args).filter(|n| n.kind() == "closure_expression") else { return };
-        let Some(params) = child(closure, "closure_parameters") else { return };
-        let mut bindings = parts(params);
-        let Some(one) = bindings.next().filter(|n| n.kind() == "identifier") else { return };
-        if bindings.next().is_none() && self.b.facts.decls[id].span == self.b.span(one) {
-            self.element_binding(id, of, Part::Each);
-        }
-    }
-
-    fn element_binding(&mut self, id: DeclId, of: TermId, part: Part) {
-        let value = self.b.term(Term::Element { of, part });
-        self.b.facts.decls[id].typing = Typing::Value(value);
-    }
-
-    fn payload(&self, part: Node, first: usize) -> Option<(DeclId, Part)> {
-        if part.kind() != "tuple_struct_pattern" || self.b.facts.decls.len() != first + 1 {
-            return None;
-        }
-        parts(part).nth(1).filter(|value| value.kind() == "identifier")?;
-        let index = match self.b.text(field(part, "type")?) {
-            "Some" | "Ok" => 0,
-            "Err" => 1,
-            _ => return None,
+        let Place::Member(of) = self.b.facts.uses[word].place else { return };
+        let method = self.b.facts.text(self.b.facts.uses[word].name);
+        let is_error = matches!(method, "map_err" | "or_else" | "unwrap_or_else" | "inspect_err");
+        let (is_folding, is_filtering) = (matches!(method, "fold" | "try_fold" | "rfold" | "scan"), method == "retain");
+        let each = self.b.term(Term::Element { of, part: if is_error { Part::Nth(1) } else { Part::Each } });
+        let is_pair = child(closure, "closure_parameters").is_some_and(|list| parts(list).count() == 2);
+        let mut part = |at| self.b.term(Term::Element { of: each, part: Part::Nth(at) });
+        self.handed = match is_pair {
+            true if is_folding => vec![each, Builder::unknown()],
+            true if is_filtering => vec![part(1), part(0)],
+            _ => vec![each; 2],
         };
-        Some((DeclId::new(first), Part::Nth(index)))
     }
 
-    fn scope(&mut self, node: Node) {
-        let kind = if node.kind() == "closure_expression" {
-            ScopeKind::Function
-        } else {
-            ScopeKind::Block
-        };
-        let scope = self.b.enter(kind, self.b.span(node));
-        if kind == ScopeKind::Function {
-            self.b.facts.scopes[scope].opening = None;
-            self.b.facts.scopes[scope].unnamed = Unnamed::Closure;
+    fn closure(&mut self, node: Node) -> TermId {
+        let scope = self.b.enter(ScopeKind::Function, self.b.span(node));
+        self.b.facts.scopes[scope].opening = None;
+        self.b.facts.scopes[scope].unnamed = Unnamed::Closure;
+        let mut result = Builder::unknown();
+        for part in parts(node) {
+            let term = self.node(part);
+            let is_written = Some(part) == field(node, "return_type");
+            if is_written || Some(part) == field(node, "body") && field(node, "return_type").is_none() { result = term; }
         }
-        if node.kind() == "block" {
-            self.body(node);
-        } else {
-            let pattern = field(node, "pattern");
-            let mut binding = None;
-            for part in parts(node) {
-                if Some(part) == field(node, "alternative") {
-                    self.b.leave();
-                    self.node(part);
-                    return;
-                }
-                if Some(part) == pattern {
-                    let start = if node.kind() == "match_arm" {
-                        first_part(part).map(|p| self.b.span(p).end)
-                    } else {
-                        field(node, "body").map(|p| self.b.span(p).start)
-                    };
-                    let first = self.b.facts.decls.len();
-                    self.pattern(
-                        part,
-                        start.unwrap_or(self.b.span(part).end),
-                        Flags::default(),
-                    );
-                    if node.kind() == "match_arm" {
-                        let binding = first_part(part).and_then(|pattern| self.payload(pattern, first));
-                        if let (Some((id, slot)), Some(value)) = (binding, self.match_input) {
-                            self.element_binding(id, value, slot);
-                        }
-                    }
-                    if node.kind() == "for_expression" && part.kind() == "identifier" && self.b.facts.decls.len() > first {
-                        binding = Some(DeclId::new(first));
-                    }
-                } else {
-                    let of = self.node(part);
-                    if let Some(id) = binding.filter(|_| Some(part) == field(node, "value")) {
-                        self.element_binding(id, of, Part::Each);
-                    }
-                }
+        self.b.leave();
+        let results = self.b.list(&[result]);
+        let signature = self.b.facts.signatures.push(Signature { results, ..Signature::default() });
+        self.b.term(Term::Function(signature))
+    }
+
+    fn arm(&mut self, node: Node, value: TermId) -> TermId {
+        if node.kind() != "match_arm" { return self.node(node); }
+        self.b.enter(ScopeKind::Block, self.b.span(node));
+        let mut result = Builder::unknown();
+        for part in parts(node) {
+            if Some(part) == field(node, "pattern") {
+                let from = first_part(part).map_or(self.b.span(part).end, |inner| self.b.span(inner).end);
+                self.pattern(part, from, Flags::default(), value);
+            } else {
+                result = self.node(part);
             }
         }
         self.b.leave();
+        result
+    }
+
+    fn scope(&mut self, node: Node) -> TermId {
+        self.b.enter(ScopeKind::Block, self.b.span(node));
+        if node.kind() == "block" {
+            let value = self.body(node);
+            self.b.leave();
+            return value;
+        }
+        // What is walked over stands behind the pattern.
+        let (input, mut result) = (self.b.term(Term::Unknown), Builder::unknown());
+        for part in parts(node) {
+            if Some(part) == field(node, "alternative") {
+                self.b.leave();
+                let other = self.node(part);
+                return self.first_of(&[result, other]);
+            }
+            if Some(part) == field(node, "pattern") {
+                let from = field(node, "body").map_or(self.b.span(part).end, |body| self.b.span(body).start);
+                self.pattern(part, from, Flags::default(), input);
+                continue;
+            }
+            let term = self.node(part);
+            if Some(part) == field(node, "value") && node.kind() == "for_expression" {
+                self.b.facts.terms[input] = Term::Element { of: term, part: Part::Each };
+            } else if Some(part) == field(node, "consequence") {
+                result = term;
+            }
+        }
+        self.b.leave();
+        Builder::unknown()
     }
 
     fn literal(&mut self, node: Node) -> TermId {
@@ -597,12 +688,14 @@ impl Rust<'_, '_> {
         for part in field(node, "body").into_iter().flat_map(parts) {
             match part.kind() {
                 "field_initializer" => {
+                    for attribute in parts(part).filter(|part| part.kind() == "attribute_item") { self.node(attribute); }
                     self.b
                         .add_name(field(part, "field"), Place::Key(ty), Usage::Read);
                     self.field(part, "value");
                 }
                 "shorthand_field_initializer" => {
-                    if let Some(word) = first_part(part) {
+                    for attribute in parts(part).filter(|part| part.kind() == "attribute_item") { self.node(attribute); }
+                    if let Some(word) = child(part, "identifier") {
                         self.b.add_use(word, Place::Bare, Usage::Read);
                         self.b.add_use(word, Place::Key(ty), Usage::Read);
                     }
@@ -614,44 +707,47 @@ impl Rust<'_, '_> {
     }
 
     fn binding(&mut self, node: Node) {
-        let parameter = matches!(node.kind(), "parameter" | "closure_parameters");
-        let flags = if parameter {
+        let is_closure = node.kind() == "closure_parameters";
+        let flags = if is_closure || node.kind() == "parameter" {
             Flags::PARAMETER
         } else {
-            Flags::default()
+            std::mem::take(&mut self.condition)
         };
         let from = self.b.span(node).end;
-        let mut local = None;
-        let mut payload = None;
+        let mut handed = std::mem::take(&mut self.handed);
+        // The type and the value stand behind the pattern.
+        let (value, first) = (self.b.term(Term::Unknown), self.b.facts.decls.len());
+        let mut is_written = false;
         for part in parts(node) {
-            let closure = node.kind() == "closure_parameters" && part.kind() != "parameter";
-            if closure || Some(part) == field(node, "pattern") {
-                let first = self.b.facts.decls.len();
-                self.pattern(part, from, flags);
-                if part.kind() == "identifier" && self.b.facts.decls.len() > first {
-                    local = Some(DeclId::new(first));
-                } else {
-                    payload = self.payload(part, first);
-                }
+            let given = if is_closure { handed.pop() } else { None };
+            if is_closure && part.kind() != "parameter" {
+                self.pattern(part, from, flags, given.unwrap_or_else(Builder::unknown));
+            } else if Some(part) == field(node, "pattern") {
+                self.pattern(part, from, flags, value);
             } else {
                 let term = self.node(part);
-                if let Some((id, slot)) = payload.filter(|_| Some(part) == field(node, "value")) {
-                    self.element_binding(id, term, slot);
-                }
-                if let Some(id) = local {
-                    let decl = &mut self.b.facts.decls[id];
-                    if Some(part) == field(node, "type") {
-                        decl.typing = Typing::Written(term);
-                    } else if Some(part) == field(node, "value") && decl.typing == Typing::Unknown {
-                        decl.typing = Typing::Value(term);
+                if Some(part) == field(node, "type") {
+                    is_written = true;
+                    self.b.facts.terms[value] = Term::Cast(term);
+                    // What a single name holds is what the text says.
+                    if field(node, "pattern").is_some_and(|pattern| pattern.kind() == "identifier") {
+                        if let Some(decl) = self.b.facts.decls.as_mut_slice().get_mut(first) { decl.typing = Typing::Written(term); }
                     }
+                } else if Some(part) == field(node, "value") && !is_written {
+                    self.b.facts.terms[value] = self.b.facts.terms[term];
                 }
             }
         }
     }
 
-    fn pattern(&mut self, node: Node, from: u32, flags: Flags) {
+    /// Declares what a pattern binds. Each name takes its part of the value.
+    fn pattern(&mut self, node: Node, from: u32, flags: Flags, value: TermId) {
         match node.kind() {
+            // `self: Box<Self>`
+            "self" => {
+                let id = self.b.declare(node, DeclKind::Variable, flags | Flags::UNLISTED);
+                self.b.facts.decls[id].typing = Typing::Value(value);
+            }
             "identifier" | "shorthand_field_identifier" => {
                 let word = self.b.text(node);
                 let previous = self.b.bound_here(word);
@@ -665,27 +761,50 @@ impl Rust<'_, '_> {
                     self.b.facts.uses[site].lexical = Lexical::Local(id);
                     self.b.facts.decls[id].flags |= flags;
                 } else {
-                    let decl = self.b.declare(node, DeclKind::Variable, flags);
-                    self.b.facts.decls[decl].visible_from = from;
+                    let id = self.b.declare(node, DeclKind::Variable, flags);
+                    let decl = &mut self.b.facts.decls[id];
+                    decl.visible_from = from;
+                    if value != Builder::unknown() { decl.typing = Typing::Value(value); }
                 }
             }
             "struct_pattern" => {
                 let ty = self.field(node, "type").unwrap_or_else(Builder::unknown);
                 for slot in parts(node).filter(|part| part.kind() == "field_pattern") {
+                    let held = self.b.term(Term::Unknown);
                     if let Some(word) = name(slot) {
-                        // A pattern reads an existing member. It does not declare a
-                        // second property under the literal key alongside the binding.
-                        let receiver = self.b.term(Term::Cast(ty));
-                        self.b.add_use(word, Place::Member(receiver), Usage::Read);
                         if word.kind() == "shorthand_field_identifier" {
                             // Expanding just the token cannot move a leading ref or mut.
                             let marked = slot.start_byte() != word.start_byte();
-                            self.pattern(word, from, if marked { flags | Flags::PREFIXED } else { flags });
+                            self.pattern(word, from, if marked { flags | Flags::PREFIXED } else { flags }, held);
                         }
+                        // A pattern reads an existing member. It does not declare a
+                        // second property under the literal key alongside the binding.
+                        let receiver = self.b.term(Term::Cast(ty));
+                        let property = self.b.add_use(word, Place::Member(receiver), Usage::Read);
+                        self.b.facts.terms[held] = Term::Name(property);
                     }
                     if let Some(pattern) = field(slot, "pattern") {
-                        self.pattern(pattern, from, flags);
+                        self.pattern(pattern, from, flags, held);
                     }
+                }
+            }
+            "tuple_struct_pattern" | "tuple_pattern" | "slice_pattern" => {
+                let ty = field(node, "type");
+                let named = ty.map(|ty| (self.b.text(ty), self.node(ty)));
+                let (of, error) = match named {
+                    None | Some(("Some" | "Ok", _)) => (value, 0),
+                    Some(("Err", _)) => (value, 1),
+                    Some((_, ty)) => (self.b.term(Term::Cast(ty)), 0),
+                };
+                let (mut is_known, mut at) = (true, error);
+                for part in node.children(&mut node.walk()).filter(|part| Some(*part) != ty) {
+                    at += u32::from(part.kind() == ",");
+                    // Nobody counts what `..` leaves out.
+                    is_known &= part.kind() != "remaining_field_pattern";
+                    if !part.is_named() || part.is_extra() { continue; }
+                    let slot = if node.kind() == "slice_pattern" { Part::Value } else { Part::Nth(at) };
+                    let held = if is_known { self.b.term(Term::Element { of, part: slot }) } else { Builder::unknown() };
+                    self.pattern(part, from, flags, held);
                 }
             }
             "scoped_identifier" | "range_pattern" | "macro_invocation" => {
@@ -696,7 +815,7 @@ impl Rust<'_, '_> {
                     if Some(part) == field(node, "type") || Some(part) == field(node, "condition") {
                         self.node(part);
                     } else {
-                        self.pattern(part, from, flags);
+                        self.pattern(part, from, flags, value);
                     }
                 }
             }
@@ -733,21 +852,23 @@ impl Rust<'_, '_> {
     }
 
     fn item(&mut self, node: Node, kind: DeclKind) {
+        let condition = std::mem::take(&mut self.condition);
         let Some(word) = name(node) else { return };
         let syntax = node.kind();
         let visibility = child(node, "visibility_modifier");
         if let Some(visibility) = visibility {
-            if let Some(root) = child(visibility, "crate") {
-                self.node(root);
+            for part in parts(visibility) {
+                let around = self.node(part);
+                self.b.set_usage(around, Usage::Type);
             }
         }
         if kind == DeclKind::Namespace && field(node, "body").is_none() {
-            self.module(node, word);
+            self.module(node, word, condition);
             return;
         }
         let parameter = syntax.ends_with("_parameter");
-        let mut flags = if parameter {
-            Flags::LOCAL
+        let mut flags = condition | if parameter {
+            Flags::LOCAL | Flags::UNLISTED
         } else {
             self.associated
         };
@@ -800,8 +921,8 @@ impl Rust<'_, '_> {
             decl.visible_from = decl.span.end;
             // A body can refer to a name, but its tokens cannot shadow a binding
             // in this scope until there is an expansion here.
-            for rule in parts(node).filter(|part| part.kind() == "macro_rule") {
-                self.opaque(rule);
+            for part in parts(node).filter(|part| part.kind() == "macro_rule").flat_map(parts) {
+                self.expansion(part);
             }
             return;
         }
@@ -830,9 +951,9 @@ impl Rust<'_, '_> {
         self.b.facts.scopes[scope].opening = None;
         self.b.facts.scopes[scope].decl = Some(id);
         self.b.enter_value(path);
+        self.b.facts.scopes[scope].container = self.b.container();
         let parent = self.namespace.len();
         if kind == DeclKind::Namespace {
-            self.b.facts.decls[id].flags |= Flags::OPEN_USES;
             self.b.bindings.insert((scope, Name::new("self")), Chain::new(Binder::Decl(id)));
             let enclosing = self.b.facts.decls[id].scope;
             if let Some(outer) = self.b.facts.scopes[enclosing].decl.filter(|_| parent != 0) {
@@ -844,6 +965,8 @@ impl Rust<'_, '_> {
         }
         let old = (self.owner, self.associated);
         self.associated = Flags::default();
+        let inherited = if kind == DeclKind::Function { Flags::default() } else { condition };
+        let inherited = std::mem::replace(&mut self.inherited, inherited);
         if matches!(kind, DeclKind::Class | DeclKind::Interface | DeclKind::Enum) {
             let key = (scope, Name::new("Self"));
             self.b.bindings.insert(key, Chain::new(Binder::Decl(id)));
@@ -861,23 +984,20 @@ impl Rust<'_, '_> {
         let mut result = None;
         for part in parts(node).filter(|p| p.start_byte() >= word.end_byte()) {
             let term = self.node(part);
-            if Some(part) == field(node, "return_type") {
-                // A method returning Self keeps the written receiver, even across files where
-                // the impl's local Self binding is not part of the public name table.
-                let written = self.b.text(part) == "Self" && flags.has(Flags::METHOD);
-                result = Some(if written {
-                    self.owner.unwrap_or(term)
-                } else {
-                    term
-                });
+            if Some(part) == field(node, "return_type") { result = Some(term); }
+            if Some(part) == field(node, "bounds") && kind == DeclKind::Interface {
+                self.b.base(path, BaseKind::Extends, term, None);
             }
             if Some(part) == field(node, "type") || Some(part) == field(node, "bounds") {
                 self.b.facts.decls[id].typing = Typing::Written(term);
+                let own = self.types.iter().find(|(own, _)| syntax == "type_item" && *own == self.b.text(word));
+                if let Some((_, own)) = own { self.b.facts.terms[*own] = Term::Cast(term); }
             }
         }
         if kind == DeclKind::Function {
             let results = self.b.list(result.as_slice());
             let receiver = self.owner.filter(|_| flags.has(Flags::METHOD));
+            let receiver = receiver.map(|ty| if let Term::Applied { base, .. } = self.b.facts.terms[ty] { base } else { ty });
             let params = field(node, "parameters").into_iter().flat_map(parts);
             let arity = count(params.filter(|p| p.kind() == "parameter").count());
             let variadic = field(node, "parameters").is_some_and(|p| child(p, "variadic_parameter").is_some());
@@ -891,6 +1011,7 @@ impl Rust<'_, '_> {
             self.b.facts.decls[id].signature = Some(signature);
         }
         (self.owner, self.associated) = old;
+        self.inherited = inherited;
         self.b.leave_container();
         self.b.leave();
         if kind == DeclKind::Namespace {
@@ -900,8 +1021,10 @@ impl Rust<'_, '_> {
     }
 
     fn implementation(&mut self, node: Node) {
+        let condition = std::mem::take(&mut self.condition);
         let scope = self.b.enter(ScopeKind::Type, self.b.span(node));
         let old = (self.owner, self.associated);
+        let (mut specialized, mut plain) = (false, None);
         self.field(node, "type_parameters");
         let mut local_owner = None;
         let contract = self.field(node, "trait");
@@ -930,7 +1053,7 @@ impl Rust<'_, '_> {
                     if matches!(decl.kind, DeclKind::Class | DeclKind::Enum) { local_owner = Some(decl.path); }
                 }
             }
-            self.owner = Some(term);
+            (self.owner, plain) = (Some(term), Some(term));
             let alias = self.b.name("Self");
             let flags = Flags::UNLISTED | Flags::ALIAS | Flags::LOCAL | Flags::OPEN_USES;
             let decl = self.b.declare_at(
@@ -948,22 +1071,24 @@ impl Rust<'_, '_> {
             hidden.span.start = hidden.span.end;
             self.b.facts.decls[decl].typing = Typing::Written(term);
             if ty != word {
-                // A concrete argument restricts this block to a specialization. The owner's
-                // name alone no longer proves that any member of it is applicable.
+                // A concrete argument restricts this block to a specialization, so renaming
+                // one of its names says nothing about the other blocks.
                 let mut args = field(ty, "type_arguments").into_iter().flat_map(parts);
-                if args.any(|arg| arg.kind() != "lifetime" && self.b.bound_here(self.b.text(arg)).is_none()) {
-                    self.owner = None;
-                }
-                self.field(ty, "type_arguments");
+                specialized = args.any(|arg| arg.kind() != "lifetime" && self.b.bound_here(self.b.text(arg)).is_none());
+                self.owner = Some(self.with_arguments(ty, term));
             }
         }
         if let Some(clause) = child(node, "where_clause") {
             self.node(clause);
         }
         let path = self.b.unnamed_path();
-        if let Some(owner) = self.owner {
+        if let Some(owner) = plain {
             self.b.base(path, BaseKind::Adds, owner, None);
         }
+        let given = field(node, "body").into_iter().flat_map(parts).filter(|part| part.kind() == "type_item");
+        let types: Vec<_> = given.filter_map(name).map(|word| self.b.text(word).to_owned()).collect();
+        let types = types.into_iter().map(|name| (name, self.b.term(Term::Unknown))).collect();
+        let types = std::mem::replace(&mut self.types, types);
         // Even when a specialization cannot supply a method lookup, renaming
         // its contract must account for the names in this implementation.
         if let Some(contract) = contract {
@@ -973,14 +1098,16 @@ impl Rust<'_, '_> {
             }
         }
         self.b.enter_value(path);
-        self.associated = Flags::MEMBER;
+        self.b.facts.scopes[scope].container = self.b.container();
+        self.associated = Flags::MEMBER | condition;
         if field(node, "trait").is_some() {
             self.associated |= Flags::OVERRIDABLE;
-            if self.owner.is_none() { self.associated |= Flags::OPEN_USES; }
+            if specialized || self.owner.is_none() { self.associated |= Flags::OPEN_USES; }
         }
         self.field(node, "body");
         self.b.leave_container();
         self.b.leave();
         (self.owner, self.associated) = old;
+        self.types = types;
     }
 }

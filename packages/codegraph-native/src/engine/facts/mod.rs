@@ -472,6 +472,8 @@ declaration_flags! {
     LIST_VARIABLE = 44,
     /// The binding in a pattern starts before the token that names its field too.
     PREFIXED = 42,
+    /// A variant for every build that lacks the one before it: `#[cfg(not(unix))]` behind `#[cfg(unix)]`.
+    COVERING = 45,
     ;
     // C# and JVM: a function available on a type that does not declare it.
     EXTENSION = 29,

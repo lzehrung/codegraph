@@ -67,6 +67,7 @@ impl<'g> Resolver<'g> {
             Term::Address(of) => Ty::Pointer(Rc::new(part(of))),
             Term::Dereference(of) => match self.eval(at.at(of)) {
                 Ty::TypeName(ty) => Ty::Pointer(ty).type_name(),
+                Ty::Channel(ty) => ty.as_ref().clone(),
                 value => value.dereferenced(),
             },
             Term::Either(left, right) => match part(left) {
@@ -217,6 +218,16 @@ impl<'g> Resolver<'g> {
                 Some(self.one_of(written.list(list).map(part)))
             }
             Term::Sequence(of) if is_this(written.at(of)) => Some(Ty::Sequence(Rc::new(receiver.clone()))),
+            // `Result<Self, Error>`, `Option<Box<Self>>`
+            Term::Applied { base, args } if self.rules.applies_types => {
+                let parts = written.list(args).map(|part| (part, self.as_receiver(part, receiver)));
+                let parts: Vec<_> = parts.collect();
+                if parts.iter().all(|(_, part)| part.is_none()) {
+                    return None;
+                }
+                let parts = parts.into_iter().map(|(at, part)| part.unwrap_or_else(|| self.eval_value(at)));
+                Some(self.with_types(written, base, parts.collect()))
+            }
             // The arguments of a type of the project decide nothing here, but `Promise<this>` passes its own on.
             Term::Applied { args, .. } if written.list(args).any(is_this) => match self.eval_value(written) {
                 known @ Ty::Named { .. } => Some(known),
@@ -505,12 +516,15 @@ impl<'g> Resolver<'g> {
     }
 
     fn applied(&self, at: Written<'g>, base: TermId, args: List) -> Ty<'g> {
+        self.with_types(at, base, at.list(args).map(|argument| self.eval_value(argument)).collect())
+    }
+
+    fn with_types(&self, at: Written<'g>, base: TermId, args: Vec<Ty<'g>>) -> Ty<'g> {
         let ty = self.eval(at.at(base));
         let outside =
             matches!(&ty, Ty::Outside(_)) || matches!(&ty, Ty::TypeName(ty) if matches!(ty.as_ref(), Ty::Outside(_)));
         // `new Set<Row>()`: the class alone says that it holds something, and the types say what.
         let is_made = !self.rules.applies_types && matches!(ty, Ty::Sequence(_) | Ty::Promised(_));
-        let args: Vec<_> = at.list(args).map(|argument| self.eval_value(argument)).collect();
         if !outside && self.rules.applies_types {
             let args = args.into();
             return match ty {

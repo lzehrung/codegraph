@@ -334,7 +334,12 @@ impl<'t> Walk<'_, 't> {
     fn text(&mut self, range: Range<usize>) {
         let text = self.source.get(range.clone()).unwrap_or_default();
         if !text.trim().is_empty() {
-            let words = words(text).map(|word| range.start + word.start..range.start + word.end);
+            let words = words(text).map(|word| {
+                // The `width$` of a format is the name `width`.
+                let name = self.rules.spelled(text[word.clone()].into());
+                let end = if text[word.clone()].starts_with(&*name) { word.start + name.len() } else { word.end };
+                range.start + word.start..range.start + end
+            });
             self.found.names.extend(words.map(|word| (word, Roles::ANY)));
         }
     }

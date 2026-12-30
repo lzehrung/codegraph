@@ -7,75 +7,170 @@ use crate::parser_pool::parse_source;
 use tree_sitter::Point;
 
 impl Rust<'_, '_> {
-    pub(super) fn invocation(&mut self, node: Node) {
+    /// Reads the arguments, and gives the value if it is known: `vec![item]`.
+    pub(super) fn invocation(&mut self, node: Node) -> TermId {
         let word = field(node, "macro").and_then(|path| {
             if path.kind() == "identifier" {
                 self.b.add_use(path, Place::Bare, Usage::Qualifier);
                 return Some(path);
             }
             self.node(path);
-            let owner = field(path, "path")?;
-            (self.b.text(owner) == "std" && self.b.declaring_scope("std").is_none())
-                .then(|| name(path)).flatten()
+            let owner = self.b.text(field(path, "path")?);
+            let is_known = matches!(owner, "std" | "core" | "alloc" | "log" | "tracing" | "anyhow");
+            (is_known && self.b.declaring_scope(owner).is_none()).then(|| name(path)).flatten()
         });
-        let Some(tokens) = child(node, "token_tree") else { return };
+        let Some(tokens) = child(node, "token_tree") else { return Builder::unknown() };
         let name = word.map(|node| self.b.text(node)).unwrap_or_default();
         let standard = matches!(name, "vec" | "assert" | "assert_eq" | "assert_ne" | "debug_assert"
             | "debug_assert_eq" | "debug_assert_ne" | "panic" | "format" | "println" | "print" | "eprintln"
-            | "write" | "writeln" | "dbg" | "matches") && self.b.declaring_scope(name).is_none();
+            | "eprint" | "write" | "writeln" | "dbg" | "matches" | "unreachable" | "todo" | "unimplemented"
+            // of `log`, `tracing` and `anyhow`
+            | "trace" | "debug" | "info" | "warn" | "error" | "log" | "anyhow" | "bail" | "ensure")
+            && self.is_library(name);
         if standard {
-            if !self.arguments(name, tokens) { self.opaque(tokens); }
-            return;
+            let value = self.arguments(name, tokens);
+            if value.is_none() { self.opaque(tokens); }
+            return value.unwrap_or_else(Builder::unknown);
         }
 
         // Whatever the expansion does, names in an argument can still be
         // useful for reading. Nothing here proves an edge or a safe edit.
         let start = self.b.facts.uses.len();
         let declarations = self.b.facts.decls.len();
+        let around = self.b.scope();
+        let kind = self.b.facts.scopes[around].kind;
+        let is_item = matches!(kind, ScopeKind::Module | ScopeKind::Namespace | ScopeKind::Type);
+        let outer = std::mem::replace(&mut self.declares, is_item.then_some(around));
         self.b.enter(ScopeKind::Block, self.b.span(tokens));
-        if !self.arguments("", tokens) {
+        if self.arguments("", tokens).is_none() {
+            let mut words = HashMap::default();
+            self.sides(tokens, false, 0, &mut words);
+            words.retain(|_, (all, left)| *left > 0 && left < all);
+            self.bound = words.into_keys().collect();
             self.hints(tokens, 0);
         }
         self.b.leave();
+        self.declares = outer;
         for decl in &mut self.b.facts.decls.as_mut_slice()[declarations..] {
             decl.flags |= Flags::UNLISTED | Flags::OPEN_USES;
         }
         for each in &mut self.b.facts.uses.as_mut_slice()[start..] {
             each.tentative = true;
-            if matches!(each.place, Place::Key(_)) || each.usage == Usage::Qualifier {
+            if matches!(each.place, Place::Key(_)) {
                 each.place = Place::Unplaced;
                 each.usage = Usage::Perhaps;
             }
         }
+        Builder::unknown()
     }
 
-    // When the arguments are not expressions, a bare word can still
-    // read a name. Punctuation distinguishes labels and metavariables.
-    fn hints(&mut self, tokens: Node, depth: u8) {
-        if depth >= 64 { return self.opaque(tokens); }
+    /// How often each word stands in the arguments, and how often in front of an arrow or an equals sign, where a pattern
+    /// can bind it: `name = read() => name.len()`, `Some(it) => it`.
+    fn sides(&self, tokens: Node, is_left: bool, depth: u8, words: &mut HashMap<Name, (u32, u32)>) {
         for token in parts(tokens) {
-            if token.kind() == "token_tree" {
-                self.hints(token, depth + 1);
-            } else if token.kind() == "identifier"
-                && !token.prev_sibling().is_some_and(|p| matches!(p.kind(), "$" | "." | "::"))
-                && !token.next_sibling().is_some_and(|p| matches!(p.kind(), "=>" | ":" | "!"))
-            {
-                self.b.add_use(token, Place::Bare, Usage::Read);
-            } else {
-                self.opaque(token);
+            let is_left = is_left || token.next_sibling().is_some_and(|next| matches!(next.kind(), "=>" | "="));
+            match token.kind() {
+                "token_tree" if depth < 64 => self.sides(token, is_left, depth + 1, words),
+                "identifier" if !self.b.text(token).starts_with(char::is_uppercase) => {
+                    let (all, left) = words.entry(Name::new(self.b.text(token))).or_default();
+                    (*all, *left) = (*all + 1, *left + u32::from(is_left));
+                }
+                _ => {}
             }
         }
     }
 
-    fn arguments(&mut self, name: &str, tokens: Node) -> bool {
+    /// Reads the paths in a macro that start at the crate. Where any other name leads, the place of a call decides.
+    pub(super) fn expansion(&mut self, tokens: Node) {
+        // What stands before the current `::`.
+        let mut path = None;
+        for token in tokens.children(&mut tokens.walk()) {
+            let is_behind = |kind| token.next_sibling().is_some_and(|next| next.kind() == kind);
+            path = match (token.kind(), path) {
+                ("::", path) => path,
+                (_, path) if token.is_extra() => path,
+                ("crate" | "metavariable", _) if self.b.text(token).trim_start_matches('$') == "crate" => {
+                    let (name, span) = (self.b.name("crate"), self.b.span(token));
+                    let id = self.b.push_use(name, span, Place::Bare, Usage::Type);
+                    Some(self.b.term(Term::Name(id)))
+                }
+                ("identifier", Some(owner)) => {
+                    let usage = match () {
+                        _ if is_behind("::") => Usage::Type,
+                        _ if is_behind("!") => Usage::Qualifier,
+                        _ => Usage::Either,
+                    };
+                    Some(self.b.name_term(token, Place::Member(owner), usage))
+                }
+                ("token_tree", _) => {
+                    self.expansion(token);
+                    None
+                }
+                _ => {
+                    self.opaque(token);
+                    None
+                }
+            };
+        }
+    }
+
+    /// Whether no code of the project declares a macro of this name. A package that brings one takes what the library
+    /// takes: `use pretty_assertions::assert_eq;`
+    fn is_library(&self, name: &str) -> bool {
+        let Some(scope) = self.b.declaring_scope(name) else { return true };
+        let is_own = |path: &str| matches!(path.split("::").next(), Some("" | "crate" | "self" | "super"));
+        let brings = |binder| matches!(binder, Binder::Import(id) if !is_own(&self.b.facts.imports[id].from));
+        self.b.bindings[&(scope, Name::new(name))].iter().all(brings)
+    }
+
+    fn hints(&mut self, tokens: Node, depth: u8) {
+        if depth >= 64 { return self.opaque(tokens); }
+        for token in parts(tokens) {
+            match token.kind() {
+                "token_tree" => self.hints(token, depth + 1),
+                "identifier" => self.hint(token, token.prev_sibling(), token.next_sibling()),
+                _ => self.opaque(token),
+            }
+        }
+    }
+
+    /// When nobody reads the arguments, a bare word can still read a name. Punctuation distinguishes labels and
+    /// metavariables. In the place of an item, it can also be the name of one.
+    fn hint(&mut self, word: Node, before: Option<Node>, behind: Option<Node>) {
+        let is = |node: Option<Node>, kinds: &[&str]| node.is_some_and(|node| kinds.contains(&node.kind()));
+        let pointer = || is(before.and_then(|part| part.prev_sibling()), &["*"]);
+        let named = is(before, &["fn", "struct", "enum", "union", "trait", "type", "static", "ref", "mod"])
+            || is(before, &["const"]) && !pointer();
+        if named || is(before, &["$", ".", "::"]) || is(behind, &[":"]) || self.bound.contains(&Name::new(self.b.text(word))) {
+            self.opaque(word);
+        } else {
+            let text = self.b.text(word);
+            let ty = text.starts_with(char::is_uppercase) && (text.len() == 1 || text.contains(char::is_lowercase));
+            let usage = match () {
+                _ if is(behind, &["!"]) => Usage::Qualifier,
+                _ if ty || is(behind, &["::"]) => Usage::Type,
+                _ if behind.is_some_and(|next| next.kind() == "token_tree" && self.b.text(next).starts_with('(')) => Usage::Call(None),
+                _ => Usage::Read,
+            };
+            self.b.add_use(word, Place::Bare, usage);
+        }
+        let alone = || is(before, &["(", "[", "{", ","]) && is(behind, &[")", "]", "}", ",", ";"]);
+        if let Some(around) = self.declares.filter(|_| named || before.is_none() || alone()) {
+            let inner = self.b.stand_in(around);
+            self.b.add_use(word, Place::Unplaced, Usage::Read);
+            self.b.stand_in(inner);
+        }
+    }
+
+    fn arguments(&mut self, name: &str, tokens: Node) -> Option<TermId> {
         let array = name == "vec";
         // Bound both the stack and how often the same bytes can be reparsed.
         if self.fragments >= 3 || tokens.has_error() {
-            return false;
+            return None;
         }
-        let Some(grammar) = language_for_id("rust") else { return false };
+        let Some(grammar) = language_for_id("rust") else { return None };
         let text = self.b.text(tokens);
-        let Some(inside) = text.get(1..text.len().saturating_sub(1)) else { return false };
+        let Some(inside) = text.get(1..text.len().saturating_sub(1)) else { return None };
         let (before, mut fragment) = match name {
             "matches" => ("match ", format!("match {inside}")),
             "vec" => ("[", format!("[{inside}];")),
@@ -86,38 +181,39 @@ impl Rust<'_, '_> {
             let mut cursor = tokens.walk();
             let mut commas = tokens.children(&mut cursor).filter(|p| p.kind() == ",");
             let index = |comma: Node| before.len() + comma.start_byte() - tokens.start_byte() - 1;
-            let Some(split) = commas.next().map(index) else { return false };
+            let Some(split) = commas.next().map(index) else { return None };
             fragment.replace_range(split..split + 1, "{");
             if let Some(last) = commas.next() { fragment.replace_range(index(last)..index(last) + 1, " "); }
             fragment.push_str(" => () }");
         }
-        let Ok(tree) = parse_source(&fragment, "rust", &grammar) else { return false };
+        let Ok(tree) = parse_source(&fragment, "rust", &grammar) else { return None };
         let offset = tokens.start_byte() + 1 - before.len();
         let root = tree.root_node_with_offset(offset, Point::new(0, offset));
-        if root.has_error() || !shallow(root, name.is_empty()) { return false; }
-        let Some(expr) = first_part(root).and_then(first_part) else { return false };
+        if root.has_error() || !shallow(root, name.is_empty()) { return None; }
+        let Some(expr) = first_part(root).and_then(first_part) else { return None };
         if name == "matches" {
             let arm = field(expr, "body").and_then(first_part);
-            let Some(pattern) = arm.and_then(|a| field(a, "pattern")) else { return false };
-            let Some(head) = first_part(pattern) else { return false };
+            let Some(pattern) = arm.and_then(|a| field(a, "pattern")) else { return None };
+            let Some(head) = first_part(pattern) else { return None };
             self.fragments += 1;
-            self.field(expr, "value");
+            let value = self.field(expr, "value").unwrap_or_else(Builder::unknown);
             self.b.enter(ScopeKind::Block, self.b.span(pattern));
-            self.pattern(pattern, self.b.span(head).end, Flags::default());
+            self.pattern(pattern, self.b.span(head).end, Flags::default(), value);
             self.b.leave();
             self.fragments -= 1;
-            return true;
+            return Some(Builder::unknown());
         }
         let args = if array { Some(expr) } else { field(expr, "arguments") };
-        let Some(args) = args else { return false };
+        let Some(args) = args else { return None };
         self.fragments += 1;
         let format = match name {
             "" | "vec" | "dbg" => None,
-            "write" | "writeln" | "assert" | "debug_assert" => Some(1),
+            "write" | "writeln" | "assert" | "debug_assert" | "log" | "ensure" => Some(1),
             "assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne" => Some(2),
             _ => Some(0),
         };
         let named = parts(args).any(|arg| arg.kind() == "assignment_expression");
+        let mut first = Builder::unknown();
         for (index, arg) in parts(args).enumerate() {
             if Some(index) == format && !named && matches!(arg.kind(), "string_literal" | "raw_string_literal") {
                 self.words(arg, true);
@@ -133,16 +229,23 @@ impl Rust<'_, '_> {
                     }
                 }
                 self.field(arg, "right");
+            } else if arg.kind() == "identifier" && name.is_empty() {
+                self.hint(arg, None, None);
             } else {
-                self.node(arg);
+                let term = self.node(arg);
+                if index == 0 { first = term; }
             }
         }
         self.fragments -= 1;
-        true
+        match name {
+            "vec" => Some(self.b.term(Term::Sequence(first))),
+            "dbg" => Some(first),
+            _ => Some(Builder::unknown()),
+        }
     }
 
-    // These words may read bindings, but they cannot introduce them. Say so
-    // explicitly so a name in a message cannot hide an earlier declaration.
+    /// The words in the text of a macro. One between braces can read a binding, but it cannot introduce one, and no other
+    /// word is a name.
     pub(super) fn captures(&mut self, node: Node) {
         self.words(node, false);
     }
@@ -156,24 +259,29 @@ impl Rust<'_, '_> {
 
     fn content_words(&mut self, node: Node, format: bool) {
         let text = self.b.text(node);
-        if text.contains('{') {
-            for mut word in spelling::words(text) {
-                // Rust's width$ and precision$ exclude the dollar from the name.
-                if text[word.clone()].ends_with('$') {
-                    word.end -= 1;
-                    if word.is_empty() { continue; }
-                }
-                let name = self.b.name(&text[word.clone()]);
-                let span = self.b.byte_span(&(node.start_byte() + word.start..node.start_byte() + word.end));
-                let before = &text[..word.start];
-                let plain = format && before.ends_with('{') && !before.ends_with("{{")
-                    && text[word.end..].starts_with('}');
-                if plain {
-                    self.b.push_use(name, span, Place::Bare, Usage::Read);
-                } else {
-                    self.b.push_use(name, span, Place::Unplaced, Usage::Perhaps);
-                }
-            }
+        if !text.contains('{') {
+            return;
+        }
+        for mut word in spelling::words(text) {
+            // Rust's width$ and precision$ exclude the dollar from the name.
+            let is_count = text[word.clone()].ends_with('$');
+            word.end -= usize::from(is_count);
+            if word.is_empty() { continue; }
+            let name = self.b.name(&text[word.clone()]);
+            let span = self.b.byte_span(&(node.start_byte() + word.start..node.start_byte() + word.end));
+            let hole = text[..word.start].rsplit_once('{').filter(|(_, inner)| !inner.contains('}'));
+            // `{name}`, `{name:?}`, `{:>width$}`
+            let is_read = |(outer, inner): (&str, &str)| match is_count {
+                _ if !format || outer.ends_with('{') => false,
+                true => inner.contains(':'),
+                false => inner.is_empty() && text[word.end..].starts_with(['}', ':']),
+            };
+            let (place, usage) = match hole {
+                None => (Place::Excluded(Exclusion::Description), Usage::Read),
+                Some(hole) if is_read(hole) => (Place::Bare, Usage::Read),
+                Some(_) => (Place::Unplaced, Usage::Perhaps),
+            };
+            self.b.push_use(name, span, place, usage);
         }
     }
 }
@@ -181,21 +289,23 @@ impl Rust<'_, '_> {
 // The original grammar bounds the depth of token trees, not of expressions inside them.
 fn shallow(root: Node, tentative: bool) -> bool {
     let mut cursor = root.walk();
+    // Whether a block stands around the node, for each node on the way to it.
+    let mut inside = vec![!tentative];
     loop {
-        if tentative {
-            let kind = cursor.node().kind();
-            // Constants and statics shadow outer bindings inside a block.
-            // Other items and imports could publish names outside the fragment.
-            let publishes = item(kind).is_some() && !matches!(kind, "const_item" | "static_item");
-            if publishes || matches!(kind, "impl_item" | "use_declaration" | "extern_crate_declaration") {
-                return false;
-            }
-        }
+        let kind = cursor.node().kind();
+        // Constants and statics shadow outer bindings inside a block.
+        // Other items and imports could publish names outside the fragment.
+        let publishes = item(kind).is_some() && !matches!(kind, "const_item" | "static_item")
+            || matches!(kind, "impl_item" | "use_declaration" | "extern_crate_declaration");
+        let is_inside = *inside.last().unwrap();
+        if publishes && !is_inside { return false; }
         if cursor.goto_first_child() {
-            if cursor.depth() > 64 { return false; }
+            if inside.len() > 64 { return false; }
+            inside.push(is_inside || kind == "block");
             continue;
         }
         while !cursor.goto_next_sibling() {
+            inside.pop();
             if !cursor.goto_parent() { return true; }
         }
     }

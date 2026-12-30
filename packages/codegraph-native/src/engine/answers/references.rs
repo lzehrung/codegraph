@@ -707,6 +707,7 @@ impl Search<'_> {
                     is_shared = true;
                 }
             }
+            is_shared |= results.modules(id).next().is_some();
             // An outside type can hold what every file gets: `declare global { interface Window { app: App } }`.
             let is_held = self.is_in_type && results.of(id) == Resolution::External && self.seeing().is_none();
             let open = results.open(id).or(is_held.then_some(Reason::UnknownReceiver));

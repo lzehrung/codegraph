@@ -156,6 +156,7 @@ export function decodeModules(
     const isEcma = (marks & 1) !== 0;
     // Python has no clauses that export a name, and its imports can give one.
     const isPython = !isEcma && (marks & 4) !== 0;
+    const isRust = (marks & 32) !== 0;
     const hasAngular = isEcma && (marks & 2) !== 0;
     const eager: Omit<ModuleIndex, ModuleList> = { file, imports: [], parseErrorRanges: [] };
     const module = Object.defineProperties(eager, LISTS) as ModuleIndex;
@@ -187,17 +188,18 @@ export function decodeModules(
     const addEdge = (raw: string, target: ImportTarget, typeOnly: boolean): void => {
       // Several names from one module are one dependency.
       const key = `${typeof target === "string" ? target : target.external}\0${typeOnly}`;
-      if ((isEcma || isPython) && loaded.size === loaded.add(key).size) return;
+      const isOnce = isEcma || isPython || (isRust && typeof target !== "string");
+      if (isOnce && loaded.size === loaded.add(key).size) return;
       edges.push(importEdge(file, raw, target, typeOnly));
     };
     for (const end = importAt + files[at + 2]! * IMPORT_WORDS; importAt < end; importAt += IMPORT_WORDS) {
       const kind = columns.imports[importAt]!;
       const owner = strings[columns.imports[importAt + 1]!]!;
-      const from = marks & 32 ? rustImportPath(owner, kind, columns.imports, importAt, strings) : owner;
+      const from = isRust ? rustImportPath(owner, kind, columns.imports, importAt, strings) : owner;
       const target = decodeTarget(columns.imports, importAt + 4, from, pathOf, strings);
       // The clause of a module comes before the names that it takes from there.
       if (kind === LOADED) loadedModule = target;
-      const pathDecoder = kind === 1 && marks & 32 ? decodeEcmaImport : decodeOther;
+      const pathDecoder = kind === 1 && isRust ? decodeEcmaImport : decodeOther;
       const decode = isPython ? decodePythonImport : pathDecoder;
       const binding = decode(columns.imports, importAt, strings, target, loadedModule);
       imports.push(binding ?? undefined);
@@ -231,7 +233,7 @@ export function decodeModules(
       const isPart = isPython && typeof target !== "string" && next < end && columns.imports[next + 2] === 0;
       const isAround = isPart && strings[columns.imports[next + 1]!]!.startsWith(`${from}.`);
       const relativePackage = isPython && /^\.+$/.test(from);
-      if (target === file && (relativePackage || marks & 32)) continue;
+      if (target === file && (relativePackage || isRust)) continue;
       const raw =
         relativePackage && binding?.kind === "namespace" ? from + strings[columns.imports[importAt + 3]! - 1]! : from;
       if (kind !== AROUND && !isAround) addEdge(raw, target, columns.imports[importAt + 6] === 1);
@@ -542,7 +544,7 @@ function decodeTarget(
   return words[at] === 1 ? pathOf(value) : { external: from };
 }
 
-/** A Rust use path includes the leaf, even if its parent module could not be found. */
+/** A Rust use path includes the leaf, even if its parent module could not be found. A path that leads outside names the module. */
 function rustImportPath(
   owner: string,
   kind: number,
@@ -550,9 +552,10 @@ function rustImportPath(
   at: number,
   strings: readonly string[],
 ): string {
-  if (kind === 3) return `${owner}::*`;
-  if (kind === 1) return `${owner}::${strings[words[at + 3]! - 1]}`;
-  return owner;
+  const leaf = kind === 1 ? strings[words[at + 3]! - 1]! : "*";
+  if (!owner) return leaf;
+  const isOutside = words[at + 4] === 2;
+  return (kind === 1 || kind === 3) && !isOutside ? `${owner}::${leaf}` : owner;
 }
 
 /** The name that an import gives a package, or else the last part of its path. */

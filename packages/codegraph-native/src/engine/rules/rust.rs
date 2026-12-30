@@ -17,7 +17,6 @@ pub(super) static RULES: Rules = Rules {
         (Kind::STRING, &["lifetime", "label", "string_content"]),
         (Kind::HOLES, &["line_comment", "block_comment", "raw_string_literal"]),
         (Kind::ROLES, &["field_pattern", "shorthand_field_initializer"]),
-        (Kind::TEXT, &["string_content"]),
         (Kind::OF_PARENT, &["identifier", "type_identifier", "field_identifier"]),
     ],
     quoted: |node| Some(node.byte_range()),
@@ -48,9 +47,9 @@ pub(super) static RULES: Rules = Rules {
     exported: Some(|r, id| r.rust_export(id)),
     free: |r, id, name, usage| r.rust_free(id, name, usage),
     outer: |r, file, name, usage| r.rust_outer(file, name, usage),
-    member: |r, ty, name, usage, (_, scope)| r.rust_member(ty, name, usage, scope),
+    member: |r, ty, name, usage, at| r.rust_behind(ty, name, usage, at),
     key: |r, _, name, ty| r.rust_key(name, ty),
-    outside: |r, at, id, _, args| r.rust_outside(at, id, args),
+    outside: |r, at, id, receiver, args| r.rust_outside(at, id, receiver, args),
     built_in_call: |r, at, callee, args| r.rust_call(at, callee, args),
     element: Some(|r, at, of, part| r.rust_part(at, of, part)),
     member_edges: MemberEdges::InlineUnits,
@@ -104,7 +103,10 @@ pub(super) static RULES: Rules = Rules {
         // capture in a token tree still prevents an exhaustive list.
         "string_content" => {
             let macro_text = around.nth(1).is_some_and(|parent| parent.kind() == "token_tree");
-            return (macro_text && source[node.byte_range()].contains('{')).then_some(Roles::WORDS);
+            // `{name}` and `{:width$}` read a variable. No other word of a text does.
+            let reads = |hole: &str| hole.contains('$') || hole.starts_with(|c: char| c == '_' || c.is_alphabetic());
+            let mut holes = source[node.byte_range()].split('{').skip(1).filter_map(|rest| rest.split('}').next());
+            return (macro_text && holes.any(reads)).then_some(Roles::WORDS);
         }
         "shorthand_field_identifier" => Roles::KEY | Roles::VALUE,
         "identifier" if around.next().is_some_and(|p| p.kind() == "shorthand_field_initializer") => {

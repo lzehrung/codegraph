@@ -375,7 +375,7 @@ it("reads guarded expressions and paths in alternative patterns without hiding o
   expect(await target(index, file, 6, 22)).toBe("lib.rs:1");
 });
 
-it("keeps the item when only a derive is conditional and separates an index from its operand", async () => {
+it("keeps the item when only a derive is conditional, and takes the end of a name for the name", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
   vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
   const contents = [
@@ -389,7 +389,7 @@ it("keeps the item when only a derive is conditional and separates an index from
   const file = normalizePath(path.join(root, "lib.rs"));
   const index = await buildProjectIndex(root, options);
   expect(await target(index, file, 3, 18)).toBe("lib.rs:2");
-  expect(await target(index, file, 4, 18)).toBe("not_found");
+  expect(await target(index, file, 4, 18)).toBe("lib.rs:3");
   expect(await target(index, file, 4, 19)).toBe("lib.rs:3");
 });
 
@@ -488,7 +488,7 @@ it("reads standard macro expressions, skips labels and marks shadowed macro argu
   expect(refs.references.find((ref) => ref.range.start.line === 6)?.provenance?.confidence).toBe("medium");
 });
 
-it("keeps a dynamic format width out of complete lists and rename offers", async () => {
+it("reads the width of a format as a use, and renames it without its dollar", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
   vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
   const file = "src/main.rs";
@@ -505,8 +505,9 @@ it("keeps a dynamic format width out of complete lists and rename offers", async
     rename: true,
   });
   expect(answer.gotos).toEqual(["src/main.rs:1:24"]);
-  expect(answer.references[0]).toMatchObject({ coverage: "partial" });
-  expect(answer.renames[0]).toMatchObject({ safe: false });
+  const sites = ["src/main.rs:1:10", "src/main.rs:2:31"];
+  expect(answer.references).toEqual([{ coverage: "complete", sites }]);
+  expect(answer.renames).toEqual([{ safe: true, sites }]);
 });
 
 it("reads standard holders and slices but not same-named user types", async () => {
@@ -731,7 +732,7 @@ it("does not give an ignored custom Cargo library's children to a decoy lib.rs",
   expect(await target(index, file, 1, 17)).toBe("not_found");
 });
 
-it("uses an impl Trait argument bound but does not mistake an opaque result for it", async () => {
+it("uses the bound of an impl Trait, as an argument and as a result", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
   vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
   const contents = [
@@ -744,7 +745,7 @@ it("uses an impl Trait argument bound but does not mistake an opaque result for 
   const file = normalizePath(path.join(root, "lib.rs"));
   const index = await buildProjectIndex(root, options);
   expect(await target(index, file, 4, 30)).toBe("lib.rs:1");
-  expect(await target(index, file, 4, 49)).toBe("not_found");
+  expect(await target(index, file, 4, 49)).toBe("lib.rs:1");
 });
 
 it("moves a module between Cargo roots without choosing one when both declare it", async () => {
@@ -767,7 +768,7 @@ it("moves a module between Cargo roots without choosing one when both declare it
   }
 });
 
-it("does not pick a conditional field, and follows a constant in a type argument", async () => {
+it("shows the field of the usual build, and follows a constant in a type argument", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
   vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
   const contents = [
@@ -778,7 +779,7 @@ it("does not pick a conditional field, and follows a constant in a type argument
   const root = await createTempProjectRoot("cg-rust-conditions-", [{ path: "lib.rs", contents }]);
   const file = normalizePath(path.join(root, "lib.rs"));
   const index = await buildProjectIndex(root, options);
-  expect(await target(index, file, 3, 35)).toBe("not_found");
+  expect(await target(index, file, 3, 35)).toBe("lib.rs:2");
   expect(await target(index, file, 3, 22)).toBe("lib.rs:1");
 });
 
@@ -826,7 +827,7 @@ it("retargets super on a moved path and follows only public inline forwards", as
   }
 });
 
-it("shows conditional functions in outlines without selecting a configuration", async () => {
+it("lists the functions of each build and opens the one of the usual build", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
   vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
   const contents = "#[cfg(unix)] pub fn run() {}\n#[cfg(windows)] pub fn run() {}\nfn test(){run();}";
@@ -835,9 +836,9 @@ it("shows conditional functions in outlines without selecting a configuration", 
   const index = await buildProjectIndex(root, options);
   const decls = index.byFile.get(fileIdentityKey(file))!.locals.filter((entry) => entry.localName === "run");
   expect(decls.map((entry) => entry.range.start.line)).toEqual([1, 2]);
-  expect(await target(index, file, 3, 11)).toBe("not_found");
+  expect(await target(index, file, 3, 11)).toBe("lib.rs:1");
   const refs = await findReferences(index, { file, line: 1, column: 21 });
-  expect(refs.status === "ok" && refs.referenceCoverage.state).toBe("partial");
+  expect(refs.status === "ok" && refs.referenceCoverage.state).toBe("complete");
 });
 
 it("keeps the members of a block's module reachable beside a same-named function", async () => {
@@ -880,7 +881,7 @@ it("keeps the file behind mod navigable and its source name addressable but unsa
   expect(result.renames[0]).toMatchObject({ safe: false });
 });
 
-it("does not add detached sibling entry points to a crate's complete reference list", async () => {
+it("reads a file that no target of the crate has as a root of its own", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
   vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
   const root = await createTempProjectRoot("cg-rust-detached-", [
@@ -894,6 +895,7 @@ it("does not add detached sibling entry points to a crate's complete reference l
   const refs = await findReferences(index, { file, line: 1, column: 8 });
   expect(refs.status === "ok" && refs.references.map((site) => path.basename(site.file)).sort()).toEqual([
     "data.rs",
+    "extra.rs",
     "main.rs",
   ]);
 });
@@ -1131,7 +1133,7 @@ it("only selects the trait visible at each call, including a default and a block
   ]);
 });
 
-it("never splits a trait rename from a specialized or conditional implementation", async () => {
+it("renames a trait method in conditional implementations as well, and not without a specialized one", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
   vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
   const file = "lib.rs";
@@ -1155,7 +1157,8 @@ it("never splits a trait rename from a specialized or conditional implementation
     ],
     rename: true,
   });
-  expect(result.renames).toMatchObject([{ safe: false }, { safe: false }]);
+  const read = ["lib.rs:7:17", "lib.rs:8:37", "lib.rs:9:42"];
+  expect(result.renames).toMatchObject([{ safe: false }, { safe: true, sites: read }]);
 });
 
 it.each(["pub(crate)", "pub(super)", "pub(in crate)"])(
@@ -1206,11 +1209,11 @@ it("separates constructor patterns and associated bindings from the names they r
       { file, line: 2, token: "Item" },
       { file, line: 6, token: "N" },
     ],
-    rename: true,
+    rename: false,
   });
   expect(answer.gotos).toEqual(["not_found", "not_found", "not_found", "lib.rs:2:12", "lib.rs:6:12", "lib.rs:6:12"]);
   expect(answer.references[0]).toMatchObject({ sites: ["lib.rs:2:12", "lib.rs:3:39"] });
-  expect(answer.renames[1]).toEqual({ safe: true, sites: ["lib.rs:6:12", "lib.rs:6:26", "lib.rs:6:47"] });
+  expect(answer.references[1]).toEqual({ coverage: "complete", sites: ["lib.rs:6:12", "lib.rs:6:26", "lib.rs:6:47"] });
 });
 
 it("collects a block alias without editing it, and leaves implicit operators open", async () => {
@@ -1258,7 +1261,7 @@ it.each([
   for (const build of [...warmBuildsWith(options), REOPENED]) {
     for (const enabled of [true, false, true]) {
       await fs.writeFile(path.join(root, "Cargo.toml"), manifest + option + " = " + String(enabled));
-      const probe = { uses: [{ file, line: 2, token: "answer" }], declarations: [] };
+      const probe = { uses: [{ file, line: 2, token: "answer" }], declarations: [], rename: false };
       const cold = await probeAnswers(root, await coldSnapshot(root, options), probe);
       expect(cold.gotos).toEqual([enabled ? file + ":1:4" : "not_found"]);
       expect(await probeAnswers(root, await snapshotOf(root, await build.build(root, { timings: {} })), probe)).toEqual(
@@ -1339,14 +1342,14 @@ it("follows a public inline star and a private parent item from its child", asyn
   expect(answer.renames).toEqual([{ safe: true, sites: ["lib.rs:1:33", "lib.rs:2:20"] }]);
 });
 
-it("does not choose between a conditional destructuring binding and the outer variable", async () => {
+it("shows a conditional destructuring binding of the usual build before the outer variable", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
   vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
   const contents = "fn run(x: i32, y: i32) {\n    #[cfg(unix)] let (x, _) = (1, y);\n    consume(x, y);\n}";
   const root = await createTempProjectRoot("cg-rust-cfg-pattern-", [{ path: "lib.rs", contents }]);
   const file = normalizePath(path.join(root, "lib.rs"));
   const index = await buildProjectIndex(root, options);
-  expect(await target(index, file, 3, 13)).toBe("not_found");
+  expect(await target(index, file, 3, 13)).toBe("lib.rs:2");
   expect(await target(index, file, 3, 16)).toBe("lib.rs:1");
 });
 
@@ -1375,7 +1378,7 @@ it("reads the body of a conditional function but does not choose a same-named pr
   expect(answer.references[0]).toMatchObject({ sites: ["lib.rs:1:36", "lib.rs:3:33", "lib.rs:4:14"] });
 });
 
-it("keeps configuration-dependent method receivers and declarations inside alternative blocks uncertain", async () => {
+it("reads a block and a method that only some builds have", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
   vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
   const file = "lib.rs";
@@ -1395,9 +1398,10 @@ it("keeps configuration-dependent method receivers and declarations inside alter
     declarations: [{ file, line: 1, token: "limit" }],
     rename: true,
   });
-  expect(answer.gotos).toEqual(["not_found", "lib.rs:1:4", "not_found"]);
-  expect(answer.references[0]).toMatchObject({ coverage: "partial" });
-  expect(answer.renames[0]).toMatchObject({ safe: false });
+  expect(answer.gotos).toEqual(["lib.rs:2:34", "lib.rs:1:4", "lib.rs:4:34"]);
+  const sites = ["lib.rs:1:4", "lib.rs:2:60"];
+  expect(answer.references).toEqual([{ coverage: "complete", sites }]);
+  expect(answer.renames).toEqual([{ safe: true, sites }]);
 });
 
 it("visits a trait family once when renaming across 150 and 300 implementations", async () => {
@@ -1473,7 +1477,8 @@ it("offers a possible use inside an unread macro, not a label, macro name, metav
   const contents = [
     "fn visit(x: i32) {",
     "  custom!(x, |x: i32| x, x);",
-    "  custom!(x => x, x: x, x!(), $x, missing);",
+    "  custom!(x: x, x!(), $x, missing);",
+    "  custom!(x => x);",
     "  consume(x);",
     "}",
   ].join("\n");
@@ -1484,6 +1489,8 @@ it("offers a possible use inside an unread macro, not a label, macro name, metav
       { file: "lib.rs", line: 2, token: "x", occurrence: 3 },
       { file: "lib.rs", line: 2, token: "x", occurrence: 4 },
       { file: "lib.rs", line: 3, token: "x", occurrence: 2 },
+      // An arm of its own can bind the name.
+      { file: "lib.rs", line: 4, token: "x", occurrence: 2 },
     ],
     declarations: [{ file: "lib.rs", line: 1, token: "x" }],
     rename: true,
@@ -1491,17 +1498,17 @@ it("offers a possible use inside an unread macro, not a label, macro name, metav
 
   const snap = await coldSnapshot(root, options);
   const answer = await probeAnswers(root, snap, probe);
-  expect(answer.gotos).toEqual(["lib.rs:2:15", "lib.rs:1:10", "lib.rs:1:10"]);
+  expect(answer.gotos).toEqual(["lib.rs:2:15", "lib.rs:1:10", "lib.rs:1:10", "not_found"]);
   expect(answer.references[0]).toMatchObject({
     coverage: "partial",
-    sites: ["lib.rs:1:10", "lib.rs:2:11", "lib.rs:2:26", "lib.rs:3:16", "lib.rs:3:22", "lib.rs:4:11"],
+    sites: ["lib.rs:1:10", "lib.rs:2:11", "lib.rs:2:26", "lib.rs:3:14", "lib.rs:5:11"],
   });
   expect(answer.renames[0]).toMatchObject({ safe: false });
   expect(await goToDefinition(snap.index, { file, line: 2, column: 11 })).toMatchObject({
     status: "ok",
     provenance: { confidence: "medium" },
   });
-  for (const column of [11, 19, 25, 32, 35]) expect(await target(snap.index, file, 3, column)).toBe("not_found");
+  for (const column of [11, 17, 24, 27]) expect(await target(snap.index, file, 3, column)).toBe("not_found");
   for (const build of [...warmBuildsWith(options), REOPENED]) {
     expect(await probeAnswers(root, await snapshotOf(root, await build.build(root, { timings: {} })), probe)).toEqual(
       answer,
@@ -1525,6 +1532,7 @@ it("keeps a constant in a macro closure separate from a visible constant", async
   const answer = await probeAnswers(root, await coldSnapshot(root, options), {
     uses: [4, 6].map((line) => ({ file, line, token: "LIMIT" })),
     declarations: [{ file, line: 1, token: "LIMIT" }],
+    rename: false,
   });
   expect(answer.gotos).toEqual(["lib.rs:3:11", "lib.rs:1:7"]);
   expect(answer.references[0]).toMatchObject({ sites: ["lib.rs:1:7", "lib.rs:6:26"] });
