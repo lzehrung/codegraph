@@ -605,6 +605,7 @@ it("suggests an outer variable on the right of a macro label but not the label o
     "fn render(title: &str, input: Option<u8>) {",
     "    view! { span title=(title) {} }",
     "    view! { @if let Some(input) = input { (input) } }",
+    "    view! { span title=(help) { (title) } }",
     "}",
   ].join("\n");
   const root = await createTempProjectRoot("cg-rust-", [{ path: file, contents }]);
@@ -614,14 +615,15 @@ it("suggests an outer variable on the right of a macro label but not the label o
     { file, line: 2, token: "title", occurrence: 2 },
     { file, line: 3, token: "input", occurrence: 2 },
     { file, line: 3, token: "input", occurrence: 3 },
+    { file, line: 4, token: "title", occurrence: 2 },
   ];
   const answer = await probeAnswers(root, snapshot, {
     uses,
     declarations: [{ file, line: 1, token: "title" }],
     rename: true,
   });
-  expect(answer.gotos).toEqual(["not_found", "lib.rs:1:11", "lib.rs:1:24", "not_found"]);
-  for (const site of uses.slice(1, 3)) {
+  expect(answer.gotos).toEqual(["not_found", "lib.rs:1:11", "lib.rs:1:24", "not_found", "lib.rs:1:11"]);
+  for (const site of [uses[1]!, uses[2]!, uses[4]!]) {
     expect(await goToDefinition(snapshot.index, await requestAt(root, site))).toMatchObject({
       status: "ok",
       provenance: { confidence: "low" },
