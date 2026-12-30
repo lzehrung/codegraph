@@ -16,7 +16,7 @@ use crate::engine::facts::{
 use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
 use crate::engine::name::{HashedMap, HashedSet, Name};
-use crate::engine::resolve::{ImportTarget, Module, Reason, Resolution, Set};
+use crate::engine::resolve::{FileResults, ImportTarget, Module, Reason, Resolution, Set};
 use crate::engine::rules::{At, Reach, Sharing};
 use crate::engine::tables::{FileId, Given, Modules, ThingKey, UnitId};
 use crate::engine::text::Span;
@@ -824,7 +824,7 @@ impl Search<'_> {
                 if is_rename && self.fixed_spelling(facts, each) {
                     found.obstacles.push(doubt(DoubtKind::Fixed));
                 }
-                let is_renamed = !is_rename || self.takes_new_name(facts, each);
+                let is_renamed = !is_rename || self.takes_new_name(facts, results, id);
                 let Some(reached) = meant.filter(|_| is_renamed) else { continue };
                 if !matches!(each.place, Place::Declaration(_)) {
                     let how = How::of(self.generation, file, id, reached);
@@ -883,10 +883,19 @@ impl Search<'_> {
 
     /// Whether a use changes with the name of the declaration. One that goes through an alias keeps its spelling, also
     /// when the alias happens to be spelled the same.
-    fn takes_new_name(&self, facts: &FileFacts, each: &Use) -> bool {
+    fn takes_new_name(&self, facts: &FileFacts, results: &FileResults, id: UseId) -> bool {
+        let each = &facts.uses[id];
+        // What a class inherits can come before an import that gives something else the name.
+        let is_other = |import: ImportId| {
+            let imported = facts.imports[import].imported_span.and_then(|span| facts.uses_at(span.start).next());
+            let (own, other) = (results.of(id), imported.map(|imported| results.of(imported)));
+            matches!((own, other), (Resolution::Target(own), Some(Resolution::Target(other))) if own != other)
+        };
         let is_alias = match (each.place, each.lexical) {
             (Place::ImportAlias(_) | Place::ExportAlias(_), _) => true,
-            (Place::Bare, Lexical::Import(id)) => facts.imports[id].imported_span != facts.imports[id].local_span,
+            (Place::Bare, Lexical::Import(id)) => {
+                facts.imports[id].imported_span != facts.imports[id].local_span && !is_other(id)
+            }
             _ => false,
         };
         !is_alias && facts.name(each.name) == self.name

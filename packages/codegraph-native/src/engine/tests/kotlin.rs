@@ -1695,6 +1695,32 @@ fn a_label_that_nobody_follows_is_a_doubt() {
 }
 
 #[test]
+fn an_inherited_member_with_the_name_of_an_alias_takes_a_new_name() {
+    let api = ("Api.kt", "package api\nfun go() = 1");
+    let text = "package app
+import api.go as mark
+open class Base { fun mark() = 2 }
+class Child : Base() { fun own() = mark() }
+class Plain { fun other() = mark() }";
+    let files = [("Use.kt", text), api];
+    renamed(&files, 0, "fun |mark", "fresh", &[(0, "own() = |mark"), (0, "fun |mark")]);
+}
+
+#[test]
+fn a_variable_keeps_the_type_of_its_first_value() {
+    let text = "class Repo { fun save() = 1 }
+class Main { private var repo = Repo()
+ fun a() = repo.save()
+ fun b() = this.repo.save() }
+class Panel(val init: Repo.() -> Unit) { constructor(name: String, init: Repo.() -> Unit) : this(init) }
+class Own { fun save() = 2
+ fun a() { Panel { save() } } }";
+    let sites = [("= repo.|save", "fun |save() = 1"), ("this.repo.|save", "fun |save() = 1")];
+    check(&[], text, &sites);
+    check(&[], text, &[("Panel { |save", "fun |save() = 1")]);
+}
+
+#[test]
 fn a_lambda_behind_a_nested_interface_makes_a_value_of_it() {
     let text = "abstract class Adapter { fun interface Factory { fun make(n: Int): Int } }
 fun plain() = Adapter.Factory { n -> n }";

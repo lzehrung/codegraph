@@ -597,7 +597,7 @@ impl Kotlin<'_, '_> {
             if mutable && local {
                 self.flow.mutable.insert(id);
             }
-            if item.typing == Typing::Unknown && !flags.has(Flags::OVERRIDABLE) && (!mutable || local) {
+            if item.typing == Typing::Unknown && !flags.has(Flags::OVERRIDABLE) {
                 if let Some(term) = value {
                     item.typing = Typing::Value(term);
                 }

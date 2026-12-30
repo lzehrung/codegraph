@@ -97,6 +97,16 @@ impl<'g> Resolver<'g> {
         }
     }
     pub(crate) fn kotlin_element(&self, at: Written<'g>, ty: &Ty<'g>, part: Part) -> Ty<'g> {
+        let found = self.kt_element(at, ty, part);
+        let (Ty::Unknown, Part::Key, Term::Element { of, part: Part::Nth(_) }) = (&found, part, at.term()) else {
+            return found;
+        };
+        // The receiver in a lambda for a function of ours is in doubt, and the one for a library is just not known.
+        let of = if let Term::Applied { base, .. } = at.at(of).term() { base } else { of };
+        let is_ours = if let Term::Name(id) = at.at(of).term() { self.meaning(at, id).is_found() } else { false };
+        if is_ours { found } else { Ty::Outside(Origin::Unread) }
+    }
+    fn kt_element(&self, at: Written<'g>, ty: &Ty<'g>, part: Part) -> Ty<'g> {
         let dispatch = Dispatch(self, Usage::Read, at.file());
         // A callback carries the name of the callee and its position in the call.
         // Its receiver and its positional parameters are separate questions.

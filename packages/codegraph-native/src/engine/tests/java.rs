@@ -709,7 +709,7 @@ fn a_documentation_link_can_start_on_the_next_line() {
     renamed(code, "void |check", "verify", 2);
 }
 #[test]
-fn references_include_imports_and_documentation_but_do_not_close_constructor_calls() {
+fn references_include_imports_documentation_and_constructor_calls() {
     let primary = "package p; public class Box { public Box(){} public static int make(){return 1;} }";
     let client =
         "package q; import static p.Box.make; /** See {@link p.Box#make()}. */ class Use { p.Box box=new p.Box(); }";
@@ -718,7 +718,10 @@ fn references_include_imports_and_documentation_but_do_not_close_constructor_cal
     let method = read("int |make");
     assert!(method.is_complete(), "{:?}", listed_as(&g, &method));
     assert_eq!(method.sites.len(), 2, "{:?}", listed_as(&g, &method));
-    assert!(!read("public |Box()").is_complete());
+    // `p.Box box` names the type and runs nothing.
+    let made = read("public |Box()");
+    assert!(made.is_complete(), "{:?}", listed_as(&g, &made));
+    assert_eq!(listed_as(&g, &made), ["Use.java:1:99 Box"]);
 }
 
 #[test]

@@ -499,7 +499,10 @@ impl<'g> Resolver<'g> {
             }
             receivers.extend((!matches!(ty, Ty::TypeName(_))).then(|| ty.clone()));
             // `is Closeable -> close()` has the members of a type that nobody has read.
-            if kind == ScopeKind::Block && doubt == MISSING && ty.clone().unapplied().thing().is_none() {
+            // So has a lambda for a function of ours of which nobody can say which one runs.
+            let is_ours = kind == ScopeKind::Function && matches!(ty, Ty::Unknown);
+            let is_foreign = kind == ScopeKind::Block && ty.clone().unapplied().thing().is_none();
+            if (is_foreign || is_ours) && doubt == MISSING {
                 doubt = HIDDEN;
             }
             if matches!(ty, Ty::Plain | Ty::Unknown | Ty::TypeName(_)) {
@@ -538,8 +541,9 @@ impl<'g> Resolver<'g> {
         // An import finds no extension, because that depends on the receiver.
         if matches!(fallback, MISSING | OPEN | UNREAD) {
             // A lambda for a library has a receiver that nobody knows. An extension with no other receiver is for that.
-            let unknown = receivers.iter().filter(|ty| matches!((*ty).clone().unapplied(), Ty::Unknown));
-            let each = unknown.map(|ty| dispatch.extension(id, ty, name, Fit::Unknown));
+            let is_unknown = |ty: &&Ty| matches!((*ty).clone().unapplied(), Ty::Unknown | Ty::Outside(Origin::Unread));
+            let unknown = receivers.iter().filter(is_unknown);
+            let each = unknown.map(|_| dispatch.extension(id, &Ty::Unknown, name, Fit::Unknown));
             found = each.into_iter().find(|found| !matches!(*found, MISSING | OPEN)).unwrap_or(fallback);
         }
         if doubt != MISSING && found == MISSING { OPEN } else { self.unless(doubt, found) }
