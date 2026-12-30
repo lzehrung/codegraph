@@ -36,7 +36,7 @@ pub(crate) struct Memory {
     /// What must hold for a build to have each file.
     conditions: RefCell<HashedMap<FileId, Rc<[Condition]>>>,
     imported_traits: OnceCell<HashedSet<(ScopeId, Symbol)>>,
-    implementations: RefCell<HashedMap<ThingKey, Rc<[ThingKey]>>>,
+    implementations: RefCell<HashedMap<ThingKey, Rc<[(ThingKey, Vec<Argument>)]>>>,
     /// The names that the file declares or imports.
     own: OnceCell<HashedSet<Name>>,
     /// What the code in a scope asks for by the bare name of an import that stands there.
@@ -51,6 +51,33 @@ pub(crate) fn module_name(path: &str) -> Option<ModuleName<'_>> {
 
 fn relative(name: Name) -> bool {
     name == Name::new("self") || name == Name::new("super") || name == Name::new("crate")
+}
+
+/// What an argument of a generic type says about the values that have it.
+#[derive(Clone, Copy)]
+enum Argument {
+    /// A parameter, which stands for every type or for every value of its type.
+    Any,
+    /// The declaration that it names, or nothing for a type from outside.
+    Named(Option<ThingKey>),
+    Unknown,
+}
+
+fn arguments(ty: &Ty) -> Vec<Argument> {
+    let Ty::Applied(_, args) = ty else { return Vec::new() };
+    let told = |arg: &Ty| match arg.clone().unapplied() {
+        Ty::Parameter { .. } => Argument::Any,
+        Ty::Named { key, .. } => Argument::Named(Some(key)),
+        Ty::Outside(_) | Ty::Plain => Argument::Named(None),
+        _ => Argument::Unknown,
+    };
+    args.iter().map(told).collect()
+}
+
+/// Whether a type argument is a parameter for constants: `impl<const N: usize> Row<N>`.
+fn is_constant_parameter(argument: Written) -> bool {
+    let Term::Name(id) = argument.term() else { return false };
+    argument.declared(id).is_some_and(|decl| decl.flags.has(Flags::STATIC) && decl.flags.has(Flags::UNLISTED))
 }
 
 fn module(file: FileId) -> Resolution {
@@ -378,7 +405,8 @@ impl<'g> Resolver<'g> {
         if at == UNKNOWN {
             at = self.rust_outer(file, first, Usage::Type);
         }
-        if at == Resolution::External || at == UNKNOWN && self.is_outside(file, first) {
+        // A word that nobody has read is no item of the crate that takes the name of the library.
+        if at == Resolution::External || matches!(at, UNKNOWN | UNREAD) && self.is_outside(file, first) {
             return Resolution::External;
         }
         for word in words {
@@ -601,20 +629,40 @@ impl<'g> Resolver<'g> {
         self.rust_member(&self.eval_value(self.own(ty)), name, Usage::Write, None)
     }
 
-    /// Index by the written owner name, then require the same declaration. Never search by method name alone.
-    fn rust_implementations(&self, key: ThingKey, owner: Symbol) -> Rc<[ThingKey]> {
-        let blocks = &self.memory.rust.implementations;
-        if let Some(known) = blocks.borrow().get(&key) {
-            return known.clone();
-        }
-        let Some(item) = self.item_of(owner) else { return Rc::default() };
-        blocks.borrow_mut().insert(key, Rc::default());
-        let found: Rc<[_]> = self.reader.adding(item.name).filter_map(|(block, of)| {
-            let (actual, _) = self.eval_value(of).unapplied().thing()?;
-            (actual == key).then_some(block)
-        }).collect();
-        blocks.borrow_mut().insert(key, found.clone());
-        found
+    /// The blocks that are for this type, or those of which nobody knows whether they are. Index by the written owner name,
+    /// then require the same declaration. Never search by method name alone.
+    fn rust_implementations(&self, of: &Ty<'g>, by_type: bool, is_for: Option<bool>) -> Vec<ThingKey> {
+        let Some((key, Some(owner))) = of.clone().unapplied().thing() else { return Vec::new() };
+        let known = self.memory.rust.implementations.borrow().get(&key).cloned();
+        let blocks = known.unwrap_or_else(|| {
+            let blocks = &self.memory.rust.implementations;
+            let Some(item) = self.item_of(owner) else { return Rc::default() };
+            blocks.borrow_mut().insert(key, Rc::default());
+            let found: Rc<[_]> = self.reader.adding(item.name).filter_map(|(block, of)| {
+                let ty = self.eval_value(of);
+                let (actual, _) = ty.clone().unapplied().thing()?;
+                let mut own = arguments(&ty);
+                if let Term::Applied { args, .. } = of.term() {
+                    let constants = own.iter_mut().zip(of.list(args)).filter(|(_, each)| is_constant_parameter(*each));
+                    constants.for_each(|(own, _)| *own = Argument::Any);
+                }
+                (actual == key).then_some((block, own))
+            }).collect();
+            blocks.borrow_mut().insert(key, found.clone());
+            found
+        });
+        // `impl Client<Ready>` has nothing for a `Client<New>`. A default stands for an argument that only one of them writes,
+        // and the path `Client::new` leaves open which of them it means.
+        let given = arguments(of);
+        let fits = |own: &[Argument]| {
+            builds::all_of((0..own.len().max(given.len())).map(|at| match (own.get(at), given.get(at)) {
+                (Some(Argument::Any), _) => Some(true),
+                (Some(Argument::Named(own)), Some(Argument::Named(given))) => Some(own == given),
+                (_, None) if by_type => Some(true),
+                _ => None,
+            }))
+        };
+        blocks.iter().filter(|(_, own)| fits(own) == is_for).map(|(block, _)| *block).collect()
     }
 
     fn rust_dispatch(&self, at: Written<'g>, name: Name, usage: Usage) -> Resolution {
@@ -623,19 +671,20 @@ impl<'g> Resolver<'g> {
         // `<Self as Shape>::Output` names what the trait declares, whichever implementation says what it is.
         if usage == Usage::Type { return self.rust_member(&owner.type_name(), name, usage, None); }
         let Some((contract, _)) = owner.clone().unapplied().thing() else { return UNKNOWN };
-        let receiver = self.eval_value(at.at(value)).dereferenced().unapplied();
-        let Some((key, Some(symbol))) = receiver.thing() else {
+        let receiver = self.eval_value(at.at(value)).dereferenced();
+        let Some((_, Some(_))) = receiver.clone().unapplied().thing() else {
             let own = self.rust_member(&owner, name, Usage::Call(None), None);
             // Which implementation runs for a type parameter, only the caller knows. Elsewhere it could be told.
-            let is_told = !own.is_found() || matches!(receiver, Ty::Parameter { .. });
+            let is_told = !own.is_found() || matches!(receiver.unapplied(), Ty::Parameter { .. });
             return if is_told { own } else { self.whichever([own, UNREAD].into_iter()).unwrap_or(own) };
         };
-        let blocks = self.rust_implementations(key, symbol);
+        let blocks = self.rust_implementations(&receiver, false, Some(true));
         let implements = |block: &&ThingKey| self.reader.bases(**block).any(|base| {
             let of = || self.eval_value(base.written).unapplied().thing();
             base.kind == BaseKind::Implements && of().is_some_and(|(k, _)| k == contract)
         });
-        let (mut all, mut is_open) = (Vec::new(), false);
+        let unsure = self.rust_implementations(&receiver, false, None);
+        let (mut all, mut is_open) = (Vec::new(), unsure.iter().any(|block| implements(&block)));
         for methods in blocks.iter().filter(implements).map(|block| self.reader.members(*block, Meaning::VALUE, name)) {
             is_open |= methods.is_open;
             all.extend(self.rust_found(methods.found.iter()));
@@ -684,11 +733,12 @@ impl<'g> Resolver<'g> {
         }
         let by_type = matches!(ty, Ty::TypeName(_)) || matches!(ty, Ty::PerBuild(all) if matches!(all[0], Ty::TypeName(_)));
         // What the library declares for a type comes before what the type leads to.
-        let (ty, is_behind) = match self.rust_leads(ty, name) {
-            Some((ty, is_behind)) => (ty.unapplied(), is_behind),
+        let (applied, is_behind) = match self.rust_leads(ty, name) {
+            Some(led) => led,
             None if matches!(usage, Usage::Call(_)) => return Resolution::External,
             None => return Resolution::Unresolved(Reason::UnknownReceiver),
         };
+        let ty = applied.clone().unapplied();
         let named = |ty: &Ty<'g>| if by_type { ty.clone().type_name() } else { ty.clone() };
         if let Ty::PerBuild(types) = &ty {
             let each = types.iter().map(|ty| self.rust_member(&named(ty), name, usage, scope));
@@ -749,12 +799,20 @@ impl<'g> Resolver<'g> {
             return self.rust_member(&of, name, usage, scope);
         }
         self.bounded(CYCLE, || {
-            let blocks = symbol.map_or_else(Rc::default, |symbol| self.rust_implementations(key, symbol));
+            let blocks = self.rust_implementations(&applied, by_type, Some(true));
             // Inherent items take precedence over trait methods on the same receiver.
-            let inherent: Vec<_> = blocks.iter().copied().filter(|block| {
-                !self.reader.bases(*block).any(|base| base.kind == BaseKind::Implements)
-            }).collect();
-            let direct = candidates(&inherent);
+            let is_inherent = |block: &ThingKey| !self.reader.bases(*block).any(|base| base.kind == BaseKind::Implements);
+            let inherent: Vec<_> = blocks.iter().copied().filter(is_inherent).collect();
+            // `impl<T: Small> Size for Row<T>` stands beside `impl Size for Row<Big>`: where nobody knows the argument, each of
+            // them can be meant, or neither, but what the value leads to.
+            let unsure = self.rust_implementations(&applied, by_type, None);
+            let (own, of_traits): (Vec<_>, Vec<_>) = unsure.into_iter().partition(is_inherent);
+            let beside = |found: Resolution, unsure: &[ThingKey]| match (found, candidates(unsure)) {
+                (_, UNKNOWN) => found,
+                (UNKNOWN, unsure) if self.reader.is_trusting => unsure,
+                _ => UNREAD,
+            };
+            let direct = beside(candidates(&inherent), &own);
             if direct != UNKNOWN { return direct; }
             let Some(scope) = scope else { return UNKNOWN };
             let mut said = Vec::new();
@@ -784,6 +842,7 @@ impl<'g> Resolver<'g> {
                 Resolution::Ambiguous(_) if said.len() > 1 => candidates(&said),
                 found => found,
             };
+            let found = beside(found, &of_traits);
             if found != UNKNOWN { return found; }
             // A trait has what those that it asks for have, and so does whatever has several bounds.
             let above = self.bases(key).into_iter().filter(|base| base.kind == BaseKind::Extends);

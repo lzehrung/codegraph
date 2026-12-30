@@ -99,6 +99,19 @@ const PROGRAMS: Record<string, string | Record<string, string>> = {
     "src/cli.rs":
       "use app::{store, /*@Config*/Config};\npub fn /*#run*/run(it: /*@Config*/Config) -> u32 { it./*@retries*/retries + store::/*@open*/open() }\n",
   },
+  "an implementation for one type argument":
+    "pub struct New;\npub struct Ready;\npub struct Client<S> { state: S }\n" +
+    "impl Client<New> {\n  pub fn /*#early*/name(&self) -> i32 { 1 }\n" +
+    "  pub fn /*#build*/build(self) -> Client<Ready> { Client { state: Ready } }\n}\n" +
+    "impl Client<Ready> {\n  pub fn /*#late*/name(&self) -> i32 { 2 }\n  pub fn /*#twice*/twice(&self) -> i32 { self./*@late*/name() * 2 }\n}\n" +
+    "impl<S> Client<S> { pub fn /*#any*/any(&self) -> i32 { 3 } }\npub struct App { pub client: Client<Ready> }\n" +
+    "pub fn run(new: Client<New>, app: &App) -> i32 {\n  new./*@early*/name() + new./*@any*/any() + app.client./*@late*/name() + new./*@build*/build()./*@twice*/twice()\n}\n",
+  "an implementation for every constant": {
+    "src/lib.rs":
+      "pub mod grid;\nuse grid::Grid;\npub fn run(it: &Grid<4>) -> usize { it./*@size*/size() + Grid([0; 2])./*@size*/size() }\n",
+    "src/grid.rs":
+      "pub struct Grid<const N: usize>(pub [u8; N]);\nimpl<const N: usize> Grid<N> { pub fn /*#size*/size(&self) -> usize { N } }\n",
+  },
   "a trait that names itself":
     "pub trait /*#Latch*/Latch { fn new() -> Self; fn same(&self, other: &Self) -> bool; }\npub struct Spin;\nimpl /*@Latch*/Latch for Spin { fn new() -> Self { Spin } fn same(&self, _: &Self) -> bool { true } }\npub fn run<L: /*@Latch*/Latch>(it: &L) -> bool { it.same(&L::new()) }\n",
   "a test module inside of another one":
@@ -522,12 +535,30 @@ describe("declarations for different builds", () => {
     });
   });
 
+  it("takes no implementation for another type argument, and leaves an unknown one open", async () => {
+    const { answer } = await byMark(
+      "pub struct Repo;\nimpl Repo { pub fn /*#kept*/save(&self) -> i32 { 1 } }\npub struct Other;\npub struct Wrap<T>(pub T);\n" +
+        "impl Wrap<Other> { pub fn /*#other*/save(&self) -> i32 { 0 } }\n" +
+        "impl std::ops::Deref for Wrap<Repo> { type Target = Repo; fn deref(&self) -> &Repo { &self.0 } }\n" +
+        "pub fn known(it: &Wrap<Repo>) -> i32 { it./*@behind*/save() }\n" +
+        "pub fn made() -> i32 { let it = Wrap(Repo); it.save() }\n",
+    );
+    expect(answer("behind").gotos).toEqual(["not_found"]);
+    for (const name of ["kept", "other"]) {
+      expect(answer(name).references, name).toMatchObject([{ coverage: "partial" }]);
+      expect(answer(name).renames, name).toMatchObject([{ safe: false }]);
+    }
+  });
+
   it("keeps a variable apart from a module that a block imports under its name", async () => {
     const { answer, place } = await byMark(
       "mod config { pub fn load() -> u32 { 1 } }\npub fn own(/*#own*/config: u32) -> u32 { use crate::config; config::load() + /*@own_use*/config }\n" +
-        "pub fn outside(/*#outside*/mem: &[u8]) -> usize { use std::mem; mem::size_of::<u8>() + /*@outside_use*/mem.len() }\n",
+        "pub fn outside(/*#outside*/mem: &[u8]) -> usize { use std::mem; mem::size_of::<u8>() + /*@outside_use*/mem.len() }\n" +
+        "pub fn library(/*#library*/ptr: *const u8) { use core::ptr; unsafe { ptr::read(/*@library_use*/ptr) }; }\n" +
+        "pub fn rooted(_: ::core::option::Option<u8>) {}\n" +
+        "pub fn missing(/*#missing*/gone: u32) -> u32 { use crate::nowhere::gone; gone::load() + /*@missing_use*/gone }\n",
     );
-    for (const name of ["own", "outside"]) {
+    for (const name of ["own", "outside", "library", "missing"]) {
       const sites = [place(name), place(`${name}_use`)].sort();
       expect(answer(`${name}_use`).gotos).toEqual([place(name)]);
       expect(answer(name).references).toEqual([{ coverage: "complete", sites }]);

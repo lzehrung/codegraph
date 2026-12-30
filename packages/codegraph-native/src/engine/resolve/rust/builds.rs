@@ -15,7 +15,11 @@ fn told(around: &[&Condition], word: &str) -> Option<bool> {
 
 /// Whether all of them hold. If one does not, no other one can change that.
 fn all_hold<'c>(all: impl IntoIterator<Item = &'c Condition>, is: &dyn Fn(&str) -> Option<bool>) -> Option<bool> {
-    let each = all.into_iter().map(|one| one.holds(is));
+    all_of(all.into_iter().map(|one| one.holds(is)))
+}
+
+/// Whether each of these is so. One that is not decides, whatever nobody knows about the others.
+pub(super) fn all_of(each: impl Iterator<Item = Option<bool>>) -> Option<bool> {
     each.min_by_key(|holds| holds.map_or(1, |holds| u8::from(holds) * 2)).unwrap_or(Some(true))
 }
 
@@ -184,11 +188,11 @@ impl<'g> Resolver<'g> {
         let is = |word: &str| is_told(word).or_else(|| self.is_set(self.file, word).filter(|_| is_usual));
         // For each binding whether it is there, its scope and place, and what it means.
         let mut all: Vec<(Option<bool>, (Option<ScopeId>, u32), Resolution)> = Vec::new();
-        // No scope has two of a name for one use, so the one is meant that is known. Otherwise an import from outside may have
-        // nothing for this use.
+        // No scope has two of a name for one use, so the one is meant that is known. Otherwise an import that nobody can follow
+        // may have nothing for this use.
         let is_known_in =
             |scope| each.iter().zip(&found).any(|(one, found)| is_known(*found) && facts.place_of(*one).0 == scope);
-        let (mut is_open, mut seen) = (false, Vec::new());
+        let (mut unread, mut seen) = (None, Vec::new());
         for (binder, found) in each.iter().zip(&found) {
             let (scope, place) = facts.place_of(*binder);
             // Of two items in one scope no build has both. A variable can hide the one before it.
@@ -196,9 +200,9 @@ impl<'g> Resolver<'g> {
             let scope_of_item = (!is_variable).then_some(scope);
             let mut own = facts.conditions_at((scope, place));
             own.retain(|one| !around.contains(one) && one.holds(&is_told) != Some(true));
-            if own.is_empty() && *found == Resolution::External {
+            if own.is_empty() && !is_known(*found) && !found.is_missing() {
                 let (is_known, is_mixed) = (is_known_in(scope), self.is_mixed(scope, facts.name(name)));
-                is_open |= is_mixed && !is_known;
+                unread = unread.or((is_mixed && !is_known).then_some(*found));
                 if is_mixed || is_known {
                     continue;
                 }
@@ -238,14 +242,14 @@ impl<'g> Resolver<'g> {
         if let Some((Binder::Import(import), _)) = shown {
             self.imports.borrow_mut().push((at, *import));
         }
-        match (is_open, &known[..]) {
-            (true, []) => vec![Resolution::External],
-            (false, []) => found,
-            (false, _) => known,
+        match (unread, &known[..]) {
+            (Some(unread), []) => vec![unread],
+            (None, []) => found,
+            (None, _) => known,
             // `use std::mem;` in a function hides no variable `mem`.
-            (true, _) if usage == Usage::Read => known.into_iter().chain([Resolution::External]).collect(),
-            (true, _) if self.reader.is_trusting => vec![Resolution::External],
-            (true, [first, ..]) => vec![self.perhaps(*first)],
+            (Some(_), _) if usage == Usage::Read => known.into_iter().chain([Resolution::External]).collect(),
+            (Some(unread), _) if self.reader.is_trusting => vec![unread],
+            (Some(_), [first, ..]) => vec![self.perhaps(*first)],
         }
     }
 }

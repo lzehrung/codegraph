@@ -10,7 +10,7 @@ use super::{
 use crate::engine::arena::Id;
 use crate::engine::facts::{
     name_in, tags_in, BaseKind, Binder, BuildTag, Condition, Decl, DeclId, DeclKind, FileFacts, Flags, ImportId,
-    ImportKind, ImportShape, Language, List, Meaning, NameId, NameShape, Opening, ScopeKind, Signature, SignatureId, Tag,
+    ImportKind, ImportShape, Language, Lexical, List, Meaning, NameId, NameShape, Opening, ScopeKind, Signature, SignatureId, Tag,
     Term, TermId, TypePath, Typing, UseId,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
@@ -580,6 +580,11 @@ impl<'g> Written<'g> {
 
     pub(crate) fn spelling(&self, name: NameId) -> Name {
         self.facts.name(name)
+    }
+
+    /// The declaration of its own file that a bare name stands for by the scopes around it.
+    pub(crate) fn declared(&self, id: UseId) -> Option<&'g Decl> {
+        if let Lexical::Local(decl) = self.facts.uses[id].lexical { Some(self.decl(decl)) } else { None }
     }
 
     pub(crate) fn decl(&self, id: DeclId) -> &'g Decl {

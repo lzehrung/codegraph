@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use super::{directory_of, join, FileId, Key, KeyHash, Manifest, PathKey, PathRules, Symbol, ThingKey, UnitId};
 use crate::engine::facts::{
-    has_parts, is_reachable, BaseKind, BuildTag, Decl, DeclKind, ExportTarget, FileFacts, Flags, Import, ImportKind,
-    ImportShape, Language, Meaning, Place, Print, Scope, ScopeKind, Standing, Term, TypePath, Typing, Usage,
+    has_parts, is_reachable, name_in, BaseKind, BuildTag, Decl, DeclKind, ExportTarget, FileFacts, Flags, Import, ImportKind,
+    ImportShape, Language, Meaning, Place, Print, Scope, ScopeKind, Standing, TypePath, Typing, Usage,
     GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
@@ -377,7 +377,7 @@ impl Rows<'_> {
         let facts = self.facts;
         for (at, base) in facts.bases.iter().enumerate() {
             let (of, told) = (self.type_key(base.of), Told { at: at as u32, print: facts.base_print(base) });
-            if let (BaseKind::Adds, Term::Name(name)) = (base.kind, facts.terms[base.term]) {
+            if let (BaseKind::Adds, Some(name)) = (base.kind, name_in(facts, base.term)) {
                 self.push(Key::Adding(facts.name(facts.uses[name].name)), Row::Adds(of, told));
             }
             let key = match base.kind {

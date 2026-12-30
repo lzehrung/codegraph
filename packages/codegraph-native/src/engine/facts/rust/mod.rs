@@ -146,6 +146,10 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
     }
 
     fn type_argument(&mut self, node: Node) -> TermId {
+        // `Row<4>`: no type of the project stands there.
+        if node.kind().ends_with("_literal") {
+            return self.b.term(Term::Literal(Literal::Other));
+        }
         // Rust parses a bare const argument as a type identifier. Prefer
         // a type, as Rust does, but keep a declared constant in its absence.
         if node.kind() == "type_identifier" {
@@ -1027,7 +1031,7 @@ impl Rust<'_, '_> {
         let condition = std::mem::take(&mut self.condition);
         let scope = self.b.enter(ScopeKind::Type, self.b.span(node));
         let old = (self.owner, self.associated);
-        let (mut specialized, mut plain) = (false, None);
+        let mut specialized = false;
         self.field(node, "type_parameters");
         let mut local_owner = None;
         let contract = self.field(node, "trait");
@@ -1056,7 +1060,7 @@ impl Rust<'_, '_> {
                     if matches!(decl.kind, DeclKind::Class | DeclKind::Enum) { local_owner = Some(decl.path); }
                 }
             }
-            (self.owner, plain) = (Some(term), Some(term));
+            self.owner = Some(term);
             let alias = self.b.name("Self");
             let flags = Flags::UNLISTED | Flags::ALIAS | Flags::LOCAL | Flags::OPEN_USES;
             let decl = self.b.declare_at(
@@ -1085,7 +1089,7 @@ impl Rust<'_, '_> {
             self.node(clause);
         }
         let path = self.b.unnamed_path();
-        if let Some(owner) = plain {
+        if let Some(owner) = self.owner.filter(|_| field(node, "type").is_some()) {
             self.b.base(path, BaseKind::Adds, owner, None);
         }
         let given = field(node, "body").into_iter().flat_map(parts).filter(|part| part.kind() == "type_item");
