@@ -188,6 +188,10 @@ impl<'g> Resolver<'g> {
             }
             return dispatch.each(&receiver());
         }
+        // `Runnable { ... }` and `Thread { ... }` are Java, where a function has no receiver.
+        if key && name.of.is_none() && super::super::jvm_platform::platform_type("java.lang", name.name) {
+            return Ty::Plain;
+        }
         if key && is("require check requireNotNull checkNotNull synchronized lazy runCatching withLock repeat") {
             return Ty::Plain;
         }

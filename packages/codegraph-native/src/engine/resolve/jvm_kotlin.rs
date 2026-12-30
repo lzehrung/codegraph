@@ -653,9 +653,11 @@ impl<'g> Resolver<'g> {
                     return scope.decl.map_or(OPEN, |id| self.declared(id));
                 }
                 if scope.kind == ScopeKind::Function && scope.unnamed == Unnamed::Lambda {
-                    if matches!(scope.opening,Some(Opening::MembersOf(receiver)) if matches!(self.eval(self.own(receiver)),Ty::Plain))
-                    {
-                        continue;
+                    let Some(Opening::MembersOf(receiver)) = scope.opening else { return OPEN };
+                    match self.eval(self.own(receiver)) {
+                        Ty::Plain => continue,
+                        Ty::Unknown | Ty::Outside(Origin::Unread) if self.reader.is_trusting => continue,
+                        _ => {}
                     }
                     return OPEN;
                 }
