@@ -108,6 +108,7 @@ describe("package export resolution", () => {
   });
 
   it("keeps a Java sibling visible to Kotlin package resolution and skips other languages", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await createTempProjectRoot("cg-package-jvm-", [
       { path: "app/Beta.kt", contents: KOTLIN_BETA },
       { path: "app/Alpha.java", contents: JAVA_ALPHA },
@@ -134,6 +135,7 @@ describe("package export resolution", () => {
   });
 
   it("uses custom language extensions for JVM sibling package resolution", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await createTempProjectRoot("cg-package-jvm-mapped-", [
       { path: "app/Beta.jvm", contents: KOTLIN_BETA },
       { path: "app/Alpha.java", contents: JAVA_ALPHA },
@@ -159,6 +161,7 @@ describe("package export resolution", () => {
   });
 
   it("resolves a Kotlin package member from a Java anchor, except when the package spans directories", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const files = [
       { path: "pkg/Anchor.java", contents: "package p;\nclass Anchor {}\n" },
       { path: "pkg/Sibling.kt", contents: "package p\nclass Sibling { fun Widget() {} }\n" },

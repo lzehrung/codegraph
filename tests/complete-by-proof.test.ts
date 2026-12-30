@@ -348,6 +348,7 @@ describe("reference coverage accounts for same-name tokens", () => {
   });
 
   it("prints the token in CLI refs text and JSON and sends its project-relative range through MCP", async () => {
+    useTypeScriptEngine("module rows");
     const root = await roots.create("cg-proof-presentation-");
     await writeFiles(root, kotlin.files);
     const at = await requestAt(root, kotlin.omitted);

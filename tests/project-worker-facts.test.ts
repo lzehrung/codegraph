@@ -14,6 +14,7 @@ import { DEFAULT_NATIVE_SOURCE_MAX_BYTES } from "../src/native/source-limits.js"
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { createNativeWorkerPool, type NativeExtractResult } from "../src/worker/native-worker-pool.js";
 import { KOTLIN_UNREAD_TAIL_LINE } from "./helpers/kotlin-unread-tail-fixture.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const tempDirs: string[] = [];
 async function temporaryProject(): Promise<string> {
@@ -228,6 +229,7 @@ describe("project facts extracted before import resolution", () => {
   }
 
   it("primes changed-file facts before an incremental package lookup and leaves unchanged sources unparsed", async () => {
+    useTypeScriptEngine("native workers");
     const root = await temporaryProject();
     const cacheDir = await temporaryProject();
     await writeProject(root, sources);
@@ -250,6 +252,7 @@ describe("project facts extracted before import resolution", () => {
     `package core\n/*${"x".repeat(DEFAULT_NATIVE_SOURCE_MAX_BYTES)}*/\n`,
   ]) {
     it(`keeps an ${contents.length > DEFAULT_NATIVE_SOURCE_MAX_BYTES ? "oversized" : "malformed"} package file conservative with workers on or off`, async () => {
+      useTypeScriptEngine("native workers");
       const root = await temporaryProject();
       await writeProject(root, {
         "a/Use.kt": "package app\nimport core.answer\nfun use() = answer()\n",
@@ -272,6 +275,7 @@ describe("project facts extracted before import resolution", () => {
   it.each(["java", "kt", "cs"])(
     "does not send oversized explicit %s sources to extraction workers",
     async (extension) => {
+      useTypeScriptEngine("native workers", /java|kt/);
       const root = await temporaryProject();
       const prefix = extension === "cs" ? "namespace Core;\n" : "package core;\n";
       const files = [`Small.${extension}`, `Large.${extension}`];
@@ -370,6 +374,7 @@ describe("project facts extracted before import resolution", () => {
   );
 
   it("preserves failed requested files without blocking later extraction tasks", async () => {
+    useTypeScriptEngine("native workers");
     const root = await temporaryProject();
     await writeProject(root, sources);
     const files = ["Missing.java", ...Object.keys(sources)].map((file) => path.join(root, file));

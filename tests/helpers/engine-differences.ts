@@ -2179,6 +2179,308 @@ export const ENGINE_DIFFERENCES = table({
       calls: [],
     },
   },
+  "a Java or Kotlin call among overloads": {
+    why: "The types of the arguments decide which method runs.",
+    files: {
+      "Shop.java":
+        "class Shop {\n  void add(int n) {}\n  void add(String name) {}\n  void run(String name) { add(name); }\n}\n",
+    },
+    uses: [{ file: "Shop.java", line: 4, token: "add" }],
+    declarations: [
+      { file: "Shop.java", line: 2, token: "add" },
+      { file: "Shop.java", line: 3, token: "add" },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial Shop.java:2:8", "partial Shop.java:3:8"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Shop.java:3:8"],
+      kinds: ["function"],
+      references: ["complete Shop.java:2:8", "complete Shop.java:3:8 Shop.java:4:27"],
+      safe: [true, true],
+      calls: ["Shop.java:run -> Shop.java:add @Shop.java:4:27"],
+    },
+  },
+  "a Kotlin lambda for a library": {
+    why: "A function from outside decides what `this` is, and names of the file count unless something nearer is known.",
+    files: {
+      "Screen.kt": "import far.launch\n\nclass Screen {\n  fun load() {}\n  fun run() = launch { load() }\n}\n",
+    },
+    uses: [{ file: "Screen.kt", line: 5, token: "load" }],
+    declarations: [{ file: "Screen.kt", line: 4, token: "load" }],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial Screen.kt:4:7"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Screen.kt:4:7"],
+      kinds: ["function"],
+      references: ["complete Screen.kt:4:7 Screen.kt:5:24"],
+      safe: [true],
+      calls: ["Screen.kt:run -> Screen.kt:load @Screen.kt:5:24"],
+    },
+  },
+  "a receiver in Kotlin": {
+    why: "The nearest receiver that has the member counts, and a value that nobody can call does not.",
+    files: {
+      "Page.kt":
+        'class Page { fun put(text: String) {} }\n\nfun <T> page(build: Page.() -> T): T = Page().build()\n\nclass Own {\n  fun put(text: String) {}\n  fun run() { page<Unit> { put("a") } }\n}\n',
+    },
+    uses: [{ file: "Page.kt", line: 7, token: "put" }],
+    declarations: [
+      { file: "Page.kt", line: 1, token: "put" },
+      { file: "Page.kt", line: 6, token: "put" },
+    ],
+    typescript: {
+      gotos: ["Page.kt:1:18"],
+      kinds: ["function"],
+      references: ["complete Page.kt:1:18 Page.kt:7:28", "complete Page.kt:6:7"],
+      safe: [true, true],
+      calls: ["Page.kt:page -> Page.kt:Page @Page.kt:3:40", "Page.kt:run -> Page.kt:put @Page.kt:7:28"],
+    },
+    rust: {
+      gotos: ["Page.kt:1:18"],
+      kinds: ["function"],
+      references: ["complete Page.kt:1:18 Page.kt:7:28", "complete Page.kt:6:7"],
+      safe: [true, true],
+      calls: ["Page.kt:run -> Page.kt:page @Page.kt:7:15", "Page.kt:run -> Page.kt:put @Page.kt:7:28"],
+    },
+  },
+  "a member of a known Java or Kotlin value": {
+    why: "A written type, a constructor or a declared result says what the value is.",
+    files: {
+      "Repo.java": "class Repo {\n  int size() { return 1; }\n  static Repo open() { return new Repo(); }\n}\n",
+      "Main.java": "class Main {\n  int run() { return Repo.open().size(); }\n}\n",
+    },
+    uses: [{ file: "Main.java", line: 2, token: "size" }],
+    declarations: [{ file: "Repo.java", line: 2, token: "size" }],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial Repo.java:2:7"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Repo.java:2:7"],
+      kinds: ["function"],
+      references: ["complete Main.java:2:34 Repo.java:2:7"],
+      safe: [true],
+      calls: ["Main.java:run -> Repo.java:open @Main.java:2:27", "Main.java:run -> Repo.java:size @Main.java:2:34"],
+    },
+  },
+  "the package of a Java or Kotlin file": {
+    why: "Files of one package share their names in every directory, and an import from another package comes first.",
+    files: {
+      "a/Base.java": "package shop;\n\npublic class Base {}\n",
+      "b/Use.java": "package shop;\n\nclass Use extends Base {}\n",
+    },
+    uses: [{ file: "b/Use.java", line: 3, token: "Base" }],
+    declarations: [{ file: "a/Base.java", line: 3, token: "Base" }],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial a/Base.java:3:14"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["a/Base.java:3:14"],
+      kinds: ["class"],
+      references: ["complete a/Base.java:3:14 b/Use.java:3:19"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a public Java class": {
+    why: "Its file has to get the new name as well.",
+    files: { "Card.java": "public class Card {}\n", "Use.java": "class Use { Card card; }\n" },
+    uses: [{ file: "Use.java", line: 1, token: "Card" }],
+    declarations: [{ file: "Card.java", line: 1, token: "Card" }],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial Card.java:1:14"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Card.java:1:14"],
+      kinds: ["class"],
+      references: ["complete Card.java:1:14 Use.java:1:13"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "an override in Java or Kotlin": {
+    why: "The members of a class and its bases take the new name together.",
+    files: {
+      "Base.java": "class Base { void run() {} }\n",
+      "Own.java": "class Own extends Base {\n  @Override void run() {}\n  void go() { run(); }\n}\n",
+    },
+    uses: [{ file: "Own.java", line: 3, token: "run" }],
+    declarations: [
+      { file: "Base.java", line: 1, token: "run" },
+      { file: "Own.java", line: 2, token: "run" },
+    ],
+    typescript: {
+      gotos: ["Own.java:2:18"],
+      kinds: ["function"],
+      references: ["partial Base.java:1:19", "partial Own.java:2:18 Own.java:3:15"],
+      safe: [false, false],
+      calls: ["Own.java:go -> Own.java:run @Own.java:3:15"],
+    },
+    rust: {
+      gotos: ["Own.java:2:18"],
+      kinds: ["function"],
+      references: ["complete Base.java:1:19", "complete Own.java:2:18 Own.java:3:15"],
+      safe: [true, true],
+      calls: ["Own.java:go -> Own.java:run @Own.java:3:15"],
+    },
+  },
+  "a Kotlin operator": {
+    why: "`a + b` runs the function without its name.",
+    files: {
+      "Money.kt":
+        "class Money(val cents: Int) {\n  operator fun plus(other: Money) = Money(cents + other.cents)\n}\n\nfun both(a: Money, b: Money) = a.plus(b)\n",
+    },
+    uses: [{ file: "Money.kt", line: 5, token: "plus" }],
+    declarations: [{ file: "Money.kt", line: 2, token: "plus" }],
+    typescript: {
+      gotos: ["Money.kt:2:16"],
+      kinds: ["function"],
+      references: ["complete Money.kt:2:16 Money.kt:5:34"],
+      safe: [true],
+      calls: ["Money.kt:both -> Money.kt:plus @Money.kt:5:34", "Money.kt:plus -> Money.kt:Money @Money.kt:2:37"],
+    },
+    rust: {
+      gotos: ["Money.kt:2:16"],
+      kinds: ["function"],
+      references: ["partial Money.kt:2:16 Money.kt:5:34"],
+      safe: [false],
+      calls: ["Money.kt:both -> Money.kt:plus @Money.kt:5:34"],
+    },
+  },
+  "a constructor in Kotlin": {
+    why: "A call of a class makes a value of it.",
+    files: { "Repo.kt": "class Repo\n\nfun open() = Repo()\n" },
+    uses: [{ file: "Repo.kt", line: 3, token: "Repo" }],
+    declarations: [{ file: "Repo.kt", line: 1, token: "Repo" }],
+    typescript: {
+      gotos: ["Repo.kt:1:7"],
+      kinds: ["class"],
+      references: ["complete Repo.kt:1:7 Repo.kt:3:14"],
+      safe: [true],
+      calls: ["Repo.kt:open -> Repo.kt:Repo @Repo.kt:3:14"],
+    },
+    rust: {
+      gotos: ["Repo.kt:1:7"],
+      kinds: ["class"],
+      references: ["complete Repo.kt:1:7 Repo.kt:3:14"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "a label of a Java switch": {
+    why: "The type of the subject decides which constant is meant.",
+    files: {
+      "Mode.java": "enum Mode { ON, OFF }\n",
+      "Use.java":
+        "class Use {\n  static final int ON = 1;\n  int run(Mode mode) {\n    switch (mode) { case ON: return 1; default: return 0; }\n  }\n}\n",
+    },
+    uses: [{ file: "Use.java", line: 4, token: "ON" }],
+    declarations: [{ file: "Mode.java", line: 1, token: "ON" }],
+    typescript: {
+      gotos: ["Use.java:2:20"],
+      kinds: ["variable"],
+      references: ["complete Mode.java:1:13"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Mode.java:1:13"],
+      kinds: ["variable"],
+      references: ["complete Mode.java:1:13 Use.java:4:26"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "a Kotlin property in Java": {
+    why: "Java calls the getter that Kotlin makes for a property.",
+    files: {
+      "Card.kt": "class Card(val label: String)\n",
+      "Use.java": "class Use {\n  String run(Card card) { return card.getLabel(); }\n}\n",
+    },
+    uses: [{ file: "Use.java", line: 2, token: "getLabel" }],
+    declarations: [{ file: "Card.kt", line: 1, token: "label" }],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["complete Card.kt:1:16"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Card.kt:1:16"],
+      kinds: ["variable"],
+      references: ["complete Card.kt:1:16 Use.java:2:39"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a super call in an interface": {
+    why: "An interface with a body for the method answers it.",
+    files: {
+      "Runs.kt": "interface Runs { fun run() {} }\n\nclass Own : Runs { override fun run() { super.run() } }\n",
+    },
+    uses: [{ file: "Runs.kt", line: 3, token: "run", occurrence: 2 }],
+    declarations: [{ file: "Runs.kt", line: 1, token: "run" }],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial Runs.kt:1:22"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Runs.kt:1:22"],
+      kinds: ["function"],
+      references: ["complete Runs.kt:1:22 Runs.kt:3:47"],
+      safe: [true],
+      calls: ["Runs.kt:run -> Runs.kt:run @Runs.kt:3:47"],
+    },
+  },
+  "a JVM package with a file that nobody could read": {
+    why: "The broken file could have the name as well, so the answer is only likely.",
+    files: {
+      "p/Gap.kt": 'package p\n\nclass Before {\n"\n',
+      "p/Service.kt": "package p\n\nfun open(name: String) = 1\n",
+      "app/Use.kt": 'package app\n\nimport p.*\n\nfun run() = open("a")\n',
+    },
+    uses: [{ file: "app/Use.kt", line: 5, token: "open" }],
+    declarations: [{ file: "p/Service.kt", line: 3, token: "open" }],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial p/Service.kt:3:5"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["p/Service.kt:3:5"],
+      kinds: ["function"],
+      references: ["complete app/Use.kt:5:13 p/Service.kt:3:5"],
+      safe: [true],
+      calls: ["app/Use.kt:run -> p/Service.kt:open @app/Use.kt:5:13"],
+    },
+  },
 });
 
 export type EngineDifference = keyof typeof ENGINE_DIFFERENCES;

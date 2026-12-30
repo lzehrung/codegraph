@@ -7,7 +7,7 @@ import { findCallHierarchy } from "../src/indexer/call-hierarchy.js";
 import { buildProjectIndex } from "../src/indexer/build-index.js";
 import * as nativeRuntime from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { byEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 
 const nativeDescribe = nativeRuntime.isNativeTreeSitterAvailable() ? describe : describe.skip;
 const roots: string[] = [];
@@ -526,6 +526,7 @@ nativeDescribe("direct caller contexts", () => {
   });
 
   it.each(contextCases)("separates source origins from named callers in $language", async (fixture) => {
+    useTypeScriptEngine("the package of a Java or Kotlin file", /\bJava\b/);
     const root = await mkTmpDir("cg-caller-context-parity-");
     roots.push(root);
     const files = { ...fixture.otherFiles, [fixture.file]: fixture.source.join("\n") + "\n" };

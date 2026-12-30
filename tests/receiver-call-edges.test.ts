@@ -1630,6 +1630,7 @@ nativeDescribe("receiver method call edge language parity", () => {
   });
 
   it("keeps an imported Kotlin interface out of the plain-super class chain", async () => {
+    useTypeScriptEngine("a super call in an interface");
     const files: Record<string, string> = {
       "face.kt": ["package sample", "interface Face {", "  fun helper(): Int { return 1 }", "}"].join("\n"),
       "child.kt": [
@@ -3368,6 +3369,7 @@ nativeDescribe("receiver call arity and callable metadata regressions", () => {
     ).toEqual(["target"]);
   });
   it("keeps overlapping default-parameter overload ranges ambiguous and selects arity-unique members", async () => {
+    useTypeScriptEngine("a Java or Kotlin call among overloads");
     const kotlinFiles = {
       "over.kt": [
         "class Over {",

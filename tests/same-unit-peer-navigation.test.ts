@@ -7,6 +7,7 @@ import type { ProjectIndex } from "../src/indexer/types.js";
 import type { SymbolGraph } from "../src/graphs/symbol-graph.js";
 import { normalizePath } from "../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 async function withProject(
   prefix: string,
@@ -151,6 +152,7 @@ describe("same-unit peers without an import", () => {
   });
 
   it("resolves Kotlin same-package constructed members and hides private and internal methods", async () => {
+    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const fooLines = [
       "package p",
       "",

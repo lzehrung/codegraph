@@ -827,6 +827,10 @@ describe("rename preview", () => {
   it.each(BATCH6_RENAME_ROWS)(
     "renames batch six $declaration.file:$declaration.line:$declaration.token",
     async ({ sources, declaration, references, renameReferences, coverage, unsafe, doubt }) => {
+      useTypeScriptEngine(
+        "a label of a Java switch",
+        /peerlabels\/Color\.java':1:'RED|peerlabels\/Use\.java':3:'RED|noise\/Caller\.java':2:'RED|noise\/Caller\.java':4:'RED|noise\/Unrelated\.java':3:'RED|noise\/PrivatePeer\.java':3:'RED|labels\/Mode\.java':1:'STARTED|labels\/Cases\.java':3:'STARTED/,
+      );
       const result = await renameInFixture(
         sources,
         { file: declaration.file, ...placeOf(sources, declaration), name: declaration.token },
@@ -3046,6 +3050,7 @@ describe("rename preview", () => {
   });
 
   it("does not propose renaming unread wildcard calls or callable-reference inputs", async () => {
+    useTypeScriptEngine("a JVM package with a file that nobody could read");
     const root = await mkTmpDir("cg-rename-unread-wildcards-");
     const sources = jvmIncompleteWildcardSources();
     await writeFixtureFiles(root, sources);
@@ -4246,6 +4251,7 @@ describe("rename preview", () => {
     );
   });
   it("keeps unresolved Java annotation keys out of field renames and their coverage", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const result = await renameInFixture(
       JAVA_ANNOTATION_COVERAGE_SOURCES,
       { file: "AnnotationCoverage.java", name: "name", line: 5 },
@@ -4587,6 +4593,7 @@ describe("rename preview", () => {
   });
 
   it("keeps Java initializer lambdas and varargs renames separate from fields", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const file = "ji/Cache.java";
     for (const [name, line, places] of [
       [
@@ -4632,6 +4639,7 @@ describe("rename preview", () => {
   });
 
   it("renames Java enum labels and lambda parameters without editing same-named fields", async () => {
+    useTypeScriptEngine("a label of a Java switch");
     for (const [name, line, places, safe] of [
       [
         "SMALL",
@@ -4896,6 +4904,7 @@ it.each([
   { scenario: "a named override", member: "@Override public void shared() {}", anonymous: false },
   { scenario: "an anonymous override", member: "", anonymous: true },
 ])("distinguishes alternatives to one Java base slot with $scenario", async ({ member, anonymous }) => {
+  useTypeScriptEngine("an override in Java or Kotlin", /a named|an anonymous/);
   const sources = {
     "a/Base.java": "package a;\npublic class Base { public void shared() {} }\n",
     "b/Base.java": "package b;\npublic class Base { public void shared() {} }\n",
@@ -5281,6 +5290,7 @@ describe("names that are not plain identifiers", () => {
       ],
     },
   ])("keeps a $form name safe", async ({ file, name, newName, lines }) => {
+    useTypeScriptEngine("the package of a Java or Kotlin file", /\bKotlin\b/);
     const result = await preview({ [file]: lines.join("\n") }, { file, name, line: 2 }, newName);
     expect(result).toMatchObject({ safe: true, unsafe: [], conflicts: [] });
     expect(result.edits).toHaveLength(2);

@@ -16,7 +16,7 @@ import { getLanguageById } from "../src/languages/registry.js";
 import { supportForFile } from "../src/languages.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { RUST_ENGINE_MARKERS } from "./helpers/edge-corpus-rust-engine.js";
-import { RUST_ENGINE } from "./helpers/engine.js";
+import { RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
 type MarkerKind = "def" | "ref" | "not-ref" | "not-ref-block" | "goto" | "coverage" | "rename" | "known-gap";
@@ -358,6 +358,7 @@ describe("Tree-sitter edge corpus", () => {
   });
 
   it("checks marker expectations across each per-language scenario", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const api = await navigationRuntime();
     const samplesRoot = path.resolve(process.cwd(), "tests", "edge-corpus");
     const scenarios = await discoverScenarios(samplesRoot);

@@ -301,6 +301,7 @@ describe("incremental updates of star-import and declaration languages", () => {
   });
 
   it("re-resolves the importers of a Java file whose package changes", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject({
       "q/B.java": "package q;\n\npublic class B {\n  public void run() {}\n}\n",
       "p/A.java": "package p;\n\nimport q.B;\n\npublic class A {\n  B field;\n}\n",
@@ -317,6 +318,7 @@ describe("incremental updates of star-import and declaration languages", () => {
   });
 
   it("extracts the transitive importers of a Java file again, because they resolve through its declarations", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject({
       "q/B.java": "package q;\n\npublic class B {\n  public void run() {}\n}\n",
       "p/A.java": "package p;\n\nimport q.B;\n\npublic class A {\n  B field;\n}\n",
@@ -648,6 +650,7 @@ describe("declaration import rechecks are bounded by changed declaration names",
   });
 
   it("resolves a duplicate Kotlin import after a deletion beside many external imports", async () => {
+    useTypeScriptEngine("importers of an edit");
     const files: Record<string, string> = {};
     for (let index = 0; index < 40; index += 1) {
       files[`units/U${index}.kt`] = `package units\nimport kotlin.collections.List\nclass U${index}\n`;
@@ -672,6 +675,7 @@ describe("declaration import rechecks are bounded by changed declaration names",
   });
 
   it("does no importer recheck after a body-only Kotlin edit of a declarer", async () => {
+    useTypeScriptEngine("importers of an edit");
     const files: Record<string, string> = {};
     for (let index = 0; index < 40; index += 1) {
       files[`units/U${index}.kt`] = `package units\nimport kotlin.collections.List\nclass U${index}\n`;

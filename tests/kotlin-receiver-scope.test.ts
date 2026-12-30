@@ -4,6 +4,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefinition } from "../src/index.js";
 import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
 import { mkTmpDir, normalizeTestPath } from "./helpers/filesystem.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 /**
  * Kotlin receiver scope: an instance method invoked through the type name is invalid Kotlin and
@@ -226,6 +227,7 @@ describe("Kotlin receiver scope and constructor-property members", () => {
     });
 
     it("default-package cross-file (documented unnamed-package limit): not_found and partial coverage, never a wrong target", async () => {
+      useTypeScriptEngine("a member of a known Java or Kotlin value");
       const declText = ["class Gadget(val name: String) {", '  fun describe(): String = "x:" + name', "}", ""].join(
         "\n",
       );

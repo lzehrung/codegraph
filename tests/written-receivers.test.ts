@@ -328,6 +328,7 @@ it("includes the indirect Java consumer in a field rename without importing its 
 });
 
 it("keeps Kotlin data class property edits unsafe when copy labels are not proven", async () => {
+  useTypeScriptEngine("a member of a known Java or Kotlin value");
   await withBatch3Fixture(
     "cg-copy-",
     {
@@ -400,6 +401,7 @@ it("keeps a C# primary-constructor parameter distinct from an explicit inherited
 });
 
 it("follows only direct Kotlin property constructions, including in an object expression", async () => {
+  useTypeScriptEngine("a member of a known Java or Kotlin value");
   await expectWrittenCalls(
     {
       "lib/Repo.kt": "package lib\nclass Repo { fun save() = 1 }\n",
@@ -431,6 +433,7 @@ class Decoy { class Repo { fun save() = 2 } }
 });
 
 it("keeps lexical Kotlin property roots inside callbacks unless a receiver can supply the name", async () => {
+  useTypeScriptEngine("a receiver in Kotlin");
   await expectWrittenCalls(
     {
       "Main.kt": `package app
@@ -480,6 +483,7 @@ class Main(repo: Repo) : Base(repo) {
 });
 
 it("keeps outer Kotlin properties partial behind unindexed lambda receivers", async () => {
+  useTypeScriptEngine("a receiver in Kotlin");
   await withBatch3Fixture(
     "cg-unknown-lambda-",
     {
@@ -515,6 +519,7 @@ class Main(private val repo: Repo) {
 });
 
 it("includes a proven Kotlin companion argument and withholds shadowed or unbound property renames", async () => {
+  useTypeScriptEngine("a member of a known Java or Kotlin value");
   await withBatch3Fixture(
     "cg-kotlin-property-gaps-",
     {
@@ -582,6 +587,7 @@ class Other {
 });
 
 it("does not claim a complete Kotlin property rename through an unbound companion import in another package", async () => {
+  useTypeScriptEngine("a member of a known Java or Kotlin value");
   await withBatch3Fixture(
     "cg-companion-import-",
     {
@@ -666,6 +672,7 @@ val Other.label: String get() = name
 });
 
 it("keeps Kotlin extension roots when all project receiver declarations omit the name", async () => {
+  useTypeScriptEngine("a receiver in Kotlin");
   await expectWrittenCalls(
     {
       "common/Scope.kt": "package app\nexpect open class Scope\n",
@@ -690,6 +697,7 @@ class Main(private val repo: Repo) {
 });
 
 it("checks an ambiguous Kotlin extension receiver's common and platform bases before using the outer property", async () => {
+  useTypeScriptEngine("a receiver in Kotlin");
   await expectWrittenCalls(
     {
       "common/Base.kt": `package lib
@@ -722,6 +730,7 @@ class Main(private val repo: Repo) {
 });
 
 it("keeps Java qualified fields, pattern binders and imports distinct from inferred receivers", async () => {
+  useTypeScriptEngine("a member of a known Java or Kotlin value");
   await expectWrittenCalls(
     {
       "a/Repo.java": "package a;\npublic class Repo { public void save() {} }\n",
@@ -755,6 +764,7 @@ class Main {
 });
 
 it("keeps Kotlin qualified and aliased properties distinct from delegated and inferred receivers", async () => {
+  useTypeScriptEngine("a member of a known Java or Kotlin value");
   await expectWrittenCalls(
     {
       "a/Repo.kt": "package a\nclass Repo { fun save() {} }\n",

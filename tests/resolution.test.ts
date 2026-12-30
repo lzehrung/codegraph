@@ -27,6 +27,7 @@ import { resolveExport, resolveModuleExports } from "../src/indexer/navigation-r
 import { getCompilationUnitPeers } from "../src/indexer/compilation-units.js";
 import { createTestIndexFromFiles } from "./test-utils.js";
 import { mkTmpDir, tryCreateDirectorySymlink } from "./helpers/filesystem.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 describe("Import Resolution", () => {
   it("should resolve .js imports to .ts source files", async () => {
@@ -2660,6 +2661,7 @@ describe("Implicit compilation-unit peers", () => {
   });
 
   it("groups Java and Kotlin same-package siblings and rejects same-named declarations in other packages", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkTmpDir("dg-jvm-unit-peers-");
     try {
       const javaFile = path.join(root, "Target.java").replace(/\\/g, "/");
@@ -2681,6 +2683,7 @@ describe("Implicit compilation-unit peers", () => {
   });
 
   it("marks a JVM unit incomplete when the same package exists in another directory", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkTmpDir("dg-jvm-unit-incomplete-");
     try {
       await fsp.mkdir(path.join(root, "other"), { recursive: true });
@@ -2868,6 +2871,7 @@ describe("Implicit compilation-unit peers", () => {
   });
 
   it("leaves Java unnamed-package siblings unresolved across files with incomplete unit coverage", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkTmpDir("dg-java-unnamed-unit-");
     try {
       const siblingFile = path.join(root, "Sibling.java").replace(/\\/g, "/");
@@ -2914,6 +2918,7 @@ describe("Implicit compilation-unit peers", () => {
   });
 
   it("resolves a static import of an overloaded method by argument count", async () => {
+    useTypeScriptEngine("a Java or Kotlin call among overloads");
     const root = await mkTmpDir("dg-java-static-overload-");
     const calc = [
       "package calc;",

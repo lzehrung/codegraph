@@ -6,6 +6,7 @@ import {
   disposeConsumerAgreementFixture,
   type ConsumerAgreementFixture,
 } from "./helpers/consumer-agreement.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 /**
  * What a lambda's receiver gives a bare call is limited to what Kotlin lets the call reach, and to what the project or a
@@ -311,6 +312,10 @@ describe("a receiver member the call cannot reach is passed over", () => {
     ["viaNullable", "a nullable receiver's member is reached only through ?.", VIS_PUB, HIDDEN_PUB],
   ];
   it.each(cases)("%s: %s", async (caller, _form, expected, decoy) => {
+    useTypeScriptEngine(
+      "a receiver in Kotlin",
+      /Overloads: same-arity overloads that agree on the receiver|LaunchApp: overloads whose other parameters take no lambda|Panel: constructors that agree on the receiver|PanelNamed: a secondary constructor, by position/,
+    );
     await expectCall("app/Vis.kt", VIS, caller, caller, expected, decoy);
   });
 
@@ -319,11 +324,13 @@ describe("a receiver member the call cannot reach is passed over", () => {
   });
 
   it("viaOwnKind: a protected member binds from inside the class that owns it", async () => {
+    useTypeScriptEngine("a member of a known Java or Kotlin value");
     // Child overrides the protected hook, so neither declaration's references cover the whole chain.
     await expectCall("app/Vis.kt", VIS, "viaOwnKind", "viaOwnKind", CHILD_HOOK, PARENT_HOOK, "strategy_unavailable");
   });
 
   it("viaInternal: an internal member of another file stays unproven, as no module is modeled", async () => {
+    useTypeScriptEngine("a member of a known Java or Kotlin value");
     await expectUnproven("app/Vis.kt", VIS, "viaInternal", "viaInternal", VIS_INTERN);
   });
 });
@@ -346,10 +353,12 @@ describe("a callee from the standard library or kotlinx.coroutines", () => {
   });
 
   it("a name the builder's receiver declares stays unproven", async () => {
+    useTypeScriptEngine("a receiver in Kotlin");
     await expectUnproven("app/Builders.kt", BUILDERS, "viaBuildListMember", "viaBuildListMember", SVC_ADD);
   });
 
   it("submit on a receiver nothing proves is an executor stays unproven", async () => {
+    useTypeScriptEngine("a receiver in Kotlin");
     await expectUnproven("app/Builders.kt", BUILDERS, "viaUnknownSubmit", "viaUnknownSubmit", SVC_PING);
   });
 });
@@ -372,10 +381,12 @@ describe("a callee go-to-definition cannot name alone", () => {
   });
 
   it("viaSplit: overloads that disagree on the receiver stay unproven", async () => {
+    useTypeScriptEngine("a receiver in Kotlin");
     await expectUnproven("app/Candidates.kt", CANDIDATES, "viaSplit", "viaSplit", CALLER_PING);
   });
 
   it("viaAction: a Gradle Action may carry a receiver, so it stays unproven", async () => {
+    useTypeScriptEngine("a Kotlin lambda for a library");
     await expectUnproven("app/Candidates.kt", CANDIDATES, "viaAction", "viaAction", CALLER_PING);
   });
 });
