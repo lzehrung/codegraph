@@ -147,12 +147,6 @@ export type Scope = {
   parent: Scope | undefined;
   /** Rust wildcard imports written in this scope. */
   starImports?: ImportBinding[];
-  /**
-   * Names this scope will still bind with a declaration that covers earlier uses.
-   * Removed as each of those declarations is registered, so a use defers only while
-   * a later declaration in this scope may shadow what eager lookup already found.
-   */
-  pendingCoveringNames?: Set<string>;
   /** Syntax-node ids of uses resolved when this scope closes. Absent when nothing is waiting. */
   queuedUseIds?: number[];
   /**

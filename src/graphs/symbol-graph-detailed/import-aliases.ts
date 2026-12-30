@@ -1,12 +1,12 @@
 import type { ModuleIndex, ProjectIndex, ResolvedExport, SymbolDef } from "../../indexer/types.js";
 import type { ImportBinding } from "../../indexer/types.js";
 import { phpNamedImportRole } from "../../indexer/import-types.js";
-import { memberContainerForDefinition, resolveImported } from "../../indexer/navigation-resolve.js";
+import { memberContainerForDefinition, resolveExport, resolveImported } from "../../indexer/navigation-resolve.js";
 import { resolveRustModuleNamespace } from "../../indexer/navigation-goto.js";
 import { languageHasDeclarationVisibility } from "../../indexer/declaration-visibility.js";
 import { resolvePhpExplicitImport } from "../../indexer/php-namespace-symbols.js";
 import {
-  effectiveExplicitOrLocalBinding,
+  effectiveExplicitBinding,
   isExpandedStarBinding,
   resolveStarImportedName,
 } from "../../indexer/star-import-precedence.js";
@@ -22,7 +22,6 @@ export type ImportAliasMaps = {
   aliasKey: (name: string) => string;
 };
 
-type ResolveExportNamespace = (file: string, exportedName: string) => ResolvedExport | null;
 type ResolveExportFrom = (file: string, exportedName: string) => SymbolDef | null;
 
 function targetModuleForImport(index: ProjectIndex, imp: ImportBinding): ModuleIndex | undefined {
@@ -65,7 +64,6 @@ function starReachableNames(moduleEntry: ModuleIndex): Set<string> {
 export function buildImportAliasMaps(
   index: ProjectIndex,
   moduleEntry: ModuleIndex,
-  resolveExportNamespace: ResolveExportNamespace,
   resolveExportFrom: ResolveExportFrom,
 ): ImportAliasMaps {
   const aliasToTargetDef = new Map<string, SymbolDef>();
@@ -76,7 +74,6 @@ export function buildImportAliasMaps(
   const aliasKey = graphImportRules.aliasKey ?? ((name: string): string => name);
   const moduleNamedImports = !!graphImportRules.moduleNamedImports;
   const starNamesUseTargetSpelling = !!graphImportRules.starNamesUseTargetSpelling;
-  const pythonLocalStartIndexes = new Map<string, number>();
 
   moduleEntry.imports.forEach((imp) => {
     // Star expansion republishes the star's own names as extra bindings with no source range.
@@ -140,7 +137,7 @@ export function buildImportAliasMaps(
             def: localFallback,
           }
         : null;
-      const resolved = resolveExportNamespace(targetFile, imp.imported) ?? fallbackResolved;
+      const resolved = resolveExport(index, targetFile, imp.imported) ?? fallbackResolved;
       if (resolved?.kind === "resolved") {
         aliasToTargetDef.set(key, resolved.def);
       } else if (resolved?.kind === "namespace") {
@@ -174,19 +171,11 @@ export function buildImportAliasMaps(
       : undefined;
     const nameKey =
       targetSupport && targetSupport.id !== languageId ? targetSupport.normalizeIdentifier(name) : aliasKey(name);
-    const effectiveBinding = effectiveExplicitOrLocalBinding(
-      moduleEntry.imports,
-      languageId,
-      (candidate) => {
-        const local = explicitBindingLocalName(candidate);
-        return local !== undefined && aliasKey(local) === nameKey;
-      },
-      pythonLocalStartIndexes.get(name),
-    );
-    if (effectiveBinding?.kind === "local") continue;
-    if (effectiveBinding?.kind === "explicit") {
-      continue;
-    }
+    const explicit = effectiveExplicitBinding(moduleEntry.imports, languageId, (candidate) => {
+      const local = explicitBindingLocalName(candidate);
+      return local !== undefined && aliasKey(local) === nameKey;
+    });
+    if (explicit) continue;
     aliasToTargetModule.delete(nameKey);
     aliasToTargetDef.set(nameKey, decision.definition);
   }

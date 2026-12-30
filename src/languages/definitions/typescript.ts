@@ -82,19 +82,7 @@ const BASE_STRUCTURE: LanguageDefinition["structure"] = {
 };
 
 const BASE_GRAPH = {
-  imports: `
-    (import_statement (string) @from) @stmt
-    ;; import x = require("...") is represented via import_require_clause
-    (import_statement (import_require_clause (string) @from)) @stmt
-    (export_statement (string) @from) @stmt
-    (call_expression function: (import) arguments: (arguments (string) @from)) @stmt
-    ;; declare module "foo" {} — ambient module augmentations create a type-only
-    ;; dependency on the named module and must appear in the file graph so that
-    ;; changes to "foo" propagate to augmenting files (and vice-versa).
-    ;; The inner node type is "module" (not "module_declaration"); its string
-    ;; child uses field-name "name".
-    (ambient_declaration (module name: (string) @from)) @stmt
-  `,
+  imports: "",
   exports: "",
   locals: "",
   importBindings: "",

@@ -76,13 +76,7 @@ import {
 } from "../indexer/parsed-cache.js";
 
 import { getCallableArityProfile, type CallableIdentity } from "../languages/callable-arity.js";
-import {
-  SymbolKind,
-  type ModuleIndex,
-  type ProjectIndex,
-  type ResolvedExport,
-  type SymbolDef,
-} from "../indexer/types.js";
+import { SymbolKind, type ModuleIndex, type ProjectIndex, type SymbolDef } from "../indexer/types.js";
 import type { Binding } from "../indexer/scope-types.js";
 import type { FileId } from "../types.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
@@ -129,8 +123,6 @@ export type BuildDetailedSymbolGraphOptions = {
   membersOnly?: boolean;
   logLevel?: LogLevel;
 };
-
-type ResolvedDetailedExport = ResolvedExport;
 
 export type DetailedSymbolGraph = SymbolGraph & {
   truncated?: boolean;
@@ -291,7 +283,6 @@ type FileUnitInputs = {
   membersOnly: boolean;
   supportForIndexedFile: (file: string) => LanguageSupport | undefined;
   memberPoliciesByFile: ReadonlyMap<string, MemberLookupPolicy>;
-  resolveExportNamespace: (file: string, exportedName: string) => ResolvedDetailedExport | null;
   resolveExportFrom: (file: string, exportedName: string) => SymbolDef | null;
   resolveMemberPathFromModule: (startFile: string, names: string[]) => SymbolDef | null;
   ownershipParsedContexts: Map<string, Promise<ParsedFileContext | null>>;
@@ -434,22 +425,8 @@ async function buildDetailedGraph(
     }
   }
 
-  // A target's language can change along a namespace path; select its pattern once per target file.
-  let exportPatternsByFile: Map<string, RegExp | null> | undefined;
-
-  const resolveExportNamespace = (file: string, exportedName: string): ResolvedDetailedExport | null => {
-    let memberNamePattern = exportPatternsByFile?.get(file);
-    if (memberNamePattern === undefined) {
-      memberNamePattern =
-        supportForFileWithoutHeaderSample(file, index.languageExtensions)?.exportedNamePattern ?? null;
-      (exportPatternsByFile ??= new Map()).set(file, memberNamePattern);
-    }
-    if (memberNamePattern && !memberNamePattern.test(exportedName)) return null;
-    return resolveExport(index, file, exportedName);
-  };
-
-  const resolveExportDef = (file: string, exportedName: string): SymbolDef | null => {
-    const resolved = resolveExportNamespace(file, exportedName);
+  const resolveExportFrom = (file: string, exportedName: string): SymbolDef | null => {
+    const resolved = resolveExport(index, file, exportedName);
     return resolved?.kind === "resolved" ? resolved.def : null;
   };
 
@@ -458,7 +435,7 @@ async function buildDetailedGraph(
     let targetDef: SymbolDef | null = null;
     for (let at = names.length - 1; at >= 0 && file; at--) {
       const segment = names[at]!;
-      const resolved = resolveExportNamespace(file, segment);
+      const resolved = resolveExport(index, file, segment);
       if (!resolved) {
         targetDef = null;
         break;
@@ -485,16 +462,11 @@ async function buildDetailedGraph(
 
     const moduleEntry = fileKey ? index.byFile.get(fileKey) : undefined;
     const lastName = names[0];
-    const memberNamePattern = memberSupport?.exportedNamePattern;
-    if (memberNamePattern && (!lastName || !memberNamePattern.test(lastName))) return null;
     return (
       moduleEntry?.locals.find((entry) => entry.localName === lastName && isModuleNameCandidate(entry, languageId)) ??
       null
     );
   };
-
-  const resolveExportFrom = (file: string, exportedName: string): SymbolDef | null =>
-    resolveExportDef(file, exportedName);
 
   const ownershipParsedContexts = new Map<string, Promise<ParsedFileContext | null>>();
   // Files whose tree could not be read in this build for a reason that may pass (a locked file, say): every unit that
@@ -543,7 +515,6 @@ async function buildDetailedGraph(
     membersOnly,
     supportForIndexedFile,
     memberPoliciesByFile,
-    resolveExportNamespace,
     resolveExportFrom,
     resolveMemberPathFromModule,
     ownershipParsedContexts,
@@ -650,8 +621,6 @@ async function buildDetailedGraph(
       }
     }
   }
-  // Function-valued bindings are proven while each file is processed. Apply the callable-name
-  // prefilter only after that pass so receiver calls do not depend on file iteration order.
   const callableReceiverCalls = receiverCalls.filter(hasCallableNamed);
   debug?.enterStage("memberIdentities");
   const trailingLambdaCalls = new Set<ReceiverCallCandidate>();
@@ -1015,7 +984,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   const { sup, source: src, tree } = parsed;
   const access = MEMBER_ACCESS_ROWS[sup.id];
   if (!sup.supportsCrossModuleSymbols) return;
-  const memberNamePattern = sup.exportedNamePattern;
   const graphRules = graphRulesFor(sup.id);
   const memberPolicy = inputs.memberPoliciesByFile.get(fileKey)!;
   const lexicalBinding = memberPolicy.lexicalBinding;
@@ -1036,7 +1004,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   const { aliasToTargetDef, aliasToTargetModule, aliasKey } = buildImportAliasMaps(
     index,
     moduleEntry,
-    inputs.resolveExportNamespace,
     inputs.resolveExportFrom,
   );
   // Where names follow enclosing-namespace lookup, a member of an enclosing type (own, partial, or inherited) binds
@@ -1065,7 +1032,7 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     scopeIndex.hasGeneratedMembers,
     callerContextRules,
   );
-  const { functionNodes, classNodes, constStringOf } = declarations;
+  const { functionNodes, classNodes } = declarations;
   if (sup.generatedMembers && scopeIndex.hasGeneratedMembers) {
     const latestGeneratedByContainerAndName = new Map<string, number>();
     const containerByNode = new Map<(typeof functionNodes)[number], number>();
@@ -1097,7 +1064,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   const memberResolver = createMemberChainResolver({
     sup,
     source: src,
-    constStringOf,
     aliasToTargetModule,
     aliasKey,
     resolveMemberPathFromModule: inputs.resolveMemberPathFromModule,
@@ -1241,7 +1207,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     access,
     index,
     sup,
-    memberNamePattern,
     source: src,
     tree,
     moduleEntry,
@@ -1331,7 +1296,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
         source: src,
         tree,
         sup,
-        memberNamePattern: memberNamePattern ?? null,
         scopeIndex,
         resolveJvmTypeName,
         resolvePositionedName,

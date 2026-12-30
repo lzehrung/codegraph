@@ -11,7 +11,6 @@ import { logWithLevel } from "../../logging.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { detachedString, toRange } from "../../util/ast.js";
 import { pushAll, replaceContents } from "../../util/collections.js";
-import { foldPhpIdentifierCase } from "../../util/identifiers.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import {
   defNodeId,
@@ -47,13 +46,7 @@ function isCallerContextId(id: string): boolean {
 }
 
 /** The node properties a unit writes, in the order it first wrote each. */
-type NodePatch = { implementationTarget?: true; memberArity?: number; kind?: SymbolNodeKind; callable?: true };
-
-type CallableNameNote = {
-  name: string;
-  caseInsensitive: boolean;
-  normalizeIdentifier: ((value: string) => string) | undefined;
-};
+type NodePatch = { implementationTarget?: true; memberArity?: number; kind?: SymbolNodeKind };
 
 /**
  * The writes of one file's passes, each collection in the order the passes made them. A table holds the unit's part of
@@ -88,7 +81,6 @@ export type FileUnit = {
   phpUnprovenTraitOwners?: Set<string>;
   generatedMemberIds?: Set<string>;
   replacedByGeneratedMemberIds?: Set<string>;
-  callableNameNotes?: CallableNameNote[];
   /** What the passes read, when the index records dependencies; never reused while a key changed or a doubt is set. */
   dependencies?: RecordedDependencies;
   /** No syntax tree was available for the file. */
@@ -111,14 +103,11 @@ export const CALLABLE_FREE_NAME_TABLE = "callable-free";
 
 /**
  * The names a receiver call is tested against: built on first use from every indexed function, then grown by the
- * names units prove callable (function-valued bindings, whose locals index as variables). Those proofs replay with
- * their units, so a unit reads only indexed function names; the global phase reads every name. A unit's read records
- * the name's key in {@link CALLABLE_EXACT_NAME_TABLE} or {@link CALLABLE_FREE_NAME_TABLE}.
+ * callable properties that the global phase proves. A unit reads only indexed function names, and its read records the
+ * name's key in {@link CALLABLE_EXACT_NAME_TABLE} or {@link CALLABLE_FREE_NAME_TABLE}.
  */
 export class CallableNameTable {
   private names: CallableNames | undefined;
-  /** Names in `exact` that only a proof added, so a read can tell them from indexed function names. */
-  private readonly proven = new Set<string>();
 
   constructor(
     readonly index: ProjectIndex,
@@ -135,10 +124,10 @@ export class CallableNameTable {
     return this.names;
   }
 
-  /** Whether an indexed function carries `name`, which no unit's proof changes. */
+  /** Whether an indexed function carries `name`. */
   indexedFunctionNamed(name: string): boolean {
     if (dependencyRecording.enabled) recordTableRead(this.index, CALLABLE_EXACT_NAME_TABLE, name);
-    return this.ensure().exact.has(name) && !this.proven.has(name);
+    return this.ensure().exact.has(name);
   }
 
   /** Whether an indexed function that is not a member carries `name`. */
@@ -147,14 +136,8 @@ export class CallableNameTable {
     return this.ensure().free.has(name);
   }
 
-  note(name: string, caseInsensitive = false, normalizeIdentifier?: (value: string) => string): void {
-    const names = this.ensure();
-    if (!names.exact.has(name)) {
-      names.exact.add(name);
-      this.proven.add(name);
-    }
-    if (caseInsensitive) (names.phpFolded ??= new Set()).add(foldPhpIdentifierCase(name));
-    if (normalizeIdentifier) (names.swiftNormalized ??= new Set()).add(normalizeIdentifier(name));
+  note(name: string): void {
+    this.ensure().exact.add(name);
   }
 }
 
@@ -388,11 +371,6 @@ export class DetailedGraphAssembly {
       this.replacedByGeneratedMemberIds ??= new Set();
       mergeSet(this.replacedByGeneratedMemberIds, unit.replacedByGeneratedMemberIds);
     }
-    if (unit.callableNameNotes) {
-      for (const note of unit.callableNameNotes) {
-        this.callableNames.note(note.name, note.caseInsensitive, note.normalizeIdentifier);
-      }
-    }
     if (unit.skippedSyntaxTree) (this.skippedSyntaxTreeFiles ??= new Set()).add(unit.fileKey);
     if (unit.failure) {
       logWithLevel(
@@ -463,11 +441,6 @@ export class FileUnitWriter {
   /** A class node becomes an interface node. */
   markInterface(id: string): void {
     if (this.nodeKind(id) === "class") this.patch(id).kind = "interface";
-  }
-
-  /** The binding of node `id` was proven to hold a function. */
-  markProvenCallable(id: string): void {
-    this.patch(id).callable = true;
   }
 
   recordEdge(fromId: string, toId: string, label?: string, site?: EdgeSite): void {
@@ -551,17 +524,9 @@ export class FileUnitWriter {
     (this.unit().replacedByGeneratedMemberIds ??= new Set()).add(id);
   }
 
-  /** Registers a name the passes proved callable (a function-valued binding). */
-  noteCallableName(name: string, caseInsensitive = false, normalizeIdentifier?: (value: string) => string): void {
-    (this.unit().callableNameNotes ??= []).push({ name: detachedString(name), caseInsensitive, normalizeIdentifier });
-  }
-
-  /** Whether an indexed function, or a binding this unit proved callable, has exactly this name. */
+  /** Whether an indexed function has exactly this name. */
   mayNameCallable(name: string): boolean {
-    return (
-      this.assembly.callableNames.indexedFunctionNamed(name) ||
-      !!this.unit().callableNameNotes?.some((note) => note.name === name)
-    );
+    return this.assembly.callableNames.indexedFunctionNamed(name);
   }
 
   markSkippedSyntaxTree(): void {

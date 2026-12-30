@@ -147,13 +147,9 @@ export function collectModuleSpecifiersFromSource(
   if (!nativeImportsArray) return [];
   const nativeImportsToProcess = htmlLikeLanguage ? [] : nativeImportsArray;
   const collection = specifierExtractionPolicyFor(support.id).collect;
-  const statementTypeOnly = collection?.statementTypeOnly ?? support.isTypeOnly;
-  const statementTypeOnlyAt = collection?.statementTypeOnlyAt?.(source);
   const handleStatement = collection?.statement;
   const statementNeedsStartIndex = collection?.statementNeedsStartIndex;
   const resolutionKind = collection?.resolutionKind;
-  const exportConditionPattern = collection?.exportCondition?.pattern;
-  const statementExportCondition = collection?.exportCondition?.condition;
   const captureIncludeForm = collection?.includeForm;
   const methodLoadForm = collection?.loadForm;
   collection?.prependSpecifiers?.(support, source, opts, out);
@@ -166,18 +162,13 @@ export function collectModuleSpecifiersFromSource(
           CompactCapture | NativeCapture | undefined
         >;
         const stmtText = capMap["stmt"]?.text ?? "";
-        let typeOnly = statementTypeOnly(stmtText);
-        if (!typeOnly && statementTypeOnlyAt) {
-          const statement = capMap["stmt"];
-          if (statement) typeOnly = statementTypeOnlyAt(nativeCaptureStartIndex(source, statement));
-        }
+        const typeOnly = support.isTypeOnly(stmtText);
         if (handleStatement) {
           const statement = capMap["stmt"];
           const startIndex =
             statementNeedsStartIndex && statement ? nativeCaptureStartIndex(source, statement) : undefined;
           if (handleStatement(stmtText, source, opts?.file, startIndex, out)) continue;
         }
-        const exportCondition = exportConditionPattern?.test(stmtText) ? statementExportCondition : undefined;
         const methodText = match.captures.find((capture) => capture.name === "method")?.text;
         const rubyLoadForm = methodLoadForm?.(methodText);
         for (const capture of match.captures) {
@@ -187,7 +178,6 @@ export function collectModuleSpecifiersFromSource(
             spec: unquote(capture.text),
             typeOnly,
             ...(resolutionKind ? { resolutionKind } : {}),
-            ...(exportCondition ? { exportCondition } : {}),
             ...(includeForm ? { includeForm } : {}),
             ...(rubyLoadForm ? { rubyLoadForm } : {}),
           });

@@ -38,13 +38,7 @@ export const JAVASCRIPT_DEF: LanguageDefinition = {
     bindingStatements: ECMASCRIPT_BINDING_STATEMENTS,
   },
   graph: {
-    imports: `
-      (import_statement (string) @from) @stmt
-      (export_statement (string) @from) @stmt
-      (call_expression function: (import) arguments: (arguments (string) @from)) @stmt
-      ((call_expression function: (identifier) @fn arguments: (arguments (string) @from)) @stmt
-        (#eq? @fn "require"))
-    `,
+    imports: "",
     exports: "",
     locals: "",
     importBindings: "",

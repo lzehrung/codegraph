@@ -24,8 +24,8 @@ use crate::engine::text::Span;
 /// `files`: [file, outcome, imports, errors, build tag, marks, note, public-name count]. The marks are 1 for a file with
 /// export clauses, 2 if it spells the given word, 4 for renameable imports, 8 for an unchecked list, 16 for a literal one,
 /// and 32 for a program whose files share their names.
-/// `imports`: [kind, from, local, imported, target kind, target file or path string, type only, local range,
-/// imported range]. The kind 5 is a package around another import, on which the file does not depend by itself.
+/// `imports`: [kind, from, local, imported, target kind, target file or path string, marks, local range, imported
+/// range]. The marks are 1 for types only, 2 for tests only and 4 for `require`. The kind 5 is a package around another import, on which the file does not depend by itself.
 /// What other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
 /// `errors`: [start, end].
 /// `public_names`: the names of each literal list, as string numbers.
@@ -235,7 +235,7 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
             imports.push(if is_program(facts) {
                 visibility(&import.from, lead, !import.type_only)
             } else {
-                u32::from(import.type_only) | u32::from(import.for_tests) << 1
+                u32::from(import.type_only) | u32::from(import.for_tests) << 1 | u32::from(import.by_require) << 2
             });
             imports.extend(optional_range(facts, import.local_span.or(name.map(|decl| decl.span))));
             imports.extend(optional_range(facts, import.imported_span));

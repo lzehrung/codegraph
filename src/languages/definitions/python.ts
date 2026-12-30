@@ -53,16 +53,6 @@ export function isPythonInstanceAttributeDeclaration(node: SyntaxNodeLike): bool
   return false;
 }
 
-const PYTHON_GRAPH_IMPORT_QUERY = `
-      (import_statement name: (dotted_name) @from) @stmt
-      (import_statement name: (aliased_import name: (dotted_name) @from alias: (identifier) @alias)) @stmt
-      (import_from_statement module_name: (dotted_name) @from (wildcard_import)* @wild) @stmt
-      (import_from_statement (relative_import) @from (wildcard_import)* @wild) @stmt
-      ;; tree-sitter-python's future_import_statement has no named node for the
-      ;; \`__future__\` module; only the imported names are named children.
-      (future_import_statement) @stmt
-    `;
-
 export const PYTHON_DEF: LanguageDefinition = {
   id: "python",
   extensions: [".py", ".pyi", ".pyw"],
@@ -143,7 +133,7 @@ export const PYTHON_DEF: LanguageDefinition = {
     wrappers: [{ type: "decorated_definition", field: "definition" }],
   },
   graph: {
-    imports: PYTHON_GRAPH_IMPORT_QUERY,
+    imports: "",
     exports: "",
     locals: "",
     importBindings: "",

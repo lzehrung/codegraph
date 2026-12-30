@@ -71,9 +71,7 @@ export const GO_DEF: LanguageDefinition = {
     comments: ["comment"],
   },
   graph: {
-    imports: `
-      (import_spec path: (interpreted_string_literal) @from) @stmt
-    `,
+    imports: "",
     exports: "",
     locals: "",
     importBindings: "",

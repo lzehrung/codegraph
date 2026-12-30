@@ -795,7 +795,7 @@ export function collectLocalsAndExportsFromSource(
     }
   }
   callableIdentityPolicy.completeLocals?.(file, locals);
-  const inheritedMethodOwners = inheritedMethods?.finish(locals, tree);
+  const inheritedMethodOwners = inheritedMethods?.finish();
   return {
     file,
     exports: dedupeExportEntries(exports, declarationPolicy),

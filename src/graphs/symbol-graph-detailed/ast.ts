@@ -4,12 +4,7 @@ import type { GraphParameterShapes } from "../../languages/callable-arity.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { type SymbolDef } from "../../indexer/types.js";
 import { graphRulesFor } from "../../indexer/member-lookup-policies/graph-rules.js";
-import { isCommentNode, sliceText, unquote } from "../../util/ast.js";
-import {
-  getMemberAccessParts,
-  memberExpressionTypeFor,
-  memberPropertyIdentifierTypes,
-} from "../../util/member-access.js";
+import { isCommentNode, sliceText } from "../../util/ast.js";
 import type { CallerContextSyntax } from "../symbol-graph.js";
 
 export type DetailedFunctionNode = {
@@ -43,7 +38,6 @@ type UnownedCallSite = {
 export type DetailedDeclarationPassResult = {
   functionNodes: DetailedFunctionNode[];
   classNodes: DetailedClassNode[];
-  constStringOf: Map<string, string>;
   namedBodies: ReadonlySet<SyntaxNodeLike>;
   unownedCallSites: UnownedCallSite[] | undefined;
 };
@@ -80,8 +74,6 @@ export const isIdentifierType = (sup: LanguageSupport, type: string): boolean =>
 const FUNCTION_NAME_NODE_TYPES = new Set(["identifier", "field_identifier", "operator_name", "destructor_name"]);
 
 /** C and C++ put the function name in a nested declarator, not a `name` field. */
-const FUNCTION_EXPRESSION_TYPES = new Set(["function_expression", "function", "generator_function"]);
-
 function functionNameNode(node: SyntaxNodeLike): SyntaxNodeLike | null {
   const named = node.childForFieldName("name");
   if (named) return named;
@@ -115,15 +107,12 @@ export function collectDetailedDeclarations(
 ): DetailedDeclarationPassResult {
   const functionNodes: DetailedFunctionNode[] = [];
   const classNodes: DetailedClassNode[] = [];
-  const constStringOf = new Map<string, string>();
   const namedBodies = new Set<SyntaxNodeLike>();
   let unownedCallSites: UnownedCallSite[] | undefined;
   const addFunction = (fn: DetailedFunctionNode): void => {
     functionNodes.push(fn);
     namedBodies.add(fn.node);
   };
-  const memberExpressionType = memberExpressionTypeFor(sup);
-  const propertyIdentifierTypes = memberPropertyIdentifierTypes(sup);
   const functionNodeTypes = new Set([
     "function_declaration",
     "generator_function_declaration",
@@ -260,53 +249,6 @@ export function collectDetailedDeclarations(
         const def = findDefinitionAt(name, nameNode!);
         if (def) classNodes.push({ name, node, def });
       }
-    } else if (type === "variable_declarator" || type === "public_field_definition" || type === "field_definition") {
-      const nameNode = node.childForFieldName("name") ?? node.childForFieldName("property");
-      const valueNode = node.childForFieldName("value");
-      if (nameNode && valueNode) {
-        if (valueNode.type === "string") {
-          const name = sliceText(nameNode, source);
-          const value = unquote(sliceText(valueNode, source));
-          constStringOf.set(name, value);
-        }
-        const valueType = String(valueNode.type || "");
-        if (/arrow_function|function/.test(valueType)) {
-          const name = sliceText(nameNode, source);
-          const def = findDefinitionAt(name, nameNode);
-          if (def) addFunction({ name, node: valueNode, def });
-        }
-      }
-    } else if (type === "assignment_expression") {
-      const left = node.childForFieldName("left");
-      const right = node.childForFieldName("right");
-      if (left && right) {
-        const valueType = String(right.type || "");
-        if (/arrow_function|function/.test(valueType)) {
-          let name: string | null = null;
-          if (left.type === memberExpressionType) {
-            const { property: prop } = getMemberAccessParts(sup, left);
-            if (prop && propertyIdentifierTypes.includes(prop.type)) name = sliceText(prop, source);
-          } else if (left.type === "identifier") {
-            name = sliceText(left, source);
-          }
-          // A member target (`exports.handler = function () {}`) binds only a definition declared at
-          // that assignment; a same-named declaration elsewhere in the file is a different symbol.
-          let def: SymbolDef | undefined;
-          if (name)
-            def =
-              left.type === memberExpressionType
-                ? (findDefinitionAt(name, left) ?? findDefinitionAt(name, right))
-                : findDefinition(name, left);
-          if (name && def) {
-            addFunction({ name, node: right, def });
-          } else {
-            // Otherwise a named function expression is the caller under its own name.
-            const ownName = FUNCTION_EXPRESSION_TYPES.has(right.type) ? right.childForFieldName("name") : null;
-            const ownDef = ownName ? findDefinitionAt(sliceText(ownName, source), ownName) : undefined;
-            if (ownName && ownDef) addFunction({ name: sliceText(ownName, source), node: right, def: ownDef });
-          }
-        }
-      }
     } else if (factoryAssignmentType && type === factoryAssignmentType) {
       const left = node.childForFieldName("left");
       const right = node.childForFieldName("right");
@@ -359,7 +301,7 @@ export function collectDetailedDeclarations(
   };
 
   walk(rootNode, callerContextRules ? rootNode : undefined);
-  return { functionNodes, classNodes, constStringOf, namedBodies, unownedCallSites };
+  return { functionNodes, classNodes, namedBodies, unownedCallSites };
 }
 
 export function findFirstNodeByType(node: SyntaxNodeLike, type: string): SyntaxNodeLike | null {

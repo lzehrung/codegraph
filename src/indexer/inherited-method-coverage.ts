@@ -3,7 +3,6 @@ import type { FileId } from "../types.js";
 import { normalizeKotlinQualifiedName } from "../util/identifiers.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { memberLookupPolicyFor } from "./member-lookup-policies/index.js";
-import type { OwnerHooks } from "./member-lookup-policies/types.js";
 import { resolveImported } from "./navigation-resolve.js";
 import { perIndexCache } from "./reference-query-index.js";
 import {
@@ -15,16 +14,13 @@ import {
   type WrittenBase,
 } from "./types.js";
 
-// A name from an object method without an indexed declaration cannot be covered by a rename edit.
-type MethodDeclarations = SymbolDef | SymbolDef[] | null;
-
 type Owner = {
   file: FileId;
   fileKey: string;
   packageName?: string | null;
   bases?: (readonly Owner[])[];
   subtypes?: Owner[];
-  methods?: Map<string, MethodDeclarations>;
+  methods?: Map<string, SymbolDef | SymbolDef[]>;
 };
 
 type Family = {
@@ -35,7 +31,6 @@ type Family = {
 type BaseContext = {
   module: ModuleIndex;
   family: Family;
-  group: NonNullable<OwnerHooks["inheritedMethodFamily"]>;
   normalize: (name: string) => string;
   fileKey: string;
   packageName: string | undefined;
@@ -177,7 +172,7 @@ function indexMethod(owner: Owner, name: string, declaration: SymbolDef): void {
   const existing = methods.get(name);
   if (existing === undefined) methods.set(name, declaration);
   else if (Array.isArray(existing)) existing.push(declaration);
-  else if (existing) methods.set(name, [existing, declaration]);
+  else methods.set(name, [existing, declaration]);
 }
 
 function hasUnlinkedMethod(
@@ -187,7 +182,7 @@ function hasUnlinkedMethod(
 ): boolean {
   const declarations = owner.methods?.get(name);
   if (declarations === undefined) return false;
-  if (!declarations || !includesDeclaration) return true;
+  if (!includesDeclaration) return true;
   if (Array.isArray(declarations)) return declarations.some((declaration) => !includesDeclaration(declaration));
   return !includesDeclaration(declarations);
 }
@@ -214,7 +209,6 @@ const inheritedMethodFamilies = perIndexCache((index): Map<string, Family> => {
     const context = {
       module,
       family,
-      group,
       normalize,
       packageName,
       fileKey,
@@ -225,10 +219,6 @@ const inheritedMethodFamilies = perIndexCache((index): Map<string, Family> => {
       const name = declaration.name ? normalize(declaration.name) : undefined;
       const owner: Owner = { file: module.file, fileKey };
       if (name) indexOwner(family.named, name, owner);
-      if (declaration.objectMethods) {
-        const methods = (owner.methods ??= new Map());
-        for (const method of declaration.objectMethods) methods.set(normalize(method), null);
-      }
       for (const offset of declaration.methods ?? []) byOffset.set(offset, owner);
       if (declaration.bases) connections.push({ context, owner, bases: declaration.bases });
     }

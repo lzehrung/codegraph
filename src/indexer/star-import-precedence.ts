@@ -192,12 +192,10 @@ export function effectiveExplicitOrLocalBinding(
   matches: (binding: ImportBinding) => boolean,
   localStartIndex?: number,
   referenceIndex?: number,
-  includeLaterModuleBindings = false,
 ): EffectiveExplicitOrLocalBinding | undefined {
-  const bindingReferenceIndex = includeLaterModuleBindings ? undefined : referenceIndex;
-  const explicit = effectiveExplicitBinding(imports, languageId, matches, bindingReferenceIndex);
+  const explicit = effectiveExplicitBinding(imports, languageId, matches, referenceIndex);
   const localIsInScope =
-    localStartIndex !== undefined && (bindingReferenceIndex === undefined || localStartIndex <= bindingReferenceIndex);
+    localStartIndex !== undefined && (referenceIndex === undefined || localStartIndex <= referenceIndex);
   if (!explicit) return localIsInScope ? { kind: "local" } : undefined;
   if (starImportPrecedence(languageId) !== "last-wins") return { kind: "explicit", binding: explicit };
   const importStartIndex = explicitBindingStartIndex(explicit);

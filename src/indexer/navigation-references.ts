@@ -186,7 +186,7 @@ export function getCachedScope(
   if (filteredScopeOccurrences.has(scopeIndex)) return scopeIndex;
   filteredScopeOccurrences.add(scopeIndex);
   const keepOccurrence = (binding: Binding, occurrence: Range): boolean => {
-    if (!roleScopedNames || !binding.def || occurrence.start.index === binding.def.start.index) return true;
+    if (!binding.def || occurrence.start.index === binding.def.start.index) return true;
     const kind = bindingKindToSymbolKind(binding.kind);
     if (kind === SymbolKind.Variable) return true;
     const start = occurrence.start.index;
@@ -1723,7 +1723,6 @@ type ImporterSearch = {
   index: ProjectIndex;
   def: SymbolDef;
   exportedNames: readonly string[];
-  languageId: string;
   /** The definition language's reference rules, selected once for the search. */
   rules: ReferenceHooks;
   /** The exporting files of `def` (its own included), as listed and as identity keys. */
@@ -1932,7 +1931,6 @@ export function getCachedReferenceCandidateFiles(
     index,
     def,
     exportedNames,
-    languageId,
     rules,
     exportingFileIds,
     exportingFiles,

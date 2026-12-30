@@ -1381,8 +1381,6 @@ type MemberAccessDefinitionParams = {
   onBoundExtension?: () => void;
   receiverDepth?: number;
   loadParsedFile?: PythonParsedFileLoader;
-  /** A preselected member-name restriction; null means the language has none. */
-  memberNamePattern?: RegExp | null;
 };
 
 /** Preserve the namespace identity that a positioned name's ordinary goto presents as an exported declaration. */
@@ -1690,10 +1688,7 @@ export async function resolveMemberAccessDefinition(
     resolveDeclaredReturn,
     resolveJvmTypeName,
     loadParsedFile,
-    memberNamePattern: selectedMemberNamePattern,
   } = params;
-  const memberNamePattern =
-    selectedMemberNamePattern === undefined ? sup.exportedNamePattern : selectedMemberNamePattern;
   const lookupPolicy = MEMBER_LOOKUP_POLICIES[sup.id];
   const access = MEMBER_ACCESS_ROWS[sup.id];
   const syntax: ReceiverSyntaxContext = { policy: lookupPolicy, access, skipDeclaredReturn: !resolveDeclaredReturn };
@@ -1987,7 +1982,6 @@ export async function resolveMemberAccessDefinition(
         }
         if (namespaceName) return resolveCsharpQualifiedName(index, mod, namespaceName, expr.startIndex);
         if (base?.kind === "namespace") {
-          if (memberNamePattern && !memberNamePattern.test(memberName)) return null;
           return resolveExport(index, base.file, memberName, { allowLocalFallback: false });
         }
         if (base?.kind === "resolved") {
@@ -2482,13 +2476,7 @@ export async function resolveMemberAccessDefinition(
             found && accessRules?.unnameableMember(found, () => hasStaticModifier(found, memberContext, container));
           if (unnameable) return { status: "not_found", reason: unnameable };
           const memberHidden = MEMBER_LOOKUP_POLICIES[memberContext.sup.id]?.ownerResolution?.memberHidden;
-          if (
-            memberDef &&
-            (!memberNamePattern ||
-              memberNamePattern.test(member) ||
-              getCompilationUnitPeers(index, mod.file).files.has(memberDef.file)) &&
-            !memberHidden?.(mod.file, memberDef, memberContext)
-          ) {
+          if (memberDef && !memberHidden?.(mod.file, memberDef, memberContext)) {
             return okGoToResult(index, memberDef, {
               via: { exportedName: member },
               resolution: "member-access",
@@ -2993,12 +2981,9 @@ function resolveExportPath(
   sup: LanguageSupport,
 ): SymbolDef | undefined {
   let file = startFile;
-  const memberNamePattern = sup.exportedNamePattern;
   for (let partIndex = 0; partIndex < path.length; partIndex += 1) {
     const part = path[partIndex]!;
     const last = partIndex === path.length - 1;
-    // Go reaches another package through its exported names only.
-    if (memberNamePattern && !memberNamePattern.test(part)) return undefined;
     const hit = resolveExport(index, file, part, { allowLocalFallback: false });
     if (!hit) return undefined;
     if (hit.kind === "namespace") {

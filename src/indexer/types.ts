@@ -129,8 +129,6 @@ export type InheritedMethodOwnerFact = {
   bases?: WrittenBase[];
   /** Name offsets of methods in this module's locals. */
   methods?: number[];
-  /** Function-valued object keys that have no local symbol. */
-  objectMethods?: string[];
 };
 
 export type ModuleIndex = {

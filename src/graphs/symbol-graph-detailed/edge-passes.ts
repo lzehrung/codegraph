@@ -5,7 +5,6 @@ import type { ParsedFileContext } from "../../indexer/parse-context.js";
 import type { ReceiverSyntaxContext } from "../../indexer/member-lookup-policies/types.js";
 import { SymbolKind, type ModuleIndex, type ProjectIndex, type SymbolDef } from "../../indexer/types.js";
 
-import { getCompilationUnitPeers } from "../../indexer/compilation-units.js";
 import {
   isExportedDeclaration,
   isSwiftCrossFileHiddenSharedOwnerMember,
@@ -148,7 +147,6 @@ import type { ReceiverBinding, ReceiverMemberScope } from "./receiver-types.js";
 type EdgePassContext = ReceiverSyntaxContext & {
   index: ProjectIndex;
   sup: LanguageSupport;
-  memberNamePattern: RegExp | undefined;
   source: string;
   tree: SyntaxTreeLike;
   moduleEntry: ModuleIndex;
@@ -490,11 +488,8 @@ export async function emitMemberOwnershipEdges(
       fn.def,
     );
     const arityNode = outOfLineDeclaration?.node ?? fn.node;
-    // Keep call arity below, but do not give a Go interface requirement an implementation identity based on arity.
-    if (arityNode.type !== "method_elem") {
-      markMemberArity(context, definitionId, arityNode);
-      if (memberId !== definitionId) markMemberArity(context, memberId, arityNode);
-    }
+    markMemberArity(context, definitionId, arityNode);
+    if (memberId !== definitionId) markMemberArity(context, memberId, arityNode);
     const memberScope = memberScopeForDefinition(context, fn, owner.cppOutOfLine, outOfLineDeclaration);
     const outOfLineMember = outOfLineDeclaration ? memberDef : undefined;
     const arityRange = mergeCallableDeclarations
@@ -703,9 +698,8 @@ function resolveNamedType(context: EdgePassContext, name: string, node: SyntaxNo
       context.parsedFiles,
     );
   }
-  // A Go composite literal or Zig struct initializer can name a qualified cross-file type
-  // (`pkg.Type{}` / `ns.Type{}`); the receiver's typeName is then dotted text, not one
-  // identifier, so resolve the chain directly instead of treating it as a plain name.
+  // A Zig struct initializer can name a qualified cross-file type (`ns.Type{}`); the receiver's typeName is then
+  // dotted text, not one identifier, so resolve the chain directly instead of treating it as a plain name.
   if (context.qualifiedTypeChains && context.optionalMemberTypes.has(node.type)) {
     const qualified = context.resolveMemberChainTarget(node);
     return qualified && declaresMembers(qualified) ? qualified : null;
@@ -757,42 +751,6 @@ function recordZigQualifiedTypeReceiverCall(
     memberScope: "any",
   });
   return true;
-}
-
-/**
- * Collection can attach an arrow to any same-name local when the binding site is
- * not that local (`obj.helper = () => 1` beside `const helper = 1`). Prove that
- * this function is the value of `fn.def` itself: the declarator name is that
- * definition, or an identifier assignment resolves to it. Member and pattern
- * left-hand sides do not prove a local binding.
- */
-function provesCallableBinding(context: EdgePassContext, fn: DetailedFunctionNode): boolean {
-  const parent = fn.node.parent;
-  if (!parent) return false;
-  const start = fn.def.range.start.index;
-  const end = fn.def.range.end.index;
-  if (start === undefined || end === undefined) return false;
-
-  const sameNodeRange = (candidate: SyntaxNodeLike | null): boolean =>
-    !!candidate && candidate.startIndex === fn.node.startIndex && candidate.endIndex === fn.node.endIndex;
-  if (parent.type === "variable_declarator" && sameNodeRange(parent.childForFieldName("value"))) {
-    const bindingName = parent.childForFieldName("name");
-    return (
-      !!bindingName &&
-      (isIdentifierType(context.sup, bindingName.type) || context.propertyIdentifierTypes.includes(bindingName.type)) &&
-      bindingName.startIndex === start &&
-      bindingName.endIndex === end
-    );
-  }
-
-  if (parent.type === "assignment_expression" && sameNodeRange(parent.childForFieldName("right"))) {
-    const left = parent.childForFieldName("left");
-    if (!left || !isIdentifierType(context.sup, left.type)) return false;
-    const resolved = context.resolveIdentifier(sliceText(left, context.source), left);
-    return !!resolved && defNodeId(resolved) === defNodeId(fn.def);
-  }
-
-  return false;
 }
 
 /** The edge a resolved dotted member call records, or null when its target cannot be the callee. */
@@ -1102,7 +1060,6 @@ export async function emitFunctionBodyEdges(
   const scopeRow = scopeNodesFor(context.sup.id);
   const isAliasDeclarationName = context.policy?.graph?.declarationShapes?.isAliasDeclarationName;
   const specialized = SPECIALIZED_EDGE_PASSES[context.sup.id];
-  const memberNamePattern = context.memberNamePattern;
   const caseInsensitiveCallableNames = context.callableNameForm === "case-folded";
   const normalizeCallableName = context.callableNameForm === "normalized" ? context.sup.normalizeIdentifier : undefined;
   const dottedCallsUseMemberLookup = context.dottedCallsUseMemberLookup;
@@ -1337,7 +1294,7 @@ export async function emitFunctionBodyEdges(
           }
           if (exportedName) {
             target = context.resolveExportFrom(modFile, exportedName);
-            if (!target && (!memberNamePattern || memberNamePattern.test(exportedName))) {
+            if (!target) {
               const targetModule = context.index.byFile.get(fileIdentityKey(modFile));
               const targetLanguageId = supportForFileWithoutHeaderSample(modFile, context.index.languageExtensions)?.id;
               target =
@@ -1425,9 +1382,6 @@ export async function emitFunctionBodyEdges(
           site,
           ...(trailingLambdaCalls && kotlinHasTrailingLambda(access.property) ? { kotlinTrailingLambda: true } : {}),
           memberScope: forcedMemberScope ?? binding.memberScope,
-          ...(memberNamePattern && !memberNamePattern.test(memberName)
-            ? { goPackagePeerFiles: getCompilationUnitPeers(context.index, context.moduleEntry.file).files }
-            : {}),
           caseInsensitiveMemberName: caseInsensitiveCallableNames,
         });
         return;
@@ -1756,12 +1710,6 @@ export async function emitFunctionBodyEdges(
 
     if (fn) {
       const fromId = rootId!;
-      const provenKind = context.unit.nodeKind(fromId);
-      // Function-valued bindings keep their `variable` kind and receive a separate callable proof.
-      if (provenKind && provenKind !== "function" && provesCallableBinding(context, fn)) {
-        context.unit.markProvenCallable(fromId);
-        context.unit.noteCallableName(fn.name, caseInsensitiveCallableNames, normalizeCallableName);
-      }
       const walkFunctionBody = (node: SyntaxNodeLike, allowCallProcessing: boolean, recordsOwnCall = true): void => {
         if (node !== root && namedBodies.has(node)) return;
         // A field selector is not a bare use of a same-named import.

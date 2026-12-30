@@ -1,9 +1,8 @@
 import type { LanguageSupport } from "../languages.js";
-import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
+import type { SyntaxNodeLike } from "../languages/types.js";
 import { anonymousOwnerForm, MEMBER_ACCESS_ROWS } from "../util/member-access-tables.js";
 import { SymbolKind, type InheritedMethodOwnerFact, type SymbolDef, type WrittenBase } from "./types.js";
 
-type DeferredArgument = { callee: SyntaxNodeLike; position: number };
 export type InheritedMethodSyntax = {
   owners: ReadonlySet<string>;
   /** Type bodies that can inherit a base but are not named base types. */
@@ -13,7 +12,6 @@ export type InheritedMethodSyntax = {
   /** Some grammars wrap a suffix of an enum's body in a second node. */
   innerBody?: string;
   baseList?: string;
-  parameterType?: (declaration: SyntaxNodeLike, position: number) => SyntaxNodeLike | undefined;
 };
 
 function writtenBase(node: SyntaxNodeLike | undefined | null): WrittenBase | undefined {
@@ -21,9 +19,7 @@ function writtenBase(node: SyntaxNodeLike | undefined | null): WrittenBase | und
   switch (node.type) {
     case "identifier":
     case "type_identifier":
-    case "property_identifier":
       return node.text;
-    case "type_annotation":
     case "generic_type":
     case "delegation_specifier":
     case "constructor_invocation":
@@ -35,9 +31,7 @@ function writtenBase(node: SyntaxNodeLike | undefined | null): WrittenBase | und
       if (!terminal) return undefined;
       return segments.length === 1 ? terminal : [terminal, segments.map((segment) => segment.text).join(".")];
     }
-    case "scoped_type_identifier":
-    case "nested_type_identifier":
-    case "member_expression": {
+    case "scoped_type_identifier": {
       const children = node.namedChildren;
       if (children.length !== 2) return undefined;
       const qualifier = writtenBase(children[0]);
@@ -83,20 +77,13 @@ function readBases(
       }
     }
   };
-  for (const child of owner.namedChildren) {
-    if (child.type === undefined) {
-      for (const clause of child.namedChildren) readClause(clause);
-    } else {
-      readClause(child);
-    }
-  }
+  for (const child of owner.namedChildren) readClause(child);
   return bases;
 }
 
 /** Reuse the declaration capture's name and its parents. No source read, parse, or tree walk is needed. */
 export class InheritedMethodFactCollector {
   private owners?: Map<number, InheritedMethodOwnerFact | null>;
-  private deferredArguments?: Map<InheritedMethodOwnerFact, DeferredArgument>;
 
   constructor(
     private readonly syntax: InheritedMethodSyntax,
@@ -111,9 +98,8 @@ export class InheritedMethodFactCollector {
     const form = anonymousOwnerForm(this.support.id, node.type);
     const hasBaseClause = name || form || this.syntax.unnamedBaseOwners?.[node.type];
     const bases = hasBaseClause ? readBases(node, this.support.id, this.syntax) : undefined;
-    const writtenBases = bases;
     const fact: InheritedMethodOwnerFact | null =
-      name || writtenBases ? { ...(name ? { name } : {}), ...(writtenBases ? { bases: writtenBases } : {}) } : null;
+      name || bases ? { ...(name ? { name } : {}), ...(bases ? { bases } : {}) } : null;
     owners.set(node.startIndex, fact);
     return fact;
   }
@@ -135,51 +121,14 @@ export class InheritedMethodFactCollector {
     const body = declaration.parent;
     if (!body || !this.syntax.bodies[body.type]) return;
     let owner = body.parent;
-    if (body.type === undefined) owner = body;
     if (body.type === this.syntax.innerBody) owner = owner?.parent ?? null;
     if (!owner || def.range.start.index === undefined) return;
     const fact = this.owner(owner);
     if (fact) (fact.methods ??= []).push(def.range.start.index);
   }
 
-  objectMethod(node: SyntaxNodeLike): void {
-    const object = node.parent;
-    if (!object || object.type !== undefined) return;
-    const value = node.childForFieldName("value");
-    const callable =
-      value?.type === "arrow_function" || value?.type === "function_expression" || value?.type === "generator_function";
-    if (!callable) return;
-    const key = node.childForFieldName("key");
-    if (key?.type !== "property_identifier") return;
-    const fact = this.owner(object);
-    if (fact) (fact.objectMethods ??= []).push(key.text);
-  }
-
-  finish(locals: readonly SymbolDef[], tree: SyntaxTreeLike | null): InheritedMethodOwnerFact[] | undefined {
+  finish(): InheritedMethodOwnerFact[] | undefined {
     if (!this.owners) return undefined;
-    if (tree && this.deferredArguments) {
-      for (const [fact, argument] of this.deferredArguments) {
-        const name = this.support.normalizeIdentifier(argument.callee.text);
-        let definition: SymbolDef | undefined;
-        for (const local of locals) {
-          if (this.support.normalizeIdentifier(local.localName) !== name) continue;
-          // Without a unique local spelling, no declaration owns this argument from the file's facts alone.
-          if (definition) {
-            definition = undefined;
-            break;
-          }
-          definition = local;
-        }
-        const at = definition?.range.start.index;
-        const declaration = at === undefined ? undefined : tree.rootNode.descendantForIndex(at, at).parent;
-        if (declaration?.type !== "function_declaration") continue;
-        const scope = declaration.parent?.type === "export_statement" ? declaration.parent.parent : declaration.parent;
-        if (!scope || argument.callee.startIndex < scope.startIndex || argument.callee.endIndex > scope.endIndex)
-          continue;
-        const base = writtenBase(this.syntax.parameterType?.(declaration, argument.position));
-        if (base) fact.bases = [base];
-      }
-    }
     let out: InheritedMethodOwnerFact[] | undefined;
     for (const fact of this.owners.values()) {
       if (!fact || (!fact.bases?.length && (!fact.name || !fact.methods?.length))) continue;
@@ -202,16 +151,13 @@ export function isOptionalInheritedMethodFacts(value: unknown): value is Inherit
     Array.isArray(value) &&
     value.every((item: unknown) => {
       if (!item || typeof item !== "object") return false;
-      const { name, bases, methods, objectMethods } = item as Partial<InheritedMethodOwnerFact>;
+      const { name, bases, methods } = item as Partial<InheritedMethodOwnerFact>;
       return (
         (name === undefined || (typeof name === "string" && !!name)) &&
         (bases === undefined || (Array.isArray(bases) && bases.every(isWrittenBase))) &&
         (methods === undefined ||
           (Array.isArray(methods) &&
-            methods.every((at: unknown) => typeof at === "number" && Number.isSafeInteger(at) && at >= 0))) &&
-        (objectMethods === undefined ||
-          (Array.isArray(objectMethods) &&
-            objectMethods.every((method: unknown) => typeof method === "string" && !!method)))
+            methods.every((at: unknown) => typeof at === "number" && Number.isSafeInteger(at) && at >= 0)))
       );
     })
   );

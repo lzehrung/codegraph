@@ -20,7 +20,6 @@ export type MemberChainResolver = {
 export function createMemberChainResolver(args: {
   sup: LanguageSupport;
   source: string;
-  constStringOf: Map<string, string>;
   aliasToTargetModule: Map<string, string>;
   /** The key the alias map is stored under; a use-site spelling must go through it. */
   aliasKey: (name: string) => string;
@@ -36,7 +35,6 @@ export function createMemberChainResolver(args: {
       sup: args.sup,
       source: args.source,
       chainNode,
-      constStringOf: args.constStringOf,
     });
     if (!chain || !isIdentifierType(args.sup, chain.base.type)) return null;
     const alias = sliceText(chain.base, args.source);

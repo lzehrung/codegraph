@@ -10,7 +10,7 @@ import type { ScopeIndex } from "../../indexer/scope-types.js";
 import { findCommentEnd } from "../../impact/call-compatibility/text-scanner.js";
 import { selectMember, type MemberModel, type MemberSelection } from "../../indexer/member-selection.js";
 import { SymbolKind, type ModuleIndex, type SymbolDef } from "../../indexer/types.js";
-import { GO_SUPPORT, type LanguageSupport } from "../../languages.js";
+import type { LanguageSupport } from "../../languages.js";
 import type { CallableIdentity } from "../../languages/callable-arity.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { isCommentNode, rootNodeOf, sliceText } from "../../util/ast.js";
@@ -44,8 +44,6 @@ import type {
   ReceiverProperty,
 } from "./receiver-types.js";
 
-const GO_MEMBER_NAME_PATTERN = GO_SUPPORT.exportedNamePattern;
-
 export const receiverSyntaxDeps: ReceiverSyntaxDeps = {
   constructorNameNode,
   nearestMemberContainer,
@@ -70,8 +68,6 @@ export type ReceiverCallCandidate = {
   /** Resolve only through supertypes, for explicit `parent`/`super`/`base` receivers. */
   viaSupertypes: boolean;
   memberName: string;
-  /** Files proven to share the caller's Go package; only those see unexported methods. */
-  goPackagePeerFiles?: ReadonlySet<string>;
   /** Match the member name with PHP's ASCII case-insensitive method rule. */
   caseInsensitiveMemberName?: boolean;
   /**
@@ -243,16 +239,14 @@ const HIERARCHY_LABELS: Record<string, true> = {
 };
 const UNPROVEN_HERITAGE_EXPRESSION_TYPES = new Set([
   "binary_expression",
-  // Python `class A(make_base())` and Ruby `class A < Other.const_get(:Base)` call a function or method for the base:
-  // neither its callee chain nor its arguments is a base.
+  // Ruby `class A < Other.const_get(:Base)` calls a method for the base: neither its callee chain nor its arguments is a
+  // base.
   "call",
   "call_expression",
   // Ruby: `class P < (flag ? Other::Base : Object)` picks its base at run time.
   "conditional",
   // A Kotlin function type (`(Event) -> Unit`) inherits a function interface; its parameter and return types are not supertypes.
   "function_type",
-  // A TypeScript namespace-qualified type (`ns.Contract`) names a member of that namespace; its bare name would bind elsewhere.
-  "nested_type_identifier",
   "new_expression",
   "subscript_expression",
   "ternary_expression",
@@ -262,15 +256,11 @@ export function isUnprovenHeritageExpression(node: SyntaxNodeLike): boolean {
   return UNPROVEN_HERITAGE_EXPRESSION_TYPES.has(node.type);
 }
 
-/** Python base-list entries that are never base types: `metaclass=M` and other keyword arguments, and `*bases` splats. */
-const NON_BASE_HERITAGE_ARGUMENT_TYPES = new Set(["keyword_argument", "dictionary_splat", "list_splat"]);
-
 /** Parents whose `argument_list` is a base constructor call's arguments (C# `class C(int x) : Base(x)`, `record R(int x) : Base(x)`). */
 const BASE_CALL_ARGUMENT_PARENT_TYPES = new Set(["base_list", "primary_constructor_base_type"]);
 
-/** A base-list entry that never names a base type: a Python keyword argument or splat, or a base constructor call's arguments. */
+/** A base-list entry that never names a base type: a base constructor call's arguments. */
 export function isNonBaseHeritageArgument(node: SyntaxNodeLike): boolean {
-  if (NON_BASE_HERITAGE_ARGUMENT_TYPES.has(node.type)) return true;
   return node.type === "argument_list" && BASE_CALL_ARGUMENT_PARENT_TYPES.has(node.parent?.type ?? "");
 }
 
@@ -1871,12 +1861,7 @@ export function emitReceiverCallEdges(
         fileIdentityKey(node.file) !== fileIdentityKey(useFile)
       )
         return false;
-      return (
-        !activeCandidate.goPackagePeerFiles ||
-        !GO_MEMBER_NAME_PATTERN ||
-        GO_MEMBER_NAME_PATTERN.test(node.name) ||
-        activeCandidate.goPackagePeerFiles.has(node.file)
-      );
+      return true;
     },
     sameSignature: (a, b) => overridingSignatures?.get(a)?.has(b) ?? false,
   };
@@ -1914,7 +1899,7 @@ export function emitReceiverCallEdges(
     activeCandidate = candidate;
     activeOwner = owner;
     let phpLookupKey: string | undefined;
-    if (phpLookupsByOwner && candidate.caseInsensitiveMemberName && !candidate.goPackagePeerFiles) {
+    if (phpLookupsByOwner && candidate.caseInsensitiveMemberName) {
       const visibilityFile = fileHiddenMemberIds.size ? fileIdentityKey(candidate.site.file) : "";
       phpLookupKey = `${visibilityFile}\0${foldPhpIdentifierCase(candidate.memberName)}\0${memberScope}\0${candidate.argumentCount}\0${candidate.viaSupertypes}`;
     }

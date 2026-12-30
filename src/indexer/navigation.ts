@@ -1784,7 +1784,6 @@ async function findReferencesInternal(
     };
 
     const fileSupport = supportForFileWithoutHeaderSample(fileId, index.languageExtensions);
-    const memberNamePattern = fileSupport?.exportedNamePattern;
     for (const imp of module.imports) {
       if (hasReachedCollectionLimit()) break;
       if (cNamespace && imp.kind === "named" && (imp.cNamespace ?? "ordinary") !== cNamespace) continue;
@@ -1893,9 +1892,6 @@ async function findReferencesInternal(
       for (const exportedName of importExportNames) {
         if (hasReachedCollectionLimit()) break;
         if (imp.kind === "namespace") {
-          if (memberNamePattern && !memberNamePattern.test(exportedName)) {
-            continue;
-          }
           const hit = resolveExport(index, targetFile, exportedName, exportOptions);
           const matchesDef =
             hit?.kind === "resolved"
@@ -2033,13 +2029,8 @@ async function findReferencesInternal(
             }
           }
         } else {
-          let exported = exportedName;
+          const exported = imp.kind === "named" ? imp.imported : "default";
           const importedLocalName = imp.local;
-          if (imp.kind === "named") {
-            exported = imp.imported;
-          } else if (imp.kind === "default") {
-            exported = "default";
-          }
           const staticNamedImport = imp.kind === "named" && !!imp.jvmStaticWildcardName;
           if (staticNamedImport && !javaStaticNamedImportIncludes(index, imp, definition)) continue;
           const jvmTarget = isJvmLanguage(supportForFileWithoutHeaderSample(targetFile, index.languageExtensions)?.id);

@@ -183,8 +183,6 @@ export async function* newNameConflicts(
     if (refused) yield refused;
     return;
   }
-  const exported = targetSupport?.exportedNamePattern;
-  const unexports = exported?.test(target.localName) && !exported.test(newName);
   const peers = getCompilationUnitPeers(index, target.file).files;
   const isTopLevel = !target.functionScoped && !isMemberDefinition(target);
   // Files of one package, namespace or module share their top-level names.
@@ -207,9 +205,6 @@ export async function* newNameConflicts(
     const key = fileIdentityKey(path.join(root, file));
     const module = index.byFile.get(key);
     if (!module) continue;
-    const message = `This package cannot see "${newName}".`;
-    if (unexports && !peers.has(module.file))
-      yield { file, location: { file, range: inFile[0]!.range }, reason: "invalid_identifier" as const, message };
     const own = key === fileIdentityKey(target.file) ? target : undefined;
     const sup = supportForFileWithoutHeaderSample(module.file, index.languageExtensions);
     if (own || bloomFilterMayContainName(index.bloomFilters?.get(key), sup, [newName]))

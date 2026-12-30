@@ -193,7 +193,6 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
       matchesExplicitBinding,
       localDefinition?.range.start.index,
       referenceIndex,
-      false,
     );
     const effectiveExplicitImport = effectiveBinding?.kind === "explicit" ? effectiveBinding.binding : undefined;
     const declarationOutOfScope =

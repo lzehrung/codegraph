@@ -228,16 +228,3 @@ export function parseJsonc<T>(raw: string): T {
 export function stripPythonCommentsAndStrings(src: string): string {
   return stripTrivia(src, "python");
 }
-
-/**
- * Blanks Python comments and string literals to same-length whitespace (preserving embedded
- * newlines) instead of deleting them. Callers that need to map a regex match position in the
- * masked text back to an exact offset in the original source -- rather than only using the
- * masked text to avoid false-positive matches inside unrelated strings/comments -- must use
- * this instead; `stripPythonCommentsAndStrings` is not offset-preserving. Unlike the previous
- * regex implementation, comments are masked before string literals are located, so an
- * apostrophe inside a comment can no longer open a string literal.
- */
-export function maskPythonCommentsAndStrings(src: string): string {
-  return maskTrivia(src, "python");
-}

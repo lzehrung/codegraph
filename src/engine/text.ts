@@ -4,6 +4,8 @@
  */
 import fsp from "node:fs/promises";
 import path from "node:path";
+import { collectModuleSpecifiersFromSource } from "../graphs/specifiers.js";
+import type { CollectModuleSpecifiersOptions } from "../graphs/specifiers/types.js";
 import type { GraphBuildOptions } from "../graphs/types.js";
 import type { ImportBinding } from "../indexer/import-types.js";
 import type { Binding, BindingKind, Scope, ScopeIndex } from "../indexer/scope-types.js";
@@ -15,6 +17,7 @@ import { normalizePath } from "../util/paths.js";
 import { resolveImportSpecifier } from "../util/resolution.js";
 import { resolveGoImportPath } from "../util/resolution/go.js";
 import { resolvePythonModule } from "../util/resolution/python.js";
+import type { ModuleSpecifier } from "../util/specifiers.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
 import { readWithEngine } from "./build.js";
 import { scriptOf } from "./components.js";
@@ -75,6 +78,22 @@ export function moduleOfText(
 ): ModuleIndex | undefined {
   const module = readText(file, source, language)?.row.module;
   return module && { ...module, imports };
+}
+
+/** The modules that a text depends on. Captures that a caller brings along are read as they are. */
+export function specifiersOfText(
+  support: LanguageSupport,
+  source: string,
+  opts?: CollectModuleSpecifiersOptions,
+): ModuleSpecifier[] {
+  const isCaptured = opts?.nativeQueries !== undefined || opts?.compactNativeImports !== undefined;
+  const row = isCaptured ? undefined : readText(opts?.file ?? "text", source, support.id)?.row;
+  if (!row) return collectModuleSpecifiersFromSource(support, source, opts);
+  return row.edges.map(({ raw, typeOnly }) => ({
+    spec: raw,
+    typeOnly: !!typeOnly,
+    ...(row.required?.has(raw) ? { exportCondition: "require" } : {}),
+  }));
 }
 
 /** What a file imports, with the targets that an index of the project gives. The source can differ from the file. */
@@ -173,7 +192,7 @@ export function scopesOfText(
     known ??= parseSyntaxTree(source, support).tree ?? undefined;
     if (!known) throw new Error(`Native parser unavailable for ${file}; a syntax node requires parser context.`);
     const { rootNode } = known;
-    let node = rootNode.descendantForIndex(start, end) ?? rootNode;
+    let node = rootNode.descendantForIndex(start, end);
     const isOuter = ({ parent, startIndex, endIndex }: SyntaxNodeLike): boolean =>
       !!parent?.parent && parent.startIndex === startIndex && parent.endIndex === endIndex;
     while (isScope && isOuter(node)) node = node.parent!;

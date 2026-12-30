@@ -259,18 +259,10 @@ export function buildScopeIndexFromSource(
   const referenceNeedsVerification =
     row.referenceVerificationRequiresParseError && !errorRanges?.length ? undefined : row.referenceNeedsVerification;
   const generatedMembers = generatedMembersIn(support, source);
-  /** Covering-declaration names collected before a scope's body is walked, keyed by syntax node id. */
-  const pendingNamesByNodeId = new Map<number, Set<string>>();
   const canDeferForward =
     !!row.wholeScopeKinds?.size || !!row.wholeScopeDeclarationTypes?.size || !!row.laterLocalBlocksOuterKinds?.size;
   const nodeById = (id: number): SyntaxNodeLike | undefined =>
     tree instanceof ProjectedSyntaxTree ? tree.nodeById(id) : undefined;
-  const attachPendingNames = (scope: Scope): void => {
-    const nodeId = scope.node.id;
-    if (nodeId === undefined) return;
-    const names = pendingNamesByNodeId.get(nodeId);
-    if (names && names.size > 0) scope.pendingCoveringNames = names;
-  };
   const idSet = new Set([...support.nodeTypes.identifier, ...(support.nodeTypes.shorthandPropertyIdentifier ?? [])]);
   const scopeDeclarationNames = support.scopeDeclarationNames;
   const typeOnlyParentTypes = row.typeOnlyParentTypes;
@@ -461,7 +453,6 @@ export function buildScopeIndexFromSource(
       binding.earlierSameScope = existing;
     }
     target.map.set(key, binding);
-    if (binding.coversEnclosingScope) target.pendingCoveringNames?.delete(binding.canonicalName);
     stealCoveredOccurrences(target, binding, key);
     const cppNamespace = cppNamespacePathByMap.get(target.map);
     if (bindingRules?.qualifiedFunctionNames && kind === "function" && cppNamespace) {
@@ -1058,7 +1049,6 @@ export function buildScopeIndexFromSource(
 
       boundParameters = node.childForFieldName("parameters") ?? null;
       if (boundParameters) addPatternDecls(boundParameters, "param");
-      attachPendingNames(scope);
     } else if (support.createsBlockScope(node) || createsMemberScope) {
       if (!row.moduleRootTypes?.has(nodeType)) {
         const scope: Scope = {
@@ -1075,7 +1065,6 @@ export function buildScopeIndexFromSource(
           if (declared) declared.module = scope;
           if (!written?.some(modules.opensParent)) scope.gate = "def";
         }
-        attachPendingNames(scope);
         stack.push(scope);
         allScopes.push(scope);
         pushed = true;
@@ -1107,7 +1096,6 @@ export function buildScopeIndexFromSource(
         node,
         parent: stack[stack.length - 1],
       };
-      attachPendingNames(scope);
       stack.push(scope);
       allScopes.push(scope);
       pushed = true;
@@ -1267,7 +1255,6 @@ export function buildScopeIndexFromSource(
     if (collisions.length > 1 || binding.callable?.signature) return collisions;
     return null;
   };
-  attachPendingNames(rootScope);
   walk(tree.rootNode);
   closeScope(rootScope);
   for (const { scope, imp, binding } of writtenImports) {

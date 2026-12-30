@@ -15,6 +15,8 @@ export type EngineModule = {
   /** What the names of packages of several files open, by the numbers of the imports. */
   packages: SymbolDef[];
   edges: Edge[];
+  /** The paths that a script loads with `require`. */
+  required?: ReadonlySet<string>;
   /** Why the file has no symbols. */
   failure?: string;
   /** Why what the parser said of it may be incomplete. */
@@ -50,8 +52,10 @@ const REPLACED_BYTES = 7;
 const LOADED = 4;
 const AROUND = 5;
 
-/** Instead of the mark for types: only the tests of a file need what it imports. */
+/** The marks of an import: it is about types only, only the tests of the file need it, and `require` loads it. */
+const TYPE_ONLY = 1;
 const FOR_TESTS = 2;
+const BY_REQUIRE = 4;
 
 /** Program import marks in binding/columns.rs; zero also marks inferred dependencies. */
 const MEMBER_IMPORT = 2;
@@ -98,8 +102,7 @@ const KINDS: readonly SymbolKind[] = [
 /** The number of an interface, which only C# has a kind of its own for. */
 const INTERFACE = 2;
 
-/** The bits of the last word of an export: it is about types only, and it is the one value that the module hands out. */
-const TYPE_ONLY = 1;
+/** The mark of an export beside the one for types: it is the one value that the module hands out. */
 const WHOLE_VALUE = 2;
 
 /** A range as line, column and index of both ends. */
@@ -209,6 +212,7 @@ export function decodeModules(
     const edges: Edge[] = [];
     const loaded = new Set<string>();
     let hasGlobs = false;
+    let required: Set<string> | undefined;
     let loadedModule: ImportTarget | undefined;
     const decodeOther = isEcma ? decodeEcmaImport : decodeImport;
     const addEdge = (raw: string, target: ImportTarget, typeOnly: boolean): void => {
@@ -273,7 +277,8 @@ export function decodeModules(
       const raw =
         relativePackage && binding?.kind === "namespace" ? from + strings[columns.imports[importAt + 3]! - 1]! : from;
       const mark = columns.imports[importAt + 6]!;
-      if (kind !== AROUND && !isAround && !(isRust && mark === FOR_TESTS)) addEdge(raw, target, mark === 1);
+      if (kind !== AROUND && !isAround && !(isRust && mark === FOR_TESTS)) addEdge(raw, target, !!(mark & TYPE_ONLY));
+      if (isEcma && mark & BY_REQUIRE) (required ??= new Set()).add(raw);
     }
     for (const end = errorAt + files[at + 3]! * 2; errorAt < end; errorAt += 2) {
       const [startIndex, endIndex] = [columns.errors[errorAt]!, columns.errors[errorAt + 1]!];
@@ -290,6 +295,7 @@ export function decodeModules(
       hasAngular,
       isPython,
       ...(hasGlobs ? { hasGlobs } : {}),
+      ...(required ? { required } : {}),
       ...(note ? { note: strings[note - 1]! } : {}),
       ...(failure ? { failure } : {}),
       ...(degraded ? { degraded } : {}),
@@ -664,7 +670,7 @@ function decodeEcmaImport(
   const local = words[at + 2]! && strings[words[at + 2]! - 1]!;
   if (!local) return null;
   const localRange = readRange(words, at + 7);
-  const typeOnly = words[at + 6] === 1;
+  const typeOnly = !!(words[at + 6]! & TYPE_ONLY);
   if (words[at] === 0 || words[at] === AROUND) {
     return { kind: "namespace", localNS: local, from, localRange, resolved, typeOnly };
   }

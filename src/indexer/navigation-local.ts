@@ -248,7 +248,6 @@ export function definitionForBinding(
     kind = SymbolKind.TypeAlias;
   }
   const range = binding.def;
-  if (!range) return null;
   const tagRole = row.bindingRules?.usesTagNamespace && binding.node ? cTagRole(binding.node) : undefined;
   return {
     file,
