@@ -323,6 +323,36 @@ describe("the Rust engine behind its switch", () => {
     }
   });
 
+  it("does not suggest TypeScript library definitions in JavaScript with JSDoc types", async () => {
+    const file = "web/library.js";
+    const source = `class Row { visit() {} }
+new Row().visit();
+/**
+ * @param {Row[]} rows
+ * @param {Map<string, Row>} byId
+ * @param {[number, Row]} pair
+ * @param {unknown} input
+ * @param {Promise<Row>} pending
+ */
+export function read(rows, byId, pair, input, pending) {
+  rows.map(row => row.visit());
+  byId.get("a").visit();
+  const [, second] = pair;
+  second.visit();
+  if (input instanceof Row) input.visit();
+  pending.then(result => result.visit());
+}`;
+    await load();
+    const state = await edit(file, source);
+    expect(await ask(state, file, "new Row().|visit")).toBe("web/library.js:1:13 visit");
+    for (const receiver of ["row", 'byId.get("a")', "second", "input", "result"]) {
+      const offset = source.indexOf(`${receiver}.visit`);
+      expect(offset, receiver).toBeGreaterThanOrEqual(0);
+      const at = placeAt(file, source, offset + receiver.length + 1);
+      expect((await goToDefinition(state.index, at)).status, receiver).toBe("not_found");
+    }
+  });
+
   it("refreshes likely library definitions after edits to a different file, in memory and on disk", async () => {
     const file = "web/consumer.ts";
     const model = "web/model.ts";
