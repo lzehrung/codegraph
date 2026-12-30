@@ -1028,6 +1028,8 @@ pub(crate) struct Import {
     pub type_only: bool,
     /// Written with `require`, which can lead to another file of a package.
     pub by_require: bool,
+    /// Only the tests of the file need it, so the file does not depend on what it leads to.
+    pub for_tests: bool,
     /// Where the local name is known: the module, or the function around a `require`.
     pub scope: ScopeId,
     /// Whether code gives the local name another value, so that nobody knows what it stands for.
@@ -1042,8 +1044,12 @@ impl Import {
     /// An import that binds nothing yet. [`Builder::import`] says where it stands.
     pub(crate) fn new(from: Box<str>, kind: ImportKind, scope: ScopeId) -> Self {
         let (local, local_span, imported_span) = (None, None, None);
-        let (type_only, by_require, is_rebound, standing, place) = (false, false, false, Standing::Sole, 0);
-        Self { from, kind, local, local_span, imported_span, type_only, by_require, scope, is_rebound, standing, place }
+        let [type_only, by_require, for_tests, is_rebound] = [false; 4];
+        let (standing, place) = (Standing::Sole, 0);
+        Self {
+            from, kind, local, local_span, imported_span, type_only, by_require, for_tests, scope, is_rebound, standing,
+            place,
+        }
     }
 }
 
