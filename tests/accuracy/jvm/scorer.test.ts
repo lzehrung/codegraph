@@ -102,6 +102,17 @@ async function evaluate(mutation?: "target" | "missing" | "extra" | "rename" | "
 
 const baseline = await evaluate();
 
+it("counts a wrong definition that the engine calls unproven apart from wrong claims", async () => {
+  const guess = Object.assign([...decoy], { isLikely: true });
+  const { counts, claims } = await scoreView(answers, {
+    definition: (at: Place) => (at === real ? guess : at),
+    references: () => null,
+    rename: () => null,
+  });
+  expect(counts).toMatchObject({ right: 2, wrong: 0, unlucky: 1 });
+  expect(claims.wrong.map(([at]: [Place]) => at)).toEqual([outside]);
+});
+
 describe("Kotlin multiplatform answers", () => {
   const common = "common.kt";
   const platform = "jvm.kt";

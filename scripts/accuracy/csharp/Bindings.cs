@@ -162,7 +162,14 @@ sealed class BindingReader(CSharpCompilation compilation, SyntaxTree[] trees, Di
                 return new Binding(at, token.ValueText, "directive", null, "preprocessor");
             if (name.Parent is AliasQualifiedNameSyntax qualified && qualified.Alias == name && token.Text == "global")
                 return new Binding(at, token.ValueText, "qualifier", null, "language");
-            if (model.GetAliasInfo(name) is { } alias) return AliasBinding(at, token, "alias", alias);
+            if (model.GetAliasInfo(name) is { } alias)
+            {
+                // `new Alias()` also runs a constructor of the type.
+                var made = name.Parent is BaseObjectCreationExpressionSyntax or AttributeSyntax ? name.Parent : null;
+                var constructor = made is null ? null : model.GetSymbolInfo(made).Symbol;
+                var used = AliasBinding(at, token, "alias", alias);
+                return constructor is null ? used : used with { OptionalAlternates = [.. used.OptionalAlternates, constructor] };
+            }
             var info = model.GetSymbolInfo(name);
             if (name.Parent is XmlNameAttributeSyntax xmlName)
                 return FromSymbol(at, token, "doc-name", model.GetSymbolInfo(xmlName.Identifier));

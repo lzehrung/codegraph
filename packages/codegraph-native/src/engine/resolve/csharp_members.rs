@@ -6,13 +6,14 @@
 //! arguments. A type from a package has methods that nobody sees. Below one, a method has to fit for certain.
 
 use super::calls::tagged;
+use super::collections::Collections;
 use super::csharp::{Csharp, HIDDEN, LOST, MISSING};
-use super::csharp_platform::{function_type, is_free, is_of_every_sequence, OF_OBJECT};
+use super::csharp_platform::{function_type, has_itself, is_free, is_of_every_sequence, OF_OBJECT, UNLIKELY};
 use super::inheritance::{is_function, is_shown, Hits, Inheritance};
-use super::overloads::{Call, Choice, Fit, Overloads};
+use super::overloads::{mentions, Call, Choice, Fit, Overloads};
 use super::*;
 use crate::engine::answers::is_type;
-use crate::engine::facts::{name_in, DeclKind, Scope, SignatureId};
+use crate::engine::facts::{name_in, DeclKind, Marks, Scope, SignatureId};
 use crate::engine::tables::Item;
 
 impl<'g> Overloads<'g> for Csharp<'_, 'g> {
@@ -43,6 +44,11 @@ impl<'g> Overloads<'g> for Csharp<'_, 'g> {
     }
 
     fn prefer(&self, call: &Call<'g>, left: &mut Vec<&Choice<'g>>) {
+        if self.reader.is_trusting {
+            let against = |choice: &Choice<'g>| self.against(call, choice).sum::<usize>();
+            let least = left.iter().map(|choice| against(choice)).min();
+            left.retain(|choice| Some(against(choice)) == least);
+        }
         // Only the place tells which of these can run, and nobody looks at that.
         let is_static = |choice: &&Choice<'g>| choice.found.flags.has(Flags::STATIC);
         if left.iter().any(is_static) && !left.iter().all(is_static) {
@@ -68,7 +74,9 @@ impl<'g> Resolver<'g> {
         if let Some(known) = self.memory.csharp.hits.borrow().get(&asked) {
             return known.clone();
         }
-        let hits = Rc::new(Csharp(self).hits(ty, name, meaning));
+        let mut hits = Csharp(self).hits(ty, name, meaning);
+        hits.is_unclear &= !self.reader.is_trusting;
+        let hits = Rc::new(hits);
         self.memory.csharp.hits.borrow_mut().insert(asked, hits.clone());
         hits
     }
@@ -82,10 +90,17 @@ impl<'g> Resolver<'g> {
         }
         self.thing(&found, Reason::SeveralMembers).unwrap_or_else(|| match () {
             _ if hits.is_lost => LOST,
+            _ if self.reader.is_trusting && self.is_of_base(ty, name) => Resolution::External,
             // A package can have a type inside of a class, but nobody writes its name alone.
             _ if hits.is_open && meaning == Meaning::VALUE => HIDDEN,
             _ => MISSING,
         })
+    }
+
+    /// Whether a type of .NET above one has the name itself, as `Exception` has `Message`.
+    fn is_of_base(&self, ty: ThingKey, name: Name) -> bool {
+        let above = Csharp(self).further_above(&Ty::Inline(ty, None));
+        above.iter().any(|above| has_itself(above, name) == Some(true))
     }
 
     /// What a name behind a value means.
@@ -176,7 +191,7 @@ impl<'g> Resolver<'g> {
     /// What a use means out of all that its name can mean there: the method that a call runs, or for `Size.Empty`, where a
     /// member has the name of its type, either of the two.
     pub(crate) fn csharp_picked(&self, id: UseId, found: Resolution) -> Resolution {
-        match self.facts.uses[id].usage {
+        let picked = match self.facts.uses[id].usage {
             Usage::Call(_) => self.csharp_run(id, found),
             Usage::Read => self.member_or_type(id, found),
             // `<see cref="Open{T}"/>` can also name a method, for which another role of the word asks.
@@ -191,7 +206,24 @@ impl<'g> Resolver<'g> {
                 }
             }
             _ => found,
+        };
+        match picked {
+            Resolution::OneOf(set) if self.reader.is_trusting => self.first_of_type(set).unwrap_or(LOST),
+            _ => picked,
         }
+    }
+
+    /// The first of several methods, which stand in the order of the source, if all of them belong to one type.
+    fn first_of_type(&self, set: u32) -> Option<Resolution> {
+        let targets = self.sets.borrow()[set as usize].targets.clone();
+        let holder = |target: &Target| {
+            let symbol = self.first_target((*target).into())?;
+            let item = self.item_of(symbol).filter(|item| item.flags.has(Flags::MEMBER))?;
+            self.type_key(symbol.file, item.container)
+        };
+        let first = targets.first()?;
+        let of_first = holder(first)?;
+        targets.iter().all(|other| holder(other) == Some(of_first)).then_some((*first).into())
     }
 
     /// A member and its type can have one name: `Color Color { get; }`. What stands behind a dot says which of them is meant.
@@ -237,6 +269,16 @@ impl<'g> Resolver<'g> {
             Some(_) => found,
             // Every value has it: `Color.ToString()`.
             None if ["GetHashCode", "GetType", "ToString"].map(Name::new).contains(&asked) => found,
+            // A value has the method, and an enum has nothing else than what it declares.
+            None if self.reader.is_trusting => {
+                let is_called = self.behind(id).is_some_and(|asked| matches!(asked.usage, Usage::Call(_)));
+                let is_class = matches!(ty, Ty::Named { kind: DeclKind::Class | DeclKind::Interface, .. });
+                if is_called || is_class {
+                    found
+                } else {
+                    LOST
+                }
+            }
             None => {
                 let both = [Some(member.symbol), ty.thing().and_then(|(_, symbol)| symbol)];
                 self.at_most(both.into_iter().flatten(), Reason::SeveralMembers)
@@ -306,14 +348,23 @@ impl<'g> Resolver<'g> {
         }
         functions.retain(|(_, each)| is_function(each));
         let choices = functions.iter().filter_map(|(level, each)| {
-            let choice = Csharp(self).choice(&call, *level, *each, false)?;
+            let choice = self.csharp_choice(&call, *level, *each, false)?;
             Some(Choice { access: self.access(id, each, before), ..choice })
         });
+        let choices: Vec<_> = choices.collect();
         // If the method does not take the arguments, a function for such values can.
         let added = value.as_ref().map_or(Vec::new(), |value| self.csharp_extensions(id, name, &call, value));
         let given = |item: &Item<'g>| Csharp(self).given(id, item, &call, &[], false);
-        match Csharp(self).choose(choices.collect(), &call, given, &hits, added.is_empty()) {
-            Some(Resolution::OneOf(_)) if !added.is_empty() => return LOST,
+        let against = |choice: &Choice<'g>| self.against(&call, choice).sum::<usize>();
+        let is_guess = self.reader.is_trusting && !added.is_empty();
+        let own = choices.iter().filter(|_| is_guess).map(against).min();
+        let other = added.iter().flatten().filter(|_| is_guess).map(against).min();
+        match Csharp(self).choose(choices, &call, given, &hits, added.is_empty()) {
+            Some(Resolution::OneOf(_)) if !added.is_empty() && own >= other => {
+                if own == other {
+                    return LOST;
+                }
+            }
             Some(run) => return run,
             None => {}
         }
@@ -327,6 +378,9 @@ impl<'g> Resolver<'g> {
         match functions[..] {
             [] if !hits.each.is_empty() => self.of_package(name),
             [] => found,
+            // `Equals(one, other)` in a type that has another one, and what nobody who guesses can say more about.
+            _ if OF_OBJECT.contains(&name) => Resolution::External,
+            _ if self.reader.is_trusting => LOST,
             // One that nobody sees fits: of a type above that nobody knows, or of one from a package.
             _ if hits.is_lost => LOST,
             _ if hits.is_open => Resolution::External,
@@ -392,6 +446,25 @@ impl<'g> Resolver<'g> {
         self.item_of(symbol).is_none_or(|item| is_type(item.kind) || self.csharp_can_run(&self.type_of_item(item)))
     }
 
+    /// A method that a call can run by the number of its arguments. Without type arguments, the arguments have to say what
+    /// stands for each type parameter.
+    fn csharp_choice(&self, call: &Call<'g>, level: usize, found: Found, is_added: bool) -> Option<Choice<'g>> {
+        let choice = Csharp(self).choice(call, level, found, is_added)?;
+        let (first, count) = (choice.item.first_type_parameter(), choice.item.type_parameters());
+        let params = || Csharp(self).params_of(&choice.item);
+        let is_said = |number| params().iter().any(|(_, ty)| mentions(&self.eval_value(*ty), number));
+        (call.types.is_some() || (first..first + count).all(is_said)).then_some(choice)
+    }
+
+    /// What stands against each argument of a call for the parameter that takes it. See [`Self::unlikeliness`].
+    fn against<'a>(&'a self, call: &'a Call<'g>, choice: &'a Choice<'g>) -> impl Iterator<Item = usize> + use<'a, 'g> {
+        let each = call.args.iter().zip(&choice.taken);
+        each.map(|((_, arg), at)| match at.map(|at| &choice.params[at]) {
+            Some((tag, param)) if !tag.marks.has(Marks::MANY) => self.unlikeliness(arg, param),
+            _ => 0,
+        })
+    }
+
     /// The functions of the project that can take the value before the dot as their first argument, in groups of which the
     /// nearest counts: those of the namespace itself, then what a `using` in it brings, then any if nobody knows what one brings.
     fn csharp_extensions(&self, id: UseId, name: Name, call: &Call<'g>, value: &Ty<'g>) -> Vec<Vec<Choice<'g>>> {
@@ -432,7 +505,7 @@ impl<'g> Resolver<'g> {
         is_certain: bool,
     ) -> Option<Choice<'g>> {
         let access = self.access(id, &found, None);
-        let choice = Csharp(self).choice(call, 0, found, true).filter(|_| access != Fit::No)?;
+        let choice = self.csharp_choice(call, 0, found, true).filter(|_| access != Fit::No)?;
         let first = choice.item.place.list(choice.item.place.signature(choice.item.signature?).params).next()?;
         let given = Csharp(self).given(id, &choice.item, call, std::slice::from_ref(value), false);
         let fit = self.csharp_takes(value, &self.eval_value(first).with_each(&given), true);
@@ -440,6 +513,13 @@ impl<'g> Resolver<'g> {
         // method hides, but a new name can be the one of a method.
         let is_exact = fit == Fit::Same && self.reader.renamed.is_none_or(|renamed| renamed.new != name);
         let is_known = value.clone().unapplied().thing().is_some() || is_free(value, name, is_exact);
+        // One that stands in for a method of newer versions calls that method and not itself.
+        let around =
+            || self.facts.enclosing_function(self.facts.uses[id].scope, false).map(|own| self.facts.decls[own].stable);
+        let is_own = || found.symbol.file == self.file && around() == Some(found.symbol.stable);
+        if self.reader.is_trusting && !is_known && (has_itself(value, name) == Some(true) || is_own()) {
+            return None;
+        }
         let fit = if is_certain && is_known { fit } else { fit.min(Fit::Unknown) };
         (fit != Fit::No).then_some(Choice { fit, access, ..choice })
     }
@@ -460,6 +540,15 @@ impl<'g> Resolver<'g> {
             choice.fit = choice.fit.min(Csharp(self).fit(call, choice, &given(&choice.item)));
         }
         choices.retain(|choice| choice.fit != Fit::No);
+        // A type of a package has a method of the name itself, if an argument would have to become something else for this one.
+        if self.reader.is_trusting && value.clone().unapplied().thing().is_none() {
+            choices.retain(|choice| self.against(call, choice).all(|each| each < UNLIKELY));
+        }
+        // So has a type that extends one of its collections.
+        let above = || Csharp(self).further_above(value).into_iter().any(|above| above.thing().is_none());
+        if self.reader.is_trusting && is_of_every_sequence(name) && above() {
+            return None;
+        }
         // LINQ has a function of the name as well, which an argument that nobody knows can be for.
         let is_unknown = |arg: &Written<'g>| match (arg.term(), self.eval_value(*arg)) {
             (Term::Function(_), _) | (_, Ty::Outside(Origin::Named(_))) => false,

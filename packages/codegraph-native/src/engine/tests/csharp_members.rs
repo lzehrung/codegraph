@@ -533,13 +533,15 @@ fn a_method_of_the_platform_comes_before_a_function_of_the_project() {
     assert_eq!(meant(&[("more.cs", more)], user), expected);
 }
 
-/// The grammar ends the types around such a block too early, so nothing behind it is where it seems to be.
+/// The functions of such a block are read. A property in it makes the grammar end the types around it too early, so nothing
+/// behind it is where it seems to be.
 #[test]
-fn a_block_of_extensions_is_a_doubt() {
+fn a_block_of_extensions_leaves_only_its_properties_open() {
     let more = "namespace Kit { public static class More { extension(Box box) { public int Double => 2; public int Grow(int by) => by; } } public class Late { } }";
     let user = "using Kit; class User { |Late late; void Go(Box box) { box.|Grow(1); box.|Size = 1; box.|Double = 2; box.|Gone(); } }";
     let lost = "Unresolved(Unsupported)";
-    assert_eq!(meant(&[BOXES, ("more.cs", more)], user), ["more.cs:1:137 Late", lost, SIZE, lost, "External"]);
+    let expected = ["more.cs:1:137 Late", "more.cs:1:100 Grow", SIZE, lost, "External"];
+    assert_eq!(meant(&[BOXES, ("more.cs", more)], user), expected);
 }
 
 /// Documentation can name a constructor and what has no name.
@@ -918,10 +920,11 @@ fn a_value_between_brackets_is_no_type() {
     let user = "class Box { public int Size; } class User { Box box; int[] sizes; void Fill(int by) { } void Fill(string by) { }
 void Check(bool one) { } void Check(bool one, bool two) { } void Go(int one, int two, int three) { Fill(|box.|Size * two);
 Fill((|box.|Size) - |two); Fill((|one) * |box.|Size); Fill(\"a\" + (|sizes[|one]) + \"b\"); int[] all = { (|one) & |two };
+int[] more = [1, |one * |two, .. |sizes, (|box.|Size) * |two];
 |Check(|one < |two, |three > |one); |Check(|one < box.|Size, |two >= |one); var it = (|one < |two, |three > |one); } }";
     let (field, size, one, two) = ("Box |box", "int |Size", "int |one", "int |two");
     let (list, three, check) = ("int[] |sizes", "int |three", "void |Check(bool one, bool two)");
-    let sums = [field, size, field, size, two, one, field, size, list, one, one, two];
+    let sums = [field, size, field, size, two, one, field, size, list, one, one, two, one, two, list, field, size, two];
     let pairs = [check, one, two, three, one, check, one, size, two, one, one, two, three, one];
     check_members(&[], user, &[&sums[..], &pairs[..]].concat());
 }
@@ -984,4 +987,63 @@ fn a_creation_without_a_type_takes_that_of_the_other_arm() {
 any = box ?? new() { |Size = 1 }; Lid lid = isNew ? new() { |Size = 1 } : null; } }";
     let size = "Box { public int |Size";
     check_members(&[BOXES], user, &[size, size, size, "Lid { public int |Size"]);
+}
+
+/// Each function in such a block takes the value before the dot first. Nobody reads one with type parameters.
+#[test]
+fn a_block_of_extensions_holds_functions_for_values() {
+    let more = "namespace Kit { public static class More {
+extension(Box box) { public int Grow(int by) => box.Size + by; public static Box Make() => null; }
+extension(Lid lid) { public int Grow(int by) => lid.Size + by; } } }";
+    let user =
+        "using Kit; class User { void Go(Box box, Lid lid) { box.|Grow(1); lid.|Grow(1); More.|Grow(box, 1); } }";
+    let of_box = "(Box box) { public int |Grow(int by)";
+    check_members(&[BOXES, ("more.cs", more)], user, &[of_box, "(Lid lid) { public int |Grow(int by)", of_box]);
+}
+
+/// The grammar cannot read a block with a property or with type parameters, and ends the class behind it. So the functions
+/// behind it stand nowhere, and can be used anywhere.
+#[test]
+fn what_follows_an_unread_block_of_extensions_is_open() {
+    let user = "class User { int Go(Box box) => box.Late() + More.Own(1) + box.Same(); }";
+    let late = "public static int Late(this Box it) => 1; public static int Own(int by) => by; }";
+    for block in [
+        "extension(Box box) { public int Double => 2; public int Same() => 1; }",
+        "extension<T>(T it) { public T Same() => it; }",
+    ] {
+        let more = format!("public static class More {{\n{block}\npublic static int First(this Box it) => 1;\n{late}");
+        for name in ["|Late", "|Own", "|Same"] {
+            let own = listed(&[BOXES, ("more.cs", &more)], user, &format!("{name}("));
+            assert!(
+                own.iter().any(|place| place.starts_with("OpenUse") || place.starts_with("a.cs")),
+                "{name} {own:?}"
+            );
+        }
+    }
+}
+
+/// `shop.Get<(int Id, Box Of)>(1)` comes out of the grammar as two comparisons.
+#[test]
+fn a_call_with_a_tuple_of_named_parts_is_no_comparison() {
+    let shop = "public class Shop { public T Get<T>(int by) => default; public T Get<T>(string by) => default;
+public System.Threading.Tasks.Task<T> Find<T>(int by) => null; }";
+    let user = "class User { static T Make<T>(Box from) => default; async void Go(Shop shop, Box box, int two) {
+var one = shop.|Get<(int Id, |Box Of)>(|two).|Of.|Size;
+var all = (Lid)shop.|Get<(int Id, Lid Of)>(\"x\").|Of; all.|Size = shop.|Get<(int Id, Box Of)>(1).|Id + |two;
+var got = await shop.|Find<(Box Of, Lid To)>(box.|Size); got.|To.|Size = got.|Of.|Size;
+two = |Make<(int Id, Lid Of)>(|box).|Of.|Size; bool less = box.|Size < |two && |two > (box.|Size); } }";
+    let (by_number, by_text, two, lid_size) = ("|Get<T>(int by)", "|Get<T>(string by)", "int |two)", LID_SIZE);
+    let one = [by_number, "public class |Box", two, "Box |Of)>(two)", SIZE];
+    let all = [by_text, "Lid |Of)>(\"x\")", lid_size, by_number, "int |Id, Box Of)>(1)", two];
+    let got = ["|Find<T>", SIZE, "Lid |To)", lid_size, "Box |Of, Lid To", SIZE];
+    let last = ["static T |Make", "Box |box", "Lid |Of)>(box)", lid_size, SIZE, two, two, SIZE];
+    check_members(&[BOXES, ("shop.cs", shop)], user, &[&one[..], &all, &got, &last].concat());
+}
+
+/// XML has a way of its own to write `Pack<T>`.
+#[test]
+fn documentation_can_write_brackets_by_their_names() {
+    let text = "class Doc { /** <see cref=\"|Pack&lt;T&gt;.|Add(T)\"/> */ void Go() { } }
+class Pack<T> { public void Add(T it) { } } class Pack { public void Add(int it) { } }";
+    check_members(&[], text, &["class |Pack<T>", "void |Add(T it)"]);
 }

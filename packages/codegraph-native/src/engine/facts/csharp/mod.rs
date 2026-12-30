@@ -125,7 +125,8 @@ pub(crate) const CONVERSION: &str = "implicit";
 pub(crate) const INDEXER: &str = "this[]";
 
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
-    let (owner, primary, record, program, declaring_scope, words, before, lost_from, tested) = Default::default();
+    let (owner, primary, record, program, declaring_scope, receiver, words) = Default::default();
+    let (before, split, lost_from, tested) = Default::default();
     let [input, base, wanted, result] = [Builder::unknown(); 4];
     let [is_interface, is_type, is_from_top] = [false; 3];
     let aliases = Vec::new();
@@ -137,18 +138,26 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         record,
         program,
         declaring_scope,
+        receiver,
         input,
         base,
         wanted,
         result,
         words,
         before,
+        split,
         lost_from,
         tested,
         aliases,
         is_type,
         is_from_top,
     };
+    // The grammar does not know `extension<T>(T it) { .. }` and ends the class behind it. No type can have this name.
+    let mut typed = csharp.b.source.match_indices("extension<").map(|(at, _)| at);
+    let word = |at: usize| root.descendant_for_byte_range(at, at + "extension".len());
+    if let Some(word) = typed.find_map(|at| word(at).filter(|word| csharp.b.text(*word) == "extension")) {
+        csharp.lose_from(word);
+    }
     let span = csharp.b.span(root);
     let top = csharp.enter_space(TOP, Span { start: 0, end: span.end.max(csharp.b.facts.lines.len()) });
     csharp.space(named(root), TOP, top);
@@ -241,6 +250,8 @@ struct CSharp<'b, 's> {
     /// The scope for the variables of the next statement, where that is not the one around it: the sections of a `switch`
     /// share theirs.
     declaring_scope: Option<ScopeId>,
+    /// The value that the next function takes from before the dot, because it stands in a block for such values.
+    receiver: Option<(TermId, Tag)>,
     /// What the pattern that is being read is held against.
     input: TermId,
     /// What the type around the current place extends.
@@ -253,8 +264,11 @@ struct CSharp<'b, 's> {
     words: HashedMap<(Name, bool), TermId>,
     /// What stands in front of the value before the next `?.`: an operator and the value on its other side.
     before: Vec<(String, TermId)>,
-    /// Where the first block of `extension(Box box) { }` starts. The grammar does not know them and ends the types and
-    /// namespaces around one too early. So nobody knows where anything behind it stands.
+    /// Where the arguments of a call start that the grammar takes for a value of their own, and the call.
+    split: Option<(usize, TermId)>,
+    /// Where the first block of `extension(Box box) { }` starts that the grammar cannot read, because it holds more than
+    /// functions or has type parameters. It can end the types and namespaces around one too early, so nobody knows where
+    /// anything behind it stands.
     lost_from: Option<u32>,
     /// Where the pattern starts that is being read. A name there without a dot is a type or a constant, which `TypeOf` says.
     tested: Option<usize>,

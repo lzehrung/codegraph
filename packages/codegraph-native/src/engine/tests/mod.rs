@@ -12,6 +12,7 @@ mod go;
 mod growth;
 mod java;
 mod kotlin;
+mod likely;
 mod limits;
 mod modules;
 mod order;

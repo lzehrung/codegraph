@@ -2,6 +2,7 @@
 //!
 //! The compiler binds them like code, so they are uses, and a new name has to reach them.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 use super::super::spelling::words;
@@ -96,8 +97,8 @@ impl CSharp<'_, '_> {
 
     /// `Box{T}.Size`, `Box.Open(Lid, int)`. Nothing binds `M:Box.Open`, which names it for other programs.
     fn reference(&mut self, range: Range<usize>) {
-        let text = &self.b.source[range.clone()];
-        // Nobody reads `Box&lt;T&gt;`, so its names stay open.
+        let text = &with_braces(&self.b.source[range.clone()]);
+        // Nobody reads any other sign that is written with its name, so these names stay open.
         if is_for_others(text) || text.contains('&') {
             return;
         }
@@ -162,6 +163,15 @@ impl CSharp<'_, '_> {
     }
 }
 
+/// A reference with `{T}` in place of `&lt;T&gt;`, and everything where it was.
+fn with_braces(reference: &str) -> Cow<'_, str> {
+    if reference.contains("&lt;") {
+        reference.replace("&lt;", "{   ").replace("&gt;", "   }").into()
+    } else {
+        reference.into()
+    }
+}
+
 /// What stands between a brace at the start of a text and the one that closes it.
 fn between(text: &str) -> Option<&str> {
     let mut depth = 0;
@@ -181,8 +191,8 @@ fn is_for_others(reference: &str) -> bool {
 pub(crate) fn names_in_comment(comment: &str) -> Vec<Range<usize>> {
     let each = names_in(comment).into_iter().filter(|(range, _)| !is_for_others(&comment[range.clone()]));
     let inside = each.flat_map(|(range, _)| {
-        let words =
-            words(&comment[range.clone()]).filter(|word| !KEYWORDS.contains(&&comment[range.clone()][word.clone()]));
+        let text = with_braces(&comment[range.clone()]);
+        let words = words(&text).filter(|word| !KEYWORDS.contains(&&text[word.clone()]));
         let words = words.map(|word| range.start + word.start..range.start + word.end);
         words.collect::<Vec<_>>()
     });

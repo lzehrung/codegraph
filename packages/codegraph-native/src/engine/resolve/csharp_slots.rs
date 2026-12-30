@@ -31,6 +31,10 @@ impl<'g> Inheritance<'g> for Csharp<'_, 'g> {
         }
         let ty = |found: &Found| self.item_of(found.symbol).map_or(Ty::Unknown, |item| self.type_of_item(item));
         let fit = self.csharp_takes(&ty(near), &ty(far), true);
+        if self.reader.is_trusting {
+            // The `T` of a base most likely stands for the type of the parameter.
+            return fit == Fit::No;
+        }
         let is_open = fit == Fit::Unknown || fit == Fit::Same && far.flags.has(Flags::OVERRIDABLE);
         unclear.set(unclear.get() || is_open);
         is_open || fit != Fit::Same

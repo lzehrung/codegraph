@@ -289,6 +289,56 @@ public class Caller {
     expect([safe, ...edits.map(show).sort()]).toEqual([true, box, ...written]);
   });
 
+  it("opens what a name most likely means, and says that nobody has proven it", async () => {
+    const inner = "class Inner : Controller { int Go() => Most; }";
+    await write("Page.cs", `using Package;\nclass Page {\n  const int Most = 1;\n  ${inner}\n}\n`);
+    const index = await buildProjectIndex(root, COLD);
+    const place = await requestAt(root, { file: "Page.cs", line: 4, token: "Most" });
+    expect(await goToDefinition(index, place)).toMatchObject({
+      status: "ok",
+      definition: { localName: "Most", range: { start: { line: 3 } } },
+      provenance: { confidence: "low" },
+    });
+    // The base from the package can have a `Most` as well.
+    expect(await findReferences(index, place)).toMatchObject({
+      status: "ok",
+      definition: { localName: "Most" },
+      referenceCoverage: { state: "partial" },
+    });
+  });
+
+  it("answers for another build about names in a part that the usual one leaves out", async () => {
+    const lid = (before: string): string =>
+      `\uFEFF#if OLD\nnamespace Kit;\n${before}public class Lid { public int Size; }\n#endif\n`;
+    await write("kit/Lid.cs", lid(""));
+    const user = "class Use {\n#if OLD\n  int Go(Lid lid, Box box) => lid.Size + Gone;\n#endif\n}\n";
+    await write("src/Use.cs", user);
+    const options: BuildOptions = { ...BUILD, cache: "disk" };
+    const opened = async (index: ProjectIndex, token: string): Promise<string> => {
+      const found = await goToDefinition(index, await requestAt(root, { file: "src/Use.cs", line: 3, token }));
+      if (found.status !== "ok") return found.reason;
+      const { file, localName, range } = found.definition;
+      return `${path.basename(file)}:${range.start.line}:${range.start.column} ${localName} ${found.provenance?.confidence}`;
+    };
+    const all = async (index: ProjectIndex): Promise<string[]> => {
+      return await Promise.all(["Lid", "Size", "Box", "Gone"].map(async (token) => await opened(index, token)));
+    };
+    const gone = "Only another build reads this name";
+    const first = await buildProjectIndexIncremental(root, options);
+    expect(await all(first)).toEqual([
+      "Lid.cs:3:14 Lid medium",
+      "Lid.cs:3:31 Size medium",
+      "Box.cs:2:14 Box medium",
+      gone,
+    ]);
+    // A list that is asked for there is that of the declaration, and knows that another build has one more use.
+    const uses = await findReferences(first, await requestAt(root, { file: "src/Use.cs", line: 3, token: "Box" }));
+    expect(uses).toMatchObject({ definition: { localName: "Box" }, referenceCoverage: { state: "partial" } });
+    await write("kit/Lid.cs", lid("\n"));
+    const second = await buildProjectIndexIncremental(root, options);
+    expect((await all(second)).slice(0, 2)).toEqual(["Lid.cs:4:14 Lid medium", "Lid.cs:4:31 Size medium"]);
+  });
+
   it("renames an override, an interface member, labels, nameof and documentation together", async () => {
     await Promise.all(Object.keys(FILES).map(async (file) => await fsp.rm(at(file))));
     const program = (name: string, parameter: string): Readonly<Record<string, string>> => ({

@@ -149,13 +149,8 @@ pub(super) trait Overloads<'g>: Inheritance<'g> + Collections<'g> {
             let Some((param, ty)) = at.map(|at| &choice.params[at]) else { return Fit::Unknown };
             let is_place = tag.marks.has(Marks::PLACE);
             let wanted = || self.eval_value(*ty).with_each(given);
-            let is_group = || {
-                let item =
-                    if let Term::Name(id) = arg.term() { self.item_behind(self.meaning(*arg, id)) } else { None };
-                item.is_some_and(|item| item.kind == DeclKind::Function)
-            };
             let literal = if let Term::Function(id) = arg.term() { Some(id) } else { None };
-            if literal.is_some() || is_group() {
+            if self.is_function_value(arg) {
                 let wanted = wanted();
                 let one = match &wanted {
                     Ty::Sequence(each) if param.marks.has(Marks::MANY) => each.as_ref(),
@@ -179,6 +174,17 @@ pub(super) trait Overloads<'g>: Inheritance<'g> + Collections<'g> {
             }
         });
         args.min().unwrap_or(Fit::Same)
+    }
+
+    /// Whether an argument is a function literal, or a method that code passes on by its name.
+    fn is_function_value(&self, arg: &Written<'g>) -> bool {
+        match arg.term() {
+            Term::Function(_) => true,
+            Term::Name(id) => {
+                self.item_behind(self.meaning(*arg, id)).is_some_and(|item| item.kind == DeclKind::Function)
+            }
+            _ => false,
+        }
     }
 
     /// Whether the type of an argument follows from the method that the call runs, as for `new()` and a function literal.

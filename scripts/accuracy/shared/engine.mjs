@@ -81,7 +81,9 @@ export function withEngine(engine, source, { table, files, support }, callback) 
           contexts.set(req.file, context);
         }
         const result = await engine.goToDefinition(index, req, contexts.get(req.file));
-        return result.status === "ok" ? remember(result.definition) : null;
+        if (result.status !== "ok") return null;
+        const place = remember(result.definition);
+        return result.provenance?.confidence === "low" ? Object.assign(place, { isLikely: true }) : place;
       },
       async references(at) {
         const req = request(at);
