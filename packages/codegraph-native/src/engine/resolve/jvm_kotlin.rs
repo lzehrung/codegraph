@@ -205,6 +205,18 @@ impl<'g> Resolver<'g> {
                 return OPEN;
             }
         }
+        // A function is not a value read or written without a call. If the import
+        // is unread it could also supply a property, so keep the alternative.
+        if found == MISSING && at.is_own() && matches!(usage, Usage::Read | Usage::Write) {
+            if let Some(local) = self.facts.imports[id].local {
+                let package = self.facts.package.map_or(ROOT_PATH, |id| package_path(self.facts.text(id)));
+                let value = self.kt_named(self.kt_key(package), self.facts.name(local), usage, self.file);
+                if value.is_found() {
+                    let imported = self.kt_named(self.kt_key(holder), name, Usage::Either, self.file);
+                    return if imported.is_found() { value } else { self.unless_hidden(value) };
+                }
+            }
+        }
         let prefix = path.rsplit_once('.').map_or("", |(prefix, _)| prefix);
         if found == MISSING { self.jvm_absent(prefix) } else { found }
     }
@@ -514,9 +526,7 @@ impl<'g> Resolver<'g> {
         let each = &self.facts.uses[id];
         if let Lexical::Local(decl) = each.lexical {
             let flags = self.facts.decls[decl].flags;
-            let captured_by_object = self.facts.openings(id).any(|(kind, _)| kind == ScopeKind::Type);
-            if !captured_by_object && name != Name::new("it") && flags.has(Flags::LOCAL) && !flags.has(Flags::EXTENSION)
-            {
+            if name != Name::new("it") && flags.has(Flags::LOCAL) && !flags.has(Flags::EXTENSION) {
                 return self.declared(decl);
             }
         }
@@ -554,7 +564,7 @@ impl<'g> Resolver<'g> {
             if platform::owns(&ty, name, each.usage) {
                 return Resolution::External;
             }
-            let member = self.kotlin_member(&ty, name, each.usage, self.file);
+            let member = dispatch.in_scope(&ty, id);
             if member == OPEN || member == HIDDEN && doubt == MISSING {
                 doubt = member;
             }
@@ -710,13 +720,18 @@ impl<'g> Resolver<'g> {
             }
             let ty = self.type_of(found);
             if !matches!(ty, Ty::Function(..)) && !dispatch.members(&ty, Name::new("invoke")).is_found() {
+                let mut doubt = MISSING;
                 for (_, scope) in self.facts.scopes_from(each.scope) {
-                    let Some(Opening::MembersOf(term)) = scope.opening else {
-                        continue;
-                    };
-                    let member = dispatch.members(&self.eval(self.own(term)), name);
+                    let Some(Opening::MembersOf(term)) = scope.opening else { continue };
+                    if scope.kind == ScopeKind::Namespace {
+                        break;
+                    }
+                    let member = dispatch.in_scope(&self.eval(self.own(term)), id);
+                    if member == OPEN || member == HIDDEN && doubt == MISSING {
+                        doubt = member;
+                    }
                     if member.is_found() {
-                        found = member;
+                        found = self.unless(doubt, member);
                         break;
                     }
                 }

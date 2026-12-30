@@ -69,13 +69,17 @@ fn an_unread_base_does_not_erase_outer_members() {
             "class Screen {{ private static final int LIMIT = 3; int n; private void load(int n) {{}}
 void open() {{ new {base}() {{ public void run() {{ load(LIMIT + n); }} }}; }} }}"
         );
-        check(&[], &source, &[("run() { |load", "void |load"), ("load(|LIMIT", "int |LIMIT"), ("+ |n", "int |n;")]);
+        let confidence = if base == "Runnable" { "" } else { "likely" };
+        super::likely::check(
+            &[("Use.java", &source)],
+            &[("run() { |load", confidence, "void |load"), ("load(|LIMIT", confidence, "int |LIMIT"), ("+ |n", confidence, "int |n;")],
+        );
         let g = Fixture::new(&[("Use.java", &source)]).now();
         for marker in ["void |load", "int |LIMIT", "int |n;"] {
             let target = declared_in(&g, "Use.java", &source, marker);
             let read = references(&g, target, Purpose::Read, 1);
-            assert_eq!(read.sites.len(), 1, "{base}: {marker}");
-            assert!(read.is_complete(), "{base}: {marker}");
+            assert_eq!(listed_as(&g, &read).len(), 1, "{base}: {marker}");
+            assert_eq!(read.is_complete(), base == "Runnable", "{base}: {marker}");
         }
     }
 }
@@ -587,15 +591,14 @@ fn unresolved_formals_and_bases_do_not_leave_a_certain_winner() {
    void parse(String s){} void parse(Unknown source){}
    int run(){ parse("file"); return value + calc(); }
  }"#;
-    check(
-        &files,
-        source,
-        &[("|parse(\"file", "Use.java:void |parse(String"), ("return |value", "Api.java:int |value"), ("+ |calc", "Api.java:int |calc")],
+    super::likely::check(
+        &[files[0], ("Use.java", source)],
+        &[("|parse(\"file", "", "void |parse(String"), ("return |value", "likely", "int |value"), ("+ |calc", "likely", "int |calc")],
     );
     let g = Fixture::new(&[files[0], ("Use.java", source)]).now();
     for name in ["int |value", "int |calc"] {
         let target = declared_in(&g, "Api.java", files[0].1, name);
-        assert!(references(&g, target, Purpose::Read, 1).is_complete());
+        assert!(!references(&g, target, Purpose::Read, 1).is_complete());
     }
 }
 #[test]

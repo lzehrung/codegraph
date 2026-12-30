@@ -411,7 +411,10 @@ fn companion_imports_and_generic_calls_with_trailing_blocks() {
 #[test]
 fn an_unread_base_does_not_hide_a_package_function() {
     let text = "fun run() = 0\nclass Example : Unknown() { fun f() = run() }";
-    check(&[], text, &[("f() = |run", "fun |run")]);
+    super::likely::check(&[("Use.kt", text)], &[("f() = |run", "likely", "fun |run")]);
+    let g = Fixture::new(&[("Use.kt", text)]).now();
+    let target = declared_in(&g, "Use.kt", text, "fun |run");
+    assert!(!references(&g, target, Purpose::Read, 1).is_complete());
 }
 
 #[test]
@@ -714,8 +717,9 @@ fn a_local_value_does_not_hide_a_method_call_after_a_test() {
 #[test]
 fn an_anonymous_objects_base_constructor_reads_the_outer_arguments() {
     let source =
-        "open class Parent(val data: Int)\nfun f(data: Int) = object : Parent(data = data) { fun answer() = data }";
-    check(&[], source, &[("data = |data", "f(|data"), ("answer() = |data", "val |data")]);
+        "open class Parent(val data: Int)\nfun f(data: Int) = object : Parent(data = data + 1) { fun answer() = data }";
+    // Kotlin binds both reads to the captured parameter, not to the inherited property.
+    check(&[], source, &[("Parent(|data =", "val |data"), ("data = |data", "f(|data"), ("answer() = |data", "f(|data")]);
 }
 
 #[test]

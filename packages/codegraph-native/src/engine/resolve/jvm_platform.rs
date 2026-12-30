@@ -58,7 +58,7 @@ fn library(name: Name) -> Option<&'static Library> {
             ("java.lang", "AutoCloseable", None, None, Some("close")),
             ("java.lang", "Appendable Character Class Integer Number StringBuilder System", None, None, None),
             ("java.net", "URL", None, None, None),
-            ("java.nio.channels", "ByteChannel", None, None, None),
+            ("java.nio.channels", "ByteChannel", None, None, Some("read write close isOpen")),
             ("java.nio.charset", "Charset CharsetEncoder", None, None, None),
             ("java.nio.file", "Path", None, None, None),
             ("java.sql", "ResultSet ResultSetMetaData", None, None, None),

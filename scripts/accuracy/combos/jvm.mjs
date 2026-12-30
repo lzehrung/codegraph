@@ -491,9 +491,116 @@ public class Entry {
   }
 }
 
+// Use the same spelling four times in one body. A safe rename must preserve
+// the read, assignment, call and argument together, including inside a capture.
+function* captures(language) {
+  const scopes = ["local", "parameter", "field", "outer member", "top level"];
+  for (const scope of scopes) {
+    for (const form of ["anonymous", "inner", "local class", "lambda"]) {
+      for (const base of ["Base", "Random"]) {
+        for (const rival of ["single", "star", "package"]) {
+          const files =
+            language === "java" ? javaCapture(scope, form, base, rival) : kotlinCapture(scope, form, base, rival);
+          yield {
+            language,
+            id: `capture ${scope} | ${form} | ${base} | ${rival}`,
+            files,
+            names: ["Renamed"],
+            runner: "main",
+            prints: "7",
+          };
+        }
+      }
+    }
+  }
+}
+
+function kotlinCapture(scope, form, base, rival) {
+  const at = (where) => (scope === where ? "var max = Slot()" : "");
+  const parameter = scope === "parameter";
+  const write = `val saved = max; ${parameter ? "" : "max = saved;"} max.n = 7;`;
+  const value = "if (saved === max && check(max)) max() else 0";
+  const method = `fun test(): Int { ${write} return ${value} }`;
+  const enter = {
+    anonymous: `return object : ${base}() { ${method} }.test()`,
+    inner: `class Host { inner class Inner : ${base}() { ${method} } }; return Host().Inner().test()`,
+    "local class": `class Local : ${base}() { ${method} }; return Local().test()`,
+    lambda: `return ${base}().run { ${write} ${value} }`,
+  };
+  const imports = { single: "import kotlin.math.max", star: "import kotlin.math.*", package: "" };
+  const text = `package combo
+import java.util.Random
+${imports[rival]}
+${base === "Base" ? "open class Base" : ""}
+class Slot { var n = 0; operator fun invoke() = n }
+fun check(x: Slot) = x.n == 7
+class Outer {
+  ${at("outer member")}
+  inner class Owner {
+    ${at("field")}
+    fun go(${parameter ? "max: Slot" : ""}): Int {
+      ${at("local")}
+      ${enter[form]}
+    }
+  }
+}
+fun main() { print(Outer().Owner().go(${parameter ? "Slot()" : ""})) }
+`;
+  const files = { "Entry.kt": text };
+  if (rival === "package" || scope === "top level")
+    files["Peer.kt"] =
+      `package combo\n${at("top level")}\n${rival === "package" ? "fun max(a: Int, b: Int) = 0" : ""}\n`;
+  return files;
+}
+
+function javaCapture(scope, form, base, rival) {
+  // Java captures only effectively final locals. Write through their array,
+  // and call a method of the same name in the separate method namespace.
+  const at = (where) => (scope === where ? "int[] max = {0};" : "");
+  const parameter = scope === "parameter";
+  const assign = parameter || scope === "local" ? "" : "max = saved;";
+  const body = `int[] saved = max; ${assign} max[0] = 7; return saved == max && check(max) ? max() : 0;`;
+  const method = `int test() { ${body} }`;
+  const enter = {
+    anonymous: `return new ${base}() { ${method} }.test();`,
+    inner: `class Host { class Inner extends ${base} { ${method} } } return new Host().new Inner().test();`,
+    "local class": `class Local extends ${base} { ${method} } return new Local().test();`,
+    lambda: `return new ${base}() { int test() { java.util.function.IntSupplier f = () -> { ${body} }; return f.getAsInt(); } }.test();`,
+  };
+  const imports = { single: "import static java.lang.Math.max;", star: "import static java.lang.Math.*;", package: "" };
+  // A Java file can give away only a type at top level. Its static field is
+  // the counterpart of the value supplied by the other Kotlin file.
+  const top = scope === "top level";
+  const text = `package combo;
+import java.util.Random;
+${imports[rival]}
+${top ? "import static combo.Peer.max;" : ""}
+${base === "Base" ? "class Base {}" : ""}
+public class Entry {
+  ${at("outer member")}
+  int max() { return 7; }
+  boolean check(int[] x) { return x[0] == 7; }
+  class Owner {
+    ${at("field")}
+    int go(${parameter ? "int[] max" : ""}) {
+      ${at("local")}
+      ${enter[form]}
+    }
+  }
+  public static void main(String[] args) { System.out.print(new Entry().new Owner().go(${parameter ? "new int[1]" : ""})); }
+}
+`;
+  const files = { "Entry.java": text };
+  if (rival === "package" || top)
+    files["Peer.java"] =
+      `package combo; ${top ? "class Peer { static int[] max = {0}; }" : ""} ${rival === "package" ? "class max {}" : ""}\n`;
+  return files;
+}
+
 export function* javaPrograms() {
   yield* programs("java");
   yield* javaValues();
+  yield* captures("java");
   yield {
     language: "java",
     id: "unread import | competing single static methods",
@@ -688,6 +795,7 @@ fun main() { val x = ${value}; print(${expression}) }
 export function* kotlinPrograms() {
   yield* programs("kotlin");
   yield* kotlinValues();
+  yield* captures("kotlin");
   yield* implicitPrograms();
 }
 

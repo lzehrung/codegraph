@@ -422,7 +422,7 @@ impl<'g> Java<'_, 'g> {
             let mut hits = self.members(key, name);
             // What another package or class keeps to itself is not inherited.
             hits.each.retain(|(_, f)| f.ty == key || self.jvm_accessible(Resolution::Target(f.symbol)) != OPEN);
-            is_lost |= hits.is_lost;
+            is_lost |= hits.is_lost || hits.is_open && hits.is_empty();
             hits.is_lost = is_lost;
             if !hits.is_empty()
                 || object_method(name)
@@ -464,7 +464,7 @@ impl<'g> Resolver<'g> {
                     if let Lexical::Local(local) = each.lexical {
                         let decl = &self.facts.decls[local];
                         if decl.scope == id && decl.flags.has(Flags::LOCAL) {
-                            return self.declared(local);
+                            return self.unless(doubt, self.declared(local));
                         }
                     }
                     if scope.kind != ScopeKind::Type {
@@ -473,6 +473,8 @@ impl<'g> Resolver<'g> {
                     let mut hits = access.members(ThingKey::new(self.unit, self.file, scope.container), name);
                     if hits.is_lost {
                         doubt = OPEN;
+                    } else if hits.is_open && hits.is_empty() && doubt == MISSING {
+                        doubt = super::jvm::HIDDEN;
                     }
                     if !hits.is_empty() {
                         if access.static_context(each.scope, scope.container) {

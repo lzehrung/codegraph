@@ -44,7 +44,7 @@ fn opened_in(now: &Generation, files: &[(&str, &str)], quote: &str) -> String {
 }
 
 /// An expected declaration is quoted with a `|` in front of its name, behind the word for how sure the answer is.
-fn check(files: &[(&str, &str)], expected: &[(&str, &str, &str)]) {
+pub(super) fn check(files: &[(&str, &str)], expected: &[(&str, &str, &str)]) {
     let now = Fixture::new(files).now();
     for (quote, how, declared) in expected {
         let has = |text: &str| !declared.is_empty() && text.contains(&declared.replacen('|', "", 1));
@@ -54,6 +54,104 @@ fn check(files: &[(&str, &str)], expected: &[(&str, &str, &str)]) {
         assert_eq!(opened(files, quote), wanted.trim(), "{quote}");
     }
 }
+
+#[test]
+fn capture_in_an_object_precedes_an_import_even_with_an_unread_base() {
+    let source = "import okio.Buffer
+import okio.ForwardingSink
+import okio.buffer
+class Writer {
+ fun sink() = Buffer().let {
+   val buffer = Buffer()
+   object : ForwardingSink(buffer) {
+     override fun close() { Reader.of(buffer).read() }
+   }.buffer()
+ }
+}
+object Reader { fun of(buffer: Buffer) = Reader; fun read() = 7 }";
+    let files = [("Capture.kt", source)];
+    check(&files, &[("Sink(|buffer", "", "val |buffer"), ("of(|buffer).read", "", "val |buffer")]);
+    let g = Fixture::new(&files).now();
+    let list = uses_of(&g, "Capture.kt", source, "val |buffer", Purpose::Read);
+    assert_eq!(list, ["Capture.kt:7:28 buffer", "Capture.kt:8:39 buffer"]);
+    let local = declared_in(&g, "Capture.kt", source, "val |buffer");
+    let edit = crate::engine::answers::rename_references(&g, local, "sinkBuffer", 1);
+    assert!(edit.is_complete() && edit.obstacles.is_empty(), "{:?}", super::support::listed_as(&g, &edit));
+}
+
+#[test]
+fn capture_uses_the_nearest_receiver_and_then_the_enclosing_value() {
+    let source = "package app
+import lib.Base
+import kotlin.math.max
+class Owner {
+ var max = 1
+ fun read(max: Int) = object : Base() { fun n() = max }
+ fun write() { class Local : Base() { fun set() { max = 7 } } }
+ inner class Inner : Base() { fun n() = max + 1 }
+}";
+    let sites = [("n() = |max }", "read(|max"), ("set() { |max", "var |max"), ("n() = |max +", "var |max")];
+    let mut project = Fixture::new(&[("Use.kt", source)]);
+    for base in [None, Some("package lib\nopen class Base"), Some("package lib\nopen class Base { var max = 0 }"), None] {
+        let files = [("Base.kt", base.unwrap_or_default()), ("Use.kt", source)];
+        let g = project.edit("Base.kt", base);
+        for (at, outer) in sites {
+            let captured = outer == "read(|max";
+            let target = if !captured && base.is_some_and(|b| b.contains("var max")) {
+                declared_in(&g, "Base.kt", files[0].1, "var |max")
+            } else {
+                declared_in(&g, "Use.kt", source, outer)
+            };
+            let confidence = if !captured && base.is_none() { "likely " } else { "" };
+            assert_eq!(opened_in(&g, &files, at), format!("{confidence}{}", shown(&g, target)), "{base:?}: {at}");
+        }
+        let fresh = super::support::everything(&project.fresh());
+        assert_eq!(super::support::everything(&g), fresh);
+        let (restored, stale) = super::stored::reopen(&project, &super::stored::kept(&g));
+        assert!(stale.is_empty());
+        assert_eq!(super::support::everything(&restored), fresh);
+    }
+}
+
+#[test]
+fn capture_in_java_keeps_the_uncertainty_of_an_unread_base() {
+    let source = "import lib.Base;
+import static java.lang.Math.max;
+class Owner {
+ int max; int twice(int x) { return x + x; }
+ void go(int max) { new Base() { int read() { return twice(max); } }; }
+ class Inner extends Base { void write() { max = 7; } }
+}";
+    let files = [("Owner.java", source)];
+    let sites = [("twice(|max", "go(int |max"), ("return |twice", "int |twice"), ("{ |max = 7", "int |max;")];
+    let g = Fixture::new(&files).now();
+    for (at, outer) in sites {
+        check(&files, &[(at, "likely", outer)]);
+        let list = uses_of(&g, "Owner.java", source, outer, Purpose::Read);
+        assert!(list.iter().any(|site| site.starts_with("OpenUse(")), "{at}: {list:?}");
+    }
+    let lib = ("Base.java", "package lib; public class Base { public int max; }");
+    check(&[lib, files[0]], &[("twice(|max", "", "public int |max;"), ("{ |max = 7", "", "public int |max;")]);
+}
+
+#[test]
+fn capture_a_read_of_a_package_value_does_not_mean_an_imported_function() {
+    let own = ("App.kt", "package app\nvar max = 7");
+    let lib = ("Lib.kt", "package lib\nfun max(a: Int, b: Int) = a + b");
+    let user = ("Use.kt", "package app\nimport lib.max\nfun go() { max = max(1, 2); print(max) }");
+    check(&[own, lib, user], &[("{ |max =", "", "var |max"), ("= |max(", "", "fun |max"), ("print(|max", "", "var |max")]);
+}
+
+#[test]
+fn capture_a_non_callable_local_does_not_prove_which_receiver_handles_the_call() {
+    let source = "import lib.Base
+class Owner { fun total() = 7
+ fun go(total: Int) = object : Base() { fun count() = total() + total } }";
+    check(&[("Use.kt", source)], &[("count() = |total", "likely", "fun |total"), ("+ |total", "", "go(|total")]);
+    let lib = ("Base.kt", "package lib\nopen class Base { fun total() = 5 }");
+    check(&[lib, ("Use.kt", source)], &[("count() = |total", "", "fun |total() = 5"), ("+ |total", "", "go(|total")]);
+}
+
 
 #[test]
 fn an_unread_explicit_import_keeps_compatible_package_calls_open() {

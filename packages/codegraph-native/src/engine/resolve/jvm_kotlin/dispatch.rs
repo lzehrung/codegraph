@@ -1,6 +1,6 @@
 //! A call first asks the members of the receiver. Only if none can run does
 //! it ask for an extension, from the innermost available scope outwards.
-use super::super::jvm_platform::among;
+use super::super::jvm_platform::{among, known_base, required};
 use super::*;
 use crate::engine::facts::{Marks, SignatureId};
 use crate::engine::resolve::collections::{Collections, Kind};
@@ -153,8 +153,21 @@ impl<'g> Overloads<'g> for Dispatch<'_, 'g> {
 }
 
 impl<'g> Dispatch<'_, 'g> {
-    /// Avoid treating the instance members of a class as static members.
+    /// A missing member of an implicit receiver lets the search continue outwards.
+    /// A library base could supply it, so keep that alternative on the outer answer.
+    pub(super) fn in_scope(&self, of: &Ty<'g>, id: UseId) -> Resolution {
+        let name = self.name_of(id);
+        match of {
+            Ty::Inline(_, Some(_)) | Ty::Named { .. } | Ty::Applied(..) => self.lookup(of, name, Some(id)),
+            _ => self.kotlin_member(of, name, self.1, self.2),
+        }
+    }
     pub(super) fn members(&self, of: &Ty<'g>, name: Name) -> Resolution {
+        self.lookup(of, name, None)
+    }
+    /// Avoid treating the instance members of a class as static members.
+    fn lookup(&self, of: &Ty<'g>, name: Name, implicit: Option<UseId>) -> Resolution {
+        let mut missing = MISSING;
         let value = of.clone().value().unapplied();
         let Some((key, Some(symbol))) = value.thing() else {
             return MISSING;
@@ -166,6 +179,16 @@ impl<'g> Dispatch<'_, 'g> {
             // An unread declaration can override a known inherited member.
             if hits.is_unclear || hits.is_lost && hits.each.is_empty() {
                 return OPEN;
+            }
+            if let Some(id) = implicit.filter(|_| hits.is_open) {
+                // Known library contracts exclude names they do not declare.
+                let possible = self.bases(key).iter().any(|base| {
+                    let Ty::Outside(origin) = self.eval_value(base.written).unapplied() else { return true };
+                    !known_base(origin) || required(origin, name, self.facts.text(self.facts.uses[id].name))
+                });
+                if possible {
+                    missing = HIDDEN;
+                }
             }
             let mut each: Vec<_> = hits.each.into_iter().map(|(_, item)| item).collect();
             // `super.close()` runs the method of the class, not the one that an interface asks for.
@@ -214,7 +237,7 @@ impl<'g> Dispatch<'_, 'g> {
         if !by_class && matches!(self.1, Usage::Call(_)) && among(name, "toString hashCode equals") {
             return Resolution::External;
         }
-        MISSING
+        missing
     }
     fn is_of_class(&self, hit: &Found) -> bool {
         let holder = self.item_of(hit.symbol).and_then(|item| self.type_at(hit.symbol.file, item.container));
@@ -412,7 +435,8 @@ impl<'g> Dispatch<'_, 'g> {
         let mut found = Vec::new();
         for (path, name) in keys {
             let mut hits = self.reader.members(self.kt_key(path), Meaning::VALUE, name);
-            hits.found.retain(|it| it.flags.has(Flags::EXTENSION));
+            let value = matches!(self.1, Usage::Read | Usage::Write);
+            hits.found.retain(|it| it.flags.has(Flags::EXTENSION) && !(value && it.kind == DeclKind::Function));
             self.kt_visible(&mut hits, self.1, self.2);
             if hits.is_open {
                 return OPEN;
@@ -473,7 +497,9 @@ impl<'g> Dispatch<'_, 'g> {
         for (scope, around) in self.facts.scopes_from(each.scope) {
             if let Some(local) = locals.get(&(scope, name)) {
                 let mut found = local.iter().copied().filter(|&decl| {
-                    self.facts.decls[decl].span.start < each.span.start
+                    let local = &self.facts.decls[decl];
+                    let value = matches!(self.1, Usage::Read | Usage::Write);
+                    local.span.start < each.span.start && !(value && local.kind == DeclKind::Function)
                         && self.applicable(&Item::own(self.file, self.facts, decl), &receiver) >= least
                 });
                 if let Some(first) = found.next() {
@@ -540,6 +566,6 @@ impl<'g> Dispatch<'_, 'g> {
         if unread && other.is_found() {
             return self.behind_import(id, other);
         }
-        if unread && other == MISSING { Resolution::External } else { other }
+        if unread && other == MISSING && each.place != Place::Bare { Resolution::External } else { other }
     }
 }
