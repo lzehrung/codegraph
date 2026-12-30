@@ -237,6 +237,11 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
     reason: "The rename of a dataclass field is refused where a string has its name.",
     failures: ["cautious: rename field to title: says unsafe"],
   },
+  "rust/unread-text": {
+    frequency: "rare",
+    reason: "A macro may have replaced the receiver, so the references of the old method stay partial.",
+    failures: ["cautious: references old: says partial"],
+  },
   "rust/build-variants": {
     frequency: "usual",
     reason: "Of two functions for a feature and for its absence the first opens, whatever the manifest turns on.",

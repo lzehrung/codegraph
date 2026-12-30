@@ -213,7 +213,7 @@ Situations that once went wrong in one language, asked of every language. Each c
 | 13. Declarations for different builds            | right      | right   | right      | miss\*  | WRONG   | right   | right\* | WRONG   | right   | right   | miss\*  | WRONG   | WRONG   | right\* | right\* |
 | 14. One token with two meanings                  | right      | right   | right      | miss    | miss    | right   | miss    | n/a     | miss    | WRONG   | miss\*  | miss    | right   | miss\*  | n/a     |
 | 15. One name written two ways                    | miss       | miss    | miss       | n/a     | miss    | n/a     | miss    | n/a     | n/a     | miss    | miss\*  | n/a     | right   | miss\*  | WRONG\* |
-| 16. Use in text the engine does not read         | right\*    | right   | right\*    | right   | miss    | right\* | right   | WRONG   | WRONG   | right   | WRONG\* | miss    | right   | right\* | right\* |
+| 16. Use in text the engine does not read         | right\*    | right   | right\*    | right   | miss    | right\* | right   | WRONG   | WRONG   | right   | WRONG\* | miss    | miss    | right\* | right\* |
 | 17. Broken line next to a use                    | right\*    | right\* | right\*    | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* |
 | 18. Rename to a taken, reserved or captured name | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | miss    | right\* | right   | right   | right\* | WRONG\* |
 | 19. Static through a value, extension or mixin   | miss       | miss    | miss       | right   | miss    | miss    | right   | n/a     | WRONG   | right   | right\* | miss    | right   | miss\*  | n/a     |
@@ -237,10 +237,10 @@ Situations that once went wrong in one language, asked of every language. Each c
 | C#         | 14    | 6    | 2     | 0   |
 | Kotlin     | 12    | 8    | 2     | 0   |
 | Ruby       | 8     | 8    | 5     | 1   |
-| Rust       | 19    | 0    | 1     | 2   |
+| Rust       | 18    | 1    | 1     | 2   |
 | Swift      | 11    | 10   | 1     | 0   |
 | Zig        | 7     | 4    | 3     | 8   |
-| Total      | 180   | 85   | 35    | 30  |
+| Total      | 179   | 86   | 35    | 30  |
 
 ### Why each situation matters
 
@@ -389,6 +389,7 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `csharp/two-spellings` (rare): The `@name` spelling is not found.
 - `kotlin/redeclared-member` (rare): A property and a function with one name are both unresolved through the object.
 - `kotlin/two-spellings` (rare): A backquoted spelling makes the rename refused.
+- `rust/unread-text` (rare): A macro may have replaced the receiver, so the references of the old method stay partial.
 - `swift/redeclared-member` (rare): A property and a method with one base name are partly unresolved.
 - `swift/neighbour-import` (rare): A top-level construction has no call edge, and the hidden type's list is partial.
 - `swift/two-spellings` (rare): A backquoted spelling makes the rename refused.

@@ -16,6 +16,7 @@ pub(super) enum Text<'a> {
 impl Rust<'_, '_> {
     /// Reads the arguments, and gives the value if it is known: `vec![item]`.
     pub(super) fn invocation(&mut self, node: Node) -> TermId {
+        let before = self.b.facts.uses.len();
         let word = field(node, "macro").and_then(|path| {
             if path.kind() == "identifier" {
                 self.b.add_use(path, Place::Bare, Usage::Qualifier);
@@ -44,6 +45,10 @@ impl Rust<'_, '_> {
         // Whatever the expansion does, names in an argument can still be
         // useful for reading. Nothing here proves an edge or a safe edit.
         let start = self.b.facts.uses.len();
+        let statement = node.parent().is_some_and(|p| matches!(p.kind(), "expression_statement" | "block"));
+        if statement && start > before {
+            self.after_call(UseId::new(start - 1), tokens);
+        }
         let declarations = self.b.facts.decls.len();
         let around = self.b.scope();
         let kind = self.b.facts.scopes[around].kind;
@@ -74,6 +79,34 @@ impl Rust<'_, '_> {
         Builder::unknown()
     }
 
+    /// As for a type switch, change only the type seen in this scope, not where the name leads.
+    fn after_call(&mut self, call: UseId, tokens: Node) {
+        let from = self.b.span(tokens).end;
+        let mut single = None;
+        let mut first = true;
+        for part in tokens.children(&mut tokens.walk()).filter(|part| !part.is_extra()).skip(1) {
+            if !matches!(part.kind(), "," | ")" | "}" | "]") {
+                single = (first && part.kind() == "identifier").then_some(part);
+                first = false;
+                continue;
+            }
+            first = true;
+            let Some(word) = single.take() else { continue };
+            let (_, name) = self.b.spelled(word);
+            let text = self.b.facts.text(name);
+            let Some(scope) = self.b.declaring_scope(text) else { continue };
+            let Binder::Decl(id) = self.b.bindings[&(scope, self.b.facts.name(name))].last() else { continue };
+            let decl = &self.b.facts.decls[id];
+            if decl.kind != DeclKind::Variable || !decl.flags.has(Flags::LOCAL) || decl.visible_from > from { continue; }
+            let typing = match decl.typing {
+                Typing::Written(value) => Typing::Written(self.b.term(Term::After { call, value })),
+                Typing::Value(value) => Typing::Value(self.b.term(Term::After { call, value })),
+                Typing::Unknown => continue,
+            };
+            self.b.narrow(self.b.facts.meant(id), typing, from);
+        }
+    }
+
     /// How often each word stands in the arguments, and how often in front of an arrow or an equals sign, where a pattern
     /// can bind it: `name = read() => name.len()`, `Some(it) => it`.
     fn sides(&self, tokens: Node, is_left: bool, depth: u8, words: &mut HashMap<Name, (u32, u32)>) {
@@ -91,12 +124,23 @@ impl Rust<'_, '_> {
     }
 
     /// Reads the paths in a macro that start at the crate. Where any other name leads, the place of a call decides.
-    pub(super) fn expansion(&mut self, tokens: Node, depth: u8) {
-        if depth >= 64 { return self.opaque(tokens); }
+    /// Returns whether the replacement can bind one of its arguments in a `let` pattern.
+    pub(super) fn expansion(&mut self, tokens: Node, depth: u8, mut pattern: bool) -> bool {
+        if depth >= 64 {
+            self.opaque(tokens);
+            return true;
+        }
+        let mut rebinds = false;
         // What stands before the current `::`.
         let mut path = None;
         for token in tokens.children(&mut tokens.walk()) {
             let is_behind = |kind| token.next_sibling().is_some_and(|next| next.kind() == kind);
+            match token.kind() {
+                "let" if depth == 0 => pattern = true,
+                "=" | ";" | ":" if depth == 0 => pattern = false,
+                "metavariable" if pattern => rebinds = true,
+                _ => {}
+            }
             path = match (token.kind(), path) {
                 ("::", path) => path,
                 (_, path) if token.is_extra() => path,
@@ -113,8 +157,8 @@ impl Rust<'_, '_> {
                     };
                     Some(self.b.name_term(token, Place::Member(owner), usage))
                 }
-                ("token_tree", _) => {
-                    self.expansion(token, depth + 1);
+                ("token_tree" | "token_repetition", _) => {
+                    rebinds |= self.expansion(token, depth + 1, pattern);
                     None
                 }
                 _ => {
@@ -123,6 +167,7 @@ impl Rust<'_, '_> {
                 }
             };
         }
+        rebinds
     }
 
     /// Whether no code of the project declares a macro of this name. A package that brings one takes what the library

@@ -498,6 +498,8 @@ declaration_flags! {
     PREFIXED = 42,
     /// A declaration published at the root of its unit, even from a nested scope in another file.
     ROOT_EXPORT = 46,
+    /// A call can introduce a new binding under the name of an argument.
+    REBINDS = 47,
     ;
     // JVM: a code generator can derive names from this declaration.
     GENERATED = 38,
@@ -900,6 +902,8 @@ pub(crate) enum Term {
         method: DeclId,
         value: TermId,
     },
+    /// A local keeps its type unless the call can bind the name anew.
+    After { call: UseId, value: TermId },
     /// A qualified selector: the named contract and the expression supplying the receiver.
     Dispatch(TermId, TermId),
     /// The namespace with this path, in whichever files its parts stand.

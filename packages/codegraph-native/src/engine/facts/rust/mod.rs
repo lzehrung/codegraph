@@ -972,7 +972,9 @@ impl Rust<'_, '_> {
             // A body can refer to a name, but its tokens cannot shadow a binding
             // in this scope until there is an expansion here.
             for part in parts(node).filter(|part| part.kind() == "macro_rule").flat_map(parts) {
-                self.expansion(part, 0);
+                if self.expansion(part, 0, false) && part.kind() == "token_tree" {
+                    self.b.facts.decls[id].flags |= Flags::REBINDS;
+                }
             }
             return;
         }

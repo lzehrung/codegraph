@@ -1,0 +1,1 @@
+Track the receiver types a Rust statement macro can replace by binding its arguments again.

@@ -1114,6 +1114,17 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: rename fn to cost: says unsafe",
     ],
   },
+  "rust/unread-text": {
+    frequency: "rare",
+    reason: "A macro binds its argument again, but a later call still opens the method on the old type.",
+    failures: [
+      "wrong: definition after: opens old",
+      "wrong: graph after: edge to old",
+      "wrong: references old: lists after",
+      "wrong: references new: says complete",
+      "wrong: rename new to label: says safe",
+    ],
+  },
   "rust/two-types": {
     frequency: "everyday",
     reason: "A call on a `dyn Trait` value has no target.",

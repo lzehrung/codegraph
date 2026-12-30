@@ -39,6 +39,16 @@ impl<'g> Resolver<'g> {
                 Ty::TypeName(ty) if matches!(*ty, Ty::Named { kind: DeclKind::Interface, .. }) => Ty::Dispatch(at),
                 other => other,
             },
+            Term::After { call, value } => {
+                let rebinds = |found| self.item_behind(found).is_some_and(|item| item.flags.has(Flags::REBINDS));
+                let changes = match self.meaning(at, call) {
+                    Resolution::Several(set) | Resolution::OneOf(set) => {
+                        self.sets.borrow()[set as usize].targets.iter().any(|&target| rebinds(target.into()))
+                    }
+                    found => rebinds(found),
+                };
+                if changes { Ty::Unknown } else { self.eval(at.at(value)) }
+            }
             Term::Receiver { method, value } => {
                 if self.receiver_is_borrowed(at, method) {
                     Ty::Unknown

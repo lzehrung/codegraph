@@ -56,6 +56,58 @@ it("respects shadowing, guard and closure scopes and leaves custom macro tokens 
   expect(legacy.buildReport?.engine?.families.rust?.engine).toBe("typescript");
 });
 
+it("forgets a receiver type only after a statement macro that can bind its argument", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  const file = "src/lib.rs";
+  const contents = [
+    "mod tools;",
+    "struct Old;",
+    "impl Old { fn name(&self) {} }",
+    "struct New;",
+    "impl New { fn name(&self) {} }",
+    "fn run(item: Old) {",
+    "    pin!(item); item.name();",
+    "    { crate::wrap!(0, /*keep*/ item, 1);",
+    "      item.name();",
+    "      let item = Old; item.name(); }",
+    "    item.name();",
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-rebind-", [
+    { path: "Cargo.toml", contents: '[package]\nname="probe"\nversion="1.0.0"\nedition="2024"\n' },
+    { path: file, contents },
+  ]);
+  const tools = path.join(root, "src/tools.rs");
+  const probe = {
+    uses: [7, 9, 10, 11].map((line) => ({ file, line, token: "name" })).concat({ file, line: 9, token: "item" }),
+    declarations: [3, 5].map((line) => ({ file, line, token: "name" })),
+    rename: true,
+  };
+  const old = "src/lib.rs:3:15";
+  for (const { build } of [...warmBuildsWith(options), REOPENED]) {
+    for (const pattern of ["mut $x", "ignored", "($x,)", "", "$x"]) {
+      if (pattern) {
+        const value = pattern.startsWith("(") ? "($crate::New,)" : "$crate::New";
+        const body = `let ${pattern} = ${value}; let _ = &$x;`;
+        await fs.writeFile(tools, `#[macro_export] macro_rules! wrap { (0, $x:ident, 1) => { ${body} }; }`);
+      } else {
+        await fs.unlink(tools);
+      }
+      const cold = await probeAnswers(root, await coldSnapshot(root, options), probe);
+      const shadow = pattern.includes("$x");
+      expect(cold.gotos).toEqual([old, shadow ? "not_found" : old, old, old, "src/lib.rs:6:8"]);
+      const edge = "src/lib.rs:run -> src/lib.rs:name @src/lib.rs:9:12";
+      expect(cold.calls.includes(edge)).toBe(!shadow);
+      if (shadow) {
+        expect(cold.references).toMatchObject([{ coverage: "partial" }, { coverage: "partial" }]);
+        expect(cold.renames).toMatchObject([{ safe: false }, { safe: false }]);
+      }
+      const warm = await snapshotOf(root, await build(root, { timings: {} }));
+      expect(await probeAnswers(root, warm, probe)).toEqual(cold);
+    }
+  }
+});
+
 it("retargets renamed dependencies, module declarations, glob re-exports and alias calls after edits", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
 

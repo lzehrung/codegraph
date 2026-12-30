@@ -25,9 +25,13 @@ impl Chain {
 
     /// Adds what binds the name next, unless the chain ends with it already.
     pub(super) fn add(&mut self, binder: Binder) {
-        if *self.others.last().unwrap_or(&self.first) != binder {
+        if self.last() != binder {
             self.others.push(binder);
         }
+    }
+
+    pub(super) fn last(&self) -> Binder {
+        *self.others.last().unwrap_or(&self.first)
     }
 
     pub(super) fn iter(&self) -> impl Iterator<Item = Binder> + '_ {

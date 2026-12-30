@@ -276,6 +276,10 @@ impl<'f> Printer<'f> {
             Term::Name(name) => self.name(name),
             Term::Loaded(import) => self.add(self.facts.import_shape(import)),
             Term::This { class, instance } => self.add((class, instance)),
+            Term::After { call, value } => {
+                self.name(call);
+                self.term(value);
+            }
             Term::Receiver { method, value } => {
                 let method = &self.facts.decls[method];
                 self.add((method.container, self.facts.name(method.name), method.stable));
