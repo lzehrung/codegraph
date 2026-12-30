@@ -563,8 +563,8 @@ If several classes have the same full name, Codegraph looks first in the nearest
 
 ### Refused on purpose in Java and Kotlin
 
-- A class can inherit a method from a library outside your project. Inside a Kotlin lambda, a library can also supply the object that receives a call. If that code could supply a closer match, `goToDefinition` can open a likely match in the project with `confidence: "low"`. `findReferences` reports a `partial` list and `previewRename` marks the rename unsafe.
-- A syntax error can hide another declaration in the same package. A likely definition is not proof that the list of references is complete.
+- A class can inherit a method from a library outside your project. Inside a Kotlin lambda, a library can also supply the object that receives a call. If that code could supply a closer match, `codegraph goto` can open a project definition with the note `likely definition, not certain` (`confidence: "low"` in JSON). `codegraph refs` reports a `partial` list and `previewRename` marks the rename unsafe.
+- Fix compilation errors before relying on a rename. For example, if a Java subclass illegally makes an inherited method private, Codegraph can assign a call to the wrong method and report a complete list or a safe rename for a different method with the same name.
 - In Kotlin a call such as `Job(id)` could name a function or a constructor. If more than one signature fits, Codegraph can leave the call unresolved. When a constructor takes a lambda, its parameter types can identify the receiver inside the lambda.
 - An unknown overload, a missing base type, or a call whose receiver is unclear can leave the list of references partial. A rename needs to account for every use and every declaration that must change with it.
 - Renaming a public Java class can require renaming its file. Codegraph does not move the file. It also refuses changes that could break a framework's lookup by name, for example a field mapped by a serializer.
