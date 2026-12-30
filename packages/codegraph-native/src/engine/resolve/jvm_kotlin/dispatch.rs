@@ -242,6 +242,14 @@ impl<'g> Dispatch<'_, 'g> {
         match self.accepts(id, found) {
             Fit::No => Resolution::External,
             Fit::Unknown if self.reader.is_trusting => OPEN,
+            _ if self.reader.is_trusting => {
+                // A library can take the same primitive arguments. A type
+                // declared in this project is evidence in favour of our call.
+                let local = self.call(id).is_some_and(|call| {
+                    call.args.iter().any(|(_, arg)| self.eval_value(*arg).unapplied().thing().is_some())
+                });
+                if local { found } else { OPEN }
+            }
             _ => self.unless_hidden(found),
         }
     }

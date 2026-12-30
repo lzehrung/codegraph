@@ -69,6 +69,17 @@ fn an_unread_explicit_import_keeps_compatible_package_calls_open() {
 }
 
 #[test]
+fn matching_builtin_arguments_do_not_favour_the_package_over_an_import() {
+    let own = "fun max(a: Int, b: Int) = 0";
+    let user = "import kotlin.math.max\nfun main() = max(1, 2)";
+    let files = [("Math.kt", own), ("Use.kt", user)];
+    let g = Fixture::new(&files).now();
+    assert!(!opened_in(&g, &files, "= |max").contains("Math.kt"));
+    let list = uses_of(&g, "Math.kt", own, "fun |max", Purpose::Read);
+    assert_eq!(list, ["OpenUse(MayBeHidden) Use.kt:2:14 max"]);
+}
+
+#[test]
 fn an_unread_import_is_not_evidence_against_an_incompatible_call() {
     let own = "package app\nimport ui.Modifier\nclass Gap\nfun Modifier.padding(g: Gap) = this";
     for (argument, partial) in [("4.dp", true), ("Gap()", true), ("4", false)] {
