@@ -418,9 +418,11 @@ impl EngineGeneration {
             let way = if let Answer::Found(_, _, way) | Answer::Module(_, _, way) = answer { way } else { None };
             let (from, exported) = (way.map_or(0, |way| way.from.0 + 1), way.map(|way| way.name.to_string()));
             let none = EngineDefinition { kind: 3, from, exported, declares, ..Default::default() };
+            let open = if answers::is_undecided(generation, file, line, column) { LIKELY } else { 0 };
             match answer {
                 Answer::Found(to, how, _) => {
-                    EngineDefinition { kind: 0, file: to.file.0, decl: to.decl.index() as u32, how: how as u32, ..none }
+                    let how = how as u32 + open;
+                    EngineDefinition { kind: 0, file: to.file.0, decl: to.decl.index() as u32, how, ..none }
                 }
                 Answer::Likely(to, how) => {
                     let how = how as u32 + LIKELY;
@@ -428,7 +430,7 @@ impl EngineGeneration {
                 }
                 Answer::Module(to, how, _) => {
                     let decl = to.import.map_or(0, |import| import.index() as u32 + 1);
-                    EngineDefinition { kind: 1, file: to.file.0, decl, how: how as u32, ..none }
+                    EngineDefinition { kind: 1, file: to.file.0, decl, how: how as u32 + open, ..none }
                 }
                 Answer::Data(file) => EngineDefinition { kind: 6, file: file.0, ..none },
                 Answer::Directory => EngineDefinition { kind: 7, ..none },

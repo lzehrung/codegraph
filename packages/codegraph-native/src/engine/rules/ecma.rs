@@ -44,6 +44,7 @@ pub(super) static RULES: Rules = Rules {
     // `export *` gives names to other files, and none to this one.
     ordered: None,
     in_build: None,
+    is_decided: None,
     brought: |_, _, _, _| None,
     module_name: |_| None,
     holds: None,

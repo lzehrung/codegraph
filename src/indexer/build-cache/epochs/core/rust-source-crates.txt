@@ -1,0 +1,1 @@
+Read the conditions of a Rust declaration by the features and the tests of its own crate.

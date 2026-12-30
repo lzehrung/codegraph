@@ -37,8 +37,26 @@ pub(super) fn cover<'c>(each: impl Iterator<Item = Vec<&'c Condition>>) -> bool 
 }
 
 impl<'g> Resolver<'g> {
+    /// Whether a word in a condition of another file says the same there as here. Each package has features of its own, and
+    /// only one crate of a build is under test.
+    fn is_shared(&self, file: FileId, word: &str) -> bool {
+        let package = |file| self.cargo(file).map(<[_]>::as_ptr);
+        match word {
+            "test" => self.rust_root(file) == self.rust_root(self.file),
+            _ => !word.starts_with("feature = ") || package(file) == package(self.file),
+        }
+    }
+
+    /// What the conditions around a use say about a word in a condition of another file.
+    fn told_in(&self, file: FileId, around: &[&Condition], word: &str) -> Option<bool> {
+        told(around, word).filter(|_| self.is_shared(file, word))
+    }
+
     /// Whether a word of a condition holds in the usual build of the crate around a file. Nothing for one that a flag sets.
     fn is_set(&self, file: FileId, word: &str) -> Option<bool> {
+        if word == "test" && !self.is_shared(file, word) {
+            return Some(false);
+        }
         let is_on = || {
             let on = self.cargo(file).filter(|_| word.starts_with("feature = "))?;
             Some(on.iter().any(|(name, _)| *name == Name::new(word)))
@@ -71,7 +89,8 @@ impl<'g> Resolver<'g> {
             item.map_or(0, |item| self.unmet(each.symbol.file, item.conditions()))
         };
         let mut all: Vec<_> = found.map(|each| (unmet(each), each.flags, self.found(each))).collect();
-        all.sort_by_key(|(unmet, ..)| *unmet);
+        // No build has two of one name. So beside one that is there, one without conditions is for tests, which nobody notes.
+        all.sort_by_key(|(unmet, flags, _)| (*unmet, !flags.has(Flags::VARIANT)));
         let lacking = |unmet| if unmet > 0 { Flags::OPTIONAL } else { Flags::default() };
         all.into_iter().map(|(unmet, flags, found)| (flags | lacking(unmet), found)).collect()
     }
@@ -109,29 +128,47 @@ impl<'g> Resolver<'g> {
         self.facts.conditions_at((scope, span.start)).into_iter().chain(file).collect()
     }
 
-    /// Where code stands under a condition, that one holds for all that it names.
-    pub(crate) fn rust_in_build(&self, at: UseId, all: &[Target]) -> Vec<Target> {
-        let around = self.file_conditions(self.file);
-        let around = self.conditions_around(at, &around);
-        if around.is_empty() {
-            return all.to_vec();
-        }
-        let place = |target: &Target| match *target {
+    /// All that must hold for a build to have something, and the file that says so.
+    fn needs(&self, target: Target) -> (FileId, Vec<Condition>) {
+        let (file, own) = match target {
             Target::Declaration(symbol) => (symbol.file, self.item_of(symbol).map(|item| item.conditions())),
             Target::File(file) => (file, None),
         };
-        let places: Vec<_> = all.iter().map(place).map(|(file, own)| (self.file_conditions(file), own)).collect();
-        let each: Vec<Vec<_>> =
-            places.iter().map(|(file, own)| own.iter().flatten().copied().chain(file.iter()).collect()).collect();
-        let holds = |own: &[&Condition]| all_hold(own.iter().copied(), &|word| told(&around, word));
-        let certain: Vec<_> = each.iter().filter(|own| holds(own) == Some(true)).collect();
+        (file, own.into_iter().flatten().chain(self.file_conditions(file).iter()).cloned().collect())
+    }
+
+    /// Where code stands under a condition, that one holds for all that it names.
+    pub(crate) fn rust_in_build(&self, at: UseId, all: &[Target]) -> Vec<Target> {
+        let file = self.file_conditions(self.file);
+        let around = self.conditions_around(at, &file);
+        if around.is_empty() {
+            return all.to_vec();
+        }
+        let each: Vec<_> = all.iter().map(|target| self.needs(*target)).collect();
+        let holds = |(file, own): &(FileId, Vec<Condition>)| all_hold(own, &|word| self.told_in(*file, &around, word));
+        let certain: Vec<_> = each.iter().filter(|needs| holds(needs) == Some(true)).collect();
         // No build has two of one name, so whatever is there excludes what can be without it. If the other one never is, it
         // only hides this one, which a glob brings. A macro can take the place of one before it.
         let is_only = self.facts.uses[at].usage != Usage::Qualifier;
         let is_excluded =
-            |own: &[&Condition]| certain.iter().any(|other| other.iter().any(|one| is_only && !own.contains(one)));
-        let kept = all.iter().zip(&each).filter(|(_, own)| holds(own) != Some(false) && !is_excluded(own));
+            |own: &[Condition]| certain.iter().any(|(_, other)| other.iter().any(|one| is_only && !own.contains(one)));
+        let kept = all.iter().zip(&each).filter(|(_, needs)| holds(needs) != Some(false) && !is_excluded(&needs.1));
         kept.map(|(target, _)| *target).collect()
+    }
+
+    /// Whether a use certainly means what a reader is shown first: the usual build has it, or the one with the code around the
+    /// use. Only a flag can say that of `#[cfg(loom)]`. What nothing else competes with only has to fit into one build with it.
+    pub(crate) fn rust_is_decided(&self, at: UseId, shown: Target, is_only: bool) -> bool {
+        let file = self.file_conditions(self.file);
+        let around = self.conditions_around(at, &file);
+        let (of, own) = self.needs(shown);
+        let is_told = |word: &str| self.told_in(of, &around, word);
+        if is_only {
+            return all_hold(&own, &is_told) != Some(false);
+        }
+        let is_usual = self.unmet(self.file, around.iter().copied()) == 0;
+        let is = |word: &str| is_told(word).or_else(|| self.is_set(of, word).filter(|_| is_usual));
+        all_hold(&own, &is) == Some(true)
     }
 
     /// Bindings of one name in a file, for the use at a place. The usual build means the nearest one that it has. If only a flag

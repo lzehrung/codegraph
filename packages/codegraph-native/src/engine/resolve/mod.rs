@@ -538,6 +538,19 @@ pub(crate) fn likely(file: FileId, facts: &FileFacts, mut reader: Reader, result
 /// See [`likely`]. A use without a likely declaration is not in here.
 pub(crate) type Likely = HashedMap<UseId, Resolution>;
 
+/// Whether only a flag of the build can tell that a use means what a reader is shown for it.
+pub(crate) fn is_undecided(file: FileId, facts: &FileFacts, reader: Reader, results: &FileResults, id: UseId) -> bool {
+    let Some(is_decided) = facts.rules().is_decided else { return false };
+    let resolver = Resolver::new(file, facts, reader);
+    let shown = if let Some(set) = results.set(id) {
+        set.targets.first().map(|first| (*first, set.is_one))
+    } else {
+        let (only, _) = resolver.parted(std::iter::once(resolver.as_shared(results.of(id))));
+        only.first().map(|only| (*only, true))
+    };
+    shown.is_some_and(|(shown, is_only)| !is_decided(&resolver, id, shown, is_only))
+}
+
 /// Whether the type with a path has a member of this name, its own or one that it gets from another type.
 pub(crate) fn has_member(file: FileId, facts: &FileFacts, reader: Reader, ty: TypePath, name: Name) -> bool {
     let resolver = Resolver::new(file, facts, reader);

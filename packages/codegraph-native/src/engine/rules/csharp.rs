@@ -38,6 +38,7 @@ pub(super) static RULES: Rules = Rules {
     imported: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
     ordered: None,
     in_build: None,
+    is_decided: None,
     brought: |_, _, _, _| None,
     module_name: |_| None,
     holds: None,

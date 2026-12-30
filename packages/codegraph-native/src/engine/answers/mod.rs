@@ -24,7 +24,7 @@ use super::generation::Generation;
 use super::resolve::{FileResults, Resolution, Target};
 use super::rules::Sharing;
 use super::tables::{FileId, Symbol};
-pub(crate) use definition::{declared_at, definition, Answer};
+pub(crate) use definition::{is_undecided, declared_at, definition, Answer};
 pub(crate) use dependencies::{dependencies, Dependency};
 pub(crate) use graph::{graph, EdgeLabel, Extent, Graph, Origin};
 pub(crate) use members::Related;

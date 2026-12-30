@@ -181,6 +181,9 @@ pub(crate) struct Rules {
     /// Which of several things that a use may mean can stand in one build with it, by the conditions of all of them? Without
     /// the question, every build has all code.
     pub in_build: Option<fn(&Resolver, UseId, &[Target]) -> Vec<Target>>,
+    /// Does a use certainly mean what a reader is shown for it, as the first of several things or as the only one? Nobody
+    /// knows which flags a build has. Without the question, it always does.
+    pub is_decided: Option<fn(&Resolver, UseId, Target, bool) -> bool>,
     /// What does a name mean that an import of all names brings along? Nothing if it certainly brings none of that name.
     pub brought: fn(&Resolver, ImportId, Name, Usage) -> Option<Resolution>,
     /// Under which name does a directory give the file at a path to imports? Nothing if imports name files or packages.

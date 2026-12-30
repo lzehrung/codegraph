@@ -466,6 +466,62 @@ describe("declarations for different builds", () => {
     expect(apart.answer("one").references).toMatchObject([{ coverage: "partial" }]);
   });
 
+  it("reads the conditions of each crate by its own features and its own tests", async () => {
+    const pair = (token: string, condition: string) =>
+      `#[cfg(${condition})]\npub fn /*#${token}*/${token}() {}\n#[cfg(not(${condition}))]\npub fn /*#no_${token}*/${token}() {}\n`;
+    const calls = "kit::/*@fast*/pick(); kit::/*@tested*/mock(); crate::/*@inside*/own();";
+    const features = '[features]\ndefault = ["fast"]\nfast = []\n[dependencies]\nkit = { path = "../kit" }\n';
+    const { answer, place } = await byMark({
+      "Cargo.toml": '[workspace]\nmembers = ["app", "kit"]\n',
+      "app/Cargo.toml": `${MANIFEST}${features}`,
+      "kit/Cargo.toml": `${MANIFEST.replace("app", "kit")}[features]\nfast = []\n`,
+      "kit/src/lib.rs": pair("pick", 'feature = "fast"') + pair("mock", "test"),
+      "app/src/lib.rs":
+        `${pair("own", "test")}pub fn go() { ${calls} }\n#[cfg(feature = "fast")]\npub fn fast() { ${calls} }\n` +
+        `#[cfg(test)]\nmod tests { fn go() { ${calls} } }\n`,
+      "app/tests/it.rs": "#[test]\nfn go() { app::/*@outside*/own(); }\n",
+    });
+    // `cargo test -p app` prints this: only `kit` itself says whether it is fast, and a crate is under test in no other one.
+    const uses = (name: string) => answer(name).marks.map((mark) => mark.place);
+    const meant = { fast: "no_pick", tested: "no_mock", inside: "own", outside: "no_own" };
+    for (const [use, declared] of Object.entries(meant))
+      expect(answer(use).gotos, use).toEqual(uses(use).map(() => place(declared)));
+    for (const [use, token, coverage] of [
+      ["fast", "pick", "complete"] as const,
+      ["tested", "mock", "partial"] as const,
+    ])
+      for (const name of [token, `no_${token}`]) {
+        const sites = expect.arrayContaining(uses(use));
+        expect(answer(name).references, name).toMatchObject([{ coverage, sites }]);
+        expect(answer(name).renames, name).toMatchObject([{ safe: false }]);
+      }
+  });
+
+  const flagged = (condition: string) =>
+    `#[cfg(${condition})]\nfn pick() {}\n#[cfg(not(${condition}))]\nfn pick() { }\n`;
+  it.each([
+    ["a compiler flag", `${flagged("loom")}pub fn go() { pick() }`, "low"],
+    ["a compiler flag of the code around it", `${flagged("loom")}#[cfg(loom)]\npub fn go() { pick() }`, "high"],
+    ["a feature of the manifest", `${flagged('not(feature = "fast")')}pub fn go() { pick() }`, "high"],
+    ["a flag against the only one", "#[cfg(loom)]\nfn pick() {}\n#[cfg(not(loom))]\npub fn go() { pick() }", "low"],
+    ["a system that has the only one", "#[cfg(windows)]\nfn pick() {}\npub fn go() { pick() }", "high"],
+  ])("is as sure of a definition as of its build: %s", async (_, contents, confidence) => {
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+    const file = "src/lib.rs";
+    const root = await createTempProjectRoot("cg-rust-sure-", [
+      { path: "Cargo.toml", contents: manifest("") },
+      { path: file, contents },
+    ]);
+    const { index } = await coldSnapshot(root, { logLevel: "silent" });
+    const site = { file, line: contents.split("\n").length, token: "pick" };
+    expect(await goToDefinition(index, await requestAt(root, site))).toMatchObject({
+      status: "ok",
+      definition: { range: { start: { line: 2 } } },
+      provenance: { confidence },
+    });
+  });
+
   it("keeps a variable apart from a module that a block imports under its name", async () => {
     const { answer, place } = await byMark(
       "mod config { pub fn load() -> u32 { 1 } }\npub fn own(/*#own*/config: u32) -> u32 { use crate::config; config::load() + /*@own_use*/config }\n" +

@@ -1,7 +1,7 @@
 use super::{qualifier, Declared, How, ModuleName, Through};
 use crate::engine::facts::{DeclId, ExportTarget, FileFacts, Flags, ImportKind, Lexical, Place, UseId};
 use crate::engine::generation::{Generation, Outcome};
-use crate::engine::resolve::{FileResults, ImportTarget, Module, Reason, Resolution, Target};
+use crate::engine::resolve::{self, FileResults, ImportTarget, Module, Reason, Resolution, Target};
 use crate::engine::rules::Sharing;
 use crate::engine::tables::FileId;
 
@@ -133,6 +133,13 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
             Answer::Found(target, How::of(generation, file, id, target), via)
         }
     }
+}
+
+/// Whether only a flag of the build can tell that [`definition`] is right about a place.
+pub(crate) fn is_undecided(generation: &Generation, file: FileId, line: u32, column: u32) -> bool {
+    let Some((facts, results)) = generation.facts(file).zip(generation.results(file)) else { return false };
+    let asked = role_at(facts, results, line, column);
+    asked.is_some_and(|id| resolve::is_undecided(file, facts, generation.reader(), results, id))
 }
 
 /// The content of a file without code that an import binds to a name. All of it is one value, and nothing in it has a

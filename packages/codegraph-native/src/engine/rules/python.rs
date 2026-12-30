@@ -47,6 +47,7 @@ pub(super) static RULES: Rules = Rules {
     imported: |resolver, at, import, _| resolver.python_import(at, import),
     ordered: None,
     in_build: None,
+    is_decided: None,
     brought: |resolver, import, name, _| resolver.python_brought(import, name),
     module_name: python_modules::module_name,
     holds: Some(|resolver, import| resolver.python_holds(import)),

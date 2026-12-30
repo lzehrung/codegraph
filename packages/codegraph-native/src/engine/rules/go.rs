@@ -38,6 +38,7 @@ pub(super) static RULES: Rules = Rules {
     // No order decides between the file and a dot import, so nobody asks.
     ordered: None,
     in_build: None,
+    is_decided: None,
     brought: |_, _, _, _| None,
     module_name: |_| None,
     holds: None,
