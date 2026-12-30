@@ -557,7 +557,10 @@ it("suggests paths in a macro replacement without treating the matcher or a meth
     "        let mut csv = Csv::new();",
     "        csv.new();",
     "    }};",
+    "    () => { fn read() -> Buffer { empty::<Buffer>() } };",
     "}",
+    "type Buffer = Vec<Csv>;",
+    "fn empty<T: Default>() -> T { T::default() }",
   ].join("\n");
   const root = await createTempProjectRoot("cg-rust-", [{ path: file, contents }]);
   const snapshot = await coldSnapshot(root, options);
@@ -566,14 +569,25 @@ it("suggests paths in a macro replacement without treating the matcher or a meth
     { file, line: 6, token: "new" },
     { file, line: 5, token: "Csv" },
     { file, line: 7, token: "new" },
+    { file, line: 9, token: "Buffer" },
+    { file, line: 9, token: "empty" },
+    { file, line: 9, token: "Buffer", occurrence: 2 },
   ];
   const answer = await probeAnswers(root, snapshot, {
     uses,
     declarations: [{ file, line: 3, token: "new" }],
     rename: true,
   });
-  expect(answer.gotos).toEqual(["lib.rs:2:8", "lib.rs:3:15", "not_found", "not_found"]);
-  for (const site of uses.slice(0, 2)) {
+  expect(answer.gotos).toEqual([
+    "lib.rs:2:8",
+    "lib.rs:3:15",
+    "not_found",
+    "not_found",
+    "lib.rs:11:6",
+    "lib.rs:12:4",
+    "lib.rs:11:6",
+  ]);
+  for (const site of [...uses.slice(0, 2), ...uses.slice(4)]) {
     expect(await goToDefinition(snapshot.index, await requestAt(root, site))).toMatchObject({
       status: "ok",
       provenance: { confidence: "low" },
@@ -582,6 +596,39 @@ it("suggests paths in a macro replacement without treating the matcher or a meth
   expect(answer.references).toMatchObject([{ coverage: "partial", sites: ["lib.rs:3:15"] }]);
   expect(answer.renames).toMatchObject([{ safe: false }]);
   expect(answer.calls).toEqual([]);
+});
+
+it("suggests an outer variable on the right of a macro label but not the label or an arm binding", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  const file = "lib.rs";
+  const contents = [
+    "fn render(title: &str, input: Option<u8>) {",
+    "    view! { span title=(title) {} }",
+    "    view! { @if let Some(input) = input { (input) } }",
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-", [{ path: file, contents }]);
+  const snapshot = await coldSnapshot(root, options);
+  const uses = [
+    { file, line: 2, token: "title" },
+    { file, line: 2, token: "title", occurrence: 2 },
+    { file, line: 3, token: "input", occurrence: 2 },
+    { file, line: 3, token: "input", occurrence: 3 },
+  ];
+  const answer = await probeAnswers(root, snapshot, {
+    uses,
+    declarations: [{ file, line: 1, token: "title" }],
+    rename: true,
+  });
+  expect(answer.gotos).toEqual(["not_found", "lib.rs:1:11", "lib.rs:1:24", "not_found"]);
+  for (const site of uses.slice(1, 3)) {
+    expect(await goToDefinition(snapshot.index, await requestAt(root, site))).toMatchObject({
+      status: "ok",
+      provenance: { confidence: "low" },
+    });
+  }
+  expect(answer.references).toMatchObject([{ coverage: "partial" }]);
+  expect(answer.renames).toMatchObject([{ safe: false }]);
 });
 
 it("suggests the associated type of the enclosing implementation only when the trait is outside", async () => {

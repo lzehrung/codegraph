@@ -146,15 +146,18 @@ impl Rust<'_, '_> {
     }
 
     fn path_hint(&mut self, token: Node, owner: Option<TermId>) -> Place {
-        let next = token.next_sibling().map(|next| next.kind());
+        let after = token.next_sibling();
+        let next = after.map(|next| next.kind());
         let follows_dot = token.prev_sibling().is_some_and(|prev| prev.kind() == ".");
         if follows_dot || matches!(next, Some("=" | ":")) {
             self.opaque(token);
             return Place::Hint(None);
         }
         let usage = match next {
+            Some("::") if after.and_then(|sep| sep.next_sibling()).is_some_and(|word| word.kind() == "<") => Usage::Read,
             Some("::") => Usage::Type,
             Some("!") => Usage::Qualifier,
+            _ if self.b.text(token).starts_with(char::is_uppercase) => Usage::Either,
             _ => Usage::Read,
         };
         let id = self.b.add_use(token, Place::Hint(owner), usage);
@@ -242,8 +245,16 @@ impl Rust<'_, '_> {
         let pointer = || is(before.and_then(|part| part.prev_sibling()), &["*"]);
         let named = is(before, &["fn", "struct", "enum", "union", "trait", "type", "static", "ref", "mod"])
             || is(before, &["const"]) && !pointer();
-        if named || is(before, &["$", ".", "::"]) || is(behind, &[":"]) || self.bound.contains(&Name::new(self.b.text(word))) {
+        if named || is(before, &["$", ".", "::"]) || is(behind, &[":"]) {
             self.opaque(word);
+        } else if self.bound.contains(&Name::new(self.b.text(word))) {
+            // The value in `label=(label)` or `let Some(x) = x` can still mean the outer binding.
+            let group = || word.parent().and_then(|part| part.prev_sibling());
+            if is(before, &["="]) || is(before, &["("]) && is(group(), &["="]) {
+                self.path_hint(word, None);
+            } else {
+                self.opaque(word);
+            }
         } else {
             let text = self.b.text(word);
             let ty = text.starts_with(char::is_uppercase) && (text.len() == 1 || text.contains(char::is_lowercase));
