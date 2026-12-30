@@ -90,7 +90,7 @@ fn read(language: Language, source: &str, script: Option<&Script>) -> Result<Fil
     let grammar = language_for_id(language.id()).ok_or(LowerError::Parse)?;
     let parse = |source: &str| parse_source(source, language.id(), &grammar).map_err(|_| LowerError::Parse);
     let mut tree = parse(source)?;
-    let active = language.rules().symbols.and_then(|has| arms::active(source, tree.root_node(), has));
+    let active = language.rules().symbols.and_then(|has| arms::active(source, tree.root_node(), &has));
     let (source, left_out) = active.as_ref().map_or((source, &[][..]), |(text, left_out)| (text, left_out));
     if active.is_some() {
         tree = parse(source)?;
@@ -108,6 +108,20 @@ fn read(language: Language, source: &str, script: Option<&Script>) -> Result<Fil
         builder.surround(script);
     }
     Ok(builder.finish())
+}
+
+/// Some texts as a build reads them that has a line of the first one, which the usual build leaves out.
+pub(crate) fn in_other_build(texts: &[(Language, String)], line: usize) -> Option<Vec<Option<String>>> {
+    let parse = |(language, text): &(Language, String)| {
+        parse_source(text, language.id(), &language_for_id(language.id())?).ok()
+    };
+    let (language, first) = texts.first()?;
+    let has = language.rules().symbols?;
+    let turned = arms::turned(first, parse(&texts[0])?.root_node(), has, line)?;
+    let is_on = |symbol: &str| has(symbol) != turned.contains(&symbol);
+    let read =
+        |each: &(Language, String)| arms::active(&each.1, parse(each)?.root_node(), &is_on).map(|(text, _)| text);
+    Some(texts.iter().map(read).collect())
 }
 
 /// What is known about a text that nobody could read: each of its words can be a name for anything. So a list stays

@@ -112,11 +112,11 @@ pub(super) trait Overloads<'g>: Inheritance<'g> + Collections<'g> {
         let is_here =
             nearest.iter().any(|choice| is_enough(&choice)) || is_sure && is_alone && nearest.len() == choices.len();
         let mut left: Vec<_> = if is_here { nearest } else { choices.iter().collect() };
-        if is_here {
+        if is_here || self.reader.is_trusting {
             self.prefer(call, &mut left);
         }
         let (first, others) = left.split_first()?;
-        if left.iter().any(|choice| choice.access == Fit::Unknown) {
+        if !self.reader.is_trusting && left.iter().any(|choice| choice.access == Fit::Unknown) {
             return Some(self.at_most(choices.iter().map(|choice| choice.found.symbol), Reason::MayBeHidden));
         }
         let is_part = |other: &&Choice| {

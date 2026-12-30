@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
-use super::facts::{lower, words_of, AtRest, Bytes, DeclId, FileFacts, Language, LowerError, Script, Stored, TypePath};
+use super::facts::{
+    in_other_build, lower, words_of, AtRest, Bytes, DeclId, FileFacts, Language, LowerError, Script, Stored, TypePath,
+};
 use super::mentions::{said, Importers, Mentions, Outdated, Source};
 use super::name::{hash_of, HashedMap, HashedSet, Name};
 use super::parallel;
@@ -641,6 +643,20 @@ impl Generation {
     /// Whether a text is the one that the facts of the file were read from.
     pub(crate) fn holds(&self, id: FileId, text: &str) -> bool {
         self.file(id).facts.is_some() && self.file(id).text == hash_of(text)
+    }
+
+    /// This state with some files as a build reads them that has a line of the first one, which the usual build leaves out.
+    pub(crate) fn in_other_build(&self, files: Vec<(FileId, String)>, line: usize, threads: usize) -> Option<Self> {
+        let owned = files.into_iter().filter_map(|(file, text)| Some((file, (self.file(file).language?, text))));
+        let (files, texts): (Vec<_>, Vec<_>) = owned.unzip();
+        let read = files.into_iter().zip(in_other_build(&texts, line)?);
+        let change = |(file, text): (FileId, Option<String>)| {
+            let SourceFile { path, language, .. } = self.file(file).clone();
+            Some(Change { file, path, language, signature: None, kind: ChangeKind::Text(text?, None), is_utf8: true })
+        };
+        let mut changes: Vec<_> = read.filter_map(change).collect();
+        changes.sort_by_key(|change| change.file);
+        Some(self.next(self.numbers.clone(), changes, self.listed.clone(), self.beside.clone(), threads).0)
     }
 
     pub(crate) fn file(&self, id: FileId) -> &SourceFile {
