@@ -14,7 +14,6 @@ import {
   type ProjectIndex,
 } from "../../src/index.js";
 import { expectReferenceDoubt, expectRenameDoubt } from "./coverage-witness.js";
-import { RUST_SOURCE_ENGINE } from "./engine.js";
 
 /** A token on a one-based line, optionally selecting a later occurrence on that line. */
 type TokenSite = readonly [line: number, token: string, occurrence?: number];
@@ -801,7 +800,7 @@ export const RUST_SELECTOR_NAMESPACE_SOURCES = {
 /** Qualified paths retain type/namespace segments and import source tokens, never a lexical value. */
 export async function expectRustSelectorNamespace(index: ProjectIndex, files: Record<string, string>): Promise<void> {
   for (const [line, token, target, targetLine, targetColumn] of [
-    [2, "model", RUST_SOURCE_ENGINE ? "src/model.rs" : "src/main.rs", 1, RUST_SOURCE_ENGINE ? 1 : 5],
+    [2, "model", "src/main.rs", 1, 5],
     [2, "Item", "src/model.rs", 1, 12],
     [4, "shared", "src/main.rs", 3, 4],
     [5, "shared", "src/main.rs", 3, 4],
@@ -824,7 +823,7 @@ export async function expectRustSelectorNamespace(index: ProjectIndex, files: Re
   const references = await findReferences(index, { file: files["src/main.rs"]!, line: 3, column: 4 });
   expect(references.status).toBe("ok");
   if (references.status !== "ok") return;
-  expect(references.referenceCoverage.state).toBe(RUST_SOURCE_ENGINE ? "partial" : "complete");
+  expect(references.referenceCoverage.state).toBe("complete");
   expect(references.references.map((reference) => [reference.range.start.line, reference.range.start.column])).toEqual([
     [3, rustNamespaceLines[2]!.indexOf("shared") + 1],
     [4, rustNamespaceLines[3]!.indexOf("shared") + 1],

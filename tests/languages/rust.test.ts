@@ -140,10 +140,6 @@ async function expectReachableRustPathOwner(options: {
   }
 }
 
-// These loose samples sit beside main.rs but are not in its module tree.
-// Resolving them as part of that crate would add foreign callers to utils.rs.
-const detached = RUST_SOURCE_ENGINE ? "not_found" : "ok";
-
 const definition: LanguageTestDefinition = {
   id: "rust",
   samples: [
@@ -270,14 +266,10 @@ const definition: LanguageTestDefinition = {
             { file: "utils.rs", line: 1 },
             { file: "main.rs", line: 4 },
             { file: "main.rs", line: 8 },
-            ...(RUST_SOURCE_ENGINE
-              ? []
-              : [
-                  { file: "aliased-use.rs", line: 5 },
-                  { file: "aliased-use.rs", line: 9 },
-                  { file: "extern-crate.rs", line: 4 },
-                  { file: "extern-crate.rs", line: 7 },
-                ]),
+            { file: "aliased-use.rs", line: 5 },
+            { file: "aliased-use.rs", line: 9 },
+            { file: "extern-crate.rs", line: 4 },
+            { file: "extern-crate.rs", line: 7 },
           ],
         },
         {
@@ -298,7 +290,6 @@ const definition: LanguageTestDefinition = {
         file: "grouped-use.rs",
         line: 6,
         column: 5,
-        expectedStatus: detached,
         expectedDefinition: {
           file: "grouped_targets.rs",
           line: 1,
@@ -309,7 +300,6 @@ const definition: LanguageTestDefinition = {
         file: "grouped-use.rs",
         line: 6,
         column: 21,
-        expectedStatus: detached,
         expectedDefinition: {
           file: "grouped_targets.rs",
           line: 5,
@@ -320,7 +310,6 @@ const definition: LanguageTestDefinition = {
         file: "grouped-use-scoped.rs",
         line: 4,
         column: 5,
-        expectedStatus: detached,
         expectedDefinition: {
           file: "grouped_targets.rs",
           line: 1,
@@ -331,7 +320,6 @@ const definition: LanguageTestDefinition = {
         file: "scoped-path-use.rs",
         line: 4,
         column: 5,
-        expectedStatus: detached,
         expectedDefinition: {
           file: "grouped_targets.rs",
           line: 1,
@@ -342,7 +330,6 @@ const definition: LanguageTestDefinition = {
         file: "grouped-use-scoped.rs",
         line: 4,
         column: 21,
-        expectedStatus: detached,
         expectedDefinition: {
           file: "grouped_targets.rs",
           line: 5,
@@ -353,7 +340,6 @@ const definition: LanguageTestDefinition = {
         file: "aliased-use.rs",
         line: 9,
         column: 5,
-        expectedStatus: detached,
         expectedDefinition: {
           file: "utils.rs",
           line: 1,
@@ -807,23 +793,10 @@ describe("Rust method reference boundaries", () => {
           };
           const cold = await snapshotOf(root, await buildProjectIndex(root, { ...options, cache: "off" }));
           const answer = await probeAnswers(root, cold, probe);
-          // Without a build configuration the Rust reader cannot choose even
-          // a single conditional declaration. The unrelated local call still resolves.
-          const selected = alternatives ? other : unix;
-          const target = RUST_SOURCE_ENGINE ? "not_found" : selected;
+          // Goto keeps one alternative; no reference list or rename may claim it is the only one.
+          const target = alternatives ? other : unix;
           expect(answer.gotos).toEqual([target, target, target, local]);
-          if (RUST_SOURCE_ENGINE) {
-            const conditional = alternatives ? [unix, other] : [unix];
-            expect(answer.references).toEqual([
-              ...conditional.map((site) => ({ coverage: "partial", sites: [site], unaccountedOccurrence: site })),
-              { coverage: "partial", sites: [local, localUse], unaccountedOccurrence: otherUses[0] },
-            ]);
-            expect(answer.renames).toEqual([
-              ...conditional.map((site) => ({ safe: false, sites: [site] })),
-              { safe: false, sites: [local, localUse] },
-            ]);
-            expect(answer.calls).toEqual([`${file}:call -> ${file}:choose @${localUse}`]);
-          } else if (alternatives) {
+          if (alternatives) {
             expect(answer.references.slice(0, 2)).toEqual([
               { coverage: "partial", sites: [unix] },
               { coverage: "partial", sites: [other, ...otherUses] },

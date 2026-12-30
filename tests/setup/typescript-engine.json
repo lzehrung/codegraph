@@ -1,19 +1,65 @@
 {
+  "cache-invalidation.test.ts": {
+    "answers": [],
+    "parts": [
+      "Cache invalidation and strict hashing > drops a pre-signature Rust disk row when its last mod declaration is removed"
+    ]
+  },
+  "call-form-matrix.rust.test.ts": {
+    "answers": [
+      "call-form matrix: Rust > rust/deref-member-unproven > rust/deref-member-unproven: resolves and agrees across goto, references, and the detailed graph",
+      "call-form matrix: Rust > rust/macro-member-call-unproven > rust/macro-member-call-unproven: resolves and agrees across goto, references, and the detailed graph",
+      "call-form matrix: Rust > rust/untyped-shadow > rust/untyped-shadow: resolves and agrees across goto, references, and the detailed graph"
+    ],
+    "parts": []
+  },
+  "complete-by-proof.test.ts": {
+    "answers": [
+      "reference coverage accounts for same-name tokens > preserves listed sites and reports the appropriate coverage for 'Rust crate-qualified function'"
+    ],
+    "parts": []
+  },
+  "declaration-visibility.test.ts": {
+    "answers": [
+      "declaration visibility local-fallback quadrants > refuses an importer bind when every declaration in the file is hidden",
+      "declaration visibility module exports > exports crate-root and nested pub(crate), inline-mod pub items, and a pub use of pub(super)",
+      "declaration visibility module exports > keeps Rust non-pub items local while pub, pub(crate), and pub(super) stay importable"
+    ],
+    "parts": []
+  },
+  "goto.test.ts": {
+    "answers": [
+      "Go to Definition > Rust > does not treat a virtual workspace root as a package when resolving super",
+      "Go to Definition > Rust > resolves super when a reachable #[path] uses a differently cased spelling of the target",
+      "Go to Definition > leaves a Rust name open when build configurations declare it differently",
+      "Go to Definition > preserves Rust namespace roots and aliased import sources beside member selector exclusions"
+    ],
+    "parts": []
+  },
   "languages/rust.test.ts": {
     "answers": [
+      "Language: rust > resolves a grouped Rust use import with a scoped (self::) path",
+      "Language: rust > resolves a non-grouped Rust use import with a multi-segment scoped path",
+      "Language: rust > resolves an aliased member inside a grouped Rust use import",
       "Rust function-local items and re-export aliases > binds an inline super import to its containing file instead of the flat file's parent",
       "Rust function-local items and re-export aliases > keeps a value apart from a same-named module, enum, trait, or record struct",
+      "Rust function-local items and re-export aliases > keeps qualified types, associated types, and type parameters out of alias renames",
       "Rust function-local items and re-export aliases > keeps return and record renames valid beside same-named functions",
       "Rust function-local items and re-export aliases > keeps type uses in macro repetitions when a struct is renamed",
       "Rust function-local items and re-export aliases > leaves a same-name rename unsafe when crate::missing cannot be placed",
       "Rust function-local items and re-export aliases > leaves a same-name rename unsafe when self::missing cannot be placed",
       "Rust function-local items and re-export aliases > leaves a same-name rename unsafe when super::super cannot be placed",
+      "Rust function-local items and re-export aliases > preserves namespace roots and aliased import sources beside member selector exclusions",
       "Rust function-local items and re-export aliases > resolves public nested group members and their module alias without publishing private uses",
       "Rust macro_rules! structure > keeps member and path calls with comments after the separator unresolved inside macro arguments",
+      "Rust macro_rules! structure > records calls only inside standard expression macros, not macro_rules! bodies or custom macro input",
       "Rust method reference boundaries > does not exclude a method call that can reach a Deref target ('disk update')",
       "Rust method reference boundaries > does not exclude a method call that can reach a Deref target ('disk-cache full build')",
       "Rust method reference boundaries > does not exclude a method call that can reach a Deref target ('memory update')",
       "Rust method reference boundaries > does not exclude a method call that can reach a Deref target ('memory-cache full build')",
+      "Rust method reference boundaries > keeps cfg callable alternatives unsafe after disk edits",
+      "Rust method reference boundaries > keeps cfg callable alternatives unsafe after memory edits",
+      "Rust method reference boundaries > leaves cfg alternatives ambiguous for both renamed fields and methods",
       "Rust type parameter beside a same-named struct > never selects the class's members through a type-parameter receiver, and keeps the class (disk-cold: 'function and impl parameters')",
       "Rust type parameter beside a same-named struct > never selects the class's members through a type-parameter receiver, and keeps the class (disk-warm: 'function and impl parameters')",
       "Rust type parameter beside a same-named struct > never selects the class's members through a type-parameter receiver, and keeps the class (memory: 'function and impl parameters')",
@@ -21,12 +67,94 @@
     ],
     "parts": []
   },
+  "native-semantic-parity.test.ts": {
+    "answers": [
+      "Type-parameter receiver native parity > keeps goto, references, and graph edges on the class for 'rust' row 10",
+      "native semantic coverage > keeps 'rust' member selector answers cold-equivalent after edits, renames, deletes, and restores",
+      "native semantic coverage > keeps Rust namespace collisions consistent through native consumers and disk reloads",
+      "native semantic coverage > keeps Rust return and record bindings through native consumers and disk reloads",
+      "native semantic coverage > keeps native semantics stable without treating a virtual workspace root as a package",
+      "native semantic coverage > matches cold Rust glob-imported types after disk cache edits to the supplying module",
+      "native semantic coverage > matches cold Rust glob-imported types after memory cache edits to the supplying module",
+      "native semantic coverage > matches cold Rust written receivers after disk cache edits",
+      "native semantic coverage > matches cold Rust written receivers after memory cache edits",
+      "native semantic coverage > preserves 'rust' member selector native consumers across cache reloads",
+      "native semantic coverage > preserves native Rust namespace roots and aliased import sources beside member selector exclusions"
+    ],
+    "parts": []
+  },
+  "receiver-call-edges.test.ts": {
+    "answers": [
+      "receiver method call edge language parity > leaves colliding local and parameter receivers unresolved in every language with methods"
+    ],
+    "parts": []
+  },
+  "receiver-ownership.test.ts": {
+    "answers": [
+      "resolves members only through a proven container: 'Rust closure parameter in the initial…'",
+      "takes a receiver type only from its binding: 'Rust match binding'"
+    ],
+    "parts": []
+  },
+  "references.test.ts": {
+    "answers": [
+      "Find References > Rust > finds references when a reachable #[path] uses a differently cased spelling of the target",
+      "Find References > Rust > finds references without treating a virtual workspace root as a package",
+      "Find References > excludes 'rust' member selectors from complete lexical references",
+      "Find References > finds the Rust module qualifier after a grouped self import",
+      "Find References > keeps Rust return and record uses out of same-named function references",
+      "Find References > lists a type path through a module that an inline Rust module imports"
+    ],
+    "parts": []
+  },
   "rename-preview.test.ts": {
-    "answers": [],
+    "answers": ["rename preview > renames Rust record types and same-named functions without crossing namespaces"],
     "parts": ["names that are not plain identifiers > keeps a 'Rust raw' name safe"]
   },
   "rust-cargo-and-impl-navigation.test.ts": {
     "answers": ["Rust written receiver review cases > does not select a method from an impl inside a function body"],
+    "parts": []
+  },
+  "rust-let-initializer.test.ts": {
+    "answers": ["omits the shadowed Rust receiver call but keeps the call after the pattern body"],
+    "parts": []
+  },
+  "rust-macro-name-uses.test.ts": {
+    "answers": [
+      "checks Rust macro paths across disk builds",
+      "checks Rust macro paths across memory builds",
+      "keeps references partial and the rename unsafe for a variable a macro may name, and changes nothing else"
+    ],
+    "parts": []
+  },
+  "rust-pattern-bindings.test.ts": {
+    "answers": [
+      "binds an ordinary let shorthand with modifier 'mut '",
+      "binds an ordinary let shorthand with modifier 'ref '",
+      "binds an ordinary let shorthand with modifier 'ref mut '",
+      "does not register Rust constants, unit structs, or the prelude None as pattern bindings",
+      "keeps Rust field and method selectors out of local bindings (outer let: false)",
+      "keeps Rust field and method selectors out of local bindings (outer let: true)",
+      "keeps a name from a doubtful chain partial without hiding the first input or else",
+      "keeps mut shorthand in parameters and loops rename-unsafe",
+      "keeps ref mut shorthand in parameters and loops rename-unsafe",
+      "keeps ref shorthand in parameters and loops rename-unsafe",
+      "keeps unwalked Rust declaration and pattern answers stable in disk",
+      "keeps unwalked Rust declaration and pattern answers stable in memory",
+      "scopes a Rust ''mut '' shorthand pattern under a glob (rename safe: false)",
+      "scopes a Rust ''ref '' shorthand pattern under a glob (rename safe: false)",
+      "scopes a Rust ''ref mut '' shorthand pattern under a glob (rename safe: false)",
+      "withholds a Rust constant in a bare pattern reached through a glob import",
+      "withholds a doubtful Rust let-else name only where it can shadow an earlier binding",
+      "withholds both shorthand tokens of an unproven refutable pattern",
+      "withholds possible imported Rust loop items across disk builds",
+      "withholds possible imported Rust loop items across memory builds",
+      "withholds possible imported pattern items without hiding names outside their glob scope"
+    ],
+    "parts": []
+  },
+  "star-import-precedence.test.ts": {
+    "answers": ["star-import precedence > rejects two Rust glob imports of the same name and still resolves one glob"],
     "parts": []
   }
 }
