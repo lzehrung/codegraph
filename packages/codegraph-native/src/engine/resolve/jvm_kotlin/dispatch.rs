@@ -234,24 +234,39 @@ impl<'g> Dispatch<'_, 'g> {
         }
     }
     pub(super) fn rejects(&self, id: UseId, found: Resolution) -> bool {
+        self.accepts(id, found) == Fit::No
+    }
+    /// A declaration behind an unread import is a possibility, not a certain
+    /// hit. Opening it as likely takes positive evidence from the arguments.
+    pub(super) fn behind_import(&self, id: UseId, found: Resolution) -> Resolution {
+        match self.accepts(id, found) {
+            Fit::No => Resolution::External,
+            Fit::Unknown if self.reader.is_trusting => OPEN,
+            _ => self.unless_hidden(found),
+        }
+    }
+    fn accepts(&self, id: UseId, found: Resolution) -> Fit {
         let Resolution::Target(symbol) = found else {
-            return false;
+            return Fit::Unknown;
         };
         let is_value = |item: Item| item.kind == DeclKind::Variable;
         if matches!(self.1, Usage::Call(_)) && self.item_of(symbol).is_some_and(is_value) {
-            return self.is_never_called(symbol, &self.type_of(found).value());
+            return if self.is_never_called(symbol, &self.type_of(found).value()) { Fit::No } else { Fit::Unknown };
         }
-        if !matches!(self.1,Usage::Call(Some(n)) if n!=0) {
-            return false;
+        if matches!(self.1, Usage::Call(Some(0))) {
+            return Fit::Yes;
+        }
+        if !matches!(self.1, Usage::Call(Some(_))) {
+            return Fit::Unknown;
         }
         let Some(item) = self.item_of(symbol).filter(|it| it.kind == DeclKind::Function) else {
-            return false;
+            return Fit::Unknown;
         };
         let Some(call) = self.call(id) else {
-            return false;
+            return Fit::Unknown;
         };
         let f = Found { symbol, kind: item.kind, flags: item.flags, ty: self.kt_key(item.path) };
-        self.choice(&call, 0, f, false).is_none_or(|choice| self.fit(&call, &choice, &[]) == Fit::No)
+        self.choice(&call, 0, f, false).map_or(Fit::No, |choice| self.fit(&call, &choice, &[]))
     }
     /// Whether no call can mean a property of this type: `size("x")` beside `val size: Int` runs a function further out.
     fn is_never_called(&self, property: Symbol, ty: &Ty<'g>) -> bool {
@@ -474,24 +489,24 @@ impl<'g> Dispatch<'_, 'g> {
             }
             by_name
         });
-        if let Some(imports) = single.get(&name) {
+        let unread = if let Some(imports) = single.get(&name) {
             let named = self.extended(id, imports.iter().copied(), &receiver, least);
             if named != MISSING {
                 return named;
             }
-            // One from a package that nobody has read comes before ours, unless the receiver is ours as well.
+            // When that package is unread, we still have to check the next tier.
             let is_here = |(path, name): &(TypePath, Name)| {
                 let hits = self.reader.members(self.kt_key(*path), Meaning::VALUE, *name);
                 hits.is_open || !hits.found.is_empty()
             };
-            if receiver.clone().unapplied().thing().is_none() && !imports.iter().all(is_here) {
-                return Resolution::External;
-            }
-        }
+            !imports.iter().all(is_here)
+        } else {
+            false
+        };
         let package = self.facts.package.map_or(ROOT_PATH, |id| package_path(self.facts.text(id)));
         let own = self.extended(id, std::iter::once((package, name)), &receiver, least);
         if own != MISSING {
-            return own;
+            return if unread && own.is_found() { self.behind_import(id, own) } else { own };
         }
         let stars = memory.stars.get_or_init(|| {
             self.reader
@@ -500,6 +515,10 @@ impl<'g> Dispatch<'_, 'g> {
                 .map(|imp| package_path(&imp.from))
                 .collect()
         });
-        self.extended(id, stars.iter().map(|path| (*path, name)), &receiver, least)
+        let other = self.extended(id, stars.iter().map(|path| (*path, name)), &receiver, least);
+        if unread && other.is_found() {
+            return self.behind_import(id, other);
+        }
+        if unread && other == MISSING { Resolution::External } else { other }
     }
 }

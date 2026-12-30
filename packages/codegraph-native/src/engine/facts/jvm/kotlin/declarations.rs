@@ -266,7 +266,11 @@ impl Kotlin<'_, '_> {
                 "class_body" => {
                     let scope = self.b.enter(ScopeKind::Type, self.b.span(part));
                     self.b.facts.scopes[scope].decl = Some(id);
-                    self.b.enter_container(self.b.facts.decls[id].path);
+                    // The body is an anonymous subclass. Its name denotes the value, not the class.
+                    let path = self.b.unnamed_path();
+                    let base = self.b.term(Term::This { class: self.b.container(), instance: false });
+                    self.b.base(path, BaseKind::Extends, base, None);
+                    self.b.enter_container(path);
                     self.body(part);
                     self.b.leave_container();
                     self.b.leave();
@@ -570,6 +574,7 @@ impl Kotlin<'_, '_> {
         }
         let field = self.binding(binding, flags, start, head);
         if let (Some(decl), Some(ty)) = (field, receiver) {
+            self.b.facts.scopes[head].decl = Some(decl);
             let signature = Signature { receiver: Some(ty), ..Signature::default() };
             self.b.facts.decls[decl].signature = Some(self.b.facts.signatures.push(signature));
         }

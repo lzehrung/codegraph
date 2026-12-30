@@ -56,6 +56,50 @@ fn check(files: &[(&str, &str)], expected: &[(&str, &str, &str)]) {
 }
 
 #[test]
+fn an_unread_explicit_import_keeps_compatible_package_calls_open() {
+    let own = "package app\nimport ui.Modifier\nclass Gap(val size: Int)\nfun Modifier.padding(g: Gap) = this\nfun load(g: Gap) = g";
+    let user = "package app\nimport ui.Modifier\nimport lib.padding\nimport lib.load\nfun card(m: Modifier) = m.padding(Gap(4))\nfun read() = load(Gap(4))";
+    let files = [("Gap.kt", own), ("Use.kt", user)];
+    check(&files, &[("m.|padding", "likely", "Modifier.|padding"), ("= |load", "likely", "fun |load")]);
+    for (name, use_site) in [("Modifier.|padding", "Use.kt:5:27 padding"), ("fun |load", "Use.kt:6:14 load")] {
+        let g = Fixture::new(&files).now();
+        let list = uses_of(&g, "Gap.kt", own, name, Purpose::Read);
+        assert_eq!(list, [format!("OpenUse(MayBeHidden) {use_site}")]);
+    }
+}
+
+#[test]
+fn an_unread_import_is_not_evidence_against_an_incompatible_call() {
+    let own = "package app\nimport ui.Modifier\nclass Gap\nfun Modifier.padding(g: Gap) = this";
+    for (argument, partial) in [("4.dp", true), ("Gap()", true), ("4", false)] {
+        let user = format!("package app\nimport ui.Modifier\nimport lib.padding\nfun card(m: Modifier) = m.padding({argument})");
+        let files = [("Gap.kt", own), ("Use.kt", &user)];
+        let g = Fixture::new(&files).now();
+        let list = uses_of(&g, "Gap.kt", own, "Modifier.|padding", Purpose::Read);
+        assert_eq!(list.len(), usize::from(partial), "{user}: {list:?}");
+        for reason in list {
+            assert!(reason.starts_with("OpenUse(") && reason.ends_with("Use.kt:4:27 padding"), "{reason}");
+        }
+        let target = declared_in(&g, "Gap.kt", own, "Modifier.|padding");
+        let rename = crate::engine::answers::rename_references(&g, target, "inset", 1);
+        assert_eq!(rename.is_complete() && rename.obstacles.is_empty(), !partial, "{user}");
+        if argument == "4.dp" {
+            assert!(!opened_in(&g, &files, "m.|padding").contains("Gap.kt"));
+        }
+    }
+}
+
+#[test]
+fn an_unread_static_import_can_compete_with_another_java_method() {
+    let own = "package app; public class Local { public static int load(Row row) { return 1; } } class Row {}";
+    let user = "package app; import static lib.Api.load; import static app.Local.load; class Use { int f(Row row){ return load(row); } }";
+    let files = [("Local.java", own), ("Use.java", user)];
+    let g = Fixture::new(&files).now();
+    let list = uses_of(&g, "Local.java", own, "int |load", Purpose::Read);
+    assert!(list.iter().any(|site| site.starts_with("OpenUse(") && site.ends_with(" load")), "{list:?}");
+}
+
+#[test]
 fn a_loop_parsed_as_an_if_branch_still_shadows_the_outer_value() {
     let source = "val step = 0\nfun walk(flag: Boolean, steps: List<Int>) {\n if (flag)\n  for (step in steps)\n   println(step)\n println(step + 1)\n}";
     check(

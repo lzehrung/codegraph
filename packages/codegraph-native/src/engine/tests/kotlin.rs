@@ -886,6 +886,77 @@ fn renamed(files: &[(&str, &str)], from: usize, selected: &str, next: &str, expe
     assert_eq!(actual, desired, "{selected} -> {next}: {files:?}");
 }
 
+fn check_contract(files: &[(&str, &str)], declarations: &[(usize, &str)], call: (usize, &str)) {
+    let g = Fixture::new(files).now();
+    let edits: Vec<_> = declarations.iter().copied().chain([call]).collect();
+    for &(i, quote) in declarations {
+        let (path, text) = files[i];
+        let read = references(&g, declared_in(&g, path, text, quote), Purpose::Read, 1);
+        let expected = (declarations[0] == (i, quote)).then(|| {
+            let (file, source) = files[call.0];
+            (format!("/p/{file}"), offset_of(file, source, call.1))
+        });
+        let mut places = read.sites.iter().map(|site| {
+            let start = g.facts(site.file).unwrap().uses[site.at].span.start;
+            (g.file(site.file).path.to_string(), start)
+        });
+        assert_eq!(places.next(), expected, "{quote} {files:?}");
+        assert!(places.next().is_none(), "{quote} {files:?}");
+        assert!(read.is_complete(), "{quote}: {:?}", listed_as(&g, &read));
+        renamed(files, i, quote, "create", &edits);
+    }
+}
+
+#[test]
+fn sibling_implementations_keep_one_contract_across_a_generic_neighbour() {
+    let api = "interface Maker { fun make(): Int }\nfun use(m: Maker) = m.make()";
+    let first = "object : Maker { override fun make() = 1 }";
+    let last = "object : Maker { override fun make() = 2 }";
+    let both = [(0, "fun |make"), (1, "fun |make() = 1"), (1, "fun |make() = 2")];
+    for body in [
+        format!("fun <T> first() = {first}\nfun <U> second() = {last}"),
+        format!("fun both(b: Boolean): Maker = if (b) {first} else {last}"),
+        "fun both() { class A : Maker { override fun make() = 1 }\n class B : Maker { override fun make() = 2 } }".into(),
+    ] {
+        check_contract(&[("Api.kt", api), ("Use.kt", &body)], &both, (0, "m.|make"));
+    }
+    let one = format!("fun first() = {first}");
+    let two = format!("fun second() = {last}");
+    let split = [(0, "fun |make"), (1, "fun |make"), (2, "fun |make")];
+    check_contract(&[("Api.kt", api), ("A.kt", &one), ("B.kt", &two)], &split, (0, "m.|make"));
+}
+
+#[test]
+fn sibling_implementations_in_java_and_kotlin_share_their_contract() {
+    let api = "public interface Maker { int make(); default int use() { return make(); } }";
+    let java = "class Factory {
+        <T> Maker first() { return new Maker() { public int make() { return 1; } }; }
+        <U> Maker second() { return new Maker() { public int make() { return 2; } }; }
+    }";
+    let kotlin = "fun third() = object : Maker { override fun make() = 3 }";
+    let declarations = [(0, "int |make"), (1, "int |make() { return 1"), (1, "int |make() { return 2"), (2, "fun |make")];
+    check_contract(&[("Maker.java", api), ("Factory.java", java), ("Use.kt", kotlin)], &declarations, (0, "return |make"));
+}
+
+#[test]
+fn sibling_implementations_in_enum_bodies_are_not_independent_methods() {
+    let java = "enum Size { A { int make() { return 1; } }, B { int make() { return 2; } }; abstract int make(); int use(){return make();} }";
+    let methods = [(0, "abstract int |make"), (0, "int |make() { return 1"), (0, "int |make() { return 2")];
+    check_contract(&[("Size.java", java)], &methods, (0, "return |make"));
+    let kotlin = "enum class Size { A { override fun make() = 1 }, B { override fun make() = 2 };\n abstract fun make(): Int\n fun use() = make() }";
+    let methods = [(0, "abstract fun |make"), (0, "fun |make() = 1"), (0, "fun |make() = 2")];
+    check_contract(&[("Size.kt", kotlin)], &methods, (0, "use() = |make"));
+}
+
+#[test]
+fn receiver_neighbours_do_not_change_an_override() {
+    for neighbour in ["fun Row.other() = 3", "fun <T> T.other() = 3", "val <T> List<T>.other get() = 3"] {
+        let source = format!("class Row\ninterface Api {{ fun make(): Int }}\nclass Body : Api {{\n {neighbour}\n override fun make() = 7\n {}\n}}\nfun use(a: Api) = a.make()", neighbour.replace("other", "after"));
+        let methods = [(0, "fun |make"), (0, "override fun |make")];
+        check_contract(&[("Use.kt", &source)], &methods, (0, "a.|make"));
+    }
+}
+
 #[test]
 fn rename_links_a_whole_contract_but_not_a_same_arity_overload() {
     let files=[("Api.kt","package lib\ninterface Api<T> { fun fee(n: T): Int }\nabstract class Mid : Api<String> { abstract override fun fee(n: String): Int }") ,("Impl.kt","package lib\nclass Quote : Mid() { override fun fee(n: String) = 7\n fun fee(n: Int) = n }\nfun bill(api: Api<String>, q: Quote) = api.fee(\"s\") + q.fee(\"s\") + q.fee(2)")];

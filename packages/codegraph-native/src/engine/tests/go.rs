@@ -184,6 +184,16 @@ func use(b kit.Box[Row], o kit.Outer, p kit.Pair[Row]) {
 }
 
 #[test]
+fn receiver_neighbours_leave_the_ordinary_call_and_its_result_alone() {
+    for receiver in ["Box[T]", "b Box[T]"] {
+        let text = format!("package kit\ntype Row struct{{ ID int }}\ntype Box[T any] struct{{}}\nfunc ({receiver}) Before() {{}}\nfunc New() Row {{ return Row{{}} }}\nfunc ({receiver}) After() {{}}\nfunc use() int {{ return New().ID }}\n");
+        let g = Fixture::new(&[("kit.go", &text)]).now();
+        assert_eq!(ask(&g, "kit.go", &text, "return |New"), ["kit.go:5:6 New"]);
+        assert_eq!(ask(&g, "kit.go", &text, "New().|ID"), ["kit.go:2:18 ID"]);
+    }
+}
+
+#[test]
 fn a_method_receiver_parameter_inherits_its_types_constraint() {
     let types = "package kit\n\ntype First interface{ Other() int }\ntype Old interface{ Hello() int }\ntype New interface{ Hello() int }\ntype Box[A First, T Old] struct{}\n";
     let methods = "package kit\n\ntype Q struct{}\nfunc (Q) Hello() int { return 0 }\nfunc (*Box[_, Q]) Get(x Q) int { return x.Hello() }\n";

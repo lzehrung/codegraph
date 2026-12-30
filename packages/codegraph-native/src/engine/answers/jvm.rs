@@ -220,7 +220,7 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
                 found.obstacles.push(obstacle(DoubtKind::Fixed));
             }
             // A constant body extends its enum without writing the name of its base.
-            if !kotlin && f.first_with_path(path).is_some_and(|decl| f.decls[decl].kind == DeclKind::Enum) {
+            if f.first_with_path(path).is_some_and(|decl| f.decls[decl].kind == DeclKind::Enum) {
                 for base in &f.bases {
                     if matches!(f.terms[base.term], Term::This{class,..} if class == path) {
                         kin.enter((file, base.of), true);

@@ -688,15 +688,14 @@ impl<'g> Resolver<'g> {
             found = self.implicit(id, &dispatch, name, found);
         }
         // Where nothing that an import names takes the arguments, a function of the package can.
-        if found == Resolution::External
+        if matches!(found, Resolution::External | UNREAD)
             && matches!((each.usage, each.lexical), (Usage::Call(_), Lexical::Import(_)))
-            && !self.reader.is_trusting
         {
             let package = self.facts.package.map_or(ROOT_PATH, |id| package_path(self.facts.text(id)));
             let own = self.kt_named(self.kt_key(package), name, each.usage, self.file);
             let is_function = self.item_behind(own).is_none_or(|item| item.kind == DeclKind::Function);
-            if own.is_found() && is_function && !dispatch.rejects(id, own) {
-                return self.unless_hidden(own);
+            if own.is_found() && is_function {
+                return dispatch.behind_import(id, own);
             }
         }
         // A variable holding a callable reference invokes it directly. The
