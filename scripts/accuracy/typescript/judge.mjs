@@ -199,8 +199,19 @@ export function createJudge(id, compilerOptions, texts, registry = ts.createDocu
     if (ts.isSourceFile(declaration) || declaration.getStart(source) >= wholes.get(file)) return [[file, 1, 1]];
     const name = ts.getNameOfDeclaration(declaration);
     if (name) {
-      if (ts.isComputedPropertyName(name)) return [at(name), at(name.expression)];
-      return [at(name)];
+      const key = ts.isComputedPropertyName(name) ? name.expression : name;
+      const anchors = key === name ? [at(name)] : [at(name), at(key)];
+      // For a quoted key TypeScript starts the declaration at the quote but its references at the first character.
+      if (ts.isStringLiteralLike(key) && key.text && SOURCE_FILE.test(file)) {
+        if (
+          ts.isObjectLiteralElementLike(declaration) ||
+          ts.isClassElement(declaration) ||
+          ts.isTypeElement(declaration)
+        ) {
+          anchors.push(position(file, key.getStart(source) + 1));
+        }
+      }
+      return anchors;
     }
     // Anonymous declarations: any of the tokens that introduce them.
     const anchors = [at(declaration)];

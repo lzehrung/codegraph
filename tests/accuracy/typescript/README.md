@@ -117,6 +117,7 @@ The judge is the `typescript` package this repository pins, used only as a type 
 - Any declaration of a merged or overloaded name is a right answer.
 - For an imported name the original declaration is right, which is what Codegraph documents (`via.importedFrom`). The import binding is also accepted. The report counts which one each answer used (`conventions`).
 - A property that forwards a value (`{ value }`, `exports.name = value`) also accepts the value's declaration.
+- For a quoted property such as `const a = { "x": 1 }; a.x++`, TypeScript starts the declaration at the quote and the reference at `x`. Either position identifies the same property.
 - References and rename edits are compared with the compiler's `findReferences` and `findRenameLocations`. Agreement is not itself a passing verdict.
 
 A random sample of 30 sites and up to three sites of every cause were read against the source. All 30 sample verdicts were right.

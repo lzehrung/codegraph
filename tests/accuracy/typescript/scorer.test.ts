@@ -71,6 +71,23 @@ describe("TypeScript compiler answer scorer", () => {
     expect(interfaceMember.optional).not.toContainEqual(fieldArea);
   });
 
+  it("accepts the compiler's reference position inside a quoted key, never that of a different object", () => {
+    const source = 'const a = { "x": 1 }; a.x++;\nconst b = { ["x"]: [] }; b.x[0] = 2;';
+    const answers = decodeAnswers(encodeAnswers(collect("keys", { checkJs: true }, new Map([["main.js", source]]))));
+    const keys = answers.sites.filter(({ name }: { name: string }) => name === "x");
+    expect(keys.map(({ targets }: Site) => targets)).toEqual([
+      [
+        [0, 1, 13],
+        [0, 1, 14],
+      ],
+      [
+        [0, 2, 13],
+        [0, 2, 14],
+        [0, 2, 15],
+      ],
+    ]);
+  });
+
   it("compares the list of a whole module with every name for it, and leaves its paths open", async () => {
     const texts = new Map([
       ["lib.ts", "export const one = 1;\n"],
