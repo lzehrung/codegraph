@@ -37,6 +37,7 @@ pub(super) static RULES: Rules = Rules {
     brought: |_, _, _| None,
     module_name: |_| None,
     holds: None,
+    globs: None,
     // A package gives away nothing but its own declarations.
     passes: |_| Passes::NOTHING,
     exported: None,

@@ -43,6 +43,7 @@ pub(super) static RULES: Rules = Rules {
     brought: |r, id, name| r.rust_glob(id, name),
     module_name: paths::module_name,
     holds: Some(|r, id| r.rust_holds(id)),
+    globs: Some(paths::globs::globs),
     passes: |r| r.rust_passes(),
     exported: Some(|r, id| r.rust_export(id)),
     free: |r, id, name, usage| r.rust_free(id, name, usage),

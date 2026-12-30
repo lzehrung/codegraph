@@ -43,6 +43,7 @@ pub(super) static RULES: Rules = Rules {
     brought: |_, _, _| None,
     module_name: |_| None,
     holds: None,
+    globs: None,
     passes: |resolver| resolver.ecma_passes(),
     exported: Some(|resolver, export| resolver.ecma_exported(export)),
     // The scopes of the file hold its own names and those of its imports.

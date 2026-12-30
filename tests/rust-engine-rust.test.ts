@@ -1569,3 +1569,34 @@ it("links a case that a pattern names, and the methods of a type inside a functi
   expect(edges).toContain(`${at("user.rs", user, "get", "impl Guard { fn ")} member_of ${guard}`);
   expect(edges).toContain(`${at("user.rs", user, "drop", "for Guard { fn ")} member_of ${guard}`);
 });
+
+it("links each Rust glob to its own items, including re-exports, across edits", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const root = await createTempProjectRoot("cg-rust-glob-graph-", [
+    { path: "lib.rs", contents: "mod data; mod facade; mod use_it; mod cases;" },
+    { path: "facade.rs", contents: "pub use crate::data::*;" },
+    { path: "data.rs", contents: "pub enum Mode { On, Off } pub fn run() {} fn private() {}" },
+    { path: "use_it.rs", contents: "use crate::facade::*; fn call() { run(); }" },
+    { path: "cases.rs", contents: "use crate::data::Mode::*; fn pick() { let _ = On; }" },
+  ]);
+  const imports = async (index: ProjectIndex) => {
+    const graph = await buildSymbolGraphDetailed(index, options);
+    return graph.edges
+      .flatMap(({ from, to }) => {
+        const importing = graph.nodes.get(from);
+        if (importing?.kind !== "import") return [];
+        const imported = graph.nodes.get(to)!;
+        return [`${path.basename(importing.file)}:${imported.name}:${path.basename(imported.file)}`];
+      })
+      .sort();
+  };
+  const index = await buildProjectIndex(root, { ...options, cache: "disk" });
+  const keep = ["cases.rs:Off:data.rs", "cases.rs:On:data.rs", "facade.rs:Mode:data.rs", "use_it.rs:Mode:data.rs"];
+  const expected = (name: string) => [...keep, `facade.rs:${name}:data.rs`, `use_it.rs:${name}:data.rs`].sort();
+  expect(await imports(index)).toEqual(expected("run"));
+  await fs.writeFile(path.join(root, "data.rs"), "pub enum Mode { On, Off } pub fn next() {} fn private() {}");
+  for (const { build } of [...warmBuildsWith(options), REOPENED]) {
+    expect(await imports(await build(root))).toEqual(expected("next"));
+  }
+});

@@ -127,6 +127,7 @@ pub(crate) struct Memory {
 }
 
 type NewNameObstacle = fn(&Generation, Declared, &HashSet<Declared>, &[Site], &str) -> Option<Doubt>;
+type GlobImports = for<'g> fn(&'g Generation, FileId, &'g FileFacts, &mut dyn FnMut(&'g str, Declared));
 
 #[cfg_attr(test, derive(Clone, Copy))]
 pub(crate) struct Rules {
@@ -169,6 +170,8 @@ pub(crate) struct Rules {
     pub module_name: fn(&str) -> Option<ModuleName>,
     /// Which modules does an import bind that takes a name? Nothing where only a path can name one.
     pub holds: Option<fn(&Resolver, ImportId) -> Vec<FileId>>,
+    /// The declarations that a wildcard opens from a scope rather than a whole file.
+    pub globs: Option<GlobImports>,
     /// What does a file give to others, and which of it comes from elsewhere?
     pub passes: fn(&Resolver) -> Passes,
     /// What does an entry of an export clause stand for? Without such clauses every declaration that is not local is an

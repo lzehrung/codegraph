@@ -88,6 +88,7 @@ export type EngineGeneration = {
   modules(files: Uint32Array, word: string, base?: EngineGeneration): EngineModuleColumns;
   /** The rest of what an index shows of these files, which is most of it. */
   declarations(files: Uint32Array): EngineDeclarationColumns;
+  globImports(files: Uint32Array): { strings: string[]; imports: Uint32Array };
   /** Files with a spelling that can name a declaration outside their own local scopes. */
   spellingCandidates(name: string): Uint32Array;
   /** The edges that start in these files. `membersOnly` leaves out what functions take from imports by a bare name. */

@@ -22,6 +22,7 @@ export type EngineModule = {
   fallbackReason?: NativeFallbackReason;
   /** Whether the file spells `angular`, the global object of AngularJS. */
   hasAngular: boolean;
+  hasGlobs?: boolean;
   /** What `scriptOf` said about the files that a component leads to. */
   note?: string;
 };
@@ -183,6 +184,7 @@ export function decodeModules(
     const packages: SymbolDef[] = [];
     const edges: Edge[] = [];
     const loaded = new Set<string>();
+    let hasGlobs = false;
     let loadedModule: ImportTarget | undefined;
     const decodeOther = isEcma ? decodeEcmaImport : decodeImport;
     const addEdge = (raw: string, target: ImportTarget, typeOnly: boolean): void => {
@@ -194,6 +196,7 @@ export function decodeModules(
     };
     for (const end = importAt + files[at + 2]! * IMPORT_WORDS; importAt < end; importAt += IMPORT_WORDS) {
       const kind = columns.imports[importAt]!;
+      if (isRust && kind === 3) hasGlobs = true;
       const owner = strings[columns.imports[importAt + 1]!]!;
       const from = isRust ? rustImportPath(owner, kind, columns.imports, importAt, strings) : owner;
       const target = decodeTarget(columns.imports, importAt + 4, from, pathOf, strings);
@@ -251,6 +254,7 @@ export function decodeModules(
       packages,
       edges,
       hasAngular,
+      ...(hasGlobs ? { hasGlobs } : {}),
       ...(note ? { note: strings[note - 1]! } : {}),
       ...(failure ? { failure } : {}),
       ...(degraded ? { degraded } : {}),

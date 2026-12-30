@@ -1,6 +1,7 @@
 //! Import paths are resolved from the importing file, including each step through a re-export.
 //! The same table reads (even a miss) make adding or losing a module invalidate the answer.
 
+pub(crate) mod globs;
 mod holders;
 
 use std::cell::LazyCell;

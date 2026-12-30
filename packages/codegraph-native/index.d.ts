@@ -34,6 +34,8 @@ export declare class EngineGeneration {
   declarations(files: Uint32Array): DeclarationColumns
   /** The files with an occurrence that code outside the file could name. A caller still needs to resolve each site. */
   spellingCandidates(name: string): Uint32Array
+  /** Named graph edges for wildcard imports of a scope, including an enum or a nested module. */
+  globImports(files: Uint32Array): GlobColumns
   /** The edges that start in these files. Without `members_only` they include the names that functions import. */
   graph(files: Uint32Array, membersOnly: boolean): GraphColumns
   /** Names the sources of this engine. What it keeps of a text means nothing to another build. */
@@ -193,6 +195,12 @@ export interface EngineWork {
 }
 
 export declare function extractLanguage(source: string, querySetId: number): NativeLanguageExtraction
+
+/** Graph-only names: [importing file, visible name, declaring file, declaration]. */
+export interface GlobColumns {
+  strings: Array<string>
+  imports: Uint32Array
+}
 
 /**
  * `edges`: [from file, from declaration, to file, to declaration, label, flags, range of the site], with a line of

@@ -23,7 +23,7 @@ use super::parallel;
 use super::tables::{FileId, PathRules};
 use super::text::Span;
 use super::update::{Listing, Reading, Update, UpdateError};
-use columns::{DeclarationColumns, GraphColumns, ModuleColumns};
+use columns::{DeclarationColumns, GlobColumns, GraphColumns, ModuleColumns};
 
 /// A listed file: its absolute path with forward slashes, the language id if this engine owns it, and what
 /// TypeScript compares to see whether it changed.
@@ -350,6 +350,12 @@ impl EngineGeneration {
             let files = self.generation.mentions_with(self.threads).of([About::Name(Name::new(&name))]);
             files.into_iter().map(|file| file.0).collect::<Vec<_>>().into()
         })
+    }
+
+    /// Named graph edges for wildcard imports of a scope, including an enum or a nested module.
+    #[napi]
+    pub fn glob_imports(&self, files: Uint32Array) -> Result<GlobColumns> {
+        guarded(|| columns::globs(&self.generation.aside(), &files))
     }
 
     /// The edges that start in these files. Without `members_only` they include the names that functions import.

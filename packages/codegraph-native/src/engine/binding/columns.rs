@@ -35,6 +35,26 @@ pub struct ModuleColumns {
     pub public_names: Uint32Array,
 }
 
+/// Graph-only names: [importing file, visible name, declaring file, declaration].
+#[napi(object)]
+pub struct GlobColumns {
+    pub strings: Vec<String>,
+    pub imports: Uint32Array,
+}
+
+pub(super) fn globs(g: &Generation, files: &[u32]) -> GlobColumns {
+    let mut strings = Strings::new(g);
+    let mut imports = Vec::new();
+    for file in files.iter().copied().map(FileId) {
+        let Some(facts) = g.facts(file) else { continue };
+        let Some(globs) = facts.rules().globs else { continue };
+        globs(g, file, facts, &mut |word, target| {
+            imports.extend([file.0, strings.add(word), target.file.0, target.decl.index() as u32]);
+        });
+    }
+    GlobColumns { strings: strings.list, imports: imports.into() }
+}
+
 /// What the declarations of files say, which is most of all that there is to say about them.
 ///
 /// `files`: [file, declarations, exports, whether it has export clauses].
@@ -604,7 +624,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    25
+    26
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].
