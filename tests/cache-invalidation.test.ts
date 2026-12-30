@@ -835,12 +835,12 @@ describe("Cache invalidation and strict hashing", () => {
 
   it("rebuilds cached indexing when a callable key shape changes", async () => {
     const root = await mkTmpDir("dg-callable-key-shape-");
-    const entryPath = path.join(root, "entry.php");
-    const source = "<?php const fingerprinted = 1;\n";
+    const entryPath = path.join(root, "entry.cpp");
+    const source = "int fingerprinted() { return 1; }\n";
     await fsp.writeFile(entryPath, source, "utf8");
-    const policy = callableIdentityPolicyFor("php");
+    const policy = callableIdentityPolicyFor("cpp");
     const descriptor = Object.getOwnPropertyDescriptor(policy, "keyShape");
-    if (!descriptor) throw new Error("Expected TypeScript callable key shape.");
+    if (!descriptor) throw new Error("Expected a callable key shape.");
 
     clearImplementationFingerprintCache();
     try {
@@ -903,7 +903,7 @@ describe("Cache invalidation and strict hashing", () => {
     const root = await mkTmpDir("dg-cache-core-epoch-");
     const entryPath = path.join(root, "entry.php");
     const dataPath = path.join(root, "data.json");
-    await fsp.writeFile(entryPath, '<?php require_once "./data.json";\n$current = data;\n', "utf8");
+    await fsp.writeFile(entryPath, '<?php require_once "./data.json";\nfunction current() { return 1; }\n', "utf8");
     await fsp.writeFile(dataPath, '{"value":1}\n', "utf8");
 
     await buildProjectIndex(root, { threads: 2, cache: "disk" });
@@ -1033,9 +1033,9 @@ describe("Cache invalidation and strict hashing", () => {
     "rebuilds %s JSON candidate records before reusing a snapshot",
     async (state) => {
       const root = await mkTmpDir("dg-json-candidate-upgrade-");
-      const entry = path.join(root, "entry.php");
+      const entry = path.join(root, "entry.mdx");
       const data = path.join(root, "data.json");
-      const source = '<?php require_once "./data.json";\n$current = data;\n';
+      const source = 'import data from "./data.json";\n\n# Data\n';
       await fsp.writeFile(entry, source, "utf8");
       await fsp.writeFile(data, "{}\n", "utf8");
       const options = { threads: 1, cache: "disk" as const };
@@ -1046,7 +1046,7 @@ describe("Cache invalidation and strict hashing", () => {
         stored.buildOptions = { ...stored.buildOptions, coreAlgorithmEpoch: 173 };
         delete stored.jsonCandidates;
       } else if (state === "missing candidates") delete stored.jsonCandidates;
-      else stored.jsonCandidates = [{ file: "../outside.json", signature: null, importers: ["entry.php"] }];
+      else stored.jsonCandidates = [{ file: "../outside.json", signature: null, importers: ["entry.mdx"] }];
       await fsp.writeFile(manifestPathFor(root), JSON.stringify(stored), "utf8");
       await fsp.unlink(data);
 
@@ -1062,7 +1062,7 @@ describe("Cache invalidation and strict hashing", () => {
       }
       expect([...rebuilt.byFile.keys()].sort()).toEqual([...cold.byFile.keys()].sort());
       expect(rebuilt.graph.edges).toEqual(cold.graph.edges);
-      const request = { file: entry, line: 2, column: source.split("\n")[1]!.indexOf("data") + 1 };
+      const request = { file: entry, line: 1, column: source.indexOf("data") + 1 };
       expect(await goToDefinition(rebuilt, request)).toEqual(await goToDefinition(cold, request));
       expect((await goToDefinition(rebuilt, request)).status).toBe("not_found");
       const refreshed = await readManifest(root);
@@ -1147,7 +1147,7 @@ describe("Cache invalidation and strict hashing", () => {
     {
       field: "usesQueryDrivenLocals",
       apply: (definition) => {
-        definition.usesQueryDrivenLocals = true;
+        definition.usesQueryDrivenLocals = !definition.usesQueryDrivenLocals;
       },
     },
     {
@@ -1165,7 +1165,7 @@ describe("Cache invalidation and strict hashing", () => {
     {
       field: "capturesDocstrings",
       apply: (definition) => {
-        definition.capturesDocstrings = false;
+        definition.capturesDocstrings = !definition.capturesDocstrings;
       },
     },
     {
@@ -2528,13 +2528,13 @@ describe("Cache invalidation and strict hashing", () => {
       );
       await fsp.mkdir(root, { recursive: true });
       await fsp.writeFile(
-        path.join(root, "entry.php"),
+        path.join(root, "entry.cpp"),
         [
-          "<?php function overloaded($a);",
-          "<?php function overloaded($a);",
-          "<?php function overloaded($a){ return a; }",
-          "<?php function first() { return overloaded('x'); }",
-          "<?php function second() { return overloaded(2) + first(); }",
+          "int overloaded(int a);",
+          "int overloaded(int a);",
+          "int overloaded(int a) { return a; }",
+          "int first() { return overloaded(1); }",
+          "int second() { return overloaded(2) + first(); }",
           "",
         ].join("\n"),
         "utf8",
@@ -2639,16 +2639,16 @@ describe("Cache invalidation and strict hashing", () => {
     });
   });
 
-  it("rejects a detailed symbol graph sidecar built from stale input after a signature change", async () => {
+  it("rejects a detailed symbol graph sidecar built from stale input after an edit", async () => {
     const root = await mkTmpDir("dg-detailed-sidecar-stale-input-");
     const entryPath = path.join(root, "entry.php");
     await fsp.writeFile(
       entryPath,
       [
         "<?php class Box {",
-        "  target(value = 1) { return value; }",
-        "  zeroArgCaller() { return this.target(); }",
-        "  oneArgCaller() { return this.target(1); }",
+        "  function target($value = 1) { return $value; }",
+        "  function zeroArgCaller() { return $this->target(); }",
+        "  function oneArgCaller() { return $this->target(1); }",
         "}",
         "",
       ].join("\n"),
@@ -2660,15 +2660,15 @@ describe("Cache invalidation and strict hashing", () => {
     expect(detailedCallTargets(staleGraph, "zeroArgCaller")).toContain(targetId);
     await buildCache.writeDetailedSymbolGraphSnapshot(root, { cache: "disk" }, staleIndex, staleGraph);
 
-    // Removing the default invalidates the persisted zero-argument edge. The sidecar on disk
-    // predates the change and must be rejected against the rebuilt index.
+    // The edit leads one of the calls elsewhere. The sidecar on disk predates it, so the rebuilt index rejects it.
     await fsp.writeFile(
       entryPath,
       [
         "<?php class Box {",
-        "  target(value: number) { return value; }",
-        "  zeroArgCaller() { return this.target(); }",
-        "  oneArgCaller() { return this.target(1); }",
+        "  function target($value = 1) { return $value; }",
+        "  function other() { return 2; }",
+        "  function zeroArgCaller() { return $this->other(); }",
+        "  function oneArgCaller() { return $this->target(1); }",
         "}",
         "",
       ].join("\n"),
@@ -2730,7 +2730,7 @@ describe("Cache invalidation and strict hashing", () => {
     const depPath = path.join(root, "dep.php");
     const filePath = path.join(root, "foo.php");
     await fsp.writeFile(depPath, `<?php const dep = 1;\n`, "utf8");
-    await fsp.writeFile(filePath, `<?php require_once "./dep.php";\n$snap = dep;\n`, "utf8");
+    await fsp.writeFile(filePath, `<?php require_once "./dep.php";\nfunction snap() { return dep; }\n`, "utf8");
 
     await buildProjectIndex(root, { threads: 2, cache: "disk" });
     const snapshotPath = projectSnapshotPathFor(root);
@@ -2759,7 +2759,7 @@ describe("Cache invalidation and strict hashing", () => {
     const depPath = path.join(root, "dep.php");
     const filePath = path.join(root, "foo.php");
     await fsp.writeFile(depPath, `<?php const dep = 1;\n`, "utf8");
-    await fsp.writeFile(filePath, `<?php require_once "./dep.php";\n$snap = renamed;\n`, "utf8");
+    await fsp.writeFile(filePath, `<?php require_once "./dep.php";\nfunction snap() { return renamed; }\n`, "utf8");
 
     await buildProjectIndex(root, { threads: 2, cache: "disk" });
     const snapshotPath = projectSnapshotPathFor(root);
@@ -2768,7 +2768,7 @@ describe("Cache invalidation and strict hashing", () => {
     };
     embedSqliteModulesInSnapshot(root, snapshot);
     const moduleSnapshot = snapshot.modules?.find((moduleIndex) => moduleIndex.file === "foo.php");
-    if (!moduleSnapshot) throw new Error("expected foo.ts snapshot module");
+    if (!moduleSnapshot) throw new Error("expected foo.php snapshot module");
     // `importedRange` stays well-formed; only `localRange` is malformed, so rejection
     // must come from the new range validation rather than a generic binding failure.
     moduleSnapshot.imports = [
@@ -2790,10 +2790,9 @@ describe("Cache invalidation and strict hashing", () => {
       expect(
         report.manifest?.corruptions?.some((entry) => entry.artifact.endsWith("project-index-snapshot.json")),
       ).toBe(true);
-      const moduleIndex = incremental.byFile.get(fileIdentityKey(normalize(filePath)));
-      expect(moduleIndex?.imports.some((binding) => binding.kind === "named" && binding.local === "renamed")).toBe(
-        true,
-      );
+      const imports = incremental.byFile.get(fileIdentityKey(normalize(filePath)))?.imports;
+      expect(imports?.some((binding) => binding.kind === "star")).toBe(true);
+      expect(imports?.some((binding) => binding.kind === "named" && binding.local === "renamed")).toBe(false);
     } finally {
       warnSpy.mockRestore();
     }
@@ -2919,14 +2918,12 @@ describe("Cache invalidation and strict hashing", () => {
   it("rebuilds module rows missing or corrupting indexed callable identity", async () => {
     for (const damage of ["missing", "malformed"] as const) {
       const root = await mkTmpDir("dg-callable-identity-row-");
-      const file = path.join(root, "entry.php");
+      const file = path.join(root, "entry.swift");
       const source = [
-        "<?php function pick($x);",
-        "<?php function pick($x, $y);",
-        "<?php function pick($x, $y) { return x; }",
-        "<?php export namespace Other { function pick($x, $y) { return x; } }",
-        "<?php $answer = pick(1, 2);",
-        "<?php $decoy = Other.pick(1, 2);",
+        "func pick(_ x: Int) -> Int { x }",
+        "func pick(_ x: Int, _ y: Int) -> Int { x }",
+        "let answer = pick(1, 2)",
+        "let decoy = pick(1)",
       ].join("\n");
       await fsp.writeFile(file, source, "utf8");
       await buildProjectIndex(root, { cache: "disk", threads: 1 });
@@ -2958,22 +2955,22 @@ describe("Cache invalidation and strict hashing", () => {
       const rebuilt = await buildProjectIndex(root, { cache: "disk", threads: 1 });
       const result = await goToDefinition(rebuilt, {
         file,
-        line: 5,
-        column: source.split("\n")[4]!.indexOf("pick") + 1,
+        line: 3,
+        column: source.split("\n")[2]!.indexOf("pick") + 1,
       });
       expect(result.status).toBe("ok");
       if (result.status === "ok") {
-        expect(result.definition.range.start.line).toBe(3);
+        expect(result.definition.range.start.line).toBe(2);
         expect(result.definition.localName).toBe("pick");
       }
       const decoy = await goToDefinition(rebuilt, {
         file,
-        line: 6,
-        column: source.split("\n")[5]!.lastIndexOf("pick") + 1,
+        line: 4,
+        column: source.split("\n")[3]!.lastIndexOf("pick") + 1,
       });
       expect(decoy.status).toBe("ok");
       if (decoy.status === "ok") {
-        expect(decoy.definition.range.start.line).toBe(4);
+        expect(decoy.definition.range.start.line).toBe(1);
         expect(decoy.definition.localName).toBe("pick");
       }
     }
@@ -3094,7 +3091,7 @@ describe("Cache invalidation and strict hashing", () => {
   it("rejects a project snapshot missing indexed callable identity", async () => {
     const root = await mkTmpDir("dg-callable-identity-snapshot-");
     const file = path.join(root, "entry.php");
-    await fsp.writeFile(file, "<?php function pick($x) { return x; }\n$answer = pick(1);\n", "utf8");
+    await fsp.writeFile(file, "<?php function pick($x) { return $x; }\n$answer = pick(1);\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
     const snapshotPath = projectSnapshotPathFor(root);
     const snapshot = await readProjectSnapshot(snapshotPath);
@@ -3112,7 +3109,7 @@ describe("Cache invalidation and strict hashing", () => {
       expect(
         report.manifest?.corruptions?.some((entry) => entry.artifact.endsWith("project-index-snapshot.json")),
       ).toBe(true);
-      const result = await goToDefinition(rebuilt, { file, line: 2, column: 23 });
+      const result = await goToDefinition(rebuilt, { file, line: 2, column: 11 });
       expect(result.status).toBe("ok");
       if (result.status === "ok") {
         expect(result.definition.localName).toBe("pick");
@@ -3459,62 +3456,73 @@ describe("Cache invalidation and strict hashing", () => {
       const build = mode === "incremental" ? buildProjectIndexIncremental : buildProjectIndex;
       const tsconfig = (mapped: boolean) =>
         JSON.stringify({ compilerOptions: { baseUrl: ".", ...(mapped ? { paths: { "@lib/*": ["lib/*"] } } : {}) } });
-      const declaration = "<?php function value() { return 1; }\n";
+      const declaration = "export function value() { return 1; }\n";
+      // A path that no mapping leads into the project belongs to a package, which says nothing about its names.
+      const unmapped = (declarations: readonly string[]) => ({
+        gotos: ["not_found"],
+        references: declarations.map((file) => ({ coverage: "complete", sites: [`${file}:1:17`] })),
+        calls: [],
+        renames: declarations.map((file) => ({ safe: true, sites: [`${file}:1:17`], warnings: [] })),
+        uses: [],
+      });
       try {
         for (const [file, text] of Object.entries({
           "tsconfig.json": tsconfig(true),
-          "app/main.php": '<?php require_once "@lib/thing";\nfunction use() { return value(); }\n',
-          "lib/thing.php": declaration,
+          "app/main.ts": 'import { value } from "@lib/thing";\nexport function use() { return value(); }\n',
+          "lib/thing.ts": declaration,
           // A same-named declaration that the mapping does not reach.
-          "other/thing.php": declaration,
+          "other/thing.ts": declaration,
         })) {
           await fsp.mkdir(path.dirname(path.join(root, file)), { recursive: true });
           await fsp.writeFile(path.join(root, file), text);
         }
-        const both = ["lib/thing.php", "other/thing.php"];
+        const both = ["lib/thing.ts", "other/thing.ts"];
         const steps = [
-          { name: "seed", change: async () => {}, declarations: both, bound: "lib/thing.php" },
+          { name: "seed", change: async () => {}, declarations: both, bound: "lib/thing.ts" },
           {
             name: "remove the mapping",
             change: () => fsp.writeFile(path.join(root, "tsconfig.json"), tsconfig(false)),
             declarations: both,
-            bound: null,
+            bound: undefined,
           },
           {
             name: "restore the mapping",
             change: () => fsp.writeFile(path.join(root, "tsconfig.json"), tsconfig(true)),
             declarations: both,
-            bound: "lib/thing.php",
+            bound: "lib/thing.ts",
           },
           {
             name: "remove the mapping again",
             change: () => fsp.writeFile(path.join(root, "tsconfig.json"), tsconfig(false)),
             declarations: both,
-            bound: null,
+            bound: undefined,
           },
           {
             name: "delete the declaration while the mapping is removed",
-            change: () => fsp.writeFile(path.join(root, "lib/thing.php"), "<?php function other() { return 2; }\n"),
-            declarations: ["other/thing.php"],
-            bound: null,
+            change: () => fsp.writeFile(path.join(root, "lib/thing.ts"), "export function other() { return 2; }\n"),
+            declarations: ["other/thing.ts"],
+            bound: undefined,
           },
           {
             name: "restore the mapping while the declaration is gone",
             change: () => fsp.writeFile(path.join(root, "tsconfig.json"), tsconfig(true)),
-            declarations: ["other/thing.php"],
+            declarations: ["other/thing.ts"],
             bound: null,
           },
           {
             name: "restore the declaration",
-            change: () => fsp.writeFile(path.join(root, "lib/thing.php"), declaration),
+            change: () => fsp.writeFile(path.join(root, "lib/thing.ts"), declaration),
             declarations: both,
-            bound: "lib/thing.php",
+            bound: "lib/thing.ts",
           },
         ] as const;
         for (const step of steps) {
           await step.change();
-          const probe = valueProbe("app/main.php", step.declarations);
-          const expected = valueAnswers("app/main.php", step.declarations, step.bound);
+          const probe = valueProbe("app/main.ts", step.declarations);
+          const expected =
+            step.bound === undefined
+              ? unmapped(step.declarations)
+              : valueAnswers("app/main.ts", step.declarations, step.bound);
           const warm = await build(root, { cache, threads: 1 });
           expect(await consumersLikeCold(root, warm, probe), step.name).toEqual(expected);
           if (mode !== "memory") {
@@ -4011,10 +4019,10 @@ describe("Cache invalidation and strict hashing", () => {
     const definitionPath = path.join(root, "definition.php");
     const consumerPath = path.join(root, "consumer.php");
     const triggerPath = path.join(root, "trigger.php");
-    await fsp.writeFile(definitionPath, "<?php class Worker { staleBloomMethod() {} }\n", "utf8");
+    await fsp.writeFile(definitionPath, "<?php class Worker { function staleBloomMethod() {} }\n", "utf8");
     await fsp.writeFile(
       consumerPath,
-      '<?php require_once "./definition.php";\n$consumer = new Worker().staleBloomMethod();\n',
+      '<?php require_once "./definition.php";\nfunction consume(Worker $worker) { return $worker->staleBloomMethod(); }\n',
       "utf8",
     );
     await fsp.writeFile(triggerPath, "<?php const trigger = 1;\n", "utf8");
@@ -4024,10 +4032,10 @@ describe("Cache invalidation and strict hashing", () => {
     const sidecarPath = path.join(cacheFolder(root), "bloom-filters.json");
     const staleSnapshot = await fsp.readFile(snapshotPath);
     const staleSidecar = await fsp.readFile(sidecarPath);
-    await fsp.writeFile(definitionPath, "<?php class Worker { currentBloomMethod() {} }\n", "utf8");
+    await fsp.writeFile(definitionPath, "<?php class Worker { function currentBloomMethod() {} }\n", "utf8");
     await fsp.writeFile(
       consumerPath,
-      '<?php require_once "./definition.php";\n$consumer = new Worker().currentBloomMethod();\n',
+      '<?php require_once "./definition.php";\nfunction consume(Worker $worker) { return $worker->currentBloomMethod(); }\n',
       "utf8",
     );
     await buildProjectIndexIncremental(root, { threads: 1, cache: "disk", useBloomFilters: true });
@@ -4873,25 +4881,24 @@ describe("Cache invalidation and strict hashing", () => {
     await buildProjectIndex(sourceRoot, { cache: "disk", threads: 1 });
     const snapshot = (await readProjectSnapshot(projectSnapshotPathFor(sourceRoot))) as {
       version?: number;
-      modules?: Array<{ file?: string; exports?: Array<{ type?: string; fromModule?: string }> }>;
+      modules?: Array<{ file?: string; imports?: Array<{ kind?: string; resolved?: unknown }> }>;
     };
     embedSqliteModulesInSnapshot(sourceRoot, snapshot);
     const entryModule = snapshot.modules?.find((module) => module.file === "entry.php");
-    const reexport = entryModule?.exports?.find((entry) => entry.type === "reexport");
-    if (!reexport) throw new Error("expected persisted reexport");
+    const binding = entryModule?.imports?.find((entry) => entry.kind === "star");
+    if (!binding) throw new Error("expected persisted import");
     snapshot.version = 5;
-    reexport.fromModule = normalize(path.join(sourceRoot, "dependency.php"));
+    binding.resolved = normalize(path.join(sourceRoot, "dependency.php"));
     await writeProjectSnapshot(projectSnapshotPathFor(sourceRoot), snapshot);
     await renameProjectTree(sourceRoot, movedRoot);
 
     const report: BuildReport = { timings: {} };
     const moved = await buildProjectIndexIncremental(movedRoot, { cache: "disk", threads: 1, report });
     expect(moved.byFile.has(fileIdentityKey(normalize(path.join(movedRoot, "entry.php"))))).toBe(true);
-    const resolved = resolveExport(moved, normalize(path.join(movedRoot, "entry.php")), "dependency");
-    expect(resolved?.kind).toBe("resolved");
-    if (resolved?.kind === "resolved") {
-      expect(resolved.def.file).toBe(normalize(path.join(movedRoot, "dependency.php")));
-    }
+    const entry = moved.byFile.get(fileIdentityKey(normalize(path.join(movedRoot, "entry.php"))));
+    expect(entry?.imports.find((item) => item.kind === "star")?.resolved).toBe(
+      normalize(path.join(movedRoot, "dependency.php")),
+    );
     expect(report.cache?.misses ?? 0).toBe(0);
     expect(report.files?.cached).toBeGreaterThan(0);
   });

@@ -481,12 +481,12 @@ nativeDescribe("native query sets", () => {
         },
       },
     });
-    const source = "import { a } from './a';\nexport const b = a;\n";
+    const source = '#include "a.h"\nint b() { return 1; }\n';
 
-    expect(getNativeExtractionExecution(source, TS_SUPPORT).results?.imports).toHaveLength(1);
-    expect(getNativeQueryExecution(source, TS_SUPPORT, "full").results?.exports).not.toHaveLength(0);
-    expect(getNativeQueryExecution(source, TS_SUPPORT, "imports").results?.imports).toHaveLength(1);
-    expect(getCompactImportsExecution(source, TS_SUPPORT).results?.imports).toHaveLength(1);
+    expect(getNativeExtractionExecution(source, CPP_SUPPORT).results?.imports).toHaveLength(1);
+    expect(getNativeQueryExecution(source, CPP_SUPPORT, "full").results?.exports).not.toHaveLength(0);
+    expect(getNativeQueryExecution(source, CPP_SUPPORT, "imports").results?.imports).toHaveLength(1);
+    expect(getCompactImportsExecution(source, CPP_SUPPORT).results?.imports).toHaveLength(1);
 
     expect(argumentCounts).toEqual({ extractLanguage: [2], runLanguageQueries: [2, 2], compact: [2] });
   });
@@ -496,12 +496,12 @@ nativeDescribe("native query sets", () => {
     const threadCount = 4;
     // A private set: the comment makes its text unlike any other test's, so its compile count is its own.
     const texts: [string, string, string, string] = [
-      `; ${randomUUID()}\n${getCachedNormalizedQuery(TS_SUPPORT, "imports")}`,
-      getCachedNormalizedQuery(TS_SUPPORT, "exports"),
-      getCachedNormalizedQuery(TS_SUPPORT, "locals"),
-      getCachedNormalizedQuery(TS_SUPPORT, "importBindings"),
+      `; ${randomUUID()}\n${getCachedNormalizedQuery(CPP_SUPPORT, "imports")}`,
+      getCachedNormalizedQuery(CPP_SUPPORT, "exports"),
+      getCachedNormalizedQuery(CPP_SUPPORT, "locals"),
+      getCachedNormalizedQuery(CPP_SUPPORT, "importBindings"),
     ];
-    const source = "import { a } from './a';\nexport const b = a;\nexport function c() {}\n";
+    const source = '#include "a.h"\nint b() { return 1; }\nint c() { return 2; }\n';
     // Every thread tells the main thread it has loaded the addon, then parks on `gate` until all have, so they ask
     // for the set at the same moment. The main thread learns that from their messages, not from a timer.
     const gate = new Int32Array(new SharedArrayBuffer(4));
@@ -521,7 +521,7 @@ nativeDescribe("native query sets", () => {
       const worker = new Worker(workerSource, {
         eval: true,
         execArgv: [],
-        workerData: { addonPath: path.resolve(loadedPath), gate: gate.buffer, language: "ts", texts, source },
+        workerData: { addonPath: path.resolve(loadedPath), gate: gate.buffer, language: "cpp", texts, source },
       });
       worker.on("message", (message: { type: "ready" } | { type: "done"; id: number; results: NativeQueryResults }) => {
         if (message.type === "ready") {
@@ -547,7 +547,7 @@ nativeDescribe("native query sets", () => {
     }
     expect(first.results.imports).toHaveLength(1);
     expect(first.results.exports.length).toBeGreaterThan(0);
-    expect(binding.registerQuerySet("ts", ...texts)).toBe(first.id);
+    expect(binding.registerQuerySet("cpp", ...texts)).toBe(first.id);
     expect(binding.runLanguageQueries(source, first.id)).toEqual(first.results);
     expect(compileCount(binding, first.id)).toBe(1);
   }, 60_000);

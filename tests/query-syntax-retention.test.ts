@@ -168,25 +168,24 @@ describe("bounded query syntax retention", () => {
         mainFile,
         [
           '<?php require_once "./lib.php";',
-          '<?php $call = fn() => greet("ok");',
-          "function unrelated() { const noise = 1; return noise; }",
+          '$call = fn() => greet("ok");',
+          "function unrelated() { $noise = 1; return $noise; }",
         ].join("\n"),
       );
       const index = await makeIndex(root, path.join(root, "cache"));
       await buildSymbolGraphDetailed(index);
       const context = await ensureParsedContextForIndex(index, mainFile);
-      const unrelated = context.tree.rootNode.namedChildren.find((node) => node.type === "function_declaration");
+      const unrelated = context.tree.rootNode.namedChildren.find((node) => node.type === "function_definition");
       if (!unrelated) throw new Error("Expected an unrelated function to count targeted walks");
       const before = __querySyntaxCacheStatsForTests(index);
       expect(before.liveEntries).toBe(2);
       expect(before.identifierSpellingBytes).toBe(0);
       __setQuerySyntaxCacheLimitsForTests(index, { liveBytes: before.liveBytes });
-      const result = await findReferences(index, { file: libFile, line: 1, column: 17 });
+      const result = await findReferences(index, { file: libFile, line: 1, column: 16 });
       expect(result.status).toBe("ok");
       if (result.status !== "ok") throw new Error("Expected greet references");
       expect(result.references.map((ref) => [path.basename(ref.file), ref.range.start.line])).toEqual([
         ["lib.php", 1],
-        ["main.php", 1],
         ["main.php", 2],
       ]);
       expect(result.referenceCoverage.state).toBe("complete");
@@ -196,7 +195,7 @@ describe("bounded query syntax retention", () => {
       try {
         for (let lookup = 0; lookup < 3; lookup += 1) {
           walk.mockClear();
-          expect(await findReferences(index, { file: libFile, line: 1, column: 17 })).toEqual(result);
+          expect(await findReferences(index, { file: libFile, line: 1, column: 16 })).toEqual(result);
           // Without an affordable table, the reference finder and the same-name token check each walk the tree once.
           expect(walk).toHaveBeenCalledTimes(2);
         }
@@ -216,7 +215,7 @@ describe("bounded query syntax retention", () => {
       expect(after.compactEntries).toBe(before.compactEntries);
       expect(after.nativeBufferBytes).toBe(before.nativeBufferBytes);
       __setQuerySyntaxCacheLimitsForTests(index, { liveBytes: before.liveBytes + 1024 * 1024 });
-      expect(await findReferences(index, { file: libFile, line: 1, column: 17 })).toEqual(result);
+      expect(await findReferences(index, { file: libFile, line: 1, column: 16 })).toEqual(result);
       const withTables = __querySyntaxCacheStatsForTests(index);
       expect(withTables.identifierSpellingBytes).toBeGreaterThan(0);
       expect(withTables.liveEntries).toBe(before.liveEntries);
@@ -228,7 +227,7 @@ describe("bounded query syntax retention", () => {
       expect(tablesEvicted.liveEntries).toBe(before.liveEntries);
       expect(tablesEvicted.scopeBytes).toBe(withTables.scopeBytes);
       expect(tablesEvicted.nativeBufferBytes).toBe(before.nativeBufferBytes);
-      expect(await findReferences(index, { file: libFile, line: 1, column: 17 })).toEqual(result);
+      expect(await findReferences(index, { file: libFile, line: 1, column: 16 })).toEqual(result);
       __setQuerySyntaxCacheLimitsForTests(index, { liveBytes: 0 });
       expect(__querySyntaxCacheStatsForTests(index).identifierSpellingBytes).toBe(0);
     } finally {
@@ -309,7 +308,7 @@ describe("bounded query syntax retention", () => {
     const libFile = path.join(root, "lib.php").replace(/\\/g, "/");
     const mainFile = path.join(root, "main.php").replace(/\\/g, "/");
     const libSource = "<?php function greet($name) { return name; }\n";
-    const mainSource = '<?php require_once "./lib.php";\n$call = fn() => greet("ok");\n';
+    const mainSource = '<?php require_once "./lib.php";\nfunction call() { return greet("ok"); }\n';
     try {
       await fsp.writeFile(libFile, libSource, "utf8");
       await fsp.writeFile(mainFile, mainSource, "utf8");
@@ -324,7 +323,7 @@ describe("bounded query syntax retention", () => {
         binding: {
           ...state.binding,
           parseSyntaxTree: (source, languageId) => {
-            const key = source.includes("<?php export function greet") ? "lib" : "main";
+            const key = source.includes("<?php function greet") ? "lib" : "main";
             parsesBySource.set(key, (parsesBySource.get(key) ?? 0) + 1);
             return originalParse(source, languageId);
           },
@@ -346,7 +345,7 @@ describe("bounded query syntax retention", () => {
         expect(contexts.every((context) => context === contexts[0])).toBe(true);
         expect(references.status).toBe("ok");
         expect(goto.status).toBe("ok");
-        expect(normalizedGraph(graph).edges.some((edge) => edge.label === "uses")).toBe(true);
+        expect(normalizedGraph(graph).edges.some((edge) => edge.label === "calls")).toBe(true);
         expect(parsesBySource.get("lib")).toBe(1);
         expect(parsesBySource.get("main")).toBe(1);
         expect(__querySyntaxCacheStatsForTests(index).inFlight).toBe(0);
@@ -851,8 +850,8 @@ describe("bounded query syntax retention", () => {
     const lines = [
       "<template><div>alpha</div></template>",
       '<script lang="ts">',
-      "<?php function greet() { return 1; }",
-      "<?php function run() { return greet(); }",
+      "export function greet() { return 1; }",
+      "export function run() { return greet(); }",
       "</script>",
       "",
     ];

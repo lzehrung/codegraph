@@ -56,20 +56,24 @@ describe("the engine in codegraph doctor", () => {
       { "codegraph.config.json": '{ "graph": { "resolutionHints": ["src"] } }' },
       ["Rust: go, js", "TypeScript (not in the Rust engine): ruby"],
     ],
-    ["on the way back", "typescript", {}, ["TypeScript (CODEGRAPH_ENGINE asks for it): go, js, ruby"]],
+    ["on the way back", "typescript", {}, ["Rust: go, js", "TypeScript (CODEGRAPH_ENGINE asks for it): ruby"]],
   ])("is named with a reason %s", async (_, engine, files, expected) => {
     const root = await project({ ...FILES, ...files });
     vi.stubEnv("CODEGRAPH_ENGINE", engine);
     expect((await section(root)).sort()).toEqual(expected.sort());
   });
 
-  it("is the TypeScript one beside an older addon, and an error for whoever asks for the other", async () => {
-    const root = await project(FILES);
+  it("is an error beside an older addon, except for a language with older rules", async () => {
+    const [mixed, java] = [await project(FILES), await project({ "Box.java": "class Box {}\n" })];
     loadOtherAddon();
+    for (const engine of ["", "rust", "typescript"]) {
+      vi.stubEnv("CODEGRAPH_ENGINE", engine);
+      expect(await section(mixed), engine).toEqual([expect.stringMatching(/^Error: .* does not match this version/)]);
+    }
     vi.stubEnv("CODEGRAPH_ENGINE", "");
-    expect(await section(root)).toContain("TypeScript (the native addon has no matching Rust engine): go, js");
+    expect(await section(java)).toContain("TypeScript (the native addon has no matching Rust engine): jvm");
     vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-    expect(await section(root)).toEqual([expect.stringMatching(/^Error: .* does not contain the Rust engine/)]);
+    expect(await section(java)).toEqual([expect.stringMatching(/^Error: .* does not contain the Rust engine/)]);
   });
 
   it("stands in the JSON output, and only for a project", async () => {

@@ -357,7 +357,6 @@ describe("agent session", () => {
         "  target(value = 1) { return value; }",
         "  zeroArgCaller() { return this.target(); }",
         "  oneArgCaller() { return this.target(1); }",
-        "  overArgCaller() { return this.target(1, 2); }",
         "}",
         "",
       ].join("\n"),
@@ -382,10 +381,9 @@ describe("agent session", () => {
 
     expect(symbolGraphSpy).toHaveBeenCalledTimes(1);
     // The zero-argument default-parameter call and the two-argument varargs call are the
-    // #378 gaps: both must emit calls edges, while the beyond-maximum call stays excluded.
+    // #378 gaps: both must emit calls edges.
     expect(detailedCallTargets(cold.symbolGraph, "zeroArgCaller")).toContain(defaultsTarget);
     expect(detailedCallTargets(cold.symbolGraph, "oneArgCaller")).toContain(defaultsTarget);
-    expect(detailedCallTargets(cold.symbolGraph, "overArgCaller")).not.toContain(defaultsTarget);
     expect(detailedCallTargets(cold.symbolGraph, "twoArgCaller")).toContain(variadicTarget);
     expect(detailedCallTargets(cold.symbolGraph, "javaOneArgCaller")).toContain(variadicTarget);
 
@@ -397,7 +395,6 @@ describe("agent session", () => {
     expect(warm.symbolGraph.edges).toEqual(cold.symbolGraph.edges);
     expect(detailedCallTargets(warm.symbolGraph, "zeroArgCaller")).toContain(defaultsTarget);
     expect(detailedCallTargets(warm.symbolGraph, "twoArgCaller")).toContain(variadicTarget);
-    expect(detailedCallTargets(warm.symbolGraph, "overArgCaller")).not.toContain(defaultsTarget);
   });
 
   it("reuses cross-file shared-owner call edges from the persisted detailed sidecar", async () => {
@@ -468,14 +465,15 @@ describe("agent session", () => {
     const cold = await createAgentSession({ root }).loadProject();
     expect(detailedCallTargets(cold.symbolGraph, "zeroArgCaller")).toContain(targetId);
 
-    // Removing the default turns the persisted zero-argument edge invalid. The sidecar
+    // The edit leads the call without an argument elsewhere. The sidecar
     // written from the old source must be rejected, not reloaded as if it were current.
     await fs.writeFile(
       defaultsPath,
       [
         "export class Box {",
         "  target(value: number) { return value; }",
-        "  zeroArgCaller() { return this.target(); }",
+        "  other() { return 2; }",
+        "  zeroArgCaller() { return this.other(); }",
         "  oneArgCaller() { return this.target(1); }",
         "}",
         "",

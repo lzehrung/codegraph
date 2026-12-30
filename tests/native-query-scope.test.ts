@@ -53,12 +53,12 @@ function createScopeSpy() {
     extractLanguage: (): never => {
       throw new Error("extractLanguage must not be used for scoped query execution");
     },
-    supportedLanguageIds: () => ["ts", "tsx", "js", "python", "go", "rust"],
+    supportedLanguageIds: () => ["ruby", "c", "php"],
   };
   const state = {
     loaded: true as const,
     binding,
-    supportedLanguageIds: new Set(["ts", "tsx", "js", "python", "go", "rust"]),
+    supportedLanguageIds: new Set(["ruby", "c", "php"]),
     origin: { mode: "workspace" as const, packageName: "@lzehrung/codegraph-native" },
   };
   return { executedKinds, registrations: () => registrations, state };
@@ -66,27 +66,22 @@ function createScopeSpy() {
 
 describe("native query scope", () => {
   it('scope "imports" only sends the imports query to native', () => {
-    const support = supportById("ts")!;
+    const support = supportById("ruby")!;
     expect(support).toBeDefined();
     const { executedKinds, state } = createScopeSpy();
 
-    const result = getNativeQueryExecutionForState("import { foo } from './bar';", support, state, "imports");
+    const result = getNativeQueryExecutionForState("require_relative './bar'\n", support, state, "imports");
 
     expect(result.results).not.toBeNull();
     expect(executedKinds).toEqual(["imports"]);
   });
 
   it('scope "full" sends all query kinds to native', () => {
-    const support = supportById("ts")!;
+    const support = supportById("ruby")!;
     expect(support).toBeDefined();
     const { executedKinds, state } = createScopeSpy();
 
-    const result = getNativeQueryExecutionForState(
-      "import { foo } from './bar'; export const x = 1;",
-      support,
-      state,
-      "full",
-    );
+    const result = getNativeQueryExecutionForState("require_relative './bar'\ndef x\nend\n", support, state, "full");
 
     expect(result.results).not.toBeNull();
     expect(executedKinds).toContain("imports");
@@ -96,13 +91,13 @@ describe("native query scope", () => {
   });
 
   it("registers each language and scope once per binding and reuses the id", () => {
-    const support = supportById("ts")!;
+    const support = supportById("ruby")!;
     const { executedKinds, registrations, state } = createScopeSpy();
     const allKinds = ["imports", "exports", "locals", "importBindings"];
 
     for (let call = 0; call < 3; call += 1) {
-      getNativeQueryExecutionForState("export const value = 1;", support, state, "imports");
-      getNativeQueryExecutionForState("export const value = 1;", support, state, "full");
+      getNativeQueryExecutionForState("def value\nend\n", support, state, "imports");
+      getNativeQueryExecutionForState("def value\nend\n", support, state, "full");
     }
 
     expect(registrations()).toBe(2);
@@ -117,11 +112,11 @@ describe("native query scope", () => {
   });
 
   it("defaults to full scope when no scope is specified", () => {
-    const support = supportById("ts")!;
+    const support = supportById("ruby")!;
     expect(support).toBeDefined();
     const { executedKinds, state } = createScopeSpy();
 
-    getNativeQueryExecutionForState("export const value = 1;", support, state);
+    getNativeQueryExecutionForState("def value\nend\n", support, state);
 
     expect(executedKinds).toContain("imports");
     expect(executedKinds).toContain("exports");
@@ -129,22 +124,22 @@ describe("native query scope", () => {
     expect(executedKinds).toContain("importBindings");
   });
 
-  it('scope "imports" works for Python', () => {
-    const support = supportById("python")!;
+  it('scope "imports" works for C', () => {
+    const support = supportById("c")!;
     expect(support).toBeDefined();
     const { executedKinds, state } = createScopeSpy();
 
-    getNativeQueryExecutionForState("import os\n", support, state, "imports");
+    getNativeQueryExecutionForState("#include <stdio.h>\n", support, state, "imports");
 
     expect(executedKinds).toEqual(["imports"]);
   });
 
-  it('scope "imports" works for Go', () => {
-    const support = supportById("go")!;
+  it('scope "imports" works for PHP', () => {
+    const support = supportById("php")!;
     expect(support).toBeDefined();
     const { executedKinds, state } = createScopeSpy();
 
-    getNativeQueryExecutionForState('package main\nimport "fmt"\n', support, state, "imports");
+    getNativeQueryExecutionForState("<?php\nuse Kit\\Box;\n", support, state, "imports");
 
     expect(executedKinds).toEqual(["imports"]);
   });
@@ -152,9 +147,9 @@ describe("native query scope", () => {
 
 nativeDescribe("native query scope with real binding", () => {
   it('scope "imports" produces correct import results from real native', () => {
-    const support = supportById("ts")!;
+    const support = supportById("ruby")!;
     const result = getNativeQueryExecutionForState(
-      "import { foo } from './bar';\nexport const x = 1;\nfunction helper() {}",
+      "require_relative './bar'\ndef helper\nend\n",
       support,
       undefined,
       "imports",
@@ -169,9 +164,9 @@ nativeDescribe("native query scope with real binding", () => {
   });
 
   it('scope "full" produces results for all query kinds from real native', () => {
-    const support = supportById("ts")!;
+    const support = supportById("ruby")!;
     const result = getNativeQueryExecutionForState(
-      "import { foo } from './bar';\nexport const x = 1;\nfunction helper() {}",
+      "require_relative './bar'\ndef helper\nend\n",
       support,
       undefined,
       "full",
@@ -184,7 +179,7 @@ nativeDescribe("native query scope with real binding", () => {
 
 describe("authoritative empty native results", () => {
   it("treats empty native imports as authoritative for non-normalized languages", () => {
-    const support = supportById("ts")!;
+    const support = supportById("ruby")!;
     // File with no imports -- native returns 0 matches; should not fall through to text recovery
     const emptyNativeResults: NativeQueryResults = {
       imports: [],
@@ -192,7 +187,7 @@ describe("authoritative empty native results", () => {
       locals: [],
       importBindings: [],
     };
-    const specs = collectModuleSpecifiersFromSource(support, "const x = 1;\n", {
+    const specs = collectModuleSpecifiersFromSource(support, "x = 1\n", {
       nativeQueries: emptyNativeResults,
     });
     expect(specs).toEqual([]);
@@ -213,29 +208,25 @@ describe("authoritative empty native results", () => {
     expect(specs).toEqual([]);
   });
 
-  it("extracts triple-slash reference specifiers when native imports are empty", () => {
+  it("extracts triple-slash reference specifiers", () => {
     const support = supportById("ts")!;
     const source = '/// <reference path="./globals.d.ts" />\nexport const x = 1;\n';
-    const specs = collectModuleSpecifiersFromSource(support, source, {
-      nativeQueries: { imports: [], exports: [], locals: [], importBindings: [] },
-    });
+    const specs = collectModuleSpecifiersFromSource(support, source);
     expect(specs).toContainEqual(expect.objectContaining({ spec: "./globals.d.ts", typeOnly: true }));
   });
 
   it("extracts a path= attribute regardless of its position among other reference attributes", () => {
     const support = supportById("ts")!;
     const source = '/// <reference no-default-lib="true" path="./globals.d.ts" />\nexport const x = 1;\n';
-    const specs = collectModuleSpecifiersFromSource(support, source, {
-      nativeQueries: { imports: [], exports: [], locals: [], importBindings: [] },
-    });
+    const specs = collectModuleSpecifiersFromSource(support, source);
     expect(specs).toContainEqual(expect.objectContaining({ spec: "./globals.d.ts", typeOnly: true }));
   });
 });
 
 nativeDescribe("compact imports execution", () => {
   it("returns compact results with name and text only", () => {
-    const support = supportById("ts")!;
-    const execution = getCompactImportsExecution("import { foo } from './bar';\nexport const x = 1;", support);
+    const support = supportById("ruby")!;
+    const execution = getCompactImportsExecution("require_relative './bar'\n", support);
     expect(execution.results).not.toBeNull();
     expect(execution.results!.imports.length).toBeGreaterThan(0);
     const firstCapture = execution.results!.imports[0]!.captures[0]!;
@@ -248,8 +239,8 @@ nativeDescribe("compact imports execution", () => {
   });
 
   it("produces the same specifiers as the full native path", () => {
-    const support = supportById("ts")!;
-    const source = "import { foo } from './bar';\nimport { baz } from './qux';\n";
+    const support = supportById("ruby")!;
+    const source = "require_relative './bar'\nrequire_relative './qux'\n";
 
     // Full native path
     const fullExecution = getNativeQueryExecutionForState(source, support, undefined, "imports");
@@ -275,10 +266,7 @@ nativeDescribe("compact imports execution", () => {
       'const required = require("required-package");',
     ].join("\n");
 
-    const execution = getCompactImportsExecution(source, support);
-    const specs = collectModuleSpecifiersFromSource(support, source, {
-      compactNativeImports: execution.results,
-    });
+    const specs = collectModuleSpecifiersFromSource(support, source);
 
     expect(specs.map((entry) => entry.spec)).toEqual(["real-package", "required-package"]);
   });

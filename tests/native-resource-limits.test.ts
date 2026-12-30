@@ -16,7 +16,7 @@ import { contentSignatureForFile, fileSignature } from "../src/indexer/build-cac
 import { moduleSignatureEnvironment, moduleSignatureFor } from "../src/indexer/build-cache/module-signature.js";
 import { isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { TS_SUPPORT } from "../src/languages.js";
+import { PHP_SUPPORT, TS_SUPPORT } from "../src/languages.js";
 import { BloomFilter, buildBloomFilterFromSource } from "../src/util/bloom-filter.js";
 
 import type { NativeBinding, NativeSyntaxTree } from "../src/native/contracts.js";
@@ -344,7 +344,7 @@ describe.runIf(isNativeTreeSitterAvailable())("resource-limited worker cache beh
       });
       const filter = index.bloomFilters?.get(fileIdentityKey(normalizePath(file)));
       if (!filter) throw new Error("Expected a worker-built bloom filter.");
-      const expected = buildBloomFilterFromSource(source, TS_SUPPORT);
+      const expected = buildBloomFilterFromSource(source, PHP_SUPPORT);
 
       expect(report.workerPool?.enabled).toBe(true);
       expect(report.workerPool?.tasksSubmitted).toBe(1);

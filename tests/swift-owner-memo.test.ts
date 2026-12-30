@@ -14,7 +14,6 @@ const roots = createTempRootRegistry();
 afterEach(() => roots.cleanup());
 
 it.each(["memory", "disk"] as const)("refreshes Swift owners on %s builds", async (cache) => {
-  useTypeScriptEngine("detailed graph units");
   const root = await roots.create("cg-swift-owner-memo-");
   const cacheDir = await roots.create("cg-swift-owner-cache-");
   const options = { cache, cacheDir, threads: 1, logLevel: "silent" } as const;
@@ -36,8 +35,8 @@ it.each(["memory", "disk"] as const)("refreshes Swift owners on %s builds", asyn
       "  subject.viaProtocol()",
       "}\n",
     ].join("\n"),
-    "unchanged.ts": "export function unchanged() {}\n",
-    "unrelated.py": "def unrelated():\n    return 1\n",
+    "unchanged.php": "<?php function unchanged() {}\n",
+    "unrelated.rb": "def unrelated\n  1\nend\n",
   });
   const tokens = ["extra", "inherited", "aliased", "viaProtocol"] as const;
   const uses = await Promise.all(tokens.map((token, i) => requestAt(root, { file: "Use.swift", line: i + 2, token })));

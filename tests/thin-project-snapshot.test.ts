@@ -211,17 +211,17 @@ describe("thin project snapshot", () => {
   it("rebuilds a malformed SQLite module rather than trusting missing documentation", async () => {
     const root = await roots.create("cg-module-docstring-marker-");
     await fsp.writeFile(
-      path.join(root, "api.php"),
-      "/** documented */\nexport function documented() {}\nexport function undocumented() {}\n",
+      path.join(root, "api.zig"),
+      "/// documented\npub fn documented() void {}\npub fn undocumented() void {}\n",
       "utf8",
     );
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
     const db = new DatabaseSync(sqlitePath(root));
     try {
-      const row = db.prepare("SELECT payload FROM module_cache WHERE file = ?").get("api.php") as
+      const row = db.prepare("SELECT payload FROM module_cache WHERE file = ?").get("api.zig") as
         | { payload: Uint8Array }
         | undefined;
-      if (!row) throw new Error("Expected cached api.ts module.");
+      if (!row) throw new Error("Expected cached api.zig module.");
       const module = JSON.parse(brotliDecompressSync(row.payload).toString("utf8")) as {
         docstringsChecked?: unknown;
         exports: Array<{ type: string; target?: { localName: string; docstring?: string } }>;
@@ -234,7 +234,7 @@ describe("thin project snapshot", () => {
       delete documented.target.docstring;
       db.prepare("UPDATE module_cache SET payload = ? WHERE file = ?").run(
         brotliCompressSync(JSON.stringify(module)),
-        "api.php",
+        "api.zig",
       );
     } finally {
       db.close();
@@ -294,17 +294,17 @@ describe("thin project snapshot", () => {
 
   it("keeps a parser-degraded star importer's markers in the module cache and when the snapshot loads", async () => {
     const root = await roots.create("cg-snapshot-parser-degraded-");
-    await fsp.writeFile(path.join(root, "lib.py"), "def helper():\n    return 1\n", "utf8");
-    await fsp.writeFile(path.join(root, "consumer.py"), "<?php # treeless\nfrom lib import *\n", "utf8");
-    await fsp.writeFile(path.join(root, "neighbor.php"), "<?php const neighbor = 1;\n", "utf8");
+    await fsp.writeFile(path.join(root, "lib.php"), "<?php function helper() { return 1; }\n", "utf8");
+    await fsp.writeFile(path.join(root, "consumer.php"), "<?php // treeless\nrequire_once './lib.php';\n", "utf8");
+    await fsp.writeFile(path.join(root, "neighbor.php"), "<?php function neighbor() { return 1; }\n", "utf8");
     failNativeTreeReconstructionFor("treeless");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
     __resetNativeTreeSitterBindingForTests();
 
     const rows = new Map(sqliteModulePayloads(root).map((module) => [module.file, module]));
-    expect(rows.get("consumer.py")).toMatchObject({ nativeOutcome: "used", parserDegraded: true });
-    expect(rows.get("lib.py")).toMatchObject({ nativeOutcome: "used" });
-    expect(rows.get("lib.py")?.parserDegraded).toBeUndefined();
+    expect(rows.get("consumer.php")).toMatchObject({ nativeOutcome: "used", parserDegraded: true });
+    expect(rows.get("lib.php")).toMatchObject({ nativeOutcome: "used" });
+    expect(rows.get("lib.php")?.parserDegraded).toBeUndefined();
 
     // The snapshot load expands the star import into a copy of the importer, which must keep both markers.
     const manifest = await loadManifest(root, { cache: "disk" });
@@ -312,25 +312,25 @@ describe("thin project snapshot", () => {
     const loaded = await tryLoadProjectIndexSnapshot(root, { cache: "disk" }, manifest);
     closeDiskCacheDatabase(root, { cache: "disk" });
     if (!loaded) throw new Error("Expected the snapshot to load.");
-    const consumer = loaded.index.byFile.get(fileIdentityKey(normalizePath(path.join(root, "consumer.py"))));
-    const lib = loaded.index.byFile.get(fileIdentityKey(normalizePath(path.join(root, "lib.py"))));
+    const consumer = loaded.index.byFile.get(fileIdentityKey(normalizePath(path.join(root, "consumer.php"))));
+    const lib = loaded.index.byFile.get(fileIdentityKey(normalizePath(path.join(root, "lib.php"))));
     expect(consumer).toMatchObject({ nativeOutcome: "used", parserDegraded: true });
     expect(consumer?.imports.some((binding) => binding.kind === "named" && binding.local === "helper")).toBe(true);
     expect(lib?.parserDegraded).toBeUndefined();
 
     // An unrelated update must keep the row of the degraded importer. A later full build reads it again.
-    await fsp.writeFile(path.join(root, "neighbor.php"), "<?php const neighbor = 2;\n", "utf8");
+    await fsp.writeFile(path.join(root, "neighbor.php"), "<?php function neighbor() { return 2; }\n", "utf8");
     await buildProjectIndexIncremental(root, { cache: "disk", threads: 1 });
     const report: BuildReport = { timings: {} };
     const full = await buildProjectIndex(root, { cache: "disk", threads: 1, report });
     expect(report.cache?.misses).toBe(0);
-    expect(full.byFile.get(fileIdentityKey(normalizePath(path.join(root, "consumer.py"))))).toMatchObject({
+    expect(full.byFile.get(fileIdentityKey(normalizePath(path.join(root, "consumer.php"))))).toMatchObject({
       nativeOutcome: "used",
       parserDegraded: true,
     });
-    await fsp.writeFile(path.join(root, "lib.py"), "def other():\n    return 2\n", "utf8");
+    await fsp.writeFile(path.join(root, "lib.php"), "<?php function other() { return 2; }\n", "utf8");
     const reloaded = await buildProjectIndexIncremental(root, { cache: "disk", threads: 1 });
-    const consumerKey = fileIdentityKey(normalizePath(path.join(root, "consumer.py")));
+    const consumerKey = fileIdentityKey(normalizePath(path.join(root, "consumer.php")));
     const named = reloaded.byFile
       .get(consumerKey)
       ?.imports.flatMap((binding) => (binding.kind === "named" ? [binding.local] : []));

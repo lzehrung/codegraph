@@ -1213,15 +1213,18 @@ describe("Graph delta consumer oracle", () => {
   });
 
   it("withholds the graph proof after a failed edge replacement and reloads after recovery", async () => {
-    const root = await createProject({ "main.ts": TS_MAIN, "util.ts": TS_UTIL }, "no git");
+    const root = await createProject(
+      { "main.php": "<?php require_once './util.php';\n", "util.php": "<?php function util() {}\n" },
+      "no git",
+    );
     await follow(root);
-    await writeFiles(root, { "main.ts": "import 'replacement';\n" });
+    await writeFiles(root, { "main.php": "<?php require_once './replacement.php';\n" });
     clearMemoryCache();
     const readEdges = vi
       .spyOn(edgeCollector, "collectEdgesForFile")
       .mockRejectedValueOnce(new Error("edge read failed"));
     try {
-      expect(await buildGraphDelta(root, SETTINGS)).toStrictEqual({ changedFiles: ["main.ts"], ...RELOAD });
+      expect(await buildGraphDelta(root, SETTINGS)).toStrictEqual({ changedFiles: ["main.php"], ...RELOAD });
     } finally {
       readEdges.mockRestore();
     }
@@ -1229,14 +1232,14 @@ describe("Graph delta consumer oracle", () => {
     expect(stored.projectEdgesDigest).toBeUndefined();
 
     // An ordinary update can reuse partial cache rows, but cannot turn them into a delta baseline.
-    await writeFiles(root, { "unrelated.ts": "export const other = 1;\n" });
+    await writeFiles(root, { "unrelated.php": "<?php function other() {}\n" });
     clearMemoryCache();
     await buildProjectIndexIncremental(root, SETTINGS);
     clearMemoryCache();
     expect(await buildGraphDelta(root, SETTINGS)).toMatchObject(RELOAD);
     clearMemoryCache();
     const reloaded = await buildProjectIndexIncremental(root, SETTINGS);
-    expect(edgesOf(root, reloaded)).toEqual([externalEdge("main.ts", "replacement")]);
+    expect(edgesOf(root, reloaded)).toEqual([externalEdge("main.php", "./replacement.php")]);
     expect(edgesOf(root, reloaded)).toEqual(await coldEdges(root));
     expect(await buildGraphDelta(root, SETTINGS)).toStrictEqual({ changedFiles: [], added: [], removed: [] });
   });

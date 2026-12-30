@@ -334,7 +334,11 @@ describe("the files of the Rust engine", () => {
     expect(mixed.buildReport?.engine?.families.js?.engine).toBe("rust");
     const use = await goToDefinition(mixed, { file: at(root, "Other.kt"), line: 2, column: 13 });
     expect(use).toMatchObject({ status: "ok", definition: { file: at(root, "Box.java"), localName: "Box" } });
-    expect(engineViewOf(await build(root, "typescript"))).toBeUndefined();
+    const older = await build(root, "typescript");
+    expect(older.buildReport?.engine?.families).toMatchObject({
+      jvm: { engine: "typescript" },
+      js: { engine: "rust" },
+    });
   });
 
   it("keeps an anonymous object's supertype out of unresolved imports", async () => {
@@ -583,7 +587,7 @@ describe("the files of the Rust engine", () => {
 });
 
 describe("a list that a place asks for", () => {
-  it.each(ENGINES)("is about what go-to-definition opens there (engine '%s')", async (engine) => {
+  it("is about what go-to-definition opens there", async () => {
     const lines = {
       "a.ts": [
         "export interface Theme { color: string }",
@@ -604,7 +608,7 @@ describe("a list that a place asks for", () => {
     };
     const text = Object.entries(lines).map(([file, each]) => [file, `${each.join("\n")}\n`]);
     const root = await project({ "go.mod": "module a\n\ngo 1.22\n", ...Object.fromEntries(text) });
-    const index = await build(root, engine);
+    const index = await build(root, "rust");
     const asked = async (request: { file: string } & Pos): Promise<string[]> => {
       const found = await findReferences(index, { ...request, file: at(root, request.file) });
       return found.status === "ok" ? placesOf(root, [found.definition, ...found.references]) : [found.reason];
@@ -615,16 +619,14 @@ describe("a list that a place asks for", () => {
     expect(await asked({ file: "a.ts", line: 4, column: 22 })).toEqual(["a.ts:2:7", ...variable]);
     // The signature itself, although go-to-definition opens the implementation.
     expect((await asked({ file: "a.ts", line: 6, column: 17 }))[0]).toBe("a.ts:6:17");
-    // An embedded field has no other name to ask by. The TypeScript engine lists its type as well.
-    const field = ["a.go:3:18", "a.go:4:35"];
-    const embedded = engine === "rust" ? ["a.go:3:18", ...field] : ["a.go:2:6", "a.go:2:6", ...field];
+    // An embedded field has no other name to ask by.
+    const embedded = ["a.go:3:18", "a.go:3:18", "a.go:4:35"];
     expect(await asked({ file: "a.go", line: 3, column: 18 })).toEqual(embedded);
 
-    // Whoever asks by the symbol of the property still gets the property, which the TypeScript engine does not find.
+    // Whoever asks by the symbol of the property still gets the property.
     const shade = await goToDefinition(index, { file: at(root, "a.ts"), line: 8, column: 26 });
     const found = shade.status === "ok" && (await findReferences(index, { def: shade.definition }));
-    const property = engine === "rust" && ["a.ts:4:22", "a.ts:8:26"];
-    expect(found && found.status === "ok" && placesOf(root, found.references)).toEqual(property);
+    expect(found && found.status === "ok" && placesOf(root, found.references)).toEqual(["a.ts:4:22", "a.ts:8:26"]);
   });
 });
 
@@ -1008,33 +1010,35 @@ describe("a native addon without the engine that this version reads", () => {
   const unported = { ...owned, fallback: { reason: "unported-family", files: 1 } };
 
   // Layout 25 predates the import visibility bits and the additional JVM import kind.
-  it.each([1, 25, undefined])("is an error only for whoever asks for that engine (layout %s)", async (layout) => {
-    const root = await project({ "api.ts": API });
+  it.each([1, 25, undefined])("is an error for a language without older rules (layout %s)", async (layout) => {
+    const [script, java] = [await project({ "api.ts": API }), await project({ "Box.java": "class Box {}\n" })];
     loadOtherAddon(layout);
-    await expect(build(root, "rust")).rejects.toThrow("does not contain the Rust engine");
-    for (const [engine, js] of [
+    for (const engine of ["rust", "typescript", ""] as const) {
+      await expect(build(script, engine), engine).rejects.toThrow("does not match this version of Codegraph");
+    }
+    await expect(build(java, "rust")).rejects.toThrow("does not contain the Rust engine");
+    for (const [engine, jvm] of [
       ["typescript", owned],
       ["", left],
     ] as const) {
       const report: BuildReport = { timings: {} };
-      const index = await build(root, engine, { ...BUILD, report });
-      expect(await uses(root, index, "send")).toEqual(["complete", "api.ts:1:17", "api.ts:2:1"]);
-      expect(report.engine).toEqual({ families: { js } });
+      await build(java, engine, { ...BUILD, report });
+      expect(report.engine).toEqual({ families: { jvm } });
     }
   });
 
-  it("leaves the project to the TypeScript engine, and says why for each family", () => {
+  it("leaves the languages with older rules to the TypeScript engine, and says why for each family", () => {
     vi.stubEnv("CODEGRAPH_ENGINE", "");
-    const files = ["/p/api.ts", "/p/main.go", "/p/notes.rb"];
+    const files = ["/p/Box.java", "/p/Kit.cs", "/p/notes.rb"];
     const select = (): [readonly string[] | undefined, unknown] => {
       const report: BuildReport = { timings: {} };
       const selected = selectEngine(files, BUILD, report);
       return [selected?.families, report.engine?.families];
     };
-    expect(select()).toEqual([["js", "go"], { js: owned, go: owned, ruby: unported }]);
+    expect(select()).toEqual([["jvm", "csharp"], { jvm: owned, csharp: owned, ruby: unported }]);
     for (const layout of [1, undefined]) {
       loadOtherAddon(layout);
-      expect(select()).toEqual([undefined, { js: left, go: left, ruby: unported }]);
+      expect(select()).toEqual([undefined, { jvm: left, csharp: left, ruby: unported }]);
       __resetNativeTreeSitterBindingForTests();
     }
   });
@@ -1054,7 +1058,7 @@ describe("a native addon without the engine that this version reads", () => {
 describe("the choice of an engine", () => {
   it.each(["", " rust ", "typescript", " typescript"])("takes '%s'", async (value) => {
     vi.stubEnv("CODEGRAPH_ENGINE", value);
-    const index = await buildProjectIndex(await project({ "api.ts": API }), BUILD);
+    const index = await buildProjectIndex(await project({ "Box.java": "class Box {}\n" }), BUILD);
     expect(!!engineViewOf(index)).toBe(!value.includes("typescript"));
   });
 

@@ -421,7 +421,7 @@ function consumerEdges(root: string, snapshot: AgentProjectSnapshot): { calls: s
 
 async function expectChainEdges(root: string, snapshot: AgentProjectSnapshot): Promise<void> {
   const edges = consumerEdges(root, snapshot);
-  const [call] = placeKeys(CHAIN_SOURCES, [CHAIN.consumer.at("osreal", "# chain through the import")]);
+  const [call] = placeKeys(CHAIN_SOURCES, [CHAIN.consumer.at("path", "# chain through the import")]);
   // Only the chain through a real module export reaches a declaration, the module-level `dirname`.
   expect(edges.calls).toEqual([`consumer.py:working -> posixlike.py:dirname @${call}`]);
   expect(edges.uses).toEqual([expect.stringMatching(/^consumer\.py:working -> posixlike\.py:dirname @/)]);

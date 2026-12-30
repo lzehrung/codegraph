@@ -136,7 +136,6 @@ describe("bundled CLI entry", () => {
   it.runIf(isNativeTreeSitterAvailable() && fs.existsSync(bundledCli))(
     "starts a Piscina pool from the built bundle and submits native extract work",
     () => {
-      useTypeScriptEngine("native workers");
       expect(fs.existsSync(path.join(rootDir, "dist", "worker", "native-extract-worker.js"))).toBe(true);
 
       const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "codegraph-bundle-workers-"));
@@ -148,8 +147,8 @@ describe("bundled CLI entry", () => {
         );
         for (let index = 0; index < NATIVE_WORKER_AUTO_FILE_THRESHOLD; index += 1) {
           const padding = `/*${"x".repeat(NATIVE_WORKER_AUTO_BYTES / NATIVE_WORKER_AUTO_FILE_THRESHOLD)}*/`;
-          const source = `export const value${index} = ${index};\n${padding}\n`;
-          fs.writeFileSync(path.join(fixtureRoot, `file-${index}.ts`), source);
+          const source = `<?php function value${index}() { return ${index}; }\n${padding}\n`;
+          fs.writeFileSync(path.join(fixtureRoot, `file-${index}.php`), source);
         }
 
         const bundled = run(bundledCli, [

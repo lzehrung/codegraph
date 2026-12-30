@@ -340,6 +340,7 @@ describe("parse-error reference coverage", () => {
         state: "partial",
         reasons: ["parse_error"],
         affectedFiles: [consumerFile],
+        unaccountedOccurrence: expect.objectContaining({ file: consumerFile }),
       });
     } finally {
       await fsp.rm(root, { recursive: true, force: true });

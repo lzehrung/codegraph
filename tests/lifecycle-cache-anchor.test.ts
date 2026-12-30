@@ -99,7 +99,7 @@ describe("lifecycle cache anchoring", () => {
       const cachePath = cacheFolder(root);
 
       expect(initialReport.files).toMatchObject({ total: 1, parsed: 1, cached: 0 });
-      expect(initialized.manifest.files).toEqual(["src/a.ts"]);
+      expect(initialized.manifest.files).toEqual(["src/a.php"]);
       expect((await fsp.readdir(cachePath)).length).toBeGreaterThan(0);
       expect(resolveCacheLocation(root).path).toBe(cachePath);
       await expectNoParentCache(repository);
@@ -115,7 +115,7 @@ describe("lifecycle cache anchoring", () => {
       const snapshot = await loadProject(root, { report: queryReport });
       expectWarmBuild(queryReport);
       const files = snapshot.files.map((file) => path.resolve(file));
-      expect(files).toEqual([path.join(root, "src/a.ts")]);
+      expect(files).toEqual([path.join(root, "src/a.php")]);
       expect(files).not.toContain(path.join(repository, "outside.ts"));
       expect(path.resolve(snapshot.index.cacheRootDir ?? "")).toBe(cachePath);
       await expectCurrentStatus(root);
@@ -236,7 +236,7 @@ describe("lifecycle cache anchoring", () => {
 
     const initialized = await initCodegraphLifecycle(root);
 
-    expect(initialized.manifest.files).toEqual(["src/a.ts"]);
+    expect(initialized.manifest.files).toEqual(["src/a.php"]);
     expect(resolveCacheLocation(root).path).toBe(cacheFolder(root));
     expect(await fsp.readFile(parentManifestPath)).toEqual(parentManifest);
     expect((await fsp.readdir(parentCache, { recursive: true })).sort()).toEqual(parentEntries);
@@ -246,7 +246,7 @@ describe("lifecycle cache anchoring", () => {
     const report: BuildReport = { timings: {} };
     const snapshot = await loadProject(root, { report });
     expectWarmBuild(report);
-    expect(snapshot.files.map((file) => path.resolve(file))).toEqual([path.join(root, "src/a.ts")]);
+    expect(snapshot.files.map((file) => path.resolve(file))).toEqual([path.join(root, "src/a.php")]);
     expect(snapshot.files.map((file) => path.resolve(file))).not.toContain(path.join(repository, "outside.ts"));
     await expectCurrentStatus(root);
   });
@@ -260,7 +260,7 @@ describe("lifecycle cache anchoring", () => {
       await runCli(repository, ["init", "sub", "--force", "--json", "--no-progress"]),
     ) as CodegraphLifecycleSyncResult;
 
-    expect(initialized.manifest.files).toEqual(["src/a.ts"]);
+    expect(initialized.manifest.files).toEqual(["src/a.php"]);
     const cachePath = cacheFolder(root);
     expect(resolveCacheLocation(root).path).toBe(cachePath);
     expect((await fsp.readdir(cachePath)).length).toBeGreaterThan(0);
@@ -329,7 +329,7 @@ describe("lifecycle cache anchoring", () => {
       const initialized = JSON.parse(
         await runCli(repository, [...initializeArgs, "--json", "--no-progress"]),
       ) as CodegraphLifecycleSyncResult;
-      expect(initialized.manifest.files).toEqual(["src/a.ts"]);
+      expect(initialized.manifest.files).toEqual(["src/a.php"]);
       expect((await fsp.readdir(cacheFolder(root))).length).toBeGreaterThan(0);
       await expectNoParentCache(repository);
 

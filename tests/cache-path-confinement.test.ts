@@ -331,64 +331,58 @@ describe("persisted cache rehydration is confined to the project root", () => {
     expect([...index.byFile.keys()].some((file) => file.endsWith("a.ts"))).toBe(true);
   });
 
-  it("rejects a persisted project snapshot whose reexport target escapes the project root", async () => {
-    const root = await mkTmpDir("dg-confine-snapshot-reexport-");
-    await fsp.writeFile(path.join(root, "dependency.php"), "<?php const dependency = 1;\n", "utf8");
-    await fsp.writeFile(path.join(root, "barrel.php"), "<?php require_once './dependency.php';\n", "utf8");
-    await buildProjectIndex(root, { cache: "disk", threads: 1 });
+  type StoredModule = { file: string; exports: Array<Record<string, unknown>> };
 
+  /** Puts every module row into the project snapshot, where `barrel.php` also re-exports another module. */
+  async function storeReexport(root: string, fromModule: string): Promise<void> {
     const snapshotPath = snapshotPathFor(root);
-    const raw = await fsp.readFile(snapshotPath);
-    const payload = JSON.parse(brotliDecompressSync(raw).toString("utf8")) as {
-      modules?: Array<{ file?: string; exports?: Array<Record<string, unknown>> }>;
+    const payload = JSON.parse(brotliDecompressSync(await fsp.readFile(snapshotPath)).toString("utf8")) as {
+      modules?: StoredModule[];
     };
+    const modules = new Map<string, StoredModule>();
     const db = new DatabaseSync(path.join(cacheFolder(root), "index-cache.sqlite"));
     try {
       const rows = db.prepare("SELECT payload FROM module_cache").all() as Array<{ payload: Uint8Array }>;
-      const byFile = new Map<string, { file?: string; exports?: Array<Record<string, unknown>> }>();
       for (const row of rows) {
-        const parsed = JSON.parse(brotliDecompressSync(row.payload).toString("utf8")) as {
-          file?: string;
-          exports?: Array<Record<string, unknown>>;
-        };
-        if (typeof parsed.file === "string") byFile.set(parsed.file, parsed);
+        const module = JSON.parse(brotliDecompressSync(row.payload).toString("utf8")) as StoredModule;
+        modules.set(module.file, module);
       }
-      for (const module of payload.modules ?? []) {
-        if (typeof module.file === "string") byFile.set(module.file, module);
-      }
-      payload.modules = [...byFile.values()];
     } finally {
       db.close();
     }
-    const barrel = payload.modules?.find((module) => module.file === "barrel.php");
-    const reexport = barrel?.exports?.find((entry) => entry.type === "reexport");
-    if (!reexport) throw new Error("Expected the persisted barrel reexport.");
-    reexport.fromModule = "../../outside.php";
+    for (const module of payload.modules ?? []) modules.set(module.file, module);
+    const barrel = modules.get("barrel.php");
+    if (!barrel) throw new Error("Expected the persisted barrel module.");
+    barrel.exports.push({ type: "exportStar", fromModule, sourceSpecifier: fromModule });
+    payload.modules = [...modules.values()];
     await fsp.writeFile(snapshotPath, brotliCompressSync(Buffer.from(JSON.stringify(payload))));
+  }
+
+  it("rejects a persisted project snapshot whose reexport target escapes the project root", async () => {
+    const root = await mkTmpDir("dg-confine-snapshot-reexport-");
+    await fsp.writeFile(path.join(root, "barrel.php"), "<?php function barrel() {}\n", "utf8");
+    await buildProjectIndex(root, { cache: "disk", threads: 1 });
+    await storeReexport(root, "../../outside.php");
 
     const index = await buildProjectIndex(root, { cache: "disk", threads: 1 });
-    const barrelModule = [...index.byFile.values()].find((module) => module.file.endsWith("barrel.php"));
-    const rebuiltReexport = barrelModule?.exports.find((entry) => entry.type === "reexport");
-    expect(rebuiltReexport?.type).toBe("reexport");
-    if (rebuiltReexport?.type === "reexport") {
-      expect(rebuiltReexport.fromModule).not.toContain("outside.php");
-    }
+    const barrel = [...index.byFile.values()].find((module) => module.file.endsWith("barrel.php"));
+    expect(barrel?.exports.map((entry) => entry.type)).toEqual(["local"]);
   });
 
   it("preserves unresolved external reexports through a project-snapshot round trip", async () => {
     const root = await mkTmpDir("dg-confine-snapshot-external-reexport-");
     const externalSpecifier = "external-package/subpath";
-    await fsp.writeFile(path.join(root, "barrel.php"), `<?php require_once "${externalSpecifier}";\n`, "utf8");
+    await fsp.writeFile(path.join(root, "barrel.php"), "<?php function barrel() {}\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
+    await storeReexport(root, externalSpecifier);
     const manifest = await loadManifest(root, { cache: "disk" });
     if (!manifest) throw new Error("Expected manifest for persisted snapshot.");
 
     const snapshot = await tryLoadProjectIndexSnapshot(root, { cache: "disk", threads: 1 }, manifest);
     const barrel = [...(snapshot?.index.byFile.values() ?? [])].find((module) => module.file.endsWith("barrel.php"));
-    const reexport = barrel?.exports.find((entry) => entry.type === "reexport");
+    const reexport = barrel?.exports.find((entry) => entry.type === "exportStar");
 
-    expect(reexport?.type).toBe("reexport");
-    if (reexport?.type === "reexport") expect(reexport.fromModule).toBe(externalSpecifier);
+    expect(reexport).toMatchObject({ fromModule: externalSpecifier });
   });
 
   it("rejects manifest file keys that escape the project root before cache probes", async () => {

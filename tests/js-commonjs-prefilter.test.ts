@@ -31,7 +31,7 @@ describe("CommonJS export recovery", () => {
   const found: Array<{ name: string; source: string; exported: string[] }> = [
     { name: "exports.name = function", source: "exports.foo = function () {};\n", exported: ["foo"] },
     { name: "module.exports.name = arrow", source: "module.exports.bar = () => 1;\n", exported: ["bar"] },
-    { name: "module.exports = function", source: "module.exports = function named() {};\n", exported: ["exports"] },
+    { name: "module.exports = function", source: "module.exports = function named() {};\n", exported: ["default"] },
     {
       name: "module.exports = identifier",
       source: "const value = 1;\nmodule.exports = value;\n",

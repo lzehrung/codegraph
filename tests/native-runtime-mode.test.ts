@@ -111,9 +111,9 @@ describe("required native runtime", () => {
       },
     });
     const report: BuildReport = { timings: {} };
-    const support = supportById("ts")!;
-    const imports = collectModuleSpecifiersFromSource(support, "import { foo } from './bar';\n", {
-      file: "main.ts",
+    const support = supportById("c")!;
+    const imports = collectModuleSpecifiersFromSource(support, '#include "bar.h"\n', {
+      file: "main.c",
       report,
     });
 
@@ -121,21 +121,18 @@ describe("required native runtime", () => {
     expect(report.backend?.native.fallbackReasons.queryFailure).toBe(1);
     expect(report.backend?.native.errors).toEqual([
       expect.objectContaining({
-        file: "main.ts",
-        languageId: "ts",
+        file: "main.c",
+        languageId: "c",
         reason: "queryFailure",
         message: "forced import query failure",
       }),
     ]);
   });
 
-  it("counts a failed native extraction once per file, including single-file component blocks", async () => {
+  it("counts a failed native extraction once per file", async () => {
     const root = await mkTmpDir("cg-native-failure-count-");
-    await fsp.writeFile(path.join(root, "a.ts"), "export const a = 1;\n");
-    await fsp.writeFile(
-      path.join(root, "Comp.vue"),
-      '<script lang="ts">\nimport { a } from "./a";\n</script>\n<script setup lang="ts">\nimport { a as b } from "./a";\n</script>\n',
-    );
+    await fsp.writeFile(path.join(root, "a.php"), "<?php function a() {}\n");
+    await fsp.writeFile(path.join(root, "b.rb"), "def b\nend\n");
     const state = loadBinding();
     if (!state.loaded) throw new Error("Native addon required for extraction failure test");
     __setNativeTreeSitterBindingForTests({
@@ -152,9 +149,6 @@ describe("required native runtime", () => {
 
     expect(report.backend?.native.filesFellBack).toBe(2);
     expect(report.backend?.native.fallbackReasons.queryFailure).toBe(2);
-    expect(report.backend?.native.errors.map((error) => path.basename(error.file)).sort()).toEqual([
-      "Comp.vue",
-      "a.ts",
-    ]);
+    expect(report.backend?.native.errors.map((error) => path.basename(error.file)).sort()).toEqual(["a.php", "b.rb"]);
   });
 });

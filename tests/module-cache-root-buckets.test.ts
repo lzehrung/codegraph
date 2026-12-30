@@ -87,8 +87,12 @@ describe("memory module cache rows of colliding roots", () => {
     const root = await mkTmpDir("dg-memory-root-collision-");
     const other = `${normalizePath(root)}::b`;
     try {
-      await fsp.writeFile(path.join(root, "a.ts"), "export const a = 1;\n", "utf8");
-      await fsp.writeFile(path.join(root, "b.ts"), 'import { a } from "./a";\nexport const b = a;\n', "utf8");
+      await fsp.writeFile(path.join(root, "a.php"), "<?php function a() { return 1; }\n", "utf8");
+      await fsp.writeFile(
+        path.join(root, "b.php"),
+        '<?php require_once "./a.php";\nfunction b() { return a(); }\n',
+        "utf8",
+      );
       remember(other, "/files/f.ts", "sig-other");
 
       const first = await buildProjectIndex(root, MEMORY);
@@ -97,8 +101,8 @@ describe("memory module cache rows of colliding roots", () => {
 
       expect([...second.byFile.keys()].sort()).toEqual([...cold.byFile.keys()].sort());
       expect([...first.byFile.keys()].sort()).toEqual([...cold.byFile.keys()].sort());
-      expect(second.byFile.get(fileIdentityKey(path.join(root, "b.ts")))?.imports[0]?.resolved).toBe(
-        cold.byFile.get(fileIdentityKey(path.join(root, "b.ts")))?.imports[0]?.resolved,
+      expect(second.byFile.get(fileIdentityKey(path.join(root, "b.php")))?.imports[0]?.resolved).toBe(
+        cold.byFile.get(fileIdentityKey(path.join(root, "b.php")))?.imports[0]?.resolved,
       );
       expect(listMemoryCachedModuleFiles(other)).toEqual(["/files/f.ts"]);
       expect(isCached(other, "/files/f.ts", "sig-other")).toBe(true);

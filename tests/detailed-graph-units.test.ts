@@ -360,15 +360,15 @@ describe("detailed graph file units", () => {
     const root = await writeProject({
       "a.php": lines(
         "<?php class Widget {",
-        "  render(): number {",
+        "  function render() {",
         "    return helper();",
         "  }",
         "}",
-        "<?php function helper(){",
+        "function helper() {",
         "  return 1;",
         "}",
       ),
-      "b.php": lines("<?php class Panel {", "  show(): number {", "    return 2;", "  }", "}"),
+      "b.php": lines("<?php class Panel {", "  function show() {", "    return 2;", "  }", "}"),
     });
     const index = await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
     vi.resetModules();
@@ -394,7 +394,7 @@ describe("detailed graph file units", () => {
       return `${from?.name} -[${edge.label}]-> ${to?.name}`;
     });
 
-    // The calls of `a.ts` come from the pass before the one that failed.
+    // The calls of `a.php` come from the pass before the one that failed.
     expect(labeledEdges).toContain("render -[calls]-> helper");
     expect(labeledEdges).not.toContain("render -[member_of]-> Widget");
     expect(labeledEdges).toContain("show -[member_of]-> Panel");

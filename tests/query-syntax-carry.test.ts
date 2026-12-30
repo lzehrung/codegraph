@@ -823,12 +823,13 @@ describe("query syntax views across index generations", () => {
     const lib = slash(path.join(root, "lib.php"));
     const main = slash(path.join(root, "main.php"));
     const other = slash(path.join(root, "other.php"));
-    const mainSource = '<?php require_once "./lib.php";\n$call = fn() => greet("ok") + wave();\n';
-    await fsp.writeFile(lib, "<?php function greet($name) { return name; }\n$wave = fn() => 1;\n");
+    const libSource = "<?php function greet($name) { return $name; }\nfunction wave() { return 1; }\n";
+    const mainSource = '<?php require_once "./lib.php";\nfunction call() { return greet("ok") + wave(); }\n';
+    await fsp.writeFile(lib, libSource);
     await fsp.writeFile(main, mainSource, "utf8");
     await fsp.writeFile(other, "<?php const unrelated = 1;\n", "utf8");
     const gotos = [siteOf(main, mainSource, 2, "greet("), siteOf(main, mainSource, 2, "wave(")];
-    const references = [siteOf(main, mainSource, 1, "greet")];
+    const references = [siteOf(lib, libSource, 1, "greet")];
     const session = createAgentSession({
       root,
       buildOptions: { cache: "disk", cacheDir, logLevel: "silent", keepParsed: false },

@@ -40,7 +40,7 @@ describe("detailed graph dependency recording", () => {
   it("serves the incremental graph after it matched a full build, across edits, a rename back, and a restore", async () => {
     process.env[DETAILED_GRAPH_SHADOW_COMPARE_FLAG] = "1";
     const root = await temps.create("codegraph-shadow-on-");
-    fs.cpSync(path.resolve("tests/samples/python"), root, { recursive: true });
+    fs.cpSync(path.resolve("tests/samples/c"), root, { recursive: true });
     const session = createAgentSession({
       root,
       buildOptions: { cache: "memory", threads: 1 },
@@ -50,10 +50,10 @@ describe("detailed graph dependency recording", () => {
     expect(dependencyRecording.calls).toBeGreaterThan(0);
     expect(shadowRecords()).toEqual([]);
 
-    const helpers = path.join(root, "helpers.py");
+    const helpers = path.join(root, "helpers.c");
     const original = fs.readFileSync(helpers, "utf8");
     const records: DetailedGraphShadowRecord[] = [];
-    for (const text of [`${original}\n# shadow\n`, `\n\n${original}`, original]) {
+    for (const text of [`${original}\n// shadow\n`, `\n\n${original}`, original]) {
       fs.writeFileSync(helpers, text);
       session.invalidate();
       const { symbolGraph } = await session.loadProject();
