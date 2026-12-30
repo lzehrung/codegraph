@@ -64,15 +64,19 @@ fn one_limit_holds_for_every_way_to_nest() {
 /// The parser reads it by itself, so the limit of the file says nothing about it.
 #[test]
 fn a_type_between_quotes_nests_no_deeper_than_the_stack_allows() {
-    let source = |members: usize| format!("class Hit: pass\n\nvalue: \"{}Hit\"\n", "h | ".repeat(members));
-    let used = |members: usize| {
-        let source = source(members);
-        uses_of(&Fixture::new(&[("kit.py", &source)]).now(), "kit.py", &source, "|Hit", Purpose::Read)
-    };
-    assert_eq!(used(3).len(), 1, "{:?}", used(3));
-    assert!(!used(3)[0].contains("Unaccounted"), "{:?}", used(3));
-    assert_ne!(used(3), used(20_000));
-    assert!(!used(20_000).is_empty());
+    for form in ["value: \"#\"", "value = cast(\"#\", None)", "T = TypeVar(\"T\", bound=\"#\")"] {
+        let used = |written: String| {
+            let source =
+                format!("from typing import TypeVar, cast\n\nclass Hit: pass\n\n{}\n", form.replace('#', &written));
+            uses_of(&Fixture::new(&[("kit.py", &source)]).now(), "kit.py", &source, "|Hit", Purpose::Read)
+        };
+        let doubts = |written: String| used(written).iter().filter(|each| each.starts_with("OpenUse")).count();
+        let (union, group) =
+            (|n: usize| format!("{}Hit", "h | ".repeat(n)), |n| format!("{}Hit{}", "(".repeat(n), ")".repeat(n)));
+        assert_eq!((used(union(3)).len(), doubts(union(3)), doubts(group(3))), (1, 0, 0), "{form}");
+        // Nobody reads these. So the list is not complete.
+        assert_eq!((doubts(union(20_000)), doubts(group(200)), doubts("Hit |".into())), (1, 1, 1), "{form}");
+    }
 }
 
 /// Three files nobody can read, each for its own reason.
