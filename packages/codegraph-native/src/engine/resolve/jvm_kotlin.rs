@@ -23,9 +23,20 @@ pub(crate) fn source_set(path: &str) -> Option<(&str, &str)> {
 }
 
 fn here(from: &str, other: &str, expect: bool) -> Option<bool> {
-    let directory = |path: &str| path.rsplit_once('/').map(|(directory, _)| directory.to_owned());
-    if directory(from) == directory(other) {
+    let from_dir = from.rsplit_once('/').map_or("", |(dir, _)| dir);
+    let other_dir = other.rsplit_once('/').map_or("", |(dir, _)| dir);
+    if from_dir == other_dir {
         return Some(true);
+    }
+    // A common source folder alongside the platform folders is also used
+    // without a Gradle project. It never sees a sibling's actual declaration.
+    fn split(dir: &str) -> (&str, &str) {
+        dir.rsplit_once('/').unwrap_or(("", dir))
+    }
+    let (root, set) = split(from_dir);
+    let (module, side) = split(other_dir);
+    if root == module && set == "common" && matches!(side, "jvm" | "native" | "js" | "android") {
+        return Some(false);
     }
     let (root, set) = source_set(from)?;
     let (module, side) = source_set(other)?;

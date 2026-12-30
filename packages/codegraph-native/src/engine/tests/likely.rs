@@ -78,6 +78,18 @@ fn a_smart_cast_to_a_library_type_can_hide_an_outer_extension_property() {
 }
 
 #[test]
+fn a_common_folder_does_not_see_actuals_in_sibling_platform_folders() {
+    let common = ("common/Api.kt", "package p\nexpect class Lock\nexpect fun Lock.locked(): Int");
+    let jvm = ("jvm/Api.kt", "package p\nactual class Lock\nactual fun Lock.locked() = 1");
+    let native = ("native/Api.kt", "package p\nactual class Lock\nactual fun Lock.locked() = 2");
+    let caller = ("common/Use.kt", "package p\nfun read(l: Lock) = l.locked()");
+    check(
+        &[common, jvm, native, caller],
+        &[(": |Lock", "", "expect class |Lock"), ("l.|locked", "", "expect fun Lock.|locked")],
+    );
+}
+
+#[test]
 fn unknown_source_sets_do_not_choose_an_actual_type_by_proximity() {
     let common = ("shared/Api.kt", "package lib\nexpect class Lock");
     let first = ("one/Api.kt", "package lib\nactual class Lock");
