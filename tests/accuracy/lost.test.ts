@@ -67,32 +67,31 @@ export async function goToDefinition(index, request) {
     expect(allowed.out).toBe(run.out);
   });
 
-  it.runIf(RUST_ENGINE)(
-    "names the harmless gaps of complete lists apart from the others, and reads one language on request",
-    () => {
-      const changed = changedDist(`
+  it("names the harmless gaps of complete lists apart from the others, and reads one language on request", () => {
+    const changed = changedDist(`
 export async function findReferences(index, request) {
   return { status: "ok", referenceCoverage: { state: "complete" }, references: [] };
 }
 `);
-      const root = write(mkTmpDirSync("cg-lost-root-"), {
-        "a.py": "def total():\n    return 1\n",
-        "b.py": "from a import total\ntotal()\n",
-        "c.js": "const size = 1;\nexport const box = { size };\n",
-      });
+    const root = write(mkTmpDirSync("cg-lost-root-"), {
+      "a.py": "def total():\n    return 1\n",
+      "b.py": "from a import total\ntotal()\n",
+      "c.js": "const size = 1;\nexport const box = { size };\n",
+    });
 
-      const both = lost(changed, changed, root, "--lists");
-      expect(both.error).toBe("");
-      expect(both.out).toContain("harmless, name in its own import clause: 2\n");
-      expect(both.out).toContain("harmless, object or pattern shorthand: 1\n");
-      expect(both.out).toContain("contradictions 1\n");
-      expect(both.out).toContain("b.py:2:1 total -> a.py:1:5 misses it | total()");
+    const both = lost(changed, changed, root, "--lists");
+    expect(both.error).toBe("");
+    // Both engines open `total`; only Rust also opens the module `a`.
+    const importSites = RUST_ENGINE ? 2 : 1;
+    expect(both.out).toContain(`harmless, name in its own import clause: ${importSites}\n`);
+    expect(both.out).toContain("harmless, object or pattern shorthand: 1\n");
+    expect(both.out).toContain("contradictions 1\n");
+    expect(both.out).toContain("b.py:2:1 total -> a.py:1:5 misses it | total()");
 
-      const oneLanguage = lost(changed, changed, root, "--lists", "--language", "js");
-      expect(oneLanguage.out).toContain("contradictions 0\n  harmless, object or pattern shorthand: 1\n");
-      expect(oneLanguage.out).not.toContain("import clause");
-    },
-  );
+    const oneLanguage = lost(changed, changed, root, "--lists", "--language", "js");
+    expect(oneLanguage.out).toContain("contradictions 0\n  harmless, object or pattern shorthand: 1\n");
+    expect(oneLanguage.out).not.toContain("import clause");
+  });
 
   it("reports an empty project and a missing build", () => {
     const root = mkTmpDirSync("cg-lost-root-");
