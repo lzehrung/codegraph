@@ -10,6 +10,7 @@ mod ecma_modules;
 mod fit;
 mod go;
 mod growth;
+mod likely;
 mod limits;
 mod modules;
 mod order;

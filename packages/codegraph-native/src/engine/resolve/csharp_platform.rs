@@ -208,6 +208,10 @@ pub(super) fn is_of_every_sequence(name: Name) -> bool {
     OF_SEQUENCES.contains_key(&name)
 }
 
+/// What stands against an argument that would have to become something else for its parameter. See
+/// [`Resolver::unlikeliness`].
+pub(super) const UNLIKELY: usize = 64;
+
 /// Whether a function of the project certainly is no member that a type of .NET has itself. `is_exact` says that it takes
 /// exactly this type: nobody writes one that a method of the type hides, but a text or a number has more in newer versions.
 pub(super) fn is_free(ty: &Ty, name: Name, is_exact: bool) -> bool {
@@ -216,7 +220,7 @@ pub(super) fn is_free(ty: &Ty, name: Name, is_exact: bool) -> bool {
 }
 
 /// Whether a type of .NET has a member of this name itself. Nothing for one that is not listed.
-fn has_itself(ty: &Ty, name: Name) -> Option<bool> {
+pub(super) fn has_itself(ty: &Ty, name: Name) -> Option<bool> {
     let of = match if let Ty::Applied(of, _) = ty { of.as_ref() } else { ty } {
         Ty::Sequence(_) => Name::new("List`1"),
         Ty::Outside(Origin::Named(of)) => *of,
@@ -391,7 +395,8 @@ impl<'g> Resolver<'g> {
     fn takes_above(&self, value: &Ty<'g>, wanted: &Ty<'g>, is_receiver: bool) -> Fit {
         let is_of_project = |ty: &Ty<'g>| ty.clone().unapplied().thing().is_some();
         // The project can say how to convert values of its types, and `0` stands for a value of every enum.
-        let is_converted = || !self.reader.extensions(self.unit, Name::new(CONVERSION)).found.is_empty();
+        let is_converted =
+            || !self.reader.is_trusting && !self.reader.extensions(self.unit, Name::new(CONVERSION)).found.is_empty();
         let is_number = matches!(kind(value), Some((Kind::Number, _)));
         let unrelated = if !is_receiver && (is_number || is_converted()) { Fit::Unknown } else { Fit::No };
         // No type of a package extends one of the project.
@@ -399,12 +404,48 @@ impl<'g> Resolver<'g> {
         if !is_of_project(value) {
             return outside;
         }
+        // A class can extend one of a package that says how to become a text or a number, but hardly any does.
+        let is_basic = matches!(kind(wanted), Some((Kind::Text | Kind::Number | Kind::Value, _)));
+        let outside = if self.reader.is_trusting && is_basic { Fit::No } else { outside };
         let above = Csharp(self).further_above(value);
         let fits = above.iter().map(|base| self.csharp_plain(base)).map(|base| {
             let own = self.takes_itself(&base, wanted, true);
             own.unwrap_or(if is_of_project(&base) { Fit::No } else { outside })
         });
         fits.max().unwrap_or(Fit::No).clamp(unrelated, Fit::Yes)
+    }
+
+    /// How much stands against an argument for a parameter, for whoever wants the most likely of several methods.
+    pub(super) fn unlikeliness(&self, arg: &Written<'g>, param: &Written<'g>) -> usize {
+        const MAYBE: usize = 4;
+        let named = |ty: &Ty<'g>| match if let Ty::Applied(of, _) = ty { of.as_ref() } else { ty } {
+            Ty::Outside(Origin::Named(name)) => Some(*name),
+            Ty::Sequence(_) => Some(Name::new("[]")),
+            _ => None,
+        };
+        let wanted = self.csharp_plain(&self.eval_value(*param));
+        if Csharp(self).is_function_value(arg) {
+            let is_other = named(&wanted).is_some() && self.function_of(&wanted).is_none();
+            return if is_other { UNLIKELY } else { MAYBE };
+        }
+        let value = self.csharp_plain(&self.eval_value(*arg));
+        match self.csharp_takes(&value, &wanted, false) {
+            Fit::Same => return 0,
+            // `T` stands for exactly the type of the value.
+            _ if matches!(wanted, Ty::Parameter { .. }) => return 2,
+            Fit::Yes => return 3,
+            _ => {}
+        }
+        let Some((own, asked)) = named(&value).zip(named(&wanted)) else { return MAYBE };
+        let interface = param.type_text().and_then(|text| text.strip_prefix('I'));
+        match interface.filter(|rest| rest.starts_with(char::is_uppercase)) {
+            _ if own == asked => 1,
+            // `DbConnection` has `IDbConnection`, as the names say.
+            Some(rest) if Name::new(rest) == own => 1,
+            // A class of a package can have any interface of one.
+            Some(_) if kind(&value).is_none() && !matches!(value, Ty::Sequence(_)) => 16,
+            _ => UNLIKELY,
+        }
     }
 
     /// What a function type takes and gives back, one of .NET or one of the project. Nothing for any other type.

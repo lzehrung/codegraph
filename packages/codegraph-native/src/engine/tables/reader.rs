@@ -9,9 +9,9 @@ use super::{
 };
 use crate::engine::arena::Id;
 use crate::engine::facts::{
-    tags_in, BaseKind, BuildTag, Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, ImportKind, ImportShape, Language,
-    List, Meaning, NameId, NameShape, Opening, ScopeKind, Signature, SignatureId, Tag, Term, TermId, TypePath, Typing,
-    UseId,
+    name_in, tags_in, BaseKind, BuildTag, Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, ImportKind, ImportShape,
+    Language, List, Meaning, NameId, NameShape, Opening, ScopeKind, Signature, SignatureId, Tag, Term, TermId,
+    TypePath, Typing, UseId,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 
@@ -561,6 +561,11 @@ impl<'g> Written<'g> {
 
     pub(crate) fn receiver_argument(self) -> Self {
         self.at(self.facts.receiver_argument(self.term))
+    }
+
+    /// How the file spells the name that a written type comes down to.
+    pub(crate) fn type_text(&self) -> Option<&'g str> {
+        name_in(self.facts, self.term).map(|id| self.facts.text(self.facts.uses[id].name))
     }
 
     /// Whether a name is spelled like that of a class, which is a custom that code follows.
