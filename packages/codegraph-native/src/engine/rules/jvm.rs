@@ -58,9 +58,9 @@ pub(super) const RULES: Rules = Rules {
         }
     },
     member: |resolver, of, name, usage, from| resolver.jvm_member(of, name, usage, from),
-    picks: Some(|resolver, id, found| resolver.jvm_accessible(resolver.jvm_picked(id, found))),
+    picks: Some(|resolver, id, found| resolver.jvm_selection(id, resolver.jvm_picked(id, found))),
     element: Some(|resolver, at, of, part| resolver.jvm_element(at, of, part)),
-    key: |resolver, id, name, of| resolver.jvm_accessible(resolver.jvm_qualified(id, name, of)),
+    key: |resolver, id, name, of| resolver.jvm_selection(id, resolver.jvm_qualified(id, name, of)),
     outside: |resolver, at, id, _, given| {
         let ty = Ty::Outside(Origin::Named(resolver.jvm_outside(at, id)));
         if given.is_empty() {

@@ -1761,6 +1761,18 @@ fn a_property_that_is_no_function_leaves_its_calls_to_others() {
 }
 
 #[test]
+fn a_function_valued_property_is_called_through_a_receiver() {
+    let text = "typealias Job = () -> Unit
+class Box(val run: Job) { val idle: Int = 1 }
+fun use(b: Box) { b.run(); println(b.idle) }";
+    let g = Fixture::new(&[("Box.kt", text)]).now();
+    let graph = everything(&g);
+    let calls = |name: &str| graph.iter().any(|line| line.contains(" use Calls ") && line.ends_with(name));
+    assert!(calls(" run"), "{graph:?}");
+    assert!(!calls(" idle"));
+}
+
+#[test]
 fn a_lambda_receives_the_type_of_the_matching_secondary_constructor() {
     let text = "class Page { fun stamp() {} }\nclass Panel(b: Page.() -> Unit) { constructor(n: String, b: Page.() -> Unit) : this(b) }\nclass Host { fun mark() {}\n fun go() { Panel(\"x\") { stamp() } }\n fun two() { Panel { stamp() } } }";
     let g = Fixture::new(&[("Use.kt", text)]).now();
@@ -1774,6 +1786,12 @@ fn a_function_call_can_bypass_a_property_before_reaching_its_package() {
     let lib = ("Ring.kt", "package app\nclass Tone { val ring: Int = 1 }\nfun tone(b: Tone.() -> Unit) {}");
     let text = "package app\nfun ring(s: String) {}\nclass Host { fun go() = tone { ring(\"T\") } }";
     check(&[lib], text, &[("tone { |ring", "fun |ring")]);
+}
+
+#[test]
+fn a_number_literal_can_call_a_method_taking_a_long() {
+    let text = "fun move(n: Int) {}\nclass Cursor {\n private fun move(n: Long) {}\n fun next() { move(1) }\n}";
+    check(&[], text, &[("next() { |move", "private fun |move")]);
 }
 
 #[test]

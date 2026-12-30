@@ -385,9 +385,8 @@ impl Kotlin<'_, '_> {
                 prefix = self.b.name_term(name, Place::Key(prefix), Usage::Type);
             }
         }
-        // An alias introduces a spelling. Its uses refer to the imported declaration;
-        // the alias token itself is not another reference to that declaration.
-        self.b.add_name(alias, Place::ImportAlias(id), Usage::Listed);
+        // List both spellings. Only the imported token changes with its declaration.
+        self.b.add_name(alias, Place::ImportAlias(id), Usage::Either);
     }
     /// `where T : Closeable`, which can stand next to other bounds of the parameter.
     fn constraint(&mut self, node: Node) {

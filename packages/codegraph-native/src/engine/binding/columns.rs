@@ -635,7 +635,9 @@ pub(super) fn references(generation: &Generation, found: &References) -> EngineR
         let import = site.through.map_or(0, |through| through.import.index() as u32 + 1);
         let member = site.through.filter(|through| through.is_member);
         let member = member.map_or(0, |_| names.add(facts.text(each.name)) + 1);
-        sites.extend([site.how as u32, place(each.place), import, member]);
+        let imported = site.through.is_some_and(|via| facts.imports[via.import].imported_span == Some(each.span));
+        let role = if imported && matches!(each.place, Place::Key(_)) { 1 } else { place(each.place) };
+        sites.extend([site.how as u32, role, import, member]);
     }
     let twins: Vec<_> = found.twins.iter().flat_map(|Declared { file, decl }| [file.0, decl.index() as u32]).collect();
     let shorthands = found.shorthands.iter().flat_map(|(file, start, is_key)| [file.0, *start, u32::from(*is_key)]);

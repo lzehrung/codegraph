@@ -16,6 +16,7 @@ pub(crate) struct Memory {
     pub(super) stars: OnceCell<Vec<TypePath>>,
     pub(super) incomplete: OnceCell<HashSet<TypePath>>,
     pub(super) singles: OnceCell<HashedMap<Name, Vec<(TypePath, Name)>>>,
+    pub(super) explicit: OnceCell<HashedMap<Name, (ImportId, UseId)>>,
     pub(super) locals: OnceCell<HashedMap<(ScopeId, Name), Vec<DeclId>>>,
     /// The variables and parameters inside code, by their names.
     pub(super) inner: OnceCell<HashedMap<Name, Vec<DeclId>>>,

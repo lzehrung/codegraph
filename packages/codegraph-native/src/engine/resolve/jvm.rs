@@ -15,6 +15,36 @@ pub(super) const HIDDEN: Resolution = Resolution::Unresolved(Reason::MayBeHidden
 pub(super) const MANY: Resolution = Resolution::Ambiguous(Reason::SeveralMembers);
 
 impl<'g> Resolver<'g> {
+    /// Keep the name on the import and the names read through it together. A
+    /// member nearer than the import may have won, so check the selected target.
+    pub(crate) fn jvm_selection(&self, id: UseId, found: Resolution) -> Resolution {
+        let found = self.jvm_accessible(found);
+        let each = &self.facts.uses[id];
+        if !matches!(each.place, Place::Key(_) | Place::Bare)
+            || !found.is_found()
+            || self.facts.imports.as_slice().is_empty()
+        {
+            return found;
+        }
+        let explicit = self.memory.jvm.explicit.get_or_init(|| {
+            self.facts
+                .imports
+                .iter()
+                .filter_map(|(import, item)| {
+                    let ImportKind::Named(name) = item.kind else { return None };
+                    let word = self.facts.uses_at(item.imported_span?.start).next()?;
+                    Some((self.facts.name(name), (import, word)))
+                })
+                .collect()
+        });
+        if let Some(&(import, word)) = explicit.get(&self.facts.name(each.name)) {
+            if id == word || each.place == Place::Bare && self.resolve(word) == found {
+                self.imports.borrow_mut().push((id, import));
+            }
+        }
+        found
+    }
+
     /// Apply access after selection: a hidden declaration is not evidence for a fallback.
     pub(crate) fn jvm_accessible(&self, found: Resolution) -> Resolution {
         let Resolution::Target(symbol) = found else { return found };

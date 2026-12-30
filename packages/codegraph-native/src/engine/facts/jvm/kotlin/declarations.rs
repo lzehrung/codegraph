@@ -422,7 +422,7 @@ impl Kotlin<'_, '_> {
                 self.node(part);
             }
             let property = property.map(|scope| {
-                let mut flags = self.flags(param) | Flags::MEMBER | Flags::PARAMETER;
+                let mut flags = self.flags(param) | Flags::MEMBER | Flags::PARAMETER | Flags::CHECK_CALLABLE;
                 if self.variant.has(Flags::SIGNATURE) {
                     flags |= self.variant | Flags::VARIANT;
                 }
@@ -527,6 +527,9 @@ impl Kotlin<'_, '_> {
         };
         let around = self.b.scope();
         let mut flags = self.flags(node);
+        if flags.has(Flags::MEMBER) {
+            flags |= Flags::CHECK_CALLABLE;
+        }
         let mut receiver = None;
         let head = self.b.enter(ScopeKind::Head, self.b.span(node));
         self.documented(node, head);

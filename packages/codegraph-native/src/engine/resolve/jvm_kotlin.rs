@@ -583,7 +583,10 @@ impl<'g> Resolver<'g> {
         let mut found = fallback;
         // The first lexical lookup can only see the property. After ruling it out as
         // a callable, continue at file scope instead of returning it to pick_call.
-        if self.item_behind(fallback).is_some_and(|item| item.flags.has(Flags::MEMBER)) && dispatch.rejects(id, fallback) {
+        let property = self.item_behind(fallback).is_some_and(|item| {
+            item.kind == DeclKind::Variable && item.flags.has(Flags::MEMBER)
+        });
+        if property && dispatch.rejects(id, fallback) {
             let package = self.facts.package.map_or(ROOT_PATH, |id| package_path(self.facts.text(id)));
             found = self.kotlin_member(&Ty::Inline(self.kt_key(package), None), name, each.usage, self.file);
         }
