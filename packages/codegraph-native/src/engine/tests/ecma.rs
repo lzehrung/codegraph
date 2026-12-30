@@ -4,6 +4,77 @@ use super::support::{ask, everything, file_id, uses_of, Fixture};
 use crate::engine::answers::Purpose;
 use crate::engine::facts::DeclKind;
 
+/// The first pass supplies the graph, lists and edits. Written types keep their answers there; a suggestion
+/// must never fill a hole, even when the library method or a predicate looks familiar.
+#[test]
+fn library_suggestions_change_no_proven_use() {
+    let head = "class Row { visit() {} isSub(): this is Sub { return this instanceof Sub } }
+class Sub extends Row { visit() {} }
+class Other { visit() {} }
+declare function check(r: Row): r is Sub;
+declare function must(r: Row): asserts r is Sub;
+declare function insist(ok: boolean): asserts ok;
+declare const rows: Row[], byId: Map<number, Row>, seen: Set<Row>, q: boolean;\n";
+    let open = "Unresolved(UnknownReceiver)";
+    let row = "app.ts:1:13 visit";
+    for (code, expected) in [
+        ("function show(t: Record<string, any>) { t.|visit() }", open),
+        ("rows.forEach(r => { if (r instanceof Sub) r.|visit() })", open),
+        ("function f(x: unknown) { if (x instanceof Row) { const read = () => x.|visit(); x = new Other(); read() } }", open),
+        ("declare const m: Set<string> | undefined; (m ?? new Set<string>()).|add('x')", "External"),
+        ("const a = Array.prototype; (a as any).at = () => new Other(); rows.at(0)!.|visit()", open),
+        ("class Shape { static [Symbol.hasInstance](x: unknown): x is Other { return true } visit() {} } function f(x: unknown) { if (x instanceof Shape) x.|visit() }", open),
+        ("interface Map<K,V> { get(k: number): Other } byId.get(1)!.|visit()", "app.ts:3:15 visit"),
+        ("const wider: (Row | Other)[] = rows; wider.push(new Other()); rows.map(r => r.|visit())", open),
+        ("rows.sort((a, b) => { a.|visit(); return 0 })", open),
+        ("interface ObjectConstructor { values(v: Row[]): Other[] } Object.values(rows)[0].|visit()", open),
+        ("function f(r: Row) { if (seen.has(r)) r.|visit() }", row),
+        ("rows.map(r => { if (r instanceof Sub && q) r.|visit() })", open),
+        ("function show(t: Record<string, number>) { return t.|price } class Box { price = 1 } show({...new Box()})", "External"),
+        ("Object.assign(rows, { map() {} }); rows.map(r => r.|visit())", open),
+        ("function f(r: Row) { if (!seen.has(r)) { seen.add(r); r.|visit() } }", row),
+        ("interface Item { visit(): void } function f(r: Item) { if (q && r) r.|visit() }", "app.ts:8:18 visit"),
+        ("function f(r: Row) { r.|visit(); if (!check(r)) return }", row),
+        ("async function f(r: Response | Promise<Response>) { (await r).|status }", "External"),
+        ("function f(all: Row[] | Set<Row>) { for (const r of all) r.|visit() }", row),
+        ("const [first] = seen; first.|visit()", row),
+        ("declare function a(f:(r: Row)=>void):void; declare function b(f:(r: Other)=>void):void; (q ? a : b)(x => x.|visit())", open),
+        ("rows.forEach(r => { if (r.isSub()) r.|visit() })", open),
+        ("const r = byId.get(1)!; const no = !check(r); if (!no) r.|visit()", open),
+        ("byId.size.|toFixed()", "External"),
+        ("let level = [byId.get(1)!]; while (level.|length) level = rows", "External"),
+        ("function f(x: Row) { if (x instanceof Sub) [x].forEach(y => y.|visit()) }", open),
+        ("async function f(jobs: Map<string, Promise<Row>>) { for await (const job of jobs.values()) job.|visit() }", open),
+        ("rows.forEach(r => { insist(check(r)); r.|visit() })", open),
+        ("rows.forEach(r => { must(r); r.|visit() })", open),
+        ("declare const force: (r: Row) => asserts r is Sub; rows.forEach(r => { force(r); r.|visit() })", open),
+        ("function pick(r: Row): r is Sub; function pick(r: Row) { return r instanceof Sub } rows.filter(pick)[0].|visit()", open),
+        ("class Added { values = [] } for (const r of byId.values()) r.|visit()", open),
+        ("if (q) { for (const r of rows) r.|visit() }", row),
+    ] {
+        let (before, after) = code.rsplit_once('|').unwrap();
+        let source = format!("{head}{before}{after}");
+        let now = Fixture::new(&[("app.ts", &source)]).now();
+        let quote = &code[before.len() - 1..];
+        assert_eq!(ask(&now, "app.ts", &source, quote), [expected], "{code}");
+    }
+}
+
+/// A write to one field does not replace an unrelated method in every other file.
+#[test]
+fn a_field_named_like_a_method_does_not_open_other_lists() {
+    let tree = "export class Tree { includes(x) { return !!x; } }";
+    let user = "const day = new Date().toISOString().slice(0, 10).includes('-');";
+    let store = "export class Store { save() { return 1; } } new Store().save(); export const a = process.env.save;";
+    let mut project = Fixture::new(&[("tree.js", tree), ("use.js", user), ("app.js", store)]);
+    project.edit("state.ts", Some("export function set(c: {env: string}) { c.env = '' }"));
+    let now = project.edit("box.js", Some("export class Box { constructor(v) { this.slice = v; } }"));
+    assert_eq!(ask(&now, "use.js", user, ".|includes"), ["External"]);
+    assert_eq!(uses_of(&now, "tree.js", tree, "|includes", Purpose::Rename), [""; 0]);
+    assert_eq!(ask(&now, "app.js", store, "env.|save"), ["External"]);
+    assert_eq!(uses_of(&now, "app.js", store, "|save() {", Purpose::Rename), ["app.js:1:57 save"]);
+}
+
 #[test]
 fn a_type_and_a_value_of_one_name_have_their_own_uses() {
     let shapes = "export interface Shape { area(): number }\nexport const Shape = { unit: 1 }\nexport type Size = number\nexport namespace Size { export type Unit = string }\nexport class Box { static make(): void {} }\nexport namespace Box { export const empty = 1 }\n";

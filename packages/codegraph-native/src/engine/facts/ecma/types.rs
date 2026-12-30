@@ -236,16 +236,20 @@ impl Ecma<'_, '_> {
                 return Builder::unknown();
             }
             "tuple_type" => {
+                let mut items = Vec::new();
                 for part in parts(node) {
-                    match part.kind() {
-                        // `[start: number]`
+                    let item = match part.kind() {
                         "required_parameter" | "optional_parameter" => self.described(part, "name"),
-                        _ => {
-                            self.node(part);
-                        }
-                    }
+                        _ => self.node(part),
+                    };
+                    items.push(item);
                 }
-                return Builder::unknown();
+                let name = self.b.name("[tuple]");
+                let base = self.b.term(Term::BuiltIn(name));
+                let args = self.b.list(&items);
+                let term = self.b.term(Term::Unknown);
+                self.b.facts.hints.push((term, Term::Applied { base, args }));
+                return term;
             }
             "conditional_type" => {
                 let scope = self.b.enter(ScopeKind::Block, self.b.span(node));
@@ -288,15 +292,17 @@ impl Ecma<'_, '_> {
     }
 
     /// Reads a form in which the name in `field` only describes a part of a type.
-    fn described(&mut self, node: Node, field: &str) {
+    fn described(&mut self, node: Node, field: &str) -> TermId {
         let name = node.child_by_field_name(field);
+        let mut ty = Builder::unknown();
         for part in parts(node) {
             if Some(part) != name {
-                self.node(part);
+                ty = self.node(part);
             } else if part.kind() == "identifier" {
                 self.b.add_use(part, Place::Excluded(Exclusion::Description), Usage::Read);
             }
         }
+        ty
     }
 
     /// What stands before the dot in a written type.

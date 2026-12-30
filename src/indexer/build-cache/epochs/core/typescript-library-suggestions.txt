@@ -1,0 +1,1 @@
+TypeScript go-to-definition can suggest a member reached through a collection or callback.

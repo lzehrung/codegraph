@@ -130,6 +130,7 @@ export const RUST_ENGINE_MARKERS: Readonly<Record<string, readonly string[]>> = 
     "typescript/interface-property-structural-class/plain.ts:4 @rename plain_sku @known-gap wrong_class_assigned_to_interface_rename: gap disappeared",
     "typescript/modules/error-consumer.ts:3 @ref original @known-gap parse_error_reexport_reference: expected observed=none, got original",
     "typescript/modules/error-consumer.ts:3 @ref original @known-gap parse_error_reexport_reference: gap disappeared",
+    "typescript/receiver-guards/closure-param-shadows-typed-param/main.ts:3 @goto closure_param_shadows_typed_param @known-gap missing_closure_param_shadows_typed_param: gap disappeared",
   ],
   "The engine accounts for every token with the name.": [
     "typescript/commonjs-namespace/util.js:2 @coverage helper: expected partial, observed complete",

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { openEngine, withEngine } from "../shared/engine.mjs";
 import { withTempTree } from "../shared/projects.mjs";
 
-function edited(files, table, edits) {
+export function edited(files, table, edits) {
   const result = { ...files };
   const place = (lines, [, line, column]) =>
     lines.slice(0, line - 1).reduce((sum, each) => sum + each.length + 1, column - 1);
