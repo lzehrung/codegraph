@@ -119,6 +119,18 @@ row.Grow(); command.Load(mode); command.Load(text); var made = new { row.Size };
     check(&[("a.cs", user)], &expected);
 }
 
+/// Two files that each have a type of one name are two programs, or neither compiles.
+#[test]
+fn a_type_in_the_same_file_comes_first() {
+    let user = "class Use { object Go() => Access.Read; More more; } enum Access { None, Read }";
+    let expected = [
+        ("=> |Access", "likely", "enum |Access { None"),
+        ("Access.|Read", "likely", "None, |Read"),
+        ("|More more", "", "class |More"),
+    ];
+    check(&[("b.cs", "enum Access { Read } class More { }"), ("a.cs", user)], &expected);
+}
+
 /// A loop with a form that the grammar cannot read.
 #[test]
 fn a_loose_word_hides_no_variable() {

@@ -347,6 +347,11 @@ impl<'g> Resolver<'g> {
         if other.is_some_and(is_twice) {
             known.found.retain(is_own);
         }
+        // Examples are often programs of one file, and each of them can have a type of the name.
+        let is_here = |each: &Found| each.symbol.file == self.file && is_type(each.kind);
+        if self.reader.is_trusting && known.found.iter().any(is_here) {
+            known.found.retain(is_here);
+        }
         // A field in another part comes before a parameter of the type.
         let is_member = |each: &Found| !each.flags.has(Flags::PARAMETER);
         if known.found.len() > 1 && known.found.iter().any(is_member) {
