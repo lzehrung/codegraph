@@ -41,15 +41,13 @@ it("keeps every low-confidence target partial and unsafe across edge and call-fo
       // The native index can still answer in a file too deep to project into JS.
       const sites = parsed
         ? identifierSites(parsed)
-        : (await readFile(file, "utf8"))
-            .split("\n")
-            .flatMap((line, i) =>
-              Array.from(line.matchAll(/[\p{ID_Start}_$][\p{ID_Continue}$]*/gu), (match) => ({
-                line: i + 1,
-                column: match.index + 1,
-                text: match[0],
-              })),
-            );
+        : (await readFile(file, "utf8")).split("\n").flatMap((line, i) =>
+            Array.from(line.matchAll(/[\p{ID_Start}_$][\p{ID_Continue}$]*/gu), (match) => ({
+              line: i + 1,
+              column: match.index + 1,
+              text: match[0],
+            })),
+          );
       for (const { line, column, text } of sites) {
         const answer = await goToDefinition(index, { file, line, column }, parsed);
         if (answer.status !== "ok" || answer.provenance?.confidence !== "low") continue;
