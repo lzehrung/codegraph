@@ -214,11 +214,6 @@ export function collectDeletedTrackedFileDependents(
   return dependents;
 }
 
-/** Identity keys of the import targets that deleting `deletedFiles` leaves stale. */
-export function deletedImportTargetKeys(deletedFiles: Iterable<string>): Set<string> {
-  return new Set(Array.from(deletedFiles, fileIdentityKey));
-}
-
 const RESOLUTION_ENTRY_STEMS = new Set([DIRECTORY_INDEX_STEM, "__init__", "mod", "package"]);
 /** `.d.ts` and similar: a resolver probes `foo` + `.d.ts`, so `foo.d.ts` satisfies stem `foo`. */
 const MULTI_PART_RESOLUTION_EXTENSIONS = DEFAULT_RESOLUTION_EXTENSIONS.filter(

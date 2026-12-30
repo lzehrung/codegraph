@@ -441,7 +441,9 @@ export type NativeBackendLanguageReport = {
   filesUsed: number;
   filesFellBack: number;
   fallbackReasons: Record<NativeBackendFallbackReason, number>;
+  /** @deprecated Always absent. No query needs another form for the grammars of the addon. */
   normalizedQueryKinds?: string[];
+  /** @deprecated Always absent, for the same reason. */
   skippedQueryKinds?: string[];
 };
 

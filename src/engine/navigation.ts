@@ -97,7 +97,6 @@ const OBSTACLES: Readonly<Record<number, Omit<RenameObstacle, "file" | "range">>
   3: {
     reason: "ambiguous_target",
     message: "Another declaration can belong to this one, and no use connects them.",
-    neededBy: "declaration",
   },
   4: { reason: "unsupported_syntax", message: "This name stands for the declaration and for another one at once." },
   5: { reason: "unsupported_syntax", message: "The language itself looks for this name." },

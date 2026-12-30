@@ -1483,7 +1483,7 @@ async function positionedOwner(
     if (!chain || !isReceiverNameNode(sup, chain.base.type)) return null;
     const root = await positionedReceiverName(params, mod, parsed, scope, chain.base);
     const names = chain.names.toReversed();
-    if (root?.kind === "namespace") owner = resolveExportPath(index, root.file, names, sup) ?? null;
+    if (root?.kind === "namespace") owner = resolveExportPath(index, root.file, names) ?? null;
     else if (root?.kind === "resolved" && declaresMembers(root.def)) {
       owner = (await resolveSwiftNestedTypePath(index, root.def, names, mod.file)) ?? null;
     } else return null;
@@ -2970,16 +2970,11 @@ export async function resolveQualifiedMemberContainer(
   );
   if (namespaceImports.length !== 1) return undefined;
   const resolved = namespaceImports[0]!.resolved;
-  return typeof resolved === "string" ? resolveExportPath(index, resolved, path, sup) : undefined;
+  return typeof resolved === "string" ? resolveExportPath(index, resolved, path) : undefined;
 }
 
 /** The container `path` names when each part is an export of the module the part before it named, from `startFile`. */
-function resolveExportPath(
-  index: ProjectIndex,
-  startFile: string,
-  path: readonly string[],
-  sup: LanguageSupport,
-): SymbolDef | undefined {
+function resolveExportPath(index: ProjectIndex, startFile: string, path: readonly string[]): SymbolDef | undefined {
   let file = startFile;
   for (let partIndex = 0; partIndex < path.length; partIndex += 1) {
     const part = path[partIndex]!;
@@ -3213,7 +3208,7 @@ async function containerBasesOmitMember(
   return true;
 }
 
-async function isExternalBase(index: ProjectIndex, ref: KeywordClassRef, base: DeclaredBaseType): Promise<boolean> {
+function isExternalBase(index: ProjectIndex, ref: KeywordClassRef, base: DeclaredBaseType): boolean {
   const root = index.projectRoot;
   if (!root) return false;
   if (base.kind !== "simple") return false;
@@ -3261,7 +3256,7 @@ export async function declarationReaches(
     const bases = collectDeclaredBaseTypes(container, source, sup, index, module, false, policy);
     for (const base of bases) {
       const baseDef = await resolveDeclaredBase(index, ref.module, ref.context, base, policy.ownerResolution);
-      if (!baseDef) unknown ||= !ignoreExternalBases || !(await isExternalBase(index, ref, base));
+      if (!baseDef) unknown ||= !ignoreExternalBases || !isExternalBase(index, ref, base);
       else if (await reaches(baseDef)) return true;
     }
     return false;

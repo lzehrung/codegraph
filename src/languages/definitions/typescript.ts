@@ -16,11 +16,6 @@ import {
   isEcmaScriptTypeOnlyStatement,
 } from "./js-family.js";
 
-const NATIVE: LanguageDefinition["native"] = {
-  normalizeQuery: (_kind, query) =>
-    query.replace(/\(class_declaration name: \(identifier\) @/g, "(class_declaration name: (type_identifier) @"),
-};
-
 const TYPESCRIPT_CLASS_BLOCK = {
   type: "class_declaration",
   nameQuery: "name: (type_identifier) @chunk.name",
@@ -152,7 +147,6 @@ export const TYPESCRIPT_DEF: LanguageDefinition = {
   graph: BASE_GRAPH,
   ...BASE_HELPERS,
   isTypeOnly: isEcmaScriptTypeOnlyStatement,
-  native: NATIVE,
 };
 registerLanguage(TYPESCRIPT_DEF);
 
@@ -164,6 +158,5 @@ export const TSX_DEF: LanguageDefinition = {
   graph: BASE_GRAPH,
   ...BASE_HELPERS,
   isTypeOnly: isEcmaScriptTypeOnlyStatement,
-  native: NATIVE,
 };
 registerLanguage(TSX_DEF);

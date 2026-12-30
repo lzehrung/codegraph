@@ -69,10 +69,11 @@ const KOTLIN_DEFAULT_BASE_PACKAGES = new Set([
 ]);
 
 /** A Go type satisfies an interface without naming it, also one of another module. */
-const interfaceContract: MemberLookupPolicy["engineContract"] = async (_index, target, { obstacles }) => {
-  const isMethodNeeded = target.isMember || obstacles.some(({ neededBy }) => !!neededBy);
-  if (target.kind !== SymbolKind.Function || !isMethodNeeded) return undefined;
-  return "Go interface satisfaction is implicit; renaming this method may change which types satisfy an interface.";
+const interfaceContract: MemberLookupPolicy["engineContract"] = (_index, target, { obstacles }) => {
+  const isOfType = target.isMember || obstacles.some(({ neededBy }) => !!neededBy);
+  const reason =
+    "Go interface satisfaction is implicit; renaming this method may change which types satisfy an interface.";
+  return Promise.resolve(target.kind === SymbolKind.Function && isOfType ? reason : undefined);
 };
 
 /** Names the outside type that a class or an interface around the member extends. */

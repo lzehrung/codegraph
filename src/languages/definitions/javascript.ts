@@ -60,9 +60,5 @@ export const JAVASCRIPT_DEF: LanguageDefinition = {
   // JSDoc-typed `.js` files use `import type` / `export type`; the JS grammar has no type-only
   // syntax, so classification matches statement text. A binding named `type` stays runtime.
   isTypeOnly: isEcmaScriptTypeOnlyStatement,
-  native: {
-    normalizeQuery: (_kind, query) => query.replace(/\(function\)/g, "(function_expression)"),
-    notes: ["normalizes function node compatibility for native javascript grammar"],
-  },
 };
 registerLanguage(JAVASCRIPT_DEF);

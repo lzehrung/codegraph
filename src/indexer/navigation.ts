@@ -2873,7 +2873,7 @@ async function cppEquivalentCallableFamily(
     : localBindings.find((binding) =>
         binding.mergedDeclarations?.some((range) => range.start.index === definition.range.start.index),
       );
-  let localBinding = declaredBinding ?? mergedOwner;
+  const localBinding = declaredBinding ?? mergedOwner;
   let sameFileFunctionBindings: readonly Binding[] = localBindings;
   if (callableLinkMode === "qualified-owners") {
     sameFileFunctionBindings = localBinding ? cppEquivalentCallableBindings(localBinding) : [];

@@ -113,7 +113,7 @@ import {
   normalizeIndexedFileInputs,
   normalizeIndexedFileInputsWithinRoot,
   normalizeLanguageExtensions,
-  signProjectIndexSnapshot,
+  projectSnapshotFilesSignature,
   recordConfigHashResult,
   recordFileFailure,
   sanitizeManifestEntriesForRoot,
@@ -216,7 +216,6 @@ import {
   buildTrackedFileReverseDependencies,
   addedResolutionStems,
   collectDeletedTrackedFileDependents,
-  deletedImportTargetKeys,
   collectDirectDependents,
   collectTrackedFileDependents,
   collectSpecifierEdgeCandidates,
@@ -1790,7 +1789,7 @@ async function collectStaleCachedModules(args: {
   // A deletion can leave a target that no existence probe finds missing: a file that an ignore rule or a symlink no
   // longer reaches still exists.
   const markImportersOfDeletedTargets = (deleted: Iterable<string>): void => {
-    const deletedKeys = deletedImportTargetKeys(deleted);
+    const deletedKeys = new Set(Array.from(deleted, fileIdentityKey));
     for (const [file, { mod }] of cachedModules) {
       if (stale.has(file)) continue;
       const targets = cachedModuleTargets(mod, args.recoverJsonFiles.has(file));
@@ -3289,15 +3288,6 @@ async function buildIndexFromFileListInProbeCache(
       for (const [file, extraction] of lateExtractions) projectFileExtractions.set(file, extraction);
       projectExtractionMs += performance.now() - lateExtractionStart;
     }
-    // A worker that builds a file's module record keeps the file's syntax tree. Count only misses that can retain a
-    // parsed tree; unsupported and graph-only files cannot use the parsed-file cache.
-    let parsedCacheMisses = 0;
-    if (opts?.keepParsed) {
-      for (const file of cacheMisses) {
-        const support = supportForFileWithoutHeaderSample(file, opts.languageExtensions);
-        if (support && !isGraphOnlyLanguage(support.id)) parsedCacheMisses += 1;
-      }
-    }
     // Twice the pool's ceiling in flight keeps workers busy while the main thread finishes other files,
     // even when the pool is still sizing itself. An explicit `threads` keeps its own limit.
     const threadsRequested = Number(opts?.threads || 0) > 0;
@@ -3822,13 +3812,12 @@ async function buildIndexFromFileListInProbeCache(
         total: totalFiles,
         mode: progressMode,
         fn: () => {
-          const { filesSignature, unlistedPythonBindings } = signProjectIndexSnapshot(
-            index,
+          const filesSignature = projectSnapshotFilesSignature(
             manifestEntries,
             projectRoot,
             resolverConfigInputs?.signature,
           );
-          return writeProjectIndexSnapshot(projectRoot, opts, index, filesSignature, unlistedPythonBindings, {
+          return writeProjectIndexSnapshot(projectRoot, opts, index, filesSignature, {
             publicationId,
             resolverEnvironmentFingerprint,
             ...(rowKeys ? { rowKeys } : {}),
@@ -5438,7 +5427,7 @@ async function buildProjectIndexIncrementalInProbeCache(
       // A loaded module can target a deleted file that no manifest edge names, so `dependentFilesOfDeletedTracked`
       // misses its importer.
       if (deletedTrackedFiles.size) {
-        const deletedKeys = deletedImportTargetKeys(deletedTrackedFiles);
+        const deletedKeys = new Set(Array.from(deletedTrackedFiles, fileIdentityKey));
         for (const file of allFiles) {
           if (changedFiles.has(file)) continue;
           const mod = modules.get(fileIdentityKey(file));
@@ -5973,13 +5962,12 @@ async function buildProjectIndexIncrementalInProbeCache(
           total: allFiles.size,
           mode: "update",
           fn: () => {
-            const { filesSignature, unlistedPythonBindings } = signProjectIndexSnapshot(
-              index,
+            const filesSignature = projectSnapshotFilesSignature(
               manifestEntries,
               projectRoot,
               resolverConfigInputs?.signature,
             );
-            return writeProjectIndexSnapshot(projectRoot, opts, index, filesSignature, unlistedPythonBindings, {
+            return writeProjectIndexSnapshot(projectRoot, opts, index, filesSignature, {
               publicationId,
               rowKeys,
               resolverEnvironmentFingerprint,
