@@ -747,11 +747,19 @@ describe("declarations for different builds", () => {
     const [file, contents] = files.at(-1)!;
     const { index } = await coldSnapshot(root, { logLevel: "silent" });
     const site = { file, line: contents.split("\n").length, token: "pick" };
-    expect(await goToDefinition(index, await requestAt(root, site))).toMatchObject({
+    const answer = await goToDefinition(index, await requestAt(root, site));
+    expect(answer).toMatchObject({
       status: "ok",
       definition: { range: { start: { line: 2 } } },
       provenance: { confidence },
     });
+    if (answer.status === "ok" && confidence === "low") {
+      const { file, range } = answer.definition;
+      expect(await findReferences(index, { file, ...range.start })).toMatchObject({
+        status: "ok",
+        referenceCoverage: { state: "partial" },
+      });
+    }
   });
 
   it("follows a build without the declaration to what the module imports", async () => {

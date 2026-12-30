@@ -16,7 +16,7 @@ use crate::engine::facts::{
 use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
 use crate::engine::name::{HashedMap, HashedSet, Name};
-use crate::engine::resolve::{FileResults, ImportTarget, Module, Reason, Resolution, Set};
+use crate::engine::resolve::{self, FileResults, ImportTarget, Module, Reason, Resolution, Set};
 use crate::engine::rules::{At, Reach, Sharing};
 use crate::engine::tables::{FileId, Given, Modules, ThingKey, UnitId};
 use crate::engine::text::Span;
@@ -844,6 +844,10 @@ impl Search<'_> {
                 let is_more = is_one || results.set(id).is_some_and(|set| set.rest.is_some());
                 if open == Some(Reason::MayBeHidden) {
                     found.doubts.push(doubt(DoubtKind::OpenUse(Reason::MayBeHidden)));
+                } else if facts.rules().is_decided.is_some()
+                    && resolve::is_undecided(file, facts, self.generation.reader(), results, id)
+                {
+                    found.doubts.push(doubt(DoubtKind::OpenUse(Reason::BuildVariants)));
                 }
                 match self.other_name(file, facts, id) {
                     _ if is_shared || is_more => found.obstacles.push(doubt(DoubtKind::SharedToken)),
