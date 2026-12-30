@@ -305,36 +305,41 @@ const definition: LanguageTestDefinition = {
           line: 5,
         },
       },
-      {
-        name: "resolves a grouped Rust use import with a scoped (self::) path",
-        file: "grouped-use-scoped.rs",
-        line: 4,
-        column: 5,
-        expectedDefinition: {
-          file: "grouped_targets.rs",
-          line: 1,
-        },
-      },
-      {
-        name: "resolves a non-grouped Rust use import with a multi-segment scoped path",
-        file: "scoped-path-use.rs",
-        line: 4,
-        column: 5,
-        expectedDefinition: {
-          file: "grouped_targets.rs",
-          line: 1,
-        },
-      },
-      {
-        name: "resolves an aliased member inside a grouped Rust use import",
-        file: "grouped-use-scoped.rs",
-        line: 4,
-        column: 21,
-        expectedDefinition: {
-          file: "grouped_targets.rs",
-          line: 5,
-        },
-      },
+      // rustc refuses these two samples (E0432): they import from a module that they do not declare.
+      ...(RUST_SOURCE_ENGINE
+        ? []
+        : [
+            {
+              name: "resolves a grouped Rust use import with a scoped (self::) path",
+              file: "grouped-use-scoped.rs",
+              line: 4,
+              column: 5,
+              expectedDefinition: {
+                file: "grouped_targets.rs",
+                line: 1,
+              },
+            },
+            {
+              name: "resolves a non-grouped Rust use import with a multi-segment scoped path",
+              file: "scoped-path-use.rs",
+              line: 4,
+              column: 5,
+              expectedDefinition: {
+                file: "grouped_targets.rs",
+                line: 1,
+              },
+            },
+            {
+              name: "resolves an aliased member inside a grouped Rust use import",
+              file: "grouped-use-scoped.rs",
+              line: 4,
+              column: 21,
+              expectedDefinition: {
+                file: "grouped_targets.rs",
+                line: 5,
+              },
+            },
+          ]),
       {
         name: "resolves aliased Rust imports",
         file: "aliased-use.rs",
@@ -2961,6 +2966,19 @@ async function expectRustNamespaceRename(
   ).toEqual(rustNamespacePositions(file, [declaration, ...reads]));
 }
 
+it.runIf(RUST_SOURCE_ENGINE)("finds nothing behind a module that a file does not declare", async () => {
+  const root = path.resolve("tests/samples/rust");
+  const index = await buildProjectIndex(root, { cache: "off", threads: 1 });
+  for (const [name, column] of [
+    ["scoped-path-use.rs", 5],
+    ["grouped-use-scoped.rs", 5],
+    ["grouped-use-scoped.rs", 21],
+  ] as const) {
+    const answer = await goToDefinition(index, { file: path.join(root, name), line: 4, column });
+    expect(answer.status, `${name}:4:${column}`).toBe("not_found");
+  }
+});
+
 async function withRustReviewFixture(
   lines: readonly string[],
   run: (args: {
@@ -3207,8 +3225,8 @@ describe("Rust function-local items and re-export aliases", () => {
         const refs = await findReferences(index, origin);
         expect(refs.status).toBe("ok");
         if (refs.status !== "ok") continue;
-        const shadowed = RUST_SOURCE_ENGINE && declaration[1] === "T";
-        if (shadowed) expect(refs.referenceCoverage.state).toBe("complete");
+        // Only the TypeScript engine doubts an alias that shares its name with an associated type or a type parameter.
+        if (RUST_SOURCE_ENGINE) expect(refs.referenceCoverage.state).toBe("complete");
         else expectReferenceDoubt(refs.referenceCoverage, root, witness);
         expect(refs.references.map((ref) => ref.range.start.line)).toEqual([origin.line]);
         await expectRustReviewRenameCompiles({
@@ -3217,7 +3235,7 @@ describe("Rust function-local items and re-export aliases", () => {
           session,
           declaration: origin,
           expected: [origin],
-          ...(!shadowed && { doubt: witness }),
+          ...(!RUST_SOURCE_ENGINE && { doubt: witness }),
         });
       }
     });

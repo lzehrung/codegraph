@@ -38,12 +38,8 @@
   },
   "languages/rust.test.ts": {
     "answers": [
-      "Language: rust > resolves a grouped Rust use import with a scoped (self::) path",
-      "Language: rust > resolves a non-grouped Rust use import with a multi-segment scoped path",
-      "Language: rust > resolves an aliased member inside a grouped Rust use import",
       "Rust function-local items and re-export aliases > binds an inline super import to its containing file instead of the flat file's parent",
       "Rust function-local items and re-export aliases > keeps a value apart from a same-named module, enum, trait, or record struct",
-      "Rust function-local items and re-export aliases > keeps qualified types, associated types, and type parameters out of alias renames",
       "Rust function-local items and re-export aliases > keeps return and record renames valid beside same-named functions",
       "Rust function-local items and re-export aliases > keeps type uses in macro repetitions when a struct is renamed",
       "Rust function-local items and re-export aliases > leaves a same-name rename unsafe when crate::missing cannot be placed",

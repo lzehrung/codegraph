@@ -497,7 +497,7 @@ it("keeps the rename of a module that names a file unsafe", async () => {
   });
 });
 
-it.each(modes)("keeps renames unsafe through an inline public forward in %s", async (mode) => {
+it.each(modes)("offers a rename through an inline forward only where it is proven in %s", async (mode) => {
   const model = "src/model.rs";
   const consumer = "src/consumer.rs";
   const sources = {
@@ -524,13 +524,13 @@ it.each(modes)("keeps renames unsafe through an inline public forward in %s", as
       const sites = [`${model}:1:8`, `${model}:2:${importColumn}`];
       if (publicForward) {
         if (RUST_SOURCE_ENGINE) sites.unshift(`${consumer}:1:38`);
-        expect(expected.references, label).toEqual([
-          { coverage: "partial", sites, ...(RUST_SOURCE_ENGINE && { unaccountedOccurrence: sites[1] }) },
-        ]);
-        expect(expected.renames[0], label).toMatchObject({ safe: false, sites });
+        // The program compiles with a new name in all three places. The TypeScript engine does not find the call.
+        const coverage = RUST_SOURCE_ENGINE ? "complete" : "partial";
+        expect(expected.references, label).toEqual([{ coverage, sites }]);
+        expect(expected.renames[0], label).toMatchObject({ safe: RUST_SOURCE_ENGINE, sites });
       } else {
         // The qualified call cannot reach the private import, but its unresolved occurrence blocks safety.
-        const doubt = RUST_SOURCE_ENGINE ? `${model}:1:8` : `${consumer}:1:38`;
+        const doubt = `${consumer}:1:38`;
         expect(expected.references, label).toEqual([{ coverage: "partial", sites, unaccountedOccurrence: doubt }]);
         expect(expected.renames[0], label).toEqual({
           safe: false,
