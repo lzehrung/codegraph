@@ -112,7 +112,7 @@ pub(super) trait Overloads<'g>: Inheritance<'g> + Collections<'g> {
         let is_here =
             nearest.iter().any(|choice| is_enough(&choice)) || is_sure && is_alone && nearest.len() == choices.len();
         let mut left: Vec<_> = if is_here { nearest } else { choices.iter().collect() };
-        if is_here || self.reader.is_trusting {
+        if is_here {
             self.prefer(call, &mut left);
         }
         let (first, others) = left.split_first()?;

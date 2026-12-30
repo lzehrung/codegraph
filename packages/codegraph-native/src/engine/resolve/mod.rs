@@ -36,7 +36,7 @@ use std::rc::Rc;
 use super::answers::is_type;
 use super::arena::Id;
 use super::facts::{
-    bound_around, Among, AmongId, Base, BaseKind, Binder, Decl, DeclId, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId,
+    Among, AmongId, Base, BaseKind, Binder, Decl, DeclId, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId,
     ImportKind, Lexical, Meaning, NameShape, Opening, Place, ScopeId, ScopeKind, Standing, Term, TermId, TypePath,
     Typing, Usage, Use, UseId, GLOBAL_PATH,
 };
@@ -513,17 +513,6 @@ pub(crate) fn changed(
     })
 }
 
-/// The declaration that a use most likely means of which nobody can prove what it means. A base from a package, or a word
-/// that no rule knows, could have the name as well. It ends no search here: what stands further out counts.
-pub(crate) fn likely(file: FileId, facts: &FileFacts, mut reader: Reader, id: UseId) -> Option<Symbol> {
-    reader.is_trusting = true;
-    let resolver = Resolver::new(file, facts, reader);
-    match resolver.resolve(id) {
-        Resolution::OneOf(set) => resolver.first_of_type(set),
-        found => resolver.first_target(resolver.as_shared(found)),
-    }
-}
-
 /// Whether the type with a path has a member of this name, its own or one that it gets from another type.
 pub(crate) fn has_member(file: FileId, facts: &FileFacts, reader: Reader, ty: TypePath, name: Name) -> bool {
     let resolver = Resolver::new(file, facts, reader);
@@ -612,7 +601,6 @@ impl<'g> Resolver<'g> {
         match each.place {
             Place::Declaration(decl) => self.declared(decl),
             Place::Excluded(_) => Resolution::NotAReference,
-            Place::Unplaced if self.reader.is_trusting => self.beyond(id, name),
             Place::Unplaced => Resolution::Unresolved(Reason::Unsupported),
             Place::Also(of) => self.added_to(id, of, name),
             Place::Argument(call) => self.picked(id, self.parameter(call, name)),
@@ -820,21 +808,9 @@ impl<'g> Resolver<'g> {
         Resolution::OneOf(self.set(Set { targets: symbols.map(Target::Declaration).collect(), rest, is_one: false }))
     }
 
-    /// The first of several declarations, which stand in the order of the source, if all of them belong to one type.
-    fn first_of_type(&self, set: u32) -> Option<Symbol> {
-        let targets = self.sets.borrow()[set as usize].targets.clone();
-        let each: Vec<_> = targets.iter().filter_map(|target| self.first_target(Resolution::from(*target))).collect();
-        let holder = |symbol: &Symbol| self.type_key(symbol.file, self.item_of(*symbol)?.container);
-        let is_one = each.iter().all(|other| holder(other) == holder(&each[0]));
-        each.first().filter(|_| is_one).copied()
-    }
-
     /// The result for what means `found` if it is a use of the name. Nobody works out whether it is, but it can be nothing
     /// else of that name.
     fn perhaps(&self, found: Resolution) -> Resolution {
-        if self.reader.is_trusting {
-            return found;
-        }
         let only = match found {
             Resolution::Target(symbol) => Target::Declaration(symbol),
             Resolution::Local(decl) => {
@@ -872,7 +848,6 @@ impl<'g> Resolver<'g> {
         let found = found.unwrap_or_else(|| match self.facts.uses[id].lexical {
             Lexical::Local(decl) => self.declared(decl),
             Lexical::Import(import) => self.bound(Binder::Import(import), usage),
-            Lexical::Unsure if self.reader.is_trusting => self.beyond(id, name),
             Lexical::Unsure => Resolution::Unresolved(Reason::Unsupported),
             Lexical::Among(id) => self.among(id, name, usage),
             Lexical::Free => (self.rules.free)(self, id, name, usage),
@@ -886,12 +861,6 @@ impl<'g> Resolver<'g> {
         } else {
             found
         }
-    }
-
-    /// What a name means if no word is one more declaration of it that nobody knows here.
-    fn beyond(&self, id: UseId, name: Name) -> Resolution {
-        let free = || (self.rules.free)(self, id, name, self.facts.uses[id].usage);
-        bound_around(self.facts, id).map_or_else(free, |decl| self.declared(decl))
     }
 
     /// What a use means out of several declarations of its name, if the code around it says so.
@@ -924,7 +893,7 @@ impl<'g> Resolver<'g> {
     /// The result for what means `found` unless something nearer has the name that nobody here can see.
     fn unless_hidden(&self, found: Resolution) -> Resolution {
         let (targets, _) = self.parted(std::iter::once(self.as_shared(found)));
-        if targets.is_empty() || self.reader.is_trusting {
+        if targets.is_empty() {
             return found;
         }
         let rest = Some(Resolution::Ambiguous(Reason::MayBeHidden));
@@ -1028,8 +997,7 @@ impl<'g> Resolver<'g> {
             let NameShape { name, usage, .. } = at.name(id);
             let name = if at.is_own() { self.name_of(id) } else { name };
             let found = self.member(&ty, name, usage, at.file());
-            let is_doubt = self.reader.is_trusting && matches!(found, Resolution::Unresolved(_));
-            if is_doubt || found == Resolution::Unresolved(Reason::MayBeHidden) {
+            if found == Resolution::Unresolved(Reason::MayBeHidden) {
                 is_hidden = true;
                 return None;
             }

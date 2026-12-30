@@ -1,7 +1,7 @@
 use super::{qualifier, Declared, How, ModuleName, Through};
 use crate::engine::facts::{DeclId, ExportTarget, FileFacts, Flags, ImportKind, Lexical, Place, UseId};
 use crate::engine::generation::{Generation, Outcome};
-use crate::engine::resolve::{likely, FileResults, ImportTarget, Module, Reason, Resolution, Target};
+use crate::engine::resolve::{FileResults, ImportTarget, Module, Reason, Resolution, Target};
 use crate::engine::rules::Sharing;
 use crate::engine::tables::FileId;
 
@@ -103,14 +103,7 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
         }
         Resolution::NotAReference => Answer::Nothing,
         Resolution::Ambiguous(_) | Resolution::Unresolved(_) | Resolution::OneOf(_) => {
-            let Some(reason) = results.open(id) else { return Answer::Nothing };
-            // Lists and renames keep the doubt. A reader is better off with the declaration that it is about.
-            let mut roles = facts.uses_at(facts.uses[id].span.start);
-            static CERTAIN: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("CERTAIN").is_some());
-            if *CERTAIN { return Answer::Open(reason) }
-            let found = roles.find_map(|role| likely(file, facts, generation.reader(), role));
-            let target = found.and_then(|symbol| Declared::of_symbol(generation, symbol));
-            target.map_or(Answer::Open(reason), |to| Answer::Found(to, How::of(generation, file, id, to), None))
+            results.open(id).map_or(Answer::Nothing, Answer::Open)
         }
         Resolution::Local(_) | Resolution::Target(_) | Resolution::Several(_) => {
             let Some(target) = Declared::all(generation, file, results, id).next() else { return Answer::Nothing };

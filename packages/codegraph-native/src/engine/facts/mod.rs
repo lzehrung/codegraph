@@ -31,7 +31,7 @@ use crate::engine::rules::Rules;
 use crate::engine::text::{LineStarts, Span};
 pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, ROOT_PATH, WHOLE};
 pub(crate) use language::{Family, Language, JSON_GRAMMAR, LANGUAGES};
-pub(crate) use lexical::{bound_around, has_parts};
+pub(crate) use lexical::has_parts;
 pub(crate) use lower::{lower, words_of, Beside, LowerError, Script};
 pub(crate) use shape::{Bound, ImportShape, NameShape, Print, GENERIC};
 use stored::Later;
