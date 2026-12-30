@@ -462,9 +462,7 @@
     "parts": []
   },
   "member-selector-resolution.test.ts": {
-    "answers": [
-      "csharp keeps selector slots out of bare lookup on cold and warm indexes"
-    ],
+    "answers": ["csharp keeps selector slots out of bare lookup on cold and warm indexes"],
     "parts": []
   },
   "module-alias-shadowing.test.ts": {
@@ -733,9 +731,7 @@
       "rename preview > renames batch six 'Using.cs':3:'Name'",
       "rename preview > renames Rust record types and same-named functions without crossing namespaces"
     ],
-    "parts": [
-      "names that are not plain identifiers > keeps a 'Rust raw' name safe"
-    ]
+    "parts": ["names that are not plain identifiers > keeps a 'Rust raw' name safe"]
   },
   "resolution.test.ts": {
     "answers": [],
@@ -744,15 +740,11 @@
     ]
   },
   "rust-cargo-and-impl-navigation.test.ts": {
-    "answers": [
-      "Rust written receiver review cases > does not select a method from an impl inside a function body"
-    ],
+    "answers": ["Rust written receiver review cases > does not select a method from an impl inside a function body"],
     "parts": []
   },
   "rust-let-initializer.test.ts": {
-    "answers": [
-      "omits the shadowed Rust receiver call but keeps the call after the pattern body"
-    ],
+    "answers": ["omits the shadowed Rust receiver call but keeps the call after the pattern body"],
     "parts": []
   },
   "rust-macro-name-uses.test.ts": {
@@ -790,9 +782,7 @@
     "parts": []
   },
   "scope-unicode-identifiers.test.ts": {
-    "answers": [
-      "Unicode scope bindings > preserves the exact source spelling in workspace symbol output"
-    ],
+    "answers": ["Unicode scope bindings > preserves the exact source spelling in workspace symbol output"],
     "parts": []
   },
   "shared-discovery.test.ts": {
@@ -810,16 +800,12 @@
     "parts": []
   },
   "star-import-precedence.test.ts": {
-    "answers": [
-      "star-import precedence > rejects two Rust glob imports of the same name and still resolves one glob"
-    ],
+    "answers": ["star-import precedence > rejects two Rust glob imports of the same name and still resolves one glob"],
     "parts": []
   },
   "thin-project-snapshot.test.ts": {
     "answers": [],
-    "parts": [
-      "thin project snapshot > expands star imports after hydrating SQLite module bodies"
-    ]
+    "parts": ["thin project snapshot > expands star imports after hydrating SQLite module bodies"]
   },
   "warm-cache-file-list-restore.test.ts": {
     "answers": [],

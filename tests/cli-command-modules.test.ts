@@ -37,6 +37,7 @@ import { handleSearchCommand } from "../src/cli/search.js";
 import { handleSkillCommand, type SkillCommandContext } from "../src/cli/skill.js";
 import { handleSqlCommand } from "../src/cli/sql.js";
 import { runCli } from "../src/cli.js";
+import { RUST_ENGINE } from "./helpers/engine.js";
 import { captureCli, stripCliProgressLines } from "./helpers/cli.js";
 import * as indexerBuild from "../src/indexer/build-index.js";
 import { diffBuildOptions, summarizeBuildOptions } from "../src/indexer/build-cache.js";
@@ -541,7 +542,7 @@ describe("CLI command modules", () => {
     }
   });
 
-  test("goto pretty output says when a definition is only likely", async () => {
+  test.runIf(RUST_ENGINE)("goto pretty output says when a definition is only likely", async () => {
     const root = await mkTmpDir("codegraph-goto-likely-");
     const file = path.join(root, "shop.cs");
     const lines = [

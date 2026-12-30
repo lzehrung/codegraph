@@ -201,22 +201,22 @@ Situations that once went wrong in one language, asked of every language. Each c
 | 1. New local built from the outer name           | right      | right   | right      | right   | right   | right   | WRONG   | right   | right   | right   | right\* | right   | right   | right\* | n/a     |
 | 2. Loop, catch and header variables              | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | right   | right\* | miss    | right   | right\* | miss\*  |
 | 3. Reassignment or redeclaration                 | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | right   | right\* | WRONG   | right   | right\* | WRONG\* |
-| 4. A variable holding one of two types           | right      | right   | right      | right   | WRONG   | right   | miss    | n/a     | right   | right   | right\* | right   | miss    | right\* | right\* |
+| 4. A variable holding one of two types           | right      | right   | right      | right   | WRONG   | right   | miss    | n/a     | right   | right   | right\* | right   | right   | right\* | right\* |
 | 5. One name for a type and a value               | right      | right   | n/a        | miss    | miss    | right   | WRONG   | right   | WRONG   | WRONG   | right\* | WRONG   | right   | WRONG\* | n/a     |
 | 6. Call on a receiver of unknown type            | right      | right   | right      | right   | right   | right   | right\* | n/a     | WRONG   | right\* | right\* | right   | right\* | right\* | right\* |
-| 7. Renaming an override or a required method     | miss       | miss    | right      | right   | WRONG   | miss    | miss    | n/a     | miss    | miss    | WRONG\* | WRONG   | miss    | miss\*  | right\* |
-| 8. Member redeclared in another form             | miss       | miss    | right      | right   | WRONG   | miss    | miss    | n/a     | miss    | miss    | miss\*  | right   | miss    | miss\*  | n/a     |
-| 9. Parameters, types and members with one name   | miss       | miss    | miss       | miss    | miss    | right   | WRONG   | miss    | WRONG   | right   | miss\*  | miss    | WRONG   | miss\*  | miss\*  |
-| 10. Import a neighbouring file could satisfy     | miss       | miss    | miss       | right   | WRONG   | right   | miss    | miss    | miss    | miss    | miss\*  | WRONG   | miss    | miss\*  | miss\*  |
-| 11. Re-export, alias and star import             | right      | right   | right      | right   | miss    | right   | miss    | right   | WRONG   | right   | miss\*  | miss    | miss    | miss\*  | right\* |
+| 7. Renaming an override or a required method     | miss       | miss    | right      | right   | WRONG   | miss    | miss    | n/a     | miss    | miss    | WRONG\* | WRONG   | right   | miss\*  | right\* |
+| 8. Member redeclared in another form             | miss       | miss    | right      | right   | WRONG   | miss    | miss    | n/a     | miss    | miss    | miss\*  | right   | right   | miss\*  | n/a     |
+| 9. Parameters, types and members with one name   | miss       | miss    | miss       | miss    | miss    | right   | WRONG   | miss    | WRONG   | right   | miss\*  | miss    | right   | miss\*  | miss\*  |
+| 10. Import a neighbouring file could satisfy     | miss       | miss    | miss       | right   | WRONG   | right   | miss    | miss    | miss    | miss    | miss\*  | WRONG   | right   | miss\*  | miss\*  |
+| 11. Re-export, alias and star import             | right      | right   | right      | right   | miss    | right   | miss    | right   | WRONG   | right   | miss\*  | miss    | right   | miss\*  | right\* |
 | 12. Inner module, namespace or nested type       | right      | right   | right      | right   | right   | right   | right   | miss    | miss    | miss    | miss\*  | miss    | right   | miss\*  | miss\*  |
-| 13. Declarations for different builds            | right      | right   | right      | miss\*  | WRONG   | right   | right\* | WRONG   | right   | right   | miss\*  | WRONG   | right   | right\* | right\* |
-| 14. One token with two meanings                  | right      | right   | right      | miss    | miss    | right   | miss    | n/a     | miss    | WRONG   | miss\*  | miss    | miss    | miss\*  | n/a     |
-| 15. One name written two ways                    | miss       | miss    | miss       | n/a     | miss    | n/a     | miss    | n/a     | n/a     | miss    | miss\*  | n/a     | WRONG   | miss\*  | WRONG\* |
+| 13. Declarations for different builds            | right      | right   | right      | miss\*  | WRONG   | right   | right\* | WRONG   | right   | right   | miss\*  | WRONG   | WRONG   | right\* | right\* |
+| 14. One token with two meanings                  | right      | right   | right      | miss    | miss    | right   | miss    | n/a     | miss    | WRONG   | miss\*  | miss    | right   | miss\*  | n/a     |
+| 15. One name written two ways                    | miss       | miss    | miss       | n/a     | miss    | n/a     | miss    | n/a     | n/a     | miss    | miss\*  | n/a     | right   | miss\*  | WRONG\* |
 | 16. Use in text the engine does not read         | right\*    | right   | right\*    | right   | miss    | right\* | right   | WRONG   | WRONG   | right   | WRONG\* | miss    | right   | right\* | right\* |
 | 17. Broken line next to a use                    | right\*    | right\* | right\*    | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* |
 | 18. Rename to a taken, reserved or captured name | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | miss    | right\* | right   | right   | right\* | WRONG\* |
-| 19. Static through a value, extension or mixin   | miss       | miss    | miss       | right   | miss    | miss    | right   | n/a     | WRONG   | right   | right\* | miss    | miss    | miss\*  | n/a     |
+| 19. Static through a value, extension or mixin   | miss       | miss    | miss       | right   | miss    | miss    | right   | n/a     | WRONG   | right   | right\* | miss    | right   | miss\*  | n/a     |
 | 20. Rename that meets a member from another type | right      | right   | right      | right   | WRONG   | right   | right   | n/a     | WRONG   | right   | right\* | right   | right   | miss    | n/a     |
 | 21. One body in several files                    | miss       | miss    | n/a        | n/a     | miss    | right   | n/a     | n/a     | miss    | right   | right\* | miss    | n/a     | right   | n/a     |
 | 22. Rename to a name that no source declares     | right      | right   | right      | right   | right   | right   | n/a     | n/a     | n/a     | right   | right\* | right   | n/a     | right   | n/a     |
@@ -237,10 +237,10 @@ Situations that once went wrong in one language, asked of every language. Each c
 | C#         | 14    | 6    | 2     | 0   |
 | Kotlin     | 12    | 8    | 2     | 0   |
 | Ruby       | 8     | 8    | 5     | 1   |
-| Rust       | 11    | 7    | 2     | 2   |
+| Rust       | 19    | 0    | 1     | 2   |
 | Swift      | 11    | 10   | 1     | 0   |
 | Zig        | 7     | 4    | 3     | 8   |
-| Total      | 172   | 92   | 36    | 30  |
+| Total      | 180   | 85   | 35    | 30  |
 
 ### Why each situation matters
 
@@ -292,6 +292,7 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `cpp/static-and-mixin` (usual): A static member called through an object is missed, yet the list is called complete and the rename safe.
 - `csharp/two-meanings` (usual): Renaming a local also renames the member of an anonymous object, and calls it safe.
 - `ruby/build-variants` (usual): A call with two conditional definitions opens one of them, and renaming it is called safe.
+- `rust/build-variants` (usual): Of two functions for a feature and for its absence the first opens, whatever the manifest turns on.
 - `zig/rename-target` (usual): A new name that a function inside a nested struct declares is accepted.
 - `php/neighbour-import` (rare): An unqualified built-in call in a namespace opens a same-named function of another namespace.
 - `php/rename-target` (rare): The name of a built-in function is accepted.
@@ -301,8 +302,6 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `cpp/gained-member` (rare): The new name of a member is not compared with what a class that derives from its type gets from another base.
 - `ruby/type-and-value` (rare): A method named like a class (`Money()`) is merged with it: renaming either rewrites both.
 - `ruby/neighbour-import` (rare): `Set` after `require "set"` opens a class in a file that nothing loads, and its rename is called safe.
-- `rust/parameter-names` (rare): A parameter named like its type claims the type annotation, and the type's rename misses it.
-- `rust/two-spellings` (rare): A raw identifier (`r#load`) is not the same name: it is missed and the rename called safe.
 - `swift/type-and-value` (rare): An enum case named like a struct is merged with it: renaming the struct renames the case.
 - `zig/two-spellings` (rare): A quoted `@"name"` spelling is not the same name: it is missed and the rename called safe.
 
@@ -324,10 +323,6 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `kotlin/two-meanings` (everyday): `copy(name = ...)` is not a use of the property.
 - `ruby/header-bindings` (everyday): A block parameter cannot be renamed.
 - `ruby/parameter-names` (everyday): A keyword argument label is missed by the parameter's references, so the list is partial.
-- `rust/two-types` (everyday): A call on a `dyn Trait` value has no target.
-- `rust/override-rename` (everyday): Renaming a method with implementations in the project is refused instead of renaming the family.
-- `rust/re-export` (everyday): `pub use` paths and calls through a glob import are not found.
-- `rust/two-meanings` (everyday): Struct shorthand is not a use of the field.
 - `swift/override-rename` (everyday): Renaming a method with implementations in the project is refused instead of renaming the family.
 - `swift/parameter-names` (everyday): An argument label is missed by the parameter's references, so the list is partial.
 - `swift/two-meanings` (everyday): The shorthand `if let name` is not split into its two meanings.
@@ -372,8 +367,6 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `ruby/unread-text` (usual): A symbol that names the method (`send(:save)`) makes its list partial.
 - `ruby/static-and-mixin` (usual): A class method through `self.class` is not found.
 - `ruby/split-body` (usual): A bare call in a class that another file opened before does not find the method there.
-- `rust/neighbour-import` (usual): A declaration that a same-named standard library import cannot reach is reported partial and unsafe to rename.
-- `rust/static-and-mixin` (usual): `<Repo>::table()` is not found.
 - `swift/re-export` (usual): A top-level call has no edge.
 - `swift/nesting` (usual): Calls on a nested type from inside its outer type have no edge.
 - `swift/gained-member` (usual): A method that an extension gives to the second protocol of a type is not found, and the rename of such a method is refused.
@@ -396,7 +389,6 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `csharp/two-spellings` (rare): The `@name` spelling is not found.
 - `kotlin/redeclared-member` (rare): A property and a function with one name are both unresolved through the object.
 - `kotlin/two-spellings` (rare): A backquoted spelling makes the rename refused.
-- `rust/redeclared-member` (rare): Renaming a trait default method that a field shadows is refused.
 - `swift/redeclared-member` (rare): A property and a method with one base name are partly unresolved.
 - `swift/neighbour-import` (rare): A top-level construction has no call edge, and the hidden type's list is partial.
 - `swift/two-spellings` (rare): A backquoted spelling makes the rename refused.
