@@ -417,6 +417,8 @@ impl<'g> Java<'_, 'g> {
         for (_, scope) in self.facts.scopes_from(each.scope).filter(|(_, scope)| scope.kind == ScopeKind::Type) {
             let Some(key) = self.class_key(self.file, scope.container) else { continue };
             let mut hits = self.members(key, name);
+            // What another package or class keeps to itself is not inherited.
+            hits.each.retain(|(_, f)| f.ty == key || self.jvm_accessible(Resolution::Target(f.symbol)) != OPEN);
             is_lost |= hits.is_lost;
             hits.is_lost = is_lost;
             if !hits.is_empty()

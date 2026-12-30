@@ -62,7 +62,7 @@ pub(super) const RULES: Rules = Rules {
     element: Some(|resolver, at, of, part| resolver.jvm_element(at, of, part)),
     key: |resolver, id, name, of| resolver.jvm_accessible(resolver.jvm_qualified(id, name, of)),
     outside: |resolver, at, id, _, given| {
-        let ty = Ty::Outside(Origin::Named(resolver.java_spelling(at.file(), at.name(id).name)));
+        let ty = Ty::Outside(Origin::Named(resolver.jvm_outside(at, id)));
         if given.is_empty() {
             ty.type_name()
         } else {

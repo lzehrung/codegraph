@@ -99,6 +99,10 @@ pub(crate) fn roles<'t>(node: Node<'t>, around: &mut dyn Iterator<Item = Node<'t
     if node.kind() == "string_content" && node.parent()?.is_error() {
         return Some(Roles::WORDS);
     }
+    // `this@Box` spells no name but the one behind the sign.
+    if node.kind() == "this_expression" && child(node, "identifier").is_some() {
+        return None;
+    }
     let property =
         node.kind() == "identifier" && around.next().is_some_and(|p| p.kind() == "class_parameter" && is_property(p));
     Some(if property { Roles::VALUE | Roles::DECLARES } else { Roles::ANY })
@@ -179,15 +183,6 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
             "function_declaration" | "secondary_constructor" | "anonymous_function" => return self.function(node),
             "property_declaration" => self.property(node),
             "type_parameters" => self.type_parameters(node),
-            "type_constraint" => {
-                for part in parts(node) {
-                    if part.kind() == "identifier" {
-                        self.b.add_use(part, Place::Bare, Usage::Type);
-                    } else {
-                        self.node(part);
-                    }
-                }
-            }
             "function_type" => return self.function_type(node),
             "user_type" => return self.user_type(node),
             "nullable_type" | "non_nullable_type" | "type_projection" | "parenthesized_type" => {
@@ -248,8 +243,7 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
                 }
             }
             "infix_expression" => return self.infix(node),
-            "binary_expression" if self.generic_call(node) => {}
-            "binary_expression" => return self.binary(node),
+            "binary_expression" => return self.generic_call(node).unwrap_or_else(|| self.binary(node)),
             "assignment" => self.assign(node),
             "parenthesized_expression" | "function_body" => return self.content(node),
             "lambda_literal" => return self.lambda(node),
@@ -270,6 +264,7 @@ impl<'s> Lowering<'s> for Kotlin<'_, 's> {
             }
             "if_expression" => return self.conditional(node),
             "try_expression" => return self.alternatives(node),
+            "type_constraint" => self.constraint(node),
             "when_entry" => return self.entry_result(node, None),
             "annotation"
             | "modifiers"
@@ -394,12 +389,31 @@ impl Kotlin<'_, '_> {
         // the alias token itself is not another reference to that declaration.
         self.b.add_name(alias, Place::ImportAlias(id), Usage::Listed);
     }
+    /// `where T : Closeable`, which can stand next to other bounds of the parameter.
+    fn constraint(&mut self, node: Node) {
+        let parameter = child(node, "identifier").map(|name| self.b.name_term(name, Place::Bare, Usage::Type));
+        let bound = parts(node).find(|part| is_type(*part)).map(|part| self.node(part));
+        let Some((decl, bound)) = parameter.and_then(|name| self.local(name)).zip(bound) else { return };
+        let bound = if let Typing::Written(before) = self.b.facts.decls[decl].typing {
+            let path = self.b.unnamed_path();
+            for base in [before, bound] {
+                self.b.base(path, BaseKind::Extends, base, None);
+            }
+            self.b.term(Term::This { class: path, instance: true })
+        } else {
+            bound
+        };
+        self.b.facts.decls[decl].typing = Typing::Written(bound);
+    }
     fn user_type(&mut self, node: Node) -> TermId {
         let mut ty = None;
         for part in parts(node) {
             match part.kind() {
                 "navigation_expression" => ty = Some(self.user_type(part)),
-                "identifier" => ty = Some(self.b.name_term(part, ty.map_or(Place::Bare, Place::Member), Usage::Type)),
+                "identifier" => {
+                    let place = ty.map_or(Place::Bare, |of| Place::Member(super::packaged(self.b, of)));
+                    ty = Some(self.b.name_term(part, place, Usage::Type));
+                }
                 "type_arguments" => ty = Some(self.applied(Some(part), ty.unwrap_or_else(Builder::unknown))),
                 _ => {
                     self.node(part);

@@ -59,27 +59,11 @@ impl Kotlin<'_, '_> {
         }
     }
 
-    // A reference list for a class also covers this and an unnamed companion.
-    // Inspect the syntax even in a body we do not know how to lower. Stop at
-    // nested owners so every body is inspected at most once.
-    fn implicit_use(node: Node) -> bool {
-        parts(node).any(|part| match part.kind() {
-            "this_expression" => true,
-            "companion_object" => child(part, "identifier").is_none(),
-            "class_declaration" | "object_declaration" | "object_literal" => false,
-            _ => Self::implicit_use(part),
-        })
-    }
-
     pub(super) fn class(&mut self, node: Node) {
         let mut flags = self.flags(node);
-        // Calls to copy or values, SAM construction and super can use the
-        // generated declaration rather than spell the class name.
-        if flags.has(Flags::GENERATED | Flags::OVERRIDABLE)
-            || has(node, "interface") && has(node, "fun")
-            || Self::implicit_use(node)
-        {
-            flags |= Flags::OPEN_USES;
+        // The compiler makes a function of that name, which takes a lambda.
+        if has(node, "interface") && has(node, "fun") {
+            flags |= Flags::GENERATED;
         }
         if matches!(node.kind(), "object_declaration" | "companion_object" | "object_literal") {
             flags |= Flags::VALUE_TYPE;
@@ -90,10 +74,7 @@ impl Kotlin<'_, '_> {
                 DeclKind::Type
             }
             _ if has(node, "interface") => DeclKind::Interface,
-            _ if modified(node, self.b, "enum") => {
-                flags |= Flags::OPEN_USES;
-                DeclKind::Enum
-            }
+            _ if modified(node, self.b, "enum") => DeclKind::Enum,
             _ => DeclKind::Class,
         };
         let name = child(node, "identifier");
@@ -450,13 +431,16 @@ impl Kotlin<'_, '_> {
                 self.b.facts.decls[field].typing = Typing::Written(value);
                 self.project(field, param);
             }
-            let is_function = ty == Builder::unknown() || matches!(self.b.facts.terms[ty], Term::Function(_));
+            let has_receiver = match self.b.facts.terms[ty] {
+                Term::Function(signature) => self.b.facts.signatures[signature].receiver.is_some(),
+                _ => ty == Builder::unknown(),
+            };
             let local = &mut self.b.facts.decls[parameter];
             // The property already represents this token in symbol lists and searches.
             if property.is_some() {
                 local.flags |= Flags::UNLISTED;
             }
-            if is_function {
+            if has_receiver {
                 // A parameter of receiver function type can also stand behind a dot.
                 local.flags |= Flags::OPEN_USES;
             }

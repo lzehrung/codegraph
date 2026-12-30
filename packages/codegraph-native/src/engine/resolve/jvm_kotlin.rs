@@ -125,7 +125,7 @@ impl<'g> Resolver<'g> {
             if matches!(usage, Usage::Call(_)) {
                 hits.found.retain(|hit| {
                     if hit.kind == DeclKind::Interface {
-                        return hit.flags.has(Flags::OPEN_USES);
+                        return hit.flags.has(Flags::GENERATED);
                     }
                     if !hit.flags.has(Flags::VALUE_TYPE) {
                         return true;
@@ -190,7 +190,7 @@ impl<'g> Resolver<'g> {
                     })
                     .collect()
             });
-            if incomplete.contains(&owner(path)) {
+            if incomplete.contains(&owner(path)) && !self.reader.is_trusting {
                 return OPEN;
             }
         }
@@ -370,14 +370,14 @@ impl<'g> Resolver<'g> {
                     }
                 }
             }
-            return self.parameter(of, name);
+            return self.kt_label(callee, name).unwrap_or_else(|| self.parameter(of, name));
         }
         let usage = self.facts.uses[id].usage;
         let mut path = Vec::new();
         let key = loop {
             match self.facts.terms[of] {
                 Term::Space(space) => break self.kt_key(path.into_iter().rev().fold(space, path_of)),
-                Term::Applied { base, .. } => of = base,
+                Term::Applied { base: inner, .. } | Term::Cast(inner) => of = inner,
                 Term::Name(prefix) => {
                     let found = self.resolve(prefix);
                     if !found.is_missing() {
@@ -419,6 +419,33 @@ impl<'g> Resolver<'g> {
         self.kt_named(key, name, usage, self.file)
     }
 
+    /// What a label means in a call that no signature decides: a property of the class whose `copy` runs, or a parameter
+    /// of a secondary constructor here, if no other one has the name.
+    fn kt_label(&self, callee: TermId, name: Name) -> Option<Resolution> {
+        let id = crate::engine::facts::name_in(self.facts, callee)?;
+        let each = &self.facts.uses[id];
+        if each.place == Place::Bare && self.facts.text(each.name) == "copy" {
+            let mut around = self.facts.openings(id).filter_map(|(_, opening)| match opening {
+                Opening::MembersOf(term) => Some(self.seen_from(each.scope, self.eval(self.own(term)))),
+                _ => None,
+            });
+            let key = around.find_map(|ty| self.data_class(&ty))?;
+            return Some(self.kt_named(key, name, Usage::Read, self.file));
+        }
+        let class = self.item_behind(self.resolve(id)).filter(|item| is_type(item.kind) && item.symbol.file == self.file)?;
+        let class = self.facts.decl_with_stable(class.symbol.stable)?;
+        let is_of_constructor = |decl: &Decl| {
+            let scope = &self.facts.scopes[decl.scope];
+            let around = self.facts.scopes_from(decl.scope).find(|(_, around)| around.kind == ScopeKind::Type);
+            let is_here = around.is_some_and(|(_, around)| around.decl == Some(class));
+            decl.flags.has(Flags::PARAMETER) && scope.decl.is_none() && scope.unnamed != Unnamed::Lambda && is_here
+        };
+        let own = self.facts.decls.iter().filter(|(_, decl)| self.facts.name(decl.name) == name);
+        let mut own = own.filter(|(_, decl)| is_of_constructor(decl)).map(|(id, _)| id);
+        let only = own.next().filter(|_| own.next().is_none())?;
+        Some(self.declared(only))
+    }
+
     /// Local callables precede the implicit receivers. For each receiver, try
     /// the same candidate sets as for a dotted call before moving outwards.
     fn implicit(&self, id: UseId, dispatch: &Dispatch<'_, 'g>, name: Name, fallback: Resolution) -> Resolution {
@@ -457,7 +484,8 @@ impl<'g> Resolver<'g> {
             if member == OPEN || member == HIDDEN && doubt == MISSING {
                 doubt = member;
             }
-            if !matches!(member, MISSING | OPEN | HIDDEN) && !dispatch.rejects(id, member) {
+            let is_seen = kind == ScopeKind::Type || self.kt_reaches(id, &dispatch, member);
+            if !matches!(member, MISSING | OPEN | HIDDEN) && is_seen && !dispatch.rejects(id, member) {
                 return self.unless(doubt, member);
             }
             let extension = dispatch.extension(id, &ty, name, Fit::Yes);
@@ -497,6 +525,23 @@ impl<'g> Resolver<'g> {
             _ => found,
         }
     }
+    /// Whether code can use a member of a receiver that is no class around it. A private one belongs to the class that it
+    /// stands in, and a protected one also to those below.
+    fn kt_reaches(&self, id: UseId, dispatch: &Dispatch<'_, 'g>, member: Resolution) -> bool {
+        let Some(item) = self.item_behind(member) else { return true };
+        if !item.flags.has(Flags::PRIVATE | Flags::GUARDED) {
+            return true;
+        }
+        let mut around = self.facts.scopes_from(self.facts.uses[id].scope).filter(|(_, s)| s.kind == ScopeKind::Type);
+        if item.flags.has(Flags::PRIVATE) {
+            let own = self.facts.decl_with_stable(item.symbol.stable).filter(|_| item.symbol.file == self.file);
+            return own.is_some_and(|own| around.any(|(_, s)| s.span.contains(self.facts.decls[own].span)));
+        }
+        let name = self.name_of(id);
+        around.any(|(_, s)| {
+            self.type_at(self.file, s.container).is_some_and(|ty| dispatch.members(&ty, name) == member)
+        })
+    }
     /// The package that words before a dot spell, if nothing here has the name of one of them.
     fn kt_space(&self, of: TermId) -> Option<TypePath> {
         let Term::Name(id) = self.facts.terms[of] else { return None };
@@ -512,6 +557,10 @@ impl<'g> Resolver<'g> {
         let dispatch = Dispatch(self, each.usage, self.file);
         if let (Place::Member(of), Usage::Type) = (each.place, each.usage) {
             return self.kotlin_key(id, self.name_of(id), of);
+        }
+        if let (Place::Argument(call), false) = (each.place, found.is_found()) {
+            let Term::Call { callee, .. } = self.facts.terms[call] else { return found };
+            return self.kt_label(callee, self.name_of(id)).unwrap_or(found);
         }
         if let Place::Member(of) = each.place {
             let found = if found.is_missing() || dispatch.rejects(id, found) {

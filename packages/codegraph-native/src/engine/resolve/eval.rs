@@ -69,6 +69,7 @@ impl<'g> Resolver<'g> {
             },
             Term::Either(left, right) => match part(left) {
                 Ty::Unknown | Ty::Plain => part(right),
+                Ty::Outside(Origin::Unread) if self.reader.is_trusting => part(right),
                 known => known,
             },
             Term::Await(of) => self.awaited(self.eval(at.at(of))),
@@ -646,7 +647,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// The one type that all of them are.
-    fn common(&self, mut types: impl Iterator<Item = Ty<'g>>) -> Option<Ty<'g>> {
+    pub(super) fn common(&self, mut types: impl Iterator<Item = Ty<'g>>) -> Option<Ty<'g>> {
         let first = types.next()?;
         types.all(|other| self.is_same(&first, &other)).then_some(first)
     }

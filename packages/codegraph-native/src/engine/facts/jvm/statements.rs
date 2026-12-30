@@ -110,13 +110,16 @@ impl Java<'_, '_> {
     fn bind_all(&mut self, ids: &[DeclId]) {
         for &decl in ids {
             self.b.bind_in(self.b.scope(), decl);
-            // A matched binding may be read outside its declaring test. Forgotten
-            // uses in the right operand or either branch must keep the list open.
-            let scope = self.b.facts.decls[decl].scope;
-            let end = self.b.facts.scopes[self.b.scope()].span.end;
-            let span = &mut self.b.facts.scopes[scope].span;
-            span.end = span.end.max(end);
+            self.reaches(decl);
         }
+    }
+    /// A matched binding may be read outside its declaring test. Forgotten uses in the right operand or either branch
+    /// must keep the list open.
+    fn reaches(&mut self, decl: DeclId) {
+        let scope = self.b.facts.decls[decl].scope;
+        let end = self.b.facts.scopes[self.b.scope()].span.end;
+        let span = &mut self.b.facts.scopes[scope].span;
+        span.end = span.end.max(end);
     }
     fn matched(&mut self, node: Node, bound: &[DeclId]) {
         if bound.is_empty() {
@@ -205,11 +208,16 @@ impl Java<'_, '_> {
             self.b.leave();
         }
         if node.kind() == "if_statement" {
-            if yes.is_some_and(exits) {
-                self.bind_all(&bound.no);
-            }
-            if no.is_some_and(exits) {
-                self.bind_all(&bound.yes);
+            // What only one way leaves behind is bound from here on, and not in the other way.
+            let after = match (yes.is_some_and(exits), no.is_some_and(exits)) {
+                (true, false) => bound.no,
+                (false, true) => bound.yes,
+                _ => return,
+            };
+            for decl in after {
+                self.reaches(decl);
+                let typing = self.b.facts.decls[decl].typing;
+                self.b.narrow(decl, typing, self.b.span(node).end);
             }
         }
     }

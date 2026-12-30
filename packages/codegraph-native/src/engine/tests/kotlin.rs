@@ -25,6 +25,65 @@ fn check(others: &[(&str, &str)], text: &str, sites: &[(&str, &str)]) {
     }
 }
 
+/// Forms from everyday code that lost their target with a base, a scope or a package that nobody has read.
+#[test]
+fn what_nobody_has_read_never_hides_what_stands_further_out() {
+    let lib = ("Lib.kt", "package lib\nopen class Base { fun run() = 1 }\nfun StringBuilder.line(s: String) = append(s)");
+    let text = "package app
+import far.Screen
+import java.io.File as Source
+import lib.line
+sealed class Shape { class Box(val side: Int) : Shape() { fun area() = side } }
+fun Shape.size() = when (this) { is Shape.Box -> side; else -> 0 }
+fun Shape.wide() = if (this is Shape.Box) area() else 1
+fun Source.tag() = 1
+class Main : Screen(), Runnable { fun go(file: Source) { load(LIMIT); file.apply { tag() }; buildString { line(TEXT) } }
+ fun load(n: Int) = n
+ companion object { const val LIMIT = 1; const val TEXT = \"a\" } }
+class Own : lib.Base()
+fun <T> T.bound() where T : lib.Base { run() }
+data class Point(val x: Int, val y: Int) { fun moved() = copy(x = x + 1) }
+class Relay(val start: Long) { constructor(amount: Int) : this(start = 1L)
+ fun again() = Relay(amount = 1) }
+fun later(o: Own) = o.run()";
+    check(
+        &[lib],
+        text,
+        &[
+            ("Box -> |side", "val |side"),
+            ("Box) |area", "fun |area"),
+            ("{ |load(LIMIT", "fun |load"),
+            ("load(|LIMIT", "val |LIMIT"),
+            ("apply { |tag", "fun Source.|tag"),
+            ("{ |line(", "Lib.kt#StringBuilder.|line"),
+            ("line(|TEXT", "val |TEXT"),
+            ("Base { |run", "Lib.kt#fun |run"),
+            ("copy(|x", "Point(val |x"),
+            ("this(|start", "Relay(val |start"),
+            ("Relay(|amount = 1", "constructor(|amount"),
+            ("o.|run", "Lib.kt#fun |run"),
+        ],
+    );
+}
+#[test]
+fn a_member_of_the_receiver_counts_only_where_it_can_be_used() {
+    let text = "class Hidden { private fun one() = 1; protected fun two() = 2; fun three() = 3 }
+fun build(block: Hidden.() -> Unit) = Hidden().block()
+fun pick(flag: Boolean) = 0
+fun pick(block: Hidden.() -> Unit) = 1
+class Main { fun one() = 4; fun two() = 5; fun three() = 6; fun toString(n: Int) = n
+ fun go() { build { one(); two(); three() }; pick { three() } }
+ fun text(s: StringBuilder) = s.apply { append(1) }
+ fun append(n: Int) = n }";
+    let sites = [
+        ("build { |one", "class Main { fun |one"),
+        ("(); |two", "4; fun |two"),
+        ("two(); |three()", "= 2; fun |three"),
+        ("pick { |three", "= 2; fun |three"),
+        ("apply { |append", "External"),
+    ];
+    check(&[], text, &sites);
+}
 #[test]
 fn unread_files_can_introduce_package_overloads_until_repaired() {
     let api = "package lib\nfun select(n: Int) = n\nclass Service(val n: Int)";
@@ -1007,19 +1066,23 @@ fn rename_keeps_template_spelling_and_every_kdoc_link() {
 }
 
 #[test]
-fn implicit_spellings_do_not_allow_an_empty_complete_list() {
-    for (text, selected) in [
-        ("class A { fun f() = this }", "class |A"),
-        ("open class A { fun read() = 1 }\nclass B: A() { fun f() = super.read() }", "class |A"),
-        ("class A { companion object }\nval f = A.Companion", "class |A"),
-        ("data class A(val n: Int)\nfun f(a: A) = a.copy(n=1)", "class |A"),
-        ("class A : Foreign { override fun getPrice() = 1\n fun f() = price }", "fun |getPrice"),
+fn a_list_has_what_spells_the_name_and_doubts_what_nobody_follows() {
+    // `this`, `super` and `copy` belong to a class as well, and none of them is its name.
+    for (text, selected, is_complete) in [
+        ("class A { fun f() = this }", "class |A", true),
+        ("open class A { fun read() = 1 }\nclass B: A() { fun f() = super.read() }", "class |A", true),
+        ("class A { companion object }\nval f = A.Companion", "class |A", true),
+        ("data class A(val n: Int)\nfun f(a: A) = a.copy(n=1)", "class |A", true),
+        ("class A : Foreign { override fun getPrice() = 1\n fun f() = price }", "fun |getPrice", false),
+        ("class A { operator fun plus(n: Int) = n }\nfun f(a: A) = a + 1", "fun |plus", false),
+        ("fun f(run: A.() -> Unit) = A().run()\nclass A", "f(|run", false),
+        ("fun f(run: () -> Unit) = run()", "f(|run", true),
     ] {
         let files = [("Use.kt", text)];
         let g = Fixture::new(&files).now();
         let decl = declared_in(&g, "Use.kt", text, selected);
         let found = references(&g, decl, Purpose::Read, 1);
-        assert!(!found.is_complete(), "{text}");
+        assert_eq!(found.is_complete(), is_complete, "{text}");
     }
     let files = [("src/jvmMain/kotlin/Price.kt", "package lib\nactual fun cost() = 1")];
     let g = Fixture::new(&files).now();
@@ -1036,14 +1099,14 @@ fn rename_callable_reference_variable_edits_its_call_not_the_method() {
 }
 
 #[test]
-fn implicit_uses_in_an_actual_leave_the_common_class_open_too() {
+fn this_in_an_actual_class_leaves_both_lists_complete() {
     let common = "package p\nexpect class Value { fun use(): Value }";
     let actual = "package p\nactual class Value { actual fun use() = this }";
     let files = [("src/commonMain/kotlin/Lib.kt", common), ("src/jvmMain/kotlin/Lib.kt", actual)];
     let g = Fixture::new(&files).now();
     for (path, text) in files {
         let decl = declared_in(&g, path, text, "class |Value");
-        assert!(!references(&g, decl, Purpose::Read, 1).is_complete(), "{path}");
+        assert!(references(&g, decl, Purpose::Read, 1).is_complete(), "{path}");
     }
 }
 
@@ -1058,8 +1121,9 @@ fn generated_enum_accessors_are_not_writable_enum_names() {
     let text = "enum class Mode { START, STOP }\nfun all() = Mode.values()\nfun named() = Mode.valueOf(\"START\")";
     let g = Fixture::new(&[("Use.kt", text)]).now();
     let decl = declared_in(&g, "Use.kt", text, "class |Mode");
-    assert!(!references(&g, decl, Purpose::Read, 1).is_complete());
-    renamed(&[("Use.kt", text)], 0, "class |Mode", "Choice", &[]);
+    assert!(references(&g, decl, Purpose::Read, 1).is_complete());
+    let edits = [(0, "class |Mode"), (0, "= |Mode.values"), (0, "= |Mode.valueOf")];
+    renamed(&[("Use.kt", text)], 0, "class |Mode", "Choice", &edits);
 }
 
 #[test]
@@ -1567,4 +1631,36 @@ fn a_parenthesized_value_inside_with_does_not_name_the_implicit_receiver() {
     let text = "class Leaf(val size: Int)\nclass Sibling(val size: Int)\nfun show(one: Leaf, sib: Sibling) = with(sib) { (one).size + size }";
     check(&[], text, &[("(one).|size", "Leaf(val |size"), ("+ |size", "Sibling(val |size")]);
     renamed(&[("Use.kt", text)], 0, "Leaf(val |size", "amount", &[(0, "Leaf(val |size"), (0, "(one).|size")]);
+}
+
+#[test]
+fn a_type_argument_leaves_the_trailing_lambda_with_its_call() {
+    let text = "class Page { fun put(s: String) {} }
+fun <T> page(block: Page.() -> T): T = Page().block()
+class Own {
+    fun put(s: String) {}
+    fun add(n: Int) {}
+    fun a() { page<Int> { put(\"a\"); 1 } }
+    fun b() = buildList<Int> { add(2) }
+    fun c() = mutableListOf<Int>().apply { add(3) }
+    fun List<Int>.d() { add(4) }
+    fun e() { listOf(1).apply { add(5) } }
+}";
+    let sites = [("{ |put(\"a\")", "fun |put(s: String) {} }"), ("|add(4)", "fun |add"), ("|add(5)", "fun |add")];
+    check(&[], text, &sites);
+    let g = Fixture::new(&[("Use.kt", text)]).now();
+    for outside in ["|add(2)", "|add(3)"] {
+        assert_eq!(ask(&g, "Use.kt", text, outside), ["External"], "{outside}");
+    }
+}
+
+#[test]
+fn a_value_that_nothing_calls_leaves_the_call_to_a_function_further_out() {
+    let text = "class Sized { val size: Int = 1; val run: (String) -> Int = { 1 } }
+class Own {
+    fun size(s: String) {}
+    fun run(s: String) {}
+    fun a(it: Sized) { it.apply { size(\"a\"); run(\"b\") } }
+}";
+    check(&[], text, &[("|size(\"a\")", "fun |size"), ("|run(\"b\")", "val |run")]);
 }

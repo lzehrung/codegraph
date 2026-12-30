@@ -1,8 +1,9 @@
 //! A call first asks the members of the receiver. Only if none can run does
 //! it ask for an extension, from the innermost available scope outwards.
+use super::super::jvm_platform::among;
 use super::*;
 use crate::engine::facts::{Marks, SignatureId};
-use crate::engine::resolve::collections::Collections;
+use crate::engine::resolve::collections::{Collections, Kind};
 use crate::engine::resolve::inheritance::{Hits, Inheritance};
 use crate::engine::resolve::overloads::{Call, Choice, Fit, Overloads};
 use crate::engine::tables::{Candidates, Item};
@@ -115,7 +116,14 @@ impl<'g> Overloads<'g> for Dispatch<'_, 'g> {
     }
     fn takes_function(&self, literal: SignatureId, wanted: &Ty<'g>) -> Fit {
         let Ty::Function(place, sig, _) = wanted else {
-            return Fit::Unknown;
+            // Only an interface with one function takes a lambda as well.
+            let wanted = wanted.clone().dereferenced().unapplied();
+            let is_value = match &wanted {
+                Ty::Outside(Origin::Named(name)) => platform::known(*name) && *name != Name::new("Any"),
+                Ty::Named { kind, .. } => matches!(kind, DeclKind::Class | DeclKind::Enum),
+                _ => false,
+            };
+            return if is_value { Fit::No } else { Fit::Unknown };
         };
         let count = self.facts.signatures[literal].params.range().len();
         let required = place.signature(*sig).params.range().len();
@@ -158,7 +166,12 @@ impl<'g> Dispatch<'_, 'g> {
             if (hits.is_unclear || hits.is_lost) && hits.each.is_empty() {
                 return OPEN;
             }
-            let found = self.select(hits.each.into_iter().map(|(_, item)| item));
+            let mut each: Vec<_> = hits.each.into_iter().map(|(_, item)| item).collect();
+            // `super.close()` runs the method of the class, not the one that an interface asks for.
+            if class.is_none() && each.len() > 1 && each.iter().any(|hit| self.is_of_class(hit)) {
+                each.retain(|hit| self.is_of_class(hit));
+            }
+            let found = self.select(each.into_iter());
             if found != MISSING {
                 return found;
             }
@@ -182,7 +195,16 @@ impl<'g> Dispatch<'_, 'g> {
                 }
             }
         }
+        // Every value has these, so nothing further out is meant.
+        if !by_class && matches!(self.1, Usage::Call(_)) && among(name, "toString hashCode equals") {
+            return Resolution::External;
+        }
         MISSING
+    }
+    fn is_of_class(&self, hit: &Found) -> bool {
+        let holder = self.item_of(hit.symbol).and_then(|item| self.type_at(hit.symbol.file, item.container));
+        let holder = holder.and_then(|ty| self.item_of(ty.thing()?.1?));
+        holder.is_some_and(|holder| holder.kind == DeclKind::Class)
     }
     pub(super) fn select(&self, all: impl Iterator<Item = Found>) -> Resolution {
         let mut found = Vec::new();
@@ -213,6 +235,10 @@ impl<'g> Dispatch<'_, 'g> {
         let Resolution::Target(symbol) = found else {
             return false;
         };
+        let is_value = |item: Item| item.kind == DeclKind::Variable;
+        if matches!(self.1, Usage::Call(_)) && self.item_of(symbol).is_some_and(is_value) {
+            return self.is_never_called(id, &self.type_of(found).value());
+        }
         if !matches!(self.1,Usage::Call(Some(n)) if n!=0) {
             return false;
         }
@@ -224,6 +250,15 @@ impl<'g> Dispatch<'_, 'g> {
         };
         let f = Found { symbol, kind: item.kind, flags: item.flags, ty: self.kt_key(item.path) };
         self.choice(&call, 0, f, false).is_none_or(|choice| self.fit(&call, &choice, &[]) == Fit::No)
+    }
+    /// Whether no call can mean a value of this type: `size("x")` beside `val size: Int` runs a function further out.
+    fn is_never_called(&self, id: UseId, ty: &Ty<'g>) -> bool {
+        let is_known = match self.kind(ty) {
+            Some((kind, _)) => !matches!(kind, Kind::Any | Kind::Function | Kind::Action | Kind::Test),
+            None => ty.clone().unapplied().thing().is_some(),
+        };
+        let invoke = Name::new("invoke");
+        is_known && self.members(ty, invoke) == MISSING && self.extension(id, ty, invoke, Fit::Yes) == MISSING
     }
     pub(super) fn pick_call(&self, id: UseId, found: Resolution) -> Resolution {
         if !matches!(self.1, Usage::Call(_)) {

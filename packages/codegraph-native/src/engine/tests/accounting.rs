@@ -418,7 +418,9 @@ impl Whole {
         for (purpose, all) in PURPOSES.into_iter().zip(&self.lists) {
             // What stands against a rename can hang on a form and not on a name, and is gone with the rule for the form.
             let is_same = |(used, was_claimed): &(BTreeSet<_>, _), now: &BTreeSet<_>, of_module: bool| {
-                let is_same = used == now || of_module && hides_values && used.is_subset(now);
+                // `Price.Companion` leads to the class only by the rule for its unnamed companion.
+                let is_hidden = what == "companion_object" && now.is_subset(used);
+                let is_same = used == now || is_hidden || of_module && hides_values && used.is_subset(now);
                 is_same && (*was_claimed || purpose == Purpose::Rename)
             };
             for (decl, (used, _)) in lists(broken, purpose).into_iter().filter(|(_, (_, is_claimed))| *is_claimed) {

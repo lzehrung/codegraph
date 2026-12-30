@@ -984,3 +984,21 @@ fn links_with_a_signature_never_open_the_field_of_the_same_name() {
         ],
     );
 }
+
+#[test]
+fn a_pattern_is_bound_only_where_it_has_matched() {
+    let text = "class A { int n;
+int a(Object o) { if (o instanceof Integer n) return n + 1; else return n + 2; }
+int b(Object o) { if (!(o instanceof Integer n)) { return n + 3; } return n + 4; }
+int c(Object o) { if (o instanceof Integer n) { return n + 5; } return n + 6; } }";
+    let own = "int |n;";
+    let sites = [
+        ("|n + 1", "o) { if (o instanceof Integer |n) return n + 1"),
+        ("|n + 2", own),
+        ("|n + 3", own),
+        ("|n + 4", "!(o instanceof Integer |n"),
+        ("|n + 5", "o) { if (o instanceof Integer |n) { return n + 5"),
+        ("|n + 6", own),
+    ];
+    check(&[], text, &sites);
+}

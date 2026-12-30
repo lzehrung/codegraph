@@ -25,6 +25,9 @@ fn primitive_element(name: Name) -> Option<&'static str> {
 /// These members are not extension points. In a receiver scope they also
 /// hide same-named values from an enclosing class or the package.
 pub(super) fn owns(of: &Ty, name: Name, usage: Usage) -> bool {
+    if matches!(of, Ty::Function(..)) {
+        return matches!(usage, Usage::Call(_)) && name == Name::new("invoke");
+    }
     let Ty::Outside(Origin::Named(owner)) = of.clone().unapplied() else {
         return false;
     };
@@ -35,11 +38,19 @@ pub(super) fn owns(of: &Ty, name: Name, usage: Usage) -> bool {
         return matches!(usage, Usage::Call(_)) && among(name, "it test describe context");
     }
     if matches!(usage, Usage::Call(_)) {
+        if owner == Name::new("StringBuilder") {
+            return among(name, "append appendLine clear delete deleteCharAt insert replace reverse setLength");
+        }
+        let is_mutable = among(owner, "ArrayList HashMap LinkedHashMap MutableList MutableMap MutableSet");
         return match kind(owner) {
             Some(Kind::List | Kind::Lists) => {
-                among(name, "contains containsAll isEmpty iterator indexOf lastIndexOf get")
+                among(name, "contains containsAll get indexOf isEmpty iterator lastIndexOf")
+                    || is_mutable && among(name, "add addAll clear remove removeAll removeAt retainAll set")
             }
-            Some(Kind::Map) => among(name, "containsKey containsValue isEmpty get"),
+            Some(Kind::Map) => {
+                among(name, "containsKey containsValue get isEmpty")
+                    || is_mutable && among(name, "clear put putAll remove")
+            }
             _ => false,
         };
     }
@@ -98,11 +109,24 @@ impl<'g> Resolver<'g> {
             }
             return dispatch.part(ty, part);
         };
+        let of = if let Term::Applied { base, .. } = at.at(of).term() { base } else { of };
         let Term::Name(id) = at.at(of).term() else {
             return Ty::Unknown;
         };
         let name = at.name(id);
         let found = self.meaning(at, id);
+        // One of the overloads runs. If all that take a function here give it one receiver, that is known.
+        let (targets, _) = self.parted(std::iter::once(found));
+        if part == Part::Key && at.is_own() && targets.len() > 1 {
+            let wanted = targets.iter().filter_map(|target| self.item_behind((*target).into()));
+            let wanted = wanted.map(|item| dispatch.asked(id, &item, slot as usize).unapplied());
+            let receiver = |ty| if let Ty::Function(place, sig, _) = ty { Some((place, sig)) } else { None };
+            let receivers = wanted.filter_map(receiver).map(|(place, sig)| {
+                let receiver = place.signature(sig).receiver;
+                receiver.map_or(Ty::Plain, |ty| self.eval_value(place.at(ty)))
+            });
+            return self.common(receivers).unwrap_or(Ty::Unknown);
+        }
         if let Some(item) = self.item_behind(found) {
             if !at.is_own() {
                 return Ty::Unknown;
@@ -240,6 +264,19 @@ impl<'g> Resolver<'g> {
         let conversions = "toLong toInt toShort toByte toChar toDouble toFloat toString";
         if let Some(method) = conversions.split_ascii_whitespace().find(|word| name.name == Name::new(word)) {
             return Some(platform(&method[2..], []));
+        }
+        let factories = [
+            ("List", "emptyList listOf listOfNotNull"),
+            ("MutableList", "arrayListOf mutableListOf"),
+            ("Set", "emptySet setOf"),
+            ("MutableSet", "hashSetOf linkedSetOf mutableSetOf"),
+            ("Map", "emptyMap mapOf"),
+            ("MutableMap", "hashMapOf linkedMapOf mutableMapOf"),
+        ];
+        if let Some((made, _)) = factories.iter().find(|(_, words)| name.of.is_none() && is(words)) {
+            // Only a written type says what such a collection holds.
+            let given = if let Term::Applied { args, .. } = head.term() { args } else { List::default() };
+            return Some(platform(made, at.list(given).map(|ty| self.eval_value(ty))));
         }
         let ty = receiver()?;
         if dispatch.kind(&ty).is_none() {

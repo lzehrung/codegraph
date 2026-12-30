@@ -202,6 +202,13 @@ impl<'g> Resolver<'g> {
         let Some((key, symbol)) = ty.thing() else { return OPEN };
         let typed = matches!(usage, Usage::Type | Usage::Construct(_) | Usage::ElementName);
         if symbol.is_none() {
+            // `other.Base` with its whole package, which no import in that file changes.
+            if typed && matches!(of, Ty::Inline(..)) {
+                let found = self.jvm_type(key, name, file);
+                let path = super::jvm_platform::package_of(name).filter(|_| found == MISSING);
+                let is_outside = path.is_some_and(|path| ThingKey::new(self.unit, file, path) == key);
+                return if is_outside { Resolution::External } else { found };
+            }
             if usage == Usage::ElementName && file == self.file {
                 let imported = Java(self, usage).imported(name);
                 if imported != MISSING {
@@ -275,10 +282,13 @@ impl<'g> Resolver<'g> {
         let mut term = of;
         loop {
             match self.facts.terms[term] {
+                Term::Cast(space) if matches!(self.facts.terms[space], Term::Space(_)) => term = space,
                 Term::Space(root) => {
                     let space = path.into_iter().rev().fold(root, path_of);
                     let found = either(ThingKey::new(self.unit, self.file, space));
-                    return found.unwrap_or_else(|| self.jvm_in(space, name));
+                    let found = found.unwrap_or_else(|| self.jvm_in(space, name));
+                    let is_outside = found == MISSING && qualified_platform(space, name);
+                    return if is_outside { Resolution::External } else { found };
                 }
                 Term::Name(before) => {
                     let prefix = &self.facts.uses[before];

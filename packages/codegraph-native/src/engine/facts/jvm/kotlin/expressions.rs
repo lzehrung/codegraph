@@ -330,43 +330,42 @@ impl Kotlin<'_, '_> {
 
     /// The grammar can read `get<Page> { ... }` and `enumValueOf<Suit>(s)`
     /// as nested comparisons. Require joined brackets to distinguish them.
-    pub(super) fn generic_call(&mut self, node: Node) -> bool {
-        let Some(left) = first_part(node).filter(|p| p.kind() == "binary_expression") else {
-            return false;
-        };
-        let Some(body) =
-            parts(node).nth(1).filter(|p| matches!(p.kind(), "lambda_literal" | "parenthesized_expression"))
-        else {
-            return false;
-        };
+    pub(super) fn generic_call(&mut self, node: Node) -> Option<TermId> {
+        let left = first_part(node).filter(|p| p.kind() == "binary_expression")?;
+        let is_given = |p: &Node| matches!(p.kind(), "lambda_literal" | "labeled_expression" | "parenthesized_expression");
+        let body = parts(node).nth(1).filter(is_given)?;
         let mut operands = parts(left);
-        let (Some(head), Some(arg)) = (operands.next(), operands.next()) else {
-            return false;
-        };
+        let (head, arg) = (operands.next()?, operands.next()?);
         let parenthesized = body.kind() == "parenthesized_expression";
         if !matches!(arg.kind(), "identifier" | "navigation_expression")
             || &self.b.source[head.end_byte()..arg.start_byte()] != "<"
             || !has(node, ">")
             || parenthesized && &self.b.source[arg.end_byte()..body.start_byte()] != ">"
         {
-            return false;
+            return None;
         }
-        let callee = self.node(head);
+        let callee = match head.kind() {
+            "identifier" => self.bare(head, Usage::Call(None)),
+            "navigation_expression" => self.navigation(head, Usage::Call(None)),
+            _ => self.node(head),
+        };
         self.b.set_usage(callee, Usage::Call(Some(1)));
         let ty = if arg.kind() == "identifier" {
             self.b.name_term(arg, Place::Bare, Usage::Type)
         } else {
             self.user_type(arg)
         };
+        self.callback = (!parenthesized).then_some((callee, 0));
         let value = self.node(body);
+        self.callback = None;
+        let types = self.b.list(&[ty]);
+        let applied = self.b.term(Term::Applied { base: callee, args: types });
+        let marks = if parenthesized { Marks::default() } else { Marks::BEHIND };
+        let args = self.b.tagged(&[(value, Tag { marks, ..Tag::default() })]);
         if parenthesized {
-            let types = self.b.list(&[ty]);
-            let applied = self.b.term(Term::Applied { base: callee, args: types });
-            let args = self.b.list(&[value]);
             enum_reader(self.b, applied, args, &self.enum_aliases, || first_part(body));
-            self.b.term(Term::Call { callee: applied, args });
         }
-        true
+        Some(self.b.term(Term::Call { callee: applied, args }))
     }
 
     // The parser can read the header of an unbraced `if (...) for (...)`

@@ -125,6 +125,27 @@ fn is_annotation(node: Node) -> bool {
 fn is_name(node: Node) -> bool {
     matches!(node.kind(), "identifier" | "type_identifier")
 }
+/// What stands before the dot of `lib.Item`. Other files look the type up by the path of its package, because only this
+/// one knows what else has the name of a word in it.
+fn packaged(b: &mut Builder, before: TermId) -> TermId {
+    fn path(b: &Builder, of: TermId) -> Option<TypePath> {
+        let Term::Name(id) = b.facts.terms[of] else { return None };
+        let each = &b.facts.uses[id];
+        let around = match each.place {
+            Place::Bare if b.meant(each.scope, each.name).0.is_none() => ROOT_PATH,
+            Place::Member(of) => match b.facts.terms[of] {
+                Term::Cast(space) => if let Term::Space(path) = b.facts.terms[space] { path } else { return None },
+                _ => path(b, of)?,
+            },
+            _ => return None,
+        };
+        let is_package = b.facts.text(each.name).starts_with(char::is_lowercase);
+        is_package.then(|| path_of(around, b.facts.name(each.name)))
+    }
+    let Some(path) = path(b, before) else { return before };
+    let space = b.term(Term::Space(path));
+    b.term(Term::Cast(space))
+}
 fn is_path(node: Node) -> bool {
     is_name(node) || matches!(node.kind(), "scoped_identifier" | "scoped_type_identifier")
 }
@@ -463,7 +484,10 @@ impl Java<'_, '_> {
                 continue;
             }
             let term = match of {
-                Some(before) if is_name(part) => self.b.name_term(part, Place::Member(before), usage),
+                Some(before) if is_name(part) => {
+                    let of = if usage == Usage::Type { packaged(self.b, before) } else { before };
+                    self.b.name_term(part, Place::Member(of), usage)
+                }
                 _ => self.node(part),
             };
             of = Some(term);

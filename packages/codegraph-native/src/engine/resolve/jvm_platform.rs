@@ -92,7 +92,11 @@ pub(super) fn kotlin_kind(name: Name) -> Option<Kind> {
     library(name)?.kotlin
 }
 pub(super) fn qualified_platform(path: TypePath, name: Name) -> bool {
-    library(name).is_some_and(|ty| !ty.package.is_empty() && ty.path == path)
+    package_of(name) == Some(path)
+}
+/// The package of a type that belongs to Java or a known library.
+pub(super) fn package_of(name: Name) -> Option<TypePath> {
+    library(name).filter(|ty| !ty.package.is_empty()).map(|ty| ty.path)
 }
 pub(super) fn platform_type(prefix: &str, name: Name) -> bool {
     library(name).is_some_and(|ty| {
@@ -136,6 +140,13 @@ pub(super) fn kotlin_primitive(name: Name) -> Option<Name> {
     (!boxed).then(|| Name::new(KOTLIN_PRIMITIVES[index]))
 }
 impl Resolver<'_> {
+    /// The name that a type from outside has there, also behind `import java.io.File as Source`.
+    pub(crate) fn jvm_outside(&self, at: Written<'_>, id: UseId) -> Name {
+        let shape = at.name(id);
+        let known = if let crate::engine::facts::Bound::Import(import) = shape.bound { Some(at.import(import).1) } else { None };
+        let name = if let Some(ImportKind::Named(name)) = known { name } else { shape.name };
+        self.java_spelling(at.file(), name)
+    }
     pub(crate) fn java_spelling(&self, file: FileId, name: Name) -> Name {
         if self.facts.language != crate::engine::facts::Language::Java || !self.reads_kotlin(file) {
             return name;
