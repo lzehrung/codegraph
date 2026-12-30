@@ -25,6 +25,9 @@ export const RUST_ENGINE_MARKERS: Readonly<Record<string, readonly string[]>> = 
       "java/receiver-guards/anonymous-class-override/app/Main.java:12 @goto not_found=save: expected not_found, observed anonymous-class-override/app/Main.java:11:28",
       "java/receiver-guards/anonymous-class-override/app/Main.java:18 @goto anonymous_class_override_keep=keep @known-gap missing_anonymous_class_inherited_member: gap disappeared",
       "java/receiver-guards/anonymous-class-override/app/Main.java:7 @goto not_found=save: expected not_found, observed anonymous-class-override/app/Main.java:5:28",
+      "kotlin/receiver-guards/object-expression-override/Base.kt:3 @coverage object_expression_override_base: expected partial, observed complete",
+      "kotlin/receiver-guards/object-expression-override/Base.kt:3 @rename object_expression_override_base: expected unsafe, observed safe",
+      "kotlin/receiver-guards/object-expression-override/Main.kt:7 @goto not_found=save: expected not_found, observed object-expression-override/Main.kt:5:20",
     ],
   "The receiver is the local or lambda parameter in scope, not the field or the outer variable of the same name.": [
     "java/receiver-guards/lambda-param-shadows-field/app/Main.java:7 @goto not_found=save: expected not_found, observed lambda-param-shadows-field/app/B.java:3:15",
@@ -57,6 +60,7 @@ export const RUST_ENGINE_MARKERS: Readonly<Record<string, readonly string[]>> = 
       "kotlin/navigation/model/Records.kt:15 @coverage summary: expected partial, observed complete",
       "kotlin/navigation/model/Records.kt:36 @goto renderTitle @known-gap inherited_interface_member_goto: gap disappeared",
       "kotlin/navigation/model/Records.kt:7 @coverage name: expected partial, observed complete",
+      "kotlin/receiver-scope/app/Main.kt:11 @goto not_found=save: expected not_found, observed b",
     ],
   "A named argument to a data class or to its copy function uses the corresponding constructor property.": [
     "kotlin/data-class-copy-named-arg-rename/Line.kt:1 @rename data_class_copy_named_arg_rename: expected unsafe, observed safe",

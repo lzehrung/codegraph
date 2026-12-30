@@ -22,7 +22,7 @@ impl<'g> Inheritance<'g> for Dispatch<'_, 'g> {
         let call = matches!(self.1, Usage::Call(_));
         hits.found.retain(|hit| !hit.flags.has(Flags::EXTENSION) && (call || hit.kind != DeclKind::Function));
         self.kt_visible(&mut hits, self.1, self.2);
-        if hits.found.is_empty() && matches!(self.1, Usage::Read | Usage::Write) {
+        if hits.found.is_empty() && !hits.is_open && matches!(self.1, Usage::Read | Usage::Write) {
             let mut bean = self.reader.projected(key, name, Usage::Read);
             self.kt_visible(&mut bean, self.1, self.2);
             return bean;
@@ -163,7 +163,8 @@ impl<'g> Dispatch<'_, 'g> {
         let by_class = matches!(of, Ty::TypeName(_)) && !class.is_some_and(|it| it.flags.has(Flags::VALUE_TYPE));
         if !by_class {
             let hits = self.hits(key, name, Meaning::VALUE);
-            if (hits.is_unclear || hits.is_lost) && hits.each.is_empty() {
+            // An unread declaration can override a known inherited member.
+            if hits.is_unclear || hits.is_lost && hits.each.is_empty() {
                 return OPEN;
             }
             let mut each: Vec<_> = hits.each.into_iter().map(|(_, item)| item).collect();
