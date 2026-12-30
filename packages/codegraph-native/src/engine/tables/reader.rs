@@ -127,9 +127,10 @@ impl<'g> Reader<'g> {
     }
 
     fn rows(&self, key: Key) -> impl Iterator<Item = (FileId, &'g Row)> + use<'g> {
+        // A file that nobody may read still stands in front of others.
+        let is_trusting = self.is_trusting && !matches!(key, Key::Path(_));
         let key = KeyHash::from(key);
         self.reads.borrow_mut().insert(key);
-        let is_trusting = self.is_trusting;
         self.tables.rows(key).filter(move |(_, row)| !is_trusting || !matches!(row, Row::Open))
     }
 

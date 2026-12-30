@@ -20,6 +20,7 @@ import {
   type ProjectIndex,
 } from "../src/index.js";
 import { buildDiscoveredProjectIndex } from "../src/indexer/build-index.js";
+import type { Range } from "../src/types.js";
 import { readCsharpManifests } from "../src/util/csharp-project-usings.js";
 import { normalizePath } from "../src/util/paths.js";
 import { everything } from "./helpers/engine-answers.js";
@@ -263,6 +264,22 @@ public class Caller {
     const handle = symbolId(found.definition);
     const { safe, edits } = await previewRenameInSnapshot(snapshot, { root, handle, newName: "Crate" });
     expect([safe, ...edits.map(show).sort()]).toEqual([true, box, ...written]);
+  });
+
+  it("lists the calls of a constructor without the other parts of its class", async () => {
+    await Promise.all(Object.keys(FILES).map(async (file) => await fsp.rm(at(file))));
+    await write("Box.cs", "partial class Box {\n  public Box(int by) { }\n  static Box Make() => new Box(1);\n}\n");
+    await write("Box.Part.cs", "partial class Box { }\n");
+    const found = await findReferences(await buildProjectIndex(root, COLD), {
+      file: at("Box.cs"),
+      line: 2,
+      column: 10,
+    });
+    if (found.status !== "ok") throw new Error(found.reason);
+    expect(found.referenceCoverage.state).toBe("complete");
+    const show = ({ file, range }: { file: string; range: Range }): string =>
+      `${path.posix.relative(normalizePath(root), file)}:${range.start.line}`;
+    expect(found.references.map(show)).toEqual(["Box.cs:2", "Box.cs:3"]);
   });
 
   it("opens what a name most likely means, and says that nobody has proven it", async () => {
