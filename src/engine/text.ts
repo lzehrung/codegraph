@@ -75,9 +75,13 @@ export function moduleOfText(
   source: string,
   language: string,
   imports: ImportBinding[],
+  withParameters = true,
 ): ModuleIndex | undefined {
-  const module = readText(file, source, language)?.row.module;
-  return module && { ...module, imports };
+  const text = readText(file, source, language);
+  if (!text) return undefined;
+  const { row, declarations } = text;
+  const locals = withParameters ? row.module.locals : declarations.withoutParameters();
+  return { ...row.module, imports, locals };
 }
 
 /** The modules that a text depends on. Captures that a caller brings along are read as they are. */
@@ -114,7 +118,9 @@ export async function importsOfText(
       opts: { threads: 1, ...(graph ? { graph } : {}) },
       knownText: (each) => (each === own ? source : undefined),
     });
-    return rows.get(own)!.module.imports;
+    const { module, isPython, nested } = rows.get(own)!;
+    if (!isPython) return module.imports;
+    return module.imports.map((each) => ({ ...each, moduleLevel: !nested?.has(each) }));
   };
   const imports = await read([]);
   // The engine looks for the file behind a path itself. A name leads only to the files that somebody lists.

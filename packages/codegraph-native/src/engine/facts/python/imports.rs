@@ -105,7 +105,7 @@ impl Python<'_, '_> {
         let imported_span = Some(self.b.span(at));
         let type_only = self.is_for_types;
         let import = Import::new(from.into(), kind, self.b.scope());
-        self.b.import(Import { imported_span, type_only, ..import })
+        self.b.import(Import { imported_span, type_only, way: self.way, ..import })
     }
 
     fn bind_import(&mut self, from: &str, kind: ImportKind, local: Node, imported: Option<Node>) -> ImportId {
@@ -128,6 +128,7 @@ impl Python<'_, '_> {
             local_span: Some(span),
             imported_span: imported.map(|name| self.b.span(name)),
             type_only: self.is_for_types,
+            way: self.way,
             ..Import::new(from.into(), kind, scope)
         })
     }

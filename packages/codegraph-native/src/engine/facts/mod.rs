@@ -1058,6 +1058,8 @@ pub(crate) enum Way {
     Require,
     /// Only the tests of the file need it, so the file does not depend on what it leads to.
     ForTests,
+    /// It stands inside of another statement, which may never run.
+    Within,
 }
 
 /// What is left of an import when its scope has run, which is when other files ask for its name. [`Flags::VARIANT`] and

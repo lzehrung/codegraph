@@ -19,6 +19,8 @@ type LanguageImportBinding =
       resolved?: FileId | { external: string };
       typeOnly?: boolean;
       mechanism?: "es" | "cjs" | "python" | "php";
+      /** Whether this Python import is declared at the module's top level. Only `collectImportsForFile` says so. */
+      moduleLevel?: boolean;
       resolvedType?: "heuristic" | "precise";
       confidence?: number;
     }
@@ -51,6 +53,8 @@ type LanguageImportBinding =
       resolved?: FileId | { external: string };
       typeOnly?: boolean;
       mechanism?: "es" | "cjs" | "python" | "php";
+      /** Whether this Python import is declared at the module's top level. Only `collectImportsForFile` says so. */
+      moduleLevel?: boolean;
       resolvedType?: "heuristic" | "precise";
       confidence?: number;
       /** Copied from the C/C++ star include this binding was expanded from. */
@@ -73,6 +77,8 @@ type LanguageImportBinding =
       loadedModule?: FileId;
       typeOnly?: boolean;
       mechanism?: "es" | "cjs" | "python" | "php";
+      /** Whether this Python import is declared at the module's top level. Only `collectImportsForFile` says so. */
+      moduleLevel?: boolean;
       resolvedType?: "heuristic" | "precise";
       confidence?: number;
       /** Copied from the C/C++ star include this binding was expanded from. */
@@ -84,6 +90,8 @@ type LanguageImportBinding =
       resolved?: FileId | { external: string };
       typeOnly?: boolean;
       mechanism?: "es" | "cjs" | "python" | "php";
+      /** Whether this Python import is declared at the module's top level. Only `collectImportsForFile` says so. */
+      moduleLevel?: boolean;
       resolvedType?: "heuristic" | "precise";
       confidence?: number;
       /** Present for a C/C++ include. Older cached bindings omit it. */

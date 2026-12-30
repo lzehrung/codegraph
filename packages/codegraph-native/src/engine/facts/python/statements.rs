@@ -26,8 +26,14 @@ impl<'s> Python<'_, 's> {
             "delete_statement" => parts(node).for_each(|target| self.delete(target)),
             "global_statement" => parts(node).for_each(|name| self.global(name)),
             "nonlocal_statement" => parts(node).for_each(|name| self.nonlocal(name)),
-            "import_statement" => parts(node).for_each(|clause| self.import(clause)),
-            "import_from_statement" | "future_import_statement" => self.import_from(node),
+            "import_statement" | "import_from_statement" | "future_import_statement" => {
+                let is_outermost = node.parent().is_none_or(|around| around.kind() == "module");
+                self.way = if is_outermost { Way::Plain } else { Way::Within };
+                match node.kind() {
+                    "import_statement" => parts(node).for_each(|clause| self.import(clause)),
+                    _ => self.import_from(node),
+                }
+            }
             "decorated_definition" => self.decorated(node),
             "function_definition" => self.function(node, &[]),
             "class_definition" => self.class(node, &[]),

@@ -17,6 +17,8 @@ export type EngineModule = {
   edges: Edge[];
   /** The paths that a script loads with `require`. */
   required?: ReadonlySet<string>;
+  /** The Python imports that stand inside of another statement. */
+  nested?: ReadonlySet<ImportBinding>;
   /** Why the file has no symbols. */
   failure?: string;
   /** Why what the parser said of it may be incomplete. */
@@ -56,6 +58,7 @@ const AROUND = 5;
 const TYPE_ONLY = 1;
 const FOR_TESTS = 2;
 const BY_REQUIRE = 4;
+const WITHIN = 8;
 
 /** Program import marks in binding/columns.rs; zero also marks inferred dependencies. */
 const MEMBER_IMPORT = 2;
@@ -213,6 +216,7 @@ export function decodeModules(
     const loaded = new Set<string>();
     let hasGlobs = false;
     let required: Set<string> | undefined;
+    let nested: Set<ImportBinding> | undefined;
     let loadedModule: ImportTarget | undefined;
     const decodeOther = isEcma ? decodeEcmaImport : decodeImport;
     const addEdge = (raw: string, target: ImportTarget, typeOnly: boolean): void => {
@@ -279,6 +283,7 @@ export function decodeModules(
       const mark = columns.imports[importAt + 6]!;
       if (kind !== AROUND && !isAround && !(isRust && mark === FOR_TESTS)) addEdge(raw, target, !!(mark & TYPE_ONLY));
       if (isEcma && mark & BY_REQUIRE) (required ??= new Set()).add(raw);
+      if (isPython && binding && mark & WITHIN) (nested ??= new Set()).add(binding);
     }
     for (const end = errorAt + files[at + 3]! * 2; errorAt < end; errorAt += 2) {
       const [startIndex, endIndex] = [columns.errors[errorAt]!, columns.errors[errorAt + 1]!];
@@ -296,6 +301,7 @@ export function decodeModules(
       isPython,
       ...(hasGlobs ? { hasGlobs } : {}),
       ...(required ? { required } : {}),
+      ...(nested ? { nested } : {}),
       ...(note ? { note: strings[note - 1]! } : {}),
       ...(failure ? { failure } : {}),
       ...(degraded ? { degraded } : {}),
@@ -375,6 +381,11 @@ export class EngineDeclarations {
       this.listed = listed;
     }
     return this.listed;
+  }
+
+  withoutParameters(): SymbolDef[] {
+    const places = Array.from({ length: this.length }, (_, place) => place);
+    return places.filter((place) => !this.has(place, FLAG.unlisted | FLAG.parameter)).map((place) => this.make(place));
   }
 
   /** The places of exported declarations, without decoding their names, ranges or signatures. */

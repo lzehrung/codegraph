@@ -179,7 +179,7 @@ it.each(PYTHON_CONDITIONAL_CLOSURES)("keeps a nested Python read out of its $sha
   const fixture = pythonConditionalClosure(example);
   await withBatch3Fixture("cg-python-conditional-closure-", fixture.sources, async ({ root }) => {
     const index = await buildProjectIndex(root, { cache: "off" });
-    await expectPythonConditionalClosure(root, await snapshotOf(root, index), fixture, example.keepsAssignment);
+    await expectPythonConditionalClosure(root, await snapshotOf(root, index), fixture);
   });
 });
 

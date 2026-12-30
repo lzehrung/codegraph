@@ -5794,7 +5794,7 @@ nativeDescribe("native semantic coverage", () => {
             const fixture = pythonConditionalClosure(example, name);
             await fsp.writeFile(path.join(root, fixture.use.file), fixture.sources[fixture.use.file]!);
             await compare((snapshot) =>
-              expectPythonConditionalClosure(root, snapshot, fixture, example.keepsAssignment),
+              expectPythonConditionalClosure(root, snapshot, fixture),
             );
           }
           if (example === PYTHON_CONDITIONAL_CLOSURES[0]) {

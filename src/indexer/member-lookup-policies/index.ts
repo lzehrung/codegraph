@@ -75,7 +75,8 @@ const interfaceContract: MemberLookupPolicy["engineContract"] = async (target, o
 };
 
 /** Names the outside type that a class or an interface around the member extends. */
-const supertypeContract: MemberLookupPolicy["engineContract"] = async (_target, obstacles, readSource) => {
+const supertypeContract: MemberLookupPolicy["engineContract"] = async (target, obstacles, readSource) => {
+  if (target.localName === "constructor") return undefined;
   for (const { file, range, neededBy } of obstacles) {
     if (neededBy !== "outside type" || !range) continue;
     const before = (await readSource(file))?.slice(0, range.end.index);

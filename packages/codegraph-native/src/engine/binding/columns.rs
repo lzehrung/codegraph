@@ -238,6 +238,7 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
                 u32::from(import.type_only)
                     | u32::from(import.way == Way::ForTests) << 1
                     | u32::from(import.by_require()) << 2
+                    | u32::from(import.way == Way::Within) << 3
             });
             imports.extend(optional_range(facts, import.local_span.or(name.map(|decl| decl.span))));
             imports.extend(optional_range(facts, import.imported_span));

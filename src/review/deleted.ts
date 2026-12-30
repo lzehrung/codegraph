@@ -1,3 +1,4 @@
+import { moduleOfText } from "../engine/text.js";
 import fs from "node:fs";
 import path from "node:path";
 import type { CandidateTestFile } from "../impact/context.js";
@@ -358,7 +359,9 @@ export async function buildDeletedFileSnapshots(
       sup: support,
       ...(opts.graphOptions ? { graphOptions: opts.graphOptions } : {}),
     });
-    const module = collectLocalsAndExportsFromSource(normalizedFile, source, support, imports);
+    const module =
+      moduleOfText(normalizedFile, source, support.id, imports, false) ??
+      collectLocalsAndExportsFromSource(normalizedFile, source, support, imports);
     snapshots.set(normalizedFile, {
       source,
       module,

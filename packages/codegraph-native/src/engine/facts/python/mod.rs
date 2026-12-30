@@ -96,6 +96,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         given: Vec::new(),
         repeated: None,
         is_for_types: false,
+        way: Way::Plain,
     };
     python.children(root);
     python.settle_attributes();
@@ -207,6 +208,8 @@ struct Python<'b, 's> {
     repeated: Option<(usize, DeclId)>,
     /// Whether the code around only runs for a type checker.
     is_for_types: bool,
+    /// How the imports of the current statement are loaded.
+    way: Way,
 }
 
 /// Where a name is bound, and what a declaration there says.
