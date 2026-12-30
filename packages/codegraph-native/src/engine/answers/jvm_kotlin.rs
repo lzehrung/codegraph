@@ -4,7 +4,7 @@ use super::members::Related;
 use super::new_names::uses_of;
 use super::references::{Doubt, DoubtKind, Site};
 use super::{is_type, Declared};
-use crate::engine::facts::{Decl, FileFacts, Flags, Lexical, Place, ScopeKind, Term, Typing};
+use crate::engine::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, Lexical, Place, ScopeKind, Term, Typing};
 use crate::engine::generation::Generation;
 use crate::engine::name::Name;
 use crate::engine::resolve::jvm_kotlin::{inherited, source_set};
@@ -24,13 +24,30 @@ pub(crate) fn unproven(_: &Generation, facts: &FileFacts, d: &Decl) -> Option<Do
         // An unnamed constructor belongs to the type around its parameter scope.
         if d.flags.has(Flags::PARAMETER) {
             let owner = facts.scopes_from(d.scope).find_map(|(_, scope)| scope.decl);
-            if owner.is_some_and(|id| facts.decls[id].flags.has(Flags::VARIANT)) {
+            let linked = |id: DeclId| {
+                let method = &facts.decls[id];
+                if method.flags.has(Flags::VARIANT) {
+                    return true;
+                }
+                if method.kind != DeclKind::Function || !method.flags.has(Flags::MEMBER) {
+                    return false;
+                }
+                let container = facts.scopes[method.scope].decl;
+                method.flags.has(Flags::OVERRIDES | Flags::OVERRIDABLE)
+                    || container.is_some_and(|owner| facts.decls[owner].kind == DeclKind::Interface)
+            };
+            if owner.is_some_and(linked) {
                 return Some(DoubtKind::Linked);
             }
         }
         return d.flags.has(Flags::MAPPED).then_some(DoubtKind::Framework);
     }
     let text = facts.text(d.name);
+    // A value can call its operator under any spelling. Its labels cannot be
+    // ruled out merely because the call does not spell the operator's name.
+    if text == "invoke" && d.flags.has(Flags::OPEN_USES | Flags::OVERRIDES) {
+        return Some(DoubtKind::Fixed);
+    }
     if fixed(text) || text == "field" || facts.name(d.name) == Name::new(crate::engine::facts::jvm::CONSTRUCTOR) {
         return Some(DoubtKind::Fixed);
     }

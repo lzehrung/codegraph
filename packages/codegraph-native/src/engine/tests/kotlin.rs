@@ -1088,6 +1088,72 @@ class C { val x = READY }";
 }
 
 #[test]
+fn labels_follow_the_override_but_a_parameter_cannot_leave_the_contract_alone() {
+    let api = r#"interface Task<P, R> {
+    operator fun invoke(parameters: P): R
+    fun execute(parameters: P, limit: Int = 1): R
+}
+abstract class UseCase<P, R> : Task<P, R> {
+    abstract override operator fun invoke(parameters: P): R
+}
+class Load : UseCase<Int, String>() {
+    override operator fun invoke(parameters: Int): String = ""
+    override fun execute(parameters: Int, limit: Int): String = ""
+}"#;
+    let text = "fun go(load: Load, task: Task<Int, String>) {
+    load(parameters = 1)
+    load.invoke(parameters = 2)
+    load.execute(parameters = 3)
+    load.execute(parameters = 4, limit = 5)
+    task(parameters = 6)
+    task.execute(parameters = 7)
+}";
+    check(&[("Api.kt", api)], text, &[
+        ("load(|parameters", "Api.kt#invoke(|parameters: Int"),
+        ("load.invoke(|parameters", "Api.kt#invoke(|parameters: Int"),
+        ("load.execute(|parameters = 3", "Api.kt#execute(|parameters: Int"),
+        ("load.execute(|parameters = 4", "Api.kt#execute(|parameters: Int"),
+        ("4, |limit", "Api.kt#Int, |limit: Int"),
+        ("task(|parameters", "Api.kt#invoke(|parameters: P"),
+        ("task.execute(|parameters", "Api.kt#execute(|parameters: P"),
+    ]);
+    let files = [("Api.kt", api), ("Use.kt", text)];
+    for marker in ["invoke(|parameters: P", "invoke(|parameters: Int", "execute(|parameters: P", "execute(|parameters: Int"] {
+        renamed(&files, 0, marker, "input", &[]);
+    }
+}
+
+#[test]
+fn labels_of_callable_values_follow_the_signature_not_the_variable_name() {
+    let api = "class Load { operator fun invoke(par: Int) = par }";
+    let use_site = "class Client(val load: Load) {
+        fun run() = load(par = 2) + this.load(par = 3)
+    }
+    fun go(client: Client, f: (par: Int) -> Int) = client.load(par = 1) + f(par = 4)";
+    check(&[("Api.kt", api)], use_site, &[
+        ("load(|par = 2", "Api.kt#invoke(|par"), ("load(|par = 3", "Api.kt#invoke(|par"),
+        ("load(|par = 1", "Api.kt#invoke(|par"), ("f(|par = 4", ""),
+    ]);
+    let valid = use_site.split(" + f(").next().unwrap();
+    renamed(&[("Api.kt", api), ("Use.kt", valid)], 0, "invoke(|par", "size", &[
+        (0, "invoke(|par"), (0, "= |par"), (1, "load(|par = 2"), (1, "load(|par = 3"), (1, "load(|par = 1"),
+    ]);
+}
+
+#[test]
+fn labels_of_unknown_values_could_name_any_invoke_parameter() {
+    let api = "class Load { operator fun invoke(par: Int) = par }
+class Other { fun read(par: Int) = par }";
+    let text = "fun go(load: Missing) = load(par = 1)";
+    let files = [("Api.kt", api), ("Use.kt", text)];
+    let g = Fixture::new(&files).now();
+    let complete = |at| references(&g, declared_in(&g, "Api.kt", api, at), Purpose::Read, 1).is_complete();
+    assert!(!complete("invoke(|par"));
+    assert!(complete("read(|par"));
+    renamed(&files, 0, "invoke(|par", "x", &[]);
+}
+
+#[test]
 fn a_platform_signature_cannot_rename_one_parameter_in_isolation() {
     let files = [
         ("src/commonMain/kotlin/Api.kt", "expect class Api(size: Int) { fun send(text: String) }\nexpect fun read(key: Int): Int"),

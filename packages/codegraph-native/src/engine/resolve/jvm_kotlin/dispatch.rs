@@ -255,13 +255,66 @@ impl<'g> Dispatch<'_, 'g> {
         let holder = holder.and_then(|ty| self.item_of(ty.thing()?.1?));
         holder.is_some_and(|holder| holder.kind == DeclKind::Class)
     }
+    // An override cannot repeat default values. It inherits them from the same
+    // slot, while a written argument still names the overriding parameter.
+    fn defaults_from(&self, hit: &Found, item: Item<'g>, n: u16) -> Option<Item<'g>> {
+        if !hit.flags.has(Flags::OVERRIDES) || n >= item.place.signature(item.signature?).min_args {
+            return None;
+        }
+        let class = self.type_at(item.symbol.file, item.container)?;
+        for base in self.further_above(&class) {
+            let Some((key, _)) = base.unapplied().thing() else { continue };
+            for parent in self.declared(key, item.name, Meaning::VALUE).found {
+                let Some(other) = self.item_of(parent.symbol) else { continue };
+                if other.signature.is_some_and(|sig| other.place.signature(sig).takes(n))
+                    && self.is_override(hit, &parent) == Some(true)
+                {
+                    return Some(other);
+                }
+            }
+        }
+        None
+    }
+    pub(super) fn label(&self, id: UseId, found: Resolution, name: Name) -> Option<Resolution> {
+        let mut item = self.item_behind(found)?;
+        if item.kind == DeclKind::Variable || item.flags.has(Flags::VALUE_TYPE) {
+            let ty = self.type_of(found).value();
+            let invoke = self.members(&ty, Name::new("invoke"));
+            item = self.item_behind(self.pick_call(id, invoke))?;
+            if !item.flags.has(Flags::OPEN_USES | Flags::OVERRIDES) {
+                return None;
+            }
+        } else if !item.flags.has(Flags::OVERRIDES) {
+            return None;
+        }
+        let (_, args, _) = self.jvm_call(id)?;
+        let args = tagged(self.own(TermId::new(0)), args);
+        let sig = item.place.signature(item.signature?);
+        let mut params = tagged(item.place, sig.params);
+        if args.len() < sig.min_args as usize {
+            let hit = Found { symbol: item.symbol, kind: item.kind, flags: item.flags, ty: self.kt_key(item.path) };
+            let base = self.defaults_from(&hit, item, args.len() as u16)?;
+            let inherited = tagged(base.place, base.place.signature(base.signature?).params);
+            for (param, parent) in params.iter_mut().zip(inherited) {
+                if parent.marks.has(Marks::OPTIONAL) {
+                    param.marks = param.marks | Marks::OPTIONAL;
+                }
+            }
+        }
+        super::super::calls::fit(&args, &params)?;
+        let stable = params.iter().find(|p| p.label == Some(name))?.parameter?;
+        Some(Resolution::Target(Symbol { file: item.symbol.file, stable }))
+    }
+
     pub(super) fn select(&self, all: impl Iterator<Item = Found>) -> Resolution {
         let mut found = Vec::new();
         for hit in all {
             if let Usage::Call(Some(n)) = self.1 {
                 if hit.kind == DeclKind::Function {
                     let Some(item) = self.item_of(hit.symbol) else { return OPEN };
-                    if !item.signature.is_some_and(|id| item.place.signature(id).takes(n)) {
+                    if !item.signature.is_some_and(|id| item.place.signature(id).takes(n))
+                        && self.defaults_from(&hit, item, n).is_none()
+                    {
                         continue;
                     }
                 }
@@ -321,6 +374,9 @@ impl<'g> Dispatch<'_, 'g> {
             return Fit::Unknown;
         };
         let f = Found { symbol, kind: item.kind, flags: item.flags, ty: self.kt_key(item.path) };
+        if self.defaults_from(&f, item, call.args.len() as u16).is_some() {
+            return Fit::Unknown;
+        }
         self.choice(&call, 0, f, false).map_or(Fit::No, |choice| self.fit(&call, &choice, &[]))
     }
     /// Whether no call can mean a property of this type: `size("x")` beside `val size: Int` runs a function further out.

@@ -528,8 +528,12 @@ impl<'g> Resolver<'g> {
             let key = around.find_map(|ty| self.data_class(&ty))?;
             return Some(self.kt_named(key, name, Usage::Read, self.file));
         }
-        let class = self.item_behind(self.resolve(id)).filter(|item| is_type(item.kind))?;
-        self.kt_secondary(class.symbol, name)
+        let found = self.resolve(id);
+        let item = self.item_behind(found)?;
+        if is_type(item.kind) && !item.flags.has(Flags::VALUE_TYPE) {
+            return self.kt_secondary(item.symbol, name);
+        }
+        Dispatch(self, each.usage, self.file).label(id, found, name)
     }
     /// The parameter of a constructor in the body of a class here, if no other one there has the name.
     fn kt_secondary(&self, class: Symbol, name: Name) -> Option<Resolution> {
