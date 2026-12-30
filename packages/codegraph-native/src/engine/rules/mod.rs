@@ -12,6 +12,7 @@ mod ecma;
 mod go;
 pub(crate) mod jvm;
 mod python;
+mod rust;
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -22,12 +23,12 @@ use tree_sitter::Node;
 
 use super::answers::{Declared, Doubt, DoubtKind, Related, Site};
 use super::facts::{
-    is_inner, BuildTag, Builder, Decl, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Meaning, Part, Roles,
-    TermId, Usage, UseId,
+    is_inner, Binder, BuildTag, Builder, Decl, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Meaning, Part,
+    Roles, ScopeId, TermId, Usage, UseId,
 };
 use super::generation::Generation;
 use super::name::{HashedSet, Name};
-use super::resolve::{self, ImportTarget, Lead, Resolution, Resolver, Ty};
+use super::resolve::{self, ImportTarget, Lead, Resolution, Resolver, Target, Ty};
 use super::tables::{FileId, Item, Passes, Reader, ThingKey, Written};
 
 impl Family {
@@ -41,6 +42,7 @@ impl Family {
             Self::Ecma => &ecma::RULES,
             Self::Python => &python::RULES,
             Self::CSharp => &csharp::RULES,
+            Self::Rust => &rust::RULES,
             Self::Jvm => &jvm::RULES,
         }
     }
@@ -74,6 +76,8 @@ pub(crate) enum MemberEdges {
     None,
     Calls,
     Accesses,
+    /// Member accesses and type references across namespace units of a file.
+    InlineUnits,
 }
 
 /// The address of a file that code can import by name.
@@ -82,6 +86,8 @@ pub(crate) enum ModuleName<'p> {
     Directory { directory: &'p str, name: &'p str, rank: u8 },
     /// The fully qualified name of a file in its package.
     Qualified(Name, crate::engine::facts::TypePath),
+    /// A file found by following an explicit path, not by publishing names in ancestor directories.
+    Relative(&'p str),
 }
 
 /// How two files stand to each other that declare one name in one place.
@@ -132,10 +138,12 @@ pub(crate) struct Memory {
     pub ecma: resolve::ecma_modules::Memory,
     pub python: resolve::python_modules::Memory,
     pub csharp: resolve::csharp::Memory,
+    pub rust: resolve::rust::Memory,
     pub jvm: resolve::jvm_members::Memory,
 }
 
 type NewNameObstacle = fn(&Generation, Declared, &HashSet<Declared>, &[Site], &str) -> Option<Doubt>;
+type GlobImports = for<'g> fn(&'g Generation, FileId, &'g FileFacts, &mut dyn FnMut(&'g str, Declared));
 
 #[cfg_attr(test, derive(Clone, Copy))]
 pub(crate) struct Rules {
@@ -160,7 +168,7 @@ pub(crate) struct Rules {
     pub applies_types: bool,
     /// Which files share the names at the top of a file?
     pub sharing: Sharing,
-    /// A presence-only manifest under directories that take precedence for names.
+    /// The manifest that marks a build boundary when looking up a name.
     pub build_marker: Option<&'static str>,
     /// What must hold for a file at a path to be in a build? Every build has a file without any condition.
     pub conditions: fn(&str, Option<&BuildTag>) -> Vec<BuildTag>,
@@ -181,12 +189,23 @@ pub(crate) struct Rules {
     pub import_target: fn(&Resolver, Option<ImportId>, &str) -> Lead<ImportTarget>,
     /// What does a name mean that an import binds, or that an import clause takes? The term is one from the same file.
     pub imported: for<'g> fn(&Resolver<'g>, Written<'g>, ImportId, Usage) -> Resolution,
+    /// Of several bindings in a file, which one does the usual build have at a use? It gives their results in the order for a
+    /// reader. Nothing if the order in the code decides.
+    pub ordered: Option<for<'g> fn(&Resolver<'g>, UseId, &[Binder], Vec<Resolution>) -> Vec<Resolution>>,
+    /// Which of several things that a use may mean can stand in one build with it, by the conditions of all of them? Without
+    /// the question, every build has all code.
+    pub in_build: Option<fn(&Resolver, UseId, &[Target]) -> Vec<Target>>,
+    /// Does a use certainly mean what a reader is shown for it, as the first of several things or as the only one? Nobody
+    /// knows which flags a build has. Without the question, it always does.
+    pub is_decided: Option<fn(&Resolver, UseId, Target, bool) -> bool>,
     /// What does a name mean that an import of all names brings along? Nothing if it certainly brings none of that name.
-    pub brought: fn(&Resolver, ImportId, Name) -> Option<Resolution>,
+    pub brought: fn(&Resolver, ImportId, Name, Usage) -> Option<Resolution>,
     /// Which name can an import use for the file itself?
     pub module_name: for<'p> fn(&'p str, Option<&FileFacts>) -> Option<ModuleName<'p>>,
     /// Which modules does an import bind that takes a name? Nothing where only a path can name one.
     pub holds: Option<fn(&Resolver, ImportId) -> Vec<FileId>>,
+    /// The declarations that a wildcard opens from a scope rather than a whole file.
+    pub globs: Option<GlobImports>,
     /// What does a file give to others, and which of it comes from elsewhere?
     pub passes: fn(&Resolver) -> Passes,
     /// What does an entry of an export clause stand for? Without such clauses every declaration that is not local is an
@@ -196,8 +215,8 @@ pub(crate) struct Rules {
     pub free: fn(&Resolver, UseId, Name, Usage) -> Resolution,
     /// What does a bare name mean at the top of any file of the family?
     pub outer: fn(&Resolver, FileId, Name, Usage) -> Resolution,
-    /// Which member of a type does code in a file mean?
-    pub member: for<'g> fn(&Resolver<'g>, &Ty<'g>, Name, Usage, FileId) -> Resolution,
+    /// Which member is visible from this file and, for a use in the current file, its lexical scope?
+    pub member: for<'g> fn(&Resolver<'g>, &Ty<'g>, Name, Usage, (FileId, Option<ScopeId>)) -> Resolution,
     /// Which of several declarations of a name does a use mean, by what the code around it does: the arguments of a call,
     /// the member behind the dot? Nothing where a lookup finds one or none of them can be told.
     pub picks: Option<fn(&Resolver, UseId, Resolution) -> Resolution>,

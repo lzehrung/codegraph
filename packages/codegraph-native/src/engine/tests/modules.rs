@@ -161,7 +161,7 @@ fn the_way_to_a_module_is_the_one_through_an_export() {
     let way = |path: &str, source: &str, quote: &str| {
         let file = file_id(&now, path);
         let (line, column) = now.facts(file).unwrap().lines.line_and_column(offset_of(path, source, quote));
-        let Answer::Module(_, taken) = definition(&now, file, line, column) else { panic!("{quote}") };
+        let Answer::Module(_, _, taken) = definition(&now, file, line, column) else { panic!("{quote}") };
         taken.map(|taken| format!("{} {}", &now.file(taken.from).path["/p/".len()..], taken.name))
     };
     for quote in ["as |tools", "'|./tools'", "as |again", "|tools.first"] {

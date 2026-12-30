@@ -1,0 +1,1 @@
+Record Rust declarations for different builds, joined bounds, and what macro arguments of the standard library name.

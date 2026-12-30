@@ -21,11 +21,49 @@ def utf16(text):
     return len(text.encode('utf-16-le')) // 2
 
 
+def parse(project, raw):
+    return json.loads(checked(['rust-analyzer', 'parse', '--json'], project.root, source=raw))
+
+
+def explicit_format_names(project, arguments):
+    # Parse the argument suffix using the analyzer's own format-argument grammar.
+    # A comma and `name =` in a generic type are not a named format argument.
+    tree = parse(project, b'fn probe() { builtin #format_args(' + arguments + b') }')
+    stack = [tree]
+    while stack:
+        node = stack.pop()
+        if node['kind'] == 'FORMAT_ARGS_EXPR':
+            return {part['children'][0]['text'].removeprefix('r#')
+                    for arg in node['children'] if arg['kind'] == 'FORMAT_ARGS_ARG'
+                    for part in arg['children'] if part['kind'] == 'NAME'}
+        stack.extend(reversed(node.get('children', ())))
+    raise ValueError('Rust analyzer did not parse the format-argument probe')
+
+
+def format_strings(project, raw, children, position, strings):
+    # The pinned analyzer highlights explicit placeholders as variables and can
+    # navigate to a same-named local instead of the named argument.
+    has_assignment = any(child['kind'] == 'EQ' for child in children)
+    for literal in children:
+        if literal['kind'] != 'STRING':
+            continue
+        names = ()
+        if has_assignment:
+            names = explicit_format_names(project, raw[literal['start'][0]:children[-1]['start'][0]])
+        strings.append((position(literal['start']), position(literal['end']), names))
+
+
 def lex(project, text):
     raw = text.encode()
-    tree = json.loads(checked(['rust-analyzer', 'parse', '--json'], project.root, source=raw))
+    tree = parse(project, raw)
     starts = [0]
     starts.extend(i + 1 for i, byte in enumerate(raw) if byte == 10)
+
+    def position(point):
+        byte, line, _ = point
+        return line + 1, utf16(raw[starts[line]:byte].decode()) + 1
+
+    strings = []
     tokens = {}
     extra = {}
     stack = [(tree, ())]
@@ -34,6 +72,8 @@ def lex(project, text):
         kind = node['kind']
         children = node.get('children')
         if children is not None:
+            if kind == 'TOKEN_TREE':
+                format_strings(project, raw, children, position, strings)
             stack.extend((child, (*parents, kind)) for child in reversed(children))
             continue
         if not parents:
@@ -73,9 +113,7 @@ def lex(project, text):
         elif parent in OPERATORS and name in SPECIAL[parent]:
             role = 'operator'
         if role:
-            byte, line, _ = node['start']
-            col = utf16(raw[starts[line]:byte].decode())
-            tokens[line + 1, col + 1] = {'name': name, 'role': role}
+            tokens[position(node['start'])] = {'name': name, 'role': role}
         if kind in {'INNER_DOC_COMMENT', 'OUTER_DOC_COMMENT'}:
             # Markdown links can be queried at their label (or explicit destination). The analyzer,
             # not this candidate matcher, decides whether the destination is a Rust intra-doc link.
@@ -90,7 +128,7 @@ def lex(project, text):
                 extra[line + 1, offset + utf16(name[:index]) + 1] = {
                     'name': name[index:match.end(group)], 'role': 'doc-link',
                 }
-    return tokens, extra
+    return tokens, extra, strings
 
 
 def file_path(uri):
@@ -197,7 +235,7 @@ class LanguageServer:
                 return reply['result']
 
     def initialize(self):
-        self.request('initialize', {
+        init = self.request('initialize', {
             'processId': None,
             'rootUri': self.root.as_uri(),
             'capabilities': {'experimental': {'serverStatusNotification': True},
@@ -211,6 +249,8 @@ class LanguageServer:
                 'numThreads': 2,
             },
         })
+        legend = init['capabilities']['semanticTokensProvider']['legend']['tokenTypes']
+        self.variable_token = legend.index('variable')
         self.send(method='initialized', params={})
         while True:
             status = self.receive()
@@ -229,6 +269,38 @@ class LanguageServer:
         else:
             self.send(method='textDocument/didChange',
                       params={'textDocument': document, 'contentChanges': [{'text': text}]})
+
+    def captures(self, file, text, strings):
+        if not strings:
+            return {}
+        # Read analyzer-issued ranges inside string tokens. Numeric arguments,
+        # escaped braces and ordinary string text are not variable highlights.
+        answer = self.request('textDocument/semanticTokens/full', {
+            'textDocument': {'uri': self.uris[file]},
+        })
+        result = {}
+        line, col = 1, 1
+        lines = text.split('\n')
+        ranges = iter(sorted(strings))
+        start, end, named = next(ranges)
+        stream = iter((answer or {}).get('data', ()))
+        for dl, dc, length, kind, _ in zip(stream, stream, stream, stream, stream, strict=True):
+            line += dl
+            col = dc + 1 if dl else col + dc
+            if kind != self.variable_token:
+                continue
+            here = line, col
+            while here >= end:
+                entry = next(ranges, None)
+                if entry is None:
+                    return result
+                start, end, named = entry
+            if start < here and (line, col + length) <= end:
+                encoded = lines[line - 1].encode('utf-16-le')
+                name = encoded[2 * (col - 1):2 * (col - 1 + length)].decode('utf-16-le')
+                if name not in named:
+                    result[here] = {'name': name, 'role': 'format-capture'}
+        return result
 
     def definition(self, at, info):
         file, line, col = at
@@ -259,22 +331,27 @@ class LanguageServer:
             self.process.wait()
 
 
-def lsp_bindings(project, candidates):
-    # Static LSIF does not include these special go-to-definition operations.
+def lsp_bindings(project, candidates, templates):
+    # Static LSIF omits these editor operations and the names inside format strings.
     wanted = [(at, info) for at, info in candidates.items() if not project.missing or info['role'] == 'doc-link']
-    if not wanted:
+    if not wanted and not templates:
         return {}
-    # Keep only project operators; ordinary punctuation is not a navigation question.
     lsp = LanguageServer(project)
     result = {}
     try:
         lsp.initialize()
+        for file, strings in templates.items():
+            for pos, info in lsp.captures(file, project.files[project.sources[file]], strings).items():
+                wanted.append(((file, *pos), info))
         for at, info in wanted:
             targets = lsp.definition(at, info)
             if info['role'] == 'operator':
+                # Ordinary punctuation is not a navigation question.
                 targets = {target for target in targets if target[0] >= 0}
+            # Syntax highlighting also labels format types such as `x` as
+            # variables. Only the name binding makes an occurrence scoreable.
             if targets:
-                result[at] = targets
+                result[at] = info, targets
     finally:
         lsp.close()
     return result
@@ -283,20 +360,22 @@ def lsp_bindings(project, candidates):
 def collect(project):
     files = project.sources
     bindings, seen = lsif(project)
-    sites, declarations, extras = [], [], {}
+    sites, declarations, extras, templates = [], [], {}, {}
     parsed = []
     for i, file in enumerate(files):
-        found, doc = lex(project, (project.root / file).read_text(encoding='utf8'))
+        found, doc, strings = lex(project, project.files[file])
+        if strings:
+            templates[i] = strings
         parsed.append(found)
         for key, info in doc.items():
             extras[i, *key] = info
         for key, info in found.items():
             if info['role'] == 'operator':
                 extras[i, *key] = info
-    for at, targets in lsp_bindings(project, extras).items():
+    for at, (info, targets) in lsp_bindings(project, extras, templates).items():
         bindings[at].update(targets)
         i, *place = at
-        parsed[i][tuple(place)] = extras[at]
+        parsed[i][tuple(place)] = info
     for i, found in enumerate(parsed):
         for (line, col), info in sorted(found.items()):
             at = (i, line, col)

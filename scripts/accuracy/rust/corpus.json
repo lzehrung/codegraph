@@ -7,6 +7,20 @@
     "license": "MIT OR Unlicense"
   },
   {
+    "id": "miniserve",
+    "language": "rust",
+    "url": "https://github.com/svenstaro/miniserve.git",
+    "commit": "5a3544d0b4c6d69ba0c41254a555517aff96ebbb",
+    "license": "MIT"
+  },
+  {
+    "id": "rayon",
+    "language": "rust",
+    "url": "https://github.com/rayon-rs/rayon.git",
+    "commit": "599425d4a4c64714632817f48496dbc53f656a90",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
     "id": "ripgrep",
     "language": "rust",
     "url": "https://github.com/BurntSushi/ripgrep.git",

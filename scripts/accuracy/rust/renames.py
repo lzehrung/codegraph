@@ -238,10 +238,13 @@ def replay(project, groups, before, original, errors, lsp):
                     checked.append({'verdict': 'falseSafe', 'why': 'new Cargo errors', 'errors': notes})
                     continue
                 after = {}
+                capture_files = {at[0] for at in focus if sites[at]['role'] == 'format-capture'}
                 for i in sorted(moves):
                     file = project.sources[i]
                     lsp.change(i, changed[file])
-                    tokens, docs = lex(project, changed[file])
+                    tokens, docs, strings = lex(project, changed[file])
+                    if i in capture_files:
+                        tokens.update(lsp.captures(i, changed[file], strings))
                     after[i] = {(i, *p): info for p, info in {**tokens, **docs}.items()}
                 change = mismatch(sites, after, focus, lsp, original, coords, moves, job)
                 if change:

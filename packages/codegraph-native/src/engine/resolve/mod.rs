@@ -16,7 +16,7 @@ mod eval;
 pub(crate) mod go;
 mod go_builtins;
 mod go_imports;
-mod inheritance;
+pub(crate) mod inheritance;
 mod jvm;
 pub(crate) mod jvm_kotlin;
 pub(crate) mod jvm_members;
@@ -27,6 +27,7 @@ pub(crate) mod python;
 pub(crate) mod python_members;
 pub(crate) mod python_modules;
 pub(crate) mod python_names;
+pub(crate) mod rust;
 mod ty;
 
 use std::cell::{Cell, OnceCell, RefCell};
@@ -392,6 +393,7 @@ pub(crate) fn resolve_file(file: FileId, facts: &FileFacts, reader: Reader) -> F
     let Resolver { sets, imports, reader, .. } = resolver;
     let mut imports = imports.into_inner();
     imports.sort_unstable_by_key(|(id, _)| id.index());
+    imports.dedup();
     let (sets, imports) = (sets.into_inner().into(), imports.into());
     let reads = reader.into_reads();
     let mut unfit = resolver.unfit.take();
@@ -453,6 +455,7 @@ fn opened(facts: &FileFacts, results: &FileResults) -> (HashSet<UseId>, HashSet<
     let (mut opened, mut others) = (HashSet::new(), HashSet::new());
     for (id, each) in facts.uses.iter() {
         let Place::Member(of) = each.place else { continue };
+        let of = if let Term::Dispatch(owner, _) = facts.terms[of] { owner } else { of };
         // The `default` of a module that has no such export can be the module itself.
         let is_whole = facts.text(each.name) == "default" && results.of(id).is_missing();
         if is_whole { &mut others } else { &mut opened }.insert(of);
@@ -540,6 +543,19 @@ pub(crate) fn likely(file: FileId, facts: &FileFacts, mut reader: Reader, result
 /// See [`likely`]. A use without a likely declaration is not in here.
 pub(crate) type Likely = HashedMap<UseId, Resolution>;
 
+/// Whether only a flag of the build can tell that a use means what a reader is shown for it.
+pub(crate) fn is_undecided(file: FileId, facts: &FileFacts, reader: Reader, results: &FileResults, id: UseId) -> bool {
+    let Some(is_decided) = facts.rules().is_decided else { return false };
+    let resolver = Resolver::new(file, facts, reader);
+    let shown = if let Some(set) = results.set(id) {
+        set.targets.first().map(|first| (*first, set.is_one))
+    } else {
+        let (only, _) = resolver.parted(std::iter::once(resolver.as_shared(results.of(id))));
+        only.first().map(|only| (*only, true))
+    };
+    shown.is_some_and(|(shown, is_only)| !is_decided(&resolver, id, shown, is_only))
+}
+
 /// Whether the type with a path has a member of this name, its own or one that it gets from another type.
 pub(crate) fn has_member(file: FileId, facts: &FileFacts, reader: Reader, ty: TypePath, name: Name) -> bool {
     let resolver = Resolver::new(file, facts, reader);
@@ -619,9 +635,21 @@ impl<'g> Resolver<'g> {
         // Whoever comes back here while the answer is being worked out must not run in a circle.
         self.uses.borrow_mut().resize(self.facts.uses.len(), None);
         self.uses.borrow_mut()[id.index()] = Some(Resolution::Unresolved(Reason::TooFar));
-        let resolution = self.look_up(id);
+        let found = self.look_up(id);
+        let resolution = self.in_one_build(id, found);
         self.uses.borrow_mut()[id.index()] = Some(resolution);
         resolution
+    }
+
+    /// What a use means of several things of which each build has others: only what stands in one build with it.
+    fn in_one_build(&self, id: UseId, found: Resolution) -> Resolution {
+        let (Some(in_build), Resolution::Several(set)) = (self.rules.in_build, found) else { return found };
+        let Set { targets, rest, is_one } = self.sets.borrow()[set as usize].clone();
+        let kept = in_build(self, id, &targets);
+        if kept.len() == targets.len() {
+            return found;
+        }
+        self.joined(kept.into_iter(), rest, is_one).unwrap_or(Resolution::Ambiguous(Reason::BuildVariants))
     }
 
     /// What a use is called, or will be once somebody has given what it means another name.
@@ -681,7 +709,7 @@ impl<'g> Resolver<'g> {
     /// What a use behind a dot means if it has this name.
     fn behind_dot(&self, each: &Use, of: TermId, name: Name) -> Resolution {
         let receiver = self.seen_from(each.scope, self.eval(self.own(of)));
-        let found = self.member(&receiver, name, each.usage, self.file);
+        let found = (self.rules.member)(self, &receiver, name, each.usage, (self.file, Some(each.scope)));
         if each.usage == Usage::Perhaps {
             self.perhaps(found)
         } else {
@@ -890,7 +918,7 @@ impl<'g> Resolver<'g> {
             Lexical::Import(import) => self.bound(Binder::Import(import), usage),
             Lexical::Unsure if self.reader.is_trusting => self.beyond(id, name),
             Lexical::Unsure => Resolution::Unresolved(Reason::Unsupported),
-            Lexical::Among(id) => self.among(id, name, usage),
+            Lexical::Among(among) => self.among(id, among, name, usage),
             Lexical::Free => (self.rules.free)(self, id, name, usage),
         });
         let found = self.picked(id, found);
@@ -966,9 +994,9 @@ impl<'g> Resolver<'g> {
     }
 
     /// What a name means that is one of several bindings: whatever one of them means.
-    fn among(&self, id: AmongId, name: Name, usage: Usage) -> Resolution {
+    fn among(&self, at: UseId, id: AmongId, name: Name, usage: Usage) -> Resolution {
         let unknown = Resolution::Ambiguous(Reason::SeveralMembers);
-        let (each, is_open) = self.each_of(id, name, usage);
+        let (each, is_open) = self.each_of(at, id, name, usage);
         let results = each.into_iter().map(|found| match found {
             // It has room for a file, and not for a whole package.
             Resolution::Module(module) if !matches!(module, Module::File(_)) => unknown,
@@ -987,7 +1015,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// What a name means by each binding in a set, and whether it can be something else as well.
-    fn each_of(&self, id: AmongId, name: Name, usage: Usage) -> (Vec<Resolution>, bool) {
+    fn each_of(&self, at: UseId, id: AmongId, name: Name, usage: Usage) -> (Vec<Resolution>, bool) {
         let Among { each, is_open } = &self.facts.among[id];
         let mut found = Vec::with_capacity(each.len());
         for binder in each {
@@ -998,7 +1026,7 @@ impl<'g> Resolver<'g> {
             let mut all = Vec::new();
             for at in (from..to).rev().map(|at| ImportId::new(at as usize)) {
                 let import = &self.facts.imports[at];
-                let brought = (import.kind == ImportKind::Star).then(|| (self.rules.brought)(self, at, name)).flatten();
+                let brought = (import.kind == ImportKind::Star).then(|| (self.rules.brought)(self, at, name, usage)).flatten();
                 all.extend(brought);
                 // Of a module that nobody here has read, nobody knows whether it has the name.
                 let is_last = import.standing == Standing::Sole && at.index() >= sure as usize;
@@ -1009,6 +1037,7 @@ impl<'g> Resolver<'g> {
             }
             found.extend(all.into_iter().rev());
         }
+        let found = if let Some(ordered) = self.rules.ordered { ordered(self, at, each, found) } else { found };
         (found, *is_open)
     }
 
@@ -1020,13 +1049,7 @@ impl<'g> Resolver<'g> {
         if results.iter().all(|each| *each == results[0]) {
             return results.first().copied();
         }
-        // A set names the declarations of this file as other files do.
-        let (symbols, others) = self.parted(results.into_iter().map(|each| match each {
-            Resolution::Local(decl) => {
-                Resolution::Target(Symbol { file: self.file, stable: self.facts.decls[decl].stable })
-            }
-            other => other,
-        }));
+        let (symbols, others) = self.parted(results.into_iter().map(|each| self.as_shared(each)));
         let rest = others.iter().find(|other| **other != Resolution::External).or(others.first()).copied();
         self.several(symbols.into_iter(), rest).or(rest)
     }
@@ -1036,13 +1059,14 @@ impl<'g> Resolver<'g> {
     fn opened(&self, at: Written<'g>, id: UseId) -> (Option<Resolution>, bool) {
         let mut is_hidden = false;
         let found = at.openings(id).find_map(|(kind, opening)| {
-            let ty = match opening {
-                Opening::MembersOf(term) => self.eval(at.at(term)),
-                Opening::ReceiverOfArgument { call, argument } => self.receiver_of_argument(call, argument)?,
-                Opening::Unsaid => Ty::Unknown,
-            };
             let NameShape { name, usage, .. } = at.name(id);
             let name = if at.is_own() { self.name_of(id) } else { name };
+            let ty = match opening {
+                Opening::MembersOf(term) => self.eval(at.at(term)),
+                Opening::Globs(first) if at.is_own() => return (self.rules.brought)(self, first, name, usage),
+                Opening::ReceiverOfArgument { call, argument } => self.receiver_of_argument(call, argument)?,
+                Opening::Unsaid | Opening::Globs(_) => Ty::Unknown,
+            };
             let found = self.member(&ty, name, usage, at.file());
             let is_doubt = self.reader.is_trusting && matches!(found, Resolution::Unresolved(_));
             if is_doubt || found == Resolution::Unresolved(Reason::MayBeHidden) {
@@ -1074,7 +1098,7 @@ impl<'g> Resolver<'g> {
 
     /// The member of a receiver, as code in the file `from` writes it.
     fn member(&self, receiver: &Ty<'g>, name: Name, usage: Usage, from: FileId) -> Resolution {
-        (self.rules.member)(self, receiver, name, usage, from)
+        (self.rules.member)(self, receiver, name, usage, (from, None))
     }
 
     /// See [`FileResults::owners`].
@@ -1082,7 +1106,14 @@ impl<'g> Resolver<'g> {
         let owner = |decl: &Decl| {
             let receiver = self.facts.signatures[decl.signature?].receiver?;
             let Term::Name(owner) = self.facts.terms[receiver] else { return None };
-            self.first_target(self.resolve(owner))
+            match self.resolve(owner) {
+                // A type inside a function can have methods as well.
+                // A generic extension on T does not belong to its type parameter. An implementation for T does.
+                Resolution::Local(id) if !decl.flags.has(Flags::EXTENSION) => {
+                    Some(Symbol { file: self.file, stable: self.facts.decls[id].stable })
+                }
+                other => self.first_target(other),
+            }
         };
         let owned =
             self.facts.decls.iter().flat_map(|(id, decl)| {

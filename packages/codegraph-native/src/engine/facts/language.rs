@@ -11,6 +11,7 @@ pub(crate) enum Language {
     Tsx,
     Python,
     CSharp,
+    Rust,
     Java,
     Kotlin,
 }
@@ -23,19 +24,21 @@ pub(crate) enum Family {
     Ecma,
     Python,
     CSharp,
+    Rust,
     Jvm,
 }
 
 /// The grammar that also reads JSON with comments, by its id.
 pub(crate) const JSON_GRAMMAR: &str = "js";
 
-pub(crate) const LANGUAGES: [Language; 8] = [
+pub(crate) const LANGUAGES: [Language; 9] = [
     Language::Go,
     Language::JavaScript,
     Language::TypeScript,
     Language::Tsx,
     Language::Python,
     Language::CSharp,
+    Language::Rust,
     Language::Java,
     Language::Kotlin,
 ];
@@ -53,6 +56,7 @@ impl Language {
             Self::Tsx => "tsx",
             Self::Python => "python",
             Self::CSharp => "csharp",
+            Self::Rust => "rust",
             Self::Java => "java",
             Self::Kotlin => "kotlin",
         }
@@ -64,6 +68,7 @@ impl Language {
             Self::JavaScript | Self::TypeScript | Self::Tsx => Family::Ecma,
             Self::Python => Family::Python,
             Self::CSharp => Family::CSharp,
+            Self::Rust => Family::Rust,
             Self::Java | Self::Kotlin => Family::Jvm,
         }
     }

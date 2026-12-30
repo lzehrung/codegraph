@@ -2,10 +2,11 @@
 
 use std::sync::Arc;
 
-use super::{directory_of, FileId, Key, KeyHash, Manifest, PathKey, PathRules, Symbol, ThingKey, UnitId};
+use super::{directory_of, join, FileId, Key, KeyHash, Manifest, PathKey, PathRules, Symbol, ThingKey, UnitId};
 use crate::engine::facts::{
-    has_parts, is_reachable, BaseKind, BuildTag, Decl, DeclKind, ExportTarget, FileFacts, Flags, ImportShape, Language,
-    Meaning, Place, Print, Scope, ScopeKind, Standing, Term, TypePath, Typing, Usage, GLOBAL_PATH,
+    has_parts, is_reachable, name_in, BaseKind, BuildTag, Decl, DeclKind, ExportTarget, FileFacts, Flags, Import, ImportKind,
+    ImportShape, Language, Meaning, Place, Print, Scope, ScopeKind, Standing, TypePath, Typing, Usage,
+    GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::rules::{ModuleName, Sharing};
@@ -133,6 +134,7 @@ fn module_rows(path: &str, module: ModuleName, rules: &PathRules, rows: &mut Vec
             rows.push((Key::QualifiedModule(name).into(), Row::Open));
             return;
         }
+        ModuleName::Relative(_) => return,
     };
     let inside = directory_of(path).filter(|own| *own != directory).map(|own| rules.key(own));
     let name = Name::new(name);
@@ -209,6 +211,15 @@ impl Row {
         contribution.constraints();
         contribution.given();
         contribution.imports_and_exports();
+        // `mod kit;`, `#[path = "../kit.rs"] mod kit;`
+        let is_whole =
+            |import: &Import| import.kind == ImportKind::Whole && facts.scopes[import.scope].kind == ScopeKind::Module;
+        for (id, import) in facts.imports.iter().filter(|(_, import)| is_whole(import)) {
+            let source = join(directory_of(path).unwrap_or_default(), &import.from);
+            let (around, last) = source.rsplit_once('/').unwrap_or(("", &source));
+            let clause = Row::Import(Arc::new(facts.import_shape(id)));
+            contribution.push(Key::Source(rules.key(around), Name::new(last)), clause);
+        }
         match (facts.rules().sharing, package) {
             (Sharing::Program, Some(package)) => contribution.push(Key::Package(unit, package), Row::Open),
             // Nobody can import what is only there for tests.
@@ -358,6 +369,10 @@ impl Rows<'_> {
                     let ty = self.type_key(meant.path);
                     let flags = meant.flags | conditional;
                     let row = Row::Decl { stable: meant.stable, kind: meant.kind, flags, ty };
+                    if flags.has(Flags::ROOT_EXPORT) {
+                        let program = UnitId::program(facts.language.family());
+                        self.push(Key::Name(program, meaning, name), row.clone());
+                    }
                     if decl.flags.has(Flags::EXTENSION) {
                         // Whoever sees the names of the class sees it, and of what holds the class.
                         let class = facts.scopes[decl.scope].decl.map(|class| facts.decls[class].container);
@@ -389,7 +404,7 @@ impl Rows<'_> {
         let facts = self.facts;
         for (at, base) in facts.bases.iter().enumerate() {
             let (of, told) = (self.type_key(base.of), Told { at: at as u32, print: facts.base_print(base) });
-            if let (BaseKind::Adds, Term::Name(name)) = (base.kind, facts.terms[base.term]) {
+            if let (BaseKind::Adds, Some(name)) = (base.kind, name_in(facts, base.term)) {
                 self.push(Key::Adding(facts.name(facts.uses[name].name)), Row::Adds(of, told));
             }
             let key = match base.kind {

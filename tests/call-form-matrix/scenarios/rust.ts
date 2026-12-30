@@ -490,15 +490,32 @@ macro_rules! run {
     };
 }
 
+struct Old;
+impl Old { fn @[old]name(&self) -> u8 { 1 } }
+struct New;
+impl New { fn @[new]name(&self) -> &'static str { "new" } }
+macro_rules! wrap { ($x:ident) => { let _ = $x; let $x = New; }; }
+
 fn main() {
     let total = run!() + @[u]load();
-    println!("{total}");
+    let item: Old = Old;
+    let _ = item.@[before]name();
+    wrap!(item);
+    let label: &str = item.@[after]name();
+    println!("{total}: {label}");
 }
 `,
     },
-    uses: { s: ["fn", null], u: "fn" },
-    refs: { fn: { sites: ["u"], possible: ["s"] } },
-    renames: [{ of: "fn", to: "fetch", unsafe: true, edits: ["fn", "s", "u"] }],
+    uses: { s: ["fn", null], u: "fn", before: "old", after: ["new", null] },
+    refs: {
+      fn: { sites: ["u"], possible: ["s"] },
+      old: { sites: ["before"] },
+      new: { possible: ["after"] },
+    },
+    renames: [
+      { of: "fn", to: "fetch", unsafe: true, edits: ["fn", "s", "u"] },
+      { of: "new", to: "label", unsafe: true, edits: ["new", "after"] },
+    ],
   },
   "broken-line": {
     proof: "rule",

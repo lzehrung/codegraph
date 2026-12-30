@@ -26,7 +26,7 @@ use super::generation::Generation;
 use super::resolve::{FileResults, Resolution, Target};
 use super::rules::Sharing;
 use super::tables::{FileId, Symbol};
-pub(crate) use definition::{declared_at, definition, Answer};
+pub(crate) use definition::{is_undecided, declared_at, definition, Answer};
 pub(crate) use dependencies::{dependencies, Dependency};
 pub(crate) use graph::{graph, EdgeLabel, Extent, Graph, Origin};
 pub(crate) use members::Related;
@@ -96,11 +96,13 @@ pub(crate) enum How {
     Import,
     StarImport,
     Member,
+    Tentative,
 }
 
 impl How {
     fn of(generation: &Generation, file: FileId, id: UseId, target: Declared) -> Self {
         let Some(facts) = generation.facts(file) else { return Self::Exact };
+        if facts.uses[id].tentative { return Self::Tentative; }
         let is_member = target.get(generation).is_some_and(|decl| decl.flags.has(Flags::MEMBER));
         match facts.uses[id].place {
             // The key of a Go map is an ordinary expression.
@@ -168,6 +170,7 @@ impl Through {
 /// The name of the module in `module.name`.
 fn qualifier(facts: &FileFacts, results: &FileResults, id: UseId) -> Option<UseId> {
     let Place::Member(of) = facts.uses[id].place else { return None };
+    let of = if let Term::Dispatch(owner, _) = facts.terms[of] { owner } else { of };
     let Term::Name(module) = facts.terms[of] else { return None };
     // The graph asks for every use, and few names stand for several things.
     let is_module = match results.of(module) {
@@ -184,7 +187,7 @@ fn share_names(generation: &Generation, one: FileId, other: FileId) -> bool {
     match left.rules().sharing {
         _ if one == other => true,
         Sharing::Package => generation.unit(one) == generation.unit(other),
-        Sharing::Program => true,
+        Sharing::Program => left.language.family() == right.language.family(),
         Sharing::Scripts => !left.is_module && !right.is_module,
         Sharing::File => false,
     }

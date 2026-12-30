@@ -45,9 +45,13 @@ pub(super) const RULES: Rules = Rules {
             Resolution::Unresolved(Reason::Unsupported)
         }
     },
-    brought: |_, _, _| None,
+    ordered: None,
+    in_build: None,
+    is_decided: None,
+    brought: |_, _, _, _| None,
     module_name: |_, _| None,
     holds: None,
+    globs: None,
     passes: |_| Passes::NOTHING,
     exported: None,
     free: |resolver, id, name, usage| resolver.jvm_free(id, name, usage),
@@ -58,7 +62,7 @@ pub(super) const RULES: Rules = Rules {
             Resolution::Unresolved(Reason::UnknownName)
         }
     },
-    member: |resolver, of, name, usage, from| resolver.jvm_member(of, name, usage, from),
+    member: |resolver, of, name, usage, (from, _)| resolver.jvm_member(of, name, usage, from),
     picks: Some(|resolver, id, found| resolver.jvm_selection(id, resolver.jvm_picked(id, found))),
     element: Some(|resolver, at, of, part| resolver.jvm_element(at, of, part)),
     key: |resolver, id, name, of| resolver.jvm_selection(id, resolver.jvm_qualified(id, name, of)),
@@ -112,7 +116,7 @@ pub(crate) static KOTLIN: Rules = Rules {
     imported: |resolver, at, id, usage| resolver.kotlin_imported(at, id, usage),
     free: |resolver, _, name, usage| resolver.kotlin_free(name, usage),
     outer: |resolver, _, name, usage| resolver.kotlin_free(name, usage),
-    member: |resolver, of, name, usage, file| resolver.kotlin_member(of, name, usage, file),
+    member: |resolver, of, name, usage, (file, _)| resolver.kotlin_member(of, name, usage, file),
     key: |resolver, id, name, of| resolver.kotlin_key(id, name, of),
     picks: Some(|resolver, id, found| resolver.kotlin_pick(id, found)),
     element: Some(|resolver, at, of, part| resolver.kotlin_element(at, of, part)),

@@ -114,6 +114,7 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
         // `undefined` is a name everywhere but in a type.
         Family::Ecma if leaf.kind() == "undefined" => leaf.parent().is_some_and(|up| up.kind() == "literal_type"),
         Family::Ecma => !is_name && RESERVED.contains(&word),
+        Family::Rust => !is_name && !matches!(leaf.kind(), "self" | "crate" | "super"),
         Family::Python | Family::CSharp | Family::Jvm => {
             // The parser skipped what stands directly in an error, or in the file itself.
             let is_skipped = leaf.child_count() > 0 && (leaf.is_error() || leaf.parent().is_none());
@@ -126,7 +127,13 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
 fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize, usize)> {
     // `<custom-element>` is one name of several words, and `@class` one with a mark.
     let whole = |word: Range<usize>| {
-        let leaf = root.descendant_for_byte_range(word.start, word.end).unwrap().byte_range();
+        let node = root.descendant_for_byte_range(word.start, word.end).unwrap();
+        if language == Language::Rust {
+            if let Some(parent) = node.parent().filter(|part| matches!(part.kind(), "lifetime" | "label")) {
+                return parent.byte_range();
+            }
+        }
+        let leaf = node.byte_range();
         if language == Language::Kotlin && text[leaf.clone()].starts_with('`') && text[leaf.clone()].ends_with('`') {
             return leaf;
         }
@@ -248,8 +255,11 @@ fn every_name_in_a_text_is_accounted_for() {
                         && node.byte_range() == (start..end)
                 };
                 leaf.is_some_and(|leaf| {
-                    let is_part = leaf.parent().is_some_and(is_name);
-                    ["comment", "block_comment", "string_content"].contains(&leaf.kind()) || is_name(leaf) || is_part
+                    matches!(leaf.kind(), "comment" | "block_comment" | "string_content")
+                        || language == Language::Rust
+                            && matches!(leaf.kind(), "doc_comment" | "[" | "?" | "integer_literal")
+                        || is_name(leaf)
+                        || leaf.parent().is_some_and(is_name)
                 })
             };
             let is_blank = |start: usize, end: usize| text[start..end].trim().is_empty();
@@ -299,7 +309,7 @@ fn lists(generation: &Generation, purpose: Purpose) -> BTreeMap<String, (BTreeSe
         }
         let imports: Vec<_> = match facts.language.family() {
             Family::Go => facts.imports.ids().map(Some).collect(),
-            Family::Ecma | Family::Python => vec![None],
+            Family::Ecma | Family::Python | Family::Rust => vec![None],
             Family::CSharp | Family::Jvm => Vec::new(),
         };
         for import in imports {

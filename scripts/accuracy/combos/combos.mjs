@@ -17,7 +17,7 @@ import { javaPrograms, kotlinPrograms, mixedJvmPrograms, runJvm, verifyJvmKinds 
 import { pythonPrograms } from "./python.mjs";
 import { LISTED, unusedForms } from "./python-library.mjs";
 import { WRITTEN_SYNTAX } from "./python-written.mjs";
-import { checkRust, runRust, rustPrograms } from "./rust.mjs";
+import { allRustPrograms, checkRust, runRust } from "./rust.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SAMPLE = path.join(REPO, "tests/accuracy/combos.json");
@@ -102,7 +102,7 @@ export const LANGUAGES = {
   go: { programs: goPrograms, run: runGo },
   python: { programs: pythonPrograms, run: runPython, check: checkPython },
   csharp: { programs: csharpPrograms, run: runCsharp, requireAll: true },
-  rust: { programs: rustPrograms, run: runRust, check: checkRust, requireAll: true },
+  rust: { programs: allRustPrograms, run: runRust, check: checkRust, requireAll: true },
   java: { programs: javaPrograms, run: runJvm, requireAll: true, jvm: true },
   kotlin: { programs: kotlinPrograms, run: runJvm, requireAll: true, jvm: true },
   "jvm-mixed": { programs: mixedJvmPrograms, run: runJvm, requireAll: true, jvm: true },

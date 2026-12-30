@@ -18,6 +18,16 @@ export function sourceMarks(input, files) {
       if (doc !== -1 && text.trimStart().startsWith("///")) {
         assertions.push({ label: "score", at: [i, line + 1, doc + "Record::".length + 1], file });
       }
+      const comment = text.lastIndexOf("// @");
+      if (comment === -1) continue;
+      for (const [, label, capture, excluded] of text
+        .slice(comment)
+        .matchAll(/@format ([a-zA-Z]+)=(\S+)|@not-format (\S+)/g)) {
+        const fragment = capture ?? excluded;
+        const col = text.indexOf(fragment);
+        if (col === -1 || col >= comment) throw new Error(`Missing written Rust format position: ${fragment}`);
+        assertions.push({ label, at: [i, line + 1, col + 1], file, format: true });
+      }
     }
   }
   return { anchors, assertions };
@@ -25,12 +35,14 @@ export function sourceMarks(input, files) {
 
 export function contradictions(data, { anchors, assertions }) {
   const sites = new Map(data.sites.map((site) => [positionKey(site.at), site]));
-  return assertions.flatMap(({ label, at, file }) => {
+  return assertions.flatMap(({ label, at, file, format }) => {
+    const site = sites.get(positionKey(at));
+    if (!label) return site?.role === "format-capture" ? [{ label, at, file, actual: site.targets }] : [];
     let target = anchors.get(label);
     if (label === "leaf") target = [data.files.indexOf("model/src/flat/child.rs"), 1, 1];
     if (!target) throw new Error(`Missing written Rust target ${label}`);
-    const site = sites.get(positionKey(at));
-    if (site?.targets.some((p) => positionKey(p) === positionKey(target))) return [];
+    const bound = site?.targets.some((p) => positionKey(p) === positionKey(target));
+    if (bound && (!format || site.role === "format-capture")) return [];
     return [{ label, at, file, target, actual: site?.targets }];
   });
 }
@@ -52,6 +64,7 @@ export const BREAKS = {
   "ignore-inline-macro": ({ label }) => label === "choose",
   "drop-async-call": ({ label }) => label === "asynchronous",
   "drop-doc-link": ({ label }, site) => label === "score" && site?.role === "doc-link",
+  "drop-format-capture": ({ label }, site) => label === "sum" && site?.role === "format-capture",
 };
 
 export function brokenAnswers(data, marks, predicate) {

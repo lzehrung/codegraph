@@ -129,6 +129,8 @@ impl<'g> FileGraph<'g> {
         self.memberships(facts, results);
         self.bases(facts, results);
         for (id, each) in facts.uses.iter() {
+            // What looks like a call in a place that nobody read hardly is anything else.
+            if each.tentative && !matches!(each.usage, Usage::Call(_)) { continue; }
             let resolved = results.of(id);
             let is_from_here = match resolved {
                 Resolution::Local(_) => true,
@@ -139,19 +141,26 @@ impl<'g> FileGraph<'g> {
             // An alias stands for something else, mostly from another file.
             let is_alias =
                 |target: Declared| target.file == self.file && facts.stands_for(&facts.decls[target.decl]).is_some();
-            let attribute = facts.rules().member_edges == MemberEdges::Accesses
+            let policy = facts.rules().member_edges;
+            let attribute = matches!(policy, MemberEdges::Accesses | MemberEdges::InlineUnits)
                 && matches!(each.usage, Usage::Read | Usage::Write)
                 && matches!(each.place, Place::Member(_));
             let chained = attribute
                 && matches!(each.place, Place::Member(receiver)
                 if matches!(facts.terms[receiver], Term::Name(base) if matches!(facts.uses[base].place, Place::Member(_))));
             // Most names are neither called nor taken from another file, and leave no edge.
-            let is_call = matches!(each.usage, Usage::Call(_) | Usage::Construct(_) | Usage::Decorator);
-            if is_from_here && !chained && !is_call && !targets().next().is_some_and(is_alias) {
+            let is_call = matches!(each.usage, Usage::Call(_) | Usage::Construct(_) | Usage::Literal | Usage::Decorator);
+            let is_type_here = policy == MemberEdges::InlineUnits && each.usage == Usage::Type;
+            if is_from_here && !is_type_here && !chained && !is_call && !targets().next().is_some_and(is_alias) {
                 continue;
             }
+            // A pattern names a case of a type like a type: `Kind::Pair { id }`.
+            let is_case = |target: &Declared| {
+                is_type_here && target.get(self.generation).is_some_and(|decl| decl.kind == DeclKind::Class)
+            };
             for target in targets() {
-                let member_access = chained || attribute && each.usage == Usage::Read && target.file != self.file;
+                let is_read = attribute && each.usage == Usage::Read || is_case(&target);
+                let member_access = chained || is_read && target.file != self.file;
                 self.usage(facts, results, id, target, member_access);
             }
             let is_wanted = self.extent == Extent::All && each.place == Place::Bare;
@@ -302,18 +311,19 @@ impl<'g> FileGraph<'g> {
                     && self.generation.field_is_callable(target.file, target.decl));
         let label = match each.usage {
             // What is called by the name of a type only converts to it, and no function runs, unless a member says what does.
-            Usage::Call(_) if is_type(decl.kind) => facts.rules().constructor.map(|_| EdgeLabel::Instantiates),
+            Usage::Call(_) if is_type(decl.kind) && !callable => facts.rules().constructor.map(|_| EdgeLabel::Instantiates),
             Usage::Call(_) if results.unfit.binary_search_by_key(&id.index(), |unfit| unfit.index()).is_ok() => None,
             // A bare name or the one of a module's export that is called is a function or holds one.
             Usage::Call(_) if (callable || is_sole) && !(instance_super && decl.kind == DeclKind::Variable) => {
                 Some(EdgeLabel::Calls)
             }
             // What stands behind `new` is a class or holds one.
-            Usage::Construct(_) => Some(EdgeLabel::Instantiates),
+            Usage::Construct(_) | Usage::Literal => Some(EdgeLabel::Instantiates),
             _ => None,
         };
         // `package.Name` is one site.
         let mut method_call = false;
+        let qualifier = qualifier.filter(|_| facts.rules().member_edges != MemberEdges::InlineUnits);
         let at = Span { start: qualifier.map_or(each.span.start, |package| package.span.start), end: each.span.end };
         if each.usage == Usage::Decorator {
             let behind = facts.decls.as_slice().partition_point(|decl| decl.span.start < each.span.start);
@@ -336,17 +346,23 @@ impl<'g> FileGraph<'g> {
                 self.graph.outer_calls.push(OuterCall { file: self.file, origin, to: target, at });
             }
         }
-        // What a function takes from another module is a relation of its own; names of its own file are not.
-        let is_alias = each.place == Place::Bare && Through::of(facts, results, id).is_some();
+        // What a function takes from another module is a relation of its own; names of its own file are not. A type in an
+        // inline module can be consumed from another module of the same file. There a bare name of another file always came
+        // through an import, also through one of all names.
+        let is_brought = facts.rules().member_edges == MemberEdges::InlineUnits || Through::of(facts, results, id).is_some();
+        let is_alias = each.place == Place::Bare && is_brought;
         // Where files share their names, nobody writes where a type comes from.
         let shared = is_type(decl.kind)
             || decl.kind == DeclKind::Variable && decl.flags.has(Flags::MEMBER) && decl.flags.has(Flags::EXPORTED);
         let is_shared = facts.rules().sharing == Sharing::Program && shared && !is_unrun(facts, each.scope);
         let is_wanted = is_behind_module || (is_alias || is_shared) && self.extent == Extent::All;
         if let Some(caller) = self.caller(facts, each.scope, true) {
+            let unit = |scope| facts.scopes_from(scope).find(|(_, s)| s.kind == ScopeKind::Namespace).map(|(id, _)| id);
+            let crosses = target.file == self.file && matches!(each.usage, Usage::Type | Usage::Qualifier)
+                && facts.rules().member_edges == MemberEdges::InlineUnits && unit(each.scope) != unit(decl.scope);
             if member_access && named.flags.has(Flags::MEMBER) {
                 self.push(caller, target, EdgeLabel::Uses, Some(at), false);
-            } else if is_wanted && !method_call && target.file != self.file {
+            } else if crosses || is_wanted && !method_call && target.file != self.file {
                 self.push(caller, target, EdgeLabel::Uses, None, false);
             }
         }

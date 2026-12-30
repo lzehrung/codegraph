@@ -1,4 +1,5 @@
 import { visitLocals } from "../engine/modules.js";
+import { declarationAt, engineViewOf } from "../engine/view.js";
 import type { ImportBinding, ModuleIndex, ProjectIndex, ResolvedExport, SymbolDef } from "../indexer/types.js";
 import {
   directModuleValueEntry,
@@ -317,6 +318,29 @@ export async function assembleBaseGraph(
     const displayFile = normalizePath(mod.file);
     if (!shouldIncludeFile(displayFile)) continue;
     replayBaseGraphSection(importSection(mod, displayFile), nodes, seenEdges, pushEdge);
+  }
+  const view = engineViewOf(index);
+  if (view) {
+    const files: number[] = [];
+    for (const [file, row] of view.files) {
+      if (row.hasGlobs && shouldIncludeFile(row.module.file)) files.push(file);
+    }
+    if (!files.length) return;
+    const { imports, strings } = view.generation.globImports(Uint32Array.from(files));
+    for (let i = 0; i < imports.length; i += 4) {
+      const file = view.files.get(imports[i]!)!.module.file;
+      const name = strings[imports[i + 1]!]!;
+      const def = declarationAt(view, imports[i + 2]!, imports[i + 3]!);
+      if (!def) continue;
+      const from = importNodeId(file, { kind: "named", local: name, imported: name, from: def.file });
+      const to = defNodeId(def);
+      if (!nodes.has(from)) nodes.set(from, { id: from, file, name, kind: "import" });
+      if (!nodes.has(to)) nodes.set(to, nodeForDef(def));
+      const key = `${from}->${to}::${name}`;
+      if (seenEdges.has(key)) continue;
+      seenEdges.add(key);
+      pushEdge({ from, to, label: name });
+    }
   }
 }
 

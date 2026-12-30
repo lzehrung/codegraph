@@ -39,6 +39,26 @@ pub struct ModuleColumns {
     pub public_names: Uint32Array,
 }
 
+/// Graph-only names: [importing file, visible name, declaring file, declaration].
+#[napi(object)]
+pub struct GlobColumns {
+    pub strings: Vec<String>,
+    pub imports: Uint32Array,
+}
+
+pub(super) fn globs(g: &Generation, files: &[u32]) -> GlobColumns {
+    let mut strings = Strings::new(g);
+    let mut imports = Vec::new();
+    for file in files.iter().copied().map(FileId) {
+        let Some(facts) = g.facts(file) else { continue };
+        let Some(globs) = facts.rules().globs else { continue };
+        globs(g, file, facts, &mut |word, target| {
+            imports.extend([file.0, strings.add(word), target.file.0, target.decl.index() as u32]);
+        });
+    }
+    GlobColumns { strings: strings.list, imports: imports.into() }
+}
+
 /// What the declarations of files say, which is most of all that there is to say about them.
 ///
 /// `files`: [file, declarations, exports, whether it has export clauses].
@@ -215,6 +235,9 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
         let marks = marks | u32::from(facts.rules().renames_imports) << 2;
         let marks = marks | u32::from(matches!(facts.public_api, PublicApi::Unchecked)) << 3;
         let marks = marks | u32::from(is_program(facts)) << 5;
+        let address = (facts.rules().module_name)(&generation.file(file).path, None);
+        let is_relative = matches!(address, Some(ModuleName::Relative(_)));
+        let marks = marks | u32::from(is_relative) << 6;
         let before = public_names.len();
         let marks = if let PublicApi::Listed(names) = &facts.public_api {
             public_names.extend(names.iter().map(|name| strings.add(facts.text(*name))));
@@ -298,12 +321,15 @@ pub(super) fn declarations(
             if is_inside {
                 flags |= Flags::IN_FUNCTION;
             }
+            let mut kind = decl.kind;
+            if flags.has(Flags::LIST_CLASS) { kind = DeclKind::Class; }
+            if flags.has(Flags::LIST_VARIABLE) { kind = DeclKind::Variable; }
             // A written program name can have an exact handle without its own graph node.
             if flags.has(Flags::OUTLINE_HIDDEN) && is_program(facts) {
                 flags.remove(Flags::UNLISTED);
             }
             let flags = flags.bits() as u32;
-            decls.extend([id.index() as u32, shown(facts, decl, &mut strings), decl.kind as u32, flags]);
+            decls.extend([id.index() as u32, shown(facts, decl, &mut strings), kind as u32, flags]);
             decls.extend(range(facts, decl.span));
             // The implementation answers for its overloads, which stand before it, also with the words above the first.
             let mut doc = decl.doc.as_deref();
@@ -686,7 +712,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    26
+    29
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

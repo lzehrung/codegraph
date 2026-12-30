@@ -34,8 +34,6 @@ file py-module-binding-call/main.py -> py-module-binding-call/pkg/__init__.py ra
 file py-module-binding-call/main.py -> py-module-binding-call/pkg/name.py raw=pkg
 file py-star-import-blocked/main.py -> external:missing raw=missing
 file py-star-import-blocked/main.py -> py-star-import-blocked/published.py raw=published
-file rust-macro-calls/src/lib.rs -> external:decoy raw=decoy
-file rust-macro-comment-separators/src/lib.rs -> external:m raw=m
 file swift-module-qualified-call/main.swift -> external:Helpers raw=Helpers
 file swift-module-qualified-call/main.swift -> external:Utils raw=Utils
 file ts-annotated-loop-variable/use.ts -> ts-annotated-loop-variable/types.ts type-only raw=./types
@@ -52,7 +50,7 @@ file vis-java-private/demo/Consumer.java -> vis-java-private/demo/Lib.java raw=d
 file vis-kotlin-private/Consumer.kt -> vis-kotlin-private/vis/Lib.kt raw=vis.hidden
 file vis-kotlin-private/Consumer.kt -> vis-kotlin-private/vis/Lib.kt raw=vis.intern
 file vis-kotlin-private/Consumer.kt -> vis-kotlin-private/vis/Lib.kt raw=vis.visible
-file vis-rust-private/src/consumer.rs -> external:crate::vis::visible raw=crate::vis::visible
+file vis-rust-private/src/consumer.rs -> vis-rust-private/src/vis.rs raw=crate::vis::visible
 file vis-rust-private/src/lib.rs -> vis-rust-private/src/consumer.rs raw=consumer
 file vis-rust-private/src/lib.rs -> vis-rust-private/src/vis.rs raw=vis
 symbol arity-receiver/Box.cs::Accepted@1:42 -[calls]-> arity-receiver/Box.cs::Target@1:18 site=1:61
@@ -245,10 +243,14 @@ symbol py-shadowed-scope/module_scope.py::run@4:5 -[calls]-> py-shadowed-scope/m
 symbol py-star-import-blocked/main.py::Thing@import -[Thing]-> py-star-import-blocked/published.py::Thing@1:7
 symbol py-star-import-blocked/published.py::hit@2:9 -[member_of]-> py-star-import-blocked/published.py::Thing@1:7
 symbol rust-macro-calls/src/lib.rs::run@11:8 -[calls]-> rust-macro-calls/src/lib.rs::greet@7:8 site=12:19
+symbol rust-macro-calls/src/lib.rs::scoped@15:8 -[calls]-> rust-macro-calls/src/lib.rs::greet@2:12 site=16:26
 symbol rust-macro-comment-separators/src/lib.rs::bump@4:23 -[member_of]-> rust-macro-comment-separators/src/lib.rs::Counter@3:12
 symbol rust-macro-comment-separators/src/lib.rs::caller@6:8 -[calls]-> rust-macro-comment-separators/src/lib.rs::bump@1:8 site=7:72
+symbol rust-macro-comment-separators/src/lib.rs::caller@6:8 -[calls]-> rust-macro-comment-separators/src/lib.rs::bump@4:23 site=7:44
+symbol rust-macro-comment-separators/src/lib.rs::caller@6:8 -[calls]-> rust-macro-comment-separators/src/lib.rs::run@5:20 site=7:65
 symbol rust-macro-member-calls/src/lib.rs::bump@10:8 -[member_of]-> rust-macro-member-calls/src/lib.rs::Counter@5:8
 symbol rust-macro-member-calls/src/lib.rs::hits@6:5 -[member_of]-> rust-macro-member-calls/src/lib.rs::Counter@5:8
+symbol rust-macro-member-calls/src/lib.rs::run@16:8 -[calls]-> rust-macro-member-calls/src/lib.rs::bump@10:8 site=18:28
 symbol rust-macro-member-calls/src/lib.rs::run@16:8 -[calls]-> rust-macro-member-calls/src/lib.rs::bump@1:8 site=19:5
 symbol rust-macro-member-calls/src/lib.rs::run@16:8 -[instantiates]-> rust-macro-member-calls/src/lib.rs::Counter@5:8 site=17:23
 symbol swift-constructor-call/Types.swift::hello@2:10 -[member_of]-> swift-constructor-call/Types.swift::Foo@1:7
@@ -379,7 +381,14 @@ symbol vis-kotlin-private/Consumer.kt::run@4:5 -[calls]-> vis-kotlin-private/vis
 symbol vis-kotlin-private/Consumer.kt::run@4:5 -[uses]-> vis-kotlin-private/vis/Lib.kt::intern@4:14
 symbol vis-kotlin-private/Consumer.kt::run@4:5 -[uses]-> vis-kotlin-private/vis/Lib.kt::visible@2:5
 symbol vis-kotlin-private/Consumer.kt::visible@import -[visible]-> vis-kotlin-private/vis/Lib.kt::visible@2:5
-symbol vis-rust-private/src/lib.rs::vis@import -[inner_self]-> vis-rust-private/src/vis.rs::inner_self@5:17
+symbol vis-rust-private/src/consumer.rs::run@2:4 -[calls]-> vis-rust-private/src/vis.rs::hidden@2:4 site=2:23
+symbol vis-rust-private/src/consumer.rs::run@2:4 -[calls]-> vis-rust-private/src/vis.rs::shared@6:15 site=2:74
+symbol vis-rust-private/src/consumer.rs::run@2:4 -[calls]-> vis-rust-private/src/vis.rs::visible@1:8 site=2:12
+symbol vis-rust-private/src/consumer.rs::run@2:4 -[uses]-> vis-rust-private/src/vis.rs::hidden@2:4
+symbol vis-rust-private/src/consumer.rs::run@2:4 -[uses]-> vis-rust-private/src/vis.rs::shared@6:15
+symbol vis-rust-private/src/consumer.rs::run@2:4 -[uses]-> vis-rust-private/src/vis.rs::visible@1:8
+symbol vis-rust-private/src/consumer.rs::shared@import -[shared]-> vis-rust-private/src/vis.rs::shared@6:15
+symbol vis-rust-private/src/consumer.rs::visible@import -[visible]-> vis-rust-private/src/vis.rs::visible@1:8
 symbol vis-rust-private/src/lib.rs::vis@import -[shared]-> vis-rust-private/src/vis.rs::shared@6:15
 symbol vis-rust-private/src/lib.rs::vis@import -[visible]-> vis-rust-private/src/vis.rs::visible@1:8
 symbol vis-rust-private/src/vis.rs::local@7:4 -[calls]-> vis-rust-private/src/vis.rs::hidden@2:4 site=7:14

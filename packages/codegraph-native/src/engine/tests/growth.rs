@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::support::{file_id, Fixture};
-use crate::engine::answers::{graph, references, Declared, Extent, Purpose};
+use crate::engine::answers::{graph, references, Declared, EdgeLabel, Extent, Purpose};
 use crate::engine::arena::Id;
 use crate::engine::facts::Flags;
 use crate::engine::work::{counted, Counts, Work};
@@ -432,6 +432,22 @@ fn twice_the_project_takes_about_twice_the_work() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn twice_as_many_rust_receivers_take_at_most_twice_as_many_lookups() {
+    let reads = |n| {
+        let calls = "row.read();\n".repeat(n);
+        let source = format!("mod data; use data::Row; fn run(row: Row) {{ {calls} }}");
+        let data = "pub struct Row; impl Row { pub fn read(&self) {} }";
+        let now = Fixture::new(&[("lib.rs", source.as_str()), ("data.rs", data)]).now();
+        let (edges, counts) = counted(|| graph(&now, now.listed(), Extent::All, 1));
+        assert!(edges.edges.iter().any(|edge| edge.label == EdgeLabel::Calls));
+        counts[&Work::TableReads]
+    };
+    let one = reads(32);
+    let two = reads(64);
+    assert!(two <= 2 * one, "{one} -> {two}");
 }
 
 /// What an edit costs until every answer is there again: texts read, facts built, files resolved and table reads.

@@ -7,7 +7,7 @@ file packages/core-logic/src/auth.ts language=ts identifiers=15 declarations=3 s
 file packages/core-logic/src/index.ts language=ts identifiers=0 declarations=0 syntax=available
 file packages/core-logic/src/internal.ts language=ts identifiers=3 declarations=1 syntax=available
 file packages/go-lib/lib.go language=go identifiers=7 declarations=1 syntax=available
-file packages/rust-lib/src/lib.rs language=rust identifiers=14 declarations=2 syntax=available
+file packages/rust-lib/src/lib.rs language=rust identifiers=14 declarations=3 syntax=available
 file packages/rust-lib/src/utils.rs language=rust identifiers=3 declarations=2 syntax=available
 file packages/shared-types/src/globals.d.ts language=ts identifiers=4 declarations=4 syntax=available
 file packages/shared-types/src/index.ts language=ts identifiers=0 declarations=0 syntax=available
@@ -45,22 +45,22 @@ goto packages/go-lib/lib.go:5:2 "oslib" -> ok packages/go-lib/lib.go:5:2-5:7 mod
 goto packages/go-lib/lib.go:8:6 "Helper" -> ok packages/go-lib/lib.go:8:6-8:12 function "Helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/go-lib/lib.go:9:2 "fmt" -> ok packages/go-lib/lib.go:4:2-4:7 module "fmt" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/go-lib/lib.go:9:6 "Println" -> not_found "Declared outside the project"
-goto packages/rust-lib/src/lib.rs:1:5 "utils" -> ok packages/rust-lib/src/lib.rs:1:5-1:10 class "utils" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto packages/rust-lib/src/lib.rs:3:10 "collections" -> not_found "No matching local or imported definition"
-goto packages/rust-lib/src/lib.rs:3:24 "HashMap" -> not_found "No matching local or imported definition"
-goto packages/rust-lib/src/lib.rs:3:33 "HashSet" -> not_found "No matching local or imported definition"
-goto packages/rust-lib/src/lib.rs:3:5 "std" -> not_found "No matching local or imported definition"
+goto packages/rust-lib/src/lib.rs:1:5 "utils" -> ok packages/rust-lib/src/utils.rs:1:1-1:1 module "utils" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto packages/rust-lib/src/lib.rs:3:10 "collections" -> not_found "Declared outside the project"
+goto packages/rust-lib/src/lib.rs:3:24 "HashMap" -> not_found "Declared outside the project"
+goto packages/rust-lib/src/lib.rs:3:33 "HashSet" -> not_found "Declared outside the project"
+goto packages/rust-lib/src/lib.rs:3:5 "std" -> not_found "Declared outside the project"
 goto packages/rust-lib/src/lib.rs:4:16 "helper" -> ok packages/rust-lib/src/utils.rs:1:8-1:14 function "helper" via={"exportedName":"helper","importedFrom":"packages/rust-lib/src/utils.rs"} prov={"backend":"native","confidence":"high","resolution":"import"}
-goto packages/rust-lib/src/lib.rs:4:9 "utils" -> ok packages/rust-lib/src/lib.rs:1:5-1:10 class "utils" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto packages/rust-lib/src/lib.rs:4:9 "utils" -> ok packages/rust-lib/src/utils.rs:1:1-1:1 module "utils" prov={"backend":"native","confidence":"high","resolution":"import"}
 goto packages/rust-lib/src/lib.rs:6:8 "main" -> ok packages/rust-lib/src/lib.rs:6:8-6:12 function "main" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/rust-lib/src/lib.rs:7:13 "map" -> ok packages/rust-lib/src/lib.rs:7:13-7:16 variable "map" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto packages/rust-lib/src/lib.rs:7:19 "HashMap" -> not_found "No matching local or imported definition"
-goto packages/rust-lib/src/lib.rs:7:28 "new" -> not_found "Selector belongs to an external import"
+goto packages/rust-lib/src/lib.rs:7:19 "HashMap" -> not_found "Declared outside the project"
+goto packages/rust-lib/src/lib.rs:7:28 "new" -> not_found "Declared outside the project"
 goto packages/rust-lib/src/lib.rs:8:5 "map" -> ok packages/rust-lib/src/lib.rs:7:13-7:16 variable "map" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto packages/rust-lib/src/lib.rs:8:9 "insert" -> not_found "Rust member owner or declaration is not proven"
+goto packages/rust-lib/src/lib.rs:8:9 "insert" -> not_found "The type of the receiver is not known"
 goto packages/rust-lib/src/lib.rs:9:5 "helper" -> ok packages/rust-lib/src/utils.rs:1:8-1:14 function "helper" via={"exportedName":"helper","importedFrom":"packages/rust-lib/src/utils.rs"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto packages/rust-lib/src/utils.rs:1:8 "helper" -> ok packages/rust-lib/src/utils.rs:1:8-1:14 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto packages/rust-lib/src/utils.rs:2:5 "println" -> not_found "No matching local or imported definition"
+goto packages/rust-lib/src/utils.rs:2:5 "println" -> not_found "No declaration of the name is visible here"
 goto packages/rust-lib/src/utils.rs:5:8 "exported_func" -> ok packages/rust-lib/src/utils.rs:5:8-5:21 function "exported_func" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/shared-types/src/globals.d.ts:1:19 "App" -> ok packages/shared-types/src/globals.d.ts:1:19-1:22 type "App" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/shared-types/src/globals.d.ts:2:13 "GlobalConfig" -> ok packages/shared-types/src/globals.d.ts:2:13-2:25 type "GlobalConfig" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -115,7 +115,7 @@ goto packages/web-app/src/plugins/logger.ts:1:21 "msg" -> ok packages/web-app/sr
 goto packages/web-app/src/plugins/logger.ts:2:11 "log" -> not_found "Declared outside the project"
 goto packages/web-app/src/plugins/logger.ts:2:24 "msg" -> ok packages/web-app/src/plugins/logger.ts:1:21-1:24 variable "msg" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto packages/web-app/src/plugins/logger.ts:2:3 "console" -> not_found "Declared outside the project"
-project tests/samples/complex-monorepo files=18 goto=95 declarations=29 referenceTargets=36
+project tests/samples/complex-monorepo files=18 goto=95 declarations=30 referenceTargets=37
 ref packages/core-logic/src/auth.ts:3:17-3:22 function "login" -> packages/core-logic/src/auth.ts:3:17-3:22 order=0
 ref packages/core-logic/src/auth.ts:3:17-3:22 function "login" -> packages/core-logic/src/internal.ts:2:10-2:15 order=1 via={"import":{"from":"./index","imported":"login","importedRange":"2:10-2:15@67:72","kind":"named","local":"login","localRange":"2:10-2:15@67:72","resolved":"packages/core-logic/src/index.ts","typeOnly":false},"importBinding":"imported"}
 ref packages/core-logic/src/auth.ts:3:17-3:22 function "login" -> packages/core-logic/src/internal.ts:5:10-5:15 order=2 via={"import":{"from":"./index","imported":"login","importedRange":"2:10-2:15@67:72","kind":"named","local":"login","localRange":"2:10-2:15@67:72","resolved":"packages/core-logic/src/index.ts","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
@@ -131,13 +131,14 @@ ref packages/go-lib/lib.go:4:2-4:7 module "fmt" -> packages/go-lib/lib.go:9:2-9:
 ref packages/go-lib/lib.go:5:2-5:7 module "oslib" -> packages/go-lib/lib.go:10:2-10:7 order=1 via={"import":{"from":"os","kind":"namespace","localNS":"oslib","resolved":{"external":"os"}}}
 ref packages/go-lib/lib.go:5:2-5:7 module "oslib" -> packages/go-lib/lib.go:5:2-5:7 order=0 via={"import":{"from":"os","kind":"namespace","localNS":"oslib","resolved":{"external":"os"}},"importBinding":"local"}
 ref packages/go-lib/lib.go:8:6-8:12 function "Helper" -> packages/go-lib/lib.go:8:6-8:12 order=0
-ref packages/rust-lib/src/lib.rs:1:5-1:10 class "utils" -> packages/rust-lib/src/lib.rs:1:5-1:10 order=0
-ref packages/rust-lib/src/lib.rs:1:5-1:10 class "utils" -> packages/rust-lib/src/lib.rs:4:9-4:14 order=1
+ref packages/rust-lib/src/lib.rs:1:5-1:10 type "utils" -> packages/rust-lib/src/lib.rs:1:5-1:10 order=0
 ref packages/rust-lib/src/lib.rs:6:8-6:12 function "main" -> packages/rust-lib/src/lib.rs:6:8-6:12 order=0
 ref packages/rust-lib/src/lib.rs:7:13-7:16 variable "map" -> packages/rust-lib/src/lib.rs:7:13-7:16 order=0
 ref packages/rust-lib/src/lib.rs:7:13-7:16 variable "map" -> packages/rust-lib/src/lib.rs:8:5-8:8 order=1
-ref packages/rust-lib/src/utils.rs:1:8-1:14 function "helper" -> packages/rust-lib/src/lib.rs:4:16-4:22 order=0 via={"import":{"from":"utils","imported":"helper","importedRange":"4:16-4:22@69:75","kind":"named","local":"helper","localRange":"4:16-4:22@69:75","resolved":"packages/rust-lib/src/utils.rs","rustStatementStartIndex":54,"typeOnly":false},"importBinding":"imported"}
-ref packages/rust-lib/src/utils.rs:1:8-1:14 function "helper" -> packages/rust-lib/src/lib.rs:9:5-9:11 order=1 via={"import":{"from":"utils","imported":"helper","importedRange":"4:16-4:22@69:75","kind":"named","local":"helper","localRange":"4:16-4:22@69:75","resolved":"packages/rust-lib/src/utils.rs","rustStatementStartIndex":54,"typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
+ref packages/rust-lib/src/utils.rs:1:1-1:1 module "utils" -> packages/rust-lib/src/lib.rs:1:5-1:10 order=0 via={"import":{"from":"utils","kind":"namespace","localNS":"utils","localRange":"1:5-1:10@4:9","resolved":"packages/rust-lib/src/utils.rs","typeOnly":false},"importBinding":"imported"}
+ref packages/rust-lib/src/utils.rs:1:1-1:1 module "utils" -> packages/rust-lib/src/lib.rs:4:9-4:14 order=1 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref packages/rust-lib/src/utils.rs:1:8-1:14 function "helper" -> packages/rust-lib/src/lib.rs:4:16-4:22 order=0 via={"import":{"from":"utils","imported":"helper","importedRange":"4:16-4:22@69:75","kind":"named","local":"helper","localRange":"4:16-4:22@69:75","resolved":"packages/rust-lib/src/utils.rs","typeOnly":false},"importBinding":"imported"}
+ref packages/rust-lib/src/utils.rs:1:8-1:14 function "helper" -> packages/rust-lib/src/lib.rs:9:5-9:11 order=1 via={"import":{"from":"utils","imported":"helper","importedRange":"4:16-4:22@69:75","kind":"named","local":"helper","localRange":"4:16-4:22@69:75","resolved":"packages/rust-lib/src/utils.rs","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref packages/rust-lib/src/utils.rs:1:8-1:14 function "helper" -> packages/rust-lib/src/utils.rs:1:8-1:14 order=2
 ref packages/rust-lib/src/utils.rs:5:8-5:21 function "exported_func" -> packages/rust-lib/src/utils.rs:5:8-5:21 order=0
 ref packages/shared-types/src/globals.d.ts:1:19-1:22 type "App" -> packages/core-logic/src/auth.ts:4:17-4:20 order=0 prov={"backend":"native","confidence":"high","resolution":"import-star"}
@@ -184,9 +185,10 @@ refs packages/core-logic/src/internal.ts:4:17-4:26 function "autoLogin" -> ok pa
 refs packages/go-lib/lib.go:4:2-4:7 module "fmt" -> ok packages/go-lib/lib.go:4:2-4:7 module "fmt" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/go-lib/lib.go:5:2-5:7 module "oslib" -> ok packages/go-lib/lib.go:5:2-5:7 module "oslib" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/go-lib/lib.go:8:6-8:12 function "Helper" -> ok packages/go-lib/lib.go:8:6-8:12 function "Helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs packages/rust-lib/src/lib.rs:1:5-1:10 class "utils" -> ok packages/rust-lib/src/lib.rs:1:5-1:10 class "utils" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs packages/rust-lib/src/lib.rs:1:5-1:10 type "utils" -> ok packages/rust-lib/src/lib.rs:1:5-1:10 type "utils" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=["packages/rust-lib/src/lib.rs"] at=packages/rust-lib/src/lib.rs:1:5-1:10 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/rust-lib/src/lib.rs:6:8-6:12 function "main" -> ok packages/rust-lib/src/lib.rs:6:8-6:12 function "main" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/rust-lib/src/lib.rs:7:13-7:16 variable "map" -> ok packages/rust-lib/src/lib.rs:7:13-7:16 variable "map" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs packages/rust-lib/src/utils.rs:1:1-1:1 module "utils" -> ok packages/rust-lib/src/utils.rs:1:1-1:1 module "utils" coverage=partial scope=indexed_candidates reasons=["unresolved_import"] affected=["packages/rust-lib/src/utils.rs"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/rust-lib/src/utils.rs:1:8-1:14 function "helper" -> ok packages/rust-lib/src/utils.rs:1:8-1:14 function "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/rust-lib/src/utils.rs:5:8-5:21 function "exported_func" -> ok packages/rust-lib/src/utils.rs:5:8-5:21 function "exported_func" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs packages/shared-types/src/globals.d.ts:1:19-1:22 type "App" -> ok packages/shared-types/src/globals.d.ts:1:19-1:22 type "App" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

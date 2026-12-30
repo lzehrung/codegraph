@@ -451,7 +451,7 @@ stored_rows! {
     Use after last {
         name;
         lexical = Lexical::Free, place = Place::Bare, usage = Usage::Read, is_spaced = false,
-        scope = last.map_or(ScopeId::new(0), |last| last.scope), opened = None
+        scope = last.map_or(ScopeId::new(0), |last| last.scope), opened = None, tentative = false
     }
     Decl after last {
         name, kind, meaning, flags, stable;
@@ -485,15 +485,15 @@ stored_fields! {
     }
     Details {
         scopes, decls, uses, terms, lists, tags, among, signatures, constraints, documented, quotes, also, given, derived,
-        projections, use_names, by_stable
+        projections, use_names, conditions, by_stable
     }
 }
 
 stored_variants! {
     PublicApi { 0 Implicit, 1 Unchecked, 2 Listed(names) }
     ScopeKind { 0 Module, 1 Namespace, 2 Function, 3 Block, 4 Head, 5 Type }
-    Unnamed { 0 Function, 1 Arrow, 2 Lambda }
-    Opening { 0 MembersOf(term), 1 ReceiverOfArgument { call, argument }, 2 Unsaid }
+    Unnamed { 0 Function, 1 Arrow, 2 Lambda, 3 Closure }
+    Opening { 0 MembersOf(term), 1 ReceiverOfArgument { call, argument }, 2 Unsaid, 3 Globs(import) }
     DeclKind { 0 Function, 1 Class, 2 Interface, 3 Type, 4 Enum, 5 Namespace, 6 Variable, 7 Label }
     Typing { 0 Unknown, 1 Written(term), 2 Value(term) }
     Place {
@@ -505,7 +505,7 @@ stored_variants! {
     Standing { 0 Sole, 1 Shared, 2 Replaced }
     Exclusion { 0 Blank, 1 PackageClause, 2 Description, 3 LoaderOption }
     ProjectedSpelling { 0 Source, 1 Derived, 2 Pinned }
-    Usage { 0 Read, 1 Write, 2 Call(args), 3 Construct(args), 4 Type, 5 Qualifier, 6 Either, 7 ElementName, 8 Perhaps, 9 Listed, 10 Decorator }
+    Usage { 0 Read, 1 Write, 2 Call(args), 3 Construct(args), 4 Type, 5 Qualifier, 6 Either, 7 ElementName, 8 Perhaps, 9 Listed, 10 Decorator, 11 Literal }
     Lexical { 0 Free, 1 Local(decl), 2 Import(import), 3 Unsure, 4 Among(among) }
     Literal { 0 String, 1 Number, 2 Bool, 3 Nothing, 4 Other }
     Part { 0 Key, 1 Value, 2 Each, 3 Nth(at) }
@@ -516,10 +516,11 @@ stored_variants! {
         15 Pointer(term), 16 Sequence(term), 17 Channel(term), 18 Map(key, value), 19 Union(list),
         20 Applied { base, args }, 21 TypeOf(term), 22 Loaded(import), 23 Exports, 24 OneOf(list),
         25 ConstraintOf { base, index }, 26 Receiver { method, value }, 27 InstanceSuper(base), 28 Space(path),
-        29 BuiltIn(name), 30 WithTarget { value, target }
+        29 BuiltIn(name), 30 Dispatch(owner, value), 31 After { call, value }, 32 WithTarget { value, target }
     }
-    BaseKind { 0 Embeds, 1 Extends, 2 Implements, 3 Same, 4 Defines, 5 Joins, 6 Adds, 7 Opens, 8 ReceiverUse(name) }
+    BaseKind { 0 Embeds, 1 Extends, 2 Implements, 3 Same, 4 Defines, 5 Joins, 6 Adds, 7 Opens, 8 ReceiverUse(name), 9 Forwards }
     ImportKind { 0 Namespace, 1 Named(name), 2 Default, 3 Whole, 4 Star, 5 Effect, 6 Dynamic, 7 Around }
     ExportTarget { 0 Local(name), 1 From { from, imported }, 2 Namespace { from }, 3 Star { from }, 4 Own(decl), 5 Open }
     BuildTag { 0 Is(tag), 1 Not(tag), 2 Other(tag), 3 Test }
+    Condition { 0 Is(word), 1 Not(each), 2 Any(each), 3 All(each) }
 }

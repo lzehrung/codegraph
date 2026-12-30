@@ -52,7 +52,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 
 ### Engines
 
-Two engines read source code. The Rust engine in the native addon reads Go, Python, C#, Java, Kotlin, JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components. The TypeScript engine reads every other language, and in these cases all of them:
+Two engines read source code. The Rust engine in the native addon reads Go, Python, C#, Java, Kotlin, Rust, JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components. The TypeScript engine reads every other language, and in these cases all of them:
 
 - With `--resolve-node-modules`, `--dynamic-import-heuristics`, or a resolution hint.
 - When the native addon has no matching Rust engine, or with `CODEGRAPH_ENGINE=typescript`.
@@ -914,6 +914,24 @@ For multiplatform projects, Codegraph uses conventional source directories such 
 - A method of the same file that yields, or takes a `&block` it does not hand to `instance_eval`, `class_eval`, `define_method`, or a type constructor (`Class.new(&block)`), keeps `self`.
 
 ## Rust
+
+By default Codegraph follows Rust names through local Cargo dependencies, modules, imports and re-exports. It reads the source without running Cargo, build scripts, or procedural macros.
+
+- A macro with `#[macro_export]` belongs to its crate root, even if the definition is in a submodule. A path such as `tools::stamp!()` or `$crate::stamp!()` names that macro. A `#[macro_use] mod tools;` makes its macros available to later calls. If the target of a macro path is unclear, same-named macros keep a partial reference list and an unsafe rename.
+- After `wrap!(item);`, a project macro that can bind its argument again with `let $x = ...` leaves `item.name()` unresolved. The name `item` still opens the local variable. This check does not cover macros from outside the project.
+- For `let Row { item } = row;`, go-to-definition on `item` opens the new local variable. References to the field and the variable both include that token. Renaming the variable to `value` writes `item: value`. A pattern with a modifier, such as `ref item`, can prevent a safe rename.
+- Codegraph follows written return types and standard containers. For instance, `store.find(key)?` can lead to the `Item` in a return type of `Result<Item, Error>`. It also follows common locks, futures and iterator adapters, but not a project's own `Deref` implementation. The value of an enum variant has the methods of its enum: `Kind::Paid.code()`. What a generic function passes on stays open: `same(item).open()`.
+- Codegraph reads expressions in standard macros, in those of `log`, `tracing` and `anyhow`, and in replacements of the same name such as `pretty_assertions::assert_eq`. This includes implicit captures such as `println!("{count}")`. In `println!("{count}", count = n)`, only `n` names a variable. In a custom macro such as `record!(load(item))`, go-to-definition can suggest a binding with medium confidence. Possible uses keep references partial and a rename unsafe. Codegraph does not expand macros.
+- One name can stand for a module, a function and a macro at once, and each use opens the one that it asks for. If code asks for two of these under a name that it imports from a crate outside the project (`use outside::json;` with `json!(1)` and `json()`), and the project has such a function, the call stays open. A block such as `impl Client<Ready>` only counts for a value whose type argument is `Ready`. If the code does not say the argument, or if two blocks of one method name can fit, the use stays open.
+- Declarations of one name for different builds, such as `#[cfg(unix)]` and `#[cfg(windows)]`, share the uses that can mean either. A rename of such a function is refused, because the other one would keep the old name. Go-to-definition opens the one of a Linux test build with the default features of the nearest `Cargo.toml`. In code that itself stands under a condition, such as `#[cfg(windows)]`, it opens what that code means. Of two that only a compiler flag tells apart, it opens the first, with low confidence. When a build choice is uncertain, its uses stay in the reference lists but the lists are partial.
+- Features count for the package that declares them, and `test` for the crate that the code belongs to. Codegraph does not add features that other packages of a workspace ask for.
+- A safe rename covers the indexed project, not callers in other projects. Codegraph can rename public items but refuses to change a method required by an external trait or a field used by a derive such as `Serialize` or `Deserialize`. Renaming a type, variant or field can change what `#[derive(Debug)]` prints.
+- For a wildcard import from outside the project, such as `use std::io::prelude::*;`, Codegraph treats a capitalized name as a possible constant. An unusual lowercase constant there can make a renamed binding fail to compile.
+- A tuple constructor such as `Pair(1, 2)` is a call. A wildcard import such as `use model::*;` links to the items it brings in, including enum variants and re-exports. Naming a type in its own module does not by itself add a `uses` link.
+
+### Rust with the TypeScript engine
+
+The following limits apply when the [TypeScript engine](#engines) reads Rust instead.
 
 - Bare calls and value uses skip a same-named Rust module, enum, trait, or record struct to reach a function or constant; a namespace qualifier (`inner::K`) keeps the module. Tuple and unit structs stay in the value namespace, so they do not share a name with a function. A tuple-struct pattern names its type rather than declaring a local of that name.
 - A bare record-literal type name and a bare function return type skip same-named value bindings. References and rename previews include these type uses. A qualified literal such as `std::ops::Range { .. }` can still bind a same-named local function and appear in that function's complete references.

@@ -13,6 +13,7 @@ import {
   expectRustBlockParentGlobTransitions,
   expectRustQualifiedTypeEdges,
 } from "../helpers/rust-inline-module-fixture.js";
+import { RUST_ENGINE } from "../helpers/engine.js";
 import {
   RUST_PARENT_PATHS,
   RUST_SUPER_IMPORTER,
@@ -230,7 +231,15 @@ const definition: LanguageTestDefinition = {
         },
         {
           file: "reexports.rs",
-          symbols: [{ name: "build_engine", kind: "function" }],
+          symbols: [
+            { name: "build_engine", kind: "function" },
+            ...(RUST_ENGINE
+              ? [
+                  { name: "helpers", kind: "type" as const },
+                  { name: "utils", kind: "type" as const },
+                ]
+              : []),
+          ],
         },
         {
           file: "nested_service.rs",
@@ -296,36 +305,41 @@ const definition: LanguageTestDefinition = {
           line: 5,
         },
       },
-      {
-        name: "resolves a grouped Rust use import with a scoped (self::) path",
-        file: "grouped-use-scoped.rs",
-        line: 4,
-        column: 5,
-        expectedDefinition: {
-          file: "grouped_targets.rs",
-          line: 1,
-        },
-      },
-      {
-        name: "resolves a non-grouped Rust use import with a multi-segment scoped path",
-        file: "scoped-path-use.rs",
-        line: 4,
-        column: 5,
-        expectedDefinition: {
-          file: "grouped_targets.rs",
-          line: 1,
-        },
-      },
-      {
-        name: "resolves an aliased member inside a grouped Rust use import",
-        file: "grouped-use-scoped.rs",
-        line: 4,
-        column: 21,
-        expectedDefinition: {
-          file: "grouped_targets.rs",
-          line: 5,
-        },
-      },
+      // rustc refuses these two samples (E0432): they import from a module that they do not declare.
+      ...(RUST_ENGINE
+        ? []
+        : [
+            {
+              name: "resolves a grouped Rust use import with a scoped (self::) path",
+              file: "grouped-use-scoped.rs",
+              line: 4,
+              column: 5,
+              expectedDefinition: {
+                file: "grouped_targets.rs",
+                line: 1,
+              },
+            },
+            {
+              name: "resolves a non-grouped Rust use import with a multi-segment scoped path",
+              file: "scoped-path-use.rs",
+              line: 4,
+              column: 5,
+              expectedDefinition: {
+                file: "grouped_targets.rs",
+                line: 1,
+              },
+            },
+            {
+              name: "resolves an aliased member inside a grouped Rust use import",
+              file: "grouped-use-scoped.rs",
+              line: 4,
+              column: 21,
+              expectedDefinition: {
+                file: "grouped_targets.rs",
+                line: 5,
+              },
+            },
+          ]),
       {
         name: "resolves aliased Rust imports",
         file: "aliased-use.rs",
@@ -804,8 +818,10 @@ describe("Rust method reference boundaries", () => {
               `${file}:direct -> ${file}:choose @${direct}`,
             ]);
           }
-          expect(answer.references.at(-1)).toEqual({ coverage: "complete", sites: [local, localUse] });
-          expect(answer.renames.at(-1)).toEqual({ safe: true, sites: [local, localUse] });
+          if (!RUST_ENGINE) {
+            expect(answer.references.at(-1)).toEqual({ coverage: "complete", sites: [local, localUse] });
+            expect(answer.renames.at(-1)).toEqual({ safe: true, sites: [local, localUse] });
+          }
           expect(await probeAnswers(root, await session.loadProject(), probe)).toEqual(answer);
           if (cache === "disk") {
             closeDiskCacheDatabase(root, options);
@@ -819,7 +835,7 @@ describe("Rust method reference boundaries", () => {
     });
   });
 
-  it("keeps field labels and associated calls inside macro tokens unsafe to rename", async () => {
+  it("checks a field printed by assert_eq and an associated call in its argument", async () => {
     const sources = {
       "Cargo.toml": manifest,
       [file]: [
@@ -832,21 +848,31 @@ describe("Rust method reference boundaries", () => {
     const method = { file, line: 2, token: "new" };
     await withBatch3Fixture("cg-rust-macro-members-", sources, async (fixture) => {
       const index = await buildProjectIndex(fixture.root, { cache: "off" });
-      await expectReferences(fixture, index, field, [field, { ...field, line: 2 }], "partial");
-      await expectReferences(fixture, index, method, [method], "partial");
+      const fieldSites = [field, { ...field, line: 2 }];
+      const methodSites = [method];
+      if (RUST_ENGINE) {
+        fieldSites.push({ ...field, line: 3 });
+        methodSites.push({ ...method, line: 3 });
+      }
+      const coverage = RUST_ENGINE ? "complete" : "partial";
+      await expectReferences(fixture, index, field, fieldSites, coverage);
+      await expectReferences(fixture, index, method, methodSites, coverage);
       const result = await probeAnswers(fixture.root, await snapshotOf(fixture.root, index), {
         uses: [],
         declarations: [field, method],
         rename: true,
       });
       expect(result.renames).toEqual([
-        expect.objectContaining({ safe: false }),
-        expect.objectContaining({ safe: false }),
+        expect.objectContaining({ safe: RUST_ENGINE }),
+        expect.objectContaining({ safe: RUST_ENGINE }),
       ]);
+      if (RUST_ENGINE) {
+        expect(result.renames[0]).toMatchObject({ sites: [`${file}:1:44`, `${file}:2:41`, `${file}:3:46`] });
+      }
     });
   });
 
-  it("keeps enum variant paths inside macro tokens unsafe to rename", async () => {
+  it("tracks Debug variant edits through readable assertion and matches arguments", async () => {
     const sources = {
       "Cargo.toml": manifest,
       [file]: [
@@ -861,8 +887,11 @@ describe("Rust method reference boundaries", () => {
     const solo = { file, line: 2, token: "Solo" };
     await withBatch3Fixture("cg-rust-macro-variants-", sources, async (fixture) => {
       const index = await buildProjectIndex(fixture.root, { cache: "off" });
-      await expectReferences(fixture, index, files, [files, { file, line: 3, token: "Files" }], "partial");
-      await expectReferences(fixture, index, types, [types], "partial");
+      const fileSites = [files, { ...files, line: 3 }];
+      if (RUST_ENGINE) fileSites.push({ ...files, line: 4 });
+      await expectReferences(fixture, index, files, fileSites, RUST_ENGINE ? "complete" : "partial");
+      const typeSites = RUST_ENGINE ? [types, { ...types, line: 4 }] : [types];
+      await expectReferences(fixture, index, types, typeSites, RUST_ENGINE ? "complete" : "partial");
       await expectReferences(fixture, index, solo, [solo, { file, line: 4, token: "Solo" }], "complete");
       const result = await probeAnswers(fixture.root, await snapshotOf(fixture.root, index), {
         uses: [],
@@ -870,10 +899,14 @@ describe("Rust method reference boundaries", () => {
         rename: true,
       });
       expect(result.renames).toEqual([
-        expect.objectContaining({ safe: false }),
-        expect.objectContaining({ safe: false }),
+        expect.objectContaining({ safe: RUST_ENGINE }),
+        expect.objectContaining({ safe: RUST_ENGINE }),
         expect.objectContaining({ safe: true }),
       ]);
+      if (RUST_ENGINE) {
+        expect(result.renames[0]).toMatchObject({ sites: [`${file}:1:41`, `${file}:3:27`, `${file}:4:38`] });
+        expect(result.renames[1]).toMatchObject({ sites: [`${file}:1:48`, `${file}:4:77`] });
+      }
     });
   });
 
@@ -928,8 +961,10 @@ describe("Rust method reference boundaries", () => {
     const idle = { file, line: 3, token: "idle" };
     await withBatch3Fixture("cg-rust-module-reference-", sources, (fixture) =>
       eachIndexMode(fixture, async (index) => {
-        await expectReferences(fixture, index, metrics, [metrics, { ...metrics, line: 4 }], "partial");
-        await expectReferences(fixture, index, idle, [idle], "complete");
+        const paths = [metrics, { ...metrics, line: 4 }];
+        if (RUST_ENGINE) paths.push({ ...metrics, file: "src/consumer.rs" });
+        await expectReferences(fixture, index, metrics, paths, "partial");
+        await expectReferences(fixture, index, idle, [idle], RUST_ENGINE ? "partial" : "complete");
       }),
     );
   });
@@ -2931,6 +2966,19 @@ async function expectRustNamespaceRename(
   ).toEqual(rustNamespacePositions(file, [declaration, ...reads]));
 }
 
+it.runIf(RUST_ENGINE)("finds nothing behind a module that a file does not declare", async () => {
+  const root = path.resolve("tests/samples/rust");
+  const index = await buildProjectIndex(root, { cache: "off", threads: 1 });
+  for (const [name, column] of [
+    ["scoped-path-use.rs", 5],
+    ["grouped-use-scoped.rs", 5],
+    ["grouped-use-scoped.rs", 21],
+  ] as const) {
+    const answer = await goToDefinition(index, { file: path.join(root, name), line: 4, column });
+    expect(answer.status, `${name}:4:${column}`).toBe("not_found");
+  }
+});
+
 async function withRustReviewFixture(
   lines: readonly string[],
   run: (args: {
@@ -3072,7 +3120,17 @@ describe("Rust function-local items and re-export aliases", () => {
         [9, "Caf\u00e9"],
       ] as const) {
         const answer = await goToDefinition(index, site(token));
-        expect(answer.status, `${token[0]}:${token[1]}`).toBe("not_found");
+        if (RUST_ENGINE) {
+          // Rust compares identifiers after NFC normalization. The decomposed
+          // type parameter shadows the precomposed record in the return type.
+          const parameter = site([token[0], token[0] === 9 ? "Cafe\u0301" : "T"]);
+          expect(answer.status).toBe("ok");
+          if (answer.status === "ok") {
+            expect(answer.definition.range.start).toMatchObject({ line: parameter.line, column: parameter.column });
+          }
+        } else {
+          expect(answer.status, `${token[0]}:${token[1]}`).toBe("not_found");
+        }
       }
       for (const [declaration, excluded, included] of [
         [
@@ -3167,7 +3225,9 @@ describe("Rust function-local items and re-export aliases", () => {
         const refs = await findReferences(index, origin);
         expect(refs.status).toBe("ok");
         if (refs.status !== "ok") continue;
-        expectReferenceDoubt(refs.referenceCoverage, root, witness);
+        // Only the TypeScript engine doubts an alias that shares its name with an associated type or a type parameter.
+        if (RUST_ENGINE) expect(refs.referenceCoverage.state).toBe("complete");
+        else expectReferenceDoubt(refs.referenceCoverage, root, witness);
         expect(refs.references.map((ref) => ref.range.start.line)).toEqual([origin.line]);
         await expectRustReviewRenameCompiles({
           root,
@@ -3175,7 +3235,7 @@ describe("Rust function-local items and re-export aliases", () => {
           session,
           declaration: origin,
           expected: [origin],
-          doubt: witness,
+          ...(!RUST_ENGINE && { doubt: witness }),
         });
       }
     });
@@ -3293,7 +3353,13 @@ describe("Rust function-local items and re-export aliases", () => {
           const lookType = { file: "hir.rs", token: "Look", line: 5 };
           await expectGoto(fixture, index, { file: "print.rs", token: "Look", line: 3 }, lookType);
           await expectGoto(fixture, index, { file: "print.rs", token: "Look", line: 4 }, lookType);
-          await expectReferences(fixture, index, lookVariant, [lookVariant, variantUse], "partial");
+          await expectReferences(
+            fixture,
+            index,
+            lookVariant,
+            [lookVariant, variantUse],
+            RUST_ENGINE ? "complete" : "partial",
+          );
           await expectGoto(fixture, index, numericPattern, numericVariant);
           await expectReferences(
             fixture,

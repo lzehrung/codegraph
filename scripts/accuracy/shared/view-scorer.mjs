@@ -143,10 +143,13 @@ export async function prepareViewScore(data, probe, check, options = {}) {
       ]);
       want.delete(key);
       want.delete(targetKey);
-      const unknown = unknownByName.get(site.name);
+      const unsure = unknownByName.get(site.name);
+      // A judge that does not see every text, such as the body of a macro, has no site at all there.
+      const isUnseen = (id) => !!data.hasUnseen && !sites.has(id);
+      const unknown = { has: (id) => isUnseen(id) || !!unsure?.has(id) };
       if (!followed || base) return { want, optional, unknown };
       // No declaration stands there, so it is a whole module. Paths name one as well, and no string is stored.
-      return { want, optional, unknown: { has: (id) => !sites.has(id) || !!unknown?.has(id) } };
+      return { want, optional, unknown: { has: (id) => !sites.has(id) || unknown.has(id) } };
     },
     isTarget: ({ site }, key) => accepted(site, key),
     newName: ({ name }, suffix) =>

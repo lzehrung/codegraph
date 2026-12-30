@@ -526,7 +526,9 @@ impl<'s> Builder<'s> {
         if self.flow.is_on && matches!(place, Place::Bare | Place::KeyOrName(_)) {
             self.flow.read(span.start, self.facts.name(name), scope, &self.facts);
         }
-        self.facts.uses.push(Use { name, span, scope, place, usage, lexical, opened, is_spaced: false })
+        self.facts.uses.push(Use {
+            name, span, scope, place, usage, lexical, opened, is_spaced: false, tentative: false,
+        })
     }
 
     /// Records the use and gives the term that stands for whatever it resolves to.

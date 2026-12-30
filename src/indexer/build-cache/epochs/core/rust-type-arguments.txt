@@ -1,0 +1,1 @@
+Record the type arguments of Rust implementation blocks, and keep a use open where they are not known.

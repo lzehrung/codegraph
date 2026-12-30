@@ -25,9 +25,13 @@ impl Chain {
 
     /// Adds what binds the name next, unless the chain ends with it already.
     pub(super) fn add(&mut self, binder: Binder) {
-        if *self.others.last().unwrap_or(&self.first) != binder {
+        if self.last() != binder {
             self.others.push(binder);
         }
+    }
+
+    pub(super) fn last(&self) -> Binder {
+        *self.others.last().unwrap_or(&self.first)
     }
 
     pub(super) fn iter(&self) -> impl Iterator<Item = Binder> + '_ {
@@ -38,8 +42,8 @@ impl Chain {
         self.iter().filter_map(|binder| if let Binder::Decl(id) = binder { Some(id) } else { None })
     }
 
-    fn import(&self) -> Option<ImportId> {
-        self.iter().find_map(|binder| if let Binder::Import(id) = binder { Some(id) } else { None })
+    fn imports(&self) -> impl Iterator<Item = ImportId> + '_ {
+        self.iter().filter_map(|binder| if let Binder::Import(id) = binder { Some(id) } else { None })
     }
 }
 
@@ -51,7 +55,9 @@ pub(super) fn link(facts: &mut FileFacts, mut bindings: Bindings, flow: Option<&
         shorten(facts, chain);
     }
     let (open, labels) = (open_names(facts), labels(facts));
-    let linker = Linker { facts, bindings, flow, sets: RefCell::default(), open, labels };
+    let globs = facts.imports.as_slice().iter().filter(|import| import.kind == ImportKind::Star && flow.is_none());
+    let globs = globs.map(|import| import.scope).collect();
+    let linker = Linker { facts, bindings, flow, sets: RefCell::default(), open, labels, globs };
     let found: Vec<_> = facts.uses.iter().map(|(_, each)| linker.answer(each)).collect();
     facts.among = linker.sets.into_inner();
     let (imports, details) = (&mut facts.imports, &mut *facts.details);
@@ -73,6 +79,9 @@ fn shorten(facts: &FileFacts, chain: &mut Chain) {
     let mut is_reached = |binder: Binder| {
         let Binder::Decl(id) = binder else { return true };
         let decl = &facts.decls[id];
+        if decl.flags.has(Flags::VARIANT) {
+            return true;
+        }
         let has_body = !decl.flags.has(Flags::SIGNATURE);
         let mut is_reached = false;
         for meaning in decl.meaning.each() {
@@ -99,6 +108,8 @@ struct Linker<'f> {
     open: HashSet<(ScopeId, Name)>,
     /// Labels have a namespace of their own that spans the whole function, also before the label.
     labels: HashMap<(ScopeId, NameId), DeclId>,
+    /// The scopes that import all names of something.
+    globs: HashSet<ScopeId>,
 }
 
 fn open_names(facts: &FileFacts) -> HashSet<(ScopeId, Name)> {
@@ -133,7 +144,7 @@ impl Linker<'_> {
     fn answer(&self, wanted: &Use) -> (Lexical, Option<ScopeId>) {
         match (wanted.place, self.flow) {
             // A rule has said which variable a plain write belongs to.
-            (Place::Bare, Some(_)) if wanted.lexical != Lexical::Free => (wanted.lexical, None),
+            (Place::Bare, _) if wanted.lexical != Lexical::Free => (wanted.lexical, None),
             (Place::Bare | Place::KeyOrName(_), Some(flow)) => (self.in_force(flow, wanted), None),
             (Place::Bare | Place::KeyOrName(_), None) => self.look_up(wanted),
             (Place::Label, _) => {
@@ -148,7 +159,7 @@ impl Linker<'_> {
         let facts = self.facts;
         let name = facts.name(wanted.name);
         let meaning = wanted.usage.meaning(facts.rules());
-        let mut opened = None;
+        let (mut opened, mut others) = (None, Vec::new());
         let mut at = Some(wanted.scope);
         while let Some(scope) = at {
             if wanted.usage == Usage::Qualifier
@@ -161,30 +172,75 @@ impl Linker<'_> {
             // Whatever the scope declares comes before what it imports.
             let chain = self.bindings.get(&(scope, name));
             let candidates = chain.into_iter().flat_map(Chain::decls).inspect(|_| count(Work::PartsCompared, 1));
-            let mut found = None;
+            let (mut found, before) = (None, others.len());
             for id in candidates.filter(|id| binds(&facts.decls[*id], wanted, meaning)) {
+                let flags = facts.decls[id].flags;
+                // A build without this one means whatever comes next. In `let size = grow(size)` for one build, that is
+                // no variant of the other builds.
+                if flags.has(Flags::VARIANT) {
+                    let is_around = |other: &Decl| {
+                        other.flags.has(Flags::VARIANT)
+                            && (other.span.end..other.visible_from).contains(&wanted.span.start)
+                    };
+                    let is_hidden =
+                        chain.is_some_and(|chain| chain.decls().any(|other| is_around(&facts.decls[other])));
+                    if !is_hidden && self.adds(&mut others, before, Binder::Decl(id)) {
+                        return (self.beside(others, Lexical::Free), opened);
+                    }
+                    continue;
+                }
                 // Overloads stand before the implementation they belong to.
-                if !facts.decls[id].flags.has(Flags::SIGNATURE) {
-                    return (Lexical::Local(id), opened);
+                if !flags.has(Flags::SIGNATURE) {
+                    return (self.beside(others, Lexical::Local(id)), opened);
                 }
                 found = found.or(Some(id));
             }
             if let Some(id) = found {
-                return (Lexical::Local(id), opened);
+                return (self.beside(others, Lexical::Local(id)), opened);
             }
             if facts.scopes[scope].opening.is_some() {
                 opened = opened.or(Some(scope));
             }
             at = facts.scopes[scope].parent;
-            match chain.and_then(Chain::import) {
-                Some(import) => return (Lexical::Import(import), opened),
-                None if !self.open.is_empty() && self.open.contains(&(scope, name)) => {
-                    return (Lexical::Unsure, opened);
+            for import in chain.into_iter().flat_map(Chain::imports) {
+                if facts.imports[import].standing == Standing::Sole {
+                    return (self.beside(others, Lexical::Import(import)), opened);
                 }
-                None => {}
+                if self.adds(&mut others, before, Binder::Import(import)) {
+                    return (self.beside(others, Lexical::Free), opened);
+                }
+            }
+            if !self.open.is_empty() && self.open.contains(&(scope, name)) {
+                return (self.beside(others, Lexical::Unsure), opened);
             }
         }
-        (Lexical::Free, opened)
+        (self.beside(others, Lexical::Free), opened)
+    }
+
+    /// Adds a binding that other builds lack to those of its scope from `before` on. Says whether every build has either this
+    /// one or the last, so that none goes on to what stands behind them.
+    fn adds(&self, others: &mut Vec<Binder>, before: usize, next: Binder) -> bool {
+        let condition = |binder: Binder| self.facts.condition_at(self.facts.place_of(binder).1);
+        let both = (others[before..].last().and_then(|last| condition(*last)), condition(next));
+        others.push(next);
+        matches!(both, (Some(last), Some(next)) if last.is_opposite(next))
+    }
+
+    /// What a name is that some builds bind to one of `each`, and the others to `last`. The nearest binding comes first.
+    fn beside(&self, mut each: Vec<Binder>, last: Lexical) -> Lexical {
+        match last {
+            _ if each.is_empty() => return last,
+            Lexical::Local(id) => each.push(Binder::Decl(id)),
+            Lexical::Import(id) => each.push(Binder::Import(id)),
+            _ => {}
+        }
+        // A build without the only one has what a glob of the same scope brings.
+        let is_alone = each.iter().all(|one| !self.globs.contains(&self.facts.place_of(*one).0));
+        match (last, &each[..]) {
+            (Lexical::Free, [Binder::Decl(id)]) if is_alone => Lexical::Local(*id),
+            (Lexical::Free, [Binder::Import(id)]) if is_alone => Lexical::Import(*id),
+            _ => Lexical::Among(self.sets.borrow_mut().push(Among { each, is_open: last == Lexical::Unsure })),
+        }
     }
 }
 

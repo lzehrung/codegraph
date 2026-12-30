@@ -1,1 +1,82 @@
-{}
+{
+  "explain.src/lib.rs.followUps": {
+    "reason": "`mod model;` declares a module, so it is listed like an inline module.",
+    "before": "5b47437ead81f6e216f0d10fd795677460d24a2d183804734178923af3d80ef7",
+    "after": "5b47437ead81f6e216f0d10fd795677460d24a2d183804734178923af3d80ef7"
+  },
+  "explain.src/lib.rs.summary": {
+    "reason": "`mod model;` declares a module, so it is listed like an inline module.",
+    "before": "cdf9882b9d237f7fcd5848bf57f84c562d342d5734e33587be1522e051362cab",
+    "after": "cdf9882b9d237f7fcd5848bf57f84c562d342d5734e33587be1522e051362cab"
+  },
+  "explain.src/lib.rs.symbols": {
+    "reason": "`mod model;` declares a module, so it is listed like an inline module.",
+    "before": "705421eec3a8b347bbc0b691198c71a94ecdccf74ba29da142f8befe7e4035f1",
+    "after": "705421eec3a8b347bbc0b691198c71a94ecdccf74ba29da142f8befe7e4035f1"
+  },
+  "file.src/lib.rs.graphContext.symbols": {
+    "reason": "`mod model;` declares a module, so it is listed like an inline module.",
+    "before": "947972cd00a05be9dafe4821abf1eba2f44b5f81578174278d9e88ee28fce20b",
+    "after": "947972cd00a05be9dafe4821abf1eba2f44b5f81578174278d9e88ee28fce20b"
+  },
+  "listSymbols": {
+    "reason": "`mod model;` declares a module, so it is listed like an inline module.",
+    "before": "147b2dc44d9d7122d2decd6599edc6e624890ef2a1867a37411310a2cac91323",
+    "after": "147b2dc44d9d7122d2decd6599edc6e624890ef2a1867a37411310a2cac91323"
+  },
+  "packet.src/lib.rs.followUps": {
+    "reason": "`mod model;` declares a module, so it is listed like an inline module.",
+    "before": "5b47437ead81f6e216f0d10fd795677460d24a2d183804734178923af3d80ef7",
+    "after": "5b47437ead81f6e216f0d10fd795677460d24a2d183804734178923af3d80ef7"
+  },
+  "packet.src/lib.rs.packet.followUps": {
+    "reason": "`mod model;` declares a module, so it is listed like an inline module.",
+    "before": "5b47437ead81f6e216f0d10fd795677460d24a2d183804734178923af3d80ef7",
+    "after": "5b47437ead81f6e216f0d10fd795677460d24a2d183804734178923af3d80ef7"
+  },
+  "packet.src/lib.rs.packet.summary": {
+    "reason": "`mod model;` declares a module, so it is listed like an inline module.",
+    "before": "cdf9882b9d237f7fcd5848bf57f84c562d342d5734e33587be1522e051362cab",
+    "after": "cdf9882b9d237f7fcd5848bf57f84c562d342d5734e33587be1522e051362cab"
+  },
+  "packet.src/lib.rs.packet.symbols": {
+    "reason": "`mod model;` declares a module, so it is listed like an inline module.",
+    "before": "705421eec3a8b347bbc0b691198c71a94ecdccf74ba29da142f8befe7e4035f1",
+    "after": "705421eec3a8b347bbc0b691198c71a94ecdccf74ba29da142f8befe7e4035f1"
+  },
+  "symbolGraph.basic.nodes": {
+    "reason": "`mod model;` declares a module, so it is listed like an inline module.",
+    "before": "45059cf3cbc350c5316d901c9d7edb8c1cbf298e980f00759df4975f69abb4c8",
+    "after": "45059cf3cbc350c5316d901c9d7edb8c1cbf298e980f00759df4975f69abb4c8"
+  },
+  "symbolGraph.detailed.nodes": {
+    "reason": "`mod model;` is a node like an inline module, and `self` is no argument of a method.",
+    "before": "75773208d0c48fa5b2fdf32d6147b2534fe45ade1b7716f3a4faf2d66c7d4cb4",
+    "after": "75773208d0c48fa5b2fdf32d6147b2534fe45ade1b7716f3a4faf2d66c7d4cb4"
+  },
+  "symbolGraph.imported.nodes": {
+    "reason": "`mod model;` is a node like an inline module, and `self` is no argument of a method.",
+    "before": "75773208d0c48fa5b2fdf32d6147b2534fe45ade1b7716f3a4faf2d66c7d4cb4",
+    "after": "75773208d0c48fa5b2fdf32d6147b2534fe45ade1b7716f3a4faf2d66c7d4cb4"
+  },
+  "symbolGraph.members.nodes": {
+    "reason": "`mod model;` is a node like an inline module, and `self` is no argument of a method.",
+    "before": "75773208d0c48fa5b2fdf32d6147b2534fe45ade1b7716f3a4faf2d66c7d4cb4",
+    "after": "75773208d0c48fa5b2fdf32d6147b2534fe45ade1b7716f3a4faf2d66c7d4cb4"
+  },
+  "symbolGraph.members.uses": {
+    "reason": "The type on execute's parameter names model::Record, not the decoy in another module.",
+    "before": "32d9723df91784a37014613bb9a9ce490612d42f69244cd30293df182177301d",
+    "after": "32d9723df91784a37014613bb9a9ce490612d42f69244cd30293df182177301d"
+  },
+  "symbols.symbols": {
+    "reason": "`mod model;` declares a module, so it is listed like an inline module.",
+    "before": "52416ff152440bd026566759acceb68bdc98796534c571e51be9dca666fd325f",
+    "after": "52416ff152440bd026566759acceb68bdc98796534c571e51be9dca666fd325f"
+  },
+  "symbols.totalCandidates": {
+    "reason": "`mod model;` declares a module, so it is listed like an inline module.",
+    "before": "4d86fb5c77d1926a6767fce64a3c47df976abea71fa91b02fe988ec6c3e93297",
+    "after": "4d86fb5c77d1926a6767fce64a3c47df976abea71fa91b02fe988ec6c3e93297"
+  }
+}

@@ -22,6 +22,7 @@ import { readCsharpManifests } from "../util/csharp-project-usings.js";
 import { directoriesAround, fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";
 import { JVM_PACKAGE_MANIFEST_NAMES } from "../util/resolution/files.js";
 import { readGoManifests } from "../util/resolution/go.js";
+import { readCargoManifests } from "../util/resolution/cargo-targets.js";
 import { readPythonManifests } from "../util/resolution/python-roots.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
 import type { WorkspaceConfig } from "../util/workspace.js";
@@ -120,6 +121,11 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
       readGoManifests(directoriesOf(root, listed, "go-module"), readFound),
       readNodeManifests(root, listed, readFound, workspace),
       readPythonManifests(directoriesOf(root, listed, "python-project"), readFound),
+      readCargoManifests(directoriesOf(root, listed, "cargo"), async (files) => {
+        const observed = await observeFiles(root, files);
+        for (const [file, seen] of observed) inputs.set(file, seen);
+        return readFound(files.filter((file) => observed.get(file) === "file"));
+      }),
       readCsharpManifests(root, filesOf(listed, "csharp-project"), opts?.languageExtensions, readFound),
       readBuildDirectories(root, listed, inputs),
     ])

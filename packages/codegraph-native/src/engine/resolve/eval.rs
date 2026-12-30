@@ -35,6 +35,20 @@ impl<'g> Resolver<'g> {
             Term::Literal(_) => Ty::Plain,
             Term::Name(id) => self.name_type(at, id),
             Term::This { class, instance } => self.this(at, class, instance),
+            Term::Dispatch(owner, _) => match self.eval(at.at(owner)) {
+                Ty::TypeName(ty) if matches!(*ty, Ty::Named { kind: DeclKind::Interface, .. }) => Ty::Dispatch(at),
+                other => other,
+            },
+            Term::After { call, value } => {
+                let rebinds = |found| self.item_behind(found).is_some_and(|item| item.flags.has(Flags::REBINDS));
+                let changes = match self.meaning(at, call) {
+                    Resolution::Several(set) | Resolution::OneOf(set) => {
+                        self.sets.borrow()[set as usize].targets.iter().any(|&target| rebinds(target.into()))
+                    }
+                    found => rebinds(found),
+                };
+                if changes { Ty::Unknown } else { self.eval(at.at(value)) }
+            }
             Term::Receiver { method, value } => {
                 if self.receiver_is_borrowed(at, method) {
                     Ty::Unknown
@@ -65,6 +79,7 @@ impl<'g> Resolver<'g> {
             Term::Address(of) => Ty::Pointer(Rc::new(part(of))),
             Term::Dereference(of) => match self.eval(at.at(of)) {
                 Ty::TypeName(ty) => Ty::Pointer(ty).type_name(),
+                Ty::Channel(ty) => ty.as_ref().clone(),
                 value => value.dereferenced(),
             },
             Term::Either(left, right) => match part(left) {
@@ -100,7 +115,7 @@ impl<'g> Resolver<'g> {
 
     pub(super) fn class_key(&self, file: FileId, path: TypePath) -> Option<ThingKey> {
         let key = self.type_key(file, path)?;
-        if self.rules.build_marker.is_none() { return Some(key); }
+        if self.rules.sharing != Sharing::Program || self.rules.build_marker.is_none() { return Some(key); }
         let symbol = Symbol { file, stable: FileFacts::first_stable(crate::engine::facts::of_values(path)) };
         let Some(item) = self.item_of(symbol).filter(|item| is_type(item.kind)) else { return Some(key) };
         let holder = self.type_key(file, item.container)?;
@@ -152,8 +167,8 @@ impl<'g> Resolver<'g> {
             Some(Lexical::Local(decl)) if self.facts.decls[decl].narrows.is_some() => {
                 return self.type_of_item(Item::own(self.file, self.facts, decl));
             }
-            Some(Lexical::Among(among)) => {
-                let (each, is_open) = self.each_of(among, name.name, name.usage);
+            Some(Lexical::Among(among)) if self.rules.ordered.is_none() => {
+                let (each, is_open) = self.each_of(id, among, name.name, name.usage);
                 let types = each.into_iter().map(|found| self.type_of(found));
                 return self.per_build(types.chain(is_open.then_some(Ty::Unknown)).collect());
             }
@@ -286,6 +301,16 @@ impl<'g> Resolver<'g> {
                 Some(self.one_of(written.list(list).map(part)))
             }
             Term::Sequence(of) if is_this(written.at(of)) => Some(Ty::Sequence(Rc::new(receiver.clone()))),
+            // `Result<Self, Error>`, `Option<Box<Self>>`
+            Term::Applied { base, args } if self.rules.applies_types => {
+                let parts = written.list(args).map(|part| (part, self.as_receiver(part, receiver)));
+                let parts: Vec<_> = parts.collect();
+                if parts.iter().all(|(_, part)| part.is_none()) {
+                    return None;
+                }
+                let parts = parts.into_iter().map(|(at, part)| part.unwrap_or_else(|| self.eval_value(at)));
+                Some(self.with_types(written, base, parts.collect()))
+            }
             // The arguments of a type of the project decide nothing here, but `Promise<this>` passes its own on.
             Term::Applied { args, .. } if written.list(args).any(is_this) => match self.eval_value(written) {
                 known @ Ty::Named { .. } => Some(known),
@@ -591,12 +616,15 @@ impl<'g> Resolver<'g> {
     }
 
     fn applied(&self, at: Written<'g>, base: TermId, args: List) -> Ty<'g> {
+        self.with_types(at, base, at.list(args).map(|argument| self.eval_value(argument)).collect())
+    }
+
+    fn with_types(&self, at: Written<'g>, base: TermId, args: Vec<Ty<'g>>) -> Ty<'g> {
         let ty = self.eval(at.at(base));
         let outside =
             matches!(&ty, Ty::Outside(_)) || matches!(&ty, Ty::TypeName(ty) if matches!(ty.as_ref(), Ty::Outside(_)));
         // `new Set<Row>()`: the class alone says that it holds something, and the types say what.
         let is_made = !self.rules.applies_types && matches!(ty, Ty::Sequence(_) | Ty::Promised(_));
-        let args: Vec<_> = at.list(args).map(|argument| self.eval_value(argument)).collect();
         if !outside && self.rules.applies_types {
             let args = args.into();
             return match ty {

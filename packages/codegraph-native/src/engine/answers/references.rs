@@ -10,13 +10,13 @@ use super::renames::{new_name_obstacles, obstacles};
 use super::things::{block_name, keep_way, other_names, same, together};
 use super::{is_type, name_in, qualifier, Declared, How, Through};
 use crate::engine::facts::{
-    is_inner, of_values, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Meaning, Place,
+    is_inner, of_values, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Meaning, Opening, Place,
     ProjectedSpelling, Term, Usage, Use, UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
 use crate::engine::name::{HashedMap, HashedSet, Name};
-use crate::engine::resolve::{FileResults, ImportTarget, Module, Reason, Resolution, Set};
+use crate::engine::resolve::{self, FileResults, ImportTarget, Module, Reason, Resolution, Set};
 use crate::engine::rules::{At, Reach, Sharing};
 use crate::engine::tables::{FileId, Given, Modules, ThingKey, UnitId};
 use crate::engine::text::Span;
@@ -804,6 +804,9 @@ impl Search<'_> {
             if is_broken && self.unlike.iter().any(is_near) {
                 found.doubts.push(doubt(DoubtKind::SyntaxError));
             }
+            if each.tentative && self.unlike.iter().any(is_near) {
+                found.doubts.push(doubt(DoubtKind::OpenUse(Reason::Unsupported)));
+            }
             let mut meant = None;
             let mut is_shared = false;
             for reached in Declared::all(self.generation, file, results, id) {
@@ -813,6 +816,7 @@ impl Search<'_> {
                     is_shared = true;
                 }
             }
+            is_shared |= results.modules(id).next().is_some();
             // An outside type can hold what every file gets: `declare global { interface Window { app: App } }`.
             let is_held = self.is_in_type && results.of(id) == Resolution::External && self.seeing().is_none();
             let open = results.open(id).or(is_held.then_some(Reason::UnknownReceiver));
@@ -834,11 +838,16 @@ impl Search<'_> {
                     let how = How::of(self.generation, file, id, reached);
                     found.sites.push(Site { file, at: id, how, through: Through::of(facts, results, id) });
                 }
-                // One of several bindings can keep the old name, or belong to an alias.
-                let is_one = matches!(each.lexical, Lexical::Among(_));
+                // One of several bindings can keep the old name, or belong to an alias. Where a build decides, only what
+                // some build means is left.
+                let is_one = matches!(each.lexical, Lexical::Among(_)) && facts.rules().ordered.is_none();
                 let is_more = is_one || results.set(id).is_some_and(|set| set.rest.is_some());
                 if open == Some(Reason::MayBeHidden) {
                     found.doubts.push(doubt(DoubtKind::OpenUse(Reason::MayBeHidden)));
+                } else if facts.rules().is_decided.is_some()
+                    && resolve::is_undecided(file, facts, self.generation.reader(), results, id)
+                {
+                    found.doubts.push(doubt(DoubtKind::OpenUse(Reason::BuildVariants)));
                 }
                 match self.other_name(file, facts, id) {
                     _ if is_shared || is_more => found.obstacles.push(doubt(DoubtKind::SharedToken)),
@@ -928,8 +937,12 @@ impl Search<'_> {
             let is_binding = may_name_local
                 && matches!(each.lexical, Lexical::Local(id) if self.targets.contains(&Declared { file, decl: id }));
             let is_among = matches!(each.lexical, Lexical::Among(id) if facts.among[id].is_open);
-            let is_open =
-                has_no_role || each.lexical == Lexical::Unsure || each.opened.is_some() || is_among || is_binding;
+            // A glob can supply a name, but not a local of another namespace (vec! and let vec).
+            let opened = each.opened.is_some_and(|scope| {
+                !matches!(facts.scopes[scope].opening, Some(Opening::Globs(_)))
+                    || decl.meaning.overlaps(each.usage.meaning(rules))
+            });
+            let is_open = has_no_role || each.lexical == Lexical::Unsure || opened || is_among || is_binding;
             let is_label = each.can_declare() || matches!(each.place, Place::Argument(_));
             let is_confined = !is_label || rules.confines(decl) || self.is_other_call(facts, each);
             return is_confined && (!is_open || !self.is_in_scope(decl, file, facts, each));

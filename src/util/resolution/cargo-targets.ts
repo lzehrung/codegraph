@@ -368,6 +368,100 @@ function workspacePathDependency(workspace: TomlTable, identifier: string): Path
   }
   return undefined;
 }
+const DEPENDENCY_TABLES = ["dependencies", "dev-dependencies", "build-dependencies"];
+
+/**
+ * The features of a package that a build turns on without being asked: `default`, and whatever that turns on in turn.
+ * `dep:tls` and `tls/std` are features of a dependency, but `tls/std` also turns on the one that an optional dependency
+ * is by itself. No feature is, once something names `dep:tls`.
+ */
+function defaultFeatures(source: TomlTable, optional: ReadonlySet<string>): Set<string> {
+  const features = isTomlTable(source.features) ? source.features : {};
+  const listed = Object.values(features).flat();
+  const given = new Set("default" in features ? ["default"] : []);
+  // The loop also goes over what it adds.
+  for (const feature of given) {
+    for (const each of [features[feature] ?? []].flat()) {
+      const [owner = "", ofOwner] = String(each).split("/");
+      const isImplicit = optional.has(owner) && (owner in features || !listed.includes(`dep:${owner}`));
+      if (ofOwner === undefined ? !owner.startsWith("dep:") : isImplicit) given.add(owner);
+    }
+  }
+  return given;
+}
+
+/** Project-local Cargo targets, from only the manifests observed by this build. A crate from outside has no path. */
+export async function readCargoManifests(
+  directories: ReadonlySet<string>,
+  read: (files: string[]) => Promise<{ path: string; text?: string }[]>,
+): Promise<{ path: string; text?: string }[]> {
+  const entries = await read(Array.from(directories, (directory) => `${directory}/Cargo.toml`));
+  const parsed = new Map(
+    entries.map((entry) => [fileIdentityKey(path.dirname(entry.path)), entry.text && parseCargoSource(entry.text)]),
+  );
+  return entries.map((entry) => {
+    const directory = path.dirname(entry.path);
+    const source = parsed.get(fileIdentityKey(directory));
+    if (!source) return { path: entry.path };
+    const rows: string[] = [];
+    const add = (name: string, file: string) => {
+      if (!/[\r\n\t]/u.test(file + name)) rows.push(`${name}\t${file.replaceAll("\\", "/")}`);
+    };
+    const lib = libraryPath(source);
+    const identifier = libraryIdentifier(source);
+    if (lib && identifier) {
+      add(identifier, lib);
+      add("", lib);
+    }
+    const script = packageBuildScriptPath(source);
+    for (const target of [...explicitTargetPaths(source), ...(script ? [script] : [])]) add("", target);
+    if (isTomlTable(source.package)) {
+      if (packageAutoFlag(source, "autobins")) add("", "src/main.rs");
+      for (const group of AUTO_DISCOVERY_GROUPS) {
+        if (packageAutoFlag(source, group.flag)) add("*", group.directory);
+      }
+    }
+    const optional = new Set<string>();
+    const systems = isTomlTable(source.target) ? Object.values(source.target).filter(isTomlTable) : [];
+    for (const table of [source, ...systems].flatMap((of) => DEPENDENCY_TABLES.map((key) => of[key]))) {
+      if (!isTomlTable(table)) continue;
+      for (const [raw, spec] of Object.entries(table)) {
+        const name = cargoIdentifier(raw);
+        if (!isTomlTable(spec)) {
+          add(name, "");
+          continue;
+        }
+        if (spec.optional) optional.add(raw);
+        let base = directory;
+        let dependency = pathDependencyEntry(spec);
+        if (spec.workspace) {
+          for (;;) {
+            const owner = parsed.get(fileIdentityKey(base));
+            if (owner && isTomlTable(owner.workspace)) {
+              dependency = workspacePathDependency(owner.workspace, name);
+              break;
+            }
+            const parent = path.dirname(base);
+            if (parent === base || !directories.has(parent.replaceAll("\\", "/"))) break;
+            base = parent;
+          }
+        }
+        if (!dependency) {
+          add(name, "");
+          continue;
+        }
+        const target = path.resolve(base, dependency.depPath);
+        const dep = parsed.get(fileIdentityKey(target));
+        if (!dep || !dependencyNamesPackage(dep, dependency, name)) continue;
+        const root = libraryPath(dep);
+        if (root) add(dependency.packageName ? name : (libraryIdentifier(dep) ?? name), path.resolve(target, root));
+      }
+    }
+    // As a condition in the code writes it. A name with a space is no crate.
+    for (const feature of defaultFeatures(source, optional)) add(`feature = ${JSON.stringify(feature)}`, "");
+    return { path: entry.path, text: rows.join("\n") };
+  });
+}
 
 /**
  * The `path` from the nearest ancestor workspace manifest's `[workspace.dependencies]` entry

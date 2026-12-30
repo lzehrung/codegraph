@@ -34,6 +34,7 @@ const PROVENANCE: readonly ResolutionProvenance[] = [
   createNavigationProvenance("import", "high"),
   createNavigationProvenance("import-star", "high"),
   createNavigationProvenance("member-access", "high"),
+  createNavigationProvenance("exact", "medium"),
 ];
 
 /** The `kind` of an answer that is a whole module. */
@@ -202,7 +203,7 @@ function definitionOf(
 
 /** The import in the same file proves the name of a package. Every other name for a module came through a clause. */
 function provenanceOf({ kind, decl, how }: EngineDefinition): ResolutionProvenance {
-  if (kind === MODULE) return PROVENANCE[Number(!decl)]!;
+  if (kind === MODULE && !how) return PROVENANCE[Number(!decl)]!;
   // From there on, something that nobody has read could have the name as well.
   const isLikely = how >= PROVENANCE.length;
   return isLikely ? { ...PROVENANCE[how - PROVENANCE.length]!, confidence: "low" } : PROVENANCE[how]!;
@@ -265,6 +266,10 @@ function requestedTarget(index: ProjectIndex, request: EngineReferencesRequest):
   }
   // The place means what go-to-definition opens there. Only a name that leads nowhere else means its declaration.
   const declared = answer.declares ? all.at(answer.declares - 1) : undefined;
+  // A module declaration opens the file, but its handle belongs to the declaring token.
+  if (declared && answer.kind === MODULE) {
+    return { ...own(answer.decl, declared), file: answer.file, isModule: true };
+  }
   if (declared) return own(answer.declares - 1, declared);
   // No engine lists the uses of data, and the other one says so.
   if (answer.kind === 6) return undefined;
@@ -361,7 +366,8 @@ function readSites(
     const via = viaOf(place!, imports[binding! - 1], names[member! - 1]);
     const isBare = !via || (!via.namespaceMember && !via.importBinding && !via.reexport);
     // The scopes of its own file prove a name without further words.
-    const isProven = !isBare || (how === 0 && module.file === definition.file);
+    const isLocal = how === 0 && module.file === definition.file;
+    const isProven = (!isBare || isLocal) && PROVENANCE[how!]!.confidence === "high";
     sites.push({
       file: module.file,
       range: readRange(words, at + 1),

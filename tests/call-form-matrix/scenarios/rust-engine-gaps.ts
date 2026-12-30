@@ -308,11 +308,22 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
     reason: "The edits put a keyword or a name that starts with a digit between backticks, which Kotlin accepts.",
     failures: ["wrong: rename fn to when: says safe", "wrong: rename fn to 2load: says safe"],
   },
+  "rust/unread-text": {
+    frequency: "rare",
+    reason: "A macro may have replaced the receiver, so the references of the old method stay partial.",
+    failures: ["cautious: references old: says partial"],
+  },
+  "rust/build-variants": {
+    frequency: "usual",
+    reason: "Of two functions for a feature and for its absence the first opens, whatever the manifest turns on.",
+    failures: ["wrong: definition u: opens fast", "wrong: graph u: edge to fast"],
+  },
 };
 
 /** The gaps of the engines that answer: those of the TypeScript engine, except where the Rust engine owns the language. */
 export function scenarioGaps(isRust: boolean): Readonly<Record<string, ScenarioGap>> {
   if (!isRust) return SCENARIO_GAPS;
-  const others = Object.entries(SCENARIO_GAPS).filter(([id]) => !/^(?:go|java|js|kotlin|python|ts|tsx)\//u.test(id));
+  const owned = /^(?:go|java|js|kotlin|python|rust|ts|tsx)\//u;
+  const others = Object.entries(SCENARIO_GAPS).filter(([id]) => !owned.test(id));
   return { ...Object.fromEntries(others), ...RUST_ENGINE_GAPS };
 }

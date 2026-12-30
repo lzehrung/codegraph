@@ -1,14 +1,6 @@
 {
   "schemaVersion": 1,
   "waiting": {
-    "rust": {
-      "build_marker": "A Cargo.toml marks a crate boundary for files that reuse a module name.",
-      "brought": "`use kit::*` gives way to a name of the module.",
-      "module_name": "`mod kit` is `kit.rs` or `kit/mod.rs`.",
-      "holds": "`use kit::tools` binds a module or a type.",
-      "passes": "`pub use kit::*`.",
-      "exported": "`pub use kit::Row as Line`."
-    },
     "ruby": {
       "files_behind": "`require_relative \"kit\"` finds `kit.rb`.",
       "held": "`Kit.public_send(name)`, and a module as a value.",
@@ -19,7 +11,11 @@
       "conditions": "A source set decides which files a build has."
     },
     "cpp": {
-      "symbols": "`#ifdef DEBUG` leaves out what a build does not have."
+      "symbols": "`#ifdef DEBUG` leaves out what a build does not have.",
+      "ordered": "`#ifdef` and `#else` each declare the function that one build has.",
+      "in_build": "Code under `#ifdef DEBUG` calls the function that the same build has.",
+      "is_decided": "Only a flag says whether `#ifdef TRACE` holds.",
+      "globs": "`using enum Color;` imports the enumerators of Color, not every name in the header."
     }
   },
   "sites": []

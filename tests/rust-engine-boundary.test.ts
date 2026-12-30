@@ -203,6 +203,33 @@ describe("the files of the Rust engine", () => {
     }
   });
 
+  it("does not make a JVM class compete with a namesake in another language", async () => {
+    const root = await project({
+      "Box.java": "class Box { int target() { return 1; } }",
+      "elsewhere.py": "class Box:\n    def target(self): return 1\n",
+      "another.ts": "class Box {} export const use = new Box();",
+    });
+    const index = await build(root, "rust");
+    const [box] = index.byFile.get(fileIdentityKey(at(root, "Box.java")))!.locals;
+    const found = await findReferences(index, { def: box! });
+    expect(found).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+    if (found.status === "ok") expect(placesOf(root, found.references).sort()).toEqual(["Box.java:1:7"]);
+  });
+
+  it("distinguishes a blanket implementation from a generic extension", async () => {
+    const root = await project({
+      "Api.kt": "fun <T> T.read() = value()\nfun value() = 42",
+      "lib.rs": "trait Show { fn show(&self); } impl<I> Show for I { fn show(&self) {} }",
+    });
+    const graph = await buildSymbolGraphDetailed(await build(root, "rust"));
+    const edges = graph.edges.map(
+      ({ from, label, to }) => `${graph.nodes.get(from)!.name} ${label} ${graph.nodes.get(to)!.name}`,
+    );
+    expect(edges).toContain("read calls value");
+    expect(edges).not.toContain("read member_of T");
+    expect(edges).toContain("show member_of I");
+  });
+
   it("keeps named and wildcard Java dependencies and the members of imported files", async () => {
     const root = await project({
       "Factory.java":
@@ -430,13 +457,8 @@ describe("the files of the Rust engine", () => {
       ported.set(family, (ported.get(family) ?? new Set()).add(!!rustEngineManifests));
     }
     expect([...ported].filter(([, each]) => each.size > 1)).toEqual([]);
-    expect([...ported].filter(([, each]) => each.has(true)).map(([family]) => family)).toEqual([
-      "js",
-      "python",
-      "go",
-      "jvm",
-      "csharp",
-    ]);
+    const isPorted = [...ported].filter(([, each]) => each.has(true)).map(([family]) => family);
+    expect(isPorted.sort()).toEqual(["csharp", "go", "js", "jvm", "python", "rust"]);
   });
 
   it("stand beside Astro pages, whose script nobody reads", async () => {

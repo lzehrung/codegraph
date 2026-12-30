@@ -306,7 +306,7 @@ export interface LanguageDefinition {
    * in all of its languages or in none. Its files name each other's declarations, so an engine that sees only some of them would
    * call a list of uses complete although another file uses the name too.
    */
-  rustEngineManifests?: "csharp-project" | "go-module" | "node-package" | "python-project" | "none";
+  rustEngineManifests?: "csharp-project" | "go-module" | "node-package" | "python-project" | "cargo" | "none";
 
   /** Mark files whose identifier spellings cannot be ruled out by a single normalized Bloom probe. */
   bloomUnprobeableIdentifiers?: boolean;

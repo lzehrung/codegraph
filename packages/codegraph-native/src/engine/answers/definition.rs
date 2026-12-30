@@ -1,7 +1,7 @@
 use super::{qualifier, Declared, How, ModuleName, Through};
 use crate::engine::facts::{DeclId, ExportTarget, FileFacts, Flags, ImportKind, Lexical, Place, UseId};
 use crate::engine::generation::{Generation, Outcome};
-use crate::engine::resolve::{FileResults, ImportTarget, Module, Reason, Resolution, Target};
+use crate::engine::resolve::{self, FileResults, ImportTarget, Module, Reason, Resolution, Target};
 use crate::engine::rules::Sharing;
 use crate::engine::tables::FileId;
 
@@ -9,7 +9,7 @@ use crate::engine::tables::FileId;
 pub(crate) enum Answer<'g> {
     Found(Declared, How, Option<Taken<'g>>),
     /// The name of a whole module.
-    Module(ModuleName, Option<Taken<'g>>),
+    Module(ModuleName, How, Option<Taken<'g>>),
     /// The name stands for all that a file without code holds, such as JSON.
     Data(FileId),
     Directory,
@@ -96,7 +96,8 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
     let module = ModuleName::all(file, facts, results, id).first().copied();
     if let Some(module) = module.filter(|_| !matches!(shown, Some(Target::Declaration(_)))) {
         let is_way = |way: &Taken| module.import.is_none() && way.from != module.file;
-        return Answer::Module(module, taken(generation, file, facts, id).filter(is_way));
+        let how = if facts.uses[id].tentative { How::Tentative } else { How::Exact };
+        return Answer::Module(module, how, taken(generation, file, facts, id).filter(is_way));
     }
     match results.of(id) {
         Resolution::Module(Module::Directory(path)) if generation.reader().space_path(path).is_some() => {
@@ -106,7 +107,9 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
             data_behind(generation, file, facts, id).map_or(Answer::External, |data| Answer::Data(data.file))
         }
         Resolution::NotAReference => Answer::Nothing,
-        _ if facts.uses[id].is_left_out() => Answer::LeftOut,
+        _ if facts.uses[id].is_unplaced_use() => {
+            if facts.rules().symbols.is_some() { Answer::LeftOut } else { Answer::Open(Reason::Unsupported) }
+        }
         Resolution::Ambiguous(_) | Resolution::Unresolved(_) | Resolution::OneOf(_) => {
             let Some(reason) = results.open(id) else { return Answer::Nothing };
             // Lists and renames keep the doubt. A reader is better off with the declaration that it is about.
@@ -134,6 +137,13 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
     }
 }
 
+/// Whether only a flag of the build can tell that [`definition`] is right about a place.
+pub(crate) fn is_undecided(generation: &Generation, file: FileId, line: u32, column: u32) -> bool {
+    let Some((facts, results)) = generation.facts(file).zip(generation.results(file)) else { return false };
+    let asked = role_at(facts, results, line, column);
+    asked.is_some_and(|id| resolve::is_undecided(file, facts, generation.reader(), results, id))
+}
+
 /// The content of a file without code that an import binds to a name. All of it is one value, and nothing in it has a
 /// number of its own.
 pub(super) fn data_behind(generation: &Generation, file: FileId, facts: &FileFacts, id: UseId) -> Option<Declared> {
@@ -155,6 +165,7 @@ pub(crate) fn declared_at(generation: &Generation, file: FileId, line: u32, colu
     let is_led = matches!(results.of(meant), Local(_) | Target(_) | Several(_) | Module(_));
     let uses = facts.uses_at(facts.lines.offset(line, column)?);
     let named = |id| if let Place::Declaration(decl) = facts.uses[id].place { Some((id, decl)) } else { None };
-    let is_asked = |id: UseId, decl| !is_led || id == meant || facts.decls[decl].flags.has(Flags::EMBEDDED);
+    let is_asked = |id: UseId, decl| !is_led || id == meant || facts.decls[decl].flags.has(Flags::EMBEDDED)
+        || matches!(results.of(meant), Module(_)) && facts.decls[decl].kind == crate::engine::facts::DeclKind::Namespace;
     uses.filter_map(named).find_map(|(id, decl)| is_asked(id, decl).then_some(decl))
 }

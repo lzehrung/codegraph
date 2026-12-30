@@ -9,7 +9,7 @@ use crate::engine::facts::{ExportTarget, Family, FileFacts, ImportId, ImportKind
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedSet, Name};
-use crate::engine::resolve::{FileResults, ImportTarget, Module, Target};
+use crate::engine::resolve::{FileResults, ImportTarget, Module, Reason, Target};
 use crate::engine::rules::Sharing;
 use crate::engine::tables::FileId;
 use crate::engine::work::{count, Work};
@@ -49,6 +49,10 @@ pub(crate) fn module_references(generation: &Generation, module: ModuleName, thr
     let mut found = References::default();
     let Some(own) = generation.facts(module.file) else { return found };
     let (mentions, family) = (generation.mentions_with(threads), own.language.family());
+    let address = (family.rules().module_name)(&generation.file(module.file).path, Some(own));
+    if matches!(address, Some(crate::engine::rules::ModuleName::Relative(_))) {
+        found.doubts.push(Doubt { file: module.file, at: None, kind: DoubtKind::UnresolvedImport });
+    }
     let (files, names, public) = match module.import {
         Some(_) => (vec![module.file], Names::default(), Names::default()),
         None => ways_to_file(generation, module.file, family, &mut found.doubts),
@@ -74,12 +78,14 @@ pub(crate) fn module_references(generation: &Generation, module: ModuleName, thr
             };
             let is_it = named.contains(&module);
             if is_it {
+                let how = if each.tentative { How::Tentative } else { how };
                 found.sites.push(Site { file, at: id, how, through: Through::of(facts, results, id) });
             }
             let is_candidate =
                 || results.candidates(id).is_none_or(|set| set.targets.contains(&Target::File(module.file)));
             let kind = match results.open(id) {
                 _ if (is_it || can_be) && facts.is_broken(each.span) => DoubtKind::SyntaxError,
+                _ if (is_it || can_be) && each.tentative => DoubtKind::OpenUse(Reason::Unsupported),
                 Some(reason) if can_be && is_candidate() => DoubtKind::of(reason),
                 _ => continue,
             };
@@ -118,7 +124,7 @@ fn ways_to_file(
     let mut files = mentions.of([About::Takes(module), About::Runs(module), About::PassesOn(module)]);
     // An import that finds no package can lead to every file.
     let own = match (family.rules().module_name)(&generation.file(module).path, generation.facts(module)) {
-        Some(crate::engine::rules::ModuleName::Directory { name, .. }) => Some(Name::new(name)),
+        Some(crate::engine::rules::ModuleName::Directory { name, .. } | crate::engine::rules::ModuleName::Relative(name)) => Some(Name::new(name)),
         _ => None,
     };
     let can_mean = |file: &FileId| own.is_none_or(|own| misses(generation, *file, own));

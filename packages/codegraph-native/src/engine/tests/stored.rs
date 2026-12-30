@@ -174,7 +174,7 @@ fn facts_that_no_language_records_yet_come_back_as_they_were() {
     }
     assert!(comes_back(&facts));
     let argument = Opening::ReceiverOfArgument { call: Id::new(300), argument: 1 };
-    for opening in [Opening::MembersOf(term), argument, Opening::Unsaid] {
+    for opening in [Opening::MembersOf(term), argument, Opening::Unsaid, Opening::Globs(Id::new(5))] {
         facts.scopes[Id::new(0)].opening = Some(opening);
         assert!(comes_back(&facts));
     }

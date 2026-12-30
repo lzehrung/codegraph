@@ -478,6 +478,15 @@ fn a_pragma_between_documentation_and_a_property_does_not_switch_builds() {
     check(&[("a.cs", text)], &[("cref=\"|Size", "likely", "int |Size")]);
 }
 
+/// Neither argument tokens nor a detached documentation link have an alternate set of build symbols.
+#[test]
+fn opaque_names_are_not_in_another_build() {
+    let rust = "fn run() { custom!(key: value.name()); }";
+    let kotlin = "/** [Name] */";
+    assert_eq!(opened(&[("lib.rs", rust)], "value.|name"), "Unsupported");
+    assert_eq!(opened(&[("Api.kt", kotlin)], "[|Name"), "Unsupported");
+}
+
 /// Each build takes other parts of a text. A name in one of them means what it means in a build that has it.
 #[test]
 fn a_name_that_the_build_leaves_out_means_what_another_build_says() {

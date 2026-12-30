@@ -272,7 +272,9 @@ impl<'t> Walk<'_, 't> {
     fn comments_before(&mut self, child: Node, kind: Kind) -> Option<Run> {
         let level = self.around.last_mut()?;
         let mut before = None;
-        if kind.has(Kind::COMMENT) {
+        // A grammar can split a doc comment into nested comment tokens.
+        // Only the outer text belongs to the run before a declaration.
+        if kind.has(Kind::COMMENT) && !level.kind.has(Kind::COMMENT) {
             level.run = Some(self.found.docs.extend(level.run, child, level.row));
         } else if child.is_named() {
             before = level.run.take();
@@ -368,7 +370,12 @@ impl<'t> Walk<'_, 't> {
     fn text(&mut self, range: Range<usize>) {
         let text = self.source.get(range.clone()).unwrap_or_default();
         if !text.trim().is_empty() {
-            let words = words(text).map(|word| range.start + word.start..range.start + word.end);
+            let words = words(text).map(|word| {
+                // The `width$` of a format is the name `width`.
+                let name = self.rules.spelled(text[word.clone()].into());
+                let end = if text[word.clone()].starts_with(&*name) { word.start + name.len() } else { word.end };
+                range.start + word.start..range.start + end
+            });
             self.found.names.extend(words.map(|word| (word, Roles::ANY)));
         }
     }
@@ -420,7 +427,8 @@ impl Builder<'_> {
             let is_spaced = self.source[..range.start].ends_with([' ', '\t', '"', '\'', '`']);
             let Details { uses, decls, .. } = &mut *self.facts.details;
             let uses = uses.as_mut_slice();
-            next += uses[next..].iter().take_while(|each| each.span.start < span.start).count();
+            // A nameless slot can have a zero-width declaration at the start of its written type.
+            next += uses[next..].iter().take_while(|each| (each.span.start, each.span.end) < (span.start, span.end)).count();
             let own = uses[next..].iter().take_while(|each| each.span == span);
             let served = own.fold(Roles::default(), |all, each| all | Roles::of(each.place, decls));
             if served != Roles::default() {
@@ -521,7 +529,7 @@ fn add_uses(facts: &mut FileFacts, open: Vec<Open>) {
             scope = parent;
         }
         let (lexical, opened) = (Lexical::Free, None);
-        facts.uses.push(Use { name, span, scope, place, usage, lexical, opened, is_spaced });
+        facts.uses.push(Use { name, span, scope, place, usage, lexical, opened, is_spaced, tentative: false });
     };
     for each in old.into_iter() {
         while let Some(before) = open.next_if(|open| open.span.start < each.span.start) {

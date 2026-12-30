@@ -16,6 +16,8 @@ pub(crate) enum Manifest {
     Linked(Vec<Box<str>>),
     /// The directories from which imports count, one per line, as TypeScript has read them from the manifest.
     Roots(Vec<Box<str>>),
+    /// Local dependency names and entry points (empty name), as read by the project resolver.
+    Targets(Vec<(Name, Box<str>)>),
     /// What a project of C# has for each of its files as if a `using` stood there, one per line. TypeScript has read it from
     /// the project files of the directory.
     Usings(Vec<Box<str>>),
@@ -40,6 +42,7 @@ impl Manifest {
             ".build-directory" => Some(Self::Directory),
             ".csproj" => Some(Self::Usings(text.lines().map(Into::into).collect())),
             "pyproject.toml" => Some(Self::Roots(text.lines().map(|root| join(directory, root).into()).collect())),
+            "Cargo.toml" => Some(crate::engine::resolve::rust::targets(directory, text)),
             _ => Some(Config::parse(directory, text).map_or(Self::Unread, Self::Config)),
         }
     }

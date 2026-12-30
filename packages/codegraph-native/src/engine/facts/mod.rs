@@ -16,6 +16,7 @@ mod lexical;
 mod lower;
 mod lowering;
 pub(crate) mod python;
+pub(crate) mod rust;
 mod shape;
 mod spelling;
 mod stored;
@@ -281,6 +282,7 @@ pub(crate) enum Unnamed {
     /// `() => value`
     Arrow,
     Lambda,
+    Closure,
 }
 
 #[derive(Debug)]
@@ -308,6 +310,8 @@ pub(crate) struct Scope {
 pub(crate) enum Opening {
     /// Members of whatever type the term has are visible: a Kotlin lambda with receiver, C++ `using namespace`.
     MembersOf(TermId),
+    /// One of the wildcard imports in this scope. They compete as a group.
+    Globs(ImportId),
     /// The receiver of the parameter that this lambda is passed to, as the callee declares it.
     ReceiverOfArgument { call: TermId, argument: u32 },
     /// No rule says what the function opens, so a bare name in it can be a member of anything.
@@ -488,6 +492,17 @@ declaration_flags! {
     GENERATED = 38,
     /// Something outside of the project finds this member by its name.
     MAPPED = 39,
+    /// A derive or other attribute consumes the spelling.
+    OBSERVABLE = 40,
+    /// The kind printed in a list can differ from how the name is resolved.
+    LIST_CLASS = 43,
+    LIST_VARIABLE = 44,
+    /// The binding in a pattern starts before the token that names its field too.
+    PREFIXED = 42,
+    /// A declaration published at the root of its unit, even from a nested scope in another file.
+    ROOT_EXPORT = 46,
+    /// A call can introduce a new binding under the name of an argument.
+    REBINDS = 47,
     ;
 }
 
@@ -620,6 +635,8 @@ pub(crate) enum Usage {
     /// Called with this many arguments; nothing when a spread hides the number.
     Call(Option<u16>),
     Construct(Option<u16>),
+    /// A record literal constructs a value but names a type.
+    Literal,
     Type,
     /// Before the dot in a written type.
     Qualifier,
@@ -643,7 +660,7 @@ impl Usage {
         match self {
             _ if rules.type_names.is_none() => Meaning::VALUE,
             Self::Construct(_) => rules.type_names.unwrap_or(Meaning::VALUE),
-            Self::Type => Meaning::TYPE,
+            Self::Type | Self::Literal => Meaning::TYPE,
             Self::Qualifier => Meaning::NAMESPACE,
             Self::Either => Meaning::ANY,
             _ => Meaning::VALUE,
@@ -701,11 +718,13 @@ pub(crate) struct Use {
     pub opened: Option<ScopeId>,
     /// Whether a space, a tab or a quote stands directly before the token. Its first role says so.
     pub is_spaced: bool,
+    /// The syntax is plausible but may be interpreted by an unread construct.
+    pub tentative: bool,
 }
 
 impl Use {
-    /// Whether the usual build leaves the name out.
-    pub(crate) fn is_left_out(&self) -> bool {
+    /// An unplaced use that cannot declare anything, such as a macro token or a name in an inactive arm.
+    pub(crate) fn is_unplaced_use(&self) -> bool {
         self.place == Place::Unplaced && self.usage == Usage::Perhaps
     }
 
@@ -886,6 +905,10 @@ pub(crate) enum Term {
         method: DeclId,
         value: TermId,
     },
+    /// A local keeps its type unless the call can bind the name anew.
+    After { call: UseId, value: TermId },
+    /// A qualified selector: the named contract and the expression supplying the receiver.
+    Dispatch(TermId, TermId),
     /// The namespace with this path, in whichever files its parts stand.
     Space(TypePath),
     /// A type that is a word of the language: `int`.
@@ -945,6 +968,8 @@ pub(crate) enum BaseKind {
     Opens,
     /// A member taken as a value or called with an explicit receiver.
     ReceiverUse(NameId),
+    /// An imported member published by a namespace under its own path.
+    Forwards,
 }
 
 #[derive(Clone, Debug)]
@@ -1076,6 +1101,25 @@ pub(crate) enum BuildTag {
     Test,
 }
 
+/// What must hold for code to be in a build, as the code itself says it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Condition {
+    /// A word, or a setting with its value: `unix`, `feature = "tls"`.
+    Is(Box<str>),
+    /// None of these, one of them, or all.
+    Not(Vec<Condition>),
+    Any(Vec<Condition>),
+    All(Vec<Condition>),
+}
+
+impl Condition {
+    /// Whether every build meets one of both, and none meets both.
+    pub(crate) fn is_opposite(&self, other: &Self) -> bool {
+        let is_not = |one: &Self, other: &Self| matches!(one, Self::Not(each) if matches!(&each[..], [only] if only == other));
+        is_not(self, other) || is_not(other, self)
+    }
+}
+
 /// A written public-name list, independently of the facts used for name lookup and rename.
 #[derive(Clone, Debug, Default)]
 pub(crate) enum PublicApi {
@@ -1166,6 +1210,8 @@ pub(crate) struct Details {
     pub given: Vec<NameId>,
     /// Types whose member names feed computed names or lookups.
     pub derived: Vec<TermId>,
+    /// From where on in the text which condition is in force, if there is one. The next entry ends it.
+    pub conditions: Vec<(u32, Option<Condition>)>,
     /// Declarations that the tables can lead to, by their stable identity.
     pub(super) by_stable: Vec<(u64, DeclId)>,
 }
@@ -1321,7 +1367,7 @@ impl FileFacts {
             // An export clause passes on everything that has the name.
             (Place::Bare, Lexical::Local(decl)) => {
                 // Overload selection can prefer a member to a local of the same name, as in `int f = f()`.
-                let picked = matches!(each.usage, Usage::Call(_)) && self.rules().picks.is_some();
+                let picked = matches!(each.usage, Usage::Call(_)) && self.rules().overloads.is_some() && self.rules().picks.is_some();
                 is_inner(&self.decls[decl]) && each.opened.is_none() && each.usage != Usage::Either && !picked
             }
             (Place::Label | Place::Excluded(_) | Place::Address(_), _) => true,
@@ -1384,7 +1430,12 @@ impl FileFacts {
         let is_text = |span: Span| span.start < span.end;
         let on = near().filter(|(_, each)| is_text(each.span) && each.span.start <= offset && offset <= each.span.end);
         let before = || near().find(|(_, each)| each.is_spaced && offset + 1 == each.span.start);
-        let found = on.min_by_key(|(_, each)| each.span.end - each.span.start).or_else(before);
+        // Prefer the start of an opaque token to the end of its neighbour. In an inactive arm
+        // the tokens are whole words for another build, not the operators between them.
+        let found = on.min_by_key(|(_, each)| {
+            let opaque = each.is_unplaced_use() && self.rules().symbols.is_none();
+            (opaque && offset == each.span.end, !(opaque && offset == each.span.start), each.span.end - each.span.start)
+        }).or_else(before);
         let (first, span) = found.map_or((uses.len(), None), |(at, each)| (from + at, Some(each.span)));
         (first..uses.len()).take_while(move |&index| Some(uses[index].span) == span).map(Id::new)
     }
@@ -1411,17 +1462,45 @@ impl FileFacts {
         let bound = match self.uses[id].lexical {
             Lexical::Local(decl) => Some(self.decls[decl].scope),
             Lexical::Import(import) => Some(self.imports[import].scope),
-            _ => None,
+            Lexical::Among(among) => self.among[among].each.first().map(|nearest| self.place_of(*nearest).0),
+            Lexical::Free | Lexical::Unsure => None,
         };
         let around = self.uses[id].opened.into_iter().flat_map(|scope| self.scopes_from(scope));
         let between = around.take_while(move |(scope, _)| Some(*scope) != bound);
         between.filter_map(|(_, scope)| Some((scope.kind, scope.opening?)))
     }
 
+    /// The nearest condition around a place in the text.
+    fn condition_at(&self, at: u32) -> Option<&Condition> {
+        let before = self.conditions.partition_point(|(from, _)| *from <= at).checked_sub(1)?;
+        self.conditions[before].1.as_ref()
+    }
+
+    /// What must hold for a build to have something at a place in a scope: each condition around it, the nearest first.
+    pub(crate) fn conditions_at(&self, (scope, at): (ScopeId, u32)) -> Vec<&Condition> {
+        if self.conditions.is_empty() {
+            return Vec::new();
+        }
+        let around = self.scopes_from(scope).map(|(_, each)| each.span.start);
+        let mut each: Vec<_> = std::iter::once(at).chain(around).filter_map(|at| self.condition_at(at)).collect();
+        each.dedup();
+        each
+    }
+
+    /// The scope and the place of something that binds a name.
+    pub(crate) fn place_of(&self, binder: Binder) -> (ScopeId, u32) {
+        match binder {
+            Binder::Decl(id) => (self.decls[id].scope, self.decls[id].span.start),
+            Binder::Import(id) => (self.imports[id].scope, self.imports[id].place),
+            Binder::Stars { .. } => (Builder::module_scope(), 0),
+        }
+    }
+
     /// The name of what a declaration only gives another name, as in `using Near = Kit.Box;`. A type of that form that a listing
-    /// shows is one of its own.
+    /// shows is one of its own, and so is one that only the code around it can name, such as `Self`.
     pub(crate) fn stands_for(&self, decl: &Decl) -> Option<UseId> {
-        let is_name = decl.flags.has(Flags::ALIAS) && decl.flags.has(Flags::UNLISTED);
+        let is_shown = !decl.flags.has(Flags::UNLISTED) || decl.flags.has(Flags::LOCAL);
+        let is_name = decl.flags.has(Flags::ALIAS) && !is_shown;
         match decl.typing {
             Typing::Written(term) if is_name => name_in(self, term),
             _ => None,

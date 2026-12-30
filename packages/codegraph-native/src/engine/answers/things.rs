@@ -104,6 +104,8 @@ fn beside(generation: &Generation, target: Declared, found: &mut Related) {
                 Tie::Part => found.members.push(at),
                 Tie::Variant if (rules.variant)(facts, decl, them, own) => variants.push(at),
                 Tie::Variant | Tie::Apart => {}
+                // A type and a value may be distinct without either competing for the other's uses.
+                Tie::Rival if !makes_one(facts) && rules.type_names.is_some() && !decl.meaning.overlaps(own.meaning) => {}
                 // Overloads are things of their own, of which each call means one. So is a method beside a field, and
                 // an extension for another type.
                 Tie::Rival

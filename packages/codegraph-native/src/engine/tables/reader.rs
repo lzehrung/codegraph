@@ -9,9 +9,9 @@ use super::{
 };
 use crate::engine::arena::Id;
 use crate::engine::facts::{
-    name_in, tags_in, BaseKind, BuildTag, Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, ImportKind, ImportShape,
-    Language, List, Meaning, NameId, NameShape, Opening, ScopeKind, Signature, SignatureId, Tag, Term, TermId,
-    TypePath, Typing, UseId,
+    name_in, tags_in, BaseKind, Binder, BuildTag, Condition, Decl, DeclId, DeclKind, FileFacts, Flags, ImportId,
+    ImportKind, ImportShape, Language, Lexical, List, Meaning, NameId, NameShape, Opening, ScopeKind, Signature, SignatureId, Tag,
+    Term, TermId, TypePath, Typing, UseId,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 
@@ -136,7 +136,7 @@ impl<'g> Reader<'g> {
         path.unwrap_or_default()
     }
 
-    fn rows(&self, key: Key) -> impl Iterator<Item = (FileId, &'g Row)> + use<'g> {
+    pub(in crate::engine) fn rows(&self, key: Key) -> impl Iterator<Item = (FileId, &'g Row)> + use<'g> {
         self.rows_at(key, None)
     }
 
@@ -334,6 +334,18 @@ impl<'g> Reader<'g> {
         })
     }
 
+    /// The clauses that load a file under a name in a directory, and the files that have them.
+    pub(crate) fn sources(
+        &self,
+        directory: PathKey,
+        name: Name,
+    ) -> impl Iterator<Item = (FileId, &'g ImportShape)> + use<'g> {
+        self.rows(Key::Source(directory, name)).filter_map(|(file, row)| match row {
+            Row::Import(import) => Some((file, import.as_ref())),
+            _ => None,
+        })
+    }
+
     pub(crate) fn unit(&self, file: FileId) -> Option<UnitId> {
         Contribution::unit_of(self.rows(Key::Unit(file)))
     }
@@ -454,9 +466,16 @@ impl<'g> Reader<'g> {
     }
 
     pub(crate) fn build_directories(&self, file: FileId, marker: &'static str) -> impl Iterator<Item = &'g str> + '_ {
+        self.build_manifests(file, marker).map(|(directory, _)| directory)
+    }
+
+    /// The file's build and those outside it, nearest first. Record the search even when a manifest is missing.
+    pub(crate) fn build_manifests(
+        &self, file: FileId, marker: &'static str,
+    ) -> impl Iterator<Item = (&'g str, &'g Manifest)> + '_ {
         let directory = super::directory_of(self.path_of(file));
         directory.into_iter().flat_map(|dir| self.rules().upwards(dir))
-            .filter(move |dir| self.manifest(&format!("{dir}/{marker}")).is_some())
+            .filter_map(move |dir| Some((dir, self.manifest(&format!("{dir}/{marker}"))?)))
     }
 
     /// The packages of the project with a name, by path.
@@ -519,6 +538,7 @@ pub(crate) struct Item<'g> {
     pub symbol: Symbol,
     pub name: Name,
     pub kind: DeclKind,
+    pub meaning: Meaning,
     pub flags: Flags,
     pub path: TypePath,
     /// The path of the type around it.
@@ -538,12 +558,27 @@ impl<'g> Item<'g> {
             name: facts.name(decl.name),
             kind: decl.kind,
             flags: decl.flags,
+            meaning: decl.meaning,
             path: decl.path,
             container: decl.container,
             typing: decl.typing,
             signature: decl.signature,
             place: Written::own(file, facts, Id::new(0)),
         }
+    }
+
+    /// What must hold for a build to have the declaration.
+    pub(crate) fn conditions(&self) -> Vec<&'g Condition> {
+        let facts = self.place.facts;
+        let decl = facts.decl_with_stable(self.symbol.stable);
+        decl.map_or(Vec::new(), |id| facts.conditions_at(facts.place_of(Binder::Decl(id))))
+    }
+
+    /// Whatever has the declaration as a member.
+    pub(crate) fn owner(&self) -> Option<Symbol> {
+        let facts = self.place.facts;
+        let scope = facts.decls[facts.decl_with_stable(self.symbol.stable)?].scope;
+        facts.scopes[scope].decl.map(|owner| Symbol { stable: facts.decls[owner].stable, ..self.symbol })
     }
 
     pub(crate) fn written(&self, term: TermId) -> Written<'g> {
@@ -629,6 +664,11 @@ impl<'g> Written<'g> {
 
     pub(crate) fn spelling(&self, name: NameId) -> Name {
         self.facts.name(name)
+    }
+
+    /// The declaration of its own file that a bare name stands for by the scopes around it.
+    pub(crate) fn declared(&self, id: UseId) -> Option<&'g Decl> {
+        if let Lexical::Local(decl) = self.facts.uses[id].lexical { Some(self.decl(decl)) } else { None }
     }
 
     pub(crate) fn decl(&self, id: DeclId) -> &'g Decl {
