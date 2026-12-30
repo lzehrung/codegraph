@@ -185,6 +185,9 @@ function formatGotoOutput(projectRootFs: string, output: GotoCliOutput): string 
       }
       lines.push(viaLine);
     }
+    if (output.provenance?.confidence === "low") {
+      lines.push("note: likely definition, not certain: code that Codegraph cannot read may decide otherwise");
+    }
     return lines.join("\n");
   }
   if (output.status === "ambiguous") {
