@@ -367,16 +367,16 @@ struct Receiver {
 struct Form {
     scope: ScopeId,
     type_only: bool,
-    by_require: bool,
+    way: Way,
 }
 
 impl Form {
     fn clause(type_only: bool) -> Self {
-        Self { scope: Builder::module_scope(), type_only, by_require: false }
+        Self { scope: Builder::module_scope(), type_only, way: Way::Plain }
     }
 
     fn require(scope: ScopeId) -> Self {
-        Self { scope, type_only: false, by_require: true }
+        Self { scope, type_only: false, way: Way::Require }
     }
 }
 
@@ -657,12 +657,12 @@ impl Ecma<'_, '_> {
 
     /// An import that binds nothing here.
     fn load(&mut self, from: Box<str>, kind: ImportKind, form: Form) -> ImportId {
-        let Form { scope, type_only, by_require } = form;
-        self.b.import(Import { type_only, by_require, ..Import::new(from, kind, scope) })
+        let Form { scope, type_only, way } = form;
+        self.b.import(Import { type_only, way, ..Import::new(from, kind, scope) })
     }
 
     fn bind(&mut self, from: &str, kind: ImportKind, imported: Option<Node>, local: Node, form: Form) -> ImportId {
-        let Form { scope, type_only, by_require } = form;
+        let Form { scope, type_only, way } = form;
         let (local_span, name) = self.b.spelled(local);
         let imported_span = imported.map(|name| self.b.spelled(name).0);
         let id = self.b.import(Import {
@@ -670,7 +670,7 @@ impl Ecma<'_, '_> {
             local_span: Some(local_span),
             imported_span,
             type_only,
-            by_require,
+            way,
             ..Import::new(from.into(), kind, scope)
         });
         if let Some(name) = imported {

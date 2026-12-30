@@ -100,13 +100,13 @@ impl FileFacts {
     }
 
     pub(crate) fn import_shape(&self, id: ImportId) -> ImportShape {
-        let Import { from, local, by_require, is_rebound, kind, standing, scope, .. } = &self.imports[id];
+        let Import { from, local, way, is_rebound, kind, standing, scope, .. } = &self.imports[id];
         // Nobody knows the value of a name that is set again.
         let kind = if *is_rebound { ImportKind::Dynamic } else { kind.shared(self) };
         let (local, is_sole) = (local.map(|name| self.name(name)), *standing == Standing::Sole);
         let file_scope = self.scopes[*scope].kind == ScopeKind::Module;
         let conditions = self.conditions_at(self.place_of(Binder::Import(id))).into_iter().cloned().collect();
-        ImportShape { from: from.clone(), kind, local, by_require: *by_require, is_sole, file_scope, conditions }
+        ImportShape { from: from.clone(), kind, local, by_require: *way == Way::Require, is_sole, file_scope, conditions }
     }
 
     /// Whether other files find exactly this import when they ask for its name.

@@ -1026,10 +1026,7 @@ pub(crate) struct Import {
     pub local_span: Option<Span>,
     pub imported_span: Option<Span>,
     pub type_only: bool,
-    /// Written with `require`, which can lead to another file of a package.
-    pub by_require: bool,
-    /// Only the tests of the file need it, so the file does not depend on what it leads to.
-    pub for_tests: bool,
+    pub way: Way,
     /// Where the local name is known: the module, or the function around a `require`.
     pub scope: ScopeId,
     /// Whether code gives the local name another value, so that nobody knows what it stands for.
@@ -1044,13 +1041,23 @@ impl Import {
     /// An import that binds nothing yet. [`Builder::import`] says where it stands.
     pub(crate) fn new(from: Box<str>, kind: ImportKind, scope: ScopeId) -> Self {
         let (local, local_span, imported_span) = (None, None, None);
-        let [type_only, by_require, for_tests, is_rebound] = [false; 4];
-        let (standing, place) = (Standing::Sole, 0);
-        Self {
-            from, kind, local, local_span, imported_span, type_only, by_require, for_tests, scope, is_rebound, standing,
-            place,
-        }
+        let (type_only, is_rebound, way, standing, place) = (false, false, Way::Plain, Standing::Sole, 0);
+        Self { from, kind, local, local_span, imported_span, type_only, way, scope, is_rebound, standing, place }
     }
+
+    pub(crate) fn by_require(&self) -> bool {
+        self.way == Way::Require
+    }
+}
+
+/// How a file comes to load what an import names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Way {
+    Plain,
+    /// Written with `require`, which can lead to another file of a package.
+    Require,
+    /// Only the tests of the file need it, so the file does not depend on what it leads to.
+    ForTests,
 }
 
 /// What is left of an import when its scope has run, which is when other files ask for its name. [`Flags::VARIANT`] and

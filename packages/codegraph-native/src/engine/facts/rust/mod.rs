@@ -571,7 +571,7 @@ impl Rust<'_, '_> {
             value = if conditions.is_empty() { self.node(part) } else { self.under(conditions, part) };
             (self.condition, condition) = Default::default();
             if std::mem::take(&mut for_tests) {
-                self.b.facts.imports.as_mut_slice()[before..].iter_mut().for_each(|import| import.for_tests = true);
+                self.b.facts.imports.as_mut_slice()[before..].iter_mut().for_each(|import| import.way = Way::ForTests);
             }
             if kind == "use_declaration" && self.b.facts.imports.len() == before {
                 // A clause without a target can have introduced names not written here.
