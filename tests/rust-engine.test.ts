@@ -274,6 +274,8 @@ describe("the Rust engine behind its switch", () => {
       "for (const x of Object.values(table)) x.visit()",
       "for (const [, x] of Object.entries(table)) x.visit()",
       "const [, item] = pair; item.visit()",
+      "pair[1].visit()",
+      "const [, value] = labelled; value.visit()",
       "id(new Row()).visit()",
       "first([new Row()]).visit()",
       "if (input instanceof Row) input.visit()",
@@ -286,7 +288,7 @@ describe("the Rust engine behind its switch", () => {
       "function id<T>(x: T): T { return x }",
       "function first<T>(xs: T[]): T { return xs[0] }",
       "export function read(rows: Row[], byId: Map<string, Row>, byRow: Map<Row, string>, pending: Promise<Row>,",
-      "  table: Record<string, Row>, pair: [string, Row], input: unknown) {",
+      "  table: Record<string, Row>, pair: [string, Row], labelled: [key: string, value: Row], input: unknown) {",
       ...calls.map((call, i) => `${call.replace("visit", `visit${i}`)};`),
       "}",
     ].join("\n");
@@ -353,7 +355,20 @@ export function read(rows, byId, pair, input, pending) {
     }
   });
 
-  it("refreshes likely library definitions after edits to a different file, in memory and on disk", async () => {
+  it("suggests the array element's method inside JSX", async () => {
+    const file = "web/list.tsx";
+    const source = `class Row { visit() { return 1 } }
+export const List = (rows: Row[]) => rows.map(row => <li>{row.visit()}</li>);`;
+    await load();
+    const state = await edit(file, source);
+    const at = placeAt(file, source, source.indexOf("row.visit") + 4);
+    expect(await goToDefinition(state.index, at)).toMatchObject({
+      definition: { range: declared(state, file, "visit").range },
+      provenance: { confidence: "low" },
+    });
+  });
+
+  it("refreshes likely library definitions after edits to the declaration or the use, in memory and on disk", async () => {
     const file = "web/consumer.ts";
     const model = "web/model.ts";
     const source = 'import { rows, check } from "./model";\nrows.map(r => { check(r); r.visit() });\n';
@@ -366,15 +381,20 @@ export function read(rows, byId, pair, input, pending) {
     const narrowed = original.replace(": void {}", ": asserts r is Other {}");
     await load();
     await edit(file, source);
-    for (const [text, expected] of [
-      [original, "web/model.ts:1:20 visit"],
-      [narrowed, "web/model.ts:1:20 visit"],
-      [original.replace("rows: Row[]", "rows: Other[]"), "web/model.ts:2:22 visit"],
-      [undefined, "none"],
-      [original.replace("rows:", "items:"), "none"],
-      [original, "web/model.ts:1:20 visit"],
+    const callback = `import { Row, Other } from "./model";
+declare function run(cb: (other: Other, row: Row) => void): void;
+run(r => r.visit());`;
+    for (const [changed, text, expected] of [
+      [model, original, "web/model.ts:1:20 visit"],
+      [model, narrowed, "web/model.ts:1:20 visit"],
+      [model, original.replace("rows: Row[]", "rows: Other[]"), "web/model.ts:2:22 visit"],
+      [model, undefined, "none"],
+      [model, original.replace("rows:", "items:"), "none"],
+      [model, original, "web/model.ts:1:20 visit"],
+      [file, callback, "web/model.ts:2:22 visit"],
+      [file, callback.replace("r =>", "(_, r) =>"), "web/model.ts:1:20 visit"],
     ] as const) {
-      const state = await edit(model, text);
+      const state = await edit(changed, text);
       expect(await ask(state, file, "r.|visit")).toBe(expected);
       const cold = await fresh();
       expect(await everything(state)).toEqual(cold);
