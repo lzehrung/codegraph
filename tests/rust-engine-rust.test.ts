@@ -545,20 +545,56 @@ it("suggests paths in attribute arguments without trusting the macro or opening 
   }
 });
 
-it("does not mistake an implementation alias for the associated type of its trait", async () => {
+it("suggests the associated type of the enclosing implementation only when the trait is outside", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-
+  const file = "lib.rs";
   const contents = [
     "struct Input;",
     "impl std::str::FromStr for Input {",
     "    type Err = ();",
     "    fn from_str(_: &str) -> Result<Self, Self::Err> { loop {} }",
     "}",
+    "trait Encode { type Ok; fn encode(self) -> Self::Ok; }",
+    "struct Encoder;",
+    "impl serde::Serializer for Encoder {",
+    "    fn end(self) -> Self::Ok { 1 }",
+    "    type Ok = u8;",
+    "}",
+    "struct Local;",
+    "impl Encode for Local {",
+    "    type Ok = bool;",
+    "    fn encode(self) -> Self::Ok { true }",
+    "}",
   ].join("\n");
-  const root = await createTempProjectRoot("cg-rust-", [{ path: "lib.rs", contents }]);
-  const file = normalizePath(path.join(root, "lib.rs"));
-  const index = await buildProjectIndex(root, options);
-  expect(await target(index, file, 4, 48)).toBe("not_found");
+  const root = await createTempProjectRoot("cg-rust-", [{ path: file, contents }]);
+  const snapshot = await coldSnapshot(root, options);
+  const probe = {
+    uses: [
+      { file, line: 4, token: "Err" },
+      { file, line: 9, token: "Ok" },
+      { file, line: 15, token: "Ok" },
+    ],
+    declarations: [
+      { file, line: 3, token: "Err" },
+      { file, line: 10, token: "Ok" },
+    ],
+    rename: true,
+  };
+  const answer = await probeAnswers(root, snapshot, probe);
+  expect(answer.gotos).toEqual(["lib.rs:3:10", "lib.rs:10:10", "lib.rs:6:21"]);
+  for (const [i, site] of probe.uses.entries()) {
+    expect(await goToDefinition(snapshot.index, await requestAt(root, site))).toMatchObject({
+      status: "ok",
+      provenance: { confidence: i === 2 ? "high" : "low" },
+    });
+  }
+  expect(answer.references).toMatchObject([
+    { coverage: "partial", sites: ["lib.rs:3:10"] },
+    { coverage: "partial", sites: ["lib.rs:10:10"] },
+  ]);
+  for (const rename of answer.renames) expect(rename).toMatchObject({ safe: false });
+  const reopened = await snapshotOf(root, await REOPENED.build(root, { timings: {} }));
+  expect(await probeAnswers(root, reopened, probe)).toEqual(answer);
 });
 
 it("keeps tuple slot names separate from the type they contain", async () => {

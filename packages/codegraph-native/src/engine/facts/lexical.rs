@@ -143,8 +143,8 @@ impl Linker<'_> {
     /// What the file itself says about a use, and the innermost open scope on the way to it.
     fn answer(&self, wanted: &Use) -> (Lexical, Option<ScopeId>) {
         match (wanted.place, self.flow) {
-            // A rule has said which variable a plain write belongs to.
-            (Place::Bare, _) if wanted.lexical != Lexical::Free => (wanted.lexical, None),
+            // An explicit binding for a write, or a local suggestion for a member declared elsewhere.
+            (Place::Bare | Place::Member(_), _) if wanted.lexical != Lexical::Free => (wanted.lexical, None),
             (Place::Bare | Place::KeyOrName(_), Some(flow)) => (self.in_force(flow, wanted), None),
             (Place::Bare | Place::KeyOrName(_) | Place::Hint(None), None) => self.look_up(wanted),
             (Place::Label, _) => {
