@@ -154,6 +154,9 @@ pub(super) trait Overloads<'g>: Inheritance<'g> + Collections<'g> {
                 // `out var size` has the type of the parameter.
                 return if is_place { Fit::Yes } else { Fit::Unknown };
             }
+            if param.marks.has(Marks::ANY_TYPE) && !is_place {
+                return Fit::Yes;
+            }
             let (value, wanted) = (self.eval_value(*arg), wanted());
             let fit = self.takes(&value, &wanted, false);
             match &wanted {

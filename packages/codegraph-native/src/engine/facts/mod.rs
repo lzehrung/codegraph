@@ -772,6 +772,8 @@ impl Marks {
     pub(crate) const RECEIVER: Self = Self(1 << 5);
     /// Code passes a variable and not its value: `out`, `ref`.
     pub(crate) const PLACE: Self = Self(1 << 6);
+    /// The parameter takes a value of any type, although its own type is unknown: `dynamic`.
+    pub(crate) const ANY_TYPE: Self = Self(1 << 7);
 
     pub(crate) fn has(self, mark: Self) -> bool {
         self.0 & mark.0 != 0
