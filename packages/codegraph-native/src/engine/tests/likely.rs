@@ -49,6 +49,42 @@ fn check(files: &[(&str, &str)], expected: &[(&str, &str, &str)]) {
     }
 }
 
+#[test]
+fn a_loop_parsed_as_an_if_branch_still_shadows_the_outer_value() {
+    let source = "val step = 0\nfun walk(flag: Boolean, steps: List<Int>) {\n if (flag)\n  for (step in steps)\n   println(step)\n println(step + 1)\n}";
+    check(
+        &[("Walk.kt", source)],
+        &[
+            ("println(|step)", "", "for (|step"),
+            ("println(|step +", "", "val |step"),
+            ("in |steps", "", "flag: Boolean, |steps"),
+        ],
+    );
+}
+
+#[test]
+fn a_receiver_in_an_unread_lambda_is_not_the_enclosing_class() {
+    let source = "class Owner { fun go() = outside { this } }";
+    check(&[("Use.kt", source)], &[("{ |this", "Unsupported", "")]);
+}
+
+#[test]
+fn a_smart_cast_to_a_library_type_can_hide_an_outer_extension_property() {
+    let text = "import java.lang.reflect.Type\nimport java.lang.reflect.ParameterizedType\nval Type.rawType: Int get() = 1\nfun Type.read() = when(this) { is ParameterizedType -> rawType; else -> rawType }";
+    check(
+        &[("Use.kt", text)],
+        &[("ParameterizedType -> |rawType", "MayBeHidden", ""), ("else -> |rawType", "", "Type.|rawType")],
+    );
+}
+
+#[test]
+fn unknown_source_sets_do_not_choose_an_actual_type_by_proximity() {
+    let common = ("shared/Api.kt", "package lib\nexpect class Lock");
+    let first = ("one/Api.kt", "package lib\nactual class Lock");
+    let other = ("two/Api.kt", "package lib\nactual class Lock\nfun Lock.go() = 1");
+    check(&[common, first, other], &[("fun |Lock", "Unsupported", "")]);
+}
+
 /// The base of a class comes from a package and could have each of these names.
 #[test]
 fn an_unread_base_leaves_the_names_further_out() {

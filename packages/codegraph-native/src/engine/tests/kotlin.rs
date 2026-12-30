@@ -488,11 +488,12 @@ fn unsupported_forms_do_not_credit_neighbors_with_the_same_spelling() {
         ("fun read(x: Any) = when (x) { is A if name -> 1; else -> 2 }", "if |name"),
         ("context(name: A) fun read() = name", "= |name"),
         ("val data: List<Int>\n field = name()", "= |name"),
-        ("fun read(flag: Boolean) { if(flag) for(name in items)\n println(name) }", "println(|name"),
     ] {
         let source = format!("val name = 1\n{body}");
         check(&[], &source, &[(at, "")]);
     }
+    let loop_body = "val name = 1\nfun read(flag: Boolean) { if(flag) for(name in items)\n println(name) }";
+    check(&[], loop_body, &[("println(|name", "for(|name")]);
 }
 
 #[test]

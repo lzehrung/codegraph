@@ -259,7 +259,7 @@ impl<'g> Resolver<'g> {
             unsure |= visible.is_none();
             visible == Some(true)
         });
-        hits.is_open |= unsure && !self.reader.is_trusting || hits.found.is_empty() && conditional;
+        hits.is_open |= unsure || hits.found.is_empty() && conditional;
     }
     pub(crate) fn kotlin_member(&self, of: &Ty<'g>, name: Name, usage: Usage, from: FileId) -> Resolution {
         let runtime = matches!(usage, Usage::Read | Usage::Write | Usage::Call(_));
@@ -524,6 +524,11 @@ impl<'g> Resolver<'g> {
             if is_seen && dispatch.may_be_called(id, member) {
                 doubt = OPEN;
             }
+            // A smart cast adds members of a more specific receiver. When that type is
+            // unread, a property from the original receiver is not a reliable substitute.
+            if is_foreign && matches!(each.usage, Usage::Read | Usage::Write) && self.reader.is_trusting {
+                return OPEN;
+            }
             let extension = dispatch.extension(id, &ty, name, Fit::Yes);
             if extension == OPEN {
                 doubt = OPEN;
@@ -705,11 +710,11 @@ impl<'g> Resolver<'g> {
                     return scope.decl.map_or(OPEN, |id| self.declared(id));
                 }
                 if scope.kind == ScopeKind::Function && scope.unnamed == Unnamed::Lambda {
-                    let Some(Opening::MembersOf(receiver)) = scope.opening else { return OPEN };
-                    match self.eval(self.own(receiver)) {
-                        Ty::Plain => continue,
-                        Ty::Unknown | Ty::Outside(Origin::Unread) if self.reader.is_trusting => continue,
-                        _ => {}
+                    let Some(Opening::MembersOf(receiver)) = scope.opening else {
+                        return OPEN;
+                    };
+                    if matches!(self.eval(self.own(receiver)), Ty::Plain) {
+                        continue;
                     }
                     return OPEN;
                 }

@@ -373,17 +373,34 @@ impl Kotlin<'_, '_> {
         Some(self.b.term(Term::Call { callee: applied, args }))
     }
 
-    // The parser can read the header of an unbraced `if (...) for (...)`
-    // as a call and put the body in the next statement. Neither expression
-    // can safely be looked up as if the loop did not bind a name.
-    fn broken_loop(&self, node: Node) -> bool {
-        if node.kind() != "if_expression" {
-            return false;
+    // The grammar may read an unbraced if-branch as the call `for (x in xs)`,
+    // with the body either in an infix expression or in the next statement.
+    fn loop_header<'t>(&self, branch: Node<'t>) -> Option<(Node<'t>, Node<'t>)> {
+        let call = if branch.kind() == "infix_expression" { first_part(branch)? } else { branch };
+        if call.kind() != "call_expression" || self.b.text(first_part(call)?) != "for" {
+            return None;
         }
-        parts(node).skip(1).any(|branch| {
-            let head = if branch.kind() == "infix_expression" { first_part(branch).unwrap_or(branch) } else { branch };
-            head.kind() == "call_expression" && first_part(head).is_some_and(|n| self.b.text(n) == "for")
-        })
+        let arg = first_part(child(call, "value_arguments")?)?;
+        let test = child(arg, "in_expression")?;
+        let name = first_part(test).filter(|n| n.kind() == "identifier")?;
+        Some((name, parts(test).nth(1)?))
+    }
+    fn split_loop(&mut self, branch: Node, name: Node, input: Node, body: Option<Node>) {
+        let end = body.unwrap_or(branch).end_byte();
+        self.b.enter(ScopeKind::Block, self.b.byte_span(&(name.start_byte()..end)));
+        let local = self.b.declare(name, DeclKind::Variable, Flags::LOCAL);
+        self.b.facts.decls[local].visible_from = self.b.span(input).end;
+        let of = self.node(input);
+        let each = self.b.term(Term::Element { of, part: Part::Each });
+        self.b.facts.decls[local].typing = Typing::Value(each);
+        if let Some(body) = body {
+            self.statement(body);
+        } else {
+            for part in parts(branch).skip(1) {
+                self.node(part);
+            }
+        }
+        self.b.leave();
     }
     pub(super) fn lambda(&mut self, node: Node) -> TermId {
         let scope = self.b.enter(ScopeKind::Function, self.b.span(node));
@@ -471,9 +488,16 @@ impl Kotlin<'_, '_> {
         let mut caught = None;
         let mut contents = parts(node);
         while let Some(part) = contents.next() {
-            if self.broken_loop(part) {
-                contents.next();
-                continue;
+            if part.kind() == "if_expression" {
+                let branch = parts(part).last();
+                if let Some((branch, (name, input))) = branch.and_then(|b| self.loop_header(b).map(|p| (b, p))) {
+                    for earlier in parts(part).take_while(|p| *p != branch) {
+                        self.node(earlier);
+                    }
+                    let body = if branch.kind() == "infix_expression" { None } else { contents.next() };
+                    self.split_loop(branch, name, input, body);
+                    continue;
+                }
             }
             // A statement can have its own KDoc. Declarations below attach
             // theirs to a new scope that also knows their type and value parameters.
