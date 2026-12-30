@@ -669,7 +669,13 @@ impl<'s> CSharp<'_, 's> {
         }
         for (field, part) in fields(node) {
             match (field, part.kind()) {
-                ("type", _) => ty = self.ty(part),
+                ("type", _) => {
+                    ty = self.ty(part);
+                    // Nobody knows what such a value is, and it can be any.
+                    if self.b.text(part).trim_end_matches('?') == "dynamic" {
+                        marks = marks | Marks::ANY_TYPE;
+                    }
+                }
                 ("name", _) => {
                     // Whatever follows the name is the value that the parameter has without an argument.
                     let has_value = parts(node).last().is_some_and(|last| last != part);

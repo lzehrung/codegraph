@@ -44,6 +44,7 @@ Use project-relative paths. CLI `--root` sets the project boundary; MCP uses its
 Queries reuse the disk index automatically; `init`, `index`, and `sync` are not prerequisites.
 
 - CLI `goto` / `refs`: pass `file:line:column`, `file::symbol`, a returned `symbol:` handle, or `file` alone (`refs` checks every definition; `goto` resolves a single-definition file or returns candidates). Do not mix forms.
+- `goto` with `note: likely definition, not certain` (JSON: `provenance.confidence` is `low`) is a best match, not proof. Read the source before you rely on it.
 - `goto` import provenance names the imported file, including a barrel. For a Go package resolved by the Rust engine it names the selected declaration's file.
 - CLI `<sym>` (`callers`, `callees`, `supertypes`, `subtypes`, `implementations`, `rename-preview`, `refactor-plan`): pass a returned `symbol:` handle, a unique exact name, a single-definition file, or `file:line[:column]`. Ambiguous names return copyable handles.
 - CLI `deps` / `rdeps` and MCP `file_deps`: pass a file, `file::symbol`, or `symbol:` handle. They traverse the declaring file, not symbol calls, and list direct dependencies unless you pass `--depth` / `depth`.

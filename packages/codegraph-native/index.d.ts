@@ -44,8 +44,8 @@ export declare class EngineGeneration {
   keep(files: Uint32Array): Array<Buffer | undefined | null>
   /** Whether a text is the one that the positions of the file belong to. */
   holds(file: number, text: string): boolean
-  /** The state in which some build reads a line of the first file, and these files as that build has them. */
-  inOtherBuild(files: Uint32Array, texts: Array<string>, line: number): Self | null
+  /** Takes the texts of the files that an answer of kind 8 names, with nothing for one that nobody could read. */
+  readElsewhere(files: Uint32Array, texts: Array<string | undefined | null>): void
   definition(file: number, line: number, column: number): EngineDefinition
   /** The uses of a declaration, or everything that a new name for it has to reach. */
   references(file: number, decl: number, newName?: string | undefined | null): EngineReferences
@@ -113,7 +113,8 @@ export interface DeclarationColumns {
  * else, `declares` is the number of the declaration plus one. A module opens at the start of `file`, or if it is a package
  * of several files at the import there whose number plus one is `decl`.
  * `how` is a number of `How`, plus [`LIKELY`] for a declaration that nobody can prove. Kind 8 is a place that only another
- * build reads, for which [`EngineGeneration::in_other_build`] needs the texts of `files`.
+ * build reads. If [`EngineGeneration::read_elsewhere`] needs the texts of `files` first, there are some. Otherwise
+ * `declared` is the declaration that the name means there.
  */
 export interface EngineDefinition {
   kind: number
@@ -125,6 +126,7 @@ export interface EngineDefinition {
   exported?: string
   declares: number
   files?: Uint32Array
+  declared?: DeclarationColumns
 }
 
 /** The names of the labels, in the order of [`EdgeLabel`]. */

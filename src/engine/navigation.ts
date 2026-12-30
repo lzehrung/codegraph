@@ -157,29 +157,27 @@ export function engineDefinition(index: ProjectIndex, request: GoToRequest): GoT
   });
 }
 
-/** What a name means that the usual build leaves out. A build that reads it is made for this one question. */
+/** What a name means that the usual build leaves out, in the build that has every symbol the other way round. */
 function leftOutDefinition(
   index: ProjectIndex,
   { view, number }: EngineFile,
   { line, column }: GoToRequest,
-  { files = new Uint32Array() }: EngineDefinition,
+  asked: EngineDefinition,
 ): GoToResult {
   const pathOf = (file: number): string => view.files.get(file)!.module.file;
-  const texts = new Map<number, string>();
-  for (const file of files) {
-    const text = readQuerySourceForIndexSync(index, pathOf(file));
-    if (text !== null) texts.set(file, text);
+  let answer = asked;
+  if (answer.files) {
+    const texts = Array.from(answer.files, (file) => readQuerySourceForIndexSync(index, pathOf(file)));
+    view.generation.readElsewhere(answer.files, texts);
+    answer = view.generation.definition(number, line, column);
   }
-  const isHeld = texts.has(number);
-  const other = isHeld && view.generation.inOtherBuild(Uint32Array.from(texts.keys()), [...texts.values()], line);
-  const answer = other ? other.definition(number, line, column) : undefined;
   let definition: SymbolDef | undefined;
-  if (other && answer?.kind === 0) {
-    decodeDeclarations(other.declarations(Uint32Array.of(answer.file)), pathOf, (_file, declared) => {
+  if (answer.declared) {
+    decodeDeclarations(answer.declared, pathOf, (_file, declared) => {
       definition = declared.at(answer.decl);
     });
   }
-  if (!answer || !definition) return { status: "not_found", reason: "Only another build reads this name" };
+  if (!definition) return { status: "not_found", reason: "Only another build reads this name" };
   const { resolution, confidence } = provenanceOf(answer);
   const own = view.declarationsOf(answer.file);
   const known = own.numberOf(definition.localName, definition.range.start.index);

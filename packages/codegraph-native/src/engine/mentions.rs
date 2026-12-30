@@ -54,6 +54,8 @@ pub(crate) enum About<'a> {
     Strays(Family),
     /// It has the word in a text that no rule took, where it can name anything.
     Lost(Name),
+    /// It belongs to the family, and the usual build leaves a part of it out.
+    LeavesOut(Family),
     /// It belongs to the family, and has a form that nobody understands, which can be an import or give something away.
     Unclear(Family),
     /// It belongs to the family, and gives others something without an import ([`FileFacts::shares`]).
@@ -113,6 +115,8 @@ pub(crate) fn said(facts: &FileFacts) -> Arc<[KeyHash]> {
     let family = facts.language.family();
     let mut keys: Vec<_> = names(facts).map(|name| KeyHash::from(About::Name(name))).collect();
     let mut lost = facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced).peekable();
+    let leaves_out = lost.peek().and_then(|_| facts.uses.iter().find(|(_, each)| each.is_left_out()));
+    keys.extend(leaves_out.map(|_| KeyHash::from(About::LeavesOut(family))));
     keys.extend(lost.peek().map(|_| KeyHash::from(About::Unclear(family))));
     keys.extend(lost.map(|(_, each)| KeyHash::from(About::Lost(facts.name(each.name)))));
     keys.extend(facts.shares.then(|| KeyHash::from(About::Shares(family))));

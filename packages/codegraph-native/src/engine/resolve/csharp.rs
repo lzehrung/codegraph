@@ -426,6 +426,7 @@ impl<'g> Resolver<'g> {
             [] => MISSING,
             [only] => only,
             // The program does not compile, or something is read that no build has.
+            _ if self.reader.is_trusting => Resolution::Ambiguous(Reason::SeveralMembers),
             _ => self.unless_hidden(self.whichever(found.into_iter()).unwrap_or(HIDDEN)),
         }
     }

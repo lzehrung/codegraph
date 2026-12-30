@@ -17,22 +17,6 @@ use crate::engine::text::{Span, Utf16Offsets};
 /// How deep the parts of a condition can stand in each other. Nobody here can tell whether a deeper one holds.
 const MAX_DEPTH: u32 = 64;
 
-/// How many symbols of a text are tried the other way round.
-const MOST_SYMBOLS: usize = 30;
-
-/// The symbols that are the other way round in a build that reads a line which the usual one leaves out. The arms for an old
-/// framework belong together, so all of them are tried first, then each alone.
-pub(super) fn turned<'t>(source: &'t str, root: Node, has: fn(&str) -> bool, line: usize) -> Option<Vec<&'t str>> {
-    let arms = source.lines().filter_map(directive).filter(|rest| rest.starts_with("if") || rest.starts_with("elif"));
-    let symbols: Vec<_> = arms.flat_map(|arm| words(arm).into_iter().skip(1).map(|word| &arm[word])).collect();
-    let singles = symbols.iter().take(MOST_SYMBOLS).map(|one| vec![*one]);
-    let is_read = |turned: &Vec<&str>| {
-        let text = active(source, root, &|symbol| has(symbol) != turned.contains(&symbol));
-        text.is_some_and(|(text, _)| text.lines().nth(line).is_some_and(|line| !line.trim().is_empty()))
-    };
-    std::iter::once(symbols.clone()).chain(singles).find(is_read)
-}
-
 /// The text of the build that has the symbols, and the words that it leaves out. Nothing for a text that is all one build.
 pub(super) fn active(source: &str, root: Node, has: &dyn Fn(&str) -> bool) -> Option<(String, Vec<Beside>)> {
     if !source.lines().any(|line| directive(line).is_some_and(|rest| rest.starts_with("if"))) {

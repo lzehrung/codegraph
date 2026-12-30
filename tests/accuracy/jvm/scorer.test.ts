@@ -307,4 +307,15 @@ describe("JVM source views", () => {
       ).map((view) => [...view].sort()),
     ).toEqual([[3], [1, 2, 3]]);
   });
+
+  it("takes no list of a guessed declaration for a claim about the asked one", async () => {
+    const count = async (isLikely: boolean): Promise<number[]> => {
+      const list = { target: decoy, complete: false, sites: [], isLikely };
+      const probe = { definition: () => null, references: () => list, rename: () => ({ safe: false }) };
+      const { refCounts } = await scoreView(answers, probe, () => "exact");
+      return [refCounts.wrongPartial, refCounts.unavailable];
+    };
+    expect(await count(false)).toEqual([1, 0]);
+    expect(await count(true)).toEqual([0, 1]);
+  });
 });

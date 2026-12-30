@@ -102,7 +102,9 @@ export async function prepareScore(model, probe, counts, renameCounts) {
   const declarations = new Map(model.declarations);
   for (const [key, decl] of declarations) {
     const refs = await probe.references(decl.at);
-    if (refs === null) {
+    // The engine says itself that nobody has proven which declaration this place means, so it lists the uses of another one.
+    const isGuess = refs?.isLikely && !model.isTarget(decl, positionKey(refs.target));
+    if (refs === null || isGuess) {
       refCounts.unavailable++;
       continue;
     }

@@ -2,8 +2,9 @@
 //! lists keep the doubt.
 
 use super::support::{declared_in, file_id, offset_of, place, uses_of, Fixture};
-use crate::engine::answers::{definition, left_out, Answer, Declared, Purpose};
+use crate::engine::answers::{definition, Answer, Declared, Purpose};
 use crate::engine::generation::Generation;
+use crate::engine::work::{counted, Work};
 
 const OTHER: &str = "in another build";
 
@@ -15,9 +16,12 @@ fn shown(generation: &Generation, to: Declared) -> String {
 
 /// The answer for the name behind the `|` of a quote from the last file.
 fn opened(files: &[(&str, &str)], quote: &str) -> String {
-    let now = Fixture::new(files).now();
+    opened_in(&Fixture::new(files).now(), files, quote)
+}
+
+fn opened_in(now: &Generation, files: &[(&str, &str)], quote: &str) -> String {
     let (path, text) = files[files.len() - 1];
-    let file = file_id(&now, path);
+    let file = file_id(now, path);
     let (line, column) = now.facts(file).unwrap().lines.line_and_column(offset_of(path, text, quote));
     let answer = |generation: &Generation| match definition(generation, file, line, column) {
         Answer::Found(to, ..) => shown(generation, to),
@@ -27,14 +31,16 @@ fn opened(files: &[(&str, &str)], quote: &str) -> String {
         Answer::LeftOut => OTHER.into(),
         _ => "nothing".into(),
     };
-    let found = answer(&now);
+    let found = answer(now);
     if found != OTHER {
         return found;
     }
-    let text = |id| files.iter().find(|(path, _)| file_id(&now, path) == id).map(|(_, text)| text.to_string());
-    let texts = left_out(&now, file, line, column).into_iter().map(|id| (id, text(id).unwrap())).collect();
-    let other = now.in_other_build(texts, line as usize - 1, 1);
-    format!("{OTHER} {}", other.map_or("nobody knows".into(), |other| answer(&other)))
+    let text = |id| files.iter().find(|(path, _)| file_id(now, path) == id).map(|(_, text)| text.to_string());
+    let other = now.elsewhere(file, 1).or_else(|needed| {
+        now.read_elsewhere(needed.into_iter().map(|id| (id, text(id))).collect(), 1);
+        now.elsewhere(file, 1)
+    });
+    format!("{OTHER} {}", answer(&other.unwrap()))
 }
 
 /// An expected declaration is quoted with a `|` in front of its name, behind the word for how sure the answer is.
@@ -147,6 +153,16 @@ Run(new Gone[] { }, \"\"); Run(() => { }, \"\"); } }";
     check(&[("a.cs", user)], &expected);
 }
 
+/// Here the argument says which method runs, and the method says what the argument is. It makes no difference where one starts.
+#[test]
+fn a_circle_of_types_is_the_same_from_everywhere() {
+    let user = "using Package; class Row { public int Size; }
+class Use { bool Read(string text, out Row row) { row = null; return true; } bool Read(Gone text, out Row row) { row = null; return true; }
+int Go(Missing it) => Read(it.Text, out var found) ? found.Size : 0; }";
+    let expected = [("found.|Size", "likely", "int |Size"), ("=> |Read", "likely", "bool |Read(string")];
+    check(&[("a.cs", user)], &expected);
+}
+
 /// Methods of two types are two things, a value of a package has methods of its own, and `object` has `Equals(one, other)`.
 #[test]
 fn a_guess_needs_more_than_a_name() {
@@ -165,6 +181,15 @@ row.Grow(); command.Load(mode); command.Load(text); var made = new { row.Size };
         ("|Drop(text)", "outside", ""),
     ];
     check(&[("a.cs", user)], &expected);
+}
+
+/// Everything is read here, and nobody could tell which one the code means.
+#[test]
+fn two_usings_with_one_name_leave_no_likely_one() {
+    let kits = "namespace One { class Row { } class Far { } } namespace Two { class Row { } }";
+    let user = "namespace App { using One; using Two; class Use { Row row; Far far; } } class Row { }";
+    let expected = [("|Row row", "MayBeHidden", ""), ("|Far far", "", "class |Far")];
+    check(&[("kits.cs", kits), ("a.cs", user)], &expected);
 }
 
 /// Two files that each have a type of one name are two programs, or neither compiles.
@@ -219,11 +244,58 @@ class Use { int Do(Lid lid) => lid.New; }
         ("|Always all", "old.cs:4:7 Always"),
         ("return |own", "a.cs:3:56 own"),
         ("+ |Gone", "outside"),
-        ("Do(Lid lid) => lid.|New", "new.cs:5:31 New"),
     ];
     for (quote, declared) in expected {
         assert_eq!(open(user, quote), format!("{OTHER} {declared}"), "{quote}");
     }
+    // The one here needs some symbols as they are and others the other way round.
     let never = "#if false\nclass Use { int Go(Kit.Lid lid) => lid.New; }\n#endif\n";
-    assert_eq!(open(never, "lid.|New"), format!("{OTHER} nobody knows"));
+    for (user, quote) in [(user, "Do(Lid lid) => lid.|New"), (never, "lid.|New")] {
+        assert_eq!(open(user, quote), format!("{OTHER} nothing"));
+    }
+}
+
+/// Whoever asks about one name in such a part asks about the next one as well, and most questions are about none.
+#[test]
+fn another_build_reads_each_file_once() {
+    let arm = |name: &str| {
+        format!("#if OLD\nclass {name} {{ Row row; int Go(int by) => by + Own; const int Own = 1; }}\n#endif\n")
+    };
+    let (one, two, other) = (arm("One"), arm("Two"), arm("Other"));
+    let mut project = Fixture::new(&[("row.cs", "class Row { Row own; }"), ("two.cs", &two), ("one.cs", &one)]);
+    let built = |now: &Generation, row: &str, two: &str, times: usize| {
+        let ask = || {
+            for quote in ["|Row row", "=> |by", "+ |Own"].into_iter().cycle().take(times) {
+                let found = opened_in(now, &[("row.cs", row), ("two.cs", two), ("one.cs", &one)], quote);
+                assert!(found.starts_with(OTHER) && found.contains(".cs:"), "{found}");
+            }
+        };
+        counted(ask).1.get(&Work::FactsBuilt).copied().unwrap_or(0)
+    };
+    let now = project.now();
+    let outside = counted(|| opened_in(&now, &[("row.cs", "class Row { Row own; }")], "{ |Row")).1;
+    assert_eq!(outside.get(&Work::FactsBuilt), None);
+    assert_eq!([1, 100].map(|times| built(&now, "class Row { Row own; }", &two, times)), [2, 0]);
+    // It takes over what it has read, unless the text is another one.
+    let now = project.edit("row.cs", Some("class Row { }"));
+    assert_eq!(built(&now, "class Row { }", &two, 3), 0);
+    let now = project.edit("two.cs", Some(&other));
+    assert_eq!(built(&now, "class Row { }", &other, 3), 1);
+}
+
+/// Whoever asks about one name of a file asks about others as well.
+#[test]
+fn unproven_names_are_worked_out_once() {
+    let user = "using Package;
+class Page { static Row Of(int by) => null; class Row { public Row Next; public int Size; }
+  class Inner : Component { int Go() => Of(1).Next.Size + Of(2).Next.Next.Size; } }";
+    let files = [("a.cs", user)];
+    let now = Fixture::new(&files).now();
+    let reads = |quote: &str| {
+        let (found, counts) = counted(|| opened_in(&now, &files, quote));
+        assert!(found.starts_with("likely"), "{quote}: {found}");
+        counts.get(&Work::TableReads).copied().unwrap_or(0)
+    };
+    assert!(reads("Of(1).Next.|Size") > 0);
+    assert_eq!(["|Of(2)", "Of(2).|Next", "Next.Next.|Size"].map(reads), [0; 3]);
 }

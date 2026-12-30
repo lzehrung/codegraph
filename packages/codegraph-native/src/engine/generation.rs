@@ -5,17 +5,19 @@ use std::cmp::Reverse;
 use std::ops::Deref;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Instant;
 
 use super::facts::{
     in_other_build, lower, words_of, AtRest, Bytes, DeclId, FileFacts, Language, LowerError, Script, Stored, TypePath,
+    UseId,
 };
-use super::mentions::{said, Importers, Mentions, Outdated, Source};
+use super::mentions::{said, About, Importers, Mentions, Outdated, Source};
 use super::name::{hash_of, HashedMap, HashedSet, Name};
 use super::parallel;
 use super::resolve::{
-    has_member, resolve_field_callability, resolve_file, resolve_imports, FieldCallability, FileResults, ImportResults,
+    has_member, likely, resolve_field_callability, resolve_file, resolve_imports, FieldCallability, FileResults,
+    ImportResults, Likely, Resolution,
 };
 use super::rules::Sharing;
 use super::tables::{
@@ -134,6 +136,11 @@ pub(crate) struct Kept {
 }
 
 impl Kept {
+    fn of(file: &SourceFile) -> Option<Self> {
+        let facts = file.facts.as_ref()?.at_rest()?.clone();
+        Some(Self { outcome: file.outcome, is_utf8: file.is_utf8, text: file.text, facts })
+    }
+
     /// Nothing for bytes that are damaged.
     pub(crate) fn from_bytes(bytes: &Bytes) -> Option<Self> {
         let all = (**bytes).as_ref();
@@ -186,6 +193,8 @@ pub(crate) struct State {
     /// Filled when somebody asks. A reader of an old generation fills them from the old tables.
     imports: Lazy<ImportResults>,
     results: Lazy<FileResults>,
+    /// See [`Generation::likely`]. An update keeps none, because nobody notes what they come from.
+    likely: Lazy<Likely>,
     callable_fields: Vec<CallableFields>,
     passed: Passed,
     importers: OnceLock<Importers>,
@@ -211,16 +220,31 @@ pub(crate) struct Generation {
 /// them each time takes ten times as long as the answers.
 pub(crate) const MOST_OPEN: usize = 32 << 20;
 
+/// If more files leave something out, another build only reads the one that somebody asks about.
+const MOST_ELSEWHERE: usize = 512;
+
+/// The build in which every symbol is the other way round. Nobody makes it before a question lands in a place that only it
+/// reads.
+#[derive(Default)]
+struct OtherBuild {
+    /// What it has read, which only follows from the texts. Nothing for a file whose text nobody could give.
+    files: HashedMap<FileId, Option<SourceFile>>,
+    /// The project with these files in place of the usual ones.
+    made: Option<Arc<Generation>>,
+}
+
 /// Files with all that they say at hand.
 struct Open {
     files: Lazy<FileFacts>,
+    other: Mutex<OtherBuild>,
     /// How many bytes they have when they are closed.
     bytes: AtomicUsize,
 }
 
 impl Open {
     fn new(files: usize) -> Self {
-        Self { files: (0..files).map(|_| OnceLock::new()).collect(), bytes: AtomicUsize::new(0) }
+        let files = (0..files).map(|_| OnceLock::new()).collect();
+        Self { files, other: Mutex::default(), bytes: AtomicUsize::new(0) }
     }
 
     fn get(&self, id: FileId) -> Option<&Arc<FileFacts>> {
@@ -280,8 +304,9 @@ impl UpdateStats {
 }
 
 impl Generation {
-    fn new(state: State, before: Open, room: usize) -> Self {
-        let opened = Arc::new(Open::new(state.files.len()));
+    fn new(state: State, mut before: Open, room: usize) -> Self {
+        let other = std::mem::take(&mut before.other);
+        let opened = Arc::new(Open { other, ..Open::new(state.files.len()) });
         Self { state: Arc::new(state), opened, before: vec![Arc::new(before)], room }
     }
 
@@ -301,7 +326,14 @@ impl Generation {
     /// The view for the next question, if this one has used up its room.
     pub(crate) fn settled(&self) -> Option<Self> {
         let is_full = self.opened.bytes.load(Ordering::Relaxed) > self.room;
-        is_full.then(|| Self { before: vec![self.opened.clone()], room: self.room, ..self.aside() })
+        is_full.then(|| {
+            *self.other() = OtherBuild::default();
+            Self { before: vec![self.opened.clone()], room: self.room, ..self.aside() }
+        })
+    }
+
+    fn other(&self) -> MutexGuard<'_, OtherBuild> {
+        self.opened.other.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(crate) fn empty(rules: PathRules, room: usize) -> Self {
@@ -315,6 +347,7 @@ impl Generation {
             tables: Tables::new(rules),
             imports: Vec::new(),
             results: Vec::new(),
+            likely: Vec::new(),
             callable_fields: Vec::new(),
             passed: Passed::default(),
             importers: OnceLock::new(),
@@ -384,6 +417,11 @@ impl Generation {
                 }
             }
         }
+        let likely = files.iter().map(|_| OnceLock::new()).collect();
+        let is_left = |id: &FileId| files[id.index()].has_facts_of(self.files.get(id.index()));
+        let read_elsewhere =
+            self.other().files.iter().filter(|(id, _)| is_left(id)).map(|(id, file)| (*id, file.clone())).collect();
+        let open = Open { other: Mutex::new(OtherBuild { files: read_elsewhere, made: None }), ..open };
         let state = State {
             number: self.number + 1,
             numbers,
@@ -394,6 +432,7 @@ impl Generation {
             tables,
             imports,
             results: Vec::new(),
+            likely,
             callable_fields: Vec::new(),
             passed: Passed::default(),
             importers: OnceLock::new(),
@@ -645,18 +684,55 @@ impl Generation {
         self.file(id).facts.is_some() && self.file(id).text == hash_of(text)
     }
 
-    /// This state with some files as a build reads them that has a line of the first one, which the usual build leaves out.
-    pub(crate) fn in_other_build(&self, files: Vec<(FileId, String)>, line: usize, threads: usize) -> Option<Self> {
-        let owned = files.into_iter().filter_map(|(file, text)| Some((file, (self.file(file).language?, text))));
-        let (files, texts): (Vec<_>, Vec<_>) = owned.unzip();
-        let read = files.into_iter().zip(in_other_build(&texts, line)?);
-        let change = |(file, text): (FileId, Option<String>)| {
-            let SourceFile { path, language, .. } = self.file(file).clone();
-            Some(Change { file, path, language, signature: None, kind: ChangeKind::Text(text?, None), is_utf8: true })
+    /// The project in which another build reads a file that the usual one leaves something out of, or the files whose texts
+    /// it needs for that. All files that leave something out belong to it, because its names can stand in each of them.
+    pub(crate) fn elsewhere(&self, file: FileId, threads: usize) -> Result<Arc<Self>, Vec<FileId>> {
+        let family = self.file(file).language.map(Language::family);
+        let mut wanted = self.mentions_with(threads).of(family.map(About::LeavesOut));
+        if wanted.len() > MOST_ELSEWHERE {
+            wanted = vec![file];
+        }
+        let mut other = self.other();
+        let needed: Vec<_> = wanted.iter().filter(|id| !other.files.contains_key(id)).copied().collect();
+        if !needed.is_empty() {
+            return Err(needed);
+        }
+        if other.files.len() > wanted.len() {
+            *other =
+                OtherBuild { files: wanted.iter().filter_map(|id| other.files.remove_entry(id)).collect(), made: None };
+        }
+        let made = other.made.take().map_or_else(
+            || Arc::new(self.made_of(&other.files, threads)),
+            |made| made.settled().map_or(made, Arc::new),
+        );
+        Ok(other.made.insert(made).clone())
+    }
+
+    /// This state with other facts for some files. They count as open ones here.
+    fn made_of(&self, files: &HashedMap<FileId, Option<SourceFile>>, threads: usize) -> Self {
+        let change = |(id, file): (&FileId, &Option<SourceFile>)| {
+            let (kept, SourceFile { path, language, signature, is_utf8, .. }) =
+                (Kept::of(file.as_ref()?)?, file.clone()?);
+            self.opened.bytes.fetch_add(kept.facts.as_slice().len(), Ordering::Relaxed);
+            Some(Change { file: *id, path, language, signature, kind: ChangeKind::Kept(kept), is_utf8 })
         };
-        let mut changes: Vec<_> = read.filter_map(change).collect();
+        let mut changes: Vec<_> = files.iter().filter_map(change).collect();
         changes.sort_by_key(|change| change.file);
-        Some(self.next(self.numbers.clone(), changes, self.listed.clone(), self.beside.clone(), threads).0)
+        self.aside().next(self.numbers.clone(), changes, self.listed.clone(), self.beside.clone(), threads).0
+    }
+
+    /// Takes the texts that [`Self::elsewhere`] has asked for. A file whose text nobody can give stays as it is.
+    pub(crate) fn read_elsewhere(&self, texts: Vec<(FileId, Option<String>)>, threads: usize) {
+        let aside = self.aside();
+        let read = parallel::map(&texts, parallel::threads_for(texts.len(), threads), |(file, text)| {
+            let SourceFile { path, language, signature, is_utf8, .. } = self.file(*file).clone();
+            let kind = ChangeKind::Text(in_other_build(language?, text.as_ref()?)?, None);
+            let change = Change { file: *file, path, language, signature, kind, is_utf8 };
+            Some(aside.build(self.rules(), &change, &aside.opened).0)
+        });
+        let mut other = self.other();
+        other.files.extend(texts.iter().map(|(file, _)| *file).zip(read));
+        other.made = None;
     }
 
     pub(crate) fn file(&self, id: FileId) -> &SourceFile {
@@ -699,6 +775,14 @@ impl Generation {
         let facts = self.facts(id)?;
         let resolve = || Arc::new(resolve_file(id, facts, Reader::new(&self.tables, self)));
         Some(self.results[id.index()].get_or_init(resolve))
+    }
+
+    /// The declaration that an open use most likely means. The first question works it out for all of the file, because
+    /// going through the file for each of them takes longer than the rest.
+    pub(crate) fn likely(&self, id: FileId, of: UseId) -> Option<Resolution> {
+        let (facts, results) = (self.facts(id)?, self.results(id)?);
+        let all = self.likely[id.index()].get_or_init(|| Arc::new(likely(id, facts, self.reader(), results)));
+        all.get(&of).copied()
     }
 
     /// The graph alone asks whether a field is callable. Its reads do not invalidate the names of the file.

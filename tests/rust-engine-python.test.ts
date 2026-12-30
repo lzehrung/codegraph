@@ -93,13 +93,14 @@ describe("Python in the Rust engine", () => {
     await fsp.writeFile(at(file), source.join("\n"));
     const engineHistory: EngineHistory = { newest: undefined };
     const caller = "from checker import Checker\n";
+    // Whether it is proven which method runs, and whether there is a likely one.
     const states = [
-      [null, true],
-      [caller + "value = Checker()\nvalue.rule = 'a,b'\n", false],
-      [caller + "value = Checker()\nvalue.rule = None\n", true],
-      [caller + "class Other:\n    check = Checker.check\n", false],
-      [caller + "class Other(Checker):\n    def run(self): return Checker.check(self)\n", true],
-      [null, true],
+      [null, true, true],
+      [caller + "value = Checker()\nvalue.rule = 'a,b'\n", false, true],
+      [caller + "value = Checker()\nvalue.rule = None\n", true, true],
+      [caller + "class Other:\n    check = Checker.check\n", false, false],
+      [caller + "class Other(Checker):\n    def run(self): return Checker.check(self)\n", true, true],
+      [null, true, true],
     ] as const;
     const inspect = async (index: ProjectIndex) => {
       const def = index.byFile.get(fileIdentityKey(at(file)))!.locals.find(({ localName }) => localName === "split")!;
@@ -114,13 +115,13 @@ describe("Python in the Rust engine", () => {
         ),
       };
     };
-    for (const [text, proven] of states) {
+    for (const [text, proven, likely] of states) {
       const label = text ?? "no use from another file";
       if (text === null) await fsp.rm(at(other), { force: true });
       else await fsp.writeFile(at(other), text);
       const cold = await inspect(await buildProjectIndex(root, { ...BUILD, cache: "off" }));
       expect(cold, label).toEqual({
-        target: proven ? `${file}:2` : "not_found",
+        target: likely ? `${file}:2` : "not_found",
         coverage: proven ? "complete" : "partial",
         calls: proven,
       });

@@ -11,7 +11,7 @@ use crate::engine::answers::{
     dependencies, Declared, Dependency, Doubt, DoubtKind, EdgeLabel, Graph, Origin, References,
 };
 use crate::engine::facts::{
-    BuildTag, Builder, Decl, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Literal,
+    BuildTag, Builder, Decl, DeclId, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Literal,
     Place, PublicApi, ScopeKind, SignatureId, Standing, Term, TermId, Typing, Usage, UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
@@ -241,7 +241,12 @@ fn loaded_names(facts: &FileFacts) -> HashMap<ImportId, &Decl> {
     named.collect()
 }
 
-pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = FileId>) -> DeclarationColumns {
+/// What these files declare, or only that one declaration.
+pub(super) fn declarations(
+    generation: &Generation,
+    files: impl Iterator<Item = FileId>,
+    only: Option<DeclId>,
+) -> DeclarationColumns {
     let mut strings = Strings::new(generation);
     let mut rows: [Vec<u32>; 3] = Default::default();
     for file in files {
@@ -254,7 +259,7 @@ pub(super) fn declarations(generation: &Generation, files: impl Iterator<Item = 
         let mut above_overloads = HashMap::new();
         let mut listed = 0;
         for (id, decl) in facts.decls.iter() {
-            if decl.narrows.is_some() || decl.kind == DeclKind::Label {
+            if decl.narrows.is_some() || decl.kind == DeclKind::Label || only.is_some_and(|only| only != id) {
                 continue;
             }
             listed += 1;
@@ -680,7 +685,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    24
+    25
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

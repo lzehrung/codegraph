@@ -92,6 +92,7 @@ export function withEngine(engine, source, { table, files, support }, callback) 
         if (result.status !== "ok") return null;
         return {
           target: remember(result.definition),
+          isLikely: result.provenance?.confidence === "low",
           complete: result.referenceCoverage.state === "complete",
           sites: result.references.map(({ file, range }) => position(file, range.start)),
         };

@@ -1047,3 +1047,18 @@ fn documentation_can_write_brackets_by_their_names() {
 class Pack<T> { public void Add(T it) { } } class Pack { public void Add(int it) { } }";
     check_members(&[], text, &["class |Pack<T>", "void |Add(T it)"]);
 }
+
+/// A parameter of type `dynamic` takes any argument, so no function for the value comes into question. Nobody knows what the
+/// value is: inside of the method, in a function literal, or behind `out`.
+#[test]
+fn a_dynamic_parameter_takes_any_argument() {
+    let kit = "using System; public class Db { public int Run(string by, dynamic of = null) => of.Size; public int Go(dynamic? of, int by) => 1; public int Size; }
+public static class More { public static int Run(this IDisposable db, string by, object of) => 1; public static int Go(this IDisposable db, object of, int by) => 2; }";
+    let user = "class Use { void All(Db db, Db other) { var by = \"a\" + 1; db.|Run(by, new { Id = 1 }); db.|Run(by, (object)other); db.|Go(other, 1); } }";
+    let run = "kit.cs:1:44 Run";
+    assert_eq!(meant(&[("kit.cs", kit)], user), [run, run, "kit.cs:1:101 Go"]);
+    let values =
+        "class Use { public int Size; void Take(out dynamic of) { of = null; } void Go(dynamic of) { of.|Size(); }
+void All() { System.Action<dynamic> go = (dynamic it) => it.|Size(); Take(out var one); one.|Size(); } }";
+    assert_eq!(meant(&[], values), ["Unresolved(UnknownReceiver)"; 3]);
+}

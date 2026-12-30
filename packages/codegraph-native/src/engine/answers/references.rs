@@ -184,14 +184,16 @@ fn constructing(generation: &Generation, own: Declared, ty: Declared, mut found:
     let members = |ty| generation.reader().members(ty, Meaning::VALUE, facts.name(decl.name)).found;
     let written = holder.map(members).into_iter().flatten();
     let written = written.filter_map(|each| Declared::of_symbol(generation, each.symbol)).filter(|each| *each != own);
-    let others: Vec<_> = written.chain([ty]).chain(found.twins.iter().copied()).collect();
+    // The other parts of the type are no parts of the constructor.
+    let others: Vec<_> = written.chain([ty]).chain(std::mem::take(&mut found.twins)).collect();
     let takes = |each: &Declared, count: Option<u16>| {
         let Some((facts, decl)) = generation.facts(each.file).zip(each.get(generation)) else { return false };
         let signature = decl.signature.filter(|_| !decl.flags.has(Flags::STATIC)).map(|id| &facts.signatures[id]);
         signature.is_some_and(|signature| count.is_none_or(|count| signature.takes(count)))
     };
-    // No code runs a static one.
-    let is_run = !decl.flags.has(Flags::STATIC);
+    // No code runs a static one, or one that cleans up.
+    let is_constructor = facts.rules().constructor.is_some_and(|name| facts.name(decl.name) == Name::new(name));
+    let is_run = is_constructor && !decl.flags.has(Flags::STATIC);
     for site in std::mem::take(&mut found.sites).into_iter().filter(|_| is_run) {
         let usage = generation.facts(site.file).map(|facts| facts.uses[site.at].usage);
         let Some(Usage::Construct(count)) = usage else { continue };

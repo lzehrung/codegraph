@@ -1,0 +1,102 @@
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { describe, expect, it } from "vitest";
+import { mkTmpDirSync } from "../helpers/filesystem.js";
+
+const script = path.resolve("scripts/accuracy/shared/lost.mjs");
+const dist = path.resolve("dist");
+
+function write(root: string, files: Record<string, string>) {
+  for (const [file, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), content);
+  }
+  return root;
+}
+
+/** The built package with some answers replaced. */
+function changedDist(overrides: string) {
+  const built = (file: string) => JSON.stringify(pathToFileURL(path.join(dist, file)).href);
+  const reExport = (file: string) => `export * from ${built(file)};\n`;
+  return write(mkTmpDirSync("cg-lost-dist-"), {
+    "package.json": '{ "type": "module" }',
+    "index.js": `import * as real from ${built("index.js")};\n${reExport("index.js")}${overrides}`,
+    "languages.js": reExport("languages.js"),
+    "indexer/parsed-cache.js": reExport("indexer/parsed-cache.js"),
+  });
+}
+
+function lost(...args: string[]) {
+  const run = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", windowsHide: true });
+  return { status: run.status, out: run.stdout, error: run.stderr };
+}
+
+describe("lost answers between two builds", () => {
+  it("counts gained, moved and lost names of the code, and no name in a string or comment", () => {
+    // Lines 10 and 11 hold no code: only the old side "answers" there, so asking them would count as lost.
+    const changed = changedDist(`
+export async function goToDefinition(index, request) {
+  const side = process.env.LOST_SIDE;
+  const at = (line) => ({ status: "ok", definition: { file: request.file, localName: "x", range: { start: { line, column: 5 } } } });
+  if (request.line >= 10) return side === "old" ? at(1) : { status: "not_found", reason: "no code here" };
+  if (side === "new" && request.line === 7) return { status: "not_found", reason: "stubbed miss" };
+  if (side === "new" && request.line === 8) return at(1);
+  if (side === "new" && request.line === 9) return at(4);
+  return real.goToDefinition(index, request);
+}
+`);
+    const root = write(mkTmpDirSync("cg-lost-root-"), {
+      "a.py":
+        'def total():\n    return 1\n\ndef count():\n    return 2\n\ntotal()\ncount()\nmissing()\n"total"\n# total\n',
+    });
+    const sides = [changed, changed, root, "--old-env", "LOST_SIDE=old", "--new-env", "LOST_SIDE=new"];
+
+    const run = lost(...sides, "--fail-above", "0");
+    expect(run.error).toBe("");
+    expect(run.out).toContain("names 5\n");
+    expect(run.out).toContain("same 2 gained 1 elsewhere 1 lost 1\n");
+    expect(run.out).toContain("lost 1 .py: stubbed miss\n  a.py:7:1 total -> a.py:1:5 | total()\n");
+    expect(run.out).toContain("a.py:8:1 count -> a.py:4:5, now a.py:1:5 | count()");
+    expect(run.status).toBe(1);
+
+    const allowed = lost(...sides, "--fail-above", "1");
+    expect(allowed.status).toBe(0);
+    expect(allowed.out).toBe(run.out);
+  });
+
+  it("names the harmless gaps of complete lists apart from the others, and reads one language on request", () => {
+    const changed = changedDist(`
+export async function findReferences(index, request) {
+  return { status: "ok", referenceCoverage: { state: "complete" }, references: [] };
+}
+`);
+    const root = write(mkTmpDirSync("cg-lost-root-"), {
+      "a.py": "def total():\n    return 1\n",
+      "b.py": "from a import total\ntotal()\n",
+      "c.js": "const size = 1;\nexport const box = { size };\n",
+    });
+
+    const both = lost(changed, changed, root, "--lists");
+    expect(both.error).toBe("");
+    expect(both.out).toContain("harmless, name in its own import clause: 2\n");
+    expect(both.out).toContain("harmless, object or pattern shorthand: 1\n");
+    expect(both.out).toContain("contradictions 1\n");
+    expect(both.out).toContain("b.py:2:1 total -> a.py:1:5 misses it | total()");
+
+    const oneLanguage = lost(changed, changed, root, "--lists", "--language", "js");
+    expect(oneLanguage.out).toContain("contradictions 0\n  harmless, object or pattern shorthand: 1\n");
+    expect(oneLanguage.out).not.toContain("import clause");
+  });
+
+  it("reports an empty project and a missing build", () => {
+    const root = mkTmpDirSync("cg-lost-root-");
+    expect(lost(dist, dist, root).out).toContain("names 0\nsame 0 gained 0 elsewhere 0 lost 0\n");
+
+    const missing = path.join(root, "no-dist");
+    const run = lost(dist, missing, root);
+    expect(run.status).toBe(2);
+    expect(run.error).toContain(`No built package at ${missing}: index.js is missing.`);
+  });
+});

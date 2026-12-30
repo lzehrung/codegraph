@@ -513,24 +513,32 @@ pub(crate) fn changed(
     })
 }
 
-/// The declaration that a use most likely means of which nobody can prove what it means. A base from a package, or a word
-/// that no rule knows, could have the name as well. It ends no search here: what stands further out counts.
-pub(crate) fn likely(file: FileId, facts: &FileFacts, mut reader: Reader, id: UseId) -> Option<Resolution> {
+/// The declarations that the open uses of a file most likely mean. A base from a package, or a word that no rule knows,
+/// could have the name as well. It ends no search here: what stands further out counts.
+pub(crate) fn likely(file: FileId, facts: &FileFacts, mut reader: Reader, results: &FileResults) -> Likely {
     reader.is_trusting = true;
     let resolver = Resolver::new(file, facts, reader);
-    let found = match resolver.resolve(id) {
-        Resolution::OneOf(set) => match resolver.sets.borrow()[set as usize].targets[..] {
-            [only] => only.into(),
-            // Only the rules of the language can say which of several is likely.
-            _ => return None,
-        },
-        found => found,
+    let one = |id: UseId| {
+        resolver.forget();
+        let found = match resolver.resolve(id) {
+            Resolution::OneOf(set) => match resolver.sets.borrow()[set as usize].targets[..] {
+                [only] => only.into(),
+                // Only the rules of the language can say which of several is likely.
+                _ => return None,
+            },
+            found => found,
+        };
+        match found {
+            Resolution::Local(_) => Some(found),
+            _ => resolver.first_target(found).map(Resolution::Target),
+        }
     };
-    match found {
-        Resolution::Local(_) => Some(found),
-        _ => resolver.first_target(found).map(Resolution::Target),
-    }
+    let open = facts.uses.ids().filter(|id| results.open(*id).is_some());
+    open.filter_map(|id| Some((id, one(id)?))).collect()
 }
+
+/// See [`likely`]. A use without a likely declaration is not in here.
+pub(crate) type Likely = HashedMap<UseId, Resolution>;
 
 /// Whether the type with a path has a member of this name, its own or one that it gets from another type.
 pub(crate) fn has_member(file: FileId, facts: &FileFacts, reader: Reader, ty: TypePath, name: Name) -> bool {
@@ -593,6 +601,15 @@ impl<'g> Resolver<'g> {
             own_bases: OnceCell::new(),
             depth: Cell::new(0),
         }
+    }
+
+    /// Starts again for another name. The type of `it` in `Read(text, out var it)` follows from the method that runs, which
+    /// follows from the types of the arguments. What comes out in the middle of such a circle only holds for the name that
+    /// somebody has asked about.
+    fn forget(&self) {
+        self.uses.borrow_mut().fill(None);
+        self.terms.borrow_mut().clear();
+        self.calls.borrow_mut().clear();
     }
 
     fn resolve(&self, id: UseId) -> Resolution {

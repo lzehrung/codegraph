@@ -956,11 +956,21 @@ describe("Go package with a file over the syntax projection limit", () => {
         // The receiver members come from the readable files of the package; a package qualifier reads the same package.
         await expectGoto(fixture, index, place("p/b.go", "Run", 4), run);
         // A promoted method is not proven while the unreadable file may hide it with a method of Widget.
-        await expectGoto(fixture, index, place("p/b.go", "Inherited", 4), "not_found");
+        await expectGoto(
+          fixture,
+          index,
+          place("p/b.go", "Inherited", 4),
+          byEngine("a likely definition", "not_found", inherited),
+        );
         await expectGoto(fixture, index, place("p/b.go", "Helper", 4), place("p/a.go", "Helper", 14));
         await expectGoto(fixture, index, place("q/c.go", "Helper", 5), place("p/a.go", "Helper", 14));
         await expectGoto(fixture, index, place("q/c.go", "Run", 5), run);
-        await expectGoto(fixture, index, place("q/c.go", "Inherited", 5), "not_found");
+        await expectGoto(
+          fixture,
+          index,
+          place("q/c.go", "Inherited", 5),
+          byEngine("a likely definition", "not_found", inherited),
+        );
         await expectGoto(fixture, index, place("r/d.go", "Run", 7), place("r/d.go", "Run", 5));
         // A name that only the unreadable file declares stays unresolved instead of failing the lookup.
         await expectGoto(fixture, index, place("p/b.go", "Generated", 4), "not_found");
@@ -1094,7 +1104,12 @@ describe("Go promoted method beside a file over the syntax projection limit", ()
   it("does not return the promoted method while an unreadable file may hide it", async () => {
     await withBatch3Fixture("cg-go-promoted-unreadable-", hiding, (fixture) =>
       eachIndexMode(fixture, async (index) => {
-        await expectGoto(fixture, index, { file: "p/b.go", token: "Run", line: 3 }, "not_found");
+        await expectGoto(
+          fixture,
+          index,
+          { file: "p/b.go", token: "Run", line: 3 },
+          byEngine("a likely definition", "not_found", baseRun),
+        );
         // A method declared on the type itself in a readable file has no same-named rival.
         await expectGoto(fixture, index, { file: "p/b.go", token: "Direct", line: 3 }, direct);
         const at = placeOf(fixture.sources, baseRun);
