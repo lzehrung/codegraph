@@ -136,7 +136,8 @@ impl Kotlin<'_, '_> {
         self.b.stand_in(ty);
         self.b.facts.scopes[ty].container = path;
         self.b.facts.scopes[ctor].container = path;
-        self.b.facts.scopes[ty].decl = decl;
+        // Whatever has no name of its own to show belongs to the class around it.
+        self.b.facts.scopes[ty].decl = decl.or(self.b.facts.scopes[around].decl.filter(|_| implicit));
         let value = self.b.term(Term::This { class: path, instance: true });
         self.b.facts.scopes[ty].opening = Some(Opening::MembersOf(value));
         // A nested class only captures the instance of its outer class when marked `inner`.
