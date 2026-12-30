@@ -714,6 +714,18 @@ it("keeps field shorthand, explicitly labeled patterns and tuple constructors di
   ].join("\n");
   const root = await createTempProjectRoot("cg-rust-rename-", [{ path: file, contents }]);
   const snapshot = await coldSnapshot(root, options);
+  const field = { file, line: 1, token: "item" };
+  const shorthand = { ...field, line: 4 };
+  const answer = await probeAnswers(root, snapshot, {
+    uses: [shorthand, { ...shorthand, occurrence: 2 }],
+    declarations: [field, shorthand],
+    rename: false,
+  });
+  expect(answer.gotos).toEqual(["src/main.rs:4:39", "src/main.rs:4:39"]);
+  expect(answer.references).toEqual([
+    { coverage: "complete", sites: ["src/main.rs:1:14", "src/main.rs:3:40", "src/main.rs:4:39"] },
+    { coverage: "complete", sites: ["src/main.rs:4:39", "src/main.rs:4:53"] },
+  ]);
   const rename = async (line: number, token: string, newName = "changed") => {
     const references = await findReferences(snapshot.index, {
       file: path.join(root, file),
