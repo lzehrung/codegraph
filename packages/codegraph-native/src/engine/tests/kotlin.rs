@@ -928,6 +928,20 @@ fn rename_expects_all_platforms_and_their_uses() {
 }
 
 #[test]
+fn a_platform_signature_cannot_rename_one_parameter_in_isolation() {
+    let files = [
+        ("src/commonMain/kotlin/Api.kt", "expect class Api(size: Int) { fun send(text: String) }\nexpect fun read(key: Int): Int"),
+        ("src/jvmMain/kotlin/Api.kt", "actual class Api actual constructor(size: Int) {\n actual fun send(text: String) {}\n fun local(arg: Int) = arg\n}\nactual fun read(key: Int) = key"),
+    ];
+    for i in 0..2 {
+        for param in ["|size: Int", "|text: String", "|key: Int"] {
+            renamed(&files, i, param, "fresh", &[]);
+        }
+    }
+    renamed(&files, 1, "|arg: Int", "fresh", &[(1, "|arg: Int"), (1, "= |arg")]);
+}
+
+#[test]
 fn rename_tracks_imported_names_but_not_a_local_alias() {
     let lib = "package lib\nclass Quote\ntypealias Rate = Quote\n/** [fee] */\nfun fee() = 7";
     let app = "package app\nimport lib.fee as local\nimport lib.Rate\nfun read(x: Rate) = local()";

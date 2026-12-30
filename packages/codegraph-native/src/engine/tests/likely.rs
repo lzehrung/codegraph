@@ -222,6 +222,17 @@ fn a_loose_word_hides_no_variable() {
     check(&[("a.cs", user)], &expected);
 }
 
+#[test]
+fn a_pragma_between_documentation_and_a_property_does_not_switch_builds() {
+    let text = "class Item {
+    /// <see cref=\"Size\"/>
+#pragma warning disable CS0618
+    public int Size => 1;
+#pragma warning restore CS0618
+}";
+    check(&[("a.cs", text)], &[("cref=\"|Size", "likely", "int |Size")]);
+}
+
 /// Each build takes other parts of a text. A name in one of them means what it means in a build that has it.
 #[test]
 fn a_name_that_the_build_leaves_out_means_what_another_build_says() {

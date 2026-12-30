@@ -13,6 +13,7 @@ pub(super) const RULES: Rules = Rules {
     skim: jvm::skim,
     kinds: &[
         (Kind::NO_NAME, jvm::NOT_NAMES),
+        (Kind::LINKS, &["block_comment"]),
         (Kind::OF_PARENT, &["identifier"]),
         (Kind::DECLARATOR, &["variable_declarator"]),
         (Kind::TEXT, &["string_fragment", "multiline_string_fragment"]),
@@ -98,6 +99,7 @@ pub(crate) static KOTLIN: Rules = Rules {
     lower: kotlin::lower,
     kinds: &[
         (Kind::NO_NAME, kotlin::NOT_NAMES),
+        (Kind::LINKS, &["block_comment"]),
         (Kind::OF_PARENT, &["identifier"]),
         (Kind::DECLARATOR, &["variable_declaration"]),
         (Kind::STRING, &["string_content", "identifier", "label", "this_expression"]),

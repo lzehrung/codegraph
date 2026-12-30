@@ -51,6 +51,8 @@ impl Kind {
     pub(crate) const BLOCK: Self = Self(1 << 12);
     /// What stands between its parts is no code, and the grammar has no token for it.
     pub(crate) const HOLES: Self = Self(1 << 13);
+    /// Unattached documentation links can still be uses, but cannot introduce names.
+    pub(crate) const LINKS: Self = Self(1 << 14);
 
     fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
@@ -300,7 +302,8 @@ impl<'t> Walk<'_, 't> {
         }
         if let Some(names) = self.rules.documented.filter(|_| kind.has(Kind::COMMENT)) {
             let (start, names) = (node.start_byte(), names(&self.source[node.byte_range()]));
-            let names = names.into_iter().map(|name| (start + name.start..start + name.end, Roles::ANY | Roles::SAID));
+            let role = if kind.has(Kind::LINKS) { Roles::ANY | Roles::SAID } else { Roles::ANY };
+            let names = names.into_iter().map(|name| (start + name.start..start + name.end, role));
             return self.found.names.extend(names);
         }
         // C# writes `@class` for the name `class`.

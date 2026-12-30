@@ -20,6 +20,14 @@ fn fixed(text: &str) -> bool {
 
 pub(crate) fn unproven(_: &Generation, facts: &FileFacts, d: &Decl) -> Option<DoubtKind> {
     if d.flags.has(Flags::LOCAL) {
+        // Platform signatures must agree on parameter names, even without named calls.
+        // An unnamed constructor belongs to the type around its parameter scope.
+        if d.flags.has(Flags::PARAMETER) {
+            let owner = facts.scopes_from(d.scope).find_map(|(_, scope)| scope.decl);
+            if owner.is_some_and(|id| facts.decls[id].flags.has(Flags::VARIANT)) {
+                return Some(DoubtKind::Linked);
+            }
+        }
         return d.flags.has(Flags::MAPPED).then_some(DoubtKind::Framework);
     }
     let text = facts.text(d.name);
