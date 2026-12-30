@@ -561,6 +561,9 @@ Java and Kotlin files are read together by default. Go to definition and find re
 
 ### Refused on purpose in Java and Kotlin
 
+- A name inside a class with a base type or a lambda receiver from a library: `goToDefinition` opens the declaration in your project further out, with `confidence: "low"` where the library could declare a nearer one. `findReferences` is `partial` for that declaration, and `previewRename` is unsafe.
+- If one file of a package has a syntax error, the names that follow the error stay in doubt in the same way.
+- Kotlin: a function and a class with the same name (`fun Job(id: String) = Job(1)`), and a lambda for one of several constructors, leave every declaration of that name `partial`.
 - An unknown overload, a missing base type, or a call whose receiver is unclear can leave the list of references partial. A rename needs to account for every use and every declaration that must change with it.
 - Renaming a public Java class can require renaming its file. Codegraph does not move the file. It also refuses changes that could break a framework's lookup by name, for example a field mapped by a serializer.
 - Codegraph does not run Lombok or other annotation processors. Generated accessors need not appear in results. Annotations such as `@Data` and `@Getter` can make a rename unsafe even if there is no written call to a getter.

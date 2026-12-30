@@ -292,16 +292,6 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: rename fn to read: says unsafe",
     ],
   },
-  "kotlin/type-and-value": {
-    frequency: "usual",
-    reason: "A class and a function with one name leave each other in doubt.",
-    failures: [
-      "cautious: references type: says partial",
-      "cautious: references fn: says partial",
-      "cautious: rename type to Task: says unsafe",
-      "cautious: rename fn to makeJob: says unsafe",
-    ],
-  },
   "kotlin/parameter-names": {
     frequency: "usual",
     reason: "The `name` that every enum has is not known, so it leaves a property with that name in doubt.",
