@@ -76,7 +76,7 @@ import {
 import { createAgentSession } from "../../src/agent/session.js";
 import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
 import { answersAt, doubtedBy, unaccountedAt } from "../helpers/jvm-ambiguous-package.js";
-import { useTypeScriptEngine } from "../helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "../helpers/engine.js";
 
 type TokenRange = {
   start: { line: number; column: number; index: number };
@@ -148,13 +148,13 @@ const definition: LanguageTestDefinition = {
         {
           file: "Models.kt",
           symbols: [
-            { name: "Mode", kind: "class" },
+            { name: "Mode", kind: byEngine("a Kotlin outline", "class", "type") },
             { name: "Fast", kind: "variable" },
             { name: "Slow", kind: "variable" },
             { name: "UserId", kind: "type" },
             { name: "topLevelValue", kind: "variable" },
             { name: "Service", kind: "class" },
-            { name: "T", kind: "type" },
+            ...byEngine("a Kotlin outline", [{ name: "T", kind: "type" }], []),
             { name: "value", kind: "variable" },
           ],
         },

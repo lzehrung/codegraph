@@ -9,7 +9,7 @@ import type { ProjectIndex } from "../src/indexer/types.js";
 import { expectReferenceDoubt, expectRenameDoubt } from "./helpers/coverage-witness.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { requestAt, siteOf, snapshotOf, writeFiles, type Site } from "./helpers/warm-builds.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 
 const FORMS = ["read", "call", "write", "chain"] as const;
 const DECOYS = ["none", "local", "parameter", "function", "none"] as const;
@@ -274,8 +274,11 @@ async function checkMatrix(index: ProjectIndex, root: string, file: string, lang
   if (legacyFallback && decoy === "function") {
     expectedSites.push(...sites.selectors.filter(({ form }) => containerFallback || form !== "call").map(readPosition));
   }
+  const kotlinDoubt =
+    language === "kotlin" &&
+    (decoy === "function" || byEngine("a member of a known Java or Kotlin value", true, false));
   const expectedPartial =
-    language === "kotlin" || language === "php" || (decoy === "function" && PARTIAL_FUNCTIONS.has(language));
+    kotlinDoubt || language === "php" || (decoy === "function" && PARTIAL_FUNCTIONS.has(language));
   const locations = references.references.map((reference) => readPosition(reference.range.start));
   expect.soft(locations, `${language}/${decoy} references`).toEqual(expectedSites);
   const read = sites.selectors[0]!;

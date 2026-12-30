@@ -2729,6 +2729,7 @@ describe("same-stat root manifest remaps invalidate stale saved detailed graphs"
   ])(
     "keeps the saved detailed graph after a named $label that changes no governed bindings",
     async ({ manifest, before, after, files }) => {
+      useTypeScriptEngine("detailed graph units", /same-stat Gradle comment edit/);
       const allFiles = { ...files, [manifest]: before };
       const root = await createProject(allFiles, "no git");
       for (const file of Object.keys(allFiles)) await fsp.utimes(path.join(root, file), STAMP, STAMP);

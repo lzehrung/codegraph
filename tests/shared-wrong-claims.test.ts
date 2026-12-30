@@ -561,9 +561,15 @@ describe("a label that can name a parameter", () => {
     async (_language, file, source, site) => {
       useTypeScriptEngine("a Python argument label", /\bPython\b/);
       const { root, index } = await project({ [file]: source });
-      const { state, unaccountedOccurrence } = (await referencesAt(root, index, { file, ...site })).referenceCoverage;
+      const answer = await referencesAt(root, index, { file, ...site });
+      const { state, unaccountedOccurrence } = answer.referenceCoverage;
       const called = source.indexOf("width", source.lastIndexOf("area("));
-      expect([state, unaccountedOccurrence?.range.start.index]).toEqual(["partial", called]);
+      if (_language === "Kotlin" && byEngine("a Java or Kotlin call among overloads", false, true)) {
+        expect(state).toBe("complete");
+        expect(answer.references.map((reference) => reference.range.start.index)).toContain(called);
+      } else {
+        expect([state, unaccountedOccurrence?.range.start.index]).toEqual(["partial", called]);
+      }
       const start = source.lastIndexOf("area(");
       const other = `${source.slice(0, start)}volume${source.slice(start + "area".length)}`;
       expect(await coverageOf({ [file]: other }, { file, ...site })).toBe("complete");

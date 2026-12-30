@@ -7,7 +7,7 @@ import {
   hasDetailedEdge,
   type ConsumerAgreementFixture,
 } from "./helpers/consumer-agreement.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 
 /**
  * A bare call inside a Kotlin lambda binds to a member of the lambda's implicit receiver before any member of the
@@ -292,6 +292,7 @@ async function expectUnproven(
   caller: string,
   token: string,
   decoy: Target,
+  provablyNotAReference = false,
 ) {
   await assertConsumerAgreement(fixture, {
     file,
@@ -299,6 +300,7 @@ async function expectUnproven(
     token,
     expected: "not_found",
     sameNameDeclaration: decoy,
+    provablyNotAReference,
     edges: [{ label: "calls", from: { file, name: caller }, absent: true }],
   });
 }
@@ -553,7 +555,15 @@ describe("an explicit this inside a lambda", () => {
     const decoyPing = { file: "app/Careful.kt", line: lineOf(UNPROVEN, "fun ping"), token: "ping(" };
 
     it("apply on a receiver of an external type", async () => {
-      await expectUnproven("app/Careful.kt", UNPROVEN, "viaThisApplySb", "viaThisApplySb", "append(", decoyAppend);
+      await expectUnproven(
+        "app/Careful.kt",
+        UNPROVEN,
+        "viaThisApplySb",
+        "viaThisApplySb",
+        "append(",
+        decoyAppend,
+        byEngine("a Kotlin lambda for a library", false, true),
+      );
     });
 
     it("buildString, whose receiver is a StringBuilder", async () => {
@@ -564,6 +574,7 @@ describe("an explicit this inside a lambda", () => {
         "viaThisBuildString",
         "append(",
         decoyAppend,
+        byEngine("a Kotlin lambda for a library", false, true),
       );
     });
 
@@ -572,6 +583,17 @@ describe("an explicit this inside a lambda", () => {
     });
 
     it("a property typed by an alias, which may be a function type", async () => {
+      if (byEngine("a receiver in Kotlin", false, true)) {
+        const target = { file: "app/Dsl.kt", line: lineOf(DSL, "class Converted"), token: "transform" };
+        return expectCall(
+          "app/This.kt",
+          THIS,
+          "viaThisConvertedProperty",
+          "viaThisConvertedProperty",
+          target,
+          HOLDER_TRANSFORM,
+        );
+      }
       await expectUnproven(
         "app/This.kt",
         THIS,
@@ -583,6 +605,23 @@ describe("an explicit this inside a lambda", () => {
     });
 
     it("a property typed by a class that may declare invoke", async () => {
+      if (byEngine("a receiver in Kotlin", false, true)) {
+        const site = { file: "app/This.kt", line: lineOf(THIS, '"viaThisOperatedProperty"'), token: "operation(" };
+        const from = { file: site.file, name: "viaThisOperatedProperty" };
+        await assertConsumerAgreement(fixture, {
+          ...site,
+          expected: { file: "app/Dsl.kt", line: lineOf(DSL, "class Operated") },
+          requireCompleteCoverage: true,
+          // The property holds the receiver. Its invoke method, not the property, runs.
+          edges: [{ label: "calls", from, absent: true }],
+        });
+        return assertConsumerAgreement(fixture, {
+          ...site,
+          mustNotMatch: HOLDER_OPERATION,
+          provablyNotAReference: true,
+          absentEdge: { label: "calls", from },
+        });
+      }
       await expectUnproven(
         "app/This.kt",
         THIS,
