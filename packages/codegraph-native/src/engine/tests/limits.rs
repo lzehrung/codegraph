@@ -44,6 +44,11 @@ fn one_limit_holds_for_every_way_to_nest() {
         (Language::TypeScript, format!("let value: {}string{}", "Array<".repeat(540), ">".repeat(540))),
         (Language::TypeScript, format!("value{}", ".next()".repeat(540))),
         (Language::Tsx, format!("const value = {}{}", "<a>".repeat(540), "</a>".repeat(540))),
+        (Language::Python, format!("value = {}\n", nested("[", "]", 540))),
+        (Language::Python, format!("value: {}int{}\n", "list[".repeat(540), "]".repeat(540))),
+        (Language::Python, format!("value = a{}\n", " | a".repeat(540))),
+        (Language::CSharp, format!("class C {{ object V = {}1{}; }}\n", "(".repeat(540), ")".repeat(540))),
+        (Language::CSharp, format!("class C {{ {}int{} V; }}\n", "List<".repeat(540), ">".repeat(540))),
     ];
     for (language, source) in cases {
         let (facts, problem) = lower(language, &source, None);
@@ -54,6 +59,20 @@ fn one_limit_holds_for_every_way_to_nest() {
     }
     let large = format!("{KIT}// {}", "x".repeat(8 * 1024 * 1024));
     assert_eq!(lower(Language::TypeScript, &large, None).1, Some(LowerError::TooLarge));
+}
+
+/// The parser reads it by itself, so the limit of the file says nothing about it.
+#[test]
+fn a_type_between_quotes_nests_no_deeper_than_the_stack_allows() {
+    let source = |members: usize| format!("class Hit: pass\n\nvalue: \"{}Hit\"\n", "h | ".repeat(members));
+    let used = |members: usize| {
+        let source = source(members);
+        uses_of(&Fixture::new(&[("kit.py", &source)]).now(), "kit.py", &source, "|Hit", Purpose::Read)
+    };
+    assert_eq!(used(3).len(), 1, "{:?}", used(3));
+    assert!(!used(3)[0].contains("Unaccounted"), "{:?}", used(3));
+    assert_ne!(used(3), used(20_000));
+    assert!(!used(20_000).is_empty());
 }
 
 /// Three files nobody can read, each for its own reason.

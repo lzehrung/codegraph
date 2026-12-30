@@ -165,6 +165,27 @@ impl Tokens {
     }
 }
 
+/// Whether a tree nests at most `most` levels. A piece of a file that is parsed by itself has to ask before the rules
+/// follow its nesting: nobody can catch a stack overflow.
+pub(super) fn is_shallow(root: Node, most: usize) -> bool {
+    let (mut cursor, mut depth) = (root.walk(), 0);
+    loop {
+        if cursor.goto_first_child() {
+            depth += 1;
+            if depth > most {
+                return false;
+            }
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return true;
+            }
+            depth -= 1;
+        }
+    }
+}
+
 /// A node whose children the walk is reading.
 struct Level<'t> {
     node: Node<'t>,

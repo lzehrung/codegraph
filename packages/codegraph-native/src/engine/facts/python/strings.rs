@@ -3,12 +3,16 @@
 use std::ops::Range;
 
 use super::super::spelling::words;
+use super::super::tokens::is_shallow;
 use super::*;
 use crate::languages::language_for_id;
 use crate::parser_pool::parse_range;
 
 /// The variable that lists what `import *` takes.
 const LIST: &str = "__all__";
+
+/// How deep a type between quotes may nest. It stands somewhere in a file that can be deep itself.
+const QUOTED_DEPTH: usize = 128;
 
 /// What can stand around a type inside of a written one.
 const IN_TYPES: [&str; 9] = [
@@ -310,7 +314,8 @@ impl Python<'_, '_> {
         let inside = range.start + blank..range.start + text.trim_end().len();
         let id = Language::Python.id();
         let tree = language_for_id(id).and_then(|grammar| parse_range(source, inside, place, id, &grammar).ok());
-        let Some(tree) = tree.filter(|tree| !tree.root_node().has_error()) else { return Builder::unknown() };
+        let is_readable = |root: Node| !root.has_error() && is_shallow(root, QUOTED_DEPTH);
+        let Some(tree) = tree.filter(|tree| is_readable(tree.root_node())) else { return Builder::unknown() };
         let root = tree.root_node();
         let statement =
             first_part(root).filter(|only| root.named_child_count() == 1 && only.kind() == "expression_statement");
