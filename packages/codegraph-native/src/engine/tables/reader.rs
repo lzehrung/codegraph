@@ -655,7 +655,7 @@ impl<'g> Written<'g> {
         // What the name stands for later, only the file itself follows.
         let is_unknown = import.is_rebound && !self.is_own;
         let kind = if is_unknown { ImportKind::Dynamic } else { import.kind.shared(self.facts) };
-        (&import.from, kind, import.by_require)
+        (&import.from, kind, import.by_require())
     }
 
     pub(crate) fn name(&self, id: UseId) -> NameShape {

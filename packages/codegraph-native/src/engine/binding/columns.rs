@@ -12,7 +12,7 @@ use crate::engine::answers::{
 };
 use crate::engine::facts::{
     Binder, BuildTag, Builder, Decl, DeclId, DeclKind, ExportId, ExportTarget, FileFacts, Flags, Import, ImportId, ImportKind,
-    Lexical, Literal, Place, PublicApi, Scope, ScopeKind, SignatureId, Standing, Term, TermId, Typing, Usage, Use, UseId,
+    Lexical, Literal, Place, PublicApi, Scope, ScopeKind, SignatureId, Standing, Term, TermId, Typing, Usage, Use, UseId, Way,
     EXPORTS_PATH, WHOLE,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
@@ -95,7 +95,7 @@ pub(super) fn scopes(facts: &FileFacts) -> ScopeColumns {
     let scopes = facts.scopes.iter().flat_map(|(_, each)| [each.kind as u32, each.span.start, each.span.end, parent(each)]);
     let decls = facts.decls.iter().filter(|(_, decl)| decl.kind != DeclKind::Label && decl.narrows.is_none());
     let decls = decls.flat_map(|(id, decl)| [id.index() as u32, decl.scope.index() as u32]);
-    let loaded = facts.imports.iter().filter(|(_, each)| each.by_require && each.local.is_some());
+    let loaded = facts.imports.iter().filter(|(_, each)| each.by_require() && each.local.is_some());
     let loaded = loaded.flat_map(|(id, each)| [id.index() as u32, each.scope.index() as u32]);
     let bound = |binder| match binder {
         Binder::Decl(id) => Some([0, facts.meant(id).index() as u32]),
@@ -235,7 +235,9 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
             imports.push(if is_program(facts) {
                 visibility(&import.from, lead, !import.type_only)
             } else {
-                u32::from(import.type_only) | u32::from(import.for_tests) << 1 | u32::from(import.by_require) << 2
+                u32::from(import.type_only)
+                    | u32::from(import.way == Way::ForTests) << 1
+                    | u32::from(import.by_require()) << 2
             });
             imports.extend(optional_range(facts, import.local_span.or(name.map(|decl| decl.span))));
             imports.extend(optional_range(facts, import.imported_span));
@@ -253,10 +255,10 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
             Some((named(id)?, targets.exports[id.index()].unwrap_or(ImportTarget::Missing), export.type_only))
         });
         // `#[cfg(test)] pub mod kit;` is an import as well.
-        let has_tests = facts.imports.iter().any(|(_, import)| import.for_tests);
+        let has_tests = facts.imports.iter().any(|(_, import)| import.way == Way::ForTests);
         let is_for_tests = |from: &str| {
             let mut own = facts.imports.iter().filter(|(_, import)| *import.from == *from).map(|(_, import)| import);
-            own.next().is_some_and(|first| first.for_tests && own.all(|import| import.for_tests))
+            own.next().is_some_and(|first| first.way == Way::ForTests && own.all(|import| import.way == Way::ForTests))
         };
         // The address of the file itself is empty, and leads to no other one.
         let exported = exported.filter(|(from, ..)| !from.is_empty() && !(has_tests && is_for_tests(from)));

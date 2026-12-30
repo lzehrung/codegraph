@@ -468,8 +468,8 @@ fn opened(facts: &FileFacts, results: &FileResults) -> (HashSet<UseId>, HashSet<
     let names: HashSet<_> = opened.iter().filter_map(name).collect();
     let load = |term: &Term| if let Term::Loaded(import) = term { Some(*import) } else { None };
     let loaded = |of: TermId| match facts.terms[of] {
-        Term::Await(of) => load(&facts.terms[of]).filter(|import| !facts.imports[*import].by_require),
-        term => load(&term).filter(|import| facts.imports[*import].by_require),
+        Term::Await(of) => load(&facts.terms[of]).filter(|import| !facts.imports[*import].by_require()),
+        term => load(&term).filter(|import| facts.imports[*import].by_require()),
     };
     // A variable has to be opened as well, wherever it stands.
     let held = |decl: DeclId| if let Typing::Value(of) = facts.decls[decl].typing { loaded(of) } else { None };

@@ -243,7 +243,7 @@ pub(crate) struct Memory {
 impl<'g> Resolver<'g> {
     pub(crate) fn ecma_import_target(&self, import: Option<ImportId>, from: &str) -> Lead<ImportTarget> {
         let import = import.map(|import| &self.facts.imports[import]);
-        let loading = |own: &Import| Loading::of(own.kind.shared(self.facts), own.by_require);
+        let loading = |own: &Import| Loading::of(own.kind.shared(self.facts), own.by_require());
         self.ecma_lead(self.file, from, import.map_or(Loading::Clause, loading)).map(EcmaTarget::file)
     }
 
