@@ -74,9 +74,28 @@ impl<'g> Resolver<'g> {
         conditions.into_iter().filter(is_unmet).count()
     }
 
+    fn meet(&self, holds: Option<bool>) {
+        let kind = holds.map_or(4, |holds| if holds { 1 } else { 2 });
+        self.memory.rust.met.set(self.memory.rust.met.get() | kind);
+    }
+
+    /// What a module declares, or else what it imports by that name. A build that lacks a declaration under a condition has the
+    /// import, so then it can be both, and the one of the usual build comes first.
+    pub(super) fn rust_or_imported(&self, direct: Resolution, imported: impl FnOnce() -> Resolution) -> Resolution {
+        let variant = self.item_behind(direct).filter(|item| item.flags.has(Flags::VARIANT));
+        if !direct.is_missing() && variant.is_none() {
+            return direct;
+        }
+        let is_lacking = variant.is_some_and(|item| self.unmet(item.symbol.file, item.conditions()) > 0);
+        let imported = imported();
+        let both = if is_lacking { [imported, direct] } else { [direct, imported] };
+        self.whichever(both.into_iter().filter(|found| !found.is_missing())).unwrap_or(imported)
+    }
+
     /// What an import says about the builds that have it, like the flags of a declaration.
     pub(super) fn rust_builds(&self, file: FileId, import: &ImportShape) -> Flags {
         let is_shared = !import.is_sole && !import.conditions.is_empty();
+        self.meet(all_hold(&import.conditions, &|word| self.is_set(file, word)));
         let shared = if is_shared { Flags::VARIANT } else { Flags::default() };
         if self.unmet(file, &import.conditions) > 0 {
             shared | Flags::OPTIONAL
@@ -172,6 +191,11 @@ impl<'g> Resolver<'g> {
         }
         let is_usual = self.unmet(self.file, around.iter().copied()) == 0;
         let is = |word: &str| is_told(word).or_else(|| self.is_set(of, word).filter(|_| is_usual));
+        if own.is_empty() {
+            // Conditions of the imports tell these apart. In code that the usual build lacks, it says nothing.
+            self.resolve(at);
+            return is_usual && matches!(self.memory.rust.met.get(), 0 | 1 | 3);
+        }
         all_hold(&own, &is) == Some(true)
     }
 
@@ -236,6 +260,7 @@ impl<'g> Resolver<'g> {
             Some(true) if *nth == sure => (1, 0),
             _ => (2, *nth as u32),
         });
+        order.first().into_iter().for_each(|(_, (holds, ..))| self.meet(*holds));
         let known: Vec<_> = order.into_iter().map(|(_, (.., found))| found).collect();
         // The facts cannot tell through which import the one comes that a reader is shown.
         let shown = each.iter().zip(&found).find(|(_, found)| known.first() == Some(found));

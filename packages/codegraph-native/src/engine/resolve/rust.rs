@@ -37,6 +37,8 @@ pub(crate) struct Memory {
     conditions: RefCell<HashedMap<FileId, Rc<[Condition]>>>,
     imported_traits: OnceCell<HashedSet<(ScopeId, Symbol)>>,
     implementations: RefCell<HashedMap<ThingKey, Rc<[(ThingKey, Vec<Argument>)]>>>,
+    /// What a lookup came by: 1 for imports that the usual build has, 2 for those that it lacks, 4 where only a flag says it.
+    met: Cell<u8>,
     /// The names that the file declares or imports.
     own: OnceCell<HashedSet<Name>>,
     /// What the code in a scope asks for by the bare name of an import that stands there.
@@ -776,8 +778,8 @@ impl<'g> Resolver<'g> {
             self.rust_one(all, is_open)
         };
         let direct = candidates(&[key]);
-        if namespace && direct == UNKNOWN {
-            return self.bounded(CYCLE, || {
+        if namespace {
+            return self.rust_or_imported(direct, || self.bounded(CYCLE, || {
                 let Some((symbol, item)) = symbol.and_then(|symbol| Some((symbol, self.item_of(symbol)?))) else { return UNKNOWN };
                 let path = crate::engine::facts::path_of(item.path, name);
                 let Some(named) = self.type_key(symbol.file, path) else { return UNKNOWN };
@@ -789,9 +791,9 @@ impl<'g> Resolver<'g> {
                 if explicit != UNKNOWN { return explicit; }
                 let opened = forwards(key).map(|source| self.rust_in(source, name, usage));
                 unique(opened.filter(|found| !found.is_missing()))
-            });
+            }));
         }
-        if direct != UNKNOWN || namespace || usage == Usage::Write {
+        if direct != UNKNOWN || usage == Usage::Write {
             return direct;
         }
         // The value of a variant has the methods of its enum.
@@ -978,7 +980,7 @@ impl<'g> Resolver<'g> {
         let found = self.rust_imported(self.imports_of(scope, None), |id| {
             let path = self.rust_from(id);
             let found = self.rust_brings(self.file, path, name, usage);
-            if found.is_missing() { self.rust_kept(scope, path, name, usage).unwrap_or(found) } else { found }
+            self.rust_or_imported(found, || self.rust_kept(scope, path, name, usage).unwrap_or(found))
         });
         (found != UNKNOWN).then_some(found)
     }

@@ -31,7 +31,7 @@ file glob-variant/src/lib.rs -> glob-variant/src/store.rs raw=store
 file glob-variant/src/lib.rs -> glob-variant/src/user.rs raw=user
 file glob-variant/src/user.rs -> glob-variant/src/store.rs raw=crate::store::Kind
 file inline-module-name-leak/examples/wildcard_types.rs -> inline-module-name-leak/src/lib.rs raw=edge_inline_module_name_leak::Mode::*
-file inline-module-name-leak/src/lib.rs -> external:core::ptr raw=core::ptr
+file inline-module-name-leak/src/lib.rs -> external:core raw=core
 file inline-module-name-leak/src/lib.rs -> external:std::io raw=std::io
 file inline-module-name-leak/src/lib.rs -> inline-module-name-leak/src/model.rs raw=model
 file inline-module-name-leak/src/lib.rs -> inline-module-name-leak/src/orphan.rs raw=orphan
@@ -211,7 +211,6 @@ symbol cross-file-written-types/src/data.rs::load@6:12 -[member_of]-> cross-file
 symbol cross-file-written-types/src/lib.rs::Entry@import -[Entry]-> cross-file-written-types/src/lib.rs::Entry@11:16
 symbol cross-file-written-types/src/lib.rs::Entry@import -[Repo]-> cross-file-written-types/src/data.rs::Repo@1:12
 symbol cross-file-written-types/src/lib.rs::Repo@import -[Repo]-> cross-file-written-types/src/data.rs::Repo@1:12
-symbol cross-file-written-types/src/lib.rs::annotated@68:8 -[calls]-> cross-file-written-types/src/lib.rs::save@53:12 site=69:11
 symbol cross-file-written-types/src/lib.rs::annotated@68:8 -[uses]-> cross-file-written-types/src/data.rs::Repo@1:12
 symbol cross-file-written-types/src/lib.rs::call@87:12 -[calls]-> cross-file-written-types/src/lib.rs::helper@84:8 site=87:39
 symbol cross-file-written-types/src/lib.rs::call@87:12 -[member_of]-> cross-file-written-types/src/lib.rs::Local@85:12
@@ -222,7 +221,6 @@ symbol cross-file-written-types/src/lib.rs::data@import -[empty]-> cross-file-wr
 symbol cross-file-written-types/src/lib.rs::data@import -[load]-> cross-file-written-types/src/data.rs::load@6:12
 symbol cross-file-written-types/src/lib.rs::deref@57:12 -[member_of]-> cross-file-written-types/src/lib.rs::Wrap@51:12
 symbol cross-file-written-types/src/lib.rs::deref@57:12 -[uses]-> cross-file-written-types/src/data.rs::Repo@1:12
-symbol cross-file-written-types/src/lib.rs::from_call@63:8 -[calls]-> cross-file-written-types/src/lib.rs::save@53:12 site=66:11
 symbol cross-file-written-types/src/lib.rs::from_call@63:8 -[calls]-> cross-file-written-types/src/lib.rs::wrap@64:12 site=65:17
 symbol cross-file-written-types/src/lib.rs::inner@59:21 -[member_of]-> cross-file-written-types/src/lib.rs::Holder@59:12
 symbol cross-file-written-types/src/lib.rs::invoke@8:8 -[calls]-> cross-file-written-types/src/lib.rs::repo@7:8 site=8:36
@@ -265,7 +263,6 @@ symbol cross-file-written-types/src/lib.rs::save@94:21 -[member_of]-> cross-file
 symbol cross-file-written-types/src/lib.rs::shorthand@35:4 -[instantiates]-> cross-file-written-types/src/data.rs::Repo@1:12 site=36:23
 symbol cross-file-written-types/src/lib.rs::shorthand@35:4 -[uses]-> cross-file-written-types/src/data.rs::Repo@1:12
 symbol cross-file-written-types/src/lib.rs::shorthand@35:4 -[uses]-> cross-file-written-types/src/data.rs::count@2:9 site=37:11
-symbol cross-file-written-types/src/lib.rs::through_field@60:8 -[calls]-> cross-file-written-types/src/lib.rs::save@53:12 site=61:17
 symbol cross-file-written-types/src/lib.rs::wrap@64:12 -[calls]-> cross-file-written-types/src/lib.rs::Wrap@51:12 site=64:35
 symbol cross-file-written-types/src/lib.rs::wrap@64:12 -[instantiates]-> cross-file-written-types/src/data.rs::Repo@1:12 site=64:40
 symbol cross-file-written-types/src/lib.rs::wrap@64:12 -[uses]-> cross-file-written-types/src/data.rs::Repo@1:12

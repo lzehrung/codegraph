@@ -512,20 +512,42 @@ describe("declarations for different builds", () => {
 
   const flagged = (condition: string) =>
     `#[cfg(${condition})]\nfn pick() {}\n#[cfg(not(${condition}))]\nfn pick() { }\n`;
-  it.each([
+  const imported = (condition: string) =>
+    `mod a {\npub fn pick() {} }\nmod b { pub fn pick() {} }\n#[cfg(${condition})]\nuse a::pick;\n#[cfg(not(${condition}))]\nuse b::pick;\n`;
+  const sureness: [string, string | Record<string, string>, string][] = [
     ["a compiler flag", `${flagged("loom")}pub fn go() { pick() }`, "low"],
     ["a compiler flag of the code around it", `${flagged("loom")}#[cfg(loom)]\npub fn go() { pick() }`, "high"],
     ["a feature of the manifest", `${flagged('not(feature = "fast")')}pub fn go() { pick() }`, "high"],
     ["a flag against the only one", "#[cfg(loom)]\nfn pick() {}\n#[cfg(not(loom))]\npub fn go() { pick() }", "low"],
     ["a system that has the only one", "#[cfg(windows)]\nfn pick() {}\npub fn go() { pick() }", "high"],
-  ])("is as sure of a definition as of its build: %s", async (_, contents, confidence) => {
+    ["a compiler flag of an import", `${imported("loom")}pub fn go() { pick() }`, "low"],
+    ["a feature of an import", `${imported('not(feature = "fast")')}pub fn go() { pick() }`, "high"],
+    [
+      "an import for code that the default features lack",
+      `${imported('not(feature = "fast")')}#[cfg(feature = "fast")]\nmod deep { use super::*; pub fn go() { pick() } }`,
+      "low",
+    ],
+    [
+      "a compiler flag in another file",
+      {
+        "src/a.rs": "\npub fn pick() {}\n",
+        "src/b.rs": "\npub fn pick() {}\n",
+        "src/lib.rs":
+          "mod a;\nmod b;\nmod user;\n#[cfg(loom)]\npub use a::pick;\n#[cfg(not(loom))]\npub use b::pick;\n",
+        "src/user.rs": "pub fn go() { crate::pick() }",
+      },
+      "low",
+    ],
+  ];
+  it.each(sureness)("is as sure of a definition as of its build: %s", async (_, program, confidence) => {
     vi.stubEnv("CODEGRAPH_ENGINE", "rust");
 
-    const file = "src/lib.rs";
+    const files = Object.entries(typeof program === "string" ? { "src/lib.rs": program } : program);
     const root = await createTempProjectRoot("cg-rust-sure-", [
       { path: "Cargo.toml", contents: manifest("") },
-      { path: file, contents },
+      ...files.map(([path, contents]) => ({ path, contents })),
     ]);
+    const [file, contents] = files.at(-1)!;
     const { index } = await coldSnapshot(root, { logLevel: "silent" });
     const site = { file, line: contents.split("\n").length, token: "pick" };
     expect(await goToDefinition(index, await requestAt(root, site))).toMatchObject({
@@ -533,6 +555,22 @@ describe("declarations for different builds", () => {
       definition: { range: { start: { line: 2 } } },
       provenance: { confidence },
     });
+  });
+
+  it("follows a build without the declaration to what the module imports", async () => {
+    const { answer, place } = await byMark(
+      "pub mod base { pub fn /*#base*/pick() -> i32 { 8 } }\npub mod inner {\n  use super::base::*;\n" +
+        '  #[cfg(feature = "fast")] pub fn /*#fast*/pick() -> i32 { 7 }\n' +
+        '  #[cfg(not(feature = "fast"))] pub mod slow { use super::*; pub fn go() -> i32 { /*@slow*/pick() } }\n' +
+        "  #[cfg(test)] mod tests { use super::*; #[test] fn any() { assert!(/*@any*/pick() > 0); } }\n}\n",
+    );
+    expect(answer("slow").gotos).toEqual([place("base")]);
+    expect(answer("any").gotos).toEqual([place("base")]);
+    expect(answer("base").references).toEqual([
+      { coverage: "complete", sites: [place("base"), place("slow"), place("any")].sort() },
+    ]);
+    // The use in the tests means either of them.
+    for (const name of ["base", "fast"]) expect(answer(name).renames, name).toMatchObject([{ safe: false }]);
   });
 
   it("takes no implementation for another type argument, and leaves an unknown one open", async () => {
