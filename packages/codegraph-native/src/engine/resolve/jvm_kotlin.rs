@@ -28,53 +28,40 @@ pub(crate) fn source_set(path: &str) -> Option<(&str, &str)> {
     Some((root, set))
 }
 
-fn here(from: &str, other: &str, expect: bool) -> Option<bool> {
-    let from_dir = from.rsplit_once('/').map_or("", |(dir, _)| dir);
-    let other_dir = other.rsplit_once('/').map_or("", |(dir, _)| dir);
-    if from_dir == other_dir {
-        return Some(true);
-    }
-    // A common source folder alongside the platform folders is also used
-    // without a Gradle project. It never sees a sibling's actual declaration.
-    fn split(dir: &str) -> (&str, &str) {
-        dir.rsplit_once('/').unwrap_or(("", dir))
-    }
-    let (root, set) = split(from_dir);
-    let (module, side) = split(other_dir);
-    if root == module {
-        let target = |dir: &str| matches!(dir, "jvm" | "native" | "js" | "android");
-        if set == "common" && target(side) || target(set) && (side == "common" || target(side)) {
-            return Some(false);
+// Read the nearest source set we can identify without evaluating a build.
+// A platform test sees that platform's main sources, not tests of a sibling.
+fn distance(from: &str, other: &str, expect: bool) -> Option<u8> {
+    if from == other { return Some(0); }
+    let folder = |path: &str| path.rfind('/').unwrap_or(0);
+    let (a, b) = (&from[..folder(from)], &other[..folder(other)]);
+    if a == b { return Some(1); }
+    let (set, side) = match (source_set(from), source_set(other)) {
+        (Some((root, set)), Some((module, side))) if root == module => (set, side),
+        (None, None) => {
+            let (root, set) = a.rsplit_once('/')?;
+            let (module, side) = b.rsplit_once('/')?;
+            return (root == module && side == "common" && expect
+                && matches!(set, "jvm" | "native" | "js" | "android")).then_some(6);
         }
-    }
-    let (root, set) = source_set(from)?;
-    let (module, side) = source_set(other)?;
-    if root != module {
-        return None;
-    }
-    if side == set {
-        return Some(true);
-    }
+        _ => return None,
+    };
+    if side == set { return Some(1); }
+    if side.ends_with("Test") && !set.ends_with("Test") { return None; }
     fn platform(set: &str) -> Option<&str> {
         set.strip_suffix("Main").or_else(|| set.strip_suffix("Test"))
     }
-    let main = platform(set)?;
-    if set.ends_with("Test") && side.ends_with("Main") && platform(side) == Some(main) {
-        return Some(true);
-    }
-    // Platform source sets see their actuals. Shared sets read the common
-    // contract; a target outside the conventional hierarchy is not guessed.
-    let jvm = matches!(main, "jvm" | "android" | "jvmAndroid");
-    if expect {
-        return Some(!jvm && side == "commonMain");
-    }
-    if main == "common" || jvm {
-        return Some(false);
-    }
-    if matches!(platform(side)?, "jvm" | "android" | "js" | "ios" | "linux" | "mingw") {
-        return Some(false);
-    }
-    None
+    let (target, base) = (platform(set)?, platform(side)?);
+    if target == base { return Some(2); }
+    if expect { return (base == "common").then_some(6); }
+    if target == "common" { return None; }
+    let apple = ["ios", "macos", "watchos", "tvos"].iter().any(|s| target.starts_with(s));
+    let native = apple || ["apple", "linux", "mingw", "androidNative"].iter().any(|s| target.starts_with(s));
+    if apple && base == "apple" { return Some(3); }
+    if native && base == "native" { return Some(4); }
+    if !native && !matches!(target, "js" | "wasm" | "wasmJs" | "jvm" | "android") { return None; }
+    let excluded = base.strip_prefix("non")?;
+    let matches = target.get(..excluded.len()).is_some_and(|s| s.eq_ignore_ascii_case(excluded));
+    (!matches && !(apple && excluded == "Apple") && !(native && excluded == "Native")).then_some(5)
 }
 
 fn owner(path: &str) -> TypePath {
@@ -262,8 +249,6 @@ impl<'g> Resolver<'g> {
         }
     }
     fn kt_visible(&self, hits: &mut Candidates, usage: Usage, from: FileId) {
-        let mut unsure = false;
-        let mut conditional = false;
         hits.found.retain(|hit| {
             let file = hit.symbol.file;
             if hit.flags.has(Flags::INTERNAL)
@@ -290,22 +275,33 @@ impl<'g> Resolver<'g> {
                 }
                 return true;
             }
-            conditional = true;
-            let visible = here(self.reader.path_of(from), self.reader.path_of(file), hit.flags.has(Flags::SIGNATURE));
-            // Top-level overload imports can expose a common declaration
-            // together with its implementation in a shared intermediate set.
-            if usage == Usage::Either
-                && !hit.flags.has(Flags::MEMBER)
-                && hit.kind == DeclKind::Function
-                && hit.flags.has(Flags::SIGNATURE)
-                && visible.is_some()
-            {
-                return true;
-            }
-            unsure |= visible.is_none();
-            visible == Some(true)
+            true
         });
-        hits.is_open |= unsure || hits.found.is_empty() && conditional;
+        if !hits.found.iter().any(|hit| hit.flags.has(Flags::CONDITIONAL)) { return; }
+        let path = |hit: &Found| self.reader.path_of(hit.symbol.file);
+        let rank = |hit: &Found| distance(self.reader.path_of(from), path(hit), hit.flags.has(Flags::SIGNATURE));
+        let mut best: Option<(u8, &str)> = None;
+        let mut tied = false;
+        for hit in hits.found.iter().filter(|hit| hit.flags.has(Flags::CONDITIONAL)) {
+            let Some(n) = rank(hit) else { continue };
+            if let Some((near, file)) = best {
+                if n > near { continue; }
+                if n == near {
+                    tied |= source_set(file) != source_set(path(hit));
+                    if file <= path(hit) { continue; }
+                } else {
+                    tied = false;
+                }
+            }
+            best = Some((n, path(hit)));
+        }
+        // On a tie only the likely pass selects a path. References and rename
+        // still have an open occurrence, independent of the input order.
+        hits.is_open |= tied && !self.reader.is_trusting;
+        hits.found.retain(|hit| !hit.flags.has(Flags::CONDITIONAL) || best.is_some_and(|(near, file)| {
+            rank(hit) == Some(near) && (!tied || source_set(file) == source_set(path(hit)))
+        }));
+        hits.is_open |= hits.found.is_empty();
     }
     // A class star exports nested classifiers and static members (including enum
     // entries). An object has no star import. Resolve the owner once per file,

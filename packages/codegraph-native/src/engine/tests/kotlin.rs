@@ -380,6 +380,49 @@ fn backticks_delegation_annotation_targets_and_local_type_parameters() {
 }
 
 #[test]
+fn source_set_members_and_constructor_properties_follow_the_receiver() {
+    let common = ("lib/src/commonMain/kotlin/Sink.kt", "package o\nexpect class Sink { fun write(n: Int): Int }");
+    let native = ("lib/src/nativeMain/kotlin/Sink.kt", "package o\nactual class Sink(private val size: Int) { actual fun write(n: Int) = size - n }");
+    let jvm = ("lib/src/jvmMain/kotlin/Sink.kt", "package o\nactual class Sink(private val size: Int) { actual fun write(n: Int) = size + n }");
+    let caller = ("lib/src/nativeMain/kotlin/Use.kt", "package o\nfun use(s: Sink) = s.write(1)");
+    let files = [common, jvm, native, caller];
+    let mut project = Fixture::new(&files);
+    for (path, src) in [native, jvm] {
+        let now = project.now();
+        assert_eq!(ask(&now, path, src, "= |size")[0], ask(&now, path, src, "val |size")[0]);
+        assert!(ask(&now, path, src, "= |size")[0].starts_with(path));
+    }
+    for target in [native, common, native] {
+        let now = project.now();
+        for quote in [": |Sink", "s.|write"] {
+            let answer = ask(&now, caller.0, caller.1, quote);
+            assert!(answer[0].starts_with(target.0), "{quote}: {answer:?}");
+        }
+        let (restored, stale) = reopen(&project, &kept(&now));
+        assert!(stale.is_empty());
+        assert_eq!(everything(&restored), everything(&project.fresh()));
+        project.edit(native.0, (target == common).then_some(native.1));
+    }
+}
+
+#[test]
+fn source_set_intermediate_actuals_and_equal_distance_ties() {
+    let shared = ("src/commonMain/kotlin/B.kt", "package o\nexpect class B");
+    let middle = ("src/nonJvmMain/kotlin/B.kt", "package o\nactual class B { internal var size = 0\n fun ok() = size >= 1\n fun me(): B = this }");
+    let jvm = ("src/jvmMain/kotlin/B.kt", "package o\nactual class B { var size = 0 }");
+    let caller = ("src/jsMain/kotlin/Use.kt", "package o\nfun use(x: B) = x.size");
+    super::likely::check(&[shared, jvm, middle], &[("= |size >=", "", "internal var |size"), ("me(): |B", "", "actual class |B { internal")]);
+    super::likely::check(&[shared, jvm, middle, caller], &[(": |B", "", "actual class |B { internal"), ("x.|size", "", "internal var |size")]);
+    let peer = ("src/nonAndroidMain/kotlin/B.kt", "package o\nactual class B { val size = 1 }");
+    for files in [[shared, middle, peer, caller], [shared, peer, middle, caller]] {
+        super::likely::check(&files, &[(": |B", "likely", "actual class |B { val"), ("x.|size", "likely", "val |size")]);
+        let g = Fixture::new(&files).now();
+        let target = declared_in(&g, peer.0, peer.1, "class |B");
+        assert!(!references(&g, target, Purpose::Read, 1).is_complete());
+        assert!(!rename_references(&g, target, "C", 1).is_complete());
+    }
+}
+#[test]
 fn common_and_platform_declarations_have_one_read_list_but_open_the_nearest_side() {
     let common = "package p\nexpect class Clock";
     let actual = "package p\nactual class Clock";

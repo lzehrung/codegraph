@@ -31,18 +31,21 @@ impl<'g> Inheritance<'g> for Dispatch<'_, 'g> {
     }
     fn inherit(&self, key: ThingKey, hits: &mut Hits, types: &mut Vec<ThingKey>) {
         let mut next = Vec::new();
-        for base in self.bases(key) {
-            // The expect and actual declarations share a key, not a list of bases.
+        let mut bases = self.bases(key);
+        // A platform and its contract share a key, not a list of bases.
+        let rank = |base: &crate::engine::tables::FoundBase| {
             let file = base.written.file();
-            if file != self.2 {
-                let holder = Symbol { file, stable: FileFacts::first_stable(base.of) };
-                if let Some(item) = self.item_of(holder).filter(|item| item.flags.has(Flags::CONDITIONAL)) {
-                    let visible = here(self.reader.path_of(self.2), self.reader.path_of(file), item.flags.has(Flags::SIGNATURE));
-                    if visible == Some(false) {
-                        continue;
-                    }
-                }
-            }
+            let holder = Symbol { file, stable: FileFacts::first_stable(base.of) };
+            let Some(item) = self.item_of(holder).filter(|item| item.flags.has(Flags::CONDITIONAL)) else { return Some(0) };
+            distance(self.reader.path_of(self.2), self.reader.path_of(file), item.flags.has(Flags::SIGNATURE))
+        };
+        if bases.len() == 1 {
+            bases.retain(|base| rank(base).is_some());
+        } else if !bases.is_empty() {
+            let nearest = bases.iter().filter_map(rank).min();
+            bases.retain(|base| nearest.is_some() && rank(base) == nearest);
+        }
+        for base in bases {
             let value = self.eval_value(base.written).unapplied();
             hits.is_lost |= matches!(value, Ty::Unknown) && self.is_lost(base.written);
             if let Some((key, _)) = value.thing() {

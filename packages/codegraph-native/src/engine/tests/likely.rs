@@ -427,11 +427,13 @@ fn a_common_folder_does_not_see_actuals_in_sibling_platform_folders() {
 }
 
 #[test]
-fn unknown_source_sets_do_not_choose_an_actual_type_by_proximity() {
+fn an_unknown_source_set_can_identify_its_own_actual_but_not_a_sibling() {
     let common = ("shared/Api.kt", "package lib\nexpect class Lock");
     let first = ("one/Api.kt", "package lib\nactual class Lock");
     let other = ("two/Api.kt", "package lib\nactual class Lock\nfun Lock.go() = 1");
-    check(&[common, first, other], &[("fun |Lock", "Unsupported", "")]);
+    check(&[common, first, other], &[("fun |Lock", "", "actual class |Lock\nfun")]);
+    let caller = ("other/Use.kt", "package lib\nfun use(l: Lock) = l");
+    check(&[common, first, other, caller], &[(": |Lock", "Unsupported", "")]);
 }
 
 /// The base of a class comes from a package and could have each of these names.
