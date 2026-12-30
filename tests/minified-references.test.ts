@@ -19,6 +19,7 @@ async function scannedNamesByFile(
   declaringFile: string,
   name: string,
   route: Route,
+  localExportAliases: readonly string[] = [],
 ): Promise<Map<string, string[]>> {
   useTypeScriptEngine("reference collector");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-minified-key-"));
@@ -27,7 +28,11 @@ async function scannedNamesByFile(
     const index = await buildProjectIndex(root, { cache: "off", threads: 1, useNativeWorkers: false });
     const module = index.byFile.get(fileIdentityKey(written[declaringFile]!));
     const definition = module?.locals.find((local) => local.localName === name);
-    if (!definition) throw new Error(`Expected declaration ${name}`);
+    if (!module || !definition) throw new Error(`Expected declaration ${name}`);
+    // Exercise the collector's generic local-export entries; Rust `pub use` entries are re-exports instead.
+    for (const exportedAs of localExportAliases) {
+      module.exports.push({ type: "local", exportedAs, target: definition });
+    }
     const scans = vi.spyOn(navigationReferences, "collectVerifiedNamedNodeReferences");
     try {
       if (route === "definition") await findReferences(index, { def: definition });
@@ -141,12 +146,13 @@ describe("unresolved import scan reuse keeps its key complete", () => {
     const scans = await scannedNamesByFile(
       {
         "src/lib.rs": "mod vendor;\nmod user;\n",
-        "src/vendor.rs": "pub fn a() {}\npub use self::a as x;\npub use self::a as y;\n",
+        "src/vendor.rs": "pub fn a() {}\n",
         "src/user.rs": "use crate::vendor::{q as first, u as second};\nfn run() { first(); second(); }\n",
       },
       "src/vendor.rs",
       "a",
       route,
+      ["x", "y"],
     );
     expect([...(scans.get("src/user.rs") ?? [])].sort()).toEqual(["a", "x", "y"]);
   });

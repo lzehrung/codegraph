@@ -90,16 +90,17 @@ describe("package export resolution", () => {
     expect(readsWithExtension(resolved.paths, ".md")).toEqual([]);
   });
 
-  it("takes JVM package declarations from retained parsed source instead of reading the source files", async () => {
+  it("takes JVM package declarations from indexed facts even after the source moves to another package", async () => {
     useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await createTempProjectRoot("cg-package-jvm-parsed-", [
       { path: "app/Beta.kt", contents: KOTLIN_BETA },
       { path: "app/Widget.java", contents: JAVA_WIDGET },
     ]);
     tempRoots.push(root);
-    const index = await buildProjectIndex(root, { cache: "off", keepParsed: true });
+    const index = await buildProjectIndex(root, { cache: "off" });
     const kotlin = moduleFileEndingWith(index, "Beta.kt");
     const java = moduleFileEndingWith(index, "Widget.java");
+    await fsp.writeFile(java, JAVA_WIDGET.replace("package app;", "package other;"));
     const binding: ImportBinding = {
       kind: "named",
       imported: "Widget",

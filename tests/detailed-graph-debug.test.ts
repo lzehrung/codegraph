@@ -63,7 +63,7 @@ describe("detailed graph debug measurements", () => {
     expect(exportCutObserver).toBeUndefined();
   });
 
-  it("measures remaining stages without traversing native export cycles on the older reader", async () => {
+  it("attributes the export cycle cut to the base graph and measures the Ruby file passes", async () => {
     const root = await fixtureRoot();
     const plain = serialized(await buildGraph(root));
     for (const flag of FLAGS) process.env[flag] = "1";
@@ -79,6 +79,6 @@ describe("detailed graph debug measurements", () => {
     const fileNames = (files: Iterable<string>): string[] => [...files].map((file) => path.basename(file)).sort();
     expect(fileNames(Object.keys(build.fileWallMs ?? {}))).toEqual(["a.ts", "b.ts", "c.ts", "helper.rb"]);
     expect(build.files).toBe(4);
-    expect(build.exportCuts?.events ?? 0).toBe(0);
+    expect(build.exportCuts).toEqual({ events: 1, roots: 1, byStage: { base: 1 }, files: [] });
   });
 });
