@@ -793,15 +793,15 @@ describe("query syntax views across index generations", () => {
 
   it("rebinds earlier same-scope import bindings of a carried scope to the new imports", async () => {
     const root = await tempDir("cg-carry-rebind-");
-    const main = slash(path.join(root, "main.py"));
-    // The later `def helper` keeps the import it redeclares as its earlier same-scope binding.
-    const mainSource = "from lib import helper\n\ndef run():\n    return helper()\n\ndef helper():\n    return 2\n";
-    await fsp.writeFile(path.join(root, "lib.py"), "def helper():\n    return 1\n", "utf8");
+    const main = slash(path.join(root, "main.rb"));
+    // The local class has the same name as the imported class.
+    const mainSource = "require_relative 'lib'\nclass Helper\nend\n";
+    await fsp.writeFile(path.join(root, "lib.rb"), "class Helper\nend\n", "utf8");
     await fsp.writeFile(main, mainSource, "utf8");
     const index = await buildProjectIndex(root, { cache: "off", keepParsed: false });
     const parsed = await ensureParsedContextForIndex(index, main);
     const mod = index.byFile.get(fileIdentityKey(main));
-    if (!mod) throw new Error("Expected an indexed module for main.py");
+    if (!mod) throw new Error("Expected an indexed module for main.rb");
     const scopeWith = (imports: readonly ImportBinding[]) =>
       buildScopeIndexFromSource(main, parsed.source, parsed.sup, [...imports], {
         tree: parsed.tree,
@@ -813,7 +813,11 @@ describe("query syntax views across index generations", () => {
     const replacements = new Map(previousImports.map((binding, position) => [binding, nextImports[position]!]));
     const copy = scopeIndexWithImports(scopeWith(previousImports), replacements);
     if (!copy) throw new Error("Expected a scope rebound to the new imports");
-    expect(copy.all.some((binding) => binding.earlierSameScope?.import === nextImports[0])).toBe(true);
+    const helper = nextImports.find((binding) => binding.kind === "namespace" && binding.localNS === "Helper");
+    expect(helper).toBeDefined();
+    expect(copy.all.some((binding) => binding.name === "Helper" && binding.earlierSameScope?.import === helper)).toBe(
+      true,
+    );
     expect(importPositions(copy, nextImports)).toEqual(importPositions(scopeWith(nextImports), nextImports));
   });
 

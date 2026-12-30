@@ -1,11 +1,10 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createAgentSession, type AgentProjectSnapshot } from "../src/agent/session.js";
 import { buildProjectIndex, findReferences, goToDefinition } from "../src/index.js";
 import { defNodeId } from "../src/graphs/symbol-graph.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
-import * as parsedCache from "../src/indexer/parsed-cache.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { coldSnapshot, requestAt, siteOf, writeFiles, type Site } from "./helpers/warm-builds.js";
 
@@ -315,7 +314,7 @@ describe("receivers from written call results", () => {
     );
   });
 
-  it("reads package peer syntax once for different members of the same written Go result type", async () => {
+  it("resolves different members of the same written Go result type without asking package peers", async () => {
     const root = await temps.create("declared-return-go-member-table-");
     await writeFiles(root, {
       "go.mod": GO_FILES["go.mod"],
@@ -334,22 +333,17 @@ describe("receivers from written call results", () => {
       ].join("\n"),
     });
     const index = await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
-    const load = vi.spyOn(parsedCache, "tryEnsureParsedContextForIndex");
-    try {
-      for (const [site, target] of [
-        [goUse(5), goGood],
-        [goUse(6, "Seen"), { ...goView, line: 7 }],
-      ] as const) {
-        const result = await goToDefinition(index, await requestAt(root, site));
-        if (result.status !== "ok") throw new Error(`No definition for ${site.token}`);
-        const expected = await requestAt(root, target);
-        expect(siteOf(root, result.definition.file, result.definition.range)).toBe(
-          siteOf(root, expected.file, { start: expected, end: expected }),
-        );
-      }
-      expect(load.mock.calls.filter(([, file]) => path.basename(file) === "peer.go")).toHaveLength(1);
-    } finally {
-      load.mockRestore();
+    await fs.rm(path.join(root, "model/peer.go"));
+    for (const [site, target] of [
+      [goUse(5), goGood],
+      [goUse(6, "Seen"), { ...goView, line: 7 }],
+    ] as const) {
+      const result = await goToDefinition(index, await requestAt(root, site));
+      if (result.status !== "ok") throw new Error(`No definition for ${site.token}`);
+      const expected = await requestAt(root, target);
+      expect(siteOf(root, result.definition.file, result.definition.range)).toBe(
+        siteOf(root, expected.file, { start: expected, end: expected }),
+      );
     }
   });
 

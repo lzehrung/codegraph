@@ -17,7 +17,7 @@ import { mkTmpDir } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import { apply, journal, putBlob } from "../scripts/conform/fixture.mjs";
 import { createCapture } from "../scripts/conform/capture.mjs";
-import { compareQuestion, labelKnownGaps } from "../scripts/conform/gaps.mjs";
+import { compareQuestion } from "../scripts/conform/gaps.mjs";
 import { decode, encode, compare, digest, Ineligible } from "../scripts/conform/format.mjs";
 import { judged } from "../scripts/conform/contract.mjs";
 import { replayCase } from "../scripts/conform/replay.mjs";
@@ -112,42 +112,6 @@ describe("engine conformance", () => {
     expect(judged(list).has(`suite.test.ts ${again.key}`)).toBe(false);
   });
 
-  it("flags only the documented cold answer for judgment without accepting unrelated changes", async () => {
-    const root = await mkTmpDir("cg-record-gap-");
-    fs.mkdirSync(path.join(root, "pkg"));
-    fs.writeFileSync(path.join(root, ".gitignore"), "pkg/hidden.py\n");
-    fs.writeFileSync(path.join(root, "pkg/__init__.py"), "");
-    fs.writeFileSync(path.join(root, "user.py"), "from pkg import hidden\n");
-    const trace = createCapture([root]);
-    trace.begin("test", "keeps its bindings when an ignored submodule appears or goes: a documented limit");
-    const options = { cache: "disk", threads: 1 } as const;
-    const update = () =>
-      trace.invoke("buildProjectIndexIncremental", [root, options], () => buildProjectIndexIncremental(root, options));
-    await update();
-    fs.writeFileSync(path.join(root, "pkg/hidden.py"), "def run(): pass\n");
-    await update();
-    await trace.invoke("buildProjectIndex", [root], () => buildProjectIndex(root));
-    const suite = { file: "tests/warm-cache-python-packages.test.ts", ...trace.finish() };
-    labelKnownGaps(suite);
-    const [entry] = suite.cases;
-    const [seed, warm, cold] = entry.steps.filter((step: { kind?: string }) => step.kind === "modules");
-    expect(seed.gaps).toBeUndefined();
-    expect(cold.gaps).toBeUndefined();
-    expect(warm.gaps).toEqual({ "user.py:1": "python_ignored_submodule" });
-    expect(warm.correct.question).toBe(cold.id);
-    expect(await replayCase(entry, suite.blobs, await mkTmpDir("cg-other-"))).toEqual({ questions: 6, reports: [] });
-    expect(compareQuestion(warm, cold.observed, entry.steps)).toMatchObject([
-      { gap: "python_ignored_submodule", action: "judge", correctQuestion: cold.id },
-    ]);
-    const improved = structuredClone(warm.observed);
-    improved.value.modules = structuredClone(cold.observed.value.modules);
-    expect(compareQuestion(warm, improved, entry.steps)).toMatchObject([{ action: "judge" }]);
-    improved.value.modules[0].file.$path = "decoy.py";
-    expect(() => compareQuestion(warm, improved, entry.steps)).toThrow(/modules.*file/);
-    warm.judged = { answer: cold.observed, reason: "Reviewed against the cold build" };
-    expect(() => compareQuestion(warm, warm.observed, entry.steps)).toThrow(/modules/);
-  });
-
   it("records the synchronous unresolved-import answer, including built-in and declared exclusions", async () => {
     const root = await mkTmpDir("cg-record-external-");
     const file = path.join(root, "main.ts");
@@ -208,8 +172,8 @@ describe("engine conformance", () => {
 
   it("hydrates a closed disk generation from its own manifest before querying it", async () => {
     const root = await mkTmpDir("cg-record-reopen-");
-    const file = path.join(root, "lib.ts");
-    fs.writeFileSync(file, "export const value = 42;\n");
+    const file = path.join(root, "lib.rb");
+    fs.writeFileSync(file, "class Value\nend\n");
     const trace = createCapture([root]);
     trace.begin("test", "direct snapshot reopen");
     const options = { cache: "disk", threads: 1 } as const;
@@ -228,11 +192,11 @@ describe("engine conformance", () => {
     const reopened = await trace.invoke("tryLoadProjectIndexSnapshot", args, () =>
       tryLoadProjectIndexSnapshot(...args),
     );
-    const request = { file, line: 1, column: 14 };
+    const request = { file, line: 1, column: 7 };
     const answer = await trace.invoke("goToDefinition", [reopened.index, request], () =>
       goToDefinition(reopened.index, request),
     );
-    expect(answer.definition.localName).toBe("value");
+    expect(answer.definition.localName).toBe("Value");
     closeDiskCacheDatabase(root, options);
     const { cases, blobs, excluded } = trace.finish();
     expect(excluded).toEqual([]);

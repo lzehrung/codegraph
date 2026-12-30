@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildScopeIndexFromSource } from "../src/indexer.js";
+import { isOnlyInRust } from "../src/engine/selection.js";
 import { SCOPE_NODE_ROWS, scopeNodesFor, typeOnlyName, type ScopeNodeRow } from "../src/indexer/scope-nodes.js";
 import { getNativeSingleQueryExecution, getNativeSyntaxTreeExecution } from "../src/native/execution.js";
 import { ProjectedSyntaxTree } from "../src/native/projected-tree.js";
@@ -304,8 +305,10 @@ const ZIG_CONTAINER_SOURCE = [
 ].join("\n");
 
 describe("scope node tables", () => {
-  it("declares a row for every registered language and nothing else", () => {
-    const registeredIds = LANGUAGE_SUPPORTS.map((support) => support.id).sort();
+  it("declares rows for languages and component views that use TypeScript scope data", () => {
+    const registeredIds = LANGUAGE_SUPPORTS.map((support) => support.id)
+      .filter((id) => !isOnlyInRust(id) || id === "svelte" || id === "vue")
+      .sort();
     expect(NATIVE_LANGUAGE_IDS.size).toBeGreaterThan(0);
     expect(Object.keys(SCOPE_NODE_ROWS).sort()).toEqual(registeredIds);
     expect(scopeNodesFor("not-a-registered-language")).toEqual({});

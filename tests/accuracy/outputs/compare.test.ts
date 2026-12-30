@@ -14,7 +14,9 @@ it.each(families)(
     const dist = fileURLToPath(new URL("../../../dist/", import.meta.url));
     const root = fileURLToPath(new URL(`./cases/${project}/`, import.meta.url));
     const plan = JSON.parse(fs.readFileSync(new URL(`./${project}-plan.json`, import.meta.url), "utf8"));
-    const reviewed: Reviewed = JSON.parse(fs.readFileSync(new URL(`./${project}-reviewed.json`, import.meta.url), "utf8"));
+    const reviewed: Reviewed = JSON.parse(
+      fs.readFileSync(new URL(`./${project}-reviewed.json`, import.meta.url), "utf8"),
+    );
     const output = await compareOutputs(root, plan, { dist, engine: "typescript" }, { dist, engine: "rust" });
     expect(output.warm).toEqual([{}, {}]);
     expect(output.disk).toEqual([{}, {}]);
