@@ -35,6 +35,8 @@ impl<'g> Collections<'g> for &Resolver<'g> {
             return param.map_or(Ty::Unknown, |term| self.eval_value(term));
         }
         if let Some((kind, given)) = self.kind(ty) {
+            // An array pattern iterates a set. Every position has the same type.
+            let part = if matches!((kind, part), (Kind::List, Part::Nth(_))) { Part::Each } else { part };
             return self.held(kind, given, part).unwrap_or(Ty::Unknown);
         }
         self.element(ty.clone(), part)

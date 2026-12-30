@@ -56,6 +56,14 @@ pub(super) fn check(files: &[(&str, &str)], expected: &[(&str, &str, &str)]) {
 }
 
 #[test]
+fn a_pattern_takes_an_element_of_a_set_even_when_a_script_leaves_the_global_open() {
+    let code = "class Row { visit() {} }
+export function f(rows: Set<Row>) { const [row] = rows; row.visit(); }";
+    let files = [("legacy.js", "if (window.Set && ) { cache = new Set(; }"), ("app.ts", code)];
+    check(&files, &[("row.|visit", "likely", "class Row { |visit")]);
+}
+
+#[test]
 fn captured_local_in_a_field_initializer_keeps_a_library_base_as_a_rival() {
     let source = "import lib.Base;
 class Entry {
