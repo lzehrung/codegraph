@@ -1,0 +1,1 @@
+Leave a Python type between quotes unread when it nests more than 128 levels
