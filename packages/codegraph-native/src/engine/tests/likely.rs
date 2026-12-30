@@ -119,6 +119,15 @@ row.Grow(); command.Load(mode); command.Load(text); var made = new { row.Size };
     check(&[("a.cs", user)], &expected);
 }
 
+/// Everything is read here, and nobody could tell which one the code means.
+#[test]
+fn two_usings_with_one_name_leave_no_likely_one() {
+    let kits = "namespace One { class Row { } class Far { } } namespace Two { class Row { } }";
+    let user = "namespace App { using One; using Two; class Use { Row row; Far far; } } class Row { }";
+    let expected = [("|Row row", "MayBeHidden", ""), ("|Far far", "", "class |Far")];
+    check(&[("kits.cs", kits), ("a.cs", user)], &expected);
+}
+
 /// Two files that each have a type of one name are two programs, or neither compiles.
 #[test]
 fn a_type_in_the_same_file_comes_first() {
