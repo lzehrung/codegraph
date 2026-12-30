@@ -562,6 +562,7 @@ impl Kotlin<'_, '_> {
         for part in parts(node).skip_while(|p| *p != binding).skip(1) {
             if matches!(part.kind(), "getter" | "setter") {
                 let scope = self.b.enter(ScopeKind::Function, self.b.span(part));
+                self.b.facts.scopes[scope].decl = field;
                 self.b.facts.scopes[scope].opening = receiver.map(|ty| Opening::MembersOf(self.b.term(Term::Cast(ty))));
                 for p in parts(part) {
                     if p.kind() == "identifier" {

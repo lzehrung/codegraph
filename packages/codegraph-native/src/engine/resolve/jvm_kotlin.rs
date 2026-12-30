@@ -347,16 +347,6 @@ impl<'g> Resolver<'g> {
         }
         // Labels of a generated copy name the corresponding constructor property.
         if let Term::Call { callee, .. } = self.facts.terms[of] {
-            // `constructor() : this(size = 1)`
-            if matches!(self.facts.terms[callee], Term::This { .. }) {
-                let class = self.eval_value(self.own(callee)).thing().and_then(|(_, symbol)| self.item_of(symbol?));
-                let Some((class, signature)) = class.and_then(|class| Some((class, class.signature?))) else {
-                    return OPEN;
-                };
-                let tags = tagged(class.place, class.place.signature(signature).params);
-                let own = tags.iter().find(|tag| tag.label == Some(name)).and_then(|tag| tag.parameter);
-                return own.map_or(OPEN, |stable| Resolution::Target(Symbol { file: class.symbol.file, stable }));
-            }
             if let Some(callee) = crate::engine::facts::name_in(self.facts, callee) {
                 if self.resolve(callee).is_missing() {
                     if let Place::Member(receiver) = self.facts.uses[callee].place {
@@ -419,9 +409,44 @@ impl<'g> Resolver<'g> {
         self.kt_named(key, name, usage, self.file)
     }
 
+    fn kt_inner(&self, name: Name) -> &[DeclId] {
+        let inner = self.memory.jvm.inner.get_or_init(|| {
+            let mut by_name = HashedMap::<_, Vec<_>>::default();
+            let is_inner = |decl: &Decl| decl.kind == DeclKind::Variable && decl.flags.has(Flags::LOCAL | Flags::PARAMETER);
+            for (id, decl) in self.facts.decls.iter().filter(|(_, decl)| is_inner(decl)) {
+                by_name.entry(self.facts.name(decl.name)).or_default().push(id);
+            }
+            by_name
+        });
+        inner.get(&name).map_or(&[], Vec::as_slice)
+    }
+    /// `Page().build()` can run a value of this function that takes a receiver: `build: Page.() -> Unit`.
+    fn kt_handed(&self, id: UseId, name: Name) -> Option<Resolution> {
+        let each = &self.facts.uses[id];
+        let around = |id: &&DeclId| {
+            let scope = self.facts.decls[**id].scope;
+            self.facts.scopes_from(each.scope).position(|(around, _)| around == scope)
+        };
+        let is_bound = |id: &&DeclId| self.facts.decls[**id].visible_from <= each.span.start && around(id).is_some();
+        let own = self.kt_inner(name).iter().filter(is_bound);
+        let found = self.declared(*own.min_by_key(around)?);
+        match self.type_of(found).value().unapplied() {
+            Ty::Function(place, signature, _) => place.signature(signature).receiver.map(|_| found),
+            Ty::Unknown => Some(OPEN),
+            _ => None,
+        }
+    }
     /// What a label means in a call that no signature decides: a property of the class whose `copy` runs, or a parameter
     /// of a secondary constructor here, if no other one has the name.
     fn kt_label(&self, callee: TermId, name: Name) -> Option<Resolution> {
+        // `constructor() : this(size = 1)`
+        if matches!(self.facts.terms[callee], Term::This { .. }) {
+            let class = self.eval_value(self.own(callee)).thing().and_then(|(_, symbol)| self.item_of(symbol?))?;
+            let params = class.signature.map(|signature| tagged(class.place, class.place.signature(signature).params));
+            let main = params.into_iter().flatten().find(|tag| tag.label == Some(name)).and_then(|tag| tag.parameter);
+            let main = main.map(|stable| Resolution::Target(Symbol { file: class.symbol.file, stable }));
+            return main.or_else(|| self.kt_secondary(class.symbol, name));
+        }
         let id = crate::engine::facts::name_in(self.facts, callee)?;
         let each = &self.facts.uses[id];
         if each.place == Place::Bare && self.facts.text(each.name) == "copy" {
@@ -432,16 +457,19 @@ impl<'g> Resolver<'g> {
             let key = around.find_map(|ty| self.data_class(&ty))?;
             return Some(self.kt_named(key, name, Usage::Read, self.file));
         }
-        let class = self.item_behind(self.resolve(id)).filter(|item| is_type(item.kind) && item.symbol.file == self.file)?;
-        let class = self.facts.decl_with_stable(class.symbol.stable)?;
+        let class = self.item_behind(self.resolve(id)).filter(|item| is_type(item.kind))?;
+        self.kt_secondary(class.symbol, name)
+    }
+    /// The parameter of a constructor in the body of a class here, if no other one there has the name.
+    fn kt_secondary(&self, class: Symbol, name: Name) -> Option<Resolution> {
+        let class = self.facts.decl_with_stable(class.stable).filter(|_| class.file == self.file)?;
         let is_of_constructor = |decl: &Decl| {
             let scope = &self.facts.scopes[decl.scope];
             let around = self.facts.scopes_from(decl.scope).find(|(_, around)| around.kind == ScopeKind::Type);
             let is_here = around.is_some_and(|(_, around)| around.decl == Some(class));
             decl.flags.has(Flags::PARAMETER) && scope.decl.is_none() && scope.unnamed != Unnamed::Lambda && is_here
         };
-        let own = self.facts.decls.iter().filter(|(_, decl)| self.facts.name(decl.name) == name);
-        let mut own = own.filter(|(_, decl)| is_of_constructor(decl)).map(|(id, _)| id);
+        let mut own = self.kt_inner(name).iter().copied().filter(|&id| is_of_constructor(&self.facts.decls[id]));
         let only = own.next().filter(|_| own.next().is_none())?;
         Some(self.declared(only))
     }
@@ -574,6 +602,9 @@ impl<'g> Resolver<'g> {
                     let space = self.kt_space(of).map(|space| self.kt_named(self.kt_key(space), name, each.usage, self.file));
                     extended = space.filter(|found| *found != MISSING).unwrap_or(extended);
                 }
+                if matches!(extended, MISSING | OPEN) && matches!(each.usage, Usage::Call(_)) {
+                    extended = self.kt_handed(id, name).unwrap_or(extended);
+                }
                 extended
             } else {
                 found
@@ -591,6 +622,18 @@ impl<'g> Resolver<'g> {
         let value = matches!(each.usage, Usage::Read | Usage::Write | Usage::Call(_));
         if value {
             found = self.implicit(id, &dispatch, name, found);
+        }
+        // Where nothing that an import names takes the arguments, a function of the package can.
+        if found == Resolution::External
+            && matches!((each.usage, each.lexical), (Usage::Call(_), Lexical::Import(_)))
+            && !self.reader.is_trusting
+        {
+            let package = self.facts.package.map_or(ROOT_PATH, |id| package_path(self.facts.text(id)));
+            let own = self.kt_named(self.kt_key(package), name, each.usage, self.file);
+            let is_function = self.item_behind(own).is_none_or(|item| item.kind == DeclKind::Function);
+            if own.is_found() && is_function && !dispatch.rejects(id, own) {
+                return self.unless_hidden(own);
+            }
         }
         // A variable holding a callable reference invokes it directly. The
         // member named by ::read need not itself return a function.

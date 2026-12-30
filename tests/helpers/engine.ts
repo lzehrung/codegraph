@@ -5,7 +5,6 @@
  */
 import path from "node:path";
 import { expect, onTestFinished } from "vitest";
-import { engineName } from "../../src/engine/choice.js";
 import { __setNativeTreeSitterBindingForTests, loadBinding } from "../../src/native/runtime.js";
 import type { EngineDifference } from "./engine-differences.js";
 
@@ -15,8 +14,7 @@ export const RUST_ENGINE = process.env.CODEGRAPH_ENGINE !== "typescript";
 /** Where the engine of this run, or of the current test, keeps an index. The TypeScript engine has a folder inside. */
 export function cacheFolder(root: string, ...namespace: string[]): string {
   const folder = path.join(root, ".codegraph", "cache", "index-v1", ...namespace);
-  const engine = engineName();
-  return engine === "rust" ? folder : path.join(folder, engine);
+  return process.env.CODEGRAPH_ENGINE === "typescript" ? path.join(folder, "typescript") : folder;
 }
 
 /** The folder around it, whichever engine answers. A cache of an older version is moved there. */

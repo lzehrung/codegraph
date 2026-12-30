@@ -1664,3 +1664,51 @@ class Own {
 }";
     check(&[], text, &[("|size(\"a\")", "fun |size"), ("|run(\"b\")", "val |run")]);
 }
+
+#[test]
+fn a_function_with_a_receiver_runs_behind_the_dot() {
+    let text = "class Page { fun put() {} }
+typealias Build = Page.() -> Unit
+fun one(build: Page.() -> Unit) { Page().build() }
+fun two(build: Build) { val page = Page(); page.build() }";
+    let sites = [("Page().|build()", "one(|build"), ("page.|build()", "two(|build")];
+    check(&[], text, &sites);
+}
+
+#[test]
+fn a_label_that_nobody_follows_is_a_doubt() {
+    let closed = |text: &str, marker: &str| {
+        let g = Fixture::new(&[("Use.kt", text)]).now();
+        references(&g, declared_in(&g, "Use.kt", text, marker), Purpose::Read, 1).is_complete()
+    };
+    let text = "class A(start: Long) {
+    constructor(size: Int, big: Boolean = false) : this(start = 1L)
+    constructor(text: String) : this(size = text.length)
+}";
+    check(&[], text, &[("this(|size", "constructor(|size"), ("this(|start", "class A(|start")]);
+    assert!(closed(text, "constructor(|size"));
+    let two = text.replace("text: String)", "text: String, size: Long)");
+    assert!(!closed(&two, "constructor(|size"));
+    let getter = "class R { fun go() {} }\nval R.top: Int get() { this@top.go(); return 0 }";
+    check(&[], getter, &[("this@|top", "val R.|top"), ("top.|go", "fun |go")]);
+    assert!(!closed("class R\nval R.top: Int = 1\nfun f(r: R) { r.on { this@top.go() } }", "val R.|top"));
+}
+
+#[test]
+fn a_lambda_behind_a_nested_interface_makes_a_value_of_it() {
+    let text = "abstract class Adapter { fun interface Factory { fun make(n: Int): Int } }
+fun plain() = Adapter.Factory { n -> n }";
+    check(&[], text, &[("Adapter.|Factory {", "interface |Factory")]);
+}
+
+#[test]
+fn an_import_from_outside_leaves_a_function_of_the_package_in_doubt() {
+    let own = ("Money.kt", "package app\nclass Money\nfun max(a: Money, b: Money): Money = a");
+    let is_open = |arguments: &str| {
+        let user = format!("package app\nimport kotlin.math.max\nfun f(a: Money) = max({arguments})");
+        let g = Fixture::new(&[own, ("Use.kt", &user)]).now();
+        !references(&g, declared_in(&g, own.0, own.1, "fun |max"), Purpose::Read, 1).is_complete()
+    };
+    assert!(is_open("a, a"));
+    assert!(!is_open("1, 2"));
+}

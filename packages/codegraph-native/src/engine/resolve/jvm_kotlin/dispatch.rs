@@ -182,8 +182,10 @@ impl<'g> Dispatch<'_, 'g> {
                 return found;
             }
             // A nested Java classifier has only a type binding, even where
-            // Kotlin calls its constructor without a new-expression.
-            if self.reader.language(symbol.file) == Some(crate::engine::facts::Language::Java) {
+            // Kotlin calls its constructor without a new-expression. So has a
+            // `fun interface`, which `Adapter.Factory { ... }` makes a value of.
+            let is_java = self.reader.language(symbol.file) == Some(crate::engine::facts::Language::Java);
+            if is_java || matches!(self.1, Usage::Call(_)) && self.reader.has_nested_type(self.unit, name) {
                 return self.kt_named(key, name, Usage::Type, self.2);
             }
         }

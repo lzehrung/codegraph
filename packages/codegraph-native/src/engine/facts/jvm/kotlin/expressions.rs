@@ -50,6 +50,12 @@ impl Kotlin<'_, '_> {
     pub(super) fn label_use(&mut self, label: Node) {
         let name = self.b.spelled(label).1;
         let target = self.lambdas.iter().rev().find(|entry| entry.label == Some(name));
+        let is_around = |(_, scope): (ScopeId, &Scope)| scope.decl.is_some_and(|id| self.b.facts.decls[id].name == name);
+        if target.is_none() && !self.b.facts.scopes_from(self.b.scope()).any(is_around) {
+            // `this@size` in the accessor of an extension property names that property.
+            self.b.add_use_as(label, name, Place::Unplaced, Usage::Read);
+            return;
+        }
         let place = match target {
             Some(entry) if entry.callee == Builder::unknown() => Place::Label,
             Some(entry) => Place::Key(entry.callee),
@@ -317,9 +323,8 @@ impl Kotlin<'_, '_> {
         let call = self.b.term(Term::Call { callee, args });
         let copy = !names.is_empty()
             && name_in(&self.b.facts, callee).is_some_and(|id| self.b.facts.text(self.b.facts.uses[id].name) == "copy");
-        let own = matches!(self.b.facts.terms[callee], Term::This { .. });
         for id in names {
-            self.b.facts.uses[id].place = if copy || own { Place::Key(call) } else { Place::Argument(call) };
+            self.b.facts.uses[id].place = if copy { Place::Key(call) } else { Place::Argument(call) };
         }
         if has(head, "?.") {
             self.nullable(call)
