@@ -13,6 +13,13 @@ pub(super) enum Text<'a> {
     Format(&'a std::collections::HashSet<NameId>),
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Tokens {
+    Attribute,
+    Matcher,
+    Replacement,
+}
+
 impl Rust<'_, '_> {
     /// Reads the arguments, and gives the value if it is known: `vec![item]`.
     pub(super) fn invocation(&mut self, node: Node) -> TermId {
@@ -131,38 +138,19 @@ impl Rust<'_, '_> {
             | "forbid" | "expect" | "repr" | "doc" | "macro_use" | "feature");
         for part in parts(attr) {
             if !directive && part.kind() == "token_tree" {
-                self.argument_paths(part, 0);
+                self.paths(part, Tokens::Attribute, 0, false);
             } else {
                 self.opaque(part);
             }
         }
     }
 
-    fn argument_paths(&mut self, tokens: Node, depth: u8) {
-        if depth >= 64 { return self.opaque(tokens); }
-        let mut path = None;
-        for token in tokens.children(&mut tokens.walk()).filter(|token| !token.is_extra()) {
-            path = match token.kind() {
-                "::" => path,
-                "token_tree" => {
-                    self.argument_paths(token, depth + 1);
-                    None
-                }
-                "identifier" | "crate" | "self" | "super" => self.path_hint(token, path),
-                _ => {
-                    self.opaque(token);
-                    None
-                }
-            };
-        }
-    }
-
-    fn path_hint(&mut self, token: Node, owner: Option<TermId>) -> Option<TermId> {
+    fn path_hint(&mut self, token: Node, owner: Option<TermId>) -> Place {
         let next = token.next_sibling().map(|next| next.kind());
         let follows_dot = token.prev_sibling().is_some_and(|prev| prev.kind() == ".");
         if follows_dot || matches!(next, Some("=" | ":")) {
             self.opaque(token);
-            return None;
+            return Place::Hint(None);
         }
         let usage = match next {
             Some("::") => Usage::Type,
@@ -170,19 +158,19 @@ impl Rust<'_, '_> {
             _ => Usage::Read,
         };
         let id = self.b.add_use(token, Place::Hint(owner), usage);
-        (usage == Usage::Type).then(|| self.b.term(Term::Name(id)))
+        Place::Hint((usage == Usage::Type).then(|| self.b.term(Term::Name(id))))
     }
 
-    /// Reads the paths in a macro that start at the crate. Where any other name leads, the place of a call decides.
-    /// Returns whether the replacement can bind one of its arguments in a `let` pattern.
-    pub(super) fn expansion(&mut self, tokens: Node, depth: u8, mut pattern: bool) -> bool {
+    /// Only a path rooted at the crate in a macro rule is certain. The invocation can change what other
+    /// names mean. Returns whether the replacement can bind an argument in a `let` pattern.
+    pub(super) fn paths(&mut self, tokens: Node, region: Tokens, depth: u8, mut pattern: bool) -> bool {
         if depth >= 64 {
             self.opaque(tokens);
             return true;
         }
         let mut rebinds = false;
-        // What stands before the current `::`.
-        let mut path = None;
+        // Where to look for the next name after `::`.
+        let mut path = Place::Hint(None);
         for token in tokens.children(&mut tokens.walk()) {
             let is_behind = |kind| token.next_sibling().is_some_and(|next| next.kind() == kind);
             match token.kind() {
@@ -194,26 +182,29 @@ impl Rust<'_, '_> {
             path = match (token.kind(), path) {
                 ("::", path) => path,
                 (_, path) if token.is_extra() => path,
-                ("crate" | "metavariable", _) if self.b.text(token).trim_start_matches('$') == "crate" => {
+                ("crate" | "metavariable", _) if region != Tokens::Attribute && self.b.text(token).trim_start_matches('$') == "crate" => {
                     let (name, span) = (self.b.name("crate"), self.b.span(token));
                     let id = self.b.push_use(name, span, Place::Bare, Usage::Type);
-                    Some(self.b.term(Term::Name(id)))
+                    Place::Member(self.b.term(Term::Name(id)))
                 }
-                ("identifier", Some(owner)) => {
+                ("identifier", Place::Member(owner)) => {
                     let usage = match () {
                         _ if is_behind("::") => Usage::Type,
                         _ if is_behind("!") => Usage::Qualifier,
                         _ => Usage::Either,
                     };
-                    Some(self.b.name_term(token, Place::Member(owner), usage))
+                    Place::Member(self.b.name_term(token, Place::Member(owner), usage))
+                }
+                ("identifier" | "crate" | "self" | "super", Place::Hint(owner)) if region != Tokens::Matcher => {
+                    self.path_hint(token, owner)
                 }
                 ("token_tree" | "token_repetition", _) => {
-                    rebinds |= self.expansion(token, depth + 1, pattern);
-                    None
+                    rebinds |= self.paths(token, region, depth + 1, pattern);
+                    Place::Hint(None)
                 }
                 _ => {
                     self.opaque(token);
-                    None
+                    Place::Hint(None)
                 }
             };
         }

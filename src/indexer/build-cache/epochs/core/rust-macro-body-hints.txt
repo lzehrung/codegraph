@@ -1,0 +1,1 @@
+Keep possible paths in Rust macro replacements for low-confidence navigation.

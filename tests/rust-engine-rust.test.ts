@@ -545,6 +545,45 @@ it("suggests paths in attribute arguments without trusting the macro or opening 
   }
 });
 
+it("suggests paths in a macro replacement without treating the matcher or a method as a use", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  const file = "lib.rs";
+  const contents = [
+    "fn new() {}",
+    "struct Csv;",
+    "impl Csv { fn new() -> Self { Csv } }",
+    "macro_rules! make {",
+    "    (Csv) => {{",
+    "        let mut csv = Csv::new();",
+    "        csv.new();",
+    "    }};",
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-", [{ path: file, contents }]);
+  const snapshot = await coldSnapshot(root, options);
+  const uses = [
+    { file, line: 6, token: "Csv" },
+    { file, line: 6, token: "new" },
+    { file, line: 5, token: "Csv" },
+    { file, line: 7, token: "new" },
+  ];
+  const answer = await probeAnswers(root, snapshot, {
+    uses,
+    declarations: [{ file, line: 3, token: "new" }],
+    rename: true,
+  });
+  expect(answer.gotos).toEqual(["lib.rs:2:8", "lib.rs:3:15", "not_found", "not_found"]);
+  for (const site of uses.slice(0, 2)) {
+    expect(await goToDefinition(snapshot.index, await requestAt(root, site))).toMatchObject({
+      status: "ok",
+      provenance: { confidence: "low" },
+    });
+  }
+  expect(answer.references).toMatchObject([{ coverage: "partial", sites: ["lib.rs:3:15"] }]);
+  expect(answer.renames).toMatchObject([{ safe: false }]);
+  expect(answer.calls).toEqual([]);
+});
+
 it("suggests the associated type of the enclosing implementation only when the trait is outside", async () => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
   const file = "lib.rs";
