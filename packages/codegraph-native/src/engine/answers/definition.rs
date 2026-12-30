@@ -107,7 +107,9 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
             data_behind(generation, file, facts, id).map_or(Answer::External, |data| Answer::Data(data.file))
         }
         Resolution::NotAReference => Answer::Nothing,
-        _ if facts.uses[id].is_left_out() => Answer::LeftOut,
+        _ if facts.uses[id].is_unplaced_use() => {
+            if facts.rules().symbols.is_some() { Answer::LeftOut } else { Answer::Open(Reason::Unsupported) }
+        }
         Resolution::Ambiguous(_) | Resolution::Unresolved(_) | Resolution::OneOf(_) => {
             let Some(reason) = results.open(id) else { return Answer::Nothing };
             // Lists and renames keep the doubt. A reader is better off with the declaration that it is about.

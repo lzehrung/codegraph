@@ -723,8 +723,8 @@ pub(crate) struct Use {
 }
 
 impl Use {
-    /// Whether the usual build leaves the name out.
-    pub(crate) fn is_left_out(&self) -> bool {
+    /// An unplaced use that cannot declare anything, such as a macro token or a name in an inactive arm.
+    pub(crate) fn is_unplaced_use(&self) -> bool {
         self.place == Place::Unplaced && self.usage == Usage::Perhaps
     }
 
@@ -1433,7 +1433,7 @@ impl FileFacts {
         // Prefer the start of an opaque token to the end of its neighbour. In an inactive arm
         // the tokens are whole words for another build, not the operators between them.
         let found = on.min_by_key(|(_, each)| {
-            let opaque = each.is_left_out() && self.rules().symbols.is_none();
+            let opaque = each.is_unplaced_use() && self.rules().symbols.is_none();
             (opaque && offset == each.span.end, !(opaque && offset == each.span.start), each.span.end - each.span.start)
         }).or_else(before);
         let (first, span) = found.map_or((uses.len(), None), |(at, each)| (from + at, Some(each.span)));

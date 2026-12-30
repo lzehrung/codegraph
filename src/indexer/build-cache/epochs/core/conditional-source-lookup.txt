@@ -1,0 +1,1 @@
+Keep opaque uses out of the index of files read under alternate build symbols.

@@ -115,10 +115,15 @@ pub(crate) fn said(facts: &FileFacts) -> Arc<[KeyHash]> {
     let family = facts.language.family();
     let mut keys: Vec<_> = names(facts).map(|name| KeyHash::from(About::Name(name))).collect();
     let mut lost = facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced).peekable();
-    let leaves_out = lost.peek().and_then(|_| facts.uses.iter().find(|(_, each)| each.is_left_out()));
-    keys.extend(leaves_out.map(|_| KeyHash::from(About::LeavesOut(family))));
     keys.extend(lost.peek().map(|_| KeyHash::from(About::Unclear(family))));
-    keys.extend(lost.map(|(_, each)| KeyHash::from(About::Lost(facts.name(each.name)))));
+    let mut leaves_out = false;
+    for (_, each) in lost {
+        leaves_out |= each.is_unplaced_use();
+        keys.push(KeyHash::from(About::Lost(facts.name(each.name))));
+    }
+    if leaves_out && facts.rules().symbols.is_some() {
+        keys.push(KeyHash::from(About::LeavesOut(family)));
+    }
     keys.extend(facts.shares.then(|| KeyHash::from(About::Shares(family))));
     keys.extend(facts.is_opaque.then(|| KeyHash::from(About::Opaque(family))));
     keys.extend((!facts.derived.is_empty()).then(|| KeyHash::from(About::Derives(family))));
