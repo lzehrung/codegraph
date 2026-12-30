@@ -1537,3 +1537,35 @@ it("keeps a constant in a macro closure separate from a visible constant", async
   expect(answer.gotos).toEqual(["lib.rs:3:11", "lib.rs:1:7"]);
   expect(answer.references[0]).toMatchObject({ sites: ["lib.rs:1:7", "lib.rs:6:26"] });
 });
+
+it("links a case that a pattern names, and the methods of a type inside a function", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  vi.stubEnv("CODEGRAPH_RUST_RUSTLANG", "1");
+  const kinds = "pub enum Kind { Utf8 { pos: u32 }, Plain }\npub struct Utf8 { pub pos: u32 }";
+  const user = [
+    "use crate::kinds::Kind;",
+    "pub fn read(it: &Kind) -> u32 { match it { Kind::Utf8 { pos } => *pos, Kind::Plain => 0 } }",
+    "pub fn outer() {",
+    "    struct Guard;",
+    "    impl Guard { fn get(&self) {} }",
+    "    impl Drop for Guard { fn drop(&mut self) {} }",
+    "    Guard.get();",
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-rust-graph-cases-", [
+    { path: "Cargo.toml", contents: '[package]\nname = "app"\nversion = "1.0.0"\nedition = "2021"\n' },
+    { path: "src/lib.rs", contents: "mod kinds;\nmod user;" },
+    { path: "src/kinds.rs", contents: kinds },
+    { path: "src/user.rs", contents: user },
+  ]);
+  const graph = await buildSymbolGraphDetailed(await buildProjectIndex(root, options), { logLevel: "silent" });
+  const edges = graph.edges.map(({ from, label, to }) => `${path.basename(from)} ${label} ${path.basename(to)}`);
+  const at = (file: string, text: string, name: string, before: string) =>
+    `${file}::${name}::${text.indexOf(before) + before.length}`;
+  const read = at("user.rs", user, "read", "pub fn ");
+  const guard = at("user.rs", user, "Guard", "struct ");
+  expect(edges).toContain(`${read} uses ${at("kinds.rs", kinds, "Utf8", "Kind { ")}`);
+  expect(edges).not.toContain(`${read} uses ${at("kinds.rs", kinds, "Utf8", "pub struct ")}`);
+  expect(edges).toContain(`${at("user.rs", user, "get", "impl Guard { fn ")} member_of ${guard}`);
+  expect(edges).toContain(`${at("user.rs", user, "drop", "for Guard { fn ")} member_of ${guard}`);
+});

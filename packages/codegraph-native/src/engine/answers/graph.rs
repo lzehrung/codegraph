@@ -139,8 +139,15 @@ impl<'g> FileGraph<'g> {
             {
                 continue;
             }
+            // A pattern names a case of a type like a type: `Kind::Pair { id }`.
+            let is_case = |target: &Declared| {
+                policy == MemberEdges::InlineUnits
+                    && each.usage == Usage::Type
+                    && target.get(self.generation).is_some_and(|decl| decl.kind == DeclKind::Class)
+            };
             for target in Declared::all(self.generation, self.file, results, id) {
-                let member_access = chained || attribute && each.usage == Usage::Read && target.file != self.file;
+                let is_read = attribute && each.usage == Usage::Read || is_case(&target);
+                let member_access = chained || is_read && target.file != self.file;
                 self.usage(facts, results, id, target, member_access);
             }
             let is_wanted = self.extent == Extent::All && each.place == Place::Bare;

@@ -925,7 +925,12 @@ impl<'g> Resolver<'g> {
         let owned = self.facts.decls.iter().filter_map(|(id, decl)| {
             let receiver = self.facts.signatures[decl.signature?].receiver?;
             let Term::Name(owner) = self.facts.terms[receiver] else { return None };
-            Some((id, self.first_target(self.resolve(owner))?))
+            let owner = match self.resolve(owner) {
+                // A type inside a function can have methods as well.
+                Resolution::Local(decl) => Symbol { file: self.file, stable: self.facts.decls[decl].stable },
+                other => self.first_target(other)?,
+            };
+            Some((id, owner))
         });
         owned.collect()
     }
