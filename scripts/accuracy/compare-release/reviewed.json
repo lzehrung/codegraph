@@ -1,1 +1,62 @@
-[]
+[
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "flask",
+    "phase": "before",
+    "surface": "apisurface.export",
+    "cause": "answer no longer returned",
+    "digest": "bf1a85f57eddcc39307e448bd0af744739f5fc88c90f3adfa29df9c99ff6aea0",
+    "reason": "These local aliases for Werkzeug and Jinja imports are not declared Flask exports. The API list now leaves them out."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "cpython",
+    "phase": "before",
+    "surface": "apisurface.export",
+    "cause": "answer no longer returned",
+    "digest": "6e64163b260c3b49441e1dcd0fc4bcfdf051af09ac7702890fdacfae75ae7df0",
+    "reason": "An outside import with a None fallback is not the module's own name; 3.18.0 listed it by mistake."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "ripgrep",
+    "phase": "before",
+    "surface": "deps",
+    "cause": "new answer",
+    "digest": "fbf5d79f27c92d3de9ceae431e04663a8d017ff29785bec3aeba302453ab5a26",
+    "reason": "These files import a module through grep or ignore. The library file that exposes the module is a dependency as well as the file that defines it."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "ripgrep",
+    "phase": "before",
+    "surface": "rdeps",
+    "cause": "new answer",
+    "digest": "b2e19a7139ec1d86c82717d6767c2665f6bbf11fb09171d773f322b2959d26cd",
+    "reason": "Files that import through a crate's public module now appear as users of the crate's library file, not just of the final module."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "ripgrep",
+    "phase": "before",
+    "surface": "cycles",
+    "cause": "answer changed",
+    "digest": "2d659fc0ccf6a8d47a66c77761608406fd8a2feb18fce56bfcfbb8f5dfebd4af",
+    "reason": "There is no new cycle. The two integration tests import gitignore through the ignore library, so they now appear as entry points to the existing cycle."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "ripgrep",
+    "phase": "before",
+    "surface": "impact",
+    "cause": "answer changed",
+    "digest": "651c4a151f2a9cbf76d9dda4cf5719901b0d325f14f65391a461fae2152491c3",
+    "reason": "The edit now reaches six more files through the grep library. Missing links from its users to the library previously hid those downstream files."
+  }
+]
