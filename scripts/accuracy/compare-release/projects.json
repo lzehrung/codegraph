@@ -1,0 +1,68 @@
+[
+  {
+    "id": "zod",
+    "family": "ecmascript",
+    "accuracyId": "zod"
+  },
+  {
+    "id": "ncalc",
+    "family": "dotnet",
+    "accuracyId": "ncalc"
+  },
+  {
+    "id": "csv",
+    "family": "rust",
+    "url": "https://github.com/BurntSushi/rust-csv.git",
+    "commit": "4a3997e91d668ea1d8595bdef15625a77cf2308a",
+    "include": ["src/**/*.rs"]
+  },
+  {
+    "id": "eShopOnWeb",
+    "family": "dotnet",
+    "url": "https://github.com/NimblePros/eShopOnWeb.git",
+    "commit": "296cf885005ad2034403eb4cc02b3950b3a981bb",
+    "include": ["src/**/*.cs"]
+  },
+  {
+    "id": "FluentValidation",
+    "family": "dotnet",
+    "url": "https://github.com/FluentValidation/FluentValidation.git",
+    "commit": "5903fa65863ec66dabf10646b9c09b33130a03e8",
+    "include": ["src/FluentValidation/**/*.cs"]
+  },
+  {
+    "id": "Dapper",
+    "family": "dotnet",
+    "url": "https://github.com/DapperLib/Dapper.git",
+    "commit": "360367ca5475425944fb390433cb0f1817ad2dcb",
+    "include": ["Dapper/**/*.cs"]
+  },
+  {
+    "id": "jsoup",
+    "family": "jvm",
+    "url": "https://github.com/jhy/jsoup.git",
+    "commit": "d90d57521d931db7bf7ee464a4c0a1a9293db088",
+    "include": ["src/main/java/**/*.java"]
+  },
+  {
+    "id": "moshi",
+    "family": "jvm",
+    "url": "https://github.com/square/moshi.git",
+    "commit": "fda59acd68a0fc884c16f659fcaa899d67d3e7ec",
+    "include": ["moshi/src/main/**/*.{java,kt}"]
+  },
+  {
+    "id": "rayon",
+    "family": "rust",
+    "url": "https://github.com/rayon-rs/rayon.git",
+    "commit": "599425d4a4c64714632817f48496dbc53f656a90",
+    "include": ["src/**/*.rs", "rayon-core/src/**/*.rs"]
+  },
+  {
+    "id": "miniserve",
+    "family": "rust",
+    "url": "https://github.com/svenstaro/miniserve.git",
+    "commit": "5a3544d0b4c6d69ba0c41254a555517aff96ebbb",
+    "include": ["src/**/*.rs"]
+  }
+]

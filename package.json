@@ -112,6 +112,7 @@
     "answers:snapshot:corpora": "node ./scripts/ensure-dist-for-tests.mjs && node ./scripts/answer-snapshot-corpora.mjs",
     "recall": "node ./scripts/benchmarks/recall.mjs",
     "answers:ledger": "node ./scripts/answer-ledger.mjs",
+    "compare:release": "node ./scripts/accuracy/compare-release/compare.mjs",
     "conform:record": "node ./scripts/conform/run.mjs record",
     "conform:sites": "node ./scripts/conform/run.mjs sites",
     "conform:replay": "node ./scripts/conform/run.mjs replay",
