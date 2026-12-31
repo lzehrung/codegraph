@@ -729,7 +729,7 @@ function redefinedBesideConditionalBody(definition: SyntaxNodeLike): boolean {
   return false;
 }
 
-/** Module singletons, split local bindings, shorthand, `initialize`, and live redefinitions leave coverage unproven. */
+/** Module singletons, shorthand, `initialize`, and live redefinitions leave coverage unproven. */
 export function rubyReferenceFamilyUnproven(declaration: SyntaxNodeLike): boolean {
   let method = declaration.parent;
   if (method?.type === "setter") method = method.parent;
@@ -740,17 +740,26 @@ export function rubyReferenceFamilyUnproven(declaration: SyntaxNodeLike): boolea
   if (method && redefinedBesideConditionalBody(method)) return true;
   if (!rubyDeclaresLocalVariable(declaration)) return false;
   const scope = localScopeOf(declaration);
-  const sites = localSitesOf(scope).get(declaration.text);
+  localSitesOf(scope);
   const owner = localSiteOwner(declaration, scope);
   for (const use of shorthandsByScope.get(scope) ?? []) {
     if (use.text !== declaration.text || use.startIndex < declaration.startIndex) continue;
     if (sameNode(localSiteOwner(use, scope), owner)) return true;
   }
-  for (const site of sites ?? []) {
-    const node = site.node;
-    // Compound writes use the existing binding. Destructuring and patterns can introduce a separately indexed binding.
+  return false;
+}
+
+/** An indexed local can have another binding site that the collected references did not cover. */
+export function rubyUnlistedLocalBinding(
+  declaration: SyntaxNodeLike,
+  listed: (node: SyntaxNodeLike) => boolean,
+): boolean {
+  if (!rubyDeclaresLocalVariable(declaration)) return false;
+  const scope = localScopeOf(declaration);
+  const owner = localSiteOwner(declaration, scope);
+  for (const { node } of localSitesOf(scope).get(declaration.text) ?? []) {
     if (sameNode(node, declaration) || node.parent?.type === "operator_assignment") continue;
-    if (sameNode(localSiteOwner(node, scope, declaration.text), owner)) return true;
+    if (sameNode(localSiteOwner(node, scope, declaration.text), owner) && !listed(node)) return true;
   }
   return false;
 }
@@ -778,21 +787,39 @@ function callsSelfMethod(use: SyntaxNodeLike, explicit = false): boolean {
   return rubyIsBareRead(use);
 }
 
-/** Related types may call the method; their same-named declarations matter only for rename. */
-export function rubyMethodFamilyUse(
+export function rubyMethodFamilyLevel(declaration: SyntaxNodeLike): "instance" | "class" | undefined {
+  const level = declarationKind(declaration);
+  return level === "instance" || level === "class" ? level : undefined;
+}
+
+/** Find a declaration and an unlisted dispatch separately: an owner that defines the method answers its own calls. */
+export function rubyMethodFamilyEvidence(
   node: SyntaxNodeLike | null,
-  matches: (node: SyntaxNodeLike) => boolean,
-  isRename: boolean,
-): SyntaxNodeLike | undefined {
-  if (!node || node.type === "class" || node.type === "module") return;
-  const declared = isRename && NAMED_DEFINITIONS.has(node.type) && node.childForFieldName("name");
-  if (declared && matches(declared)) return declared;
-  if (node.type === "identifier" && matches(node) && callsSelfMethod(node, true) && !rubyNamesLocalVariable(node))
-    return node;
-  for (const child of node.namedChildren) {
-    const use = rubyMethodFamilyUse(child, matches, isRename);
-    if (use) return use;
+  name: string,
+  level: "instance" | "class",
+  normalize: (text: string) => string,
+  listed: (node: SyntaxNodeLike) => boolean,
+): { declaration?: SyntaxNodeLike; use?: SyntaxNodeLike } {
+  const evidence: { declaration?: SyntaxNodeLike; use?: SyntaxNodeLike } = {};
+  function visit(node: SyntaxNodeLike): void {
+    if (evidence.declaration || node.type === "class" || node.type === "module") return;
+    const declared = NAMED_DEFINITIONS.has(node.type) && node.childForFieldName("name");
+    if (declared && normalize(declared.text) === name && declarationKind(declared) === level) {
+      evidence.declaration = declared;
+      return;
+    }
+    if (node.type === "call" && level === "instance") {
+      const generated = rubyGeneratedMembers(node).find((member) => normalize(member.name) === name);
+      if (generated) evidence.declaration = generated.node;
+    }
+    if (!evidence.use && node.type === "identifier" && normalize(node.text) === name && callsSelfMethod(node, true)) {
+      const self = selfKindAt(node);
+      if ((!self || self === level) && !rubyNamesLocalVariable(node) && !listed(node)) evidence.use = node;
+    }
+    for (const child of node.namedChildren) visit(child);
   }
+  if (node) visit(node);
+  return evidence;
 }
 
 /** A direct class or module body runs with the type as `self`, not one of its instances. */

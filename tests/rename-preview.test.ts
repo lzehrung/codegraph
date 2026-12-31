@@ -5300,6 +5300,67 @@ describe("names that are not plain identifiers", () => {
     });
   });
 
+  it.each(["title", "self.title"])("renames a Ruby inherited %s call but not a sibling's own method", async (call) => {
+    const sources = {
+      "report.rb": `class Report\n  def title; end\nend\nclass Weekly < Report\n  def show; ${call}; end\nend\n`,
+      "shape.rb": "class Shape; end\n",
+      "circle.rb": "class Circle < Shape\n  def radius; end\n  def show; radius; end\nend\n",
+      "disk.rb": "class Disk < Shape\n  def radius; end\n  def show; radius; end\nend\n",
+    };
+    await withBatch3Fixture("cg-ruby-inherited-call-", sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const inherited = await previewMember(snapshot, "report.rb", "title");
+      expectProvenRename(inherited);
+      expect(inherited.edits.map(({ range }) => range.start.line)).toEqual([2, 5]);
+      const sibling = await previewMember(snapshot, "circle.rb", "radius");
+      expectProvenRename(sibling);
+      expect(sibling.edits.map(({ file }) => file)).toEqual(["circle.rb", "circle.rb"]);
+    });
+  });
+
+  it.each(["attr_reader :title", "attr_accessor :title"])(
+    "refuses to split a Ruby method from a descendant's %s",
+    async (declaration) => {
+      const sources = {
+        "base.rb": "class Base\n  def title; end\nend\n",
+        "child.rb": `class Child < Base\n  ${declaration}\n  def show; self.title; end\nend\n`,
+      };
+      await withBatch3Fixture("cg-ruby-generated-override-", sources, async ({ root }) => {
+        const snapshot = await coldSnapshot(root);
+        const refs = await findReferences(snapshot.index, { file: path.join(root, "base.rb"), line: 2, column: 7 });
+        expect(refs).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+        if (refs.status !== "ok") throw new Error("Expected references to the base method");
+        expect(refs.references.map(({ file }) => path.basename(file))).toEqual(["base.rb"]);
+        expect((await previewMember(snapshot, "base.rb", "title")).safe).toBe(false);
+      });
+    },
+  );
+
+  it("keeps Ruby class and instance methods separate across ancestors and nested extensions", async () => {
+    const sources = {
+      "base.rb": "class Base\n  def build; end\nend\n",
+      "child.rb":
+        "class Child < Base\n  module ClassMethods\n    def label; end\n  end\n" +
+        "  extend ClassMethods\n  extend Outside\n  def build_local; end\n  class << self\n    def build; end\n  end\nend\n",
+      "nested.rb":
+        "class Nested\n  module ClassMethods\n    def label; end\n  end\n" +
+        "  extend ClassMethods\n  def self.label; super; end\n  def self.other; end\nend\n",
+    };
+    await withBatch3Fixture("cg-ruby-related-levels-", sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      expectProvenRename(await previewMember(snapshot, "base.rb", "build"));
+      expectProvenRename(await previewMember(snapshot, "child.rb", "build_local"));
+      expect((await previewMember(snapshot, "child.rb", "build")).safe).toBe(false);
+      const override = await previewRenameInSnapshot(snapshot, {
+        root,
+        handle: "nested.rb:6:12",
+        newName: "title",
+      });
+      expect(override.safe).toBe(false);
+      expectProvenRename(await previewMember(snapshot, "nested.rb", "other"));
+    });
+  });
+
   it("refreshes Ruby extension rename doubt after changing the related file", async () => {
     const base = "module Base\n  def work; end\nend\n";
     const item = "class Item\n  extend Base\n  def self.work; end\nend\n";
@@ -5363,6 +5424,7 @@ describe("names that are not plain identifiers", () => {
   it("keeps Ruby constant visibility symbols unedited and unsafe", async () => {
     const sources = {
       "a.rb": "class Box\n  Limit = 1\n  Spare = 2\n  private_constant :Spare, :Limit\n  Public = 3\nend\n",
+      "decoy.rb": "class Other\n  Limit = 2\n  def display; Limit; end\nend\n",
     };
     await withBatch3Fixture("cg-ruby-constant-visibility-", sources, async ({ root }) => {
       const snapshot = await coldSnapshot(root);
@@ -5377,6 +5439,15 @@ describe("names that are not plain identifiers", () => {
       expect(limit.safe).toBe(false);
       expect(limit.edits.map(({ range }) => range.start.line)).not.toContain(4);
       expectProvenRename(await preview(5, "NewPublic"));
+      const other = await findReferences(snapshot.index, { file: path.join(root, "decoy.rb"), line: 2, column: 3 });
+      expect(other).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+      const renamed = await previewRenameInSnapshot(snapshot, {
+        root,
+        handle: "decoy.rb:2:3",
+        newName: "Maximum",
+      });
+      expectProvenRename(renamed);
+      expect(renamed.edits.map(({ file }) => file)).toEqual(["decoy.rb", "decoy.rb"]);
     });
   });
 
@@ -5402,17 +5473,33 @@ describe("names that are not plain identifiers", () => {
     expectProvenRename(await renameInFixture(sources, { file, name: "inspect", line: 5 }, "label"));
   });
 
-  it("refuses to split a Ruby destructuring rebind from its earlier local", async () => {
+  it.each([
+    ["  x, y = y, x if flip", [2, 4, 4, 5]],
+    ["  begin; run; rescue StandardError => x; end", [2, 4, 5]],
+    ["  for x in values; end", [2, 4, 5]],
+  ])("keeps a listed Ruby local rebinding complete in `%s`", async (update, lines) => {
+    const sources = { "a.rb": `def render\n  x = nil\n  y = nil\n${update}\n  [x, y]\nend\n` };
+    await withBatch3Fixture("cg-ruby-listed-rebind-", sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const refs = await findReferences(snapshot.index, { file: path.join(root, "a.rb"), line: 2, column: 3 });
+      expect(refs).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+      const preview = await previewRenameInSnapshot(snapshot, { root, handle: "a.rb:2:3", newName: "result" });
+      expectProvenRename(preview);
+      expect(preview.edits.map(({ range }) => range.start.line).sort()).toEqual(lines);
+    });
+  });
+
+  it("refuses to rename a Ruby local apart from an unlisted destructuring binding", async () => {
     const file = "item.rb";
-    const sources = { [file]: "def render\n  x = 1\n  y = 2\n  (x, z), w = [[3, 4], 5]\n  x + y + z + w\nend\n" };
+    const sources = { [file]: "def render\n  x, z = [3, 4]\n  y = 2\n  x = x + 1\n  x + y + z\nend\n" };
     await withBatch3Fixture("cg-ruby-destructured-local-", sources, async ({ root }) => {
       const snapshot = await coldSnapshot(root);
-      const request = { file: path.join(root, file), line: 2, column: 3 };
+      const request = { file: path.join(root, file), line: 4, column: 3 };
       expect(await findReferences(snapshot.index, request)).toMatchObject({
         status: "ok",
         referenceCoverage: { state: "partial" },
       });
-      const rebound = await previewRenameInSnapshot(snapshot, { root, handle: `${file}:2:3`, newName: "value" });
+      const rebound = await previewRenameInSnapshot(snapshot, { root, handle: `${file}:4:3`, newName: "value" });
       expect(rebound.safe).toBe(false);
       expectProvenRename(await previewRenameInSnapshot(snapshot, { root, handle: `${file}:3:3`, newName: "other" }));
     });
