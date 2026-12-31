@@ -137,9 +137,14 @@ end
 module Plain
   module ClassMethods; def seek = 4; end
 end
+module Deep
+  include Late
+end
+module Late; module ClassMethods; def late = 6; end; end
 class Box
   include Rails
   include Plain
+  include Deep
   class << self
     attr_accessor :size
     def make = size
@@ -149,7 +154,7 @@ class Box
   def size = 5
   def go = self.class.make
 end
-Kit.pour; Mime.type; Own.pour; Box.find; Box.seek; Box.build; Box.size
+Kit.pour; Mime.type; Own.pour; Box.find; Box.seek; Box.late; Box.build; Box.size
 ";
     check(&[], main, &[
         ("Kit.|pour", "main.rb:3:7 pour"),
@@ -158,12 +163,13 @@ Kit.pour; Mime.type; Own.pour; Box.find; Box.seek; Box.build; Box.size
         ("def go = |pour", "main.rb:11:7 pour"),
         ("Box.|find", "main.rb:16:9 find"),
         ("Box.|seek", "main.rb:20:28 seek"),
-        ("Box.|build", "main.rb:28:11 build"),
-        ("alias build |make", "main.rb:27:9 make"),
-        ("Box.|size", "main.rb:26:20 size"),
-        ("make = |size", "main.rb:26:20 size"),
-        ("self.|size = 1", "main.rb:26:20 size"),
-        ("self.class.|make", "main.rb:27:9 make"),
+        ("Box.|late", "main.rb:25:39 late"),
+        ("Box.|build", "main.rb:33:11 build"),
+        ("alias build |make", "main.rb:32:9 make"),
+        ("Box.|size", "main.rb:31:20 size"),
+        ("make = |size", "main.rb:31:20 size"),
+        ("self.|size = 1", "main.rb:31:20 size"),
+        ("self.class.|make", "main.rb:32:9 make"),
     ]);
 }
 

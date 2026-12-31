@@ -167,9 +167,8 @@ impl<'g> Resolver<'g> {
     /// Whether the method of a call runs its block as the code around it. Nobody knows that of one from outside.
     fn ruby_only_calls(&self, call: UseId) -> bool {
         let (targets, rest) = self.parted(std::iter::once(self.resolve(call)));
-        let only_calls = |target: Target| {
-            self.item_behind(target.into()).is_some_and(|item| !marks::hands_on(item.flags) && !marks::mixin(item.flags))
-        };
+        let only_calls =
+            |target: Target| self.item_behind(target.into()).is_some_and(|item| !marks::hands_on(item.flags));
         rest.is_empty() && !targets.is_empty() && targets.into_iter().all(only_calls)
     }
 
@@ -338,8 +337,9 @@ impl<'g> Resolver<'g> {
         if is_class {
             order.modules.push(key);
             of_kind(BaseKind::Singleton).for_each(|of| add(&mut order, of, false));
+            let mut seen = HashedSet::default();
             for of in of_kind(BaseKind::Prepends).chain(of_kind(BaseKind::Embeds)) {
-                self.ruby_handed_on(&mut order, of);
+                self.ruby_handed_on(&mut order, of, &mut seen);
             }
         } else {
             of_kind(BaseKind::Prepends).for_each(|of| add(&mut order, of, false));
@@ -351,15 +351,15 @@ impl<'g> Resolver<'g> {
     }
 
     /// The methods that a class gets by including a module: those of the module `ClassMethods` in it.
-    fn ruby_handed_on(&self, order: &mut Order, of: &Ty<'g>) {
-        let Some((key, Some(symbol))) = of.thing() else { return };
+    fn ruby_handed_on(&self, order: &mut Order, of: &Ty<'g>, seen: &mut HashedSet<ThingKey>) {
+        let Some((key, Some(symbol))) = of.thing().filter(|(key, _)| seen.insert(*key)) else { return };
         if let Some(item) = self.item_of(symbol) {
             let path = of_values(path_of(item.path, Name::new(CLASS_METHODS)));
             self.type_key(symbol.file, path).into_iter().for_each(|key| order.add(&self.ruby_order(key)));
         }
-        let above = self.bases(key).into_iter().filter(|base| base.kind == BaseKind::Embeds).take(MAX_ABOVE);
-        for of in above.map(|base| self.eval_value(base.written)).filter(|of| of.thing().is_some_and(|(above, _)| above != key)) {
-            self.bounded((), || self.ruby_handed_on(order, &of));
+        for base in self.bases(key).into_iter().rev().filter(|base| base.kind == BaseKind::Embeds) {
+            let above = self.eval_value(base.written);
+            self.bounded((), || self.ruby_handed_on(order, &above, seen));
         }
     }
 

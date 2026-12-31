@@ -432,7 +432,8 @@ impl<'s, 't> Ruby<'_, 's, 't> {
                 self.class_methods(block);
             } else {
                 let around = self.inside_block_of(name, receiver);
-                let is_as_before = receiver.is_none() && around.itself == self.around.itself && !KEEPING.contains(&name);
+                let is_same = around.itself == self.around.itself;
+                let is_as_before = receiver.is_none() && is_same && !KEEPING.contains(&name);
                 self.block(block, around, called.filter(|_| is_as_before));
             }
         }
