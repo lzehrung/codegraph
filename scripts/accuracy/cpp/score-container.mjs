@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { distDigest } from "../../conform/engine-evidence.mjs";
 import { openEngine } from "../shared/engine.mjs";
 import { withTempTree } from "../shared/projects.mjs";
 import { finishViews, planViews } from "./views.mjs";
@@ -11,10 +11,7 @@ const [command, ...args] = process.argv.slice(2);
 const judge = args.pop();
 const request = JSON.parse(fs.readFileSync("request.json", "utf8"));
 const dist = "/opt/release/node_modules/@lzehrung/codegraph/dist";
-const sha = createHash("sha256")
-  .update(fs.readFileSync(path.join(dist, "index.js")))
-  .digest("hex");
-if (sha !== request.expectedIndexSha)
+if (distDigest(dist) !== request.expectedDist)
   throw new Error("Sealed Codegraph release differs from the requested npm distribution.");
 const engine = await openEngine(dist, { released: request.released });
 const views = await planViews(engine, request.input, request.data, request.options);
