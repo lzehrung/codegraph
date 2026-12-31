@@ -260,7 +260,7 @@ class Statement:
                 self.renamed(db, FRESH if table == name else probe, i, f'alter table "{table}" rename to {FRESH}', key[0], [key])
                 for column in [column for owner, column in world.columns if owner == key and column in spelled]:
                     keys = world.columns[(key, column)]
-                    if not self.renamed(db, probe, i, f'alter table "{table}" rename column "{column}" to {FRESH}', "column", keys):
+                    if not self.renamed(db, probe, i, f'alter table "{table}" rename column "{column}" to {FRESH}', "column", keys, key):
                         self.followed(table, column, keys, name)
         if any(token.name == "select" for token in words):
             self.locals()
@@ -281,7 +281,7 @@ class Statement:
             return self.words[0].name in ("select", "values")
         return next(t.name for t in self.words if not t.depth and t.name in ("select", "insert", "update", "delete", "replace", "values")) in ("select", "values")
 
-    def renamed(self, db, probe, i, command, kind, keys):
+    def renamed(self, db, probe, i, command, kind, keys, owner=None):
         """SQLite renames something, and the names that it has changed in the statement mean that."""
         db.execute("savepoint judge")
         _, error = self.world.attempt(db, command)
@@ -299,6 +299,8 @@ class Statement:
             # SQLite also rewrites `excluded`, the row that an INSERT did not put in.
             if token == FRESH and j + offset >= 0 and j + offset != i and self.words[j + offset].name != "excluded":
                 self.meaning.setdefault(j + offset, (kind, keys))
+                if owner:
+                    self.world.owner(self.place(j + offset), owner)
         return True
 
     def followed(self, table, column, keys, without):
