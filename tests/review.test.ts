@@ -15,6 +15,7 @@ import * as indexerBuild from "../src/indexer/build-index.js";
 import * as indexerNavigation from "../src/indexer/navigation.js";
 import type { BuildReport, IncrementalBuildOptions } from "../src/indexer/types.js";
 import { collectReviewChanges } from "../src/review/changes.js";
+import { buildDeletedFileSnapshots } from "../src/review/deleted.js";
 import { boundReviewReportForTransport } from "../src/review/types.js";
 import { summarizeChangedFiles } from "../src/review/summaries.js";
 import { listCandidateTestFiles } from "../src/impact/context.js";
@@ -1393,8 +1394,26 @@ describe("Review report", () => {
     expect(report.summary.symbolsChanged).toBe(0);
   });
 
+  it("keeps a deleted Python module's literal export list when its imports are still resolvable", async () => {
+    const root = await mkTmpDir("cg-review-python-exports-");
+    const api = path.join(root, "api.py");
+    await fsp.writeFile(api, 'from model import Model\nclass Exported: pass\n__all__ = ["Exported"]\n');
+    await fsp.writeFile(path.join(root, "model.py"), "class Model: pass\n");
+    runGit(root, ["init"]);
+    runGit(root, ["add", "."]);
+    runGit(root, ["commit", "-m", "start"]);
+    await fsp.unlink(api);
+
+    const [snapshot] = (await buildDeletedFileSnapshots(root, [api], { revision: "HEAD" })).values();
+    expect(snapshot?.module.imports).toEqual([
+      expect.objectContaining({ kind: "named", imported: "Model", resolved: expect.stringMatching(/model\.py$/) }),
+    ]);
+    expect(snapshot?.module.exports).toEqual([expect.objectContaining({ type: "local", exportedAs: "Exported" })]);
+  });
+
   it("does not report a deleted function's parameters and locals as changed symbols", async () => {
     const root = await mkTmpDir("cg-deleted-function-locals-");
+    await fsp.writeFile(path.join(root, "keep.ts"), "export const keep = 1;\n");
     const report = await buildReviewReport(root, {
       includeSymbolDetails: true,
       diffText: [

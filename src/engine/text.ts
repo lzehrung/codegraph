@@ -56,19 +56,29 @@ function readText(file: string, source: string, language: string, writtenSpecifi
   const generation = update.finish([source], [script], [false], [true], [], 1);
   const files = generation.files();
   let row: EngineModule | undefined;
-  let declarations: EngineDeclarations | undefined;
   decodeModules(
     generation.modules(files, ""),
     () => file,
     (_, decoded) => (row = decoded),
     writtenSpecifiers,
   );
-  decodeDeclarations(
-    generation.declarations(files),
-    () => file,
-    (_, declared) => (declarations = declared),
-  );
-  const text = { row: row!, declarations: declarations!, scopes: generation.scopes(files[0]!) };
+  let declarations: EngineDeclarations | undefined;
+  const text: EngineText = {
+    row: row!,
+    get declarations() {
+      if (!declarations) {
+        decodeDeclarations(
+          generation.declarations(files),
+          () => file,
+          (_, declared) => (declarations = declared),
+        );
+      }
+      return declarations!;
+    },
+    get scopes() {
+      return generation.scopes(files[0]!);
+    },
+  };
   readListsFrom(text.row.module, () => text.declarations);
   return text;
 }
@@ -88,24 +98,28 @@ export function moduleOfText(
   let { exports } = row.module;
   if (row.isPython) exports = pythonExports(exports, row.module.pythonStarNames, imports);
   if (language === "js") {
-    const duplicates = new Set<SymbolDef>();
+    let duplicates: Set<SymbolDef> | undefined;
+    let updated: ExportEntry[] | undefined;
     let tree: SyntaxTreeLike | null | undefined;
-    exports = exports.map((entry) => {
-      if (entry.type !== "local" || !entry.target.isMember || entry.target.kind !== SymbolKind.Function) return entry;
+    for (const [at, entry] of exports.entries()) {
+      if (entry.type !== "local" || !entry.target.isMember || entry.target.kind !== SymbolKind.Function) continue;
       const start = entry.target.range.start.index!;
       tree ??= parseSyntaxTree(source, supportForFileWithoutHeaderSample("text.js")!).tree;
       let node = tree?.rootNode.descendantForIndex(start, start) ?? null;
       while (node && node.type !== "assignment_expression") node = node.parent;
       const right = node?.childForFieldName("right");
-      if (right?.type !== "function_expression" && right?.type !== "generator_function") return entry;
+      if (right?.type !== "function_expression" && right?.type !== "generator_function") continue;
       const name = right.childForFieldName("name");
-      if (name?.text !== entry.target.localName) return entry;
+      if (name?.text !== entry.target.localName) continue;
       const declared = locals.find((local) => local.range.start.index === name.startIndex);
-      if (!declared) return entry;
-      duplicates.add(entry.target);
-      return { ...entry, target: declared };
-    });
-    if (duplicates.size) locals = locals.filter((local) => !duplicates.has(local));
+      if (!declared) continue;
+      (duplicates ??= new Set()).add(entry.target);
+      (updated ??= exports.slice())[at] = { ...entry, target: declared };
+    }
+    if (updated && duplicates) {
+      exports = updated;
+      locals = locals.filter((local) => !duplicates.has(local));
+    }
   }
   return { ...row.module, imports, exports, locals };
 }
@@ -117,12 +131,22 @@ function pythonExports(
   imports: readonly ImportBinding[],
 ): ExportEntry[] {
   const listed = Array.isArray(publicNames) ? new Set(publicNames) : undefined;
-  const entries = new Map(exports.filter(({ exportedAs }) => !listed || listed.has(exportedAs)).map((entry) => [
-    entry.exportedAs,
-    entry,
-  ]));
+  const entries = new Map<string, ExportEntry>();
+  const stars: ExportEntry[] = [];
+  for (const entry of exports) {
+    if (entry.type === "exportStar") {
+      if (!listed) stars.push(entry);
+    } else if (!listed || listed.has(entry.exportedAs)) {
+      entries.set(entry.exportedAs, entry);
+    }
+  }
   for (const imp of imports) {
-    if (imp.moduleLevel === false || typeof imp.resolved !== "string" || imp.kind === "star" || imp.kind === "default") {
+    if (
+      imp.moduleLevel === false ||
+      typeof imp.resolved !== "string" ||
+      imp.kind === "star" ||
+      imp.kind === "default"
+    ) {
       continue;
     }
     const exportedAs = imp.kind === "namespace" ? imp.localNS : imp.local;
@@ -135,7 +159,7 @@ function pythonExports(
         : { type: "reexport", exportedAs, sourceSpecifier: imp.imported, ...passed },
     );
   }
-  return [...entries.values()];
+  return [...stars, ...entries.values()];
 }
 
 /** The modules that a text depends on. Only languages with the older reader use supplied query captures. */

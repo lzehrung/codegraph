@@ -532,7 +532,9 @@ describe("outside supertype member rename safety", () => {
     await withBatch3Fixture("cg-nested-external-supertype-", { "derived.ts": source }, async ({ root }) => {
       const snapshot = await coldSnapshot(root);
       const symbols = await workspaceSymbolsInSnapshot(snapshot, { query: "run" });
-      const child = symbols.symbols.find(({ location }) => location.file === "derived.ts" && location.range.start.line === 5);
+      const child = symbols.symbols.find(
+        ({ location }) => location.file === "derived.ts" && location.range.start.line === 5,
+      );
       if (!child) throw new Error("Missing Child.run");
       const preview = await previewRenameInSnapshot(snapshot, { root, handle: child.handle, newName: "execute" });
       expect(preview.safe).toBe(false);

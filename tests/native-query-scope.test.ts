@@ -288,7 +288,11 @@ nativeDescribe("compact imports execution", () => {
       'import kit = require("kit");\nimport("kit");',
       [{ spec: "kit", exportCondition: "require" }, { spec: "kit" }],
     ],
-    ["js", 'const kit = require("kit");\nimport("kit");', [{ spec: "kit", exportCondition: "require" }, { spec: "kit" }]],
+    [
+      "js",
+      'const kit = require("kit");\nimport("kit");',
+      [{ spec: "kit", exportCondition: "require" }, { spec: "kit" }],
+    ],
     [
       "js",
       'import { item } from "kit";\nconst other = require("kit");',
@@ -298,39 +302,44 @@ nativeDescribe("compact imports execution", () => {
     expect(collectModuleSpecifiersFromSource(supportById(id)!, source)).toEqual(expected);
   });
 
-  it.each([false, true])("keeps same-named require bindings and function-body scopes (imports: %s)", async (supplied) => {
-    const source = [
-      "function first(arg) {",
-      '  const { run } = require("./a");',
-      "  return run(arg);",
-      "}",
-      "function second() {",
-      '  const { run } = require("./b");',
-      "  return run();",
-      "}",
-    ].join("\n");
-    const root = await createTempProjectRoot("cg-loader-scopes-", [
-      { path: "main.js", contents: source },
-      { path: "a.js", contents: "exports.run = () => 1;\n" },
-      { path: "b.js", contents: "exports.run = () => 2;\n" },
-    ]);
-    const file = `${root}/main.js`;
-    const support = supportById("js")!;
-    const imports = supplied ? await collectImportsForFile(file, root) : [];
-    const scopes = buildScopeIndexFromSource(file, source, support, imports);
-    const lines = (ranges: readonly { start: { line: number } }[]) => ranges.map(({ start }) => start.line);
-    expect(scopes.bindings.get("run")?.map(({ import: imp, occurrences }) => [imp?.from, lines(occurrences)])).toEqual([
-      [supplied ? "./a" : undefined, [2, 3]],
-      [supplied ? "./b" : undefined, [6, 7]],
-    ]);
-    expect(scopes.allScopes.map(({ kind, map }) => [kind, [...map.keys()].sort()])).toEqual([
-      ["module", ["first", "second"]],
-      ["function", ["arg"]],
-      ["block", ["run"]],
-      ["function", []],
-      ["block", ["run"]],
-    ]);
-  });
+  it.each([false, true])(
+    "keeps same-named require bindings and function-body scopes (imports: %s)",
+    async (supplied) => {
+      const source = [
+        "function first(arg) {",
+        '  const { run } = require("./a");',
+        "  return run(arg);",
+        "}",
+        "function second() {",
+        '  const { run } = require("./b");',
+        "  return run();",
+        "}",
+      ].join("\n");
+      const root = await createTempProjectRoot("cg-loader-scopes-", [
+        { path: "main.js", contents: source },
+        { path: "a.js", contents: "exports.run = () => 1;\n" },
+        { path: "b.js", contents: "exports.run = () => 2;\n" },
+      ]);
+      const file = `${root}/main.js`;
+      const support = supportById("js")!;
+      const imports = supplied ? await collectImportsForFile(file, root) : [];
+      const scopes = buildScopeIndexFromSource(file, source, support, imports);
+      const lines = (ranges: readonly { start: { line: number } }[]) => ranges.map(({ start }) => start.line);
+      expect(
+        scopes.bindings.get("run")?.map(({ import: imp, occurrences }) => [imp?.from, lines(occurrences)]),
+      ).toEqual([
+        [supplied ? "./a" : undefined, [2, 3]],
+        [supplied ? "./b" : undefined, [6, 7]],
+      ]);
+      expect(scopes.allScopes.map(({ kind, map }) => [kind, [...map.keys()].sort()])).toEqual([
+        ["module", ["first", "second"]],
+        ["function", ["arg"]],
+        ["block", ["run"]],
+        ["function", []],
+        ["block", ["run"]],
+      ]);
+    },
+  );
 
   it("reports an oversized native source instead of a successful empty import list", () => {
     const report: BuildReport = { timings: {} };

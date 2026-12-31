@@ -1,5 +1,5 @@
 import { engineDefinition } from "../../engine/navigation.js";
-import type { SyntaxNodeLike } from "../../languages/types.js";
+import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { ensureParsedContextForIndex } from "../parsed-cache.js";
 import type { ProjectIndex, SymbolDef } from "../types.js";
@@ -26,12 +26,18 @@ function basesOf(type: SyntaxNodeLike): SyntaxNodeLike[] {
   return value ? namesIn([value]) : [];
 }
 
-function hasMember(index: ProjectIndex, file: string, type: SyntaxNodeLike, name: string): boolean {
+function hasMember(
+  index: ProjectIndex,
+  file: string,
+  root: SyntaxTreeLike["rootNode"],
+  type: SyntaxNodeLike,
+  name: string,
+): boolean {
   const locals = index.byFile.get(fileIdentityKey(file))?.locals ?? [];
   return locals.some(({ isMember, localName, range }) => {
     const start = range.start.index ?? -1;
     if (!isMember || localName !== name || start < type.startIndex || start >= type.endIndex) return false;
-    return enclosingType(type.descendantForIndex(start, start))?.startIndex === type.startIndex;
+    return enclosingType(root.descendantForIndex(start, start))?.startIndex === type.startIndex;
   });
 }
 
@@ -55,7 +61,7 @@ export async function outsideSupertype(index: ProjectIndex, member: SymbolDef): 
     seen.add(key);
     const { tree } = await ensureParsedContextForIndex(index, file);
     const type = enclosingType(tree.rootNode.descendantForIndex(start, start));
-    if (!type || (definition !== member && hasMember(index, file, type, member.localName))) continue;
+    if (!type || (definition !== member && hasMember(index, file, tree.rootNode, type, member.localName))) continue;
     for (const name of basesOf(type)) {
       const written = (type.type === ALIAS && alias) || name.text;
       const { row, column } = (name.namedChildren.at(-1) ?? name).startPosition;
