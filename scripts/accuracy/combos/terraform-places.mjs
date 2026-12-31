@@ -5,6 +5,7 @@ const KINDS = {
   variable: "var.size",
   local: "local.size",
   resource: "box_thing.size.id",
+  resource_long: "resource.box_thing.size.id",
   data: "data.box_thing.size.id",
   output: "module.one.size",
   output_index: "module.many[0].size",
@@ -71,6 +72,7 @@ const PLACES = {
 // Places that take an address, or a value that is known before anything is created.
 const ADDRESSES = {
   depends_on: resource("  depends_on = [{}]"),
+  quoted: resource('  depends_on = ["{}"]'),
   moved: "moved {\n  from = box_thing.old\n  to   = {}\n}\n",
 };
 const EARLY = {

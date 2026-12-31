@@ -149,8 +149,10 @@ func (w *world) load(req *configs.ModuleRequest) (*configs.Module, *goversion.Ve
 	}
 	made := path.Join(".elsewhere", dir, req.Name)
 	text := fmt.Sprintf("data %q \"any\" {}\n", standIn)
-	for key := range w.reads["module "+dir+" "+req.Name] {
-		text += fmt.Sprintf("output %q {\n value = data.%s.any.result\n}\n", key, standIn)
+	for _, key := range keys(w.reads) {
+		if output, ok := strings.CutPrefix(key, dir+" "+req.Name+" "); ok {
+			text += fmt.Sprintf("output %q {\n value = data.%s.any.result\n}\n", output, standIn)
+		}
 	}
 	for _, d := range w.modules[dir].decls["module."+req.Name] {
 		for name, attr := range d.block.Body.Attributes {
@@ -186,11 +188,10 @@ func (w *world) requirements(parent *configs.Module, file int, expr hcl.Expressi
 	return text + " }\n}\n"
 }
 
-// schemas describes every type by what the project writes in its blocks and reads from it.
+// schemas describes every type by what the project writes in its blocks and reads from any value.
 func (w *world) schemas() *providers.GetProviderSchemaResponse {
 	bodies, functions := map[string][]*hclsyntax.Body{}, map[string]providers.FunctionDecl{}
-	// What the project reads from a value of an unknown kind, and from a part of a resource.
-	all, deep := map[string]bool{}, map[string]bool{}
+	all := map[string]bool{"result": true}
 	dynamic := providers.FunctionParam{Type: cty.DynamicPseudoType, AllowNullValue: true, AllowUnknownValues: true}
 	for file, body := range w.bodies {
 		for _, block := range body.Blocks {
@@ -212,13 +213,9 @@ func (w *world) schemas() *providers.GetProviderSchemaResponse {
 		hclsyntax.VisitAll(body, func(node hclsyntax.Node) hcl.Diagnostics {
 			switch n := node.(type) {
 			case *hclsyntax.ScopeTraversalExpr:
-				// What is read from a resource itself is known by its type.
 				if ref, _ := addrs.ParseRef(n.Traversal); ref != nil {
-					for i, each := range traversalSteps(file, ref.Remaining) {
-						deep[each.name] = true
-						if d := w.sites[spot{file, n.Traversal[0].SourceRange().Start.Byte}]; i == 0 && d != nil && d.Role == "iterator" {
-							all[each.name] = true
-						}
+					for _, each := range traversalSteps(file, ref.Remaining) {
+						all[each.name] = true
 					}
 				}
 			case *hclsyntax.RelativeTraversalExpr:
@@ -233,11 +230,11 @@ func (w *world) schemas() *providers.GetProviderSchemaResponse {
 			return nil
 		})
 	}
-	bodies["data."+standIn], w.reads["data."+standIn] = nil, map[string]bool{"result": true}
+	bodies["data."+standIn] = nil
 	out := &providers.GetProviderSchemaResponse{ResourceTypes: map[string]providers.Schema{}, DataSources: map[string]providers.Schema{},
 		EphemeralResourceTypes: map[string]providers.Schema{}, Functions: functions}
 	for key, each := range bodies {
-		schema := providers.Schema{Body: blockSchema(each, w.reads[key], all, deep)}
+		schema := providers.Schema{Body: blockSchema(each, all)}
 		switch kind, name, isPrefixed := strings.Cut(key, "."); {
 		case key == "provider":
 			out.Provider = schema
@@ -257,7 +254,7 @@ func (w *world) schemas() *providers.GetProviderSchemaResponse {
 
 var anything = &configschema.Attribute{Type: cty.DynamicPseudoType, Optional: true, Computed: true}
 
-func blockSchema(bodies []*hclsyntax.Body, reads, all, deep map[string]bool) *configschema.Block {
+func blockSchema(bodies []*hclsyntax.Body, all map[string]bool) *configschema.Block {
 	out := &configschema.Block{Attributes: map[string]*configschema.Attribute{}, BlockTypes: map[string]*configschema.NestedBlock{}}
 	inner := map[string][]*hclsyntax.Body{}
 	for _, body := range bodies {
@@ -274,16 +271,14 @@ func blockSchema(bodies []*hclsyntax.Body, reads, all, deep map[string]bool) *co
 			}
 		}
 	}
-	for _, names := range []map[string]bool{reads, all} {
-		for name := range names {
-			if inner[name] == nil && name != "" {
-				out.Attributes[name] = anything
-			}
+	for name := range all {
+		if inner[name] == nil && name != "" {
+			out.Attributes[name] = anything
 		}
 	}
 	for name, each := range inner {
 		if out.Attributes[name] == nil {
-			out.BlockTypes[name] = &configschema.NestedBlock{Nesting: configschema.NestingList, Block: *blockSchema(each, deep, all, deep)}
+			out.BlockTypes[name] = &configschema.NestedBlock{Nesting: configschema.NestingList, Block: *blockSchema(each, all)}
 		}
 	}
 	return out

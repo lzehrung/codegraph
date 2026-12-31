@@ -545,7 +545,6 @@ func (r *reader) typed(mod *module, found []step, reason string) {
 	w.use(found[1], role, mod.find(key+found[0].name+"."+found[1].name), reason)
 	if each := named(found[2:]); each != nil {
 		w.use(*each, "attribute", nil, byProvider)
-		w.read(key+found[0].name, each.name)
 	}
 }
 
@@ -555,13 +554,6 @@ func named(found []step) *step {
 		return &found[i]
 	}
 	return nil
-}
-
-func (w *world) read(key, name string) {
-	if w.reads[key] == nil {
-		w.reads[key] = map[string]bool{}
-	}
-	w.reads[key][name] = true
 }
 
 // moduleOutput reads `module.network`, and the output behind it.
@@ -574,7 +566,7 @@ func (r *reader) moduleOutput(found []step) {
 		r.world.use(*each, "output", nil, undeclared)
 	default:
 		r.declaredIn(calls[0], *each, "output", "output.")
-		r.world.read("module "+r.mod.dir+" "+calls[0].name, each.name)
+		r.world.reads[r.mod.dir+" "+calls[0].name+" "+each.name] = true
 	}
 }
 

@@ -18,10 +18,13 @@ export const ANSWERS = path.join(REPO, "tests/accuracy/terraform/answers");
 const isSource = (file) => /\.(tf|tfvars|tftpl)$/.test(file);
 
 function pinnedProject(directory, pin) {
-  const wanted = new RegExp(pin.files);
-  const files = [...pinnedFiles(directory, pin, (file) => wanted.test(file))];
-  if (!files.length || files.length > 650) throw new Error(`Unexpected source count for ${pin.id}: ${files.length}`);
-  return { ...pin, files: Object.fromEntries(files.map(([file, blob]) => [file, normalizedText(blob)])) };
+  const read = (pattern) => {
+    const wanted = new RegExp(pattern);
+    const files = [...pinnedFiles(directory, pin, (file) => wanted.test(file))];
+    return Object.fromEntries(files.map(([file, blob]) => [file, normalizedText(blob)]));
+  };
+  // Terraform reads the files of `support`, but nobody is asked about them.
+  return { ...pin, files: read(pin.files), support: pin.support ? read(pin.support) : {} };
 }
 
 /** `TERRAFORM_CORPUS` names another list of pinned projects, for a project that must stay unknown to the rules. */
@@ -50,9 +53,9 @@ export async function projects(directory, only = "all") {
     .sort((a, b) => (a.id < b.id ? -1 : Number(a.id > b.id)));
 }
 
-export function projectInput({ id, files, varFiles = {}, run }) {
+export function projectInput({ id, files, support = {}, varFiles = {}, run = false }) {
   const inOrder = Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : Number(a > b))));
-  return { id, files: inOrder, support: {}, varFiles, run: !!run };
+  return { id, files: inOrder, support, varFiles, run };
 }
 
 const read = (file) => fs.readFileSync(new URL(file, import.meta.url));

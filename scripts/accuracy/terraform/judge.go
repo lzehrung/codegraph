@@ -98,7 +98,7 @@ type world struct {
 	modules map[string]*module
 	sites   map[spot]*site
 	names   map[spot]*decl
-	reads   map[string]map[string]bool
+	reads   map[string]bool // The outputs that are read, by folder, call and name.
 	diags   []problem
 	uses    map[place]int // How often a declaration is named, itself among them.
 	out     answers
@@ -108,7 +108,7 @@ func isConfig(file string) bool { return strings.HasSuffix(file, ".tf") }
 
 func newWorld(p project) *world {
 	w := &world{project: p, index: map[string]int{}, modules: map[string]*module{},
-		sites: map[spot]*site{}, names: map[spot]*decl{}, reads: map[string]map[string]bool{},
+		sites: map[spot]*site{}, names: map[spot]*decl{}, reads: map[string]bool{},
 		uses: map[place]int{}}
 	w.out = answers{Relations: [][]any{}, Disagreements: [][]any{}, Errors: [][]any{}}
 	for file := range p.Files {

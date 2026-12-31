@@ -18,7 +18,8 @@
     "url": "https://github.com/cisagov/cool-assessment-terraform.git",
     "commit": "095121863408083c6bb3142ca41af8fe54b88776",
     "license": "CC0-1.0",
-    "files": "\\.(tf|tfvars|tftpl)$|^(cloud-init|ec2launch)/"
+    "files": "\\.(tf|tfvars|tftpl)$|^(cloud-init|ec2launch)/.*(?<!\\.py)$",
+    "support": "^cloud-init/.*\\.py$"
   },
   {
     "id": "typhoon",

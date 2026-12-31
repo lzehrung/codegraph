@@ -52,7 +52,7 @@ const RENAMES = [
   { id: "template_region", leave: "templates/user-data.tftpl", verdict: "falseSafe" },
 ];
 
-export function plannedRename(data, texts, { id, leave, next = "renamed_for_proof" }) {
+export function plannedRename(data, texts, { id, leave = "", next = "renamed_for_proof" }) {
   const at = markedDeclarations(data, markersOf(data.files, texts)).get(id);
   const { name } = data.sites.find((site) => positionKey(site.at) === positionKey(at));
   const record = data.declarations.find((each) => positionKey(each.at) === positionKey(at));
