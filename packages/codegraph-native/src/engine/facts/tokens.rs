@@ -396,6 +396,8 @@ struct Open {
     span: Span,
     name: NameId,
     is_spaced: bool,
+    /// See [`Beside::left_out_of`].
+    left_out_of: Option<u32>,
 }
 
 impl Builder<'_> {
@@ -447,12 +449,13 @@ impl Builder<'_> {
             if let Some(place) = place {
                 let name = self.name(&self.facts.rules().spelled(canonical(&self.source[range])));
                 let usage = if is_said { Usage::Perhaps } else { Usage::Read };
-                open.push(Open { place, usage, span, name, is_spaced });
+                open.push(Open { place, usage, span, name, is_spaced, left_out_of: None });
             }
             // A path that no rule takes can be the address of a module, and a broken clause can say more about one.
             for end in ends.filter(|_| place.is_some() || is_lost) {
                 let (span, name) = (self.byte_span(&end), self.name(&self.source[end]));
-                open.push(Open { place: Place::Unplaced, usage: Usage::Read, span, name, is_spaced: false });
+                let (place, usage) = (Place::Unplaced, Usage::Read);
+                open.push(Open { place, usage, span, name, is_spaced: false, left_out_of: None });
             }
         }
         if !open.is_empty() {
@@ -464,14 +467,14 @@ impl Builder<'_> {
     pub(super) fn beside(&mut self, words: &[Beside]) {
         let mut open = Vec::new();
         let written = self.facts.names.len();
-        for Beside { name, span, is_bare, is_member, is_key, is_own_key, is_set, is_stored, is_left_out } in words {
+        for Beside { name, span, is_bare, is_member, is_key, is_own_key, is_set, is_stored, left_out_of } in words {
             if *is_stored && (self.declaring_scope(name).is_none() || self.made.contains(&Name::new(name))) {
                 continue;
             }
             let (name, span) = (self.name(name), *span);
             let is_key = *is_key || *is_own_key && name.index() < written;
             let roles = [
-                is_left_out.then_some((Place::Unplaced, Usage::Perhaps)),
+                left_out_of.map(|_| (Place::Unplaced, Usage::Perhaps)),
                 is_bare.then_some((Place::Bare, Usage::Perhaps)),
                 is_member.then_some((Place::Member(Self::unknown()), Usage::Read)),
                 is_key.then_some((Place::Argument(Self::unknown()), Usage::Perhaps)),
@@ -479,7 +482,8 @@ impl Builder<'_> {
             ];
             let is_unknown = roles.iter().all(Option::is_none);
             let roles = roles.into_iter().chain([is_unknown.then_some((Place::Unplaced, Usage::Read))]).flatten();
-            open.extend(roles.map(|(place, usage)| Open { place, usage, span, name, is_spaced: false }));
+            let left_out_of = *left_out_of;
+            open.extend(roles.map(|(place, usage)| Open { place, usage, span, name, is_spaced: false, left_out_of }));
         }
         open.sort_by_key(|each| each.span.start);
         if !open.is_empty() {
@@ -519,15 +523,24 @@ fn add_uses(facts: &mut FileFacts, open: Vec<Open>) {
     // The last scope that started before a name leads to the innermost one around it.
     let mut starts: Vec<_> = facts.scopes.iter().map(|(id, each)| (each.span.start, id.index())).collect();
     starts.sort_unstable();
-    let mut starts = starts.into_iter().peekable();
-    let mut scope = ScopeId::new(0);
-    let mut add = |facts: &mut FileFacts, Open { place, usage, span, name, is_spaced }: Open| {
-        while let Some((_, started)) = starts.next_if(|(start, _)| *start <= span.start) {
-            scope = ScopeId::new(started);
-        }
-        while let (false, Some(parent)) = (facts.scopes[scope].span.contains(span), facts.scopes[scope].parent) {
+    let around = |facts: &FileFacts, at: Span, mut scope: ScopeId| {
+        while let (false, Some(parent)) = (facts.scopes[scope].span.contains(at), facts.scopes[scope].parent) {
             scope = parent;
         }
+        scope
+    };
+    let (mut next, mut last) = (0, ScopeId::new(0));
+    let mut add = |facts: &mut FileFacts, each: Open| {
+        let Open { place, usage, span, name, is_spaced, left_out_of } = each;
+        while let Some((_, started)) = starts.get(next).filter(|(start, _)| *start <= span.start) {
+            (next, last) = (next + 1, ScopeId::new(*started));
+        }
+        last = around(facts, span, last);
+        // An arm can stand behind the end of the function that it is a part of: the arm that is read ended it.
+        let scope = left_out_of.map_or(last, |at| {
+            let before = starts.partition_point(|(start, _)| *start <= at).checked_sub(1);
+            around(facts, Span { start: at, end: at }, before.map_or(ScopeId::new(0), |i| ScopeId::new(starts[i].1)))
+        });
         let (lexical, opened) = (Lexical::Free, None);
         facts.uses.push(Use { name, span, scope, place, usage, lexical, opened, is_spaced, tentative: false });
     };

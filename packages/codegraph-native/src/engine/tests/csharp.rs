@@ -287,6 +287,29 @@ class Use {
     assert!(["a.cs:6:3", "a.cs:9:3"].iter().all(|at| lid.iter().any(|doubt| doubt.contains(at))), "{lid:?}");
 }
 
+/// The arm that is read can end the function, and then the other one stands behind it. It belongs to the function all the same.
+#[test]
+fn an_arm_behind_the_end_of_a_function_is_a_part_of_it() {
+    let is_open = |text: &str, quote: &str| {
+        let now = Fixture::new(&[("a.cs", text)]).now();
+        uses_of(&now, "a.cs", text, quote, Purpose::Read).iter().any(|each| each.starts_with("OpenUse"))
+    };
+    let arms = |one: &str, other: &str| format!("#if NET8_0_OR_GREATER\n{one}\n#else\n{other}\n#endif\n");
+    for (one, other) in [("size;", "size + 1;"), ("size + 1;", "\n#if OLD\nsize;\n#else\n-size;\n#endif")] {
+        let text = format!("class Use {{\n int Go(int size) =>\n{}\n}}\n", arms(one, other));
+        assert!(is_open(&text, "int |size"), "{text}");
+    }
+    let made = format!("class Use {{\n T[] Go<T>() =>\n{}\n}}\n", arms("null;", "new T[0];"));
+    assert!(is_open(&made, "Go<|T>"));
+    // Another function with the same name for a parameter has nothing to do with it.
+    let two =
+        format!("class Use {{\n int Own(int size) => size;\n int Go(int size) =>\n{}\n}}\n", arms("size;", "-size;"));
+    assert!(!is_open(&two, "Own(int |size"));
+    // An arm between two functions belongs to neither.
+    let between = format!("class Use {{\n int Own(int size) => size;\n{}\n}}\n", arms("int a;", "int size;"));
+    assert!(!is_open(&between, "Own(int |size"));
+}
+
 /// So it is where the arm also has what makes the name known, or a sign in front of it.
 #[test]
 fn no_word_of_an_unread_part_is_settled() {

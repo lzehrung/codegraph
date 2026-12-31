@@ -1030,7 +1030,11 @@ impl Search<'_> {
     }
 
     fn is_in_scope(&self, decl: &Decl, file: FileId, facts: &FileFacts, each: &Use) -> bool {
-        file == self.target.file && facts.scopes[decl.scope].span.contains(each.span)
+        // The span of a scope does not hold an arm of an `#if` that stands behind it.
+        let mut around = std::iter::successors(Some(each.scope), |scope| facts.scopes[*scope].parent);
+        file == self.target.file
+            && (facts.scopes[decl.scope].span.contains(each.span)
+                || each.usage == Usage::Perhaps && around.any(|scope| scope == decl.scope))
     }
 
     /// `{ name }` is one token with two meanings, and a preview can spell out both. An embedded field always has the name
