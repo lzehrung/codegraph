@@ -138,11 +138,12 @@ KIT_TEST2(size) { apart(size); }
     check(&[("kit.h", kit), ("main.cpp", main)], &[
         ("main.cpp", "|KIT_BEGIN", "#define |KIT_BEGIN"),
         ("main.cpp", "|KIT_PRAGMA(", "#define |KIT_PRAGMA"),
-        ("main.cpp", "|KIT_ENABLE_IF(", "#define |KIT_ENABLE_IF"),
+        // The parser fails on this one.
+        ("main.cpp", "|KIT_ENABLE_IF(", "~#define |KIT_ENABLE_IF"),
         ("main.cpp", "IF(|is_box<T>", "struct |is_box"),
         ("main.cpp", "is_box<|T>::value", "template <typename |T, KIT"),
         ("main.cpp", "typedef |KIT_PLAIN(Item)", "#define |KIT_PLAIN"),
-        ("main.cpp", "KIT_PLAIN(|Item)", "template <typename |Item>"),
+        ("main.cpp", "KIT_PLAIN(|Item)", "~template <typename |Item>"),
         ("main.cpp", "put(|Plain item)", "(Item) |Plain;"),
         ("main.cpp", "|last = item", "Plain |last;"),
         ("main.cpp", "last = |item", "Plain |item)"),
@@ -402,7 +403,7 @@ template <class T, int T::* Member> struct Carrier { int get(T& value) { return 
 ";
     check(&[("kit.h", kit), ("main.cpp", main)], &[
         ("main.cpp", "|Tag* tag", "class API |Tag"),
-        ("main.cpp", "|API Tag", "~#define |API"),
+        ("main.cpp", "|API Tag", "#define |API"),
         ("main.cpp", "inside(|Node", "kit { struct |Node"),
         ("main.cpp", "|add(1", "int |add(int a, int b) { return a"),
         ("main.cpp", "node->|size", "kit { struct Node { int by(); int |size"),
@@ -417,6 +418,59 @@ template <class T, int T::* Member> struct Carrier { int get(T& value) { return 
         ("main.cpp", "|pointer(nullptr", "int |pointer(int* value"),
         ("main.cpp", "value.*|Member", "int T::* |Member"),
     ]);
+}
+
+#[test]
+fn a_macro_in_a_place_that_only_the_mender_could_read_is_never_something_else() {
+    let kit = "#define KIT_LAST
+#define KIT_LOCKS(x)
+#define KIT_IF(...) int = 0
+#define KIT_PLAIN(T) T
+template <class T> struct is_box { };
+";
+    let main = "#include \"kit.h\"
+struct Lock {
+  void take(int by KIT_LAST) { by = size; }
+  void hold() KIT_LOCKS(mutex) { size = 1; }
+  void keep() KIT_LAST;
+  int size;
+} KIT_LAST;
+template <class Item, KIT_IF(is_box<Item>::value)> void put(Item item) { item = item; }
+template <class Row> struct Table { typedef KIT_PLAIN(Row) Whole; Whole whole; Row row; };
+template <class Page> class Book : public is_box<Page> {
+ public:
+  typedef KIT_PLAIN(Page) Bound;
+  typedef is_box<Bound> View;
+  Bound bound; Page page;
+};
+";
+    let project = [("kit.h", kit), ("main.cpp", main)];
+    let now = Fixture::new(&project).now();
+    let allowed = [
+        ("by |KIT_LAST)", "#define |KIT_LAST"),
+        ("|KIT_LOCKS(mutex)", "#define |KIT_LOCKS"),
+        ("keep() |KIT_LAST", "#define |KIT_LAST"),
+        ("} |KIT_LAST;", "#define |KIT_LAST"),
+        ("|KIT_IF(is_box", "#define |KIT_IF"),
+        ("KIT_IF(|is_box", "struct |is_box"),
+        ("is_box<|Item>", "template <class |Item"),
+        ("put(|Item item)", "template <class |Item"),
+        ("|KIT_PLAIN(Row)", "#define |KIT_PLAIN"),
+        ("KIT_PLAIN(|Row)", "template <class |Row"),
+        ("|Whole whole", "KIT_PLAIN(Row) |Whole"),
+        ("|Row row;", "template <class |Row"),
+        ("by = |size;", "int |size;"),
+        ("KIT_PLAIN(|Page)", "template <class |Page"),
+        ("is_box<|Bound>", "KIT_PLAIN(Page) |Bound"),
+        ("|Bound bound", "KIT_PLAIN(Page) |Bound"),
+        ("|Page page;", "template <class |Page"),
+    ];
+    let wrong = allowed.iter().filter_map(|(quote, declared)| {
+        let (found, wanted) = (meant(&now, &project, "main.cpp", quote), shown(&project, declared));
+        let is_fair = found == wanted || found == format!("~{wanted}") || found == "open";
+        (!is_fair).then(|| format!("{quote} is {found}, not {wanted}"))
+    });
+    assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
 }
 
 /// Until somebody has worked out what a list can miss, none of them says that it is complete.

@@ -573,10 +573,36 @@ impl<'g> Resolver<'g> {
         }
     }
 
+    /// What the name of a declaration means, which can be a macro that the grammar has taken for a name:
+    /// `void lock() KIT_LOCKS(mutex) {}`.
+    fn cpp_declared(&self, id: UseId, decl: DeclId, found: Resolution) -> Resolution {
+        let own = &self.facts.decls[decl];
+        // The parameters of a macro stand in a scope that nothing opens.
+        let around = self.facts.scopes[own.scope].parent.map(|around| &self.facts.scopes[around]);
+        let is_of_macro = around.is_some_and(|around| around.kind == ScopeKind::Namespace && around.opening.is_none());
+        if own.container == MACROS || is_of_macro {
+            return found;
+        }
+        let usage = if own.kind == DeclKind::Function { Usage::Call(None) } else { Usage::Read };
+        let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage, scope: None };
+        match self.cpp_macro(&ask, false) {
+            Some((own, true)) => own,
+            _ => found,
+        }
+    }
+
     /// What a name means after the preprocessor has read it.
     pub(crate) fn cpp_picked(&self, id: UseId, found: Resolution) -> Resolution {
+        if let Place::Declaration(decl) = self.facts.uses[id].place {
+            return self.cpp_declared(id, decl, found);
+        }
         let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: self.facts.uses[id].usage, scope: None };
         match self.cpp_macro(&ask, false) {
+            // Nothing else has the name, so it is the macro in a place where the grammar has lost the brackets.
+            None if found == Resolution::External && ask.usage == Usage::Type => {
+                let own = self.cpp_macro(&Ask { usage: Usage::Call(None), ..ask }, false);
+                own.map_or(found, |(own, _)| self.perhaps(own))
+            }
             // A constructor of what the other name stands for.
             None if matches!(ask.usage, Usage::Call(_))
                 && self.item_behind(found).is_some_and(|item| item.flags.has(Flags::ALIAS)) =>
