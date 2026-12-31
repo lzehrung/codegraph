@@ -94,7 +94,7 @@ export async function findTerraformReferences(
   }
   if (declaration?.kind === "variable" || declaration?.kind === "output") {
     const { kind } = declaration;
-    options.deferNameProof?.(() => Promise.resolve(terraformNameInOtherLanguage(index, def, kind)));
+    options.deferNameProof?.(() => terraformNameInOtherLanguage(index, def, kind));
   }
   const maxReferences = options.maxReferences;
   const collectionLimit = maxReferences === undefined ? undefined : maxReferences + 1;

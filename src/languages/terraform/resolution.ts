@@ -1,3 +1,4 @@
+import fsp from "node:fs/promises";
 import path from "node:path";
 import { getCompilationUnitPeers } from "../../indexer/compilation-units.js";
 import { unaccountedAt } from "../../indexer/navigation-references.js";
@@ -5,7 +6,6 @@ import {
   assertQuerySourceForIndex,
   ensureParsedContextForIndex,
   isQuerySourceUnavailable,
-  readQuerySourceForIndexSync,
   rethrowStaleQuerySource,
 } from "../../indexer/parsed-cache.js";
 import { referenceModuleTable } from "../../indexer/reference-query-index.js";
@@ -141,20 +141,21 @@ export function terraformValuesCanReach(index: ProjectIndex, def: SymbolDef): (e
 /**
  * The first place where a file of another language holds the name of an input variable or an output
  * as a word: a test that reads the output `vpc_id`, or a script that sets `TF_VAR_region`. A name in
- * documentation breaks nothing when it stays. The name filters choose which files are read.
+ * documentation breaks nothing when it stays. The name filters choose which files are read, and what
+ * is on the disk now decides: a rename would leave that behind.
  */
-export function terraformNameInOtherLanguage(
+export async function terraformNameInOtherLanguage(
   index: ProjectIndex,
   def: SymbolDef,
   kind: "variable" | "output",
-): ReferenceCoverage | undefined {
+): Promise<ReferenceCoverage | undefined> {
   const name = def.localName;
   const names = kind === "variable" ? [name, `TF_VAR_${name}`] : [name];
   const word = new RegExp(`(?<!\\p{ID_Continue})(?:${names.join("|")})(?!\\p{ID_Continue})`, "u");
   for (const { file, key, support } of referenceModuleTable(index).entries) {
-    if (!support || support.id === TERRAFORM_LANGUAGE_ID || isGraphOnlyLanguage(support.id)) continue;
+    if (!support || isTerraformFile(index, file) || isGraphOnlyLanguage(support.id)) continue;
     if (!bloomFilterMayContainName(index.bloomFilters?.get(key), support, names)) continue;
-    const source = readableSource(index, file);
+    const source = await readableSource(file);
     if (source === null) return unreadScriptCoverage(file);
     const match = word.exec(source);
     if (!match) continue;
@@ -166,9 +167,9 @@ export function terraformNameInOtherLanguage(
   return undefined;
 }
 
-function readableSource(index: ProjectIndex, file: FileId): string | null {
+async function readableSource(file: FileId): Promise<string | null> {
   try {
-    return readQuerySourceForIndexSync(index, file);
+    return await fsp.readFile(file, "utf8");
   } catch (error) {
     if (!isQuerySourceUnavailable(error)) throw error;
     return null;

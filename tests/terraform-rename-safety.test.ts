@@ -1,15 +1,15 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildProjectIndex, buildProjectIndexIncremental, findReferences, supportForFile } from "../../src/index.js";
-import { previewRenameWithSession } from "../../src/agent/rename-preview.js";
-import { disposeSessionQueryIndex } from "../../src/agent/query-index/session-store.js";
-import { searchCodegraphWithSession } from "../../src/agent/search.js";
-import { createAgentSession } from "../../src/agent/session.js";
-import { workspaceSymbolsWithSession } from "../../src/agent/workspace-symbols.js";
-import type { ProjectIndex } from "../../src/indexer/types.js";
-import { normalizePath } from "../../src/util/paths.js";
-import { createTempProjectRoot } from "../helpers/filesystem.js";
+import { buildProjectIndex, buildProjectIndexIncremental, findReferences, supportForFile } from "../src/index.js";
+import { previewRenameWithSession } from "../src/agent/rename-preview.js";
+import { disposeSessionQueryIndex } from "../src/agent/query-index/session-store.js";
+import { searchCodegraphWithSession } from "../src/agent/search.js";
+import { createAgentSession } from "../src/agent/session.js";
+import { workspaceSymbolsWithSession } from "../src/agent/workspace-symbols.js";
+import type { ProjectIndex } from "../src/indexer/types.js";
+import { normalizePath } from "../src/util/paths.js";
+import { createTempProjectRoot } from "./helpers/filesystem.js";
 
 type Files = Record<string, string>;
 
