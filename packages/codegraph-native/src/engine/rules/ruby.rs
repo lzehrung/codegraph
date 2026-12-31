@@ -23,7 +23,7 @@ pub(super) static RULES: Rules = Rules {
     has: |resolver, ask, of| resolver.ruby_has(ask, of),
     beyond: &[|resolver, ask| resolver.ruby_inherited(ask), |resolver, ask| resolver.ruby_top(ask)],
     outside: |resolver, at, id, _, _| resolver.ruby_outside(at, id),
-    undeclared: Undeclared { alone: Resolution::External, ..Undeclared::UNKNOWN },
+    undeclared: Undeclared { alone: Resolution::External, behind_dot: Resolution::External },
     reach: &[(At::Bare, &[Reach::Shown, Reach::Hidden, Reach::Global]), (At::Label, &[Reach::Parameter])],
     // Nothing says yet what else depends on a name.
     new_name_obstacle: |_, target, _, _, _| {
