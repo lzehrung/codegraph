@@ -76,21 +76,22 @@ describe("a language on trial in the Rust engine", () => {
     expect(await engines("CPP RUBY", "typescript")).toMatchObject({ [ruby]: "typescript", [cpp]: "typescript" });
   });
 
-  it("answers nothing yet, and changes no answer of the other languages", async () => {
+  it("answers what its rules can prove, and changes no answer of the other languages", async () => {
     const [today, trial] = [await build(""), await build("CPP RUBY")];
+    // Ruby has rules for constants and variables, and none for methods yet. C and C++ have none at all.
     const asked = [
-      ["use.rb", 2, "Box"],
-      ["box.rb", 3, "size"],
-      ["kit.cpp", 3, "size"],
-      ["row.c", 3, "width"],
+      ["use.rb", 2, "Box", "box.rb:1"],
+      ["box.rb", 3, "size", "not_found"],
+      ["kit.cpp", 3, "size", "not_found"],
+      ["row.c", 3, "width", "not_found"],
     ] as const;
-    for (const [file, line, name] of asked) {
+    for (const [file, line, name, found] of asked) {
       expect(await targetOf(today, file, line, name), file).toMatch(/:\d+$/);
-      expect(await targetOf(trial, file, line, name), file).toBe("not_found");
-      expect(namesIn(trial, file)).toEqual([]);
+      expect(await targetOf(trial, file, line, name), file).toBe(found);
     }
+    expect(namesIn(trial, "row.c")).toEqual([]);
     const graph = await buildSymbolGraphDetailed(trial);
-    expect([...graph.nodes.values()].map(({ file }) => file)).not.toContain(at("box.rb"));
+    expect([...graph.nodes.values()].map(({ file }) => file)).not.toContain(at("row.c"));
 
     for (const index of [today, trial]) {
       expect(await targetOf(index, "app.go", 5, "size")).toBe("app.go:3");
@@ -108,7 +109,8 @@ describe("a language on trial in the Rust engine", () => {
     const stored: BuildOptions = { cache: "disk" };
     for (const trials of ["", "CPP RUBY", "RUBY", "", "CPP RUBY"]) {
       const index = await build(trials, stored);
-      expect(namesIn(index, "box.rb").includes("Box"), `Ruby with "${trials}"`).toBe(!trials.includes("RUBY"));
+      // The Rust engine lists `@size` nowhere yet, and today's rules do not know it.
+      expect(namesIn(index, "box.rb"), `Ruby with "${trials}"`).toContain("Box");
       expect(namesIn(index, "row.c").includes("width"), `C with "${trials}"`).toBe(!trials.includes("CPP"));
     }
     // A header can become C++ with an edit.

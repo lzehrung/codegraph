@@ -1,6 +1,7 @@
 //! What a name means in Ruby files. Each form stands beside something of the same name that it does not mean.
 
-use super::super::support::{ask, Fixture};
+use super::super::support::{ask, file_id, Fixture};
+use crate::engine::facts::{is_own_file, DeclKind};
 
 /// What the name behind `|` in each quote of `main.rb` means, in a project with these files besides.
 fn check(others: &[(&str, &str)], main: &str, expected: &[(&str, &str)]) {
@@ -270,4 +271,33 @@ class Own < Kit::Deep::Box; LID; end
         ("Gone::|Box", "External"),
         ("|LID; end", "kit.rb:1:23 LID"),
     ]);
+}
+
+#[test]
+fn a_text_that_the_parser_lost_gives_its_methods_to_nobody() {
+    // Nothing stands behind `&`, which the parser does not know. In a branch the class around it falls apart.
+    let line = "tag.div class: \"x\", &";
+    let whole = format!("class Kit\n  def show(&)\n    {line}\n  end\n  def fill = @size = 1\nend\n");
+    let torn = format!(
+        "class Kit\n  def show(width, &)\n    if width\n      {line}\n    else\n      {line}\n    end\n  end\n  \
+         def fill\n    @size = 1\n  end\nend\n"
+    );
+    let main = "def near = @size\n@size = 2\n";
+    let now = Fixture::new(&[("whole.rb", &whole), ("torn.rb", &torn), ("main.rb", main)]).now();
+    let of_file = |path: &str| {
+        let facts = now.facts(file_id(&now, path)).unwrap();
+        let methods = facts.decls.iter().filter(|(_, decl)| decl.kind == DeclKind::Function);
+        methods.map(|(_, decl)| is_own_file(decl.container)).collect::<Vec<_>>()
+    };
+    assert_eq!(of_file("whole.rb"), [false, false]);
+    assert_eq!(of_file("torn.rb"), [true, true]);
+    // The variable of nobody is none of the program's own object.
+    assert_eq!(ask(&now, "main.rb", main, "near = |@size"), ["main.rb:2:1 @size"]);
+}
+
+#[test]
+fn a_part_that_nobody_can_read_leaves_the_rest_as_it_is() {
+    let main = "class Box\n  SIDE = 1\n  def f(\n  end\nend\nclass Lid; SIZE = 1; def go = [SIZE, Box]; end\n";
+    let found = |quote: &str| ask(&Fixture::new(&[("main.rb", main)]).now(), "main.rb", main, quote);
+    assert_eq!(found("[|SIZE, Box"), ["main.rb:6:12 SIZE"]);
 }
