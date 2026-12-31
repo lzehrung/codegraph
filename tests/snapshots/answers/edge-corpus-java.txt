@@ -292,7 +292,7 @@ goto navigation/consumer/Client.java:21:23 "utility" -> ok navigation/api/Extra.
 goto navigation/consumer/Client.java:21:9 "String" -> not_found "Declared outside the project"
 goto navigation/consumer/Client.java:22:16 "star" -> ok navigation/consumer/Client.java:22:16-22:20 variable "star" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto navigation/consumer/Client.java:22:27 "Extra" -> ok navigation/api/Extra.java:4:14-4:19 class "Extra" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto navigation/consumer/Client.java:22:35 "toString" -> not_found "The syntax around the name is not supported"
+goto navigation/consumer/Client.java:22:35 "toString" -> not_found "The type has no such member"
 goto navigation/consumer/Client.java:22:9 "String" -> not_found "Declared outside the project"
 goto navigation/consumer/Client.java:23:16 "samePackage" -> ok navigation/consumer/Client.java:23:16-23:27 variable "samePackage" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto navigation/consumer/Client.java:23:30 "LocalPeer" -> ok navigation/consumer/LocalPeer.java:3:7-3:16 class "LocalPeer" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -321,7 +321,7 @@ goto navigation/consumer/Client.java:27:94 "labelText" -> ok navigation/consumer
 goto navigation/consumer/Client.java:30:6 "Override" -> not_found "No declaration of the name is visible here"
 goto navigation/consumer/Client.java:31:12 "String" -> not_found "Declared outside the project"
 goto navigation/consumer/Client.java:31:19 "toString" -> ok navigation/consumer/Client.java:31:19-31:27 function "toString" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto navigation/consumer/Client.java:31:45 "toString" -> not_found "The syntax around the name is not supported"
+goto navigation/consumer/Client.java:31:45 "toString" -> not_found "The type has no such member"
 goto navigation/consumer/Client.java:33:12 "decoys" -> ok navigation/consumer/Client.java:33:12-33:18 function "decoys" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto navigation/consumer/Client.java:33:5 "String" -> not_found "Declared outside the project"
 goto navigation/consumer/Client.java:35:16 "text" -> ok navigation/consumer/Client.java:35:16-35:20 variable "text" prov={"backend":"native","confidence":"high","resolution":"exact"}

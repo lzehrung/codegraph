@@ -90,12 +90,9 @@ impl<'g> Collections<'g> for Dispatch<'_, 'g> {
 }
 
 impl<'g> Resolver<'g> {
-    pub(crate) fn kotlin_free(&self, name: Name, usage: Usage) -> Resolution {
-        if usage == Usage::Type && (known(name) || super::super::jvm_platform::platform_type("java.lang", name)) {
-            Resolution::External
-        } else {
-            MISSING
-        }
+    pub(crate) fn kotlin_free(&self, name: Name, usage: Usage) -> Said {
+        let is_known = || known(name) || super::super::jvm_platform::platform_type("java.lang", name);
+        if usage == Usage::Type && is_known() { Said::Given } else { Said::No }
     }
     pub(crate) fn kotlin_element(&self, at: Written<'g>, ty: &Ty<'g>, part: Part) -> Ty<'g> {
         let found = self.kt_element(at, ty, part);
