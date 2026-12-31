@@ -92,7 +92,12 @@ const SHAPES: [Shape; 38] = [
             vec![file("a.rb", format!("{}{}", many(n, group), "end\n".repeat(n)))]
         },
         // A name is looked for in one group after the other.
-        faster: &[("resolve", Work::TableReads), ("resolve", Work::RowsSeen)],
+        faster: &[
+            ("resolve", Work::TableReads),
+            ("resolve", Work::RowsSeen),
+            ("resolve again", Work::TableReads),
+            ("resolve again", Work::RowsSeen),
+        ],
     },
     Shape {
         name: "Ruby: groups of tests beside each other",

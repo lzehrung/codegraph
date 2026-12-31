@@ -388,7 +388,7 @@ class Lid < Box; def initialize = super(3); end
 class Odd; def initialize; end; def self.new = 1; end
 class Bare; end
 class Odder < Base; class << self; alias build new; end; end
-Box.new(1); Odd.new; Bare.new; Gone.new
+Box.new(1); Odd.new; Bare.new; Gone.new; Lid.new
 ";
     check(&[], main, &[
         ("Box.|new", "main.rb:1:17 initialize"),
@@ -396,6 +396,7 @@ Box.new(1); Odd.new; Bare.new; Gone.new
         ("Bare.|new", "External"),
         ("alias build |new", "External"),
         ("Gone.|new", "External"),
+        ("Lid.|new", "main.rb:6:22 initialize"),
         ("build = |new", "one of main.rb:1:17 initialize + main.rb:6:22 initialize"),
         ("class.|new", "one of main.rb:1:17 initialize + main.rb:6:22 initialize"),
     ]);

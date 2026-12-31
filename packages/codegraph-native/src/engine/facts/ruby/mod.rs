@@ -416,7 +416,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         let is_own = receiver.is_none_or(|receiver| receiver.kind() == "self");
         let is_in_class = is_own && self.around.is_body && self.around.itself == Itself::Class;
         let called = method.filter(|method| method.kind() != "super").map(|method| {
-            let count = arguments.and_then(|arguments| count(parts(arguments).count()));
+            let count = count(arguments.map_or(0, |arguments| parts(arguments).count()));
             self.called(method, of, Usage::Call(count))
         });
         self.hands_on |= HANDING_ON.contains(&name);

@@ -103,7 +103,7 @@ impl<'g> Resolver<'g> {
                 said => said,
             };
         }
-        if self.ruby_is_bare(ask) {
+        if ask.scope.is_some() {
             return self.ruby_own(ask, key);
         }
         let said = match self.ruby_line(ask, key, &mut Vec::new()) {
@@ -409,10 +409,6 @@ impl<'g> Resolver<'g> {
         let below = Rc::new(below);
         self.memory.ruby.below.borrow_mut().insert(key, below.clone());
         below
-    }
-
-    fn ruby_is_bare(&self, ask: &Ask) -> bool {
-        ask.id.is_none_or(|id| self.facts.uses[id].place == Place::Bare)
     }
 
     /// What a module declares itself, in whichever files.

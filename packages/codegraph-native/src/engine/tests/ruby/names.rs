@@ -319,3 +319,12 @@ fn no_list_is_complete_yet() {
         assert!(found.iter().any(|each| each.contains("OpenUse")), "{name}: {found:?}");
     }
 }
+
+#[test]
+fn a_module_that_another_file_names_has_what_stands_above_it() {
+    let kit = "class Base; class Part; def size = 1; end; end\nclass Kit < Base; end\nclass Lid < Kit::Part; end\n";
+    check(&[("kit.rb", kit)], "class Low < Lid; def go = size; end\nKit::Part\n", &[
+        ("go = |size", "kit.rb:1:29 size"),
+        ("Kit::|Part", "kit.rb:1:19 Part"),
+    ]);
+}
