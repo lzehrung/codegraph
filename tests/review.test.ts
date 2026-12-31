@@ -1393,6 +1393,25 @@ describe("Review report", () => {
     expect(report.summary.symbolsChanged).toBe(0);
   });
 
+  it("does not report a deleted function's parameters and locals as changed symbols", async () => {
+    const root = await mkTmpDir("cg-deleted-function-locals-");
+    const report = await buildReviewReport(root, {
+      includeSymbolDetails: true,
+      diffText: [
+        "diff --git a/api.ts b/api.ts",
+        "deleted file mode 100644",
+        "--- a/api.ts",
+        "+++ /dev/null",
+        "@@ -1 +0,0 @@",
+        "-export function find(arg: number) { const local = arg; return local; }",
+        "",
+      ].join("\n"),
+    });
+    expect(report.changedFiles).toMatchObject([
+      { file: "api.ts", status: "deleted", symbols: [{ name: "find", exported: true }] },
+    ]);
+  });
+
   it("reconstructs deleted files from raw diff text", async () => {
     const root = await mkTmpDir("dg-review-diff-delete-");
     const srcDir = path.join(root, "src");

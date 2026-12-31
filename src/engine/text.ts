@@ -79,12 +79,12 @@ export function moduleOfText(
   source: string,
   language: string,
   imports: ImportBinding[],
-  withParameters = true,
+  withFunctionLocals = true,
 ): ModuleIndex | undefined {
   const text = readText(file, source, language);
   if (!text) return undefined;
   const { row, declarations } = text;
-  let locals = withParameters ? row.module.locals : declarations.withoutParameters();
+  let locals = withFunctionLocals ? row.module.locals : declarations.withoutFunctionLocals();
   let { exports } = row.module;
   if (row.isPython) exports = pythonExports(exports, row.module.pythonStarNames, imports);
   if (language === "js") {
@@ -268,8 +268,7 @@ function emptyScopes(length: number): EngineScopeColumns {
 
 /** Whether an import has its name from the declaration there. */
 function isMadeBy(imp: ImportBinding, { start }: Range): boolean {
-  const isLoaded = imp.kind !== "star" && imp.localRange?.start.index === start.index;
-  return isLoaded || (imp.kind === "named" && imp.mechanism === "cjs");
+  return imp.kind !== "star" && imp.localRange?.start.index === start.index;
 }
 
 /** The scopes of a text and what each binds. The syntax nodes are looked up when somebody reads them. */
@@ -296,16 +295,31 @@ export function scopesOfText(
   };
   const { scopes, decls, loaded, uses } = text.scopes ?? emptyScopes(source.length);
   const allScopes: Scope[] = [];
+  const nativeScopes: Scope[] = [];
+  const bodies = new Map<number, { start: number; end: number; scope: Scope }>();
+  const scopeAt = (number: number, start: number): Scope | undefined => {
+    const body = bodies.get(number);
+    return body && start >= body.start && start < body.end ? body.scope : nativeScopes[number];
+  };
   for (let at = 0; at < scopes.length; at += SCOPE_WORDS) {
     const [start, end] = [scopes[at + 1]!, scopes[at + 2]!];
-    allScopes.push({
+    const number = nativeScopes.length;
+    const scope: Scope = {
       kind: SCOPE_KINDS[scopes[at]!]!,
       map: new Map(),
-      parent: allScopes[scopes[at + 3]! - 1],
+      parent: scopeAt(scopes[at + 3]! - 1, start),
       get node() {
         return nodeAt({ start, end }, true);
       },
-    });
+    };
+    nativeScopes.push(scope);
+    allScopes.push(scope);
+    if (scope.kind !== "function") continue;
+    const body = scope.node.childForFieldName("body");
+    if (body?.type !== "statement_block" && body?.type !== "block") continue;
+    const block: Scope = { kind: "block", map: new Map(), parent: scope, node: body };
+    bodies.set(number, { scope: block, start: body.startIndex, end: body.endIndex });
+    allScopes.push(block);
   }
   const bindings = new Map<string, Binding[]>();
   const all: Binding[] = [];
@@ -321,29 +335,47 @@ export function scopesOfText(
     return binding;
   };
   const root = allScopes[0]!;
-  const imported = new Map<string, Binding>();
+  const loadedScopes = new Map<number, number>();
+  for (let at = 0; at < loaded.length; at += BOUND_WORDS) {
+    loadedScopes.set(loaded[at]!, loaded[at + 1]!);
+  }
+  const importKey = (imp: ImportBinding, name: string): string => `${imp.from}\0${name}`;
+  const supplied = new Map<string, ImportBinding>();
   for (const imp of imports) {
     const own = importedBinding(imp);
-    if (!own || imported.has(own.name)) continue;
-    const canonicalName = support.normalizeIdentifier(own.name);
-    // Python counts the name in the clause as the first use.
-    const clause = imp.kind !== "star" && imp.mechanism === "python" && imp.localRange;
-    imported.set(own.name, bind(root, { ...own, canonicalName, occurrences: clause ? [clause] : [], import: imp }));
+    if (!own || imp.kind === "star") continue;
+    const key = importKey(imp, own.name);
+    supplied.set(imp.localRange ? `${key}\0${imp.localRange.start.index}` : key, imp);
   }
-  // To a caller that does not count it among the imports, a name taken from `require` is a local.
-  for (let at = 0; at < loaded.length; at += BOUND_WORDS) {
-    const imp = row.imports[loaded[at]!];
-    const name = imp && importedBinding(imp)?.name;
-    if (!imp || imp.kind === "star" || !name || imported.has(name)) continue;
-    const local = { name, canonicalName: support.normalizeIdentifier(name), kind: "local" as const, occurrences: [] };
+  const imported = new Map<number, Binding>();
+  const claimed = new Set<ImportBinding>();
+  for (const [number, imp] of row.imports.entries()) {
+    if (!imp || imp.kind === "star") continue;
+    const own = importedBinding(imp)!;
+    const key = importKey(imp, own.name);
     const def = imp.localRange;
-    imported.set(name, bind(allScopes[loaded[at + 1]!]!, def ? { ...local, def } : local));
+    const given = supplied.get(`${key}\0${def?.start.index}`) ?? supplied.get(key);
+    const loadedScope = loadedScopes.get(number);
+    if (!given && loadedScope === undefined) continue;
+    if (given) claimed.add(given);
+    const canonicalName = support.normalizeIdentifier(own.name);
+    const scope = loadedScope === undefined ? root : scopeAt(loadedScope, def?.start.index ?? 0)!;
+    const occurrences = def && (row.isPython || loadedScope !== undefined) ? [def] : [];
+    const binding: Binding = given
+      ? { ...own, canonicalName, occurrences, import: given }
+      : { name: own.name, canonicalName, kind: "local", occurrences, ...(def ? { def } : {}) };
+    imported.set(number, bind(scope, binding));
+  }
+  for (const imp of imports) {
+    const own = importedBinding(imp);
+    if (!own || claimed.has(imp)) continue;
+    bind(root, { ...own, canonicalName: support.normalizeIdentifier(own.name), occurrences: [], import: imp });
   }
   const declared = new Map<number, Binding>();
   for (let at = 0; at < decls.length; at += BOUND_WORDS) {
     const number = decls[at]!;
     const def = declarations.at(number);
-    const scope = allScopes[decls[at + 1]!]!;
+    const scope = scopeAt(decls[at + 1]!, def?.range.start.index ?? 0)!;
     // A bare name never means a member, but in the body of a Python class it means what stands there. An attribute that
     // a method sets is optional.
     const isInBody = row.isPython && def?.kind !== SymbolKind.Function && !declarations.is(number, FLAG.optional);
@@ -378,9 +410,8 @@ export function scopesOfText(
   }
   for (let at = 0; at < uses.length; at += USE_WORDS) {
     const number = uses[at + 1]!;
-    const own = uses[at] ? row.imports[number] && importedBinding(row.imports[number])?.name : undefined;
-    const binding = own === undefined ? declared.get(number) : imported.get(own);
-    if (!uses[at] || own !== undefined) binding?.occurrences.push(readRange(uses, at + 2));
+    const binding = uses[at] ? imported.get(number) : declared.get(number);
+    binding?.occurrences.push(readRange(uses, at + 2));
   }
   for (const { mergedDeclarations, occurrences } of all) {
     if (mergedDeclarations) occurrences.sort((left, right) => left.start.index! - right.start.index!);

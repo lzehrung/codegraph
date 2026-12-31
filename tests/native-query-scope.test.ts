@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { supportById } from "../src/languages.js";
 import { collectModuleSpecifiersFromSource } from "../src/graphs.js";
-import { parseFile } from "../src/indexer.js";
+import { buildScopeIndexFromSource, collectImportsForFile, parseFile } from "../src/indexer.js";
 import type { BuildReport } from "../src/indexer/types.js";
 import { DEFAULT_NATIVE_SOURCE_MAX_BYTES } from "../src/native/source-limits.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
@@ -296,6 +296,40 @@ nativeDescribe("compact imports execution", () => {
     ],
   ] as const)("keeps source specifier conditions for %s: %s", (id, source, expected) => {
     expect(collectModuleSpecifiersFromSource(supportById(id)!, source)).toEqual(expected);
+  });
+
+  it.each([false, true])("keeps same-named require bindings and function-body scopes (imports: %s)", async (supplied) => {
+    const source = [
+      "function first(arg) {",
+      '  const { run } = require("./a");',
+      "  return run(arg);",
+      "}",
+      "function second() {",
+      '  const { run } = require("./b");',
+      "  return run();",
+      "}",
+    ].join("\n");
+    const root = await createTempProjectRoot("cg-loader-scopes-", [
+      { path: "main.js", contents: source },
+      { path: "a.js", contents: "exports.run = () => 1;\n" },
+      { path: "b.js", contents: "exports.run = () => 2;\n" },
+    ]);
+    const file = `${root}/main.js`;
+    const support = supportById("js")!;
+    const imports = supplied ? await collectImportsForFile(file, root) : [];
+    const scopes = buildScopeIndexFromSource(file, source, support, imports);
+    const lines = (ranges: readonly { start: { line: number } }[]) => ranges.map(({ start }) => start.line);
+    expect(scopes.bindings.get("run")?.map(({ import: imp, occurrences }) => [imp?.from, lines(occurrences)])).toEqual([
+      [supplied ? "./a" : undefined, [2, 3]],
+      [supplied ? "./b" : undefined, [6, 7]],
+    ]);
+    expect(scopes.allScopes.map(({ kind, map }) => [kind, [...map.keys()].sort()])).toEqual([
+      ["module", ["first", "second"]],
+      ["function", ["arg"]],
+      ["block", ["run"]],
+      ["function", []],
+      ["block", ["run"]],
+    ]);
   });
 
   it("reports an oversized native source instead of a successful empty import list", () => {

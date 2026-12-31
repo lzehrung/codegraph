@@ -385,9 +385,12 @@ export class EngineDeclarations {
     return this.listed;
   }
 
-  withoutParameters(): SymbolDef[] {
-    const places = Array.from({ length: this.length }, (_, place) => place);
-    return places.filter((place) => !this.has(place, FLAG.unlisted | FLAG.parameter)).map((place) => this.make(place));
+  withoutFunctionLocals(): SymbolDef[] {
+    const locals: SymbolDef[] = [];
+    for (let place = 0; place < this.length; place += 1) {
+      if (!this.has(place, FLAG.unlisted | FLAG.parameter | FLAG.inFunction)) locals.push(this.make(place));
+    }
+    return locals;
   }
 
   /** The places of exported declarations, without decoding their names, ranges or signatures. */
