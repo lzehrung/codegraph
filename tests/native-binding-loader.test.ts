@@ -186,6 +186,25 @@ describe("native binding loader", () => {
     expect(requireFn).toHaveBeenCalledTimes(1);
     expect(requireFn).toHaveBeenCalledWith("@lzehrung/codegraph-native");
   });
+
+  it("takes the whole addon from the installed package, also what its entry does not export by name", async () => {
+    const addon = { parseSyntaxTree: () => null, engineLayout: () => 1 };
+    const loaded = loadNativeBinding<typeof addon>({
+      packageName: "@lzehrung/codegraph-native",
+      localPackageRoot: await makeTempDir(),
+      requireFn: () => ({ parseSyntaxTree: addon.parseSyntaxTree, default: addon }),
+    });
+
+    expect(loaded.binding).toBe(addon);
+  });
+
+  it("exports every function of the addon by name", async () => {
+    const entry: Readonly<Record<string, unknown>> = await import("../packages/codegraph-native/index.js");
+    const names = Object.keys(entry.default ?? {});
+    expect(names).toContain("engineLayout");
+    expect(names.filter((name) => !(name in entry))).toEqual([]);
+  });
+
   it("reports the resolved target package identity outside Windows cache mode", async () => {
     const fixture = await makeInstalledNativeFixture("1.8.82", "darwin-native", "darwin-x64");
     const localPackageRoot = path.join(await makeTempDir(), "workspace-native");
