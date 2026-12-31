@@ -1261,7 +1261,11 @@ it.each([
   [{ ledgerFailure: "exit" }, "ledger failed before replay", "answer-ledger.mjs"],
   [{ timingFailure: "other-error" }, "timing probe failed", "timing-runner.mjs"],
   [{ timingFailure: "before-result" }, "Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)", "timing-runner.mjs"],
-  [{ timingFailure: "incomplete-result" }, "Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)", "timing-runner.mjs"],
+  [
+    { timingFailure: "incomplete-result" },
+    "Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)",
+    "timing-runner.mjs",
+  ],
 ] as const)("releases the actual heavy lock after %j", async (failure, message, runner) => {
   const harness = await reviewHarness({
     files: ["src/indexer/index.ts"],

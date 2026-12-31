@@ -1437,7 +1437,8 @@ async function timingRunner() {
       text = execFileSync(process.execPath, argv, { cwd, encoding: "utf8", windowsHide: true, stdio: "pipe" });
     } catch (error) {
       // Node on Windows can abort in libuv teardown after printing the complete result.
-      const teardown = /^Assertion failed: !\(handle->flags & UV_HANDLE_CLOSING\), file src\\win\\async\.c(?:, line \d+)?$/;
+      const teardown =
+        /^Assertion failed: !\(handle->flags & UV_HANDLE_CLOSING\), file src\\win\\async\.c(?:, line \d+)?$/;
       if (!error.status || error.signal || !teardown.test(error.stderr?.trim())) throw error;
       let result;
       try {
