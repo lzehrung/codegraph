@@ -30,4 +30,6 @@ own_flags! {
     FIXED = 13 => fixed,
     /// A function that leaves its object as it is: `int size() const`.
     READS = 14 => reads,
+    /// A function with parameters for types of its own.
+    TEMPLATE = 15 => template,
 }

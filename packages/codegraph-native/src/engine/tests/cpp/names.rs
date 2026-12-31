@@ -473,6 +473,66 @@ template <class Page> class Book : public is_box<Page> {
     assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
 }
 
+#[test]
+fn a_macro_beside_a_head_or_a_name_takes_the_place_of_neither() {
+    let kit = "#define KIT_LOCKS(what)
+#define KIT_UNUSED
+#define KIT_BIND(what, type) what<type>
+struct Mutex { int by; };
+template <class T> struct Shelf { int size; };
+struct Box {
+  void grow(int by)
+      KIT_LOCKS(mutex_) {
+    size_ = by;
+  }
+  void lock(int wide) const;
+  int put(const int* row KIT_UNUSED, int at KIT_UNUSED) { return *row + at; }
+  Mutex mutex_;
+  int size_;
+};
+";
+    let main = "#include \"kit.h\"
+int by, wide, row, at;
+void Box::lock(int wide) const
+    KIT_LOCKS(mutex_) {
+  use(wide, size_);
+}
+struct Wide : Shelf<int> {
+  typedef typename KIT_BIND(Shelf, int) Bound;
+  using Shelf<int>::size;
+};
+int after(int by) { return by + 1; }
+";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[
+        ("kit.h", "size_ = |by;", "void grow(int |by)"),
+        ("kit.h", "|KIT_LOCKS(mutex_) {", "#define |KIT_LOCKS"),
+        ("kit.h", "KIT_LOCKS(|mutex_) {", "Mutex |mutex_;"),
+        ("kit.h", "return *|row", "const int* |row KIT_UNUSED"),
+        ("kit.h", "*row + |at", "int |at KIT_UNUSED"),
+        ("kit.h", "row |KIT_UNUSED", "#define |KIT_UNUSED"),
+        ("main.cpp", "use(|wide", "Box::lock(int |wide)"),
+        ("main.cpp", "wide, |size_)", "int |size_;"),
+        ("main.cpp", "KIT_LOCKS(|mutex_)", "Mutex |mutex_;"),
+        ("main.cpp", "|KIT_BIND(Shelf", "#define |KIT_BIND"),
+        ("main.cpp", "Shelf<int>::|size", "~int |size; };\nstruct Box"),
+        ("main.cpp", "return |by + 1", "after(int |by)"),
+    ]);
+}
+
+#[test]
+fn text_that_has_lost_its_class_is_only_likely() {
+    // With too many braces before it, the class ends early for the parser.
+    let kit = "class Box { int by;
+};
+  Box() : size_(0) {}
+  void open(const char* path) {}
+  int size_;
+};
+";
+    let main = "#include \"kit.h\"\nvoid run() { open(\"path\"); }\n";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[("main.cpp", "|open(\"path\")", "~  void |open(const char*")]);
+}
+
 /// Until somebody has worked out what a list can miss, none of them says that it is complete.
 #[test]
 fn no_list_is_complete_yet() {

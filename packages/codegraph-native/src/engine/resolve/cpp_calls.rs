@@ -18,6 +18,8 @@ use crate::engine::tables::Item;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Fit {
     No,
+    /// `...` takes everything, after all others.
+    Dots,
     Unknown,
     /// Through a constructor of its class.
     Made,
@@ -34,6 +36,8 @@ pub(super) enum Fit {
 pub(super) enum Choice {
     Certain(usize),
     Likely(usize),
+    /// Only the use of a template says which one it is, so all of them are meant.
+    Dependent,
     Open,
 }
 
@@ -63,6 +67,7 @@ impl<'g> Resolver<'g> {
         } else {
             None
         };
+        let is_given = self.given_to(id).is_some() && all.iter().any(|item| marks::template(item.flags));
         let fits: Vec<Vec<Fit>> = all.iter().map(|item| {
             let object = is_fixed.map(|is_fixed| match (is_fixed, marks::reads(item.flags) || item.flags.has(Flags::STATIC)) {
                 (Some(true), false) => Fit::No,
@@ -70,7 +75,9 @@ impl<'g> Resolver<'g> {
                 (Some(_), _) => Fit::Same,
                 (None, _) => Fit::Unknown,
             });
-            object.into_iter().chain(self.cpp_fits(item, &args, true)).collect()
+            // `first<int>(row)` asks for a template.
+            let named = (is_given && !marks::template(item.flags)).then_some(Fit::No);
+            object.into_iter().chain(named).chain(self.cpp_fits(item, &args, true)).collect()
         }).collect();
         let left: Vec<_> = (0..all.len()).filter(|at| !fits[*at].contains(&Fit::No)).collect();
         if let [only] = left[..] {
@@ -85,13 +92,18 @@ impl<'g> Resolver<'g> {
         match best {
             Some(best) if is_known && !marks::picky(all[best].flags) => Choice::Certain(best),
             Some(best) => Choice::Likely(best),
+            None if args.iter().any(Ty::is_generic) || args.iter().any(|arg| matches!(arg, Ty::Unknown)) && self.is_in_template(id) => Choice::Dependent,
             None => Choice::Open,
         }
     }
 
+    fn is_in_template(&self, id: UseId) -> bool {
+        self.facts.scopes_from(self.facts.uses[id].scope).any(|(_, scope)| scope.kind == ScopeKind::Head && scope.decl.is_none())
+    }
+
     /// Whether only the other one of two functions is a template, or a template that asks something of its types.
     fn is_plainer(&self, one: &Item<'g>, other: &Item<'g>) -> bool {
-        let rank = |item: &Item<'g>| (marks::picky(item.flags), item.type_parameters() > 0);
+        let rank = |item: &Item<'g>| (marks::picky(item.flags), marks::template(item.flags));
         rank(one) < rank(other)
     }
 
@@ -108,7 +120,7 @@ impl<'g> Resolver<'g> {
         let Some(signature) = item.signature.map(|id| item.place.signature(id)) else { return vec![Fit::Unknown; args.len()] };
         let params: Vec<_> = item.place.list(signature.params).map(|param| self.eval_value(param)).collect();
         let fit = |(at, arg): (usize, &Ty<'g>)| match params.get(at) {
-            None => Fit::Rest,
+            None => Fit::Dots,
             Some(Ty::Parameter { .. }) if signature.max_args.is_none() && at + 1 == params.len() => Fit::Rest,
             Some(param) => self.cpp_fit(arg, param, can_make),
         };
@@ -238,7 +250,12 @@ impl<'g> Resolver<'g> {
                 }
             }
             Term::Call { callee, .. } => {
-                let found = self.resolve(name_in(self.facts, callee)?);
+                let named = name_in(self.facts, callee)?;
+                let found = self.resolve(named);
+                // What a library gives of an object is as fixed as that: `rows.back()`.
+                if let (Resolution::External, Place::Member(of)) = (found, self.facts.uses[named].place) {
+                    return self.cpp_is_fixed(of);
+                }
                 let all: Vec<_> = self.sets_of(found).into_iter().filter_map(|each| self.item_behind(each.into())).collect();
                 let is_fixed = marks::fixed(all.first()?.flags);
                 all.iter().all(|item| item.kind == DeclKind::Function && marks::fixed(item.flags) == is_fixed).then_some(is_fixed)

@@ -154,7 +154,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let (this, owner, opened, entered, friend_of, defined) = Default::default();
     let state = State { is_plain: is_c, ..State::default() };
     let condition = None;
-    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, given: HashSet::new(), asked: String::new(), bound: None, done: 0, is_condition: false };
+    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, given: HashSet::new(), asked: String::new(), bound: None, is_broken: false, done: 0, is_condition: false };
     if root.is_error() {
         cpp.broken(root);
     } else {
@@ -225,6 +225,8 @@ struct Cpp<'b, 's> {
     bound: Option<Range<usize>>,
     /// The macros that the file has defined so far.
     defined: HashMap<Name, Vec<DeclId>>,
+    /// Whether the current place is in text that the parser gave up on.
+    is_broken: bool,
     /// Up to where the text has been read out of its order.
     done: usize,
     /// Whether the current place is the condition of an `#if`, where every name is a macro.
@@ -266,18 +268,32 @@ fn has_word(node: Node, word: &str) -> bool {
     (0..node.child_count() as u32).filter_map(|at| node.child(at)).any(|each| each.kind() == word)
 }
 
-/// The body of a function that the parser puts beside its head, because an `#define` stands between them.
-fn body_apart(head: Node) -> Option<Node> {
+/// The body of a function that the parser puts beside its head, because an `#define` or a macro stands between them.
+fn body_apart<'t>(head: Node<'t>, text: &str) -> Option<Node<'t>> {
     let last = head.child(head.child_count().checked_sub(1)? as u32)?;
     let is_between = |node: &Node| node.kind().starts_with("preproc_") || node.kind() == "comment";
     let mut next = std::iter::successors(head.next_named_sibling(), Node::next_named_sibling).skip_while(is_between);
-    next.next().filter(|next| last.is_missing() && next.kind() == "compound_statement")
+    let next = next.next().filter(|_| last.is_missing())?;
+    if next.kind() == "compound_statement" {
+        return Some(next);
+    }
+    // `void lock() KIT_LOCKS(mutex) {}`
+    let mut inner = head.child_by_field_name("declarator")?;
+    while inner.kind() != "function_declarator" {
+        inner = inner.child_by_field_name("declarator").or(first_part(inner))?;
+    }
+    let macro_name = next.child_by_field_name("declarator").and_then(function_name)?;
+    let is_macro = next.child_by_field_name("type").is_none() && is_loud(&text[macro_name.byte_range()]);
+    next.child_by_field_name("body").filter(|body| is_macro && body.kind() == "compound_statement")
 }
 
 /// The macros that the usual compilers define themselves.
 fn is_predefined(name: &str, is_c: bool) -> bool {
-    let known = ["__GNUC__", "__clang__", "__linux__", "__unix__", "__x86_64__", "__STDC__", "__STDC_VERSION__"];
-    known.contains(&name) || name == "__cplusplus" && !is_c
+    let known = [
+        "__EXCEPTIONS", "__GNUC__", "__GXX_RTTI", "__SIZEOF_INT128__", "__STDC_VERSION__", "__STDC__", "__clang__", "__linux__",
+        "__unix__", "__x86_64__",
+    ];
+    known.contains(&name) || name.starts_with("__cpp_") || name.starts_with("__has_") || name == "__cplusplus" && !is_c
 }
 
 impl<'s> Lowering<'s> for Cpp<'_, 's> {
@@ -290,6 +306,8 @@ impl<'s> Lowering<'s> for Cpp<'_, 's> {
         // Nobody knows what holds the parts, so what they declare is as sure as something in an arm of an `#if`.
         let state = self.state;
         self.state.is_chosen |= self.owner.is_none() && !self.is_inside_code();
+        let (first, is_lost) = (self.b.facts.uses.len(), self.is_lost(node));
+        let is_around = std::mem::replace(&mut self.is_broken, true);
         let around = (self.this, std::mem::take(&mut self.entered));
         let mut ty = Builder::unknown();
         for (field, part) in fields(node) {
@@ -318,6 +336,12 @@ impl<'s> Lowering<'s> for Cpp<'_, 's> {
         self.this = around.0;
         self.leave_head(around.1);
         self.state = state;
+        self.is_broken = is_around;
+        for each in self.b.facts.uses.as_mut_slice()[first..].iter_mut().filter(|each| is_lost && each.place == Place::Bare) {
+            if matches!(each.usage, Usage::Read | Usage::Write) {
+                each.usage = Usage::Perhaps;
+            }
+        }
     }
 
     fn children(&mut self, node: Node) {
@@ -381,6 +405,19 @@ impl Cpp<'_, '_> {
             false => Usage::Perhaps,
         };
         self.b.add_use(word, Place::Bare, usage);
+    }
+
+    /// Whether a function starts at the edge of the text in the middle of another one. Then nobody knows which names belong
+    /// together.
+    fn is_lost(&self, node: Node) -> bool {
+        let mut is_lost = false;
+        if !self.is_broken && self.is_inside_code() {
+            each_node(node, |part| {
+                let is_head = part.kind() == "function_declarator" && part.start_position().column == 0;
+                is_lost |= is_head && function_name(part).is_some_and(|name| is_loud(self.b.text(name)));
+            });
+        }
+        is_lost
     }
 
     /// Whether a part of broken text is the head of a function, and not the call of a macro that looks like one.
@@ -537,7 +574,7 @@ impl Cpp<'_, '_> {
         let mut holds = condition.and_then(|condition| self.holds(condition));
         let is_not = has_word(node, "#ifndef") || has_word(node, "#elifndef");
         if let Some(name) = name {
-            holds = Some(is_not != self.is_defined(name));
+            holds = self.is_defined(name).map(|is_defined| is_not != is_defined);
         }
         if let Some(condition) = condition {
             self.is_condition = true;
@@ -600,10 +637,12 @@ impl Cpp<'_, '_> {
     }
 
     /// Whether the usual build has a macro at the current place, as far as the file itself says.
-    fn is_defined(&self, name: Node) -> bool {
+    fn is_defined(&self, name: Node) -> Option<bool> {
         let name = self.b.text(name);
         let is_usual = |own: &DeclId| !marks::unusual(self.b.facts.decls[*own].flags);
-        is_predefined(name, self.is_c) || self.defined.get(&Name::new(name)).is_some_and(|all| all.iter().any(is_usual))
+        let is_own = || self.defined.get(&Name::new(name)).is_some_and(|all| all.iter().any(is_usual));
+        // Some builds check their assertions, and others do not.
+        (name != "NDEBUG").then(|| is_predefined(name, self.is_c) || is_own())
     }
 
     /// Whether a condition holds in the usual build, if its form says so.
@@ -611,7 +650,10 @@ impl Cpp<'_, '_> {
         let field = |name| node.child_by_field_name(name);
         match node.kind() {
             "number_literal" => Some(self.b.text(node) != "0"),
-            "preproc_defined" => first_part(node).map(|name| self.is_defined(name)),
+            "preproc_defined" => first_part(node).and_then(|name| self.is_defined(name)),
+            // An old compiler is not the usual one.
+            "binary_expression" if has_word(node, "<") || has_word(node, "<=") => Some(false),
+            "binary_expression" if has_word(node, ">") || has_word(node, ">=") => Some(true),
             "parenthesized_expression" => self.holds(first_part(node)?),
             "unary_expression" if has_word(node, "!") => self.holds(field("argument")?).map(|holds| !holds),
             "binary_expression" if has_word(node, "&&") => match (self.holds(field("left")?), self.holds(field("right")?)) {
@@ -694,7 +736,13 @@ impl Cpp<'_, '_> {
     fn using(&mut self, node: Node) {
         let Some(path) = first_part(node) else { return };
         let is_space = has_word(node, "namespace");
-        let term = self.path(path, None, if is_space { Usage::Qualifier } else { Usage::Read });
+        let usage = match is_space {
+            true => Usage::Qualifier,
+            // Another template can stand in for the class: `using Shelf<Row>::size;`.
+            false if self.b.text(path).contains('<') => Usage::Perhaps,
+            false => Usage::Read,
+        };
+        let term = self.path(path, None, usage);
         let scope = self.b.scope();
         let around = if matches!(self.b.facts.scopes[scope].kind, ScopeKind::Block | ScopeKind::Function) {
             self.opened_in(scope)

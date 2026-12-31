@@ -7,12 +7,11 @@ impl Cpp<'_, '_> {
     /// Reads a node that declares something. False for any other one.
     pub(super) fn declaration(&mut self, node: Node) -> bool {
         match node.kind() {
-            "declaration" => match body_apart(node) {
+            kind @ ("declaration" | "field_declaration") => match body_apart(node, self.b.source) {
                 Some(body) => self.function(node, Some(body)),
-                None if self.is_inside_code() && self.is_bare_call(node) => {}
+                None if kind == "declaration" && self.is_inside_code() && self.is_bare_call(node) => {}
                 None => self.names(node, Form::Variable),
             },
-            "field_declaration" => self.names(node, Form::Variable),
             "type_definition" => self.names(node, Form::Alias),
             "function_definition" => self.function(node, None),
             "class_specifier" | "struct_specifier" | "union_specifier" => drop(self.class(node, true)),
@@ -132,7 +131,8 @@ impl Cpp<'_, '_> {
             }
             return is_it;
         }
-        if form != Form::Alias || inner.kind() != "parenthesized_declarator" || !is_loud(self.b.text(ty)) {
+        let is_macro = is_loud(self.b.text(ty).trim_start_matches("typename").trim_start());
+        if form != Form::Alias || inner.kind() != "parenthesized_declarator" || !is_macro {
             return false;
         }
         // The name is broken, or stands in the next node as if it were the type of something.
@@ -163,8 +163,11 @@ impl Cpp<'_, '_> {
 
     /// Reads a function with a body, which can stand apart from its head.
     fn function(&mut self, node: Node, body: Option<Node>) {
+        // `Box() : size_(0) {}` outside of any class: the parser has lost the one around it, and what follows is in there too.
+        let is_bare = part(node, "declarator").and_then(function_name).is_some_and(|name| name.kind() == "identifier");
+        let is_made = is_bare && parts(node).any(|part| part.kind() == "field_initializer_list");
+        self.state.is_chosen |= is_made && self.owner.is_none() && !self.is_inside_code();
         let flags = self.front(node);
-
         let is_typed = self.is_typed(node);
         let around = (self.this, std::mem::take(&mut self.entered));
         let mut ty = Builder::unknown();
@@ -184,9 +187,14 @@ impl Cpp<'_, '_> {
         }
         if let Some(body) = body {
             let mut between = node.next_named_sibling();
-            while let Some(part) = between.filter(|part| *part != body) {
+            while let Some(part) = between.filter(|part| part.end_byte() < body.start_byte()) {
                 self.node(part);
                 between = part.next_named_sibling();
+            }
+            let behind = between.filter(|part| *part != body).and_then(|around| part(around, "declarator"));
+            if let Some((behind, name)) = behind.and_then(|behind| Some((behind, function_name(behind)?))) {
+                self.path(name, None, Usage::Call(None));
+                part(behind, "parameters").into_iter().for_each(|list| self.arguments(list));
             }
             self.children(body);
             self.done = body.end_byte();

@@ -120,18 +120,28 @@ impl Cpp<'_, '_> {
         for part in parts(node) {
             if Some(part) == inner {
                 found = self.declarator(part, front);
-            } else {
+            } else if !self.is_before_macro(part) {
                 self.node(part);
             }
         }
         found
     }
 
+    /// `Row *row KIT_UNUSED`: the grammar takes the macro for the name of the parameter, and passes over the name.
+    fn is_before_macro(&self, part: Node) -> bool {
+        let next = part.next_named_sibling().filter(|next| next.kind() == "identifier" && part.is_error());
+        let is_name = part.named_child_count() == 1 && first_part(part).is_some_and(|name| name.kind() == "identifier");
+        is_name && next.is_some_and(|next| is_loud(self.b.text(next)))
+    }
+
     fn initialized(&mut self, node: Node, front: Front) -> Option<DeclId> {
         let entered = std::mem::take(&mut self.entered);
         let decl = node.child_by_field_name("declarator").and_then(|inner| self.declarator(inner, front));
-        if let Some(value) = node.child_by_field_name("value") {
-            self.initializer(value, decl);
+        match node.child_by_field_name("value") {
+            // With a body behind it, these are parameters that the grammar takes for values.
+            Some(value) if front.form == Form::Body => self.opaque(value),
+            Some(value) => self.initializer(value, decl),
+            None => {}
         }
         self.leave_head(entered);
         decl
@@ -203,7 +213,10 @@ impl Cpp<'_, '_> {
 
     fn variable(&mut self, name: Node, front: Front) -> Option<DeclId> {
         let around = if front.form == Form::Parameter { self.b.scope() } else { self.outside_of_heads() };
-        let (at, name) = self.stand_at(name);
+        let before = name.prev_named_sibling().filter(|before| front.form == Form::Parameter && self.is_before_macro(*before));
+        let own = before.and_then(first_part);
+        let behind = own.map(|_| name);
+        let (at, name) = self.stand_at(own.unwrap_or(name));
         let name = name.filter(|name| name.kind().ends_with("identifier"))?;
         let is_alias = front.form == Form::Alias;
         let mut flags = front.flags;
@@ -218,6 +231,9 @@ impl Cpp<'_, '_> {
         }
         let kind = if is_alias { DeclKind::Type } else { DeclKind::Variable };
         let decl = self.b.declare_in(name, kind, flags, scope, container);
+        if let Some(behind) = behind {
+            self.path(behind, None, Usage::Read);
+        }
         self.until(decl);
         let from = front.from.unwrap_or(self.b.span(name).end);
         let is_split = self.b.facts.scopes[scope].span.start < self.state.since;
@@ -288,6 +304,7 @@ impl Cpp<'_, '_> {
             return decl;
         };
         let entered = std::mem::take(&mut self.entered);
+        let is_template = self.b.facts.scopes[self.b.scope()].kind == ScopeKind::Head;
         let (mut around, mut container) = self.friend_of.take().unwrap_or((self.outside_of_heads(), of_values(self.b.container())));
         if front.form == Form::Body {
             // No function stands in another one, also where the text in front is broken.
@@ -306,6 +323,9 @@ impl Cpp<'_, '_> {
         }
         if self.state.is_plain {
             flags |= marks::PLAIN;
+        }
+        if is_template {
+            flags |= marks::TEMPLATE;
         }
         if parts(node).any(|part| part.kind() == "type_qualifier" && self.b.text(part) == "const") {
             flags |= marks::READS;
@@ -366,7 +386,7 @@ impl Cpp<'_, '_> {
     }
 
     /// Reads the values that the grammar has taken for parameters.
-    fn arguments(&mut self, list: Node) {
+    pub(super) fn arguments(&mut self, list: Node) {
         if list.has_error() {
             self.opaque(list);
             return;
@@ -489,6 +509,7 @@ impl Cpp<'_, '_> {
                     let front = Front { ty, flags, form: Form::Parameter, from: None, is_typed: true };
                     decl = self.declarator(part, front);
                 }
+                _ if self.is_before_macro(part) => {}
                 _ => drop(self.node(part)),
             }
         }

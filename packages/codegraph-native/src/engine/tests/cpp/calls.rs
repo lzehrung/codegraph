@@ -19,6 +19,8 @@ template <class T> int by_any(T value); int by_any(int value);
 int by_second(int first, Row* row); int by_second(int first, int by);
 int by_rest(const char* text, ...); int by_rest(Row row, int by);
 int by_luck(int by); int by_luck(long by);
+template <class T> int by_name(T value); int by_name(int value);
+template <class T, KIT_ENABLE_IF(sizeof(T::size) != 0)> int by_part(T* row, int by); int by_part(Row* row, ...);
 struct Table {
   Row& row(); const Row& row() const;
   int own() { return row().at(1); }
@@ -36,6 +38,8 @@ void use(Row row, Shelf* shelf, const Table& kept, Table open, std::string text,
   by_pointer(&row); by_pointer(shelf); by_any(12); by_any(\"13\");
   by_second(14, &row); by_second(15, by); by_rest(\"16\", 1); by_rest(row, 17);
   kept.row(/*18*/); open.row(/*19*/); table().row(/*20*/); fixed().row(/*21*/);
+  std::vector<Table> tables; const std::vector<Table>& kept_all = tables; by_name<int>(27); by_part(&row, 28);
+  tables.back().row(/*29*/); kept_all.back().row(/*30*/);
   open.put(22); open.put(\"23\"); by_luck(24.5); by_class(odd);
 }
 int Table::late() { return row(/*26*/).size; }
@@ -70,6 +74,10 @@ int Table::late() { return row(/*26*/).size; }
         ("main.cpp", "row(/*26*/).|size", "open"),
         ("main.cpp", "open.|put(22)", "void |put(int by)"),
         ("main.cpp", "open.|put(\"23\")", "void |put(const char* text)"),
+        ("main.cpp", "|by_name<int>(27)", "int |by_name(T value)"),
+        ("main.cpp", "|by_part(&row, 28)", "open"),
+        ("main.cpp", "tables.back().|row(", "  Row& |row();"),
+        ("main.cpp", "kept_all.back().|row(", "const Row& |row() const"),
         // Both take it as another number, and nobody knows what the last one is.
         ("main.cpp", "|by_luck(24.5)", "open"),
         ("main.cpp", "|by_class(odd)", "open"),

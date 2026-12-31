@@ -374,7 +374,7 @@ impl<'g> Resolver<'g> {
         let is_special = |each: &Found| marks::special(each.flags);
         let (has_special, is_all) = (found.iter().any(is_special), found.iter().all(is_special));
         // In the body of one its name alone means that one.
-        if found.len() > 1 && found.iter().all(|each| is_type(each.kind)) && (!has_special || self.given_to(ask).is_none()) {
+        if found.len() > 1 && found.iter().all(|each| is_type(each.kind)) && (!has_special || ask.id.and_then(|id| self.given_to(id)).is_none()) {
             let own = self.class_around(ask, |own| found.iter().any(|each| each.symbol.file == self.file && each.symbol.stable == own.stable));
             if let Some(own) = own.and_then(|own| found.iter().find(|each| each.symbol == own)) {
                 return Said::Here(self.found(own));
@@ -464,7 +464,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// What the name of a template is given in `<>`.
-    fn given_to(&self, ask: &Ask) -> Option<List> {
+    pub(super) fn given_to(&self, id: UseId) -> Option<List> {
         let given = self.memory.cpp.given.get_or_init(|| {
             let given = self.facts.terms.iter().filter_map(|(_, term)| match term {
                 Term::Applied { base, args } => name_in(self.facts, *base).map(|id| (id, *args)),
@@ -472,13 +472,13 @@ impl<'g> Resolver<'g> {
             });
             given.collect()
         });
-        given.get(&ask.id?).copied()
+        given.get(&id).copied()
     }
 
     /// Whether what a template is given depends on the parameters of another one, or whether nothing is given.
     fn is_dependent(&self, ask: &Ask) -> bool {
         let is_parameter = |arg: &TermId| matches!(self.eval_value(self.own(*arg)), Ty::Parameter { .. });
-        self.given_to(ask).is_none_or(|args| self.facts.list(args).iter().any(is_parameter))
+        ask.id.and_then(|id| self.given_to(id)).is_none_or(|args| self.facts.list(args).iter().any(is_parameter))
     }
 
     /// Whether a declaration only says that something else has the thing, or stands where few builds read it.

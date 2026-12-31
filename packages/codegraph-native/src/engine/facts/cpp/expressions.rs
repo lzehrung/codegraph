@@ -143,6 +143,12 @@ impl Cpp<'_, '_> {
         let (mut args, mut is_open) = (Vec::new(), false);
         for argument in node.child_by_field_name("arguments").into_iter().flat_map(parts) {
             is_open |= argument.kind() == "parameter_pack_expansion" || argument.kind().starts_with("preproc_") || argument.is_error();
+            // `KIT_FAILS(int size = 0, "")`
+            let before = argument.prev_named_sibling().filter(Node::is_error).and_then(first_part);
+            if before.is_some_and(|before| before.kind() == "primitive_type") && argument.named_child_count() == 0 {
+                self.loose(argument);
+                continue;
+            }
             args.push(self.node(argument));
         }
         // `std::get<1>(entry)`
