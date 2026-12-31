@@ -35,7 +35,7 @@ fn file(path: &str, text: impl Into<String>) -> (String, String) {
     (path.into(), text.into())
 }
 
-const SHAPES: [Shape; 34] = [
+const SHAPES: [Shape; 35] = [
     Shape {
         name: "Ruby: classes below each other",
         edited: "a1.rb",
@@ -59,6 +59,16 @@ const SHAPES: [Shape; 34] = [
         },
         // Each file that opens the module is a part of the answer.
         faster: &[("resolve", Work::RowsSeen)],
+    },
+    Shape {
+        name: "Ruby: a class that includes many modules",
+        edited: "a.rb",
+        files: |n| {
+            let modules = many(12 * n, |at| format!("module I{at}; K{at} = 1; end\n"));
+            let includes = many(12 * n, |at| format!("  include I{at}\n"));
+            vec![file("a.rb", format!("{modules}class Kit\n{includes}  K0\nend\n"))]
+        },
+        faster: &[],
     },
     Shape {
         name: "Ruby: one large file",

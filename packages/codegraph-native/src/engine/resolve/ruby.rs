@@ -15,12 +15,16 @@ use crate::engine::name::HashedSet;
 
 /// How many names a path has at most.
 const MAX_NAMES: usize = 16;
+/// How many modules can stand above one.
+const MAX_ABOVE: usize = 256;
 
 /// What is kept while one file is resolved.
 #[derive(Default)]
 pub(crate) struct Memory {
     /// Whether others than the project declare constants in a module.
     filled: RefCell<HashedMap<ThingKey, bool>>,
+    /// The modules that have more above them than anybody follows.
+    crowded: RefCell<HashedSet<ThingKey>>,
 }
 
 impl<'g> Resolver<'g> {
@@ -67,7 +71,15 @@ impl<'g> Resolver<'g> {
 
     fn ruby_above(&self, ask: &Ask, key: ThingKey, seen: &mut Vec<ThingKey>) -> Said {
         let is_of_class = key == key.of_name();
+        let too_far = Said::Unread(Reason::TooFar);
+        if seen.len() > MAX_ABOVE || self.memory.ruby.crowded.borrow().contains(&key) {
+            return too_far;
+        }
         let mut bases = self.bases(ThingKey(key.0 & !1));
+        if bases.len() > MAX_ABOVE {
+            self.memory.ruby.crowded.borrow_mut().insert(key);
+            return too_far;
+        }
         // The name in such a clause only knows the clauses before it.
         let is_asked = |base: &crate::engine::tables::FoundBase| {
             base.written.is_own() && ask.id.is_some_and(|id| base.written.term() == Term::Name(id))
@@ -81,7 +93,7 @@ impl<'g> Resolver<'g> {
                 of => match of.thing() {
                     Some((above, _)) => {
                         let above = if is_of_class { above.of_name() } else { above };
-                        self.bounded(Said::Unread(Reason::TooFar), || self.ruby_line(ask, above, seen))
+                        self.bounded(too_far, || self.ruby_line(ask, above, seen))
                     }
                     // Code works out what stands there: `include(old ? Early : Late)`.
                     None => Said::Unread(Reason::Unsupported),
