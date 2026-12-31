@@ -1,2 +1,13 @@
 //! Declaration marks that only Ruby reads.
-own_flags! {}
+own_flags! {
+    /// A module, which others include, and no class.
+    MIXIN = 0 => mixin,
+    /// A later definition of the name in the same file takes its place.
+    REPLACED = 1 => replaced,
+    /// The word `attr_accessor :size` makes `size=` as well.
+    WRITES = 2 => writes,
+    /// `attr_writer :size` makes no `size`.
+    ONLY_WRITES = 3 => only_writes,
+    /// The method hands its block on, so the block can run for another object.
+    HANDS_ON = 4 => hands_on,
+}
