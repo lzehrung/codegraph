@@ -150,7 +150,8 @@ KIT_TEST2(size) { apart(size); }
         ("main.cpp", "return |size ?", "grow(int |size)"),
         ("main.cpp", "by = |size;", "apart(int |size)"),
         ("main.cpp", "KIT_TRY { |apart(size)", "void |apart"),
-        ("main.cpp", "apart(|size); }", "int |size;\nKIT_END"),
+        // It stands further down in the text.
+        ("main.cpp", "apart(|size); }", "~int |size;\nKIT_END"),
         ("main.cpp", "(|KIT_CALL *hook", "#define |KIT_CALL"),
         ("main.cpp", "|KIT_TEST(size, grow)", "#define |KIT_TEST"),
         ("main.cpp", "|KIT_END\n\nKIT_TEST", "#define |KIT_END"),
@@ -329,6 +330,16 @@ done: return dm::add(7, 8);
         ("main.cpp", "  |add(5", "} int |add(int a"),
         ("main.cpp", "dm::|add(7", "namespace dm { int |add"),
         ("main.cpp", "return |dm::add(7", "namespace |dm { int add"),
+    ]);
+}
+
+#[test]
+fn a_name_that_only_comes_later_is_likely() {
+    let main = "#include \"gone.h\"\nint first() { return size() + first(); }\nint size() { return 1; }\nint last() { return size(); }\n";
+    check(&[("main.cpp", main)], &[
+        ("main.cpp", "return |size() +", "~int |size() { return 1"),
+        ("main.cpp", "+ |first()", "int |first()"),
+        ("main.cpp", "return |size(); }", "int |size() { return 1"),
     ]);
 }
 

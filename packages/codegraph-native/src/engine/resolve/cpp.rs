@@ -469,14 +469,19 @@ impl<'g> Resolver<'g> {
         // Two of one function belong to two programs.
         seen.extend(bodies.iter().filter(|bodies| bodies.len() == 1).flatten());
         let mut things = things(&seen);
+        // A function or a value that only stands further down is not known here yet, so a header that nobody has read can
+        // have it. A type can be mentioned before: `struct row *next;`.
+        let mut is_late = false;
         if let (Some(id), None) = (ask.id, class) {
             let at = self.facts.uses[id].span.start;
             let is_before = |each: &Found| self.own_start(each).is_none_or(|start| start <= at);
-            if things.iter().flatten().any(is_before) {
+            let has_before = things.iter().flatten().any(is_before);
+            is_late = !has_before && !things.iter().flatten().any(|each| is_type(each.kind));
+            if has_before {
                 things.retain(|thing| thing.iter().any(is_before));
             }
         }
-        let mut is_odd = is_open || is_all || has_special && !self.is_dependent(ask);
+        let mut is_odd = is_late || is_open || is_all || has_special && !self.is_dependent(ask);
         if let Usage::Call(Some(count)) = ask.usage {
             let takes = |each: &Found| {
                 let item = self.item_of(each.symbol);
