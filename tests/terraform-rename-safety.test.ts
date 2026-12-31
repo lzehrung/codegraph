@@ -10,6 +10,7 @@ import { workspaceSymbolsWithSession } from "../src/agent/workspace-symbols.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
+import { runGit } from "./helpers/git.js";
 
 type Files = Record<string, string>;
 
@@ -94,6 +95,23 @@ describe("Terraform variables that a values file sets", () => {
       const unchecked = rename.unsafeSites.flatMap((site) => site.uncheckedFiles ?? []);
       expect(["partial", ...unchecked].join(" ")).toBe(expected === "complete" ? "partial" : expected);
       expect(rename.edits.length).toBeGreaterThanOrEqual(2);
+    });
+  });
+
+  it("warns about a values file that Git ignores, without opening it", async () => {
+    const values = { "net/terraform.tfvars": 'password = "hunter2zebra"\n', "app/x.tfvars": "a = 1\n" };
+    const files = { ".gitignore": "*.tfvars\n", "net/main.tf": REGION, "app/main.tf": "locals {}\n", ...values };
+    await withProject(files, async (root) => {
+      runGit(root, ["init", "-q"]);
+      const variable = await preview(root, "region", "variable", "net/main.tf");
+      expect(variable.safe).toBe(false);
+      expect(variable.unsafeSites.map(({ uncheckedFiles }) => uncheckedFiles)).toEqual([["net/terraform.tfvars"]]);
+      expect(JSON.stringify(variable)).not.toContain("zebra");
+      // The file can only set variables, not locals.
+      expect((await preview(root, "place", "variable", "net/main.tf")).safe).toBe(true);
+      expect(await coverageOf(await buildProjectIndex(root), root, "net/main.tf", "region")).toBe("complete");
+      await fsp.rm(path.join(root, "net/terraform.tfvars"));
+      expect((await preview(root, "region", "variable", "net/main.tf")).safe).toBe(true);
     });
   });
 
