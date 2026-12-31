@@ -51,3 +51,21 @@ create table shop.pairs ( -- @def pairs
   first integer, -- @def first
   second integer -- @def second
 );
+create table shop.notes (body text, kind text); -- @def notes @def body @def kind
+do $$
+begin
+  alter table shop.notes rename column kind to topic; -- @goto notes @goto kind @def topic
+end
+$$;
+create function shop.longest(words text[]) returns text language plpgsql as $$ -- @def longest @def words
+declare
+  word text; -- @def word
+  word_length integer; -- @def word_length
+begin
+  select w into word from unnest(words) as w order by length(w) desc limit 1; -- @def w @goto w @goto words @goto word
+  word_length := length(word); -- @goto word_length @goto word
+  return substring(word from word_length); -- @goto word @goto word_length
+end
+$$;
+create function shop.joined(so_far text, next_one text) returns text language sql as $$ select concat(so_far, next_one) $$; -- @def joined @def so_far @def next_one @goto so_far @goto next_one
+create aggregate shop.join_all(text) (sfunc = shop.joined, stype = text); -- @def join_all @goto joined
