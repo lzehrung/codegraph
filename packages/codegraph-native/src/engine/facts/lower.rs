@@ -54,15 +54,16 @@ pub(crate) struct Beside {
     pub is_set: bool,
     /// Whether it stands behind a `$`, and so is nothing if the script has no such name or makes it of the same `$name`.
     pub is_stored: bool,
-    /// Whether another build reads it, where it can be anything. It declares nothing in this one.
-    pub is_left_out: bool,
+    /// The start of the `#if` of which another build reads this arm. There it can be anything. It declares nothing in this
+    /// one.
+    pub left_out_of: Option<u32>,
 }
 
 impl Beside {
     /// A name that nobody knows more about.
     pub(super) fn new(name: &str, span: Span) -> Self {
-        let (is_bare, is_member, is_key, is_own_key, is_set, is_stored, is_left_out) = Default::default();
-        Self { name: name.into(), span, is_bare, is_member, is_key, is_own_key, is_set, is_stored, is_left_out }
+        let (is_bare, is_member, is_key, is_own_key, is_set, is_stored, left_out_of) = Default::default();
+        Self { name: name.into(), span, is_bare, is_member, is_key, is_own_key, is_set, is_stored, left_out_of }
     }
 }
 

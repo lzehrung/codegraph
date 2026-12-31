@@ -69,7 +69,6 @@ fn script_in(path: &str, source: &str) -> Option<Script> {
             let is_own_key = word.ends_with('/');
             if !name.is_empty() {
                 let name = name.to_string();
-                let is_left_out = false;
                 beside.push(Beside {
                     name,
                     span,
@@ -79,7 +78,7 @@ fn script_in(path: &str, source: &str) -> Option<Script> {
                     is_own_key,
                     is_set,
                     is_stored,
-                    is_left_out,
+                    left_out_of: None,
                 });
             }
             before = word.chars().last().unwrap();
