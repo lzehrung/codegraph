@@ -420,6 +420,9 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             self.called(method, of, Usage::Call(count))
         });
         self.hands_on |= HANDING_ON.contains(&name);
+        if let ("require" | "require_relative" | "load" | "autoload", None, Some(arguments)) = (name, receiver, arguments) {
+            self.load(name, arguments);
+        }
         match made::by_word(name).filter(|_| is_own && self.around.itself == Itself::Class) {
             Some(makes) => arguments.into_iter().for_each(|arguments| self.make(arguments, makes)),
             None if is_in_class => self.add_modules(name, arguments),
@@ -442,6 +445,16 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             return self.b.term(Term::This { class: self.around.class, instance: false });
         }
         Builder::unknown()
+    }
+
+    /// `require "kit"` and `autoload :Kit, "kit"`, of which only a plain text says what is loaded.
+    fn load(&mut self, word: &str, arguments: Node) {
+        let Some(path) = parts(arguments).last().filter(|path| path.kind() == "string") else { return };
+        let mut texts = parts(path);
+        let (Some(text), None) = (texts.next().filter(|text| text.kind() == "string_content"), texts.next()) else { return };
+        let mut import = Import::new(self.b.text(text).into(), ImportKind::Effect, self.b.scope());
+        import.way = if word == "require_relative" { Way::Plain } else { Way::Require };
+        self.b.import(import);
     }
 
     /// `include Kit`, `extend Kit` and `prepend Kit` in the body of a class, or any other call there.
@@ -468,7 +481,8 @@ impl<'s, 't> Ruby<'_, 's, 't> {
 
     /// Says what stands above a class, and to whoever asks for that one what stands below it.
     fn base(&mut self, class: TypePath, kind: BaseKind, written: Option<Node>, term: TermId) {
-        let at = written.map(|written| self.b.span(written));
+        // A group of tests has no name that a relation could start from.
+        let at = written.filter(|_| !self.around.is_group).map(|written| self.b.span(written));
         self.b.base(class, kind, term, at);
         let below = match self.b.facts.terms[term] {
             Term::Name(id) => below(self.b.facts.name(self.b.facts.uses[id].name)),

@@ -17,7 +17,7 @@ use crate::engine::facts::flags::ruby as marks;
 use crate::engine::facts::ruby::{below, below_unnamed, of_main, read_from, CLASS_METHODS};
 use crate::engine::facts::{name_in, of_values, path_of, ROOT_PATH};
 use crate::engine::name::HashedSet;
-use crate::engine::tables::{Candidates, FoundBase};
+use crate::engine::tables::{directory_of, join, Candidates, FoundBase};
 
 /// How many names a path has at most.
 const MAX_NAMES: usize = 16;
@@ -25,6 +25,8 @@ const MAX_NAMES: usize = 16;
 const MAX_ABOVE: usize = 256;
 /// How many classes below one are asked for a method.
 const MAX_BELOW: usize = 4096;
+/// How many parts of a module a name stands for. A namespace has one in every file.
+const MAX_PARTS: usize = 4;
 
 /// What is kept while one file is resolved.
 #[derive(Default)]
@@ -33,6 +35,8 @@ pub(crate) struct Memory {
     filled: RefCell<HashedMap<ThingKey, bool>>,
     /// The modules that have more above them than anybody follows.
     crowded: RefCell<HashedSet<ThingKey>>,
+    /// What the name of a module with many parts means here.
+    spaces: RefCell<HashedMap<(ThingKey, Name), Resolution>>,
     orders: RefCell<HashedMap<ThingKey, Rc<Order>>>,
     below: RefCell<HashedMap<ThingKey, Rc<Below>>>,
 }
@@ -425,12 +429,49 @@ impl<'g> Resolver<'g> {
 
     /// What a module declares itself, in whichever files.
     fn ruby_own(&self, ask: &Ask, key: ThingKey) -> Said {
+        if let Some(known) = self.memory.ruby.spaces.borrow().get(&(key, ask.name)) {
+            return Said::Here(*known);
+        }
         let meaning = ask.usage.meaning(self.rules);
-        self.said(&if key == ThingKey::new(self.unit, self.file, ROOT_PATH) {
+        let mut all = if key == ThingKey::new(self.unit, self.file, ROOT_PATH) {
             self.reader.names(self.unit, meaning, ask.name)
         } else {
             self.reader.members(key, meaning, ask.name)
-        })
+        };
+        let has_many = all.found.len() > MAX_PARTS && all.found.iter().all(|each| each.flags.has(Flags::PART));
+        if has_many {
+            // The part of this file comes first, and then those with members of their own.
+            let rank = |each: &Found| (each.symbol.file != self.file, marks::nests(each.flags));
+            all.found.sort_by_key(rank);
+            let telling = all.found.iter().take_while(|each| rank(each) != (true, true)).count();
+            all.found.truncate(telling.clamp(2, MAX_PARTS));
+        }
+        let said = self.said(&all);
+        if let (true, Said::Here(found)) = (has_many, said) {
+            self.memory.ruby.spaces.borrow_mut().insert((key, ask.name), found);
+        }
+        said
+    }
+
+    /// Where `require` leads. The directories of the load path are not written anywhere, and those named `lib` are in it, as are
+    /// those of the tests.
+    pub(crate) fn ruby_import_target(&self, import: Option<ImportId>, from: &str) -> ImportTarget {
+        let directory = directory_of(self.reader.path_of(self.file)).unwrap_or_default();
+        let file_in = |directory: &str| {
+            let end = if from.ends_with(".rb") { "" } else { ".rb" };
+            let (file, _) = self.reader.file_at(&format!("{}{end}", join(directory, from)))?;
+            (file != self.file).then_some(ImportTarget::File(file))
+        };
+        if import.is_some_and(|import| !self.facts.imports[import].by_require()) {
+            return file_in(directory).unwrap_or(ImportTarget::Missing);
+        }
+        let rules = self.reader.rules();
+        let is_start = |directory: &str| *directory == *rules.root || matches!(directory.rsplit('/').next(), Some("lib" | "spec" | "test"));
+        let found = rules.upwards(directory).find_map(|directory| {
+            let own = is_start(directory).then(|| file_in(directory)).flatten();
+            own.or_else(|| file_in(&format!("{directory}/lib")))
+        });
+        found.unwrap_or(ImportTarget::Outside)
     }
 
     /// What a module has itself or from above: from what it includes, the last first, then from the class that it extends.
@@ -568,4 +609,22 @@ impl<'g> Resolver<'g> {
         let known = keys.into_iter().find(|key| self.reader.member_names(*key).next().is_some());
         known.map_or(Ty::Outside(Origin::Unread), |key| Ty::Inline(key, None).type_name())
     }
+}
+
+/// Whether a file depends on the one with this declaration. A name before `::` only says where the next one is. A part of a
+/// module counts if it has members of its own, and none of several parts does if a call says what is taken from there.
+/// `$stdout` belongs to no file, whoever writes it.
+pub(crate) fn depends(facts: &FileFacts, results: &FileResults, id: UseId, decl: &Decl) -> bool {
+    let next = UseId::new(id.index() + 1);
+    let is_told = match facts.uses.as_slice().get(next.index()) {
+        Some(Use { place: Place::Member(of), usage, .. }) if facts.terms[*of] == Term::Name(id) => {
+            *usage == Usage::Type || matches!(results.of(id), Resolution::Several(_)) && results.of(next).is_found()
+        }
+        // `class Kit::Box`
+        Some(Use { place: Place::Declaration(decl), span, .. }) => {
+            facts.decls[*decl].flags.has(Flags::PART) && span.start == facts.uses[id].span.end + 2
+        }
+        _ => false,
+    };
+    !is_told && !marks::nests(decl.flags) && !facts.text(facts.uses[id].name).starts_with('$')
 }

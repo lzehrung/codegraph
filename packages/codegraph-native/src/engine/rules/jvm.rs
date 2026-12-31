@@ -73,6 +73,7 @@ pub(super) const RULES: Rules = Rules {
     unproven: names::unproven,
     new_name_obstacle: names::new_name_obstacle,
     parted: None,
+    depends: super::is_no_namespace,
     overloads: Some(super::OverloadOwner::StaticImports),
     files_behind: |_, _, _| Vec::new(),
     held: None,
