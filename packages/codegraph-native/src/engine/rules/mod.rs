@@ -320,6 +320,7 @@ impl Rules {
     /// What a family says as long as it has no rule: every name in its files is an open question.
     pub(super) const OPEN: Self = Self {
         lower: |_, _| {},
+        runs_variables: true,
         declaration: |_, _| false,
         presentation: None,
         mended: None,
