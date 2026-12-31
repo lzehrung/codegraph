@@ -772,9 +772,11 @@ impl<'s> CSharp<'_, 's> {
     }
 }
 
-/// Whether the name of a type is one that only interfaces have. `IOException` and `IPAddress` are classes.
+/// Whether the name of a type is one that only interfaces have. `IOException`, `IPAddress` and `IPv4InterfaceProperties` are
+/// classes.
 fn is_interface(name: &str) -> bool {
-    let mut letters = name.trim_start_matches('@').chars();
+    let name = name.trim_start_matches('@');
+    let mut letters = name.strip_prefix("IPv").map_or(name, |_| "").chars();
     let is_marked = letters.next() == Some('I') && letters.next().is_some_and(char::is_uppercase);
     is_marked && letters.next().is_none_or(char::is_lowercase)
 }

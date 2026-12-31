@@ -969,8 +969,8 @@ pub(crate) enum BaseKind {
     Joins,
     /// A contract. It gives the type no members.
     Implements,
-    /// One of these two, and only the declaration says which: the first one of `class Box : IShape`. A name like that of an
-    /// interface is no more than a custom.
+    /// One of these two, and the declaration says which: the first one of `class Box : IShape`. The name looks like that of an
+    /// interface, which is no more than a custom.
     Either,
     /// Another name for the same type.
     Same,

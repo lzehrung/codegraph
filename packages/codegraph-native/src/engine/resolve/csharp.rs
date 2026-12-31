@@ -286,7 +286,8 @@ impl<'g> Resolver<'g> {
             found.known.extend(known);
             let is_interface = || match kind {
                 BaseKind::Implements => true,
-                BaseKind::Either => self.is_platform_interface(written),
+                // Only what certainly comes from a package is one because of its name.
+                BaseKind::Either => ty.is_of_platform() || self.is_platform_interface(written),
                 _ => false,
             };
             let is_declared = ty.clone().unapplied().thing().is_some();
@@ -346,8 +347,9 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// Whether a base with a name like that of an interface is one of .NET, whose namespace is in reach there. All that these
-    /// namespaces have under such a name are interfaces, apart from two types that nobody can extend.
+    /// Whether a base with a name like that of an interface is one of .NET, whose namespace is in reach there. That holds
+    /// whatever nobody can read of the project. All that these namespaces have under such a name are interfaces, apart from two
+    /// types that nobody can extend.
     fn is_platform_interface(&self, base: Written<'g>) -> bool {
         let base = if let Term::Applied { base: of, .. } = base.term() { base.at(of) } else { base };
         let Term::Name(id) = base.term() else { return false };
