@@ -148,5 +148,185 @@
     "cause": "answer changed",
     "digest": "be40f74b8c64e958f7983a01854333e2e38f31a3fb502253a16d7c22f6478825",
     "reason": "Follows from the definitions that are now certain: the same answer with more proven uses, calls or dependencies."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "okio",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto miss explanation changed",
+    "digest": "f74c4b2dc4eb91f49d1345e3e1f5c3718d01365c48761a0414a65917f8714487",
+    "reason": "These names still have no definition in the project. The old reason was often unsupported syntax, which was not true."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "okio",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto confidence changed",
+    "digest": "ba593e63e0031a9f6d46d867d5a5b4db66ced01097153032afb621a20f823396",
+    "reason": "The same definitions, now certain instead of likely, because the object or class has exactly the member that the code asks for. The Kotlin compiler confirms every one in the files that it compiles."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "okio",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference coverage partial -> complete",
+    "digest": "9b0d0361761bacef76844dcf908e72d5a9e510bde679dc081cc36626bdf819f7",
+    "reason": "No use of these names is in doubt any more. The Kotlin compiler knows no use that is missing."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "okio",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites added",
+    "digest": "2f8a590a71980957b83e89d9acf0f89983adacdcfa86bcaef01952e521ca49b8",
+    "reason": "Uses that were likely or not found are certain now, so the lists show them. The Kotlin compiler confirms each one, for the declaration itself or for its expect or actual partner."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "okio",
+    "phase": "before",
+    "surface": "graph.edge.uses",
+    "cause": "answer changed",
+    "digest": "181ccab2c68d0dc124cc6badd923cb80b85b3086201323ab8728cc5fcad837a4",
+    "reason": "Follows from the definitions that are found or certain now: the same answer with more proven uses, calls or dependencies."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "okio",
+    "phase": "before",
+    "surface": "cycles",
+    "cause": "answer changed",
+    "digest": "6cb57ee45a0ea92918220eb1ed30805b12d99b2c9e6c85d67cbd9521c4184eeb",
+    "reason": "Follows from links between files that were missing or in doubt. The scores and the few example links that this answer lists changed with them; no cycle or call is lost."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "okio",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "answer changed",
+    "digest": "cbf98788dd0a276128d3d8afd39e7f1e8ec6b181d54e7e009dd70e109157c757",
+    "reason": "More uses are certain now, so the preview edits them or no longer lists them as unsafe. No preview became safe here."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "okio",
+    "phase": "before",
+    "surface": "callees",
+    "cause": "answer changed",
+    "digest": "8a170756d4b40b8ddcaa0459fd7acf5075c12b3f399a9b1bae0619d25460867c",
+    "reason": "Follows from the definitions that are found or certain now: the same answer with more proven uses, calls or dependencies."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "okio",
+    "phase": "before",
+    "surface": "callers",
+    "cause": "answer changed",
+    "digest": "417676adb77d7043e24386246d8a5650073b11ce0852bb6207516a5532440418",
+    "reason": "Follows from the definitions that are found or certain now: the same answer with more proven uses, calls or dependencies."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "okio",
+    "phase": "before",
+    "surface": "impact",
+    "cause": "answer changed",
+    "digest": "a008ee79556003cefe1e091170a228596142a6e3f1f3b4732c8d37fb50017601",
+    "reason": "Follows from links between files that were missing or in doubt. The scores and the few example links that this answer lists changed with them; no cycle or call is lost."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "okio",
+    "phase": "before",
+    "surface": "review",
+    "cause": "answer changed",
+    "digest": "d69c3cf1f918215e9e31a8821dd18fe1ce07ae5eeb10b09e80e4cdc9720f65ff",
+    "reason": "One use of ByteString is certain now, so its file is no longer listed as a place where uses can be missing."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "jsoup",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto miss explanation changed",
+    "digest": "cd2b461f2617b3edf3dcdb00aa943f158ae12d06db7911e4f166ef12f9a2bfd9",
+    "reason": "These names still have no definition in the project. The old reason was often unsupported syntax, which was not true."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "moshi",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto miss explanation changed",
+    "digest": "7253fc660a79cafb20cbf380bdca2e1e71bb69d1c6e086e1124caab1a3778aba",
+    "reason": "These names still have no definition in the project. The old reason was often unsupported syntax, which was not true."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "moshi",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto confidence changed",
+    "digest": "71d2a3ebabfd3df1afb05b61d5c10da159d9133a456262d23b918693a04d1e8f",
+    "reason": "The same definitions, now certain instead of likely, because the object or class has exactly the member that the code asks for. The Kotlin compiler confirms every one in the files that it compiles."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "moshi",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites added",
+    "digest": "d673619e77fc42f07a64933d40adaa203932ae7c8b0fc40e5781e16ff36fb1d5",
+    "reason": "Uses that were likely or not found are certain now, so the lists show them. The Kotlin compiler confirms each one, for the declaration itself or for its expect or actual partner."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "moshi",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference coverage partial -> complete",
+    "digest": "5dde283a973beb369e92c36065d5587f375d9f7fcaf60fd117882ec967c1b39c",
+    "reason": "No use of these names is in doubt any more. The Kotlin compiler knows no use that is missing."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "moshi",
+    "phase": "before",
+    "surface": "cycles",
+    "cause": "answer changed",
+    "digest": "21890c3dd98b51398c6fb9ccbbf42dc23bb8d60aa496126d451ed2caeeabd2c6",
+    "reason": "Follows from links between files that were missing or in doubt. The scores and the few example links that this answer lists changed with them; no cycle or call is lost."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "moshi",
+    "phase": "before",
+    "surface": "impact",
+    "cause": "answer changed",
+    "digest": "7f39c47e80c8a0ae1522cb3e1b375593b801cd0529440f8b8b153fee6ba39981",
+    "reason": "Follows from links between files that were missing or in doubt. The scores and the few example links that this answer lists changed with them; no cycle or call is lost."
   }
 ]
