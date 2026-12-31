@@ -684,7 +684,7 @@ impl<'g> Resolver<'g> {
     fn look_up(&self, id: UseId) -> Resolution {
         let (each, name) = (&self.facts.uses[id], self.name_of(id));
         match each.place {
-            Place::Declaration(decl) => self.declared(decl),
+            Place::Declaration(decl) => self.picked(id, self.declared(decl)),
             Place::Excluded(_) => Resolution::NotAReference,
             Place::Unplaced if self.reader.is_trusting => self.despite_words(id, name),
             Place::Hint(None) if self.reader.is_trusting => self.bare(id, name),

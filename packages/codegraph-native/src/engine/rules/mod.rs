@@ -28,8 +28,8 @@ use tree_sitter::Node;
 
 use super::answers::{Declared, Doubt, DoubtKind, Related, Site};
 use super::facts::{
-    is_inner, Binder, BuildTag, Builder, Decl, DeclId, DeclKind, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Meaning, Part, Properties,
-    Roles, TermId, Usage, UseId,
+    is_inner, Binder, BuildTag, Builder, Decl, DeclId, DeclKind, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Meaning, Mended,
+    Part, Properties, Roles, TermId, Usage, UseId,
 };
 use super::generation::Generation;
 use super::name::{HashedSet, Name};
@@ -142,6 +142,7 @@ pub(crate) enum Reach {
 /// What the lookups of each family keep while one file is resolved.
 #[derive(Default)]
 pub(crate) struct Memory {
+    pub cpp: resolve::cpp::Memory,
     pub go: resolve::go::Memory,
     pub ecma: resolve::ecma_modules::Memory,
     pub python: resolve::python_modules::Memory,
@@ -195,7 +196,7 @@ pub(crate) struct Rules {
     /// How the declaration is presented across the Node binding, if not as written.
     pub presentation: Option<fn(&Decl) -> DeclPresentation>,
     /// What does the parser read where the grammar takes a text wrongly? A text of the same length, so every place stays.
-    pub mended: Option<fn(&str, Node) -> Option<String>>,
+    pub mended: Option<fn(&str, Node) -> Option<Mended>>,
     /// Takes from a text that nobody can parse what still says where its names belong.
     pub skim: fn(&str, &mut Builder),
     /// Which kinds of nodes matter before any rule reads the tree? Every named token that is not listed is a name.
@@ -384,7 +385,7 @@ impl Rules {
         unproven: |_, _, _| Some(DoubtKind::OpenUse(Reason::Unsupported)),
         new_name_obstacle: |_, _, _, _, _| None,
         parted: None,
-        depends: None,
+        depends: Some(is_no_namespace),
         overloads: None,
         files_behind: |_, _, _| Vec::new(),
         held: None,

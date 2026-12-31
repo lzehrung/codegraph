@@ -38,7 +38,7 @@ pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, 
 pub(crate) use flags::{Flags, Properties};
 pub(crate) use language::{Family, Language, JSON_GRAMMAR, LANGUAGES};
 pub(crate) use lexical::{bound_around, has_parts};
-pub(crate) use lower::{in_other_build, lower, words_of, Beside, LowerError, Script};
+pub(crate) use lower::{in_other_build, lower, words_of, Beside, LowerError, Mended, Script};
 pub(crate) use shape::{Bound, ImportShape, NameShape, Print, GENERIC};
 use stored::Later;
 pub(crate) use stored::{AtRest, Bytes, Stored};
