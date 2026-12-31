@@ -84,75 +84,26 @@ struct Object {
     shown_as: u16,
 }
 
-const LOCALS: Object =
-    Object { block: "locals", before: "local.", is_typed: false, mark: marks::LOCAL, is_one: marks::local, shown_as: 0 };
+const fn plain(block: &'static str, before: &'static str, mark: Mark, is_one: fn(Properties) -> bool, shown_as: u16) -> Object {
+    Object { block, before, is_typed: false, mark, is_one, shown_as }
+}
+
+const fn typed(block: &'static str, before: &'static str, mark: Mark, is_one: fn(Properties) -> bool, shown_as: u16) -> Object {
+    Object { block, before, is_typed: true, mark, is_one, shown_as }
+}
+
+const LOCALS: Object = plain("locals", "local.", marks::LOCAL, marks::local, 0);
 
 const OBJECTS: [Object; 9] = [
     LOCALS,
-    Object {
-        block: "variable",
-        before: "var.",
-        is_typed: false,
-        mark: marks::VARIABLE,
-        is_one: marks::variable,
-        shown_as: 0,
-    },
-    Object {
-        block: "output",
-        before: "output.",
-        is_typed: false,
-        mark: marks::OUTPUT,
-        is_one: marks::output,
-        shown_as: 4,
-    },
-    Object {
-        block: "module",
-        before: "module.",
-        is_typed: false,
-        mark: marks::MODULE,
-        is_one: marks::module,
-        shown_as: 3,
-    },
-    Object {
-        block: "check",
-        before: "check.",
-        is_typed: false,
-        mark: marks::CHECK,
-        is_one: marks::check,
-        shown_as: 0,
-    },
-    Object {
-        block: "resource",
-        before: "",
-        is_typed: true,
-        mark: marks::RESOURCE,
-        is_one: marks::resource,
-        shown_as: 1,
-    },
-    Object {
-        block: "data",
-        before: "data.",
-        is_typed: true,
-        mark: marks::DATA,
-        is_one: marks::data,
-        shown_as: 2,
-    },
-    Object {
-        block: "ephemeral",
-        before: "ephemeral.",
-        is_typed: true,
-        mark: marks::EPHEMERAL,
-        is_one: marks::ephemeral,
-        shown_as: 1,
-    },
-    Object {
-        block: "action",
-        before: "action.",
-        is_typed: true,
-        mark: marks::ACTION,
-        is_one: marks::action,
-        shown_as: 1,
-    },
+    plain("variable", "var.", marks::VARIABLE, marks::variable, 0),
+    plain("output", "output.", marks::OUTPUT, marks::output, 4),
+    plain("module", "module.", marks::MODULE, marks::module, 3),
+    plain("check", "check.", marks::CHECK, marks::check, 0),
+    typed("resource", "", marks::RESOURCE, marks::resource, 1),
+    typed("data", "data.", marks::DATA, marks::data, 2),
+    typed("ephemeral", "ephemeral.", marks::EPHEMERAL, marks::ephemeral, 1),
+    typed("action", "action.", marks::ACTION, marks::action, 1),
 ];
 
 impl Object {
