@@ -310,6 +310,15 @@ const JUDGES = {
     prepare: "",
     command: ["python3", "-B", "judge.py"],
   },
+  terraform: {
+    title: "Terraform",
+    image: "codegraph-terraform-judge:1.17.3",
+    release: "codegraph-terraform-release:3.18.1",
+    // The image holds the built judge, which names the text that it was built from.
+    sources: ["judge", "names", "check", "renames"].map((name) => `${name}.go`),
+    prepare: "",
+    command: ["terraform-judge", "judge.go"],
+  },
 };
 
 /** The files that decide what a judge answers. */
@@ -362,6 +371,9 @@ export const runRubyJudge = (input, judge, options) => runJudged("ruby", input, 
 export const scoreRubyRelease = (input, judge, options) => runJudged("ruby", input, judge, { ...options, score: true });
 export const runSqlJudge = (input, judge, options) => runJudged("sql", input, judge, options);
 export const scoreSqlRelease = (input, judge, options) => runJudged("sql", input, judge, { ...options, score: true });
+export const runTerraformJudge = (input, judge, options) => runJudged("terraform", input, judge, options);
+export const scoreTerraformRelease = (input, judge, options) =>
+  runJudged("terraform", input, judge, { ...options, score: true });
 
 export async function compileRustJudge(input, judge, { signal } = {}) {
   const sources = ["model.py", "bindings.py", "renames.py", "judge.py"];

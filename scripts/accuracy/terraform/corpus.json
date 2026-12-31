@@ -1,0 +1,30 @@
+[
+  {
+    "id": "eks-module",
+    "url": "https://github.com/terraform-aws-modules/terraform-aws-eks.git",
+    "commit": "f057d60777dce405957db9afe9a22cac1783a365",
+    "license": "Apache-2.0",
+    "files": "\\.(tf|tfvars|tpl)$"
+  },
+  {
+    "id": "analytical-platform",
+    "url": "https://github.com/ministryofjustice/analytical-platform.git",
+    "commit": "90c0144d85a90939605ed232d4a9f68bca4c1d91",
+    "license": "MIT",
+    "files": "^terraform/.*\\.(tf|tfvars|tftpl|tpl)$"
+  },
+  {
+    "id": "cool-assessment",
+    "url": "https://github.com/cisagov/cool-assessment-terraform.git",
+    "commit": "095121863408083c6bb3142ca41af8fe54b88776",
+    "license": "CC0-1.0",
+    "files": "\\.(tf|tfvars|tftpl)$|^(cloud-init|ec2launch)/"
+  },
+  {
+    "id": "typhoon",
+    "url": "https://github.com/poseidon/typhoon.git",
+    "commit": "aef36bf6e23008675d98b87636d9a8132013da94",
+    "license": "MIT",
+    "files": "\\.(tf|tfvars|tftpl|tpl|yaml)$"
+  }
+]
