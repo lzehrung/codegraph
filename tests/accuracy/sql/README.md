@@ -61,3 +61,22 @@ Use `-` for the pinned directory to work on the small projects alone. `SQL_CORPU
 - Undecided are mostly statements that the database refuses, bodies of trigger functions that no trigger runs, and fields of a row whose table no declaration names.
 
 A rename that Codegraph calls safe is applied, and everything is loaded again. No other statement may fail, the catalogs must be equal up to the name, and every other name must keep its meaning. `prove-gate.mjs` plants nine mistakes in the answers and judges 17 renames whose effect is known.
+
+## Codegraph 3.18.0
+
+| Input                            | Right |  Near | Wrong | Missing | Complete lists | False complete | Lists of another name | Safe renames |
+| -------------------------------- | ----: | ----: | ----: | ------: | -------------: | -------------: | --------------------: | -----------: |
+| Taproot Assets                   | 1,876 | 1,786 |   327 |   5,102 |              0 |              0 |                     0 |            0 |
+| Supabase Storage                 |   193 |   153 |     0 |   5,268 |              0 |              0 |                     0 |            0 |
+| Pagila                           |   405 |   369 |     9 |     697 |              0 |              0 |                     0 |            0 |
+| SQLPage website                  |   178 |    48 |   337 |   3,081 |              0 |              0 |                     0 |            0 |
+| Jaffle Shop                      |     0 |     0 |     0 |      90 |              0 |              0 |                     0 |            0 |
+| 96 small projects for PostgreSQL |   425 |    69 |     6 |     933 |            695 |             13 |                   489 |            0 |
+| 62 small projects for SQLite     |   264 |    43 |    11 |     526 |            479 |              5 |                   339 |            0 |
+
+- **Right** counts names whose declaration was found. **Missing** is no answer where the project has one. Most of it is documented: columns, aliases, parameters and variables are not indexed.
+- **Wrong** has two causes in real projects. A word that is spelled like a table opens that table, such as `select 'title' as component` (347). A table that a migration drops and builds again leads to the dropped one, also through its aliases and columns (326).
+- **Lists of another name**: asked for the references of a column in `CREATE TABLE`, Codegraph lists the uses of the table and calls that complete.
+- **No list is complete in a real project**, because one statement that the grammar cannot read makes every list of the project partial. 153 of 494 files have one; the Jaffle Shop is not in that count.
+- **No rename is ever safe**: all 917 previews were refused. So nothing here shows that a safe rename of a SQL name would be right.
+- With some files hidden from Codegraph, no project has more wrong answers, and no list becomes complete.
