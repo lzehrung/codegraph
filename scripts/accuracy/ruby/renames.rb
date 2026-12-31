@@ -61,12 +61,13 @@ class Renames
       changed[file] = change(@texts[file], list) or return wrong("edit does not name written text")
     end
     edited = edits.to_h { |edit| [edit["start"], edit["after"]] }
-    moved = ->(at) { move(at, edits_by_line(edits)) }
-    @edits_by_line = nil
+    by_line = edits.group_by { |edit| edit["start"][0, 2] }
+    moved = ->(at) { move(at, by_line) }
     broken = changed.filter_map { |file, text| syntax(file, text, edited, moved) }.first
     return broken if broken
     return { verdict: "equivalent" } if edits.all? { |edit| only_local?(edit["start"]) }
 
+    renamed = edits.to_h { |edit| edit.values_at("after", "before") }
     after = with_copy do |copy|
       names = changed.transform_keys { |file| @files[file] }
       copy.write_all(names)
@@ -74,10 +75,8 @@ class Renames
     ensure
       copy.write_all(changed.to_h { |file, _| [@files[file], @texts[file]] })
     end
-    compare(after, edited, moved)
+    compare(after, edited, moved, renamed)
   end
-
-  def edits_by_line(edits) = @by_line&.first.equal?(edits) ? @by_line.last : (@by_line = [edits, edits.group_by { |edit| edit["start"][0, 2] }]).last
 
   # Where a place is after the edits. All edits stay in their line.
   def move(at, by_line)
@@ -134,9 +133,11 @@ class Renames
     site.variable && !site.variable.keyword && site.symbol.nil?
   end
 
-  def compare(after, edited, moved)
+  def compare(after, edited, moved, names)
     known = @before["errors"].map { |error| error.first(2) }
-    errors = after["errors"].reject { |error| known.include?(error.first(2)) }
+    # The same error can name what is renamed.
+    old = names.sort_by { |name, _| -name.size }
+    errors = after["errors"].reject { |file, message| known.include?([file, old.inject(message) { |text, (now, was)| text.gsub(now, was) }]) }
     return wrong("load error", errors: errors.first(3).map { |file, message| { file:, message: } }) if errors.any?
     return wrong("generated program changed") if @project["run"] && after["output"] != @output
 
@@ -156,8 +157,10 @@ class Renames
       next doubt = true if new["unknown"]
       return wrong("target changed", binding: at) if old["targets"].map(&moved).sort != new["targets"].sort
     end
-    @before["relations"].each do |_, readers, variables|
-      return wrong("a reader loses its variable", binding: readers.first) if readers.any? { |at| edited.key?(at) } != variables.any? { |at| edited.key?(at) }
+    @before["relations"].each do |kind, sites, others|
+      next if sites.any? { |at| edited.key?(at) } == others.any? { |at| edited.key?(at) }
+
+      return wrong(kind == "reader" ? "a reader loses its variable" : "an override loses its name", binding: sites.first)
     end
     doubt ? { verdict: "unknown", why: "a receiver is unknown" } : { verdict: "equivalent" }
   end

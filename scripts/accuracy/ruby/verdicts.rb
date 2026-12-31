@@ -208,8 +208,13 @@ class Verdicts
 
   # Every definition of the same method: `def` twice, or once in each arm of a condition.
   def together(site)
-    @together ||= @world.definitions.each_with_object({}.compare_by_identity) do |sites, table|
-      sites.each { |each| (table[each] ||= []).concat(sites).uniq!(&:__id__) }
+    @together ||= begin
+      # `def` in the arm of a condition that did not run.
+      unused = @all.map(&:last).select { |each| each.role == "method" && !@world.owned?(each) }.group_by { |each| [each.context.__id__, each.node.name] }
+      @world.definitions.each_with_object({}.compare_by_identity) do |sites, table|
+        sites |= sites.flat_map { |each| each.role == "method" ? unused.fetch([each.context.__id__, each.node.name], []) : [] }
+        sites.each { |each| (table[each] ||= []).concat(sites).uniq!(&:__id__) }
+      end
     end
     @together[site] || [site]
   end
@@ -220,10 +225,19 @@ class Verdicts
 
     name = :initialize if (constructs = name == "new" && constructs?(who))
     who = World::Self.new(who.is_object ? [who.object] : who.modules.map(&:attached_object), who.exact) if constructs
-    verdict = found(who, name.to_sym)
+    verdict = own_script(site, found(who, name.to_sym))
     verdict.refusal_ok = true if constructs && verdict.targets.any?
     verdict = OUTSIDE if constructs && verdict.targets.empty? && !verdict.unknown
     verdict
+  end
+
+  # Two scripts can each have a method `run` outside of any class. Loading both here says nothing about them.
+  def own_script(site, verdict)
+    files = verdict.targets.map { |target| @file_of[target] }
+    return verdict if files.uniq.size < 2 || verdict.targets.any? { |target| target.role != "method" || target.context.kind != :program }
+
+    own = verdict.targets.select { |target| @file_of[target] == @file_of[site] }
+    own.any? ? Verdict.new(own, false) : unknown("several scripts")
   end
 
   def constructs?(who)
@@ -390,8 +404,8 @@ class Verdicts
       verdict = @verdicts[site]
       verdict.overrides&.each { |override| optional[override.__id__] << at.(site) }
       {
-        at: at.(site), name: site.name, role: role(site), targets: list.(verdict.targets), unknown: verdict.unknown || nil,
-        alternates: site.symbol == :shorthand ? list.(label(site).targets) : [], reason: verdict.reason, refusalOk: verdict.refusal_ok || nil, declares: declares?(site) || nil
+        at: at.(site), name: site.name, role: declares?(site) ? "decl" : site.role, targets: list.(verdict.targets), unknown: verdict.unknown || nil,
+        alternates: site.symbol == :shorthand ? list.(label(site).targets) : [], reason: declares?(site) ? site.role : verdict.reason, refusalOk: verdict.refusal_ok || nil, declares: declares?(site) || nil
       }.compact
     end
     declarations = @all.filter_map do |_, site|
@@ -420,12 +434,6 @@ class Verdicts
       found << ["override", list.(sites), replaced == :outside ? [] : list.(replaced.map(&:last))]
     end
     found.uniq.sort
-  end
-
-  def role(site)
-    return "decl" if declares?(site) && site.role != "method"
-
-    site.role
   end
 
   def declares?(site)

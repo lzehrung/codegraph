@@ -15,6 +15,8 @@ export const checker = createChecker({
   extra: ["relations", "disagreements", "confirmed", "errors"],
   // Text such as `send("name")` and templates: a listed place there is neither right nor wrong.
   hasUnseen: true,
+  // Codegraph gives the colon of `attr_reader :size`, and the start of `class Shop::Cart`.
+  named: true,
   projects,
   projectInput,
   inputSha,
@@ -40,8 +42,8 @@ export const { readManifest, loadAnswers } = checker;
 export function likely(data, { unknownClaims }) {
   const result = { hit: 0, miss: 0, other: 0 };
   const methods = new Map();
-  for (const { role, name, at } of data.sites) {
-    if (role !== "method") continue;
+  for (const { role, reason, name, at } of data.sites) {
+    if (role !== "decl" || !["method", "symbol"].includes(reason)) continue;
     if (!methods.has(name)) methods.set(name, new Set());
     methods.get(name).add(positionKey([data.files[at[0]], at[1], at[2]]));
   }

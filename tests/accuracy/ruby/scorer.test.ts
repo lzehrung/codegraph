@@ -67,7 +67,7 @@ describe("Ruby answers", () => {
     expect(likely(data, elsewhere)).toEqual({ hit: 0, miss: 1, other: 0 });
   });
 
-  it("require every opening of a class in its list, and link a reader with its variable", () => {
+  it("accept every opening of a class, and link a reader with its variable", () => {
     const record = data.declarations.find(
       ({ at: place }: { at: Place }) => positionKey(place) === positionKey(at("parcel_first")),
     );

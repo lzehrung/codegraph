@@ -19,10 +19,11 @@ const pick = (value, keys) => Object.fromEntries(keys.map((key) => [key, value[k
  * @param checker {{
  *   language: string, folder: string, judge: string, tool: string, release: string, answers: string, extra: string[],
  *   projects: Function, projectInput: Function, inputSha: Function, judgeSha: () => string, runJudge: Function,
- *   scoreRelease: Function, planViews: Function, finishViews: Function, verify: Function, hasUnseen?: boolean,
+ *   scoreRelease: Function, planViews: Function, finishViews: Function, verify: Function, hasUnseen?: boolean, named?: boolean,
  * }}
  * `extra` names what the judge says beside the answers. `verify` returns what contradicts a generated program.
- * `hasUnseen`: the project uses names in places that the judge has no site for.
+ * `hasUnseen`: the project uses names in places that the judge has no site for. `named`: a definition of the engine can
+ * start before its name.
  */
 export function createChecker(checker) {
   const { folder, judge, tool, extra } = checker;
@@ -175,6 +176,7 @@ export function createChecker(checker) {
       references: !values["no-references"],
       hidden: false,
       large: false,
+      named: checker.named,
     };
     let engine;
 

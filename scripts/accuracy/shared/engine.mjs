@@ -53,9 +53,10 @@ export async function openEngine(dist, { released } = {}) {
 
 /**
  * Indexes a scratch copy of `files` (plus `support` files that are read but not
- * indexed) and hands the callback a probe over positions in `table`.
+ * indexed) and hands the callback a probe over positions in `table`. `nameAt` moves the start of a definition, such as
+ * the colon of `:size`, to its written name.
  */
-export function withEngine(engine, source, { table, files, support }, callback) {
+export function withEngine(engine, source, { table, files, support, nameAt = (at) => at }, callback) {
   return withTempTree(async (root) => {
     copyInput(source, root, [...files, ...support]);
     const read = files.filter(engine.reads);
@@ -71,7 +72,7 @@ export function withEngine(engine, source, { table, files, support }, callback) 
     const modules = new Map();
     const definitions = new Map();
     function remember(def) {
-      const p = position(def.file, def.range.start);
+      const p = nameAt(position(def.file, def.range.start), def.localName);
       definitions.set(positionKey(p), def);
       return p;
     }
@@ -110,7 +111,9 @@ export function withEngine(engine, source, { table, files, support }, callback) 
           target: remember(result.definition),
           isLikely: result.provenance?.confidence === "low",
           complete: result.referenceCoverage.state === "complete",
-          sites: result.references.map(({ file, range }) => position(file, range.start)),
+          sites: result.references.map(({ file, range }) =>
+            nameAt(position(file, range.start), result.definition.localName),
+          ),
         };
       },
       async rename(at, newName) {

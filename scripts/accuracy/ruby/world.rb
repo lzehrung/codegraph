@@ -170,13 +170,13 @@ class World
     line = method.source_location&.last
     if file && (site = definition_at(file, line, name))
       (@owners[site.node] ||= []) << owner
-      list << [file, site] unless list.include?([file, site])
+      keep(list, file, site)
       return
     end
     caller_locations(skip, 60).each do |frame|
       file = relative(frame.absolute_path || frame.path) or next
       site = made_by(file, NODE_ID.call(frame), name) or next
-      list << [file, site] unless list.include?([file, site])
+      keep(list, file, site)
       if (path = relative(method.source_location&.first))
         @made_at[[path, method.source_location.last, name]] = site
       else
@@ -185,6 +185,12 @@ class World
       end
       return
     end
+  end
+
+  # A second definition in the same file replaces the first one. Which of two files comes last is not written anywhere.
+  def keep(list, file, site)
+    list.reject! { |other, _| other == file }
+    list << [file, site]
   end
 
   def definition_at(file, line, name)
@@ -210,6 +216,8 @@ class World
     @made_symbols ||= definitions.flatten(1).reject { |site| site.role == "method" }.to_h { |site| [site, true] }.compare_by_identity
   end
 
+  def owned?(site) = @owners.key?(site.node)
+
   def definitions = @definitions_of ||= @methods.values.flat_map(&:values).map { |list| list.map(&:last) }.reject(&:empty?)
 
   # [places of a method, the written method that it overrides]
@@ -217,7 +225,10 @@ class World
     @methods.flat_map do |owner, names|
       names.filter_map do |name, list|
         above = method_of(owner, name)&.super_method if list.any?
-        [list.map(&:last), written(above) || :outside] if above
+        # A class method `open` has nothing to do with the private `open` of every object.
+        next if above.nil? || (above.owner == Kernel && Kernel.private_method_defined?(name) && !name.match?(/\A(initialize|respond_to)/))
+
+        [list.map(&:last), written(above) || :outside]
       end
     end
   end

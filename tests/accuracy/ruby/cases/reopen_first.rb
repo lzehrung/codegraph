@@ -9,3 +9,9 @@ class Parcel # @def parcel_first=Parcel
     weight > threshold # @goto parcel_weight=weight @goto threshold
   end
 end
+
+class Stamp
+  def label = "first" # @def dead_label=label
+  def label = "second" # @def live_label=label
+  def tag = label # @goto live_label=label @not-ref dead_label
+end
