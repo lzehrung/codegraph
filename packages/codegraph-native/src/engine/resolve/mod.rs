@@ -30,6 +30,10 @@ pub(crate) mod python_modules;
 pub(crate) mod python_names;
 pub(crate) mod rust;
 mod search;
+/// It reads what only the resolver sees, like the rules of a language.
+#[cfg(test)]
+#[path = "../tests/trial_rules.rs"]
+pub(crate) mod trial;
 mod ty;
 
 use std::cell::{Cell, OnceCell, RefCell};

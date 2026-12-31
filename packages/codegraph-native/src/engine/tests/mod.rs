@@ -26,4 +26,5 @@ mod sizes;
 mod stored;
 mod support;
 mod things;
+mod trial;
 mod updates;
