@@ -30,6 +30,17 @@ fn at(file: &str, text: &str, quote: &str) -> String {
     format!("{file}:{line}:{column} {word}")
 }
 
+/// Documentation names members that the code there does not see. Code passes over them, which leaves a likely one.
+#[test]
+fn documentation_sees_every_member() {
+    let kit = "public class Top { public int Wide; public class Kind { } }
+public class Mid : Top { protected new int Wide; protected new class Kind { } private int Deep; }";
+    let user = "/// <see cref=\"Mid.|Wide\"/> <see cref=\"Mid.|Kind\"/> <see cref=\"Mid.|Deep\"/>
+class User { int Go(Mid mid) => mid.|Wide; }";
+    let expected = ["kit.cs:2:44 Wide", "kit.cs:2:70 Kind", "kit.cs:2:91 Deep", "one of kit.cs:1:31 Wide"];
+    assert_eq!(meant(&[("kit.cs", kit)], user), expected);
+}
+
 /// Asks for all names behind a `|` in the last text, and says by a quote of a declaration what each has to mean.
 fn check_members(files: &[(&str, &str)], text: &str, expected: &[&str]) {
     let (found, own) = (meant(files, text), ("a.cs", text));
@@ -56,26 +67,6 @@ public struct Size { public int Width; public static Size Empty; }
 public class Shelf<T> { public T First; public T Get(int at) => First; public Shelf<T> Next() => this; public T this[int at] => First; }
 public class Squares : Shelf<Square> { }
 ";
-
-/// What nobody can call hides no method of a type above. For whoever only reads the name, it does.
-#[test]
-fn a_call_passes_over_a_field_to_a_method_above() {
-    let parent =
-        "class Parent { public int Fill(int by) => by; protected int Pour(long by) => 1; private int Own(int by) => 1;
-public int this[int at] => at; public virtual int Mix(int by) => by; }
-class Middle : Parent { public new int Fill => 1; public override int Mix(int by) => 2; public class Mix2 { } }";
-    let text =
-        "class Host { static int Fill(int by) => by; static int Own(int by) => by; static int Mix2(int by) => by;
-class Low : Middle { int Pour; new string Mix; int Own;
-int Go(Low it, Middle other) => |Fill(1) + base.|Fill(1) + it.|Fill(1) + other.|Fill(1) + |Fill + it.|Fill;
-int More(Low it) => |Pour(1) + |Pour + |Mix(1) + it.|Mix(1) + |Own(1) + |Mix2(1); } }";
-    let (method, property) = ("public int |Fill(int by)", "new int |Fill =>");
-    let mixed = "override int |Mix(int by)";
-    let (pour, own) = (["protected int |Pour", "int |Pour;"], ["static int |Own", "static int |Mix2"]);
-    let first = [method, method, method, method, property, property];
-    let expected = [&first[..], &pour, &[mixed, mixed], &own].concat();
-    check_members(&[("parent.cs", parent)], text, &expected);
-}
 
 /// Without another class above it, the `base` of a class is an `object`.
 #[test]

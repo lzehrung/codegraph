@@ -159,18 +159,24 @@ fn each_place_is_asked_once_for_a_name() {
     assert_eq!(kotlin("size", "val size = 1"), 2);
 }
 
-/// Only a method, or a value that somebody can call, ends the search for what a call runs.
+/// Only a method, or a value that somebody can call, ends the search for what a call runs. What stands behind anything else of
+/// the name is no more than likely.
 #[test]
 fn a_call_passes_over_what_nobody_can_call() {
-    let inside = |member: &str| {
-        format!("class Outer {{ static void Fill(int by) {{ }} class Inner {{ {member} void Go() => |Fill(1); }} }}")
-    };
     let meant = |member: &str| {
-        let text = inside(member);
-        ask(&Fixture::new(&[("a.cs", &text.replace('|', ""))]).now(), "a.cs", &text.replace('|', ""), "=> |Fill(1)")
+        let inner = format!("class Inner {{ {member} void Go() => Fill(1); }}");
+        let text = format!("class Outer {{ static void Fill(int by) {{ }} {inner} }}");
+        ask(&Fixture::new(&[("a.cs", &text)]).now(), "a.cs", &text, "=> |Fill(1)")
     };
-    assert_eq!(meant("int Fill;"), ["a.cs:1:27 Fill"]);
-    assert_eq!(meant("class Fill { }"), ["a.cs:1:27 Fill"]);
+    assert_eq!(meant(""), ["a.cs:1:27 Fill"]);
+    for member in [
+        "int Fill;",
+        "int Fill { get; }",
+        "class Fill { }",
+        "\n#if OLD\nvoid Fill(int by) { }\n#else\nint Fill;\n#endif\n",
+    ] {
+        assert_eq!(meant(member), ["one of a.cs:1:27 Fill"], "{member}");
+    }
     // These can be called, whether or not the arguments fit.
     assert_eq!(meant("static void Fill(string by) { }"), ["a.cs:1:70 Fill"]);
     for (kind, column) in [("System.Action<int>", 77), ("event System.Action<int>", 83), ("dynamic", 66)] {
@@ -184,7 +190,7 @@ fn a_call_passes_over_what_nobody_can_call() {
         let user = "using static Kit.Tools; class User { int Go() => Fill(1); }";
         ask(&Fixture::new(&[("kit.cs", &kit), ("a.cs", user)]).now(), "a.cs", user, "=> |Fill(1)")
     };
-    assert_eq!(brought("class Fill { }"), ["kit.cs:1:56 Fill"]);
+    assert_eq!(brought("class Fill { }"), ["one of kit.cs:1:56 Fill"]);
     assert_eq!(brought("namespace Fill { class Any { } }"), ["External"]);
     assert_eq!(brought("namespace Far.Fill { class Any { } }"), ["kit.cs:1:56 Fill"]);
 }
@@ -201,6 +207,16 @@ fn an_unknown_base_keeps_the_lists_of_its_methods_open() {
     assert_eq!(ask(&now, "a.cs", user, "=> |Fill"), ["Unresolved(Unsupported)"]);
     // The list of the method that the call can run as well says so.
     let text = format!("{one} class Other {{ }}");
-    let found = listed(&[("two.cs", kits[1].1), ("b.cs", user)], &text, "void |Fill");
+    let found = listed(&[("two.cs", kits[1].1), ("b.cs", user)], &text, "void |Fill(long");
     assert_eq!(found, ["OpenUse(Unsupported) b.cs:1:88 Fill"]);
+    // One that the project gives the name to nothing is from a package, which has no method of the project.
+    let user = "class User : IGone { void Fill(string by) { } void Go(Gone it) => Fill(it.Size); }";
+    let open = |project: &str, far: &str| {
+        let files = [(".csproj", project), ("far.cs", far), ("b.cs", user)];
+        listed(&files, "class Other { public void Fill(long by) { } }", "void |Fill(long")
+    };
+    assert_eq!(open("?", ""), [""; 0]);
+    for (project, far) in [("?", "namespace Far { class IGone { } }"), ("?\nIGone=Other", ""), ("?IGone=Other", "")] {
+        assert_eq!(open(project, far), ["OpenUse(Unsupported) b.cs:1:67 Fill"], "{project} {far}");
+    }
 }

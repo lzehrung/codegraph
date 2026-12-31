@@ -83,13 +83,20 @@ async function certain(sites: readonly Site[]) {
   return { list: { coverage: "complete", sites: places }, rename: { safe: true, sites: places } };
 }
 
+/** The answers for a declaration that a call can mean, although nobody knows for certain. */
+async function doubted(sites: readonly Site[], call: Site) {
+  const places = (await Promise.all(sites.map(place))).sort();
+  const list = { coverage: "partial", sites: places, unaccountedOccurrence: await place(call) };
+  return { list, rename: { safe: false, sites: places } };
+}
+
 const fills =
   (source: MarkedSource) =>
   (marker: string, nth = 1): Site =>
     source.site("Fill", marker, nth);
 
 describe("a C# name that something nearer has as well", () => {
-  it("runs the method behind a field, a property or a type of the name", async () => {
+  it("renames no method that a call can mean behind a field, a property or a type of the name", async () => {
     const host = markedSource("Host.cs", [
       "partial class Host {",
       "  static int Fill(int by) => by; // outer",
@@ -111,31 +118,32 @@ describe("a C# name that something nearer has as well", () => {
     await write(Object.fromEntries([host, value, parent, decoy].map(({ name, text }) => [name, text])));
     const [inHost, inValue] = [fills(host), fills(value)];
     const [inParent, inDecoy] = [fills(parent), fills(decoy)];
-    // Each declaration with its uses.
+    const [outer, above] = [inHost("// outer"), inParent("// parent")];
+    // The calls that pass over something, with the method that each most likely runs.
+    const behind = ["// field", "// property", "// type"].map((marker) => ({ call: inHost(marker, 2), runs: outer }));
+    behind.push({ call: inHost("// low", 2), runs: above });
+    // Each other declaration with its uses.
     const groups: [Site, ...Site[]][] = [
-      [inHost("// outer"), inHost("// field", 2), inHost("// property", 2), inHost("// type", 2)],
       [inHost("// field"), inHost("// field", 3)],
       [inHost("// property"), inHost("// property", 3)],
       [inHost("// type"), inHost("// type", 3)],
-      [inValue("// function"), inValue("// function", 2)],
       [inHost("// low")],
-      [inParent("// parent"), inHost("// low", 2), inHost("// low", 3)],
+      [inValue("// function"), inValue("// function", 2)],
       [inDecoy("// own"), inDecoy("// own", 2)],
     ];
     const answers = await ask({
-      uses: groups.flatMap(([, ...uses]) => uses),
-      declarations: groups.map(([declaration]) => declaration),
+      uses: behind.map(({ call }) => call),
+      declarations: [outer, above, ...groups.map(([declaration]) => declaration)],
     });
-    const targets = await Promise.all(groups.map(async ([declaration]) => await place(declaration)));
-    expect(answers.opens).toEqual(groups.flatMap(([, ...uses], at) => uses.map(() => targets[at])));
+    expect(answers.opens).toEqual(await Promise.all(behind.map(async ({ runs }) => `${await place(runs)}?`)));
     const lists = answers.references.map((list, at) => ({ list, rename: answers.renames[at] }));
-    expect(lists).toEqual(await Promise.all(groups.map(certain)));
+    expect(lists).toEqual([
+      await doubted([outer], inHost("// field", 2)),
+      await doubted([above, inHost("// low", 3)], inHost("// low", 2)),
+      ...(await Promise.all(groups.map(certain))),
+    ]);
     expect(answers.calls).toEqual([
       "Decoy.cs:Go -> Decoy.cs:Fill @Decoy.cs:1:58",
-      "Host.cs:Go -> Host.cs:Fill @Host.cs:3:43",
-      "Host.cs:Go -> Host.cs:Fill @Host.cs:4:47",
-      "Host.cs:Go -> Host.cs:Fill @Host.cs:5:45",
-      "Host.cs:Go -> Parent.cs:Fill @Host.cs:6:54",
       "Host.cs:Go -> Parent.cs:Fill @Host.cs:6:69",
       "Value.cs:Go -> Value.cs:Fill @Value.cs:2:68",
     ]);
@@ -190,31 +198,60 @@ describe("a C# name that something nearer has as well", () => {
 
   it("does not decide a call for which another build has a nearer method", async () => {
     const host = markedSource("Host.cs", [
-      "partial class Host {",
+      "class Host {",
       "  static int Fill(int by) => by; // outer",
-      "  partial class Low { int Go() => Fill(1); } // call",
+      "  class Low {",
+      "#if FAR",
+      "    int Fill(int by) => -by; // far",
+      "#else",
+      "    int Fill = 1;",
+      "#endif",
+      "    int Go() => Fill(1); // call",
+      "  }",
       "}",
     ]);
-    const part = (other: string): Record<string, string> => ({
-      "Low.cs": `partial class Host {\n  partial class Low {\n#if FAR\n    ${other}\n#else\n    int Fill = 1;\n#endif\n  }\n}\n`,
-    });
     const [outer, call] = [host.site("Fill", "// outer"), host.site("Fill", "// call")];
-    await write({ [host.name]: host.text, ...part("int Fill(int by) => -by;") });
-    const own = await place(outer);
-    const asked = { uses: [call], declarations: [outer] };
-    // Whatever another build reads can be a use of the name, so the list stays partial.
-    const rename = { safe: false, sites: [own] };
-    const open = await ask(asked);
-    expect(open).toMatchObject({ opens: [`${own}?`], references: [{ coverage: "partial", sites: [own] }] });
-    expect(open).toMatchObject({ renames: [rename], calls: [] });
-    await write(part("int Fill => -1;"));
-    const sites = [own, await place(call)];
-    expect(await ask(asked)).toMatchObject({
-      opens: [own],
-      references: [{ coverage: "partial", sites }],
-      renames: [{ safe: false, sites }],
-      calls: [`Host.cs:Go -> Host.cs:Fill @${sites[1]}`],
+    await write({ [host.name]: host.text });
+    // Only the other build reads its own method, so no answer about that one is sure either.
+    expect(await ask({ uses: [call, host.site("Fill", "// far")], declarations: [outer] })).toEqual({
+      opens: [`${await place(outer)}?`, `${await place(host.site("Fill", "// far"))}?`],
+      references: [(await doubted([outer], host.site("Fill", "// far"))).list],
+      renames: [(await doubted([outer], call)).rename],
+      calls: [],
     });
+  });
+
+  it("takes no name for that of an interface which the project gives to something else", async () => {
+    const host = markedSource("Host.cs", [
+      "using System;",
+      "class Host {",
+      "  static int Fill(int by) => by; // outer",
+      "  class Low : IComparable { public int CompareTo(object it) => Fill(1); } // call",
+      "}",
+    ]);
+    const root = markedSource("Root.cs", [
+      "namespace Lib; public class Root { public int Fill(int by) => by; } // base",
+    ]);
+    await write(Object.fromEntries([host, root].map(({ name, text }) => [name, text])));
+    const [outer, call] = [host.site("Fill", "// outer"), host.site("Fill", "// call")];
+    const [asked, own] = [{ uses: [call], declarations: [outer] }, await place(outer)];
+    const told = async () => {
+      const { opens, references, renames, calls } = await ask(asked);
+      return { open: opens[0], list: references[0], rename: renames[0], calls: calls.length };
+    };
+    const sure = { open: own, ...(await certain([outer, call])), calls: 1 };
+    const open = { open: `${own}?`, ...(await doubted([outer], call)), calls: 0 };
+    expect(await told()).toEqual(sure);
+    const item = `<Using Include="Lib.Root" Alias="IComparable" />`;
+    await write({ "App.csproj": `<Project><ItemGroup>${item}</ItemGroup></Project>\n` });
+    expect(await told()).toEqual(open);
+    // Nothing brings the namespace of this type, which is certain only if all of the project is read.
+    await write({ "App.csproj": undefined, "Far.cs": "namespace Far; public class IComparable { }\n" });
+    expect(await told()).toEqual(sure);
+    await write({ "App.csproj": UNREAD_IMPORT });
+    expect(await told()).toEqual(open);
+    await write({ "Far.cs": undefined });
+    expect(await told()).toEqual(sure);
   });
 
   it("leaves only the name of an alias open that some builds have", async () => {

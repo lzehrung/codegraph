@@ -7,13 +7,13 @@ use crate::engine::facts::{Marks, Scope, Tag};
 use crate::engine::tables::{Candidates, Item};
 
 /// What a type has under a name, itself or from one above it.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub(super) struct Hits {
     /// The nearest first, without what another one hides. Each has the number of the type that counts for calls: an
     /// `override` stands for the method that it replaces.
     pub each: Vec<(usize, Found)>,
-    /// The same with what is hidden, each with the number of the type that declares it.
-    pub all: Vec<(usize, Found)>,
+    /// What a nearer one hides, each with the number of the type that declares it.
+    pub hidden: Vec<(usize, Found)>,
     /// By the number of a type, the numbers of all types above it.
     pub above: Vec<Vec<usize>>,
     /// Whether a type from a package is among those above.
@@ -22,10 +22,10 @@ pub(super) struct Hits {
     pub is_partial: bool,
     /// Whether nobody knows what all of those above it are.
     pub is_lost: bool,
+    /// Whether the project can have one that nobody knows.
+    pub can_be_own: bool,
     /// Whether one of the types has a word of the name that nobody understood, which can be one more.
     pub is_unclear: bool,
-    /// The number of the nearest type that has something of the name in another build which a call can run there.
-    pub elsewhere: Option<usize>,
 }
 
 /// How the members of one name in a type stand to those of the types above it.
@@ -83,7 +83,6 @@ pub(super) trait Inheritance<'g>: std::ops::Deref<Target = Resolver<'g>> {
             let (at, known) = (hits.above.len(), self.declared(key, name, meaning));
             self.inherit(key, &mut hits, &mut types);
             hits.is_unclear |= known.is_open;
-            hits.elsewhere = hits.elsewhere.or(known.is_elsewhere.then_some(at));
             let is_private = |found: &Found| {
                 let is_only_private = found.flags.has(Flags::PRIVATE) && !found.flags.has(Flags::GUARDED);
                 at > 0 && is_only_private && !self.is_within(ty, key)
@@ -105,46 +104,31 @@ pub(super) trait Inheritance<'g>: std::ops::Deref<Target = Resolver<'g>> {
             let is_above = |(above, far): &&(usize, Found)| hits.above[*own].contains(above) && !is_function(far);
             all.iter().find(is_above).is_none_or(|(_, far)| self.counts(near, far, &is_unclear))
         };
-        let made = all.iter().filter(|each| is_made(each)).copied().collect();
-        hits.all = made;
-        hits.is_unclear = is_unclear.get();
-        self.hide(&mut hits);
-        hits
-    }
-
-    /// The members that are left if only some count for whoever asks. One that does not count hides no other one either.
-    fn counting(&self, hits: &Hits, counts: impl Fn(&Found) -> bool) -> Hits {
-        let all = hits.all.iter().filter(|(_, found)| counts(found)).copied().collect();
-        let mut left = Hits { all, each: Vec::new(), above: hits.above.clone(), ..*hits };
-        self.hide(&mut left);
-        left
-    }
-
-    /// Works out which of all members no nearer one hides.
-    fn hide(&self, hits: &mut Hits) {
-        let is_unclear = Cell::new(hits.is_unclear);
+        let all: Vec<_> = all.iter().filter(|each| is_made(each)).copied().collect();
         let replaces = |near: &Found, far: &Found| {
             self.is_override(near, far).unwrap_or_else(|| {
                 is_unclear.set(true);
                 false
             })
         };
-        for (at, (own, near)) in hits.all.iter().enumerate() {
+        for (at, (own, near)) in all.iter().enumerate() {
             let is_hidden = |(below, other): &(usize, Found)| {
                 hits.above[*below].contains(own)
                     && (!is_function(near) || !is_function(other) || self.hides(other) && replaces(other, near))
             };
-            if hits.all[..at].iter().any(is_hidden) {
+            if all[..at].iter().any(is_hidden) {
+                hits.hidden.push((*own, *near));
                 continue;
             }
             let is_replaced = |(above, far): &&(usize, Found)| {
                 let is_said = self.shares_level(near, far);
                 is_said && is_function(near) && hits.above[*own].contains(above) && replaces(near, far)
             };
-            let level = hits.all[at + 1..].iter().filter(is_replaced).last().map_or(*own, |(above, _)| *above);
+            let level = all[at + 1..].iter().filter(is_replaced).last().map_or(*own, |(above, _)| *above);
             hits.each.push((level, *near));
         }
         hits.is_unclear = is_unclear.get();
+        hits
     }
 
     /// Whether a type of this file stands inside of another one.
