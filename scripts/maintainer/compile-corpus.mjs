@@ -270,6 +270,73 @@ export async function compileCsharp(input, judge, { signal } = {}) {
   return JSON.parse(result.answer);
 }
 
+export const CPP_JUDGE_IMAGE = "codegraph-cpp-judge:19.1.7";
+const CPP_JUDGE_BUILD = `clang++ -std=c++17 -isystem /opt/clang-dev/usr/lib/llvm-19/include
+  -isystem /usr/lib/llvm-19/include judge.cpp -L /usr/lib/llvm-19/lib -l:libclang-cpp.so.19.1 -lLLVM-19
+  -o /work/judge`.replaceAll(/\s+/g, " ");
+const CPP_NETWORK = ["--network", "none", "--platform", "linux/amd64", "--pull", "never"];
+const CPP_SOURCES = ["judge.cpp", "judge.py"];
+const CPP_SCORE_SOURCES = [
+  "accuracy/cpp/score-container.mjs",
+  "accuracy/cpp/views.mjs",
+  "accuracy/csharp/packages.mjs",
+  ...["answers", "breaks", "engine", "projects", "scorer", "view-scorer"].map((name) => `accuracy/shared/${name}.mjs`),
+  "conform/engine-evidence.mjs",
+].map((file) => `scripts/${file}`);
+
+async function runCpp(input, judge, { signal, score = false, renames = true } = {}) {
+  const repo = fileURLToPath(new URL("../..", import.meta.url));
+  const scripts = score ? CPP_SCORE_SOURCES : [];
+  for (const [dir, files] of [
+    [input, ["request.json"]],
+    [judge, CPP_SOURCES],
+    [repo, scripts],
+  ]) {
+    for (const file of files) {
+      const stat = fs.lstatSync(path.join(dir, file));
+      if (!stat.isFile() || stat.nlink !== 1) throw new Error(`Not a regular C/C++ judge input: ${file}`);
+    }
+  }
+  const result = await runSealed(nodeSpawn, {
+    archive: [
+      "-cf",
+      "-",
+      "-C",
+      input,
+      "./request.json",
+      "-C",
+      judge,
+      ...CPP_SOURCES,
+      ...(score ? ["-C", repo, ...scripts] : []),
+    ],
+    image: score ? "codegraph-cpp-release:3.17.0" : CPP_JUDGE_IMAGE,
+    kind: "cpp-judge",
+    memory: "6g",
+    network: CPP_NETWORK,
+    script: `${UNPACK} && ${renames ? `${CPP_JUDGE_BUILD} && ` : ""}${
+      score ? "node scripts/accuracy/cpp/score-container.mjs" : "python3 -B judge.py"
+    }`,
+    extraEnv: [],
+    signal,
+    timeoutMs: COMPILE_TIMEOUT_MS,
+    docker: (args) => execute(nodeSpawn, "docker", args),
+    answerLimit: 64 * 1024 * 1024,
+  });
+  const failure = result.archiveFailure || dockerFailure(result) || result.stopped;
+  if (failure) throw new Error(`C/C++ sandbox: ${failure}\n${result.output}`);
+  if (result.status !== 0) throw new Error(`C/C++ judge failed (exit ${result.status}):\n${result.output}`);
+  if (result.overflow) throw new Error("C/C++ answer data exceeded its size limit.");
+  return JSON.parse(result.answer);
+}
+
+export async function compileCppJudge(input, judge, { signal } = {}) {
+  return runCpp(input, judge, { signal });
+}
+
+export async function scoreCppRelease(input, judge, { signal, renames } = {}) {
+  return runCpp(input, judge, { signal, score: true, renames });
+}
+
 export async function compileRustJudge(input, judge, { signal } = {}) {
   const sources = ["model.py", "bindings.py", "renames.py", "judge.py"];
   for (const [dir, files] of [
