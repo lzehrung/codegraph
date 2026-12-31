@@ -198,7 +198,7 @@ describe("Python non-loop writes through scope directives", () => {
       "",
       "def configure(callback):",
       "    global tool",
-      "    tool = callback",
+      "    tool = callback  # global write",
       "",
       "def run():",
       "    return tool()  # imported call",

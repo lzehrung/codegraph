@@ -5,8 +5,12 @@ import type { CFamilyIncludeForm, RubyLoadForm } from "../util/specifiers.js";
 /** Per-file provenance; effective project-wide C# bindings are never persisted in another module. */
 export type ImportBinding = LanguageImportBinding & {
   csharpGlobal?: CsharpProjectUsing;
+  /** @deprecated Always absent, since the Rust engine reads Python. */
+  pythonAmbiguousFiles?: string[];
   /** UTF-16 offset of the Rust statement that declares this import. */
   rustStatementStartIndex?: number;
+  /** @deprecated Always absent, since the Rust engine reads Python. */
+  pythonStatementStartIndex?: number;
 };
 
 type LanguageImportBinding =
@@ -50,6 +54,8 @@ type LanguageImportBinding =
       phpImportType?: "class" | "function" | "const";
       /** Namespace retained when a C include expands tags and ordinary names. */
       cNamespace?: "tag" | "ordinary";
+      /** @deprecated Always absent, since the Rust engine reads Python. */
+      pythonPackaged?: true;
       resolved?: FileId | { external: string };
       typeOnly?: boolean;
       mechanism?: "es" | "cjs" | "python" | "php";

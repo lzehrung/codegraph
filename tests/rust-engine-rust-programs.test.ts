@@ -634,7 +634,8 @@ describe("declarations for different builds", () => {
         const report: BuildReport = { timings: {} };
         const updated = await build.build(root, report);
         expect(await probeAnswers(root, await snapshotOf(root, updated), probe), build.name).toEqual(cold);
-        if (turn) expect(report.files?.cached, build.name).toBe(2);
+        // No language reads Cargo.toml, and only the disk has a record that it did not change.
+        if (turn) expect(report.files?.cached, build.name).toBe(build.name.startsWith("memory") ? 2 : 3);
       }
     }
   });

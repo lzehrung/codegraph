@@ -762,7 +762,8 @@ export async function expectKeywordArgumentCacheTransitions(fixture: Fixture): P
             imported: {
               ...imported,
               reads: [],
-              doubt: await positionOf(root, importedReads[0]!),
+              // In Python the name means nothing any more. Elsewhere another file can still declare it.
+              ...(fixture.language === "python" ? {} : { doubt: await positionOf(root, importedReads[0]!) }),
             },
           },
           true,

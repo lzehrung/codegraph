@@ -19,6 +19,7 @@ pub(super) static RULES: Rules = Rules {
         (Kind::ROLES, &["field_pattern", "shorthand_field_initializer"]),
         (Kind::OF_PARENT, &["identifier", "type_identifier", "field_identifier"]),
     ],
+    mended: None,
     symbols: None,
     quoted: |node, _| Some(node.byte_range()),
     documented: None,

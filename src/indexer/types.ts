@@ -126,9 +126,13 @@ export type WrittenBase = string | [simple: string, qualified: string];
 
 export type InheritedMethodOwnerFact = {
   name?: string;
+  /** @deprecated Always absent, since the Rust engine reads TypeScript. */
+  defaultExport?: boolean;
   bases?: WrittenBase[];
   /** Name offsets of methods in this module's locals. */
   methods?: number[];
+  /** @deprecated Always absent, since the Rust engine reads TypeScript. */
+  objectMethods?: string[];
 };
 
 export type ModuleIndex = {
@@ -441,6 +445,10 @@ export type NativeBackendLanguageReport = {
   filesUsed: number;
   filesFellBack: number;
   fallbackReasons: Record<NativeBackendFallbackReason, number>;
+  /** @deprecated Always absent, because no query is rewritten any more. */
+  normalizedQueryKinds?: string[];
+  /** @deprecated Always absent, because no query is rewritten any more. */
+  skippedQueryKinds?: string[];
 };
 
 export type NativeBackendReport = {
@@ -488,6 +496,8 @@ export type WorkerPoolReport = {
   threads: number;
   tasksSubmitted: number;
   tasksFailed: number;
+  /** @deprecated Always absent. No worker builds a module of JavaScript or TypeScript any more, since the Rust engine reads both. */
+  moduleRecords?: number;
   /**
    * Why a pool failed to start. With `enabled: false` no worker ran. With `enabled: true` the first pool started and
    * the one that was to add the remaining slots did not, so the build finished on the first pool's slots, which

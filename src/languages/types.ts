@@ -40,6 +40,8 @@ export interface SyntaxTreeLike {
 export type NativeQueryKind = "imports" | "exports" | "locals" | "importBindings";
 
 export interface NativeCompatibility {
+  /** @deprecated Never called, because no query is rewritten any more. */
+  normalizeQuery?: (kind: NativeQueryKind | "adHoc", query: string) => string;
   /** The exact query for a kind whose usual matches are checked in the projected tree. */
   queryWithoutTree?: (query: string, kind: "exports" | "locals") => string;
   authoritativeKinds?: NativeQueryKind[];

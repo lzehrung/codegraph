@@ -502,8 +502,8 @@ it.skipIf(spawnSync("python3", ["--version"], { windowsHide: true, timeout: 5000
           await withBatch3Fixture("cg-py-renamed-rebind-", updated, async (renamed) => {
             expect(runPython(renamed.root, script), `${anchor.file}:${anchor.line}`).toBe(output);
           });
-          // The two other scripts delete the name and read it from `globals()` or `vars(Box)`.
-          expect(preview.safe).toBe(script === PYTHON_MODULE_REBIND_USER.name);
+          // Two scripts read the name from `globals()` and `vars(Box)`, and nothing says whose names those are.
+          expect(preview.safe).toBe(false);
         }
       }
     });

@@ -16,6 +16,7 @@ pub(super) static RULES: Rules = Rules {
         (Kind::TEXT, &["interpreted_string_literal_content", "raw_string_literal_content"]),
         (Kind::ROLES, &["field_declaration", "generic_type", "qualified_type"]),
     ],
+    mended: None,
     symbols: None,
     // No string is a name.
     quoted: |_, _| None,

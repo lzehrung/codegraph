@@ -161,7 +161,11 @@ import {
   unownedModuleRowKey,
   type ModuleCacheLookup,
 } from "./build-cache/module-cache.js";
-import { readResolverEnvironment, updateResolverConfigScope } from "./build-cache/resolver-environment.js";
+import {
+  readResolverEnvironment,
+  updateResolverConfigScope,
+  type ResolverEnvironment,
+} from "./build-cache/resolver-environment.js";
 import type { CargoManifestRead } from "../util/resolution/cargo-targets.js";
 import {
   createScopeInputs,
@@ -1391,6 +1395,8 @@ type BuildIndexHelperOptions = {
 
 type ReconciledFiles = {
   fileSignatures: Map<string, FileSignature>;
+  /** What decides where imports lead. Its configs are those of exactly the listed files. */
+  resolverEnvironment: ResolverEnvironment;
   unlistedSymlinkTargets: NonNullable<IndexManifest["unlistedSymlinkTargets"]>;
   /** The recorded links that the listing does not reach and that lead elsewhere now. */
   changedUnlistedLinks: string[];
@@ -2700,7 +2706,14 @@ async function buildIndexFromFileListInProbeCache(
   const implementationChanged = manifestOptionDiffs.includes("implementation");
   const workspaceConfig = await loadWorkspaceConfig(projectRoot);
   const resolverEnvironment = cacheEnabled
-    ? await readResolverEnvironment(projectRoot, normalizedFiles, opts ?? {}, workspaceConfig, discoveryContext)
+    ? await readResolverEnvironment(
+        projectRoot,
+        normalizedFiles,
+        opts ?? {},
+        workspaceConfig,
+        discoveryContext,
+        helperOpts.reconciled?.resolverEnvironment,
+      )
     : undefined;
   const resolverEnvironmentFingerprint = resolverEnvironment?.fingerprint;
   const resolverConfigInputs = resolverEnvironment?.configInputs;
@@ -3402,8 +3415,14 @@ async function buildIndexFromFileListInProbeCache(
           }
           return [file, mod, edges, recoveredJsonWrites.get(file)] as const;
         }
-        if (fileReport) fileReport.parsed = (fileReport.parsed ?? 0) + 1;
         const support = supportForFile(file, opts?.languageExtensions);
+        if (fileReport) {
+          // Nobody reads a file without a language, so one that did not change is no work of this build.
+          // path-identity: spelling -- The manifest entry uses the file's listed spelling.
+          const isUnchanged = manifestFileSignatureMatches(manifestFiles[file], sigInfo, opts?.cacheStrict);
+          const count = !support && isUnchanged ? "cached" : "parsed";
+          fileReport[count] = (fileReport[count] ?? 0) + 1;
+        }
         if (!support) return [file, unparsedModuleIndex(file), [], undefined] as const;
         ensureBuildProgressStarted();
         let graphContext: FileEdgeSource | undefined;
@@ -5252,7 +5271,13 @@ async function buildProjectIndexIncrementalInProbeCache(
           projectFiles,
           transientFiles,
           symlinks: linkedPlan.links,
-          reconciled: { fileSignatures, unlistedSymlinkTargets, changedUnlistedLinks, completeCheckProgress },
+          reconciled: {
+            fileSignatures,
+            resolverEnvironment,
+            unlistedSymlinkTargets,
+            changedUnlistedLinks,
+            completeCheckProgress,
+          },
         });
       }
       const publicationId = newModulePublicationId();

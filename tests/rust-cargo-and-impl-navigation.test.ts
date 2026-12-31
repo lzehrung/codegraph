@@ -509,9 +509,8 @@ describe("Rust Cargo manifests are resolution inputs for the warm cache", () => 
       expect(bindings(warm, root)).toEqual(bindings(cold.index, root));
       expect(edges(warm, root)).toEqual(edges(cold.index, root));
       // Source facts are reused independently of the manifests refreshed by the planner.
-      const added = cargo ? 2 : 1;
-      expect(report.files?.parsed).toBe(RUST_ENGINE ? added + 1 : added);
-      if (RUST_ENGINE) expect(report.files?.cached).toBe(2);
+      expect(report.files?.parsed).toBe(cargo ? 2 : 1);
+      expect(report.files?.cached).toBe(3);
     } finally {
       closeDiskCacheDatabase(root, options);
       clearMemoryCache();
@@ -1177,7 +1176,7 @@ describe("Rust written receiver review cases", () => {
 
 describe("Rust module bases follow the index generation", () => {
   it.each([
-    { planner: "file-list", build: buildProjectIndex, bodyOnly: 4, oneImporter: 5, twoImporters: 6 },
+    { planner: "file-list", build: buildProjectIndex, bodyOnly: 1, oneImporter: 2, twoImporters: 3 },
     { planner: "incremental", build: buildProjectIndexIncremental, bodyOnly: 1, oneImporter: 2, twoImporters: 3 },
   ])(
     "rechecks only relative importers of the edited crate in the $planner planner",
@@ -1214,9 +1213,9 @@ describe("Rust module bases follow the index generation", () => {
           const cold = await buildProjectIndex(root, { ...options, cache: "off" });
           expect(bindings(warm, root), label).toEqual(bindings(cold, root));
           expect(edges(warm, root), label).toEqual(edges(cold, root));
-          // The Rust engine rereads the edit and three manifests, not the importers.
-          expect(report.files?.parsed, label).toBe(RUST_ENGINE ? 4 : parsed);
-          if (RUST_ENGINE) expect(report.files?.cached, label).toBe(10);
+          // The Rust engine reads the edit again, not the importers.
+          expect(report.files?.parsed, label).toBe(RUST_ENGINE ? 1 : parsed);
+          if (RUST_ENGINE) expect(report.files?.cached, label).toBe(13);
         };
         await check("body only", p, body, bodyOnly);
         await check("q: one relative importer", q, `${body}mod e;\n`, oneImporter);

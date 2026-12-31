@@ -24,6 +24,7 @@ pub(super) static RULES: Rules = Rules {
         (Kind::ROLES, &["optional_parameter", "pair", "required_parameter"]),
         (Kind::BLOCK, &["ambient_declaration", "module"]),
     ],
+    mended: Some(ecma::mended),
     symbols: None,
     quoted: |node, _| ecma::quoted(node),
     documented: None,

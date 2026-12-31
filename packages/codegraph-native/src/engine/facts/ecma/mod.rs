@@ -51,6 +51,32 @@ const TRANSPARENT: [&str; 31] = [
     "optional_type",
 ];
 
+/// The text with `export` on one line with what it exports, and `from` with its clause. The grammar ends a statement at
+/// both line ends, although neither can be one.
+pub(crate) fn mended(text: &str) -> Option<String> {
+    let is_source =
+        |line: &str| line.strip_prefix("from").is_some_and(|rest| rest.trim_start().starts_with(['"', '\'']));
+    let (mut gaps, mut at) = (Vec::new(), 0);
+    let (mut last, mut end) = ("", 0);
+    for line in text.split_inclusive('\n') {
+        let word = line.trim();
+        if !word.is_empty() {
+            if last == "export" || is_source(word) && last.ends_with('}') && !last.contains("//") {
+                gaps.push(end..at);
+            }
+            (last, end) = (word, at + line.trim_end().len());
+        }
+        at += line.len();
+    }
+    let first = gaps.first()?;
+    let mut mended = text[..first.start].to_owned();
+    for (index, gap) in gaps.iter().enumerate() {
+        mended.push_str(&text[gap.clone()].replace(['\r', '\n'], " "));
+        mended.push_str(&text[gap.end..gaps.get(index + 1).map_or(text.len(), |next| next.start)]);
+    }
+    Some(mended)
+}
+
 /// Tokens with a kind of their own that spell no name.
 pub(crate) const NOT_NAMES: [&str; 25] = [
     "accessibility_modifier",
