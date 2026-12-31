@@ -57,13 +57,17 @@ pub(crate) struct Beside {
     /// The start of the `#if` of which another build reads this arm. There it can be anything. It declares nothing in this
     /// one.
     pub left_out_of: Option<u32>,
+    /// Whether that build declares it there, and a call can run it.
+    pub is_callable: bool,
 }
 
 impl Beside {
     /// A name that nobody knows more about.
     pub(super) fn new(name: &str, span: Span) -> Self {
-        let (is_bare, is_member, is_key, is_own_key, is_set, is_stored, left_out_of) = Default::default();
-        Self { name: name.into(), span, is_bare, is_member, is_key, is_own_key, is_set, is_stored, left_out_of }
+        let (is_bare, is_member, is_key, is_own_key, is_set, is_stored) = Default::default();
+        let (left_out_of, is_callable) = Default::default();
+        let name = name.into();
+        Self { name, span, is_bare, is_member, is_key, is_own_key, is_set, is_stored, left_out_of, is_callable }
     }
 }
 
@@ -96,7 +100,9 @@ fn read(language: Language, path: &str, source: &str, script: Option<&Script>) -
         mended.as_deref().map_or(Ok(tree), raw)
     };
     let mut tree = parse(source)?;
-    let active = language.rules().symbols.and_then(|has| arms::active(source, tree.root_node(), &has));
+    let symbols = language.rules().symbols;
+    let active =
+        symbols.and_then(|symbols| arms::active(source, tree.root_node(), &symbols.hold, symbols.declare));
     let (source, left_out) = active.as_ref().map_or((source, &[][..]), |(text, left_out)| (text, left_out));
     if active.is_some() {
         tree = parse(source)?;
@@ -119,9 +125,10 @@ fn read(language: Language, path: &str, source: &str, script: Option<&Script>) -
 
 /// The text as a build has it in which every symbol is the other way round, so that it reads what the usual one leaves out.
 pub(crate) fn in_other_build(language: Language, text: &str) -> Option<String> {
-    let has = language.rules().symbols?;
+    let symbols = language.rules().symbols?;
     let tree = parse_source(text, language.id(), &language_for_id(language.id())?).ok()?;
-    arms::active(text, tree.root_node(), &|symbol| !has(symbol)).map(|(text, _)| text)
+    let is_other = |symbol: &str| !(symbols.hold)(symbol);
+    arms::active(text, tree.root_node(), &is_other, symbols.declare).map(|(text, _)| text)
 }
 
 /// What is known about a text that nobody could read: each of its words can be a name for anything. So a list stays

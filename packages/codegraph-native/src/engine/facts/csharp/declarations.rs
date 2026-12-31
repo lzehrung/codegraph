@@ -217,7 +217,10 @@ impl<'s> CSharp<'_, 's> {
                     }
                 }
                 ("type", _) => result = self.of_type(head, path, |csharp| csharp.ty(part)),
-                (_, "base_list") => self.of_type(head, path, |csharp| csharp.bases(part, path, kind)),
+                (_, "base_list") => {
+                    let can_extend = kind == DeclKind::Class && !modifiers.has(Flags::VALUE_TYPE);
+                    self.of_type(head, path, |csharp| csharp.bases(part, path, kind, can_extend));
+                }
                 (_, "type_parameter_constraints_clause") => {
                     self.of_type(head, path, |csharp| csharp.constraints(part, decl));
                 }
@@ -261,8 +264,8 @@ impl<'s> CSharp<'_, 's> {
     }
 
     /// The first type can be a class. All others are interfaces, whose names nobody finds without a value of the type.
-    fn bases(&mut self, list: Node, path: TypePath, kind: DeclKind) {
-        let mut is_first = kind == DeclKind::Class;
+    fn bases(&mut self, list: Node, path: TypePath, kind: DeclKind, can_extend: bool) {
+        let mut is_first = can_extend;
         for part in parts(list) {
             let base = part.child_by_field_name("type").filter(|_| part.kind() == "primary_constructor_base_type");
             if part.kind() == "argument_list" {
@@ -277,11 +280,16 @@ impl<'s> CSharp<'_, 's> {
             }
             let last = named.child_by_field_name("name").unwrap_or(named);
             let text = self.b.text(generic(last).map_or(last, |(name, _)| name));
-            let is_class = std::mem::take(&mut is_first) && !is_interface(text);
-            if is_class {
+            let is_first = std::mem::take(&mut is_first);
+            if is_first {
                 self.base = self.b.term(Term::Cast(term));
             }
-            let kind = if is_class || kind == DeclKind::Interface { BaseKind::Extends } else { BaseKind::Implements };
+            let kind = match () {
+                // Only a class takes arguments here.
+                _ if is_first && is_interface(text) && base.is_none() => BaseKind::Either,
+                _ if is_first || kind == DeclKind::Interface => BaseKind::Extends,
+                _ => BaseKind::Implements,
+            };
             self.b.base(path, kind, term, Some(self.b.span(named)));
         }
     }

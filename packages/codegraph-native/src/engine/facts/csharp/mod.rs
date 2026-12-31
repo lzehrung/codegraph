@@ -223,6 +223,33 @@ pub(crate) fn has_symbol(symbol: &str) -> bool {
             .is_some_and(|(major, minor)| [major, minor].iter().all(|each| each.parse::<u32>().is_ok()))
 }
 
+/// Words that can stand in front of a name and are not its type.
+const NO_TYPES: &str = "and as await by case class delegate do else enum equals extern goto in interface internal is namespace new \
+    not on operator or out private protected public record ref return select static struct throw unsafe using when where yield";
+
+/// Words that start a statement which declares nothing.
+const STATEMENTS: [&str; 18] = [
+    "await", "case", "catch", "do", "else", "fixed", "for", "foreach", "goto", "if", "lock", "return", "switch",
+    "throw", "using", "when", "while", "yield",
+];
+
+/// Whether a part that only another build reads declares a name that a call can run there: a method, or a value of a type that
+/// can be one of functions. `before` is its statement up to the name, and `after` the rest of the line.
+pub(crate) fn declares_callable(before: &str, after: &str) -> bool {
+    let (before, after) = (before.trim_end(), after.trim_start());
+    let is_sign = |each: char| !each.is_alphanumeric() && each != '_';
+    let word = before.rsplit(is_sign).next().unwrap_or_default();
+    let is_type = if word.is_empty() {
+        // `List<int> Fill(`, `(int, int) Fill(` and `string? Fill(`, but not `size > Fill(` or `is ? Fill(`.
+        before.strip_suffix(['>', ']', ')', '?', '*']).is_some_and(|rest| !rest.ends_with(char::is_whitespace))
+    } else {
+        !NO_TYPES.split(' ').any(|each| each == word)
+    };
+    let is_basic = || before.ends_with(']') || word != "dynamic" && comments::KEYWORDS.contains(&word);
+    let is_like = is_type && (after.starts_with(['(', '<']) || after.starts_with([';', '=', '{', ',']) && !is_basic());
+    is_like && before.split(is_sign).find(|word| !word.is_empty()).is_none_or(|first| !STATEMENTS.contains(&first))
+}
+
 /// The one spelling of a name, which stands behind an `@` where it is a word of the language. The compiler passes over
 /// characters that only say how others are written.
 pub(crate) fn normal(name: std::borrow::Cow<'_, str>) -> std::borrow::Cow<'_, str> {

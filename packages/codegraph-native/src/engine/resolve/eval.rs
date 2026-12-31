@@ -283,7 +283,9 @@ impl<'g> Resolver<'g> {
             return None;
         }
         seen.push(key);
-        let is_above = |base: &FoundBase| matches!(base.kind, BaseKind::Extends | BaseKind::Implements);
+        let is_above = |base: &FoundBase| {
+            matches!(base.kind, BaseKind::Extends | BaseKind::Implements | BaseKind::Either)
+        };
         let mut above = self.bases(key).into_iter().filter(is_above);
         above.find_map(|base| {
             let ty = self.eval_value(base.written);

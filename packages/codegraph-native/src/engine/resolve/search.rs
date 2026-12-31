@@ -5,7 +5,7 @@
 //! rule of a language has to remember it.
 
 use super::*;
-use crate::engine::facts::Bound;
+use crate::engine::facts::{Bound, Scope};
 use crate::engine::tables::Candidates;
 
 /// A name, and who asks for it.
@@ -87,6 +87,9 @@ impl<'g> Resolver<'g> {
     /// What a bare name of this file means.
     pub(super) fn bare(&self, id: UseId, name: Name) -> Resolution {
         let Use { usage, lexical, opened, .. } = self.facts.uses[id];
+        if self.is_elsewhere(id) {
+            return Resolution::Unresolved(Reason::Unsupported);
+        }
         let bound = || match lexical {
             Lexical::Local(decl) => Some(self.declared(decl)),
             Lexical::Import(import) => Some(self.bound(Binder::Import(import), usage)),
@@ -108,6 +111,19 @@ impl<'g> Resolver<'g> {
         } else {
             found
         }
+    }
+
+    /// Whether the function around a call declares something in another build that the call runs there. It is nearer than what
+    /// the name means in this one.
+    fn is_elsewhere(&self, id: UseId) -> bool {
+        let Use { name, scope, usage, lexical, .. } = self.facts.uses[id];
+        if self.facts.elsewhere.is_empty() || self.reader.is_trusting || !matches!(usage, Usage::Call(_)) {
+            return false;
+        }
+        let bound = if let Lexical::Local(decl) = lexical { Some(self.facts.decls[decl].scope) } else { None };
+        // What a type declares there, other files know as well.
+        let is_nearer = |(at, each): &(ScopeId, &Scope)| Some(*at) != bound && each.kind != ScopeKind::Type;
+        self.facts.scopes_from(scope).take_while(is_nearer).any(|(at, _)| self.facts.is_elsewhere(at, name))
     }
 
     /// What a name inside a term means, in whichever file it stands.

@@ -150,7 +150,11 @@ fn a_call_passes_over_what_nobody_can_call() {
     assert_eq!(meant("class Fill { }"), ["a.cs:1:27 Fill"]);
     // These can be called, whether or not the arguments fit.
     assert_eq!(meant("static void Fill(string by) { }"), ["a.cs:1:70 Fill"]);
-    assert_eq!(meant("System.Action<int> Fill;"), ["a.cs:1:77 Fill"]);
+    for (kind, column) in [("System.Action<int>", 77), ("event System.Action<int>", 83), ("dynamic", 66)] {
+        assert_eq!(meant(&format!("{kind} Fill;")), [format!("a.cs:1:{column} Fill")]);
+    }
+    // Nobody knows whether this type of a package is one for functions.
+    assert_eq!(meant("Gone Fill;"), ["one of a.cs:1:63 Fill + a.cs:1:27 Fill"]);
 }
 
 /// A method above in a type that nobody understood is one of the project as well.

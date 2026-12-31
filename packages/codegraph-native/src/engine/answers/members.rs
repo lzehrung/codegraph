@@ -200,7 +200,11 @@ fn bases(facts: &FileFacts, path: TypePath) -> impl Iterator<Item = &Base> {
 
 /// Whether the types on both sides of a clause have the same members. `implements` says nothing about static ones.
 fn gives(base: &Base, is_static: bool) -> bool {
-    matches!(base.kind, BaseKind::Extends | BaseKind::Joins) || base.kind == BaseKind::Implements && !is_static
+    match base.kind {
+        BaseKind::Extends | BaseKind::Joins | BaseKind::Either => true,
+        BaseKind::Implements => !is_static,
+        _ => false,
+    }
 }
 
 /// The types around one that have the member too, step by step.

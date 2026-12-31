@@ -739,3 +739,118 @@ class Other : Gone { int Get() => Get(1); } class Far { int Get(int by) => 1; IC
     // Only what `Gone` is can matter for another type.
     assert_eq!(listed(&files[..1], text, "Far { int |Get"), ["OpenUse(Unsupported) a.cs:2:35 Get"]);
 }
+
+/// The first base of a class can be one as well, whatever its name is. Its declaration, its place or .NET itself can say that
+/// it is an interface.
+#[test]
+fn only_a_proven_interface_leaves_the_names_around_a_class_certain() {
+    let outer = "class Outer { static int Fill(int by) => by;";
+    let is_certain = |using: &str, kind: &str, bases: &str| {
+        let text = format!("{using}\n{outer} {kind} Inner : {bases} {{ int Go() => Fill(1); }} }}");
+        let own = "interface IOwn { } class IClass { } class IFull { public static int Fill(int by) => 2; }";
+        let found = ask(&Fixture::new(&[("own.cs", own), ("a.cs", &text)]).now(), "a.cs", &text, "=> |Fill(1)");
+        assert_eq!(bases == "IFull", found == ["own.cs:1:69 Fill"], "{bases} {found:?}");
+        found == ["a.cs:2:26 Fill"]
+    };
+    let proven = [
+        ("using System;", "class", "IComparable"),
+        ("using System;", "class", "IEquatable<Outer>"),
+        ("", "class", "System.IComparable"),
+        ("using System.Collections.Generic;", "record", "IEnumerable<int>"),
+        ("", "class", "IOwn"),
+        ("", "class", "IOwn, IGone"),
+        ("", "class", "IClass, IGone"),
+        ("", "struct", "IGone"),
+        ("", "record struct", "IGone, IFar"),
+    ];
+    for (using, kind, bases) in proven {
+        assert!(is_certain(using, kind, bases), "{using} {kind} {bases}");
+    }
+    let open = [
+        ("", "class", "IGone"),
+        ("", "class", "IGone, IOwn"),
+        ("", "class", "Far.IGone<int>"),
+        ("", "record", "IGone"),
+        // Its namespace is not in reach, and the second one is a class of .NET.
+        ("", "class", "IComparable"),
+        ("using System.Net.NetworkInformation;", "class", "IPv4InterfaceProperties"),
+        ("", "class", "IFull"),
+    ];
+    for (using, kind, bases) in open {
+        assert!(!is_certain(using, kind, bases), "{using} {kind} {bases}");
+    }
+}
+
+/// A method that only another build has can be nearer than the one that this build has. Then a call can run either.
+#[test]
+fn a_call_can_run_what_another_build_declares_nearer() {
+    let user = "partial class Outer { static int Fill(int by) => by; partial class Inner { int Go() => Fill(1); } }";
+    let part = |arm: &str, rest: &str| {
+        format!("partial class Outer {{ partial class Inner {{\n#if OLD\n{arm}\n#endif\n{rest} }} }}")
+    };
+    let mut project = Fixture::new(&[("a.cs", user), ("part.cs", &part("", ""))]);
+    let mut is_certain = |arm: &str, rest: &str| {
+        everything(&project.now());
+        project.edit("part.cs", Some(&part(arm, rest)));
+        assert_eq!(everything(&project.now()), everything(&project.fresh()), "{arm}");
+        ask(&project.now(), "a.cs", user, "=> |Fill(1)") == ["a.cs:1:34 Fill"]
+    };
+    let callable = [
+        "int Fill(int by) => 1;",
+        "static List<int> Fill<T>(T by) { }",
+        "(int, int) Fill(int by) => (1, 2);",
+        "string?[] Fill(int by) => null;",
+        "/// Calls it if (nobody\n[Mark(1)]\nstatic int // if\n  Fill(int by) => 1;",
+        "string at = \"http://a.b/(\"; int Fill(int by) => 1;",
+        "Action<int> Fill;",
+        "event Handler Fill;",
+        "Handler Fill { get; }",
+        "dynamic Fill = 1;",
+        "void Other() { } int Fill(int by) { return by; }",
+        "#if NET\nint Fill(int by) => 1;\n#endif",
+        "int other = 1;\n#else\nint own;\n#endif\n#if OLDER\nint Fill(int by) => 1;",
+    ];
+    for arm in callable {
+        assert!(!is_certain(arm, "int Fill;"), "{arm}");
+    }
+    let others = [
+        "int Fill;",
+        "int Fill { get; }",
+        "string Fill = \"\";",
+        "int[] Fill;",
+        "class Fill { }",
+        "record Fill(int By);",
+        "int Other() => Fill(1);",
+        "int other = 1 +\n  Fill(1);",
+        "void Other() {\n  if (true)\n    Fill(1);\n  return Fill(1);\n}",
+        "[Mark(Fill)] void Other(Action Fill) { }",
+        "// Calls Fill(1) twice.",
+    ];
+    for arm in others {
+        assert!(is_certain(arm, "int Fill;"), "{arm}");
+    }
+}
+
+/// The same for a function inside of a method. One that this build has as well is no other one.
+#[test]
+fn a_call_can_run_a_function_that_another_build_declares_in_the_method() {
+    let of = |arm: &str, quote: &str| {
+        let text = format!("class Box {{ int Fill(int by) => by; int Go() {{\n#if OLD\n{arm}\n#endif\nreturn Fill(1); }} int Far() => Fill(2); }}");
+        ask(&Fixture::new(&[("a.cs", &text)]).now(), "a.cs", &text, quote) == ["a.cs:1:17 Fill"]
+    };
+    assert!(!of("int Fill(int by) => 1;", "return |Fill(1)"));
+    assert!(!of("var Fill = Make();", "return |Fill(1)"));
+    assert!(of("int Fill(int by) => 1;", "=> |Fill(2)"));
+    for call in [
+        "Fill(3);",
+        "if (true) Fill(3);",
+        "for (;;)\n  Fill(3);",
+        "again: Fill(3);",
+        "Use();\nFill(3);",
+        "await Fill(3);",
+    ] {
+        assert!(of(call, "return |Fill(1)"), "{call}");
+    }
+    let both = "class Box { int Fill(int by) => by; int Go() { int Fill(int by) => 2;\n#if OLD\nint Fill(int by) => 1;\n#endif\nreturn Fill(1); } }";
+    assert_eq!(ask(&Fixture::new(&[("a.cs", both)]).now(), "a.cs", both, "return |Fill(1)"), ["a.cs:1:52 Fill"]);
+}

@@ -5,6 +5,8 @@
 //! does not, or nobody knows. So a method is certain if it is the only one left, or if it asks for exactly the types of the
 //! arguments. A type from a package has methods that nobody sees. Below one, a method has to fit for certain.
 
+use std::borrow::Cow;
+
 use super::calls::tagged;
 use super::collections::Collections;
 use super::csharp::{Csharp, LOST};
@@ -84,11 +86,41 @@ impl<'g> Resolver<'g> {
     /// What a type has under a name: a type inside of it, the member that is meant, or the method that a call runs.
     pub(super) fn csharp_inside(&self, ask: &Ask, ty: ThingKey, meaning: Meaning) -> Said {
         let hits = self.csharp_hits(ty, ask.name, meaning);
+        let seen = self.csharp_seen(ask, &hits, None);
         let said = match ask.usage {
-            Usage::Call(_) => self.csharp_run(ask, &hits, None),
-            _ => self.csharp_all(&hits),
+            Usage::Call(_) => self.csharp_run(ask, &seen, None),
+            _ => self.csharp_all(&seen),
         };
         said.unwrap_or_else(|| self.csharp_rest(ask, ty, &hits, meaning))
+    }
+
+    /// What counts for the code that asks. A member that it does not see hides none of a type above, and neither does one that a
+    /// call cannot run: `Fill(1)` beside a property `Fill` runs the method of the base.
+    fn csharp_seen<'h>(&self, ask: &Ask, hits: &'h Hits, value: Option<&Ty<'g>>) -> Cow<'h, Hits> {
+        // Mostly nothing is hidden.
+        let Some(id) = ask.id.filter(|_| hits.all.len() > hits.each.len()) else { return Cow::Borrowed(hits) };
+        let (before, is_call) = (self.before_dot(id, value), matches!(ask.usage, Usage::Call(_)));
+        let counts = |found: &Found| {
+            self.access(id, found, before) != Fit::No && (!is_call || self.can_be_called(found) != Fit::No)
+        };
+        if hits.all.iter().all(|(_, found)| counts(found)) {
+            return Cow::Borrowed(hits);
+        }
+        let seen = Csharp(self).counting(hits, counts);
+        // Whoever sees none of them means one all the same.
+        if seen.each.is_empty() && !is_call {
+            Cow::Borrowed(hits)
+        } else {
+            Cow::Owned(seen)
+        }
+    }
+
+    /// The type of the value before the dot, on which it depends what code sees behind it. `base.Fill()` reads like a cast.
+    fn before_dot(&self, id: UseId, value: Option<&Ty<'g>>) -> Option<ThingKey> {
+        let is_base =
+            matches!(self.facts.uses[id].place, Place::Member(of) if matches!(self.facts.terms[of], Term::Cast(_)));
+        let value = value.filter(|_| !is_base)?.clone().unapplied();
+        value.thing().map(|(key, _)| key)
     }
 
     /// All that a type has under a name, if it has something.
@@ -122,9 +154,10 @@ impl<'g> Resolver<'g> {
         let value = self.csharp_plain(receiver);
         let of = value.clone().unapplied().thing();
         let hits = of.map_or_else(Rc::default, |(key, _)| self.csharp_hits(key, ask.name, Meaning::VALUE));
+        let seen = self.csharp_seen(ask, &hits, Some(&value));
         let said = match ask.usage {
-            Usage::Call(_) if !matches!(receiver, Ty::Unknown) => self.csharp_run(ask, &hits, Some(&value)),
-            _ => self.csharp_all(&hits),
+            Usage::Call(_) if !matches!(receiver, Ty::Unknown) => self.csharp_run(ask, &seen, Some(&value)),
+            _ => self.csharp_all(&seen),
         };
         let rest = || match (of, &value) {
             (Some((key, symbol)), _) => {
@@ -343,6 +376,11 @@ impl<'g> Resolver<'g> {
         item.is_some_and(|item| is_type(item.kind) || item.kind == DeclKind::Namespace)
     }
 
+    /// Whether a name is called, and not only named by a comment.
+    pub(super) fn is_called(&self, ask: &Ask) -> bool {
+        ask.id.is_some_and(|id| self.csharp_terms().contains_key(&id))
+    }
+
     /// The method that a call runs: one of those that a type or `using static` has, or a function of the project for the value
     /// before the dot. Nothing if nobody can call anything of the name there.
     pub(super) fn csharp_run(&self, ask: &Ask, hits: &Hits, value: Option<&Ty<'g>>) -> Option<Said> {
@@ -356,18 +394,20 @@ impl<'g> Resolver<'g> {
                 said => said,
             });
         };
-        let name = ask.name;
-        // `base.Fill()` reads like a cast.
-        let is_base =
-            matches!(self.facts.uses[id].place, Place::Member(of) if matches!(self.facts.terms[of], Term::Cast(_)));
-        let before = value.filter(|_| !is_base).and_then(|value| value.clone().unapplied().thing()).map(|(key, _)| key);
+        let (name, before) = (ask.name, self.before_dot(id, value));
         // A call passes over a value that nobody can call: `shapes.Count()` beside a property `Count`.
-        let can_run = |(_, each): &&(usize, Found)| {
-            (is_function(each) || self.can_be_called(each.symbol)) && self.access(id, each, before) != Fit::No
+        let can_run = |found: &Found| self.can_be_called(found) != Fit::No && self.access(id, found, before) != Fit::No;
+        // In another build, a type before the one that has it here can have something else that the call runs.
+        let is_nearer = |at: usize| {
+            let own = hits.all.iter().find(|(_, each)| can_run(each));
+            own.is_none_or(|(own, _)| at < *own)
         };
-        let mut functions: Vec<_> = hits.each.iter().filter(can_run).collect();
+        if !self.reader.is_trusting && hits.elsewhere.is_some_and(is_nearer) {
+            return Some(Said::Unread(Reason::Unsupported));
+        }
+        let mut functions: Vec<_> = hits.each.iter().filter(|(_, each)| can_run(each)).collect();
         if let Some((_, first)) = functions.first().filter(|(_, first)| !is_function(first)) {
-            return Some(Said::Here(self.found(first)));
+            return Some(Said::Here(self.value_run(id, first, hits, value)));
         }
         functions.retain(|(_, each)| is_function(each));
         let choices = functions.iter().filter_map(|(level, each)| {
@@ -443,8 +483,40 @@ impl<'g> Resolver<'g> {
         scopes.filter_map(|(_, scope)| block(scope)).collect()
     }
 
-    fn can_be_called(&self, symbol: Symbol) -> bool {
-        self.item_of(symbol).is_none_or(|item| !is_type(item.kind) && self.csharp_can_run(&self.type_of_item(item)))
+    /// Whether a call can run something: a method, or a value of a type for functions.
+    fn can_be_called(&self, found: &Found) -> Fit {
+        if is_function(found) {
+            return Fit::Yes;
+        }
+        let Some(item) = self.item_of(found.symbol) else { return Fit::Unknown };
+        match item.typing {
+            _ if is_type(item.kind) => Fit::No,
+            // `dynamic`
+            Typing::Written(ty) if item.written(ty).term() == Term::Unknown => Fit::Yes,
+            _ => self.csharp_can_run(&self.type_of_item(item)),
+        }
+    }
+
+    /// The value that a call runs. If nobody knows whether its type is one for functions, the call can also run a function of
+    /// the name that stands further away.
+    fn value_run(&self, id: UseId, first: &Found, hits: &Hits, value: Option<&Ty<'g>>) -> Resolution {
+        if self.reader.is_trusting || self.can_be_called(first) == Fit::Yes {
+            return self.found(first);
+        }
+        let functions = |hits: &Hits| {
+            let each = hits.all.iter().filter(|(_, each)| is_function(each));
+            each.map(|(_, each)| each.symbol).collect::<Vec<_>>()
+        };
+        let others = if value.is_some() {
+            functions(hits)
+        } else {
+            let around = self.csharp_blocks(id).into_iter().filter(|(_, is_type)| *is_type);
+            around.flat_map(|(key, _)| functions(&self.csharp_hits(key, self.name_of(id), Meaning::VALUE))).collect()
+        };
+        if others.is_empty() {
+            return self.found(first);
+        }
+        self.at_most(std::iter::once(first.symbol).chain(others), Reason::SeveralMembers)
     }
 
     /// A method that a call can run by the number of its arguments. Without type arguments, the arguments have to say what

@@ -160,6 +160,16 @@ impl Undeclared {
 type NewNameObstacle = fn(&Generation, Declared, &HashSet<Declared>, &[Site], &str) -> Option<Doubt>;
 type GlobImports = for<'g> fn(&'g Generation, FileId, &'g FileFacts, &mut dyn FnMut(&'g str, Declared));
 
+/// How to read a text of which each build takes other parts, as `#if` says.
+#[derive(Clone, Copy)]
+pub(crate) struct Symbols {
+    /// Whether a symbol holds in the build that is read.
+    pub hold: fn(&str) -> bool,
+    /// Whether a part that this build leaves out declares a name that a call can run there, by its statement up to the name
+    /// and the rest of the line behind it.
+    pub declare: fn(&str, &str) -> bool,
+}
+
 #[cfg_attr(test, derive(Clone, Copy))]
 pub(crate) struct Rules {
     /// Reads a syntax tree.
@@ -170,8 +180,8 @@ pub(crate) struct Rules {
     pub skim: fn(&str, &mut Builder),
     /// Which kinds of nodes matter before any rule reads the tree? Every named token that is not listed is a name.
     pub kinds: &'static [(Kind, &'static [&'static str])],
-    /// Which symbols of `#if` hold in the build that is read? Nothing in a language where a text is all one build.
-    pub symbols: Option<fn(&str) -> bool>,
+    /// What does `#if` leave out? Nothing in a language where a text is all one build.
+    pub symbols: Option<Symbols>,
     /// What stands between the quotes of a string without holes? Nothing for any other node.
     pub quoted: fn(Node, &str) -> Option<Range<usize>>,
     /// The names in a comment that the compiler looks up like those in code, in their order.

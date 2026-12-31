@@ -1,6 +1,6 @@
 //! What C# answers.
 
-use super::{At, MemberEdges, Reach, Rules, Sharing, Undeclared};
+use super::{At, MemberEdges, Reach, Rules, Sharing, Symbols, Undeclared};
 use crate::engine::answers;
 use crate::engine::facts::{csharp, Kind, Meaning};
 use crate::engine::resolve::csharp::relation;
@@ -18,7 +18,7 @@ pub(super) static RULES: Rules = Rules {
         (Kind::ROLES, &["anonymous_object_creation_expression", "parameter", "tuple_expression"]),
     ],
     mended: None,
-    symbols: Some(csharp::has_symbol),
+    symbols: Some(Symbols { hold: csharp::has_symbol, declare: csharp::declares_callable }),
     // No string is a name.
     quoted: |_, _| None,
     documented: Some(csharp::names_in_comment),

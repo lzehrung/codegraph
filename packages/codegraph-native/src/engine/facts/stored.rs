@@ -485,7 +485,7 @@ stored_fields! {
     }
     Details {
         scopes, decls, uses, terms, lists, tags, among, signatures, constraints, documented, quotes, also, given, derived,
-        projections, use_names, conditions, by_stable, hints
+        projections, use_names, conditions, by_stable, hints, elsewhere
     }
 }
 
@@ -519,7 +519,10 @@ stored_variants! {
         25 ConstraintOf { base, index }, 26 Receiver { method, value }, 27 InstanceSuper(base), 28 Space(path),
         29 BuiltIn(name), 30 Dispatch(owner, value), 31 After { call, value }, 32 WithTarget { value, target }
     }
-    BaseKind { 0 Embeds, 1 Extends, 2 Implements, 3 Same, 4 Defines, 5 Joins, 6 Adds, 7 Opens, 8 ReceiverUse(name), 9 Forwards }
+    BaseKind {
+        0 Embeds, 1 Extends, 2 Implements, 3 Same, 4 Defines, 5 Joins, 6 Adds, 7 Opens, 8 ReceiverUse(name), 9 Forwards,
+        10 Either
+    }
     ImportKind { 0 Namespace, 1 Named(name), 2 Default, 3 Whole, 4 Star, 5 Effect, 6 Dynamic, 7 Around }
     ExportTarget { 0 Local(name), 1 From { from, imported }, 2 Namespace { from }, 3 Star { from }, 4 Own(decl), 5 Open }
     BuildTag { 0 Is(tag), 1 Not(tag), 2 Other(tag), 3 Test }
