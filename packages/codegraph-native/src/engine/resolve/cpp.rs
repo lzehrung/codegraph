@@ -11,7 +11,7 @@ use super::ty::{Origin, Ty};
 use super::*;
 use crate::engine::facts::cpp::{is_loud, MACROS, TAGS};
 use crate::engine::facts::flags::cpp as marks;
-use crate::engine::facts::{name_in, numbered_path, of_values, List, TypePath, ROOT_PATH};
+use crate::engine::facts::{name_in, numbered_path, of_values, Language, List, TypePath, ROOT_PATH};
 use crate::engine::name::HashedSet;
 use crate::engine::tables::{directory_of, join, Candidates, End, Given, Standing as At, Stars};
 
@@ -59,6 +59,12 @@ struct Sources {
 
 fn is_function(found: &Found) -> bool {
     found.kind == DeclKind::Function
+}
+
+/// Whether a file is one that a compiler is given, and that others do not include.
+fn is_source(path: &str) -> bool {
+    let end = path.rsplit('.').next().unwrap_or_default();
+    ["c", "cc", "cpp", "cxx"].iter().any(|source| source.eq_ignore_ascii_case(end))
 }
 
 fn values(key: ThingKey) -> ThingKey {
@@ -252,10 +258,16 @@ impl<'g> Resolver<'g> {
         // A part further down in the file is none yet.
         let is_open = |own: &Symbol| ask.id.is_none_or(|id| start(own) <= self.facts.uses[id].span.start);
         let is_usual = |part: Symbol| self.item_of(part).is_some_and(|item| !marks::unusual(item.flags));
-        match other.or(own.filter(is_open)) {
+        let (near, is_first) = (own.filter(is_open), |own: &Symbol| self.is_first(*own));
+        match near.filter(is_first).or(other).or(near) {
             Some(part) if is_usual(part) && !is_hidden => Said::Here(Resolution::Target(part)),
             part => Said::Perhaps(Resolution::Target(part.or(own).unwrap_or(space))),
         }
+    }
+
+    /// Whether its file includes nothing of the project before a part of a namespace.
+    fn is_first(&self, part: Symbol) -> bool {
+        self.item_of(part).is_some_and(|item| marks::first(item.flags))
     }
 
     fn cpp_find_part(&self, path: TypePath) -> Part {
@@ -282,10 +294,9 @@ impl<'g> Resolver<'g> {
             let Some(at) = first else { break };
             let is_new = |file: &&FileId| ![at.file, self.file].contains(*file) && self.cpp_sees(**file);
             let deeper = self.cpp_included(at.file, |files| files.iter().filter(is_new).find_map(|file| part_in(*file)));
-            let is_early = |part: &Symbol| self.item_of(*part).is_some_and(|item| marks::early(item.flags));
-            // Two files can include each other, one of them behind its own part.
+            // Two files can include each other. Then the one counts that has its own part before.
             let is_circle = |other: FileId| self.cpp_included(other, |files| files.contains(&at.file));
-            let Some(deeper) = deeper.filter(|part| !is_circle(part.file) || is_early(part) && !is_early(&at)) else { break };
+            let Some(deeper) = deeper.filter(|part| !is_circle(part.file) || self.is_first(*part) && !self.is_first(at)) else { break };
             first = Some(deeper);
         }
         (first, part_in(self.file), is_hidden.get())
@@ -305,11 +316,20 @@ impl<'g> Resolver<'g> {
         // A template for certain arguments, beside the one for all others.
         let is_special = |each: &Found| marks::special(each.flags);
         let (has_special, is_all) = (found.iter().any(is_special), found.iter().all(is_special));
+        // In the body of one its name alone means that one.
+        let is_around = |each: &&Found| {
+            let mut scopes = ask.id.into_iter().flat_map(|id| self.facts.scopes_from(self.facts.uses[id].scope));
+            scopes.any(|(_, scope)| scope.decl.is_some_and(|own| self.facts.decls[own].stable == each.symbol.stable))
+        };
+        if let Some(own) = found.iter().filter(|_| has_special && self.given_to(ask).is_none()).find(is_around) {
+            return Said::Here(self.found(own));
+        }
         if !is_all {
             found.retain(|each| !is_special(each));
         }
-        // `typedef struct row { } row;`
-        if found.iter().any(|each| each.flags.has(Flags::ALIAS)) {
+        // `typedef struct row { } row;`, but not one of another arm of an `#if`, which only C++ code can have.
+        let is_c = self.facts.language == Language::C;
+        if found.iter().any(|each| each.flags.has(Flags::ALIAS) && (is_c || !marks::chosen(each.flags))) {
             found.retain(|each| each.flags.has(Flags::ALIAS) || !is_type(each.kind));
         }
         let is_seen = |each: &Found| match class {
@@ -317,7 +337,10 @@ impl<'g> Resolver<'g> {
             _ => self.cpp_sees(each.symbol.file),
         };
         let (mut seen, unseen): (Vec<_>, Vec<_>) = found.into_iter().partition(is_seen);
-        let is_shown = |each: &&Found| !marks::internal(each.flags);
+        // A program is made of many files that nobody includes. Only their functions can be meant elsewhere.
+        let is_shown = |each: &&Found| {
+            !marks::internal(each.flags) && (is_function(each) || !is_source(self.reader.path_of(each.symbol.file)))
+        };
         if seen.is_empty() {
             // A header can rely on what stands before it wherever it is included.
             let things = things(unseen.iter().filter(is_shown).copied());
@@ -373,8 +396,8 @@ impl<'g> Resolver<'g> {
         Some(self.facts.decls[self.facts.decl_with_stable(own)?].span.start)
     }
 
-    /// Whether what a template is given depends on the parameters of another one, or whether nothing is given.
-    fn is_dependent(&self, ask: &Ask) -> bool {
+    /// What the name of a template is given in `<>`.
+    fn given_to(&self, ask: &Ask) -> Option<List> {
         let given = self.memory.cpp.given.get_or_init(|| {
             let given = self.facts.terms.iter().filter_map(|(_, term)| match term {
                 Term::Applied { base, args } => name_in(self.facts, *base).map(|id| (id, *args)),
@@ -382,9 +405,13 @@ impl<'g> Resolver<'g> {
             });
             given.collect()
         });
+        given.get(&ask.id?).copied()
+    }
+
+    /// Whether what a template is given depends on the parameters of another one, or whether nothing is given.
+    fn is_dependent(&self, ask: &Ask) -> bool {
         let is_parameter = |arg: &TermId| matches!(self.eval_value(self.own(*arg)), Ty::Parameter { .. });
-        let own = ask.id.and_then(|id| given.get(&id));
-        own.is_none_or(|args| self.facts.list(*args).iter().any(is_parameter))
+        self.given_to(ask).is_none_or(|args| self.facts.list(args).iter().any(is_parameter))
     }
 
     /// Whether a declaration only says that something else has the thing, or stands where few builds read it.
@@ -416,8 +443,8 @@ impl<'g> Resolver<'g> {
             });
         }
         // Two of them cannot stand beside each other, so one is in a namespace that a macro opens.
-        let is_strange = |each: &&Found| is_function(each) || marks::chosen(each.flags);
-        if bodies.iter().any(|each| each.symbol.file != bodies[0].symbol.file) && !bodies.iter().any(is_strange) {
+        let is_apart = bodies.iter().any(|each| each.symbol.file != bodies[0].symbol.file);
+        if is_apart && !bodies.iter().any(|each| is_function(each)) {
             let own = bodies.iter().find(|each| each.symbol.file == self.file);
             return Some(match own {
                 Some(own) => self.found(own),

@@ -197,10 +197,12 @@ impl Mender<'_> {
             (_, Sign(0)) => is_front && self.text_of(at + 1) == "operator",
             (Quiet, Sign(b')' | b',')) => matches!(far, Front | Loud | Plain | Quiet | Sign(b'*' | b'&' | b'>')),
             (_, Sign(b':' | b'=' | b'-')) => is_behind,
-            (_, End) => is_behind && self.text_of(at + 1) == "{",
+            // `KIT_TRY {`
+            (_, End) => (is_behind || before == End && !is_last) && self.text_of(at + 1) == "{",
             // `void lock() KIT_LOCKS(mutex) {}`
             (_, Sign(b'(')) if is_behind => behind == Loud || matches!(self.text_of(last + 1), "{" | ";" | ":"),
             // `KIT_OLD("since 3") void lock();`
+            (Sign(b'>'), Sign(b'(')) => close.is_some() && is_type(behind),
             (_, Sign(b'(')) => is_front && close.is_some() && matches!(behind, Class | Front | Plain),
             _ => false,
         };

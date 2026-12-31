@@ -102,6 +102,7 @@ fn text_that_macros_break_keeps_its_meaning() {
 #define KIT_PLAIN(T) T
 #define KIT_ENABLE_IF(...) int = 0
 #define KIT_PRAGMA(x)
+#define KIT_TRY
 struct Lock { void take() KIT_OLD(size); };
 ";
     let main = "#include \"kit.h\"
@@ -122,6 +123,9 @@ void apart(int size)
 {
   int by = size;
 }
+void retry() {
+  KIT_TRY { apart(size); }
+}
 struct Hooks { void *(KIT_CALL *hook)(int size); };
 int size;
 KIT_END
@@ -139,6 +143,8 @@ KIT_END
         ("main.cpp", "last = |item", "Plain |item)"),
         ("main.cpp", "return |size ?", "grow(int |size)"),
         ("main.cpp", "by = |size;", "apart(int |size)"),
+        ("main.cpp", "KIT_TRY { |apart(size)", "void |apart"),
+        ("main.cpp", "apart(|size); }", "int |size;\nKIT_END"),
         ("main.cpp", "(|KIT_CALL *hook", "#define |KIT_CALL"),
         ("main.cpp", "|hook)(int", "KIT_CALL *|hook)"),
     ]);
@@ -195,6 +201,7 @@ template <typename Out, int N, typename Base = Traits<Out, N>> class Shelf : pub
 using Bytes = Buffer<char>;
 void fill() {
   auto bytes = Bytes();
+  int wide = Box(1, 2).size;
   Map::open = 1;
 }
 ";
@@ -222,7 +229,64 @@ void fill() {
         ("main.cpp", "public |Buffer<Out>", "class |Buffer"),
         ("main.cpp", "Buffer<|Out> {", "typename |Out"),
         ("main.cpp", "last[|N]", "Out, int |N"),
+        ("main.cpp", "= |Box(1", "struct |Box { int size"),
+        ("main.cpp", "Box(1, 2).|size", "struct Box { int |size"),
         ("main.cpp", "|Bytes();", "~using |Bytes"),
         ("main.cpp", "Map::|open = 1", "Map::|open = 3"),
+    ]);
+}
+
+#[test]
+fn a_name_means_what_the_file_includes() {
+    let files = [
+        ("kit/base.h", "#pragma once\nnamespace kit { namespace inner { struct Row { int by; }; extern int count; } }\n#include \"kit/box.h\"\n"),
+        ("kit/box.h", "#pragma once
+#include \"base.h\"
+#include <vector>
+namespace kit {
+#ifdef _WIN32
+namespace inner { typedef int only; }
+#endif
+namespace inner { int size(Row row); }
+struct Box { static int most; int fill(int by); template <typename T> T as(); };
+template <typename T> struct Shelf { T all; };
+template <> struct Shelf<int> { int one; Shelf(const Shelf &other); };
+}
+"),
+        ("src/box.cpp", "#include \"kit/box.h\"
+#include <missing.h>
+static const int LIMIT = 3;
+int kit::inner::count = LIMIT;
+namespace kit {
+int Box::most;
+int Box::fill(int by) { return by + most + kit::inner::size({by}); }
+int inner::size(Row row) { return row.by; }
+}
+using namespace kit;
+Shelf<char> letters;
+Shelf<int> numbers;
+int also = other::size(gone);
+"),
+        ("src/other.cpp", "const int LIMIT = 4; int gone; namespace kit { struct Box { }; }\nint size() { return LIMIT; }\n"),
+        ("src/use.cpp", "#include \"kit/box.h\"\nint size();\nint now(kit::Box &box) { return box.fill(size()) + kit::inner::count + LIMIT; }\n"),
+    ];
+    check(&files, &[
+        ("src/box.cpp", "count = |LIMIT", "static const int |LIMIT"),
+        ("src/box.cpp", "kit::|inner::count", "namespace kit { namespace |inner"),
+        ("src/box.cpp", "int |Box::most", "struct |Box { static"),
+        ("src/box.cpp", "+ |most +", "int Box::|most;"),
+        ("src/box.cpp", "inner::|size({", "int inner::|size("),
+        ("src/box.cpp", "size(|Row row)", "{ struct |Row"),
+        ("src/box.cpp", "row.|by; }", "Row { int |by;"),
+        ("src/box.cpp", "|Shelf<char>", "~struct |Shelf { T"),
+        ("src/box.cpp", "|Shelf<int> numbers", "~struct |Shelf { T"),
+        ("src/box.cpp", "size(|gone)", "External"),
+        ("kit/box.h", "const |Shelf &other", "struct |Shelf<int>"),
+        ("kit/box.h", "size(|Row row)", "struct |Row"),
+        // The declaration here, because `kit::inner::size` is another one and nobody includes the body.
+        ("src/use.cpp", "fill(|size())", "int |size();"),
+        ("src/use.cpp", "box.|fill", "int Box::|fill"),
+        ("src/use.cpp", "inner::|count", "extern int |count"),
+        ("src/use.cpp", "+ |LIMIT;", "External"),
     ]);
 }

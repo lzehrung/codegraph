@@ -64,6 +64,7 @@ impl Cpp<'_, '_> {
         let is_alone = node.child_by_field_name("declarator").is_none();
         let is_typed = node.child_by_field_name("type").is_some();
         let (mut ty, mut last) = (Builder::unknown(), None);
+        let around = std::mem::take(&mut self.entered);
         for (field, part) in fields(node) {
             match field {
                 "type" if part.kind().ends_with("_specifier") && has_members(part) => ty = self.class(part, is_alone),
@@ -73,6 +74,7 @@ impl Cpp<'_, '_> {
                 _ => drop(self.node(part)),
             }
         }
+        self.leave_head(around);
     }
 
     /// `iterate(rows) { }` for a macro that is written like a function. The grammar takes it for a variable of a type.

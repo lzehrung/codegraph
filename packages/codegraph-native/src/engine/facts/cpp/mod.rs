@@ -12,7 +12,7 @@ mod types;
 
 use std::collections::{HashMap, HashSet};
 
-use declarators::{Form, Front};
+use declarators::{function_name, Form, Front};
 pub(crate) use mend::{is_loud, mended};
 use tree_sitter::Node;
 
@@ -133,10 +133,11 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         cpp.children(root);
     }
     let facts = &mut cpp.b.facts;
-    let last = facts.imports.as_slice().iter().filter_map(|import| import.imported_span).map(|span| span.start).max();
+    let own = facts.imports.as_slice().iter().filter(|import| !import.from.starts_with('<'));
+    let own = own.filter_map(|import| import.imported_span).map(|span| span.start).min().unwrap_or(u32::MAX);
     for decl in facts.decls.as_mut_slice().iter_mut().filter(|decl| decl.kind == DeclKind::Namespace) {
-        if last.is_some_and(|last| decl.span.start < last) {
-            decl.flags |= marks::EARLY;
+        if decl.span.start < own {
+            decl.flags |= marks::FIRST;
         }
     }
     let hidden = mend::hidden(builder.source, root, builder);
@@ -259,7 +260,7 @@ impl<'s> Lowering<'s> for Cpp<'_, 's> {
                 self.b.enter(ScopeKind::Head, span);
                 self.entered = 1;
                 parts(part).for_each(|parameter| self.template_parameter(parameter));
-            } else if let Some(name) = declarators::function_name(part).filter(|_| part.kind() == "function_declarator") {
+            } else if let Some(name) = function_name(part).filter(|_| part.kind() == "function_declarator") {
                 self.of_call(name, part.child_by_field_name("parameters"), Form::Variable);
             } else if part.named_child_count() > 0 {
                 ty = if field == "type" { self.ty(part) } else { self.node(part) };
@@ -338,9 +339,11 @@ impl Cpp<'_, '_> {
             head = inner;
         }
         let list = head.child_by_field_name("parameters").filter(|_| head.kind() == "function_declarator");
+        // `KIT_PRAGMA(push once)`
+        let is_macro = || function_name(head).is_some_and(|name| is_loud(self.b.text(name)));
         list.is_some_and(|list| {
             let is_whole = |part: Node| part.child_by_field_name("declarator").is_some() || self.b.text(part) == "void";
-            !list.has_error() && parts(list).all(is_whole)
+            !list.has_error() && parts(list).all(is_whole) && !is_macro()
         })
     }
 
@@ -474,8 +477,10 @@ impl Cpp<'_, '_> {
         // The grammar can take all of a header for the arm that opens an `extern "C" {`.
         let is_alone = node.child_by_field_name("alternative").is_none();
         let is_linkage = is_alone && condition.is_some_and(|condition| self.b.text(condition).contains("__cplusplus"));
-        // `#ifndef isnan` asks if a library has it.
-        let is_guard = is_not && first.is_some_and(is_same) && name.is_some_and(|name| is_loud(self.b.text(name)));
+        // `#ifndef isnan` around `#define isnan(x) (x != x)` asks if a library has it.
+        let has_value = first.is_some_and(|first| parts(first).count() > 1);
+        let is_own = !has_value || name.is_some_and(|name| is_loud(self.b.text(name)));
+        let is_guard = is_not && is_own && first.is_some_and(is_same);
         let written = condition.map(|condition| Condition::Is(self.b.text(condition).into()));
         let written = if is_not { written.map(|written| Condition::Not(vec![written])) } else { written };
         let outside = self.condition.clone();

@@ -37,7 +37,7 @@ impl Cpp<'_, '_> {
                 let of = self.field(node, "argument").unwrap_or(Builder::unknown());
                 if has_word(node, "&") { Term::Address(of) } else { Term::Dereference(of) }
             }
-            "parenthesized_expression" => return self.last(node),
+            "parameter_pack_expansion" | "parenthesized_expression" => return self.last(node),
             "comma_expression" => return self.last(node),
             "assignment_expression" => {
                 let left = self.field(node, "left").unwrap_or(Builder::unknown());

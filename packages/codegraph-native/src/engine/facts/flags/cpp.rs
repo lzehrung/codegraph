@@ -16,6 +16,6 @@ own_flags! {
     PLAIN = 6 => plain,
     /// A template for certain arguments, which is known by them as well: `Box<int>`.
     SPECIAL = 7 => special,
-    /// A part of a namespace that stands before an `#include` of its file.
-    EARLY = 8 => early,
+    /// A part of a namespace that stands before all that its file includes of the project.
+    FIRST = 8 => first,
 }
