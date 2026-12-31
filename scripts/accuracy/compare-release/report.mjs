@@ -128,22 +128,27 @@ export function compareAnswers(phase, before, after, counts, differences) {
   }
 }
 
-export function addIssues(result, engines, differences) {
-  for (const [place, cause, answer] of result.agreement) {
-    differences.push({
-      phase: "agreement",
+export function addIssues(before, after, engines, report, phase = "agreement") {
+  const identity = ([place, cause]) => JSON.stringify([cause, ...place.slice(0, 3)]);
+  const known = new Map(before.agreement.map((issue) => [identity(issue), issue[2]]));
+  for (const issue of after.agreement) {
+    const [place, cause, answer] = issue;
+    const previous = known.get(identity(issue));
+    const entries = previous ? report.alsoInOld : report.differences;
+    entries.push({
+      phase,
       surface: "goto/refs",
       place,
       cause,
       state: "changed",
-      before: null,
+      before: previous ?? null,
       after: answer,
     });
   }
   for (const [family, entry] of Object.entries(engines)) {
     if (entry.fallback?.reason !== "addon-unavailable") continue;
-    differences.push({
-      phase: "agreement",
+    report.differences.push({
+      phase,
       surface: "engine",
       place: [".", 1, 1, family],
       cause: "published engine addon unavailable",

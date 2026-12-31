@@ -23,6 +23,7 @@ type Change = {
 type Comparison = {
   projects: {
     differences: Change[];
+    alsoInOld: Change[];
     edit: { cache: { hits: number } };
     groups: { phase: string; surface: string; cause: string; examples: Change[] }[];
   }[];
@@ -32,9 +33,27 @@ type Comparison = {
 function compare(next: string, projects = "mixed", baseline = dist) {
   const scratch = mkTmpDirSync("release-report-");
   const output = path.join(scratch, "report.json");
+  const ledger = path.join(scratch, "reviewed.json");
+  fs.writeFileSync(ledger, "[]\n");
+  const entry = `import { runComparison } from ${JSON.stringify(pathToFileURL(script).href)};
+    await runComparison(process.argv.slice(1), ${JSON.stringify(ledger)});`;
   const run = spawnSync(
     process.execPath,
-    [script, next, "--old", baseline, "--projects", projects, "--corpora", scratch, "--json", output],
+    [
+      "--input-type=module",
+      "--eval",
+      entry,
+      "--",
+      next,
+      "--old",
+      baseline,
+      "--projects",
+      projects,
+      "--corpora",
+      scratch,
+      "--json",
+      output,
+    ],
     {
       encoding: "utf8",
       windowsHide: true,
@@ -104,7 +123,7 @@ export function buildFileGraphContext(snapshot, file) {
     "languages/file-prep.js": "",
     ...overrides,
   };
-  fs.writeFileSync(path.join(root, "package.json"), '{"type":"module"}');
+  fs.writeFileSync(path.join(root, "package.json"), '{"type":"module","version":"0.0.1"}');
   const built = path.join(root, "dist");
   for (const [file, text] of Object.entries(patch)) {
     const target = path.join(built, file);
@@ -194,6 +213,42 @@ it("applies the example only to its exact version pair and can remove it without
   fs.writeFileSync(filename, JSON.stringify([record, current]));
   expect(loadReviews(filename, { old: "0.0.1", new: "0.0.2" }, true).previous).toEqual([record]);
   expect(JSON.parse(fs.readFileSync(filename, "utf8"))).toEqual([current]);
+});
+
+it.each([
+  { name: "fails for a new disagreement", expected: 1 },
+  { name: "allows a disagreement at the same site in both builds", expected: 0 },
+])("$name", ({ expected }) => {
+  const broken = mutatedBuild({
+    "index.js": `
+export async function findReferences(index, request, options) {
+  const result = await real.findReferences(index, request, options);
+  if (result.status !== 'ok' || request.def?.localName !== 'render') return result;
+  return { ...result, references: result.references.filter(({ file, range }) =>
+    !file.endsWith('/entry.js') || range.start.line !== 3) };
+}
+`,
+    "agent.js": "",
+    "agent/file-view.js": "",
+  });
+  const { run, report } = compare(broken, "mixed", expected ? dist : broken);
+  expect(run.status, run.stderr).toBe(expected);
+  expect(report?.errors).toEqual([]);
+  const project = report?.projects[0];
+  const issue = expect.objectContaining({
+    phase: "agreement",
+    surface: "goto/refs",
+    cause: "goto use missing from complete list",
+    place: expect.arrayContaining(["entry.js", 3, "render"]),
+  });
+  if (expected) {
+    expect(project?.differences).toContainEqual(issue);
+    expect(project?.alsoInOld).toEqual([]);
+  } else {
+    expect(project?.differences).toEqual([]);
+    expect(project?.alsoInOld).toContainEqual(issue);
+    expect(run.stdout).toMatch(/Agreement findings also in 0\.0\.1: \d+/);
+  }
 });
 
 it("fails instead of treating missing inputs as empty projects", () => {

@@ -199,28 +199,29 @@ async function compareProject(input, dists, scratch, reviews, project) {
     const declarations = sampleDeclarations(unionPositions([a.declarations, b.declarations]), input.fixture);
     const diff = proposedEdit(input, scratch, declarations[0] ?? names[0]);
     const [before, after] = await both(
-      old.ask({ type: "ask", names, declarations, diff, check: false }),
-      next.ask({ type: "ask", names, declarations, diff, check: true }),
+      old.ask({ type: "ask", names, declarations, diff }),
+      next.ask({ type: "ask", names, declarations, diff }),
     );
     const report = {
       project,
       input: input.label,
       counts: { same: 0, gained: 0, lost: 0, changed: 0 },
       differences: [],
+      alsoInOld: [],
       engines: { old: a.engines, new: b.engines },
       work: { old: work(a, before), new: work(b, after) },
     };
     compareAnswers("before", before, after, report.counts, report.differences);
-    addIssues(after, b.engines, report.differences);
+    addIssues(before, after, b.engines, report);
     report.agreement = {
       checkedCompleteLists: after.completeLists,
       knownNonUses: after.harmless,
-      issues: after.agreement.length,
+      issues: after.agreement.length - report.alsoInOld.length,
     };
     if (input.fixture) {
       const [editOld, editNew] = await both(
-        old.ask({ type: "edit", check: false }),
-        next.ask({ type: "edit", check: true }),
+        old.ask({ type: "edit", verifyCache: false }),
+        next.ask({ type: "edit", verifyCache: true }),
       );
       for (const [phase, left, right] of [
         ["after", editOld.after, editNew.after],
@@ -228,7 +229,7 @@ async function compareProject(input, dists, scratch, reviews, project) {
         ["disk", editNew.fresh, editNew.disk],
       ])
         compareAnswers(phase, left, right, report.counts, report.differences);
-      addIssues(editNew.after, {}, report.differences);
+      addIssues(editOld.after, editNew.after, {}, report, "agreement.after");
       report.edit = {
         place: diff.place,
         cache: editNew.cache,
@@ -240,6 +241,7 @@ async function compareProject(input, dists, scratch, reviews, project) {
       };
     }
     annotateSources(input.directory, report.differences);
+    annotateSources(input.directory, report.alsoInOld);
     report.groups = groupDifferences(report, reviews);
     report.seconds = (performance.now() - start) / 1000;
     return report;
@@ -253,7 +255,7 @@ function packageVersion(dist) {
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).version : undefined;
 }
 
-async function main(argv) {
+async function main(argv, ledger) {
   const run = options(argv);
   if (!run) {
     console.log(usage);
@@ -272,7 +274,10 @@ async function main(argv) {
     assertAnswerScratchDirectory(reportPath, protectedRoots, run.newDist);
     if (fs.lstatSync(reportPath, { throwIfNoEntry: false })) throw new Error(`Report already exists: ${reportPath}`);
     const versions = { old: packageVersion(old), new: packageVersion(run.newDist) };
-    const { active: reviews, previous } = loadReviews(reviewFile, versions, run.dropStaleReviews);
+    // A checkout keeps the last published version in package.json until release preparation.
+    const checkout = fs.existsSync(path.join(path.dirname(run.newDist), ".git"));
+    const reviewPair = { old: versions.old, new: checkout ? "next" : versions.new };
+    const { active: reviews, previous } = loadReviews(ledger, reviewPair, run.dropStaleReviews);
     if (previous.length) {
       const verb = run.dropStaleReviews ? "Dropped" : "Found";
       const hint = run.dropStaleReviews ? "" : " Use --drop-stale-reviews to remove them.";
@@ -283,6 +288,7 @@ async function main(argv) {
         old: { dist: old, version: versions.old },
         new: { dist: run.newDist, version: versions.new },
       },
+      reviewPair,
       previousReviews: previous,
       projects: [],
       errors: [],
@@ -311,6 +317,12 @@ async function main(argv) {
     }
     const groups = report.projects.flatMap(({ groups }) => groups).sort(compareGroups);
     for (const group of groups) printGroup(group);
+    const shared = report.projects.filter(({ alsoInOld }) => alsoInOld.length);
+    if (shared.length) {
+      const total = shared.reduce((sum, { alsoInOld }) => sum + alsoInOld.length, 0);
+      console.log(`Agreement findings also in ${versions.old ?? "the old build"}: ${total} (not regressions)`);
+      for (const { project, alsoInOld } of shared) console.log(`  ${project}: ${alsoInOld.length}`);
+    }
     const compared = new Set(report.projects.map(({ project }) => project));
     for (const { used, ...entry } of reviews) {
       if (!used && compared.has(entry.project)) {
@@ -331,9 +343,15 @@ async function main(argv) {
   }
 }
 
-try {
-  await main(process.argv.slice(2));
-} catch (error) {
-  console.error(error.message);
-  process.exitCode = 1;
+export async function runComparison(argv, ledger = reviewFile) {
+  try {
+    await main(argv, ledger);
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await runComparison(process.argv.slice(2));
 }

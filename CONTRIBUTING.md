@@ -122,22 +122,29 @@ It runs Go and C# in sealed containers and Python with `python3` on this machine
 
 ### Compare a build with the published release
 
-Run `compare:release` before publishing, or after changing how Codegraph answers questions. It indexes pinned projects without building or running their code and checks whether the new build loses or changes answers. The default baseline is the latest release installed in a temporary folder with lifecycle scripts disabled.
+`compare:release` checks whether a new build loses or changes answers without building or running the projects it indexes. Build `dist` and prepare the pinned checkouts once with `node scripts/benchmarks/create-pinned-corpora.mjs .local/corpora`. The command installs the latest published baseline in a temporary folder with lifecycle scripts disabled.
+
+Before opening a pull request that changes answers, choose a few projects that exercise the change. This example covers Go, Python, and a mixed-language fixture in about 20 seconds:
 
 ```sh
-node scripts/benchmarks/create-pinned-corpora.mjs .local/corpora
+npm run compare:release -- dist --projects gin,flask,mixed
+```
+
+Before a release, use all 14 default projects. Allow about nine minutes, not including building `dist`:
+
+```sh
 npm run compare:release -- dist
 ```
 
-Use `--old-version 3.17.0` to install a specific baseline or `--old <dist>` to use an existing build offline. `--corpora <dir>` changes the checkout folder. `--projects gin,mixed` selects individual projects; `benchmarks` selects the 13 benchmark projects, and `all` adds the [extra release pins](scripts/accuracy/compare-release/projects.json). For an extra project, put a clean checkout of its listed revision in `<dir>/<id>`; `accuracyId` reuses a pin from [the accuracy manifest](scripts/accuracy/corpus.json). Unpinned AJV, ESLint, Hermes, Hurl, and the three JVM sample trees are not included.
+Use `--old-version 3.18.0` for a specific published baseline, `--old <dist>` for an existing build offline, or `--corpora <dir>` for another checkout folder. `--projects benchmarks` selects the 13 benchmark projects; `--projects all` also adds the [extra release pins](scripts/accuracy/compare-release/projects.json). For an extra project, put a clean checkout of its listed revision in `<dir>/<id>`; `accuracyId` reuses a pin from [the accuracy manifest](scripts/accuracy/corpus.json). Unpinned AJV, ESLint, Hermes, Hurl, and the three JVM sample trees are not included.
 
 Both builds get go-to-definition at every identifier found in either syntax tree and references at every indexed declaration. The report compares list sites and coverage, including references between languages. It also compares `symbols`, file outlines, `apisurface`, file dependencies, cycles, unresolved imports, and detailed symbol graph rows, plus `impact` and `review` for a proposed edit. Rename previews, implementations, callers and callees query every 101st declaration in file and position order; the small `mixed` project queries all of them.
 
-The command compares structured answers, not terminal formatting. It edits only copies of `mixed`: after a TypeScript stylesheet use changes, it compares both versions and checks the new version's incremental and reopened-disk answers against a fresh index. It also checks that a complete list contains same-name uses that go-to-definition resolves and does not claim completeness for a likely match. Import-clause tokens, shorthand syntax and `Self` are counted separately for the missing-use check.
+The command compares structured answers, not terminal formatting. It edits only copies of `mixed`: after a TypeScript stylesheet use changes, it compares both versions and checks the new version's incremental and reopened-disk answers against a fresh index. It checks that a complete list contains same-name uses that go-to-definition resolves and does not claim completeness for a likely match; import-clause tokens, shorthand syntax, and `Self` are counted separately. Disagreements present at the same place in both builds are listed under `also in <old version>` and do not fail the comparison.
 
 Each project line shows counts, elapsed time, and work done on both builds. The summary puts newly safe renames first, then lost sites in complete reference lists, moved definitions, other losses, other changes, and gains. Each group shows up to three examples; reference examples show lost and gained sites side by side. `--json <file>` writes all differences, work counts, engine routing, and timings to a new file outside the checkouts; without that option, the command prints the temporary report path.
 
-A gain alone does not fail the comparison. Unreviewed losses, changed answers, consistency failures, missing inputs, and stale reviews exit with 1. To accept an intentional change, add an entry to [reviewed.json](scripts/accuracy/compare-release/reviewed.json) using the [tested example](tests/accuracy/compare-release/review-example.json): set `oldVersion` and `newVersion` from the report, identify the difference, and explain the reason. Use the group's digest to review the entire group, or add `place` (the JSON place array joined with `:`) and use a single row's digest.
+A gain alone does not fail the comparison. Unreviewed losses, changed answers, new inconsistencies, missing inputs, and stale reviews exit with 1. To accept an intentional change, add an entry to [reviewed.json](scripts/accuracy/compare-release/reviewed.json) using the [tested example](tests/accuracy/compare-release/review-example.json): copy `oldVersion` and `newVersion` from `reviewPair.old` and `reviewPair.new`, identify the difference, and explain the reason. A build from a checkout is called `next` because its package still carries the last release's version. Use the group's digest to review the entire group, or add `place` (the JSON place array joined with `:`) and use a single row's digest.
 
 A reason applies only to the recorded version pair and exact answers. Use `npm run compare:release -- dist --drop-stale-reviews` when the versions change to remove records for other pairs. The command still reports unmatched reviews for the current pair; check those before deleting them.
 

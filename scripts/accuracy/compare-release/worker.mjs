@@ -85,7 +85,7 @@ function describe(side) {
   };
 }
 
-async function ask(side, { names, declarations, diff, check }) {
+async function ask(side, { names, declarations, diff, check = true }) {
   const timings = {};
   let start = performance.now();
   const goto = await captureGoto(side, names, check);
@@ -116,7 +116,7 @@ async function ask(side, { names, declarations, diff, check }) {
   };
 }
 
-async function edited(side, check) {
+async function edited(side, verifyCache) {
   if (!side.fixture) throw new Error("An edit may only change a copy of the mixed-language fixture.");
   const { root, scratch, session, makeSession, cache, cacheDir } = side;
   const start = performance.now();
@@ -133,7 +133,7 @@ async function edited(side, check) {
   reset();
   let cold;
   let reopened;
-  if (check) {
+  if (verifyCache) {
     // Reopen without retaining any of the in-process module cache, then build from source without a cache.
     reopened = await build(side, makeSession("disk"));
     if (!(reopened.report?.cache?.hits || reopened.report?.manifest?.reused)) {
@@ -148,10 +148,11 @@ async function edited(side, check) {
     true,
   );
   const declarations = sampleDeclarations(unionPositions(inputs.map((input) => input.declarations)), true);
-  const params = { names, declarations, diff, check };
+  const params = { names, declarations, diff };
   const after = await ask(updated, params);
-  const disk = reopened && (await ask(reopened, params));
-  const fresh = cold && (await ask(cold, params));
+  const cacheComparison = { ...params, check: false };
+  const disk = reopened && (await ask(reopened, cacheComparison));
+  const fresh = cold && (await ask(cold, cacheComparison));
   reset();
   return { after, disk, fresh, inputs, elapsedMs: performance.now() - start, cache: reopened?.report?.cache };
 }
@@ -166,7 +167,7 @@ process.on("message", async (message) => {
       active = await open(message);
       reply = { ...describe(active), elapsedMs: performance.now() - start };
     } else if (message.type === "ask") reply = await ask(active, message);
-    else if (message.type === "edit") reply = await edited(active, message.check);
+    else if (message.type === "edit") reply = await edited(active, message.verifyCache);
     else throw new Error(`Unknown comparison request: ${message.type}`);
     process.send(reply);
   } catch (error) {
