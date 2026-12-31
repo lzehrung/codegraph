@@ -20,6 +20,7 @@ const baseCommit = "b".repeat(40);
 const headCommit = "a".repeat(40);
 const operations = ["cold-build", "no-change-update", "one-file-update", "graph-build", "find-references"];
 const productionLock = fileURLToPath(new URL("../scripts/maintainer/heavy-lock.mjs", import.meta.url));
+const windowsExitAssertion = String.raw`Assertion failed: !(handle->flags & UV_HANDLE_CLOSING), file src\win\async.c, line 94`;
 
 type Agent = (prompt: string, options: { label: string }) => unknown;
 type Task = () => Promise<unknown>;
@@ -124,7 +125,7 @@ type ReviewOptions = {
   incomplete?: { lane: string; reason: string; goal: "unprobed" | "unsupported claim" | "omitted" };
   silentLane?: string;
   realQuietCommands?: boolean;
-  timingFailure?: boolean;
+  timingFailure?: "after-result" | "before-result" | "incomplete-result" | "other-error";
   skipApplicableTiming?: boolean;
   workChange?: "parsed" | "read" | "stat" | "sql" | "readdir";
   workScenario?: string;
@@ -282,12 +283,24 @@ console.log("holder", holder.pid);
       path.join(source, "scripts", "benchmarks", "measure-operation.mjs"),
       `${prelude}
 if (holder?.mode !== "exclusive") throw new Error("Timing requires the exclusive heavy lock");
-${options.timingFailure ? 'console.error("timing probe failed"); process.exit(1);' : ""}
 const [checkout, project, operation, , workload] = argv;
 const ms = checkout === ${JSON.stringify(baseline)} ? 10 : 12;
-const sites = operation === "prepare" ? [checkout] : JSON.parse(fs.readFileSync(workload, "utf8")).sites;
+const lookupSites = operation === "prepare" ? [checkout] : JSON.parse(fs.readFileSync(workload, "utf8")).sites;
 const touch = { file: "main.py", append: "\\ny = 1\\n" };
-console.log(JSON.stringify({ ms, holder: holder.pid, input: fs.readFileSync(project + "/main.py", "utf8"), sites, touch }));
+const result = { op: operation, ms, files: 1, nodes: 1, edges: 0, holder: holder.pid,
+  input: fs.readFileSync(project + "/main.py", "utf8"), lookupSites, touch,
+  sites: operation === "prepare" ? lookupSites : lookupSites.length, found: 1, references: 1 };
+const failure = ${JSON.stringify(options.timingFailure)};
+if (failure === "incomplete-result" && operation === "prepare") {
+  fs.writeSync(1, JSON.stringify({ op: operation, sites: lookupSites }) + "\\n");
+} else if (failure !== "before-result") {
+  fs.writeSync(1, JSON.stringify(result) + "\\n");
+}
+const abort = failure === "after-result" ? operation === "prepare" || operation === "graph" : Boolean(failure);
+if (abort) {
+  fs.writeSync(2, (failure === "other-error" ? "timing probe failed" : ${JSON.stringify(windowsExitAssertion)}) + "\\r\\n");
+  process.exit(3);
+}
 `,
     );
   }
@@ -1167,11 +1180,12 @@ it("honors a performance skip override for hot-path inputs", async () => {
   expect(harness.commands.map(({ name }) => name)).not.toContain("unit");
 });
 
-it("locks only snapshot builds, ledgers, and one timing session containing five interleaved pairs per operation", async () => {
+it("keeps interleaved timing evidence after a Windows exit assertion", async () => {
   const harness = await reviewHarness({
     files: ["src/indexer/build-index.ts"],
     changedAnswers: true,
     realQuietCommands: true,
+    timingFailure: "after-result",
   });
   const result = await harness.run({ heavyLock: harness.heavyLock });
   expect(harness.lockRuns).toEqual([
@@ -1189,13 +1203,18 @@ it("locks only snapshot builds, ledgers, and one timing session containing five 
       operation: string;
       side: string;
       warmup: boolean;
-      result: { holder: number; input: string; sites?: string[] };
+      result: { holder: number; input: string; lookupSites: string[]; ms: number; nodes: number; edges: number };
     }[];
   }>(fs.readFileSync(result.timings[0].evidence, "utf8"));
   expect(new Set(commands.map(({ result }) => result.holder)).size).toBe(1);
   // Both builds look up references at the positions that the base build sampled.
   const lookups = commands.filter((command) => command.operation === "find-references");
-  expect(lookups.map(({ result }) => result.sites)).toEqual(Array.from({ length: 10 }, () => [harness.baseline]));
+  expect(lookups.map(({ result }) => result.lookupSites)).toEqual(Array.from({ length: 10 }, () => [harness.baseline]));
+  expect(commands.find(({ operation }) => operation === "graph-build")?.result).toMatchObject({
+    ms: 10,
+    nodes: 1,
+    edges: 0,
+  });
   for (const operation of operations) {
     const measured = commands.filter((command) => command.operation === operation && !command.warmup);
     expect(measured.map(({ side }) => side)).toEqual([
@@ -1240,7 +1259,13 @@ it("locks only snapshot builds, ledgers, and one timing session containing five 
 it.each([
   [{ snapshotFailure: "exit" }, "fixture snapshot failed on head", "snapshot-batch.mjs"],
   [{ ledgerFailure: "exit" }, "ledger failed before replay", "answer-ledger.mjs"],
-  [{ timingFailure: true }, "timing probe failed", "timing-runner.mjs"],
+  [{ timingFailure: "other-error" }, "timing probe failed", "timing-runner.mjs"],
+  [{ timingFailure: "before-result" }, "Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)", "timing-runner.mjs"],
+  [
+    { timingFailure: "incomplete-result" },
+    "Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)",
+    "timing-runner.mjs",
+  ],
 ] as const)("releases the actual heavy lock after %j", async (failure, message, runner) => {
   const harness = await reviewHarness({
     files: ["src/indexer/index.ts"],
