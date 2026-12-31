@@ -22,7 +22,7 @@ tree-sitter-javascript = "0.25.0"
 tree-sitter-kotlin-ng = { git = "https://github.com/lzehrung/tree-sitter-kotlin", rev = "eccc9e40bbc63604cbc0a390a806f69f024af8b4" }
 tree-sitter-php = "0.24.2"
 tree-sitter-python = "0.25.0"
-tree-sitter-ruby = "0.23.1"
+tree-sitter-ruby = { git = "https://github.com/lzehrung/tree-sitter-ruby", rev = "35f20408b2c1db78cd0ad5028e08b3c78775e458" }
 tree-sitter-rust = "0.24.0"
 tree-sitter-sequel = "0.3.11"
 tree-sitter-swift = "0.7.1"
