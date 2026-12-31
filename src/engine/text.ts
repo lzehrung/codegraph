@@ -42,6 +42,13 @@ const SCOPE_WORDS = 4;
 const BOUND_WORDS = 2;
 const USE_WORDS = 8;
 
+/** Standalone ECMAScript APIs distinguish a lexical declaration from a published property or load. */
+const SOURCE_RULES: Readonly<Record<string, { mergeNamedCommonJs?: true; checkTypeScriptClause?: true }>> = {
+  js: { mergeNamedCommonJs: true },
+  ts: { checkTypeScriptClause: true },
+  tsx: { checkTypeScriptClause: true },
+};
+
 /** By the number of a `ScopeKind`: a file, a namespace, a function, a block, the head of a type, and its body. */
 const SCOPE_KINDS: readonly Scope["kind"][] = ["module", "block", "function", "block", "type", "member"];
 
@@ -97,7 +104,7 @@ export function moduleOfText(
   let locals = withFunctionLocals ? row.module.locals : declarations.withoutFunctionLocals();
   let { exports } = row.module;
   if (row.isPython) exports = pythonExports(exports, row.module.pythonStarNames, imports);
-  if (language === "js") {
+  if (SOURCE_RULES[language]?.mergeNamedCommonJs) {
     let duplicates: Set<SymbolDef> | undefined;
     let updated: ExportEntry[] | undefined;
     let tree: SyntaxTreeLike | null | undefined;
@@ -189,9 +196,10 @@ export function specifiersOfText(
   const result: ModuleSpecifier[] = [];
   const seen = new Set<string>();
   let tree = opts?.tree;
+  const checkClause = SOURCE_RULES[support.id]?.checkTypeScriptClause;
   for (const { spec, byRequire, binding, typeOnly: isType } of row.specifiers) {
     let typeOnly = isType;
-    if (support.id !== "js" && (byRequire || (isType && binding))) {
+    if (checkClause && (byRequire || (isType && binding))) {
       const start = binding && binding.kind !== "star" ? binding.localRange?.start.index : undefined;
       tree ??= parseSyntaxTree(source, support).tree ?? undefined;
       let node = start === undefined ? null : (tree?.rootNode.descendantForIndex(start, start) ?? null);
