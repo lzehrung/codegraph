@@ -379,6 +379,14 @@ impl<'g> Reader<'g> {
         self.rows(Key::Damaged(unit)).next().is_some()
     }
 
+    /// The files of a program that nobody could read at all, by their paths.
+    pub(crate) fn unread(&self, unit: UnitId) -> impl Iterator<Item = (&'g str, Language)> + '_ {
+        self.rows(Key::Damaged(unit)).filter_map(|(file, row)| match row {
+            Row::File { language } => Some((self.path_of(file), (*language)?)),
+            _ => None,
+        })
+    }
+
     /// The importable files of a directory, each with its package and whether only some builds have it.
     pub(crate) fn importable(&self, directory: &str) -> impl Iterator<Item = (FileId, UnitId, Name, bool)> + use<'g> {
         self.rows(Key::Directory(self.rules().key(directory))).filter_map(|(file, row)| match row {

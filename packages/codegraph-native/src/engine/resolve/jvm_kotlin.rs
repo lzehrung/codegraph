@@ -230,8 +230,7 @@ impl<'g> Resolver<'g> {
                 }
             }
         }
-        let prefix = path.rsplit_once('.').map_or("", |(prefix, _)| prefix);
-        if found == MISSING { self.answer(self.jvm_absent(prefix), MISSING) } else { found }
+        if found == MISSING { self.answer(self.jvm_absent(path), MISSING) } else { found }
     }
     pub(crate) fn kotlin_import(&self, id: Option<ImportId>, from: &str) -> Lead<ImportTarget> {
         let missing = Lead::only(ImportTarget::Missing);

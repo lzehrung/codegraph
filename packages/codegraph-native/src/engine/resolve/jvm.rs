@@ -5,7 +5,7 @@ use super::jvm_members::Java;
 use super::jvm_platform::{platform_type, qualified_platform};
 use super::search::{Ask, Said};
 use super::*;
-use crate::engine::facts::{jvm::package_path, of_name, path_of, ImportShape, ROOT_PATH};
+use crate::engine::facts::{jvm::package_path, of_name, path_of, ImportShape, Language, ROOT_PATH};
 use crate::engine::tables::Candidates;
 pub(super) const MISSING: Resolution = Resolution::Unresolved(Reason::UnknownName);
 pub(super) const OPEN: Resolution = Resolution::Unresolved(Reason::Unsupported);
@@ -57,7 +57,7 @@ impl<'g> Resolver<'g> {
         if item.flags.has(Flags::PRIVATE) && !item.flags.has(Flags::CALLABLE) {
             return OPEN;
         }
-        if self.reader.language(symbol.file) == Some(crate::engine::facts::Language::Kotlin) {
+        if self.reader.language(symbol.file) == Some(Language::Kotlin) {
             return found;
         }
         if item.flags.has(Flags::INTERNAL)
@@ -156,7 +156,7 @@ impl<'g> Resolver<'g> {
         let single = |import: &ImportShape| {
             let (prefix, _) = import.from.rsplit_once('.')?;
             Some(match inside(prefix) {
-                Said::No => self.jvm_absent(prefix),
+                Said::No => self.jvm_absent(&import.from),
                 said => said,
             })
         };
@@ -167,18 +167,34 @@ impl<'g> Resolver<'g> {
         let stars = || imports(ImportKind::Star).map(|import| every(&import.from));
         self.nearest((0..3).map(|place| match place {
             0 => self.equals(imports(ImportKind::Named(name)).filter_map(single)),
-            1 => self.jvm_type(key, name, file),
+            1 => match self.jvm_type(key, name, file) {
+                Said::No if self.jvm_unread(|file, _| Name::new(file) == name) => Said::Unread(Reason::IncompleteUnit),
+                said => said,
+            },
             _ => self.equals(std::iter::once_with(|| every("java.lang")).chain(stars())),
         }))
     }
     /// What an import means that leads to nothing here: something of a package that is not ours, or what nobody has read.
-    pub(super) fn jvm_absent(&self, prefix: &str) -> Said {
-        let mut package = prefix;
-        while let Some((around, _)) = package.rsplit_once('.').filter(|(_, last)| last.starts_with(char::is_uppercase)) {
+    pub(super) fn jvm_absent(&self, path: &str) -> Said {
+        let is_type = |word: &str| word.starts_with(char::is_uppercase);
+        let mut package = path.rsplit_once('.').map_or("", |(package, _)| package);
+        while let Some((around, _)) = package.rsplit_once('.').filter(|(_, last)| is_type(last)) {
             package = around;
         }
-        let is_ours = self.reader.in_package(self.unit, Name::new(package)).next().is_some();
-        if is_ours { Said::Unread(Reason::MissingModule) } else { Said::Given }
+        let is_ours = || self.reader.in_package(self.unit, Name::new(package)).next().is_some();
+        let is_platform = || matches!(path.split('.').next(), Some("java" | "javax" | "kotlin"));
+        // A type that other packages see has the name of its file in Java. A file of Kotlin can declare anything.
+        let can_have = |file: &str, language| language == Language::Kotlin || path.split('.').any(|word| word == file);
+        if is_ours() || !is_platform() && self.jvm_unread(can_have) {
+            Said::Unread(Reason::MissingModule)
+        } else {
+            Said::Given
+        }
+    }
+    /// Whether nobody could read one of these files. Each is asked for by its name without directory and extension.
+    fn jvm_unread(&self, is_it: impl Fn(&str, Language) -> bool) -> bool {
+        let name = |path: &'g str| path.rsplit('/').next()?.split('.').next();
+        self.reader.unread(self.unit).any(|(path, language)| name(path).is_some_and(|file| is_it(file, language)))
     }
     /// Whether nobody understood what a type extends. One from a package is known to stand there.
     pub(super) fn is_lost(&self, base: Written<'g>) -> bool {
@@ -192,7 +208,7 @@ impl<'g> Resolver<'g> {
         }
     }
     pub(crate) fn reads_kotlin(&self, file: FileId) -> bool {
-        file != self.file && self.reader.language(file) == Some(crate::engine::facts::Language::Kotlin)
+        file != self.file && self.reader.language(file) == Some(Language::Kotlin)
     }
     /// What a type, a value or the file around a name has under it.
     pub(crate) fn jvm_has(&self, ask: &Ask, of: &Ty<'g>) -> Said {

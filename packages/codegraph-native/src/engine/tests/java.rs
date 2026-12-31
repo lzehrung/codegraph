@@ -1104,3 +1104,41 @@ fn a_field_beside_a_method_of_its_name_is_another_thing() {
     renamed(text, "int |mark", "limit", 2);
     renamed(text, "void |mark", "limit", 2);
 }
+/// An import of a type that stands in an unread file is not one of a library. A Java file has the name of its type, so the
+/// other imports stay as they are.
+#[test]
+fn an_unread_file_can_hold_what_an_import_names() {
+    let text = "package app; import store.Repo; import far.Kit; import java.util.List;
+class Use extends Kit { Repo repo; Kit kit; List list; String text; void go(Repo r) { r.save(); } }";
+    let sites = ["|Repo repo", "|Kit kit", "|List list", "|String text", "r.|save"];
+    let mut project = Fixture::new(&[("store/Repo.java", super::support::UNREAD), ("app/Use.java", text)]);
+    let found = |g: &_| sites.map(|site| ask(g, "app/Use.java", text, site).join(", "));
+    let unread = found(&project.now());
+    assert_eq!(unread[..4], ["Unresolved(MissingModule)", "External", "External", "External"]);
+    assert!(unread[4].starts_with("Unresolved("), "{unread:?}");
+    let now = project.edit("store/Repo.java", Some("package store; public class Repo { public void save() {} }"));
+    assert_eq!(found(&now)[0], "store/Repo.java:1:29 Repo");
+    assert_eq!(found(&now)[4], "store/Repo.java:1:48 save");
+    assert_eq!(everything(&now), everything(&project.fresh()));
+    let now = project.edit("store/Repo.java", Some(super::support::UNREAD));
+    assert_eq!(found(&now), unread);
+    assert_eq!(everything(&now), everything(&project.fresh()));
+}
+/// `load(load)`: a variable has the name of a method, and a call never means the variable.
+#[test]
+fn a_call_looks_past_the_variables_around_it() {
+    let kit = ("Kit.java", "package p; public class Kit { public static void sent(int n) {} }");
+    let text = "import static p.Kit.sent;
+class Use { void load(int n) {} void go(int load, int sent) { load(load); sent(sent); Runnable r = () -> load(1); } }";
+    let sites = [
+        ("{ |load(", "void |load"),
+        ("load(|load", "int |load"),
+        (" |sent(sent", "Kit.java:void |sent"),
+        ("sent(|sent", "int |sent"),
+        ("-> |load", "void |load"),
+    ];
+    check(&[kit], text, &sites);
+    let mut g = Fixture::new(&[kit, ("Use.java", text)]);
+    let list = references(&g.now(), declared_in(&g.now(), "Use.java", text, "void |load"), Purpose::Read, 1);
+    assert_eq!((list.sites.len(), list.is_complete()), (2, true));
+}
