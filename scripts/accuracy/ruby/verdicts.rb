@@ -20,7 +20,6 @@ class Verdicts
                     public_instance_method method_defined? public_method_defined? private_method_defined?].freeze
   OF_CONSTANTS = %i[private_constant public_constant deprecate_constant const_get const_defined? remove_const autoload].freeze
   OF_CLASS = %i[private_class_method public_class_method].freeze
-  MAKERS = %i[define_method define_singleton_method alias_method attr attr_reader attr_writer attr_accessor].freeze
   # An object has these writes, and a block that nobody can place can write the same variable.
   SHARED = "a block can write it"
 
@@ -174,7 +173,7 @@ class Verdicts
     end
     @made = @world.made_symbols
     @made.each_key { |site| @methods_named[site.name] |= [site] }
-    makers = MAKERS | @made.keys.filter_map { |site| site.outer.name if site.outer.is_a?(Prism::CallNode) }
+    makers = Census::MAKERS | @made.keys.filter_map { |site| site.outer.name if site.outer.is_a?(Prism::CallNode) }
     @perhaps = @all.map(&:last).select { |site| site.symbol == :argument && !@made.key?(site) && may_make?(site, makers) }
       .to_h { |site| [site.name, true] }
   end
