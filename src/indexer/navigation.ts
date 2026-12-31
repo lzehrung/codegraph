@@ -2520,6 +2520,7 @@ async function findReferencesInternal(
         parsedContext,
         hasReference,
         memberLookupDeps,
+        collectionMode === "rename",
       );
     }
     if (gap) {

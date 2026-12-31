@@ -339,7 +339,7 @@ describe("Ruby receiver navigation and calls", () => {
         ]);
         expect(sites).toContainEqual([fileIdentityKey(shapes), 2]);
         expect(sites).not.toContainEqual([fileIdentityKey(shapes), 5]);
-        expectReferenceDoubt(references.referenceCoverage, root, "derived.rb:3:7");
+        expectReferenceDoubt(references.referenceCoverage, root, "bare.rb:3:3");
       }
     } finally {
       await fsp.rm(root, { recursive: true, force: true });

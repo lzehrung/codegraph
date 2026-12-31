@@ -156,8 +156,8 @@ export const rubyMemberLookupPolicy: MemberLookupPolicy = {
   memberWalk: () => METHOD_WALK_RESULT,
   unprovenMembersRespectReceiverProof: true,
   referenceFamilyUnproven: rubyReferenceFamilyUnproven,
-  async findUnprovenReferenceFile(index, definition, declaration, { sup }, _, deps) {
-    if (namesAutoloadedFile(index, declaration, definition.file)) return definition.file;
+  async findUnprovenReferenceFile(index, definition, declaration, { sup }, hasReference, deps, isRename) {
+    if (isRename && namesAutoloadedFile(index, declaration, definition.file)) return definition.file;
     const header =
       definition.kind === SymbolKind.Function && deps.nearestMemberContainer(declaration)?.childForFieldName("name");
     if (!header) return;
@@ -167,22 +167,28 @@ export const rubyMemberLookupPolicy: MemberLookupPolicy = {
     if (!links.has(start)) return;
     const name = sup.normalizeIdentifier(definition.localName);
     const matches = (token: SyntaxNodeLike) => sup.normalizeIdentifier(token.text) === name;
-    const seen = new Set([start]);
-    for (const path of seen) {
+    const ancestors = new Set([start]);
+    for (const path of ancestors) {
       for (const [, base, above] of links.get(path) ?? []) {
         if (!above) continue;
-        if (!base) return definition.file;
-        seen.add(base);
+        if (base) ancestors.add(base);
+        else if (isRename) return definition.file;
       }
     }
+    const seen = isRename ? ancestors : new Set(ancestors);
     for (const path of seen) {
       for (const [, link] of links.get(path) ?? []) if (link) seen.add(link);
       if (path === start) continue;
+      // A base's call may dispatch to this override even when a lexical lookup already lists it.
+      const checkListed = !isRename && !ancestors.has(path);
       for (const { entry } of table.get(path) ?? []) {
         if (!entry.rubyConstant || entry.rubyConstant.kind === "assignment") continue;
         const ref = await deps.keywordClassRefFromDef(index, entry.target).catch(ignoreQueryParseFailure);
         if (!ref) return entry.target.file;
-        const use = rubyMethodFamilyUse(ref.container.childForFieldName("body"), matches);
+        const candidate = checkListed
+          ? (token: SyntaxNodeLike) => matches(token) && !hasReference(ref.file, toRange(token))
+          : matches;
+        const use = rubyMethodFamilyUse(ref.container.childForFieldName("body"), candidate, isRename);
         if (use) return { file: ref.file, range: toRange(use) };
       }
     }

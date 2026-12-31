@@ -5286,10 +5286,15 @@ describe("names that are not plain identifiers", () => {
     ["extend", "module Base; def work; end; end", "class Item; extend Base; def self.work; end; end"],
     ["template", "class Base; def render; self.work; end; end", "class Item < Base; def work; end; end"],
     ["unread mixin", "", "class Item; include Outside; def work; end; end"],
-  ])("refuses a Ruby %s method rename without blocking another class", async (_form, base, item) => {
+  ])("refuses a Ruby %s method rename without blocking another class", async (form, base, item) => {
     const sources = { "base.rb": base, "item.rb": item, "decoy.rb": "class Standalone; def alone; end; end\n" };
     await withBatch3Fixture("cg-ruby-family-", sources, async ({ root }) => {
       const snapshot = await coldSnapshot(root);
+      const request = { file: path.join(root, "item.rb"), line: 1, column: item.indexOf("work") + 1 };
+      expect(await findReferences(snapshot.index, request)).toMatchObject({
+        status: "ok",
+        referenceCoverage: { state: form === "template" ? "partial" : "complete" },
+      });
       expect((await previewMember(snapshot, "item.rb", "work")).safe).toBe(false);
       expectProvenRename(await previewMember(snapshot, "decoy.rb", "alone"));
     });
@@ -5334,7 +5339,7 @@ describe("names that are not plain identifiers", () => {
       const invoice = { file: path.join(root, "http_invoice.rb"), line: 1, column: 7 };
       expect(await findReferences(snapshot.index, invoice)).toMatchObject({
         status: "ok",
-        referenceCoverage: { state: safe ? "complete" : "partial" },
+        referenceCoverage: { state: "complete" },
       });
       const preview = await previewRenameInSnapshot(snapshot, {
         root,

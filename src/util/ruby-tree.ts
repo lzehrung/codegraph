@@ -778,18 +778,19 @@ function callsSelfMethod(use: SyntaxNodeLike, explicit = false): boolean {
   return rubyIsBareRead(use);
 }
 
-/** A related type's declaration or call can depend on the same method name. */
+/** Related types may call the method; their same-named declarations matter only for rename. */
 export function rubyMethodFamilyUse(
   node: SyntaxNodeLike | null,
   matches: (node: SyntaxNodeLike) => boolean,
+  isRename: boolean,
 ): SyntaxNodeLike | undefined {
   if (!node || node.type === "class" || node.type === "module") return;
-  const declared = NAMED_DEFINITIONS.has(node.type) && node.childForFieldName("name");
+  const declared = isRename && NAMED_DEFINITIONS.has(node.type) && node.childForFieldName("name");
   if (declared && matches(declared)) return declared;
   if (node.type === "identifier" && matches(node) && callsSelfMethod(node, true) && !rubyNamesLocalVariable(node))
     return node;
   for (const child of node.namedChildren) {
-    const use = rubyMethodFamilyUse(child, matches);
+    const use = rubyMethodFamilyUse(child, matches, isRename);
     if (use) return use;
   }
 }

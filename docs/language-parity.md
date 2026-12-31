@@ -812,9 +812,9 @@ For multiplatform projects, Codegraph uses conventional source directories such 
 
 ## Ruby
 
-- `findReferences` can leave a Ruby method's list partial, and `previewRename` can refuse it, when a related class or mixin defines or calls the same name. For example, renaming `Child#render` alone can leave `render` in a method inherited from `Parent`. A superclass or mixin from a gem also prevents a safe preview for a method below it, even if no conflicting method is indexed.
+- `findReferences` can leave a Ruby method's list partial if it cannot place a written call from a related class or mixin. For example, renaming `Child#render` alone can leave a `render` call in a method inherited from `Parent`. A same-named declaration in a related type or an unread base or mixin can make `previewRename` unsafe without making the reference list partial.
 - A constant named in `private_constant`, `public_constant`, or `deprecate_constant` can have partial references and an unsafe `previewRename`; the symbol argument is not edited.
-- `findReferences` is partial and `previewRename` is unsafe for a class or module named after its file (such as `Invoice` in `invoice.rb`) if the project has a written `autoload` or declares Rails, Railties, or Zeitwerk in a root `Gemfile` or gemspec. It does not read `Gemfile.lock` for this check.
+- `previewRename` is unsafe for a class or module named after its file (such as `Invoice` in `invoice.rb`) if the project has a written `autoload` or declares Rails, Railties, or Zeitwerk in a root `Gemfile` or gemspec. This does not make the written references partial. The check does not read `Gemfile.lock`.
 - `Constant = Struct.new(...)` is a class-kind symbol; runtime-computed class factories are not recognized.
 - A constant assigned `Class.new do ... end` does not prove an owner for methods defined by the block. A call through that constant remains unresolved, with partial references and an unsafe rename for a method it may reach.
 - `goToDefinition` looks up bare constants and the first name of `Inner::Tool` in written nesting across all indexed Ruby files, without requiring a load edge. `module A; module B` searches `A::B` then `A`; `module A::B` searches only `A::B`. A superclass expression is outside the class being defined. `class << self`, `Class.new` blocks and `instance_eval` blocks keep the surrounding nesting.
