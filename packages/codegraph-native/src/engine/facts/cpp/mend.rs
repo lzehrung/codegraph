@@ -54,8 +54,17 @@ fn token_of(kind: &str, text: &str, is_directive: bool) -> Token {
 /// A token with where it stands and where its line starts.
 type Placed = (Token, std::ops::Range<usize>, usize);
 
+/// Whether a text has `class KIT_API Row {};`, which a parser takes for a variable without a complaint.
+fn has_empty_class(text: &str) -> bool {
+    text.split("class ").skip(1).any(|rest| {
+        let mut words = rest.split_whitespace();
+        let body = words.next().filter(|word| is_loud(word)).and(words.nth(1)).unwrap_or_default();
+        body.starts_with("{}") || body == "{" && words.next().is_some_and(|end| end.starts_with('}'))
+    })
+}
+
 pub(crate) fn mended(text: &str, root: Node) -> Option<String> {
-    if !root.has_error() {
+    if !root.has_error() && !has_empty_class(text) {
         return None;
     }
     let is_cpp = root.language().id_for_node_kind("namespace_definition", true) != 0;
@@ -184,6 +193,8 @@ impl Mender<'_> {
         let is_front = matches!(before, End | Front | Plain | Sign(b'>' | b':'));
         let is_behind = !self.is_flow && (before == Sign(b')') || [far, before] == [Sign(b')'), Const]);
         let is_extra = match (before, next) {
+            // `class KIT_API Row {};`, but not `struct SIZE size{};`
+            (Class, Quiet) => self.text_of(at - 1) == "class" && self.text_of(at + 2) == "{" && self.text_of(at + AHEAD) == "}",
             (Class | Sign(b'.' | b'(' | b',' | b'-'), _) => false,
             (_, Class | Front | Plain) => true,
             (_, Const) => is_type(second) && (is_type(third) || matches!(third, Sign(b'*' | b'&'))),

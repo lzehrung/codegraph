@@ -342,6 +342,52 @@ fn a_name_that_nobody_has_read_counts_where_it_is_seen() {
     check(&[("kit.h", kit), ("odd.cpp", odd), ("main.cpp", &main)], &expected("~int |size"));
 }
 
+#[test]
+fn an_opened_namespace_counts_where_it_is_opened() {
+    let kit = "namespace kit { struct Node { int by(); int size; }; int add(int a, int b) { return a; } }
+namespace other { struct Node { int by(); int size; }; int add(int a, int b) { return b; } }
+";
+    let main = "#include \"kit.h\"
+#define API
+class API Tag {};
+Tag* tag();
+namespace app {
+  using namespace kit;
+  int inside(Node* node) { return add(1, 2) + node->size; }
+}
+namespace app {
+  namespace nested { int deeper() { return add(5, 6); } }
+}
+namespace client { using namespace other; Node* local; int own() { return local->by(); } }
+namespace deep { namespace kit { int add(int a, int b) { return 0; } } using namespace kit; int own() { return add(3, 4); } }
+namespace taken { using other::add; using kit::Node; int mine(Node& node) { return node.by() + add(7, 8); } }
+int beyond() { return taken::add(9, 9); }
+using namespace kit;
+int late() { return add(11, 1); }
+int pointer(int*);
+int pointer(int* value) { return 1; }
+int use_pointer() { return pointer(nullptr); }
+template <class T, int T::* Member> struct Carrier { int get(T& value) { return value.*Member; } };
+";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[
+        ("main.cpp", "|Tag* tag", "class API |Tag"),
+        ("main.cpp", "|API Tag", "~#define |API"),
+        ("main.cpp", "inside(|Node", "kit { struct |Node"),
+        ("main.cpp", "|add(1", "int |add(int a, int b) { return a"),
+        ("main.cpp", "node->|size", "kit { struct Node { int by(); int |size"),
+        ("main.cpp", "|add(3", "deep { namespace kit { int |add"),
+        ("main.cpp", "|add(5", "int |add(int a, int b) { return a"),
+        ("main.cpp", "|Node* local", "other { struct |Node"),
+        ("main.cpp", "local->|by", "other { struct Node { int |by"),
+        ("main.cpp", "node.|by", "kit { struct Node { int |by"),
+        ("main.cpp", "|add(7", "int |add(int a, int b) { return b"),
+        ("main.cpp", "taken::|add(9", "int |add(int a, int b) { return b"),
+        ("main.cpp", "|add(11", "int |add(int a, int b) { return a"),
+        ("main.cpp", "|pointer(nullptr", "int |pointer(int* value"),
+        ("main.cpp", "value.*|Member", "int T::* |Member"),
+    ]);
+}
+
 /// Until somebody has worked out what a list can miss, none of them says that it is complete.
 #[test]
 fn no_list_is_complete_yet() {

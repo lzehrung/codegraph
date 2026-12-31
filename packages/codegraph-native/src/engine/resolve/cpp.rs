@@ -13,7 +13,7 @@ use crate::engine::facts::cpp::{is_loud, HIDDEN, MACROS, TAGS};
 use crate::engine::facts::flags::cpp as marks;
 use crate::engine::facts::{name_in, numbered_path, of_values, Language, List, TypePath, ROOT_PATH};
 use crate::engine::name::HashedSet;
-use crate::engine::tables::{directory_of, join, Candidates, End, Given, Key, Row, Standing as At, Stars};
+use crate::engine::tables::{directory_of, join, Candidates, End, Given, Key, Row, Standing as At, Stars, Written};
 
 /// How many files of one name are looked at for the end of a path in an `#include`.
 const MAX_NAMESAKES: usize = 64;
@@ -45,7 +45,7 @@ pub(crate) struct Memory {
 type Part = (Option<Symbol>, Option<Symbol>, bool);
 
 /// Where a class or a namespace has names from that it does not declare itself.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Sources {
     /// The namespaces that a `using namespace` opens, and those that are open anyway: `inline namespace v1 {}`.
     spaces: Vec<ThingKey>,
@@ -191,7 +191,7 @@ impl<'g> Resolver<'g> {
             let around = self.type_key(of.symbol.file, of.container);
             return around.map_or(Said::No, |around| self.cpp_own(ask, values(around), class));
         }
-        let sources = self.cpp_sources(key);
+        let sources = self.cpp_sources(ask, key);
         let spaces = sources.spaces.iter().map(|space| self.cpp_own(ask, *space, None));
         let brought = self.equals(spaces.chain(self.cpp_given(ask, &sources)));
         if brought != Said::No {
@@ -471,16 +471,32 @@ impl<'g> Resolver<'g> {
         self.joined(each, None, true)
     }
 
-    fn cpp_sources(&self, key: ThingKey) -> Rc<Sources> {
+    /// Whether the first name in `kit::inner` is the one that is asked for.
+    fn starts_with(&self, ask: &Ask, mut of: Written<'g>) -> bool {
+        while let Term::Name(id) = of.term() {
+            match of.name(id).of {
+                Some(before) => of = of.at(before),
+                None => return of.file() == self.file && Some(id) == ask.id,
+            }
+        }
+        false
+    }
+
+    fn cpp_sources(&self, ask: &Ask, key: ThingKey) -> Rc<Sources> {
         if let Some(known) = self.memory.cpp.sources.borrow().get(&key) {
             return known.clone();
         }
-        // The name in a `using namespace` asks for this as well, and does not see what it opens itself.
-        self.memory.cpp.sources.borrow_mut().insert(key, Rc::default());
-        let (mut found, mut known) = (Sources::default(), HashedSet::from_iter([key]));
+        // The name in a `using namespace` asks for this as well. It sees what those before it open, and not its own.
+        let keep = |found: &Sources| self.memory.cpp.sources.borrow_mut().insert(key, Rc::new(found.clone()));
+        let (mut found, mut known, mut is_whole) = (Sources::default(), HashedSet::from_iter([key]), true);
+        keep(&found);
         let mut open = VecDeque::from([key]);
         while let Some(at) = open.pop_front() {
             for base in self.bases(at).into_iter().filter(|base| self.cpp_sees(base.written.file())) {
+                if self.starts_with(ask, base.written) {
+                    is_whole = false;
+                    continue;
+                }
                 if base.kind == BaseKind::Forwards {
                     let Term::Name(id) = base.written.term() else { continue };
                     let NameShape { name, of: Some(of), .. } = base.written.name(id) else { continue };
@@ -496,6 +512,7 @@ impl<'g> Resolver<'g> {
                         if known.insert(values(key)) {
                             found.spaces.push(values(key));
                             open.push_back(values(key));
+                            keep(&found);
                         }
                     }
                     Ty::Named { key, symbol, .. } | Ty::Inline(key, Some(symbol)) => found.above.push((values(key), symbol)),
@@ -505,9 +522,11 @@ impl<'g> Resolver<'g> {
                 }
             }
         }
-        let found = Rc::new(found);
-        self.memory.cpp.sources.borrow_mut().insert(key, found.clone());
-        found
+        keep(&found);
+        if !is_whole {
+            self.memory.cpp.sources.borrow_mut().remove(&key);
+        }
+        Rc::new(found)
     }
 
     /// The macro that a name stands for, and whether nothing else can. `is_only` says that nothing but a macro can stand

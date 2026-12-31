@@ -106,7 +106,13 @@ fn defects(language: Language, source: &str) -> Option<(usize, bool)> {
     let (mut count, mut has_own) = (0, false);
     each_node(tree.root_node(), |node| {
         let is_word = || node.kind() == "type_identifier" && WORDS.contains(&&source[node.byte_range()]);
-        count += usize::from(node.is_error() || node.is_missing() || is_word());
+        // `class KIT_API Row {};` is read as a variable `Row` of a class `KIT_API`.
+        let is_variable = || {
+            let is_it = |field, kind| node.child_by_field_name(field).filter(|part| part.kind() == kind);
+            let class = Some(node).filter(|node| node.kind() == "declaration").and_then(|_| is_it("type", "class_specifier"));
+            class.is_some_and(|class| class.child_by_field_name("body").is_none()) && is_it("declarator", "init_declarator").is_some()
+        };
+        count += usize::from(node.is_error() || node.is_missing() || is_word() || is_variable());
         has_own |= ONLY_CPP.contains(&node.kind());
     });
     Some((count, has_own))

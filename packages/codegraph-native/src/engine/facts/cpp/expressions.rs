@@ -139,6 +139,11 @@ impl Cpp<'_, '_> {
         if has_word(node, "->") {
             of = self.b.term(Term::Dereference(of));
         }
+        // `row.*field` takes what the variable `field` says.
+        if let Some(field) = node.child_by_field_name("field").filter(|_| has_word(node, ".*") || has_word(node, "->*")) {
+            self.path(field, None, usage);
+            return Builder::unknown();
+        }
         node.child_by_field_name("field").map_or(Builder::unknown(), |field| self.path(field, Some(of), usage))
     }
 
