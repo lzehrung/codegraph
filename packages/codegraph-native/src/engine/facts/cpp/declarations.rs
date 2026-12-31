@@ -66,6 +66,30 @@ impl Cpp<'_, '_> {
 
     /// Reads a declaration of variables, functions without a body, or other names for a type.
     fn names(&mut self, node: Node, form: Form) {
+        // `friend class kit::Box;` in broken text.
+        if node.child_by_field_name("type").is_some_and(|ty| self.b.text(ty) == "friend") {
+            let (mut names, mut of) = (Vec::new(), None);
+            each_node(node, |part| {
+                if part.kind().ends_with("identifier") && part.child_count() == 0 && !matches!(self.b.text(part), "class" | "friend" | "struct") {
+                    names.push(part);
+                }
+            });
+            for (at, name) in names.iter().enumerate() {
+                let usage = if at + 1 == names.len() { Usage::Type } else { Usage::Qualifier };
+                of = Some(self.b.name_term(*name, of.map_or(Place::Bare, Place::Member), usage));
+            }
+            return;
+        }
+        // `int Box::*size;` as a field, which the grammar reads as the bits of a field `Box`.
+        let bits = parts(node).last().filter(|bits| bits.kind() == "bitfield_clause" && node.has_error()).and_then(first_part);
+        let bits = bits.map(|bits| bits.child_by_field_name("left").unwrap_or(bits)).filter(|bits| bits.kind() == "pointer_expression");
+        if let (Some(bits), Some(class)) = (bits, node.child_by_field_name("declarator")) {
+            let ty = node.child_by_field_name("type").map_or(Builder::unknown(), |ty| self.ty(ty));
+            self.path(class, None, Usage::Qualifier);
+            let front = Front { ty, flags: self.front(node), form, from: None, is_typed: true };
+            bits.child_by_field_name("argument").and_then(|name| self.declarator(name, front));
+            return;
+        }
         let mut flags = self.front(node);
         if flags.has(Flags::STATIC) || marks::bodiless(flags) {
             flags |= Flags::VARIANT;
@@ -176,13 +200,17 @@ impl Cpp<'_, '_> {
 
     fn template(&mut self, node: Node) {
         self.b.enter(ScopeKind::Head, self.b.span(node));
+        let is_function = parts(node).last().is_some_and(|part| matches!(part.kind(), "declaration" | "function_definition"));
         for (field, part) in fields(node) {
             if field == "parameters" {
                 parts(part).for_each(|parameter| self.template_parameter(parameter));
+                let asked: String = self.b.text(part).split_whitespace().collect();
+                self.asked = if is_function && asked.to_lowercase().contains("enable_if") { asked } else { String::new() };
             } else {
                 self.node(part);
             }
         }
+        self.asked.clear();
         self.b.leave();
     }
 

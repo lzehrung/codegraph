@@ -38,6 +38,8 @@ pub(crate) struct Memory {
     parts: RefCell<HashedMap<TypePath, Part>>,
     /// What a class above another one has under a name, itself or from those above it.
     above: RefCell<HashedMap<(ThingKey, Name, Usage), Said>>,
+    /// See [`Resolver::cpp_joined`].
+    joined: OnceCell<HashedSet<UseId>>,
     /// What the names of templates are given.
     given: OnceCell<HashedMap<UseId, List>>,
 }
@@ -51,6 +53,8 @@ struct Sources {
     spaces: Vec<ThingKey>,
     /// The names that a `using kit::size;` takes, with what has them, and if that is a class, which one.
     given: Vec<(Name, ThingKey, Option<Symbol>)>,
+    /// The names that a `using std::size;` takes from outside.
+    taken: Vec<Name>,
     /// The classes directly above.
     above: Vec<(ThingKey, Symbol)>,
     is_outside: bool,
@@ -194,8 +198,12 @@ impl<'g> Resolver<'g> {
         let sources = self.cpp_sources(ask, key);
         let spaces = sources.spaces.iter().map(|space| self.cpp_own(ask, *space, None));
         let brought = self.equals(spaces.chain(self.cpp_given(ask, &sources)));
+        if sources.taken.contains(&ask.name) && brought == Said::No {
+            return if matches!(ask.usage, Usage::Call(_)) { Said::Outside(None) } else { Said::Given };
+        }
         if brought != Said::No {
-            return brought;
+            let is_near = sources.given.iter().any(|(name, ..)| *name == ask.name);
+            return if !is_near && self.is_in_class(ask, key) { Said::No } else { brought };
         }
         let above = self.equals(sources.above.iter().map(|(key, class)| self.cpp_above(ask, *key, *class)));
         match above {
@@ -206,6 +214,22 @@ impl<'g> Resolver<'g> {
             Said::No if sources.is_outside => Said::Outside(None),
             _ => above,
         }
+    }
+
+    /// Whether a function opens a namespace here and stands in a class that has the name. What the `using namespace` brings
+    /// stands outside of the class.
+    fn is_in_class(&self, ask: &Ask, key: ThingKey) -> bool {
+        let scopes = ask.id.into_iter().flat_map(|id| self.facts.scopes_from(self.facts.uses[id].scope));
+        let mut around = scopes.filter_map(|(_, scope)| match scope.opening {
+            Some(Opening::MembersOf(of)) => Some((scope.kind, self.eval_value(self.own(of)))),
+            _ => None,
+        });
+        let is_here = |(kind, ty): &(ScopeKind, Ty<'g>)| {
+            matches!(kind, ScopeKind::Block | ScopeKind::Function) && matches!(ty, Ty::Inline(own, None) if values(*own) == key)
+        };
+        around.any(|each| is_here(&each)) && around.any(|(_, ty)| {
+            !matches!(ty, Ty::Inline(_, None) | Ty::Named { kind: DeclKind::Namespace, .. }) && self.cpp_has(ask, &ty) != Said::No
+        })
     }
 
     /// What a class above another one has. A class can be above another one in many ways, and even above itself in broken
@@ -230,10 +254,18 @@ impl<'g> Resolver<'g> {
     fn cpp_level(&self, ask: &Ask, key: ThingKey, class: Option<Symbol>) -> Said {
         match class.and_then(|class| self.item_of(class)) {
             Some(item) if is_type(item.kind) && item.name == ask.name => {
-                Said::Here(self.found(&Found { symbol: item.symbol, kind: item.kind, flags: item.flags, ty: key }))
+                let symbol = self.class_around(ask, |own| own.path == item.path).unwrap_or(item.symbol);
+                Said::Here(self.found(&Found { symbol, kind: item.kind, flags: item.flags, ty: key }))
             }
             _ => self.cpp_own(ask, key, class),
         }
+    }
+
+    /// The class whose body a use stands in. The arms of an `#if` can each have one of the name.
+    fn class_around(&self, ask: &Ask, is_it: impl Fn(&Decl) -> bool) -> Option<Symbol> {
+        let mut scopes = self.facts.scopes_from(self.facts.uses[ask.id?].scope);
+        let own = scopes.find_map(|(_, scope)| scope.decl.filter(|own| is_type(self.facts.decls[*own].kind) && is_it(&self.facts.decls[*own])));
+        own.map(|own| Symbol { file: self.file, stable: self.facts.decls[own].stable })
     }
 
     /// What a namespace or a class declares itself.
@@ -312,8 +344,12 @@ impl<'g> Resolver<'g> {
             first = Some(deeper);
         }
         // What a macro opens is only likely, and its name stands in the macro.
+        (first, part_in(self.file), self.is_opened_by_macro(name))
+    }
+
+    fn is_opened_by_macro(&self, name: Name) -> bool {
         let hidden = self.reader.members(ThingKey::new(self.unit, self.file, HIDDEN), Meaning::VALUE, name).found;
-        (first, part_in(self.file), hidden.iter().any(|each| self.cpp_sees(each.symbol.file)))
+        hidden.iter().any(|each| self.cpp_sees(each.symbol.file))
     }
 
     /// What the declarations of a name in one place mean here. Those of a class count if they stand in it, and the others of
@@ -331,12 +367,11 @@ impl<'g> Resolver<'g> {
         let is_special = |each: &Found| marks::special(each.flags);
         let (has_special, is_all) = (found.iter().any(is_special), found.iter().all(is_special));
         // In the body of one its name alone means that one.
-        let is_around = |each: &&Found| {
-            let mut scopes = ask.id.into_iter().flat_map(|id| self.facts.scopes_from(self.facts.uses[id].scope));
-            scopes.any(|(_, scope)| scope.decl.is_some_and(|own| self.facts.decls[own].stable == each.symbol.stable))
-        };
-        if let Some(own) = found.iter().filter(|_| has_special && self.given_to(ask).is_none()).find(is_around) {
-            return Said::Here(self.found(own));
+        if found.len() > 1 && found.iter().all(|each| is_type(each.kind)) && (!has_special || self.given_to(ask).is_none()) {
+            let own = self.class_around(ask, |own| found.iter().any(|each| each.symbol.file == self.file && each.symbol.stable == own.stable));
+            if let Some(own) = own.and_then(|own| found.iter().find(|each| each.symbol == own)) {
+                return Said::Here(self.found(own));
+            }
         }
         if !is_all {
             found.retain(|each| !is_special(each));
@@ -431,7 +466,7 @@ impl<'g> Resolver<'g> {
     /// Whether a declaration only says that something else has the thing, or stands where few builds read it.
     fn is_elsewhere(&self, ask: &Ask, found: &Found) -> bool {
         let is_promised = marks::bodiless(found.flags) && is_type(found.kind);
-        is_promised || marks::unusual(found.flags) && !self.is_inside(ask, found)
+        is_promised || marks::picky(found.flags) || (marks::unusual(found.flags) || marks::chosen(found.flags)) && !self.is_inside(ask, found)
     }
 
     /// Whether a use stands in the arm of an `#if` that a declaration of the same file stands in, or something in there.
@@ -446,7 +481,9 @@ impl<'g> Resolver<'g> {
         if let [only] = all {
             return Some(self.found(only));
         }
-        let is_body = |each: &&Found| !marks::bodiless(each.flags);
+        // `const int Box::size;` in an arm of an `#if`, beside the declaration that all builds have.
+        let is_plain = all.iter().any(|each| !marks::chosen(each.flags));
+        let is_body = |each: &&Found| !marks::bodiless(each.flags) && (is_function(each) || !is_plain || !marks::chosen(each.flags));
         let bodies: Vec<_> = all.iter().filter(is_body).collect();
         let is_rival = bodies.len() > 1 && bodies.iter().all(|each| marks::chosen(each.flags));
         if is_rival {
@@ -502,6 +539,9 @@ impl<'g> Resolver<'g> {
                     let NameShape { name, of: Some(of), .. } = base.written.name(id) else { continue };
                     let holder = self.eval_value(base.written.at(of)).unapplied();
                     let is_space = matches!(holder, Ty::Named { kind: DeclKind::Namespace, .. });
+                    if matches!(holder, Ty::Outside(_)) {
+                        found.taken.push(name);
+                    }
                     if let Some((holder, class)) = holder.thing() {
                         found.given.push((name, values(holder), class.filter(|_| !is_space)));
                     }
@@ -574,8 +614,49 @@ impl<'g> Resolver<'g> {
         }
     }
 
+    /// What the name of a declaration means, which can be a macro.
+    fn cpp_declared(&self, id: UseId, decl: DeclId, found: Resolution) -> Resolution {
+        let own = &self.facts.decls[decl];
+        if own.container == MACROS || own.flags.has(Flags::PARAMETER) {
+            return found;
+        }
+        let name = self.name_of(id);
+        let ask = |usage| Ask { file: self.file, id: Some(id), name, usage, scope: None };
+        if let Some((own, true)) = self.cpp_macro(&ask(if own.kind == DeclKind::Function { Usage::Call(None) } else { Usage::Read }), false) {
+            return own;
+        }
+        // The first part of the namespace is one of a library, or stands in a macro.
+        let is_open = own.kind == DeclKind::Namespace && (name == Name::new("std") || self.is_opened_by_macro(name));
+        if is_open { self.perhaps(found) } else { found }
+    }
+
+    /// The calls that a macro gets to put something in front of: `KIT_CALL(size())` for `::size()`.
+    fn cpp_joined(&self) -> HashedSet<UseId> {
+        let callee = |term| name_in(self.facts, term);
+        let calls = self.facts.terms.iter().filter_map(|(_, term)| if let Term::Call { callee, args } = term { Some((*callee, *args)) } else { None });
+        let is_joining = |id: UseId| {
+            let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: Usage::Call(None), scope: None };
+            let found = self.cpp_macro(&ask, false).map(|(found, _)| self.sets_of(found)).unwrap_or_default();
+            found.into_iter().any(|target| self.item_behind(target.into()).is_some_and(|item| marks::joins(item.flags)))
+        };
+        // `::KIT_CALL(size())` is `::size()` as well.
+        let is_macro = |id: UseId| {
+            let each = &self.facts.uses[id];
+            is_loud(self.facts.text(each.name)) && (matches!(each.place, Place::Member(_)) || is_joining(id))
+        };
+        let joining = calls.filter(|(of, _)| callee(*of).is_some_and(is_macro));
+        let given = joining.flat_map(|(_, args)| self.facts.list(args));
+        given.filter_map(|arg| if let Term::Call { callee: of, .. } = self.facts.terms[*arg] { callee(of) } else { None }).collect()
+    }
+
     /// What a name means after the preprocessor has read it.
     pub(crate) fn cpp_picked(&self, id: UseId, found: Resolution) -> Resolution {
+        if let Place::Declaration(decl) = self.facts.uses[id].place {
+            return self.cpp_declared(id, decl, found);
+        }
+        if matches!(self.facts.uses[id].usage, Usage::Call(_)) && self.memory.cpp.joined.get_or_init(|| self.cpp_joined()).contains(&id) {
+            return self.perhaps(found);
+        }
         let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: self.facts.uses[id].usage, scope: None };
         match self.cpp_macro(&ask, false) {
             // A constructor of what the other name stands for.

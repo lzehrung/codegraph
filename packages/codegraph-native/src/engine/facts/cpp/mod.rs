@@ -142,7 +142,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let (this, owner, opened, entered, friend_of, defined) = Default::default();
     let state = State { is_plain: is_c, ..State::default() };
     let condition = None;
-    let mut cpp = Cpp { b: builder, is_c, macros, plain, this, owner, state, opened, entered, friend_of, condition, defined, bound: None, done: 0, is_condition: false };
+    let mut cpp = Cpp { b: builder, is_c, macros, plain, this, owner, state, opened, entered, friend_of, condition, defined, asked: String::new(), bound: None, done: 0, is_condition: false };
     if root.is_error() {
         cpp.broken(root);
     } else {
@@ -201,6 +201,8 @@ struct Cpp<'b, 's> {
     friend_of: Option<(ScopeId, TypePath)>,
     /// What must hold for a build to have the current place.
     condition: Option<Condition>,
+    /// What the head of the current template asks of its types.
+    asked: String,
     /// The names that a structured binding has declared and that wait for its value, by their numbers.
     bound: Option<Range<usize>>,
     /// The macros that the file has defined so far.
@@ -429,6 +431,15 @@ impl Cpp<'_, '_> {
         self.b.facts.scopes[inside].opening = None;
         for parameter in parameters.into_iter().flat_map(parts).filter(|part| part.kind() == "identifier") {
             self.b.declare(parameter, DeclKind::Variable, of_parameter());
+        }
+        let taken: Vec<_> = parameters.into_iter().flat_map(parts).map(|part| self.b.text(part)).collect();
+        let body = node.child_by_field_name("value").map_or("", |value| self.b.text(value));
+        let is_joined = |word: std::ops::Range<usize>| {
+            let (front, behind) = (body[..word.start].trim_end(), body[word.end..].trim_start());
+            taken.contains(&&body[word]) && (["::", "##", ".", "->"].iter().any(|sign| front.ends_with(sign)) || behind.starts_with("##"))
+        };
+        if words(body).any(is_joined) {
+            self.b.facts.decls[decl].flags |= marks::JOINS;
         }
         for part in parts(node).filter(|part| Some(*part) != parameters) {
             // The name itself can stand in a part that is broken.

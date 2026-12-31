@@ -296,6 +296,10 @@ impl Cpp<'_, '_> {
         if self.state.is_plain {
             flags |= marks::PLAIN;
         }
+        let is_asked = |part: Node| part.kind() == "trailing_return_type" && self.b.text(part).contains("decltype(");
+        if !self.asked.is_empty() || parts(node).any(is_asked) {
+            flags |= marks::PICKY;
+        }
         let decl = name.and_then(|name| self.declare_function(name, flags, (around, container)));
         let scope = self.b.enter(ScopeKind::Function, Span { end: self.b.facts.lines.len(), ..self.b.span(node) });
         self.entered += 1;
@@ -331,6 +335,8 @@ impl Cpp<'_, '_> {
         match parameters {
             // Such a macro can make a name of these: `KIT_TEST(Shelf, size) {}`. One in a function is a loop.
             Some(list) if form == Form::Body && !self.is_inside_code() => self.opaque(list),
+            // In a class it can declare what it is given.
+            Some(list) if self.membership() == Flags::MEMBER && !self.is_inside_code() => self.opaque(list),
             Some(list) => self.arguments(list),
             None => {}
         }
@@ -487,6 +493,8 @@ impl Cpp<'_, '_> {
             text.push_str(&words.join(" "));
             text.push(',');
         }
+        // Templates that only take some types differ in what they ask of them.
+        text.push_str(&self.asked);
         let behind = parts(head).filter(|part| matches!(part.kind(), "ref_qualifier" | "type_qualifier"));
         behind.for_each(|word| text.push_str(self.b.text(word)));
         text

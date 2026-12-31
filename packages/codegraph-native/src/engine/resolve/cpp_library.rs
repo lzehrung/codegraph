@@ -229,13 +229,21 @@ impl<'g> Resolver<'g> {
         }
     }
 
+    /// All that a result can lead to.
+    pub(super) fn sets_of(&self, found: Resolution) -> Vec<Target> {
+        match found {
+            Resolution::OneOf(set) | Resolution::Several(set) => {
+                let Set { targets, is_one, .. } = &self.sets.borrow()[set as usize];
+                // Whoever has one part of a thing has all of it.
+                targets[..if *is_one { 1 } else { targets.len() }].to_vec()
+            }
+            found => self.parted([found].into_iter()).0,
+        }
+    }
+
     /// What a call of one of several functions gives, if all of them give the same.
     fn cpp_result(&self, found: Resolution, of: Option<&Ty<'g>>) -> Ty<'g> {
-        let targets = match found {
-            Resolution::OneOf(set) => self.sets.borrow()[set as usize].targets.to_vec(),
-            found => self.parted([found].into_iter()).0,
-        };
-        let types = targets.into_iter().map(|target| {
+        let types = self.sets_of(found).into_iter().map(|target| {
             let Some(item) = self.item_behind(target.into()) else { return Ty::Unknown };
             // The parameters are a part of the path of a function, and its class knows it without them.
             let item = Item { path: of_name(path_of(item.container, item.name)), ..item };
