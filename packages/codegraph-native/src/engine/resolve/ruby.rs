@@ -8,7 +8,10 @@
 //! A gem can add to any module. That is no doubt about what the project itself declares.
 
 use super::*;
-use crate::engine::facts::ROOT_PATH;
+use crate::engine::facts::{of_values, path_of, ROOT_PATH};
+
+/// How many names a path has at most.
+const MAX_NAMES: usize = 16;
 
 impl<'g> Resolver<'g> {
     pub(crate) fn ruby_has(&self, ask: &Ask, of: &Ty<'g>) -> Said {
@@ -93,5 +96,38 @@ impl<'g> Resolver<'g> {
     /// What stands outside of every module. A constant that nobody declares comes from a gem or from Ruby, and so does `$name`.
     pub(crate) fn ruby_top(&self, ask: &Ask) -> Said {
         self.ruby_own(ask, ThingKey::new(self.unit, self.file, ROOT_PATH))
+    }
+
+    /// What a constant is that nobody declares. Of `Outer::Inner` alone, `class Outer::Inner::Box` says that there is such a
+    /// module, and Rails makes one for each folder.
+    pub(crate) fn ruby_outside(&self, at: Written<'g>, id: UseId) -> Ty<'g> {
+        let (mut names, mut first, mut is_top) = (Vec::new(), id, false);
+        loop {
+            let NameShape { name, of, .. } = at.name(first);
+            names.push(name);
+            match of.map(|of| at.at(of).term()) {
+                None => break,
+                Some(Term::Space(_)) => {
+                    is_top = true;
+                    break;
+                }
+                Some(Term::Name(before)) if names.len() < MAX_NAMES => first = before,
+                Some(_) => return Ty::Outside(Origin::Unread),
+            }
+        }
+        let of_module = |(_, opening)| match opening {
+            Opening::MembersOf(of) => match at.at(of).term() {
+                Term::This { class, .. } => Some(class),
+                _ => None,
+            },
+            _ => None,
+        };
+        let around = at.openings(first).filter_map(of_module).filter(|_| !is_top).chain([ROOT_PATH]);
+        let keys = around.filter_map(|around| {
+            let path = names.iter().rev().fold(around, |path, name| of_values(path_of(path, *name)));
+            self.type_key(at.file(), path)
+        });
+        let known = keys.into_iter().find(|key| self.reader.member_names(*key).next().is_some());
+        known.map_or(Ty::Outside(Origin::Unread), |key| Ty::Inline(key, None).type_name())
     }
 }

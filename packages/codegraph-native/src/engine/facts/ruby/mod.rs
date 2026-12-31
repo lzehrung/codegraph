@@ -187,7 +187,8 @@ impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
             "lambda" => self.lambda(node),
             "pair" => self.pair(node),
             "simple_symbol" | "bare_symbol" => self.symbol(node),
-            "alias" | "undef" => parts(node).for_each(|name| self.unknown(name)),
+            "alias" => self.alias(node),
+            "undef" => parts(node).for_each(|name| self.unknown(name)),
             _ => return self.variable_form(node),
         }
         Builder::unknown()

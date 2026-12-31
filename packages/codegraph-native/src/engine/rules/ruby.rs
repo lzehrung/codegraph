@@ -21,6 +21,7 @@ pub(super) static RULES: Rules = Rules {
     relation: |_, _, _| Relation::Together,
     has: |resolver, ask, of| resolver.ruby_has(ask, of),
     beyond: &[|resolver, ask| resolver.ruby_inherited(ask), |resolver, ask| resolver.ruby_top(ask)],
+    outside: |resolver, at, id, _, _| resolver.ruby_outside(at, id),
     undeclared: Undeclared { alone: Resolution::External, ..Undeclared::UNKNOWN },
     reach: &[(At::Bare, &[Reach::Shown, Reach::Hidden, Reach::Global]), (At::Label, &[Reach::Parameter])],
     // Nothing says yet what else depends on a name.

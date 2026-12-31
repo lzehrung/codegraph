@@ -35,7 +35,40 @@ fn file(path: &str, text: impl Into<String>) -> (String, String) {
     (path.into(), text.into())
 }
 
-const SHAPES: [Shape; 31] = [
+const SHAPES: [Shape; 34] = [
+    Shape {
+        name: "Ruby: classes below each other",
+        edited: "a1.rb",
+        files: |n| {
+            let text = |at: usize| {
+                let base = if at == 0 { String::new() } else { format!(" < A{}", at - 1) };
+                format!("class A{at}{base}\n  L{at} = 1\n  def go = [@far, L{at}, L0, A{at}, GONE]\nend\n")
+            };
+            each(n, |at| (format!("a{at}.rb"), text(at))).collect()
+        },
+        // Each class asks all of those above it.
+        faster: &[("resolve", Work::TableReads), ("resolve", Work::RowsSeen), ("resolve", Work::PlacesAsked)],
+    },
+    Shape {
+        name: "Ruby: a module that every file opens",
+        edited: "a1.rb",
+        files: |n| {
+            let next = |at| (at + 1) % n;
+            let text = |at| format!("module Kit\n  class A{at}\n    def go = [A{0}, Kit::A{0}, Kit]\n  end\nend\n", next(at));
+            each(n, |at| (format!("a{at}.rb"), text(at))).collect()
+        },
+        // Each file that opens the module is a part of the answer.
+        faster: &[("resolve", Work::RowsSeen)],
+    },
+    Shape {
+        name: "Ruby: one large file",
+        edited: "a.rb",
+        files: |n| {
+            let method = |at| format!("  def f{at}(a, b: a)\n    c = @c{at} = b\n    a.each {{ |a| c += a }}\n    c\n  end\n");
+            vec![file("a.rb", format!("class Kit\n{}end\n", many(n, method)))]
+        },
+        faster: &[],
+    },
     Shape {
         name: "Kotlin: names from a package across a star import",
         edited: "Item1.kt",

@@ -146,11 +146,27 @@ impl Ruby<'_, '_, '_> {
         self.b.term(Term::Inline(path))
     }
 
+    /// `alias length size` makes a method.
+    pub(super) fn alias(&mut self, node: Node) {
+        for part in parts(node) {
+            let is_new = node.child_by_field_name("name") == Some(part) && part.kind() != "global_variable";
+            let is_known = matches!(self.around.itself, Itself::Class | Itself::Instance) && self.around.class != ROOT_PATH;
+            if !is_new || !is_known {
+                self.unknown(part);
+                continue;
+            }
+            let class = self.around.class;
+            let container = if self.around.is_meta { of_name(class) } else { class };
+            let (token, name) = self.method_name(part);
+            let flags = Flags::MEMBER | Flags::METHOD | Flags::OPEN_USES;
+            self.b.declare_at(token, name, DeclKind::Function, flags, self.around.home, container);
+        }
+    }
+
     pub(super) fn method(&mut self, node: Node) {
         let Some(name) = node.child_by_field_name("name") else { return };
         let of = node.child_by_field_name("object");
         of.map(|of| self.node(of));
-        self.read_texts(name.start_byte());
         let around = self.around;
         let is_of_self = of.is_some_and(|of| of.kind() == "self");
         let is_known = matches!(around.itself, Itself::Class | Itself::Main | Itself::Instance)
@@ -169,9 +185,8 @@ impl Ruby<'_, '_, '_> {
             _ if is_of_class => Flags::MEMBER | Flags::METHOD | Flags::STATIC,
             _ => Flags::MEMBER | Flags::METHOD,
         };
-        let (token, known) = method_name(name, self.b.text(name));
-        let spelled = self.b.name_as(known, self.b.text(token));
-        let decl = self.b.declare_at(token, spelled, DeclKind::Function, flags | Flags::OPEN_USES, around.home, container);
+        let (token, name) = self.method_name(name);
+        let decl = self.b.declare_at(token, name, DeclKind::Function, flags | Flags::OPEN_USES, around.home, container);
         let itself = match around.itself {
             _ if !is_known => Itself::Unknown,
             Itself::Main => Itself::Main,
@@ -195,10 +210,13 @@ impl Ruby<'_, '_, '_> {
         self.around = around;
         self.b.stand_in(code);
     }
-}
 
-/// The token of a method's name, and the whole name: `size` and `size=` in `def size=(value)`.
-fn method_name<'t, 's>(node: Node<'t>, text: &'s str) -> (Node<'t>, &'s str) {
-    let token = if node.kind() == "setter" { first_part(node).unwrap_or(node) } else { node };
-    (token, text)
+    /// The token of a method's name, and the whole name: `size` and `size=` in `def size=(value)`.
+    fn method_name<'n>(&mut self, node: Node<'n>) -> (Node<'n>, NameId) {
+        self.read_texts(node.start_byte());
+        match first_part(node).filter(|_| node.kind() == "setter") {
+            Some(token) => (token, self.b.name_as(self.b.text(node), self.b.text(token))),
+            None => (node, self.b.spelled(node).1),
+        }
+    }
 }

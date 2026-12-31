@@ -250,3 +250,24 @@ end
         ("other.size = |@size", "Unresolved(UnknownReceiver)"),
     ]);
 }
+
+#[test]
+fn a_module_that_only_stands_in_front_of_others_is_one_all_the_same() {
+    let kit = "class Kit::Deep::Box; LID = 1; end\nclass Kit::Deep::Far::Low; end\nclass Deep::Box; end\n";
+    let main = "module Kit
+  class User < Deep::Box
+    [Deep::Box, Kit::Deep::Far::Low, ::Deep::Box, LID, Deep::Gone, Gone::Box]
+  end
+end
+class Own < Kit::Deep::Box; LID; end
+";
+    check(&[("kit.rb", kit)], main, &[
+        ("[Deep::|Box", "kit.rb:1:18 Box"),
+        ("Far::|Low", "kit.rb:2:23 Low"),
+        ("::Deep::|Box, LID", "kit.rb:3:13 Box"),
+        ("|LID, Deep", "kit.rb:1:23 LID"),
+        ("Deep::|Gone", "External"),
+        ("Gone::|Box", "External"),
+        ("|LID; end", "kit.rb:1:23 LID"),
+    ]);
+}
