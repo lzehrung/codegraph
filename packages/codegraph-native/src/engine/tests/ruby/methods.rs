@@ -309,7 +309,7 @@ fn a_module_asks_whoever_includes_it() {
     // Nobody includes this one.
     assert_eq!(asked(&one, "Quiet; def go = [|name"), ["Unresolved(MayBeHidden)"]);
     let two = [one[0], one[1], ("lid.rb", "class Lid; include Loud; def name = 2; def own = 3; end\n")];
-    assert_eq!(asked(&two, "Loud\n  def go = [|name"), ["one of box.rb:1:17 name + lid.rb:1:30 name"]);
+    assert_eq!(asked(&two, "Loud\n  def go = [|name"), ["one of lid.rb:1:30 name + box.rb:1:17 name"]);
     assert_eq!(asked(&two, "|own]"), ["one of kit.rb:3:7 own + lid.rb:1:44 own"]);
 }
 

@@ -51,7 +51,6 @@ const SHAPES: [Shape; 38] = [
             ("resolve", Work::TableReads),
             ("resolve", Work::RowsSeen),
             ("resolve", Work::PlacesAsked),
-            ("resolve again", Work::TableReads),
         ],
     },
     Shape {
@@ -92,7 +91,8 @@ const SHAPES: [Shape; 38] = [
             let group = |at| format!("describe 'a{at}' do\nlet(:x{at}) {{ x0 }}\nit {{ x{at} }}\n");
             vec![file("a.rb", format!("{}{}", many(n, group), "end\n".repeat(n)))]
         },
-        faster: &[],
+        // A name is looked for in one group after the other.
+        faster: &[("resolve", Work::TableReads), ("resolve", Work::RowsSeen)],
     },
     Shape {
         name: "Ruby: groups of tests beside each other",
