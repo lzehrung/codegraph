@@ -150,7 +150,7 @@ pub(crate) struct Rules {
     /// Reads a syntax tree.
     pub lower: fn(Node, &mut Builder),
     /// What does the parser read where the grammar takes a text wrongly? A text of the same length, so every place stays.
-    pub mended: Option<fn(&str) -> Option<String>>,
+    pub mended: Option<fn(&str, Node) -> Option<String>>,
     /// Takes from a text that nobody can parse what still says where its names belong.
     pub skim: fn(&str, &mut Builder),
     /// Which kinds of nodes matter before any rule reads the tree? Every named token that is not listed is a name.

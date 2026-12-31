@@ -525,6 +525,27 @@ run(r => r.visit());`;
     expect(graph.edges.filter(isDangling)).toEqual([]);
   });
 
+  it.each([0, 1])("warns about interface conversions only when the parameter count agrees (%s)", async (count) => {
+    const source = [
+      "package store",
+      "type Box struct{}",
+      "func (Box) draw(n int) {}",
+      `type Shape interface { draw(${count ? "int" : ""}) }`,
+      "func paint(box Box) { box.draw(1) }",
+    ].join("\n");
+    await load();
+    const state = await edit("store/shape.go", source);
+    const preview = await previewRenameInSnapshot(state.snapshot, {
+      root,
+      handle: defNodeId(declared(state, "store/shape.go", "draw")),
+      newName: "render",
+    });
+    expect(preview.unsafeSites.some(({ provenance }) => provenance.reason?.includes("Values of one type"))).toBe(
+      !!count,
+    );
+    expect(preview.edits.map(({ range }) => range.start.line)).toEqual([3, 5]);
+  });
+
   it("shows the edits in both Go builds without calling a build-dependent rename safe", async () => {
     const state = await load();
     const preview = async (definition: SymbolDef) => {

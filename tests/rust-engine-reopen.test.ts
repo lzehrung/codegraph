@@ -25,6 +25,7 @@ import { everything } from "./helpers/engine-answers.js";
 import { cacheFolder, loadOtherAddon } from "./helpers/engine.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
+import { coldSnapshot, probeAnswers, snapshotOf } from "./helpers/warm-builds.js";
 
 const BUILD: BuildOptions = { cacheStrict: false, threads: 2, useNativeWorkers: false, logLevel: "silent" };
 const FILES: Readonly<Record<string, string>> = {
@@ -123,6 +124,57 @@ function withRows<T>(run: (rows: Row[], database: SqliteDatabase) => T): T {
 const storedFiles = (): string[] => withRows((rows) => rows.map(({ file }) => file));
 
 describe("a project that the Rust engine opens again", () => {
+  it("reopens a split CRLF re-export after it switches away from a same-named decoy", async () => {
+    await write("web/decoy.ts", FILES["web/api.ts"]!);
+    await write("web/barrel.ts", 'export { send } from "./decoy";\n');
+    await write("web/client.ts", 'import { send } from "./barrel";\nexport function call() { send(); }\n');
+    await write("web/control.ts", 'import { send } from "./decoy";\nexport function other() { send(); }\n');
+    const probe = {
+      uses: [{ file: "web/client.ts", line: 2, token: "send" }],
+      declarations: ["web/api.ts", "web/decoy.ts"].map((file) => ({ file, line: 2, token: "send" })),
+      rename: true,
+    };
+    commit();
+    const warm = (report?: BuildReport) =>
+      buildProjectIndexIncremental(root, { ...BUILD, cache: "disk", ...(report ? { report } : {}) });
+    expect((await probeAnswers(root, await snapshotOf(root, await warm()), probe)).gotos).toEqual([
+      "web/decoy.ts:2:17",
+    ]);
+    closeDiskCacheDatabase(root, { cache: "disk" });
+
+    await write("web/barrel.ts", 'export\r\n{ send }\r\nfrom "./api";\r\n');
+    runGit(root, ["add", "web/barrel.ts"]);
+    runGit(root, ["commit", "-m", "Switch barrel"]);
+    await warm();
+    closeDiskCacheDatabase(root, { cache: "disk" });
+    const report: BuildReport = { timings: {} };
+    const answers = await probeAnswers(root, await snapshotOf(root, await warm(report)), probe);
+    expect(report.files?.parsed).toBe(0);
+    expect(answers).toEqual(await probeAnswers(root, await coldSnapshot(root), probe));
+    expect(answers.gotos).toEqual(["web/api.ts:2:17"]);
+    const api = [
+      "web/api.ts:2:17",
+      "web/barrel.ts:2:3",
+      "web/client.ts:1:10",
+      "web/client.ts:2:26",
+      "web/page.ts:1:10",
+      "web/page.ts:3:1",
+    ];
+    const decoy = ["web/control.ts:1:10", "web/control.ts:2:27", "web/decoy.ts:2:17"];
+    expect(answers.references).toEqual([
+      { coverage: "complete", sites: api },
+      { coverage: "complete", sites: decoy },
+    ]);
+    expect(answers.renames).toEqual([
+      { safe: true, sites: api },
+      { safe: true, sites: decoy },
+    ]);
+    expect(answers.calls.filter((edge) => /web\/(?:client|control)\.ts:/.test(edge))).toEqual([
+      "web/client.ts:call -> web/api.ts:send @web/client.ts:2:26",
+      "web/control.ts:other -> web/decoy.ts:send @web/control.ts:2:27",
+    ]);
+  });
+
   it("reads no source that Git calls unchanged, and says the same", async () => {
     commit();
     const first = await open();

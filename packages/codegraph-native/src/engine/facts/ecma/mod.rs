@@ -51,30 +51,58 @@ const TRANSPARENT: [&str; 31] = [
     "optional_type",
 ];
 
-/// The text with `export` on one line with what it exports, and `from` with its clause. The grammar ends a statement at
-/// both line ends, although neither can be one.
-pub(crate) fn mended(text: &str) -> Option<String> {
-    let is_source =
-        |line: &str| line.strip_prefix("from").is_some_and(|rest| rest.trim_start().starts_with(['"', '\'']));
-    let (mut gaps, mut at) = (Vec::new(), 0);
-    let (mut last, mut end) = ("", 0);
-    for line in text.split_inclusive('\n') {
-        let word = line.trim();
-        if !word.is_empty() {
-            if last == "export" || is_source(word) && last.ends_with('}') && !last.contains("//") {
-                gaps.push(end..at);
-            }
-            (last, end) = (word, at + line.trim_end().len());
+/// Join lines only where the grammar split an export clause into statements. A property called `export` or `from`,
+/// a comment and a string can have exactly the same spelling on their own lines without declaring anything.
+pub(crate) fn mended(text: &str, root: Node) -> Option<String> {
+    let standalone = |at: usize, end: usize| {
+        let node = root.descendant_for_byte_range(at, end)?;
+        let is_word = node.kind() == "identifier" && node.start_byte() == at && node.end_byte() == end;
+        node.parent().filter(|parent| is_word && parent.kind() == "expression_statement" && parent.byte_range() == (at..end))
+    };
+    let mut exports = text.match_indices("export").peekable();
+    exports.peek()?;
+    let mut gaps = Vec::new();
+    for (at, _) in exports {
+        let end = at + "export".len();
+        let tail = &text[end..];
+        let next = tail.trim_start();
+        if !tail[..tail.len() - next.len()].contains('\n') || next.is_empty() {
+            continue;
         }
-        at += line.len();
+        let line = text[..at].rsplit_once('\n').map_or(&text[..at], |(_, line)| line);
+        if line.trim().is_empty() && standalone(at, end).is_some() {
+            gaps.push(end..text.len() - next.len());
+        }
     }
-    let first = gaps.first()?;
-    let mut mended = text[..first.start].to_owned();
-    for (index, gap) in gaps.iter().enumerate() {
-        mended.push_str(&text[gap.clone()].replace(['\r', '\n'], " "));
-        mended.push_str(&text[gap.end..gaps.get(index + 1).map_or(text.len(), |next| next.start)]);
+    for (at, _) in text.match_indices("from") {
+        if !text[at + "from".len()..].trim_start().starts_with(['"', '\'']) {
+            continue;
+        }
+        let before = text[..at].trim_end();
+        if !before.ends_with('}') || !text[before.len()..at].contains('\n') {
+            continue;
+        }
+        let Some(previous) = standalone(at, at + "from".len()).and_then(|node| node.prev_named_sibling()) else {
+            continue;
+        };
+        let export = previous.kind() == "export_statement";
+        let split = previous.kind() == "statement_block" && gaps.iter().any(|gap| gap.end == previous.start_byte());
+        if (export || split) && previous.end_byte() == before.len() {
+            gaps.push(before.len()..at);
+        }
     }
-    Some(mended)
+    if gaps.is_empty() {
+        return None;
+    }
+    let mut bytes = text.as_bytes().to_vec();
+    for gap in gaps {
+        for byte in &mut bytes[gap] {
+            if matches!(byte, b'\r' | b'\n') {
+                *byte = b' ';
+            }
+        }
+    }
+    String::from_utf8(bytes).ok()
 }
 
 /// Tokens with a kind of their own that spell no name.

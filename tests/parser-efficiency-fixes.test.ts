@@ -510,13 +510,22 @@ describe("appendUniqueSpecifiers deduplication", () => {
 // ---------------------------------------------------------------------------
 
 describe("JavaScript and TypeScript export recovery", () => {
+  it("keeps a line named export when it is a property access", () => {
+    const source = "const item = { export: 3 };\nitem.\nexport\nitem.export;\n";
+    const row = collectLocalsAndExportsFromSource("a.ts", source, supportForFile("a.ts")!);
+    expect(row.parseErrorRanges).toEqual([]);
+    expect(row.exports).toEqual([]);
+  });
+
   it("lists a named function expression assigned to exports only at its declaration", () => {
     const source = "exports.outer = function outer(x) { const y = x; return y; };";
     const row = collectLocalsAndExportsFromSource("a.js", source, supportForFile("a.js")!);
     expect(row.locals.filter(({ localName }) => localName === "outer").map(({ range }) => range.start.column)).toEqual([
       26,
     ]);
-    expect(row.exports).toMatchObject([{ type: "local", exportedAs: "outer", target: { range: { start: { column: 26 } } } }]);
+    expect(row.exports).toMatchObject([
+      { type: "local", exportedAs: "outer", target: { range: { start: { column: 26 } } } },
+    ]);
   });
 
   it("lists only named Python forwards permitted by literal __all__, without duplicate entries", () => {
@@ -527,10 +536,11 @@ describe("JavaScript and TypeScript export recovery", () => {
       { kind: "named", from: ".model", imported: "Private", local: "Private", resolved: "pkg/model.py" },
       { kind: "named", from: ".model", imported: "Model", local: "Model", resolved: "pkg/model.py" },
     ]);
-    expect(module.exports.map(({ exportedAs, type }) => [exportedAs, type]).sort()).toEqual([
-      ["Local", "local"],
-      ["Model", "reexport"],
-    ]);
+    expect(module.exports).toHaveLength(2);
+    expect(module.exports).toContainEqual(expect.objectContaining({ exportedAs: "Local", type: "local" }));
+    expect(module.exports).toContainEqual(
+      expect.objectContaining({ exportedAs: "Model", type: "reexport", fromModule: "pkg/model.py" }),
+    );
   });
 
   it.each([
