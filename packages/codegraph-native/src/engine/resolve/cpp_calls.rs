@@ -1,0 +1,250 @@
+//! Which of several functions of one name a call runs, by what is known about the types of its arguments.
+//!
+//! C++ asks for the function that takes every argument at least as well as each other one. That is certain if nothing about
+//! the arguments is open. Otherwise the one that fits best is likely, and among equals nobody can tell.
+
+use std::collections::HashMap;
+use std::sync::LazyLock;
+
+use super::ty::{Origin, Ty};
+use super::*;
+use crate::engine::facts::cpp::TURNS;
+use crate::engine::facts::flags::cpp as marks;
+use crate::engine::facts::{name_in, of_values, List};
+use crate::engine::name::{names, HashedSet};
+use crate::engine::tables::Item;
+
+/// How a parameter takes an argument, the worst first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Fit {
+    No,
+    Unknown,
+    /// Through a constructor of its class.
+    Made,
+    /// As another number, or as an object of the class above.
+    Changed,
+    /// The last parameter takes all that is left.
+    Rest,
+    /// Its type follows from the argument.
+    Any,
+    Same,
+}
+
+/// What the arguments say about several functions.
+pub(super) enum Choice {
+    Certain(usize),
+    Likely(usize),
+    Open,
+}
+
+const NUMBERS: &str = "bool char char16_t char32_t char8_t double float int int16_t int32_t int64_t int8_t intptr_t ptrdiff_t \
+    long longlong short unsigned longunsigned longlongunsigned shortunsigned charunsigned doublelong size_t ssize_t uint16_t uint32_t uint64_t uint8_t uintptr_t wchar_t";
+const TEXTS: &str = "string string_view wstring wstring_view";
+
+static NUMBER_NAMES: LazyLock<HashedSet<Name>> = LazyLock::new(|| names(NUMBERS));
+static TEXT_NAMES: LazyLock<HashedSet<Name>> = LazyLock::new(|| names(TEXTS));
+
+fn named(ty: &Ty, all: &HashedSet<Name>) -> bool {
+    matches!(ty, Ty::Outside(Origin::Named(name)) if all.contains(name))
+}
+
+fn is_number(ty: &Ty) -> bool {
+    matches!(ty, Ty::Plain) || named(ty, &NUMBER_NAMES)
+}
+
+impl<'g> Resolver<'g> {
+    /// Chooses among the functions that take as many arguments as a call has. Each stands for a thing with all of its
+    /// declarations.
+    pub(super) fn cpp_chosen(&self, id: UseId, all: &[Item<'g>]) -> Choice {
+        let args: Vec<_> = self.cpp_calls().get(&id).map_or(Vec::new(), |args| self.own(TermId::new(0)).list(*args).collect());
+        let args: Vec<_> = args.into_iter().map(|arg| self.eval_value(arg)).collect();
+        let is_fixed = if all.iter().any(|item| marks::reads(item.flags) != marks::reads(all[0].flags)) {
+            Some(self.cpp_object(id))
+        } else {
+            None
+        };
+        let fits: Vec<Vec<Fit>> = all.iter().map(|item| {
+            let object = is_fixed.map(|is_fixed| match (is_fixed, marks::reads(item.flags) || item.flags.has(Flags::STATIC)) {
+                (Some(true), false) => Fit::No,
+                (Some(false), true) => Fit::Any,
+                (Some(_), _) => Fit::Same,
+                (None, _) => Fit::Unknown,
+            });
+            object.into_iter().chain(self.cpp_fits(item, &args, true)).collect()
+        }).collect();
+        let left: Vec<_> = (0..all.len()).filter(|at| !fits[*at].contains(&Fit::No)).collect();
+        if let [only] = left[..] {
+            return Choice::Certain(only);
+        }
+        let is_known = !left.iter().any(|at| fits[*at].contains(&Fit::Unknown));
+        let beats = |one: usize, other: usize| {
+            let pairs = || fits[one].iter().zip(&fits[other]);
+            pairs().all(|(one, other)| one >= other) && (pairs().any(|(one, other)| one > other) || self.is_plainer(&all[one], &all[other]))
+        };
+        let best = left.iter().copied().find(|at| left.iter().all(|other| at == other || beats(*at, *other)));
+        match best {
+            Some(best) if is_known && !marks::picky(all[best].flags) => Choice::Certain(best),
+            Some(best) => Choice::Likely(best),
+            None => Choice::Open,
+        }
+    }
+
+    /// Whether only the other one of two functions is a template, or a template that asks something of its types.
+    fn is_plainer(&self, one: &Item<'g>, other: &Item<'g>) -> bool {
+        let rank = |item: &Item<'g>| (marks::picky(item.flags), item.type_parameters() > 0);
+        rank(one) < rank(other)
+    }
+
+    /// The arguments of each call, by the name of what it calls.
+    pub(super) fn cpp_calls(&self) -> &HashMap<UseId, List> {
+        self.memory.cpp.calls.get_or_init(|| {
+            let calls = self.facts.terms.iter().filter_map(|(_, term)| if let Term::Call { callee, args } = term { Some((*callee, *args)) } else { None });
+            calls.filter_map(|(callee, args)| Some((name_in(self.facts, callee)?, args))).collect()
+        })
+    }
+
+    /// How the parameters of a function take each argument. `can_make` says whether a constructor may stand between.
+    fn cpp_fits(&self, item: &Item<'g>, args: &[Ty<'g>], can_make: bool) -> Vec<Fit> {
+        let Some(signature) = item.signature.map(|id| item.place.signature(id)) else { return vec![Fit::Unknown; args.len()] };
+        let params: Vec<_> = item.place.list(signature.params).map(|param| self.eval_value(param)).collect();
+        let fit = |(at, arg): (usize, &Ty<'g>)| match params.get(at) {
+            None => Fit::Rest,
+            Some(Ty::Parameter { .. }) if signature.max_args.is_none() && at + 1 == params.len() => Fit::Rest,
+            Some(param) => self.cpp_fit(arg, param, can_make),
+        };
+        args.iter().enumerate().map(fit).collect()
+    }
+
+    fn cpp_fit(&self, arg: &Ty<'g>, param: &Ty<'g>, can_make: bool) -> Fit {
+        match (arg, param) {
+            (_, Ty::Parameter { .. }) => Fit::Any,
+            (Ty::Unknown | Ty::Parameter { .. } | Ty::PerBuild(_), _) | (_, Ty::Unknown | Ty::PerBuild(_)) => Fit::Unknown,
+            (Ty::Outside(Origin::Handed | Origin::Unread), _) | (_, Ty::Outside(Origin::Handed | Origin::Unread)) => Fit::Unknown,
+            // A number that is written as `0` is a pointer to nothing as well.
+            (Ty::Plain, Ty::Pointer(_)) => Fit::Changed,
+            (Ty::Plain, _) if is_number(param) => Fit::Changed,
+            (Ty::Pointer(one) | Ty::Sequence(one), Ty::Pointer(other) | Ty::Sequence(other)) => self.cpp_fit_behind(one, other),
+            (Ty::Applied(one, _), Ty::Applied(other, args)) if one.is_same(other) => {
+                if args.iter().any(Ty::is_generic) { Fit::Any } else if arg.is_same(param) { Fit::Same } else { Fit::Unknown }
+            }
+            _ if arg.is_same(param) => Fit::Same,
+            _ if is_number(arg) && is_number(param) => Fit::Changed,
+            (Ty::Pointer(_) | Ty::Sequence(_), _) if matches!(param, Ty::Outside(Origin::Named(name)) if *name == Name::new("bool")) => Fit::Changed,
+            (Ty::Pointer(_) | Ty::Sequence(_), _) if is_number(param) => Fit::No,
+            (_, Ty::Pointer(_)) if is_number(arg) || named(arg, &TEXT_NAMES) => Fit::No,
+            (Ty::Pointer(of) | Ty::Sequence(of), _) if named(param, &TEXT_NAMES) => if is_number(of) { Fit::Made } else { Fit::No },
+            _ if named(param, &TEXT_NAMES) && named(arg, &TEXT_NAMES) => Fit::Made,
+            _ if named(param, &TEXT_NAMES) && is_number(arg) || named(arg, &TEXT_NAMES) && is_number(param) => Fit::No,
+            (Ty::Named { kind: DeclKind::Enum, .. }, _) if is_number(param) => Fit::Changed,
+            (_, Ty::Named { kind: DeclKind::Enum, .. }) => Fit::No,
+            (_, Ty::Named { .. } | Ty::Inline(_, Some(_))) => self.cpp_fit_class(arg, param, can_make),
+            (Ty::Named { .. }, _) if (is_number(param) || matches!(param, Ty::Pointer(_)) || named(param, &TEXT_NAMES)) && self.cpp_stays(arg) => Fit::No,
+            _ => Fit::Unknown,
+        }
+    }
+
+    /// Whether an object is never turned into something else, as with `operator bool()`.
+    fn cpp_stays(&self, of: &Ty<'g>) -> bool {
+        let ask = Ask { file: self.file, id: None, name: Name::new(TURNS), usage: Usage::Read, scope: None };
+        self.cpp_has(&ask, of) == Said::No
+    }
+
+    fn cpp_fit_behind(&self, one: &Ty<'g>, other: &Ty<'g>) -> Fit {
+        match (one, other) {
+            (_, Ty::Parameter { .. }) => Fit::Any,
+            (Ty::Unknown, _) | (_, Ty::Unknown) => Fit::Unknown,
+            _ if one.is_same(other) => Fit::Same,
+            (_, Ty::Outside(Origin::Named(name))) if *name == Name::new("void") => Fit::Changed,
+            _ if is_number(one) || is_number(other) => Fit::No,
+            _ => self.cpp_is_above(one, other).map_or(Fit::Unknown, |is| if is { Fit::Changed } else { Fit::No }),
+        }
+    }
+
+    /// Whether a class takes a value as one of a class below it, or has a constructor for it.
+    fn cpp_fit_class(&self, arg: &Ty<'g>, param: &Ty<'g>, can_make: bool) -> Fit {
+        let is_above = self.cpp_is_above(arg, param);
+        if is_above == Some(true) {
+            return Fit::Changed;
+        }
+        let Some(class) = param.thing().and_then(|(_, symbol)| self.item_of(symbol?)).filter(|_| can_make) else { return Fit::Unknown };
+        let key = ThingKey::new(self.unit, class.symbol.file, of_values(class.path));
+        let own = self.reader.members(key, Meaning::VALUE, class.name).found.into_iter().filter(|each| marks::constructor(each.flags));
+        let own = own.filter_map(|each| self.item_of(each.symbol)).filter(|own| own.signature.is_some_and(|id| own.place.signature(id).takes(1)));
+        let best = own.filter_map(|own| self.cpp_fits(&own, std::slice::from_ref(arg), false).pop()).max();
+        // A class can say itself what it is turned into, and `Row{}` can stand without a constructor for it.
+        let is_closed = !marks::bodiless(class.flags) && (arg.clone().unapplied().thing().is_none() || is_above.is_some() && self.cpp_stays(arg));
+        match best {
+            Some(Fit::No) | None if is_closed && (is_number(arg) || matches!(arg, Ty::Pointer(_)) || is_above == Some(false)) => Fit::No,
+            Some(Fit::No | Fit::Unknown) | None => Fit::Unknown,
+            Some(_) => Fit::Made,
+        }
+    }
+
+    /// Whether the second class is one of those above the first one. Nothing if not all of them are known.
+    fn cpp_is_above(&self, one: &Ty<'g>, other: &Ty<'g>) -> Option<bool> {
+        let (key, _) = one.clone().unapplied().thing()?;
+        let (wanted, _) = other.clone().unapplied().thing()?;
+        let (mut open, mut seen) = (vec![of_key(key)], HashedSet::default());
+        while let Some(next) = open.pop() {
+            if next == of_key(wanted) {
+                return Some(true);
+            }
+            if !seen.insert(next) {
+                continue;
+            }
+            let sources = self.cpp_sources_of(next);
+            if sources.is_unknown || sources.is_outside {
+                return None;
+            }
+            open.extend(sources.above.iter().map(|(key, _)| *key));
+        }
+        Some(false)
+    }
+
+    /// Whether the object that a call asks is one that nobody may change. Nothing if the code does not say so.
+    fn cpp_object(&self, id: UseId) -> Option<bool> {
+        match self.facts.uses[id].place {
+            Place::Member(of) => self.cpp_is_fixed(of),
+            _ => self.cpp_this(id),
+        }
+    }
+
+    /// The same for the object of the function around a use.
+    fn cpp_this(&self, id: UseId) -> Option<bool> {
+        let mut around = self.facts.scopes_from(self.facts.uses[id].scope).filter_map(|(_, scope)| scope.decl);
+        let own = around.find(|own| self.facts.decls[*own].kind == DeclKind::Function)?;
+        Some(marks::reads(self.facts.decls[own].flags))
+    }
+
+    fn cpp_is_fixed(&self, of: TermId) -> Option<bool> {
+        match self.facts.terms[of] {
+            Term::Name(id) => {
+                let item = self.item_behind(self.resolve(id))?;
+                match item.typing {
+                    _ if marks::fixed(item.flags) => Some(true),
+                    Typing::Written(_) if item.flags.has(Flags::MEMBER) && !item.flags.has(Flags::STATIC) => {
+                        // What a pointer leads to is no part of the object.
+                        let is_apart = matches!(self.type_of_item(item), Ty::Pointer(_));
+                        if is_apart { Some(false) } else { self.cpp_object(id) }
+                    }
+                    Typing::Written(_) => Some(false),
+                    _ => None,
+                }
+            }
+            Term::Call { callee, .. } => {
+                let found = self.resolve(name_in(self.facts, callee)?);
+                let all: Vec<_> = self.sets_of(found).into_iter().filter_map(|each| self.item_behind(each.into())).collect();
+                let is_fixed = marks::fixed(all.first()?.flags);
+                all.iter().all(|item| item.kind == DeclKind::Function && marks::fixed(item.flags) == is_fixed).then_some(is_fixed)
+            }
+            Term::Element { of, .. } => self.cpp_is_fixed(of),
+            Term::Pointer(of) | Term::Address(of) => self.cpp_is_fixed(of),
+            Term::This { .. } => None,
+            _ => None,
+        }
+    }
+}
+
+fn of_key(key: ThingKey) -> ThingKey {
+    ThingKey(of_values(key.0))
+}

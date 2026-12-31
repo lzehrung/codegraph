@@ -86,6 +86,9 @@ impl Cpp<'_, '_> {
             }
             // `operator bool()` has no other name.
             "operator_cast" => {
+                let (name, container) = (self.b.name(TURNS), of_values(self.b.container()));
+                let flags = self.membership() | Flags::UNLISTED;
+                self.b.declare_at(node, name, DeclKind::Function, flags, self.outside_of_heads(), container);
                 for (field, part) in fields(node) {
                     if field == "type" {
                         self.ty(part);
@@ -143,6 +146,9 @@ impl Cpp<'_, '_> {
             "initializer_list" if ty == Builder::unknown() && value.named_child_count() == 1 => self.content(value),
             "initializer_list" => self.literal(value, ty),
             "argument_list" => {
+                if let Some(decl) = decl {
+                    self.b.facts.decls[decl].flags |= marks::CALLED;
+                }
                 self.children(value);
                 Builder::unknown()
             }
@@ -296,6 +302,9 @@ impl Cpp<'_, '_> {
         if self.state.is_plain {
             flags |= marks::PLAIN;
         }
+        if parts(node).any(|part| part.kind() == "type_qualifier" && self.b.text(part) == "const") {
+            flags |= marks::READS;
+        }
         let is_asked = |part: Node| part.kind() == "trailing_return_type" && self.b.text(part).contains("decltype(");
         if !self.asked.is_empty() || parts(node).any(is_asked) {
             flags |= marks::PICKY;
@@ -336,7 +345,11 @@ impl Cpp<'_, '_> {
             // Such a macro can make a name of these: `KIT_TEST(Shelf, size) {}`. One in a function is a loop.
             Some(list) if form == Form::Body && !self.is_inside_code() => self.opaque(list),
             // In a class it can declare what it is given.
-            Some(list) if self.membership() == Flags::MEMBER && !self.is_inside_code() => self.opaque(list),
+            Some(list) if self.membership() == Flags::MEMBER && !self.is_inside_code() => {
+                let names: Vec<_> = parts(list).map(|part| self.b.text(part).to_string()).collect();
+                self.given.extend(names.iter().map(|name| self.b.name(name)));
+                self.opaque(list);
+            }
             Some(list) => self.arguments(list),
             None => {}
         }
@@ -466,7 +479,9 @@ impl Cpp<'_, '_> {
                 "type" => ty = self.ty(part),
                 "declarator" if part.kind().starts_with("abstract_") => ty = self.nameless(part, ty),
                 "declarator" => {
-                    let front = Front { ty, flags: Flags::LOCAL.into(), form: Form::Parameter, from: None, is_typed: true };
+                    let is_fixed = parts(node).any(|part| part.kind() == "type_qualifier" && self.b.text(part) == "const");
+                    let flags = Properties::from(Flags::LOCAL) | if is_fixed { marks::FIXED.into() } else { Properties::default() };
+                    let front = Front { ty, flags, form: Form::Parameter, from: None, is_typed: true };
                     decl = self.declarator(part, front);
                 }
                 _ => drop(self.node(part)),

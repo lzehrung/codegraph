@@ -24,4 +24,10 @@ own_flags! {
     JOINS = 10 => joins,
     /// A template that no call means whose types do not fit: `KIT_ENABLE_IF(..)`, `-> decltype(..)`.
     PICKY = 11 => picky,
+    /// A variable with arguments behind its name, like the call of a macro.
+    CALLED = 12 => called,
+    /// Its written type starts with `const`. For a function that is what it gives.
+    FIXED = 13 => fixed,
+    /// A function that leaves its object as it is: `int size() const`.
+    READS = 14 => reads,
 }

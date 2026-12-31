@@ -6,11 +6,17 @@ impl Cpp<'_, '_> {
     /// Reads a written type.
     pub(super) fn ty(&mut self, node: Node) -> TermId {
         match node.kind() {
-            "primitive_type" => self.plain,
+            "primitive_type" => {
+                let name = self.b.text(node).to_string();
+                self.built_in(&name)
+            }
             // `unsigned size_type` has a word that can be a name.
             "sized_type_specifier" => {
                 self.children(node);
-                self.plain
+                let mut words: Vec<_> = self.b.text(node).split_whitespace().filter(|word| !matches!(*word, "int" | "signed")).collect();
+                words.sort_unstable();
+                let name = if words.is_empty() { "int".into() } else { words.concat() };
+                self.built_in(&name)
             }
             "class_specifier" | "struct_specifier" | "union_specifier" => self.class(node, false),
             "enum_specifier" => self.enumeration(node),
@@ -44,6 +50,23 @@ impl Cpp<'_, '_> {
             | "dependent_name" => self.path(node, None, Usage::Type),
             _ => self.node(node),
         }
+    }
+
+    /// A type of the language itself.
+    pub(super) fn built_in(&mut self, name: &str) -> TermId {
+        if let Some(term) = self.built_in.get(name) {
+            return *term;
+        }
+        let known = self.b.name(name);
+        let term = self.b.term(Term::BuiltIn(known));
+        self.built_in.insert(name.into(), term);
+        term
+    }
+
+    /// A value of such a type.
+    pub(super) fn value_of(&mut self, name: &'static str) -> TermId {
+        let ty = self.built_in(name);
+        *self.values.entry(name).or_insert_with(|| self.b.term(Term::Cast(ty)))
     }
 
     /// `*`, `[3]` and `(*)(int)` behind a type in a place without a name.
@@ -203,9 +226,17 @@ impl Cpp<'_, '_> {
         let facts = &mut self.b.facts.scopes[scope];
         (facts.decl, facts.opening) = (decl, Some(Opening::MembersOf(own)));
         let outside = self.owner.filter(|_| self.is_c).unwrap_or(outside);
-        let around = (self.this.replace(own), self.owner.replace(outside));
+        let around = (self.this.replace(own), self.owner.replace(outside), std::mem::take(&mut self.given));
+        let first = self.b.facts.decls.len();
         self.children(body);
-        (self.this, self.owner) = around;
+        // `KIT_MOCK(int, size, ())` beside `int size(int);` makes another function of the name.
+        let given = std::mem::replace(&mut self.given, around.2);
+        for own in self.b.facts.decls.as_mut_slice()[first..].iter_mut().filter(|own| !given.is_empty() && own.container == path) {
+            if own.kind == DeclKind::Function && given.contains(&own.name) {
+                own.flags |= marks::PICKY;
+            }
+        }
+        (self.this, self.owner) = (around.0, around.1);
         self.b.leave_container();
         self.b.leave();
     }

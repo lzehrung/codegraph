@@ -7,6 +7,7 @@
 use std::collections::VecDeque;
 use std::sync::LazyLock;
 
+use super::cpp_calls::Choice;
 use super::ty::{Origin, Ty};
 use super::*;
 use crate::engine::facts::cpp::{is_loud, HIDDEN, MACROS, TAGS};
@@ -38,6 +39,8 @@ pub(crate) struct Memory {
     parts: RefCell<HashedMap<TypePath, Part>>,
     /// What a class above another one has under a name, itself or from those above it.
     above: RefCell<HashedMap<(ThingKey, Name, Usage), Said>>,
+    /// See [`Resolver::cpp_calls`].
+    pub(super) calls: OnceCell<std::collections::HashMap<UseId, List>>,
     /// See [`Resolver::cpp_joined`].
     joined: OnceCell<HashedSet<UseId>>,
     /// What the names of templates are given.
@@ -48,7 +51,7 @@ type Part = (Option<Symbol>, Option<Symbol>, bool);
 
 /// Where a class or a namespace has names from that it does not declare itself.
 #[derive(Clone, Default)]
-struct Sources {
+pub(super) struct Sources {
     /// The namespaces that a `using namespace` opens, and those that are open anyway: `inline namespace v1 {}`.
     spaces: Vec<ThingKey>,
     /// The names that a `using kit::size;` takes, with what has them, and if that is a class, which one.
@@ -56,9 +59,9 @@ struct Sources {
     /// The names that a `using std::size;` takes from outside.
     taken: Vec<Name>,
     /// The classes directly above.
-    above: Vec<(ThingKey, Symbol)>,
-    is_outside: bool,
-    is_unknown: bool,
+    pub above: Vec<(ThingKey, Symbol)>,
+    pub is_outside: bool,
+    pub is_unknown: bool,
     /// Whether one of them follows from a parameter of a template.
     is_dependent: bool,
 }
@@ -425,6 +428,17 @@ impl<'g> Resolver<'g> {
                 is_odd = true;
             }
         }
+        // The arguments say which one it is.
+        if let (Some(id), Usage::Call(_), 2..MAX_NAMESAKES) = (ask.id, ask.usage, things.len()) {
+            let items: Vec<_> = things.iter().filter_map(|thing| self.item_of(thing[0].symbol)).collect();
+            let is_call = items.len() == things.len() && items.iter().all(|item| item.kind == DeclKind::Function);
+            match self.cpp_chosen(id, &items) {
+                Choice::Certain(at) if is_call => things = vec![things.swap_remove(at)],
+                Choice::Likely(at) if is_call => (things, is_odd) = (vec![things.swap_remove(at)], true),
+                Choice::Open if self.reader.is_trusting => return Said::Unread(Reason::SeveralMembers),
+                _ => {}
+            }
+        }
         match &things[..] {
             // Something that nobody has read can have the name too, the call cannot mean it, or the arguments ask for another
             // template.
@@ -483,7 +497,7 @@ impl<'g> Resolver<'g> {
         }
         // `const int Box::size;` in an arm of an `#if`, beside the declaration that all builds have.
         let is_plain = all.iter().any(|each| !marks::chosen(each.flags));
-        let is_body = |each: &&Found| !marks::bodiless(each.flags) && (is_function(each) || !is_plain || !marks::chosen(each.flags));
+        let is_body = |each: &&Found| !marks::bodiless(each.flags) && (each.kind != DeclKind::Variable || !is_plain || !marks::chosen(each.flags));
         let bodies: Vec<_> = all.iter().filter(is_body).collect();
         let is_rival = bodies.len() > 1 && bodies.iter().all(|each| marks::chosen(each.flags));
         if is_rival {
@@ -517,6 +531,10 @@ impl<'g> Resolver<'g> {
             }
         }
         false
+    }
+
+    pub(super) fn cpp_sources_of(&self, key: ThingKey) -> Rc<Sources> {
+        self.cpp_sources(&Ask { file: self.file, id: None, name: Name::new(""), usage: Usage::Read, scope: None }, key)
     }
 
     fn cpp_sources(&self, ask: &Ask, key: ThingKey) -> Rc<Sources> {
@@ -622,7 +640,8 @@ impl<'g> Resolver<'g> {
         }
         let name = self.name_of(id);
         let ask = |usage| Ask { file: self.file, id: Some(id), name, usage, scope: None };
-        if let Some((own, true)) = self.cpp_macro(&ask(if own.kind == DeclKind::Function { Usage::Call(None) } else { Usage::Read }), false) {
+        let is_call = own.kind == DeclKind::Function || marks::called(own.flags);
+        if let Some((own, true)) = self.cpp_macro(&ask(if is_call { Usage::Call(None) } else { Usage::Read }), false) {
             return own;
         }
         // The first part of the namespace is one of a library, or stands in a macro.
@@ -633,7 +652,6 @@ impl<'g> Resolver<'g> {
     /// The calls that a macro gets to put something in front of: `KIT_CALL(size())` for `::size()`.
     fn cpp_joined(&self) -> HashedSet<UseId> {
         let callee = |term| name_in(self.facts, term);
-        let calls = self.facts.terms.iter().filter_map(|(_, term)| if let Term::Call { callee, args } = term { Some((*callee, *args)) } else { None });
         let is_joining = |id: UseId| {
             let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: Usage::Call(None), scope: None };
             let found = self.cpp_macro(&ask, false).map(|(found, _)| self.sets_of(found)).unwrap_or_default();
@@ -644,8 +662,8 @@ impl<'g> Resolver<'g> {
             let each = &self.facts.uses[id];
             is_loud(self.facts.text(each.name)) && (matches!(each.place, Place::Member(_)) || is_joining(id))
         };
-        let joining = calls.filter(|(of, _)| callee(*of).is_some_and(is_macro));
-        let given = joining.flat_map(|(_, args)| self.facts.list(args));
+        let joining = self.cpp_calls().iter().filter(|(id, _)| is_macro(**id));
+        let given = joining.flat_map(|(_, args)| self.facts.list(*args));
         given.filter_map(|arg| if let Term::Call { callee: of, .. } = self.facts.terms[*arg] { callee(of) } else { None }).collect()
     }
 

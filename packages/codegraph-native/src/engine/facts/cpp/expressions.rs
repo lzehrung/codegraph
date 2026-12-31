@@ -85,10 +85,25 @@ impl Cpp<'_, '_> {
                 Term::Literal(Literal::Number)
             }
             "null" => Term::Literal(Literal::Nothing),
-            "char_literal" | "false" | "number_literal" | "true" => Term::Literal(Literal::Number),
+            "char_literal" => return self.value_of("char"),
+            "false" | "true" => return self.value_of("bool"),
+            // `0` is a pointer to nothing as well.
+            "number_literal" => match self.b.text(node) {
+                "0" => Term::Literal(Literal::Number),
+                text if !text.starts_with("0x") && text.contains(['.', 'e']) => return self.value_of(if text.ends_with('f') { "float" } else { "double" }),
+                text if text.ends_with(['l', 'L', 'u', 'U', 'z']) => Term::Literal(Literal::Number),
+                _ => return self.value_of("int"),
+            },
+            "binary_expression" => {
+                let [left, right] = ["left", "right"].map(|part| self.field(node, part).unwrap_or(Builder::unknown()));
+                let is_test = ["==", "!=", "<", ">", "<=", ">=", "&&", "||"].iter().any(|sign| has_word(node, sign));
+                // Two numbers of one type give another one of it.
+                if is_test { return self.value_of("bool") } else { Term::OneOf(self.b.list(&[left, right])) }
+            }
             "concatenated_string" | "raw_string_literal" | "string_literal" => {
                 self.children(node);
-                Term::Literal(Literal::String)
+                let text = self.built_in("char");
+                Term::Pointer(text)
             }
             // Every other form only stands around others, each of which keeps its meaning inside.
             _ => {

@@ -138,11 +138,11 @@ fn each_node<'t>(root: Node<'t>, mut see: impl FnMut(Node<'t>)) {
 
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let is_c = builder.facts.language == Language::C;
-    let [macros, plain] = [Term::Space(MACROS), Term::Literal(Literal::Number)].map(|term| builder.term(term));
+    let macros = builder.term(Term::Space(MACROS));
     let (this, owner, opened, entered, friend_of, defined) = Default::default();
     let state = State { is_plain: is_c, ..State::default() };
     let condition = None;
-    let mut cpp = Cpp { b: builder, is_c, macros, plain, this, owner, state, opened, entered, friend_of, condition, defined, asked: String::new(), bound: None, done: 0, is_condition: false };
+    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, given: HashSet::new(), asked: String::new(), bound: None, done: 0, is_condition: false };
     if root.is_error() {
         cpp.broken(root);
     } else {
@@ -178,6 +178,9 @@ struct State {
     since: u32,
 }
 
+/// The name for each `operator bool()` of a class, which has none in the text.
+pub(crate) const TURNS: &str = "operator ()";
+
 /// What stands behind a pointer: `*it`, and `it->` for a member of it.
 pub(crate) const POINTEE: Part = Part::Key;
 pub(crate) const ARROW: Part = Part::Rest;
@@ -185,9 +188,10 @@ pub(crate) const ARROW: Part = Part::Rest;
 struct Cpp<'b, 's> {
     b: &'b mut Builder<'s>,
     is_c: bool,
-    /// The term for what holds all macros, and the one for the type of a number.
+    /// The term for what holds all macros, and those for the types of the language itself.
     macros: TermId,
-    plain: TermId,
+    built_in: HashMap<String, TermId>,
+    values: HashMap<&'static str, TermId>,
     /// The type whose object `this` is.
     this: Option<TermId>,
     /// The class whose body holds the current place directly, and in C the scope and the path outside of all of them.
@@ -201,6 +205,8 @@ struct Cpp<'b, 's> {
     friend_of: Option<(ScopeId, TypePath)>,
     /// What must hold for a build to have the current place.
     condition: Option<Condition>,
+    /// The names that the macros of the current class are given.
+    given: HashSet<NameId>,
     /// What the head of the current template asks of its types.
     asked: String,
     /// The names that a structured binding has declared and that wait for its value, by their numbers.
@@ -269,6 +275,9 @@ impl<'s> Lowering<'s> for Cpp<'_, 's> {
 
     /// A function that the parser gave up on still has its head, and what follows stands in it.
     fn broken(&mut self, node: Node) {
+        // Nobody knows what holds the parts, so what they declare is as sure as something in an arm of an `#if`.
+        let state = self.state;
+        self.state.is_chosen |= self.owner.is_none() && !self.is_inside_code();
         let around = (self.this, std::mem::take(&mut self.entered));
         let mut ty = Builder::unknown();
         for (field, part) in fields(node) {
@@ -296,6 +305,7 @@ impl<'s> Lowering<'s> for Cpp<'_, 's> {
         }
         self.this = around.0;
         self.leave_head(around.1);
+        self.state = state;
     }
 
     fn children(&mut self, node: Node) {

@@ -43,8 +43,9 @@ impl Cpp<'_, '_> {
     fn front(&mut self, node: Node) -> Properties {
         let mut flags = self.marks();
         let is_member = self.owner.is_some();
-        for part in parts(node).filter(|part| part.kind() == "storage_class_specifier") {
+        for part in parts(node).filter(|part| matches!(part.kind(), "storage_class_specifier" | "type_qualifier")) {
             match self.b.text(part) {
+                "const" => flags |= marks::FIXED,
                 // In a class it says that the name belongs to the class, and nothing about who sees it.
                 "static" if is_member => flags |= Properties::from(marks::BODILESS) | Flags::STATIC,
                 "static" => flags |= marks::INTERNAL,
@@ -67,10 +68,11 @@ impl Cpp<'_, '_> {
     /// Reads a declaration of variables, functions without a body, or other names for a type.
     fn names(&mut self, node: Node, form: Form) {
         // `friend class kit::Box;` in broken text.
-        if node.child_by_field_name("type").is_some_and(|ty| self.b.text(ty) == "friend") {
+        let mut first = self.b.text(node).split_whitespace();
+        if first.next() == Some("friend") && matches!(first.next(), Some("class" | "struct" | "union")) {
             let (mut names, mut of) = (Vec::new(), None);
             each_node(node, |part| {
-                if part.kind().ends_with("identifier") && part.child_count() == 0 && !matches!(self.b.text(part), "class" | "friend" | "struct") {
+                if part.kind().ends_with("identifier") && part.child_count() == 0 && !matches!(self.b.text(part), "class" | "friend" | "struct" | "union") {
                     names.push(part);
                 }
             });
@@ -342,7 +344,8 @@ impl Cpp<'_, '_> {
             match field {
                 "type" => ty = self.ty(part),
                 "declarator" => {
-                    decl = self.declarator(part, Front { ty, flags: Properties::default(), form: Form::Variable, from, is_typed: true });
+                    let flags = self.front(node);
+                    decl = self.declarator(part, Front { ty, flags, form: Form::Variable, from, is_typed: true });
                 }
                 "right" => {
                     let of = self.node(part);

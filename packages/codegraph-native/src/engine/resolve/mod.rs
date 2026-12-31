@@ -7,6 +7,7 @@
 mod calls;
 mod collections;
 pub(crate) mod cpp;
+mod cpp_calls;
 mod cpp_library;
 pub(crate) mod csharp;
 mod csharp_members;
