@@ -878,6 +878,7 @@ For multiplatform projects, Codegraph uses conventional source directories such 
 
 By default Codegraph follows Rust names through local Cargo dependencies, modules, imports and re-exports. It reads the source without running Cargo, build scripts, or procedural macros.
 
+- `deps` and `rdeps` count the project files reached along a `use` path, not just the final module. For example, `use facade::printer::Color` depends on `facade` as well as the crate it exports as `printer`. Passing through the importing file's own parent module does not add a dependency, and imports marked `#[cfg(test)]` do not enter the production graph.
 - A macro with `#[macro_export]` belongs to its crate root, even if the definition is in a submodule. A path such as `tools::stamp!()` or `$crate::stamp!()` names that macro. A `#[macro_use] mod tools;` makes its macros available to later calls. If the target of a macro path is unclear, same-named macros keep a partial reference list and an unsafe rename.
 - After `wrap!(item);`, a project macro that can bind its argument again with `let $x = ...` leaves `item.name()` unresolved. The name `item` still opens the local variable. This check does not cover macros from outside the project.
 - In a custom attribute such as `#[case(server(1), Kind::Tar)]`, go-to-definition can suggest `server`, `Kind` and `Tar` with low confidence. Codegraph does not run the macro, so these possible uses keep reference lists partial and renames unsafe.
