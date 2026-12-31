@@ -1,0 +1,227 @@
+//! Of what class a value is in Ruby.
+//!
+//! | Value | What is known |
+//! |---|---|
+//! | `Row.new` | exactly this class |
+//! | `self`, `rescue Lost => error` | this class or one below it |
+//! | a call | what the method gives at each of its ends, seen from the receiver |
+//! | a variable, `@name` | what each write gives it, wherever the class or one above it writes |
+//!
+//! `nil` says nothing. If the ways to a value do not agree, or one of them is not known, each class that is known is only
+//! likely.
+
+use super::*;
+use crate::engine::tables::Item;
+use crate::engine::facts::{of_values, path_of, List, NameShape, ROOT_PATH};
+
+/// Methods that give the object itself, or one like it.
+const SAME: [&str; 6] = ["clone", "dup", "freeze", "itself", "tap", "with_indifferent_access"];
+/// How many classes a value can be of.
+const MAX_CLASSES: usize = 4;
+/// How many modules below a class are asked what they write into a variable of its objects.
+const MAX_WRITERS: usize = 64;
+
+impl<'g> Resolver<'g> {
+    pub(crate) fn ruby_call(&self, at: Written<'g>, callee: TermId, args: List) -> Ty<'g> {
+        let callee = at.at(callee);
+        let id = match callee.term() {
+            Term::Name(id) => id,
+            Term::BuiltIn(name) => {
+                let of = at.list(args).next().map(|of| self.eval(of));
+                return self.ruby_variable(of, callee.spelling(name));
+            }
+            Term::Unknown => return self.ruby_choice(at.list(args).map(|way| self.eval(way)).collect()),
+            Term::Cast(class) => {
+                return match self.eval_value(callee.at(class)) {
+                    Ty::Named { key, symbol, .. } => Ty::Inline(key, Some(symbol)),
+                    other => other,
+                }
+            }
+            _ => return Ty::Unknown,
+        };
+        let NameShape { name, of, usage, .. } = callee.name(id);
+        let receiver = of.map(|of| self.eval(callee.at(of)));
+        if !matches!(usage, Usage::Call(_)) {
+            return self.ruby_variable(receiver, name);
+        }
+        let Some(receiver) = receiver else { return Ty::Unknown };
+        let (methods, rest) = self.ruby_methods(self.meaning(callee, id));
+        let is_class = matches!(&receiver, Ty::TypeName(of) if of.thing().is_some());
+        if is_class && name == Name::new("new") && methods.iter().all(|method| method.name == Name::new("initialize")) {
+            return receiver.value();
+        }
+        if methods.is_empty() {
+            return match () {
+                _ if SAME.iter().any(|same| Name::new(same) == name) => receiver,
+                _ if name == Name::new("class") && receiver.thing().is_some() => receiver.type_name(),
+                // A gem can hand out what the project has given it.
+                _ if rest == Some(Resolution::External) => Ty::Outside(Origin::Handed),
+                _ => Ty::Unknown,
+            };
+        }
+        let results = methods.iter().map(|method| self.ruby_result(method, &receiver));
+        self.ruby_choice(results.chain(rest.map(|_| Ty::Unknown)).collect())
+    }
+
+    /// The methods that a call can run, and what else it can mean.
+    fn ruby_methods(&self, found: Resolution) -> (Vec<Item<'g>>, Option<Resolution>) {
+        let (targets, rest) = match found {
+            Resolution::OneOf(set) => {
+                let Set { targets, rest, .. } = self.sets.borrow()[set as usize].clone();
+                (targets.into_vec(), rest)
+            }
+            found => {
+                let (targets, rest) = self.parted(std::iter::once(found));
+                (targets, rest.first().copied())
+            }
+        };
+        (targets.into_iter().filter_map(|target| self.item_behind(target.into())).collect(), rest)
+    }
+
+    /// What a method gives back to whoever calls it on this receiver, which is `self` in it.
+    fn ruby_result(&self, method: &Item<'g>, receiver: &Ty<'g>) -> Ty<'g> {
+        let Typing::Value(term) = method.typing else { return Ty::Unknown };
+        let given = self.eval(method.written(term));
+        let own = self.type_key(method.symbol.file, of_values(method.container));
+        let receiver = Some(receiver.clone().value()).filter(|receiver| receiver.thing().is_some());
+        let is_self = |ty: &Ty| matches!(ty, Ty::Inline(key, _) if Some(*key) == own);
+        let seen_from = |ty: &Ty<'g>| match (ty, &receiver) {
+            (Ty::TypeName(of), Some(receiver)) if is_self(of) => receiver.clone().type_name(),
+            (of, Some(receiver)) if is_self(of) => receiver.clone(),
+            _ => ty.clone(),
+        };
+        match &given {
+            Ty::PerBuild(types) => Ty::PerBuild(types.iter().map(seen_from).collect()),
+            ty => seen_from(ty),
+        }
+    }
+
+    /// What a variable of an object, of a class or of everybody holds.
+    fn ruby_variable(&self, of: Option<Ty<'g>>, name: Name) -> Ty<'g> {
+        let Some(of) = of else {
+            let all: Vec<_> = self.reader.names(self.unit, Meaning::VALUE, name).found.iter().map(|each| each.symbol).collect();
+            return self.ruby_choice(self.ruby_given(&all));
+        };
+        let is_class = matches!(of, Ty::TypeName(_));
+        let Some((key, _)) = of.clone().value().thing() else { return Ty::Unknown };
+        let key = if is_class { key.of_name() } else { key };
+        let (writes, is_open) = self.ruby_writes(key, name, (!matches!(of, Ty::Named { .. })).then_some(&of));
+        self.ruby_choice(self.ruby_given(&writes).into_iter().chain(is_open.then_some(Ty::Unknown)).collect())
+    }
+
+    /// What writes a variable of an object, and whether more does than anybody follows. The object can be one of a class below.
+    fn ruby_writes(&self, key: ThingKey, name: Name, below: Option<&Ty<'g>>) -> (Rc<[Symbol]>, bool) {
+        let known_as = (key, name, below.is_some());
+        if let Some(known) = self.memory.ruby.writes.borrow().get(&known_as) {
+            return known.clone();
+        }
+        let mut modules = self.ruby_order(key).modules.clone();
+        let mut is_open = false;
+        if let Some(of) = below {
+            let below = self.ruby_below(of);
+            is_open = below.is_cut || below.before.len() + below.after.len() > MAX_WRITERS;
+            modules.extend(below.before.iter().chain(&below.after).filter(|_| !is_open));
+        }
+        let writes = modules.into_iter().flat_map(|module| self.reader.members(module, Meaning::VALUE, name).found);
+        let found: (Rc<[Symbol]>, bool) = (writes.map(|each| each.symbol).collect(), is_open);
+        self.memory.ruby.writes.borrow_mut().insert(known_as, found.clone());
+        found
+    }
+
+    fn ruby_given(&self, writes: &[Symbol]) -> Vec<Ty<'g>> {
+        let items = writes.iter().filter_map(|each| self.item_of(*each));
+        items.map(|item| if let Typing::Value(term) = item.typing { self.eval(item.written(term)) } else { Ty::Unknown }).collect()
+    }
+
+    /// What a value is that can come from each of these.
+    fn ruby_choice(&self, ways: Vec<Ty<'g>>) -> Ty<'g> {
+        let (mut known, mut is_open) = (Vec::<Ty<'g>>::new(), false);
+        let flat = ways.iter().flat_map(|way| if let Ty::PerBuild(each) = way { &each[..] } else { std::slice::from_ref(way) });
+        for way in flat {
+            match way {
+                Ty::Plain => {}
+                Ty::Unknown => is_open = true,
+                _ => match known.iter_mut().find(|known| is_like(known, way)) {
+                    // One of a class below it is no exact one.
+                    Some(known) => {
+                        if matches!(way, Ty::Inline(..)) {
+                            *known = way.clone();
+                        }
+                    }
+                    None => known.push(way.clone()),
+                },
+            }
+        }
+        if known.len() > 1 {
+            let before = known.len();
+            known.retain(|ty| !matches!(ty, Ty::Outside(_)));
+            is_open |= known.len() < before;
+        }
+        match &known[..] {
+            [] => Ty::Unknown,
+            [only] if !is_open => only.clone(),
+            _ if known.len() > MAX_CLASSES => Ty::Unknown,
+            _ => Ty::PerBuild(known.into_iter().chain(is_open.then_some(Ty::Unknown)).collect()),
+        }
+    }
+
+    /// What a value of several classes has under a name.
+    pub(super) fn ruby_of_each(&self, ask: &Ask, types: &[Ty<'g>]) -> Said {
+        let mut found = Vec::new();
+        for ty in types {
+            if let Said::Here(each) | Said::Perhaps(each) = self.ruby_has(ask, ty) {
+                if !found.contains(&each) {
+                    found.push(each);
+                }
+            }
+        }
+        match found[..] {
+            [] => Said::Unread(Reason::UnknownReceiver),
+            [only] => Said::Perhaps(only),
+            _ => self.ruby_one_of(&found),
+        }
+    }
+
+    /// What the project adds to a class of Ruby itself.
+    pub(super) fn ruby_of_core(&self, ask: &Ask, class: Name) -> Said {
+        let key = self.type_key(self.file, of_values(path_of(ROOT_PATH, class)));
+        match key.map_or(Said::No, |key| self.ruby_find(ask, key)) {
+            Said::No | Said::Unread(_) => Said::Outside(None),
+            said => said,
+        }
+    }
+
+    /// The parameter that a key in the arguments of a call names.
+    pub(crate) fn ruby_label(&self, name: Name, call: TermId) -> Resolution {
+        let unknown = Resolution::Unresolved(Reason::UnknownReceiver);
+        let Term::Name(call) = self.facts.terms[call] else { return unknown };
+        let (methods, rest) = self.ruby_methods(self.resolve(call));
+        let named = |method: &Item<'g>| {
+            let tags = method.place.tags(method.place.signature(method.signature?).params);
+            let (_, tag) = tags.into_iter().find(|(_, tag)| tag.label == Some(name))?;
+            let symbol = Symbol { file: method.symbol.file, stable: tag.parameter? };
+            let own = (symbol.file == self.file).then(|| self.facts.decl_with_stable(symbol.stable)).flatten();
+            Some(own.map_or(Resolution::Target(symbol), Resolution::Local))
+        };
+        let found: Vec<_> = methods.iter().filter_map(named).collect();
+        let is_sure = methods.len() == 1 && rest.is_none();
+        match found[..] {
+            // A method takes other keys as a hash.
+            [] if is_sure || methods.is_empty() && rest == Some(Resolution::External) => Resolution::External,
+            [] => unknown,
+            [only] if is_sure => only,
+            _ => self.answer(self.ruby_one_of(&found), unknown),
+        }
+    }
+}
+
+/// Whether both are values of one class, whatever stands below it.
+fn is_like(left: &Ty, right: &Ty) -> bool {
+    match (left, right) {
+        (Ty::TypeName(left), Ty::TypeName(right)) => is_like(left, right),
+        _ => match (left.thing(), right.thing()) {
+            (Some((left, _)), Some((right, _))) => left == right,
+            _ => left.is_same(right),
+        },
+    }
+}

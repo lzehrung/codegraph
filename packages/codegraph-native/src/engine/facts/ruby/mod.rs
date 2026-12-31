@@ -9,9 +9,10 @@
 
 mod definitions;
 mod made;
+mod values;
 mod variables;
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::ops::Range;
 
 use tree_sitter::Node;
@@ -23,63 +24,35 @@ use super::*;
 use crate::engine::name::hash_of;
 
 /// Forms that only stand around statements and expressions, each of which keeps its meaning inside.
-const TRANSPARENT: [&str; 59] = [
+const TRANSPARENT: [&str; 31] = [
     "argument_list",
-    "array",
     "bare_string",
-    "begin",
     "begin_block",
-    "binary",
-    "block_body",
-    "body_statement",
     "break",
-    "case",
-    "case_match",
-    "chained_string",
-    "conditional",
     "delimited_symbol",
-    "do",
     "element_reference",
-    "else",
-    "elsif",
     "end_block",
     "ensure",
     "exceptions",
     "expression_reference_pattern",
-    "hash",
     "hash_splat_argument",
     "heredoc_body",
-    "if",
     "if_guard",
-    "if_modifier",
     "in",
     "interpolation",
     "next",
-    "parenthesized_statements",
     "pattern",
     "program",
     "range",
     "redo",
-    "regex",
-    "rescue",
-    "rescue_modifier",
     "retry",
-    "return",
     "right_assignment_list",
     "splat_argument",
-    "string",
-    "string_array",
-    "subshell",
     "superclass",
-    "symbol_array",
-    "then",
     "unary",
-    "unless",
     "unless_guard",
-    "unless_modifier",
     "until",
     "until_modifier",
-    "when",
     "while",
     "while_modifier",
     "yield",
@@ -107,6 +80,24 @@ const KEEPING: [&str; 22] = [
     "assert_nothing_raised", "assert_raises", "at_exit", "catch", "expect", "fork", "format", "lambda", "loop", "open", "proc",
     "refute", "silence_warnings", "trap",
 ];
+
+/// Words of a class body that add a module.
+const ADDING: [&str; 3] = ["extend", "include", "prepend"];
+
+/// Words of a class body whose symbols name methods of its objects.
+const OF_METHODS: [&str; 26] = [
+    "after_action", "after_commit", "after_create", "after_create_commit", "after_destroy", "after_destroy_commit", "after_find",
+    "after_initialize", "after_save", "after_update_commit", "around_action", "before_action", "before_create",
+    "before_destroy", "before_save", "before_validation", "helper_method", "memoize", "module_function", "private", "protected",
+    "public", "ruby2_keywords", "skip_before_action", "validate", "undef_method",
+];
+
+/// Words whose symbols name constants of the module.
+const OF_CONSTANTS: [&str; 4] = ["autoload", "deprecate_constant", "private_constant", "public_constant"];
+
+/// Methods whose first symbol names one of the receiver.
+const SENDING: [&str; 8] =
+    ["__send__", "method", "public_method", "public_send", "respond_to?", "send", "try", "try!"];
 
 /// Calls by which a method can run its block for another object.
 const HANDING_ON: [&str; 7] =
@@ -159,6 +150,12 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         read: HashSet::new(),
         methods: HashMap::new(),
         hands_on: false,
+        given: BTreeMap::new(),
+        locals: HashMap::new(),
+        objects: HashMap::new(),
+        written: Vec::new(),
+        ends: Vec::new(),
+        core: HashMap::new(),
     };
     if ruby.b.source.contains("<<") {
         ruby.collect_texts(root);
@@ -169,6 +166,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     ruby.children(root);
     ruby.read_texts(root.end_byte());
     ruby.b.leave();
+    ruby.settle();
 }
 
 /// Where to find all constants that somebody reads from a module of this name, whatever stands around the module.
@@ -248,6 +246,18 @@ struct Ruby<'b, 's, 't> {
     methods: HashMap<TypePath, DeclId>,
     /// Whether the method around the place hands its block on.
     hands_on: bool,
+    /// What the writes of each variable give it, by the number of its declaration.
+    given: BTreeMap<usize, Vec<TermId>>,
+    /// The variable of a method or a block that each read means.
+    locals: HashMap<usize, usize>,
+    /// The first write of each `@name`, by the path of the name.
+    objects: HashMap<TypePath, DeclId>,
+    /// Those that a word such as `attr_accessor` lets others write.
+    written: Vec<TypePath>,
+    /// What `return` gives in the method around the place.
+    ends: Vec<TermId>,
+    /// A value of each class of Ruby itself that the file writes.
+    core: HashMap<&'static str, TermId>,
 }
 
 impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
@@ -257,6 +267,9 @@ impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
 
     fn read(&mut self, node: Node) -> TermId {
         self.read_texts(node.start_byte());
+        if let Some(value) = self.value_form(node) {
+            return value;
+        }
         match node.kind() {
             kind if TRANSPARENT.contains(&kind) => self.children(node),
             "identifier" => return self.identifier(node),
@@ -352,17 +365,28 @@ impl<'s, 't> Ruby<'_, 's, 't> {
     fn identifier(&mut self, node: Node) -> TermId {
         let text = self.b.text(node);
         if self.b.declaring_scope(text).is_some() {
-            return self.name_term(node, Place::Bare, Usage::Read);
+            let variable = self.variable(node);
+            let term = self.name_term(node, Place::Bare, Usage::Read);
+            if let (Some(variable), Term::Name(id)) = (variable, self.b.facts.terms[term]) {
+                self.locals.insert(id.index(), variable.index());
+            }
+            return term;
         }
         if self.is_given(node) {
             self.name_term(node, Place::Excluded(Exclusion::Description), Usage::Read);
         } else {
-            self.called(node, self.around.asked, Usage::Call(Some(0)));
+            let name = self.called(node, self.around.asked, Usage::Call(Some(0)));
             if text == "module_function" && self.around.is_body && self.around.itself == Itself::Class {
-                self.add_modules(text, None);
+                self.add_all_methods();
             }
+            return self.asked_of(name);
         }
         Builder::unknown()
+    }
+
+    /// The variable of a method or a block that a word means here.
+    fn variable(&self, node: Node) -> Option<DeclId> {
+        self.b.meant(self.b.scope(), self.b.known(self.b.text(node))?).0
     }
 
     /// The parameter that a block has without writing one: `it`, `_1`.
@@ -394,8 +418,8 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             }
             return term;
         }
-        self.called(name, of, Usage::Call(Some(0)));
-        Builder::unknown()
+        let name = self.called(name, of, Usage::Call(Some(0)));
+        self.asked_of(name)
     }
 
     fn call(&mut self, node: Node) -> TermId {
@@ -423,16 +447,23 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         if let ("require" | "require_relative" | "load" | "autoload", None, Some(arguments)) = (name, receiver, arguments) {
             self.load(name, arguments);
         }
-        match made::by_word(name).filter(|_| is_own && self.around.itself == Itself::Class) {
-            Some(makes) => arguments.into_iter().for_each(|arguments| self.make(arguments, makes)),
-            None if is_in_class => self.add_modules(name, arguments),
-            None => arguments.into_iter().for_each(|arguments| self.children(arguments)),
+        let callee = called.map(|called| self.b.term(Term::Name(called)));
+        let mut made = None;
+        match (made::by_word(name).filter(|_| is_own && self.around.itself == Itself::Class), arguments) {
+            (_, None) => {}
+            (Some(makes), Some(arguments)) => made = self.make(arguments, makes),
+            (None, Some(arguments)) if is_in_class && ADDING.contains(&name) => self.add_modules(name, arguments),
+            (None, Some(arguments)) => self.arguments(name, arguments, callee.filter(|_| called.is_some()), of, is_in_class),
         }
         if let Some(block) = block {
             if self.opens_group(name, receiver) {
                 self.group(block);
             } else if name == "class_methods" && is_in_class {
                 self.class_methods(block);
+            } else if let Some(made) = made {
+                let last = self.block(block, self.inside_block_of(name, receiver), None);
+                let value = self.result(last, Vec::new());
+                self.b.facts.decls[made].typing = Typing::Value(value);
             } else {
                 let around = self.inside_block_of(name, receiver);
                 let is_same = around.itself == self.around.itself;
@@ -444,7 +475,48 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         if name == "class" && receiver.is_some_and(|receiver| receiver.kind() == "self") && self.around.itself == Itself::Instance {
             return self.b.term(Term::This { class: self.around.class, instance: false });
         }
-        Builder::unknown()
+        match callee {
+            // Nothing comes back.
+            _ if receiver.is_none() && matches!(name, "raise" | "fail" | "exit" | "abort" | "throw") => self.nothing(),
+            Some(callee) => self.b.term(Term::Call { callee, args: List::default() }),
+            None => Builder::unknown(),
+        }
+    }
+
+    /// What a call gets. A key names a parameter, and after some words a symbol names a method or a constant.
+    fn arguments(&mut self, word: &str, list: Node, callee: Option<TermId>, of: TermId, is_in_class: bool) {
+        for (at, each) in parts(list).enumerate() {
+            let is_symbol = each.kind() == "simple_symbol" && symbol(each, self.b.source).is_some();
+            match each.kind() {
+                "pair" => {
+                    let (key, value) = (each.child_by_field_name("key"), each.child_by_field_name("value"));
+                    match (key.filter(|key| key.kind() == "hash_key_symbol"), value, callee) {
+                        (Some(key), Some(value), Some(callee)) => {
+                            self.read_texts(key.start_byte());
+                            self.b.add_use(key, Place::Key(callee), Usage::Read);
+                            self.node(value);
+                        }
+                        _ => self.pair(each),
+                    }
+                }
+                _ if !is_symbol => {
+                    self.node(each);
+                }
+                _ if at == 0 && SENDING.contains(&word) => {
+                    self.called(each, of, Usage::Call(None));
+                }
+                _ if !is_in_class => self.symbol(each),
+                _ if OF_CONSTANTS.contains(&word) => {
+                    self.name_term(each, Place::Bare, Usage::Type);
+                }
+                _ if OF_METHODS.contains(&word) => self.names_method(each, self.around.is_meta),
+                _ if matches!(word, "private_class_method" | "public_class_method") => self.names_method(each, true),
+                _ => self.symbol(each),
+            }
+        }
+        if word == "module_function" && is_in_class {
+            self.add_all_methods();
+        }
     }
 
     /// `require "kit"` and `autoload :Kit, "kit"`, of which only a plain text says what is loaded.
@@ -457,21 +529,23 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         self.b.import(import);
     }
 
-    /// `include Kit`, `extend Kit` and `prepend Kit` in the body of a class, or any other call there.
-    fn add_modules(&mut self, name: &str, arguments: Option<Node>) {
-        let each: Vec<_> = arguments.into_iter().flat_map(parts).map(|each| (each, self.node(each))).collect();
+    /// `module_function`: the methods are some of the module itself as well. Nobody calls one there that the word leaves out.
+    fn add_all_methods(&mut self) {
+        let class = self.around.class;
+        let own = self.b.term(Term::This { class, instance: true });
+        self.b.base(class, BaseKind::Singleton, own, None);
+    }
+
+    /// `include Kit`, `extend Kit` and `prepend Kit` in the body of a class.
+    fn add_modules(&mut self, name: &str, arguments: Node) {
+        let each: Vec<_> = parts(arguments).map(|each| (each, self.node(each))).collect();
         let class = self.around.class;
         let kind = match name {
             "include" | "prepend" if self.around.is_meta => BaseKind::Singleton,
             "include" => BaseKind::Embeds,
             "prepend" => BaseKind::Prepends,
-            "extend" if !self.around.is_meta => BaseKind::Singleton,
-            // The methods are some of the module itself as well. Nobody calls one there that the word leaves out.
-            "module_function" => {
-                let own = self.b.term(Term::This { class, instance: true });
-                return self.b.base(class, BaseKind::Singleton, own, None);
-            }
-            _ => return,
+            _ if self.around.is_meta => return,
+            _ => BaseKind::Singleton,
         };
         // The first of several comes first, and of several calls the last.
         for (written, term) in each.into_iter().rev() {
@@ -555,7 +629,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
     }
 
     /// Reads a block. The method of a `call` can run it for another object than the one around it.
-    fn block(&mut self, node: Node, around: Around, call: Option<UseId>) {
+    fn block(&mut self, node: Node, around: Around, call: Option<UseId>) -> TermId {
         let whole = self.b.span(node);
         self.b.enter(ScopeKind::Block, whole);
         let outer = self.around;
@@ -565,10 +639,11 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             self.around = Around { asked: self.kept(call), ..around };
         }
         self.parameters(node.child_by_field_name("parameters"));
-        self.field(node, "body");
+        let last = self.field(node, "body");
         self.read_texts(node.end_byte());
         self.around = outer;
         self.b.leave();
+        last.unwrap_or(Builder::unknown())
     }
 
     /// `self` in a block that most likely runs for the object around it.

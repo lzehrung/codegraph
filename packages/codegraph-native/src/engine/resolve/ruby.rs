@@ -12,6 +12,8 @@
 //! A gem can add to any module. That is no doubt about what the project itself declares. But if the project reads
 //! `Kit::Lost` and declares none, others fill `Kit`, and a constant from the top can be another one in there.
 
+use std::collections::HashMap;
+
 use super::*;
 use crate::engine::facts::flags::ruby as marks;
 use crate::engine::facts::ruby::{below, below_unnamed, of_main, read_from, CLASS_METHODS};
@@ -37,25 +39,27 @@ pub(crate) struct Memory {
     crowded: RefCell<HashedSet<ThingKey>>,
     /// What the name of a module with many parts means here.
     spaces: RefCell<HashedMap<(ThingKey, Name), Resolution>>,
+    /// What writes a variable, and whether more does than anybody follows.
+    pub(super) writes: RefCell<HashMap<(ThingKey, Name, bool), (Rc<[Symbol]>, bool)>>,
     orders: RefCell<HashedMap<ThingKey, Rc<Order>>>,
     below: RefCell<HashedMap<ThingKey, Rc<Below>>>,
 }
 
 /// What the classes below one bring, which its objects can have as well. Each module stands here once.
 #[derive(Debug, Default)]
-struct Below {
+pub(super) struct Below {
     /// Asked before the class: a class that extends it, what that one includes.
-    before: Vec<ThingKey>,
+    pub before: Vec<ThingKey>,
     /// Asked after it: what stands above a class that includes a module.
-    after: Vec<ThingKey>,
+    pub after: Vec<ThingKey>,
     /// Whether there is more than anybody follows.
-    is_cut: bool,
+    pub is_cut: bool,
 }
 
 /// The modules that are asked for a method one after the other.
 #[derive(Clone, Debug, Default)]
-struct Order {
-    modules: Vec<ThingKey>,
+pub(super) struct Order {
+    pub modules: Vec<ThingKey>,
     /// From which one on something else can come before, because nobody can read all that stands above.
     unread_from: Option<usize>,
 }
@@ -96,6 +100,17 @@ impl<'g> Resolver<'g> {
         if let Some(term) = of_self.filter(|_| !is_constant) {
             return self.ruby_of_self(ask, term);
         }
+        match of {
+            Ty::PerBuild(types) if !is_constant => return self.ruby_of_each(ask, types),
+            Ty::Outside(Origin::Named(class)) if !is_constant => return self.ruby_of_core(ask, *class),
+            // What a gem hands out can be an object of the project.
+            Ty::Outside(Origin::Handed) => return Said::Unread(Reason::UnknownReceiver),
+            Ty::Inline(..) if !is_constant => return self.ruby_or_outside(self.ruby_in(ask, of)),
+            Ty::TypeName(inner) if !is_constant && matches!(**inner, Ty::Inline(..)) => {
+                return self.ruby_or_outside(self.ruby_in(ask, of));
+            }
+            _ => {}
+        }
         let Some((key, _)) = of.clone().value().thing() else { return Said::No };
         if !is_constant {
             // A class has names of its own, which its values do not have.
@@ -105,12 +120,18 @@ impl<'g> Resolver<'g> {
                     let set_up = self.ruby_find(&Ask { name: Name::new("initialize"), ..*ask }, ThingKey(key.0 & !1));
                     self.ruby_or_else(set_up, if said == Said::No { Said::Outside(None) } else { said })
                 }
-                Said::No => Said::Outside(None),
-                said => said,
+                said => self.ruby_or_outside(said),
             };
         }
         if ask.scope.is_some() {
-            return self.ruby_own(ask, key);
+            return match self.ruby_own(ask, key) {
+                // Of a name in another file, nobody here knows which module is the innermost.
+                Said::No if ask.id.is_none() => match self.ruby_above(ask, key, &mut vec![key]) {
+                    Said::Here(found) => Said::Perhaps(found),
+                    _ => Said::No,
+                },
+                said => said,
+            };
         }
         let said = match self.ruby_line(ask, key, &mut Vec::new()) {
             // Whatever the project does not declare in one of its modules stands there by a gem.
@@ -125,6 +146,10 @@ impl<'g> Resolver<'g> {
             }
             said => said,
         }
+    }
+
+    fn ruby_or_outside(&self, said: Said) -> Said {
+        if said == Said::No { Said::Outside(None) } else { said }
     }
 
     fn ruby_is_self(&self, term: TermId) -> bool {
@@ -177,7 +202,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// What an object of a class can have, which can also be one of a class below it.
-    fn ruby_in(&self, ask: &Ask, of: &Ty<'g>) -> Said {
+    pub(super) fn ruby_in(&self, ask: &Ask, of: &Ty<'g>) -> Said {
         let Some((key, symbol)) = of.clone().value().thing() else { return Said::Unread(Reason::UnknownReceiver) };
         let key = if matches!(of, Ty::TypeName(_)) { key.of_name() } else { key };
         let own = self.ruby_find(ask, key);
@@ -226,7 +251,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// One of several things, and only a run says which.
-    fn ruby_one_of(&self, each: &[Resolution]) -> Said {
+    pub(super) fn ruby_one_of(&self, each: &[Resolution]) -> Said {
         let (targets, _) = self.parted(each.iter().map(|each| self.as_shared(*each)));
         if self.reader.is_trusting {
             return self.joined(targets.into_iter(), None, false).map_or(Said::No, Said::Here);
@@ -266,7 +291,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// Asks a class and what stands above it for a method or a variable.
-    fn ruby_find(&self, ask: &Ask, key: ThingKey) -> Said {
+    pub(super) fn ruby_find(&self, ask: &Ask, key: ThingKey) -> Said {
         let order = self.ruby_order(key);
         for (at, module) in order.modules.iter().enumerate() {
             match self.ruby_member(ask, *module) {
@@ -310,7 +335,7 @@ impl<'g> Resolver<'g> {
         self.ruby_one_of(&all.found.iter().map(|each| self.found(each)).collect::<Vec<_>>())
     }
 
-    fn ruby_order(&self, key: ThingKey) -> Rc<Order> {
+    pub(super) fn ruby_order(&self, key: ThingKey) -> Rc<Order> {
         if let Some(known) = self.memory.ruby.orders.borrow().get(&key) {
             return known.clone();
         }
@@ -335,7 +360,7 @@ impl<'g> Resolver<'g> {
         let add = |order: &mut Order, of: &Ty<'g>, is_class: bool| match of.thing() {
             Some((above, _)) => order.add(&self.ruby_order(if is_class { above.of_name() } else { above })),
             // What a gem has is no doubt about what the project declares.
-            None if matches!(of, Ty::Outside(_)) => {}
+            None if matches!(of, Ty::Outside(origin) if *origin != Origin::Handed) => {}
             None => order.stop(),
         };
         if is_class {
@@ -368,7 +393,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// All that stands below a class or a module: classes that extend it, whoever includes it, and so on.
-    fn ruby_below(&self, of: &Ty<'g>) -> Rc<Below> {
+    pub(super) fn ruby_below(&self, of: &Ty<'g>) -> Rc<Below> {
         let Some((key, Some(symbol))) = of.clone().value().thing() else { return Rc::default() };
         let key = if matches!(of, Ty::TypeName(_)) { key.of_name() } else { key };
         if let Some(known) = self.memory.ruby.below.borrow().get(&key) {
@@ -511,7 +536,7 @@ impl<'g> Resolver<'g> {
         bases.sort_by_key(|base| base.kind == BaseKind::Extends);
         for base in bases {
             let said = match self.eval_value(base.written) {
-                Ty::Outside(_) => Said::No,
+                Ty::Outside(origin) if origin != Origin::Handed => Said::No,
                 of => match of.thing() {
                     Some((above, _)) => self.bounded(too_far, || self.ruby_line(ask, above, seen)),
                     // Code works out what stands there: `include(old ? Early : Late)`.

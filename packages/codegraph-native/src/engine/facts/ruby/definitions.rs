@@ -157,8 +157,18 @@ impl Ruby<'_, '_, '_> {
             let of = receiver.map_or(Builder::unknown(), |receiver| self.node(receiver));
             self.called(method, of, Usage::Call(None));
         }
-        let is_plain = receiver.is_some_and(|receiver| self.b.text(receiver).ends_with("Class"));
+        let made = receiver.map_or("", |receiver| self.b.text(receiver).trim_start_matches("::"));
+        let is_plain = made == "Class";
+        let fields = matches!(made, "Struct" | "Data").then(|| made::fields(made == "Struct"));
+        let holder = fields.map(|_| self.body_scope(node, path, decl));
         for (at, each) in node.child_by_field_name("arguments").into_iter().flat_map(parts).enumerate() {
+            if let (Some(fields), Some(home), "simple_symbol") = (fields, holder, each.kind()) {
+                let inside = Around { class: path, home, is_meta: false, ..self.around };
+                let around = std::mem::replace(&mut self.around, inside);
+                self.made(each, fields);
+                self.around = around;
+                continue;
+            }
             let term = self.node(each);
             if is_plain && at == 0 {
                 self.base(path, BaseKind::Extends, Some(each), term);
@@ -190,9 +200,22 @@ impl Ruby<'_, '_, '_> {
                 let (token, name) = self.method_name(part);
                 self.define(token, name, false, is_plain(node));
             } else {
-                self.names_method(part);
+                self.names_method(part, self.around.is_meta);
             }
         }
+    }
+
+    /// The parameters that a call names, as the signature of the method. No other one is asked for.
+    fn keywords(&mut self, list: Option<Node>) -> Option<SignatureId> {
+        let named = list.into_iter().flat_map(parts).filter(|each| each.kind() == "keyword_parameter");
+        let named = named.filter_map(|each| self.variable(each.child_by_field_name("name")?));
+        let tag = |id: DeclId| Tag { label: Some(self.b.facts.decls[id].name), parameter: Some(id), ..Tag::default() };
+        let tags: Vec<_> = named.map(|id| (Builder::unknown(), tag(id))).collect();
+        if tags.is_empty() {
+            return None;
+        }
+        let params = self.b.tagged(&tags);
+        Some(self.b.facts.signatures.push(Signature { params, ..Signature::default() }))
     }
 
     pub(super) fn method(&mut self, node: Node) {
@@ -235,11 +258,19 @@ impl Ruby<'_, '_, '_> {
         let outer_hands_on = std::mem::take(&mut self.hands_on);
         self.b.enter_value(self.b.facts.decls[decl].path);
         self.parameters(node.child_by_field_name("parameters"));
-        if let Some(body) = node.child_by_field_name("body") {
-            self.b.facts.scopes[scope].body = self.b.span(body).start;
-            self.node(body);
-        }
+        self.b.facts.decls[decl].signature = self.keywords(node.child_by_field_name("parameters"));
+        let outer_ends = std::mem::take(&mut self.ends);
+        let last = match node.child_by_field_name("body") {
+            Some(body) => {
+                self.b.facts.scopes[scope].body = self.b.span(body).start;
+                self.node(body)
+            }
+            None => self.nothing(),
+        };
         self.read_texts(node.end_byte());
+        let ends = std::mem::replace(&mut self.ends, outer_ends);
+        let value = self.result(last, ends);
+        self.b.facts.decls[decl].typing = Typing::Value(value);
         if std::mem::replace(&mut self.hands_on, outer_hands_on) {
             self.b.facts.decls[decl].flags |= marks::HANDS_ON;
         }
