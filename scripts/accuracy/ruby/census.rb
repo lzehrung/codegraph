@@ -17,6 +17,7 @@ class Census < Prism::Visitor
   def initialize(file, text)
     super()
     @file = file
+    @lines = text.lines
     result = Prism.parse(text, filepath: file)
     @errors = result.errors.map { |error| [error.location.start_line, error.message] }
     @sites = []
@@ -30,7 +31,11 @@ class Census < Prism::Visitor
     @sites.sort_by!(&:at)
   end
 
-  def place(location) = [location.start_line, location.start_code_units_column(Encoding::UTF_16LE) + 1]
+  # Prism's own count of UTF-16 units starts at the first line of the file, for each name again.
+  def place(location)
+    before = @lines[location.start_line - 1].byteslice(0, location.start_column)
+    [location.start_line, (before.ascii_only? ? before.size : before.encode(Encoding::UTF_16LE).bytesize / 2) + 1]
+  end
 
   def visit_program_node(node) = within(:program, node) { super }
 

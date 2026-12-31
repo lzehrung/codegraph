@@ -18,6 +18,7 @@ if (sha !== request.expectedIndexSha)
   throw new Error("Sealed Codegraph release differs from the requested npm distribution.");
 const engine = await openEngine(dist, { released: request.released });
 const views = await planViews(engine, request.input, request.data, request.options);
+console.error(`asked in ${Math.round(performance.now() / 1000)} s: ${views.map(({ jobs }) => jobs.length)} groups`);
 const result = await finishViews(views, (projects) =>
   withTempTree(async (cwd) => {
     fs.writeFileSync(
@@ -28,6 +29,7 @@ const result = await finishViews(views, (projects) =>
       cwd,
       windowsHide: true,
       encoding: "utf8",
+      stdio: ["ignore", "pipe", "inherit"],
       maxBuffer: 64 * 1024 * 1024,
     });
     return JSON.parse(text).result;

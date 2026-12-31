@@ -344,6 +344,7 @@ async function runJudged(language, input, judge, { signal, score = false, rename
   if (failure) throw new Error(`${title} sandbox: ${failure}\n${result.output}`);
   if (result.status !== 0) throw new Error(`${title} judge failed (exit ${result.status}):\n${result.output}`);
   if (result.overflow) throw new Error(`${title} answer data exceeded its size limit.`);
+  if (process.env.JUDGE_LOG) fs.appendFileSync(process.env.JUDGE_LOG, result.output);
   return JSON.parse(result.answer);
 }
 

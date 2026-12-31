@@ -30,6 +30,13 @@ class Copy
     JSON.parse(File.read(answer))
   end
 
+  # The answers as the scorer reads them.
+  def answers(tests)
+    data = ask(tests:)
+    data["sites"].each { |site| %w[targets alternates].each { |key| site[key] = data["sets"][site[key]] } }
+    data.except("sets", "output")
+  end
+
   private
 
   def write(file, text)
@@ -43,7 +50,7 @@ if $PROGRAM_NAME == __FILE__
   request = JSON.parse(File.read("request.json"))
   result = request["projects"].each_with_index.map do |project, i|
     case request["action"]
-    when "answers" then Copy.new("/work/project", project).ask(tests: project["tests"]).except("output")
+    when "answers" then Copy.new("/work/project", project).answers(project["tests"])
     when "rename" then Renames.new(project, request["before"][i]).verdicts
     else raise "Unknown judge action: #{request["action"]}"
     end

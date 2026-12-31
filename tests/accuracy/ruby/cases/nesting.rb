@@ -26,3 +26,8 @@ end
 
 ::LIMIT # @goto top_limit=LIMIT
 String # @goto not_found=String
+
+class Safe
+  CODE = 1 # @def code=CODE
+  private_constant :CODE # @goto code=CODE
+end

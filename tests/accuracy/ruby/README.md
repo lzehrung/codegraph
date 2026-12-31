@@ -19,8 +19,8 @@ Three analyzers were asked about 3,141 names of Kamal that Ruby had decided or a
 
 | Analyzer         | Constants of the project | Calls that Ruby decides | Calls that only a run decides | Names outside the project |
 | ---------------- | -----------------------: | ----------------------: | ----------------------------: | ------------------------: |
-| Sorbet 0.6.13820 |     668 of 669 right     |    502 right, 47 silent |         258 right, 311 silent |    248 sent to the project |
-| rubydex 0.4.4    |    538 right, 110 silent |         answers no call |               answers no call |     10 sent to the project |
+| Sorbet 0.6.13820 |         668 of 669 right |    502 right, 47 silent |         258 right, 311 silent |   248 sent to the project |
+| rubydex 0.4.4    |    538 right, 110 silent |         answers no call |               answers no call |    10 sent to the project |
 | TypeProf 0.30.1  |                  crashed |                 crashed |                       crashed |                   crashed |
 
 Another 18 calls got the right statement from Sorbet, but the first line of it instead of the name. Steep was left out: it needs type signatures, and none of the projects has them.

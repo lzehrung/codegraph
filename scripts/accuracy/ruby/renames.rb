@@ -12,6 +12,10 @@ class Renames
     @files = before["files"]
     @texts = @files.map { |file| project["files"][file] }
     @census = {}
+    @loads = 0
+    sets = {}
+    @sets = before["sites"].map { |site| sets[site["targets"]] ||= sets.size }
+    @lists = sets.keys
   end
 
   def verdicts
@@ -21,15 +25,18 @@ class Renames
     waiting = Queue.new
     @project["renames"].each_with_index { |group, i| waiting << [group, i] }
     waiting.close
+    warn "#{@project["id"]}: #{waiting.size} groups of renames"
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     result = []
     workers = Array.new(COPIES) do
       Thread.new do
         while (group, i = waiting.pop)
-          result[i] = isolate(group)
+          result[i] = judge(group)
         end
       end
     end
     workers.each(&:join)
+    warn "judged in #{(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).round} s, #{@loads} loads"
     result
   end
 
@@ -42,11 +49,56 @@ class Renames
     @copies << copy
   end
 
+  # The answers themselves refuse a rename that leaves a use behind, and the parser alone judges local variables.
+  # Only what is left has to load the project.
+  def judge(group)
+    found = {}.compare_by_identity
+    local, other = group.partition { |rename| rename["edits"].all? { |edit| site_at(edit["start"]) && only_local?(edit["start"]) } }
+    other.each { |rename| from_answers(rename)&.then { |verdict| found[rename] = verdict } }
+    left = other.reject { |rename| found.dig(rename, :verdict) == "falseSafe" }
+    [local, left].reject(&:empty?).each do |part|
+      part.zip(isolate(part)) { |rename, verdict| found[rename] = verdict if found[rename].nil? || verdict[:verdict] == "falseSafe" }
+    end
+
+    group.map { |rename| found[rename] }
+  end
+
+  def from_answers(rename)
+    edited = rename["edits"].to_h { |edit| [edit["start"], true] }
+    doubt = false
+    (@named ||= @before["sites"].group_by { |site| site["name"] }).fetch(rename["name"], []).each do |site|
+      at, targets = site.values_at("at", "targets")
+      next doubt = true if site["unknown"] && targets.empty?
+
+      hit = targets.count { |target| edited.key?(target) }
+      if site["unknown"]
+        doubt = true
+        return wrong("a call that ran loses its method", binding: at) if edited.key?(at) != hit.positive?
+      elsif hit != (edited.key?(at) ? [targets.size, 1].max : 0)
+        return wrong("a use and its declaration part", binding: at)
+      end
+    end
+    @before["relations"].each do |kind, sites, others|
+      next if sites.any? { |at| edited.key?(at) } == others.any? { |at| edited.key?(at) }
+
+      return wrong(kind == "reader" ? "a reader loses its variable" : "an override loses its name", binding: sites.first)
+    end
+    doubt ? { verdict: "unknown", why: "a receiver is unknown" } : nil
+  end
+
   # A group that fails is split, so that no rename answers for another one.
   def isolate(group)
     verdict = check(group)
     return [verdict] * group.size if verdict[:verdict] == "equivalent" || group.one?
 
+    # The error text often names what is missing. Without those renames, the others mostly pass together.
+    text = verdict[:errors].to_a.map { |error| error[:message] }.join(" ")
+    suspects = group.select { |rename| text.match?(/(?<![\w@])#{Regexp.union(rename["name"], rename["next"])}(?!\w)/) }
+    if suspects.any? && suspects.size < group.size
+      found = {}.compare_by_identity
+      [suspects, group.reject { |rename| suspects.any? { |suspect| suspect.equal?(rename) } }].each { |part| part.zip(isolate(part)) { |rename, each| found[rename] = each } }
+      return group.map { |rename| found[rename] }
+    end
     group.each_slice((group.size / 2.0).ceil).flat_map { |half| isolate(half) }
   end
 
@@ -67,15 +119,15 @@ class Renames
     return broken if broken
     return { verdict: "equivalent" } if edits.all? { |edit| only_local?(edit["start"]) }
 
-    renamed = edits.to_h { |edit| edit.values_at("after", "before") }
     after = with_copy do |copy|
       names = changed.transform_keys { |file| @files[file] }
       copy.write_all(names)
+      @loads += 1
       copy.ask
     ensure
       copy.write_all(changed.to_h { |file, _| [@files[file], @texts[file]] })
     end
-    compare(after, edited, moved, renamed)
+    compare(after, moved, edits.to_h { |edit| edit.values_at("after", "before") })
   end
 
   # Where a place is after the edits. All edits stay in their line.
@@ -133,7 +185,7 @@ class Renames
     site.variable && !site.variable.keyword && site.symbol.nil?
   end
 
-  def compare(after, edited, moved, names)
+  def compare(after, moved, names)
     known = @before["errors"].map { |error| error.first(2) }
     # The same error can name what is renamed.
     old = names.sort_by { |name, _| -name.size }
@@ -141,27 +193,17 @@ class Renames
     return wrong("load error", errors: errors.first(3).map { |file, message| { file:, message: } }) if errors.any?
     return wrong("generated program changed") if @project["run"] && after["output"] != @output
 
-    renamed = edited.keys.map { |at| site_at(at)&.name }.uniq
     now = after["sites"].to_h { |site| [site["at"], site] }
     doubt = false
-    @before["sites"].each do |old|
+    same = Hash.new { |hash, (was, is)| hash[[was, is]] = @lists[was].map(&moved).sort == after["sets"][is] }
+    @before["sites"].each_with_index do |old, i|
       at = old["at"]
-      if old["unknown"]
-        ran = old["targets"].any? { |target| edited.key?(target) }
-        return wrong("a call that ran loses its method", binding: at) if old["targets"].any? && ran != edited.key?(at)
+      next if old["unknown"]
 
-        doubt ||= edited.key?(at) || renamed.include?(old["name"])
-        next
-      end
       new = now[moved.(at)]
-      next doubt = true if new["unknown"]
-      return wrong("target changed", binding: at) if old["targets"].map(&moved).sort != new["targets"].sort
+      next doubt = at if new["unknown"]
+      return wrong("target changed", binding: at) unless same[[@sets[i], new["targets"]]]
     end
-    @before["relations"].each do |kind, sites, others|
-      next if sites.any? { |at| edited.key?(at) } == others.any? { |at| edited.key?(at) }
-
-      return wrong(kind == "reader" ? "a reader loses its variable" : "an override loses its name", binding: sites.first)
-    end
-    doubt ? { verdict: "unknown", why: "a receiver is unknown" } : { verdict: "equivalent" }
+    doubt ? { verdict: "unknown", why: "a name is undecided afterwards", binding: doubt } : { verdict: "equivalent" }
   end
 end

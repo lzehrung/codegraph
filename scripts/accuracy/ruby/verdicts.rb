@@ -18,6 +18,7 @@ class Verdicts
                method_defined? public_method_defined? private_method_defined?].freeze
   OF_INSTANCES = %i[private public protected module_function alias_method undef_method remove_method instance_method
                     public_instance_method method_defined? public_method_defined? private_method_defined?].freeze
+  OF_CONSTANTS = %i[private_constant public_constant deprecate_constant const_get const_defined? remove_const autoload].freeze
   OF_CLASS = %i[private_class_method public_class_method].freeze
 
   # `complete`: the project is a program that has run to its end, so what ran is all there is.
@@ -287,11 +288,22 @@ class Verdicts
 
   def symbol(site)
     return Verdict.new(together(site), false) if @made.key?(site)
+    return constant_symbol(site) if site.symbol == :argument && OF_CONSTANTS.include?(site.outer.name)
     return OUTSIDE if nobody_defines?(site.name) && !site.name.start_with?("@", "$")
     return unknown("symbol") unless site.outer && %i[argument aliased].include?(site.symbol)
 
     who = named_by(site) or return unknown("symbol")
     found(who, site.name.to_sym)
+  end
+
+  # `private_constant :LIMIT`
+  def constant_symbol(site)
+    who = type(site.outer.receiver, site.context)&.object
+    return OUTSIDE unless @constant_names[site.name]
+    return unknown("symbol") unless Module === who && who.const_defined?(site.name, false)
+
+    sites = @constant_sites[who]&.[](site.name.to_sym)
+    sites ? Verdict.new(sites, false) : unknown("constant made at run time")
   end
 
   def named_by(site)
@@ -397,15 +409,18 @@ class Verdicts
     table = @files.keys
     index = table.each_with_index.to_h
     at = ->(site) { [index[@file_of[site]], *site.at] }
-    positions = {}.compare_by_identity
-    list = ->(sites) { positions[sites] ||= sites.map(&at).sort }
+    # Hundreds of names can share the hundreds of places of one module, so each list is written once.
+    sets = {}
+    known = {}.compare_by_identity
+    list = ->(sites) { known[sites] ||= sites.map(&at).sort }
+    set = ->(sites) { sets[list.(sites)] ||= sets.size }
     optional = Hash.new { |hash, key| hash[key] = [] }
     sites = @all.map do |_, site|
       verdict = @verdicts[site]
       verdict.overrides&.each { |override| optional[override.__id__] << at.(site) }
       {
-        at: at.(site), name: site.name, role: declares?(site) ? "decl" : site.role, targets: list.(verdict.targets), unknown: verdict.unknown || nil,
-        alternates: site.symbol == :shorthand ? list.(label(site).targets) : [], reason: declares?(site) ? site.role : verdict.reason, refusalOk: verdict.refusal_ok || nil, declares: declares?(site) || nil
+        at: at.(site), name: site.name, role: declares?(site) ? "decl" : site.role, targets: set.(verdict.targets), unknown: verdict.unknown || nil,
+        alternates: set.(site.symbol == :shorthand ? label(site).targets : []), reason: declares?(site) ? site.role : verdict.reason, refusalOk: verdict.refusal_ok || nil, declares: declares?(site) || nil
       }.compact
     end
     declarations = @all.filter_map do |_, site|
@@ -415,7 +430,7 @@ class Verdicts
       { at: at.(site), optional: (others + optional[site.__id__]).uniq.sort }
     end
     {
-      files: table, sites:, declarations:, relations: relations(list), disagreements: @conflicts.map(&at),
+      files: table, sets: sets.keys, sites:, declarations:, relations: relations(list), disagreements: @conflicts.map(&at),
       confirmed: @confirmed, errors: @world.errors
     }
   end
