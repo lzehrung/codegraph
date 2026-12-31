@@ -36,6 +36,8 @@ file navigation/use.cpp -> navigation/api.hpp include=literal raw=api.hpp
 file navigation/use.cpp -> navigation/other.hpp include=literal raw=other.hpp
 file nested-bases/use.cpp -> nested-bases/host.hpp include=literal raw=host.hpp
 file outside-supertype/Stream.cpp -> external:<external.hpp> include=angle raw=<external.hpp>
+file qt-object/use.cpp -> qt-object/widget.hpp include=literal raw=widget.hpp
+file qt-object/widget.hpp -> qt-object/config.hpp include=literal raw=config.hpp
 file type-qualifiers/api.cpp -> type-qualifiers/api.hpp include=literal raw=api.hpp
 file type-qualifiers/use.cpp -> type-qualifiers/api.hpp include=literal raw=api.hpp
 symbol header-receivers/chain/a.cpp::Node_chain@import -[Node_chain]-> header-receivers/chain/a.h::Node_chain@1:7
@@ -177,9 +179,16 @@ symbol macro-classes/use.cpp::other::TrailingWidget@import -[other::TrailingWidg
 symbol macro-classes/use.cpp::other::Widget@import -[other::Widget]-> macro-classes/decoy.hpp::Widget@4:7
 symbol macro-classes/use.cpp::other@import -[other]-> macro-classes/decoy.hpp::other@2:11
 symbol macro-classes/use.cpp::trailing@import -[trailing]-> macro-classes/api.hpp::trailing@35:11
-symbol namespace-macro/box.hpp::LIB_NAMESPACE_BEGIN@import -[LIB_NAMESPACE_BEGIN]-> namespace-macro/config.hpp::LIB_NAMESPACE_BEGIN@2:9
-symbol namespace-macro/box.hpp::LIB_NAMESPACE_END@import -[LIB_NAMESPACE_END]-> namespace-macro/config.hpp::LIB_NAMESPACE_END@3:9
+symbol namespace-macro/box.hpp::Box@7:3 -[member_of]-> namespace-macro/box.hpp::Box@5:7
+symbol namespace-macro/box.hpp::LIB_NAMESPACE_BEGIN@import -[LIB_NAMESPACE_BEGIN]-> namespace-macro/config.hpp::LIB_NAMESPACE_BEGIN@3:9
+symbol namespace-macro/box.hpp::LIB_NAMESPACE_END@import -[LIB_NAMESPACE_END]-> namespace-macro/config.hpp::LIB_NAMESPACE_END@5:9
+symbol namespace-macro/box.hpp::size@9:7 -[member_of]-> namespace-macro/box.hpp::Box@5:7
 symbol namespace-macro/other.hpp::size@6:7 -[member_of]-> namespace-macro/other.hpp::Box@4:7
+symbol namespace-macro/use.cpp::Box@import -[Box]-> namespace-macro/box.hpp::Box@5:7
+symbol namespace-macro/use.cpp::from_inside@12:5 -[calls]-> namespace-macro/box.hpp::size@9:7 site=15:12
+symbol namespace-macro/use.cpp::from_inside@12:5 -[calls]-> namespace-macro/box.hpp::size@9:7 site=16:11
+symbol namespace-macro/use.cpp::from_inside@12:5 -[uses]-> namespace-macro/box.hpp::Box@5:7
+symbol namespace-macro/use.cpp::from_outside@4:5 -[uses]-> namespace-macro/box.hpp::Box@5:7
 symbol namespace-macro/use.cpp::other::Box@import -[other::Box]-> namespace-macro/other.hpp::Box@4:7
 symbol namespace-macro/use.cpp::other@import -[other]-> namespace-macro/other.hpp::other@3:11
 symbol namespaced-bases/base.hpp::measure@10:7 -[member_of]-> namespaced-bases/base.hpp::Generic@9:26
@@ -402,6 +411,15 @@ symbol nested-bases/use.cpp::all@9:7 -[member_of]-> nested-bases/use.cpp::Boxed@
 symbol nested-bases/use.cpp::lib::Shelf@import -[lib::Shelf]-> nested-bases/host.hpp::Shelf@10:8
 symbol nested-bases/use.cpp::lib@import -[lib]-> nested-bases/host.hpp::lib@9:11
 symbol outside-supertype/Stream.cpp::flush@4:8 -[member_of]-> outside-supertype/Stream.cpp::Writer@3:8
+symbol qt-object/use.cpp::Q_OBJECT@import -[Q_OBJECT]-> qt-object/widget.hpp::Q_OBJECT@2:5
+symbol qt-object/use.cpp::Widget@import -[Widget]-> qt-object/widget.hpp::Widget@5:7
+symbol qt-object/use.cpp::area@6:7 -[member_of]-> qt-object/use.cpp::Widget@4:8
+symbol qt-object/use.cpp::readArea@10:5 -[calls]-> qt-object/use.cpp::area@6:7 site=12:15
+symbol qt-object/use.cpp::readArea@10:5 -[calls]-> qt-object/widget.hpp::area@10:7 site=11:17
+symbol qt-object/use.cpp::readArea@10:5 -[uses]-> qt-object/widget.hpp::Widget@5:7
+symbol qt-object/widget.hpp::Q_OBJECT@import -[Q_OBJECT]-> qt-object/config.hpp::Q_OBJECT@2:9
+symbol qt-object/widget.hpp::Widget@8:3 -[member_of]-> qt-object/widget.hpp::Widget@5:7
+symbol qt-object/widget.hpp::area@10:7 -[member_of]-> qt-object/widget.hpp::Widget@5:7
 symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::get@2:5 site=10:25
 symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::get@2:5 site=18:21
 symbol statement-header-scopes/use.cpp::run@5:6 -[calls]-> statement-header-scopes/use.cpp::get@2:5 site=25:24

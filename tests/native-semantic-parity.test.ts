@@ -3121,6 +3121,35 @@ nativeDescribe("native semantic coverage", () => {
     },
   );
 
+  it("keeps bare C++ macro uses and constructors after reopening the native index", async () => {
+    const sources = {
+      "config.hpp": "#pragma once\n#define META_OBJECT\n",
+      "widget.hpp": [
+        "int META_OBJECT = 0;",
+        '#include "config.hpp"',
+        "struct Widget {",
+        "  META_OBJECT",
+        "public:",
+        "  Widget(int value) : value_(value) {}",
+        "  int area() const { return value_; }",
+        "  int value_;",
+        "};",
+      ].join("\n"),
+      "use.cpp": '#include "widget.hpp"\nint read(Widget& w) { return w.area(); }',
+    };
+    await withBatch3Fixture("cg-native-cpp-macro-statement-", sources, async (fixture) => {
+      const declaration = { file: "config.hpp", token: "META_OBJECT" };
+      const bare = { file: "widget.hpp", line: 4, token: "META_OBJECT" };
+      const constructor = { file: "widget.hpp", line: 6, token: "Widget" };
+      await eachIndexMode(fixture, async (index) => {
+        await expectGoto(fixture, index, bare, declaration);
+        await expectReferences(fixture, index, declaration, [declaration, bare], "complete");
+        await expectGoto(fixture, index, constructor, constructor);
+        await expectGoto(fixture, index, { file: "use.cpp", token: "area" }, { file: "widget.hpp", token: "area" });
+      });
+    });
+  });
+
   it("finds only the visible C++ base's members after reopening a namespace", async () => {
     const sources = {
       "base.hpp": [

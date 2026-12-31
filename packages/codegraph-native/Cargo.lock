@@ -523,7 +523,7 @@ dependencies = [
 [[package]]
 name = "tree-sitter-cpp"
 version = "0.23.4"
-source = "git+https://github.com/lzehrung/tree-sitter-cpp?rev=27c5c707e5b365844d0a9bb39e74ee606daa8848#27c5c707e5b365844d0a9bb39e74ee606daa8848"
+source = "git+https://github.com/lzehrung/tree-sitter-cpp?rev=9d577a358f3a6959be20c58b8b83e79755bcebfc#9d577a358f3a6959be20c58b8b83e79755bcebfc"
 dependencies = [
  "cc",
  "tree-sitter-language",

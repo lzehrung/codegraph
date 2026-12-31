@@ -3450,7 +3450,7 @@ describe("C++ namespace receiver ownership", () => {
     });
   });
 
-  it("does not use a recovered object declarator as a type argument", async () => {
+  it("finds a forward-declared template argument after a bare macro", async () => {
     const files = {
       "box.hpp": "template<class T> struct Box {};\n",
       "use.cpp": [
@@ -3469,7 +3469,7 @@ describe("C++ namespace receiver ownership", () => {
     await withBatch3Fixture("cg-cpp-recovered-type-", files, async (fixture) => {
       const { index } = await coldSnapshot(fixture.root);
       const at = (line: number, token: string): Place => ({ file: "use.cpp", line, token });
-      await expectGoto(fixture, index, at(6, "Item"), "not_found");
+      await expectGoto(fixture, index, at(6, "Item"), at(5, "Item"));
       await expectGoto(fixture, index, at(8, "Known"), at(7, "Known"));
     });
   });
@@ -3508,7 +3508,7 @@ describe("C++ namespace receiver ownership", () => {
     });
   });
 
-  it("does not turn a recovered template class body into function declarations", async () => {
+  it("preserves template class bindings after a bare macro", async () => {
     const file = "view.hpp";
     const lines = [
       "#include <type_traits>",
@@ -3555,8 +3555,8 @@ describe("C++ namespace receiver ownership", () => {
     ];
     await withBatch3Fixture("cg-cpp-recovered-template-", { [file]: lines.join("\n") }, async (fixture) => {
       const { index } = await coldSnapshot(fixture.root);
-      await expectGoto(fixture, index, { file, line: 15, token: "Item" }, "not_found");
-      await expectGoto(fixture, index, { file, line: 22, token: "data_" }, "not_found");
+      await expectGoto(fixture, index, { file, line: 15, token: "Item" }, { file, line: 13, token: "Item" });
+      await expectGoto(fixture, index, { file, line: 22, token: "data_" }, { file, line: 15, token: "data_" });
       await expectGoto(fixture, index, { file, line: 41, token: "ready" }, { file, line: 5, token: "ready" });
     });
   });
@@ -3785,9 +3785,48 @@ it("keeps C++ loop receiver answers equal in warm and cold builds after loop edi
   });
 });
 
-it("resolves a C++ receiver owner when a namespace macro hides the enclosing namespace", async () => {
-  // Without macro expansion, `FMT_BEGIN_NAMESPACE namespace detail {` parses as a function, so the type spelling
-  // has no namespace path. Only a unique visible class of the same file can then own the member.
+it("previews a bare C++ macro use without renaming same-spelled variables", async () => {
+  const sources = {
+    "config.hpp": "#pragma once\n#define META_OBJECT\n",
+    "widget.hpp": [
+      "int META_OBJECT = 0;",
+      '#include "config.hpp"',
+      "struct Widget {",
+      "  META_OBJECT",
+      "public:",
+      "  Widget() {}",
+      "};",
+    ].join("\n"),
+  };
+  await withBatch3Fixture("cg-cpp-bare-macro-rename-", sources, async (fixture) => {
+    const decl = { file: "config.hpp", line: 2, token: "META_OBJECT" };
+    const use = { file: "widget.hpp", line: 4, token: "META_OBJECT" };
+    const snapshot = await coldSnapshot(fixture.root);
+    const result = await goToDefinition(snapshot.index, {
+      file: fixture.files[use.file]!,
+      ...placeOf(sources, use),
+    });
+    if (result.status !== "ok") throw new Error("Expected the macro definition");
+    const rename = await previewRenameInSnapshot(snapshot, {
+      root: fixture.root,
+      handle: symbolId(result.definition),
+      newName: "NEW_META_OBJECT",
+    });
+    expect(rename.edits.map(({ file, range }) => [file, range.start.line, range.start.column])).toEqual(
+      [decl, use].map((site) => {
+        const { line, column } = placeOf(sources, site);
+        return [site.file, line, column];
+      }),
+    );
+    await fs.writeFile(fixture.files["config.hpp"]!, `${sources["config.hpp"]}#undef META_OBJECT\n`);
+    const edited = await coldSnapshot(fixture.root);
+    await expectGoto(fixture, edited.index, use, "not_found");
+    await expectReferences(fixture, edited.index, decl, [decl], "partial");
+  });
+});
+
+it("resolves a C++ receiver in a namespace written after a bare macro", async () => {
+  // The macro can introduce another outer namespace, but the written namespace is still visible.
   const header = (sameFileDecoy: string): string =>
     [
       "#ifndef API_HPP",
@@ -3816,7 +3855,7 @@ it("resolves a C++ receiver owner when a namespace macro hides the enclosing nam
     const snapshot = await coldSnapshot(fixture.root);
     const high: Place = { file: "api.hpp", line: 7, token: "high" };
     await expectGoto(fixture, snapshot.index, { file: "api.hpp", line: 15, token: "high" }, high);
-    // The decoy never takes the use; a candidate in a file with parse errors keeps its coverage partial.
+    // The decoy never takes the use. Unexpanded macro regions can still leave coverage partial.
     await expectReferences(
       fixture,
       snapshot.index,
@@ -3831,14 +3870,13 @@ it("resolves a C++ receiver owner when a namespace macro hides the enclosing nam
     );
     expect(callers.map((edge) => edge.site?.range.start.line)).toEqual([15]);
 
-    // A same-named class of another namespace in the same file leaves the owner unproven.
+    // A same-file decoy in a different namespace is not a candidate either.
     const withDecoy = { "api.hpp": header(decoy) };
     await fs.writeFile(fixture.files["api.hpp"]!, withDecoy["api.hpp"]);
-    const ambiguous = await coldSnapshot(fixture.root);
+    const edited = await coldSnapshot(fixture.root);
     const use = placeOf(withDecoy, { file: "api.hpp", line: 15, token: "high" });
-    expect((await goToDefinition(ambiguous.index, { file: fixture.files["api.hpp"]!, ...use })).status).toBe(
-      "not_found",
-    );
+    const answer = await goToDefinition(edited.index, { file: fixture.files["api.hpp"]!, ...use });
+    expect(answer.status === "ok" && answer.definition.range.start.line).toBe(7);
   });
 });
 
