@@ -297,3 +297,22 @@ int also = other::size(gone);
         ("src/use.cpp", "+ |LIMIT;", "External"),
     ]);
 }
+
+/// Until somebody has worked out what a list can miss, none of them says that it is complete.
+#[test]
+fn no_list_is_complete_yet() {
+    use super::super::support::uses_of;
+    use crate::engine::answers::Purpose;
+    let files = [("kit.h", "int size(int by);\n"), ("main.c", "#include \"kit.h\"\nint now(void) { int by = 1; return size(by); }\n")];
+    let now = Fixture::new(&files).now();
+    let used = |path: &str, quote: &str| uses_of(&now, path, text(&files, path), quote, Purpose::Read);
+    let lists = [("kit.h", "|size"), ("kit.h", "|by"), ("main.c", "|now"), ("main.c", "|by = 1")];
+    let lists = lists.map(|(path, quote)| used(path, quote).join(", "));
+    let open = "OpenUse(Unsupported)";
+    assert_eq!(lists, [
+        format!("main.c:2:36 size, {open} kit.h:1:5 size"),
+        format!("{open} kit.h:1:14 by"),
+        format!("{open} main.c:2:5 now"),
+        format!("main.c:2:41 by, {open} main.c:2:21 by"),
+    ]);
+}

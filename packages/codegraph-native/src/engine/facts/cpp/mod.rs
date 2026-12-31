@@ -32,6 +32,11 @@ pub(crate) const TAGS: TypePath = 32;
 /// What holds the names of the namespaces that macros open.
 pub(crate) const HIDDEN: TypePath = 48;
 
+/// The marks of a parameter, which no outline shows.
+fn of_parameter() -> Flags {
+    Flags::PARAMETER | Flags::UNLISTED | Flags::OUTLINE_HIDDEN
+}
+
 /// Tokens with a kind of their own that spell no name, in both grammars.
 pub(crate) const NOT_NAMES: &[&str] = &[
     "access_specifier",
@@ -138,8 +143,10 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let facts = &mut cpp.b.facts;
     let own = facts.imports.as_slice().iter().filter(|import| !import.from.starts_with('<'));
     let own = own.filter_map(|import| import.imported_span).map(|span| span.start).min().unwrap_or(u32::MAX);
-    for decl in facts.decls.as_mut_slice().iter_mut().filter(|decl| decl.kind == DeclKind::Namespace) {
-        if decl.span.start < own {
+    for decl in facts.decls.as_mut_slice() {
+        // Nobody has worked out yet which places a list can miss. So no list is complete, and no new name is safe.
+        decl.flags |= Flags::OPEN_USES;
+        if decl.kind == DeclKind::Namespace && decl.span.start < own {
             decl.flags |= marks::FIRST;
         }
     }
@@ -405,7 +412,7 @@ impl Cpp<'_, '_> {
         let inside = self.b.enter(ScopeKind::Function, self.b.span(node));
         self.b.facts.scopes[inside].opening = None;
         for parameter in parameters.into_iter().flat_map(parts).filter(|part| part.kind() == "identifier") {
-            self.b.declare(parameter, DeclKind::Variable, Flags::PARAMETER);
+            self.b.declare(parameter, DeclKind::Variable, of_parameter());
         }
         for part in parts(node).filter(|part| Some(*part) != parameters) {
             // The name itself can stand in a part that is broken.

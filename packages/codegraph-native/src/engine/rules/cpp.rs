@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use tree_sitter::Node;
 
-use super::{At, ModuleName, OverloadOwner, Relation, Rules, Sharing, Undeclared};
+use super::{At, MemberEdges, ModuleName, OverloadOwner, Relation, Rules, Sharing, Undeclared};
 use crate::engine::facts::{cpp, Kind, Meaning, Roles};
 use crate::engine::resolve::{Lead, Origin, Resolution, Ty};
 
@@ -41,6 +41,7 @@ pub(super) static RULES: Rules = Rules {
     outside: |_, _, _, before, given| {
         Ty::Outside(if before.is_none() && given.is_empty() { Origin::Unread } else { Origin::Handed })
     },
+    member_edges: MemberEdges::Accesses,
     reach: &[(At::Label, &[])],
     overloads: Some(OverloadOwner::Scope),
     roles: |node, around, _| match node.kind() {
