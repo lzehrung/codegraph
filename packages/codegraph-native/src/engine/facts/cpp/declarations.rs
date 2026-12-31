@@ -1,0 +1,251 @@
+//! Declarations, and the statements that hold them.
+
+use super::declarators::{Form, Front};
+use super::*;
+
+impl Cpp<'_, '_> {
+    /// Reads a node that declares something. False for any other one.
+    pub(super) fn declaration(&mut self, node: Node) -> bool {
+        match node.kind() {
+            "declaration" | "field_declaration" => self.names(node, Form::Variable),
+            "type_definition" => self.names(node, Form::Alias),
+            "function_definition" => self.function(node),
+            "class_specifier" | "struct_specifier" | "union_specifier" => drop(self.class(node, true)),
+            "enum_specifier" => drop(self.enumeration(node)),
+            "alias_declaration" | "namespace_alias_definition" => self.alias(node),
+            "template_declaration" => self.template(node),
+            // It makes the code of a template that stands elsewhere.
+            "template_instantiation" => {
+                for part in parts(node) {
+                    if part.kind().ends_with("_specifier") { self.ty(part) } else { self.node(part) };
+                }
+            }
+            "friend_declaration" => self.friend(node),
+            "concept_definition" => {
+                if let Some(name) = node.child_by_field_name("name") {
+                    self.b.declare_in(name, DeclKind::Variable, self.marks(), Builder::module_scope(), of_values(self.b.container()));
+                }
+                for part in parts(node).skip(1) {
+                    self.node(part);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// What the words in front of a declaration say about it.
+    fn front(&mut self, node: Node) -> Properties {
+        let mut flags = self.marks();
+        let is_member = self.owner.is_some();
+        for part in parts(node).filter(|part| part.kind() == "storage_class_specifier") {
+            match self.b.text(part) {
+                // In a class it says that the name belongs to the class, and nothing about who sees it.
+                "static" if is_member => flags |= Flags::STATIC,
+                "static" => flags |= marks::INTERNAL,
+                "extern" => flags |= marks::BODILESS,
+                _ => {}
+            }
+        }
+        flags
+    }
+
+    /// Reads a declaration of variables, functions without a body, or other names for a type.
+    fn names(&mut self, node: Node, form: Form) {
+        let mut flags = self.front(node);
+        if flags.has(Flags::STATIC) || marks::bodiless(flags) {
+            flags |= Flags::VARIANT;
+        }
+        let is_alone = node.child_by_field_name("declarator").is_none();
+        let (mut ty, mut last) = (Builder::unknown(), None);
+        for (field, part) in fields(node) {
+            match field {
+                "type" if part.kind().ends_with("_specifier") && has_members(part) => ty = self.class(part, is_alone),
+                "type" => ty = self.ty(part),
+                "declarator" => last = self.declarator(part, Front { ty, flags, form, from: None }),
+                "default_value" | "value" => self.initializer(part, last),
+                _ => drop(self.node(part)),
+            }
+        }
+    }
+
+    fn function(&mut self, node: Node) {
+        let flags = self.front(node);
+        let around = (self.this, std::mem::take(&mut self.entered));
+        let mut ty = Builder::unknown();
+        for (field, part) in fields(node) {
+            match (field, part.kind()) {
+                ("type", _) => ty = self.ty(part),
+                ("declarator", _) => {
+                    self.declarator(part, Front { ty, flags, form: Form::Body, from: None });
+                    self.end_head(node);
+                    self.this = self.object().or(around.0);
+                }
+                (_, "field_initializer_list") => self.children(part),
+                // Its names stand beside the parameters.
+                ("body", "compound_statement") => self.children(part),
+                _ => drop(self.node(part)),
+            }
+        }
+        self.this = around.0;
+        self.leave_head(around.1);
+    }
+
+    /// The type of `this` in a function that stands outside of its class. It is known by the name in front of the function.
+    fn object(&self) -> Option<TermId> {
+        let mut scopes = self.b.facts.scopes_from(self.b.scope()).take(self.entered);
+        scopes.find_map(|(_, scope)| match scope.opening {
+            Some(Opening::MembersOf(of)) => Some(of),
+            _ => None,
+        })
+    }
+
+    /// `using Near = kit::Box;` and `namespace near = kit::inner;`
+    fn alias(&mut self, node: Node) {
+        let Some(name) = node.child_by_field_name("name") else { return };
+        let is_space = node.kind() == "namespace_alias_definition";
+        let front = Front { ty: Builder::unknown(), flags: self.marks(), form: Form::Alias, from: None };
+        let decl = self.declarator(name, front);
+        for part in parts(node).filter(|part| *part != name) {
+            let ty = match part.kind() {
+                "nested_namespace_specifier" | "namespace_identifier" if is_space => self.space(part),
+                _ => self.ty(part),
+            };
+            if let (Some(decl), true) = (decl, ty != Builder::unknown()) {
+                self.b.facts.decls[decl].typing = Typing::Written(ty);
+            }
+        }
+    }
+
+    /// The namespace that a path names.
+    fn space(&mut self, node: Node) -> TermId {
+        let mut of = None;
+        for name in names_in(node) {
+            of = Some(self.path(name, of, Usage::Qualifier));
+        }
+        of.unwrap_or(Builder::unknown())
+    }
+
+    fn template(&mut self, node: Node) {
+        self.b.enter(ScopeKind::Head, self.b.span(node));
+        for (field, part) in fields(node) {
+            if field == "parameters" {
+                parts(part).for_each(|parameter| self.template_parameter(parameter));
+            } else {
+                self.node(part);
+            }
+        }
+        self.b.leave();
+    }
+
+    fn template_parameter(&mut self, node: Node) {
+        if !node.kind().contains("type_parameter") && node.kind() != "template_template_parameter_declaration" {
+            let (mut ty, kind) = (Builder::unknown(), node.kind());
+            for (field, part) in fields(node) {
+                match field {
+                    "type" => ty = self.ty(part),
+                    "declarator" if kind.ends_with("parameter_declaration") && !part.kind().starts_with("abstract_") => {
+                        self.declarator(part, Front { ty, flags: Flags::LOCAL.into(), form: Form::Parameter, from: None });
+                    }
+                    _ => drop(self.node(part)),
+                }
+            }
+            return;
+        }
+        for (field, part) in fields(node) {
+            match part.kind() {
+                "type_identifier" if field != "default_type" => {
+                    let decl = self.b.declare(part, DeclKind::Type, Flags::TYPE_PARAMETER | Flags::UNLISTED);
+                    self.b.facts.decls[decl].meaning = Meaning::VALUE | Meaning::TYPE;
+                }
+                "template_parameter_list" => {
+                    self.b.enter(ScopeKind::Head, self.b.span(part));
+                    parts(part).for_each(|parameter| self.template_parameter(parameter));
+                    self.b.leave();
+                }
+                _ if field == "default_type" => drop(self.ty(part)),
+                kind if kind.contains("type_parameter") => self.template_parameter(part),
+                _ => drop(self.node(part)),
+            }
+        }
+    }
+
+    /// A friend belongs to the namespace around the class, and a class only mentions it.
+    fn friend(&mut self, node: Node) {
+        let around = (self.owner.take(), self.b.scope());
+        for part in parts(node) {
+            match part.kind() {
+                "declaration" | "function_definition" => {
+                    let scopes = self.b.facts.scopes_from(around.1);
+                    let outside = scopes.filter(|(_, scope)| matches!(scope.kind, ScopeKind::Module | ScopeKind::Namespace));
+                    let outside = outside.map(|(id, scope)| (id, scope.container)).next();
+                    let (scope, container) = outside.unwrap_or((Builder::module_scope(), ROOT_PATH));
+                    // It sees the names of the class, and other code finds it beside the class.
+                    self.friend_of = Some((scope, of_values(container)));
+                    self.node(part);
+                    self.friend_of = None;
+                }
+                _ => drop(self.ty(part)),
+            }
+        }
+        self.owner = around.0;
+    }
+
+    /// Reads a statement with names of its own. False for any other node.
+    pub(super) fn statement(&mut self, node: Node) -> bool {
+        match node.kind() {
+            "catch_clause" | "compound_statement" | "do_statement" | "for_statement" | "if_statement"
+            | "switch_statement" | "while_statement" => {
+                self.b.enter(ScopeKind::Block, self.b.span(node));
+                for part in parts(node) {
+                    if part.kind() == "parameter_list" {
+                        self.parameters(part);
+                    } else {
+                        self.node(part);
+                    }
+                }
+                self.b.leave();
+            }
+            "for_range_loop" => self.range_loop(node),
+            "labeled_statement" => {
+                for (field, part) in fields(node) {
+                    if field == "label" {
+                        self.b.declare(part, DeclKind::Label, Flags::default());
+                    } else {
+                        self.node(part);
+                    }
+                }
+            }
+            "goto_statement" => self.b.add_name(node.child_by_field_name("label"), Place::Label, Usage::Read),
+            _ => return false,
+        }
+        true
+    }
+
+    fn range_loop(&mut self, node: Node) {
+        self.b.enter(ScopeKind::Block, self.b.span(node));
+        let from = node.child_by_field_name("right").map(|right| self.b.span(right).end);
+        let (mut ty, mut decl) = (Builder::unknown(), None);
+        for (field, part) in fields(node) {
+            match field {
+                "type" => ty = self.ty(part),
+                "declarator" => {
+                    decl = self.declarator(part, Front { ty, flags: Properties::default(), form: Form::Variable, from });
+                }
+                "right" => {
+                    let of = self.node(part);
+                    if let Some(decl) = decl.filter(|_| ty == Builder::unknown()) {
+                        let each = self.b.term(Term::Element { of, part: Part::Each });
+                        self.b.facts.decls[decl].typing = Typing::Value(each);
+                    }
+                }
+                _ => drop(self.node(part)),
+            }
+        }
+        self.b.leave();
+    }
+}
+
+fn has_members(node: Node) -> bool {
+    matches!(node.kind(), "class_specifier" | "struct_specifier" | "union_specifier")
+}

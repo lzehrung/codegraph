@@ -20,14 +20,21 @@ pub(super) trait Lowering<'s>: Sized {
         }
         if node.is_error() {
             // Whole forms keep their meaning in broken text. The loose words around them have none.
-            for part in parts(node).filter(|part| part.named_child_count() > 0) {
-                self.node(part);
+            for part in parts(node) {
+                if part.named_child_count() > 0 {
+                    self.node(part);
+                } else {
+                    self.loose(part);
+                }
             }
             return Builder::unknown();
         }
         self.builder().arrive(node);
         self.read(node)
     }
+
+    /// A word that belongs to no form, because the parser could not read what is around it.
+    fn loose(&mut self, _: Node) {}
 
     fn children(&mut self, node: Node) {
         for child in parts(node) {

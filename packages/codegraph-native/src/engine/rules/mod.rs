@@ -140,6 +140,7 @@ pub(crate) enum Reach {
 /// What the lookups of each family keep while one file is resolved.
 #[derive(Default)]
 pub(crate) struct Memory {
+    pub cpp: resolve::cpp::Memory,
     pub go: resolve::go::Memory,
     pub ecma: resolve::ecma_modules::Memory,
     pub python: resolve::python_modules::Memory,

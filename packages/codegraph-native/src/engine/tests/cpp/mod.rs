@@ -1,7 +1,7 @@
 //! C and C++ in the engine.
 
-use super::support::{ask, uses_of, Fixture};
-use crate::engine::answers::Purpose;
+mod names;
+
 use crate::engine::facts::Language;
 
 #[test]
@@ -28,19 +28,4 @@ fn the_text_of_a_header_says_which_of_the_two_it_is() {
     assert_eq!(cpp.map(is_cpp), [true; 6]);
     assert_eq!(c.map(is_cpp), [false; 6]);
     assert_eq!(Language::C.of_text(cpp[1]), Language::C, "a mapped file has the language that it is mapped to");
-}
-
-#[test]
-fn a_name_without_a_rule_is_open_and_leads_nowhere() {
-    let (kit, main) = ("int size(void);\n", "#include \"kit.h\"\nint size(void) { return 1; }\nint main(void) { return size(); }\n");
-    let project = Fixture::new(&[("kit.h", kit), ("main.c", main), ("app.go", "package app\n\nfunc size() {}\n")]);
-    let now = project.now();
-    let found = ask(&now, "main.c", main, "return |size()");
-    assert!(matches!(&found[..], [only] if only.starts_with("Unresolved(")), "{found:?}");
-    let of_macro = "#define TWICE(row) (size() * 2)\n";
-    let macros = Fixture::new(&[("kit.h", of_macro)]).now();
-    let found = ask(&macros, "kit.h", of_macro, "(|size()");
-    assert!(matches!(&found[..], [only] if only.starts_with("Unresolved(")), "{found:?}");
-    // Words of one family are no doubt for a list of another one.
-    assert_eq!(uses_of(&now, "app.go", "package app\n\nfunc size() {}\n", "func |size", Purpose::Read), [""; 0]);
 }
