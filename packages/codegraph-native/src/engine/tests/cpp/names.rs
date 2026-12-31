@@ -332,6 +332,37 @@ done: return dm::add(7, 8);
 }
 
 #[test]
+fn a_macro_ends_where_the_text_takes_it_back() {
+    let kit = "#define ROW int
+#define SIZE 4
+#define TALL 5
+ROW first();
+#undef ROW
+#if defined(WIDE)
+#undef TALL
+#endif
+";
+    let main = "#include \"kit.h\"
+struct ROW {};
+ROW second(int by = SIZE + TALL);
+#define EACH(name) int name;
+EACH(one)
+#undef EACH
+int EACH(int);
+int two = EACH(2);
+";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[
+        ("kit.h", "|ROW first", "#define |ROW int"),
+        ("kit.h", "#undef |ROW", "#define |ROW int"),
+        ("main.cpp", "|ROW second", "struct |ROW"),
+        ("main.cpp", "|SIZE + ", "#define |SIZE 4"),
+        ("main.cpp", "|TALL)", "#define |TALL 5"),
+        ("main.cpp", "|EACH(one)", "#define |EACH(name)"),
+        ("main.cpp", "|EACH(2)", "int |EACH(int)"),
+    ]);
+}
+
+#[test]
 fn a_name_that_nobody_has_read_counts_where_it_is_seen() {
     let odd = "auto first = \"1\"size;\n";
     let main = "#include \"kit.h\"\nint second = size;\n";

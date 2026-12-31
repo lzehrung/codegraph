@@ -18,4 +18,6 @@ own_flags! {
     SPECIAL = 7 => special,
     /// A part of a namespace that stands before all that its file includes of the project.
     FIRST = 8 => first,
+    /// A macro that its file takes back with an `#undef`.
+    UNDONE = 9 => undone,
 }

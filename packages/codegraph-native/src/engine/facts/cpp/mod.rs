@@ -195,8 +195,8 @@ struct Cpp<'b, 's> {
     friend_of: Option<(ScopeId, TypePath)>,
     /// What must hold for a build to have the current place.
     condition: Option<Condition>,
-    /// The macros that the file has defined so far in the usual build.
-    defined: HashSet<Name>,
+    /// The macros that the file has defined so far.
+    defined: HashMap<Name, Vec<DeclId>>,
     /// Up to where the text has been read out of its order.
     done: usize,
     /// Whether the current place is the condition of an `#if`, where every name is a macro.
@@ -409,9 +409,6 @@ impl Cpp<'_, '_> {
         }
         let Some(name) = first.filter(|name| name.kind() == "identifier") else { return };
         let around = self.b.stand_in(Builder::module_scope());
-        if !self.state.is_unusual {
-            self.defined.insert(Name::new(self.b.text(name)));
-        }
         let holder = self.b.enter(ScopeKind::Namespace, self.b.span(node));
         self.b.facts.scopes[holder].opening = None;
         let parameters = node.child_by_field_name("parameters");
@@ -419,6 +416,7 @@ impl Cpp<'_, '_> {
         let decl = self.b.declare_in(name, kind, self.marks(), holder, MACROS);
         // No scope binds a macro, so this place is free to say how far it certainly counts.
         self.b.facts.decls[decl].visible_from = self.state.until.unwrap_or(u32::MAX);
+        self.defined.entry(Name::new(self.b.text(name))).or_default().push(decl);
         let inside = self.b.enter(ScopeKind::Function, self.b.span(node));
         self.b.facts.scopes[inside].opening = None;
         for parameter in parameters.into_iter().flat_map(parts).filter(|part| part.kind() == "identifier") {
@@ -474,6 +472,20 @@ impl Cpp<'_, '_> {
         let place = if is_undef { Place::Member(self.macros) } else { Place::Hint(None) };
         if let Some(rest) = node.child_by_field_name("argument") {
             self.words(rest, place);
+            if is_undef {
+                self.undefine(self.b.text(rest).trim(), self.b.span(node).end);
+            }
+        }
+    }
+
+    fn undefine(&mut self, name: &str, end: u32) {
+        for decl in self.defined.remove(&Name::new(name)).unwrap_or_default() {
+            let decl = &mut self.b.facts.decls[decl];
+            let is_same_arm = self.state.until.is_none_or(|until| decl.visible_from == until);
+            if is_same_arm {
+                decl.visible_from = decl.visible_from.min(end);
+            }
+            decl.flags |= if is_same_arm { marks::UNDONE } else { marks::CHOSEN };
         }
     }
 
@@ -549,7 +561,8 @@ impl Cpp<'_, '_> {
     /// Whether the usual build has a macro at the current place, as far as the file itself says.
     fn is_defined(&self, name: Node) -> bool {
         let name = self.b.text(name);
-        is_predefined(name, self.is_c) || self.defined.contains(&Name::new(name))
+        let is_usual = |own: &DeclId| !marks::unusual(self.b.facts.decls[*own].flags);
+        is_predefined(name, self.is_c) || self.defined.get(&Name::new(name)).is_some_and(|all| all.iter().any(is_usual))
     }
 
     /// Whether a condition holds in the usual build, if its form says so.

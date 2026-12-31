@@ -541,11 +541,17 @@ impl<'g> Resolver<'g> {
         let own = |each: &Found| self.own_start(each);
         // Without brackets behind it, the name of a macro with parameters is something else.
         let is_used = |each: &Found| is_only || !is_function(each) || matches!(ask.usage, Usage::Call(_) | Usage::Perhaps);
-        found.retain(|each| is_used(each) && self.cpp_sees(each.symbol.file) && own(each).is_none_or(|start| start < at));
+        let until = |each: &Found| self.facts.decl_with_stable(each.symbol.stable).map(|own| self.facts.decls[own].visible_from);
+        // A macro can still use others that the text takes back further down.
+        let is_over = |each: &Found| {
+            marks::undone(each.flags) && (own(each).is_none() || at != u32::MAX && until(each).is_some_and(|until| until <= at))
+        };
+        found.retain(|each| {
+            is_used(each) && self.cpp_sees(each.symbol.file) && own(each).is_none_or(|start| start < at) && !is_over(each)
+        });
         // The last definition in the file itself takes the place of all before it, up to the end of its arm of an `#if`.
         let last = found.iter().filter(|each| own(each).is_some()).max_by_key(|each| own(each)).copied();
-        let until = |each: Found| self.facts.decl_with_stable(each.symbol.stable).map(|own| self.facts.decls[own].visible_from);
-        if let Some(last) = last.filter(|last| until(*last).is_some_and(|until| until > at)) {
+        if let Some(last) = last.filter(|last| until(last).is_some_and(|until| until > at)) {
             return Some((Resolution::Target(last.symbol), true));
         }
         let is_macro_like = |ask: &Ask| ask.id.is_some_and(|id| is_loud(self.facts.text(self.facts.uses[id].name)));
