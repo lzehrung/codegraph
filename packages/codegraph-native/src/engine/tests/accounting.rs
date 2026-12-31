@@ -239,8 +239,13 @@ fn every_name_in_a_text_is_accounted_for() {
             let (facts, problem) = lower(language, path.to_str().unwrap(), &text, None);
             // Of what a build leaves out, each word is an open name.
             let text = read_arms(language, &text);
-            let tree = parse_source(&text, language.id(), &grammar).unwrap();
+            let mut tree = parse_source(&text, language.id(), &grammar).unwrap();
             assert_eq!(problem, None, "{}", path.display());
+            // Macros stand as words in a text that the parser got without them.
+            let raw = to_account_for(&text, tree.root_node(), language);
+            if let Some(mended) = language.rules().mended.and_then(|mended| mended(&text, tree.root_node())) {
+                tree = parse_source(&mended.text, language.id(), &grammar).unwrap();
+            }
             let bytes: Vec<_> =
                 text.char_indices().flat_map(|(at, each)| std::iter::repeat_n(at, each.len_utf16())).collect();
             let byte = |at: u32| bytes.get(at as usize).copied().unwrap_or(text.len());
@@ -274,7 +279,7 @@ fn every_name_in_a_text_is_accounted_for() {
                         && node.byte_range() == (start..end)
                 };
                 leaf.is_some_and(|leaf| {
-                    matches!(leaf.kind(), "comment" | "block_comment" | "string_content" | "preproc_arg")
+                    matches!(leaf.kind(), "comment" | "block_comment" | "string_content" | "preproc_arg" | "system_lib_string")
                         || language == Language::Rust
                             && matches!(leaf.kind(), "doc_comment" | "[" | "?" | "integer_literal")
                         || is_name(leaf)
@@ -293,7 +298,7 @@ fn every_name_in_a_text_is_accounted_for() {
             let is_known = |(start, end): &&(usize, usize)| {
                 is_blank(*start, *end) || is_quoted(*start) || is_text(*start, *end) || makes_value(*start, *end)
             };
-            let invented = accounted.difference(&expected).filter(|at| !is_known(at));
+            let invented = accounted.difference(&expected).filter(|at| !is_known(at) && !raw.contains(at));
             missing.extend(show(expected.difference(&accounted).collect()));
             invented_names.extend(show(invented.collect()));
         }

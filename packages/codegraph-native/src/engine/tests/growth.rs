@@ -35,7 +35,7 @@ fn file(path: &str, text: impl Into<String>) -> (String, String) {
     (path.into(), text.into())
 }
 
-const SHAPES: [Shape; 40] = [
+const SHAPES: [Shape; 46] = [
     Shape {
         name: "Ruby: classes below each other",
         edited: "a1.rb",
@@ -465,6 +465,70 @@ const SHAPES: [Shape; 40] = [
         faster: &[],
     },
     Shape {
+        name: "C: files that include one header",
+        edited: "kit.h",
+        files: |n| {
+            let user = |at| (format!("u{at}.c"), format!("#include \"kit.h\"\nint f{at}(void) {{ return size({at}) + SIZE; }}\n"));
+            each(n, user).chain([file("kit.h", "int size(int by);\n#define SIZE 3\n")]).collect()
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "C++: a chain of headers",
+        edited: "h0.h",
+        files: |n| {
+            let text = |at: usize| format!("#include \"h{}.h\"\nnamespace kit {{ int k{at}(); }}\nint u{at} = kit::k0();\n", at - 1);
+            let first = file("h0.h", "namespace kit { int k0(); }\n");
+            each(n - 1, |at| (format!("h{}.h", at + 1), text(at + 1))).chain([first]).collect()
+        },
+        // Each file sees all before it.
+        faster: &[
+            ("resolve", Work::TableReads),
+            ("resolve", Work::RowsSeen),
+            ("resolve", Work::ClausesSeen),
+        ],
+    },
+    Shape {
+        name: "C++: parts of one namespace",
+        edited: "h1.hpp",
+        files: |n| {
+            let part = |at| (format!("h{at}.hpp"), format!("namespace kit {{ int k{at}(int by); }}\n"));
+            let includes = many(n, |at| format!("#include \"h{at}.hpp\"\n"));
+            let calls = many(n, |at| format!("int u{at} = kit::k{at}({at});\n"));
+            each(n, part).chain([file("main.cpp", includes + &calls)]).collect()
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "C++: one large file",
+        edited: "a.cpp",
+        files: |n| {
+            let calls = many(n, |at| format!("KIT_API int f{at}(int by) KIT_END {{ return f{}(by); }}\n", at * 7 % n));
+            vec![file("a.cpp", format!("#define KIT_API\n#define KIT_END\n{calls}"))]
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "C++: classes in a row",
+        edited: "a.hpp",
+        files: |n| {
+            let link = |at, next| format!("struct T{at} : T{next} {{ void m{at}() {{ this->m{next}(); }} }};\n");
+            let links = many(n, |at| link(n - at - 1, n - at));
+            vec![file("a.hpp", format!("struct T{n} {{ void m{n}() {{}} }};\n{links}"))]
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "C++: functions of one name",
+        edited: "a.cpp",
+        files: |n| {
+            let each = many(n, |at| format!("struct T{at} {{}};\nint size(T{at} by) {{ return size(by); }}\n"));
+            vec![file("a.cpp", each)]
+        },
+        // Each use looks at every function.
+        faster: &[("resolve", Work::RowsSeen), ("resolve again", Work::RowsSeen)],
+    },
+    Shape {
         name: "TypeScript: uses of one local name",
         edited: "a.ts",
         files: |n| {
@@ -485,6 +549,7 @@ fn measure(files: &Files, edited: &str) -> Vec<Counts> {
     let word = match edited.rsplit_once('.').map(|(_, ext)| ext) {
         Some("go") => "func",
         Some("kt") => "fun",
+        Some("h" | "hpp" | "cpp") => "void",
         _ => "export function",
     };
     let resolve = |project: &Fixture| {

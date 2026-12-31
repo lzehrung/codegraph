@@ -1,5 +1,7 @@
 //! The one way from a source text to its facts.
 
+use std::ops::Range;
+
 use super::builder::Builder;
 use super::tokens::{known_kinds, Tokens};
 use super::{arms, FileFacts, Language, ScopeKind};
@@ -81,6 +83,13 @@ pub(crate) fn lower(language: Language, path: &str, source: &str, script: Option
     }
 }
 
+/// A text that the parser reads in place of one that it fails on, with everything at its old place.
+pub(crate) struct Mended {
+    pub text: String,
+    /// The names that are not in it any more.
+    pub names: Vec<Range<usize>>,
+}
+
 fn read(language: Language, path: &str, source: &str, script: Option<&Script>) -> Result<FileFacts, LowerError> {
     #[cfg(test)]
     if let Some(facts) = super::testing::read_by_rules(source) {
@@ -93,14 +102,16 @@ fn read(language: Language, path: &str, source: &str, script: Option<&Script>) -
     let raw = |source: &str| parse_source(source, language.id(), &grammar).map_err(|_| LowerError::Parse);
     let parse = |source: &str| {
         let tree = raw(source)?;
-        let mended = language.rules().mended.and_then(|mended| mended(source, tree.root_node()));
-        mended.as_deref().map_or(Ok(tree), raw)
+        match language.rules().mended.and_then(|mended| mended(source, tree.root_node())) {
+            Some(Mended { text, names }) => Ok((raw(&text)?, names)),
+            None => Ok((tree, Vec::new())),
+        }
     };
-    let mut tree = parse(source)?;
+    let (mut tree, mut hidden) = parse(source)?;
     let active = language.rules().symbols.and_then(|has| arms::active(source, tree.root_node(), &has));
     let (source, left_out) = active.as_ref().map_or((source, &[][..]), |(text, left_out)| (text, left_out));
     if active.is_some() {
-        tree = parse(source)?;
+        (tree, hidden) = parse(source)?;
     }
     let root = tree.root_node();
     let tokens = Tokens::of_tree(root, source, known_kinds(language, &grammar), language.rules())?;
@@ -111,6 +122,9 @@ fn read(language: Language, path: &str, source: &str, script: Option<&Script>) -
         builder.leave();
     }
     builder.read_tree(tokens, |builder| (language.rules().lower)(root, builder));
+    let word = |at: &Range<usize>| Beside { is_bare: true, ..Beside::new(&source[at.clone()], builder.byte_span(at)) };
+    let hidden: Vec<_> = hidden.iter().map(word).collect();
+    builder.beside(&hidden);
     builder.beside(left_out);
     if let Some(script) = script {
         builder.surround(script);

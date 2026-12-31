@@ -1,0 +1,502 @@
+//! What a declaration declares: `*first, second[3], (*third)(int)`.
+
+use super::*;
+
+/// What a declaration says in front of all of its names.
+#[derive(Clone, Copy)]
+pub(super) struct Front {
+    /// The written type.
+    pub ty: TermId,
+    pub flags: Properties,
+    pub form: Form,
+    /// Where the names are known from on, if not directly behind them.
+    pub from: Option<u32>,
+    /// Whether a type stands in front. Without one, only a constructor is a function.
+    pub is_typed: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Form {
+    Variable,
+    Parameter,
+    /// `typedef`
+    Alias,
+    /// The head of a function with a body, whose scopes stay open for that.
+    Body,
+}
+
+/// The kinds of a name that can stand alone in a declarator.
+const NAMES: [&str; 10] = [
+    "destructor_name", "field_identifier", "identifier", "namespace_identifier", "operator_cast", "operator_name",
+    "qualified_identifier", "template_function", "template_method", "type_identifier",
+];
+
+/// The declarator in one that adds something to the type.
+fn inner(node: Node) -> Option<Node> {
+    let is_qualifier = |part: &Node| part.kind().ends_with("_qualifier") || part.kind().starts_with("ms_");
+    node.child_by_field_name("declarator").or_else(|| parts(node).find(|part| !part.is_error() && !is_qualifier(part)))
+}
+
+/// The `*row` in `kit::Box::*row`, a pointer to a member of the class.
+fn to_member(node: Node) -> Option<Node> {
+    let mut name = node;
+    while name.kind() == "qualified_identifier" {
+        name = name.child_by_field_name("name")?;
+    }
+    (name.kind() == "pointer_type_declarator").then_some(name)
+}
+
+fn type_kind<'t>(node: Node<'t>) -> &'t str {
+    node.child_by_field_name("type").map_or("", |ty| ty.kind())
+}
+
+/// The name of a function, if the declarator of its head is no more than that.
+pub(super) fn function_name(node: Node) -> Option<Node> {
+    let mut name = node.child_by_field_name("declarator")?;
+    while name.kind() == "parenthesized_declarator" {
+        name = first_part(name)?;
+    }
+    (NAMES.contains(&name.kind()) && to_member(name).is_none()).then_some(name)
+}
+
+impl Cpp<'_, '_> {
+    /// Declares what stands in a declarator, and gives the last declaration.
+    pub(super) fn declarator(&mut self, node: Node, front: Front) -> Option<DeclId> {
+        let ty = front.ty;
+        match node.kind() {
+            "pointer_declarator" => {
+                let ty = self.b.term(Term::Pointer(ty));
+                self.inside(node, Front { ty, ..front })
+            }
+            "array_declarator" => {
+                let ty = self.b.term(Term::Sequence(ty));
+                self.inside(node, Front { ty, ..front })
+            }
+            "function_declarator" => self.function_head(node, front),
+            "init_declarator" => self.initialized(node, front),
+            "structured_binding_declarator" => {
+                for name in parts(node) {
+                    self.variable(name, Front { ty: Builder::unknown(), ..front });
+                }
+                None
+            }
+            // `operator bool()` has no other name.
+            "operator_cast" => {
+                for (field, part) in fields(node) {
+                    if field == "type" {
+                        self.ty(part);
+                    } else {
+                        self.nameless(part, ty);
+                    }
+                }
+                None
+            }
+            "qualified_identifier" if to_member(node).is_some() => {
+                let (mut name, mut of) = (node, None);
+                while name.kind() == "qualified_identifier" {
+                    of = name.child_by_field_name("scope").map(|scope| self.path(scope, of, Usage::Qualifier)).or(of);
+                    name = name.child_by_field_name("name")?;
+                }
+                let ty = self.b.term(Term::Pointer(ty));
+                self.inside(name, Front { ty, ..front })
+            }
+            kind if NAMES.contains(&kind) => self.variable(node, front),
+            // A `typedef` of a type that the grammar knows: `typedef unsigned char uint8_t;`
+            "primitive_type" => None,
+            _ => self.inside(node, front),
+        }
+    }
+
+    /// Reads a declarator around another one, and whatever else stands in it.
+    fn inside(&mut self, node: Node, front: Front) -> Option<DeclId> {
+        let (inner, mut found) = (inner(node), None);
+        for part in parts(node) {
+            if Some(part) == inner {
+                found = self.declarator(part, front);
+            } else {
+                self.node(part);
+            }
+        }
+        found
+    }
+
+    fn initialized(&mut self, node: Node, front: Front) -> Option<DeclId> {
+        let entered = std::mem::take(&mut self.entered);
+        let decl = node.child_by_field_name("declarator").and_then(|inner| self.declarator(inner, front));
+        if let Some(value) = node.child_by_field_name("value") {
+            self.initializer(value, decl);
+        }
+        self.leave_head(entered);
+        decl
+    }
+
+    /// Reads the first value of a variable, which says its type if nothing else does.
+    pub(super) fn initializer(&mut self, value: Node, decl: Option<DeclId>) {
+        let typing = decl.map_or(Typing::Unknown, |decl| self.b.facts.decls[decl].typing);
+        let ty = if let Typing::Written(ty) = typing { ty } else { Builder::unknown() };
+        let term = match value.kind() {
+            "initializer_list" => self.literal(value, ty),
+            "argument_list" => {
+                self.children(value);
+                Builder::unknown()
+            }
+            _ => self.node(value),
+        };
+        if let (Some(decl), true) = (decl, ty == Builder::unknown() && term != Builder::unknown()) {
+            self.b.facts.decls[decl].typing = Typing::Value(term);
+        }
+    }
+
+    /// Enters the scopes of what stands in front of the name of something that is declared elsewhere, and gives the path of
+    /// what holds it, the term for that and the name itself: `int kit::Box::fill() {}`.
+    fn stand_at<'t>(&mut self, mut name: Node<'t>) -> (Option<(TypePath, TermId)>, Option<Node<'t>>) {
+        let (mut path, mut of) = (of_values(self.b.container()), None);
+        while name.kind() == "qualified_identifier" {
+            let term = match name.child_by_field_name("scope") {
+                Some(scope) => {
+                    path = path_of(path, self.name_of(scope));
+                    self.path(scope, of, Usage::Qualifier)
+                }
+                None => {
+                    path = ROOT_PATH;
+                    self.b.term(Term::Space(ROOT_PATH))
+                }
+            };
+            of = Some(term);
+            let span = Span { start: self.b.span(name).start, end: self.b.facts.lines.len() };
+            let scope = self.b.enter(ScopeKind::Function, span);
+            self.b.facts.scopes[scope].opening = Some(Opening::MembersOf(term));
+            self.entered += 1;
+            let Some(next) = name.child_by_field_name("name") else { return (of.map(|of| (path, of)), None) };
+            name = next;
+        }
+        (of.map(|of| (path, of)), Some(name))
+    }
+
+    /// Leaves the scopes that a declarator has entered, and goes on with those that were counted before.
+    pub(super) fn leave_head(&mut self, before: usize) {
+        for _ in 0..std::mem::replace(&mut self.entered, before) {
+            self.b.leave();
+        }
+    }
+
+    fn variable(&mut self, name: Node, front: Front) -> Option<DeclId> {
+        let around = if front.form == Form::Parameter { self.b.scope() } else { self.outside_of_heads() };
+        let (at, name) = self.stand_at(name);
+        let name = name.filter(|name| name.kind().ends_with("identifier"))?;
+        let is_alias = front.form == Form::Alias;
+        let mut flags = front.flags;
+        flags |= if front.form == Form::Parameter { of_parameter() } else { self.membership() };
+        if is_alias {
+            flags |= Flags::ALIAS;
+        }
+        let (scope, mut container) = (around, of_values(self.b.container()));
+        if let Some((path, _)) = at {
+            flags |= Flags::MEMBER | Flags::VARIANT | marks::OUTSIDE;
+            container = path;
+        }
+        let kind = if is_alias { DeclKind::Type } else { DeclKind::Variable };
+        let decl = self.b.declare_in(name, kind, flags, scope, container);
+        self.until(decl);
+        let from = front.from.unwrap_or(self.b.span(name).end);
+        let is_split = self.b.facts.scopes[scope].span.start < self.state.since;
+        let own = &mut self.b.facts.decls[decl];
+        if own.flags.has(Flags::LOCAL) {
+            own.visible_from = from;
+            // Another arm of an `#if` in the scope can declare it as well.
+            if is_split {
+                own.flags |= Flags::VARIANT;
+            }
+        }
+        own.typing = if front.ty == Builder::unknown() { Typing::Unknown } else { Typing::Written(front.ty) };
+        if is_alias {
+            own.meaning = if own.flags.has(Flags::LOCAL) { Meaning::ANY } else { Meaning::VALUE | Meaning::TYPE };
+        }
+        Some(decl)
+    }
+
+    /// Says up to where a declaration certainly counts that stands in an arm of an `#if`. A name inside a function has another
+    /// use for the place.
+    pub(super) fn until(&mut self, decl: DeclId) {
+        let own = &mut self.b.facts.decls[decl];
+        if let (Some(until), false) = (self.state.until, own.flags.has(Flags::LOCAL)) {
+            own.visible_from = until;
+        }
+    }
+
+    /// The scope around the parameters of the templates that the current place stands in.
+    pub(super) fn outside_of_heads(&self) -> ScopeId {
+        let mut scopes = self.b.facts.scopes_from(self.b.scope());
+        scopes.find(|(_, scope)| scope.kind != ScopeKind::Head).map_or(Builder::module_scope(), |(scope, _)| scope)
+    }
+
+    /// A function, or a pointer to one: `int run(int by)`, `int (*run)(int by)`.
+    fn function_head(&mut self, node: Node, front: Front) -> Option<DeclId> {
+        let parameters = node.child_by_field_name("parameters");
+        let is_inside = self.is_inside_code();
+        let name = function_name(node).filter(|_| matches!(front.form, Form::Variable | Form::Body));
+        // `Box box(first, second);` in a function makes a value and declares no function.
+        let is_value = |list: Node| {
+            // `count`, `rows[3]` and `int_cast<int>(size)` look like types without a name.
+            let is_odd = |part: Node| match part.child_by_field_name("declarator").map(|part| part.kind()) {
+                None => part.named_child_count() == 1 && type_kind(part).ends_with("identifier"),
+                Some(kind) => matches!(kind, "abstract_array_declarator" | "abstract_function_declarator"),
+            };
+            list.has_error() || parts(list).any(is_odd) && !parts(list).any(|part| type_kind(part) == "primitive_type")
+        };
+        if let (Some(name), true, Some(list)) = (name, is_inside && front.form == Form::Variable, parameters) {
+            if is_value(list) {
+                let decl = self.variable(name, front);
+                self.arguments(list);
+                return decl;
+            }
+        }
+        if let Some(name) = name.filter(|name| !front.is_typed && self.is_call(*name)) {
+            self.of_call(name, parameters, front.form);
+            return None;
+        }
+        let results = self.b.list(&[front.ty]);
+        let signature = self.b.facts.signatures.push(Signature { results, ..Signature::default() });
+        let Some(name) = name else {
+            let ty = self.b.term(Term::Function(signature));
+            let entered = std::mem::take(&mut self.entered);
+            let form = if front.form == Form::Body { Form::Variable } else { front.form };
+            let decl = node.child_by_field_name("declarator").and_then(|inner| self.declarator(inner, Front { ty, form, ..front }));
+            self.leave_head(entered);
+            self.signature(node, signature);
+            return decl;
+        };
+        let entered = std::mem::take(&mut self.entered);
+        let (around, mut container) = self.friend_of.take().unwrap_or((self.outside_of_heads(), of_values(self.b.container())));
+        let (at, name) = self.stand_at(name);
+        let mut flags = front.flags | self.membership() | Flags::VARIANT;
+        if let Some((path, of)) = at {
+            flags |= Flags::MEMBER | marks::OUTSIDE;
+            container = path;
+            self.b.facts.signatures[signature].receiver = Some(of);
+        }
+        if front.form != Form::Body {
+            flags |= marks::BODILESS;
+        }
+        if self.state.is_plain {
+            flags |= marks::PLAIN;
+        }
+        let decl = name.and_then(|name| self.declare_function(name, flags, (around, container)));
+        let scope = self.b.enter(ScopeKind::Function, Span { end: self.b.facts.lines.len(), ..self.b.span(node) });
+        self.entered += 1;
+        (self.b.facts.scopes[scope].opening, self.b.facts.scopes[scope].decl) = (None, decl);
+        self.signature_in(node, signature);
+        if let Some(decl) = decl {
+            let own = parameters.map(|list| self.overload(list, node)).filter(|_| !self.state.is_plain);
+            let own = own.map(|own| Name::new(&own));
+            let facts = &mut self.b.facts;
+            facts.decls[decl].signature = Some(signature);
+            if let Some(own) = own {
+                facts.decls[decl].path = of_name(path_of(facts.decls[decl].path, own));
+            }
+        }
+        if front.form != Form::Body {
+            self.end_head(node);
+            self.leave_head(entered);
+        }
+        decl
+    }
+
+    /// Whether what looks like a function without a type is the call of a macro: `KIT_TEST(first, second) {}`.
+    fn is_call(&self, name: Node) -> bool {
+        let class = self.b.facts.scopes[self.outside_of_heads()].decl.map(|class| self.b.facts.decls[class].name);
+        let is_constructor = class.is_some_and(|class| self.b.facts.text(class) == self.b.text(name));
+        let is_old = self.is_c && self.b.text(name).contains(char::is_lowercase);
+        matches!(name.kind(), "field_identifier" | "identifier") && !is_constructor && !is_old
+    }
+
+    /// Reads such a call. What the macro makes of its arguments nobody knows, and its body is one of a function.
+    pub(super) fn of_call(&mut self, name: Node, parameters: Option<Node>, form: Form) {
+        self.b.add_use(name, Place::Bare, Usage::Call(None));
+        match parameters {
+            // Such a macro can make a name of these: `KIT_TEST(Shelf, size) {}`. One in a function is a loop.
+            Some(list) if form == Form::Body && !self.is_inside_code() => self.opaque(list),
+            Some(list) => self.arguments(list),
+            None => {}
+        }
+        if form == Form::Body {
+            let scope = self.b.enter(ScopeKind::Function, self.b.span(name));
+            self.b.facts.scopes[scope].opening = None;
+            self.entered = 1;
+        }
+    }
+
+    /// Reads the values that the grammar has taken for parameters.
+    fn arguments(&mut self, list: Node) {
+        if list.has_error() {
+            self.opaque(list);
+            return;
+        }
+        for part in parts(list) {
+            match part.kind() {
+                "identifier" | "qualified_identifier" | "template_type" | "type_identifier" => {
+                    self.path(part, None, Usage::Read);
+                }
+                _ => self.arguments(part),
+            }
+        }
+    }
+
+    /// Says where the scopes of a head end, which nobody knew at its start.
+    pub(super) fn end_head(&mut self, node: Node) {
+        let (end, mut scope) = (self.b.span(node).end, self.b.scope());
+        for _ in 0..self.entered {
+            let facts = &mut self.b.facts.scopes[scope];
+            facts.span.end = end;
+            scope = facts.parent.unwrap_or(scope);
+        }
+    }
+
+    pub(super) fn is_inside_code(&self) -> bool {
+        let is_code = |kind| matches!(kind, ScopeKind::Function | ScopeKind::Block);
+        let mut around = self.b.facts.scopes_from(self.b.scope()).map(|(_, scope)| scope.kind);
+        around.find(|kind| *kind != ScopeKind::Head).is_some_and(is_code)
+    }
+
+    fn declare_function(&mut self, name: Node, mut flags: Properties, (scope, container): (ScopeId, TypePath)) -> Option<DeclId> {
+        let own = if name.kind().starts_with("template_") { name.child_by_field_name("name")? } else { name };
+        if own.kind() == "destructor_name" {
+            self.path(own, None, Usage::Type);
+            return None;
+        }
+        // The class around the function, or the one in front of its name.
+        let class = self.b.facts.scopes_from(self.b.scope()).find_map(|(_, scope)| match scope.opening {
+            Some(Opening::MembersOf(of)) => Some(of),
+            _ => None,
+        });
+        let class = class.and_then(|of| match self.b.facts.terms[of] {
+            Term::This { .. } => self.b.facts.scopes[scope].decl.map(|class| self.b.facts.decls[class].name),
+            _ => name_in(&self.b.facts, of).map(|id| self.b.facts.uses[id].name),
+        });
+        if class.is_some_and(|class| self.b.facts.text(class) == self.b.text(own)) {
+            flags |= marks::CONSTRUCTOR;
+        }
+        let known: String = self.b.text(name).split_whitespace().collect();
+        let known = self.b.name_as(&known, self.b.text(own));
+        let decl = self.b.declare_at(own, known, DeclKind::Function, flags, scope, container);
+        self.until(decl);
+        if let Some(arguments) = name.child_by_field_name("arguments") {
+            self.children(arguments);
+        }
+        Some(decl)
+    }
+
+    /// Reads the parameters of something that has no body here.
+    fn signature(&mut self, node: Node, signature: SignatureId) {
+        let scope = self.b.enter(ScopeKind::Function, self.b.span(node));
+        self.b.facts.scopes[scope].opening = None;
+        self.signature_in(node, signature);
+        self.b.leave();
+    }
+
+    /// Reads the parameters and what stands behind them.
+    fn signature_in(&mut self, node: Node, signature: SignatureId) {
+        for (field, part) in fields(node) {
+            match (field, part.kind()) {
+                ("declarator", _) => {}
+                ("parameters", _) => {
+                    let (params, min_args, max_args) = self.parameters(part);
+                    let own = &mut self.b.facts.signatures[signature];
+                    (own.params, own.min_args, own.max_args) = (params, min_args, max_args);
+                }
+                (_, "trailing_return_type") => {
+                    let ty = self.content(part);
+                    self.b.facts.signatures[signature].results = self.b.list(&[ty]);
+                }
+                _ => drop(self.node(part)),
+            }
+        }
+    }
+
+    /// Declares parameters, and gives their types and how many arguments a call can pass.
+    pub(super) fn parameters(&mut self, list: Node) -> (List, u16, Option<u16>) {
+        let (mut types, mut least, mut has_more) = (Vec::new(), 0, false);
+        for part in parts(list) {
+            has_more |= part.kind().starts_with("variadic_");
+            if !part.kind().ends_with("parameter_declaration") {
+                self.node(part);
+                continue;
+            }
+            if self.b.text(part) == "void" {
+                continue;
+            }
+            let ty = self.parameter(part);
+            least += usize::from(part.kind() == "parameter_declaration");
+            types.push(ty);
+        }
+        // `f(int, ...)`: the grammar of C has no node for the dots.
+        has_more |= has_word(list, "...");
+        if list.has_error() {
+            (least, has_more) = (0, true);
+        }
+        let most = count(types.len()).filter(|_| !has_more);
+        (self.b.list(&types), least as u16, most)
+    }
+
+    fn parameter(&mut self, node: Node) -> TermId {
+        let (mut ty, mut decl) = (Builder::unknown(), None);
+        for (field, part) in fields(node) {
+            match field {
+                "type" => ty = self.ty(part),
+                "declarator" if part.kind().starts_with("abstract_") => ty = self.nameless(part, ty),
+                "declarator" => {
+                    let front = Front { ty, flags: Flags::LOCAL.into(), form: Form::Parameter, from: None, is_typed: true };
+                    decl = self.declarator(part, front);
+                }
+                _ => drop(self.node(part)),
+            }
+        }
+        match decl.map(|decl| self.b.facts.decls[decl].typing) {
+            Some(Typing::Written(ty)) => ty,
+            _ => ty,
+        }
+    }
+
+    /// What tells a function from others of its name: the words in the types of its parameters, without the names around
+    /// them, in an order that does not depend on how they are written.
+    fn overload(&self, list: Node, head: Node) -> String {
+        let mut text = String::new();
+        for part in parts(list).filter(|part| self.b.text(*part) != "void") {
+            let mut words = Vec::new();
+            self.type_words(part, &mut words);
+            // `const int by` and `int by` are one type to a caller.
+            if !words.iter().any(|word| matches!(*word, "*" | "&" | "&&")) {
+                words.retain(|word| *word != "const");
+            }
+            words.sort_unstable();
+            text.push_str(&words.join(" "));
+            text.push(',');
+        }
+        let behind = parts(head).filter(|part| matches!(part.kind(), "ref_qualifier" | "type_qualifier"));
+        behind.for_each(|word| text.push_str(self.b.text(word)));
+        text
+    }
+
+    fn type_words<'t>(&'t self, node: Node, words: &mut Vec<&'t str>) {
+        // Each node with whether the name of the parameter can stand there, which is no part of its type.
+        let mut open = vec![(node, false)];
+        while let Some((node, is_name)) = open.pop() {
+            match node.kind() {
+                "[" => words.push("*"),
+                "]" | "(" | ")" | "::" | "=" | "class" | "comment" | "enum" | "struct" | "typename" | "union" => {}
+                "identifier" if is_name => {}
+                "qualified_identifier" => open.extend(node.child_by_field_name("name").map(|name| (name, false))),
+                _ if node.child_count() == 0 => words.push(self.b.text(node)),
+                kind => {
+                    let is_around = is_name && kind.ends_with("declarator");
+                    for at in 0..node.child_count() as u32 {
+                        let field = node.field_name_for_child(at).unwrap_or_default();
+                        if let Some(part) = node.child(at).filter(|_| field != "default_value") {
+                            open.push((part, is_around || field == "declarator"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

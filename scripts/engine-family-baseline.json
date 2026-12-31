@@ -11,7 +11,6 @@
       "conditions": "A source set decides which files a build has."
     },
     "cpp": {
-      "mended": "C reads `struct KIT_API row { int size; };` as a function until the macro is blank.",
       "symbols": "`#ifdef DEBUG` leaves out what a build does not have.",
       "ordered": "`#ifdef` and `#else` each declare the function that one build has.",
       "in_build": "Code under `#ifdef DEBUG` calls the function that the same build has.",
