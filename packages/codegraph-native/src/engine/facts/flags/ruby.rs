@@ -10,4 +10,6 @@ own_flags! {
     ONLY_WRITES = 3 => only_writes,
     /// The method hands its block on, so the block can run for another object.
     HANDS_ON = 4 => hands_on,
+    /// This part of a module only holds other modules, and nothing that somebody takes from the module itself.
+    NESTS = 5 => nests,
 }
