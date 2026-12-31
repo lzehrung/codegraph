@@ -27,7 +27,7 @@ Another 18 calls got the right statement from Sorbet, but the first line of it i
 
 ## Reproduce
 
-Build the two images once. The first unpacks 142 libraries, each by version and digest. None of them runs or builds anything, and a library with a build script is refused. The second adds the published Codegraph release.
+Build the two images once. The first unpacks 143 libraries, each by version and digest. None of them runs or builds anything, and a library with a build script is refused. The second adds the published Codegraph release.
 
 ```sh
 docker build --platform linux/amd64 -t codegraph-ruby-judge:3.4.13 scripts/accuracy/ruby
