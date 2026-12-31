@@ -366,9 +366,15 @@ impl Cpp<'_, '_> {
     /// Reads such a call. What the macro makes of its arguments nobody knows, and its body is one of a function.
     pub(super) fn of_call(&mut self, name: Node, parameters: Option<Node>, form: Form) {
         self.b.add_use(name, Place::Bare, Usage::Call(None));
+        let mut fixture = None;
         match parameters {
             // Such a macro can make a name of these: `KIT_TEST(Shelf, size) {}`. One in a function is a loop.
-            Some(list) if form == Form::Body && !self.is_inside_code() => self.opaque(list),
+            Some(list) if form == Form::Body && !self.is_inside_code() => {
+                // The first one can be a class beside it that the macro extends: `KIT_TEST_F(Fixture, size) {}`.
+                let class = first_part(list).and_then(|part| part.child_by_field_name("type")).filter(|class| class.kind() == "type_identifier");
+                fixture = class.map(|class| path_of(of_values(self.b.container()), Name::new(self.b.text(class))));
+                self.opaque(list);
+            }
             // In a class it can declare what it is given.
             Some(list) if self.membership() == Flags::MEMBER && !self.is_inside_code() => {
                 let names: Vec<_> = parts(list).map(|part| self.b.text(part).to_string()).collect();
@@ -380,7 +386,8 @@ impl Cpp<'_, '_> {
         }
         if form == Form::Body {
             let scope = self.b.enter(ScopeKind::Function, self.b.span(name));
-            self.b.facts.scopes[scope].opening = None;
+            let fixture = fixture.map(|path| Term::Pointer(self.b.term(Term::Space(path)))).map(|of| self.b.term(of));
+            self.b.facts.scopes[scope].opening = fixture.map(Opening::MembersOf);
             self.entered = 1;
         }
     }

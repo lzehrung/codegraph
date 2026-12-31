@@ -13,6 +13,7 @@ impl Cpp<'_, '_> {
                 None => self.names(node, Form::Variable),
             },
             "type_definition" => self.names(node, Form::Alias),
+            "function_definition" if self.class_apart(node).is_some() => {}
             "function_definition" => self.function(node, None),
             "class_specifier" | "struct_specifier" | "union_specifier" => drop(self.class(node, true)),
             "enum_specifier" => drop(self.enumeration(node)),
@@ -169,15 +170,24 @@ impl Cpp<'_, '_> {
         self.state.is_chosen |= is_made && self.owner.is_none() && !self.is_inside_code();
         let flags = self.front(node);
         let is_typed = self.is_typed(node);
+        // `void lock() KIT_LOCKS(mutex) {}` in a class: the parser passes over the head, and takes the macro for it.
+        let passed = parts(node).find(|part| part.is_error() && part.named_child_count() == 1).and_then(first_part);
+        let is_loud = |head: Node| function_name(head).is_some_and(|name| is_loud(self.b.text(name)));
+        let passed = passed.filter(|head| head.kind() == "function_declarator" && part(node, "declarator").is_some_and(is_loud));
         let around = (self.this, std::mem::take(&mut self.entered));
         let mut ty = Builder::unknown();
         for (field, part) in fields(node) {
             match (field, part.kind()) {
                 ("type", _) => ty = self.ty(part),
+                ("declarator", _) if passed.is_some() => self.macro_behind(part),
                 ("declarator", _) => {
                     self.declarator(part, Front { ty, flags, form: Form::Body, from: None, is_typed });
                     self.end_head(body.unwrap_or(node));
                     self.this = self.object().or(around.0);
+                }
+                _ if let Some(head) = passed.filter(|_| part.is_error()) => {
+                    self.declarator(head, Front { ty, flags, form: Form::Body, from: None, is_typed: true });
+                    self.end_head(node);
                 }
                 (_, "field_initializer_list") => self.children(part),
                 // Its names stand beside the parameters.
@@ -191,16 +201,36 @@ impl Cpp<'_, '_> {
                 self.node(part);
                 between = part.next_named_sibling();
             }
-            let behind = between.filter(|part| *part != body).and_then(|around| part(around, "declarator"));
-            if let Some((behind, name)) = behind.and_then(|behind| Some((behind, function_name(behind)?))) {
-                self.path(name, None, Usage::Call(None));
-                part(behind, "parameters").into_iter().for_each(|list| self.arguments(list));
+            if let Some(behind) = between.filter(|part| *part != body).and_then(|around| part(around, "declarator")) {
+                self.macro_behind(behind);
             }
             self.children(body);
             self.done = body.end_byte();
         }
         self.this = around.0;
         self.leave_head(around.1);
+    }
+
+    /// Reads a macro with arguments behind the head of a function, which the grammar takes for a head.
+    fn macro_behind(&mut self, node: Node) {
+        if let Some(name) = function_name(node) {
+            self.path(name, None, Usage::Call(None));
+            part(node, "parameters").into_iter().for_each(|list| self.arguments(list));
+        }
+    }
+
+    /// `class KIT_API Row { .. };` with a macro in it that ends no line: then the grammar takes it for a function.
+    fn class_apart(&mut self, node: Node) -> Option<()> {
+        let ty = part(node, "type").filter(|ty| has_members(*ty) && part(*ty, "body").is_none())?;
+        let (word, name) = (part(ty, "name")?, part(node, "declarator").filter(|name| name.kind() == "identifier")?);
+        let body = part(node, "body").filter(|_| is_loud(self.b.text(word)))?;
+        self.path(word, None, Usage::Read);
+        let around = (self.outside_of_heads(), of_values(self.b.container()));
+        let flags = self.marks() | Flags::VARIANT | self.membership();
+        let own = self.declare_type(name, DeclKind::Class, flags, around)?;
+        let path = self.b.facts.decls[own].path;
+        self.class_body(body, path, Some(own), around);
+        Some(())
     }
 
     /// The type of `this` in a function that stands outside of its class. It is known by the name in front of the function.

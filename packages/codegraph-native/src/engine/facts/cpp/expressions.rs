@@ -183,7 +183,10 @@ impl Cpp<'_, '_> {
     fn field_value(&mut self, node: Node) -> TermId {
         let of = self.this.unwrap_or(Builder::unknown());
         for part in parts(node) {
+            let is_parameter = || self.b.declaring_scope(self.b.text(part)).is_some_and(|scope| self.b.facts.scopes[scope].kind == ScopeKind::Head);
             match part.kind() {
+                // `template <class Base> struct Row : Base { Row() : Base(1) {} };`
+                "field_identifier" if is_parameter() => drop(self.path(part, None, Usage::Type)),
                 "field_identifier" | "template_method" => drop(self.path(part, Some(of), Usage::Write)),
                 "qualified_identifier" => drop(self.path(part, None, Usage::Type)),
                 _ => drop(self.node(part)),

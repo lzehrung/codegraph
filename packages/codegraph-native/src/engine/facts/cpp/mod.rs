@@ -293,7 +293,8 @@ fn is_predefined(name: &str, is_c: bool) -> bool {
         "__EXCEPTIONS", "__GNUC__", "__GXX_RTTI", "__SIZEOF_INT128__", "__STDC_VERSION__", "__STDC__", "__clang__", "__linux__",
         "__unix__", "__x86_64__",
     ];
-    known.contains(&name) || name.starts_with("__cpp_") || name.starts_with("__has_") || name == "__cplusplus" && !is_c
+    let is_of_language = name.starts_with("__cpp_") && !name.starts_with("__cpp_lib_");
+    known.contains(&name) || is_of_language || name.starts_with("__has_") || name == "__cplusplus" && !is_c
 }
 
 impl<'s> Lowering<'s> for Cpp<'_, 's> {
@@ -407,13 +408,16 @@ impl Cpp<'_, '_> {
         self.b.add_use(word, Place::Bare, usage);
     }
 
-    /// Whether a function starts at the edge of the text in the middle of another one. Then nobody knows which names belong
-    /// together.
+    /// Whether a function starts at the edge of the text inside the brackets of something in another function. Then nobody
+    /// knows which names belong together.
     fn is_lost(&self, node: Node) -> bool {
-        let mut is_lost = false;
+        let (mut is_lost, mut brackets) = (false, 0);
         if !self.is_broken && self.is_inside_code() {
             each_node(node, |part| {
-                let is_head = part.kind() == "function_declarator" && part.start_position().column == 0;
+                if matches!(part.kind(), "argument_list" | "parameter_list") {
+                    brackets = brackets.max(part.end_byte());
+                }
+                let is_head = part.kind() == "function_declarator" && part.start_position().column == 0 && part.start_byte() < brackets;
                 is_lost |= is_head && function_name(part).is_some_and(|name| is_loud(self.b.text(name)));
             });
         }

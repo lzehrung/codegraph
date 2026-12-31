@@ -88,17 +88,28 @@ impl<'g> Resolver<'g> {
             let pairs = || fits[one].iter().zip(&fits[other]);
             pairs().all(|(one, other)| one >= other) && (pairs().any(|(one, other)| one > other) || self.is_plainer(&all[one], &all[other]))
         };
+        // A template that only takes some types hardly calls itself with the others.
+        let is_own = |at: &usize| marks::picky(all[*at].flags) && self.stands_in(id, all[*at].symbol);
         let best = left.iter().copied().find(|at| left.iter().all(|other| at == other || beats(*at, *other)));
         match best {
             Some(best) if is_known && !marks::picky(all[best].flags) => Choice::Certain(best),
             Some(best) => Choice::Likely(best),
+            None if left.iter().any(is_own) && left.len() == 2 => Choice::Likely(left[usize::from(is_own(&left[0]))]),
             None if args.iter().any(Ty::is_generic) || args.iter().any(|arg| matches!(arg, Ty::Unknown)) && self.is_in_template(id) => Choice::Dependent,
             None => Choice::Open,
         }
     }
 
+    /// Whether a use stands in the body of a function.
+    fn stands_in(&self, id: UseId, function: Symbol) -> bool {
+        let mut around = self.facts.scopes_from(self.facts.uses[id].scope).filter_map(|(_, scope)| scope.decl);
+        function.file == self.file && around.any(|own| self.facts.decls[own].stable == function.stable)
+    }
+
     fn is_in_template(&self, id: UseId) -> bool {
-        self.facts.scopes_from(self.facts.uses[id].scope).any(|(_, scope)| scope.kind == ScopeKind::Head && scope.decl.is_none())
+        let is_open = |class| self.facts.type_parameters(class) > 0;
+        let mut scopes = self.facts.scopes_from(self.facts.uses[id].scope);
+        scopes.any(|(_, scope)| scope.kind == ScopeKind::Head && scope.decl.is_none_or(is_open))
     }
 
     /// Whether only the other one of two functions is a template, or a template that asks something of its types.
@@ -139,7 +150,7 @@ impl<'g> Resolver<'g> {
             (Ty::Applied(one, _), Ty::Applied(other, args)) if one.is_same(other) => {
                 if args.iter().any(Ty::is_generic) { Fit::Any } else if arg.is_same(param) { Fit::Same } else { Fit::Unknown }
             }
-            _ if arg.is_same(param) => Fit::Same,
+            _ if arg.is_same(param) || arg.thing().zip(param.thing()).is_some_and(|((one, _), (other, _))| of_key(one) == of_key(other)) => Fit::Same,
             _ if is_number(arg) && is_number(param) => Fit::Changed,
             (Ty::Pointer(_) | Ty::Sequence(_), _) if matches!(param, Ty::Outside(Origin::Named(name)) if *name == Name::new("bool")) => Fit::Changed,
             (Ty::Pointer(_) | Ty::Sequence(_), _) if is_number(param) => Fit::No,
@@ -147,12 +158,17 @@ impl<'g> Resolver<'g> {
             (Ty::Pointer(of) | Ty::Sequence(of), _) if named(param, &TEXT_NAMES) => if is_number(of) { Fit::Made } else { Fit::No },
             _ if named(param, &TEXT_NAMES) && named(arg, &TEXT_NAMES) => Fit::Made,
             _ if named(param, &TEXT_NAMES) && is_number(arg) || named(arg, &TEXT_NAMES) && is_number(param) => Fit::No,
-            (Ty::Named { kind: DeclKind::Enum, .. }, _) if is_number(param) => Fit::Changed,
+            _ if is_number(param) && self.is_enum(arg) => Fit::Changed,
             (_, Ty::Named { kind: DeclKind::Enum, .. }) => Fit::No,
             (_, Ty::Named { .. } | Ty::Inline(_, Some(_))) => self.cpp_fit_class(arg, param, can_make),
             (Ty::Named { .. }, _) if (is_number(param) || matches!(param, Ty::Pointer(_)) || named(param, &TEXT_NAMES)) && self.cpp_stays(arg) => Fit::No,
             _ => Fit::Unknown,
         }
+    }
+
+    fn is_enum(&self, ty: &Ty<'g>) -> bool {
+        let class = ty.thing().and_then(|(_, symbol)| self.item_of(symbol?));
+        class.is_some_and(|class| class.kind == DeclKind::Enum)
     }
 
     /// Whether an object is never turned into something else, as with `operator bool()`.

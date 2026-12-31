@@ -166,6 +166,11 @@ impl<'g> Resolver<'g> {
             // Nobody looks into a base that a parameter of a template stands for, unless the code writes `this->`.
             Ty::Parameter { .. } if self.is_bare(ask) => Said::No,
             Ty::Plain => Said::No,
+            // The class that a macro gets, whose members the body behind it can know: `KIT_TEST_F(Fixture, size) {}`.
+            Ty::Pointer(of) if self.is_bare(ask) => match self.cpp_has(ask, &of) {
+                Said::Here(found) | Said::Perhaps(found) => Said::Perhaps(found),
+                _ => Said::No,
+            },
             Ty::Outside(Origin::Handed) => UNKNOWN,
             Ty::Outside(_) => Said::Outside(None),
             _ => UNKNOWN,

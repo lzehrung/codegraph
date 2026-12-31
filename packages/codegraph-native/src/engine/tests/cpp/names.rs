@@ -490,6 +490,15 @@ struct Box {
   Mutex mutex_;
   int size_;
 };
+class KIT_UNUSED Kept {
+ public:
+  static int first(int by)
+      KIT_LOCKS(mutex_);
+  int size_;
+};
+template <class Base> struct Made : Base { Made(int by) : Base(by) {} };
+#define KIT_TEST_F(fixture, name) void name()
+struct Fixture { int held; };
 ";
     let main = "#include \"kit.h\"
 int by, wide, row, at;
@@ -502,8 +511,16 @@ struct Wide : Shelf<int> {
   using Shelf<int>::size;
 };
 int after(int by) { return by + 1; }
+KIT_TEST_F(Fixture, grows) { held = 2; }
+int kept(Kept* kept) { return Kept::first(3) + kept->size_; }
 ";
     check(&[("kit.h", kit), ("main.cpp", main)], &[
+        ("main.cpp", "{ |held = 2", "~Fixture { int |held"),
+        ("main.cpp", "KIT_TEST_F(|Fixture", "~struct |Fixture"),
+        ("main.cpp", "|Kept::first", "class KIT_UNUSED |Kept"),
+        ("main.cpp", "Kept::|first(3)", "static int |first"),
+        ("main.cpp", "kept->|size_", "      KIT_LOCKS(mutex_);\n  int |size_"),
+        ("kit.h", ": |Base(by)", "template <class |Base>"),
         ("kit.h", "size_ = |by;", "void grow(int |by)"),
         ("kit.h", "|KIT_LOCKS(mutex_) {", "#define |KIT_LOCKS"),
         ("kit.h", "KIT_LOCKS(|mutex_) {", "Mutex |mutex_;"),

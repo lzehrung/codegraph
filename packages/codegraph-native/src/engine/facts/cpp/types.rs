@@ -216,7 +216,7 @@ impl Cpp<'_, '_> {
         }
     }
 
-    fn class_body(&mut self, body: Node, path: TypePath, decl: Option<DeclId>, outside: (ScopeId, TypePath)) {
+    pub(super) fn class_body(&mut self, body: Node, path: TypePath, decl: Option<DeclId>, outside: (ScopeId, TypePath)) {
         let scope = self.b.enter(ScopeKind::Type, self.b.span(body));
         self.b.enter_container(path);
         let own = self.own(path, decl.is_some());
