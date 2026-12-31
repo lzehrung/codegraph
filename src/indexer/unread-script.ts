@@ -1,3 +1,4 @@
+import { isEngineModule } from "../engine/modules.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { bloomFilterMayContainName } from "../util/bloom-filter.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
@@ -63,8 +64,9 @@ export function* unreadScriptUses(
   // The address of a module need not spell its name, and neither does the import of a default.
   const isUnspelled = definition.kind === SymbolKind.Module || names.has("default");
   for (const entry of scripts) {
-    const { file, key, support } = entry;
-    if (!support) continue;
+    const { file, key, module, support } = entry;
+    // The engine has a doubt of its own about a text that nobody can parse. Without a text it knows nothing of the file.
+    if (!support || (isEngineModule(module) && module.nativeOutcome)) continue;
     const mayUse = isUnspelled || bloomFilterMayContainName(index.bloomFilters?.get(key), support, names);
     if (mayUse && reaches(entry)) yield file;
   }

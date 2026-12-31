@@ -16,6 +16,7 @@ import {
 } from "../indexer/types.js";
 import { readQuerySourceForIndexSync } from "../indexer/parsed-cache.js";
 import { findUnreadScriptUse, unreadScriptCoverage } from "../indexer/unread-script.js";
+import { supportForFileWithoutHeaderSample } from "../languages.js";
 import type { Range } from "../types.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { EngineDefinition, EngineReferences } from "./contracts.js";
@@ -450,7 +451,9 @@ function readCoverage(
     affected.set(fileIdentityKey(file), file);
     const range = readRange(doubts, at + 2);
     // A declaration that may belong to this one is no occurrence to look at. Every other doubt is about one.
-    if (kind !== LINKED && range.start.line) unaccounted ??= { file, range };
+    // Nobody shows a place in a file that can hold secrets.
+    const isHidden = !!supportForFileWithoutHeaderSample(file)?.isTextHidden;
+    if (kind !== LINKED && range.start.line && !isHidden) unaccounted ??= { file, range };
   }
   if (truncated) reasons.add("truncated");
   if (!complete && !reasons.size) reasons.add("strategy_unavailable");

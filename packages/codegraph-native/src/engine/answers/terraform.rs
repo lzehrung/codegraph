@@ -5,22 +5,36 @@ use std::collections::HashSet;
 use super::new_names::uses_of;
 use super::{Declared, Doubt, DoubtKind, Site};
 use crate::engine::facts::flags::terraform as marks;
+use crate::engine::facts::terraform::values::ANY;
 use crate::engine::facts::{terraform, Decl, Term, Typing, Usage};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
+use crate::engine::name::Name;
+use crate::engine::resolve::terraform::module_with_values;
 use crate::engine::resolve::ImportTarget;
+use crate::engine::tables::FileId;
 
 /// The label of a `dynamic` block is the name of the block that it makes, which only the provider knows.
 pub(crate) fn unproven(decl: &Decl) -> Option<DoubtKind> {
     marks::block(decl.flags).then_some(DoubtKind::Fixed)
 }
 
-/// `value = module.net` gives away every output of the module.
+/// `value = module.net` gives away every output of the module, and a file with values that nobody can read can set each of
+/// its variables.
 pub(crate) fn taken_whole(generation: &Generation, target: Declared) -> Option<Doubt> {
-    if !marks::output(target.get(generation)?.flags) {
+    let mentions = generation.mentions();
+    let flags = target.get(generation)?.flags;
+    if marks::variable(flags) {
+        let reader = generation.reader();
+        let is_own = |file: &FileId| {
+            module_with_values(&reader, *file).is_none_or(|(_, module)| Some(module) == generation.unit(target.file))
+        };
+        let file = mentions.of([About::Name(Name::new(ANY))]).into_iter().find(is_own)?;
+        return Some(Doubt { kind: DoubtKind::UnreadableFile, file, at: None });
+    }
+    if !marks::output(flags) {
         return None;
     }
-    let mentions = generation.mentions();
     let mut calls = HashSet::new();
     for file in mentions.of([About::Runs(target.file)]) {
         let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { continue };

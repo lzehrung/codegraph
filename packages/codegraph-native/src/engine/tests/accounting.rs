@@ -234,6 +234,10 @@ fn every_name_in_a_text_is_accounted_for() {
         let (mut missing, mut invented_names) = (Vec::new(), Vec::new());
         for path in &files {
             let language = path.to_str().and_then(language_of).unwrap();
+            // Its rules leave out most of the text on purpose.
+            if language == Language::TerraformValues {
+                continue;
+            }
             let text = std::fs::read_to_string(path).unwrap();
             let language = language.of_text(&text);
             let grammar = language_for_id(language.id()).unwrap();
@@ -492,6 +496,10 @@ fn a_missing_rule_costs_answers_and_never_makes_a_wrong_one() {
     check_all(Whole::all(), |project| {
         let mut kinds = BTreeSet::new();
         for (_, language, text) in project.sources() {
+            // No rule belongs to one kind of its nodes.
+            if language == Language::TerraformValues {
+                continue;
+            }
             let language = language.of_text(text);
             let tree = parse_source(text, language.id(), &language_for_id(language.id()).unwrap()).unwrap();
             kinds_in(tree.root_node(), &mut kinds);

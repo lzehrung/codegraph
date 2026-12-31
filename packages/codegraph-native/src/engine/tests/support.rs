@@ -43,6 +43,8 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
         "h" => Some(Language::CHeader),
         "rb" | "rake" | "gemspec" => Some(Language::Ruby),
         "tf" => Some(Language::Terraform),
+        "tfvars" | "hcl" => Some(Language::TerraformValues),
+        "json" if path.ends_with(".tfvars.json") => Some(Language::TerraformValues),
         _ => None,
     }
 }
@@ -117,7 +119,7 @@ fn is_manifest(path: &str) -> bool {
 
 /// What discovery leaves out of a project.
 fn is_unlisted(path: &str) -> bool {
-    path.starts_with("/p/ignored/") || path.ends_with(".json") && !is_manifest(path)
+    path.starts_with("/p/ignored/") || path.ends_with(".json") && !is_manifest(path) && language_of(path).is_none()
 }
 
 /// What stands on the disk in place of a text that cannot be read.

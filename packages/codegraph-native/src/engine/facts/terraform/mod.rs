@@ -4,6 +4,8 @@
 //! reference writes it: `variable "region"` as `var.region`, and `resource "aws_vpc" "main"` as `aws_vpc.main`. So one table
 //! has room for all kinds, and things of two kinds never have one name. The text of the name stays `region`.
 
+pub(crate) mod values;
+
 use std::ops::Range;
 
 use tree_sitter::Node;

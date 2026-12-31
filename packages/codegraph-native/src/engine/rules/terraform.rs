@@ -1,6 +1,6 @@
 //! What Terraform answers.
 
-use super::{Rules, Sharing};
+use super::{At, Rules, Sharing};
 use crate::engine::{answers, resolve};
 use crate::engine::facts::{terraform, Kind};
 
@@ -24,5 +24,8 @@ pub(super) static RULES: Rules = Rules {
         answers::terraform::new_name_obstacle(generation, target, sites, name)
     },
     taken_whole: Some(answers::terraform::taken_whole),
+    key: |resolver, _, name, _| resolver.terraform_key(name),
+    // A name that its module does not have means nothing in another one. A key can stand for any module.
+    reach: &[(At::Bare, &[])],
     ..Rules::OPEN
 };
