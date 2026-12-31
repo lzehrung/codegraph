@@ -27,7 +27,7 @@ union all select 'trigger', tgrelid::regclass::text, pg_get_triggerdef(oid), nul
 union all select 'function', oid::regprocedure::text, concat_ws(' ', proargnames::text, pg_get_function_result(oid), prosrc), null from pg_proc where oid >= 16384
 union all select 'policy', polrelid::regclass::text, concat_ws(' ', polname, pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid)), null from pg_policy
 union all select 'type', oid::regtype::text, concat_ws(' ', typtype, (select string_agg(enumlabel, ',' order by enumsortorder) from pg_enum where enumtypid = t.oid)), null from pg_type t where oid >= 16384
-union all select 'schema', nspname::text, null, null from pg_namespace where oid >= 16384
+union all select 'schema', nspname::text, null, null from pg_namespace where oid >= 16384 and nspname !~ '^pg_(toast_)?temp_'
 union all select 'comment', objoid::regclass::text, objsubid::text, description from pg_description where objoid >= 16384 and classoid = 'pg_class'::regclass
 """
 

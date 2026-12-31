@@ -113,6 +113,9 @@ def positions(body, source):
         end = token.start + len(source)
         if end > len(body.text) or any(first < end and token.start < last for first, last in body.covered):
             continue
+        if re.match(r"\w\w", body.text[end - 1 : end + 1]):
+            # `v_prefix` does not stand in `v_prefix_lower`.
+            continue
         written = body.text[token.start : end]
         if written == source or all(own == other or own == " " for own, other in zip(source, written)):
             yield token.start

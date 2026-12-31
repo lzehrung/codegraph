@@ -51,6 +51,8 @@ export const RENAMES = {
     { id: "inner_x", leave: "queries.sql", verdict: "falseSafe" },
     { id: "note", leave: "migrations/003_code.sql", verdict: "falseSafe" },
     { id: "hidden", verdict: "equivalent" },
+    // The new name needs no quotes any more.
+    { id: "quoted_type", verdict: "equivalent" },
   ],
   "handwritten-sqlite": [
     { id: "users", verdict: "equivalent" },
@@ -69,12 +71,11 @@ export function plannedRename(data, texts, { id, leave, next = "renamed_for_proo
   const places = [...expectedEdits(usesByDeclaration(data.sites), record, name, next).values()];
   const edits = places
     .filter((place) => !kept(place))
-    .map(([file, line, column]) => ({
-      start: [file, line, column],
-      end: [file, line, column + name.length],
-      before: name,
-      after: next,
-    }));
+    .map(([file, line, column]) => {
+      const isQuoted = texts.get(data.files[file]).split("\n")[line - 1][column - 1] === '"';
+      const start = column + (isQuoted ? 1 : 0);
+      return { start: [file, line, start], end: [file, line, start + name.length], before: name, after: next };
+    });
   if (leave && edits.length === places.length) throw new Error(`Nothing of ${id} is at ${leave}.`);
   return { at, name, next, edits };
 }
