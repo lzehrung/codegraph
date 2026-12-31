@@ -74,10 +74,10 @@ fn the_word_before_a_name_says_of_which_kind_it_is() {
 #[test]
 fn a_path_goes_on_behind_an_index_and_behind_an_operation() {
     let main = "locals {
-  a = module.size[0].far
+  a = module.many[0].far
   b = module.size[*].far
   c = module.size.*.far
-  d = module.size[var.size].far
+  d = module.many[var.size].far
   e = box_thing.size[local.size].id
   f = var.far && var.size
   g = !local.size
@@ -87,14 +87,18 @@ fn a_path_goes_on_behind_an_index_and_behind_an_operation() {
   k = <<-EOT
     ${module.size.far}
   EOT
-  l = module.size[local.far].far.one[var.size]
+  l = module.many[local.far].far.one[var.size]
+}
+module \"many\" {
+  source = \"./box\"
+  count  = 2
 }
 ";
     let (far, var, local) = ("box/box.tf:5:9 far", "kinds.tf:1:11 size", "kinds.tf:3:3 size");
     check(
         main,
         &[
-            ("size[0].|far", far),
+            ("many[0].|far", far),
             ("size[*].|far", far),
             ("size.*.|far", far),
             ("[var.|size].far", var),
@@ -391,5 +395,53 @@ fn a_file_depends_on_what_it_names() {
         let mut all = files.to_vec();
         all.push(("user.tf", &text));
         assert_eq!(depends(&Fixture::new(&all), "user.tf"), expected, "{value}");
+    }
+}
+
+/// `count` makes a list of a call and `for_each` a map. So a word behind the name of the call is an output, or a key.
+#[test]
+fn only_an_instance_of_a_call_has_outputs() {
+    let calls = "module \"one\" {
+  source = \"./box\"
+}
+module \"list\" {
+  source = \"./box\"
+  count  = 2
+}
+module \"map\" {
+  source   = \"./box\"
+  for_each = var.sizes
+}
+";
+    let forms = [
+        ("module.one.|size", true),
+        ("module.one[*].|size", true),
+        ("module.one.*.|size", true),
+        // A field of the output with this key.
+        ("module.one[\"far\"].|size", false),
+        ("module.list.|size", false),
+        ("module.list[0].|size", true),
+        ("module.list.0.|size", true),
+        ("module.list[*].|size", true),
+        ("module.list[0][1].|size", false),
+        ("module.map.|size", false),
+        ("module.map[\"a\"].|size", true),
+        ("module.map[each.key].|size", true),
+        // The star makes a list of the whole map.
+        ("module.map[*].|size", false),
+    ];
+    for (form, is_output) in forms {
+        let main = format!("resource \"box_thing\" \"a\" {{\n  size = {}\n}}\n", form.replace('|', ""));
+        let now = Fixture::new(&[("calls.tf", calls), ("box/box.tf", BOX), ("main.tf", &main)]).now();
+        let found = ask(&now, "main.tf", &main, form).join(" and ");
+        assert_eq!(found == "box/box.tf:2:9 size", is_output, "{form} {found}");
+        assert!(is_output || !found.contains(".tf"), "{form} {found}");
+        let moved = format!("moved {{\n  from = {}\n  to = box_thing.b\n}}\n", form.replace("|size", "box_thing.size"));
+        let inside = "resource \"box_thing\" \"size\" {}\n";
+        let now = Fixture::new(&[("calls.tf", calls), ("box/box.tf", inside), ("main.tf", &moved)]).now();
+        // An address has no star and no second key.
+        if !form.contains('*') && !form.contains("][") {
+            assert_eq!(ask(&now, "main.tf", &moved, "box_thing.|size"), ["box/box.tf:1:23 size"], "{moved}");
+        }
     }
 }

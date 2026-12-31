@@ -5,6 +5,7 @@ use crate::engine::facts::{terraform, Kind};
 
 pub(super) static RULES: Rules = Rules {
     lower: terraform::lower,
+    presentation: Some(terraform::shown),
     kinds: &[(Kind::NO_NAME, terraform::NOT_NAMES), (Kind::STRING, &["string_lit"])],
     quoted: terraform::quoted,
     roles: terraform::roles,

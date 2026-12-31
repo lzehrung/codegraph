@@ -12,6 +12,7 @@ use super::builder::{first_part, parts, Builder};
 use super::flags::{terraform as marks, Mark};
 use super::lowering::Lowering;
 use super::*;
+use crate::engine::rules::DeclPresentation;
 
 /// Forms that only stand around expressions and blocks, each of which keeps its meaning inside.
 const TRANSPARENT: [&str; 27] = [
@@ -78,21 +79,80 @@ struct Object {
     is_typed: bool,
     mark: Mark,
     is_one: fn(Properties) -> bool,
+    /// The number of the kind that a list of declarations shows, one more than its place in `BLOCK_KINDS` of the TypeScript
+    /// side. Zero is a variable.
+    shown_as: u16,
 }
 
 const LOCALS: Object =
-    Object { block: "locals", before: "local.", is_typed: false, mark: marks::LOCAL, is_one: marks::local };
+    Object { block: "locals", before: "local.", is_typed: false, mark: marks::LOCAL, is_one: marks::local, shown_as: 0 };
 
 const OBJECTS: [Object; 9] = [
     LOCALS,
-    Object { block: "variable", before: "var.", is_typed: false, mark: marks::VARIABLE, is_one: marks::variable },
-    Object { block: "output", before: "output.", is_typed: false, mark: marks::OUTPUT, is_one: marks::output },
-    Object { block: "module", before: "module.", is_typed: false, mark: marks::MODULE, is_one: marks::module },
-    Object { block: "check", before: "check.", is_typed: false, mark: marks::CHECK, is_one: marks::check },
-    Object { block: "resource", before: "", is_typed: true, mark: marks::RESOURCE, is_one: marks::resource },
-    Object { block: "data", before: "data.", is_typed: true, mark: marks::DATA, is_one: marks::data },
-    Object { block: "ephemeral", before: "ephemeral.", is_typed: true, mark: marks::EPHEMERAL, is_one: marks::ephemeral },
-    Object { block: "action", before: "action.", is_typed: true, mark: marks::ACTION, is_one: marks::action },
+    Object {
+        block: "variable",
+        before: "var.",
+        is_typed: false,
+        mark: marks::VARIABLE,
+        is_one: marks::variable,
+        shown_as: 0,
+    },
+    Object {
+        block: "output",
+        before: "output.",
+        is_typed: false,
+        mark: marks::OUTPUT,
+        is_one: marks::output,
+        shown_as: 4,
+    },
+    Object {
+        block: "module",
+        before: "module.",
+        is_typed: false,
+        mark: marks::MODULE,
+        is_one: marks::module,
+        shown_as: 3,
+    },
+    Object {
+        block: "check",
+        before: "check.",
+        is_typed: false,
+        mark: marks::CHECK,
+        is_one: marks::check,
+        shown_as: 0,
+    },
+    Object {
+        block: "resource",
+        before: "",
+        is_typed: true,
+        mark: marks::RESOURCE,
+        is_one: marks::resource,
+        shown_as: 1,
+    },
+    Object {
+        block: "data",
+        before: "data.",
+        is_typed: true,
+        mark: marks::DATA,
+        is_one: marks::data,
+        shown_as: 2,
+    },
+    Object {
+        block: "ephemeral",
+        before: "ephemeral.",
+        is_typed: true,
+        mark: marks::EPHEMERAL,
+        is_one: marks::ephemeral,
+        shown_as: 1,
+    },
+    Object {
+        block: "action",
+        before: "action.",
+        is_typed: true,
+        mark: marks::ACTION,
+        is_one: marks::action,
+        shown_as: 1,
+    },
 ];
 
 impl Object {
@@ -111,10 +171,20 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     Terraform { b: builder, around: Around::Top, is_address: false }.node(root);
 }
 
+/// What declared this. Nothing if it is a variable of `for` or `dynamic`.
+fn object_of(decl: &Decl) -> Option<&'static Object> {
+    OBJECTS.iter().find(|object| (object.is_one)(decl.flags))
+}
+
+pub(crate) fn shown(decl: &Decl) -> DeclPresentation {
+    let object = object_of(decl);
+    DeclPresentation { kind: decl.kind, expression_local: object.is_none(), own: object.map_or(0, |object| object.shown_as) }
+}
+
 /// The name of a declaration with another text.
 pub(crate) fn known_as(facts: &FileFacts, id: DeclId, text: &str) -> Option<String> {
     let decl = &facts.decls[id];
-    let object = OBJECTS.iter().find(|object| (object.is_one)(decl.flags))?;
+    let object = object_of(decl)?;
     Some(object.known_as(type_in(facts, decl.typing), text))
 }
 
@@ -229,8 +299,8 @@ impl<'s> Terraform<'_, 's> {
         match (object, &labels[..]) {
             (Some(object), [name]) if !object.is_typed => {
                 let called = body.filter(|_| text == "module").and_then(|body| self.called(body));
-                let typing = called.map_or(Typing::Unknown, Typing::Value);
-                self.declare(*name, object, typing);
+                let instances = called.zip(body).map(|(called, body)| self.instances(body, called));
+                self.declare(*name, object, instances.map_or(Typing::Unknown, Typing::Value));
                 if text == "module" {
                     inside = Around::Call(called.unwrap_or(Builder::unknown()));
                 }
@@ -267,7 +337,7 @@ impl<'s> Terraform<'_, 's> {
         let name = self.b.name_as(&known, &text);
         // Only these two are for the code around the module.
         let is_shown = matches!(object.block, "variable" | "output");
-        let flags = Flags::OPEN_USES | if is_shown { Flags::EXPORTED } else { Flags::default() } | object.mark;
+        let flags = Flags::OPEN_USES | if is_shown { Flags::EXPORTED } else { Flags::INTERNAL } | object.mark;
         let (scope, container) = (self.b.scope(), self.b.container());
         let decl = self.b.declare_at(node, name, DeclKind::Variable, flags, scope, container);
         self.b.facts.decls[decl].typing = typing;
@@ -283,6 +353,19 @@ impl<'s> Terraform<'_, 's> {
         let from = source[written(text)?].into();
         let import = self.b.import(Import::new(from, ImportKind::Effect, self.b.scope()));
         Some(self.b.term(Term::Loaded(import)))
+    }
+
+    /// What the name of a call stands for: its module, a list with one for each number, or a map with one for each key.
+    fn instances(&mut self, body: Node, module: TermId) -> TermId {
+        let has = |name| attribute_of(body, name, self.b.source).is_some();
+        match (has("count"), has("for_each")) {
+            (true, _) => self.b.term(Term::Sequence(module)),
+            (_, true) => {
+                let key = self.b.term(Term::Literal(Literal::String));
+                self.b.term(Term::Map(key, module))
+            }
+            _ => module,
+        }
     }
 
     fn attribute(&mut self, node: Node) {
@@ -369,6 +452,7 @@ impl<'s> Terraform<'_, 's> {
             let (text, range) = match step {
                 Step::Word(text, range) => (text, range),
                 Step::Index(index) => {
+                    last = last.filter(|_| objects.peek().is_some()).map(|of| self.instance(of, index.is_none()));
                     let is_address = std::mem::take(&mut self.is_address);
                     self.each(index);
                     self.is_address = is_address;
@@ -380,11 +464,22 @@ impl<'s> Terraform<'_, 's> {
                 let name = self.b.name_as(&known, text);
                 let id = self.b.push_use(name, span, last.map_or(Place::Bare, Place::Member), Usage::Read);
                 last = Some(self.b.term(Term::Name(id)));
+                // An address without a key means all instances.
+                if self.is_address && objects.peek().is_some() {
+                    last = last.map(|of| self.instance(of, false));
+                }
             } else if at > 0 || !matches!(root, "count" | "each" | "self") {
                 let name = self.b.name(text);
                 self.b.push_use(name, span, Place::Excluded(Exclusion::Description), Usage::Read);
             }
         }
+    }
+
+    /// `module.net["a"]` is one instance of a list or a map. A splat goes through a list, takes a single module as a list of
+    /// one, and a map as one thing, so what stands behind that is a key. An address can leave the key out.
+    fn instance(&mut self, of: TermId, is_splat: bool) -> TermId {
+        let one = self.b.term(Term::Element { of, part: if is_splat { Part::Each } else { Part::Value } });
+        if is_splat || self.is_address { self.b.term(Term::Either(one, of)) } else { one }
     }
 
     /// Which words of a path name something, and as what the tables know it. Each stands in the folder that the one before it

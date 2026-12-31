@@ -50,7 +50,8 @@ afterEach(() => {
 /** The index of the project with some of the families on trial. */
 async function build(trials: string, opts: BuildOptions = {}, engine = "rust"): Promise<ProjectIndex> {
   vi.stubEnv("CODEGRAPH_ENGINE", engine);
-  for (const name of ["CPP", "RUBY", "TERRAFORM"]) vi.stubEnv(`CODEGRAPH_RUST_${name}`, trials.includes(name) ? "1" : "");
+  for (const name of ["CPP", "RUBY", "TERRAFORM"])
+    vi.stubEnv(`CODEGRAPH_RUST_${name}`, trials.includes(name) ? "1" : "");
   return await buildProjectIndex(root, { ...BUILD, ...opts });
 }
 
@@ -128,6 +129,12 @@ describe("a language on trial in the Rust engine", () => {
       // The tables of the engine know `region` as `var.region` and as `local.region`.
       expect(namesIn(index, "main.tf")).toEqual(["region", "region", "net", "id"]);
       expect(namesIn(index, "net/main.tf")).toEqual(["region", "main"]);
+      const kinds = [...index.byFile.get(fileIdentityKey(at("main.tf")))!.locals].map(({ kind }) => kind);
+      expect(kinds).toEqual(["variable", "variable", "module", "output"]);
+      const { locals, exports } = index.byFile.get(fileIdentityKey(at("net/main.tf")))!;
+      expect(locals.at(-1)?.kind).toBe("resource");
+      // Only what a call can give or take is for the code outside of the folder.
+      expect(exports.map((entry) => ("exportedAs" in entry ? entry.exportedAs : ""))).toEqual(["region"]);
     }
     const region = trial.byFile.get(fileIdentityKey(at("main.tf")))!.locals[0]!;
     const uses = await findReferences(trial, { def: region });
