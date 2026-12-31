@@ -229,7 +229,7 @@ class Statement:
         if len(found) != 1 and "objargs" in node.get("ObjectWithArgs", {}):
             types = [".".join(words(each)) for each in node["ObjectWithArgs"]["objargs"]]
             for oid in found:
-                same = self.world.one("select array(select t::regtype::oid from unnest(%s) t)::oid[] = proargtypes::oid[] from pg_proc where oid = %s", types, oid)
+                same = self.world.one("select array_to_string(array(select t::regtype::oid from unnest(%s) t), ' ') = proargtypes::text from pg_proc where oid = %s", types, oid)
                 if same:
                     return ("fn", oid)
         return ("fn", next(iter(found))) if len(found) == 1 else ("fn", None)
@@ -250,11 +250,15 @@ class Statement:
 
     def make_CreateStmt(self, node):
         oid = self.relation_name(node["relation"], "table")
-        for each in node.get("tableElts", []):
-            kind, element = inner(each)
+        elements = [inner(each) for each in node.get("tableElts", [])]
+        # A constraint can stand in front of its columns.
+        for kind, element in elements:
             if kind == "ColumnDef":
                 self.column_definition(oid, element)
-            elif kind == "Constraint":
+        for kind, element in elements:
+            for each in element.get("constraints", []) if kind == "ColumnDef" else []:
+                self.constraint_definition(oid, each["Constraint"])
+            if kind == "Constraint":
                 self.constraint_definition(oid, element)
             elif kind == "TableLikeClause":
                 source = self.world.relation(element["relation"])
@@ -274,8 +278,6 @@ class Statement:
         i = self.reader.start(node)
         number = self.world.one("select attnum from pg_attribute where attrelid = %s and attname = %s", oid, node["colname"])
         self.declare(("column", oid, number), i, "column", ("rel", oid) in self.present and self.kind == "CreateStmt" or (oid, number) in self.columns)
-        for each in node.get("constraints", []):
-            self.constraint_definition(oid, each["Constraint"])
 
     def constraint_definition(self, oid, node):
         reader, world = self.reader, self.world
@@ -323,6 +325,8 @@ class Statement:
             kind, definition = inner(command.get("def", {}))
             if command["subtype"] == "AT_AddColumn":
                 self.column_definition(oid, definition)
+                for constraint in definition.get("constraints", []):
+                    self.constraint_definition(oid, constraint["Constraint"])
                 i = reader.start(definition)
             elif command["subtype"] == "AT_AddConstraint":
                 self.constraint_definition(oid, definition)
@@ -467,7 +471,8 @@ class Statement:
         self.make_type(node["domainname"], self.after("DOMAIN_P"))
 
     def make_CompositeTypeStmt(self, node):
-        self.make_type([{"String": {"sval": node["typevar"]["relname"]}}], self.after("TYPE_P"))
+        name = [node["typevar"].get("schemaname"), node["typevar"]["relname"]]
+        self.make_type([{"String": {"sval": part}} for part in name if part], self.after("TYPE_P"))
         for each in node.get("coldeflist", []):
             self.world.doubt(self.place(self.reader.start(each["ColumnDef"])), "column", "a field of a type")
 

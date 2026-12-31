@@ -176,6 +176,9 @@ class Reader:
         levels = self.levels[first:]
         columns = {node.get("location", 0): node["fields"] for _, node in raw_nodes(raw, {"ColumnRef"})}
         calls = {node.get("location", 0): node for _, node in raw_nodes(raw, {"FuncCall"})}
+        # The parser writes some of them itself, and those have no place.
+        columns.pop(-1, None)
+        calls.pop(-1, None)
         known = {}
         for level in levels:
             for node in level.nodes():

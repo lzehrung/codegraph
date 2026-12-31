@@ -43,3 +43,11 @@ begin
   return new;
 end $$;
 drop trigger touch on shop.customers; -- @goto customers_touch=touch @goto customers
+comment on function shop.spent(region_name text) is 'By region.'; -- @goto spent_region=spent @goto region_name
+create type shop.point as (x integer, y integer); -- @def point
+create function shop.origin() returns shop.point language sql as $$ select (0, 0)::shop.point $$; -- @def origin @goto point
+create table shop.pairs ( -- @def pairs
+  primary key (first, second), -- @goto first @goto second
+  first integer, -- @def first
+  second integer -- @def second
+);
