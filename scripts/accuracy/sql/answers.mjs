@@ -80,5 +80,7 @@ export function count(data, report) {
   for (const row of report.falseSafe) add(kindOf.get(positionKey(row.at)), "falseSafe");
   const refCounts = { ...report.refCounts, otherList: report.falseComplete.filter(isOther).length };
   refCounts.falseComplete -= refCounts.otherList;
-  return { counts, refCounts, wrong: report.wrong.filter((row) => !isNear(row)), kinds };
+  const wrong = report.wrong.filter((row) => !isNear(row));
+  // With hidden files, the answers here are not those that the report has used.
+  return { counts, refCounts, wrong, ...(report.hidden?.length ? {} : { kinds }) };
 }

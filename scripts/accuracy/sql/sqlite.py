@@ -300,7 +300,8 @@ class Statement:
             tokens = tokens[:-2]
         offset = len(self.words) - len(tokens)
         for j, token in enumerate(tokens):
-            if token == FRESH and j + offset >= 0 and j + offset != i:
+            # SQLite also rewrites `excluded`, the row that an INSERT did not put in.
+            if token == FRESH and j + offset >= 0 and j + offset != i and self.words[j + offset].name != "excluded":
                 self.meaning.setdefault(j + offset, (kind, keys))
         return True
 
@@ -455,8 +456,8 @@ class Statement:
             if not token.is_word or place in self.world.sites:
                 continue
             before = self.world.sites.get(self.place(i - 1), {}) if i else {}
-            if token.name in ("new", "old") or before.get("declares") and before["kind"] == "column" or self.is_cast(i):
-                self.world.use(place, "variable" if token.name in ("new", "old") else "type", [])
+            if token.name in ("new", "old", "excluded") or before.get("declares") and before["kind"] == "column" or self.is_cast(i):
+                self.world.use(place, "variable" if token.name in ("new", "old", "excluded") else "type", [])
                 continue
             after = self.words[i + 1].name if i + 1 < len(self.words) else ""
             if after == "(" and self.words[i - 1].name not in ("table", "into", "exists"):
