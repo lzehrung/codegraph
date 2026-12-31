@@ -79,11 +79,12 @@ const AHEAD: usize = 3;
 const MAX_ARGUMENTS: usize = 256;
 
 fn tokens(text: &str, root: Node) -> Vec<Placed> {
-    let line_of = |at: usize| text[..at].rfind('\n').map_or(0, |end| end + 1);
     let mut tokens = vec![(End, 0..0, 0)];
+    let (mut line, mut last) = (0, 0);
     each_node(root, |node| {
         if node.child_count() == 0 && node.kind() != "comment" && node.start_byte() < node.end_byte() {
-            let line = line_of(node.start_byte());
+            line = text[last..node.start_byte()].rfind('\n').map_or(line, |end| last + end + 1);
+            last = node.start_byte();
             let is_directive = node.kind() == "preproc_arg" || text[line..].trim_start().starts_with('#');
             tokens.push((token_of(node.kind(), &text[node.byte_range()], is_directive), node.byte_range(), line));
         }

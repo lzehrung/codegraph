@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 
 use super::ty::{Origin, Ty};
 use super::*;
-use crate::engine::facts::cpp::{is_loud, MACROS, TAGS};
+use crate::engine::facts::cpp::{is_loud, HIDDEN, MACROS, TAGS};
 use crate::engine::facts::flags::cpp as marks;
 use crate::engine::facts::{name_in, numbered_path, of_values, Language, List, TypePath, ROOT_PATH};
 use crate::engine::name::HashedSet;
@@ -36,6 +36,8 @@ pub(crate) struct Memory {
     /// The part of a namespace that stands for it, by its path: in the files that this one sees, in the file itself, and
     /// whether a macro opens one as well.
     parts: RefCell<HashedMap<TypePath, Part>>,
+    /// What a class above another one has under a name, itself or from those above it.
+    above: RefCell<HashedMap<(ThingKey, Name, Usage), Said>>,
     /// What the names of templates are given.
     given: OnceCell<HashedMap<UseId, List>>,
 }
@@ -49,8 +51,8 @@ struct Sources {
     spaces: Vec<ThingKey>,
     /// The names that a `using kit::size;` takes, with what has them, and if that is a class, which one.
     given: Vec<(Name, ThingKey, Option<Symbol>)>,
-    /// The classes above, the nearest first, each with how far it is away.
-    above: Vec<(u32, ThingKey, Symbol)>,
+    /// The classes directly above.
+    above: Vec<(ThingKey, Symbol)>,
     is_outside: bool,
     is_unknown: bool,
     /// Whether one of them follows from a parameter of a template.
@@ -195,19 +197,28 @@ impl<'g> Resolver<'g> {
         if brought != Said::No {
             return brought;
         }
-        for level in sources.above.chunk_by(|(one, ..), (other, ..)| one == other) {
-            let found = self.equals(level.iter().map(|(_, key, class)| self.cpp_level(ask, *key, Some(*class))));
-            if found != Said::No {
-                return found;
-            }
-        }
-        match () {
+        let above = self.equals(sources.above.iter().map(|(key, class)| self.cpp_above(ask, *key, *class)));
+        match above {
+            Said::Here(_) | Said::Perhaps(_) | Said::Given => above,
             _ if sources.is_unknown || sources.is_dependent && !self.is_bare(ask) => {
                 Said::Unread(Reason::UnknownReceiver)
             }
-            _ if sources.is_outside => Said::Outside(None),
-            _ => Said::No,
+            Said::No if sources.is_outside => Said::Outside(None),
+            _ => above,
         }
+    }
+
+    /// What a class above another one has. A class can be above another one in many ways, and even above itself in broken
+    /// code.
+    fn cpp_above(&self, ask: &Ask, key: ThingKey, class: Symbol) -> Said {
+        let wanted = (key, ask.name, ask.usage);
+        if let Some(known) = self.memory.cpp.above.borrow().get(&wanted) {
+            return *known;
+        }
+        self.memory.cpp.above.borrow_mut().insert(wanted, Said::No);
+        let said = self.bounded(Said::Unread(Reason::TooFar), || self.cpp_space(ask, key, Some(class)));
+        self.memory.cpp.above.borrow_mut().insert(wanted, said);
+        said
     }
 
     fn cpp_given<'a>(&'a self, ask: &'a Ask, sources: &'a Sources) -> impl Iterator<Item = Said> + use<'a, 'g> {
@@ -250,7 +261,7 @@ impl<'g> Resolver<'g> {
         let Some(path) = self.item_of(space).map(|item| item.path) else { return Said::No };
         let known = self.memory.cpp.parts.borrow().get(&path).copied();
         let (other, own, is_hidden) = known.unwrap_or_else(|| {
-            let found = self.cpp_find_part(path);
+            let found = self.cpp_find_part(path, ask.name);
             self.memory.cpp.parts.borrow_mut().insert(path, found);
             found
         });
@@ -270,25 +281,19 @@ impl<'g> Resolver<'g> {
         self.item_of(part).is_some_and(|item| marks::first(item.flags))
     }
 
-    fn cpp_find_part(&self, path: TypePath) -> Part {
-        let is_hidden = Cell::new(false);
+    fn cpp_find_part(&self, path: TypePath, name: Name) -> Part {
         let part_in = |file: FileId| {
             let all = (1..).map_while(|nth| self.item_of(Symbol { file, stable: numbered_path(path, nth) }));
             let mut first = None;
             for part in all.take(MAX_NAMESAKES) {
-                // What a macro opens is only likely, and its name stands in the macro.
-                if part.flags.has(Flags::UNLISTED) {
-                    is_hidden.set(true);
-                } else if !marks::unusual(part.flags) {
+                if !marks::unusual(part.flags) {
                     return Some(part.symbol);
-                } else {
-                    first = first.or(Some(part.symbol));
                 }
+                first = first.or(Some(part.symbol).filter(|_| !part.flags.has(Flags::UNLISTED)));
             }
             first
         };
-        let seen: Vec<_> = self.cpp_seen().0.iter().filter(|file| **file != self.file).map(|file| part_in(*file)).collect();
-        let mut first = seen.into_iter().flatten().next();
+        let mut first = self.cpp_seen().0.iter().filter(|file| **file != self.file).find_map(|file| part_in(*file));
         // What the text has first stands in the file that the others include.
         for _ in 0..MAX_NAMESAKES {
             let Some(at) = first else { break };
@@ -299,7 +304,9 @@ impl<'g> Resolver<'g> {
             let Some(deeper) = deeper.filter(|part| !is_circle(part.file) || self.is_first(*part) && !self.is_first(at)) else { break };
             first = Some(deeper);
         }
-        (first, part_in(self.file), is_hidden.get())
+        // What a macro opens is only likely, and its name stands in the macro.
+        let hidden = self.reader.members(ThingKey::new(self.unit, self.file, HIDDEN), Meaning::VALUE, name).found;
+        (first, part_in(self.file), hidden.iter().any(|each| self.cpp_sees(each.symbol.file)))
     }
 
     /// What the declarations of a name in one place mean here. Those of a class count if they stand in it, and the others of
@@ -343,7 +350,7 @@ impl<'g> Resolver<'g> {
         };
         if seen.is_empty() {
             // A header can rely on what stands before it wherever it is included.
-            let things = things(unseen.iter().filter(is_shown).copied());
+            let things = things(&unseen.iter().filter(is_shown).copied().collect::<Vec<_>>());
             let [only] = &things[..] else { return Said::No };
             return self.cpp_thing(only).map_or(Said::No, Said::Perhaps);
         }
@@ -357,7 +364,7 @@ impl<'g> Resolver<'g> {
         if let [body] = bodies[..] {
             seen.push(body);
         }
-        let mut things = things(seen.into_iter());
+        let mut things = things(&seen);
         if let (Some(id), None) = (ask.id, class) {
             let at = self.facts.uses[id].span.start;
             let is_before = |each: &Found| self.own_start(each).is_none_or(|start| start <= at);
@@ -464,8 +471,8 @@ impl<'g> Resolver<'g> {
         // The name in a `using namespace` asks for this as well, and does not see what it opens itself.
         self.memory.cpp.sources.borrow_mut().insert(key, Rc::default());
         let (mut found, mut known) = (Sources::default(), HashedSet::from_iter([key]));
-        let mut open = VecDeque::from([(key, 0)]);
-        while let Some((at, level)) = open.pop_front() {
+        let mut open = VecDeque::from([key]);
+        while let Some(at) = open.pop_front() {
             for base in self.bases(at).into_iter().filter(|base| self.cpp_sees(base.written.file())) {
                 if base.kind == BaseKind::Forwards {
                     let Term::Name(id) = base.written.term() else { continue };
@@ -481,15 +488,10 @@ impl<'g> Resolver<'g> {
                     Ty::Named { key, kind: DeclKind::Namespace, .. } | Ty::Inline(key, None) => {
                         if known.insert(values(key)) {
                             found.spaces.push(values(key));
-                            open.push_back((values(key), level));
+                            open.push_back(values(key));
                         }
                     }
-                    Ty::Named { key, symbol, .. } | Ty::Inline(key, Some(symbol)) => {
-                        if known.insert(values(key)) {
-                            found.above.push((level + 1, values(key), symbol));
-                            open.push_back((values(key), level + 1));
-                        }
-                    }
+                    Ty::Named { key, symbol, .. } | Ty::Inline(key, Some(symbol)) => found.above.push((values(key), symbol)),
                     Ty::Outside(_) => found.is_outside = true,
                     Ty::Parameter { .. } => found.is_dependent = true,
                     _ => found.is_unknown = true,
@@ -607,14 +609,17 @@ fn is_one(one: &Found, other: &Found) -> bool {
     one.ty == other.ty || is_function(one) && is_function(other) && (marks::plain(one.flags) || marks::plain(other.flags))
 }
 
-/// The declarations of each thing among some of one name.
-fn things(all: impl Iterator<Item = Found>) -> Vec<Vec<Found>> {
-    let mut things: Vec<Vec<Found>> = Vec::new();
+/// The declarations of each thing among some of one name, which can be thousands.
+fn things(all: &[Found]) -> Vec<Vec<Found>> {
+    let is_plain = all.iter().any(|each| is_function(each) && marks::plain(each.flags));
+    let (mut things, mut known) = (Vec::<Vec<Found>>::new(), HashedMap::default());
     for each in all {
-        match things.iter_mut().find(|thing| is_one(&thing[0], &each)) {
-            Some(thing) => thing.push(each),
-            None => things.push(vec![each]),
+        let key = if is_plain && is_function(each) { None } else { Some(each.ty) };
+        let at = *known.entry(key).or_insert(things.len());
+        if at == things.len() {
+            things.push(Vec::new());
         }
+        things[at].push(*each);
     }
     things
 }

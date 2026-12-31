@@ -55,6 +55,15 @@ impl Cpp<'_, '_> {
         flags
     }
 
+    /// Whether a type stands in front of what is declared. `KIT_END` alone in the line before `KIT_TEST(first) {}` is none.
+    fn is_typed(&self, node: Node) -> bool {
+        let field = |name| node.child_by_field_name(name);
+        let Some(ty) = field("type") else { return false };
+        let name = field("declarator").and_then(function_name).filter(|name| is_loud(self.b.text(*name)));
+        let is_above = |name: Node| ty.end_position().row < name.start_position().row;
+        !(is_loud(self.b.text(ty)) && name.is_some_and(is_above))
+    }
+
     /// Reads a declaration of variables, functions without a body, or other names for a type.
     fn names(&mut self, node: Node, form: Form) {
         let mut flags = self.front(node);
@@ -62,7 +71,7 @@ impl Cpp<'_, '_> {
             flags |= Flags::VARIANT;
         }
         let is_alone = node.child_by_field_name("declarator").is_none();
-        let is_typed = node.child_by_field_name("type").is_some();
+        let is_typed = self.is_typed(node);
         let (mut ty, mut last) = (Builder::unknown(), None);
         let around = std::mem::take(&mut self.entered);
         for (field, part) in fields(node) {
@@ -96,7 +105,7 @@ impl Cpp<'_, '_> {
     fn function(&mut self, node: Node, body: Option<Node>) {
         let flags = self.front(node);
 
-        let is_typed = node.child_by_field_name("type").is_some();
+        let is_typed = self.is_typed(node);
         let around = (self.this, std::mem::take(&mut self.entered));
         let mut ty = Builder::unknown();
         for (field, part) in fields(node) {

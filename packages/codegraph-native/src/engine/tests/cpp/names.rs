@@ -103,6 +103,7 @@ fn text_that_macros_break_keeps_its_meaning() {
 #define KIT_ENABLE_IF(...) int = 0
 #define KIT_PRAGMA(x)
 #define KIT_TRY
+#define KIT_TEST(a, b) void a##b()
 struct Lock { void take() KIT_OLD(size); };
 ";
     let main = "#include \"kit.h\"
@@ -129,6 +130,10 @@ void retry() {
 struct Hooks { void *(KIT_CALL *hook)(int size); };
 int size;
 KIT_END
+
+KIT_TEST(size, grow) { apart(size); }
+KIT_PLAIN(int)
+KIT_TEST2(size) { apart(size); }
 ";
     check(&[("kit.h", kit), ("main.cpp", main)], &[
         ("main.cpp", "|KIT_BEGIN", "#define |KIT_BEGIN"),
@@ -146,6 +151,8 @@ KIT_END
         ("main.cpp", "KIT_TRY { |apart(size)", "void |apart"),
         ("main.cpp", "apart(|size); }", "int |size;\nKIT_END"),
         ("main.cpp", "(|KIT_CALL *hook", "#define |KIT_CALL"),
+        ("main.cpp", "|KIT_TEST(size, grow)", "#define |KIT_TEST"),
+        ("main.cpp", "|KIT_END\n\nKIT_TEST", "#define |KIT_END"),
         ("main.cpp", "|hook)(int", "KIT_CALL *|hook)"),
     ]);
 }

@@ -29,6 +29,9 @@ pub(crate) const MACROS: TypePath = 16;
 /// The scope that only a name behind `struct`, `union` or `enum` stands in, where C looks for a tag before anything else.
 pub(crate) const TAGS: TypePath = 32;
 
+/// What holds the names of the namespaces that macros open.
+pub(crate) const HIDDEN: TypePath = 48;
+
 /// Tokens with a kind of their own that spell no name, in both grammars.
 pub(crate) const NOT_NAMES: &[&str] = &[
     "access_specifier",
@@ -436,9 +439,12 @@ impl Cpp<'_, '_> {
         let around = self.b.stand_in(Builder::module_scope());
         let flags = Flags::PART | Flags::UNLISTED | marks::UNUSUAL;
         let decl = self.b.declare_at(body, name, DeclKind::Namespace, flags, Builder::module_scope(), ROOT_PATH);
+        let note = self.b.declare_at(body, name, DeclKind::Variable, flags | Flags::MEMBER, Builder::module_scope(), HIDDEN);
         // The token holds the whole body.
-        self.b.facts.decls[decl].span = span;
-        if let Some(own) = self.b.facts.uses.as_mut_slice().last_mut() {
+        for own in [decl, note] {
+            self.b.facts.decls[own].span = span;
+        }
+        for own in self.b.facts.uses.as_mut_slice().iter_mut().rev().take(2) {
             own.span = span;
         }
         let (path, top) = (of_values(self.b.facts.decls[decl].path), self.b.term(Term::Space(ROOT_PATH)));
