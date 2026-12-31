@@ -97,9 +97,8 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   "ts/split-body": {
     frequency: "rare",
     reason:
-      "Nothing says which scripts run in one program, so a bare name that a part in another file can mean stays open.",
+      "Nothing says which scripts run in one program, so the part in another file is only the likely meaning of a bare name.",
     failures: [
-      "cautious: definition u: not found",
       "cautious: graph u: no call edge",
       "cautious: references fn: misses u",
       "cautious: rename fn to cost: says unsafe",
@@ -156,9 +155,8 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   "tsx/split-body": {
     frequency: "rare",
     reason:
-      "Nothing says which scripts run in one program, so a bare name that a part in another file can mean stays open.",
+      "Nothing says which scripts run in one program, so the part in another file is only the likely meaning of a bare name.",
     failures: [
-      "cautious: definition u: not found",
       "cautious: graph u: no call edge",
       "cautious: references fn: misses u",
       "cautious: rename fn to cost: says unsafe",

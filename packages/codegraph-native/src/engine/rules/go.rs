@@ -1,6 +1,6 @@
 //! What Go answers.
 
-use super::{At, MemberEdges, Reach, Rules, Sharing};
+use super::{At, MemberEdges, Reach, Rules, Sharing, Undeclared};
 use crate::engine::answers;
 use crate::engine::facts::{go, Kind};
 use crate::engine::resolve::{ImportTarget, Lead, Origin, Ty};
@@ -49,9 +49,14 @@ pub(super) static RULES: Rules = Rules {
     // A package gives away nothing but its own declarations.
     passes: |_| Passes::NOTHING,
     exported: None,
-    free: |resolver, id, name, usage| resolver.go_free(id, name, usage),
-    outer: |resolver, file, name, usage| resolver.go_outer(file, name, usage).0,
-    member: |resolver, receiver, name, _, (from, _)| resolver.go_member(receiver, name, from),
+    has: |resolver, ask, of| resolver.go_has(ask, of),
+    beyond: &[
+        |resolver, ask| resolver.go_imported(ask),
+        |resolver, ask| resolver.go_own(ask),
+        |resolver, ask| resolver.go_dotted(ask),
+        |resolver, ask| resolver.go_word(ask),
+    ],
+    undeclared: Undeclared::UNKNOWN,
     picks: None,
     element: None,
     key: |resolver, id, name, of| resolver.go_key(id, name, of),
