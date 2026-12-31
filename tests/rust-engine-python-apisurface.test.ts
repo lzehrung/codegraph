@@ -204,6 +204,48 @@ it("follows stars through the current index without leaking empty-list or compre
   ).toEqual(["values"]);
 });
 
+it("keeps renamed outside imports out of the API unless explicitly exported", async () => {
+  const imports = [
+    "from wrappers import Response as BaseResponse",
+    "import numpy as np",
+    "from elsewhere import y as y",
+    "from local import run as renamed",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-python-outside-alias-", [
+    { path: "surface.py", contents: imports },
+    { path: "local.py", contents: "def run(): pass\n" },
+  ]);
+  const outside = path.join(root, "wrappers.py");
+  const surface = path.join(root, "surface.py");
+  for (const [local, explicit] of [
+    [false, false],
+    [true, false],
+    [false, true],
+    [false, false],
+    [true, false],
+  ]) {
+    if (local) await fs.writeFile(outside, "class Response: pass\n");
+    else await fs.rm(outside, { force: true });
+    const exports = explicit ? '\n__all__ = ["BaseResponse", "np", "y", "renamed"]\n' : "\n";
+    await fs.writeFile(surface, imports + exports);
+    const expected = [
+      "renamed",
+      "y",
+      ...(local || explicit ? ["BaseResponse"] : []),
+      ...(explicit ? ["np"] : []),
+    ].sort();
+    for (const read of [
+      () => buildProjectIndex(root, { ...build, cache: "off" }),
+      () => buildProjectIndexIncremental(root, { ...build, cache: "memory" }),
+      () => buildProjectIndexIncremental(root, { ...build, cache: "disk" }),
+      () => REOPENED.build(root, { timings: {} }),
+    ]) {
+      const entry = getApiSurface(await read()).find(({ file }) => path.basename(file) === "surface.py");
+      expect(entry?.exports.map(({ exportedAs }) => exportedAs).sort()).toEqual(expected);
+    }
+  }
+});
+
 it("follows a renamed project import through a non-package facade", async () => {
   const root = await createTempProjectRoot("cg-python-impact-facade-", [
     { path: "origin.py", contents: "def run(): pass\n" },

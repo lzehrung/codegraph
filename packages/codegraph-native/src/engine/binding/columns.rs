@@ -588,7 +588,8 @@ fn given_away<'g>(
         let reexport = || {
             let at = import.local_span.and_then(|span| facts.uses_at(span.start).next());
             let prior = at.and_then(|at| before(facts, at));
-            prior == Some(Place::Import(id)) || prior == Some(Place::Address(Some(id))) && facts.text(local) == &*import.from
+            prior == Some(Place::Import(id)) && import.local_span == import.imported_span
+                || prior == Some(Place::Address(Some(id))) && facts.text(local) == &*import.from
         };
         if !explicit && !internal && !reexport() {
             if import.standing == Standing::Shared { omitted.insert(name); }
