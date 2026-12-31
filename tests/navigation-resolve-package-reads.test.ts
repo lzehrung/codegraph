@@ -90,20 +90,28 @@ describe("package export resolution", () => {
     expect(readsWithExtension(resolved.paths, ".md")).toEqual([]);
   });
 
-  it("takes package declarations from retained parsed source instead of the file", async () => {
-    const root = await createTempProjectRoot("cg-package-go-parsed-", [
-      { path: "app/main.go", contents: GO_CALLER },
-      { path: "app/widget.go", contents: GO_WIDGET },
+  it("takes JVM package declarations from indexed facts even after the source moves to another package", async () => {
+    useTypeScriptEngine("the package of a Java or Kotlin file");
+    const root = await createTempProjectRoot("cg-package-jvm-parsed-", [
+      { path: "app/Beta.kt", contents: KOTLIN_BETA },
+      { path: "app/Widget.java", contents: JAVA_WIDGET },
     ]);
     tempRoots.push(root);
-    const index = await buildProjectIndex(root, { cache: "off", keepParsed: true });
-    const mainGo = moduleFileEndingWith(index, "main.go");
-    const widgetGo = moduleFileEndingWith(index, "widget.go");
-
-    const resolved = await withSyncReadPaths(() => resolveExport(index, mainGo, "Widget"));
-
-    expect(expectResolvedDef(resolved.value).file).toBe(widgetGo);
-    expect(readsWithExtension(resolved.paths, ".go")).toEqual([]);
+    const index = await buildProjectIndex(root, { cache: "off" });
+    const kotlin = moduleFileEndingWith(index, "Beta.kt");
+    const java = moduleFileEndingWith(index, "Widget.java");
+    await fsp.writeFile(java, JAVA_WIDGET.replace("package app;", "package other;"));
+    const binding: ImportBinding = {
+      kind: "named",
+      imported: "Widget",
+      local: "Widget",
+      from: "app",
+      resolved: kotlin,
+    };
+    const { value, paths } = await withSyncReadPaths(() => resolveImported(index, binding, "Widget"));
+    expect(value && "file" in value ? value.file : null).toBe(java);
+    expect(readsWithExtension(paths, ".java")).toEqual([]);
+    expect(readsWithExtension(paths, ".kt")).toEqual([]);
   });
 
   it("keeps a Java sibling visible to Kotlin package resolution and skips other languages", async () => {

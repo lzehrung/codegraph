@@ -1016,7 +1016,7 @@ describe("a native addon without the engine that this version reads", () => {
     for (const engine of ["rust", "typescript", ""] as const) {
       await expect(build(script, engine), engine).rejects.toThrow("does not match this version of Codegraph");
     }
-    await expect(build(java, "rust")).rejects.toThrow("does not contain the Rust engine");
+    await expect(build(java, "rust")).rejects.toThrow("does not match this version of Codegraph");
     for (const [engine, jvm] of [
       ["typescript", owned],
       ["", left],

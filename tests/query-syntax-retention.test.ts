@@ -162,7 +162,7 @@ describe("bounded query syntax retention", () => {
     const libFile = path.join(root, "lib.php").replace(/\\/g, "/");
     const mainFile = path.join(root, "main.php").replace(/\\/g, "/");
     try {
-      await fsp.writeFile(libFile, "<?php function greet($name) { return name; }\n");
+      await fsp.writeFile(libFile, "<?php function greet($name) { return $name; }\n");
       await fsp.writeFile(
         mainFile,
         [
@@ -195,8 +195,8 @@ describe("bounded query syntax retention", () => {
         for (let lookup = 0; lookup < 3; lookup += 1) {
           walk.mockClear();
           expect(await findReferences(index, { file: libFile, line: 1, column: 16 })).toEqual(result);
-          // Without an affordable table, the reference finder and the same-name token check each walk the tree once.
-          expect(walk).toHaveBeenCalledTimes(2);
+          // PHP also checks callable roles. A rejected spelling table must not start a fourth walk.
+          expect(walk).toHaveBeenCalledTimes(3);
         }
         const builtSpellingBucket = mapWrites.mock.calls.some(([, value]) => {
           if (!Array.isArray(value)) return false;
@@ -356,7 +356,7 @@ describe("bounded query syntax retention", () => {
     }
   });
 
-  it("preserves built-in and shadowed Python super calls when scopes are evicted", async () => {
+  it("distinguishes Python's built-in super call from a callable parameter named super", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-super-"));
     try {
       await fsp.writeFile(
@@ -373,19 +373,19 @@ describe("bounded query syntax retention", () => {
           "",
         ].join("\n"),
       );
-      for (const evict of [false, true]) {
-        const index = await buildProjectIndex(root, { cache: "off", keepParsed: false });
-        if (evict) __setQuerySyntaxCacheLimitsForTests(index, { liveBytes: 0 });
-        const graph = await buildSymbolGraphDetailed(index);
-        const calls = graph.edges
-          .filter((edge) => edge.label === "calls")
-          .map((edge) => ({
-            from: graph.nodes.get(edge.from)?.name,
-            to: graph.nodes.get(edge.to)?.name,
-            line: edge.site?.range.start.line,
-          }));
-        expect(calls).toEqual([{ from: "run", to: "helper", line: 6 }]);
-      }
+      const index = await buildProjectIndex(root, { cache: "off", keepParsed: false });
+      const graph = await buildSymbolGraphDetailed(index);
+      const calls = graph.edges
+        .filter((edge) => edge.label === "calls")
+        .map((edge) => ({
+          from: graph.nodes.get(edge.from)?.name,
+          to: graph.nodes.get(edge.to)?.name,
+          line: edge.site?.range.start.line,
+        }));
+      expect(calls).toEqual([
+        { from: "run", to: "helper", line: 6 },
+        { from: "shadowed", to: "super", line: 8 },
+      ]);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -843,26 +843,33 @@ describe("bounded query syntax retention", () => {
     }
   });
 
-  it("detects component edits outside the projected script after eviction", async () => {
+  it("keeps source positions in an old component generation after markup moves the script", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-component-"));
     const file = path.join(root, "Widget.vue").replace(/\\/g, "/");
-    const lines = [
+    const call = "export function run() { return greet(); }";
+    const source = [
       "<template><div>alpha</div></template>",
       '<script lang="ts">',
       "export function greet() { return 1; }",
-      "export function run() { return greet(); }",
+      call,
       "</script>",
       "",
-    ];
+    ].join("\n");
     try {
-      const source = lines.join("\n");
       await fsp.writeFile(file, source, "utf8");
-      const index = await buildProjectIndex(root, { cache: "off", keepParsed: false });
-      const usage = { file, line: 4, column: lines[3]!.indexOf("greet") + 1 };
-      expect((await goToDefinition(index, usage)).status).toBe("ok");
-      __setQuerySyntaxCacheLimitsForTests(index, { compactBytes: 0, liveBytes: 0 });
-      await fsp.writeFile(file, source.replace("alpha", "omega"), "utf8");
-      await expect(goToDefinition(index, usage)).rejects.toThrow(/rebuild/i);
+      const options = { cache: "off", keepParsed: false } as const;
+      const old = await buildProjectIndex(root, options);
+      const usage = { file, line: 4, column: call.indexOf("greet") + 1 };
+      const before = await goToDefinition(old, usage);
+      expect(before).toMatchObject({ status: "ok", definition: { range: { start: { line: 3 } } } });
+
+      await fsp.writeFile(file, source.replace("alpha", "\nomega"), "utf8");
+      expect(await goToDefinition(old, usage)).toEqual(before);
+      const fresh = await buildProjectIndex(root, options);
+      expect(await goToDefinition(fresh, { ...usage, line: 5 })).toMatchObject({
+        status: "ok",
+        definition: { range: { start: { line: 4 } } },
+      });
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }

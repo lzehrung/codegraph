@@ -73,7 +73,7 @@ describe("the engine in codegraph doctor", () => {
     vi.stubEnv("CODEGRAPH_ENGINE", "");
     expect(await section(java)).toContain("TypeScript (the native addon has no matching Rust engine): jvm");
     vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-    expect(await section(java)).toEqual([expect.stringMatching(/^Error: .* does not contain the Rust engine/)]);
+    expect(await section(java)).toEqual([expect.stringMatching(/^Error: .* does not match this version/)]);
   });
 
   it("stands in the JSON output, and only for a project", async () => {

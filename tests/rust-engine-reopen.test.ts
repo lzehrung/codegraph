@@ -77,7 +77,7 @@ async function open(opts: BuildOptions = {}): Promise<{ said: string[]; read: st
   const paths = reading.mock.calls.map(([file]) => normalizePath(String(file)));
   reading.mockRestore();
   const read = [...new Set(paths)]
-    .filter((file) => /\.(?:go|ts|vue)$/.test(file))
+    .filter((file) => /\.(?:go|java|ts|vue)$/.test(file))
     .map((file) => file.slice(root.length + 1));
   const isBuilt = !!report.timings.steps?.some(({ name }) => name === "index-manifest");
   // A session also keeps the whole graph for the next process.
@@ -349,10 +349,9 @@ describe("a project that the Rust engine opens again", () => {
     expect(await open()).toEqual({ said, read: ["web/page.ts"], isBuilt: false });
   });
 
-  it("hands all of its files to the other engine and takes them back", async () => {
-    // Only the Rust engine follows what a package exports, so each has edges of its own for this page.
+  it("reopens consistently as a component that uses a package export comes and goes", async () => {
     await write("package.json", '{ "name": "kit", "exports": { "./api": "./web/api.ts" } }');
-    // Nothing is stored of a file whose line ends Git changes, so what the other engine stored of it stays.
+    // Git-normalized sources are read directly instead of restored from stored facts.
     await write(".gitattributes", "* text=auto\n");
     await write("web/page.ts", 'import { send } from "kit/api";\r\nsend();\n');
     await write("web/api.ts", FILES["web/api.ts"]!.replace("\n", "\r\n"));
@@ -371,6 +370,21 @@ describe("a project that the Rust engine opens again", () => {
 });
 
 describe("one cache that both engines open", () => {
+  const kit = "package kit;\npublic class Kit { public static void run() {} }\n";
+  const tool = "package kit;\npublic class Tool { public static void run() {} }\n";
+
+  // Only languages with two readers can open the same source through either engine.
+  beforeEach(async () => {
+    root = await createTempProjectRoot("cg-two-engine-reopen-", [
+      { path: "kit/Kit.java", contents: kit },
+      { path: "kit/Tool.java", contents: tool },
+      {
+        path: "client/Client.java",
+        contents: "package client;\nimport kit.Kit;\npublic class Client { void go() { Kit.run(); } }\n",
+      },
+    ]);
+  });
+
   /** What a new process runs: Rust unless its addon has no such engine, or somebody asks for the other one. */
   const start = {
     rust: () => vi.stubEnv("CODEGRAPH_ENGINE", ""),
@@ -387,8 +401,8 @@ describe("one cache that both engines open", () => {
     for (const [at, engine] of turns.entries()) {
       start[engine]();
       expect((await open()).said, `turn ${at}: ${engine}`).toEqual(await fresh());
-      await write("web/api.ts", `${FILES["web/api.ts"]}export function turn${at}(): void {}\n`);
-      await write("store/store.go", `${FILES["store/store.go"]}\nfunc turn${at}() {}\n`);
+      await write("kit/Kit.java", kit.replace("run()", `turn${at}()`));
+      await write("kit/Tool.java", tool.replace("run()", `turn${at}()`));
       const { said } = await open();
       expect(said, `turn ${at}: ${engine}, after an edit`).toEqual(await fresh());
       expect(said.filter((line) => line.startsWith(`uses of turn${at}`))).toHaveLength(2);
@@ -409,9 +423,9 @@ describe("one cache that both engines open", () => {
     };
     const none = { read: [], isBuilt: false };
     for (const engine of ["rust", "typescript", "rust"] as const) expect(await take(engine), engine).toEqual(none);
-    await write("kit/kit.go", `${FILES["kit/kit.go"]}\nfunc Walk() {}\n`);
-    // The TypeScript engine also reads again whoever takes all names of the edited package.
-    const reads = { typescript: ["kit/kit.go", "store/all.go"], rust: ["kit/kit.go"] };
+    await write("kit/Kit.java", kit.replace("run()", "walk()"));
+    // The older reader re-extracts the importer whose declaration input changed.
+    const reads = { typescript: ["client/Client.java", "kit/Kit.java"], rust: ["kit/Kit.java"] };
     for (const engine of ["typescript", "rust"] as const) {
       expect((await take(engine)).read, engine).toEqual(reads[engine]);
     }
@@ -426,7 +440,7 @@ describe("one cache that both engines open", () => {
       const options = { cache: "disk", cacheStrict: false, threads: 1, logLevel: "silent", report };
       const index = await buildProjectIndexIncremental(process.argv[2], options);
       const names = [...index.byFile.values()].flatMap(({ locals }) => locals.map(({ localName }) => localName));
-      console.log(JSON.stringify({ engine: report.engine.families.go.engine, parsed: report.files.parsed, names }));`;
+      console.log(JSON.stringify({ engine: report.engine.families.jvm.engine, parsed: report.files.parsed, names }));`;
     const dist = pathToFileURL(path.resolve("dist", "index.js")).href;
     const run = async (engine: string): Promise<{ engine: string; parsed: number; names: string[] }> => {
       const args = ["--input-type=module", "--eval", code, dist, root];
@@ -435,7 +449,7 @@ describe("one cache that both engines open", () => {
       return JSON.parse(stdout) as { engine: string; parsed: number; names: string[] };
     };
     for (const round of [0, 1, 2, 3]) {
-      await write("web/api.ts", `export function send(): void {}\nexport function round${round}(): void {}\n`);
+      await write("kit/Kit.java", kit.replace("run()", `round${round}()`));
       const both = await Promise.all(["rust", "typescript"].map(run));
       expect(both.map(({ engine }) => engine)).toEqual(["rust", "typescript"]);
       for (const { engine, parsed, names } of both) {

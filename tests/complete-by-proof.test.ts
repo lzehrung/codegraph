@@ -426,7 +426,8 @@ describe("reference coverage accounts for same-name tokens", () => {
       status: "ok",
       references: expect.arrayContaining([expect.objectContaining({ file: expect.stringContaining("Use.php") })]),
     });
-    expect(lookups()).toBe(1);
+    // PHP checks the receiver syntax as well as asking for the positioned definition.
+    expect(lookups()).toBe(2);
     positioned.mockClear();
     omitVerifiedReferenceAt(true, at.file, at.line, at.column);
     expect(await findReferences(index, target)).toMatchObject({
@@ -440,7 +441,7 @@ describe("reference coverage accounts for same-name tokens", () => {
         },
       },
     });
-    expect(lookups()).toBe(1);
+    expect(lookups()).toBe(2);
   });
 
   it("reads only Bloom-positive files in the language family and does not reread them on repeat", async () => {
@@ -502,12 +503,11 @@ describe("reference coverage accounts for same-name tokens", () => {
   ])("names an unrelated file that was %s", async (_label, edit) => {
     const root = await roots.create("cg-proof-unavailable-");
     await writeFiles(root, {
-      "definition.h": "int entryPoint(void);\n",
-      "use.c": '#include "definition.h"\nint use(void) { return entryPoint(); }\n',
+      "definition.c": "int entryPoint(void) { return 1; }\nint use(void) { return entryPoint(); }\n",
       "other.c": "static int entryPoint(void) { return 2; }\nint other(void) { return entryPoint(); }\n",
     });
     const index = await buildProjectIndex(root, options);
-    const target = await requestAt(root, { file: "definition.h", line: 1, token: "entryPoint" });
+    const target = await requestAt(root, { file: "definition.c", line: 1, token: "entryPoint" });
     const before = await findReferences(index, target);
     if (before.status !== "ok") throw new Error(before.reason);
     expect(before.referenceCoverage.state).toBe("complete");

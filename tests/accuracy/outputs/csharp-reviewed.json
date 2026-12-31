@@ -79,6 +79,11 @@
     "before": "c05f3cf07e895c0f026df125301459720b48da19ac850cf12338eeb3971c1aeb",
     "after": "c05f3cf07e895c0f026df125301459720b48da19ac850cf12338eeb3971c1aeb"
   },
+  "fileGraph.standalone.file": {
+    "reason": "The standalone graph now uses the same edges as the indexed graph: Checkout reaches the amounts part of Order, which also depends on the primary part.",
+    "before": "c05f3cf07e895c0f026df125301459720b48da19ac850cf12338eeb3971c1aeb",
+    "after": "c05f3cf07e895c0f026df125301459720b48da19ac850cf12338eeb3971c1aeb"
+  },
   "hotspots": {
     "reason": "Order.Amounts.cs depends on Order.cs through the partial type and uses of Order.",
     "before": "dccda11bc4109d17f0769697ed45c37a78328c8e6f74fbd085c7796bcd69ece1",

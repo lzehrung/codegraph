@@ -11,12 +11,7 @@ import { useTypeScriptEngine } from "./helpers/engine.js";
 
 type Route = "definition" | "usages" | "rename";
 
-const ambiguousScript = (prefix: string): string => {
-  const names = "abcdefghij".split("");
-  const parameters = names.join(",");
-  const body = names.join("+");
-  return `function ${prefix}0(${parameters}){return ${body}}function ${prefix}1(${parameters}){return ${body}}`;
-};
+const RUST_PACKAGE = '[package]\nname = "scan_slots"\nversion = "0.1.0"\n';
 
 /** Requested names scanned per importing file by one query of the first matching declaration. */
 async function scannedNamesByFile(
@@ -24,15 +19,20 @@ async function scannedNamesByFile(
   declaringFile: string,
   name: string,
   route: Route,
+  localExportAliases: readonly string[] = [],
 ): Promise<Map<string, string[]>> {
   useTypeScriptEngine("reference collector");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-minified-key-"));
   try {
-    const written = await writeFixtureFiles(root, files);
+    const written = await writeFixtureFiles(root, { "Cargo.toml": RUST_PACKAGE, ...files });
     const index = await buildProjectIndex(root, { cache: "off", threads: 1, useNativeWorkers: false });
     const module = index.byFile.get(fileIdentityKey(written[declaringFile]!));
     const definition = module?.locals.find((local) => local.localName === name);
-    if (!definition) throw new Error(`Expected declaration ${name}`);
+    if (!module || !definition) throw new Error(`Expected declaration ${name}`);
+    // Exercise the collector's generic local-export entries; Rust `pub use` entries are re-exports instead.
+    for (const exportedAs of localExportAliases) {
+      module.exports.push({ type: "local", exportedAs, target: definition });
+    }
     const scans = vi.spyOn(navigationReferences, "collectVerifiedNamedNodeReferences");
     try {
       if (route === "definition") await findReferences(index, { def: definition });
@@ -121,48 +121,51 @@ describe("minified script references through document imports", () => {
 });
 
 describe("unresolved import scan reuse keeps its key complete", () => {
-  it.each(["definition", "rename"] as const)("scans each importing document once (%s)", async (route) => {
-    const page =
-      '<script src="./vendor.js"></script><script src="./decoy.js"></script><section id="marker">read</section>';
-    const scans = await scannedNamesByFile(
-      {
-        "vendor.js": ambiguousScript("vendor"),
-        "decoy.js": ambiguousScript("decoy"),
-        "page.html": page,
-        "other.html": page,
-      },
-      "vendor.js",
-      "a",
-      route,
-    );
-    const perClass = route === "rename" ? 2 : 1;
-    expect(scans.get("page.html")).toHaveLength(perClass);
-    expect(scans.get("other.html")).toHaveLength(perClass);
-  });
+  it.each(["definition", "rename"] as const)(
+    "scans each importing Rust module once per alias class (%s)",
+    async (route) => {
+      const importer = "use crate::vendor::{a, q as alias, r as alternate};\n";
+      const scans = await scannedNamesByFile(
+        {
+          "src/lib.rs": "mod vendor;\nmod user;\nmod other;\n",
+          "src/vendor.rs": "fn vendor(a: i32) -> i32 { a }\n",
+          "src/user.rs": importer,
+          "src/other.rs": importer,
+        },
+        "src/vendor.rs",
+        "a",
+        route,
+      );
+      const names = route === "rename" ? ["a", "a"] : ["a"];
+      expect(scans.get("src/user.rs")).toEqual(names);
+      expect(scans.get("src/other.rs")).toEqual(names);
+    },
+  );
 
   it.each(["definition", "usages", "rename"] as const)("scans each requested export name once (%s)", async (route) => {
     const scans = await scannedNamesByFile(
       {
-        "vendor.js":
-          "function a(){return 1}function p(){return 2}function r(){return 3}function s(){return 4}function t(){return 5}\n" +
-          "export { a as x, a as y, p as q, r as q, s as u, t as u };\n",
-        "user.ts": 'import { q } from "./vendor.js";\nimport { u } from "./vendor.js";\nvoid q;\nvoid u;\n',
+        "src/lib.rs": "mod vendor;\nmod user;\n",
+        "src/vendor.rs": "pub fn a() {}\n",
+        "src/user.rs": "use crate::vendor::{q as first, u as second};\nfn run() { first(); second(); }\n",
       },
-      "vendor.js",
+      "src/vendor.rs",
       "a",
       route,
+      ["x", "y"],
     );
-    expect([...(scans.get("user.ts") ?? [])].sort()).toEqual(["x", "y"]);
+    expect([...(scans.get("src/user.rs") ?? [])].sort()).toEqual(["a", "x", "y"]);
   });
 
-  it("keeps a default import from hiding a later renameable binding", async () => {
+  it("keeps an earlier alias from hiding a later renameable binding", async () => {
     const files = {
-      "vendor.js": ambiguousScript("vendor"),
-      "user.ts": 'import d from "./vendor.js";\nimport { a } from "./vendor.js";\nvoid d;\nvoid a;\n',
+      "src/lib.rs": "mod vendor;\nmod user;\n",
+      "src/vendor.rs": "fn vendor(a: i32) -> i32 { a }\n",
+      "src/user.rs": "use crate::vendor::{a as renamed, a};\n",
     };
-    const references = await scannedNamesByFile(files, "vendor.js", "a", "definition");
-    expect(references.get("user.ts")).toEqual(["a"]);
-    const rename = await scannedNamesByFile(files, "vendor.js", "a", "rename");
-    expect(rename.get("user.ts")).toEqual(["a", "a"]);
+    const references = await scannedNamesByFile(files, "src/vendor.rs", "a", "definition");
+    expect(references.get("src/user.rs")).toEqual(["a"]);
+    const rename = await scannedNamesByFile(files, "src/vendor.rs", "a", "rename");
+    expect(rename.get("src/user.rs")).toEqual(["a", "a"]);
   });
 });

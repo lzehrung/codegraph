@@ -334,7 +334,7 @@ describe("persisted cache rehydration is confined to the project root", () => {
   type StoredModule = { file: string; exports: Array<Record<string, unknown>> };
 
   /** Puts every module row into the project snapshot, where `barrel.php` also re-exports another module. */
-  async function storeReexport(root: string, fromModule: string): Promise<void> {
+  async function storeReexport(root: string, fromModule: string, moduleSpecifier?: string): Promise<void> {
     const snapshotPath = snapshotPathFor(root);
     const payload = JSON.parse(brotliDecompressSync(await fsp.readFile(snapshotPath)).toString("utf8")) as {
       modules?: StoredModule[];
@@ -353,7 +353,7 @@ describe("persisted cache rehydration is confined to the project root", () => {
     for (const module of payload.modules ?? []) modules.set(module.file, module);
     const barrel = modules.get("barrel.php");
     if (!barrel) throw new Error("Expected the persisted barrel module.");
-    barrel.exports.push({ type: "exportStar", fromModule, sourceSpecifier: fromModule });
+    barrel.exports.push({ type: "exportStar", fromModule, sourceSpecifier: fromModule, moduleSpecifier });
     payload.modules = [...modules.values()];
     await fsp.writeFile(snapshotPath, brotliCompressSync(Buffer.from(JSON.stringify(payload))));
   }
@@ -374,7 +374,7 @@ describe("persisted cache rehydration is confined to the project root", () => {
     const externalSpecifier = "external-package/subpath";
     await fsp.writeFile(path.join(root, "barrel.php"), "<?php function barrel() {}\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
-    await storeReexport(root, externalSpecifier);
+    await storeReexport(root, externalSpecifier, externalSpecifier);
     const manifest = await loadManifest(root, { cache: "disk" });
     if (!manifest) throw new Error("Expected manifest for persisted snapshot.");
 

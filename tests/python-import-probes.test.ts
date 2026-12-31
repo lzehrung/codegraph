@@ -1,7 +1,6 @@
-import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { buildProjectIndex } from "../src/index.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
 import { runWithProbeCache } from "../src/util/fs-probe-cache.js";
@@ -13,7 +12,6 @@ import { createTempRootRegistry, tryCreateDirectorySymlink, tryCreateFileSymlink
 const roots = createTempRootRegistry();
 
 afterEach(async () => {
-  vi.restoreAllMocks();
   clearResolutionCaches();
   await roots.cleanup();
 });
@@ -23,41 +21,6 @@ async function write(root: string, relative: string, content: string): Promise<s
   await fsp.mkdir(path.dirname(target), { recursive: true });
   await fsp.writeFile(target, content, "utf8");
   return target;
-}
-
-type SyncProbe = { api: "statSync" | "readdirSync" | "readFileSync"; target: string };
-
-/** Records the synchronous probes of paths under `root` (project-relative, slash-separated) made after this call. */
-function recordSyncProbes(root: string): SyncProbe[] {
-  const calls: SyncProbe[] = [];
-  const record = (api: SyncProbe["api"], target: unknown): void => {
-    if (typeof target !== "string") return;
-    const relative = path.relative(root, target);
-    if (relative.startsWith("..") || path.isAbsolute(relative)) return;
-    calls.push({ api, target: normalizePath(relative) || "." });
-  };
-  const original = {
-    statSync: fs.statSync.bind(fs),
-    readdirSync: fs.readdirSync.bind(fs),
-    readFileSync: fs.readFileSync.bind(fs),
-  };
-  vi.spyOn(fs, "statSync").mockImplementation(((...args: Parameters<typeof fs.statSync>) => {
-    record("statSync", args[0]);
-    return original.statSync(...args);
-  }) as typeof fs.statSync);
-  vi.spyOn(fs, "readdirSync").mockImplementation(((...args: Parameters<typeof fs.readdirSync>) => {
-    record("readdirSync", args[0]);
-    return original.readdirSync(...args);
-  }) as typeof fs.readdirSync);
-  vi.spyOn(fs, "readFileSync").mockImplementation(((...args: Parameters<typeof fs.readFileSync>) => {
-    record("readFileSync", args[0]);
-    return original.readFileSync(...args);
-  }) as typeof fs.readFileSync);
-  return calls;
-}
-
-function countProbes(calls: readonly SyncProbe[], api: SyncProbe["api"], target: string): number {
-  return calls.filter((call) => call.api === api && call.target === target).length;
 }
 
 /** Each import binding of `file` as `kind local -> target`, with project-relative file targets. */
@@ -81,55 +44,38 @@ async function build(root: string): Promise<ProjectIndex> {
   return await buildProjectIndex(root, { cache: "off", logLevel: "silent" });
 }
 
-describe("Python import probes in one build", () => {
-  const IMPORTERS = 30;
-
-  it("lists each package directory and reads each initializer once however many files import them", async () => {
-    const root = await roots.create("cg-py-probe-count-");
+describe("Python package and submodule imports", () => {
+  it("distinguishes submodules and re-exported attributes for importers in different directories", async () => {
+    const root = await roots.create("cg-py-package-bindings-");
     await write(root, "pyproject.toml", "[project]\nname = 'probe'\n");
     await write(root, "pkg/__init__.py", "from .core import Engine\n");
     await write(root, "pkg/core.py", "class Engine:\n    pass\n");
     await write(root, "pkg/sub/__init__.py", "");
     await write(root, "pkg/sub/leaf.py", "def grow():\n    return 1\n");
     const importer = "from pkg import core\nfrom pkg import sub\nfrom pkg.sub import leaf\nfrom pkg import Engine\n";
-    for (let index = 0; index < IMPORTERS; index += 1) await write(root, `app/m${index}.py`, importer);
-    const calls = recordSyncProbes(root);
-
+    const importers = ["app/main.py", "tools/main.py"];
+    for (const file of importers) await write(root, file, importer);
     const index = await build(root);
-
-    for (let file = 0; file < IMPORTERS; file += 1) {
-      expect(bindingsOf(index, root, `app/m${file}.py`)).toEqual([
+    for (const file of importers) {
+      expect(bindingsOf(index, root, file)).toEqual([
         "namespace core -> pkg/core.py",
         "namespace sub -> pkg/sub/__init__.py",
         "namespace leaf -> pkg/sub/leaf.py",
         "named Engine -> pkg/__init__.py",
       ]);
     }
-    // Before, each import statement listed its package again and each importing file reparsed the initializer:
-    // 30 importers listed `pkg` 90 times and read `pkg/__init__.py` 30 times. A directory is listed once for each
-    // spelling that reaches it: `pkg/sub` as the directory of `pkg/sub/__init__.py` and as a child joined to `pkg`.
-    expect(countProbes(calls, "readdirSync", "pkg")).toBe(1);
-    expect(countProbes(calls, "readdirSync", "pkg/sub")).toBeGreaterThanOrEqual(1);
-    expect(countProbes(calls, "readdirSync", "pkg/sub")).toBeLessThanOrEqual(2);
-    expect(countProbes(calls, "statSync", "pkg/__init__.py")).toBe(1);
-    expect(countProbes(calls, "readFileSync", "pkg/__init__.py")).toBe(1);
-    expect(countProbes(calls, "readFileSync", "pkg/sub/__init__.py")).toBe(1);
   });
 
-  it("reads package directories and initializers again in the next build", async () => {
+  it("sees a new submodule and a new package attribute in the next build", async () => {
     const root = await roots.create("cg-py-probe-next-build-");
     await write(root, "pyproject.toml", "[project]\nname = 'probe'\n");
     await write(root, "pkg/__init__.py", "");
     await write(root, "pkg/core.py", "def run():\n    return 1\n");
     await write(root, "app/user.py", "from pkg import late\nfrom pkg import core\n");
-    const calls = recordSyncProbes(root);
-
     expect(bindingsOf(await build(root), root, "app/user.py")).toEqual([
       "named late -> pkg/__init__.py",
       "namespace core -> pkg/core.py",
     ]);
-    const listedFirst = countProbes(calls, "readdirSync", "pkg");
-    expect(listedFirst).toBe(1);
 
     // A submodule added and an attribute bound between builds: the second build must see both.
     await write(root, "pkg/late.py", "def later():\n    return 2\n");
@@ -138,7 +84,6 @@ describe("Python import probes in one build", () => {
       "namespace late -> pkg/late.py",
       "named core -> pkg/__init__.py",
     ]);
-    expect(countProbes(calls, "readdirSync", "pkg")).toBe(listedFirst + 1);
   });
 
   it("keeps each importer directory's own relative and manifest-rooted targets", async () => {

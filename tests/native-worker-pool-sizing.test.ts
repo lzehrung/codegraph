@@ -70,12 +70,14 @@ const CHAIN_WORK = { fileCount: CHAIN_FILES, sourceBytes: 2_600_000 };
 async function writeChainFiles(root: string, fileCount: number, paddingBytes: number, trailer = ""): Promise<void> {
   const padding = `\n/*${"x".repeat(paddingBytes)}*/\n${trailer}`;
   for (let index = 0; index < fileCount; index += 1) {
-    let source = "<?php function helper($x){ return x; }\nconst value0 = 0;\n";
+    let source = "<?php namespace Step0;\nfunction helper($x) { return $x; }\nconst value0 = 0;\n";
     if (index > 0) {
       source =
-        `<?php require_once "./file-${index - 1}.php";\n` +
-        `<?php function helper($x){ return x + ${index}; }\n` +
-        `<?php $value${index} = value${index - 1} + previousHelper(${index});\n`;
+        `<?php namespace Step${index};\n` +
+        `require_once "./file-${index - 1}.php";\n` +
+        `use function Step${index - 1}\\helper as previousHelper;\n` +
+        `function helper($x) { return $x + ${index}; }\n` +
+        `$value${index} = previousHelper(${index});\n`;
     }
     await fsp.writeFile(path.join(root, `file-${index}.php`), source + padding, "utf8");
   }
@@ -104,7 +106,7 @@ type HelperReferences = { coverage: "complete" | "partial"; sites: string[]; occ
 async function referencesToHelper(index: ProjectIndex): Promise<HelperReferences> {
   const module = [...index.byFile.values()].find((candidate) => candidate.file.endsWith("/file-4.php"));
   const helper = module?.locals.find((local) => local.localName === "helper");
-  if (!module || !helper) throw new Error("Expected file-4.ts to declare helper.");
+  if (!module || !helper) throw new Error("Expected file-4.php to declare helper.");
   const { line, column } = helper.range.start;
   const answer = await findReferences(index, { file: module.file, line, column });
   if (answer.status !== "ok") throw new Error(answer.reason);
@@ -267,7 +269,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
 
   it.each(["full", "incremental"] as const)("excludes cached source bytes when sizing a %s pool", async (mode) => {
     const parallelism = vi.spyOn(os, "availableParallelism").mockReturnValue(8);
-    const root = await makeProject(100, ".ts", 16 * 1024);
+    const root = await makeProject(100, ".php", 16 * 1024);
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-sizing-partial-cache-"));
     const files = filesIn(root, 100);
     try {
@@ -277,7 +279,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
         await buildProjectIndexIncremental(root, { cache: "disk", cacheDir });
       }
       await Promise.all(
-        files.slice(0, 32).map((file, index) => fsp.writeFile(file, `export const value${index} = ${index};\n`)),
+        files.slice(0, 32).map((file, index) => fsp.writeFile(file, `<?php const value${index} = ${index};\n`)),
       );
       const report: BuildReport = { timings: {} };
       if (mode === "full") {
@@ -528,10 +530,9 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool builds", () =>
       expect(serializeIndex(index)).toEqual(serial.output);
       const references = await referencesToHelper(index);
       expect(references).toEqual(serial.references);
-      // The imported side of `helper as previousHelper` names file 3, not file 4's declaration.
-      // Positioned lookup does not prove that distinction, so the sites stay exact but coverage is partial.
-      expect(references.coverage).toBe("partial");
-      expect(references.occurrence).toBe("file-4.php:1:18");
+      // The qualified imports disambiguate every same-named helper in the chain.
+      expect(references.coverage).toBe("complete");
+      expect(references.occurrence).toBeUndefined();
       expect([...new Set(references.sites.map((site) => site.split(":")[0]))]).toEqual(["file-4.php", "file-5.php"]);
     });
   });
@@ -550,7 +551,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool builds", () =>
     const opened = trackWorkerPools();
     const files = filesIn(root, CHAIN_FILES);
     const support = supportForFile(files[0]!);
-    if (!support) throw new Error("Expected TypeScript support.");
+    if (!support) throw new Error("Expected PHP support.");
     const setup = await setupWorkerPool({}, CHAIN_WORK);
     if (!setup.pool) throw new Error("Expected native workers to start.");
     try {

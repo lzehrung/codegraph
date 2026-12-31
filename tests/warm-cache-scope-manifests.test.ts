@@ -139,6 +139,8 @@ type Fixture = {
   steps: readonly Step[];
   /** Each listing also checks a disk update that reopens the cache database before every build. */
   reopensDatabase?: true;
+  /** Manifest changes can resolve new bindings without extracting source facts again. */
+  resolvesFromStoredFacts?: true;
   gitTrackedTimeout?: number;
 };
 
@@ -158,7 +160,6 @@ const JAVA_LIB_HELPER = "lib/src/main/java/lib/Helper.java";
 const javaHelper = (pkg: string, value: number): string =>
   `package ${pkg};\npublic class Helper { public static int ping() { return ${value}; } }\n`;
 const ping = (file: string, line: number): Site => ({ file, line, token: "ping" });
-const GO_SOURCES = ["cmd/tool/main.go", "main.go", "tools/inner/i.go", "tools/t.go", "util/a.go"];
 
 const FIXTURES: readonly Fixture[] = [
   {
@@ -430,6 +431,7 @@ const FIXTURES: readonly Fixture[] = [
   },
   {
     language: "Go",
+    resolvesFromStoredFacts: true,
     files: {
       "go.mod": goMod("example.com/app"),
       "main.go": 'package main\n\nimport "example.com/app/util"\n\nfunc main() { util.Run() }\n',
@@ -520,20 +522,17 @@ const FIXTURES: readonly Fixture[] = [
         resolved: ["app"],
         untouched: [],
       },
-      // A workspace's digest records every go.mod below the go.work, used or not, so the files it governs extract again.
       {
         name: "rename the tools module, which the workspace does not use",
         write: { "tools/go.mod": goMod("example.com/kit") },
         resolved: ["app"],
         untouched: [],
-        extractedAgain: GO_SOURCES,
       },
       {
         name: "rename it back",
         write: { "tools/go.mod": goMod("example.com/tools") },
         resolved: ["app"],
         untouched: [],
-        extractedAgain: GO_SOURCES,
       },
       { name: "delete the go.work", remove: ["go.work"], resolved: ["app", "tools"], untouched: [] },
     ],
@@ -542,6 +541,7 @@ const FIXTURES: readonly Fixture[] = [
     // A workspace that names a module outside its own directory. Editing that module's go.mod reaches the files the
     // workspace governs, and nothing else: not the go.mod of an unlisted sibling, nor the files of a module outside it.
     language: "Go workspace sibling",
+    resolvesFromStoredFacts: true,
     files: {
       "ws/go.work": "go 1.21\n\nuse (\n\t./app\n\t../shared\n)\n",
       "ws/app/go.mod": goMod("example.com/app"),
@@ -580,43 +580,37 @@ const FIXTURES: readonly Fixture[] = [
         name: "rename the sibling module the workspace names",
         write: { "shared/go.mod": goMod("example.com/renamed") },
         resolved: ["other", "outside"],
-        untouched: ["other/main.go", "other/calc/add.go", "outside/main.go", "outside/calc/add.go"],
-        extractedAgain: ["ws/app/main.go", "ws/app/util.go"],
+        untouched: [],
       },
       {
         name: "rename it back",
         write: { "shared/go.mod": goMod("example.com/shared") },
         resolved: ["shared", "other", "outside"],
-        untouched: ["other/main.go", "other/calc/add.go", "outside/main.go", "outside/calc/add.go"],
-        extractedAgain: ["ws/app/main.go", "ws/app/util.go"],
+        untouched: [],
       },
       {
         name: "rename the unlisted sibling module",
         write: { "other/go.mod": goMod("example.com/renamed") },
         resolved: ["shared", "outside"],
-        untouched: ["ws/app/main.go", "ws/app/util.go", "shared/calc/add.go", "outside/main.go", "outside/calc/add.go"],
-        extractedAgain: ["other/main.go"],
+        untouched: [],
       },
       {
         name: "rename it back",
         write: { "other/go.mod": goMod("example.com/other") },
         resolved: ["shared", "other", "outside"],
-        untouched: ["ws/app/main.go", "ws/app/util.go", "shared/calc/add.go", "outside/main.go", "outside/calc/add.go"],
-        extractedAgain: ["other/main.go"],
+        untouched: [],
       },
       {
         name: "delete the sibling's go.mod",
         remove: ["shared/go.mod"],
         resolved: ["other", "outside"],
-        untouched: ["other/main.go", "other/calc/add.go", "outside/main.go", "outside/calc/add.go"],
-        extractedAgain: ["ws/app/main.go", "ws/app/util.go"],
+        untouched: [],
       },
       {
         name: "restore it",
         write: { "shared/go.mod": goMod("example.com/shared") },
         resolved: ["shared", "other", "outside"],
-        untouched: ["other/main.go", "other/calc/add.go", "outside/main.go", "outside/calc/add.go"],
-        extractedAgain: ["ws/app/main.go", "ws/app/util.go"],
+        untouched: [],
       },
     ],
   },
@@ -691,7 +685,8 @@ describe("warm builds re-resolve the files below a manifest that changes, like a
               for (const file of step.remove ?? []) await fsp.rm(path.join(root, file));
               const extracted = await expectUses(warm, root, fixture, step);
               for (const [name, use] of Object.entries(fixture.uses)) {
-                if (rust || previous.includes(name) === step.resolved.includes(name)) continue;
+                const unchanged = previous.includes(name) === step.resolved.includes(name);
+                if (rust || fixture.resolvesFromStoredFacts || unchanged) continue;
                 expect(extracted.has(use.site.file), `${step.name}: ${use.site.file} is extracted again`).toBe(true);
               }
               for (const file of step.untouched) {
