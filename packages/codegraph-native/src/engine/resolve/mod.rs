@@ -777,7 +777,7 @@ impl<'g> Resolver<'g> {
         if others.is_empty() {
             return Some(self.found(first));
         }
-        let side = |each: &Found| (each.symbol.file, each.flags);
+        let side = |each: &Found| (each.symbol.file, each.flags.shared);
         let tie = |other| Tie::of(self.rules, &self.reader, side(first), side(other));
         let symbols = found.iter().map(|each| each.symbol);
         let is_one = others.iter().all(|other| tie(other) == Tie::Part);
@@ -1014,7 +1014,7 @@ impl<'g> Resolver<'g> {
         let own = Symbol { file: self.file, stable: decl.stable };
         let side = |symbol: Symbol, flags| (symbol.file, flags);
         let is_part = |other: &Found| {
-            let tie = || Tie::of(self.rules, &self.reader, side(own, decl.flags), side(other.symbol, other.flags));
+            let tie = || Tie::of(self.rules, &self.reader, side(own, decl.flags.shared), side(other.symbol, other.flags.shared));
             other.symbol != own && tie() == Tie::Part
         };
         let all = self.reader.members(around, Meaning::TYPE, self.facts.name(decl.name)).found;

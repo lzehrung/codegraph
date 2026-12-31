@@ -1,4 +1,5 @@
 //! Spellings and owners the JVM exposes, separate from Kotlin's own scopes.
+use crate::engine::facts::flags::jvm as marks;
 use super::*;
 
 pub(super) fn jvm_name(call: Node) -> Option<Node> {
@@ -67,7 +68,7 @@ impl Kotlin<'_, '_> {
                 && outer.is_none()
                 && self.b.facts.scopes[d.scope]
                     .decl
-                    .is_some_and(|id| self.b.facts.decls[id].flags.has(Flags::VALUE_TYPE))
+                    .is_some_and(|id| marks::value_type(self.b.facts.decls[id].flags))
         {
             flags |= Flags::STATIC;
         }
@@ -77,7 +78,7 @@ impl Kotlin<'_, '_> {
             // A public lateinit property has a JVM field as well as accessors.
             // A companion's storage belongs to the enclosing class.
             let singleton =
-                self.b.facts.scopes[d.scope].decl.is_some_and(|id| self.b.facts.decls[id].flags.has(Flags::VALUE_TYPE));
+                self.b.facts.scopes[d.scope].decl.is_some_and(|id| marks::value_type(self.b.facts.decls[id].flags));
             self.b.facts.projections.push(Projection {
                 decl,
                 owner: outer.or(owner),

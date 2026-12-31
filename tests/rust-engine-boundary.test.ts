@@ -1079,8 +1079,8 @@ describe("a native addon without the engine that this version reads", () => {
   const left = { ...owned, fallback: { reason: "addon-unavailable", files: 1 } };
   const unported = { ...owned, fallback: { reason: "unported-family", files: 1 } };
 
-  // Layout 25 predates the import visibility bits and the additional JVM import kind.
-  it.each([1, 25, undefined])("is an error for a language without older rules (layout %s)", async (layout) => {
+  // Layout 31 predates the split between shared flags and language presentation.
+  it.each([1, 31, undefined])("is an error for a language without older rules (layout %s)", async (layout) => {
     const [script, java] = [await project({ "api.ts": API }), await project({ "Box.java": "class Box {}\n" })];
     loadOtherAddon(layout);
     for (const engine of ["rust", "typescript", ""] as const) {

@@ -17,7 +17,7 @@ use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::resolve::{self, FileResults, ImportTarget, Module, Reason, Resolution, Set};
-use crate::engine::rules::{At, Reach, Sharing};
+use crate::engine::rules::{At, DeclRole, Reach, Sharing};
 use crate::engine::tables::{FileId, Given, Modules, ThingKey, UnitId};
 use crate::engine::text::Span;
 use crate::engine::work::{count, Work};
@@ -506,7 +506,7 @@ fn declared_beside(facts: &FileFacts, id: UseId) -> Option<DeclId> {
     let Place::Declaration(decl) = facts.uses[id].place else { return None };
     let before = id.index().checked_sub(1).map(|before| &facts.uses.as_slice()[before]);
     let is_key = |before: &Use| before.span == facts.uses[id].span && matches!(before.place, Place::Key(_));
-    (facts.decls[decl].flags.has(Flags::EMBEDDED) || before.is_some_and(is_key)).then_some(decl)
+    (facts.has_decl_role(&facts.decls[decl], DeclRole::TiedName) || before.is_some_and(is_key)).then_some(decl)
 }
 
 /// Files that can lead to what a module exports on a way that nobody follows.
@@ -1049,7 +1049,7 @@ impl Search<'_> {
                 (Place::Declaration(_), Place::Declaration(_)) | (Place::Also(_), _) | (_, Place::Also(_)) => true,
                 (Place::Excluded(_), _) => true,
                 (Place::Declaration(decl), _) | (_, Place::Declaration(decl)) => {
-                    facts.decls[decl].flags.has(Flags::EMBEDDED) && self.targets.contains(&Declared { file, decl })
+                    facts.has_decl_role(&facts.decls[decl], DeclRole::TiedName) && self.targets.contains(&Declared { file, decl })
                 }
                 _ => false,
             };
@@ -1057,7 +1057,7 @@ impl Search<'_> {
         };
         let roles = roles(facts, id).iter();
         let is_tied =
-            |each: &Use| matches!(each.place, Place::Declaration(decl) if facts.decls[decl].flags.has(Flags::EMBEDDED));
+            |each: &Use| matches!(each.place, Place::Declaration(decl) if facts.has_decl_role(&facts.decls[decl], DeclRole::TiedName));
         roles.clone().find(is_other)?;
         Some(if roles.into_iter().any(is_tied) { OtherName::Tied } else { OtherName::Shorthand })
     }

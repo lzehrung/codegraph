@@ -1,5 +1,6 @@
 //! Types, their members and parameters.
 
+use crate::engine::facts::flags::csharp as marks;
 use std::collections::HashSet;
 
 use super::types::generic;
@@ -80,17 +81,20 @@ impl<'s> CSharp<'_, 's> {
     }
 
     /// What a declaration says about itself in front of its name.
-    fn modifiers(&self, node: Node) -> Flags {
-        let mut flags = Flags::default();
+    fn modifiers(&self, node: Node) -> Properties {
+        let mut flags = Properties::default();
         let mut is_private = self.owner.is_some() && !self.is_interface;
         let words: Vec<_> =
             parts(node).filter(|part| part.kind() == "modifier").map(|part| self.b.text(part)).collect();
         for word in &words {
             is_private &= !["public", "internal", "protected"].contains(word);
-            flags |= match *word {
+            let modifier = match *word {
                 "partial" => Flags::PART,
                 "abstract" | "virtual" => Flags::OVERRIDABLE,
-                "override" => Flags::OVERRIDABLE | Flags::OVERRIDES,
+                "override" => {
+                    flags |= marks::OVERRIDES;
+                    Flags::OVERRIDABLE
+                }
                 "private" => Flags::PRIVATE,
                 "internal" => Flags::INTERNAL,
                 "protected" => Flags::GUARDED,
@@ -99,12 +103,13 @@ impl<'s> CSharp<'_, 's> {
                 "file" => Flags::REPLACED,
                 _ => Flags::default(),
             };
+            flags |= modifier;
         }
         if is_private {
             flags |= Flags::PRIVATE;
         }
         if self.is_mapped(node, &words) {
-            flags |= Flags::MAPPED;
+            flags |= marks::MAPPED;
         }
         flags
     }
@@ -156,7 +161,7 @@ impl<'s> CSharp<'_, 's> {
         self.documented(docs, [head, body], node);
         let mut modifiers = self.modifiers(node);
         if node.kind() == "struct_declaration" || has_word(node, "struct") {
-            modifiers |= Flags::VALUE_TYPE;
+            modifiers |= marks::VALUE_TYPE;
         }
         let member = if self.owner.is_some() { Flags::MEMBER } else { Flags::default() };
         // The base can stand in another part.
@@ -478,7 +483,7 @@ impl<'s> CSharp<'_, 's> {
         let is_misplaced = self.lost_from.is_some_and(|from| from < self.b.span(node).start)
             && self.b.facts.enclosing_function(self.b.scope(), false).is_none();
         let is_local = node.kind() == "local_function_statement" && receiver.is_none() && !is_misplaced;
-        let mut flags = if is_local { Flags::default() } else { self.modifiers(node) | Flags::MEMBER | Flags::METHOD };
+        let mut flags = if is_local { Properties::default() } else { self.modifiers(node) | Flags::MEMBER | Flags::METHOD };
         // `Box.Make()` calls a static one, and only the class around the block has it by its name.
         let receiver = receiver.filter(|_| !flags.has(Flags::STATIC));
         if receiver.is_some() {

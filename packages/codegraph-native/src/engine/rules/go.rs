@@ -2,6 +2,7 @@
 
 use super::{At, MemberEdges, Reach, Rules, Sharing, Undeclared};
 use crate::engine::answers;
+use crate::engine::facts::flags::go as marks;
 use crate::engine::facts::{go, Kind};
 use crate::engine::resolve::{ImportTarget, Lead, Origin, Ty};
 use crate::engine::tables::go_condition::{conditions_of, relation};
@@ -9,6 +10,8 @@ use crate::engine::tables::Passes;
 
 pub(super) static RULES: Rules = Rules {
     lower: go::lower,
+    presentation: None,
+    declaration: |flags, role| matches!(role, super::DeclRole::TiedName) && marks::embedded(flags),
     skim: go::skim,
     kinds: &[
         (Kind::NO_NAME, &go::NOT_NAMES),

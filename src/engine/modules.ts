@@ -75,7 +75,6 @@ const EXPORT_WORDS = 8;
 export const FLAG = {
   member: 1 << 1,
   method: 1 << 2,
-  classMethod: 1 << 5,
   typeParameter: 1 << 4,
   parameter: 1 << 8,
   signature: 1 << 9,
@@ -90,6 +89,10 @@ export const FLAG = {
   extension: 1 << 29,
   inFunction: 1 << 30,
 } as const;
+
+/** Python-only marks in the high half of the kind word. */
+const PYTHON_CLASS_RECEIVER = 1 << 16;
+const DECL_KIND_MASK = 0xffff;
 
 /** By the number of a `DeclKind`. Interfaces, enums and namespaces are types to the index. */
 const KINDS: readonly SymbolKind[] = [
@@ -537,8 +540,9 @@ function decodeDeclaration(
 ): SymbolDef {
   const flags = words[at + 3]!;
   const localName = strings[words[at + 1]!]!;
-  const isInterface = isProgram && words[at + 2] === INTERFACE;
-  const kind = isInterface ? SymbolKind.Interface : KINDS[words[at + 2]!]!;
+  const declaredKind = words[at + 2]! & DECL_KIND_MASK;
+  const isInterface = isProgram && declaredKind === INTERFACE;
+  const kind = isInterface ? SymbolKind.Interface : KINDS[declaredKind]!;
   const range = readRange(words, at + 4);
   const def: SymbolDef = { file, localName, kind, range, lineSpan: 1 };
   const isFunction = kind === SymbolKind.Function;
@@ -595,7 +599,7 @@ function decodePythonCallable(words: Uint32Array, at: number, { file, localName,
   const key = `${file}\0${localName}\0${range.start.index}\0${range.end.index}`;
   const flags = words[at + 3]!;
   if (flags & FLAG.static) return { kind: "static-method", arity, owner: "", key };
-  if (flags & FLAG.classMethod) return { kind: "class-method", arity, owner: "", key };
+  if (words[at + 2]! & PYTHON_CLASS_RECEIVER) return { kind: "class-method", arity, owner: "", key };
   if (!(flags & FLAG.method) || !arity) return { kind: "function", arity, owner: "", key };
   return instanceArity(arity, "", key);
 }

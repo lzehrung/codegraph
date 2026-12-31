@@ -566,5 +566,5 @@ impl<'g> Resolver<'g> {
 /// A static import brings only names usable bare; extension calls look up imported owners separately.
 pub(super) fn is_usable_bare(found: &Found) -> bool {
     let is_free = found.flags.has(Flags::STATIC) || is_type(found.kind) || found.kind == DeclKind::Namespace;
-    is_free && is_shown(found.flags) && !found.flags.has(Flags::EXTENSION)
+    is_free && is_shown(found.flags.shared) && !found.flags.has(Flags::EXTENSION)
 }

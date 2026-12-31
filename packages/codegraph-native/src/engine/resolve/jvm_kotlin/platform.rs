@@ -1,4 +1,5 @@
 //! Written collection elements, function parameters and the results of calls.
+use crate::engine::facts::flags::jvm as marks;
 use super::super::jvm_platform::among;
 use super::*;
 use crate::engine::facts::{List, Part};
@@ -134,7 +135,7 @@ impl<'g> Resolver<'g> {
                     return dispatch.part(ty, part);
                 }
                 let Some((_, Some(symbol))) = ty.clone().unapplied().thing() else { return Ty::Unknown };
-                let data = |it: &crate::engine::tables::Item| it.kind == DeclKind::Class && it.flags.has(Flags::GENERATED);
+                let data = |it: &crate::engine::tables::Item| it.kind == DeclKind::Class && marks::generated(it.flags);
                 let Some(item) = self.item_of(symbol).filter(data) else { return Ty::Unknown };
                 let Some(sig) = item.signature else { return Ty::Unknown };
                 let slot = item.place.list(item.place.signature(sig).params).nth(n as usize);
@@ -285,7 +286,7 @@ impl<'g> Resolver<'g> {
     }
     pub(super) fn data_class(&self, ty: &Ty<'g>) -> Option<ThingKey> {
         let (key, symbol) = ty.clone().unapplied().thing()?;
-        self.item_of(symbol?)?.flags.has(Flags::GENERATED).then_some(key)
+        marks::generated(self.item_of(symbol?)?.flags).then_some(key)
     }
     pub(crate) fn kotlin_called(&self, at: Written<'g>, callee: TermId, args: List) -> Option<Ty<'g>> {
         let head = at.at(callee);

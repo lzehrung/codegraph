@@ -4,12 +4,19 @@ use std::collections::HashSet;
 
 use super::{At, MemberEdges, Reach, Relation, Rules, Sharing, Undeclared};
 use crate::engine::answers::{self, Declared, Doubt, DoubtKind, Site};
+use crate::engine::facts::flags::ecma as marks;
 use crate::engine::facts::{ecma, Decl, Flags, Kind, Meaning, Usage};
 use crate::engine::generation::Generation;
 use crate::engine::resolve::{self, Said};
 
 pub(super) static RULES: Rules = Rules {
     lower: ecma::lower,
+    presentation: None,
+    declaration: |flags, role| match role {
+        super::DeclRole::NominalOwner => marks::nominal(flags),
+        super::DeclRole::ComputedHead => marks::computed_key(flags),
+        _ => false,
+    },
     skim: ecma::skim,
     kinds: &[
         (Kind::NO_NAME, &ecma::NOT_NAMES),

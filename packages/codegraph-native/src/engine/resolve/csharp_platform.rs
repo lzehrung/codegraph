@@ -1,6 +1,7 @@
 //! What C# knows about .NET: which of its types hold values of others, which members they have, and what those give. What a
 //! type that is not listed was given is lost behind it, and so is what a call there got from the project.
 
+use crate::engine::facts::flags::csharp as marks;
 use std::sync::{Arc, LazyLock};
 
 use super::collections::{lost_in, platform, Collections, Gives, Kind};
@@ -317,7 +318,7 @@ impl<'g> Resolver<'g> {
         match ty {
             Ty::Named { kind: DeclKind::Enum, .. } => Some(true),
             Ty::Named { symbol, .. } | Ty::Inline(_, Some(symbol)) => {
-                Some(self.item_of(*symbol)?.flags.has(Flags::VALUE_TYPE))
+                Some(marks::value_type(self.item_of(*symbol)?.flags))
             }
             Ty::Inline(_, None) | Ty::Sequence(_) | Ty::Function(..) => Some(false),
             Ty::Applied(of, _) if is_tuple(of) => Some(true),

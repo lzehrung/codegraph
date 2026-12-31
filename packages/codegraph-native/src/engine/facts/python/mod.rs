@@ -260,11 +260,11 @@ impl<'s> Python<'_, 's> {
     }
 
     /// Declares a name where the code stands.
-    fn declare(&mut self, node: Node, kind: DeclKind, flags: Flags) -> Option<DeclId> {
+    fn declare(&mut self, node: Node, kind: DeclKind, flags: impl Into<Properties>) -> Option<DeclId> {
         let name = self.b.spelled(node).1;
         let home = self.home(name)?;
         self.beside_child(node);
-        let decl = self.b.declare_in(node, kind, flags | home.flags, home.scope, home.container);
+        let decl = self.b.declare_in(node, kind, flags.into() | home.flags, home.scope, home.container);
         if home.flags.has(Flags::MEMBER) {
             // The names of a class are bare names in its own body.
             self.b.bind(decl);

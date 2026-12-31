@@ -1,4 +1,5 @@
 //! Names that must change together, and names that the compiler alone cannot make safe.
+use crate::engine::facts::flags::jvm as marks;
 use super::members::{of_token, Kin, Related};
 use super::references::{Doubt, DoubtKind, Site};
 use super::{is_type, Declared};
@@ -15,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 
 /// The same libraries can read a Java bean and a Kotlin property in one program.
 fn looked_up(generation: &Generation, at: Declared, facts: &FileFacts, member: &Decl) -> Option<Doubt> {
-    if let Some(owner) = facts.scopes[member.scope].decl.filter(|&id| facts.decls[id].flags.has(Flags::MAPPED)) {
+    if let Some(owner) = facts.scopes[member.scope].decl.filter(|&id| marks::mapped(facts.decls[id].flags)) {
         return Some(Doubt { kind: DoubtKind::Framework, file: at.file, at: facts.declaring_use(owner) });
     }
     const READERS: &str = "Gson Moshi JsonClass ObjectMapper serializer mapper toJson fromJson adapter writeValue \
@@ -37,10 +38,10 @@ pub(crate) fn unproven(_: &Generation, facts: &FileFacts, decl: &Decl) -> Option
     if is_type(decl.kind) && facts.scopes[decl.scope].kind == ScopeKind::Namespace && !decl.flags.has(Flags::INTERNAL) {
         return Some(DoubtKind::FileName);
     }
-    if decl.flags.has(Flags::GENERATED) || owner.is_some_and(|ty| ty.flags.has(Flags::GENERATED)) {
+    if marks::generated(decl.flags) || owner.is_some_and(|ty| marks::generated(ty.flags)) {
         return Some(DoubtKind::Generated);
     }
-    if decl.flags.has(Flags::MAPPED) {
+    if marks::mapped(decl.flags) {
         return Some(DoubtKind::Framework);
     }
     if decl.flags.has(Flags::MEMBER) && fixed(text) {
@@ -167,7 +168,7 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], new: Option<Name>, t
                 continue;
             }
 
-            if d.kind == DeclKind::Variable && !d.flags.has(Flags::MAPPED) {
+            if d.kind == DeclKind::Variable && !marks::mapped(d.flags) {
                 found.obstacles.extend(looked_up(g, at, facts, d));
             }
             if d.flags.has(Flags::PRIVATE | Flags::STATIC | Flags::EXTENSION) {

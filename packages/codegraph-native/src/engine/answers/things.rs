@@ -100,7 +100,7 @@ fn beside(generation: &Generation, target: Declared, found: &mut Related) {
             |id: &DeclId| Declared { file, decl: *id } != target && !them.decls[*id].flags.has(Flags::REPLACED);
         for other in them.declared_in(decl.container, name).filter(is_other) {
             let (at, own) = (Declared { file, decl: other }, &them.decls[other]);
-            match Tie::of(rules, &reader, (target.file, decl.flags), (file, own.flags)) {
+            match Tie::of(rules, &reader, (target.file, decl.flags.shared), (file, own.flags.shared)) {
                 Tie::Part => found.members.push(at),
                 Tie::Variant if (rules.variant)(facts, decl, them, own) => variants.push(at),
                 Tie::Variant | Tie::Apart => {}
@@ -261,7 +261,7 @@ pub(super) fn together(
     // Disjoint builds cannot prove an edit across variants. A conditional contract
     // and its implementations are checked together by their language instead.
     let reader = generation.reader();
-    let side = |each: &Declared| Some((each.file, each.get(generation)?.flags));
+    let side = |each: &Declared| Some((each.file, each.get(generation)?.flags.shared));
     let is_variant = |other: &&Declared| {
         let both = side(&targets[0]).zip(side(other));
         both.is_some_and(|(one, other)| {

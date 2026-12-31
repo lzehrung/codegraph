@@ -320,7 +320,7 @@ impl Rust<'_, '_> {
             self.fragments += depth;
             let value = self.field(expr, "value").unwrap_or_else(Builder::unknown);
             self.b.enter(ScopeKind::Block, self.b.span(pattern));
-            self.pattern(pattern, self.b.span(head).end, Flags::default(), value);
+            self.pattern(pattern, self.b.span(head).end, Properties::default(), value);
             self.b.leave();
             self.fragments -= depth;
             return Some(Builder::unknown());

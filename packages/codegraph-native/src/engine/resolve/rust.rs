@@ -5,6 +5,7 @@ pub(crate) mod globs;
 mod builds;
 mod holders;
 
+use crate::engine::facts::flags::rust as marks;
 use std::cell::LazyCell;
 
 use super::*;
@@ -805,7 +806,7 @@ impl<'g> Resolver<'g> {
             // No fallback to the value namespace. An unread path can still name a macro through a re-export.
             if !found.is_found() { return UNREAD; }
             if let (Ty::Module(Module::File(file)), Some(item)) = (ty, self.item_behind(found)) {
-                if !item.flags.has(Flags::ROOT_EXPORT) && self.reader.export(*file, name).next().is_none() {
+                if !marks::root_export(item.flags) && self.reader.export(*file, name).next().is_none() {
                     return UNREAD;
                 }
             }
@@ -820,7 +821,7 @@ impl<'g> Resolver<'g> {
 
     /// The enum of a variant.
     fn enum_of(&self, symbol: Symbol) -> Option<Ty<'g>> {
-        let item = self.item_of(symbol).filter(|item| item.flags.has(Flags::LIST_VARIABLE))?;
+        let item = self.item_of(symbol).filter(|item| marks::list_variable(item.flags))?;
         self.item_of(item.owner()?).map(|owner| self.type_of_item(owner).value())
     }
 

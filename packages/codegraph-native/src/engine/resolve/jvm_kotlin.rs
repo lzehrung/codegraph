@@ -1,5 +1,6 @@
 //! Kotlin's file scope: one explicit binding, the package, then star and default
 //! imports. Each step asks only for the spelling in question, even for a star.
+use crate::engine::facts::flags::jvm as marks;
 use super::calls::tagged;
 use super::jvm::{HIDDEN, MANY, MISSING, OPEN, UNREAD};
 use super::collections::Collections;
@@ -141,9 +142,9 @@ impl<'g> Resolver<'g> {
             if matches!(usage, Usage::Call(_)) {
                 hits.found.retain(|hit| {
                     if hit.kind == DeclKind::Interface {
-                        return hit.flags.has(Flags::GENERATED);
+                        return marks::generated(hit.flags);
                     }
-                    if !hit.flags.has(Flags::VALUE_TYPE) {
+                    if !marks::value_type(hit.flags) {
                         return true;
                     }
                     let key = self.item_of(hit.symbol)
@@ -327,7 +328,7 @@ impl<'g> Resolver<'g> {
             let holder = self.kt_key(prefix);
             let owner = self.jvm_type(holder, Name::new(last), file);
             match self.item_behind(owner) {
-                Some(item) if item.flags.has(Flags::VALUE_TYPE) => None,
+                Some(item) if marks::value_type(item.flags) => None,
                 Some(item) => Some(Star { path: item.path, class: true }),
                 None => Some(Star { path: package_path(&imp.from), class: false }),
             }
@@ -562,7 +563,7 @@ impl<'g> Resolver<'g> {
         }
         let found = self.resolve(id);
         let item = self.item_behind(found)?;
-        if is_type(item.kind) && !item.flags.has(Flags::VALUE_TYPE) {
+        if is_type(item.kind) && !marks::value_type(item.flags) {
             return self.kt_secondary(item.symbol, name);
         }
         Dispatch(self, each.usage, self.file).label(id, found, name)

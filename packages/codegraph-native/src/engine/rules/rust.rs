@@ -2,6 +2,7 @@
 
 use super::{At, MemberEdges, Reach, Relation, Rules, Sharing, Undeclared};
 use crate::engine::answers::{Doubt, DoubtKind};
+use crate::engine::facts::flags::rust as marks;
 use crate::engine::facts::{rust, DeclKind, Flags, Kind, Meaning, Place, Roles};
 use crate::engine::name::Name;
 use crate::engine::resolve::{rust as paths, Said};
@@ -11,6 +12,22 @@ mod edits;
 
 pub(super) static RULES: Rules = Rules {
     lower: rust::lower,
+    presentation: Some(|decl| super::DeclPresentation {
+        kind: if marks::list_class(decl.flags) {
+            DeclKind::Class
+        } else if marks::list_variable(decl.flags) {
+            DeclKind::Variable
+        } else {
+            decl.kind
+        },
+        expression_local: false,
+        own: 0,
+    }),
+    declaration: |flags, role| match role {
+        super::DeclRole::RootExport => marks::root_export(flags),
+        super::DeclRole::Rebinds => marks::rebinds(flags),
+        _ => false,
+    },
     skim: |_, _| {},
     kinds: &[
         (Kind::NO_NAME, rust::NOT_NAMES),
@@ -80,7 +97,7 @@ pub(super) static RULES: Rules = Rules {
             if !matches!(each.place, Place::Member(_)) { continue; }
             for at in facts.uses_at(each.span.start) {
                 if let Place::Declaration(id) = facts.uses[at].place {
-                    if facts.decls[id].flags.has(Flags::PREFIXED) {
+                    if marks::prefixed(facts.decls[id].flags) {
                         return Some(Doubt { kind: DoubtKind::SharedToken, file: site.file, at: Some(site.at) });
                     }
                 }
