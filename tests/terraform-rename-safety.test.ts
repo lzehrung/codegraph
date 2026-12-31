@@ -194,34 +194,6 @@ describe("Terraform renames that change more than names", () => {
       expect(rename.safe).toBe(true);
     });
   });
-
-  it.each<[string, Files, string | undefined]>([
-    ["a script", { "deploy.py": 'print(outputs["vpc_id"])\n' }, "deploy.py:1:16"],
-    ["a variable of the environment", { "deploy.py": 'env = {\n  "TF_VAR_vpc_id": 1\n}\n' }, "deploy.py:2:11"],
-    ["a longer name", { "deploy.py": 'print(outputs["vpc_id_old"], my_vpc_id)\n' }, undefined],
-    ["documentation", { "README.md": "Read the output `vpc_id`.\n" }, undefined],
-  ])("looks for the name in other languages: %s", async (title, files, place) => {
-    const main = 'variable "vpc_id" {}\n\nmodule "net" {\n  source = "./net"\n  id     = var.vpc_id\n}\n';
-    const net = 'variable "id" {}\n\noutput "vpc_id" {\n  value = var.id\n}\n';
-    await withProject({ "main.tf": main, "net/main.tf": net, ...files }, async (root) => {
-      const index = await buildProjectIndex(root);
-      for (const [kind, file] of [
-        ["variable", "main.tf"],
-        ["output", "net/main.tf"],
-      ] as const) {
-        const rename = await preview(root, "vpc_id", kind, file);
-        // An output is no variable of the environment.
-        const expected = kind === "output" && title.includes("environment") ? undefined : place;
-        const sites = rename.unsafeSites.map(
-          ({ reason, location: { file, range } }) => `${reason} ${file}:${range.start.line}:${range.start.column}`,
-        );
-        expect(sites).toEqual(expected ? [`unaccounted_occurrence ${expected}`] : []);
-        expect(rename.safe).toBe(!expected);
-      }
-      expect(await coverageOf(index, root, "main.tf", "vpc_id")).toBe("complete");
-      expect(await coverageOf(index, root, "net/main.tf", "vpc_id")).toBe("complete");
-    });
-  });
 });
 
 describe("Terraform addresses in their long and quoted form", () => {

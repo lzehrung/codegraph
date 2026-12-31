@@ -663,7 +663,7 @@ type ReferenceDefinitionResolver = (
 ) => Promise<{ status: string; definition?: SymbolDef; provenance?: ResolutionProvenance; reason?: string }>;
 
 /** Coverage that stops at an occurrence of the name whose meaning is not proven. */
-export function unaccountedAt(file: FileId, range: Range): ReferenceCoverage {
+function unaccountedAt(file: FileId, range: Range): ReferenceCoverage {
   const reasons: ReferenceCoverage["reasons"] = ["unaccounted_occurrence"];
   return { scope: "indexed_candidates", state: "partial", reasons, unaccountedOccurrence: { file, range } };
 }

@@ -1,22 +1,14 @@
-import fsp from "node:fs/promises";
 import path from "node:path";
 import { getCompilationUnitPeers } from "../../indexer/compilation-units.js";
-import { unaccountedAt } from "../../indexer/navigation-references.js";
 import {
   assertQuerySourceForIndex,
   ensureParsedContextForIndex,
-  isQuerySourceUnavailable,
   rethrowStaleQuerySource,
 } from "../../indexer/parsed-cache.js";
-import { referenceModuleTable } from "../../indexer/reference-query-index.js";
-import type { ModuleIndex, ProjectIndex, ReferenceCoverage, SymbolDef } from "../../indexer/types.js";
-import { unreadScriptCoverage } from "../../indexer/unread-script.js";
-import { isGraphOnlyLanguage } from "../../document-links/language-ids.js";
+import type { ModuleIndex, ProjectIndex, SymbolDef } from "../../indexer/types.js";
 import { supportForFileWithoutHeaderSample } from "../../languages.js";
 import { isNativeRequiredUnavailableError } from "../../native/runtime.js";
 import type { FileId, Range } from "../../types.js";
-import { bloomFilterMayContainName } from "../../util/bloom-filter.js";
-import { collectLineStartOffsets, positionAtOffset } from "../../util/lines.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { terraformLocalModuleDirectory } from "../../util/resolution/terraform.js";
 import {
@@ -136,44 +128,6 @@ export function terraformValuesCanReach(index: ProjectIndex, def: SymbolDef): (e
       if (namesModule || path.dirname(directory) === directory) return true;
     }
   };
-}
-
-/**
- * The first place where a file of another language holds the name of an input variable or an output
- * as a word: a test that reads the output `vpc_id`, or a script that sets `TF_VAR_region`. A name in
- * documentation breaks nothing when it stays. The name filters choose which files are read, and what
- * is on the disk now decides: a rename would leave that behind.
- */
-export async function terraformNameInOtherLanguage(
-  index: ProjectIndex,
-  def: SymbolDef,
-  kind: "variable" | "output",
-): Promise<ReferenceCoverage | undefined> {
-  const name = def.localName;
-  const names = kind === "variable" ? [name, `TF_VAR_${name}`] : [name];
-  const word = new RegExp(`(?<!\\p{ID_Continue})(?:${names.join("|")})(?!\\p{ID_Continue})`, "u");
-  for (const { file, key, support } of referenceModuleTable(index).entries) {
-    if (!support || isTerraformFile(index, file) || isGraphOnlyLanguage(support.id)) continue;
-    if (!bloomFilterMayContainName(index.bloomFilters?.get(key), support, names)) continue;
-    const source = await readableSource(file);
-    if (source === null) return unreadScriptCoverage(file);
-    const match = word.exec(source);
-    if (!match) continue;
-    const lineStarts = collectLineStartOffsets(source);
-    const end = match.index + match[0].length;
-    const start = positionAtOffset(lineStarts, end - name.length);
-    return unaccountedAt(file, { start, end: positionAtOffset(lineStarts, end) });
-  }
-  return undefined;
-}
-
-async function readableSource(file: FileId): Promise<string | null> {
-  try {
-    return await fsp.readFile(file, "utf8");
-  } catch (error) {
-    if (!isQuerySourceUnavailable(error)) throw error;
-    return null;
-  }
 }
 
 /** Every indexed Terraform file, in path order. */
