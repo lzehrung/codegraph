@@ -15,15 +15,15 @@ The receiver of a call counts as known only if it is `self`, a constant, a liter
 
 ### Static analyzers
 
-Three analyzers were asked about 3,141 names of Kamal that Ruby had decided or a run had proven. None of them gives a verdict here.
+Three analyzers were asked about 3,141 names of Kamal that Ruby had decided or a run had proven. None of them gives a verdict here: each one is silent on many names, and two of them send library names to the project.
 
-| Analyzer         | Constants of the project | Calls that Ruby decides | Calls that only a run decides | Names outside the project |
-| ---------------- | -----------------------: | ----------------------: | ----------------------------: | ------------------------: |
-| Sorbet 0.6.13820 |         668 of 669 right |    502 right, 47 silent |         258 right, 311 silent |   248 sent to the project |
-| rubydex 0.4.4    |    538 right, 110 silent |         answers no call |               answers no call |    10 sent to the project |
-| TypeProf 0.30.1  |                  crashed |                 crashed |                       crashed |                   crashed |
+| Analyzer         |         Constants of the project |         Calls that Ruby decides | Calls that only a run decides | Library names sent to the project |
+| ---------------- | -------------------------------: | ------------------------------: | ----------------------------: | --------------------------------: |
+| Sorbet 0.6.13820 |               668 of 669 correct | 502 correct, 18 near, 47 silent |       258 correct, 311 silent |                      248 of 1,336 |
+| rubydex 0.4.4    | 538 correct, 21 near, 110 silent |                 answers no call |               answers no call |                       10 of 1,336 |
+| TypeProf 0.30.1  |                          crashed |                         crashed |                       crashed |                           crashed |
 
-Another 18 calls got the right statement from Sorbet, but the first line of it instead of the name. Steep was left out: it needs type signatures, and none of the projects has them.
+"Near" means another line than the written name, such as the first line of a long `delegate`. Steep was not tried: it needs type signatures, and none of the projects has them.
 
 ## Reproduce
 
@@ -44,3 +44,37 @@ node scripts/accuracy/ruby/audit.mjs <pinned> --answers <scratch>/answers --cach
 ```
 
 Use `-` for the pinned directory to work on the small projects and generated programs alone. `RUBY_CORPUS=<file>` names another list of projects in the format of `corpus.json`. Git holds the answers of the marked workspace only; for the others the manifest has digests and counts.
+
+## What the referees decide
+
+Shares of all written names of a kind. The second number is what only a run has proven; the rest is undecided. Ruby had decided 9,999 calls that the tests also ran, and no run disagreed.
+
+| Kind                  |         Kamal |          Rack |      RuboCop |      Lobsters |
+| --------------------- | ------------: | ------------: | -----------: | ------------: |
+| Files / names         |  170 / 31,378 |   98 / 35,957 | 394 / 51,291 |  348 / 53,853 |
+| Locals and parameters |          100% |          100% |         100% |          100% |
+| Constants             |          100% |         99.8% |        99.5% |         98.7% |
+| Calls                 | 75.7% + 19.9% | 75.4% + 17.9% | 70.6% + 3.2% | 74.1% + 10.6% |
+| Instance variables    | 33.5% + 66.2% | 77.9% + 21.5% | 97.5% + 0.1% | 81.6% + 12.6% |
+| Keywords of a call    | 68.6% + 24.9% |  97.6% + 0.5% | 96.4% + 0.8% |  86.4% + 0.3% |
+| Symbols               |  52.8% + 1.7% |  42.2% + 1.0% | 78.9% + 0.4% |  41.7% + 0.4% |
+
+Nobody can decide in general which method a call on an untyped value runs, what `self` is in a block that somebody stores and runs later, or whether a symbol such as `:title` names a method. RuboCop is judged without its `style`, `lint` and `layout` folders; they are loaded, but Codegraph does not get them.
+
+## Codegraph 3.18.0
+
+| Input                 |  Right | Wrong | Missing | Complete lists | False complete | Safe renames | False safe |
+| --------------------- | -----: | ----: | ------: | -------------: | -------------: | -----------: | ---------: |
+| Kamal (command line)  | 11,552 |     9 |   6,531 |          2,423 |             55 |          988 |         36 |
+| Rack (library)        | 19,286 |    12 |   4,533 |          3,025 |             33 |        1,377 |         35 |
+| RuboCop (tool)        | 29,157 |     6 |   5,720 |          8,949 |             54 |        4,498 |        139 |
+| Lobsters (Rails)      | 13,248 |     0 |   6,209 |          2,702 |             54 |            0 |          0 |
+| 83 small projects     |  1,219 |     5 |     109 |            650 |             10 |          543 |         22 |
+| 38 generated programs |  2,238 |     0 |     612 |            681 |              0 |          442 |          0 |
+
+- **Wrong** includes answers that lead into the project for a library name. **Missing** is no answer where the project has one.
+- In Lobsters each preview is unsafe because the scan of its tests reaches a limit. Without that limit 2,149 renames would be called safe, and 170 of them break something.
+- 98 calls on undecided receivers in Lobsters, Kamal, Rack and RuboCop got an answer that a type could justify, and 5 got a method that the run never reached. Neither counts as right or wrong. `likely` in the report holds these numbers.
+- With some files hidden from Codegraph, the same shares stay: at most 14 wrong answers and 54 false complete lists per project.
+
+The generated programs get an object in 38 ordinary ways and call a method on it in 10 places. Five ways work today: `Row.new.measure`, a local variable, a default argument, `row&.measure` and `self.measure`. One argument, as in `Row.new(7)`, is enough to lose the call.
