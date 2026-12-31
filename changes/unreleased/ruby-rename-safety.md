@@ -2,4 +2,4 @@
 section: Fixed
 ---
 
-`codegraph rename-preview` warns when a Ruby rename would leave behind a use such as `private_constant :Limit`, an unplaced call, or a local binding. It also warns about related method declarations, unread bases or mixins, fixed callbacks, and classes named after files an autoloader might load. Listed uses no longer trigger those warnings unless editing an inherited call could break a sibling's override. `codegraph refs` can still show a complete list when only a runtime contract or an autoloaded file name blocks a rename.
+`codegraph rename-preview` could call a Ruby rename safe although it breaks the program. This happened when a child class defines the same method again, when a parent class calls a method that each child defines, and when `private_constant :LIMIT` still names the old constant. The preview now says that these renames are not safe. It also refuses to rename a method of a class whose parent comes from a gem, because the gem may call it.
