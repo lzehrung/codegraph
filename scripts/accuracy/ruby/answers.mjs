@@ -5,7 +5,7 @@ import { createChecker } from "../shared/sealed.mjs";
 import { positionKey } from "../shared/scorer.mjs";
 import { ANSWERS, inputSha, judgeSha, projectInput, projects, runJudge } from "./projects.mjs";
 
-const shared = createChecker({
+export const checker = createChecker({
   language: "Ruby",
   folder: "ruby",
   judge: "Ruby",
@@ -13,31 +13,24 @@ const shared = createChecker({
   release: "3.18.0",
   answers: ANSWERS,
   extra: ["relations", "disagreements", "confirmed", "errors"],
+  // Text such as `send("name")` and templates: a listed place there is neither right nor wrong.
+  hasUnseen: true,
   projects,
   projectInput,
   inputSha,
   judgeSha,
   runJudge,
   scoreRelease: (root, options) => scoreRubyRelease(root, import.meta.dirname, options),
-  // Files that only the project's tests read are no source for the engine.
-  planViews: async (engine, input, data, options) => {
-    const planned = await views.planViews(engine, { ...input, support: {} }, data, options);
-    return planned.map((view) => ({ ...view, input }));
-  },
+  planViews: views.planViews,
   finishViews: async (items, judge) => {
-    const reports = await views.finishViews(items, (requests) => judge(requests, items));
+    const before = items.filter(({ jobs }) => jobs.length).map(({ data }) => data);
+    const reports = await views.finishViews(items, (requests) => judge(requests, before));
     return reports.map((report, i) => ({ ...report, likely: likely(items[i].data, report) }));
   },
   verify: (input, data) => contradictions(data, new Map(Object.entries(input.files))).failures,
 });
 
-export const checker = shared;
-export const { readManifest } = shared;
-
-/** Text such as `send("name")` and templates have no site, so a listed place there is neither right nor wrong. */
-export async function loadAnswers(...args) {
-  return { ...(await shared.loadAnswers(...args)), hasUnseen: true };
-}
+export const { readManifest, loadAnswers } = checker;
 
 /**
  * Calls whose receiver nobody can prove, for which the engine names a method anyway. A run refutes nothing, so these

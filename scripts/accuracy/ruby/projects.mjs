@@ -51,7 +51,7 @@ function pinnedProject(directory, pin) {
   if (!files.length || files.length > 450) throw new Error(`Unexpected source count for ${pin.id}: ${files.length}`);
   // What the tests read must keep its bytes.
   const others = blobs.filter(([file]) => !isJudged(file)).map(([file, blob]) => [file, blob.toString("base64")]);
-  return { ...pin, files: Object.fromEntries(files), support: Object.fromEntries(others) };
+  return { ...pin, files: Object.fromEntries(files), others: Object.fromEntries(others) };
 }
 
 /** `RUBY_CORPUS` names another list of pinned projects, for a project that must stay unknown to the rules. */
@@ -81,9 +81,9 @@ export async function projects(directory, only = "all") {
     .sort((a, b) => (a.id < b.id ? -1 : Number(a.id > b.id)));
 }
 
-export function projectInput({ id, files, support = {}, load, boot = [], tests = [], run = false }) {
+export function projectInput({ id, files, others = {}, load, boot = [], tests = [], run = false }) {
   const inOrder = (table) => Object.fromEntries(Object.entries(table).sort(([a], [b]) => (a < b ? -1 : Number(a > b))));
-  return { id, files: inOrder(files), support: inOrder(support), load, boot, tests, run };
+  return { id, files: inOrder(files), others: inOrder(others), support: {}, load, boot, tests, run };
 }
 
 export const inputSha = (input) => textDigest(JSON.stringify(input));

@@ -13,7 +13,7 @@ class Copy
     @root = root
     @project = project
     FileUtils.rm_rf(root)
-    project["support"].each { |file, text| write(file, text.unpack1("m0")) }
+    project["others"].each { |file, text| write(file, text.unpack1("m0")) }
     write_all(project["files"])
   end
 

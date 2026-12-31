@@ -36,6 +36,8 @@ export async function openEngine(dist, { released } = {}) {
     ...parsed,
     ...preview,
     ...analysis,
+    /** A project can have files that this version does not read: every question there stays without an answer. */
+    reads: (file) => !!languages.supportForFileWithoutHeaderSample(file),
     checkEngine(index, files, context) {
       const families = new Set();
       for (const file of files) {
@@ -56,12 +58,13 @@ export async function openEngine(dist, { released } = {}) {
 export function withEngine(engine, source, { table, files, support }, callback) {
   return withTempTree(async (root) => {
     copyInput(source, root, [...files, ...support]);
+    const read = files.filter(engine.reads);
     const index = await engine.buildProjectIndexFromFiles(
       root,
-      files.map((file) => path.join(root, file)),
+      read.map((file) => path.join(root, file)),
       BUILD,
     );
-    engine.checkEngine(index, files, source);
+    engine.checkEngine(index, read, source);
     const relative = (file) => path.relative(root, path.resolve(root, file)).split(path.sep).join("/");
     const indices = new Map(table.map((file, i) => [file, i]));
     const position = (file, value) => [indices.get(relative(file)) ?? -1, value.line, value.column];
