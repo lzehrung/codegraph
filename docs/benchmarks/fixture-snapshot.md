@@ -31,13 +31,13 @@ The tests/languages run also executed 123 tests in cross-language files that are
 | reStructuredText | passing | 4     | `tests/languages/rst.test.ts`        |
 | Ruby             | passing | 52    | `tests/languages/ruby.test.ts`       |
 | Rust             | passing | 107   | `tests/languages/rust.test.ts`       |
-| SCSS             | passing | 147   | `tests/languages/scss.test.ts`       |
+| SCSS             | passing | 148   | `tests/languages/scss.test.ts`       |
 | SQL              | passing | 89    | `tests/languages/sql.test.ts`        |
 | Svelte           | passing | 14    | `tests/languages/svelte.test.ts`     |
 | Swift            | passing | 42    | `tests/languages/swift.test.ts`      |
 | Terraform        | passing | 53    | `tests/languages/terraform.test.ts`  |
 | TSX              | passing | 16    | `tests/languages/tsx.test.ts`        |
-| TypeScript       | passing | 36    | `tests/languages/typescript.test.ts` |
+| TypeScript       | passing | 35    | `tests/languages/typescript.test.ts` |
 | Vue              | passing | 15    | `tests/languages/vue.test.ts`        |
 | Zig              | passing | 18    | `tests/languages/zig.test.ts`        |
 
