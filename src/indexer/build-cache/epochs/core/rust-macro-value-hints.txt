@@ -1,0 +1,1 @@
+Distinguish Rust type paths and possible outer values on the right of macro labels.

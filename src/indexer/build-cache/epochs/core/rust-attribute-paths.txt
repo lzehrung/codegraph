@@ -1,0 +1,1 @@
+Keep possible paths in Rust attribute arguments for go-to-definition.

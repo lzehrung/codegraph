@@ -1,0 +1,1 @@
+Keep implementation aliases for navigation from associated types declared outside the project.

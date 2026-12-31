@@ -98,7 +98,15 @@ struct Rust<'b, 's> {
     /// What the conditions around the current body say. Two types for different builds have their members under one path.
     inherited: Flags,
     /// The types that the current implementation gives the names of its trait.
-    types: Vec<(String, TermId)>,
+    types: Vec<Associated<'s>>,
+}
+
+/// `Self::Item` can stand before the line that says what `Item` is.
+struct Associated<'s> {
+    name: &'s str,
+    value: TermId,
+    alias: Option<DeclId>,
+    sites: Vec<UseId>,
 }
 
 /// Where the lines of a documentation stand.
@@ -353,7 +361,9 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                 let context = if self.in_custom { macros::Text::Possible } else { macros::Text::Literal };
                 self.words(node, context);
             }
-            "attribute_item" | "inner_attribute_item" => self.opaque(node),
+            "attribute_item" | "inner_attribute_item" => {
+                if let Some(attr) = first_part(node) { self.attribute_paths(attr); }
+            }
             "token_tree"
             | "string_literal"
             | "raw_string_literal" => {}
@@ -377,11 +387,15 @@ impl<'s> Lowering<'s> for Rust<'_, 's> {
                         } else {
                             Usage::Read
                         };
-                        let term = self.b.name_term(tail, Place::Member(base), usage);
-                        // What `Self::Item` is, the implementation says and not the trait.
-                        let own = self.types.iter().find(|(own, _)| *own == self.b.text(tail));
-                        let own = own.filter(|_| usage == Usage::Type && self.b.text(head) == "Self");
-                        return own.map_or(term, |(_, own)| *own);
+                        let site = self.b.add_use(tail, Place::Member(base), usage);
+                        // The trait declares the name, but the implementation says what type it is.
+                        if usage == Usage::Type && self.b.text(head) == "Self" {
+                            if let Some(own) = self.types.iter_mut().find(|ty| ty.name == self.b.text(tail)) {
+                                own.sites.push(site);
+                                return own.value;
+                            }
+                        }
+                        return self.b.term(Term::Name(site));
                     }
                 } else if let Some(word) = name(node) {
                     // A leading :: starts in the extern prelude, even beside a module of the same name.
@@ -607,7 +621,7 @@ impl Rust<'_, '_> {
                 return nothing();
             }
         }
-        self.opaque(attr);
+        self.attribute_paths(attr);
         if directive == "macro_export" { return (Flags::ROOT_EXPORT, Vec::new()); }
         let Some(args) = field(attr, "arguments") else { return nothing() };
         match directive {
@@ -976,7 +990,9 @@ impl Rust<'_, '_> {
             // A body can refer to a name, but its tokens cannot shadow a binding
             // in this scope until there is an expansion here.
             for part in parts(node).filter(|part| part.kind() == "macro_rule").flat_map(parts) {
-                if self.expansion(part, 0, false) && part.kind() == "token_tree" {
+                let body = part.kind() == "token_tree";
+                let region = if body { macros::Tokens::Replacement } else { macros::Tokens::Matcher };
+                if self.paths(part, region, 0, false) && body {
                     self.b.facts.decls[id].flags |= Flags::REBINDS;
                 }
             }
@@ -1046,8 +1062,11 @@ impl Rust<'_, '_> {
             }
             if Some(part) == field(node, "type") || Some(part) == field(node, "bounds") {
                 self.b.facts.decls[id].typing = Typing::Written(term);
-                let own = self.types.iter().find(|(own, _)| syntax == "type_item" && *own == self.b.text(word));
-                if let Some((_, own)) = own { self.b.facts.terms[*own] = Term::Cast(term); }
+                let own = self.types.iter_mut().find(|ty| syntax == "type_item" && ty.name == self.b.text(word));
+                if let Some(own) = own {
+                    self.b.facts.terms[own.value] = Term::Cast(term);
+                    if flags.has(Flags::OVERRIDABLE) { own.alias = Some(id); }
+                }
             }
         }
         if kind == DeclKind::Function {
@@ -1150,8 +1169,12 @@ impl Rust<'_, '_> {
             self.b.base(path, BaseKind::Adds, owner, None);
         }
         let given = field(node, "body").into_iter().flat_map(parts).filter(|part| part.kind() == "type_item");
-        let types: Vec<_> = given.filter_map(name).map(|word| self.b.text(word).to_owned()).collect();
-        let types = types.into_iter().map(|name| (name, self.b.term(Term::Unknown))).collect();
+        let types = given.filter_map(name).map(|word| Associated {
+            name: self.b.text(word),
+            value: self.b.term(Term::Unknown),
+            alias: None,
+            sites: Vec::new(),
+        }).collect();
         let types = std::mem::replace(&mut self.types, types);
         // Even when a specialization cannot supply a method lookup, renaming
         // its contract must account for the names in this implementation.
@@ -1172,6 +1195,10 @@ impl Rust<'_, '_> {
         self.b.leave_container();
         self.b.leave();
         (self.owner, self.associated) = old;
-        self.types = types;
+        for ty in std::mem::replace(&mut self.types, types) {
+            if let Some(alias) = ty.alias {
+                for site in ty.sites { self.b.facts.uses[site].lexical = Lexical::Local(alias); }
+            }
+        }
     }
 }

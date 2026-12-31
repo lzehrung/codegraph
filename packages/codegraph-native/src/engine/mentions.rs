@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::facts::{ExportTarget, Family, FileFacts, Flags, ImportKind, Place, WHOLE};
+use super::facts::{ExportTarget, Family, FileFacts, Flags, ImportKind, WHOLE};
 use super::name::{hash_of, HashedMap, Name};
 use super::parallel;
 use super::resolve::{ImportResults, ImportTarget};
@@ -114,7 +114,7 @@ impl Source {
 pub(crate) fn said(facts: &FileFacts) -> Arc<[KeyHash]> {
     let family = facts.language.family();
     let mut keys: Vec<_> = names(facts).map(|name| KeyHash::from(About::Name(name))).collect();
-    let mut lost = facts.uses.iter().filter(|(_, each)| each.place == Place::Unplaced).peekable();
+    let mut lost = facts.uses.iter().filter(|(_, each)| each.is_unplaced()).peekable();
     keys.extend(lost.peek().map(|_| KeyHash::from(About::Unclear(family))));
     let mut leaves_out = false;
     for (_, each) in lost {

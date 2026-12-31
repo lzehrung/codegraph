@@ -1,0 +1,1 @@
+Distinguish words in macro patterns from labels beside a parenthesized variable.
