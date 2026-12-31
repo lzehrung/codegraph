@@ -116,8 +116,9 @@ function migrateLegacyProjectCache(
 export function resolveCacheLocation(projectRoot: string, opts?: BuildOptions, migrateLegacy = true) {
   const location = resolveProjectCacheLocation(projectRoot, opts, migrateLegacy);
   // What one engine stored is no state of the other one. With one folder, two processes would rebuild it in turns.
-  if (engineChoice().isRust) return location;
-  return { ...location, path: path.join(location.path, "typescript") };
+  const { name } = engineChoice();
+  if (name === "rust") return location;
+  return { ...location, path: path.join(location.path, name) };
 }
 
 /** The folder of a project that holds the index of either engine. */

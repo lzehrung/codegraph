@@ -8,7 +8,7 @@
  * that a grammar has are a language in disguise, so shared code that builds facts must not name them either.
  *
  * What one family alone answers is no question for the others, so each question needs two of them. One that waits for a
- * family that the engine does not read yet stands in the baseline with that family and its reason, until the family comes.
+ * family whose answer is not written yet stands in the baseline with that family and its reason, until the answer comes.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -74,12 +74,12 @@ function wordsOf(name) {
   return (name.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g) ?? []).map((word) => word.toLowerCase());
 }
 
-/** What the languages and families of the engine are called, by the list of them and by others. */
+/** What the languages and families of the engine are called, by the list of them and by others. A letter is no such name. */
 function familyNames(engine) {
-  const text = fs.readFileSync(path.join(engine, LANGUAGES), "utf8");
+  const text = fs.readFileSync(path.join(engine, LANGUAGES), "utf8").replace(/\/\/.*/g, "");
   const names = new Set(OTHER_NAMES.split(" "));
   for (const [, variants] of text.matchAll(/enum (?:Language|Family) \{([^}]*)\}/g)) {
-    for (const variant of variants.match(/\b[A-Z]\w*/g) ?? []) names.add(variant.toLowerCase());
+    for (const variant of variants.match(/\b[A-Z]\w+/g) ?? []) names.add(variant.toLowerCase());
   }
   for (const [, id] of text.matchAll(/"(\w+)" => Some/g)) names.add(id);
   return names;
@@ -142,13 +142,15 @@ function findLonelyQuestions(root, waiting) {
     const [, answer] = new RegExp(`^ {4}${question}: (.*?),?$`, "m").exec(text) ?? [];
     return answer !== undefined && !NEUTRAL.test(answer);
   };
+  // A family that takes its missing answers from the default has not answered them.
+  const isUnfinished = (family) => families.get(family)?.includes("..Rules::OPEN") ?? true;
   const gone = Object.values(waiting).flatMap(Object.keys);
   return [
     ...questions.flatMap((question) => {
       const count = [...families.values()].filter(isAnswered(question)).length;
       const next = nextFor(question);
       if (count > 1) return next ? [`${question}: waits for ${next}, but two families answer it`] : [];
-      return next && !families.has(next) ? [] : [`${question}: answered by ${count} of ${families.size} families`];
+      return next && isUnfinished(next) ? [] : [`${question}: answered by ${count} of ${families.size} families`];
     }),
     ...gone.filter((question) => !questions.includes(question)).map((question) => `${question}: nobody asks it`),
   ];

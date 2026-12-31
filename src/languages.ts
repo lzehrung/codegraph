@@ -188,6 +188,11 @@ function mappedSupportForFile(
   return languageId ? supportById(languageId) : undefined;
 }
 
+/** Whether only the text of a file says which of C and C++ it is. */
+export function isUnmappedHeader(filename: string, extensionMap?: LanguageExtensionMap): boolean {
+  return path.extname(filename).toLowerCase() === ".h" && !mappedSupportForFile(filename, extensionMap);
+}
+
 /**
  * Classifies a file from the configured extension mapping and its extension alone, never reading
  * it. A mapping still resolves first, exactly as in `supportForFile`; only an unmapped `.h` header

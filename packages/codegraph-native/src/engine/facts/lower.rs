@@ -70,6 +70,7 @@ impl Beside {
 /// The facts of a text, together with the reason if they are no more than its words. If the text holds script between other
 /// things, nothing else of it has the language.
 pub(crate) fn lower(language: Language, path: &str, source: &str, script: Option<&Script>) -> (FileFacts, Option<LowerError>) {
+    let language = language.of_text(source);
     let read = match script {
         Some(script) => read(script.language, path, &script.text, Some(script)),
         None => read(language, path, source, None),
@@ -119,6 +120,7 @@ fn read(language: Language, path: &str, source: &str, script: Option<&Script>) -
 
 /// The text as a build has it in which every symbol is the other way round, so that it reads what the usual one leaves out.
 pub(crate) fn in_other_build(language: Language, text: &str) -> Option<String> {
+    let language = language.of_text(text);
     let has = language.rules().symbols?;
     let tree = parse_source(text, language.id(), &language_for_id(language.id())?).ok()?;
     arms::active(text, tree.root_node(), &|symbol| !has(symbol)).map(|(text, _)| text)

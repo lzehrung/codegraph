@@ -60,7 +60,7 @@ type LanguageDefinitionFingerprintDescriptor = {
 };
 
 /** By whether the Rust engine is selected, because what one engine stored is no state of the other one. */
-const implementationFingerprints = new Map<boolean, string>();
+const implementationFingerprints = new Map<string, string>();
 
 function languageDefinitionFingerprintDescriptor(
   definition: LanguageDefinition,
@@ -184,12 +184,12 @@ export function getImplementationFingerprintForEpoch(languageBehaviorEpoch: numb
 }
 
 export function getImplementationFingerprint(): string {
-  const { isRust } = engineChoice();
-  let fingerprint = implementationFingerprints.get(isRust);
+  const { isRust, name } = engineChoice();
+  let fingerprint = implementationFingerprints.get(name);
   if (fingerprint === undefined) {
     fingerprint = getImplementationFingerprintForEpoch(LANGUAGE_BEHAVIOR_EPOCH);
-    if (isRust) fingerprint = crypto.createHash("sha256").update(`rust\0${fingerprint}`).digest("hex");
-    implementationFingerprints.set(isRust, fingerprint);
+    if (isRust) fingerprint = crypto.createHash("sha256").update(`${name}\0${fingerprint}`).digest("hex");
+    implementationFingerprints.set(name, fingerprint);
   }
   return fingerprint;
 }
