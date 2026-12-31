@@ -66,8 +66,6 @@ pub(crate) struct Candidates {
     pub found: Vec<Found>,
     /// A name that no rule took may be one more, so nothing follows from an empty list.
     pub is_open: bool,
-    /// Another build has something of the name there that a call can run.
-    pub is_elsewhere: bool,
 }
 
 impl<'r> FromIterator<(FileId, &'r Row)> for Candidates {
@@ -79,7 +77,6 @@ impl<'r> FromIterator<(FileId, &'r Row)> for Candidates {
                     candidates.found.push(Found { symbol: Symbol { file, stable }, kind, flags, ty });
                 }
                 Row::Open => candidates.is_open = true,
-                Row::Elsewhere => candidates.is_elsewhere = true,
                 _ => {}
             }
         }
@@ -208,6 +205,11 @@ impl<'g> Reader<'g> {
     }
     pub(crate) fn has_nested_type(&self, unit: UnitId, name: Name) -> bool {
         self.renamed.is_some() || self.rows(Key::Nested(unit, name)).next().is_some()
+    }
+
+    /// Whether the project gives a name to a type anywhere, or will.
+    pub(crate) fn has_type(&self, unit: UnitId, name: Name) -> bool {
+        self.renamed.is_some_and(|edit| edit.new == name) || self.rows(Key::AnyType(unit, name)).next().is_some()
     }
 
     pub(crate) fn member_names(&self, ty: ThingKey) -> impl Iterator<Item = (Meaning, Name)> + use<'g> {

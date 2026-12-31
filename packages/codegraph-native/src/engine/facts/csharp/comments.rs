@@ -15,7 +15,7 @@ const NAMING: [(&str, bool); 4] = [("param", false), ("paramref", false), ("type
 const NAMELESS: [&str; 4] = ["explicit", "implicit", "operator", "this"];
 
 /// Words of the language that stand for types, and those of members without a name.
-pub(super) const KEYWORDS: [&str; 28] = [
+const KEYWORDS: [&str; 28] = [
     "bool",
     "byte",
     "char",

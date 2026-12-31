@@ -2,4 +2,4 @@
 section: Fixed
 ---
 
-In C#, a call such as `Fill(1)` now passes over a field, a property or a type of that name, because nobody can call those. It opens the method `Fill` of a class that the type extends, or of the class around it. Before, Codegraph said that the method is declared outside the project. If a part that only another build compiles (`#if`) has a nearer method of the name, the definition is only a likely one, and the call graph has no edge for it.
+In C#, `rename-preview` could call a rename safe that leaves out a call, so that the code no longer compiles. This happened to a method `Fill` if a class inside or below its own has a field, a property or a type of the same name: nobody can call those, so `Fill(1)` there runs the method, but Codegraph said that it is declared outside the project. It now suggests the method for such a call, as a likely definition (`confidence: "low"`). The list of its references is partial, its rename is not safe, and the call graph has no edge for the call. `Fill<int>(1)` beside a nearer `Fill` without type parameters gets the same answers.

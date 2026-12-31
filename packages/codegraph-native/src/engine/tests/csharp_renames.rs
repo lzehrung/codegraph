@@ -361,3 +361,30 @@ fn a_method_cannot_take_the_name_of_a_namespace_in_reach() {
     assert_eq!(of(user, "Kit"), ["Captured Run"]);
     assert_eq!(of("namespace App { using static Kit.Tools; class User { int Go() => Run(); } }", "Kit"), [""; 0]);
 }
+
+/// A call that passes over something of its name can run a method behind that. So nobody says that all uses of the method are
+/// known, and it keeps its name.
+#[test]
+fn a_method_behind_something_of_its_name_keeps_it() {
+    let arms = "\n#if OLD\nint Fill(int by) => 1;\n#else\nint Fill;\n#endif\n";
+    let outer = |near: &str| {
+        format!("class Host {{ static int |Fill(int by) => by; class Low {{ {near} int Go() => Fill(1); }} }}")
+    };
+    let above = |near: &str| {
+        format!("class Up {{ public int |Fill(int by) => by; }} class Low : Up {{ {near} int Go() => this.Fill(1) + Fill(2); }}")
+    };
+    for near in ["int Fill;", "int Fill => 1;", "class Fill { }", arms] {
+        for text in [outer(near), above(near)] {
+            let told = refused(&[("a.cs", &text)], "Fresh");
+            assert!(told.contains(&"OpenUse Fill".to_string()), "{text} {told:?}");
+        }
+    }
+    let typed = "class Host { static int |Fill<T>(T by) => 1; class Low { int Fill(int by) => by; int Go() => Fill<int>(1); } }";
+    assert_eq!(refused(&[("a.cs", typed)], "Fresh"), ["OpenUse Fill"]);
+    // The field has no other use than its own, and a nearer method leaves nothing open.
+    check(&[(
+        "a.cs",
+        "class Host { static int Fill(int by) => by; class Low { int |Fill; int Go() => Fill(1) + |Fill; } }",
+    )]);
+    check(&[("a.cs", "class Host { static int |Fill(int by) => |Fill(1); class Low { int Fill(int by) => by; int Go() => Fill(1); } }")]);
+}

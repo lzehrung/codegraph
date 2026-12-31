@@ -77,9 +77,7 @@ pub(crate) mod testing {
     pub(crate) fn read_arms(language: Language, source: &str) -> String {
         let grammar = crate::languages::language_for_id(language.id()).unwrap();
         let tree = crate::parser_pool::parse_source(source, language.id(), &grammar).unwrap();
-        let active = language.rules().symbols.and_then(|symbols| {
-            super::arms::active(source, tree.root_node(), &symbols.hold, symbols.declare)
-        });
+        let active = language.rules().symbols.and_then(|has| super::arms::active(source, tree.root_node(), &has));
         active.map_or(source.to_string(), |(text, _)| text)
     }
 
@@ -1239,8 +1237,6 @@ pub(crate) struct Details {
     /// The names that code gives a value for an object that nobody here knows, or that no scope declares:
     /// `window.app = new App()`.
     pub given: Vec<NameId>,
-    /// What only another build declares and a call can run there, by the scope around the `#if`. Sorted by both.
-    pub elsewhere: Vec<(ScopeId, NameId)>,
     /// Types whose member names feed computed names or lookups.
     pub derived: Vec<TermId>,
     /// From where on in the text which condition is in force, if there is one. The next entry ends it.
@@ -1262,11 +1258,6 @@ impl DerefMut for FileFacts {
     fn deref_mut(&mut self) -> &mut Details {
         &mut self.details
     }
-}
-
-/// By what [`Details::elsewhere`] is sorted.
-pub(super) fn elsewhere_key((scope, name): &(ScopeId, NameId)) -> (usize, usize) {
-    (scope.index(), name.index())
 }
 
 /// Whether it only says how to call something of the same name that has a body.
@@ -1488,12 +1479,6 @@ impl FileFacts {
             }),
             _ => None,
         })
-    }
-
-    /// Whether another build declares something in a scope that a call of the name can run there.
-    pub(crate) fn is_elsewhere(&self, scope: ScopeId, name: NameId) -> bool {
-        let known = self.elsewhere.binary_search_by_key(&(scope.index(), name.index()), elsewhere_key);
-        known.is_ok()
     }
 
     /// The innermost function around a scope, which has no name if [`Self::enclosing_function`] finds nothing.

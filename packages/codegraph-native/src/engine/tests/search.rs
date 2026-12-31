@@ -136,18 +136,24 @@ fn each_place_is_asked_once_for_a_name() {
     assert_eq!(asked(&[("a.go", &format!("{go}\nfunc fill() {{}}\n"))]), 0);
 }
 
-/// Only a method, or a value that somebody can call, ends the search for what a call runs.
+/// Only a method, or a value that somebody can call, ends the search for what a call runs. What stands behind anything else of
+/// the name is no more than likely.
 #[test]
 fn a_call_passes_over_what_nobody_can_call() {
-    let inside = |member: &str| {
-        format!("class Outer {{ static void Fill(int by) {{ }} class Inner {{ {member} void Go() => |Fill(1); }} }}")
-    };
     let meant = |member: &str| {
-        let text = inside(member);
-        ask(&Fixture::new(&[("a.cs", &text.replace('|', ""))]).now(), "a.cs", &text.replace('|', ""), "=> |Fill(1)")
+        let inner = format!("class Inner {{ {member} void Go() => Fill(1); }}");
+        let text = format!("class Outer {{ static void Fill(int by) {{ }} {inner} }}");
+        ask(&Fixture::new(&[("a.cs", &text)]).now(), "a.cs", &text, "=> |Fill(1)")
     };
-    assert_eq!(meant("int Fill;"), ["a.cs:1:27 Fill"]);
-    assert_eq!(meant("class Fill { }"), ["a.cs:1:27 Fill"]);
+    assert_eq!(meant(""), ["a.cs:1:27 Fill"]);
+    for member in [
+        "int Fill;",
+        "int Fill { get; }",
+        "class Fill { }",
+        "\n#if OLD\nvoid Fill(int by) { }\n#else\nint Fill;\n#endif\n",
+    ] {
+        assert_eq!(meant(member), ["one of a.cs:1:27 Fill"], "{member}");
+    }
     // These can be called, whether or not the arguments fit.
     assert_eq!(meant("static void Fill(string by) { }"), ["a.cs:1:70 Fill"]);
     for (kind, column) in [("System.Action<int>", 77), ("event System.Action<int>", 83), ("dynamic", 66)] {
@@ -161,7 +167,7 @@ fn a_call_passes_over_what_nobody_can_call() {
         let user = "using static Kit.Tools; class User { int Go() => Fill(1); }";
         ask(&Fixture::new(&[("kit.cs", &kit), ("a.cs", user)]).now(), "a.cs", user, "=> |Fill(1)")
     };
-    assert_eq!(brought("class Fill { }"), ["kit.cs:1:56 Fill"]);
+    assert_eq!(brought("class Fill { }"), ["one of kit.cs:1:56 Fill"]);
     assert_eq!(brought("namespace Fill { class Any { } }"), ["External"]);
     assert_eq!(brought("namespace Far.Fill { class Any { } }"), ["kit.cs:1:56 Fill"]);
 }

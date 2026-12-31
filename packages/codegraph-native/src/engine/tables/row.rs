@@ -46,8 +46,6 @@ pub(crate) enum Row {
     MemberName(Meaning, Name),
     /// Something that nobody understood stands where a declaration could: a name, or a whole file.
     Open,
-    /// Another build declares something of the name there that a call can run.
-    Elsewhere,
     Item(Told),
     Base(Told),
     /// An attribute that a class gives its own values, by the identity of the declaration.
@@ -209,7 +207,6 @@ impl Row {
             contribution.push(key, row);
         }
         contribution.open_names();
-        contribution.elsewhere();
         contribution.bases();
         contribution.constraints();
         contribution.given();
@@ -328,17 +325,6 @@ impl Rows<'_> {
         self.rows.extend(keys.into_iter().map(|key| (key, Row::Open)));
     }
 
-    fn elsewhere(&mut self) {
-        let facts = self.facts;
-        for (scope, name) in &facts.elsewhere {
-            let scope = &facts.scopes[*scope];
-            if scope.kind == ScopeKind::Type {
-                let key = Key::Member(self.type_key(scope.container), Meaning::VALUE, facts.name(*name));
-                self.push(key, Row::Elsewhere);
-            }
-        }
-    }
-
     fn declarations(&mut self) {
         let facts = self.facts;
         let mut counts = HashedMap::<KeyHash, usize>::default();
@@ -363,8 +349,11 @@ impl Rows<'_> {
                 self.push(Key::Namespace(self.type_key(decl.container), name), Row::Namespace(decl.stable));
             }
             for meaning in decl.meaning.each().filter(|_| !is_replaced && !is_private && !is_space) {
-                if member && meaning == Meaning::TYPE && facts.rules().sharing == Sharing::Program {
-                    self.push(Key::Nested(self.unit, name), Row::Open);
+                if meaning == Meaning::TYPE && facts.rules().sharing == Sharing::Program {
+                    self.push(Key::AnyType(self.unit, name), Row::Open);
+                    if member {
+                        self.push(Key::Nested(self.unit, name), Row::Open);
+                    }
                 }
                 let key = self.key_of(scope, decl.container, meaning, name);
                 if let Key::Member(holder, meaning, name) = key {

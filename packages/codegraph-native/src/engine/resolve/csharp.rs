@@ -15,7 +15,7 @@ use super::overloads::Fit;
 use super::*;
 use crate::engine::answers::is_type;
 use crate::engine::facts::csharp::{CONSTRUCTOR, TOP};
-use crate::engine::facts::{of_values, DeclKind};
+use crate::engine::facts::{of_values, Bound, DeclKind};
 use crate::engine::name::HashedSet;
 use crate::engine::tables::{directory_of, Candidates, FoundBase, Manifest, Written};
 
@@ -286,8 +286,7 @@ impl<'g> Resolver<'g> {
             found.known.extend(known);
             let is_interface = || match kind {
                 BaseKind::Implements => true,
-                // Only what certainly comes from a package is one because of its name.
-                BaseKind::Either => ty.is_of_platform() || self.is_platform_interface(written),
+                BaseKind::Either => self.is_interface(written, &ty),
                 _ => false,
             };
             let is_declared = ty.clone().unapplied().thing().is_some();
@@ -347,20 +346,28 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// Whether a base with a name like that of an interface is one of .NET, whose namespace is in reach there. That holds
-    /// whatever nobody can read of the project. All that these namespaces have under such a name are interfaces, apart from two
-    /// types that nobody can extend.
-    fn is_platform_interface(&self, base: Written<'g>) -> bool {
+    /// Whether a base that is only named like an interface is one. What certainly comes from a package is, and so is one of .NET
+    /// whose namespace is in reach, whatever nobody can read of the project: all that these namespaces have under such a name
+    /// are interfaces, apart from two types that nobody can extend. A name that the project gives to something itself says
+    /// nothing.
+    fn is_interface(&self, base: Written<'g>, ty: &Ty<'g>) -> bool {
         let base = if let Term::Applied { base: of, .. } = base.term() { base.at(of) } else { base };
         let Term::Name(id) = base.term() else { return false };
-        let NameShape { name, of, .. } = base.name(id);
+        let NameShape { name, of, bound, .. } = base.name(id);
         if let Some(space) = of {
-            return types_in(base.at(space)).is_some_and(|types| types.contains(&name));
+            return ty.is_of_platform() || types_in(base.at(space)).is_some_and(|types| types.contains(&name));
         }
-        self.types_around(base, id).any(|around| {
-            let Ty::Inline(block, None) = around else { return false };
-            self.sources(block).known.iter().any(|types| types.contains(&name))
-        })
+        if matches!(bound, Bound::Here(_)) || self.reader.has_type(self.unit, name) {
+            return false;
+        }
+        let blocks = self.types_around(base, id).filter_map(|around| match around {
+            Ty::Inline(block, None) => Some(self.sources(block)),
+            _ => None,
+        });
+        let blocks: Vec<_> = blocks.collect();
+        let is_alias = blocks.iter().any(|sources| sources.aliases.contains(&name));
+        let is_known = || blocks.iter().any(|sources| sources.known.iter().any(|types| types.contains(&name)));
+        ty.is_of_platform() || !is_alias && is_known()
     }
 
     /// What a namespace or a type declares under a name itself.
@@ -413,20 +420,30 @@ impl<'g> Resolver<'g> {
             said
         });
         let (Said::Here(found), Usage::Call(_)) = (said, ask.usage) else { return said };
-        // A call passes over a type of the name. A namespace ends the search, and nobody can call it.
-        let first = self.first_target(found).and_then(|symbol| self.item_of(symbol));
-        if first.is_some_and(|item| item.kind == DeclKind::Namespace) {
+        let kind = self.first_target(found).and_then(|symbol| self.item_of(symbol)).map(|item| item.kind);
+        // A namespace ends the search, and nobody can call it.
+        if kind == Some(DeclKind::Namespace) {
             return Said::Given;
         }
+        match self.csharp_run(ask, &self.csharp_statics(block, ask.name), None) {
+            // The call has passed over a type of the name.
+            Some(Said::Here(run)) if kind.is_some_and(is_type) => Said::Here(self.unless_hidden(run)),
+            Some(said) => said,
+            None if self.is_called(ask) => Said::Outside(None).or(self.sources(block).rest(ask.name)),
+            None => Said::Given,
+        }
+    }
+
+    /// What each `using static` of a block brings for a call of a name.
+    pub(super) fn csharp_statics(&self, block: ThingKey, name: Name) -> Hits {
         let sources = self.sources(block);
         let mut hits = Hits { is_lost: sources.is_lost, ..Hits::default() };
-        for (at, holder) in self.static_holders(&sources, ask.name, meaning).iter().enumerate() {
-            let known = self.csharp_declared(*holder, ask.name, meaning);
+        for (at, holder) in self.static_holders(&sources, name, Meaning::VALUE).iter().enumerate() {
+            let known = self.csharp_declared(*holder, name, Meaning::VALUE);
             hits.each.extend(known.found.into_iter().filter(is_usable_bare).map(|found| (at, found)));
             hits.is_unclear |= known.is_open;
         }
-        let run = self.csharp_run(ask, &hits, None);
-        run.unwrap_or_else(|| if self.is_called(ask) { sources.rest(ask.name) } else { Said::Given })
+        hits
     }
 
     /// What the `using` of a block bring under a name. One of a type only brings what the type declares itself, and nothing
