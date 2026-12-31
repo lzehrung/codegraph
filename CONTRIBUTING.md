@@ -160,12 +160,12 @@ node scripts/accuracy/shared/less.mjs dist ../ncalc --files 12
 
 ```text
 names 22034 files hidden 12
-certain 163324 likely 10698 open 1243 guessed 12 lost 72 denied 0 wrong 0
-  lost src/NCalc.Sync/ExpressionFunctionData.cs:6:13 Expression -> src/NCalc.Sync/Expression.cs:15:14, now The syntax around the name is not supported without src/NCalc.Async/AsyncExpression.cs | private Expression[] Arguments { get; } = arguments;
+certain 164970 likely 9976 open 1171 guessed 0 lost 28 denied 0 wrong 0
+  lost test/NCalc.Tests/AsyncTests.cs:94:13 Parameters -> src/NCalc.Core/ExpressionBase.cs:38:41, now The type of the receiver is not known without src/NCalc.Async/AsyncExpression.cs | Parameters =
   ...
 ```
 
-- `wrong` counts names that certainly mean something else now, and `denied` those that are now said to be declared outside the project. Both are mistakes: `--fail-above <n>` exits with 1 if there are more than `n`.
+- `wrong` counts names that certainly mean something else now, and `denied` those that are now said to be declared outside the project. Both are mistakes: `--fail-above <n>` exits with 1 if there are more than `n`. A name that the whole project lists among the uses of the other declaration as well is no mistake, such as an import of several functions with one name.
 - `lost` counts definitions that can still be read and are no longer found. `open` counts names that depend on the hidden file, or can depend on it because they stand behind a dot.
 - `likely` is the same definition with low confidence, and `guessed` another one with low confidence.
 
