@@ -63,7 +63,8 @@ class World
   rescue SystemExit
     nil
   rescue Exception => error # rubocop:disable Lint/RescueException -- a project can raise anything
-    @errors << [what, "#{error.class}: #{error.message.to_s.lines.first.to_s.strip[0, 200].gsub(ROOT, "")}"]
+    @errors << [what, "#{error.class}: #{error.message.to_s.lines.first.to_s.strip[0, 200].gsub(ROOT, "")}",
+                error.backtrace.to_a.filter_map { |line| relative(line)&.then { |place| place[/\A[^:]+/] } }.first]
   end
 
   # A test runner gives each block its own `self`. Two blocks share instance variables if they ran for the same class.
@@ -231,6 +232,14 @@ class World
         [list.map(&:last), written(above) || :outside]
       end
     end
+  end
+
+  # [file, constant] for each file that Rails or another user of Zeitwerk finds by its name.
+  def promised
+    return [] unless defined?(Zeitwerk::Registry)
+
+    Zeitwerk::Registry.loaders.each.flat_map { |loader| loader.all_expected_cpaths.to_a }
+      .filter_map { |path, name| [relative(path), name] if relative(path) }
   end
 
   # site of each call that ran => the written names of what it ran

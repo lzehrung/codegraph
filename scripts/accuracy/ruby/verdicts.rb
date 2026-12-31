@@ -211,9 +211,9 @@ class Verdicts
   def together(site)
     @together ||= begin
       # `def` in the arm of a condition that did not run.
-      unused = @all.map(&:last).select { |each| each.role == "method" && !@world.owned?(each) }.group_by { |each| [each.context.__id__, each.node.name] }
+      unused = @all.map(&:last).select { |each| each.role == "method" && !@world.owned?(each) }.group_by { |each| [each.context.__id__, each.name] }
       @world.definitions.each_with_object({}.compare_by_identity) do |sites, table|
-        sites |= sites.flat_map { |each| each.role == "method" ? unused.fetch([each.context.__id__, each.node.name], []) : [] }
+        sites |= sites.flat_map { |each| unused.fetch([each.context.__id__, each.name], []) }
         sites.each { |each| (table[each] ||= []).concat(sites).uniq!(&:__id__) }
       end
     end
@@ -435,7 +435,7 @@ class Verdicts
     }
   end
 
-  # `attr_reader :size` reads `@size`: the two names belong together, like a method and the one it overrides.
+  # Names that belong together: `attr_reader :size` and `@size`, a method and the one it overrides, a class and its file.
   def relations(list)
     found = @made.keys.filter_map do |site|
       next unless site.outer.is_a?(Prism::CallNode) && %i[attr_reader attr_writer attr_accessor].include?(site.outer.name)
@@ -447,6 +447,12 @@ class Verdicts
     # A method and what it replaces need one name. Without a written place, the library or Ruby itself calls it.
     @world.replaced.each do |sites, replaced|
       found << ["override", list.(sites), replaced == :outside ? [] : list.(replaced.map(&:last))]
+    end
+    @world.promised.each do |file, name|
+      site = @files[file]&.sites&.find do |each|
+        each.role == "constant" && each.symbol && (constant = resolve(each)) && "#{constant.owner.name}::#{constant.name}".delete_prefix("Object::") == name
+      end
+      found << ["file", list.(@verdicts[site].targets), []] if site
     end
     found.uniq.sort
   end

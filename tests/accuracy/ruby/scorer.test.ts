@@ -4,11 +4,11 @@ import { contradictions, markedDeclarations, markersOf } from "../../../scripts/
 import { likely, loadAnswers, readManifest } from "../../../scripts/accuracy/ruby/answers.mjs";
 import { projectInput, projects } from "../../../scripts/accuracy/ruby/projects.mjs";
 import { mutants } from "../../../scripts/accuracy/ruby/prove-gate.mjs";
+import type { Site } from "../../../scripts/accuracy/shared/sealed.mjs";
 import { positionKey } from "../../../scripts/accuracy/shared/scorer.mjs";
 import { scoreView } from "../../../scripts/accuracy/shared/view-scorer.mjs";
 
 type Place = number[];
-type Site = { at: Place; name: string; role: string; targets: Place[]; unknown?: boolean; reason?: string };
 
 const manifest = readManifest();
 const set = manifest.sets.find(({ id }: { id: string }) => id === "handwritten");
@@ -24,7 +24,9 @@ const site = (file: string, snippet: string, name: string): Site => {
     .split("\n")
     .findIndex((text) => text.includes(snippet));
   const index = data.files.indexOf(file);
-  return data.sites.findLast((s: Site) => s.at[0] === index && s.at[1] === line + 1 && s.name === name);
+  const found = data.sites.findLast((s) => s.at[0] === index && s.at[1] === line + 1 && s.name === name);
+  if (!found) throw new Error(`No ${name} at ${snippet}.`);
+  return found;
 };
 
 /** Scores one answer for the definition of a name; everything else is not asked. */
@@ -68,9 +70,7 @@ describe("Ruby answers", () => {
   });
 
   it("accept every opening of a class, and link a reader with its variable", () => {
-    const record = data.declarations.find(
-      ({ at: place }: { at: Place }) => positionKey(place) === positionKey(at("parcel_first")),
-    );
+    const record = data.declarations.find(({ at: place }) => positionKey(place) === positionKey(at("parcel_first")));
     expect(record?.optional).toEqual([at("parcel_second")]);
     expect(data.relations).toContainEqual([
       "reader",

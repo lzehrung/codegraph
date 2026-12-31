@@ -24,11 +24,11 @@ export const checker = createChecker({
   runJudge,
   scoreRelease: (root, options) => scoreRubyRelease(root, import.meta.dirname, options),
   planViews: views.planViews,
-  finishViews: async (items, judge) => {
+  finishViews: (items, judge) => {
     const before = items.filter(({ jobs }) => jobs.length).map(({ data }) => data);
-    const reports = await views.finishViews(items, (requests) => judge(requests, before));
-    return reports.map((report, i) => ({ ...report, likely: likely(items[i].data, report) }));
+    return views.finishViews(items, (requests) => judge(requests, before));
   },
+  count: (data, report) => ({ likely: likely(data, report) }),
   verify: (input, data) => contradictions(data, new Map(Object.entries(input.files))).failures,
 });
 

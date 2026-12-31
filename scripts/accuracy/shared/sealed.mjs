@@ -16,13 +16,19 @@ const HANDWRITTEN = "handwritten";
 const pick = (value, keys) => Object.fromEntries(keys.map((key) => [key, value[key]]));
 
 /**
+ * @typedef {number[]} Place
+ * @typedef {{ at: Place, name: string, role: string, targets: Place[], alternates: Place[], reason?: string, unknown?: boolean, declares?: boolean }} Site
+ * @typedef {{ files: string[], sites: Site[], declarations: { at: Place, optional?: Place[], linked?: Place[] }[], relations: unknown[][], disagreements: unknown[][], errors: unknown, hasUnseen?: boolean }} Answers
+ */
+
+/**
  * @param checker {{
  *   language: string, folder: string, judge: string, tool: string, release: string, answers: string, extra: string[],
  *   projects: Function, projectInput: Function, inputSha: Function, judgeSha: () => string, runJudge: Function,
- *   scoreRelease: Function, planViews: Function, finishViews: Function, verify: Function, hasUnseen?: boolean, named?: boolean,
+ *   scoreRelease: Function, planViews: Function, finishViews: Function, verify: Function, count?: Function, hasUnseen?: boolean, named?: boolean,
  * }}
  * `extra` names what the judge says beside the answers. `verify` returns what contradicts a generated program.
- * `hasUnseen`: the project uses names in places that the judge has no site for. `named`: a definition of the engine can
+ * `count` adds numbers of the language to a report. `hasUnseen`: the project uses names in places that the judge has no site for. `named`: a definition of the engine can
  * start before its name.
  */
 export function createChecker(checker) {
@@ -38,6 +44,7 @@ export function createChecker(checker) {
     return manifest;
   }
 
+  /** @returns {Promise<Answers>} */
   async function loadAnswers(manifest, set, input, cache, directory = checker.answers) {
     if (checker.inputSha(input) !== set.inputSha256)
       throw new Error(`Source changed for ${set.id}; regenerate ${judge} answers.`);
@@ -180,9 +187,9 @@ export function createChecker(checker) {
     };
     let engine;
 
-    function record(rows) {
-      for (const row of rows) {
-        reports.push(row);
+    function record(rows, answers) {
+      for (const [i, row] of rows.entries()) {
+        reports.push({ ...row, ...checker.count?.(answers[i] ?? answers[0], row) });
         console.log(
           `${row.project}: ${JSON.stringify(row.counts)}; ${row.refCounts.falseComplete} false complete; ${row.renameCounts.falseSafe - row.safeApartFromTestLimit.falseSafe}/${row.safe} false safe`,
         );
@@ -202,7 +209,11 @@ export function createChecker(checker) {
     async function flush() {
       if (!pending.length) return;
       const judged = async (requests, before) => (await checker.runJudge("rename", requests, before)).result;
-      record(await checker.finishViews(pending.splice(0), judged));
+      const views = pending.splice(0);
+      record(
+        await checker.finishViews(views, judged),
+        views.map((view) => view.data),
+      );
     }
 
     for (const project of selected) {
@@ -231,6 +242,7 @@ export function createChecker(checker) {
             fs.writeFileSync(path.join(root, "request.json"), JSON.stringify(request));
             return checker.scoreRelease(root, { renames: options.renames, signal: AbortSignal.timeout(16 * 60_000) });
           }),
+          [data],
         );
         continue;
       }

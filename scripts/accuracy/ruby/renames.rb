@@ -5,6 +5,10 @@ require_relative "census"
 # Applies the edits of a rename that is called safe, and looks at what every name means afterwards.
 class Renames
   COPIES = 5
+  APART = {
+    "reader" => "a reader loses its variable", "override" => "an override loses its name",
+    "file" => "the file name promises the old constant"
+  }.freeze
 
   def initialize(project, before)
     @project = project
@@ -81,7 +85,7 @@ class Renames
     @before["relations"].each do |kind, sites, others|
       next if sites.any? { |at| edited.key?(at) } == others.any? { |at| edited.key?(at) }
 
-      return wrong(kind == "reader" ? "a reader loses its variable" : "an override loses its name", binding: sites.first)
+      return wrong(APART[kind], binding: sites.first)
     end
     doubt ? { verdict: "unknown", why: "a receiver is unknown" } : nil
   end
@@ -91,6 +95,7 @@ class Renames
     verdict = check(group)
     return [verdict] * group.size if verdict[:verdict] == "equivalent" || group.one?
 
+    warn "split #{group.size}: #{verdict[:why]} #{verdict[:errors].to_a.first.to_h[:message].to_s[0, 90]}#{verdict[:binding]&.then { |at| "#{@files[at[0]]}:#{at[1]} #{site_at(at)&.name}" }}"
     # The error text often names what is missing. Without those renames, the others mostly pass together.
     text = verdict[:errors].to_a.map { |error| error[:message] }.join(" ")
     suspects = group.select { |rename| text.match?(/(?<![\w@])#{Regexp.union(rename["name"], rename["next"])}(?!\w)/) }
@@ -123,6 +128,7 @@ class Renames
       names = changed.transform_keys { |file| @files[file] }
       copy.write_all(names)
       @loads += 1
+      warn "load #{@loads}: #{edits.size} edits, #{group.size} renames"
       copy.ask
     ensure
       copy.write_all(changed.to_h { |file, _| [@files[file], @texts[file]] })
@@ -189,7 +195,9 @@ class Renames
     known = @before["errors"].map { |error| error.first(2) }
     # The same error can name what is renamed.
     old = names.sort_by { |name, _| -name.size }
-    errors = after["errors"].reject { |file, message| known.include?([file, old.inject(message) { |text, (now, was)| text.gsub(now, was) }]) }
+    # A file that the project has but the engine never got cannot count against its rename.
+    errors = after["errors"].reject { |_, _, from| @project["others"].key?(from) }
+    errors = errors.reject { |file, message| known.include?([file, old.inject(message) { |text, (now, was)| text.gsub(now, was) }]) }
     return wrong("load error", errors: errors.first(3).map { |file, message| { file:, message: } }) if errors.any?
     return wrong("generated program changed") if @project["run"] && after["output"] != @output
 
