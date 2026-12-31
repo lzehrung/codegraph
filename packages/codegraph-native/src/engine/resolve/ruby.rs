@@ -44,6 +44,8 @@ struct Below {
     before: Vec<ThingKey>,
     /// Asked after it: what stands above a class that includes a module.
     after: Vec<ThingKey>,
+    /// Whether there is more than anybody follows.
+    is_cut: bool,
 }
 
 /// The modules that are asked for a method one after the other.
@@ -199,6 +201,8 @@ impl<'g> Resolver<'g> {
             _ if others.is_empty() => match own {
                 // Only who includes a module says what else its objects have.
                 Said::No if self.ruby_is_mixin(symbol) => Said::Unread(Reason::MayBeHidden),
+                Said::Here(found) if below.is_cut => Said::Perhaps(found),
+                Said::No if below.is_cut => Said::Unread(Reason::TooFar),
                 own => own,
             },
             Said::Here(found) | Said::Perhaps(found) => {
@@ -366,17 +370,23 @@ impl<'g> Resolver<'g> {
         if let Some(known) = self.memory.ruby.below.borrow().get(&key) {
             return known.clone();
         }
-        let mut found = vec![(key, symbol)];
+        let mut below = Below::default();
+        // With each class, how far below it stands.
+        let mut found = vec![(key, symbol, 0)];
         let mut known = HashedSet::from_iter([key]);
         let mut next = 0;
-        while let Some(&(key, symbol)) = found.get(next) {
+        while let Some(&(key, symbol, depth)) = found.get(next) {
             next += 1;
-            let below = self.item_of(symbol).map_or_else(|| below_unnamed(symbol.stable), |item| below(item.name));
-            let Some(rows) = self.type_key(symbol.file, below) else { continue };
+            let path = self.item_of(symbol).map_or_else(|| below_unnamed(symbol.stable), |item| self::below(item.name));
+            let Some(rows) = self.type_key(symbol.file, path) else { continue };
             for base in self.bases(rows) {
                 let Term::Dispatch(above, heir) = base.written.term() else { continue };
-                let is_meant = self.eval_value(base.written.at(above)).thing().is_some_and(|(above, _)| above.of_name() == key.of_name());
-                let Some((heir, Some(symbol))) = self.eval_value(base.written.at(heir)).thing().filter(|_| is_meant) else { continue };
+                // Another module can have the same last name.
+                let above = self.eval_value(base.written.at(above));
+                if above.thing().is_none_or(|(above, _)| above.of_name() != key.of_name()) {
+                    continue;
+                }
+                let Some((heir, Some(symbol))) = self.eval_value(base.written.at(heir)).thing() else { continue };
                 // The class itself has what stands above it, except for what its objects get from a module.
                 let heir = match base.kind {
                     BaseKind::Singleton if key != key.of_name() => heir.of_name(),
@@ -384,16 +394,18 @@ impl<'g> Resolver<'g> {
                     _ if key == key.of_name() => continue,
                     _ => heir,
                 };
-                if found.len() < MAX_BELOW && known.insert(heir) {
-                    found.push((heir, symbol));
+                // So far below, the order of a class ends before it comes to this one.
+                if found.len() == MAX_BELOW || depth == MAX_ABOVE {
+                    below.is_cut = true;
+                } else if known.insert(heir) {
+                    found.push((heir, symbol, depth + 1));
                 }
             }
         }
-        let mut below = Below::default();
         let mut seen: HashedSet<_> = self.ruby_order(key).modules.iter().copied().collect();
         // A class stands behind the one that it extends, which has brought the rest already.
         let mut done = HashedSet::default();
-        for (heir, _) in &found[1..] {
+        for (heir, ..) in &found[1..] {
             let mut is_before = true;
             for module in &self.ruby_order(*heir).modules {
                 if done.contains(module) {
