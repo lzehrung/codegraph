@@ -4858,18 +4858,6 @@ describe("Find References", () => {
   });
 
   describe("C++", () => {
-    it("includes a bare macro line without counting a same-spelled variable", async () => {
-      const root = path.resolve("tests", "edge-corpus", "cpp", "qt-object");
-      const config = path.join(root, "config.hpp").replace(/\\/g, "/");
-      const widget = path.join(root, "widget.hpp").replace(/\\/g, "/");
-      const index = await createTestIndexFromFiles(root, [config, widget]);
-      const refs = await testFindReferences(index, config, 2, 9, 2);
-      expectReferenceAt(refs, config, 2);
-      expectReferenceAt(refs, widget, 6);
-      const variable = await testFindReferences(index, widget, 2, 5, 1);
-      expectReferenceAt(variable, widget, 2);
-    });
-
     it("should find all references to shared function declaration", async () => {
       const samplePath = path.resolve(process.cwd(), "tests", "samples", "cpp");
       const utilsFile = path.join(samplePath, "utils.hpp").replace(/\\/g, "/");

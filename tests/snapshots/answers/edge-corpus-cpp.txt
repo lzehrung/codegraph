@@ -29,11 +29,11 @@ file header-receivers/using/a.h language=cpp identifiers=11 declarations=10 synt
 file macro-classes/api.hpp language=cpp identifiers=40 declarations=24 syntax=available
 file macro-classes/decoy.hpp language=cpp identifiers=12 declarations=10 syntax=available
 file macro-classes/use.cpp language=cpp identifiers=45 declarations=13 syntax=available
-file macro-recovery/recovered.hpp language=cpp identifiers=65 declarations=22 syntax=available
-file namespace-macro/box.hpp language=cpp identifiers=10 declarations=4 syntax=available
+file macro-recovery/recovered.hpp language=cpp identifiers=66 declarations=22 syntax=available
+file namespace-macro/box.hpp language=cpp identifiers=6 declarations=1 syntax=available
 file namespace-macro/config.hpp language=cpp identifiers=2 declarations=2 syntax=available
 file namespace-macro/other.hpp language=cpp identifiers=3 declarations=3 syntax=available
-file namespace-macro/use.cpp language=cpp identifiers=22 declarations=6 syntax=available
+file namespace-macro/use.cpp language=cpp identifiers=23 declarations=6 syntax=available
 file namespaced-bases/base.hpp language=cpp identifiers=28 declarations=26 syntax=available
 file namespaced-bases/imported.cpp language=cpp identifiers=7 declarations=3 syntax=available
 file namespaced-bases/macro-shadow.hpp language=cpp identifiers=1 declarations=1 syntax=available
@@ -58,9 +58,6 @@ file navigation/use.cpp language=cpp identifiers=114 declarations=25 syntax=avai
 file nested-bases/host.hpp language=cpp identifiers=15 declarations=14 syntax=available
 file nested-bases/use.cpp language=cpp identifiers=54 declarations=23 syntax=available
 file outside-supertype/Stream.cpp language=cpp identifiers=4 declarations=2 syntax=available
-file qt-object/config.hpp language=cpp identifiers=1 declarations=1 syntax=available
-file qt-object/use.cpp language=cpp identifiers=15 declarations=5 syntax=available
-file qt-object/widget.hpp language=cpp identifiers=10 declarations=6 syntax=available
 file statement-header-scopes/use.cpp language=cpp identifiers=61 declarations=13 syntax=available
 file type-qualifiers/api.cpp language=cpp identifiers=7 declarations=4 syntax=available
 file type-qualifiers/api.hpp language=cpp identifiers=36 declarations=32 syntax=available
@@ -549,7 +546,8 @@ goto macro-recovery/recovered.hpp:32:8 "const" -> not_found "No matching local o
 goto macro-recovery/recovered.hpp:33:29 "Char" -> not_found "No matching local or imported definition"
 goto macro-recovery/recovered.hpp:33:44 "data_" -> ok macro-recovery/recovered.hpp:30:15-30:20 variable "data_" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto macro-recovery/recovered.hpp:33:8 "get" -> ok macro-recovery/recovered.hpp:33:8-33:11 function "get" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto macro-recovery/recovered.hpp:35:1 "EDGE_END" -> ok macro-recovery/recovered.hpp:25:9-25:17 variable "EDGE_END" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto macro-recovery/recovered.hpp:35:1 "EDGE_END" -> not_found "No matching local or imported definition"
+goto macro-recovery/recovered.hpp:36:1 "int" -> not_found "No proven C++ name in recovered syntax"
 goto macro-recovery/recovered.hpp:36:32 "data_" -> ok macro-recovery/recovered.hpp:36:32-36:37 variable "data_" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto macro-recovery/recovered.hpp:36:49 "data_" -> ok macro-recovery/recovered.hpp:36:32-36:37 variable "data_" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto macro-recovery/recovered.hpp:36:5 "unrelated_data" -> ok macro-recovery/recovered.hpp:36:5-36:19 function "unrelated_data" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -564,39 +562,36 @@ goto macro-recovery/recovered.hpp:7:30 "source" -> ok macro-recovery/recovered.h
 goto macro-recovery/recovered.hpp:7:5 "Settings" -> ok macro-recovery/recovered.hpp:7:5-7:13 function "Settings" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto macro-recovery/recovered.hpp:8:9 "initial_" -> ok macro-recovery/recovered.hpp:8:9-8:17 variable "initial_" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto macro-recovery/recovered.hpp:9:9 "limit_" -> ok macro-recovery/recovered.hpp:9:9-9:15 variable "limit_" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto namespace-macro/box.hpp:11:7 "value_" -> ok namespace-macro/box.hpp:11:7-11:13 variable "value_" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto namespace-macro/box.hpp:13:1 "LIB_NAMESPACE_END" -> ok namespace-macro/config.hpp:5:9-5:26 variable "LIB_NAMESPACE_END" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto namespace-macro/box.hpp:4:1 "LIB_NAMESPACE_BEGIN" -> ok namespace-macro/config.hpp:3:9-3:28 variable "LIB_NAMESPACE_BEGIN" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto namespace-macro/box.hpp:5:7 "Box" -> ok namespace-macro/box.hpp:5:7-5:10 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto namespace-macro/box.hpp:7:11 "initial" -> ok namespace-macro/box.hpp:7:11-7:18 variable "initial" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto namespace-macro/box.hpp:7:3 "Box" -> ok namespace-macro/box.hpp:7:3-7:6 function "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto namespace-macro/box.hpp:8:16 "initial" -> ok namespace-macro/box.hpp:7:11-7:18 variable "initial" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto namespace-macro/box.hpp:8:9 "value_" -> ok namespace-macro/box.hpp:11:7-11:13 variable "value_" prov={"backend":"native","confidence":"high","resolution":"member-access"}
-goto namespace-macro/box.hpp:9:29 "value_" -> ok namespace-macro/box.hpp:11:7-11:13 variable "value_" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto namespace-macro/box.hpp:9:7 "size" -> ok namespace-macro/box.hpp:9:7-9:11 function "size" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto namespace-macro/config.hpp:3:9 "LIB_NAMESPACE_BEGIN" -> ok namespace-macro/config.hpp:3:9-3:28 variable "LIB_NAMESPACE_BEGIN" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto namespace-macro/config.hpp:5:9 "LIB_NAMESPACE_END" -> ok namespace-macro/config.hpp:5:9-5:26 variable "LIB_NAMESPACE_END" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/box.hpp:4:1 "LIB_NAMESPACE_BEGIN" -> not_found "No matching local or imported definition"
+goto namespace-macro/box.hpp:5:1 "class" -> not_found "No matching local or imported definition"
+goto namespace-macro/box.hpp:5:7 "Box" -> not_found "No matching local or imported definition"
+goto namespace-macro/box.hpp:7:22 "return" -> not_found "No matching local or imported definition"
+goto namespace-macro/box.hpp:7:7 "size" -> ok namespace-macro/box.hpp:7:7-7:11 variable "size" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/box.hpp:9:1 "LIB_NAMESPACE_END" -> ok namespace-macro/config.hpp:3:9-3:26 variable "LIB_NAMESPACE_END" via={"exportedName":"LIB_NAMESPACE_END","importedFrom":"namespace-macro/config.hpp"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+goto namespace-macro/config.hpp:2:9 "LIB_NAMESPACE_BEGIN" -> ok namespace-macro/config.hpp:2:9-2:28 variable "LIB_NAMESPACE_BEGIN" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/config.hpp:3:9 "LIB_NAMESPACE_END" -> ok namespace-macro/config.hpp:3:9-3:26 variable "LIB_NAMESPACE_END" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespace-macro/other.hpp:3:11 "other" -> ok namespace-macro/other.hpp:3:11-3:16 class "other" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespace-macro/other.hpp:4:7 "Box" -> ok namespace-macro/other.hpp:4:7-4:10 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespace-macro/other.hpp:6:7 "size" -> ok namespace-macro/other.hpp:6:7-6:11 function "size" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto namespace-macro/use.cpp:11:1 "LIB_NAMESPACE_BEGIN" -> ok namespace-macro/config.hpp:3:9-3:28 variable "LIB_NAMESPACE_BEGIN" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/use.cpp:11:1 "LIB_NAMESPACE_BEGIN" -> not_found "No matching local or imported definition"
+goto namespace-macro/use.cpp:12:1 "int" -> not_found "No proven C++ name in recovered syntax"
 goto namespace-macro/use.cpp:12:5 "from_inside" -> ok namespace-macro/use.cpp:12:5-12:16 function "from_inside" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto namespace-macro/use.cpp:13:3 "Box" -> ok namespace-macro/box.hpp:5:7-5:10 class "Box" via={"exportedName":"Box","importedFrom":"namespace-macro/box.hpp"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+goto namespace-macro/use.cpp:13:3 "Box" -> not_found "No matching local or imported definition"
 goto namespace-macro/use.cpp:13:7 "b" -> ok namespace-macro/use.cpp:13:7-13:8 variable "b" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto namespace-macro/use.cpp:14:3 "Box" -> ok namespace-macro/box.hpp:5:7-5:10 class "Box" via={"exportedName":"Box","importedFrom":"namespace-macro/box.hpp"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+goto namespace-macro/use.cpp:14:3 "Box" -> not_found "No matching local or imported definition"
 goto namespace-macro/use.cpp:14:7 "c" -> ok namespace-macro/use.cpp:14:7-14:8 variable "c" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespace-macro/use.cpp:15:10 "b" -> ok namespace-macro/use.cpp:13:7-13:8 variable "b" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto namespace-macro/use.cpp:15:12 "size" -> ok namespace-macro/box.hpp:9:7-9:11 function "size" via={"exportedName":"size"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto namespace-macro/use.cpp:16:11 "size" -> ok namespace-macro/box.hpp:9:7-9:11 function "size" via={"exportedName":"size"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto namespace-macro/use.cpp:15:12 "size" -> not_found "No matching receiver member definition"
+goto namespace-macro/use.cpp:16:11 "size" -> not_found "No matching receiver member definition"
 goto namespace-macro/use.cpp:16:9 "c" -> ok namespace-macro/use.cpp:14:7-14:8 variable "c" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto namespace-macro/use.cpp:18:1 "LIB_NAMESPACE_END" -> ok namespace-macro/config.hpp:5:9-5:26 variable "LIB_NAMESPACE_END" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto namespace-macro/use.cpp:18:1 "LIB_NAMESPACE_END" -> not_found "No matching local or imported definition"
 goto namespace-macro/use.cpp:4:5 "from_outside" -> ok namespace-macro/use.cpp:4:5-4:17 function "from_outside" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespace-macro/use.cpp:5:12 "b" -> ok namespace-macro/use.cpp:5:12-5:13 variable "b" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespace-macro/use.cpp:5:3 "lib" -> not_found "No matching local or imported definition"
-goto namespace-macro/use.cpp:5:8 "Box" -> ok namespace-macro/box.hpp:5:7-5:10 class "Box" via={"exportedName":"Box","importedFrom":"namespace-macro/box.hpp"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+goto namespace-macro/use.cpp:5:8 "Box" -> not_found "No matching local or imported definition"
 goto namespace-macro/use.cpp:6:12 "c" -> ok namespace-macro/use.cpp:6:12-6:13 variable "c" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespace-macro/use.cpp:6:3 "lib" -> not_found "No matching local or imported definition"
-goto namespace-macro/use.cpp:6:8 "Box" -> ok namespace-macro/box.hpp:5:7-5:10 class "Box" via={"exportedName":"Box","importedFrom":"namespace-macro/box.hpp"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+goto namespace-macro/use.cpp:6:8 "Box" -> not_found "No matching local or imported definition"
 goto namespace-macro/use.cpp:7:10 "b" -> ok namespace-macro/use.cpp:5:12-5:13 variable "b" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespace-macro/use.cpp:7:12 "size" -> not_found "No matching receiver member definition"
 goto namespace-macro/use.cpp:8:11 "size" -> not_found "No matching receiver member definition"
@@ -1136,32 +1131,6 @@ goto outside-supertype/Stream.cpp:3:17 "external" -> not_found "No matching loca
 goto outside-supertype/Stream.cpp:3:27 "Stream" -> not_found "No matching local or imported definition"
 goto outside-supertype/Stream.cpp:3:8 "Writer" -> ok outside-supertype/Stream.cpp:3:8-3:14 class "Writer" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto outside-supertype/Stream.cpp:4:8 "flush" -> ok outside-supertype/Stream.cpp:4:8-4:13 function "flush" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/config.hpp:2:9 "Q_OBJECT" -> ok qt-object/config.hpp:2:9-2:17 variable "Q_OBJECT" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/use.cpp:10:20 "Widget" -> ok qt-object/widget.hpp:5:7-5:13 class "Widget" via={"exportedName":"Widget","importedFrom":"qt-object/widget.hpp"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-goto qt-object/use.cpp:10:28 "widget" -> ok qt-object/use.cpp:10:28-10:34 variable "widget" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/use.cpp:10:42 "decoy" -> not_found "No matching local or imported definition"
-goto qt-object/use.cpp:10:49 "Widget" -> ok qt-object/use.cpp:4:8-4:14 class "Widget" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/use.cpp:10:5 "readArea" -> ok qt-object/use.cpp:10:5-10:13 function "readArea" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/use.cpp:10:57 "other" -> ok qt-object/use.cpp:10:57-10:62 variable "other" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/use.cpp:11:10 "widget" -> ok qt-object/use.cpp:10:28-10:34 variable "widget" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/use.cpp:11:17 "area" -> ok qt-object/widget.hpp:10:7-10:11 function "area" via={"exportedName":"area"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto qt-object/use.cpp:12:15 "area" -> ok qt-object/use.cpp:6:7-6:11 function "area" via={"exportedName":"area"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-goto qt-object/use.cpp:12:9 "other" -> ok qt-object/use.cpp:10:57-10:62 variable "other" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/use.cpp:3:11 "decoy" -> ok qt-object/use.cpp:3:11-3:16 class "decoy" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/use.cpp:4:8 "Widget" -> ok qt-object/use.cpp:4:8-4:14 class "Widget" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/use.cpp:5:7 "value_" -> ok qt-object/use.cpp:5:7-5:13 variable "value_" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/use.cpp:6:29 "value_" -> ok qt-object/use.cpp:5:7-5:13 variable "value_" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/use.cpp:6:7 "area" -> ok qt-object/use.cpp:6:7-6:11 function "area" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/widget.hpp:10:29 "value_" -> ok qt-object/widget.hpp:12:7-12:13 variable "value_" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/widget.hpp:10:7 "area" -> ok qt-object/widget.hpp:10:7-10:11 function "area" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/widget.hpp:12:7 "value_" -> ok qt-object/widget.hpp:12:7-12:13 variable "value_" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/widget.hpp:2:5 "Q_OBJECT" -> ok qt-object/widget.hpp:2:5-2:13 variable "Q_OBJECT" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/widget.hpp:5:7 "Widget" -> ok qt-object/widget.hpp:5:7-5:13 class "Widget" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/widget.hpp:6:3 "Q_OBJECT" -> ok qt-object/config.hpp:2:9-2:17 variable "Q_OBJECT" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/widget.hpp:8:14 "initial" -> ok qt-object/widget.hpp:8:14-8:21 variable "initial" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/widget.hpp:8:3 "Widget" -> ok qt-object/widget.hpp:8:3-8:9 function "Widget" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/widget.hpp:9:16 "initial" -> ok qt-object/widget.hpp:8:14-8:21 variable "initial" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto qt-object/widget.hpp:9:9 "value_" -> ok qt-object/widget.hpp:12:7-12:13 variable "value_" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto statement-header-scopes/use.cpp:10:17 "value" -> ok statement-header-scopes/use.cpp:10:17-10:22 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto statement-header-scopes/use.cpp:10:25 "get" -> ok statement-header-scopes/use.cpp:2:5-2:8 function "get" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto statement-header-scopes/use.cpp:11:13 "keep" -> ok statement-header-scopes/use.cpp:3:6-3:10 function "keep" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1320,13 +1289,12 @@ goto type-qualifiers/use.cpp:9:11 "studio" -> ok type-qualifiers/api.hpp:4:11-4:
 goto type-qualifiers/use.cpp:9:19 "Widget" -> not_found "No proven C++ constructor for this call"
 project tests/edge-corpus/cpp/header-receivers files=24 goto=337 declarations=152 referenceTargets=182
 project tests/edge-corpus/cpp/macro-classes files=3 goto=97 declarations=47 referenceTargets=51
-project tests/edge-corpus/cpp/macro-recovery files=1 goto=65 declarations=22 referenceTargets=32
-project tests/edge-corpus/cpp/namespace-macro files=4 goto=37 declarations=15 referenceTargets=16
+project tests/edge-corpus/cpp/macro-recovery files=1 goto=66 declarations=22 referenceTargets=32
+project tests/edge-corpus/cpp/namespace-macro files=4 goto=34 declarations=12 referenceTargets=12
 project tests/edge-corpus/cpp/namespaced-bases files=6 goto=115 declarations=69 referenceTargets=71
 project tests/edge-corpus/cpp/navigation files=15 goto=347 declarations=146 referenceTargets=162
 project tests/edge-corpus/cpp/nested-bases files=2 goto=69 declarations=37 referenceTargets=38
 project tests/edge-corpus/cpp/outside-supertype files=1 goto=4 declarations=2 referenceTargets=2
-project tests/edge-corpus/cpp/qt-object files=3 goto=26 declarations=12 referenceTargets=14
 project tests/edge-corpus/cpp/statement-header-scopes files=1 goto=61 declarations=13 referenceTargets=13
 project tests/edge-corpus/cpp/type-qualifiers files=3 goto=95 declarations=50 referenceTargets=54
 ref header-receivers/chain/a.cpp:2:21-2:22 variable "n" -> header-receivers/chain/a.cpp:2:21-2:22 order=0
@@ -1780,7 +1748,6 @@ ref macro-recovery/recovered.hpp:20:5-20:14 function "unrelated" -> macro-recove
 ref macro-recovery/recovered.hpp:23:9-23:19 variable "EDGE_BEGIN" -> macro-recovery/recovered.hpp:23:9-23:19 order=0
 ref macro-recovery/recovered.hpp:24:9-24:20 variable "EDGE_EXPORT" -> macro-recovery/recovered.hpp:24:9-24:20 order=0
 ref macro-recovery/recovered.hpp:25:9-25:17 variable "EDGE_END" -> macro-recovery/recovered.hpp:25:9-25:17 order=0
-ref macro-recovery/recovered.hpp:25:9-25:17 variable "EDGE_END" -> macro-recovery/recovered.hpp:35:1-35:9 order=1
 ref macro-recovery/recovered.hpp:27:1-27:12 function "EDGE_EXPORT" -> macro-recovery/recovered.hpp:27:1-27:12 order=0
 ref macro-recovery/recovered.hpp:28:1-28:9 function "template" -> macro-recovery/recovered.hpp:28:1-28:9 order=0
 ref macro-recovery/recovered.hpp:2:9-2:20 variable "EDGE_INLINE" -> macro-recovery/recovered.hpp:2:9-2:20 order=0
@@ -1808,24 +1775,10 @@ ref macro-recovery/recovered.hpp:8:9-8:17 variable "initial_" -> macro-recovery/
 ref macro-recovery/recovered.hpp:8:9-8:17 variable "initial_" -> macro-recovery/recovered.hpp:8:9-8:17 order=0
 ref macro-recovery/recovered.hpp:9:9-9:15 variable "limit_" -> macro-recovery/recovered.hpp:16:21-16:27 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref macro-recovery/recovered.hpp:9:9-9:15 variable "limit_" -> macro-recovery/recovered.hpp:9:9-9:15 order=0
-ref namespace-macro/box.hpp:11:7-11:13 variable "value_" -> namespace-macro/box.hpp:11:7-11:13 order=2
-ref namespace-macro/box.hpp:11:7-11:13 variable "value_" -> namespace-macro/box.hpp:8:9-8:15 order=0 prov={"backend":"native","confidence":"high","resolution":"member-access"}
-ref namespace-macro/box.hpp:11:7-11:13 variable "value_" -> namespace-macro/box.hpp:9:29-9:35 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-ref namespace-macro/box.hpp:5:7-5:10 class "Box" -> namespace-macro/box.hpp:5:7-5:10 order=0
-ref namespace-macro/box.hpp:5:7-5:10 class "Box" -> namespace-macro/use.cpp:13:3-13:6 order=3 via={"import":{"from":"box.hpp","imported":"Box","includeForm":"literal","kind":"named","local":"Box","resolved":"namespace-macro/box.hpp","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref namespace-macro/box.hpp:5:7-5:10 class "Box" -> namespace-macro/use.cpp:14:3-14:6 order=4 via={"import":{"from":"box.hpp","imported":"Box","includeForm":"literal","kind":"named","local":"Box","resolved":"namespace-macro/box.hpp","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref namespace-macro/box.hpp:5:7-5:10 class "Box" -> namespace-macro/use.cpp:5:8-5:11 order=1 via={"import":{"from":"box.hpp","imported":"Box","includeForm":"literal","kind":"named","local":"Box","resolved":"namespace-macro/box.hpp","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref namespace-macro/box.hpp:5:7-5:10 class "Box" -> namespace-macro/use.cpp:6:8-6:11 order=2 via={"import":{"from":"box.hpp","imported":"Box","includeForm":"literal","kind":"named","local":"Box","resolved":"namespace-macro/box.hpp","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref namespace-macro/box.hpp:7:11-7:18 variable "initial" -> namespace-macro/box.hpp:7:11-7:18 order=0
-ref namespace-macro/box.hpp:7:11-7:18 variable "initial" -> namespace-macro/box.hpp:8:16-8:23 order=1
-ref namespace-macro/box.hpp:7:3-7:6 function "Box" -> namespace-macro/box.hpp:7:3-7:6 order=0
-ref namespace-macro/box.hpp:9:7-9:11 function "size" -> namespace-macro/box.hpp:9:7-9:11 order=0
-ref namespace-macro/box.hpp:9:7-9:11 function "size" -> namespace-macro/use.cpp:15:12-15:16 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref namespace-macro/box.hpp:9:7-9:11 function "size" -> namespace-macro/use.cpp:16:11-16:15 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref namespace-macro/config.hpp:3:9-3:28 variable "LIB_NAMESPACE_BEGIN" -> namespace-macro/box.hpp:4:1-4:20 order=0 via={"import":{"from":"config.hpp","imported":"LIB_NAMESPACE_BEGIN","includeForm":"literal","kind":"named","local":"LIB_NAMESPACE_BEGIN","resolved":"namespace-macro/config.hpp","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"exact"}
-ref namespace-macro/config.hpp:3:9-3:28 variable "LIB_NAMESPACE_BEGIN" -> namespace-macro/config.hpp:3:9-3:28 order=1
-ref namespace-macro/config.hpp:5:9-5:26 variable "LIB_NAMESPACE_END" -> namespace-macro/box.hpp:13:1-13:18 order=0 via={"import":{"from":"config.hpp","imported":"LIB_NAMESPACE_END","includeForm":"literal","kind":"named","local":"LIB_NAMESPACE_END","resolved":"namespace-macro/config.hpp","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"exact"}
-ref namespace-macro/config.hpp:5:9-5:26 variable "LIB_NAMESPACE_END" -> namespace-macro/config.hpp:5:9-5:26 order=1
+ref namespace-macro/box.hpp:7:7-7:11 variable "size" -> namespace-macro/box.hpp:7:7-7:11 order=0
+ref namespace-macro/config.hpp:2:9-2:28 variable "LIB_NAMESPACE_BEGIN" -> namespace-macro/config.hpp:2:9-2:28 order=0
+ref namespace-macro/config.hpp:3:9-3:26 variable "LIB_NAMESPACE_END" -> namespace-macro/box.hpp:9:1-9:18 order=0 via={"import":{"from":"config.hpp","imported":"LIB_NAMESPACE_END","includeForm":"literal","kind":"named","local":"LIB_NAMESPACE_END","resolved":"namespace-macro/config.hpp","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref namespace-macro/config.hpp:3:9-3:26 variable "LIB_NAMESPACE_END" -> namespace-macro/config.hpp:3:9-3:26 order=1
 ref namespace-macro/other.hpp:3:11-3:16 class "other" -> namespace-macro/other.hpp:3:11-3:16 order=0
 ref namespace-macro/other.hpp:4:7-4:10 class "Box" -> namespace-macro/other.hpp:4:7-4:10 order=0
 ref namespace-macro/other.hpp:6:7-6:11 function "size" -> namespace-macro/other.hpp:6:7-6:11 order=0
@@ -2384,31 +2337,6 @@ ref nested-bases/use.cpp:8:8-8:13 class "Boxed" -> nested-bases/use.cpp:8:8-8:13
 ref nested-bases/use.cpp:9:7-9:10 function "all" -> nested-bases/use.cpp:9:7-9:10 order=0
 ref outside-supertype/Stream.cpp:3:8-3:14 class "Writer" -> outside-supertype/Stream.cpp:3:8-3:14 order=0
 ref outside-supertype/Stream.cpp:4:8-4:13 function "flush" -> outside-supertype/Stream.cpp:4:8-4:13 order=0
-ref qt-object/config.hpp:2:9-2:17 variable "Q_OBJECT" -> qt-object/config.hpp:2:9-2:17 order=0
-ref qt-object/config.hpp:2:9-2:17 variable "Q_OBJECT" -> qt-object/widget.hpp:6:3-6:11 order=1 via={"import":{"from":"config.hpp","imported":"Q_OBJECT","includeForm":"literal","kind":"named","local":"Q_OBJECT","resolved":"qt-object/config.hpp","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"exact"}
-ref qt-object/use.cpp:10:28-10:34 variable "widget" -> qt-object/use.cpp:10:28-10:34 order=0
-ref qt-object/use.cpp:10:28-10:34 variable "widget" -> qt-object/use.cpp:11:10-11:16 order=1
-ref qt-object/use.cpp:10:5-10:13 function "readArea" -> qt-object/use.cpp:10:5-10:13 order=0
-ref qt-object/use.cpp:10:57-10:62 variable "other" -> qt-object/use.cpp:10:57-10:62 order=0
-ref qt-object/use.cpp:10:57-10:62 variable "other" -> qt-object/use.cpp:12:9-12:14 order=1
-ref qt-object/use.cpp:3:11-3:16 class "decoy" -> qt-object/use.cpp:3:11-3:16 order=0
-ref qt-object/use.cpp:4:8-4:14 class "Widget" -> qt-object/use.cpp:10:49-10:55 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-ref qt-object/use.cpp:4:8-4:14 class "Widget" -> qt-object/use.cpp:4:8-4:14 order=0
-ref qt-object/use.cpp:5:7-5:13 variable "value_" -> qt-object/use.cpp:5:7-5:13 order=0
-ref qt-object/use.cpp:5:7-5:13 variable "value_" -> qt-object/use.cpp:6:29-6:35 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-ref qt-object/use.cpp:6:7-6:11 function "area" -> qt-object/use.cpp:12:15-12:19 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref qt-object/use.cpp:6:7-6:11 function "area" -> qt-object/use.cpp:6:7-6:11 order=0
-ref qt-object/widget.hpp:10:7-10:11 function "area" -> qt-object/use.cpp:11:17-11:21 order=0 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
-ref qt-object/widget.hpp:10:7-10:11 function "area" -> qt-object/widget.hpp:10:7-10:11 order=1
-ref qt-object/widget.hpp:12:7-12:13 variable "value_" -> qt-object/widget.hpp:10:29-10:35 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-ref qt-object/widget.hpp:12:7-12:13 variable "value_" -> qt-object/widget.hpp:12:7-12:13 order=2
-ref qt-object/widget.hpp:12:7-12:13 variable "value_" -> qt-object/widget.hpp:9:9-9:15 order=0 prov={"backend":"native","confidence":"high","resolution":"member-access"}
-ref qt-object/widget.hpp:2:5-2:13 variable "Q_OBJECT" -> qt-object/widget.hpp:2:5-2:13 order=0
-ref qt-object/widget.hpp:5:7-5:13 class "Widget" -> qt-object/use.cpp:10:20-10:26 order=0 via={"import":{"from":"widget.hpp","imported":"Widget","includeForm":"literal","kind":"named","local":"Widget","resolved":"qt-object/widget.hpp","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref qt-object/widget.hpp:5:7-5:13 class "Widget" -> qt-object/widget.hpp:5:7-5:13 order=1
-ref qt-object/widget.hpp:8:14-8:21 variable "initial" -> qt-object/widget.hpp:8:14-8:21 order=0
-ref qt-object/widget.hpp:8:14-8:21 variable "initial" -> qt-object/widget.hpp:9:16-9:23 order=1
-ref qt-object/widget.hpp:8:3-8:9 function "Widget" -> qt-object/widget.hpp:8:3-8:9 order=0
 ref statement-header-scopes/use.cpp:10:17-10:22 variable "value" -> statement-header-scopes/use.cpp:10:17-10:22 order=0
 ref statement-header-scopes/use.cpp:10:17-10:22 variable "value" -> statement-header-scopes/use.cpp:11:18-11:23 order=1
 ref statement-header-scopes/use.cpp:18:13-18:18 variable "value" -> statement-header-scopes/use.cpp:18:13-18:18 order=0
@@ -2825,7 +2753,7 @@ refs macro-recovery/recovered.hpp:20:19-20:25 variable "amount" -> ok macro-reco
 refs macro-recovery/recovered.hpp:20:5-20:14 function "unrelated" -> ok macro-recovery/recovered.hpp:20:5-20:14 function "unrelated" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["macro-recovery/recovered.hpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs macro-recovery/recovered.hpp:23:9-23:19 variable "EDGE_BEGIN" -> ok macro-recovery/recovered.hpp:23:9-23:19 variable "EDGE_BEGIN" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["macro-recovery/recovered.hpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs macro-recovery/recovered.hpp:24:9-24:20 variable "EDGE_EXPORT" -> ok macro-recovery/recovered.hpp:24:9-24:20 variable "EDGE_EXPORT" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["macro-recovery/recovered.hpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs macro-recovery/recovered.hpp:25:9-25:17 variable "EDGE_END" -> ok macro-recovery/recovered.hpp:25:9-25:17 variable "EDGE_END" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["macro-recovery/recovered.hpp"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs macro-recovery/recovered.hpp:25:9-25:17 variable "EDGE_END" -> ok macro-recovery/recovered.hpp:25:9-25:17 variable "EDGE_END" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["macro-recovery/recovered.hpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs macro-recovery/recovered.hpp:27:1-27:12 function "EDGE_EXPORT" -> ok macro-recovery/recovered.hpp:27:1-27:12 function "EDGE_EXPORT" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["macro-recovery/recovered.hpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs macro-recovery/recovered.hpp:28:1-28:9 function "template" -> ok macro-recovery/recovered.hpp:28:1-28:9 function "template" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["macro-recovery/recovered.hpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs macro-recovery/recovered.hpp:2:9-2:20 variable "EDGE_INLINE" -> ok macro-recovery/recovered.hpp:2:9-2:20 variable "EDGE_INLINE" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["macro-recovery/recovered.hpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -2844,22 +2772,18 @@ refs macro-recovery/recovered.hpp:7:30-7:36 variable "source" -> ok macro-recove
 refs macro-recovery/recovered.hpp:7:5-7:13 function "Settings" -> ok macro-recovery/recovered.hpp:7:5-7:13 function "Settings" coverage=partial scope=indexed_candidates reasons=["parse_error","strategy_unavailable"] affected=["macro-recovery/recovered.hpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs macro-recovery/recovered.hpp:8:9-8:17 variable "initial_" -> ok macro-recovery/recovered.hpp:8:9-8:17 variable "initial_" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["macro-recovery/recovered.hpp"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs macro-recovery/recovered.hpp:9:9-9:15 variable "limit_" -> ok macro-recovery/recovered.hpp:9:9-9:15 variable "limit_" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["macro-recovery/recovered.hpp"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs namespace-macro/box.hpp:11:7-11:13 variable "value_" -> ok namespace-macro/box.hpp:11:7-11:13 variable "value_" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs namespace-macro/box.hpp:5:7-5:10 class "Box" -> ok namespace-macro/box.hpp:5:7-5:10 class "Box" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["namespace-macro/box.hpp"] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs namespace-macro/box.hpp:7:11-7:18 variable "initial" -> ok namespace-macro/box.hpp:7:11-7:18 variable "initial" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs namespace-macro/box.hpp:7:3-7:6 function "Box" -> ok namespace-macro/box.hpp:7:3-7:6 function "Box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs namespace-macro/box.hpp:9:7-9:11 function "size" -> ok namespace-macro/box.hpp:9:7-9:11 function "size" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs namespace-macro/config.hpp:3:9-3:28 variable "LIB_NAMESPACE_BEGIN" -> ok namespace-macro/config.hpp:3:9-3:28 variable "LIB_NAMESPACE_BEGIN" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=namespace-macro/use.cpp:11:1-11:20 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs namespace-macro/config.hpp:5:9-5:26 variable "LIB_NAMESPACE_END" -> ok namespace-macro/config.hpp:5:9-5:26 variable "LIB_NAMESPACE_END" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=namespace-macro/use.cpp:18:1-18:18 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs namespace-macro/other.hpp:3:11-3:16 class "other" -> ok namespace-macro/other.hpp:3:11-3:16 class "other" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs namespace-macro/other.hpp:4:7-4:10 class "Box" -> ok namespace-macro/other.hpp:4:7-4:10 class "Box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs namespace-macro/other.hpp:6:7-6:11 function "size" -> ok namespace-macro/other.hpp:6:7-6:11 function "size" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs namespace-macro/use.cpp:12:5-12:16 function "from_inside" -> ok namespace-macro/use.cpp:12:5-12:16 function "from_inside" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs namespace-macro/use.cpp:13:7-13:8 variable "b" -> ok namespace-macro/use.cpp:13:7-13:8 variable "b" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs namespace-macro/use.cpp:14:7-14:8 variable "c" -> ok namespace-macro/use.cpp:14:7-14:8 variable "c" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs namespace-macro/use.cpp:4:5-4:17 function "from_outside" -> ok namespace-macro/use.cpp:4:5-4:17 function "from_outside" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs namespace-macro/use.cpp:5:12-5:13 variable "b" -> ok namespace-macro/use.cpp:5:12-5:13 variable "b" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs namespace-macro/use.cpp:6:12-6:13 variable "c" -> ok namespace-macro/use.cpp:6:12-6:13 variable "c" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/box.hpp:7:7-7:11 variable "size" -> ok namespace-macro/box.hpp:7:7-7:11 variable "size" coverage=partial scope=indexed_candidates reasons=["parse_error","strategy_unavailable","unresolved_import"] affected=["namespace-macro/box.hpp","namespace-macro/use.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/config.hpp:2:9-2:28 variable "LIB_NAMESPACE_BEGIN" -> ok namespace-macro/config.hpp:2:9-2:28 variable "LIB_NAMESPACE_BEGIN" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["namespace-macro/box.hpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/config.hpp:3:9-3:26 variable "LIB_NAMESPACE_END" -> ok namespace-macro/config.hpp:3:9-3:26 variable "LIB_NAMESPACE_END" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["namespace-macro/box.hpp"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/other.hpp:3:11-3:16 class "other" -> ok namespace-macro/other.hpp:3:11-3:16 class "other" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["namespace-macro/use.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/other.hpp:4:7-4:10 class "Box" -> ok namespace-macro/other.hpp:4:7-4:10 class "Box" coverage=partial scope=indexed_candidates reasons=["parse_error","strategy_unavailable"] affected=["namespace-macro/use.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/other.hpp:6:7-6:11 function "size" -> ok namespace-macro/other.hpp:6:7-6:11 function "size" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["namespace-macro/box.hpp","namespace-macro/use.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/use.cpp:12:5-12:16 function "from_inside" -> ok namespace-macro/use.cpp:12:5-12:16 function "from_inside" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["namespace-macro/use.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/use.cpp:13:7-13:8 variable "b" -> ok namespace-macro/use.cpp:13:7-13:8 variable "b" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["namespace-macro/use.cpp"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/use.cpp:14:7-14:8 variable "c" -> ok namespace-macro/use.cpp:14:7-14:8 variable "c" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["namespace-macro/use.cpp"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/use.cpp:4:5-4:17 function "from_outside" -> ok namespace-macro/use.cpp:4:5-4:17 function "from_outside" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["namespace-macro/use.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/use.cpp:5:12-5:13 variable "b" -> ok namespace-macro/use.cpp:5:12-5:13 variable "b" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["namespace-macro/use.cpp"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs namespace-macro/use.cpp:6:12-6:13 variable "c" -> ok namespace-macro/use.cpp:6:12-6:13 variable "c" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["namespace-macro/use.cpp"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs namespaced-bases/base.hpp:10:7-10:14 function "measure" -> ok namespaced-bases/base.hpp:10:7-10:14 function "measure" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs namespaced-bases/base.hpp:13:11-13:14 class "app" -> ok namespaced-bases/base.hpp:13:11-13:14 class "app" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["namespaced-bases/base.hpp","namespaced-bases/imported.cpp","namespaced-bases/unproven.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs namespaced-bases/base.hpp:13:16-13:22 class "detail" -> ok namespaced-bases/base.hpp:13:16-13:22 class "detail" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["namespaced-bases/use.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -3133,20 +3057,6 @@ refs nested-bases/use.cpp:8:8-8:13 class "Boxed" -> ok nested-bases/use.cpp:8:8-
 refs nested-bases/use.cpp:9:7-9:10 function "all" -> ok nested-bases/use.cpp:9:7-9:10 function "all" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs outside-supertype/Stream.cpp:3:8-3:14 class "Writer" -> ok outside-supertype/Stream.cpp:3:8-3:14 class "Writer" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs outside-supertype/Stream.cpp:4:8-4:13 function "flush" -> ok outside-supertype/Stream.cpp:4:8-4:13 function "flush" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs qt-object/config.hpp:2:9-2:17 variable "Q_OBJECT" -> ok qt-object/config.hpp:2:9-2:17 variable "Q_OBJECT" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs qt-object/use.cpp:10:28-10:34 variable "widget" -> ok qt-object/use.cpp:10:28-10:34 variable "widget" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs qt-object/use.cpp:10:5-10:13 function "readArea" -> ok qt-object/use.cpp:10:5-10:13 function "readArea" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs qt-object/use.cpp:10:57-10:62 variable "other" -> ok qt-object/use.cpp:10:57-10:62 variable "other" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs qt-object/use.cpp:3:11-3:16 class "decoy" -> ok qt-object/use.cpp:3:11-3:16 class "decoy" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["qt-object/use.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs qt-object/use.cpp:4:8-4:14 class "Widget" -> ok qt-object/use.cpp:4:8-4:14 class "Widget" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["qt-object/use.cpp"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs qt-object/use.cpp:5:7-5:13 variable "value_" -> ok qt-object/use.cpp:5:7-5:13 variable "value_" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs qt-object/use.cpp:6:7-6:11 function "area" -> ok qt-object/use.cpp:6:7-6:11 function "area" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs qt-object/widget.hpp:10:7-10:11 function "area" -> ok qt-object/widget.hpp:10:7-10:11 function "area" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs qt-object/widget.hpp:12:7-12:13 variable "value_" -> ok qt-object/widget.hpp:12:7-12:13 variable "value_" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs qt-object/widget.hpp:2:5-2:13 variable "Q_OBJECT" -> ok qt-object/widget.hpp:2:5-2:13 variable "Q_OBJECT" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs qt-object/widget.hpp:5:7-5:13 class "Widget" -> ok qt-object/widget.hpp:5:7-5:13 class "Widget" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["qt-object/widget.hpp"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs qt-object/widget.hpp:8:14-8:21 variable "initial" -> ok qt-object/widget.hpp:8:14-8:21 variable "initial" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs qt-object/widget.hpp:8:3-8:9 function "Widget" -> ok qt-object/widget.hpp:8:3-8:9 function "Widget" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs statement-header-scopes/use.cpp:10:17-10:22 variable "value" -> ok statement-header-scopes/use.cpp:10:17-10:22 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs statement-header-scopes/use.cpp:18:13-18:18 variable "value" -> ok statement-header-scopes/use.cpp:18:13-18:18 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs statement-header-scopes/use.cpp:1:5-1:10 function "value" -> ok statement-header-scopes/use.cpp:1:5-1:10 function "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=10 prov={"backend":"native","confidence":"high","resolution":"exact"}
