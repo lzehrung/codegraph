@@ -13,13 +13,14 @@
 //! `Kit::Lost` and declares none, others fill `Kit`, and a constant from the top can be another one in there.
 
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use super::*;
 use crate::engine::facts::flags::ruby as marks;
 use crate::engine::facts::ruby::{below, below_unnamed, of_main, read_from, CLASS_METHODS};
 use crate::engine::facts::{name_in, of_values, path_of, ROOT_PATH};
-use crate::engine::name::HashedSet;
-use crate::engine::tables::{directory_of, join, Candidates, FoundBase};
+use crate::engine::name::{names, HashedSet};
+use crate::engine::tables::{directory_of, join, Candidates, FoundBase, Item};
 
 /// How many names a path has at most.
 const MAX_NAMES: usize = 16;
@@ -93,8 +94,34 @@ impl Order {
     }
 }
 
+/// Names that so many classes have that the only method of the project says nothing.
+static EVERYDAY: LazyLock<HashedSet<Name>> = LazyLock::new(|| {
+    names("[] all call count each empty? first find get hash id include? inspect key last length map name new open path run set size \
+        to_a to_h to_i to_json to_s type update value values")
+});
+
 impl<'g> Resolver<'g> {
     pub(crate) fn ruby_has(&self, ask: &Ask, of: &Ty<'g>) -> Said {
+        let said = self.ruby_of(ask, of);
+        let is_open = matches!(said, Said::Unread(_)) || said == Said::No && matches!(of, Ty::Unknown);
+        let only = (is_open && self.reader.is_trusting).then(|| self.ruby_only(ask)).flatten();
+        only.map_or(said, Said::Here)
+    }
+
+    /// The only method that the project has under a name, which a call on anything most likely means. A word without anything
+    /// before it more often is one of a library.
+    fn ruby_only(&self, ask: &Ask) -> Option<Resolution> {
+        let is_of_self = ask.id.is_some_and(|id| matches!(self.facts.uses[id].place, Place::Member(of) if self.ruby_is_self(of)));
+        if is_of_self || self.ruby_is_variable(ask) || EVERYDAY.contains(&ask.name) {
+            return None;
+        }
+        let mut all = self.reader.givers(ask.name).map(|(_, symbol)| symbol);
+        let first = all.next()?;
+        let is_method = |item: Item| item.flags.has(Flags::METHOD);
+        (all.all(|other| other == first) && self.item_of(first).is_some_and(is_method)).then_some(Resolution::Target(first))
+    }
+
+    fn ruby_of(&self, ask: &Ask, of: &Ty<'g>) -> Said {
         let is_constant = ask.usage.meaning(self.rules) == Meaning::TYPE;
         // Nothing around a place gives a method or a variable its meaning except `self`.
         let of_self = match ask.id.map(|id| self.facts.uses[id].place) {
@@ -107,6 +134,7 @@ impl<'g> Resolver<'g> {
         }
         match of {
             Ty::PerBuild(types) if !is_constant => return self.ruby_of_each(ask, types),
+            Ty::Applied(..) if !is_constant => return self.ruby_of_list(ask, of),
             Ty::Outside(Origin::Named(class)) if !is_constant => return self.ruby_of_core(ask, *class),
             // What a gem hands out can be an object of the project.
             Ty::Outside(Origin::Handed) => return Said::Unread(Reason::UnknownReceiver),

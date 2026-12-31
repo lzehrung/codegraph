@@ -61,7 +61,7 @@ fn a_value_is_of_the_class_that_every_way_gives() {
         ("FIRST = Row.new\nFIRST.|size", ROW),
         ("(rows[:first] ||= Row.new).|size", &likely),
         // Another way gives another value.
-        ("row = Row.new\nlist.each { row = Decoy.new }\nrow.|size", &both),
+        ("row = Row.new\nlist.each { row = Decoy.new }\nrow.|size", &format!("one of {DECOY} + {ROW}")),
         ("row = Row.new\nrow = given\nrow.|size", &likely),
         ("row = Row.new\nrow += 1\nrow.|size", &likely),
         ("def go(row = Row.new) = row.|size", &likely),

@@ -13,7 +13,7 @@
 use super::*;
 use crate::engine::tables::Item;
 use crate::engine::facts::ruby::read_from;
-use crate::engine::facts::{of_values, path_of, List, NameShape, TypePath, ROOT_PATH};
+use crate::engine::facts::{of_values, path_of, List, NameShape, Part, TypePath, ROOT_PATH};
 
 /// Methods that give the object itself, or one like it.
 const SAME: [&str; 6] = ["clone", "dup", "freeze", "itself", "tap", "with_indifferent_access"];
@@ -26,7 +26,7 @@ const MAX_WRITERS: usize = 64;
 
 /// Who runs a method: `self` in the code of this class.
 #[derive(Clone, Copy)]
-struct Runs<'a, 'g> {
+pub(super) struct Runs<'a, 'g> {
     me: &'a Ty<'g>,
     class: TypePath,
 }
@@ -40,7 +40,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// The value of a term in a method, for whoever runs it. A class below can have other methods than the one that writes it.
-    fn ruby_seen(&self, at: Written<'g>, by: Option<Runs<'_, 'g>>) -> Ty<'g> {
+    pub(super) fn ruby_seen(&self, at: Written<'g>, by: Option<Runs<'_, 'g>>) -> Ty<'g> {
         match (at.term(), by) {
             (Term::Call { callee, args }, Some(_)) => self.ruby_asked(at, callee, args, by),
             (Term::This { class, instance }, Some(Runs { me, class: own })) if of_values(class) == own => match me {
@@ -63,8 +63,12 @@ impl<'g> Resolver<'g> {
                 return self.ruby_variable(of, callee.spelling(name));
             }
             Term::Unknown => return self.ruby_choice(at.list(args).map(|way| self.ruby_seen(way, by)).collect()),
+            Term::Element { of, part: Part::Nth(place) } => return self.ruby_handed(callee.at(of), place, by),
+            Term::Element { of, part } => return self.ruby_part(&self.ruby_seen(callee.at(of), by), part),
             Term::Cast(class) => {
+                let held: Vec<_> = at.list(args).map(|way| self.ruby_seen(way, by)).collect();
                 return match self.eval_value(callee.at(class)) {
+                    class if !held.is_empty() => self.ruby_list(class, held),
                     Ty::Named { key, symbol, .. } => Ty::Inline(key, Some(symbol)),
                     other => other,
                 }
@@ -86,6 +90,10 @@ impl<'g> Resolver<'g> {
             return receiver.value();
         }
         if methods.is_empty() {
+            let block = || at.list(args).next().map(|last| self.ruby_seen(last, by));
+            if let Some(given) = self.ruby_of_table(name, usage, &receiver, block()) {
+                return given;
+            }
             return match () {
                 _ if SAME.iter().any(|same| Name::new(same) == name) => receiver,
                 _ if name == Name::new("class") && receiver.thing().is_some() => receiver.type_name(),
@@ -99,7 +107,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// The methods that a call can run, and what else it can mean.
-    fn ruby_methods(&self, found: Resolution) -> (Vec<Item<'g>>, Option<Resolution>) {
+    pub(super) fn ruby_methods(&self, found: Resolution) -> (Vec<Item<'g>>, Option<Resolution>) {
         let (targets, rest) = match found {
             Resolution::OneOf(set) => {
                 let Set { targets, rest, .. } = self.sets.borrow()[set as usize].clone();
@@ -174,7 +182,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// What a value is that can come from each of these.
-    fn ruby_choice(&self, ways: Vec<Ty<'g>>) -> Ty<'g> {
+    pub(super) fn ruby_choice(&self, ways: Vec<Ty<'g>>) -> Ty<'g> {
         let (mut known, mut is_open) = (Vec::<Ty<'g>>::new(), false);
         let flat = ways.iter().flat_map(|way| if let Ty::PerBuild(each) = way { &each[..] } else { std::slice::from_ref(way) });
         for way in flat {
@@ -185,6 +193,7 @@ impl<'g> Resolver<'g> {
                 Ty::Plain => {}
                 Ty::Unknown => is_open = true,
                 _ => match known.iter_mut().find(|known| is_like(known, way)) {
+                    Some(known) if ruby_lists::are_lists(known, way) => *known = self.ruby_joined(known, way),
                     // One of a class below it is no exact one.
                     Some(known) => {
                         if matches!(way, Ty::Inline(..)) {
@@ -195,6 +204,9 @@ impl<'g> Resolver<'g> {
                 },
             }
         }
+        let all = known.len();
+        known.retain(|ty| !ruby_lists::is_only_filled(ty));
+        is_open |= known.len() < all;
         if known.len() > 1 {
             let before = known.len();
             known.retain(|ty| !matches!(ty, Ty::Outside(_)));
@@ -261,6 +273,7 @@ impl<'g> Resolver<'g> {
 fn is_like(left: &Ty, right: &Ty) -> bool {
     match (left, right) {
         (Ty::TypeName(left), Ty::TypeName(right)) => is_like(left, right),
+        _ if ruby_lists::are_lists(left, right) => true,
         _ => match (left.thing(), right.thing()) {
             (Some((left, _)), Some((right, _))) => left == right,
             _ => left.is_same(right),

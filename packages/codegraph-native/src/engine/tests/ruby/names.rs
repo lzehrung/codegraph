@@ -265,21 +265,24 @@ class Own < Kit::Deep::Box; LID; end
 
 #[test]
 fn a_text_that_the_parser_lost_gives_its_methods_to_nobody() {
-    // Nothing stands behind `&`, which the parser does not know. In a branch the class around it falls apart.
+    // Nothing stands behind `&`, which hands the block on.
     let line = "tag.div class: \"x\", &";
     let whole = format!("class Kit\n  def show(&)\n    {line}\n  end\n  def fill = @size = 1\nend\n");
-    let torn = format!(
+    let branches = format!(
         "class Kit\n  def show(width, &)\n    if width\n      {line}\n    else\n      {line}\n    end\n  end\n  \
          def fill\n    @size = 1\n  end\nend\n"
     );
+    // Without one of its words `end` the class falls apart.
+    let torn = "class Kit\n  def show\n    if width\n      1\n  end\n  def fill\n    @size = 1\n  end\nend\n";
     let main = "def near = @size\n@size = 2\n";
-    let now = Fixture::new(&[("whole.rb", &whole), ("torn.rb", &torn), ("main.rb", main)]).now();
+    let files = [("whole.rb", &whole[..]), ("branches.rb", &branches), ("torn.rb", torn), ("main.rb", main)];
+    let now = Fixture::new(&files).now();
     let of_file = |path: &str| {
         let facts = now.facts(file_id(&now, path)).unwrap();
         let methods = facts.decls.iter().filter(|(_, decl)| decl.kind == DeclKind::Function);
         methods.map(|(_, decl)| is_own_file(decl.container)).collect::<Vec<_>>()
     };
-    assert_eq!(of_file("whole.rb"), [false, false]);
+    assert_eq!((of_file("whole.rb"), of_file("branches.rb")), (vec![false, false], vec![false, false]));
     assert_eq!(of_file("torn.rb"), [true, true]);
     // The variable of nobody is none of the program's own object.
     assert_eq!(ask(&now, "main.rb", main, "near = |@size"), ["main.rb:2:1 @size"]);

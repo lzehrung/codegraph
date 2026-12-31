@@ -30,6 +30,7 @@ pub(crate) mod python_members;
 pub(crate) mod python_modules;
 pub(crate) mod python_names;
 pub(crate) mod ruby;
+mod ruby_lists;
 mod ruby_values;
 pub(crate) mod rust;
 mod search;

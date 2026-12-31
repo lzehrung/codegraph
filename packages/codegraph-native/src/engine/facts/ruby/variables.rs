@@ -13,8 +13,13 @@ impl Ruby<'_, '_, '_> {
             "assignment" => return self.assignment(node),
             "operator_assignment" => return self.changed(node),
             "for" => {
-                node.child_by_field_name("pattern").into_iter().for_each(|pattern| self.lose(pattern));
-                self.field(node, "value");
+                let pattern = node.child_by_field_name("pattern");
+                let variable = pattern.and_then(|pattern| self.target(pattern));
+                // The word `in` stands in one node with the list.
+                let list = node.child_by_field_name("value").and_then(first_part);
+                let list = list.map_or(Builder::unknown(), |list| self.node(list));
+                let each = self.part_of(list, Part::Value);
+                self.give(variable, each);
                 self.field(node, "body");
             }
             "in_clause" | "match_pattern" | "test_pattern" => {
@@ -53,6 +58,9 @@ impl Ruby<'_, '_, '_> {
                 self.b.facts.decls[constant].typing = Typing::Value(value);
             }
             Some(_) if is_constant => {}
+            None if left.kind() == "element_reference" => {
+                left.child_by_field_name("object").into_iter().for_each(|list| self.fill(list, value));
+            }
             variable => self.give(variable, value),
         }
         value
@@ -211,22 +219,26 @@ impl Ruby<'_, '_, '_> {
     }
 
     pub(super) fn parameters(&mut self, list: Option<Node>) {
-        for each in list.into_iter().flat_map(parts) {
-            self.parameter(each);
+        let Some(list) = list else { return };
+        // `|row; other|` declares a variable that gets nothing.
+        let own = parts_of(list, "locals");
+        for (at, each) in parts(list).enumerate() {
+            let given = if own.contains(&each) { Builder::unknown() } else { self.handed(at) };
+            self.parameter(each, given);
         }
     }
 
-    fn parameter(&mut self, node: Node) {
+    fn parameter(&mut self, node: Node, given: TermId) {
         match node.kind() {
             "identifier" => {
                 self.read_texts(node.start_byte());
                 let decl = self.b.declare(node, DeclKind::Variable, Flags::LOCAL | Flags::PARAMETER | Flags::OPEN_USES);
-                self.give(Some(decl), Builder::unknown());
+                self.give(Some(decl), given);
             }
-            "destructured_parameter" => parts(node).for_each(|part| self.parameter(part)),
+            "destructured_parameter" => parts(node).for_each(|part| self.parameter(part, Builder::unknown())),
             _ => {
                 let name = node.child_by_field_name("name");
-                name.into_iter().for_each(|name| self.parameter(name));
+                name.into_iter().for_each(|name| self.parameter(name, Builder::unknown()));
                 if let Some(usual) = self.field(node, "value") {
                     self.give(name.and_then(|name| self.variable(name)), usual);
                 }

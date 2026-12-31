@@ -186,7 +186,7 @@ impl Ruby<'_, '_, '_> {
             if let (Some(fields), Some(home), "simple_symbol") = (fields, holder, each.kind()) {
                 let inside = Around { class: path, home, is_meta: false, ..self.around };
                 let around = std::mem::replace(&mut self.around, inside);
-                self.made(each, fields);
+                self.made(each, fields, None);
                 self.around = around;
                 continue;
             }
@@ -284,7 +284,7 @@ impl Ruby<'_, '_, '_> {
         let own = &mut self.b.facts.scopes[scope];
         // A bare name that is no variable is a constant or a call, and neither can stand in a function.
         (own.opening, own.decl) = (None, Some(decl));
-        self.stand_for(Around { itself, is_body: false, is_meta: false, is_made: false, ..around });
+        self.stand_for(Around { itself, is_body: false, is_meta: false, is_made: false, callee: None, ..around });
         let outer_hands_on = std::mem::take(&mut self.hands_on);
         self.b.enter_value(self.b.facts.decls[decl].path);
         self.parameters(node.child_by_field_name("parameters"));

@@ -9,6 +9,7 @@
 
 mod changes;
 mod definitions;
+mod lists;
 mod made;
 mod values;
 mod variables;
@@ -18,19 +19,18 @@ use std::ops::Range;
 
 use tree_sitter::Node;
 
-use super::builder::{first_part, parts, Builder, EXPORTS_PATH, ROOT_PATH};
+use super::builder::{first_part, parts, parts_of, Builder, EXPORTS_PATH, ROOT_PATH};
 use super::flags::ruby as marks;
 use super::lowering::Lowering;
 use super::*;
 use crate::engine::name::hash_of;
 
 /// Forms that only stand around statements and expressions, each of which keeps its meaning inside.
-const TRANSPARENT: [&str; 29] = [
+const TRANSPARENT: [&str; 28] = [
     "argument_list",
     "bare_string",
     "begin_block",
     "delimited_symbol",
-    "element_reference",
     "end_block",
     "ensure",
     "exceptions",
@@ -143,7 +143,10 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         is_group: false,
         is_in_branch: false,
         is_made: false,
+        callee: None,
     };
+    // Nothing says what a value is, so whoever has one can mean any member of the name.
+    builder.facts.is_untyped = true;
     let mut ruby = Ruby {
         b: builder,
         around,
@@ -157,6 +160,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         locals: HashMap::new(),
         objects: HashMap::new(),
         written: Vec::new(),
+        filled: Vec::new(),
         ends: Vec::new(),
         breaks: false,
         captured: HashSet::new(),
@@ -237,6 +241,8 @@ struct Around {
     is_in_branch: bool,
     /// The code is the block of a word that makes a method, so `next` gives what the method gives.
     is_made: bool,
+    /// The method whose block the code is.
+    callee: Option<TermId>,
 }
 
 struct Ruby<'b, 's, 't> {
@@ -263,6 +269,8 @@ struct Ruby<'b, 's, 't> {
     objects: HashMap<TypePath, DeclId>,
     /// Those that a word such as `attr_accessor` lets others write.
     written: Vec<TypePath>,
+    /// What the code puts into a list under such a name.
+    filled: Vec<(TypePath, TermId)>,
     /// What `return` gives in the method around the place.
     ends: Vec<TermId>,
     /// Whether `break` gives the call around the place another value.
@@ -294,7 +302,7 @@ impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
             "singleton_class" => self.singleton_class(node),
             "method" | "singleton_method" => self.method(node),
             "lambda" => self.lambda(node),
-            "pair" => self.pair(node),
+            "pair" => return self.pair(node),
             "block_argument" => {
                 self.hands_on |= first_part(node).is_none_or(|block| block.kind() == "identifier");
                 self.children(node);
@@ -387,11 +395,16 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             let term = self.name_term(node, Place::Bare, Usage::Read);
             if let (Some(variable), Term::Name(id)) = (variable, self.b.facts.terms[term]) {
                 self.locals.insert(id.index(), variable.index());
+                // Of several writes the last one before this place is the most likely one.
+                if let Some(&[_, .., last]) = self.given.get(&variable.index()).map(Vec::as_slice) {
+                    return self.one_of(&[last, term]);
+                }
             }
             return term;
         }
         if self.is_given(node) {
             self.name_term(node, Place::Excluded(Exclusion::Description), Usage::Read);
+            return self.handed(if text == "_2" { 1 } else { 0 });
         } else if self.captured.contains(text) {
             self.unknown(node);
         } else {
@@ -469,13 +482,16 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             self.load(name, arguments);
         }
         let callee = called.map(|called| self.b.term(Term::Name(called)));
-        let mut made = None;
+        let (mut made, mut last) = (None, None);
         let outer_breaks = std::mem::take(&mut self.breaks);
         match (made::by_word(name).filter(|_| is_own && self.around.itself == Itself::Class), arguments) {
             (_, None) => {}
             (Some(makes), Some(arguments)) => made = self.make(arguments, makes),
             (None, Some(arguments)) if is_in_class && ADDING.contains(&name) => self.add_modules(name, arguments),
-            (None, Some(arguments)) => self.arguments(name, arguments, callee.filter(|_| called.is_some()), of, is_in_class),
+            (None, Some(arguments)) => {
+                let given = self.arguments(name, arguments, callee.filter(|_| called.is_some()), of, is_in_class);
+                self.filled_by(name, receiver, given);
+            }
         }
         if let Some(block) = block {
             if self.opens_group(name, receiver) {
@@ -492,7 +508,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
                 let around = self.inside_block_of(name, receiver);
                 let is_same = around.itself == self.around.itself;
                 let is_as_before = receiver.is_none() && is_same && !KEEPING.contains(&name);
-                self.block(block, around, called.filter(|_| is_as_before));
+                last = Some(self.block(block, Around { callee, ..around }, called.filter(|_| is_as_before)));
             }
         }
         if std::mem::replace(&mut self.breaks, outer_breaks) {
@@ -505,13 +521,22 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         match callee {
             // Nothing comes back.
             _ if receiver.is_none() && matches!(name, "raise" | "fail" | "exit" | "abort" | "throw") => self.nothing(),
-            Some(callee) => self.b.term(Term::Call { callee, args: List::default() }),
+            Some(callee) => {
+                let args = last.filter(|last| *last != Builder::unknown()).map(|last| self.b.list(&[last]));
+                let call = self.b.term(Term::Call { callee, args: args.unwrap_or_default() });
+                match receiver.is_none().then(|| self.test_data(name, arguments)).flatten() {
+                    Some(made) => self.one_of(&[call, made, Builder::unknown()]),
+                    None => call,
+                }
+            }
             None => Builder::unknown(),
         }
     }
 
-    /// What a call gets. A key names a parameter, and after some words a symbol names a method or a constant.
-    fn arguments(&mut self, word: &str, list: Node, callee: Option<TermId>, of: TermId, is_in_class: bool) {
+    /// What a call gets. A key names a parameter, and after some words a symbol names a method or a constant. Gives the last
+    /// value.
+    fn arguments(&mut self, word: &str, list: Node, callee: Option<TermId>, of: TermId, is_in_class: bool) -> Option<TermId> {
+        let mut last = None;
         for (at, each) in parts(list).enumerate() {
             let is_symbol = each.kind() == "simple_symbol" && symbol(each, self.b.source).is_some();
             match each.kind() {
@@ -523,12 +548,12 @@ impl<'s, 't> Ruby<'_, 's, 't> {
                             self.b.add_use(key, Place::Key(callee), Usage::Read);
                             self.node(value);
                         }
-                        _ => self.pair(each),
+                        _ => {
+                            self.pair(each);
+                        }
                     }
                 }
-                _ if !is_symbol => {
-                    self.node(each);
-                }
+                _ if !is_symbol => last = Some(self.node(each)),
                 _ if at == 0 && SENDING.contains(&word) => {
                     self.called(each, of, Usage::Call(None));
                 }
@@ -552,6 +577,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         if word == "module_function" && is_in_class {
             self.add_all_methods();
         }
+        last
     }
 
     /// `require "kit"` and `autoload :Kit, "kit"`, of which only a plain text says what is loaded.
@@ -660,7 +686,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             _ if is_class_body => Itself::Either,
             _ => around.itself,
         };
-        Around { itself, is_body: around.is_body && itself == around.itself, is_made: false, ..around }
+        Around { itself, is_body: around.is_body && itself == around.itself, is_made: false, callee: None, ..around }
     }
 
     /// Reads a block. The method of a `call` can run it for another object than the one around it.
@@ -714,24 +740,23 @@ impl<'s, 't> Ruby<'_, 's, 't> {
     }
 
     /// `size: 1` in a call or a hash. Without a value it stands for the variable or the method of the name. The key of
-    /// `size => 1` is a value.
-    fn pair(&mut self, node: Node) {
-        let Some(key) = node.child_by_field_name("key") else { return };
+    /// `size => 1` is a value. Gives what stands behind the key.
+    fn pair(&mut self, node: Node) -> TermId {
+        let Some(key) = node.child_by_field_name("key") else { return Builder::unknown() };
         let value = node.child_by_field_name("value");
         if value.is_none() && key.kind() == "hash_key_symbol" {
             if self.b.declaring_scope(self.b.text(key)).is_some() {
-                self.name_term(key, Place::Bare, Usage::Read);
-            } else {
-                self.called(key, self.around.asked, Usage::Call(Some(0)));
+                return self.identifier(key);
             }
-            return;
+            let name = self.called(key, self.around.asked, Usage::Call(Some(0)));
+            return self.asked_of(name);
         }
         if key.kind() == "hash_key_symbol" {
             self.unknown(key);
         } else {
             self.node(key);
         }
-        value.map(|value| self.node(value));
+        value.map_or(Builder::unknown(), |value| self.node(value))
     }
 
     /// What a symbol names depends on who gets it.

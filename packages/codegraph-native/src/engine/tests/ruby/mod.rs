@@ -1,6 +1,7 @@
 //! Ruby in the engine.
 
 mod files;
+mod lists;
 mod methods;
 mod names;
 mod values;
