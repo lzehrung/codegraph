@@ -92,7 +92,8 @@ async function namesOf({ api, ensureParsedContextForIndex, supportForFile }, ind
     for (const { line, column, text } of identifierSites(parsed)) {
       if (seen++ % every) continue;
       const isBehind = BEHIND.test(lines[line - 1].slice(0, column - 1));
-      const name = { file, line, column, text, isBehind, source: lines[line - 1].trim().slice(0, 160) };
+      const place = placeOf(root, { file, line, column });
+      const name = { file, line, column, place, text, isBehind, source: lines[line - 1].trim().slice(0, 160) };
       name.full = await answer(api, index, root, name);
       names.push(name);
     }
@@ -114,22 +115,20 @@ const placeOf = (root, { file, line, column }) =>
   `${path.relative(root, file).split(path.sep).join("/")}:${line}:${column}`;
 
 /**
- * Says whether a second place means the same as the first in the whole project: it is another part of one thing, such as a
- * namespace, or an alias that leads there.
+ * The places that the whole project counts among the uses of a declaration. A name can be a use of more than one: of each
+ * part of a namespace, of an alias and what it leads to, or of all functions that an import stands for.
  */
-function sameThing(api, index, root) {
+function usesOf(api, index, root) {
   const known = new Map();
-  return async (one, other) => {
-    const key = `${one.place} ${other.place}`;
-    let isSame = known.get(key);
-    if (isSame === undefined) {
-      const found = await api.findReferences(index, one.at);
-      const uses = found.status === "ok" ? found.references : [];
-      const isPart = uses.some(({ file, range: { start } }) => placeOf(root, { file, ...start }) === other.place);
-      isSame = isPart || (await answer(api, index, root, other.at)).place === one.place;
-      known.set(key, isSame);
+  return async ({ place, at }) => {
+    let uses = known.get(place);
+    if (!uses) {
+      const found = await api.findReferences(index, at);
+      const references = found.status === "ok" ? found.references : [];
+      uses = new Set(references.map(({ file, range: { start } }) => placeOf(root, { file, ...start })));
+      known.set(place, uses);
     }
-    return isSame;
+    return uses;
   };
 }
 
@@ -146,9 +145,9 @@ function chosen(names, count) {
 }
 
 /** What became of an answer that was certain. Nothing in the project changed, so no other one can be certain. */
-async function verdict({ isBehind, full }, now, isOne) {
+async function verdict({ isBehind, full, place }, now, uses) {
   if (now.place) {
-    const isSame = now.place === full.place || (await isOne(full, now));
+    const isSame = now.place === full.place || (await uses(now)).has(place);
     if (now.isLikely) return isSame ? "likely" : "guessed";
     return isSame ? "certain" : "wrong";
   }
@@ -185,7 +184,7 @@ async function main(argv) {
     const build = () => api.buildProjectIndex(root, { cache: "off", logLevel: "silent" });
     const whole = await build();
     const names = await namesOf({ api, ensureParsedContextForIndex, supportForFile }, whole, root, run);
-    const isOne = sameThing(api, whole, root);
+    const uses = usesOf(api, whole, root);
     const asked = names.filter(({ full }) => full.place && !full.isLikely);
     const files = chosen(names, run.count);
     const counts = { certain: 0, likely: 0, open: 0, guessed: 0, lost: 0, denied: 0, wrong: 0 };
@@ -201,12 +200,12 @@ async function main(argv) {
       for (const name of asked) {
         if (name.file === file) continue;
         const now = await answer(api, index, root, name);
-        const kind = await verdict(name, now, isOne);
+        const kind = await verdict(name, now, uses);
         counts[kind]++;
         if (!BAD.has(kind)) continue;
         const { text, source, full } = name;
         const away = path.relative(root, file).split(path.sep).join("/");
-        bad.push({ kind, at: placeOf(root, name), text, full: full.place, now, hidden: away, source });
+        bad.push({ kind, at: name.place, text, full: full.place, now, hidden: away, source });
       }
     }
     hidden = undefined;

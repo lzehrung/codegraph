@@ -130,8 +130,10 @@ export async function goToDefinition(index, { file, line, column }) {
     not("Declared outside the project"), at("kit.py", 8), not("stubbed miss"), at("kit.py", 7),
   ][line - 1];
 }
-export async function findReferences(index) {
-  return { status: "ok", references: [place(index, "kit.py", 8)] };
+// The second part of the thing has the use on line 7 as well.
+export async function findReferences(index, { line }) {
+  const range = { start: { line: 7, column: 1 } };
+  return { status: "ok", references: line === 8 ? [{ ...place(index, "use.py", 7), range }] : [] };
 }
 `;
 
