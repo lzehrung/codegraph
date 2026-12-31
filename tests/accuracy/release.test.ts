@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, it } from "vitest";
+import { groupDifferences } from "../../scripts/accuracy/compare-release/report.mjs";
+import { loadReviews } from "../../scripts/accuracy/compare-release/reviews.mjs";
 import { mkTmpDirSync } from "../helpers/filesystem.js";
 
 const script = path.resolve("scripts/accuracy/compare-release/compare.mjs");
@@ -13,12 +15,17 @@ type Change = {
   surface: string;
   cause: string;
   place: [string, number, number, ...string[]];
+  previousPlace?: [string, number, number, ...string[]];
   before: { coverage?: string; sites?: [string, number, number][] } | null;
   after: { coverage?: string; sites?: [string, number, number][] } | null;
 };
 
 type Comparison = {
-  projects: { differences: Change[]; edit: { cache: { hits: number } } }[];
+  projects: {
+    differences: Change[];
+    edit: { cache: { hits: number } };
+    groups: { phase: string; surface: string; cause: string; examples: Change[] }[];
+  }[];
   errors: { project: string; error: string }[];
 };
 
@@ -52,8 +59,12 @@ export async function findReferences(index, request, options) {
   if (result.status !== 'ok') return result;
   const { localName } = request.def ?? {};
   if (localName === 'render') {
-    return { ...result, references: result.references.filter(({ file, range }) =>
-      !file.endsWith('/entry.js') || range.start.line !== 3) };
+    const use = result.references.find(({ file, range }) =>
+      file.endsWith('/entry.js') && range.start.line === 3);
+    if (!use) return result;
+    const { start, end } = use.range;
+    return { ...result, references: result.references.map((ref) => ref === use ?
+      { ...use, range: { start: { ...start, line: 2 }, end: { ...end, line: 2 } } } : ref) };
   }
   if (localName === '$primary') {
     return { ...result, references: result.references.filter(({ file }) => !file.endsWith('/theme.scss')) };
@@ -79,7 +90,12 @@ export function createAgentSession(options) {
 export function buildFileGraphContext(snapshot, file) {
   const outline = real.buildFileGraphContext(snapshot, file);
   if (!outline) return outline;
-  return { ...outline, symbols: outline.symbols.filter(({ name }) => name !== 'renderCard') };
+  const symbols = outline.symbols.filter(({ name }) => name !== 'renderCard')
+    .map((item) => item.name === 'render' ? { ...item, kind: 'interface' } : item);
+  if (file.endsWith('/panel.ts')) for (let i = 0; i < 4; i++) {
+    symbols.push({ name: 'newOutlineEntry' + i, line: 1, kind: 'variable' });
+  }
+  return { ...outline, symbols };
 }
 `,
     "agent/handles.js": "",
@@ -131,9 +147,53 @@ it("names a lost definition, a lost complete-list site, an unsafe rename, an out
     expect(change?.after?.coverage).toBe("complete");
     expect(change?.after?.sites).not.toContainEqual(expect.arrayContaining([use, line]));
   }
-  expect(changes).not.toContainEqual(
-    expect.objectContaining({ surface: "outline", place: ["panel.ts", 7, 1, "render", "function"] }),
+  expect(changes.filter(({ surface, place }) => surface === "outline" && place[3] === "render")).toEqual([
+    expect.objectContaining({
+      cause: "declaration kind changed",
+      place: ["panel.ts", 7, 1, "render", "interface"],
+      previousPlace: ["panel.ts", 7, 1, "render", "function"],
+    }),
+  ]);
+  const groups = run.stdout.split(/\r?\n/).filter((line) => /^mixed (?:before|after|agreement) /.test(line));
+  expect(groups[0]).toContain("unsafe -> safe");
+  expect(groups.findIndex((line) => line.includes("sites lost while list claims complete"))).toBeLessThan(
+    groups.findIndex((line) => line.includes("goto no longer resolves")),
   );
+  expect(groups.at(-1)).toContain("new answer");
+  expect(run.stdout).toMatch(/lost: entry.js:3:\d+ \| gained: entry.js:2:\d+/);
+  const gain = report?.projects[0]?.groups.find(
+    ({ phase, surface, cause }) => phase === "before" && surface === "outline" && cause === "new answer",
+  );
+  expect(gain?.examples.map((change) => change.place[3])).toEqual([
+    "newOutlineEntry0",
+    "newOutlineEntry1",
+    "newOutlineEntry2",
+  ]);
+});
+
+it("applies the example only to its exact version pair and can remove it without touching current reviews", () => {
+  const filename = path.join(mkTmpDirSync("release-reviews-"), "reviewed.json");
+  const example = fs.readFileSync(path.resolve("tests/accuracy/compare-release/review-example.json"), "utf8");
+  fs.writeFileSync(filename, example);
+  const { report } = compare(mutatedBuild());
+  const differences = report?.projects[0]?.differences ?? [];
+  const active = loadReviews(filename, { old: "0.0.0", new: "0.0.1" });
+  const applied = groupDifferences({ project: "mixed", differences: structuredClone(differences) }, active.active);
+  const phase = applied.find((group) => group.phase === "before" && group.cause === "declaration kind changed");
+  expect(phase?.unreviewed).toBe(0);
+
+  const rollover = loadReviews(filename, { old: "0.0.1", new: "0.0.2" });
+  const unapplied = groupDifferences({ project: "mixed", differences }, rollover.active);
+  expect(
+    unapplied.find((group) => group.phase === "before" && group.cause === "declaration kind changed")?.unreviewed,
+  ).toBe(1);
+  expect(rollover.previous).toEqual(JSON.parse(example));
+  expect(fs.readFileSync(filename, "utf8")).toBe(example);
+  const [record] = rollover.previous;
+  const current = { ...record, oldVersion: "0.0.1", newVersion: "0.0.2" };
+  fs.writeFileSync(filename, JSON.stringify([record, current]));
+  expect(loadReviews(filename, { old: "0.0.1", new: "0.0.2" }, true).previous).toEqual([record]);
+  expect(JSON.parse(fs.readFileSync(filename, "utf8"))).toEqual([current]);
 });
 
 it("fails instead of treating missing inputs as empty projects", () => {

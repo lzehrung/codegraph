@@ -52,7 +52,18 @@ export function unionPositions(parts, files = false) {
 }
 
 export function sampleDeclarations(declarations, sampleAll) {
-  return sampleAll ? declarations : declarations.filter((_, index) => index % RENAME_STRIDE === 0);
+  if (sampleAll) return declarations;
+  // A kind change does not move the declaration or change the handle used to query it.
+  let previous;
+  let count = -1;
+  return declarations.filter((row) => {
+    const handle = JSON.stringify(row.slice(0, 4));
+    if (handle !== previous) {
+      count++;
+      previous = handle;
+    }
+    return count % RENAME_STRIDE === 0;
+  });
 }
 
 const defPlace = (root, def) => [...location(rel(root, def.file), def.range), def.localName, def.kind];

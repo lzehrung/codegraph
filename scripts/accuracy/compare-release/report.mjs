@@ -5,8 +5,19 @@ import { compareText } from "./capture.mjs";
 
 const asText = (answer) => (answer === undefined ? "(none)" : JSON.stringify(answer));
 const digest = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const KIND_SURFACES = new Set([
+  "refs",
+  "rename",
+  "implementations",
+  "callers",
+  "callees",
+  "symbols",
+  "symbolList",
+  "outline",
+  "graph.node",
+]);
 
-function outcome(surface, before, after) {
+function outcome(surface, before, after, kindChanged) {
   if (surface === "rename" && before?.safe === false && after?.safe) return ["changed", "unsafe -> safe"];
   if (before === undefined) return ["gained", "new answer"];
   if (after === undefined) return ["lost", "answer no longer returned"];
@@ -27,15 +38,14 @@ function outcome(surface, before, after) {
   }
   if (surface === "refs" && before.status === "ok" && after.status === "ok") {
     const current = new Set(after.sites.map(asText));
-    const removed = before.sites.filter((site) => !current.has(asText(site)));
-    if (removed.length && after.coverage === "complete")
-      return ["lost", "reference sites lost while list claims complete"];
-    if (removed.length) return ["lost", "reference sites lost"];
+    const removed = before.sites.some((site) => !current.has(asText(site)));
+    if (removed && after.coverage === "complete") return ["lost", "reference sites lost while list claims complete"];
+    if (removed) return ["lost", "reference sites lost"];
     if (before.coverage !== after.coverage)
       return ["changed", `reference coverage ${before.coverage} -> ${after.coverage}`];
     if (before.sites.length !== after.sites.length) return ["changed", "reference sites added"];
   }
-  return ["changed", "answer changed"];
+  return ["changed", kindChanged ? "declaration kind changed" : "answer changed"];
 }
 
 const rowsOf = (result) => [
@@ -62,6 +72,19 @@ function coalesce(items) {
   return items.sort((a, b) => compareText(asText(a), asText(b)));
 }
 
+// Pair reclassified declarations only if there is exactly one unmatched answer on either side.
+function unpairedKinds(left, right) {
+  const groups = new Map();
+  for (const key of left.keys()) {
+    if (right.has(key)) continue;
+    const [surface, at] = JSON.parse(key);
+    if (!KIND_SURFACES.has(surface)) continue;
+    const identity = JSON.stringify([surface, at.slice(0, 4)]);
+    groups.set(identity, groups.has(identity) ? null : key);
+  }
+  return groups;
+}
+
 export function compareAnswers(phase, before, after, counts, differences) {
   // Compare one surface at a time: the full set of answer keys can be very large.
   const a = rowsOf(before);
@@ -69,19 +92,38 @@ export function compareAnswers(phase, before, after, counts, differences) {
   for (let index = 0; index < a.length; index++) {
     const left = answerMap(a[index]);
     const right = answerMap(b[index]);
-    for (const key of left.keys()) visit(key);
-    for (const key of right.keys()) if (!left.has(key)) visit(key);
-    function visit(key) {
-      const old = coalesce(left.get(key));
-      const now = coalesce(right.get(key));
-      if (asText(old) === asText(now)) {
+    const fromKinds = unpairedKinds(left, right);
+    const toKinds = unpairedKinds(right, left);
+    for (const [identity, oldKey] of fromKinds) {
+      const newKey = toKinds.get(identity);
+      if (!oldKey || !newKey) continue;
+      visit(oldKey, newKey);
+      left.delete(oldKey);
+      right.delete(newKey);
+    }
+    for (const key of left.keys()) visit(key, key);
+    for (const key of right.keys()) if (!left.has(key)) visit(key, key);
+    function visit(oldKey, newKey) {
+      const old = coalesce(left.get(oldKey));
+      const now = coalesce(right.get(newKey));
+      const kindChanged = oldKey !== newKey;
+      if (!kindChanged && asText(old) === asText(now)) {
         counts.same++;
         return;
       }
-      const [surface, place] = JSON.parse(key);
-      const [state, cause] = outcome(surface, old, now);
+      const [surface, place] = JSON.parse(newKey);
+      const [state, cause] = outcome(surface, old, now, kindChanged);
       counts[state]++;
-      differences.push({ phase, surface, place, state, cause, before: old ?? null, after: now ?? null });
+      differences.push({
+        phase,
+        surface,
+        place,
+        state,
+        cause,
+        ...(kindChanged ? { previousPlace: JSON.parse(oldKey)[1] } : {}),
+        before: old ?? null,
+        after: now ?? null,
+      });
     }
   }
 }
@@ -128,15 +170,49 @@ export function annotateSources(root, differences) {
   }
 }
 
+function riskOf({ cause, state }) {
+  if (cause === "unsafe -> safe") return 0;
+  if (cause === "reference sites lost while list claims complete" || cause === "goto use missing from complete list")
+    return 1;
+  if (cause === "definition moved") return 2;
+  if (state === "lost") return 3;
+  if (state === "gained") return 5;
+  return 4;
+}
+
+export function compareGroups(a, b) {
+  return (
+    a.risk - b.risk ||
+    b.unreviewed - a.unreviewed ||
+    b.count - a.count ||
+    compareText(a.project, b.project) ||
+    compareText(a.surface, b.surface)
+  );
+}
+
+function examplesOf(rows, open) {
+  const pool = open.length >= 3 ? open : rows;
+  const examples = [];
+  const count = Math.min(3, pool.length);
+  for (let index = 0; index < count; index++) {
+    examples.push(pool[Math.floor((index * pool.length) / count)]);
+  }
+  if (open.length && !examples.includes(open[0])) examples[0] = open[0];
+  return examples;
+}
+
 export function groupDifferences(report, reviews) {
   const byCause = Map.groupBy(report.differences, ({ phase, surface, cause }) =>
     JSON.stringify([phase, surface, cause]),
   );
-  return [...byCause].map(([key, rows]) => {
+  const groups = [...byCause].map(([key, rows]) => {
     const [phase, surface, cause] = JSON.parse(key);
-    const group = { project: report.project, phase, surface, cause, count: rows.length, unreviewed: 0, digest: "" };
-    const fingerprints = rows.map(({ place, before, after }) => digest([place, before, after]));
-    group.digest = digest(fingerprints.toSorted());
+    const group = { project: report.project, phase, surface, cause, risk: riskOf(rows[0]), count: rows.length };
+    const fingerprints = rows.map(({ place, before, after, previousPlace }) =>
+      digest(previousPlace ? [place, before, after, previousPlace] : [place, before, after]),
+    );
+    const groupDigest = digest(fingerprints.toSorted());
+    const open = [];
     for (const [index, row] of rows.entries()) {
       row.digest = fingerprints[index];
       const matched = reviews.filter(
@@ -147,24 +223,51 @@ export function groupDifferences(report, reviews) {
           entry.cause === cause &&
           (entry.place
             ? entry.place === row.place.join(":") && entry.digest === row.digest
-            : entry.digest === group.digest),
+            : entry.digest === groupDigest),
       );
       for (const entry of matched) entry.used = true;
       if (matched.length) row.reason = matched[0].reason;
-      else if (row.state !== "gained" || (phase !== "before" && phase !== "after")) group.unreviewed++;
+      else if (row.state !== "gained" || (phase !== "before" && phase !== "after")) open.push(row);
     }
-    group.example = rows.find((row) => !row.reason && row.state !== "gained") ?? rows[0];
-    return group;
+    return { ...group, unreviewed: open.length, digest: groupDigest, examples: examplesOf(rows, open) };
   });
+  return groups.sort(compareGroups);
 }
 
-export function printGroup({ project, phase, surface, cause, count, unreviewed, digest: key, example }) {
-  const [file, line, column] = example.place;
-  const short = (value) => {
-    const text = asText(value);
-    return text.length > 360 ? `${text.slice(0, 357)}...` : text;
-  };
+function siteSummary(from, to) {
+  const other = new Set(to.map(asText));
+  const changed = from.filter((site) => !other.has(asText(site)));
+  const shown = changed.slice(0, 3).map(([file, line, column]) => `${file}:${line}:${column}`);
+  if (!shown.length) return "(none)";
+  if (changed.length > shown.length) shown.push(`and ${changed.length - shown.length} more`);
+  return shown.join(", ");
+}
+
+function short(value) {
+  const text = asText(value ?? undefined);
+  return text.length > 300 ? `${text.slice(0, 297)}...` : text;
+}
+
+export function printGroup({ project, phase, surface, cause, count, unreviewed, digest: key, examples }) {
   console.log(`${project} ${phase} ${surface}: ${cause} (${count}, ${unreviewed} unreviewed; ${key})`);
-  console.log(`  ${file}:${line}:${column} | ${example.source.trim().slice(0, 160)}`);
-  console.log(`  old: ${short(example.before)}\n  new: ${short(example.after)}`);
+  for (const example of examples) {
+    const [file, line, column] = example.place;
+    console.log(`  ${file}:${line}:${column} | ${example.source.trim().slice(0, 160)}`);
+    if (example.previousPlace) {
+      console.log(`    kind: ${example.previousPlace.at(-1)} -> ${example.place.at(-1)}`);
+    }
+    const before = example.before;
+    const after = example.after;
+    if (surface === "refs" && (before?.sites || after?.sites)) {
+      const oldSites = before?.sites ?? [];
+      const newSites = after?.sites ?? [];
+      console.log(
+        `    old: ${before?.coverage ?? before?.reason ?? "(none)"} (${oldSites.length} sites)` +
+          ` | new: ${after?.coverage ?? after?.reason ?? "(none)"} (${newSites.length} sites)`,
+      );
+      console.log(`    lost: ${siteSummary(oldSites, newSites)} | gained: ${siteSummary(newSites, oldSites)}`);
+    } else {
+      console.log(`    old: ${short(before)} | new: ${short(after)}`);
+    }
+  }
 }

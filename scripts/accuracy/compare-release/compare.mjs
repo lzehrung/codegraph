@@ -12,18 +12,21 @@ import {
 import { resolveCorpusPins } from "../../benchmarks/paired-benchmark-lib.mjs";
 import { editDiff } from "../outputs/compare.mjs";
 import { FIXTURE_EDIT, sampleDeclarations, unionPositions } from "./capture.mjs";
-import { addIssues, annotateSources, compareAnswers, groupDifferences, printGroup } from "./report.mjs";
+import { addIssues, annotateSources, compareAnswers, compareGroups, groupDifferences, printGroup } from "./report.mjs";
+import { loadReviews } from "./reviews.mjs";
 
 const fixture = fileURLToPath(new URL("../../../tests/accuracy/compare-release/cases/mixed/", import.meta.url));
 const readJson = (url) => JSON.parse(fs.readFileSync(new URL(url, import.meta.url), "utf8"));
 const worker = fileURLToPath(new URL("worker.mjs", import.meta.url));
+const reviewFile = new URL("reviewed.json", import.meta.url);
 const usage = `Usage: npm run compare:release -- <new-dist> [--old <dist> | --old-version <x.y.z>]
-       [--projects <names>] [--corpora <dir>] [--json <file>]
+       [--projects <names>] [--corpora <dir>] [--json <file>] [--drop-stale-reviews]
 
 Compares user-visible answers with the last published release (or the build supplied with --old).
 By default checks the benchmark projects and the mixed-language fixture. Use comma-separated
 project names, 'benchmarks', or 'all'. Point --corpora at the pinned checkouts (default: .local/corpora).
-Without --json, the report is written to a temporary path and printed at the end.`;
+Without --json, the report is written to a temporary path and printed at the end.
+Use --drop-stale-reviews to remove review records for other version pairs.`;
 
 function options(argv) {
   const { positionals, values } = parseArgs({
@@ -35,6 +38,7 @@ function options(argv) {
       projects: { type: "string" },
       corpora: { type: "string", default: ".local/corpora" },
       json: { type: "string" },
+      "drop-stale-reviews": { type: "boolean" },
       help: { type: "boolean" },
     },
   });
@@ -62,6 +66,7 @@ function options(argv) {
     oldVersion: values["old-version"],
     corpora: path.resolve(values.corpora),
     json: values.json && path.resolve(values.json),
+    dropStaleReviews: values["drop-stale-reviews"],
     pins: [...names].map((name) => available.get(name)),
   };
 }
@@ -243,22 +248,6 @@ async function compareProject(input, dists, scratch, reviews, project) {
   }
 }
 
-function readReviews() {
-  const reviews = readJson("reviewed.json");
-  for (const review of reviews) {
-    if (
-      ![review.project, review.phase, review.surface, review.cause, review.reason].every(
-        (value) => typeof value === "string" && value.trim(),
-      ) ||
-      !/^[\da-f]{64}$/.test(review.digest) ||
-      (review.place !== undefined && typeof review.place !== "string")
-    ) {
-      throw new Error(`Invalid reviewed difference: ${JSON.stringify(review)}`);
-    }
-  }
-  return reviews;
-}
-
 function packageVersion(dist) {
   const file = path.join(dist, "..", "package.json");
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).version : undefined;
@@ -282,12 +271,19 @@ async function main(argv) {
     ];
     assertAnswerScratchDirectory(reportPath, protectedRoots, run.newDist);
     if (fs.lstatSync(reportPath, { throwIfNoEntry: false })) throw new Error(`Report already exists: ${reportPath}`);
-    const reviews = readReviews();
+    const versions = { old: packageVersion(old), new: packageVersion(run.newDist) };
+    const { active: reviews, previous } = loadReviews(reviewFile, versions, run.dropStaleReviews);
+    if (previous.length) {
+      const verb = run.dropStaleReviews ? "Dropped" : "Found";
+      const hint = run.dropStaleReviews ? "" : " Use --drop-stale-reviews to remove them.";
+      console.error(`${verb} ${previous.length} review records for other version pairs.${hint}`);
+    }
     const report = {
       builds: {
-        old: { dist: old, version: packageVersion(old) },
-        new: { dist: run.newDist, version: packageVersion(run.newDist) },
+        old: { dist: old, version: versions.old },
+        new: { dist: run.newDist, version: versions.new },
       },
+      previousReviews: previous,
       projects: [],
       errors: [],
       staleReviews: [],
@@ -313,7 +309,7 @@ async function main(argv) {
         fs.rmSync(folder, { recursive: true, force: true });
       }
     }
-    const groups = report.projects.flatMap(({ groups }) => groups);
+    const groups = report.projects.flatMap(({ groups }) => groups).sort(compareGroups);
     for (const group of groups) printGroup(group);
     const compared = new Set(report.projects.map(({ project }) => project));
     for (const { used, ...entry } of reviews) {
@@ -328,7 +324,8 @@ async function main(argv) {
     console.log(
       `${report.projects.length}/${run.pins.length} projects in ${report.seconds.toFixed(1)}s; ${open} unreviewed. JSON: ${reportPath}`,
     );
-    if (report.errors.length || open || report.staleReviews.length) process.exitCode = 1;
+    if (report.errors.length || open || report.staleReviews.length || (previous.length && !run.dropStaleReviews))
+      process.exitCode = 1;
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }

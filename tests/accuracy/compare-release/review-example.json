@@ -1,0 +1,13 @@
+[
+  {
+    "oldVersion": "0.0.0",
+    "newVersion": "0.0.1",
+    "project": "mixed",
+    "phase": "before",
+    "surface": "outline",
+    "cause": "declaration kind changed",
+    "place": "panel.ts:7:1:render:interface",
+    "digest": "e270fd4168630662a75ae7a6a757f5526faaf54cef974696ea07493626072a33",
+    "reason": "The test deliberately reclassifies the outline entry without removing it."
+  }
+]
