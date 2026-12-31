@@ -1,0 +1,1 @@
+C# answers what a type, a file and the project have under a name through new lookup hooks.
