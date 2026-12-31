@@ -7,9 +7,11 @@ use crate::engine::generation::Generation;
 /// file is the first that has it, or what else is known. A likely answer has a `~` in front.
 pub(super) fn check(files: &[(&str, &str)], expected: &[(&str, &str, &str)]) {
     let now = Fixture::new(files).now();
-    for (path, quote, declared) in expected {
-        assert_eq!(meant(&now, files, path, quote), shown(files, declared), "{path}: {quote}");
-    }
+    let wrong = expected.iter().filter_map(|(path, quote, declared)| {
+        let (found, wanted) = (meant(&now, files, path, quote), shown(files, declared));
+        (found != wanted).then(|| format!("{path}: {quote} is {found}, not {wanted}"))
+    });
+    assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
 }
 
 fn text<'t>(files: &[(&str, &'t str)], path: &str) -> &'t str {
@@ -88,4 +90,139 @@ fn a_type_of_another_build_is_only_likely() {
     let kit = "#if defined WIDE\n#ifdef _WIN32\ntypedef WCHAR letter;\n#else\n#error no\n#endif\n#else\ntypedef char letter;\n#endif\n";
     let files = [("kit.h", kit), ("main.c", "#include \"kit.h\"\nletter first;\n")];
     check(&files, &[("main.c", "|letter first", "~typedef char |letter")]);
+}
+
+#[test]
+fn text_that_macros_break_keeps_its_meaning() {
+    let kit = "#define KIT_BEGIN namespace kit {
+#define KIT_END }
+#define KIT_API
+#define KIT_CALL
+#define KIT_OLD(why)
+#define KIT_PLAIN(T) T
+#define KIT_ENABLE_IF(...) int = 0
+#define KIT_PRAGMA(x)
+struct Lock { void take() KIT_OLD(size); };
+";
+    let main = "#include \"kit.h\"
+KIT_BEGIN
+KIT_PRAGMA(diagnostic ignored \"-Wall\")
+template <typename T> struct is_box { };
+template <typename T, KIT_ENABLE_IF(is_box<T>::value)> T first(T from) { return from; }
+template <typename Item> class Shelf {
+ public:
+  typedef KIT_PLAIN(Item) Plain;
+  KIT_API ~Shelf();
+  KIT_OLD(\"since 3\") void put(Plain item) { last = item; }
+  Plain last;
+};
+static void * KIT_CALL grow(int size) { return size ? 0 : 0; }
+void apart(int size)
+#define WIDE size
+{
+  int by = size;
+}
+struct Hooks { void *(KIT_CALL *hook)(int size); };
+int size;
+KIT_END
+";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[
+        ("main.cpp", "|KIT_BEGIN", "#define |KIT_BEGIN"),
+        ("main.cpp", "|KIT_PRAGMA(", "#define |KIT_PRAGMA"),
+        ("main.cpp", "|KIT_ENABLE_IF(", "#define |KIT_ENABLE_IF"),
+        ("main.cpp", "IF(|is_box<T>", "struct |is_box"),
+        ("main.cpp", "is_box<|T>::value", "template <typename |T, KIT"),
+        ("main.cpp", "typedef |KIT_PLAIN(Item)", "#define |KIT_PLAIN"),
+        ("main.cpp", "KIT_PLAIN(|Item)", "template <typename |Item>"),
+        ("main.cpp", "put(|Plain item)", "(Item) |Plain;"),
+        ("main.cpp", "|last = item", "Plain |last;"),
+        ("main.cpp", "last = |item", "Plain |item)"),
+        ("main.cpp", "return |size ?", "grow(int |size)"),
+        ("main.cpp", "by = |size;", "apart(int |size)"),
+        ("main.cpp", "(|KIT_CALL *hook", "#define |KIT_CALL"),
+        ("main.cpp", "|hook)(int", "KIT_CALL *|hook)"),
+    ]);
+}
+
+#[test]
+fn names_in_a_function_are_those_around_the_place() {
+    let main = "struct Box { int size; Box(int first, int second); };
+enum class Kind { size, row };
+int size(int by), row = 3, by;
+#ifdef WIDE
+int inside(int by) {
+  int size = by;
+  return size;
+}
+#endif
+int main(int count, char **args) {
+  using Near = Kind;
+  Near kind = Near::row;
+  Box box(count, row);
+  Box other(static_cast<int>(row * 2), count);
+#ifdef TALL
+  int size = 1;
+  int tall = size;
+#else
+  long size = 2;
+  int low = size;
+#endif
+  for (int row = 0; row < count; ++row) {
+    int count = count + row;
+    count++;
+  }
+  auto add = [&box, sum = row](int by) { return by + sum + box.size; };
+  iterate(row) { by = 1; }
+  return size + row;
+}
+int late() { return size(by); }
+class Map {
+  bool file(int by) {
+#if defined(WIDE) && WIDE > 0
+    char *file = read();
+    if (file == 0) return false;
+#endif
+    return by;
+  }
+  static int open;
+};
+int Map::open = 3;
+template <typename T> class Buffer { public: T first; Buffer(); };
+template <typename T, int N> class Traits { T each[N]; };
+template <typename Out, int N, typename Base = Traits<Out, N>> class Shelf : public Base, public Buffer<Out> {
+  Out last[N];
+};
+using Bytes = Buffer<char>;
+void fill() {
+  auto bytes = Bytes();
+  Map::open = 1;
+}
+";
+    check(&[("main.cpp", main)], &[
+        ("main.cpp", "return |size;", "int |size = by"),
+        ("main.cpp", "= |Near::row", "using |Near"),
+        ("main.cpp", "Near::|row", "size, |row }"),
+        ("main.cpp", "box(|count, row)", "main(int |count"),
+        ("main.cpp", "box(count, |row)", "|row = 3"),
+        ("main.cpp", "<int>(|row * 2)", "|row = 3"),
+        ("main.cpp", "tall = |size", "int |size = 1"),
+        ("main.cpp", "low = |size", "long |size = 2"),
+        ("main.cpp", "return |size + row", "~long |size = 2"),
+        ("main.cpp", "; |row < count", "int |row = 0"),
+        ("main.cpp", "count = |count + row", "int |count = count"),
+        ("main.cpp", "    |count++", "int |count = count"),
+        ("main.cpp", "return |by + sum", "](int |by)"),
+        ("main.cpp", "by + |sum", "|sum = row"),
+        ("main.cpp", "box.|size", "struct Box { int |size"),
+        ("main.cpp", "iterate(|row)", "|row = 3"),
+        ("main.cpp", "size + |row;", "|row = 3"),
+        ("main.cpp", "return |size(by)", "int |size(int by)"),
+        ("main.cpp", "size(|by); }", "row = 3, |by;"),
+        ("main.cpp", "(|file == 0)", "char *|file"),
+        ("main.cpp", "public |Buffer<Out>", "class |Buffer"),
+        ("main.cpp", "Buffer<|Out> {", "typename |Out"),
+        ("main.cpp", "last[|N]", "Out, int |N"),
+        ("main.cpp", "|Bytes();", "~using |Bytes"),
+        ("main.cpp", "Map::|open = 1", "Map::|open = 3"),
+    ]);
 }

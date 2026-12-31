@@ -7,9 +7,14 @@ impl Cpp<'_, '_> {
     /// Reads a node that declares something. False for any other one.
     pub(super) fn declaration(&mut self, node: Node) -> bool {
         match node.kind() {
-            "declaration" | "field_declaration" => self.names(node, Form::Variable),
+            "declaration" => match body_apart(node) {
+                Some(body) => self.function(node, Some(body)),
+                None if self.is_inside_code() && self.is_bare_call(node) => {}
+                None => self.names(node, Form::Variable),
+            },
+            "field_declaration" => self.names(node, Form::Variable),
             "type_definition" => self.names(node, Form::Alias),
-            "function_definition" => self.function(node),
+            "function_definition" => self.function(node, None),
             "class_specifier" | "struct_specifier" | "union_specifier" => drop(self.class(node, true)),
             "enum_specifier" => drop(self.enumeration(node)),
             "alias_declaration" | "namespace_alias_definition" => self.alias(node),
@@ -41,7 +46,7 @@ impl Cpp<'_, '_> {
         for part in parts(node).filter(|part| part.kind() == "storage_class_specifier") {
             match self.b.text(part) {
                 // In a class it says that the name belongs to the class, and nothing about who sees it.
-                "static" if is_member => flags |= Flags::STATIC,
+                "static" if is_member => flags |= Properties::from(marks::BODILESS) | Flags::STATIC,
                 "static" => flags |= marks::INTERNAL,
                 "extern" => flags |= marks::BODILESS,
                 _ => {}
@@ -70,8 +75,25 @@ impl Cpp<'_, '_> {
         }
     }
 
-    fn function(&mut self, node: Node) {
+    /// `iterate(rows) { }` for a macro that is written like a function. The grammar takes it for a variable of a type.
+    fn is_bare_call(&mut self, node: Node) -> bool {
+        let ty = node.child_by_field_name("type").filter(|ty| ty.kind() == "type_identifier");
+        let value = node.child_by_field_name("declarator").filter(|value| value.kind() == "init_declarator");
+        let (Some(ty), Some(value)) = (ty, value) else { return false };
+        let list = value.child_by_field_name("declarator").filter(|list| list.kind() == "parenthesized_declarator");
+        let Some(name) = list.and_then(first_part).filter(|name| name.kind() == "identifier") else { return false };
+        self.path(ty, None, Usage::Call(None));
+        self.path(name, None, Usage::Read);
+        for part in parts(value).filter(|part| Some(*part) != list) {
+            self.node(part);
+        }
+        true
+    }
+
+    /// Reads a function with a body, which can stand apart from its head.
+    fn function(&mut self, node: Node, body: Option<Node>) {
         let flags = self.front(node);
+
         let is_typed = node.child_by_field_name("type").is_some();
         let around = (self.this, std::mem::take(&mut self.entered));
         let mut ty = Builder::unknown();
@@ -80,7 +102,7 @@ impl Cpp<'_, '_> {
                 ("type", _) => ty = self.ty(part),
                 ("declarator", _) => {
                     self.declarator(part, Front { ty, flags, form: Form::Body, from: None, is_typed });
-                    self.end_head(node);
+                    self.end_head(body.unwrap_or(node));
                     self.this = self.object().or(around.0);
                 }
                 (_, "field_initializer_list") => self.children(part),
@@ -88,6 +110,15 @@ impl Cpp<'_, '_> {
                 ("body", "compound_statement") => self.children(part),
                 _ => drop(self.node(part)),
             }
+        }
+        if let Some(body) = body {
+            let mut between = node.next_named_sibling();
+            while let Some(part) = between.filter(|part| *part != body) {
+                self.node(part);
+                between = part.next_named_sibling();
+            }
+            self.children(body);
+            self.done = body.end_byte();
         }
         self.this = around.0;
         self.leave_head(around.1);
@@ -107,9 +138,13 @@ impl Cpp<'_, '_> {
         let Some(name) = node.child_by_field_name("name") else { return };
         let is_space = node.kind() == "namespace_alias_definition";
         let front = Front { ty: Builder::unknown(), flags: self.marks(), form: Form::Alias, from: None, is_typed: true };
-        let decl = self.declarator(name, front);
-        for part in parts(node).filter(|part| *part != name) {
+        let mut decl = None;
+        for part in parts(node) {
             let ty = match part.kind() {
+                _ if part == name => {
+                    decl = self.declarator(name, front);
+                    continue;
+                }
                 "nested_namespace_specifier" | "namespace_identifier" if is_space => self.space(part),
                 _ => self.ty(part),
             };
@@ -142,6 +177,16 @@ impl Cpp<'_, '_> {
 
     pub(super) fn template_parameter(&mut self, node: Node) {
         if !node.kind().contains("type_parameter") && node.kind() != "template_template_parameter_declaration" {
+            // `KIT_ENABLE_IF(is_kit<T>::value)`, which the parser gets as `int = (is_kit<T>::value)`.
+            let text = self.b.text(node);
+            let end = text.find('(').map_or(0, |at| text[..at].trim_end().len());
+            if node.kind().starts_with("optional_") && is_loud(&text[..end]) && !text[..end].contains(char::is_whitespace) {
+                let (name, span) = (self.b.name(&text[..end]), node.start_byte()..node.start_byte() + end);
+                let span = self.b.byte_span(&span);
+                self.b.push_use(name, span, Place::Bare, Usage::Call(None));
+                self.field(node, "default_value");
+                return;
+            }
             let (mut ty, kind) = (Builder::unknown(), node.kind());
             for (field, part) in fields(node) {
                 match field {
@@ -158,7 +203,7 @@ impl Cpp<'_, '_> {
             match part.kind() {
                 "type_identifier" if field != "default_type" => {
                     let decl = self.b.declare(part, DeclKind::Type, Flags::TYPE_PARAMETER | Flags::UNLISTED);
-                    self.b.facts.decls[decl].meaning = Meaning::VALUE | Meaning::TYPE;
+                    self.b.facts.decls[decl].meaning = Meaning::ANY;
                 }
                 "template_parameter_list" => {
                     self.b.enter(ScopeKind::Head, self.b.span(part));

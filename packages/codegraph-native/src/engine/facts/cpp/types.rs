@@ -87,8 +87,12 @@ impl Cpp<'_, '_> {
                 node.child_by_field_name("name").map_or(of, |name| self.path(name, Some(of), usage))
             }
             "template_type" | "template_function" | "template_method" => {
+                let arguments = node.child_by_field_name("arguments");
+                // `KIT_REMOVE_CONST(Row)`, which the parser gets with other brackets.
+                let is_macro = arguments.is_some_and(|list| self.b.text(list).starts_with('('));
+                let usage = if is_macro { Usage::Call(None) } else { usage };
                 let base = node.child_by_field_name("name").map_or(Builder::unknown(), |name| self.path(name, of, usage));
-                self.applied(node.child_by_field_name("arguments"), base)
+                self.applied(arguments, base)
             }
             "dependent_type" | "dependent_name" => {
                 first_part(node).map_or(Builder::unknown(), |inner| self.path(inner, of, usage))
@@ -241,14 +245,18 @@ impl Cpp<'_, '_> {
             self.node(name);
             return None;
         }
-        if own != name {
-            flags |= marks::SPECIAL;
-        }
+        // The code says by the arguments which one it means, so its members know it by them as well.
         let known: String = self.b.text(name).split_whitespace().collect();
         let known = self.b.name_as(&known, self.b.text(own));
         let decl = self.b.declare_at(own, known, kind, flags, scope, container);
         self.until(decl);
-        self.b.facts.decls[decl].meaning = Meaning::VALUE | Meaning::TYPE;
+        let plain = self.b.name(self.b.text(own));
+        let facts = &mut self.b.facts.decls[decl];
+        let is_local = facts.flags.has(Flags::LOCAL);
+        (facts.name, facts.meaning) = (plain, if is_local { Meaning::ANY } else { Meaning::VALUE | Meaning::TYPE });
+        if own != name {
+            facts.flags |= marks::SPECIAL;
+        }
         if let Some(arguments) = name.child_by_field_name("arguments") {
             self.children(arguments);
         }

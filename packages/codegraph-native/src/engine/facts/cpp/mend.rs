@@ -11,25 +11,27 @@ enum Token {
     /// A name that is written like most macros.
     Loud,
     Name,
-    /// A word that starts a declaration or a type: `static`, `int`.
+    /// A word that starts a declaration: `static`.
     Front,
+    /// A type that the language has itself: `int`.
+    Plain,
     /// `class`, `struct`, `union` or `enum`, behind which the grammar expects a macro.
     Class,
+    /// `const`, or what else can stand behind the head of a function.
     Const,
     /// The end of a statement or of a line for the preprocessor.
     End,
     Sign(u8),
 }
 
-use Token::{Class, Const, End, Front, Loud, Name as Quiet, Sign};
+use Token::{Class, Const, End, Front, Loud, Name as Quiet, Plain, Sign};
 
-const FRONTS: &str = "auto bool char constexpr double explicit extern float friend inline int long short signed static \
-    template typedef typename unsigned using virtual void";
+const FRONTS: &str = "constexpr explicit extern friend inline static template typedef typename using virtual";
 /// Words of the language that are neither a name nor the start of a declaration.
 const FLOW: &str = "case catch default delete do else for goto if new operator return sizeof switch throw while";
 
 /// Whether a name is written like most macros.
-fn is_loud(name: &str) -> bool {
+pub(crate) fn is_loud(name: &str) -> bool {
     name.len() > 1 && !name.contains(|each: char| each.is_lowercase()) && name.contains(char::is_alphabetic)
 }
 
@@ -38,8 +40,10 @@ fn token_of(kind: &str, text: &str, is_directive: bool) -> Token {
         _ if is_directive => End,
         ";" | "{" | "}" => End,
         "class" | "enum" | "struct" | "union" => Class,
-        "const" | "volatile" => Const,
-        _ if kind == "primitive_type" || FRONTS.split_whitespace().any(|word| word == text) => Front,
+        "const" | "final" | "noexcept" | "override" | "volatile" => Const,
+        "auto" | "long" | "short" | "signed" | "unsigned" => Plain,
+        _ if kind == "primitive_type" => Plain,
+        _ if FRONTS.split_whitespace().any(|word| word == text) => Front,
         _ if FLOW.split_whitespace().any(|word| word == text) => Sign(0),
         _ if !text.starts_with(|each: char| each.is_alphabetic() || each == '_') => Sign(text.as_bytes()[0]),
         _ if is_loud(text) => Loud,
@@ -47,12 +51,34 @@ fn token_of(kind: &str, text: &str, is_directive: bool) -> Token {
     }
 }
 
+/// A token with where it stands and where its line starts.
+type Placed = (Token, std::ops::Range<usize>, usize);
+
 pub(crate) fn mended(text: &str, root: Node) -> Option<String> {
     if !root.has_error() {
         return None;
     }
     let is_cpp = root.language().id_for_node_kind("namespace_definition", true) != 0;
     let language = if is_cpp { Language::Cpp } else { Language::C };
+    let tokens = tokens(text, root);
+    let mended = text.as_bytes().to_vec();
+    let mut mender = Mender {
+        text, is_cpp, mended, classes: classes(text, &tokens), tokens, is_changed: false, before: [End, End], open: Vec::new(),
+        is_flow: false, head: 0, skipped: 0, ended: 0,
+    };
+    (1..mender.tokens.len() - AHEAD).for_each(|at| mender.step(at));
+    let mended = String::from_utf8(mender.mended).ok().filter(|_| mender.is_changed)?;
+    let is_better = defects(language, &mended)?.0 < defects(language, text)?.0;
+    is_better.then_some(mended)
+}
+
+/// How far a rule looks ahead of a token. So many stand behind the last one of the text.
+const AHEAD: usize = 3;
+
+/// How many tokens the arguments of a macro can have.
+const MAX_ARGUMENTS: usize = 256;
+
+fn tokens(text: &str, root: Node) -> Vec<Placed> {
     let line_of = |at: usize| text[..at].rfind('\n').map_or(0, |end| end + 1);
     let mut tokens = vec![(End, 0..0, 0)];
     each_node(root, |node| {
@@ -62,87 +88,173 @@ pub(crate) fn mended(text: &str, root: Node) -> Option<String> {
             tokens.push((token_of(node.kind(), &text[node.byte_range()], is_directive), node.byte_range(), line));
         }
     });
-    tokens.extend([const { (End, 0..0, usize::MAX) }; 3]);
-    let classes: std::collections::HashSet<_> = tokens.windows(4).filter_map(|near| {
-        let name = near.iter().skip(1).find(|(token, ..)| *token != Loud).filter(|(token, ..)| *token == Quiet);
-        name.filter(|_| near[0].0 == Class).map(|(_, range, _)| &text[range.clone()])
-    }).collect();
-    let mut mended = text.as_bytes().to_vec();
-    let mut is_changed = false;
-    // What stands before the current token, without what has been taken out.
-    let mut before = [End, End];
-    // For each open bracket, whether it belongs to an `if` or the like. Then a statement can follow it.
-    let (mut open, mut is_flow) = (Vec::new(), false);
-    let mut skipped = 0;
-    for at in 1..tokens.len() - 3 {
-        let (token, range, line) = &tokens[at];
-        if at < skipped {
-            continue;
-        }
-        let of = |far: usize| &text[tokens[at + far].1.clone()];
-        let [next, second, third] = [1, 2, 3].map(|far| tokens[at + far].0);
-        if *token != Loud {
-            match token {
-                Sign(b'(') => open.push(before[1] == Sign(0)),
-                Sign(b')') => is_flow = open.pop().unwrap_or_default(),
-                _ => {}
-            }
-            // `static KIT_VALUE(name, 3, "text");`
-            if *token == Front && next == Loud && second == Sign(b'(') && before[1] == End && of(0) == "static" {
-                mended[range.clone()].fill(b' ');
-                is_changed = true;
-            } else {
-                before = [before[1], *token];
-            }
-            continue;
-        }
-        let is_free = matches!(before[1], End | Sign(b':'));
-        let is_last = tokens[at + 1].2 > *line;
-        let is_alone = is_free && is_last && tokens[at - 1].2 < *line && !matches!(next, Sign(sign) if !b"\0~[#".contains(&sign));
-        if is_alone && text[range.end..].starts_with(char::is_whitespace) {
-            (mended[range.end], is_changed) = (b';', true);
-            before = [End, End];
-            continue;
-        }
-        let is_type = |token| matches!(token, Class | Const | Front | Loud | Quiet);
-        let is_behind = before[1] == Sign(b')') && !is_flow;
-        let is_extra = match (before[1], next) {
-            (Class | Sign(b'.' | b'(' | b',' | b'-'), _) => false,
-            (_, Front | Class) => true,
-            (_, Const) => is_type(second) && (is_type(third) || matches!(third, Sign(b'*' | b'&'))),
-            (End | Front | Sign(b'>' | b':' | b']'), Loud | Quiet) if is_type(second) => true,
-            (End | Front | Sign(b'>' | b':' | b']'), Loud | Quiet) if matches!(second, Sign(b'*' | b'&' | b'<' | b':')) => true,
-            // A constructor has no type in front.
-            (End | Front | Sign(b'>' | b':'), Quiet) if second == Sign(b'(') => classes.contains(of(1)),
-            (Front | Quiet, Quiet) => second == Sign(b'('),
-            (Quiet, Sign(b')' | b',')) => matches!(before[0], Front | Loud | Quiet | Sign(b'*' | b'&' | b'>')),
-            (_, Sign(b':' | b'=' | b'-')) => is_behind,
-            (_, End) => is_behind && of(1) == "{",
-            _ => false,
-        };
-        // `void lock() KIT_LOCKS(mutex) {}`
-        let close = (is_behind && next == Sign(b'(')).then(|| closing(&tokens, at + 1)).flatten();
-        let close = close.filter(|close| matches!(&text[tokens[close + 1].1.clone()], "{" | ";" | ":"));
-        if is_extra || close.is_some() {
-            let last = close.unwrap_or(at);
-            mended[range.start..tokens[last].1.end].iter_mut().filter(|each| !each.is_ascii_control()).for_each(|each| *each = b' ');
-            (skipped, is_changed) = (last + 1, true);
-        } else {
-            before = [before[1], *token];
-        }
-    }
-    let mended = String::from_utf8(mended).ok().filter(|_| is_changed)?;
-    let is_better = defects(language, &mended)?.0 < defects(language, text)?.0;
-    is_better.then_some(mended)
+    tokens.extend([const { (End, 0..0, usize::MAX) }; AHEAD]);
+    tokens
 }
 
-/// The bracket that closes the one at a place among the tokens.
-fn closing(tokens: &[(Token, std::ops::Range<usize>, usize)], open: usize) -> Option<usize> {
-    let mut depth = 0;
-    tokens.iter().enumerate().skip(open).take(256).find_map(|(at, (token, ..))| {
-        depth += i32::from(*token == Sign(b'(')) - i32::from(*token == Sign(b')'));
-        (depth == 0).then_some(at)
-    })
+/// The names that the text has a `class` or the like for.
+fn classes<'t>(text: &'t str, tokens: &[Placed]) -> HashSet<&'t str> {
+    let named = tokens.windows(4).filter_map(|near| {
+        let name = near.iter().skip(1).find(|(token, ..)| *token != Loud).filter(|(token, ..)| *token == Quiet);
+        name.filter(|_| near[0].0 == Class).map(|(_, range, _)| &text[range.clone()])
+    });
+    named.collect()
+}
+
+struct Mender<'t> {
+    text: &'t str,
+    is_cpp: bool,
+    mended: Vec<u8>,
+    is_changed: bool,
+    tokens: Vec<Placed>,
+    classes: HashSet<&'t str>,
+    /// What stands before the current token, without what has been taken out.
+    before: [Token; 2],
+    /// For each open bracket, whether it belongs to an `if` or the like. Then a statement can follow it.
+    open: Vec<bool>,
+    is_flow: bool,
+    /// Where the current `template <>` ends, up to where the tokens are taken out, and which one ends a statement.
+    head: usize,
+    skipped: usize,
+    ended: usize,
+}
+
+impl Mender<'_> {
+    fn text_of(&self, at: usize) -> &str {
+        &self.text[self.tokens[at].1.clone()]
+    }
+
+    fn step(&mut self, at: usize) {
+        if at < self.skipped {
+            return;
+        }
+        if self.tokens[at].0 == Loud {
+            self.name(at);
+            return;
+        }
+        let (token, next, second) = (self.tokens[at].0, self.tokens[at + 1].0, self.tokens[at + 2].0);
+        match token {
+            Sign(b'(') => self.open.push(self.before[1] == Sign(0)),
+            Sign(b')') => self.is_flow = self.open.pop().unwrap_or_default(),
+            Front if next == Sign(b'<') && self.text_of(at) == "template" => self.head = self.closing(at + 1).unwrap_or(0),
+            // `static KIT_VALUE(name, 3, "text");`
+            Front if next == Loud && second == Sign(b'(') && self.before[1] == End && self.text_of(at) == "static" => {
+                self.blank(at, at);
+                return;
+            }
+            _ => {}
+        }
+        self.before = if at == self.ended { [End, End] } else { [self.before[1], token] };
+    }
+
+    /// Takes out the tokens from one to another.
+    fn blank(&mut self, from: usize, to: usize) {
+        let range = self.tokens[from].1.start..self.tokens[to].1.end;
+        self.mended[range].iter_mut().filter(|each| !each.is_ascii_control()).for_each(|each| *each = b' ');
+        (self.skipped, self.is_changed) = (to + 1, true);
+    }
+
+    /// A name that is written like a macro, with the arguments behind it.
+    fn name(&mut self, at: usize) {
+        let [next, second, third] = [1, 2, AHEAD].map(|far| self.tokens[at + far].0);
+        let [far, before] = self.before;
+        let close = self.closing(at + 1).filter(|_| next == Sign(b'('));
+        let last = close.unwrap_or(at);
+        let (behind, is_last) = (self.tokens[last + 1].0, self.tokens[last + 1].2 > self.tokens[last].2);
+        let range = self.tokens[at].1.clone();
+        if at < self.head && close.is_some() && matches!(before, Sign(b'<' | b',')) && range.len() >= "int =".len() {
+            // `template <typename T, KIT_ENABLE_IF(is_kit<T>::value)>`
+            self.mended[range.clone()].fill(b' ');
+            self.mended[range.start..range.start + 3].copy_from_slice(b"int");
+            self.mended[range.end - 1] = b'=';
+            (self.before, self.is_changed) = ([before, Quiet], true);
+            return;
+        }
+        if self.is_alone(at, last) {
+            self.mended[self.tokens[last].1.end] = b';';
+            self.is_changed = true;
+            if close.is_some_and(|close| self.is_pragma(at + 2, close)) {
+                self.blank(at + 2, last - 1);
+            }
+            (self.before, self.ended) = if close.is_some() { ([before, Loud], last) } else { ([End, End], 0) };
+            return;
+        }
+        let is_type = |token| matches!(token, Class | Const | Front | Loud | Plain | Quiet);
+        let is_front = matches!(before, End | Front | Plain | Sign(b'>' | b':'));
+        let is_behind = !self.is_flow && (before == Sign(b')') || [far, before] == [Sign(b')'), Const]);
+        let is_extra = match (before, next) {
+            (Class | Sign(b'.' | b'(' | b',' | b'-'), _) => false,
+            (_, Class | Front | Plain) => true,
+            (_, Const) => is_type(second) && (is_type(third) || matches!(third, Sign(b'*' | b'&'))),
+            (_, Loud | Quiet) if is_front || before == Sign(b']') => match second {
+                Sign(b'*' | b'&' | b'<' | b':') => true,
+                // Without a type in front it is the name of a constructor.
+                Sign(b'(') => before == Plain || self.classes.contains(self.text_of(at + 1)),
+                _ => is_type(second),
+            },
+            (Quiet | Sign(b'*' | b'&'), Quiet) => second == Sign(b'('),
+            (_, Sign(b'~')) => is_front,
+            (_, Sign(0)) => is_front && self.text_of(at + 1) == "operator",
+            (Quiet, Sign(b')' | b',')) => matches!(far, Front | Loud | Plain | Quiet | Sign(b'*' | b'&' | b'>')),
+            (_, Sign(b':' | b'=' | b'-')) => is_behind,
+            (_, End) => is_behind && self.text_of(at + 1) == "{",
+            // `void lock() KIT_LOCKS(mutex) {}`
+            (_, Sign(b'(')) if is_behind => behind == Loud || matches!(self.text_of(last + 1), "{" | ";" | ":"),
+            // `KIT_OLD("since 3") void lock();`
+            (_, Sign(b'(')) => is_front && close.is_some() && matches!(behind, Class | Front | Plain),
+            _ => false,
+        };
+        if is_extra {
+            self.blank(at, last);
+            return;
+        }
+        // `typedef KIT_REMOVE_CONST(Row) Plain;`
+        let is_before_name = matches!(behind, Loud | Quiet | Sign(b'*' | b'&')) && !is_last;
+        if self.is_cpp && close.is_some() && is_before_name && matches!(before, Front | Const) {
+            let [open, close] = [at + 1, last].map(|at| self.tokens[at].1.start);
+            (self.mended[open], self.mended[close], self.is_changed) = (b'<', b'>', true);
+        }
+        self.before = [before, Loud];
+    }
+
+    /// Whether a macro stands as a statement of its own that has no `;`.
+    fn is_alone(&self, at: usize, last: usize) -> bool {
+        let is_first = matches!(self.before[1], End | Sign(b':')) && self.tokens[at - 1].2 < self.tokens[at].2;
+        let (behind, line, end) = (self.tokens[last + 1].0, self.tokens[last].2, self.tokens[last].1.end);
+        let can_follow = match behind {
+            Sign(sign) => b"\0~[#".contains(&sign),
+            End => self.text_of(last + 1) != "{",
+            // `KIT_API(int)` and in the next line the function that has the type.
+            Quiet if last > at => self.tokens[last + 2].0 != Sign(b'('),
+            _ => true,
+        };
+        is_first && can_follow && self.tokens[last + 1].2 > line && self.text[end..].starts_with(char::is_whitespace)
+    }
+
+    /// Whether these are no arguments that code can have: `KIT_PRAGMA(diagnostic ignored "-Wall")`.
+    fn is_pragma(&self, from: usize, to: usize) -> bool {
+        let is_odd = |at: usize| match self.tokens[at].0 {
+            Quiet => self.tokens[at + 1].0 == Sign(b'"'),
+            Sign(b':') => self.text_of(at) == ":",
+            _ => false,
+        };
+        from < to && (from..to).any(is_odd)
+    }
+
+    /// The bracket that closes the one at a place among the tokens.
+    fn closing(&self, open: usize) -> Option<usize> {
+        let (mut round, mut pointed) = (0, 0);
+        (open..self.tokens.len()).take(MAX_ARGUMENTS).find(|at| {
+            match self.tokens[*at].0 {
+                Sign(b'(') => round += 1,
+                Sign(b')') => round -= 1,
+                Sign(b'<') if round == 0 => pointed += 1,
+                Sign(b'>') if round == 0 => pointed -= self.tokens[*at].1.len() as i32,
+                _ => {}
+            }
+            round <= 0 && pointed <= 0
+        })
+    }
 }
 
 /// The words of the text that no token of the tree has, because the parser got blanks in their place.
