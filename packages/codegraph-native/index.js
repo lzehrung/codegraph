@@ -46,6 +46,10 @@ function loadBinding() {
 
 const binding = loadBinding();
 
+export const EngineGeneration = binding.EngineGeneration;
+export const EngineUpdate = binding.EngineUpdate;
+export const engineEdgeLabels = binding.engineEdgeLabels;
+export const engineLayout = binding.engineLayout;
 export const NativeExclusiveLock = binding.NativeExclusiveLock;
 export const tryLockExclusive = binding.tryLockExclusive;
 export const parseSyntaxTree = binding.parseSyntaxTree;

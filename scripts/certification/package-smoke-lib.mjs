@@ -807,6 +807,23 @@ async function runRuntimeChecks({ installDirectory, target, manifest, commandRun
   }
 
   const fixtureDirectory = createFixture(installDirectory);
+  const engines = await runNodeJson(
+    [cliPath, "doctor", "--root", fixtureDirectory, "--json"],
+    { cwd: installDirectory },
+    commandRunner,
+    "engine-unavailable",
+    "Packed codegraph doctor on a project",
+  );
+  checks.push(commandCheck("engine", engines.result));
+  const families = Object.entries(engines.value?.engine?.families ?? {});
+  if (!families.length || families.some(([, { engine }]) => engine !== "rust")) {
+    throw new PackageCertificationError(
+      "engine-unavailable",
+      "The installed package does not read a TypeScript project with its Rust engine.",
+      { target, families },
+    );
+  }
+
   const search = await runNodeJson(
     [cliPath, "search", SMOKE_SYMBOL, "--root", fixtureDirectory, "--mode", "symbol", "--cache", "off", "--json"],
     { cwd: installDirectory, timeoutMs: 180_000 },
