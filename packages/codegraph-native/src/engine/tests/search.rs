@@ -62,6 +62,13 @@ fn a_nearer_place_leaves_its_doubt() {
         };
         assert_eq!(heard(&[nearer, Y], false, true), likely, "{name}, likely");
     }
+    // For somebody who wants to know what is likely, nobody has what nobody has read.
+    let unread = Said::Unread(Reason::TooFar);
+    assert_eq!(
+        [&[unread][..], &[unread, missing]].map(|places| heard(places, false, true)),
+        ["nobody", "MissingModule"]
+    );
+    assert_eq!([X, Said::Perhaps(thing(1))].map(|own| heard(&[unread, own], true, true)), ["x", "x"]);
     // Every doubt on the way counts, and the last reason says why nobody has the name.
     let far = [Said::Perhaps(thing(1)), Said::Outside(None), missing, Said::Missed(Reason::TooFar)];
     assert_eq!(heard(&far, false, false), "x | MayBeHidden");

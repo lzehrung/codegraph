@@ -4,7 +4,7 @@ use super::{At, MemberEdges, Reach, Relation, Rules, Sharing, Undeclared};
 use crate::engine::answers::{Doubt, DoubtKind};
 use crate::engine::facts::{rust, DeclKind, Flags, Kind, Meaning, Place, Roles};
 use crate::engine::name::Name;
-use crate::engine::resolve::rust as paths;
+use crate::engine::resolve::{rust as paths, Said};
 use unicode_normalization::UnicodeNormalization;
 
 mod edits;
@@ -55,10 +55,10 @@ pub(super) static RULES: Rules = Rules {
     passes: |r| r.rust_passes(),
     exported: Some(|r, id| r.rust_export(id)),
     has: |r, ask, of| r.rust_behind(of, ask).into(),
-    beyond: &[|r, ask| match ask.id {
-        Some(id) => r.rust_free(id, ask.name, ask.usage).into(),
-        None => r.rust_outer(ask.file, ask.name, ask.usage).into(),
-    }],
+    beyond: &[|r, ask| Said::Here(match ask.id {
+        Some(id) => r.rust_free(id, ask.name, ask.usage),
+        None => r.rust_outer(ask.file, ask.name, ask.usage),
+    })],
     undeclared: Undeclared::UNKNOWN,
     picks: Some(|r, id, found| r.rust_picked(id, found)),
     key: |r, _, name, ty| r.rust_key(name, ty),

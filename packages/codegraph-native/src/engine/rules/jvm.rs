@@ -56,11 +56,13 @@ pub(super) const RULES: Rules = Rules {
     passes: |_| Passes::NOTHING,
     exported: None,
     has: |resolver, ask, of| resolver.jvm_member(of, ask.name, ask.usage, ask.file).into(),
-    beyond: &[|resolver, ask| match ask.id {
-        Some(id) => resolver.jvm_free(id, ask.name, ask.usage).into(),
-        // A value of a Kotlin file can stand for something in a Java file.
-        None if resolver.reads_kotlin(ask.file) => resolver.kotlin_free(ask.name, ask.usage).into(),
-        None => Said::Missed(Reason::UnknownName),
+    beyond: &[|resolver, ask| {
+        Said::Here(match ask.id {
+            Some(id) => resolver.jvm_free(id, ask.name, ask.usage),
+            // A value of a Kotlin file can stand for something in a Java file.
+            None if resolver.reads_kotlin(ask.file) => resolver.kotlin_free(ask.name, ask.usage),
+            None => Resolution::Unresolved(Reason::UnknownName),
+        })
     }],
     undeclared: Undeclared::UNKNOWN,
     picks: Some(|resolver, id, found| resolver.jvm_selection(id, resolver.jvm_picked(id, found))),
@@ -115,7 +117,7 @@ pub(crate) static KOTLIN: Rules = Rules {
     import_target: |resolver, id, from| resolver.kotlin_import(id, from),
     imported: |resolver, at, id, usage| resolver.kotlin_imported(at, id, usage),
     has: |resolver, ask, of| resolver.kotlin_member(of, ask.name, ask.usage, ask.file).into(),
-    beyond: &[|resolver, ask| resolver.kotlin_free(ask.name, ask.usage).into()],
+    beyond: &[|resolver, ask| Said::Here(resolver.kotlin_free(ask.name, ask.usage))],
     key: |resolver, id, name, of| resolver.kotlin_key(id, name, of),
     picks: Some(|resolver, id, found| resolver.kotlin_pick(id, found)),
     element: Some(|resolver, at, of, part| resolver.kotlin_element(at, of, part)),

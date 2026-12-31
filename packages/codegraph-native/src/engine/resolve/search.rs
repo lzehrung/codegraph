@@ -225,19 +225,27 @@ impl<'g> Resolver<'g> {
         Said::Here(self.at_most(parts.into_iter(), Reason::SeveralMembers))
     }
 
+    /// What a place says to somebody who wants to know what is likely: a thing that can be there is, and a thing that
+    /// nobody has read is not.
+    fn as_likely(&self, said: Said) -> Said {
+        match said {
+            Said::Perhaps(found) if self.reader.is_trusting => Said::Here(found),
+            Said::Unread(_) if self.reader.is_trusting => Said::No,
+            said => said,
+        }
+    }
+
     /// Takes note of what the next place says. The search ends if nothing further out can count.
     fn hear(&self, heard: &mut Heard, said: Said) -> bool {
-        match said {
+        match self.as_likely(said) {
             Said::No => {}
             Said::Missed(why) => heard.why = Some(why),
             Said::Outside(why) => {
                 heard.is_hidden = true;
                 heard.why = why.or(heard.why);
             }
-            // Whoever wants to know what is likely goes on behind what nobody has read, and takes what is there.
-            Said::Unread(why) if self.reader.is_trusting => heard.why = Some(why),
-            Said::Perhaps(found) if !self.reader.is_trusting => heard.perhaps.push(found),
-            Said::Here(_) | Said::Perhaps(_) | Said::Given | Said::Unread(_) => heard.end = Some(said),
+            Said::Perhaps(found) => heard.perhaps.push(found),
+            said => heard.end = Some(said),
         }
         heard.end.is_some()
     }
@@ -289,7 +297,7 @@ impl<'g> Resolver<'g> {
     pub(super) fn equals(&self, places: impl Iterator<Item = Said>) -> Said {
         let (mut here, mut perhaps, mut rest) = (Vec::new(), Vec::new(), Said::No);
         for said in places {
-            match said {
+            match self.as_likely(said) {
                 Said::Here(found) => here.push(found),
                 Said::Perhaps(found) => perhaps.push(found),
                 said => rest = rest.or(said),

@@ -820,3 +820,12 @@ class Page { static Row Of(int by) => null; class Row { public Row Next; public 
     assert!(reads("Of(1).Next.|Size") > 0);
     assert_eq!(["|Of(2)", "Of(2).|Next", "Next.Next.|Size"].map(reads), [0; 3]);
 }
+
+/// Nobody knows what a `using` brings that only some builds have. That hides no type of the platform here.
+#[test]
+fn a_csharp_type_of_the_platform_is_likely_behind_an_unread_source() {
+    let kit = ("kit.cs", "namespace Kit; static class Tools { public static int Age(this System.DateTime at) => 1; }");
+    let user = ("a.cs", "using System; namespace Kit; class Use { DateTime at; int Go() => at.Age(); }");
+    check(&[(".csproj", ""), kit, user], &[("at.|Age", "", "int |Age")]);
+    check(&[(".csproj", "?"), kit, user], &[("at.|Age", "likely", "int |Age")]);
+}

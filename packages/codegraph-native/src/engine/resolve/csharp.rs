@@ -215,7 +215,7 @@ impl<'g> Resolver<'g> {
         let is_broken = || self.facts.given.iter().any(|name| self.facts.text(*name) == "extension");
         if self.reader.is_damaged(self.unit) {
             Said::Unread(Reason::IncompleteUnit)
-        } else if !self.reader.is_trusting && (is_broken() || self.reader.is_given(ask.name)) {
+        } else if is_broken() || self.reader.is_given(ask.name) {
             Said::Unread(Reason::Unsupported)
         } else {
             Said::No

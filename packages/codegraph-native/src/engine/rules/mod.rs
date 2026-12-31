@@ -230,7 +230,8 @@ pub(crate) struct Rules {
     pub exported: Option<fn(&Resolver, ExportId) -> Resolution>,
     /// What does a type, a value, a module or an open scope have under a name? For a call, the function that it runs.
     pub has: for<'g> fn(&Resolver<'g>, &Ask, &Ty<'g>) -> Said,
-    /// Where can a bare name come from that the file does not bind, the nearest first?
+    /// Where can a bare name come from that the file does not bind, the nearest first? A family can still answer for all of
+    /// these places at once.
     pub beyond: &'static [fn(&Resolver, &Ask) -> Said],
     /// What is a name that nobody has, although nothing is missing?
     pub undeclared: Undeclared,

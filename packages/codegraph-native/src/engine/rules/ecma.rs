@@ -6,7 +6,7 @@ use super::{At, MemberEdges, Reach, Relation, Rules, Sharing, Undeclared};
 use crate::engine::answers::{self, Declared, Doubt, DoubtKind, Site};
 use crate::engine::facts::{ecma, Decl, Flags, Kind, Meaning, Usage};
 use crate::engine::generation::Generation;
-use crate::engine::resolve;
+use crate::engine::resolve::{self, Said};
 
 pub(super) static RULES: Rules = Rules {
     lower: ecma::lower,
@@ -56,9 +56,11 @@ pub(super) static RULES: Rules = Rules {
     exported: Some(|resolver, export| resolver.ecma_exported(export)),
     // The scopes of the file hold its own names and those of its imports.
     has: |resolver, ask, of| resolver.ecma_member(of, ask.name, ask.usage).into(),
-    beyond: &[|resolver, ask| match ask.id {
-        Some(_) => resolver.ecma_global(ask.name, ask.usage).into(),
-        None => resolver.ecma_outer(ask.file, ask.name, ask.usage).into(),
+    beyond: &[|resolver, ask| {
+        Said::Here(match ask.id {
+            Some(_) => resolver.ecma_global(ask.name, ask.usage),
+            None => resolver.ecma_outer(ask.file, ask.name, ask.usage),
+        })
     }],
     undeclared: Undeclared::UNKNOWN,
     picks: None,

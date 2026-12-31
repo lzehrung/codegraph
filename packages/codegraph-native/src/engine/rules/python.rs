@@ -8,7 +8,7 @@ use super::{At, MemberEdges, Reach, Relation, Rules, Sharing, Undeclared};
 use crate::engine::answers;
 use crate::engine::facts::{python, Kind};
 use crate::engine::name::HashedSet;
-use crate::engine::resolve::{python_modules, python_names, Reason, Resolution};
+use crate::engine::resolve::{python_modules, python_names, Reason, Resolution, Said};
 use crate::engine::tables::Passes;
 
 pub(super) static RULES: Rules = Rules {
@@ -59,9 +59,11 @@ pub(super) static RULES: Rules = Rules {
     passes: |_| Passes::NOTHING,
     exported: None,
     has: |resolver, ask, of| resolver.python_member(of, ask.name).into(),
-    beyond: &[|resolver, ask| match ask.id {
-        Some(id) => resolver.python_free(id, ask.name).into(),
-        None => resolver.python_outer(ask.file, ask.name).into(),
+    beyond: &[|resolver, ask| {
+        Said::Here(match ask.id {
+            Some(id) => resolver.python_free(id, ask.name),
+            None => resolver.python_outer(ask.file, ask.name),
+        })
     }],
     undeclared: Undeclared::UNKNOWN,
     // The key in a dictionary is a value.

@@ -66,7 +66,7 @@ impl<'g> Resolver<'g> {
         match self.go_imports_of(ask.file).named(ask.name) {
             Some((import, target)) => self.go_through(ask, import, self.go_package(target).into()),
             // Nothing else can stand before the dot of a type.
-            None if ask.usage == Usage::Qualifier => Said::Unread(Reason::UnknownName),
+            None if ask.usage == Usage::Qualifier => Said::Here(Resolution::Unresolved(Reason::UnknownName)),
             None => Said::No,
         }
     }

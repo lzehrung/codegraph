@@ -195,7 +195,9 @@ async function main(argv) {
       hidden = file;
       const index = await build();
       const left = [...index.byFile.values()].find((module) => module.file === file);
-      if (left?.locals.length) throw new Error(`The build read ${file} although nobody can.`);
+      // The one name of a JSON file comes from its path.
+      const isRead = !!left?.locals.length && path.extname(file) !== ".json";
+      if (isRead) throw new Error(`The build read ${file} although nobody can.`);
       for (const name of asked) {
         if (name.file === file) continue;
         const now = await answer(api, index, root, name);
