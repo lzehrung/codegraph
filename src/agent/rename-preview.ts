@@ -983,13 +983,18 @@ function isPlainName(support: LanguageSupport | undefined, def: SymbolDef, token
  * Terraform keeps one namespace per declaration kind (and per type for resources and data
  * sources) across the module directory, so the generic same-file and export checks do not apply.
  */
-/** The values files beside the module of an input variable that the index does not have. Nobody opens them: they can hold secrets. */
+/** The values files beside the module of an input variable that the index does not have, or has as another language. Nobody opens them: they can hold secrets. */
 async function unreadTerraformValues(index: ProjectIndex, target: SymbolDef): Promise<string[]> {
   const declaration = await terraformDeclarationForDefinition(index, target);
   if (declaration?.kind !== "variable") return [];
   const directory = path.dirname(target.file);
-  const files = (await fs.readdir(directory)).map((name) => path.join(directory, name));
-  return files.filter((file) => /\.tfvars(\.json)?$/iu.test(file) && !index.byFile.has(fileIdentityKey(file)));
+  const isRead = (file: string): boolean =>
+    index.byFile.has(fileIdentityKey(file)) &&
+    !!supportForFileWithoutHeaderSample(file, index.languageExtensions)?.isTextHidden;
+  return (await fs.readdir(directory, { withFileTypes: true }))
+    .filter((entry) => !entry.isDirectory() && supportForFileWithoutHeaderSample(entry.name)?.isTextHidden)
+    .map((entry) => path.join(directory, entry.name))
+    .filter((file) => !isRead(file));
 }
 
 async function addTerraformConflicts(

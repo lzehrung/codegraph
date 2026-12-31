@@ -1,13 +1,21 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildProjectIndex, buildProjectIndexIncremental, findReferences, supportForFile } from "../src/index.js";
+import {
+  buildProjectIndex,
+  buildProjectIndexIncremental,
+  findReferences,
+  goToDefinition,
+  supportForFile,
+} from "../src/index.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
 import { disposeSessionQueryIndex } from "../src/agent/query-index/session-store.js";
+import { resolveQueryIndexPaths } from "../src/agent/query-index/paths.js";
 import { searchCodegraphWithSession } from "../src/agent/search.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { workspaceSymbolsWithSession } from "../src/agent/workspace-symbols.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
+import { SqliteDatabase } from "../src/sqlite-driver.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
@@ -37,23 +45,52 @@ async function coverageOf(index: ProjectIndex, root: string, file: string, name:
   return [result.referenceCoverage.state, ...(unread ?? [])].join(" ");
 }
 
-async function preview(root: string, name: string, kind: string, file = "main.tf") {
-  const session = createAgentSession({ root, freshness: { policy: "check" } });
+async function preview(
+  root: string,
+  name: string,
+  kind: string,
+  file = "main.tf",
+  extensions = {},
+  newName = "fresh_name",
+) {
+  const buildOptions = { languageExtensions: extensions };
+  const session = createAgentSession({ root, buildOptions, freshness: { policy: "check" } });
   const { symbols } = await workspaceSymbolsWithSession(session, { root, query: name });
   const target = symbols.find((symbol) => symbol.kind === kind && symbol.location.file === file);
   expect(target, `${kind} ${name}`).toBeDefined();
-  return await previewRenameWithSession(session, { root, handle: target!.handle, newName: "fresh_name" });
+  return await previewRenameWithSession(session, { root, handle: target!.handle, newName });
+}
+
+/** The search database holds text of the module and none of a values file. */
+async function expectNoText(sidecar: string): Promise<void> {
+  const database = new SqliteDatabase(sidecar, { readonly: true });
+  try {
+    const rows = database.prepare("SELECT path FROM files WHERE line_count > 0 OR length(chunk_text) > 100").all();
+    expect(rows).toEqual([{ path: "main.tf" }]);
+    expect(database.prepare("SELECT count(*) AS n FROM chunks WHERE normalized_text LIKE '%zebra%'").all()).toEqual([
+      { n: 0 },
+    ]);
+  } finally {
+    database.close();
+  }
 }
 
 describe("Terraform variables that a values file sets", () => {
-  it("knows values files by their whole ending", () => {
+  it("knows values files by their whole ending", async () => {
     const languages = ["a.tfvars", "a.auto.TFVARS", "a.tfvars.json", "live/terragrunt.hcl"].map(
       (file) => supportForFile(file)?.id,
     );
     expect(languages).toEqual(Array(4).fill("terraform-values"));
-    expect(["tfvars.json", "package.json", "job.nomad.hcl", "main.tf"].map((file) => supportForFile(file)?.id)).toEqual(
-      [undefined, undefined, undefined, "terraform"],
-    );
+    const others = ["tfvars.json", "package.json", "job.nomad.hcl", "old-terragrunt.hcl", "main.tf"];
+    expect(others.map((file) => supportForFile(file)?.id)).toEqual([...Array(4).fill(undefined), "terraform"]);
+    // Nobody can give another file hidden text, because search asks the name of a file alone.
+    expect(supportForFile("a.vars", { ".vars": "terraform-values" })).toBeUndefined();
+    const files = { "a/terragrunt.hcl": "a = 1\n", "a/old-terragrunt.hcl": "a = 1\n", "x.tfvars": "a = 1\n" };
+    await withProject(files, async (root) => {
+      const index = await buildProjectIndex(root);
+      const found = [...index.byFile.values()].map(({ file }) => path.relative(root, file).replace(/\\/g, "/"));
+      expect(found.sort()).toEqual(["a/terragrunt.hcl", "x.tfvars"]);
+    });
   });
 
   it.each<[string, Files, string]>([
@@ -76,6 +113,9 @@ describe("Terraform variables that a values file sets", () => {
       { "net/sub/main.tf": 'variable "region" {}\n', "net/sub/env/dev.tfvars": 'region = "eu"\n' },
       "complete",
     ],
+    ["another word", { "net/terraform.tfvars": 'db-password = "eu"\n' }, "complete"],
+    // Nobody parses the file, so a value counts as well.
+    ["a value", { "net/terraform.tfvars": 'place = "region"\n' }, "partial net/terraform.tfvars"],
     ["no module at all", { "settings/dev.tfvars": 'region = "eu"\n' }, "partial settings/dev.tfvars"],
     [
       "Terragrunt, below another module",
@@ -115,19 +155,69 @@ describe("Terraform variables that a values file sets", () => {
     });
   });
 
-  it("finds a values file by the names that it sets, and shows no value", async () => {
-    const values = 'db_password = "hunter2zebra"\ncert = <<EOT\nzebraKey=\nEOT\n';
+  it("looks for a name with hyphens in a values file", async () => {
+    const main = { "main.tf": 'variable "db-host" {}\n\nvariable "db-port" {}\n' };
+    await withProject({ ...main, "a.tfvars": 'db-host = "x"\n' }, async (root) => {
+      const index = await buildProjectIndex(root);
+      expect(await coverageOf(index, root, "main.tf", "db-host")).toBe("partial a.tfvars");
+      expect(await coverageOf(index, root, "main.tf", "db-port")).toBe("complete");
+    });
+  });
+
+  it("warns about each kind of values file beside a module, and about no folder", async () => {
+    const files = { ".gitignore": "terragrunt.hcl\n", "a/main.tf": REGION, "a/terragrunt.hcl": "inputs = {}\n" };
+    const others = { "b/main.tf": REGION, "b/x.tfvars.json": '{ "region": 1 }\n' };
+    await withProject({ ...files, ...others, "c/main.tf": REGION, "c/old.tfvars/a.md": "# Old\n" }, async (root) => {
+      runGit(root, ["init", "-q"]);
+      // With another language for every JSON file, the index does not know what this one sets.
+      for (const [folder, unread] of [
+        ["a", ["a/terragrunt.hcl"]],
+        ["b", ["b/x.tfvars.json"]],
+        ["c", []],
+      ] as const) {
+        const rename = await preview(root, "region", "variable", `${folder}/main.tf`, { ".json": "markdown" });
+        expect(rename.unsafeSites.flatMap(({ uncheckedFiles }) => uncheckedFiles ?? [])).toEqual(unread);
+        expect(rename.safe).toBe(!unread.length);
+      }
+    });
+  });
+
+  it("lists the callers of a child input that a values file sets too", async () => {
+    const main = ["a", "b"].map((name) => `module "${name}" {\n  source = "./${name}"\n  region = 1\n}\n`).join("");
+    const files = { "main.tf": main, "a/main.tf": REGION, "b/main.tf": REGION, "a/x.auto.tfvars": "region = 1\n" };
+    await withProject(files, async (root) => {
+      for (const [folder, line, safe] of [
+        ["a", 3, false],
+        ["b", 7, true],
+      ] as const) {
+        const rename = await preview(root, "region", "variable", `${folder}/main.tf`);
+        const places = rename.edits.map(({ file, range }) => `${file}:${range.start.line}`).sort();
+        expect(places).toEqual([`${folder}/main.tf:1`, `${folder}/main.tf:6`, `main.tf:${line}`]);
+        expect(rename.safe).toBe(safe);
+      }
+    });
+  });
+
+  it("neither stores nor shows the text of a values file in search", async () => {
+    const values = 'db_password = "zebra1"\ncert = <<EOT\nzebra2: x\nEOT\ntags = {\n  "zebra3" = 1\n}\n';
     const files = { "main.tf": 'variable "db_password" {}\n', "a.tfvars": values };
-    await withProject({ ...files, "b.tfvars.json": '{ "db_password": "hunter2zebra" }\n' }, async (root) => {
-      for (const cache of ["off", "disk"] as const) {
+    const json = {
+      "b.tfvars.json": '{ "db_password": "zebra4" }\n',
+      "live/terragrunt.hcl": "inputs = { zebra5 = 1 }\n",
+    };
+    await withProject({ ...files, ...json }, async (root) => {
+      // The second session with a disk cache reads what the first one stored.
+      for (const cache of ["off", "disk", "disk"] as const) {
         const session = createAgentSession({ root, buildOptions: { cache } });
-        const find = (query: string) => searchCodegraphWithSession(session, { root, query, mode: "text" });
+        const find = async (query: string) => await searchCodegraphWithSession(session, { root, query, mode: "text" });
         const found = await find("db_password");
-        expect(new Set(found.results.map(({ file }) => file))).toEqual(
-          new Set(Object.keys(files).concat("b.tfvars.json")),
-        );
-        expect(JSON.stringify(found)).not.toContain("zebra");
-        expect((await find("hunter2zebra")).results).toEqual([]);
+        expect([...new Set(found.results.map(({ file }) => file))]).toEqual(["main.tf"]);
+        for (const query of ["zebra1", "zebra2", "zebra3", "zebra4", "zebra5"]) {
+          expect((await find(query)).results, query).toEqual([]);
+        }
+        expect(JSON.stringify(await find("a.tfvars"))).not.toContain("zebra");
+        const sidecar = cache === "disk" && resolveQueryIndexPaths((await session.loadProject()).index.cacheRootDir!);
+        if (sidecar) await expectNoText(sidecar.sidecar);
         disposeSessionQueryIndex(session);
       }
     });
@@ -201,6 +291,14 @@ describe("Terraform renames that change more than names", () => {
     });
   });
 
+  it("tells only about the taken name when the new one is the old one", async () => {
+    await withProject(FILES, async (root) => {
+      const rename = await preview(root, "orders", "resource", "main.tf", {}, "orders");
+      expect(rename.conflicts.map(({ reason }) => reason)).not.toContain("recreates_resource");
+      expect(rename.safe).toBe(false);
+    });
+  });
+
   it.each([
     ["linux", "data"],
     ["size", "variable"],
@@ -237,6 +335,16 @@ describe("Terraform addresses in their long and quoted form", () => {
       expect(await places("resource")).toEqual(["1:21 main", "7:33 main", "8:26 main"]);
       expect(await places("data")).toEqual(["2:17 main", "8:47 main"]);
       expect(await places("module")).toEqual(["3:9 main", "8:62 main"]);
+
+      const index = await buildProjectIndex(root);
+      const file = normalizePath(path.join(root, "main.tf"));
+      const goto = async (line: number, column: number) => {
+        const result = await goToDefinition(index, { file, line, column });
+        return result.status === "ok" ? result.definition.range.start.line : result.status;
+      };
+      expect(await Promise.all([goto(7, 33), goto(8, 26), goto(8, 47), goto(8, 62)])).toEqual([1, 1, 2, 3]);
+      // The same text in a tag is only text.
+      expect(await goto(9, 32)).toBe("not_found");
     });
   });
 });

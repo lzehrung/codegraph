@@ -365,6 +365,7 @@ export async function terraformAddressChange(
   if (!isTerraformFile(index, def.file)) return undefined;
   const declaration = await terraformDeclarationForDefinition(index, def);
   if (declaration?.kind !== "resource" && declaration?.kind !== "module") return undefined;
+  if (declaration.name === newName) return undefined;
   const type = declaration.kind === "module" ? "module" : declaration.type;
   return { kind: declaration.kind, from: `${type}.${declaration.name}`, to: `${type}.${newName}` };
 }

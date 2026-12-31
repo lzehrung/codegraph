@@ -57,7 +57,7 @@ export type LanguageSupport = {
   referenceRange?: LanguageDefinition["referenceRange"];
   bloomProbeName?: (name: string) => string;
   unreadScriptFamily?: string;
-  searchedText?: (source: string) => string;
+  isTextHidden?: true;
   rustEngineManifests?: LanguageDefinition["rustEngineManifests"];
   bloomUnprobeableIdentifiers?: boolean;
   alternateUseNames?: (declared: string) => readonly string[];
@@ -107,7 +107,7 @@ function adaptDefinition(def: LanguageDefinition): LanguageSupport {
     ...(def.referenceRange ? { referenceRange: def.referenceRange } : {}),
     ...(def.bloomProbeName ? { bloomProbeName: def.bloomProbeName } : {}),
     ...(def.unreadScriptFamily ? { unreadScriptFamily: def.unreadScriptFamily } : {}),
-    ...(def.searchedText ? { searchedText: def.searchedText } : {}),
+    ...(def.isTextHidden ? { isTextHidden: def.isTextHidden } : {}),
     get rustEngineManifests() {
       return def.rustEngineManifests;
     },
@@ -158,6 +158,12 @@ export function isRemappableLanguageExtension(extension: string): boolean {
   return !NON_REMAPPABLE_EXTENSIONS.has(extension.trim().toLowerCase());
 }
 
+/** Whether a config can give the language other extensions. Files with hidden text are known by their own names alone. */
+function isMappableLanguage(languageId: string): boolean {
+  const support = supportById(languageId);
+  return !!support && !support.isTextHidden;
+}
+
 export function normalizeLanguageExtensions(
   extensions: LanguageExtensionMap | undefined,
 ): LanguageExtensionMap | undefined {
@@ -165,7 +171,9 @@ export function normalizeLanguageExtensions(
     .map(([extension, languageId]) => [extension.trim().toLowerCase(), languageId.trim().toLowerCase()] as const)
     .filter(
       ([extension, languageId]) =>
-        isLiteralLanguageExtension(extension) && isRemappableLanguageExtension(extension) && !!supportById(languageId),
+        isLiteralLanguageExtension(extension) &&
+        isRemappableLanguageExtension(extension) &&
+        isMappableLanguage(languageId),
     )
     .sort((left, right) => compareStrings(left[0], right[0]));
   if (!entries.length) return undefined;
@@ -207,7 +215,7 @@ export function supportForFileWithoutHeaderSample(
   return LANGUAGE_SUPPORTS.find((s) => s.matchExts.includes(ext)) ?? supportForLongEnding(filename);
 }
 
-/** The endings that hold more than the last extension of a file, such as `.tfvars.json`. */
+/** The endings that hold more than the last extension of a file, such as `.tfvars.json`, and whole names of files. */
 const LONG_ENDINGS = LANGUAGE_SUPPORTS.flatMap((support) =>
   support.matchExts.filter((ending) => path.extname(`file${ending}`) !== ending).map((ending) => ({ ending, support })),
 );
@@ -215,7 +223,9 @@ const LONG_ENDINGS = LANGUAGE_SUPPORTS.flatMap((support) =>
 function supportForLongEnding(filename: string): LanguageSupport | undefined {
   // path-identity: spelling -- This is a case-insensitive suffix check, not a path identity comparison.
   const lowerFilename = filename.toLowerCase();
-  return LONG_ENDINGS.find(({ ending }) => lowerFilename.endsWith(ending))?.support;
+  return LONG_ENDINGS.find(({ ending }) =>
+    ending.startsWith(".") ? lowerFilename.endsWith(ending) : path.basename(lowerFilename) === ending,
+  )?.support;
 }
 
 export function supportForFile(

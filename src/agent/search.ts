@@ -1246,10 +1246,10 @@ function collectReachableFiles(
 
 async function readSearchableFile(file: string): Promise<string | null> {
   try {
+    if (supportForFileWithoutHeaderSample(file)?.isTextHidden) return null;
     const stat = await fs.stat(file);
     if (stat.size > MAX_TEXT_BYTES) return null;
-    const source = await fs.readFile(file, "utf8");
-    return supportForFileWithoutHeaderSample(file)?.searchedText?.(source) ?? source;
+    return await fs.readFile(file, "utf8");
   } catch {
     return null;
   }
