@@ -34,7 +34,7 @@ import {
 import type { ModuleSpecifierExportCondition, ModuleSpecifierResolutionKind } from "./specifiers.js";
 import type { PackageExportConditionMode } from "./package-exports.js";
 import { lruMapGet, lruMapSet } from "./lru-map.js";
-import { currentProbeCache, probeKind } from "./fs-probe-cache.js";
+import { currentProbeCache, currentResolutionProbes, probeKind } from "./fs-probe-cache.js";
 import { specifierTargetPolicyFor } from "./resolution/language-specifiers.js";
 import type {
   ImportSpecifierDeps,
@@ -59,6 +59,7 @@ const MAX_RESOLVE_SPECIFIER_CACHE_ENTRIES = 10_000;
 type ResolveSpecifierCacheEntry = {
   result: FileId | { external: string };
   probeCacheId: number | undefined;
+  observationId: symbol | undefined;
 };
 const resolveSpecifierCache = new Map<string, ResolveSpecifierCacheEntry>();
 
@@ -287,8 +288,9 @@ export async function resolveSpecifier(
     `exportCondition=${exportCondition}`,
   ].join("::");
   const probeCacheId = currentProbeCache()?.id;
+  const observationId = currentResolutionProbes()?.id;
   const cached = getResolveSpecifierCacheEntry(cacheKey);
-  if (cached) {
+  if (cached && (observationId === undefined || cached.observationId === observationId)) {
     if (typeof cached.result !== "string") return cached.result;
     if (probeCacheId !== undefined && cached.probeCacheId === probeCacheId) return cached.result;
     const confinedCached = await acceptFirstPartyFile(projectRoot, cached.result);
@@ -296,7 +298,7 @@ export async function resolveSpecifier(
     resolveSpecifierCache.delete(cacheKey);
   }
   const remember = <T extends FileId | { external: string }>(result: T): T => {
-    setResolveSpecifierCacheEntry(cacheKey, { result, probeCacheId });
+    setResolveSpecifierCacheEntry(cacheKey, { result, probeCacheId, observationId });
     return result;
   };
 

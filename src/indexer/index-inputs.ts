@@ -100,7 +100,8 @@ export type InputCheck = {
 function groupInputs(inputs: Observations, files: Iterable<string>, last: InputCheck | undefined) {
   const groups = new Map<string, InputGroup>();
   for (const file of files) {
-    const place = inputs.get(file) === "absent" ? path.posix.dirname(file) : file;
+    const seen = inputs.get(file);
+    const place = seen === "absent" || seen === "no-path" ? path.posix.dirname(file) : file;
     // path-identity: spelling -- The places come from one list with one spelling, and are only read.
     const group = groups.get(place);
     if (group) group.files.push(file);

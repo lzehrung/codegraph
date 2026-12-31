@@ -20,7 +20,14 @@ import type { LanguageDefinition } from "../languages/types.js";
 import { recordNativeBackendOutcome, recordParserBackendDegradation } from "../native/native-backend-report.js";
 import { parseJsonc } from "../util/comments.js";
 import { mapLimit } from "../util/concurrency.js";
-import { observeFiles, observeText, type Observation, type Observations } from "../util/observation.js";
+import {
+  collectResolutionProbes,
+  observeFiles,
+  observeText,
+  type Observation,
+  type Observations,
+} from "../util/observation.js";
+import { withResolutionProbes, type ResolutionProbeLog } from "../util/fs-probe-cache.js";
 import { readCsharpManifests } from "../util/csharp-project-usings.js";
 import { directoriesAround, fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";
 import { resolveImportSpecifier } from "../util/resolution.js";
@@ -234,6 +241,8 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   // its file looks further. So this asks again until nothing is new.
   const unlisted = new Map<string, Observation>();
   const redirects = redirectsImports(graphOptions) ? new Redirects(root, listed, graphOptions) : undefined;
+  const probes: ResolutionProbeLog | undefined =
+    redirects || guessesImports ? { id: Symbol(), paths: new Map(), texts: new Map() } : undefined;
   let generation = finished;
   let sought: string[] = [];
   for (let next: EngineGeneration | null = finished; next; ) {
@@ -244,7 +253,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
     const files = sought.filter((file) => unlisted.get(file) === "file");
     // Something else is there, and nobody knows what. An import leads to it all the same.
     const closed = sought.filter((file) => unlisted.get(file) !== "file" && unlisted.get(file) !== "absent");
-    await redirects?.follow(generation);
+    if (redirects) await withResolutionProbes(probes, () => redirects.follow(generation));
     next = generation.beside([...files, ...(redirects?.targets ?? [])], closed, redirects?.manifests ?? []);
   }
   for (const file of sought) inputs.set(file, unlisted.get(file)!);
@@ -256,9 +265,10 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   }
   const view = createView(engine, generation, listed, base, guessesImports);
   const collecting = { ...opts, ...graphOptions };
-  await mapLimit([...view.files.values()], READ_CONCURRENCY, (row) =>
-    addBlocks(row, projectRoot, workspace, collecting),
+  await withResolutionProbes(probes, () =>
+    mapLimit([...view.files.values()], READ_CONCURRENCY, (row) => addBlocks(row, projectRoot, workspace, collecting)),
   );
+  if (probes) await collectResolutionProbes(root, probes, inputs);
   const readText = async (file: string): Promise<string | null> =>
     knownText?.(file) ?? decodeBytes(await readBytes(file)).text;
   await addAngularJsFacts(view, base, readText, opts?.languageExtensions);

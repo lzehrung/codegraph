@@ -11,9 +11,11 @@ import { searchCodegraphWithSession } from "../src/agent/search.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { selectEngine } from "../src/engine/selection.js";
 import { engineFileOf, engineViewOf } from "../src/engine/view.js";
+import type { GraphBuildOptions } from "../src/graphs/types.js";
 import {
   buildGraphDelta,
   buildProjectIndex,
+  buildProjectIndexIncremental,
   buildSymbolGraph,
   buildSymbolGraphDetailed,
   findReferences,
@@ -38,6 +40,7 @@ import { __resetNativeTreeSitterBindingForTests, getCurrentNativeBindingOrigin }
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { loadOtherAddon } from "./helpers/engine.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
+import { runGit } from "./helpers/git.js";
 
 const BUILD: BuildOptions = { cache: "off", threads: 2, useNativeWorkers: false, logLevel: "silent" };
 const ENGINES = ["typescript", "rust"] as const;
@@ -519,6 +522,73 @@ describe("the files of the Rust engine", () => {
       expect(await read({ ...BUILD, ...opts, cache: "memory" }), `memory cache, step ${at}`).toEqual(cold);
     }
   });
+
+  it.each([
+    [
+      "heuristic",
+      'const path = require("path");\nrequire(path.join(__dirname, "hidden", "kit"));\n',
+      "./hidden/kit",
+      "hidden/kit.js",
+      { dynamicImportHeuristics: true },
+    ],
+    ["package", 'import "kit";\n', "kit", "node_modules/kit/index.js", { resolveNodeModules: true }],
+    ["hint", 'import "kit";\n', "kit", "hidden/kit.js", { resolutionHints: ["hidden"] }],
+  ] satisfies readonly [string, string, string, string, GraphBuildOptions][])(
+    "invalidates cached %s edges when an unlisted target changes",
+    async (name, source, raw, file, graph) => {
+      const root = await project({ "main.js": source, ".gitignore": "hidden/\nnode_modules/\n" });
+      if (name !== "package") await fsp.mkdir(path.dirname(at(root, file)), { recursive: true });
+      runGit(root, ["init"]);
+      runGit(root, ["add", "."]);
+      runGit(root, ["commit", "-m", "start"]);
+      const session = createAgentSession({
+        root,
+        buildOptions: { ...BUILD, cache: "memory", graph },
+        freshness: { policy: "auto" },
+      });
+      const target = (index: ProjectIndex) => index.graph.edges.find((edge) => edge.raw === raw)?.to;
+      const absent = { type: "external", name: raw };
+      const present = { type: "file", path: at(root, file) };
+      const create = async () => {
+        await fsp.mkdir(path.dirname(at(root, file)), { recursive: true });
+        await fsp.writeFile(at(root, file), "module.exports = 1;\n");
+      };
+      const remove = () => fsp.rm(at(root, file));
+      const move = (from: string, to: string) => fsp.rename(at(root, from), at(root, to));
+      const disk = () => buildProjectIndexIncremental(root, { ...BUILD, cache: "disk", graph });
+      const check = async (expected: typeof absent | typeof present) => {
+        expect(target(await buildProjectIndex(root, { ...BUILD, graph }))).toEqual(expected);
+        expect(target(await disk())).toEqual(expected);
+        expect(target(await disk())).toEqual(expected);
+        expect(target((await session.loadProject()).index)).toEqual(expected);
+      };
+      try {
+        await check(absent);
+        for (const [change, expected] of [
+          [create, present],
+          [() => move(file, `${file}.away`), absent],
+          [() => move(`${file}.away`, file), present],
+          [remove, absent],
+          [create, present],
+        ] as const) {
+          await change();
+          session.markChanged!();
+          expect(await session.checkFreshness!()).toMatchObject({ state: "refreshed" });
+          await check(expected);
+        }
+        if (name === "package") {
+          const alternate = "node_modules/kit/alternate.js";
+          await fsp.writeFile(at(root, alternate), "module.exports = 2;\n");
+          await fsp.writeFile(at(root, "node_modules/kit/package.json"), '{"main":"./alternate.js"}');
+          session.markChanged!();
+          expect(await session.checkFreshness!()).toMatchObject({ state: "refreshed" });
+          await check({ type: "file", path: at(root, alternate) });
+        }
+      } finally {
+        session.invalidate();
+      }
+    },
+  );
 
   it("lead imports where the options of a build say, and only as long as it says so", async () => {
     const api = "export function send(): void {}\n";
