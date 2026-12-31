@@ -16,9 +16,18 @@ const (
 	elsewhere  = "a module from elsewhere"
 	undeclared = "nothing in the module has this name"
 	formerName = "nothing has this name any more"
+	notHere    = "nobody configures it here"
+	notSet     = "the module has no such variable, and Terraform ignores it"
 	byProvider = "the provider declares it"
 	builtIn    = "Terraform declares it"
+	noFolder   = "nobody knows the folder of the module"
+	noModule   = "only the command line says which module this file is for"
+	noMeaning  = "nothing around it gives it a meaning"
+	unreadable = "Terraform cannot read it"
 )
+
+// Terraform refuses a module with one of these. Something else adds to it, or it is broken.
+var undecided = map[string]bool{undeclared: true, noFolder: true, noModule: true, noMeaning: true, unreadable: true}
 
 // The blocks with a type and a name, and what stands in front of them in a reference.
 var typedBlocks = map[string]string{"resource": "", "data": "data.", "ephemeral": "ephemeral.", "action": "action."}
@@ -30,87 +39,104 @@ var moduleArguments = map[string]bool{"source": true, "version": true, "provider
 var keywords = map[string]bool{"variable.type": true, "lifecycle.ignore_changes": true, "provisioner.when": true,
 	"provisioner.on_failure": true}
 
-func (w *world) label(file int, block *hclsyntax.Block, i int) spot {
+// label is the spot of a label without its quote.
+func (w *world) label(file int, block *hclsyntax.Block, i int) step {
 	at := block.LabelRanges[i].Start.Byte
 	if w.texts[file][at] == '"' {
 		at++
 	}
-	return spot{file, at}
+	return step{block.Labels[i], spot{file, at}}
 }
 
-func (w *world) attribute(file int, attr *hclsyntax.Attribute) spot { return spot{file, attr.NameRange.Start.Byte} }
+func attribute(file int, attr *hclsyntax.Attribute) step {
+	return step{attr.Name, spot{file, attr.NameRange.Start.Byte}}
+}
 
 // text is the value of a plain string and the spot of its first letter.
-func (w *world) text(file int, expr hcl.Expression) (string, spot, bool) {
-	template, ok := expr.(*hclsyntax.TemplateExpr)
+func text(file int, attr *hclsyntax.Attribute) (step, bool) {
+	if attr == nil {
+		return step{}, false
+	}
+	template, ok := attr.Expr.(*hclsyntax.TemplateExpr)
 	if !ok || !template.IsStringLiteral() {
-		return "", spot{}, false
+		return step{}, false
 	}
 	value, _ := template.Value(nil)
-	return value.AsString(), spot{file, template.Parts[0].Range().Start.Byte}, true
+	return step{value.AsString(), spot{file, template.Parts[0].Range().Start.Byte}}, true
+}
+
+// blockKey is what the references to a block begin with, or nothing.
+func blockKey(block *hclsyntax.Block) string {
+	name := strings.Join(block.Labels, ".")
+	switch prefix, isTyped := typedBlocks[block.Type]; {
+	case isTyped && len(block.Labels) == 2:
+		return prefix + name
+	case len(block.Labels) == 1 && block.Type == "variable":
+		return "var." + name
+	case len(block.Labels) == 1 && slices.Contains([]string{"output", "check", "module"}, block.Type):
+		return block.Type + "." + name
+	}
+	return ""
 }
 
 // declare collects what a file declares at its top.
 func (w *world) declare(mod *module, file int) {
-	add := func(at spot, name, kind, key string, block *hclsyntax.Block) *decl {
-		return w.add(mod, &decl{at: at, name: name, kind: kind, key: key, block: block})
+	add := func(s step, kind, key string, block *hclsyntax.Block) *decl {
+		return w.add(mod, &decl{step: s, kind: kind, key: key, block: block})
 	}
-	for _, block := range w.bodies[file].Blocks {
-		prefix, isTyped := typedBlocks[block.Type]
-		switch {
-		case isTyped && len(block.Labels) == 2:
-			add(w.label(file, block, 1), block.Labels[1], block.Type, prefix+block.Labels[0]+"."+block.Labels[1], block)
-		case block.Type == "locals":
-			for name, attr := range block.Body.Attributes {
-				add(w.attribute(file, attr), name, "local", "local."+name, block)
-			}
-		case block.Type == "terraform":
-			for _, inner := range block.Body.Blocks {
-				if inner.Type == "required_providers" {
-					for name, attr := range inner.Body.Attributes {
-						add(w.attribute(file, attr), name, "provider", "provider."+name, block).isFixed = true
-						for _, each := range configurationAliases(file, attr.Expr) {
-							add(each[1].at, each[1].name, "alias", "provider."+each[0].name+"."+each[1].name, nil)
-						}
-					}
-				}
-			}
-		case len(block.Labels) != 1:
-		case block.Type == "variable":
-			add(w.label(file, block, 0), block.Labels[0], "variable", "var."+block.Labels[0], block)
-		case block.Type == "output" || block.Type == "check":
-			add(w.label(file, block, 0), block.Labels[0], block.Type, block.Type+"."+block.Labels[0], block)
-		case block.Type == "module":
-			add(w.label(file, block, 0), block.Labels[0], "module", "module."+block.Labels[0], block).source = w.source(mod, file, block)
-		case block.Type == "provider":
-			if attr := block.Body.Attributes["alias"]; attr != nil {
-				if name, at, ok := w.text(file, attr.Expr); ok {
-					add(at, name, "alias", "provider."+block.Labels[0]+"."+name, block)
+	for _, top := range w.bodies[file].Blocks {
+		blocks := hclsyntax.Blocks{top}
+		if top.Type == "check" {
+			blocks = append(blocks, top.Body.Blocks...)
+		}
+		for _, block := range blocks {
+			if key := blockKey(block); key != "" {
+				d := add(w.label(file, block, len(block.Labels)-1), block.Type, key, block)
+				if block.Type == "module" {
+					d.source = source(mod, file, block)
 				}
 			}
 		}
-		if block.Type == "check" {
-			for _, inner := range block.Body.Blocks {
-				if inner.Type == "data" && len(inner.Labels) == 2 {
-					add(w.label(file, inner, 1), inner.Labels[1], "data", "data."+inner.Labels[0]+"."+inner.Labels[1], inner)
-				}
+		switch top.Type {
+		case "locals":
+			for name, attr := range top.Body.Attributes {
+				add(attribute(file, attr), "local", "local."+name, top)
+			}
+		case "provider":
+			if alias, ok := text(file, top.Body.Attributes["alias"]); ok {
+				add(alias, "alias", "provider."+top.Labels[0]+"."+alias.name, top)
+			}
+		}
+		for _, attr := range requiredProviders(top) {
+			add(attribute(file, attr), "provider", "provider."+attr.Name, top).isFixed = true
+			for _, each := range configurationAliases(file, attr.Expr) {
+				add(each[1], "alias", "provider."+each[0].name+"."+each[1].name, top)
 			}
 		}
 	}
 }
 
-func configurationAliases(file int, expr hcl.Expression) [][]step {
-	object, _ := expr.(*hclsyntax.ObjectConsExpr)
-	out := [][]step{}
-	if object == nil {
-		return out
+func requiredProviders(block *hclsyntax.Block) hclsyntax.Attributes {
+	for _, inner := range block.Body.Blocks {
+		if block.Type == "terraform" && inner.Type == "required_providers" {
+			return inner.Body.Attributes
+		}
 	}
-	for _, item := range object.Items {
-		if list, ok := item.ValueExpr.(*hclsyntax.TupleConsExpr); ok && hcl.ExprAsKeyword(item.KeyExpr) == "configuration_aliases" {
-			for _, each := range list.Exprs {
-				if found := steps(file, each); len(found) == 2 {
-					out = append(out, found)
-				}
+	return nil
+}
+
+// configurationAliases reads `configuration_aliases = [aws.west]`.
+func configurationAliases(file int, expr hcl.Expression) [][]step {
+	out := [][]step{}
+	pairs, _ := hcl.ExprMap(expr)
+	for _, pair := range pairs {
+		if hcl.ExprAsKeyword(pair.Key) != "configuration_aliases" {
+			continue
+		}
+		list, _ := hcl.ExprList(pair.Value)
+		for _, each := range list {
+			if found := steps(file, each); len(found) == 2 {
+				out = append(out, found)
 			}
 		}
 	}
@@ -118,16 +144,12 @@ func configurationAliases(file int, expr hcl.Expression) [][]step {
 }
 
 // source is the folder of a module call.
-func (w *world) source(mod *module, file int, block *hclsyntax.Block) string {
-	attr := block.Body.Attributes["source"]
-	if attr == nil {
-		return "?"
-	}
-	value, _, ok := w.text(file, attr.Expr)
+func source(mod *module, file int, block *hclsyntax.Block) string {
+	value, ok := text(file, block.Body.Attributes["source"])
 	if !ok {
 		return "?"
 	}
-	if parsed, err := moduleaddrs.ParseModuleSource(value); err == nil {
+	if parsed, err := moduleaddrs.ParseModuleSource(value.name); err == nil {
 		if local, ok := parsed.(addrs.ModuleSourceLocal); ok {
 			return path.Join(mod.dir, string(local))
 		}
@@ -145,8 +167,8 @@ func (w *world) implyProviders(mod *module) {
 			}
 			known := first[block.Labels[0]]
 			if known == nil || known.block.Body.Attributes["alias"] != nil && block.Body.Attributes["alias"] == nil {
-				first[block.Labels[0]] = &decl{at: w.label(file, block, 0), name: block.Labels[0], kind: "provider",
-					key: "provider." + block.Labels[0], block: block, isFixed: true}
+				first[block.Labels[0]] = &decl{step: w.label(file, block, 0), kind: "provider", key: "provider." + block.Labels[0],
+					block: block, isFixed: true}
 			}
 		}
 	}
@@ -211,6 +233,8 @@ func steps(file int, expr hcl.Expression) []step {
 		return append(steps(file, e.Source), traversalSteps(file, e.Traversal)...)
 	case *hclsyntax.ParenthesesExpr:
 		return steps(file, e.Expression)
+	case *hclsyntax.ObjectConsKeyExpr:
+		return steps(file, e.Wrapped)
 	case *hclsyntax.TemplateExpr:
 		// Old versions wrote addresses in quotes, and Terraform still reads them.
 		if e.IsStringLiteral() {
@@ -248,13 +272,12 @@ func (w *world) readFile(file int) {
 		}
 		return
 	}
-	mod := w.variableModule(w.files[file])
+	mod, reason := w.variableModule(w.files[file]), notSet
+	if mod == nil {
+		reason = noModule
+	}
 	for name, attr := range w.bodies[file].Attributes {
-		if at := w.attribute(file, attr); mod == nil {
-			w.unknown(at, name, "assignment", "only the command line says which module this file is for")
-		} else {
-			w.use(at, name, "assignment", mod.decls["var."+name], undeclared)
-		}
+		w.use(attribute(file, attr), "assignment", mod.find("var."+name), reason)
 	}
 }
 
@@ -264,23 +287,27 @@ func (r *reader) block(block *hclsyntax.Block) {
 	var call *decl
 	switch _, isTyped := typedBlocks[block.Type]; {
 	case block.Type == "terraform":
-		r.aliasOwners(block)
+		for _, attr := range requiredProviders(block) {
+			for _, each := range configurationAliases(r.file, attr.Expr) {
+				r.provider(each[:1], r.mod)
+			}
+		}
 		return
 	case isTyped && len(block.Labels) == 2:
-		w.outside(w.label(r.file, block, 0), block.Labels[0], "type", byProvider)
-		inner.self = w.names[w.label(r.file, block, 1)]
+		w.use(w.label(r.file, block, 0), "type", nil, byProvider)
+		inner.self = w.names[w.label(r.file, block, 1).at]
 	case block.Type == "module" && len(block.Labels) == 1:
-		call = w.names[w.label(r.file, block, 0)]
+		call = w.names[w.label(r.file, block, 0).at]
 	case block.Type == "provider" && len(block.Labels) == 1:
-		if at := w.label(r.file, block, 0); w.names[at] == nil {
-			r.provider([]step{{block.Labels[0], at}}, r.mod)
+		if name := w.label(r.file, block, 0); w.names[name.at] == nil {
+			r.provider([]step{name}, r.mod)
 		}
 	}
 	if attr := block.Body.Attributes["for_each"]; attr != nil {
-		inner.each = &decl{at: w.attribute(r.file, attr)}
+		inner.each = &decl{step: attribute(r.file, attr)}
 	}
 	if attr := block.Body.Attributes["count"]; attr != nil {
-		inner.count = &decl{at: w.attribute(r.file, attr)}
+		inner.count = &decl{step: attribute(r.file, attr)}
 	}
 	for name, attr := range block.Body.Attributes {
 		switch {
@@ -290,14 +317,26 @@ func (r *reader) block(block *hclsyntax.Block) {
 		case name == "provider":
 			inner.provider(steps(r.file, attr.Expr), r.mod)
 		case name == "depends_on":
-			inner.oldList(attr.Expr)
+			// Its items were strings in old versions.
+			list, _ := hcl.ExprList(attr.Expr)
+			for _, item := range list {
+				if _, isText := item.(*hclsyntax.TemplateExpr); isText {
+					inner.address(item, undeclared)
+				} else {
+					inner.expression(item)
+				}
+			}
 		case block.Type == "import" && name == "to":
 			inner.address(attr.Expr, undeclared)
 		case call != nil && name == "providers":
-			inner.passedProviders(attr.Expr, call)
+			pairs, _ := hcl.ExprMap(attr.Expr)
+			for _, pair := range pairs {
+				inner.provider(steps(r.file, pair.Key), w.modules[call.source])
+				inner.provider(steps(r.file, pair.Value), r.mod)
+			}
 		default:
 			if call != nil && !moduleArguments[name] {
-				inner.declaredIn(call, step{name, w.attribute(r.file, attr)}, "argument", "var.")
+				inner.declaredIn(call, attribute(r.file, attr), "argument", "var.")
 			}
 			inner.expression(attr.Expr)
 		}
@@ -305,58 +344,16 @@ func (r *reader) block(block *hclsyntax.Block) {
 	inner.nested(block.Body)
 }
 
-// aliasOwners reads `aws` in `configuration_aliases = [aws.west]`.
-func (r *reader) aliasOwners(block *hclsyntax.Block) {
-	for _, inner := range block.Body.Blocks {
-		for _, attr := range inner.Body.Attributes {
-			if inner.Type == "required_providers" {
-				for _, each := range configurationAliases(r.file, attr.Expr) {
-					r.provider(each[:1], r.mod)
-				}
-			}
-		}
-	}
-}
-
-// oldList reads `depends_on`, whose items were strings in old versions.
-func (r *reader) oldList(expr hcl.Expression) {
-	list, _ := expr.(*hclsyntax.TupleConsExpr)
-	if list == nil {
-		return
-	}
-	for _, item := range list.Exprs {
-		if _, isText := item.(*hclsyntax.TemplateExpr); isText {
-			r.address(item, undeclared)
-		} else {
-			r.expression(item)
-		}
-	}
-}
-
-func (r *reader) passedProviders(expr hcl.Expression, call *decl) {
-	object, _ := expr.(*hclsyntax.ObjectConsExpr)
-	if object == nil {
-		return
-	}
-	for _, item := range object.Items {
-		r.provider(steps(r.file, item.ValueExpr), r.mod)
-		if key, ok := item.KeyExpr.(*hclsyntax.ObjectConsKeyExpr); ok {
-			r.provider(steps(r.file, key.Wrapped), r.world.modules[call.source])
-		}
-	}
-}
-
 // provider reads `aws` or `aws.west`.
 func (r *reader) provider(found []step, mod *module) {
-	key := "provider"
-	for i, each := range found {
+	// A module can use what its caller configures, but not an alias of it that it does not name.
+	key, reasons := "provider", []string{notHere, undeclared}
+	if mod == nil {
+		reasons = []string{elsewhere, elsewhere}
+	}
+	for i, each := range found[:min(len(found), 2)] {
 		key += "." + each.name
-		role := []string{"provider", "alias"}[min(i, 1)]
-		if mod == nil {
-			r.world.outside(each.at, each.name, role, elsewhere)
-		} else {
-			r.world.use(each.at, each.name, role, mod.decls[key], "nobody configures it here")
-		}
+		r.world.use(each, []string{"provider", "alias"}[i], mod.find(key), reasons[i])
 	}
 }
 
@@ -377,10 +374,10 @@ func (r *reader) nested(body *hclsyntax.Body) {
 			inner.nested(block.Body)
 			continue
 		}
-		d := &decl{at: r.world.label(r.file, block, 0), name: block.Labels[0], kind: "dynamic", isFixed: true}
+		d := &decl{step: r.world.label(r.file, block, 0), kind: "dynamic", isFixed: true}
 		for name, attr := range block.Body.Attributes {
 			if found := steps(r.file, attr.Expr); name == "iterator" && len(found) == 1 {
-				d = &decl{at: found[0].at, name: found[0].name, kind: "iterator"}
+				d = &decl{step: found[0], kind: "iterator"}
 			} else {
 				inner.expression(attr.Expr)
 			}
@@ -482,8 +479,7 @@ func (r *reader) loop(expr *hclsyntax.ForExpr) map[string]*decl {
 			continue
 		}
 		if isBehind && (word == expr.KeyVar || word == expr.ValVar) {
-			at := spot{r.file, tokens[i].Range.Start.Byte}
-			names[word] = r.world.add(nil, &decl{at: at, name: word, kind: "for"})
+			names[word] = r.world.add(nil, &decl{step: step{word, spot{r.file, tokens[i].Range.Start.Byte}}, kind: "for"})
 		}
 		isBehind = isBehind || word == "for"
 	}
@@ -498,26 +494,26 @@ func (r *reader) reference(traversal hcl.Traversal) {
 		r.free = append(r.free, found[0].at)
 	}
 	if d != nil {
-		w.use(found[0].at, d.name, "iterator", []*decl{d}, "")
+		w.use(found[0], "iterator", []*decl{d}, "")
 		return
 	}
 	ref, diags := addrs.ParseRef(traversal)
 	if ref == nil || diags.HasErrors() {
-		w.unknown(found[0].at, found[0].name, "name", "Terraform cannot read it")
+		w.use(found[0], "name", nil, unreadable)
 		return
 	}
 	implicit := func(target *decl) {
+		targets := []*decl{target}
 		if target == nil {
-			w.unknown(found[0].at, found[0].name, found[0].name, "nothing around it gives it a meaning")
-			return
+			targets = nil
 		}
-		w.use(found[0].at, found[0].name, found[0].name, []*decl{target}, "").RefusalOk = true
+		w.use(found[0], found[0].name, targets, noMeaning).RefusalOk = true
 	}
 	switch ref.Subject.(type) {
 	case addrs.InputVariable:
-		w.use(found[1].at, found[1].name, "variable", r.mod.decls["var."+found[1].name], undeclared)
+		w.use(found[1], "variable", r.mod.find("var."+found[1].name), undeclared)
 	case addrs.LocalValue:
-		w.use(found[1].at, found[1].name, "local", r.mod.decls["local."+found[1].name], undeclared)
+		w.use(found[1], "local", r.mod.find("local."+found[1].name), undeclared)
 	case addrs.ForEachAttr:
 		implicit(r.each)
 	case addrs.CountAttr:
@@ -529,7 +525,7 @@ func (r *reader) reference(traversal hcl.Traversal) {
 	case addrs.ModuleCall, addrs.ModuleCallInstance, addrs.ModuleCallInstanceOutput:
 		r.moduleOutput(found)
 	default:
-		w.outside(found[1].at, found[1].name, "built in", builtIn)
+		w.use(found[1], "built in", nil, builtIn)
 	}
 }
 
@@ -542,19 +538,23 @@ func (r *reader) typed(mod *module, found []step, reason string) {
 	if prefix, ok := typedBlocks[found[0].name]; ok && len(found) > 2 {
 		role, key, found = found[0].name, prefix, found[1:]
 	}
-	w.outside(found[0].at, found[0].name, "type", byProvider)
 	if mod == nil {
-		w.outside(found[1].at, found[1].name, role, elsewhere)
-	} else {
-		w.use(found[1].at, found[1].name, role, mod.decls[key+found[0].name+"."+found[1].name], reason)
+		reason = elsewhere
 	}
-	for _, each := range found[2:] {
-		if each.name != "" {
-			w.outside(each.at, each.name, "attribute", byProvider)
-			w.read(key+found[0].name, each.name)
-			return
-		}
+	w.use(found[0], "type", nil, byProvider)
+	w.use(found[1], role, mod.find(key+found[0].name+"."+found[1].name), reason)
+	if each := named(found[2:]); each != nil {
+		w.use(*each, "attribute", nil, byProvider)
+		w.read(key+found[0].name, each.name)
 	}
+}
+
+// named is the first step that is no index.
+func named(found []step) *step {
+	if i := slices.IndexFunc(found, func(each step) bool { return each.name != "" }); i >= 0 {
+		return &found[i]
+	}
+	return nil
 }
 
 func (w *world) read(key, name string) {
@@ -566,63 +566,51 @@ func (w *world) read(key, name string) {
 
 // moduleOutput reads `module.network`, and the output behind it.
 func (r *reader) moduleOutput(found []step) {
-	calls := r.mod.decls["module."+found[1].name]
-	r.world.use(found[1].at, found[1].name, "module", calls, undeclared)
-	for _, each := range found[2:] {
-		if each.name != "" {
-			if len(calls) > 0 {
-				r.declaredIn(calls[0], each, "output", "output.")
-				r.world.read("module "+r.mod.dir+" "+calls[0].name, each.name)
-			} else {
-				r.world.outside(each.at, each.name, "output", undeclared)
-			}
-			return
-		}
+	calls := r.mod.find("module." + found[1].name)
+	r.world.use(found[1], "module", calls, undeclared)
+	switch each := named(found[2:]); {
+	case each == nil:
+	case len(calls) == 0:
+		r.world.use(*each, "output", nil, undeclared)
+	default:
+		r.declaredIn(calls[0], *each, "output", "output.")
+		r.world.read("module "+r.mod.dir+" "+calls[0].name, each.name)
 	}
 }
 
 // computedOutput reads `.id` in `module.network[var.i].id` and `module.network[*].id`.
 func (r *reader) computedOutput(source hclsyntax.Expression, behind []step) {
 	found := steps(r.file, source)
-	if len(found) > 1 && found[0].name == "module" && len(behind) > 0 && behind[0].name != "" {
-		for _, each := range found[2:] {
-			if each.name != "" {
-				return
-			}
-		}
-		if d, _ := r.find("module"); d == nil {
-			r.moduleOutput(append(found[:2:2], behind...))
-		}
+	if len(found) < 2 || found[0].name != "module" || behind[0].name == "" || named(found[2:]) != nil {
+		return
+	}
+	if d, _ := r.find("module"); d == nil {
+		r.moduleOutput(append(found[:2:2], behind...))
 	}
 }
 
 // declaredIn looks for a name in the module that a call names.
 func (r *reader) declaredIn(call *decl, each step, role, prefix string) {
-	switch mod := r.world.modules[call.source]; {
-	case call.source == "":
-		r.world.outside(each.at, each.name, role, elsewhere)
-	case mod == nil:
-		r.world.unknown(each.at, each.name, role, "nobody knows the folder of the module")
-	default:
-		r.world.use(each.at, each.name, role, mod.decls[prefix+each.name], undeclared)
+	mod, reason := r.world.modules[call.source], undeclared
+	if call.source == "" {
+		reason = elsewhere
+	} else if mod == nil {
+		reason = noFolder
 	}
+	r.world.use(each, role, mod.find(prefix+each.name), reason)
 }
 
 // address reads `module.a.module.b.aws_vpc.main`, as in `moved` and `import`.
 func (r *reader) address(expr hcl.Expression, reason string) {
 	found, mod := steps(r.file, expr), r.mod
 	for len(found) > 1 && found[0].name == "module" {
-		var calls []*decl
-		if mod != nil {
-			calls = mod.decls["module."+found[1].name]
-			r.world.use(found[1].at, found[1].name, "module", calls, reason)
-		} else {
-			r.world.outside(found[1].at, found[1].name, "module", elsewhere)
+		calls := mod.find("module." + found[1].name)
+		if mod == nil {
+			reason = elsewhere
 		}
+		r.world.use(found[1], "module", calls, reason)
 		if mod = nil; len(calls) > 0 {
 			mod = r.world.modules[calls[0].source]
-		} else {
-			reason = formerName
 		}
 		for found = found[2:]; len(found) > 0 && found[0].name == ""; found = found[1:] {
 		}
@@ -641,9 +629,9 @@ func (r *reader) template(call *hclsyntax.FunctionCallExpr) {
 	if call.Name != "templatefile" || len(call.Args) != 2 {
 		return
 	}
-	object, _ := call.Args[1].(*hclsyntax.ObjectConsExpr)
+	given, _ := hcl.ExprMap(call.Args[1])
 	file, isKnown := r.world.templatePath(r.mod, call.Args[0])
-	if object == nil || !isKnown {
+	if !isKnown {
 		return
 	}
 	text := r.world.texts[file]
@@ -651,13 +639,12 @@ func (r *reader) template(call *hclsyntax.FunctionCallExpr) {
 	if diags.HasErrors() {
 		return
 	}
-	for _, item := range object.Items {
-		name := hcl.ExprAsKeyword(item.KeyExpr)
+	for _, pair := range given {
+		name := hcl.ExprAsKeyword(pair.Key)
 		if name == "" {
 			continue
 		}
-		at := spot{r.file, item.KeyExpr.Range().Start.Byte}
-		d := r.world.add(nil, &decl{at: at, name: name, kind: "template"})
+		d := r.world.add(nil, &decl{step: step{name, spot{r.file, pair.Key.Range().Start.Byte}}, kind: "template"})
 		for _, traversal := range expr.Variables() {
 			if traversal.RootName() != name {
 				continue
@@ -666,7 +653,7 @@ func (r *reader) template(call *hclsyntax.FunctionCallExpr) {
 			if known := r.world.sites[use]; known != nil {
 				known.Targets = append(known.Targets, r.world.place(d.at))
 			} else {
-				r.world.use(use, name, "template", []*decl{d}, "")
+				r.world.use(step{name, use}, "template", []*decl{d}, "")
 			}
 		}
 	}

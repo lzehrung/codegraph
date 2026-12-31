@@ -43,13 +43,21 @@ func (w *world) validate() {
 		if called[dir] {
 			continue
 		}
+		// A rename changes few modules, and the others were checked before.
+		key := w.textBelow(dir, map[string]bool{})
+		if known, ok := checkedRoots[key]; ok {
+			w.diags = append(w.diags, known...)
+			continue
+		}
+		before := len(w.diags)
+		keep := func() { checkedRoots[key] = slices.Clone(w.diags[before:]) }
 		config, diags := terraform.BuildConfigWithGraph(w.modules[dir].config, configs.ModuleWalkerFunc(w.load), nil, nil)
 		w.reportAll(diags)
 		if diags.HasErrors() {
+			keep()
 			continue
 		}
 		factories := map[addrs.Provider]providers.Factory{}
-		config.DeepEach(func(c *configs.Config) { checked[c.Module.SourceDir] = true })
 		for _, each := range config.ProviderTypes() {
 			factories[each] = provider
 		}
@@ -59,8 +67,31 @@ func (w *world) validate() {
 			diags = context.Validate(config, nil)
 		}
 		w.reportAll(diags)
+		keep()
+		if !diags.HasErrors() {
+			config.DeepEach(func(c *configs.Config) { checked[c.Module.SourceDir] = true })
+		}
 	}
 	w.compareReferences(checked)
+}
+
+var checkedRoots = map[string][]problem{}
+
+// textBelow is the text of a module and of all that it calls.
+func (w *world) textBelow(dir string, seen map[string]bool) string {
+	mod := w.modules[dir]
+	if mod == nil || seen[dir] {
+		return ""
+	}
+	seen[dir] = true
+	text := dir
+	for _, file := range w.moduleFiles(mod) {
+		text += "\n" + w.files[file] + "\n" + string(w.texts[file])
+	}
+	for _, key := range keys(mod.decls) {
+		text += w.textBelow(mod.decls[key][0].source, seen)
+	}
+	return text
 }
 
 func (w *world) reportAll(diags tfdiags.Diagnostics) {
@@ -92,7 +123,7 @@ func (w *world) compareReferences(checked map[string]bool) {
 	for at, s := range w.sites {
 		isKnown := len(s.Targets) > 0
 		switch {
-		case !slices.Contains(compared, s.Role) || s.Unknown || w.unused(at) || s.Reason == elsewhere || s.Reason == formerName:
+		case !slices.Contains(compared, s.Role) || s.Unknown && s.Reason != undeclared || w.unused(at) || s.Reason == elsewhere || s.Reason == formerName:
 		case isKnown && missing[at]:
 			w.disagree(at, s.Name, "Terraform says that nothing has this name")
 		case !isKnown && !missing[at] && checked[path.Dir(w.files[at.file])] && !strings.HasSuffix(w.files[at.file], ".tfvars"):
@@ -136,13 +167,10 @@ func (w *world) load(req *configs.ModuleRequest) (*configs.Module, *goversion.Ve
 }
 
 func (w *world) requirements(parent *configs.Module, file int, expr hcl.Expression) string {
-	object, _ := expr.(*hclsyntax.ObjectConsExpr)
-	if object == nil {
-		return ""
-	}
+	pairs, _ := hcl.ExprMap(expr)
 	sources, aliases := map[string]string{}, map[string][]string{}
-	for _, item := range object.Items {
-		key, value := steps(file, item.KeyExpr.(*hclsyntax.ObjectConsKeyExpr).Wrapped), steps(file, item.ValueExpr)
+	for _, pair := range pairs {
+		key, value := steps(file, pair.Key), steps(file, pair.Value)
 		if len(key) == 0 || len(value) == 0 {
 			continue
 		}

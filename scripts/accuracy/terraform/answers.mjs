@@ -29,7 +29,7 @@ export const checker = createChecker({
 
 export const { readManifest, loadAnswers } = checker;
 
-const FIELDS = ["names", "right", "wrong", "missing", "unknown", "complete", "falseComplete", "safe", "falseSafe"];
+const FIELDS = ["names", "right", "wrong", "missing", "unknown", "falseComplete", "falseSafe"];
 
 /** Numbers by kind of name. */
 export function count(data, report) {
@@ -43,10 +43,10 @@ export function count(data, report) {
   };
   const show = ([file, line, column]) => [data.files[file], line, column];
   const found = new Set();
-  for (const { at, role, reason, targets, unknown } of data.sites) {
+  for (const { at, role, reason, targets, unknown, refusalOk } of data.sites) {
     const key = positionKey(show(at));
     kindOf.set(key, role === "decl" ? `${reason} declared` : role);
-    if (targets.length) found.add(key);
+    if (targets.length && !refusalOk) found.add(key);
     add(show(at), "names");
     if (unknown) add(show(at), "unknown");
   }

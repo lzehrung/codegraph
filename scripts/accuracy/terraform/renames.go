@@ -40,7 +40,26 @@ func judgeRenames(p project) [][]verdict {
 	return out
 }
 
+// judge looks alone at a rename that does not edit all uses, so that the others keep their common load.
 func (w *world) judge(group []rename) []verdict {
+	out, whole, at := make([]verdict, len(group)), []rename{}, []int{}
+	for i, each := range group {
+		if len(each.Edits) == w.uses[each.At] {
+			whole, at = append(whole, each), append(at, i)
+		} else {
+			out[i] = w.halves(group[i : i+1])[0]
+		}
+	}
+	for i, each := range w.halves(whole) {
+		out[at[i]] = each
+	}
+	return out
+}
+
+func (w *world) halves(group []rename) []verdict {
+	if len(group) == 0 {
+		return nil
+	}
 	why := w.broken(group)
 	if why == "" {
 		out := []verdict{}
@@ -53,7 +72,7 @@ func (w *world) judge(group []rename) []verdict {
 		return []verdict{{"falseSafe", why}}
 	}
 	half := len(group) / 2
-	return append(w.judge(group[:half]), w.judge(group[half:])...)
+	return append(w.halves(group[:half]), w.halves(group[half:])...)
 }
 
 // broken says what else changes with some renames.

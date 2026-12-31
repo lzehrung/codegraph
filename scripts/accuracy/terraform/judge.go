@@ -72,9 +72,8 @@ type answers struct {
 }
 
 type decl struct {
-	at         spot
-	name, kind string
-	key        string
+	step
+	kind, key  string
 	isOverride bool
 	source     string // of a module call: the folder, "" for a module from elsewhere, "?" if nobody knows
 	block      *hclsyntax.Block
@@ -101,6 +100,7 @@ type world struct {
 	names   map[spot]*decl
 	reads   map[string]map[string]bool
 	diags   []problem
+	uses    map[place]int // How often a declaration is named, itself among them.
 	out     answers
 }
 
@@ -108,7 +108,8 @@ func isConfig(file string) bool { return strings.HasSuffix(file, ".tf") }
 
 func newWorld(p project) *world {
 	w := &world{project: p, index: map[string]int{}, modules: map[string]*module{},
-		sites: map[spot]*site{}, names: map[spot]*decl{}, reads: map[string]map[string]bool{}}
+		sites: map[spot]*site{}, names: map[spot]*decl{}, reads: map[string]map[string]bool{},
+		uses: map[place]int{}}
 	w.out = answers{Relations: [][]any{}, Disagreements: [][]any{}, Errors: [][]any{}}
 	for file := range p.Files {
 		w.files = append(w.files, file)
@@ -189,28 +190,29 @@ func (w *world) places(decls []*decl) []place {
 	return out
 }
 
-func (w *world) put(at spot, name, role string) *site {
-	s := &site{At: w.place(at), Name: name, Role: role, Targets: []place{}, Alternates: []place{}}
-	w.sites[at] = s
-	return s
+func (w *world) put(s step, role string) *site {
+	out := &site{At: w.place(s.at), Name: s.name, Role: role, Targets: []place{}, Alternates: []place{}}
+	w.sites[s.at] = out
+	return out
 }
 
-// outside is a name that nobody in the project declares.
-func (w *world) outside(at spot, name, role, reason string) { w.put(at, name, role).Reason = reason }
-
-func (w *world) unknown(at spot, name, role, reason string) {
-	s := w.put(at, name, role)
-	s.Reason, s.Unknown = reason, true
+// find is nil for a module that is not in the project.
+func (m *module) find(key string) []*decl {
+	if m == nil {
+		return nil
+	}
+	return m.decls[key]
 }
 
 // use says that the name at a spot means the declaration with a key. A file for overrides can have another one.
-func (w *world) use(at spot, name, role string, decls []*decl, reason string) *site {
-	s := w.put(at, name, role)
+// Without a declaration, the reason says why.
+func (w *world) use(name step, role string, decls []*decl, reason string) *site {
+	s := w.put(name, role)
 	decls = slices.Clone(decls)
 	sort.SliceStable(decls, func(i, j int) bool { return !decls[i].isOverride && decls[j].isOverride })
 	switch {
 	case len(decls) == 0:
-		s.Reason = reason
+		s.Reason, s.Unknown = reason, undecided[reason]
 	case len(decls) > 1 && !decls[1].isOverride:
 		s.Reason, s.Unknown = "declared more than once", true
 	default:
@@ -225,7 +227,7 @@ func (w *world) add(mod *module, d *decl) *decl {
 		mod.decls[d.key] = append(mod.decls[d.key], d)
 	}
 	w.names[d.at] = d
-	s := w.put(d.at, d.name, "decl")
+	s := w.put(d.step, "decl")
 	s.Reason, s.Declares, s.Targets = d.kind, true, []place{s.At}
 	return d
 }
@@ -281,6 +283,9 @@ func (w *world) finish() {
 	for _, at := range order {
 		s, d := w.sites[at], w.names[at]
 		w.out.Sites = append(w.out.Sites, s)
+		for _, target := range append(s.Alternates, s.Targets...) {
+			w.uses[target]++
+		}
 		if d == nil {
 			continue
 		}
