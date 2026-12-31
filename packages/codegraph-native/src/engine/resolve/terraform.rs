@@ -3,6 +3,15 @@
 use super::*;
 use crate::engine::tables::{directory_of, join};
 
+/// Terraform reads `override.tf` and `main_override.tf` last, and puts what they say into the blocks of the other files.
+pub(crate) fn relation(reader: &Reader, one: FileId, other: FileId) -> Relation {
+    let is_override = |file| {
+        let name = reader.path_of(file).rsplit('/').next().and_then(|name| name.strip_suffix(".tf"));
+        name.is_some_and(|name| name == "override" || name.ends_with("_override"))
+    };
+    if is_override(one) != is_override(other) { Relation::Paired } else { Relation::Together }
+}
+
 impl<'g> Resolver<'g> {
     /// What the folder of a file has under a name.
     pub(crate) fn terraform_own(&self, ask: &Ask) -> Said {

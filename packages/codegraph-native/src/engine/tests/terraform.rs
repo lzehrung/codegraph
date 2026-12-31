@@ -333,8 +333,7 @@ variable \"far\" {}
     let now = Fixture::new(&[("main.tf", main), ("kinds.tf", KINDS), ("box/box.tf", BOX)]).now();
     let taken = |quote: &str, name: &str| {
         let found = rename_references(&now, declared_in(&now, "main.tf", main, quote), name, 1);
-        // No rename is safe before every way to a name is known.
-        assert!(!found.obstacles.is_empty() && !found.is_complete(), "{quote}");
+        assert!(found.is_complete(), "{quote}");
         found.obstacles.iter().any(|doubt| doubt.kind == DoubtKind::Taken)
     };
     assert_eq!(["far", "other", "size", "free"].map(|name| taken("variable \"|near", name)), [true, false, true, false]);

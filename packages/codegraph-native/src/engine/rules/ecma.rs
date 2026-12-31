@@ -102,6 +102,7 @@ pub(super) static RULES: Rules = Rules {
     overloads: Some(super::OverloadOwner::Scope),
     files_behind: resolve::ecma_modules::files_behind,
     held: None,
+    taken_whole: None,
     global_objects: Some(&resolve::ecma::GLOBAL_OBJECTS),
     // Node runs a file inside of a function with these parameters, unless its end says that it is a module.
     given_names: |path| match path.rsplit('.').next() {

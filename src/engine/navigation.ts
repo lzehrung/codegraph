@@ -140,6 +140,7 @@ const CONFLICTS: Readonly<Record<number, { reason: NewNameConflict["reason"]; me
   11: { reason: "shadowing", message: (name) => `"${name}" already has a meaning here.` },
   12: { reason: "name_collision", message: (name) => `"${name}" already has a meaning here.` },
   15: { reason: "invalid_identifier", message: (name) => `An element "${name}" is one of the page and no component.` },
+  22: { reason: "invalid_identifier", message: (name) => `"${name}" has a meaning of its own in the language here.` },
   16: { reason: "duplicate_export", message: (name) => `The edited export module already exports "${name}".` },
 };
 

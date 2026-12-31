@@ -114,7 +114,7 @@ impl Object {
 }
 
 /// What a module call says to Terraform. Every other argument is a variable of the module.
-const OF_CALL: [&str; 7] = ["count", "depends_on", "for_each", "lifecycle", "providers", "source", "version"];
+pub(crate) const OF_CALL: [&str; 7] = ["count", "depends_on", "for_each", "lifecycle", "providers", "source", "version"];
 
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
     // All files of a folder belong together, and none says so.
@@ -288,7 +288,7 @@ impl<'s> Terraform<'_, 's> {
         let name = self.b.name_as(&known, &text);
         // Only these two are for the code around the module.
         let is_shown = matches!(object.block, "variable" | "output");
-        let flags = Flags::OPEN_USES | if is_shown { Flags::EXPORTED } else { Flags::INTERNAL } | object.mark;
+        let flags = if is_shown { Flags::EXPORTED } else { Flags::INTERNAL } | object.mark;
         let (scope, container) = (self.b.scope(), self.b.container());
         let decl = self.b.declare_at(node, name, DeclKind::Variable, flags, scope, container);
         self.b.facts.decls[decl].typing = typing;
@@ -397,6 +397,9 @@ impl<'s> Terraform<'_, 's> {
         // What `for` and `dynamic` name comes before everything else.
         let is_variable = self.b.declaring_scope(root).is_some();
         let objects = if is_variable { vec![(0, root.to_string())] } else { self.objects(&texts) };
+        // `value = module.net` takes all outputs and names none.
+        let is_whole = !is_variable && !self.is_address && root == "module" && objects.len() == 1;
+        let usage = if is_whole { Usage::Either } else { Usage::Read };
         let mut objects = objects.into_iter().peekable();
         let mut last = None;
         for (at, step) in steps.into_iter().enumerate() {
@@ -413,7 +416,7 @@ impl<'s> Terraform<'_, 's> {
             let span = self.b.byte_span(&range);
             if let Some((_, known)) = objects.next_if(|(object, _)| *object == at) {
                 let name = self.b.name_as(&known, text);
-                let id = self.b.push_use(name, span, last.map_or(Place::Bare, Place::Member), Usage::Read);
+                let id = self.b.push_use(name, span, last.map_or(Place::Bare, Place::Member), usage);
                 last = Some(self.b.term(Term::Name(id)));
                 // An address without a key means all instances.
                 if self.is_address && objects.peek().is_some() {
@@ -482,7 +485,7 @@ impl<'s> Terraform<'_, 's> {
             }
             for each in parts(part) {
                 match each.kind() {
-                    "identifier" => self.bind(scope, each),
+                    "identifier" => self.bind(scope, each, Properties::default()),
                     // What is repeated does not know the variable.
                     _ => self.each([each]),
                 }
@@ -498,13 +501,13 @@ impl<'s> Terraform<'_, 's> {
         if named.is_some() {
             self.describe(label);
         } else if is_name(label, self.b.source) {
-            self.bind(scope, label);
+            self.bind(scope, label, marks::BLOCK.into());
         }
         for part in body.into_iter().flat_map(parts) {
             match named.filter(|word| part.byte_range().contains(&word.start_byte()) && part.kind() == "attribute") {
                 Some(word) => {
                     first_part(part).into_iter().for_each(|name| self.describe(name));
-                    self.bind(scope, word);
+                    self.bind(scope, word, Properties::default());
                 }
                 None if part.kind() == "block" => {
                     self.inside(scope, |terraform| {
@@ -524,9 +527,9 @@ impl<'s> Terraform<'_, 's> {
         self.b.stand_in(outer);
     }
 
-    fn bind(&mut self, scope: ScopeId, name: Node) {
+    fn bind(&mut self, scope: ScopeId, name: Node, flags: Properties) {
         self.inside(scope, |terraform| {
-            terraform.b.declare(name, DeclKind::Variable, Flags::OPEN_USES);
+            terraform.b.declare(name, DeclKind::Variable, flags);
         });
     }
 }
