@@ -86,16 +86,22 @@ struct Heard {
 impl<'g> Resolver<'g> {
     /// What a bare name of this file means.
     pub(super) fn bare(&self, id: UseId, name: Name) -> Resolution {
-        let Use { usage, lexical, .. } = self.facts.uses[id];
-        let ask = Ask { file: self.file, id: Some(id), name, usage };
-        let heard = self.search(self.own(TermId::new(0)), id, &ask, || match lexical {
+        let Use { usage, lexical, opened, .. } = self.facts.uses[id];
+        let bound = || match lexical {
             Lexical::Local(decl) => Some(self.declared(decl)),
             Lexical::Import(import) => Some(self.bound(Binder::Import(import), usage)),
             Lexical::Unsure if self.reader.is_trusting => Some(self.despite_words(id, name)),
             Lexical::Unsure => Some(Resolution::Unresolved(Reason::Unsupported)),
             Lexical::Among(among) => Some(self.among(id, among, name, usage)),
             Lexical::Free => None,
-        });
+        };
+        // Most names stand in no open scope, and their file says what they are.
+        let known = if opened.is_none() { bound() } else { None };
+        if let Some(found) = known.filter(|found| found.is_found()) {
+            return self.picked(id, found);
+        }
+        let ask = Ask { file: self.file, id: Some(id), name, usage };
+        let heard = self.search(self.own(TermId::new(0)), id, &ask, || known.or_else(bound));
         let found = self.picked(id, self.answer(self.together(&heard), self.rules.undeclared.alone));
         if heard.is_hidden && !self.is_proven(id, found) {
             self.unless_hidden(found)
