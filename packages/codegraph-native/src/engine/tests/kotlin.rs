@@ -2481,3 +2481,40 @@ fn an_unread_package_beside_another_leaves_a_call_open() {
     let text = "package u\nimport a.*\nimport b.*\nfun run() = Service(\"x\")\nfun take(s: Service) {}";
     check(&files, text, &[("= |Service", ""), ("s: |Service", "A.kt#class |Service")]);
 }
+/// What an unread file can hold is no name of a library, and no other declaration takes its place for certain: an extension
+/// that an import names, the `actual` of the nearest source set, and the class that `super` means.
+#[test]
+fn an_unread_file_can_hold_the_nearest_declaration() {
+    let (ext, near, sink) = ("ext/Store.kt", "src/jvmMain/kotlin/Path.kt", "src/jvmMain/kotlin/Base.kt");
+    let files = [
+        (ext, "package ext\nfun Repo.save() {}\nclass Repo"),
+        ("src/commonMain/kotlin/Path.kt", "package p\nexpect class Path { fun name(): Int }"),
+        (near, "package p\nactual class Path { actual fun name() = 1 }"),
+        ("src/nonAppleMain/kotlin/Path.kt", "package p\nactual class Path { actual fun name() = 2 }"),
+        ("src/jvmMain/kotlin/Sink.kt", "package p\ninterface Sink { fun write() }"),
+        (sink, "package p\nopen class Base { open fun write() {} }"),
+    ];
+    let user = "src/jvmTest/kotlin/Use.kt";
+    let text = "package p\nimport ext.*\nimport ext.save\nimport far.kit\nclass Own : Base(), Sink { override fun write() { super.write() } }
+fun run(path: Path, it: Repo) { path.name(); it.save(); it.kit() }";
+    let sites = ["it.|save", "it.|kit", "path: |Path", "path.|name", "super.|write"];
+    let all: Vec<_> = files.into_iter().chain([(user, text)]).collect();
+    let mut project = Fixture::new(&all);
+    let found = |g: &_| sites.map(|site| ask(g, user, text, site).join(", "));
+    let whole = found(&project.now());
+    assert_eq!(whole[1], "External");
+    assert!(whole[2].starts_with(near) && whole[3].starts_with(near) && whole[4].starts_with(sink), "{whole:?}");
+    // A file of Kotlin can belong to any package, so no import is one of a library for certain.
+    for (path, at) in [(ext, &[0, 1][..]), (near, &[1, 2, 3]), (sink, &[1, 4])] {
+        let now = project.edit(path, Some(super::support::UNREAD));
+        let unread = found(&now);
+        for (index, site) in sites.iter().enumerate() {
+            let is_open = unread[index].starts_with("Unresolved(") || unread[index].starts_with("one of ")
+                || unread[index].contains(" + ");
+            assert_eq!(is_open, at.contains(&index), "{path} {site}: {}", unread[index]);
+        }
+        assert_eq!(everything(&now), everything(&project.fresh()));
+        let text = files.iter().find(|(other, _)| *other == path).unwrap().1;
+        assert_eq!(found(&project.edit(path, Some(text))), whole);
+    }
+}

@@ -3,11 +3,11 @@
 use crate::engine::facts::flags::jvm as marks;
 use super::super::jvm_platform::{among, known_base, required};
 use super::*;
-use crate::engine::facts::{Marks, SignatureId};
+use crate::engine::facts::{Import, Marks, SignatureId};
 use crate::engine::resolve::collections::{Collections, Kind};
 use crate::engine::resolve::inheritance::{Hits, Inheritance};
 use crate::engine::resolve::overloads::{Call, Choice, Fit, Overloads};
-use crate::engine::tables::{Candidates, Item};
+use crate::engine::tables::{Candidates, FoundBase, Item};
 
 pub(super) struct Dispatch<'a, 'g>(pub &'a Resolver<'g>, pub Usage, pub FileId);
 impl<'g> std::ops::Deref for Dispatch<'_, 'g> {
@@ -265,14 +265,21 @@ impl<'g> Dispatch<'_, 'g> {
                     missing = HIDDEN;
                 }
             }
+            let is_own = hits.each.iter().any(|(level, _)| *level == 0);
             let mut each: Vec<_> = hits.each.into_iter().map(|(_, item)| item).collect();
             // `super.close()` runs the method of the class, not the one that an interface asks for.
-            if class.is_none() && each.len() > 1 && each.iter().any(|hit| self.is_of_class(hit)) {
+            let is_super = class.is_none();
+            let has_class = is_super && each.iter().any(|hit| self.is_of_class(hit));
+            if has_class && each.len() > 1 {
                 each.retain(|hit| self.is_of_class(hit));
             }
             let found = self.select(each.into_iter());
             if found != MISSING {
-                return found;
+                // The class can be one that nobody has read. One of a library certainly is none of ours.
+                let is_unread = |base: &FoundBase<'g>| matches!(self.eval_value(base.written).unapplied(), Ty::Unknown);
+                let is_known = is_own || !is_super || has_class || !hits.is_open;
+                let is_hidden = !is_known && self.bases(key).iter().any(is_unread);
+                return if is_hidden { self.unless_hidden(found) } else { found };
             }
             if let Some(id) = implicit.filter(|_| self.1 == Usage::Read) {
                 // An interface is a classifier, not a value. Its nested object proves the qualifier.
@@ -418,9 +425,10 @@ impl<'g> Dispatch<'_, 'g> {
     }
     /// A declaration behind an unread import is a possibility, not a certain
     /// hit. Opening it as likely takes positive evidence from the arguments.
-    pub(super) fn behind_import(&self, id: UseId, found: Resolution) -> Resolution {
+    /// `imported` is what the import says, and is all that is left if the declaration does not fit.
+    pub(super) fn behind_import(&self, id: UseId, found: Resolution, imported: Resolution) -> Resolution {
         match self.accepts(id, found) {
-            Fit::No => Resolution::External,
+            Fit::No => imported,
             Fit::Unknown if self.reader.is_trusting => OPEN,
             _ if self.reader.is_trusting => {
                 // A library can take the same primitive arguments. A type
@@ -607,7 +615,8 @@ impl<'g> Dispatch<'_, 'g> {
                             continue;
                         };
                         // `1 and 0xff` runs the operator of the language, which takes just such a number.
-                        let is_operator = platform::competes(name) && matches!(self.kind(receiver), Some((Kind::Number, _)));
+                        let is_number = matches!(self.kind(receiver), Some((Kind::Number, _)));
+                        let is_operator = is_number && platform::competes(name);
                         match self.fit(&call, &choice, &[]) {
                             Fit::No => continue,
                             Fit::Yes if is_operator => continue,
@@ -706,14 +715,21 @@ impl<'g> Dispatch<'_, 'g> {
         let package = self.facts.package.map_or(ROOT_PATH, |id| package_path(self.facts.text(id)));
         let own = self.extended(id, std::iter::once((package, name)), &receiver, least);
         if own != MISSING {
-            return if unread && own.is_found() { self.behind_import(id, own) } else { own };
+            let is_behind = unread && own.is_found();
+            return if is_behind { self.behind_import(id, own, self.imported_absent(name)) } else { own };
         }
         let stars = memory.stars.get_or_init(|| self.kt_stars(self.file));
         let packages = stars.iter().filter(|star| !star.class).map(|star| (star.path, name));
         let other = self.extended(id, packages, &receiver, least);
         if unread && other.is_found() {
-            return self.behind_import(id, other);
+            return self.behind_import(id, other, self.imported_absent(name));
         }
-        if unread && other == MISSING && each.place != Place::Bare { Resolution::External } else { other }
+        if unread && other == MISSING && each.place != Place::Bare { self.imported_absent(name) } else { other }
+    }
+    /// What a name is that an import brings from where nothing has it: one of a library, or of a file that nobody has read.
+    fn imported_absent(&self, name: Name) -> Resolution {
+        let is_it = |import: &&Import| import.local.is_some_and(|local| self.facts.name(local) == name);
+        let import = self.facts.imports.as_slice().iter().find(is_it);
+        import.map_or(MISSING, |import| self.answer(self.jvm_absent(&import.from), MISSING))
     }
 }

@@ -7,7 +7,7 @@ use super::collections::Collections;
 use super::overloads::Fit;
 use super::search::{Ask, Said};
 use super::*;
-use crate::engine::facts::{jvm::package_path, path_of, Unnamed, ROOT_PATH};
+use crate::engine::facts::{jvm::package_path, path_of, Language, Unnamed, ROOT_PATH};
 mod dispatch;
 mod platform;
 mod renames;
@@ -190,7 +190,7 @@ impl<'g> Resolver<'g> {
         let found = self.kt_named(self.kt_key(holder), name, role, at.file());
         // The explicit import also supplies a nominal JVM parameter type when
         // callers see only the signature, not that type's library.
-        let signature = self.facts.language == crate::engine::facts::Language::Java && !at.is_own();
+        let signature = self.facts.language == Language::Java && !at.is_own();
         if found == MISSING && role == Usage::Type && (signature || platform::imported(path, name)) {
             return Resolution::External;
         }
@@ -267,7 +267,7 @@ impl<'g> Resolver<'g> {
         hits.found.retain(|hit| {
             let file = hit.symbol.file;
             if hit.flags.has(Flags::INTERNAL)
-                && self.reader.language(file) == Some(crate::engine::facts::Language::Java)
+                && self.reader.language(file) == Some(Language::Java)
                 && self.reader.package_of(file) != self.reader.package_of(from)
             {
                 return false;
@@ -313,7 +313,12 @@ impl<'g> Resolver<'g> {
         // On a tie only the likely pass selects a path. References and rename
         // still have an open occurrence, independent of the input order.
         let foreign = best.is_some_and(|(rank, _)| rank == 7);
-        hits.is_open |= (tied || foreign) && !self.reader.is_trusting;
+        // A file that nobody could read can have the `actual` of a nearer source set.
+        let is_nearer = |(file, _): (&str, Language)| {
+            distance(self.reader.path_of(from), file, false).is_some_and(|rank| best.is_none_or(|(near, _)| rank < near))
+        };
+        let is_open = tied || foreign || self.reader.unread(self.unit).any(is_nearer);
+        hits.is_open |= is_open && !self.reader.is_trusting;
         hits.found.retain(|hit| !hit.flags.has(Flags::CONDITIONAL) || best.is_some_and(|(near, file)| {
             rank(hit) == Some(near) && (!tied || source_set(file) == source_set(path(hit)))
         }));
@@ -756,7 +761,7 @@ impl<'g> Resolver<'g> {
             let own = self.kt_named(self.kt_key(package), name, each.usage, self.file);
             let is_function = self.item_behind(own).is_none_or(|item| item.kind == DeclKind::Function);
             if own.is_found() && is_function {
-                return dispatch.behind_import(id, own);
+                return dispatch.behind_import(id, own, found);
             }
         }
         if let (Usage::Call(_), Resolution::Local(local)) = (each.usage, found) {
@@ -766,7 +771,8 @@ impl<'g> Resolver<'g> {
             }
             // No call runs this variable, so the receivers around its function count as well.
             if decl.kind == DeclKind::Variable && !self.kt_is_callable(local) {
-                let around = self.facts.scopes_from(decl.scope).filter_map(|(_, scope)| Some((scope.kind, scope.opening?)));
+                let around = self.facts.scopes_from(decl.scope);
+                let around = around.filter_map(|(_, scope)| Some((scope.kind, scope.opening?)));
                 let around = around.take_while(|(kind, _)| *kind != ScopeKind::Namespace);
                 let said = self.nearest(around.map(|(kind, opening)| match opening {
                     Opening::MembersOf(term) => self.kt_around(id, name, kind, &self.eval(self.own(term))),
