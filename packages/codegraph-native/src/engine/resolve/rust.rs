@@ -798,9 +798,10 @@ impl<'g> Resolver<'g> {
     }
 
     /// What a name behind a dot or in a path means in a file, and in a scope of it if that is known.
-    pub(crate) fn rust_behind(&self, ty: &Ty<'g>, name: Name, usage: Usage, at: (FileId, Option<ScopeId>)) -> Resolution {
+    pub(crate) fn rust_behind(&self, ty: &Ty<'g>, ask: &Ask) -> Resolution {
+        let (Ask { name, usage, .. }, scope) = (*ask, ask.id.map(|id| self.facts.uses[id].scope));
         if usage == Usage::Qualifier {
-            let found = self.rust_member(ty, name, usage, at.1);
+            let found = self.rust_member(ty, name, usage, scope);
             // No fallback to the value namespace. An unread path can still name a macro through a re-export.
             if !found.is_found() { return UNREAD; }
             if let (Ty::Module(Module::File(file)), Some(item)) = (ty, self.item_behind(found)) {
@@ -811,10 +812,10 @@ impl<'g> Resolver<'g> {
             return found;
         }
         // `anyhow::Result<T>` in another file, whose crates only that file knows.
-        if at.0 != self.file && matches!(ty, Ty::Unknown) && usage == Usage::Type && self.is_holder(name) {
+        if ask.file != self.file && matches!(ty, Ty::Unknown) && usage == Usage::Type && self.is_holder(name) {
             return Resolution::External;
         }
-        self.rust_member(ty, name, usage, at.1)
+        self.rust_member(ty, name, usage, scope)
     }
 
     /// The enum of a variant.

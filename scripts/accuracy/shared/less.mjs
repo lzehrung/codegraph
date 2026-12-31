@@ -113,35 +113,42 @@ async function answer(api, index, root, { file, line, column }) {
 const placeOf = (root, { file, line, column }) =>
   `${path.relative(root, file).split(path.sep).join("/")}:${line}:${column}`;
 
-/** Says whether two declarations are parts of one thing, such as a namespace: the uses of one include the name of the other. */
-function partsOf(api, index, root) {
+/**
+ * Says whether a second place means the same as the first in the whole project: it is another part of one thing, such as a
+ * namespace, or an alias that leads there.
+ */
+function sameThing(api, index, root) {
   const known = new Map();
   return async (one, other) => {
-    let uses = known.get(one.place);
-    if (!uses) {
+    const key = `${one.place} ${other.place}`;
+    let isSame = known.get(key);
+    if (isSame === undefined) {
       const found = await api.findReferences(index, one.at);
-      const sites = found.status === "ok" ? found.references : [];
-      uses = new Set(sites.map(({ file, range: { start } }) => placeOf(root, { file, ...start })));
-      known.set(one.place, uses);
+      const uses = found.status === "ok" ? found.references : [];
+      const isPart = uses.some(({ file, range: { start } }) => placeOf(root, { file, ...start }) === other.place);
+      isSame = isPart || (await answer(api, index, root, other.at)).place === one.place;
+      known.set(key, isSame);
     }
-    return uses.has(other.place);
+    return isSame;
   };
 }
 
-/** Some of the files that others need, spread over all of them. */
+/** Some of the files with code that others need, spread over all of them. */
 function chosen(names, count) {
-  const needed = new Set(
-    names.filter(({ file, full }) => full.at && full.at.file !== file).map(({ full }) => full.at.file),
-  );
+  const withCode = new Set(names.map(({ file }) => file));
+  const needed = new Set();
+  for (const { file, full } of names) {
+    if (full.at && full.at.file !== file && withCode.has(full.at.file)) needed.add(full.at.file);
+  }
   const files = [...needed].sort(compareText);
   const step = Math.max(files.length / count, 1);
   return files.filter((_, at) => Math.floor(at / step) !== Math.floor((at - 1) / step));
 }
 
 /** What became of an answer that was certain. Nothing in the project changed, so no other one can be certain. */
-async function verdict({ isBehind, full }, now, isPart) {
+async function verdict({ isBehind, full }, now, isOne) {
   if (now.place) {
-    const isSame = now.place === full.place || (await isPart(full, now));
+    const isSame = now.place === full.place || (await isOne(full, now));
     if (now.isLikely) return isSame ? "likely" : "guessed";
     return isSame ? "certain" : "wrong";
   }
@@ -178,9 +185,9 @@ async function main(argv) {
     const build = () => api.buildProjectIndex(root, { cache: "off", logLevel: "silent" });
     const whole = await build();
     const names = await namesOf({ api, ensureParsedContextForIndex, supportForFile }, whole, root, run);
-    const isPart = partsOf(api, whole, root);
+    const isOne = sameThing(api, whole, root);
     const asked = names.filter(({ full }) => full.place && !full.isLikely);
-    const files = chosen(asked, run.count);
+    const files = chosen(names, run.count);
     const counts = { certain: 0, likely: 0, open: 0, guessed: 0, lost: 0, denied: 0, wrong: 0 };
     const bad = [];
     guardReads();
@@ -192,7 +199,7 @@ async function main(argv) {
       for (const name of asked) {
         if (name.file === file) continue;
         const now = await answer(api, index, root, name);
-        const kind = await verdict(name, now, isPart);
+        const kind = await verdict(name, now, isOne);
         counts[kind]++;
         if (!BAD.has(kind)) continue;
         const { text, source, full } = name;

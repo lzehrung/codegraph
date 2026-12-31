@@ -61,61 +61,71 @@ impl Level {
 }
 
 impl<'g> Resolver<'g> {
-    /// A bare name that no scope inside the file declares: an import, the package, a dot import, the language. With it
-    /// comes the import that led there.
-    pub(crate) fn go_outer(&self, file: FileId, name: Name, usage: Usage) -> (Resolution, Option<ImportId>) {
-        let imports = self.go_imports_of(file);
-        if let Some((import, target)) = imports.named(name) {
-            return (self.go_package(target), Some(import));
+    /// The package that an import binds to a bare name.
+    pub(crate) fn go_imported(&self, ask: &Ask) -> Said {
+        match self.go_imports_of(ask.file).named(ask.name) {
+            Some((import, target)) => self.go_through(ask, import, self.go_package(target).into()),
+            // Nothing else can stand before the dot of a type.
+            None if ask.usage == Usage::Qualifier => Said::Unread(Reason::UnknownName),
+            None => Said::No,
         }
-        if usage == Usage::Qualifier {
-            return (Resolution::Unresolved(Reason::UnknownName), None);
-        }
-        let Some(unit) = self.unit_of(file) else { return (Resolution::Unresolved(Reason::IncompleteUnit), None) };
-        let is_builtin = is_go_builtin(name);
-        let is_needed = || !is_builtin && imports.dotted().next().is_none() && !self.is_incomplete(unit, file);
-        if let Some(found) = self.go_package_name(unit, name, file, is_needed) {
-            return (found, None);
-        }
-        let mut hidden = false;
-        for (import, target) in imports.dotted() {
-            match target {
-                GoTarget::Package(target, ..) => {
-                    if let Some(found) = self.go_package_name(target, name, file, || false) {
-                        return (found, Some(import));
-                    }
-                }
-                _ => hidden = true,
+    }
+
+    /// Keeps the import that led to what a name of this file means.
+    fn go_through(&self, ask: &Ask, import: ImportId, said: Said) -> Said {
+        let id = ask.id.filter(|_| !matches!(said, Said::No | Said::Missed(_)));
+        self.imports.borrow_mut().extend(id.map(|id| (id, import)));
+        said
+    }
+
+    /// What the package of a file declares.
+    pub(crate) fn go_own(&self, ask: &Ask) -> Said {
+        let Some(unit) = self.unit_of(ask.file) else { return Said::Unread(Reason::IncompleteUnit) };
+        let is_alone = || !is_go_builtin(ask.name) && self.go_imports_of(ask.file).dotted().next().is_none();
+        self.go_has_name((unit, ask.file), ask, is_alone)
+    }
+
+    /// What the packages declare whose names a dot import gives to a file.
+    pub(crate) fn go_dotted(&self, ask: &Ask) -> Said {
+        let imports = self.go_imports_of(ask.file);
+        self.nearest(imports.dotted().map(|(import, target)| match target {
+            GoTarget::Package(unit, _, file) => {
+                self.go_through(ask, import, self.go_has_name((unit, file), ask, || false))
             }
-        }
-        if is_builtin {
-            return (Resolution::External, None);
-        }
-        let incomplete = hidden || self.is_incomplete(unit, file);
-        let reason = if incomplete { Reason::IncompleteUnit } else { Reason::UnknownName };
-        (Resolution::Unresolved(reason), None)
+            _ => Said::Missed(Reason::IncompleteUnit),
+        }))
     }
 
-    /// A bare name of this file that no scope declares.
-    pub(crate) fn go_free(&self, id: UseId, name: Name, usage: Usage) -> Resolution {
-        let (found, import) = self.go_outer(self.file, name, usage);
-        self.imports.borrow_mut().extend(import.map(|import| (id, import)));
-        found
+    /// What the language declares itself. Any other name can be one of a file of the package that nobody could read.
+    pub(crate) fn go_word(&self, ask: &Ask) -> Said {
+        if is_go_builtin(ask.name) {
+            Said::Given
+        } else {
+            let unit = self.unit_of(ask.file).unwrap_or(self.unit);
+            self.unless_incomplete((unit, ask.file), Said::No)
+        }
     }
 
-    /// A name of a package as the file `from` can use it: another package only shows its upper-case names.
-    /// `is_needed` says whether the name would mean nothing without a declaration there.
-    fn go_package_name(
-        &self,
-        unit: UnitId,
-        name: Name,
-        from: FileId,
-        is_needed: impl Fn() -> bool,
-    ) -> Option<Resolution> {
-        let Candidates { mut found, is_open } = self.reader.names(unit, Meaning::VALUE, name);
-        found.retain(|each| each.flags.has(Flags::EXPORTED) || self.unit_of(from) == Some(unit));
-        let chosen = self.choose(&found, None, is_needed);
-        chosen.or(is_open.then_some(Resolution::Unresolved(Reason::Unsupported)))
+    /// What a package says that does not declare a name, if a declaration of it could be missing here. `file` is one of its
+    /// files.
+    fn unless_incomplete(&self, (unit, file): (UnitId, FileId), said: Said) -> Said {
+        if said == Said::No && self.is_incomplete(unit, file) {
+            Said::Missed(Reason::IncompleteUnit)
+        } else {
+            said
+        }
+    }
+
+    /// A name of a package as a file can use it: another package only shows its upper-case names. `file` is one of the
+    /// package. `is_alone` says whether nothing else can have the name.
+    fn go_has_name(&self, (unit, file): (UnitId, FileId), ask: &Ask, is_alone: impl Fn() -> bool) -> Said {
+        let Candidates { mut found, is_open } = self.reader.names(unit, Meaning::VALUE, ask.name);
+        found.retain(|each| each.flags.has(Flags::EXPORTED) || self.unit_of(ask.file) == Some(unit));
+        match self.choose(&found, None, || is_alone() && !self.is_incomplete(unit, file)) {
+            Some(found) => found.into(),
+            None if is_open => Said::Unread(Reason::Unsupported),
+            None => Said::No,
+        }
     }
 
     /// Whether a declaration of the package could be missing here. `file` is one of its files.
@@ -185,26 +195,24 @@ impl<'g> Resolver<'g> {
         self.several(shown.into_iter(), Some(undecided())).or_else(|| Some(undecided()))
     }
 
-    pub(crate) fn go_member(&self, receiver: &Ty<'g>, name: Name, from: FileId) -> Resolution {
+    pub(crate) fn go_has(&self, ask: &Ask, receiver: &Ty<'g>) -> Said {
         match receiver {
-            Ty::Unknown | Ty::Results(..) | Ty::Parameter { .. } => Resolution::Unresolved(Reason::UnknownReceiver),
-            Ty::Outside(_) => Resolution::External,
-            Ty::TypeName(ty) | Ty::Applied(ty, _) => self.go_member(ty, name, from),
-            Ty::PerBuild(types) => self.each_build(types.iter().map(|ty| self.go_member(ty, name, from))),
+            Ty::Unknown | Ty::Results(..) | Ty::Parameter { .. } => Said::Unread(Reason::UnknownReceiver),
+            Ty::Outside(_) => Said::Outside(None),
+            Ty::TypeName(ty) | Ty::Applied(ty, _) => self.go_has(ask, ty),
+            Ty::PerBuild(types) => {
+                let undeclared = self.rules.undeclared.behind_dot;
+                self.each_build(types.iter().map(|ty| self.answer(self.go_has(ask, ty), undeclared))).into()
+            }
             // One pointer is followed, and an interface has no members behind one.
             Ty::Pointer(ty) => match ty.as_ref() {
-                Ty::Pointer(_) | Ty::Named { kind: DeclKind::Interface, .. } => {
-                    Resolution::Unresolved(Reason::NoSuchMember)
-                }
-                ty => self.go_member(ty, name, from),
+                Ty::Pointer(_) | Ty::Named { kind: DeclKind::Interface, .. } => Said::No,
+                ty => self.go_has(ask, ty),
             },
             Ty::Module(Module::Package(unit, file)) => {
-                let is_incomplete = || self.is_incomplete(*unit, *file);
-                self.go_package_name(*unit, name, from, || !is_incomplete()).unwrap_or_else(|| {
-                    Resolution::Unresolved(if is_incomplete() { Reason::IncompleteUnit } else { Reason::NoSuchMember })
-                })
+                self.unless_incomplete((*unit, *file), self.go_has_name((*unit, *file), ask, || true))
             }
-            _ => self.go_member_of(receiver, name, from, Lookup::Selector),
+            _ => self.go_member_of(receiver, ask.name, ask.file, Lookup::Selector).into(),
         }
     }
 

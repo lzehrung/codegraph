@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 use unicode_normalization::UnicodeNormalization;
 
-use super::{At, MemberEdges, Reach, Relation, Rules, Sharing};
+use super::{At, MemberEdges, Reach, Relation, Rules, Sharing, Undeclared};
 use crate::engine::answers;
 use crate::engine::facts::{python, Kind};
 use crate::engine::name::HashedSet;
@@ -58,9 +58,12 @@ pub(super) static RULES: Rules = Rules {
     // A lookup goes from import to import itself, because their order decides.
     passes: |_| Passes::NOTHING,
     exported: None,
-    free: |resolver, id, name, _| resolver.python_free(id, name),
-    outer: |resolver, file, name, _| resolver.python_outer(file, name),
-    member: |resolver, receiver, name, _, _| resolver.python_member(receiver, name),
+    has: |resolver, ask, of| resolver.python_member(of, ask.name).into(),
+    beyond: &[|resolver, ask| match ask.id {
+        Some(id) => resolver.python_free(id, ask.name).into(),
+        None => resolver.python_outer(ask.file, ask.name).into(),
+    }],
+    undeclared: Undeclared::UNKNOWN,
     // The key in a dictionary is a value.
     picks: None,
     element: None,

@@ -21,6 +21,7 @@ mod python_members;
 mod python_names;
 mod renames;
 mod scripts;
+mod search;
 mod sizes;
 mod stored;
 mod support;

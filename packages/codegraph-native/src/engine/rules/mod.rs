@@ -24,11 +24,11 @@ use tree_sitter::Node;
 use super::answers::{Declared, Doubt, DoubtKind, Related, Site};
 use super::facts::{
     is_inner, Binder, BuildTag, Builder, Decl, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Meaning, Part,
-    Roles, ScopeId, TermId, Usage, UseId,
+    Roles, TermId, Usage, UseId,
 };
 use super::generation::Generation;
 use super::name::{HashedSet, Name};
-use super::resolve::{self, ImportTarget, Lead, Resolution, Resolver, Target, Ty};
+use super::resolve::{self, Ask, ImportTarget, Lead, Reason, Resolution, Resolver, Said, Target, Ty};
 use super::tables::{FileId, Item, Passes, Reader, ThingKey, Written};
 
 impl Family {
@@ -142,6 +142,21 @@ pub(crate) struct Memory {
     pub jvm: resolve::jvm_members::Memory,
 }
 
+/// What a name is that nobody has.
+#[derive(Clone, Copy)]
+pub(crate) struct Undeclared {
+    pub alone: Resolution,
+    pub behind_dot: Resolution,
+}
+
+impl Undeclared {
+    /// Nobody knows it.
+    pub(super) const UNKNOWN: Self = Self {
+        alone: Resolution::Unresolved(Reason::UnknownName),
+        behind_dot: Resolution::Unresolved(Reason::NoSuchMember),
+    };
+}
+
 type NewNameObstacle = fn(&Generation, Declared, &HashSet<Declared>, &[Site], &str) -> Option<Doubt>;
 type GlobImports = for<'g> fn(&'g Generation, FileId, &'g FileFacts, &mut dyn FnMut(&'g str, Declared));
 
@@ -213,12 +228,12 @@ pub(crate) struct Rules {
     /// What does an entry of an export clause stand for? Without such clauses every declaration that is not local is an
     /// export.
     pub exported: Option<fn(&Resolver, ExportId) -> Resolution>,
-    /// What does a bare name mean that the file does not bind?
-    pub free: fn(&Resolver, UseId, Name, Usage) -> Resolution,
-    /// What does a bare name mean at the top of any file of the family?
-    pub outer: fn(&Resolver, FileId, Name, Usage) -> Resolution,
-    /// Which member is visible from this file and, for a use in the current file, its lexical scope?
-    pub member: for<'g> fn(&Resolver<'g>, &Ty<'g>, Name, Usage, (FileId, Option<ScopeId>)) -> Resolution,
+    /// What does a type, a value, a module or an open scope have under a name? For a call, the function that it runs.
+    pub has: for<'g> fn(&Resolver<'g>, &Ask, &Ty<'g>) -> Said,
+    /// Where can a bare name come from that the file does not bind, the nearest first?
+    pub beyond: &'static [fn(&Resolver, &Ask) -> Said],
+    /// What is a name that nobody has, although nothing is missing?
+    pub undeclared: Undeclared,
     /// Which of several declarations of a name does a use mean, by what the code around it does: the arguments of a call,
     /// the member behind the dot? Nothing where a lookup finds one or none of them can be told.
     pub picks: Option<fn(&Resolver, UseId, Resolution) -> Resolution>,

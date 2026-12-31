@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use super::{At, MemberEdges, Reach, Relation, Rules, Sharing};
+use super::{At, MemberEdges, Reach, Relation, Rules, Sharing, Undeclared};
 use crate::engine::answers::{self, Declared, Doubt, DoubtKind, Site};
 use crate::engine::facts::{ecma, Decl, Flags, Kind, Meaning, Usage};
 use crate::engine::generation::Generation;
@@ -55,9 +55,12 @@ pub(super) static RULES: Rules = Rules {
     passes: |resolver| resolver.ecma_passes(),
     exported: Some(|resolver, export| resolver.ecma_exported(export)),
     // The scopes of the file hold its own names and those of its imports.
-    free: |resolver, _, name, usage| resolver.ecma_global(name, usage),
-    outer: |resolver, file, name, usage| resolver.ecma_outer(file, name, usage),
-    member: |resolver, receiver, name, usage, _| resolver.ecma_member(receiver, name, usage),
+    has: |resolver, ask, of| resolver.ecma_member(of, ask.name, ask.usage).into(),
+    beyond: &[|resolver, ask| match ask.id {
+        Some(_) => resolver.ecma_global(ask.name, ask.usage).into(),
+        None => resolver.ecma_outer(ask.file, ask.name, ask.usage).into(),
+    }],
+    undeclared: Undeclared::UNKNOWN,
     picks: None,
     element: Some(|resolver, at, ty, part| resolver.ecma_element(at, ty, part)),
     key: |resolver, id, name, of| resolver.ecma_key(id, name, of),

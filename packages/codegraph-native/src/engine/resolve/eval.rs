@@ -331,34 +331,6 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// What a name inside a term means, in whichever file it stands.
-    pub(super) fn meaning(&self, at: Written<'g>, id: UseId) -> Resolution {
-        if at.is_own() {
-            return self.resolve(id);
-        }
-        let name = at.name(id);
-        let mut is_hidden = false;
-        if matches!(name.bound, Bound::Here(_) | Bound::Import(_) | Bound::Outer) {
-            let (found, hides) = self.opened(at, id);
-            if let Some(found) = found {
-                return if hides { self.unless_hidden(found) } else { found };
-            }
-            is_hidden = hides;
-        }
-        let found = match (name.of, name.bound) {
-            (Some(of), _) => self.member(&self.eval(at.at(of)), name.name, name.usage, at.file()),
-            (None, Bound::Here(stable)) => Resolution::Target(Symbol { file: at.file(), stable }),
-            (None, Bound::Outer) => (self.rules.outer)(self, at.file(), name.name, name.usage),
-            (None, Bound::Import(import)) => (self.rules.imported)(self, at, import, name.usage),
-            (None, Bound::Inside | Bound::Parameter(_)) => Resolution::Unresolved(Reason::Unsupported),
-        };
-        if is_hidden {
-            self.unless_hidden(found)
-        } else {
-            found
-        }
-    }
-
     pub(super) fn type_of(&self, resolution: Resolution) -> Ty<'g> {
         match resolution {
             Resolution::Local(decl) => self.type_of_item(Item::own(self.file, self.facts, decl)),
