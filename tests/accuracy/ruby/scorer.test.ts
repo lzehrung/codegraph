@@ -65,9 +65,10 @@ describe("Ruby answers", () => {
     expect(data.declarations.map(({ at: place }) => positionKey(place))).toContain(positionKey(at("timer_height")));
   });
 
-  it("keep a name undecided if code that never ran would define it", () => {
+  it("keep a name undecided if a block that never ran can define it", () => {
     for (const [snippet, name] of [
       ["let(:shade)", "shade"],
+      ["let(:tint)", "tint"],
       ["before { shade }", "shade"],
       ["define_singleton_method(:glow)", "glow"],
       ["def use = glow", "glow"],

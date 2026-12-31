@@ -35,6 +35,12 @@ RSpec.shared_context "with a shade" do
   before { shade }
 end
 
+module Shaded # @def shaded=Shaded
+  extend RSpec::SharedContext
+
+  let(:tint) { 3 }
+end
+
 class Lamp
   def prepare = define_singleton_method(:glow) { 1 } # @def prepare
   def use = glow # @def lamp_use=use

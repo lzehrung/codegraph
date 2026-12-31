@@ -179,12 +179,12 @@ class Verdicts
       .to_h { |site| [site.name, true] }
   end
 
-  # `let(:size) { 1 }` in code that has not run: it would define `size`.
+  # `let(:size) { 1 }` in code that has not run, or in a module that keeps the block for later: it can define `size`.
   def may_make?(site, makers)
     call = site.outer
     return true if makers.include?(call.name)
 
-    call.receiver.nil? && call.block.is_a?(Prism::BlockNode) && call.arguments.arguments.first.equal?(site.node) && !@world.loaded?(site.context)
+    call.receiver.nil? && call.block.is_a?(Prism::BlockNode) && call.arguments.arguments.first.equal?(site.node)
   end
 
   def judge(site)
@@ -230,11 +230,12 @@ class Verdicts
     @together[site] || [site]
   end
 
-  # `helper_method :size` makes a method elsewhere that calls the `size` of this class: one name for both.
+  # `helper_method :size` makes a method elsewhere that calls the `size` of this class: one name for both. The `size` of
+  # `Struct.new(:size)` is another one.
   def join_forwarders(table)
     @world.makers.each do |site, owners|
       here = self_of(site)&.object
-      next unless Module === here && owners.none? { |owner| here <= owner || here.singleton_class <= owner }
+      next unless site.outer.is_a?(Prism::CallNode) && site.outer.receiver.nil? && Module === here && owners.none? { |owner| here <= owner || here.singleton_class <= owner }
 
       named = @world.method_of(here, site.name.to_sym)&.then { |method| @world.written(method) }
       next unless named.is_a?(Array)

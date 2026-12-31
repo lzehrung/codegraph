@@ -165,7 +165,8 @@ class World
   end
 
   def method_added(owner, name, skip)
-    method = own_method(owner, name) or return
+    # At this moment Ruby still gives the alias of an inherited method to the class that has the original.
+    method = own_method(owner, name) || method_of(owner, name) or return
     list = ((@methods[owner] ||= {})[name] ||= [])
     file = relative(method.source_location&.first)
     line = method.source_location&.last
@@ -233,8 +234,9 @@ class World
     @methods.flat_map do |owner, names|
       names.filter_map do |name, list|
         above = own_method(owner, name)&.super_method if list.any?
-        # A class method `open` has nothing to do with the private `open` of every object.
-        next if above.nil? || (above.owner == Kernel && Kernel.private_method_defined?(name) && !name.match?(/\A(initialize|respond_to)/))
+        # The alias of an inherited method has the original above it, which is no override. A class method `open` has nothing to
+        # do with the private `open` of every object.
+        next if above.nil? || above.name != name || (above.owner == Kernel && Kernel.private_method_defined?(name) && !name.match?(/\A(initialize|respond_to)/))
 
         [list.map(&:last), written(above) || :outside]
       end
@@ -444,17 +446,6 @@ class World
     name = call.name
     who, name = Self.new([who.object], true), :initialize if name == :new && Class === who&.object
     who ? lookup(who, name).flatten : named(call.name)
-  end
-
-  # Whether this code has run while the project loaded.
-  def loaded?(context)
-    until context.nil?
-      return false if context.kind == :def
-      return false if %i[block lambda].include?(context.kind) && !@runs.key?([@context_files[context], context.node.location.start_line])
-
-      context = context.parent
-    end
-    true
   end
 
   # The class body around some code, or the outermost block if there is none.

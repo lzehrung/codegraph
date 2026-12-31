@@ -9,3 +9,24 @@ end
 
 Point.new(1, 2).distance # @goto point=Point @goto distance
 Size.new(wide: 1, high: 2).area # @goto area
+
+class Album
+  class Page < Struct.new(:owner, :number) # @def page_owner=owner
+    def caption = owner # @goto page_owner=owner
+  end
+
+  attr_reader :owner # @def album_owner=owner
+end
+
+class Tray < Hash
+  alias_method :to_tray, :to_h # @def to_tray
+  alias pick fetch # @def pick
+end
+
+class DeepTray < Tray
+  alias take pick # @def take @goto pick
+end
+
+Tray.new.to_tray # @goto to_tray
+DeepTray.new.take(:none, 1) # @goto take
+Tray.new.pick(:none, 1) # @goto pick
