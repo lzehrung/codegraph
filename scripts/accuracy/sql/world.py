@@ -84,6 +84,11 @@ class World:
 
         return at
 
+    def failures(self):
+        """The statements that fail, by file and line."""
+        at = self.positions()
+        return {f"{self.names[place[0]]}:{at(place)[1]}": message for place, message in self.errors}
+
     def complete(self):
         """Gives each name that nobody has explained a site of its own, and returns all in order."""
         ordered = []
@@ -187,11 +192,15 @@ def judge_renames(project, load):
         back = {rename["next"].lower(): rename["name"].strip('"`').lower() for rename in renames}
         words = re.compile("|".join(sorted(map(re.escape, back), key=len, reverse=True)))
         restore = lambda rows: sorted(words.sub(lambda m: back[m[0]], row.lower()) for row in rows)
-        for what, old, new in [("load", base.messages(), head.messages()), ("catalog", base.catalog(), head.catalog())]:
-            old, new = restore(old), restore(new)
-            if old != new:
-                lost, gained = [row for row in old if row not in new], [row for row in new if row not in old]
-                return f"{what}: {(gained or lost or ['another number of rows'])[0][:300]}"
+        # A statement that fails anyway can fail for another reason.
+        failures = base.failures()
+        for place, message in head.failures().items():
+            if place not in failures:
+                return f"load: {place}: {message}"
+        old, new = restore(base.catalog()), restore(head.catalog())
+        if old != new:
+            lost, gained = [row for row in old if row not in new], [row for row in new if row not in old]
+            return f"catalog: {(gained or lost or ['another number of rows'])[0][:300]}"
         old, new = base.bindings(), head.bindings()
         for number, row in old.items():
             if new.get(number) != row:

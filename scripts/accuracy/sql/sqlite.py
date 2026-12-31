@@ -80,9 +80,6 @@ class Sqlite(World):
         rows = self.db.execute("select type, name, tbl_name, sql from sqlite_master where sql is not null").fetchall()
         return [" | ".join([*row[:3], *(token.name for token in tokens_of(row[3]))]) for row in rows]
 
-    def messages(self):
-        return [f"{self.names[place[0]]}: {message}" for place, message in self.errors]
-
     def hidden_texts(self):
         return ()
 
@@ -138,7 +135,7 @@ class Statement:
         self.world, self.index, self.base, self.prepare = world, index, base, prepare
         self.text = text.rstrip().removesuffix(";")
         self.words = tokens_of(self.text)
-        self.meaning = {}
+        self.meaning, self.tables = {}, {}
 
     def place(self, i):
         return (self.index, self.base + self.words[i].start)
@@ -272,7 +269,15 @@ class Statement:
         if any(token.name == "select" for token in words):
             self.locals()
         for j, (kind, keys) in self.meaning.items():
-            world.use(self.place(j), kind, keys)
+            if keys is None:
+                world.doubt(self.place(j), kind, "a column of a view that nobody has traced")
+            else:
+                world.use(self.place(j), kind, keys)
+            if kind in ("table", "view"):
+                self.tables[j] = keys[0]
+        for j in self.tables:
+            if j + 2 < len(words) and words[j + 1].name == "." and words[j + 2].is_word:
+                world.owner(self.place(j + 2), self.tables[j])
         self.functions_and_rest(error)
 
     def is_select(self):
@@ -369,9 +374,7 @@ class Statement:
                 if kind == "alias" and table and table[1] and table[0] in ("table", "view"):
                     for j in [i, *uses[i]]:
                         world.owner(self.place(j), table[1][0])
-        for i, (kind, keys) in self.meaning.items():
-            if kind == "column" and i > 1 and words[i - 1].name == "." and keys and keys[0][0] == "column" and self.meaning.get(i - 2, ("",))[0] == "alias":
-                world.owner(self.place(i), keys[0][1])
+                        self.tables[j] = table[1][0]
 
     def proves(self, i, uses):
         """Whether a new name for the word `i` needs all of these uses to follow, and no other."""
@@ -386,14 +389,15 @@ class Statement:
         before, after = words[i - 1] if i else None, words[i + 1] if i + 1 < len(words) else None
         if before is None:
             return None
-        has_body = after and after.name == "as" and i + 2 < len(words) and words[i + 2].name in ("(", "materialized", "not")
-        if has_body and before.name in ("with", "recursive", ","):
+        if self.is_cte(i):
             return "cte"
+        opened = self.group(i)
+        if opened and before.name in ("(", ",") and after and after.name in (")", ",") and self.is_cte(opened[-1] - 1):
+            return "output"
         j = i - 1
         if before.name == "as":
             j = i - 2
-            opened = self.group(i)
-            if opened and words[opened[-1] - 1].name == "cast":
+            if self.is_cast(i):
                 return None
         elif not (before.name == ")" or before.is_word):
             return None
@@ -409,8 +413,18 @@ class Statement:
         return "output" if before.name == "as" else None
 
     def is_cte(self, k):
+        """`name AS (` or `name (a, b) AS (` behind WITH or a comma."""
         words = self.words
-        return words[k].is_word and k + 2 < len(words) and words[k + 1].name == "as" and words[k + 2].name == "(" and words[k - 1].name in ("with", "recursive", ",")
+        if k < 1 or not words[k].is_word or words[k - 1].name not in ("with", "recursive", ","):
+            return False
+        i = k + 1
+        if i < len(words) and words[i].name == "(":
+            i = next((j for j in range(i + 1, len(words)) if words[j].name == ")" and words[j].depth == words[i].depth), len(words)) + 1
+        return i + 1 < len(words) and words[i].name == "as" and words[i + 1].name in ("(", "materialized", "not")
+
+    def is_cast(self, i):
+        opened = self.group(i)
+        return bool(opened) and self.words[i - 1].name == "as" and self.words[opened[-1] - 1].name == "cast"
 
     def outputs(self, view, i):
         """The columns of a view with what gives each its name."""
@@ -429,9 +443,11 @@ class Statement:
             j = named.get(column)
             if j is None:
                 owners = [keys for (owner, name), keys in world.columns.items() if name == column and [owner] in [k for _, k in self.meaning.values()]]
-                yield column, owners[0] if len(owners) == 1 else []
+                yield column, owners[0] if len(owners) == 1 else None
+            elif j in self.meaning:
+                yield column, self.meaning[j][1]
             else:
-                yield column, self.meaning[j][1] if j in self.meaning else [("local", self.place(j))]
+                yield column, [("local", self.place(j))] if ("local", self.place(j)) in world.entities else None
 
     def functions_and_rest(self, error):
         for i, token in enumerate(self.words):
@@ -439,7 +455,7 @@ class Statement:
             if not token.is_word or place in self.world.sites:
                 continue
             before = self.world.sites.get(self.place(i - 1), {}) if i else {}
-            if token.name in ("new", "old") or before.get("declares") and before["kind"] == "column":
+            if token.name in ("new", "old") or before.get("declares") and before["kind"] == "column" or self.is_cast(i):
                 self.world.use(place, "variable" if token.name in ("new", "old") else "type", [])
                 continue
             after = self.words[i + 1].name if i + 1 < len(self.words) else ""

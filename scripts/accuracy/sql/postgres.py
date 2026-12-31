@@ -19,7 +19,7 @@ CATALOG = """
 select 'relation', c.oid::regclass::text, c.relkind::text, null from pg_class c where c.oid >= 16384 and relkind <> 't' and relnamespace <> 'pg_toast'::regnamespace
 union all select 'column', attrelid::regclass::text, concat_ws(' ', attnum, attname, format_type(atttypid, atttypmod), attnotnull, attisdropped),
   (select pg_get_expr(adbin, adrelid) from pg_attrdef where adrelid = attrelid and adnum = attnum) from pg_attribute a join pg_class c on c.oid = attrelid
-  where attrelid >= 16384 and attnum > 0 and not attisdropped and c.relkind <> 't'
+  where attrelid >= 16384 and attnum > 0 and not attisdropped and c.relnamespace <> 'pg_toast'::regnamespace
 union all select 'view', oid::regclass::text, pg_get_viewdef(oid), null from pg_class where oid >= 16384 and relkind in ('v', 'm')
 union all select 'index', indexrelid::regclass::text, pg_get_indexdef(indexrelid), null from pg_index where indexrelid >= 16384 and indrelid::regclass::text not like 'pg_toast%'
 union all select 'constraint', conrelid::regclass::text, concat_ws(' ', conname, pg_get_constraintdef(oid)), null from pg_constraint where oid >= 16384
@@ -117,9 +117,6 @@ class Postgres(World):
 
     def catalog(self):
         return [" | ".join(map(str, row)) for row in self.rows]
-
-    def messages(self):
-        return [f"{self.names[place[0]]}: {message}" for place, message in self.errors]
 
     def hidden_texts(self):
         """Texts in function bodies. Loading a function does not show what they name."""

@@ -35,6 +35,8 @@ export const checker = createChecker({
 
 export const { readManifest, loadAnswers } = checker;
 
+const FIELDS = ["names", "right", "near", "wrong", "missing", "unknown", "falseComplete", "listOfTable", "falseSafe"];
+
 /**
  * Numbers by kind. `near`: the table of a column, of an alias or behind a schema, in place of its own declaration.
  * Codegraph documents that, so it is neither right nor wrong.
@@ -45,7 +47,7 @@ export function count(data, report) {
   const isNear = ({ at, actual }) => near.get(positionKey(at)) === positionKey(actual);
   const kinds = {};
   const add = (kind, field, number = 1) => {
-    kinds[kind] ??= { names: 0, right: 0, near: 0, wrong: 0, missing: 0, unknown: 0, falseComplete: 0, falseSafe: 0 };
+    kinds[kind] ??= Object.fromEntries(FIELDS.map((each) => [each, 0]));
     kinds[kind][field] += number;
   };
   const kindOf = new Map();
@@ -70,7 +72,13 @@ export function count(data, report) {
   for (const [at, question] of report.claims.right)
     if (question === "definition" && found.has(key(at))) add(kindOf.get(key(at)), "right");
   for (const row of report.missing) add(kindOf.get(positionKey(row.at)), "missing");
-  for (const row of report.falseComplete) add(kindOf.get(positionKey(row.at)), "falseComplete");
+  // Asked about a column of CREATE TABLE, Codegraph lists the uses of the table. The list says so, but it is no answer.
+  const tables = new Set(data.declarations.filter(({ at }) => ["table", "view"].includes(kindOf.get(key(at)))).map(({ at }) => key(at)));
+  const isOther = (row) => tables.has(positionKey(row.actualTarget)) && positionKey(row.actualTarget) !== positionKey(row.at);
+  for (const row of report.falseComplete)
+    add(kindOf.get(positionKey(row.at)), isOther(row) ? "listOfTable" : "falseComplete");
   for (const row of report.falseSafe) add(kindOf.get(positionKey(row.at)), "falseSafe");
-  return { counts, wrong: report.wrong.filter((row) => !isNear(row)), kinds };
+  const refCounts = { ...report.refCounts, listOfTable: report.falseComplete.filter(isOther).length };
+  refCounts.falseComplete -= refCounts.listOfTable;
+  return { counts, refCounts, wrong: report.wrong.filter((row) => !isNear(row)), kinds };
 }

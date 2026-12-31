@@ -500,9 +500,10 @@ class Statement:
             if kind == "column":
                 i = reader.find(name[-1], reader.find(name[-2], i) + 1)
                 world.use(self.place(i), "column", world.column_named(*key))
+                table = ("rel", key[0])
+                world.owner(self.place(i), table)
                 i = reader.find(name[0], 0)
                 chain = reader.chain(i)
-                table = ("rel", key[0])
                 world.use(self.place(chain[-2]), world.relation_kind(key[0]) if key[0] else "table", [table])
                 if len(chain) > 2:
                     world.use_schema(self.place(chain[0]), name[0])

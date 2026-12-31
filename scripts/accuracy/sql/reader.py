@@ -214,6 +214,9 @@ class Reader:
         keys = [] if whole else level.variable(var)
         if not is_star and not whole:
             self.world.use(self.place(words[count - 1]), "column", keys)
+            entry = level.above(var["varlevelsup"]).rtable[(var.get("varnosyn") or var["varno"]) - 1]
+            if entry["rtekind"] == 0:
+                self.world.owner(self.place(words[count - 1]), ("rel", entry["relid"]))
         qualifier = count - 1 if whole and not is_star else count - 2
         if qualifier >= 0:
             origin = level.above(var["varlevelsup"])
@@ -225,8 +228,6 @@ class Reader:
             if entry["rtekind"] == 0 and kind == "alias" and named:
                 self.world.owner(place, ("rel", entry["relid"]))
                 self.world.owner(named[0][1], ("rel", entry["relid"]))
-            if entry["rtekind"] == 0 and not is_star and not whole:
-                self.world.owner(self.place(words[count - 1]), ("rel", entry["relid"]))
             if qualifier == 1:
                 self.world.use_schema(self.place(words[0]), self.tokens[words[0]].name)
             return kind, named, keys
