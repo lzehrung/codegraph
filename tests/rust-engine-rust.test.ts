@@ -7,7 +7,9 @@ import {
   buildProjectIndex,
   buildProjectIndexIncremental,
   buildSymbolGraphDetailed,
+  findDetailedCycles,
   findReferences,
+  getReverseDependencies,
   goToDefinition,
   symbolId,
   type ProjectIndex,
@@ -341,10 +343,62 @@ it("follows a named module import and reports its true origin, with no empty or 
   const file = normalizePath(path.join(root, "src/caller.rs"));
   expect(await target(index, file, 2, 23)).toBe("nested.rs:1");
   const edges = index.graph.edges;
-  expect(edges.some(({ from, to }) => from === file && to.type === "file" && to.path.endsWith("/nested.rs"))).toBe(
-    true,
+  expect(edges.find(({ from, to }) => from === file && to.type === "file" && to.path.endsWith("/nested.rs"))?.raw).toBe(
+    "crate::data::nested",
   );
   expect(edges.some(({ from, to, raw }) => !raw || (to.type === "file" && from === to.path))).toBe(false);
+});
+
+it("keeps Rust facades in reverse dependencies without adding test-only paths or parent cycles", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  const packageOf = (name: string) => `[package]\nname = "${name}"\nversion = "1.0.0"\nedition = "2021"\n`;
+  const source = "use facade::{printer::Color, nested::leaf::Row, relay::row::Row as OtherRow};";
+  const root = await createTempProjectRoot("cg-rust-facade-deps-", [
+    { path: "app/Cargo.toml", contents: `${packageOf("app")}[dependencies]\nfacade = { path = "../facade" }\n` },
+    { path: "app/src/main.rs", contents: "mod consumer;" },
+    { path: "app/src/consumer.rs", contents: source },
+    {
+      path: "facade/Cargo.toml",
+      contents: `${packageOf("facade")}[dependencies]\nbackend = { path = "../backend" }\n`,
+    },
+    { path: "facade/src/lib.rs", contents: "" },
+    { path: "facade/src/nested.rs", contents: "pub mod leaf;" },
+    { path: "facade/src/nested/leaf.rs", contents: "use crate::nested::leaf; pub struct Row;" },
+    { path: "facade/src/relay.rs", contents: "pub use crate::nested::leaf as row;" },
+    { path: "backend/Cargo.toml", contents: packageOf("backend") },
+    { path: "backend/src/lib.rs", contents: "pub struct Color;" },
+  ]);
+  const consumer = "app/src/consumer.rs";
+  const facade = "facade/src/lib.rs";
+  const at = (file: string) => normalizePath(path.join(root, file));
+  const extern = "pub extern crate backend as printer;";
+  const named = "pub use backend as printer;";
+  for (const [forward, inProduction] of [
+    [extern, true],
+    [named, true],
+    [named, false],
+    [extern, true],
+  ] as const) {
+    await fs.writeFile(at(facade), `${forward} pub mod nested; pub mod relay;`);
+    await fs.writeFile(at(consumer), inProduction ? source : `#[cfg(test)] mod tests { ${source} }`);
+    for (const read of [
+      () => buildProjectIndex(root, { ...options, cache: "off" }),
+      ...warmBuildsWith(options).map((warm) => () => warm.build(root, { timings: {} })),
+      () => REOPENED.build(root, { timings: {} }),
+    ]) {
+      const index = await read();
+      const parents = getReverseDependencies(index.graph, at(facade), { depth: 1 }).map(({ file }) => file);
+      expect(parents).toEqual(inProduction ? [at(consumer)] : []);
+      expect(fileEdges(root, index).filter((edge) => edge.startsWith(`${consumer} -> `))).toEqual(
+        inProduction
+          ? [facade, "backend/src/lib.rs", "facade/src/nested.rs", "facade/src/nested/leaf.rs", "facade/src/relay.rs"]
+              .sort()
+              .map((file) => `${consumer} -> ${file}`)
+          : [],
+      );
+      expect(findDetailedCycles(index.graph)).toEqual([]);
+    }
+  }
 });
 
 it("keeps inline self and super inside their own module", async () => {

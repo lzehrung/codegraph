@@ -316,7 +316,7 @@ function assertInstallOutsideCheckout(installDirectory, checkoutDirectory) {
   }
 }
 
-function createInstallDirectory(options) {
+export function createInstallDirectory(options) {
   if (options.installDirectory) {
     const installDirectory = path.resolve(options.installDirectory);
     assertInstallOutsideCheckout(installDirectory, options.checkoutDirectory);
@@ -345,7 +345,7 @@ function writeInstallManifest(installDirectory) {
   );
 }
 
-async function installPackages({ entries, manifestDirectory, installDirectory, commandRunner }) {
+export async function installPackages({ entries, manifestDirectory, installDirectory, commandRunner }) {
   writeInstallManifest(installDirectory);
   const tarballs = entries.map((entry) => path.resolve(manifestDirectory, entry.file));
   const args = [
@@ -505,9 +505,14 @@ export function currentNativeTargetSuffix() {
   return null;
 }
 
-function createFixture(installDirectory) {
+export function createFixture(installDirectory) {
   const fixtureDirectory = path.join(installDirectory, "fixture");
   fs.mkdirSync(fixtureDirectory);
+  // `codegraph doctor` names the engine only for a folder that it knows as a project.
+  fs.writeFileSync(
+    path.join(fixtureDirectory, "package.json"),
+    `${JSON.stringify({ name: "certified", private: true })}\n`,
+  );
   fs.writeFileSync(
     path.join(fixtureDirectory, "certified.ts"),
     `export function ${SMOKE_SYMBOL}(): string { return "certified"; }\n`,

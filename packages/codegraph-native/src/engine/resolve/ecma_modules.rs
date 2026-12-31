@@ -142,7 +142,7 @@ impl Places<'_> {
     /// `otherwise` is what the name means without any place.
     fn lead(self, otherwise: EcmaTarget) -> Lead<EcmaTarget> {
         let others = if self.others.is_empty() { None } else { Some(self.others.into()) };
-        Lead { target: self.first.map_or(otherwise, |(_, first)| first), others }
+        Lead { others, ..Lead::only(self.first.map_or(otherwise, |(_, first)| first)) }
     }
 }
 

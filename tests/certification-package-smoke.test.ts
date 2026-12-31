@@ -3,7 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { runPackageCommand, runPackageSmoke } from "../scripts/certification/package-smoke-lib.mjs";
+import { createFixture, runPackageCommand, runPackageSmoke } from "../scripts/certification/package-smoke-lib.mjs";
+import { buildDoctorCommandReport } from "../src/cli/doctor.js";
 
 const temporaryDirectories: string[] = [];
 
@@ -408,6 +409,13 @@ describe("package smoke modes", () => {
       expect(commandRunner.calls.some((call) => call.includes("--pack-destination"))).toBe(false);
     },
   );
+
+  it("asks doctor about a folder for which it names the engine", async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "cg-smoke-fixture-"));
+    temporaryDirectories.push(directory);
+    const { engine } = await buildDoctorCommandReport(createFixture(directory));
+    expect(engine?.families).toMatchObject({ js: { engine: "rust", files: 1 } });
+  });
 
   it("rejects an installed package that reads a project without its Rust engine", async () => {
     const target = "win32-x64-msvc";

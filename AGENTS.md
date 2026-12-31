@@ -38,6 +38,9 @@
 - For repo-understanding flows, start with `node ./dist/cli.js doctor` and `node ./dist/cli.js orient --root . --budget small --json` when `dist` is built; build first if validating the working tree from a fresh checkout.
 - For source-checkout validation and contributor examples, prefer `node ./dist/cli.js ...`; reserve bare `codegraph ...` for published/global install guidance.
 - When package metadata, install scripts, native dependencies, or the resolved npm graph changes, update `package-lock.json` in the same change and verify with `npm ci --ignore-scripts --dry-run` unless lifecycle scripts are part of the behavior under test. Release-candidate package installs MUST also disable lifecycle scripts unless those scripts are under test.
+- Check whatever the native addon gains in an installed package on Linux
+  (`scripts/certification/installed-package-check.mjs`, which CI runs). npm loads the addon another way than
+  a checkout does.
 - Treat `--root` as the project boundary for config lookup, path confinement, and output normalization. Cache/manifests may use the resolved cache anchor (`--cache-dir`/`CODEGRAPH_CACHE_DIR`, repository metadata, or project root); cached contents remain project-relative.
 - Keep discovery glob guidance accurate: `codegraph.config.json` globs are project-root-relative, while CLI `--include-glob`/`--ignore-glob` values are one-off filters relative to each active scan root.
 - Within any claimed cross-language capability, behavior should stay consistent across all supported languages for that capability. Avoid language-subset branches; if a limitation is intentional, document it in the parity docs and cover it with explicit tests in the same change.
@@ -125,6 +128,9 @@ using syntax and facts proven from source. It must not emulate the full language
     `complete` coverage when candidates were not checked.
 - When proof is missing, return `not_found`, leave the call ambiguous, or report `partial`
   coverage with a reason. A miss is acceptable. A wrong answer is not.
+- A new kind of inference, one that gives a type where no rule could before, answers as likely
+  (`confidence: "low"`) and never completes a list or makes a rename safe, until a comparison with the
+  language's reference implementation proves it on real projects.
 - Out of scope. Document the limit instead of implementing it:
   - Expression type inference, such as C# `value.M()` extension dispatch, inferred return types,
     and generic or union result types. A local typed by the written return annotation of a
