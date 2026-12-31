@@ -750,8 +750,13 @@ impl<'g> Resolver<'g> {
         }
         let value = matches!(each.usage, Usage::Read | Usage::Write | Usage::Call(_));
         if value && matches!(found, Resolution::Unresolved(_)) {
-            let extended = self.kt_unknown_receiver(id, &dispatch);
-            found = extended.filter(|found| found.is_found()).unwrap_or(found);
+            let extended = self.kt_unknown_receiver(id, &dispatch).filter(|found| found.is_found());
+            // What the search has met on its way stays in doubt.
+            found = match (found, extended) {
+                (HIDDEN, Some(extended)) => self.unless_hidden(extended),
+                (Resolution::Unresolved(Reason::UnknownReceiver), Some(_)) if !self.reader.is_trusting => found,
+                (_, extended) => extended.unwrap_or(found),
+            };
         }
         // Where nothing that an import names takes the arguments, a function of the package can.
         if matches!(found, Resolution::External | UNREAD)
