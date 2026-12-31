@@ -9,7 +9,7 @@ from pglast.parser import split
 
 from reader import CLOSE, OPEN, Reader, raw_expression, raw_statements, tokens_of
 from trees import inner, parse, raw_nodes
-from world import World
+from world import World, code_start
 
 TREES = "/work/trees"
 SERVER = "-c fsync=off -c session_preload_libraries=tree_hook -c listen_addresses='' -c autovacuum=off -k /work"
@@ -48,8 +48,7 @@ def start_server():
 
 class Postgres(World):
     def __init__(self, project):
-        super().__init__(project["files"])
-        self.project = project
+        super().__init__(project)
         self.plain = [self.readable(text) for text in self.texts]
         self.views, self.copies, self.parameters, self.functions = {}, {}, {}, {}
         self.bodies, self.checked, self.scope = [], set(), {}
@@ -213,24 +212,21 @@ class Postgres(World):
     def load(self):
         from ddl import Statement
 
-        loaded = set()
-        for group in self.project["load"]:
-            files = [i for i, name in enumerate(self.names) if i not in loaded and re.search(group["files"], name)]
-            loaded.update(files)
-            for index in reversed(files) if group.get("reverse") else files:
-                self.new_session()
-                text, view = self.plain[index], ""
-                if self.project.get("dialect") == "dbt":
-                    name = re.sub(r".*/|\.sql$", "", self.names[index])
-                    view = f"create view {name} as "
-                try:
-                    slices = [(part.start, part.stop) for part in split(text, with_parser=False, only_slices=True)]
-                except ParseError as error:
-                    self.fail((index, 0), len(text), str(error))
-                    continue
-                for start, stop in slices:
-                    Statement(self, index, start, text[start:stop], group.get("prepare", False), view).run()
-                self.check_functions(final=False)
+        for index, group in self.in_order():
+            self.new_session()
+            text, view = self.plain[index], ""
+            if self.project.get("dialect") == "dbt":
+                name = re.sub(r".*/|\.sql$", "", self.names[index])
+                view = f"create view {name} as "
+            try:
+                slices = [(part.start, part.stop) for part in split(text, with_parser=False, only_slices=True)]
+            except ParseError as error:
+                self.fail((index, 0), len(text), str(error))
+                continue
+            for start, stop in slices:
+                start += code_start(text[start:stop])
+                Statement(self, index, start, text[start:stop], group.get("prepare", False), view).run()
+            self.check_functions(final=False)
         self.check_functions()
 
     def new_session(self):

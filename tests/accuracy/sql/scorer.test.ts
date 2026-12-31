@@ -21,7 +21,7 @@ const site = (file: string, snippet: string, name: string): Site => {
   const line = texts
     .get(file)!
     .split("\n")
-    .findIndex((text) => text.includes(snippet));
+    .findIndex((text: string) => text.includes(snippet));
   const index = data.files.indexOf(file);
   const found = data.sites.find((s) => s.at[0] === index && s.at[1] === line + 1 && s.name === name);
   if (!found) throw new Error(`No ${name} at ${snippet}.`);
@@ -49,7 +49,7 @@ describe("SQL answers", () => {
 
   it("leave the names of a statement undecided that the database refuses", () => {
     expect(site("queries.sql", "select missing", "missing")).toMatchObject({ unknown: true, targets: [] });
-    expect(data.errors).toEqual([[expect.any(Number), expect.any(Number), 1, 'column "missing" does not exist']]);
+    expect(data.errors).toEqual([[data.files.indexOf("queries.sql"), 30, 1, 'column "missing" does not exist']]);
   });
 
   it("accept the statement that made a table under its old name", () => {
@@ -63,7 +63,7 @@ describe("SQL answers", () => {
     expect((await scoreDefinition(column, at("orders"))).counts).toMatchObject({ near: 1, wrong: 0, right: 0 });
     expect((await scoreDefinition(column, at("customers"))).counts).toMatchObject({ near: 0, wrong: 1 });
     expect((await scoreDefinition(column, at("amount"))).counts).toMatchObject({ near: 0, right: 1 });
-    expect((await scoreDefinition(column, null)).kinds.column).toMatchObject({ names: 1, missing: 1 });
+    expect((await scoreDefinition(column, null)).kinds?.column).toMatchObject({ names: 1, missing: 1 });
   });
 
   it("refuse answers for other text", async () => {

@@ -30,13 +30,7 @@
     "commit": "d8bd5dab92288e953fd7e6b1cccbc67606290ffc",
     "license": "Apache-2.0",
     "files": "^migrations/tenant/",
-    "boot": [
-      "create schema storage",
-      "create role anon",
-      "create role authenticated",
-      "create role service_role",
-      "create role authenticator"
-    ],
+    "boot": ["create role anon", "create role authenticated", "create role service_role", "create role authenticator"],
     "session": ["set search_path = storage, public"],
     "load": [
       {

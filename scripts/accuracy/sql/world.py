@@ -5,6 +5,11 @@ OUTSIDE = "outside"
 UNREAD = "not explained"
 
 
+def code_start(text):
+    """Where a statement starts behind the blanks and comments in front of it."""
+    return re.match(r"(?:\s|--[^\n]*(?:\n|$)|/\*.*?\*/)*", text, re.S).end()
+
+
 def utf16(text):
     return len(text) if text.isascii() else len(text.encode("utf-16-le")) // 2
 
@@ -12,9 +17,10 @@ def utf16(text):
 class World:
     """Names are kept by place: the number of a file and the offset in it."""
 
-    def __init__(self, files):
-        self.names = list(files)
-        self.texts = list(files.values())
+    def __init__(self, project):
+        self.project = project
+        self.names = list(project["files"])
+        self.texts = list(project["files"].values())
         self.sites = {}
         self.entities = {}
         self.near = {}
@@ -72,6 +78,16 @@ class World:
     def fail(self, place, length, message):
         self.errors.append([place, message])
         self.dead[place] = length
+
+    def in_order(self):
+        """The files as a migration tool loads them, each with its group. Numbers count as numbers: 2 comes before 10."""
+        natural = lambda i: [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", self.names[i])]
+        rest = sorted(range(len(self.names)), key=natural)
+        for group in self.project["load"]:
+            chosen = [i for i in rest if re.search(group["files"], self.names[i])]
+            rest = [i for i in rest if i not in chosen]
+            for index in reversed(chosen) if group.get("reverse") else chosen:
+                yield index, group
 
     def tokens(self, index):
         """Every name of a file as (offset, name), in order."""

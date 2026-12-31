@@ -3,7 +3,7 @@ statement knows, a changed spelling shows it: the statement still means the same
 import re
 import sqlite3
 
-from world import World
+from world import World, code_start
 
 TOKEN = re.compile(
     r"(?P<space>\s+|--[^\n]*|/\*.*?\*/)|(?P<text>[xX]?'(?:[^']|'')*')|(?P<mark>\d[\w.]*|[?:@$]\w+)"
@@ -54,8 +54,7 @@ def changed(text, tokens, places):
 
 class Sqlite(World):
     def __init__(self, project):
-        super().__init__(project["files"])
-        self.project = project
+        super().__init__(project)
         self.plain = [self.readable(text) for text in self.texts]
         self.objects, self.columns, self.functions, self.made = {}, {}, set(), 0
         self.db = sqlite3.connect(":memory:", isolation_level=None)
@@ -84,18 +83,15 @@ class Sqlite(World):
         return ()
 
     def load(self):
-        loaded = set()
-        for group in self.project["load"]:
-            files = [i for i, name in enumerate(self.names) if i not in loaded and re.search(group["files"], name)]
-            loaded.update(files)
-            for index in reversed(files) if group.get("reverse") else files:
-                text, start = self.plain[index], 0
-                for token in tokens_of(text) + [None]:
-                    end = token.end if token else len(text)
-                    if token is None or token.name == ";" and sqlite3.complete_statement(text[start:end]):
-                        if tokens_of(text[start:end].rstrip().rstrip(";")):
-                            Statement(self, index, start, text[start:end], group.get("prepare", False)).run()
-                        start = end
+        for index, group in self.in_order():
+            text, start = self.plain[index], 0
+            for token in tokens_of(text) + [None]:
+                end = token.end if token else len(text)
+                if token is None or token.name == ";" and sqlite3.complete_statement(text[start:end]):
+                    start += code_start(text[start:end])
+                    if text[start:end].strip(" \n\t;"):
+                        Statement(self, index, start, text[start:end], group.get("prepare", False)).run()
+                    start = end
 
     def attempt(self, db, text):
         """Runs a statement. A function that the application adds to SQLite gets a stand-in."""

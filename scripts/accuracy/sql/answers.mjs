@@ -45,6 +45,7 @@ export function count(data, report) {
   const key = (at) => positionKey([data.files[at[0]], at[1], at[2]]);
   const near = new Map(data.relations.map(([, [at], [table]]) => [key(at), key(table)]));
   const isNear = ({ at, actual }) => near.get(positionKey(at)) === positionKey(actual);
+  /** @type {Record<string, Record<string, number>>} */
   const kinds = {};
   const add = (kind, field, number = 1) => {
     kinds[kind] ??= Object.fromEntries(FIELDS.map((each) => [each, 0]));
