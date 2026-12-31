@@ -297,7 +297,6 @@ exports[`native semantic coverage > keeps native semantics stable for representa
       "main.py:3",
       "main.py:7",
       "utils.py:1",
-      "utils.py:30",
     ],
     "status": "ok",
   },

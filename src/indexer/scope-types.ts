@@ -108,6 +108,8 @@ export type Binding = {
    * file scope, so the language decides which uses the member names.
    */
   generatedOwner?: SyntaxNodeLike;
+  /** @deprecated Always absent, since the Rust engine reads JavaScript and TypeScript. */
+  heldModuleSpecifier?: string | null;
   import?: ScopeImportBinding;
   /** The body of the inline Rust module this binding declares. */
   module?: Scope;
@@ -147,6 +149,8 @@ export type Scope = {
   parent: Scope | undefined;
   /** Rust wildcard imports written in this scope. */
   starImports?: ImportBinding[];
+  /** @deprecated Always absent, since the Rust engine reads JavaScript and TypeScript. */
+  pendingCoveringNames?: Set<string>;
   /** Syntax-node ids of uses resolved when this scope closes. Absent when nothing is waiting. */
   queuedUseIds?: number[];
   /**

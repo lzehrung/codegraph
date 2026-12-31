@@ -436,6 +436,8 @@ export const goCells: MatrixCell[] = [
     expected: { file: "base.go", line: 3, token: "Run" },
     decoy: { file: "other.go", line: 3, token: "Run" },
     decoyKind: "callable",
+    // Nobody read more than the words of `generated.go`, and it belongs to the same package.
+    partialCoverageReason: "parser_degraded",
     edge: { label: "calls", fromFile: "use.go", fromName: "Call" },
   },
   {

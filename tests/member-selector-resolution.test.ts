@@ -223,9 +223,11 @@ const PARTIAL_FUNCTIONS = new Set(["java", "csharp", "c", "ruby", "swift"]);
 const FUNCTION_SELECTOR_DOUBTS = new Set(["go", "js", "rust", "ts", "tsx"]);
 const POSITION_RENAME_LIMITS: Readonly<Record<string, readonly Decoy[]>> = {
   php: ["local", "parameter"],
-  python: ["parameter"],
   ruby: ["parameter"],
 };
+
+// A call can pass the parameter by its name, also one that nothing in the project shows.
+const NAMED_PARAMETERS = new Set(["python"]);
 
 function readPosition(position: Position): Position {
   return { line: position.line, column: position.column };
@@ -308,7 +310,7 @@ async function checkMatrix(index: ProjectIndex, root: string, file: string, lang
   const edits = rename.edits.map(({ range }) => readPosition(range.start));
   expect.soft(edits, `${language}/${decoy} rename edits`).toEqual(expectedSites);
   if (doubt) expectRenameDoubt(rename, doubt);
-  else expect(rename.safe).toBe(!expectedPartial);
+  else expect(rename.safe).toBe(!expectedPartial && !(decoy === "parameter" && NAMED_PARAMETERS.has(language)));
   return { outcomes, locations, coverage: references.referenceCoverage, bare: bare.status, edits, safe: rename.safe };
 }
 

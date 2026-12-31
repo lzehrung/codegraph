@@ -388,11 +388,12 @@ it("leads eager Python reads to the later declaration that makes their name a lo
       source.site("later", "# default"),
       source.site("later", "# class body"),
     ];
-    const markers = ["# immediate", "# first iterable", "# decorator", "# default", "# class body", "# declaration"];
-    const wanted = placeKeys(
+    const markers = ["# immediate", "# first iterable", "# default", "# class body", "# declaration", "# bound"];
+    const places = placeKeys(
       sources,
-      [...markers, "# bound"].map((marker) => source.at("later", marker)),
+      markers.map((marker) => source.at("later", marker)),
     );
+    const wanted = [...places, "eager.py:5:6"].sort();
     const answers = await probeAnswers(root, await snapshotOf(root, index), {
       uses,
       declarations: [source.site("later", "# declaration")],
@@ -905,9 +906,10 @@ describe("Python packaged source root policy", () => {
         await writeFixtureFiles(root, files);
         const index = await buildProjectIndex(root, { cache: "off" });
         // A module at the top of the project and one of the standard library are found first, and have no such function.
-        // A folder without an initializer is no package of the source root.
-        const isHidden = ["flat module", "stdlib name", "namespace package"].includes(scenario);
-        for (const site of [PYTHON_SRC_USE, PYTHON_SRC_DIRECT]) {
+        const isHidden = ["flat module", "stdlib name"].includes(scenario);
+        // Without an initializer, nothing gives the package itself the function.
+        const sites = scenario === "namespace package" ? [PYTHON_SRC_DIRECT] : [PYTHON_SRC_USE, PYTHON_SRC_DIRECT];
+        for (const site of sites) {
           const result = await goToDefinition(index, await requestAt(root, site));
           expect(result.status).toBe(isHidden ? "not_found" : "ok");
           if (result.status === "ok") expect(normalizePath(result.definition.file)).toContain("/src/widget/core.py");

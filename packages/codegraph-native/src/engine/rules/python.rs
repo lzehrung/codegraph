@@ -24,6 +24,7 @@ pub(super) static RULES: Rules = Rules {
         (Kind::ROLES, &["attribute"]),
         (Kind::STATEMENT, &["expression_statement"]),
     ],
+    mended: None,
     symbols: None,
     quoted: |node, _| python::quoted(node),
     documented: None,

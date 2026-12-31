@@ -1,8 +1,7 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { brotliCompressSync, brotliDecompressSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createAgentSession, type AgentProjectSnapshot } from "../src/agent/session.js";
+import { createAgentSession } from "../src/agent/session.js";
 import { createCodeReviewSession } from "../src/session.js";
 import {
   buildProjectIndex,
@@ -14,16 +13,6 @@ import {
   type ProjectIndex,
 } from "../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
-import {
-  createProjectSnapshotIdentity,
-  projectSnapshotFilesSignature,
-} from "../src/indexer/build-cache/project-snapshot.js";
-import {
-  DETAILED_SYMBOL_GRAPH_SNAPSHOT_FILENAME,
-  detailedSymbolGraphSnapshotPath,
-  writeDetailedSymbolGraphSnapshot,
-} from "../src/indexer/build-cache/detailed-graph-snapshot.js";
-import { loadManifest } from "../src/indexer/build-cache/manifest.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import {
@@ -51,12 +40,6 @@ const SETTINGS = { threads: 1, logLevel: "silent" } as const;
 type WarmBuild = {
   name: string;
   build: (root: string, report: BuildReport) => Promise<ProjectIndex>;
-  /**
-   * Files a build extracts after `pkg/__init__.py` gains or loses `cli`: the initializer and the two importers that
-   * read it. A disk update also extracts `other.py`, which imports the initializer without reading it, because it
-   * extracts every importer of a changed initializer.
-   */
-  initializerEditExtracts: number;
 };
 
 /** The builds that reuse cached modules, each through its own invalidation path. */
@@ -64,17 +47,14 @@ const WARM_BUILDS: readonly WarmBuild[] = [
   {
     name: "memory update",
     build: (root, report) => buildProjectIndexIncremental(root, { ...SETTINGS, cache: "memory", report }),
-    initializerEditExtracts: 3,
   },
   {
     name: "disk update",
     build: (root, report) => buildProjectIndexIncremental(root, { ...SETTINGS, cache: "disk", report }),
-    initializerEditExtracts: 4,
   },
   {
     name: "disk-cache full build",
     build: (root, report) => buildProjectIndex(root, { ...SETTINGS, cache: "disk", report }),
-    initializerEditExtracts: 3,
   },
 ];
 
@@ -118,7 +98,7 @@ function edges(index: Pick<ProjectIndex, "graph">, root: string): string[] {
 
 type CheckedBuild = { index: ProjectIndex; cold: ProjectIndex; bindings: Record<string, string[]>; extracted: number };
 
-/** One warm build checked against a cold build of the same tree, with the number of files it extracted again. */
+/** One warm build checked against a cold build of the same tree, with the number of files it read again. */
 async function warmMatchingCold(warm: WarmBuild, root: string): Promise<CheckedBuild> {
   const report: BuildReport = { timings: {} };
   const index = await warm.build(root, report);
@@ -168,12 +148,12 @@ describe("warm Python source root bindings", () => {
     const options = { ...SETTINGS, cache: "disk" } as const;
     const manifest = path.join(root, "pyproject.toml");
 
-    async function check(expected: string | undefined): Promise<void> {
+    async function check(expected: string | undefined, calls = expected ? 2 : 0): Promise<void> {
       const checked = await warmMatchingCold(warm, root);
       expect(await definitionFile(checked, root, use.file, use.line, use.token)).toBe(expected);
       const cold = await probeAnswers(root, await snapshotOf(root, checked.cold), probe);
       expect(await probeAnswers(root, await snapshotOf(root, checked.index), probe)).toEqual(cold);
-      expect(cold.calls.filter((edge) => edge.startsWith("tests/use.py:exercise -> "))).toHaveLength(expected ? 2 : 0);
+      expect(cold.calls.filter((edge) => edge.startsWith("tests/use.py:exercise -> "))).toHaveLength(calls);
       if (warm.name.startsWith("disk")) {
         closeDiskCacheDatabase(root, options);
         clearMemoryCache();
@@ -183,8 +163,9 @@ describe("warm Python source root bindings", () => {
       }
     }
 
+    // What Python loads with the roots of the project on its path: the project itself and `src`, or what the manifest adds.
     try {
-      await check(undefined);
+      await check(from);
       await fsp.writeFile(manifest, finderManifest("src"));
       const fixedTime = 1_735_696_984;
       await fsp.utimes(manifest, fixedTime, fixedTime);
@@ -194,9 +175,10 @@ describe("warm Python source root bindings", () => {
       await fsp.utimes(manifest, fixedTime, fixedTime);
       const after = await fsp.stat(manifest, { bigint: true });
       expect([after.size, after.mtimeNs]).toEqual([before.size, before.mtimeNs]);
+      // Both `src` and `lib` have the package now, and nothing says which of them comes first.
       await check(undefined);
       await fsp.rm(manifest);
-      await check(undefined);
+      await check(from);
       await fsp.writeFile(manifest, finderManifest("src"));
       await check(from);
 
@@ -208,13 +190,14 @@ describe("warm Python source root bindings", () => {
       const initializer = path.join(root, "src/widget/__init__.py");
       const moved = path.join(root, "src/widget/initializer.py");
       await fsp.rename(initializer, moved);
-      await check(undefined);
+      // Without its initializer the package still has the module, but no longer the name `invoke`.
+      await check(from, 1);
       await fsp.rename(moved, initializer);
       await check(from);
 
       const boundary = path.join(root, "src/widget/pyproject.toml");
       await fsp.writeFile(boundary, '[project]\nname = "other"\n');
-      await check(undefined);
+      await check(from);
       await fsp.rm(boundary);
       await check(from);
     } finally {
@@ -222,47 +205,46 @@ describe("warm Python source root bindings", () => {
     }
   });
 
-  it.each(WARM_BUILDS)("tracks a deep nested boundary without entering it ($name)", async (warm) => {
-    const root = await roots.create("cg-py-src-deep-boundary-");
-    const boundary = path.join(root, "src/widget/feature/pyproject.toml");
-    const backup = path.join(root, "src/widget/feature/old.toml");
-    const options = { ...SETTINGS, cache: "disk" } as const;
-    const probe: ProbeSites = {
-      uses: [...PYTHON_SRC_CHILD_USES, PYTHON_SRC_USE],
-      declarations: [{ file: PYTHON_SRC_CHILD, line: 1, token: "invoke" }],
-      rename: true,
-    };
-    await writeFiles(root, PYTHON_SRC_CHILD_FILES);
-    try {
-      async function check(blocked: boolean): Promise<void> {
-        const checked = await warmMatchingCold(warm, root);
-        const cold = await probeAnswers(root, await snapshotOf(root, checked.cold), probe);
-        expect(cold.gotos).toEqual([
-          blocked ? "not_found" : `${PYTHON_SRC_CHILD}:1:5`,
-          blocked ? "not_found" : `${PYTHON_SRC_CHILD}:1:5`,
-          `${from}:1:5`,
-        ]);
-        expect(await probeAnswers(root, await snapshotOf(root, checked.index), probe)).toEqual(cold);
-        if (warm.name.startsWith("disk")) {
-          closeDiskCacheDatabase(root, options);
-          clearMemoryCache();
-          const reopened = await warm.build(root, { timings: {} });
-          expect(await probeAnswers(root, await snapshotOf(root, reopened), probe)).toEqual(cold);
+  it.each(WARM_BUILDS)(
+    "opens a package with a manifest of its own, which Python does not read ($name)",
+    async (warm) => {
+      const root = await roots.create("cg-py-src-deep-boundary-");
+      const boundary = path.join(root, "src/widget/feature/pyproject.toml");
+      const backup = path.join(root, "src/widget/feature/old.toml");
+      const options = { ...SETTINGS, cache: "disk" } as const;
+      const probe: ProbeSites = {
+        uses: [...PYTHON_SRC_CHILD_USES, PYTHON_SRC_USE],
+        declarations: [{ file: PYTHON_SRC_CHILD, line: 1, token: "invoke" }],
+        rename: true,
+      };
+      await writeFiles(root, PYTHON_SRC_CHILD_FILES);
+      try {
+        async function check(): Promise<void> {
+          const checked = await warmMatchingCold(warm, root);
+          const cold = await probeAnswers(root, await snapshotOf(root, checked.cold), probe);
+          expect(cold.gotos).toEqual([`${PYTHON_SRC_CHILD}:1:5`, `${PYTHON_SRC_CHILD}:1:5`, `${from}:1:5`]);
+          expect(await probeAnswers(root, await snapshotOf(root, checked.index), probe)).toEqual(cold);
+          if (warm.name.startsWith("disk")) {
+            closeDiskCacheDatabase(root, options);
+            clearMemoryCache();
+            const reopened = await warm.build(root, { timings: {} });
+            expect(await probeAnswers(root, await snapshotOf(root, reopened), probe)).toEqual(cold);
+          }
         }
+        await check();
+        await writeFiles(root, PYTHON_SRC_CHILD_BOUNDARY);
+        await check();
+        await fsp.rename(boundary, backup);
+        await check();
+        await fsp.rename(backup, boundary);
+        await check();
+        await fsp.rm(boundary);
+        await check();
+      } finally {
+        closeDiskCacheDatabase(root, options);
       }
-      await check(false);
-      await writeFiles(root, PYTHON_SRC_CHILD_BOUNDARY);
-      await check(true);
-      await fsp.rename(boundary, backup);
-      await check(false);
-      await fsp.rename(backup, boundary);
-      await check(true);
-      await fsp.rm(boundary);
-      await check(false);
-    } finally {
-      closeDiskCacheDatabase(root, options);
-    }
-  });
+    },
+  );
 
   it("does not let an ignored file change the package selected by cold or warm resolution", async () => {
     const root = await roots.create("cg-py-src-ignored-shadow-");
@@ -308,7 +290,7 @@ describe("warm Python source root bindings", () => {
     try {
       const first = await buildProjectIndexIncremental(root, disk);
       const exact = await readAnswers(first, probe);
-      // The nested project cannot bind its same-spelled import to this declaration.
+      // The empty package does not pass the name on, so nothing says what the nested project imports.
       expect(exact.renames[0]).toMatchObject({
         safe: false,
         warnings: ["unaccounted_occurrence:examples/tutorial/run.py:1:20"],
@@ -334,7 +316,8 @@ describe("warm Python source root bindings", () => {
         "tests/plain.py:3:12",
       ]);
       const fileEdges = [
-        "examples/tutorial/run.py -> external:widget",
+        // The nested project has no such package, so the one of the project around it counts.
+        "examples/tutorial/run.py -> src/widget/__init__.py",
         "tests/alias.py -> src/widget/core.py",
         "tests/plain.py -> src/widget/core.py",
         "tests/use.py -> src/widget/__init__.py",
@@ -354,8 +337,8 @@ describe("warm Python source root bindings", () => {
       expect(ambiguous.gotos).toEqual(["not_found", "not_found"]);
       expect(ambiguous.calls).toEqual([]);
       expect(ambiguous.references).toEqual([
-        { coverage: "partial", sites: [`${from}:1:5`] },
-        { coverage: "partial", sites: [`${flat}:1:5`] },
+        { coverage: "partial", sites: [`${from}:1:5`], unaccountedOccurrence: "examples/tutorial/run.py:1:20" },
+        { coverage: "partial", sites: [`${flat}:1:5`], unaccountedOccurrence: "examples/tutorial/run.py:1:20" },
       ]);
       expect(ambiguous.renames).toEqual([
         expect.objectContaining({ safe: false, sites: [`${from}:1:5`] }),
@@ -375,7 +358,12 @@ describe("warm Python source root bindings", () => {
     const root = await roots.create("cg-py-src-session-manifest-");
     const disk = { ...SETTINGS, cache: "disk" } as const;
     const manifest = path.join(root, "pyproject.toml");
-    await writeFiles(root, PYTHON_SRC_LAYOUT_FILES);
+    await writeFiles(root, {
+      ...PYTHON_SRC_LAYOUT_FILES,
+      "lib/widget/__init__.py": "",
+      [other]: "def invoke():\n    return 2\n",
+      "pyproject.toml": finderManifest("src"),
+    });
     const fixedTime = 1_735_696_984;
     await fsp.utimes(manifest, fixedTime, fixedTime);
     const req = await requestAt(root, use);
@@ -388,7 +376,7 @@ describe("warm Python source root bindings", () => {
         const initial = await agent.loadProject({ symbolGraph: "skip" });
         expect((await goToDefinition(initial.index, req)).status).toBe("ok");
         const before = await fsp.stat(manifest, { bigint: true });
-        await fsp.writeFile(manifest, PYTHON_SRC_FLIT.replace('name = "widget"', 'name = "otherx"'));
+        await fsp.writeFile(manifest, finderManifest("lib"));
         await fsp.utimes(manifest, fixedTime, fixedTime);
         const after = await fsp.stat(manifest, { bigint: true });
         expect([after.size, after.mtimeNs]).toEqual([before.size, before.mtimeNs]);
@@ -407,7 +395,7 @@ describe("warm Python source root bindings", () => {
     }
   });
 
-  it("keeps the existing lookup when only a nested project declares a source root", async () => {
+  it("looks in the nearest project first, and in the one around it once that is none", async () => {
     const root = await roots.create("cg-py-src-nested-session-");
     const disk = { ...SETTINGS, cache: "disk" } as const;
     const nested = "src/standalone";
@@ -436,7 +424,8 @@ describe("warm Python source root bindings", () => {
           const result = await goToDefinition(index, req);
           expect(result.status).toBe("ok");
           if (result.status !== "ok") throw new Error("Missing ordinary Python import");
-          expect(normalizePath(result.definition.file)).toBe(normalizePath(path.join(root, from)));
+          const nearest = removed ? from : `${nested}/${from}`;
+          expect(normalizePath(result.definition.file)).toBe(normalizePath(path.join(root, nearest)));
         }
       }
     } finally {
@@ -487,8 +476,8 @@ describe("warm builds rebind a Python `from pkg import name` like a cold build",
         "named helper <- pkg -> pkg/__init__.py",
         "namespace keep <- ns -> ns/keep.py",
       ]);
-      // Only the importer of the deleted modules extracts again.
-      expect(deleted.extracted).toBe(1);
+      // The importer is looked up again, not read again.
+      expect(deleted.extracted).toBe(0);
       expect(await definitionFile(deleted, root, "user.py", 7, "value")).not.toBe("pkg/mod.py");
 
       await writeFiles(root, submodules);
@@ -512,7 +501,8 @@ describe("warm builds rebind a Python `from pkg import name` like a cold build",
       {
         change: "loses its last Python file",
         keepsDataFile: true,
-        user: ["namespace nsp <- . -> pkg/nsp", "named thing <- .nsp -> external:.nsp"],
+        // Python still has an empty package here. The index knows a directory only by the source files in it.
+        user: ["named nsp <- . -> pkg/__init__.py", "named thing <- .nsp -> external:.nsp"],
       },
     ].map((scenario) => ({ ...scenario, warm, name: warm.name })),
   );
@@ -535,7 +525,7 @@ describe("warm builds rebind a Python `from pkg import name` like a cold build",
       const removed = await warmMatchingCold(warm, root);
       expect(removed.bindings["pkg/user.py"]).toEqual(user);
       expect(removed.bindings["pkg/other.py"]).toEqual(["named marker <- . -> pkg/__init__.py"]);
-      expect(removed.extracted).toBe(1);
+      expect(removed.extracted).toBe(0);
 
       await writeFiles(root, thing);
       const restored = await warmMatchingCold(warm, root);
@@ -568,14 +558,15 @@ describe("warm builds rebind a Python `from pkg import name` like a cold build",
       // `import pkg.cli` and a name no submodule competes for never read the initializer.
       expect(attribute.bindings["alias.py"]).toEqual(["namespace tool <- pkg.cli -> pkg/cli.py"]);
       expect(attribute.bindings["other.py"]).toEqual(["named helper <- pkg -> pkg/__init__.py"]);
-      expect(attribute.extracted).toBe(warm.initializerEditExtracts);
+      // Where the imports of the other files lead is looked up again, without reading those files.
+      expect(attribute.extracted).toBe(1);
       expect(await definitionFile(attribute, root, "main.py", 5, "cli")).toBe("pkg/__init__.py");
 
       await writeFiles(root, { "pkg/__init__.py": initializer });
       const submodule = await warmMatchingCold(warm, root);
       expect(submodule.bindings["pkg/app.py"]).toEqual(["namespace cli <- . -> pkg/cli.py"]);
       expect(submodule.bindings["main.py"]).toEqual(["namespace cli <- pkg -> pkg/cli.py"]);
-      expect(submodule.extracted).toBe(warm.initializerEditExtracts);
+      expect(submodule.extracted).toBe(1);
       expect(await definitionFile(submodule, root, "main.py", 5, "main")).toBe("pkg/cli.py");
     },
   );
@@ -625,57 +616,25 @@ describe("warm builds and a Python module no listing names", () => {
     "namespace hiddenpkg <- pkg -> pkg/hiddenpkg/__init__.py",
   ];
 
-  /** The importer's bindings in a cold build of the tree as it is. */
-  async function coldBindings(root: string): Promise<string[] | undefined> {
-    return bindings(await buildProjectIndex(root, { ...SETTINGS, cache: "off" }), root)["user.py"];
-  }
-
-  it.each(WARM_BUILDS)(
-    "keeps its bindings when an ignored submodule appears or goes: a documented limit ($name)",
-    async (warm) => {
-      const root = await roots.create("cg-py-ignored-limit-");
-      await writeFiles(root, FILES);
-      const primed = await warmMatchingCold(warm, root);
-      expect(primed.bindings["user.py"]).toEqual(ATTRIBUTES);
-
-      await writeFiles(root, IGNORED);
-      const report: BuildReport = { timings: {} };
-      const appeared = await warm.build(root, report);
-      expect(bindings(appeared, root)["user.py"]).toEqual(ATTRIBUTES);
-      expect(report.files?.cached).toBe(report.files?.total);
-      expect(await coldBindings(root)).toEqual(SUBMODULES);
-
-      await fsp.rm(path.join(root, "pkg", "hidden.py"));
-      await fsp.rm(path.join(root, "pkg", "hiddenpkg"), { recursive: true });
-      const gone = await warm.build(root, { timings: {} });
-      expect(bindings(gone, root)["user.py"]).toEqual(ATTRIBUTES);
-      expect(await coldBindings(root)).toEqual(ATTRIBUTES);
-    },
-  );
-
-  it.each(WARM_BUILDS)("binds the ignored submodule once the importer changes ($name)", async (warm) => {
-    const root = await roots.create("cg-py-ignored-importer-");
+  it.each(WARM_BUILDS)("binds no ignored submodule, whatever else changes ($name)", async (warm) => {
+    const root = await roots.create("cg-py-ignored-limit-");
     await writeFiles(root, FILES);
-    await warmMatchingCold(warm, root);
+    const check = async (extracted: number): Promise<void> => {
+      const checked = await warmMatchingCold(warm, root);
+      expect(checked.bindings["user.py"]).toEqual(ATTRIBUTES);
+      expect(checked.extracted).toBe(extracted);
+    };
+    await check(Object.keys(FILES).length - 1);
+    // Python loads both modules from here on. Discovery leaves them out, so the index knows nothing of them.
     await writeFiles(root, IGNORED);
-    await warm.build(root, { timings: {} });
-
+    await check(0);
     await writeFiles(root, { "user.py": `${FILES["user.py"]}# edited\n` });
-    const healed = await warmMatchingCold(warm, root);
-    expect(healed.bindings["user.py"]).toEqual(SUBMODULES);
-    expect(healed.extracted).toBe(1);
-  });
-
-  it.each(WARM_BUILDS)("binds the ignored submodule once the package initializer changes ($name)", async (warm) => {
-    const root = await roots.create("cg-py-ignored-initializer-");
-    await writeFiles(root, FILES);
-    await warmMatchingCold(warm, root);
-    await writeFiles(root, IGNORED);
-    await warm.build(root, { timings: {} });
-
+    await check(1);
     await writeFiles(root, { "pkg/__init__.py": `${FILES["pkg/__init__.py"]}# edited\n` });
-    const healed = await warmMatchingCold(warm, root);
-    expect(healed.bindings["user.py"]).toEqual(SUBMODULES);
+    await check(1);
+    await fsp.rm(path.join(root, "pkg", "hidden.py"));
+    await fsp.rm(path.join(root, "pkg", "hiddenpkg"), { recursive: true });
+    await check(0);
   });
 
   it.each(WARM_BUILDS)("binds the submodule once its ignore rule goes ($name)", async (warm) => {
@@ -706,60 +665,7 @@ describe("warm builds and a Python module no listing names", () => {
   });
 });
 
-describe("the detailed graph a disk session serves for a Python module no listing names", () => {
-  const IMPORTER = [
-    "from pkg import hidden",
-    "from pkg import hiddenpkg",
-    "",
-    "",
-    "def use():",
-    "    return hidden.run() + hiddenpkg.go()",
-    "",
-  ].join("\n");
-
-  /** The import nodes of `user.py` as `name:kind`, the kinds the detailed graph serves. */
-  function importNodes(snapshot: AgentProjectSnapshot): string[] {
-    return [...snapshot.symbolGraph.nodes.values()]
-      .filter((node) => node.file.endsWith("user.py") && (node.kind === "import" || node.kind === "namespaceImport"))
-      .map((node) => `${node.name}:${node.kind}`)
-      .sort();
-  }
-
-  it("is not the earlier graph after the cache is rebuilt from scratch with an ignored submodule bound", async () => {
-    const root = await roots.create("cg-py-ignored-session-");
-    await writeFiles(root, {
-      ".gitignore": "pkg/hidden.py\npkg/hiddenpkg/\n",
-      "pkg/__init__.py": "from .core import Engine\n",
-      "pkg/core.py": "class Engine:\n    pass\n",
-      "user.py": IMPORTER,
-    });
-    const buildOptions = { ...SETTINGS, cache: "disk" } as const;
-    const first = createAgentSession({ root, buildOptions, freshness: { policy: "manual" } });
-    const initial = await first.loadProject();
-    first.invalidate();
-    expect(importNodes(initial)).toEqual(["hidden:import", "hiddenpkg:import"]);
-
-    await writeFiles(root, {
-      "pkg/hidden.py": "def run():\n    return 1\n",
-      "pkg/hiddenpkg/__init__.py": "def go():\n    return 1\n",
-    });
-    // The graph snapshot stays; the index it was built from goes, so the next build extracts every file again.
-    const cacheDir = initial.index.cacheRootDir ?? "";
-    for (const entry of await fsp.readdir(cacheDir)) {
-      if (entry === DETAILED_SYMBOL_GRAPH_SNAPSHOT_FILENAME) continue;
-      await fsp.rm(path.join(cacheDir, entry), { recursive: true, force: true, maxRetries: 5 });
-    }
-
-    const second = createAgentSession({ root, buildOptions, freshness: { policy: "manual" } });
-    try {
-      const rebuilt = await second.loadProject();
-      expect(importNodes(rebuilt)).toEqual(["hidden:namespaceImport", "hiddenpkg:namespaceImport"]);
-      expect(importNodes(rebuilt)).toEqual(importNodes(await coldSnapshot(root)));
-    } finally {
-      second.invalidate();
-    }
-  });
-
+describe("a disk session and a Python module no listing names", () => {
   // An importer of an ignored module, and of a decoy that declares the same name. Nothing listed is named `hidden`.
   const MODULE_FILES = {
     ".gitignore": "pkg/hidden.py\npkg/hidden.pyi\n",
@@ -775,166 +681,34 @@ describe("the detailed graph a disk session serves for a Python module no listin
     declarations: [{ file: "decoy.py", line: 1, token: "run" }],
     rename: false,
   };
-  // The ignored module stays unlisted. Its unresolved call is a doubt, not a reference to the decoy.
   const MODULE_ANSWERS = {
     gotos: ["not_found", "decoy.py:1:5"],
-    references: [
-      { coverage: "partial", sites: ["decoy.py:1:5", "user.py:5:33"], unaccountedOccurrence: "user.py:5:19" },
-    ],
+    references: [{ coverage: "complete", sites: ["decoy.py:1:5", "user.py:5:33"] }],
     calls: ["user.py:dispatch -> decoy.py:run @user.py:5:27"],
     renames: [],
   };
-  const MODULE_OPTIONS = { ...SETTINGS, cache: "disk" } as const;
-  const PROJECT_SNAPSHOT_FILE = "project-index-snapshot.json";
-  const LONG_AGO = new Date("2000-01-01T00:00:00Z");
 
-  /** One session over `root` that loads the project, with its graph snapshot, and ends. */
-  async function loadOnce(root: string): Promise<AgentProjectSnapshot> {
-    const session = createAgentSession({ root, buildOptions: MODULE_OPTIONS, freshness: { policy: "manual" } });
-    try {
-      return await session.loadProject();
-    } finally {
-      session.invalidate();
-    }
-  }
-
-  /** The kind of the `hidden` import node in `user.py`. */
-  function hiddenKind(snapshot: AgentProjectSnapshot): string[] {
-    return importNodes(snapshot).filter((node) => node.startsWith("hidden:"));
-  }
-
-  /** Drops every cached artifact of the project except the graph snapshot, so that the next build extracts again. */
-  async function dropIndexKeepingGraphSnapshot(snapshot: AgentProjectSnapshot): Promise<void> {
-    const cacheDir = snapshot.index.cacheRootDir ?? "";
-    for (const entry of await fsp.readdir(cacheDir)) {
-      if (entry === DETAILED_SYMBOL_GRAPH_SNAPSHOT_FILENAME) continue;
-      await fsp.rm(path.join(cacheDir, entry), { recursive: true, force: true, maxRetries: 5 });
-    }
-  }
-
-  it("follows an ignored stub that appears and goes, from the graph snapshot that the state before it wrote", async () => {
+  it("answers the same whether the ignored module is there or not", async () => {
     const root = await roots.create("cg-py-ignored-stub-");
     await writeFiles(root, MODULE_FILES);
-    const graphSnapshot = detailedSymbolGraphSnapshotPath(root, MODULE_OPTIONS);
-    const initial = await loadOnce(root);
-    expect(hiddenKind(initial)).toEqual(["hidden:import"]);
-    expect(await probeAnswers(root, initial, MODULE_PROBE)).toEqual(MODULE_ANSWERS);
-
-    const follow = async (change: () => Promise<void>, kind: "import" | "namespaceImport"): Promise<void> => {
-      // The graph snapshot of the earlier state stays; the index it was built from goes.
-      await fsp.utimes(graphSnapshot, LONG_AGO, LONG_AGO);
-      await dropIndexKeepingGraphSnapshot(initial);
-      await change();
-      const rebuilt = await loadOnce(root);
-      expect(hiddenKind(rebuilt)).toEqual([`hidden:${kind}`]);
-      expect(hiddenKind(rebuilt)).toEqual(hiddenKind(await coldSnapshot(root)));
-      expect(await probeAnswers(root, rebuilt, MODULE_PROBE)).toEqual(MODULE_ANSWERS);
-      expect([...rebuilt.index.byFile.values()].map((module) => path.basename(module.file))).not.toContain(
-        "hidden.pyi",
-      );
-      // The graph snapshot was written again, and a reload that changes nothing serves it.
-      expect((await fsp.stat(graphSnapshot)).mtime.getTime()).toBeGreaterThan(LONG_AGO.getTime());
-      await fsp.utimes(graphSnapshot, LONG_AGO, LONG_AGO);
-      expect(hiddenKind(await loadOnce(root))).toEqual([`hidden:${kind}`]);
-      expect((await fsp.stat(graphSnapshot)).mtime.getTime()).toBe(LONG_AGO.getTime());
-    };
-    await follow(() => writeFiles(root, { "pkg/hidden.pyi": "def run() -> int: ...\n" }), "namespaceImport");
-    await follow(() => fsp.rm(path.join(root, "pkg", "hidden.pyi")), "import");
-  });
-
-  /** Rewrites the project snapshot as a build wrote it before the unlisted Python bindings were signed. */
-  async function rewriteAsOlderBuild(root: string, index: ProjectIndex): Promise<void> {
-    const snapshotFile = path.join(index.cacheRootDir ?? "", PROJECT_SNAPSHOT_FILE);
-    const payload = JSON.parse(brotliDecompressSync(await fsp.readFile(snapshotFile)).toString("utf8")) as {
-      filesSignature: string;
-      unlistedPythonBindings?: string | null;
-    };
-    const manifest = await loadManifest(root, MODULE_OPTIONS);
-    payload.filesSignature = projectSnapshotFilesSignature(new Map(Object.entries(manifest?.files ?? {})), root);
-    delete payload.unlistedPythonBindings;
-    await fsp.writeFile(snapshotFile, brotliCompressSync(JSON.stringify(payload)));
-  }
-
-  it("is not read as proof that no unlisted module is bound when an older build wrote it", async () => {
-    const root = await roots.create("cg-py-older-snapshot-");
-    await writeFiles(root, MODULE_FILES);
-    const graphSnapshot = detailedSymbolGraphSnapshotPath(root, MODULE_OPTIONS);
-    const initial = await loadOnce(root);
-    expect(hiddenKind(initial)).toEqual(["hidden:import"]);
-    const earlierGraph = await fsp.readFile(graphSnapshot);
-
-    // The ignored module appears and the index is built again. An older build left no digest for its binding, and its
-    // signature is the one that the earlier graph snapshot carries.
-    await writeFiles(root, { "pkg/hidden.py": "def run():\n    return 1\n" });
-    await dropIndexKeepingGraphSnapshot(initial);
-    const built = await buildProjectIndexIncremental(root, MODULE_OPTIONS);
-    expect(bindings(built, root)["user.py"]?.[0]).toBe("namespace hidden <- pkg -> pkg/hidden.py");
-    await rewriteAsOlderBuild(root, built);
-
-    const reopened = await loadOnce(root);
-    expect(hiddenKind(reopened)).toEqual(["hidden:namespaceImport"]);
-    expect(hiddenKind(reopened)).toEqual(hiddenKind(await coldSnapshot(root)));
-    expect((await fsp.readFile(graphSnapshot)).equals(earlierGraph)).toBe(false);
-  });
-
-  it.each([
-    { name: "an ignored module that is still there", hidden: "kept", sidecar: true, kind: "namespaceImport" },
-    { name: "an ignored module that was deleted", hidden: "deleted", sidecar: true, kind: "import" },
-    { name: "an ignored module that was never there", hidden: "never", sidecar: true, kind: "import" },
-    { name: "a missing detailed graph", hidden: "deleted", sidecar: false, kind: "import" },
-  ] as const)(
-    "binds what a cold build binds when an older build wrote the snapshot: $name",
-    async ({ hidden, kind, sidecar }) => {
-      const root = await roots.create("cg-py-older-snapshot-bound-");
-      await writeFiles(root, MODULE_FILES);
-      if (hidden !== "never") await writeFiles(root, { "pkg/hidden.py": "def run():\n    return 1\n" });
-      const written = await loadOnce(root);
-      expect(hiddenKind(written)).toEqual([hidden === "never" ? "hidden:import" : "hidden:namespaceImport"]);
-      await rewriteAsOlderBuild(root, written.index);
-
-      // Both artifacts came from the same old binding and use the same unsigned identity.
-      const manifest = await loadManifest(root, MODULE_OPTIONS);
-      if (!manifest) throw new Error("Missing manifest for legacy snapshot");
-      const unsigned = projectSnapshotFilesSignature(new Map(Object.entries(manifest.files)), root);
-      await writeDetailedSymbolGraphSnapshot(
-        root,
-        MODULE_OPTIONS,
-        { ...written.index, projectSnapshotIdentity: createProjectSnapshotIdentity(unsigned, MODULE_OPTIONS) },
-        written.symbolGraph,
-      );
-      if (!sidecar) await fsp.rm(detailedSymbolGraphSnapshotPath(root, MODULE_OPTIONS));
-      if (hidden === "deleted") await fsp.rm(path.join(root, "pkg", "hidden.py"));
-
-      const cold = await coldSnapshot(root);
-      expect(hiddenKind(cold)).toEqual([`hidden:${kind}`]);
-      // The first session extracts the importer again where it must; the second opens what the first one wrote.
-      for (const opening of ["first", "second"]) {
-        const reopened = await loadOnce(root);
-        expect(hiddenKind(reopened), opening).toEqual(hiddenKind(cold));
-        expect(bindings(reopened.index, root)["user.py"], opening).toEqual(bindings(cold.index, root)["user.py"]);
-        expect(await probeAnswers(root, reopened, MODULE_PROBE), opening).toEqual(MODULE_ANSWERS);
+    const buildOptions = { ...SETTINGS, cache: "disk" } as const;
+    const check = async (): Promise<void> => {
+      const session = createAgentSession({ root, buildOptions, freshness: { policy: "manual" } });
+      try {
+        const snapshot = await session.loadProject();
+        expect(await probeAnswers(root, snapshot, MODULE_PROBE)).toEqual(MODULE_ANSWERS);
+        expect(await probeAnswers(root, await coldSnapshot(root), MODULE_PROBE)).toEqual(MODULE_ANSWERS);
+        const files = [...snapshot.index.byFile.values()].map((module) => path.basename(module.file));
+        expect(files).not.toContain("hidden.pyi");
+      } finally {
+        session.invalidate();
       }
-    },
-  );
-
-  it("is written again once by the build that does not trust it, and reused after that", async () => {
-    const root = await roots.create("cg-py-older-snapshot-resigned-");
-    await writeFiles(root, MODULE_FILES);
-    const first = await buildProjectIndexIncremental(root, MODULE_OPTIONS);
-    const snapshotFile = path.join(first.cacheRootDir ?? "", PROJECT_SNAPSHOT_FILE);
-    const rewritten = async (): Promise<boolean> => (await fsp.stat(snapshotFile)).mtime.getTime() > LONG_AGO.getTime();
-
-    // Nothing unlisted is bound, so the older snapshot says nothing wrong, but it does not say that either.
-    await rewriteAsOlderBuild(root, first);
-    await fsp.utimes(snapshotFile, LONG_AGO, LONG_AGO);
-    await buildProjectIndexIncremental(root, MODULE_OPTIONS);
-    expect(await rewritten()).toBe(true);
-
-    await fsp.utimes(snapshotFile, LONG_AGO, LONG_AGO);
-    const report: BuildReport = { timings: {} };
-    await buildProjectIndexIncremental(root, { ...MODULE_OPTIONS, report });
-    expect(report.files?.cached).toBe(report.files?.total);
-    expect(await rewritten()).toBe(false);
+    };
+    await check();
+    await writeFiles(root, { "pkg/hidden.pyi": "def run() -> int: ...\n" });
+    await check();
+    await fsp.rm(path.join(root, "pkg", "hidden.pyi"));
+    await check();
   });
 });
 
@@ -978,15 +752,15 @@ describe("the project snapshot of a Python project", () => {
     expect(await snapshotRewritten(second)).toBe(false);
   });
 
-  it("is reused by an update that changes nothing, while an import binds an ignored file", async () => {
+  it("is reused by an update that changes nothing, while an import leads to an ignored file", async () => {
     const root = await roots.create("cg-py-reuse-ignored-");
     await writeFiles(root, IGNORED_FILES);
     const options = { ...SETTINGS, cache: "disk" } as const;
     const first = await buildProjectIndexIncremental(root, options);
-    expect(bindings(first, root)["user.py"]?.[0]).toBe("namespace hidden <- pkg -> pkg/hidden.py");
+    expect(bindings(first, root)["user.py"]?.[0]).toBe("named hidden <- pkg -> pkg/__init__.py");
     await backdateSnapshot(first);
     const second = await buildProjectIndexIncremental(root, options);
-    expect(bindings(second, root)["user.py"]?.[0]).toBe("namespace hidden <- pkg -> pkg/hidden.py");
+    expect(bindings(second, root)["user.py"]?.[0]).toBe("named hidden <- pkg -> pkg/__init__.py");
     expect(await snapshotRewritten(second)).toBe(false);
   });
 });

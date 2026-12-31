@@ -587,9 +587,8 @@ fn given_away<'g>(
         // A redundant alias has a source token just before the binding token, both belonging to this import.
         let reexport = || {
             let at = import.local_span.and_then(|span| facts.uses_at(span.start).next());
-            let prior = at.and_then(|at| at.index().checked_sub(1)).map(|at| facts.uses[UseId::new(at)].place);
-            prior == Some(Place::Import(id)) && import.local_span == import.imported_span
-                || prior == Some(Place::Address(Some(id))) && facts.text(local) == &*import.from
+            let prior = at.and_then(|at| before(facts, at));
+            prior == Some(Place::Import(id)) || prior == Some(Place::Address(Some(id))) && facts.text(local) == &*import.from
         };
         if !explicit && !internal && !reexport() {
             if import.standing == Standing::Shared { omitted.insert(name); }
@@ -727,7 +726,7 @@ pub(super) fn references(generation: &Generation, found: &References) -> EngineR
         let role = match each.place {
             Place::Key(_) if imported => 1,
             // `from kit import load as load`
-            Place::Import(id) if !imported && facts.imports[id].local_span == Some(each.span) => 2,
+            Place::Import(_) if before(facts, site.at) == Some(each.place) => 2,
             other => place(other),
         };
         sites.extend([site.how as u32, role, import, member]);
@@ -758,6 +757,11 @@ fn doubt_rows(generation: &Generation, doubts: &[Doubt]) -> Vec<u32> {
         rows.extend(at.unwrap_or_default());
     }
     rows
+}
+
+/// The place of the use before another one.
+fn before(facts: &FileFacts, id: UseId) -> Option<Place> {
+    id.index().checked_sub(1).map(|at| facts.uses[UseId::new(at)].place)
 }
 
 /// 1 and 2 for the two names an import can have, 3 for a name in an export clause, 0 for everything else.

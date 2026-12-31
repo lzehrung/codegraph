@@ -144,11 +144,7 @@ describe.each(["named", "glob"] as const)("Rust %s super imports", (form) => {
         };
         await check("declaration in model", false);
         const [unchanged] = await pair("unchanged warm build");
-        // A no-change disk build can also retain Cargo.toml. After an edit,
-        // count the unchanged Rust sources alone: the manifest is refreshed.
-        const unchangedCached = RUST_ENGINE
-          ? Object.keys(sources).filter((file) => file.endsWith(".rs")).length
-          : (unchanged.buildReport?.files?.cached ?? 0);
+        const unchangedCached = unchanged.buildReport?.files?.cached ?? 0;
         await writeFile(path.join(root, spare), `${spareSource}// unrelated edit\n`);
         await check("unchanged mod declarations", false, { cached: unchangedCached - 1 });
         await writeFile(path.join(root, modern), RUST_PARENT_SOURCE.replace("pub mod checks;", ""));

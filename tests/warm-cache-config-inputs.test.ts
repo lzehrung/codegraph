@@ -159,7 +159,7 @@ describe("an update that adds the first source below a directory with a config n
   const CASES = [8, 32].flatMap((size) => TARGETS.map((target) => ({ ...target, size })));
 
   it.each(CASES)(
-    "resolves the directories it started from and the added one, and keeps the package manifest edges, below $name in $size directories",
+    "looks once at the config of each directory, below $name in $size directories",
     async ({ size, added, configs }) => {
       const root = await roots.create("cg-config-added-source-");
       await writeFiles(root, projectFiles(size));
@@ -167,23 +167,17 @@ describe("an update that adds the first source below a directory with a config n
       await writeFiles(root, { [added]: "export const addition = 1;\n" });
 
       const loads = vi.spyOn(tsconfig, "loadTsconfigResolutionFor");
-      const manifests = vi.spyOn(buildCache, "collectWorkspaceManifestDependencyEdges");
       let updated: ProjectIndex;
       let loadCount: number;
-      let manifestCollections: number;
       try {
         updated = await buildProjectIndexIncremental(root, OPTIONS);
         loadCount = loads.mock.calls.length;
-        manifestCollections = manifests.mock.calls.length;
       } finally {
         loads.mockRestore();
-        manifests.mockRestore();
       }
 
       // One look at the config of each directory it began from, and one at the directory of the added file.
       expect.soft(loadCount).toBe(size + 1);
-      // The previous snapshot still holds the edges between package manifests: none of them is read again.
-      expect.soft(manifestCollections).toBe(0);
 
       const cold = await buildProjectIndex(root, { ...SETTINGS, cache: "memory" });
       expect(edges(updated, root)).toEqual(edges(cold, root));
@@ -285,6 +279,27 @@ describe("the configs an update reads as sources are added, renamed, deleted and
       await expectReadSet(root, index, step.name);
     }
   });
+});
+
+it("takes the edges between package manifests from the snapshot in an update of PHP files alone", async () => {
+  const root = await roots.create("cg-config-package-edges-");
+  await writeFiles(root, {
+    "src/first.php": "<?php\nfunction first() {}\n",
+    "packages/base/package.json": json({ name: "base" }),
+    "packages/user/package.json": json({ name: "user", dependencies: { base: "*" } }),
+  });
+  await buildProjectIndexIncremental(root, OPTIONS);
+  await writeFiles(root, { "src/second.php": "<?php\nfunction second() {}\n" });
+  const manifests = vi.spyOn(buildCache, "collectWorkspaceManifestDependencyEdges");
+  try {
+    const updated = await buildProjectIndexIncremental(root, OPTIONS);
+    expect(manifests).not.toHaveBeenCalled();
+    const cold = await buildProjectIndex(root, { ...SETTINGS, cache: "off" });
+    expect(updated.graph.edges).toHaveLength(1);
+    expect(edges(updated, root)).toEqual(edges(cold, root));
+  } finally {
+    manifests.mockRestore();
+  }
 });
 
 describe("an update that adds or deletes the last source below a config", () => {
