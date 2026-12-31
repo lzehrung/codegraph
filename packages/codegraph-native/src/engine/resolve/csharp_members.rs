@@ -7,7 +7,7 @@
 
 use super::calls::tagged;
 use super::collections::Collections;
-use super::csharp::{Csharp, HIDDEN, LOST, MISSING};
+use super::csharp::{Csharp, LOST};
 use super::csharp_platform::{function_type, has_itself, is_free, is_of_every_sequence, OF_OBJECT, UNLIKELY};
 use super::inheritance::{is_function, is_shown, Hits, Inheritance};
 use super::overloads::{mentions, Call, Choice, Fit, Overloads};
@@ -81,20 +81,58 @@ impl<'g> Resolver<'g> {
         hits
     }
 
-    /// What a type has under a name: a type inside of it, or the members of which one is meant.
-    pub(super) fn csharp_inside(&self, ty: ThingKey, name: Name, meaning: Meaning) -> Resolution {
-        let hits = self.csharp_hits(ty, name, meaning);
-        let found: Vec<_> = hits.each.iter().map(|(_, found)| *found).collect();
+    /// What a type has under a name: a type inside of it, the member that is meant, or the method that a call runs.
+    pub(super) fn csharp_inside(&self, ask: &Ask, ty: ThingKey, meaning: Meaning) -> Said {
+        let hits = self.csharp_hits(ty, ask.name, meaning);
+        let said = match ask.usage {
+            Usage::Call(_) => self.csharp_run(ask, &hits, None),
+            _ => self.csharp_seen(ask, &hits, None),
+        };
+        said.unwrap_or_else(|| self.csharp_rest(ask, ty, &hits, meaning))
+    }
+
+    /// The type of the value before the dot, on which it depends what code sees behind it. `base.Fill()` reads like a cast.
+    fn before_dot(&self, id: UseId, value: Option<&Ty<'g>>) -> Option<ThingKey> {
+        let is_base =
+            matches!(self.facts.uses[id].place, Place::Member(of) if matches!(self.facts.terms[of], Term::Cast(_)));
+        let value = value.filter(|_| !is_base)?.clone().unapplied();
+        value.thing().map(|(key, _)| key)
+    }
+
+    /// What a type has under a name for the code that asks, if it has something. Behind a member that the code does not see most
+    /// likely stands the one that it means.
+    fn csharp_seen(&self, ask: &Ask, hits: &Hits, value: Option<&Ty<'g>>) -> Option<Said> {
+        // Mostly nothing is hidden.
+        let Some(id) = ask.id.filter(|_| !hits.hidden.is_empty()) else { return self.csharp_all(hits) };
+        let before = self.before_dot(id, value);
+        let is_seen = |(_, each): &&(usize, Found)| self.access(id, each, before) != Fit::No;
+        let behind = if hits.each.iter().any(|each| is_seen(&each)) { None } else { hits.hidden.iter().find(is_seen) };
+        let Some((level, _)) = behind.filter(|_| !hits.is_unclear) else { return self.csharp_all(hits) };
+        let each = hits.hidden.iter().filter(|each| each.0 == *level && is_seen(each)).map(|(_, each)| *each);
+        let found = self.thing(&each.collect::<Vec<_>>(), Reason::SeveralMembers)?;
+        Some(Said::Here(self.unless_hidden(found)))
+    }
+
+    /// All that a type has under a name, if it has something.
+    fn csharp_all(&self, hits: &Hits) -> Option<Said> {
         if hits.is_unclear {
-            return LOST;
+            return Some(Said::Unread(Reason::Unsupported));
         }
-        self.thing(&found, Reason::SeveralMembers).unwrap_or_else(|| match () {
-            _ if hits.is_lost => LOST,
-            _ if self.reader.is_trusting && self.is_of_base(ty, name) => Resolution::External,
+        let found: Vec<_> = hits.each.iter().map(|(_, found)| *found).collect();
+        self.thing(&found, Reason::SeveralMembers).map(Said::Here)
+    }
+
+    /// What is known about a name under which a type has nothing for whoever asks.
+    fn csharp_rest(&self, ask: &Ask, ty: ThingKey, hits: &Hits, meaning: Meaning) -> Said {
+        // A call passes over what nobody can call. What it comes upon further out is only likely.
+        let is_passed = !hits.each.is_empty();
+        match () {
+            _ if hits.is_lost => Said::Unread(Reason::Unsupported),
+            _ if self.reader.is_trusting && self.is_of_base(ty, ask.name) => Said::Given,
             // A package can have a type inside of a class, but nobody writes its name alone.
-            _ if hits.is_open && meaning == Meaning::VALUE => HIDDEN,
-            _ => MISSING,
-        })
+            _ if is_passed || hits.is_open && meaning == Meaning::VALUE => Said::Outside(None),
+            _ => Said::No,
+        }
     }
 
     /// Whether a type of .NET above one has the name itself, as `Exception` has `Message`.
@@ -104,20 +142,35 @@ impl<'g> Resolver<'g> {
     }
 
     /// What a name behind a value means.
-    pub(super) fn csharp_of_value(&self, receiver: &Ty<'g>, name: Name) -> Resolution {
-        let of = match self.csharp_plain(receiver) {
-            Ty::Unknown | Ty::Parameter { .. } | Ty::PerBuild(_) | Ty::Module(_) => {
-                return Resolution::Unresolved(Reason::UnknownReceiver);
-            }
-            ty => ty.unapplied().thing(),
-        };
-        let Some((key, symbol)) = of else { return self.of_package(name) };
-        match self.csharp_inside(key, name, Meaning::VALUE) {
-            MISSING if self.can_have_more(key, symbol, name) => MISSING,
-            // Nobody declares it, so a package does.
-            MISSING | HIDDEN => self.of_package(name),
-            found => found,
+    pub(super) fn csharp_of_value(&self, ask: &Ask, receiver: &Ty<'g>) -> Said {
+        let value = self.csharp_plain(receiver);
+        if self.is_object(ask, &value) {
+            return self.or_of_package(ask, Said::No);
         }
+        let of = value.clone().unapplied().thing();
+        let hits = of.map_or_else(Rc::default, |(key, _)| self.csharp_hits(key, ask.name, Meaning::VALUE));
+        let said = match ask.usage {
+            Usage::Call(_) if !matches!(receiver, Ty::Unknown) => self.csharp_run(ask, &hits, Some(&value)),
+            _ => self.csharp_seen(ask, &hits, Some(&value)),
+        };
+        let rest = || match (of, &value) {
+            (Some((key, symbol)), _) => {
+                self.unless_partial(self.csharp_rest(ask, key, &hits, Meaning::VALUE), (key, symbol), ask.name)
+            }
+            (_, Ty::Unknown | Ty::Parameter { .. } | Ty::PerBuild(_) | Ty::Module(_)) => {
+                Said::Unread(Reason::UnknownReceiver)
+            }
+            _ => Said::No,
+        };
+        said.unwrap_or_else(|| self.or_of_package(ask, rest()))
+    }
+
+    /// Whether the value before the dot is the `base` of a class that only has interfaces.
+    fn is_object(&self, ask: &Ask, value: &Ty<'g>) -> bool {
+        let Ty::Named { kind: DeclKind::Interface, .. } = value.clone().unapplied() else { return false };
+        let of = ask.id.and_then(|id| if let Place::Member(of) = self.facts.uses[id].place { Some(of) } else { None });
+        let base = of.and_then(|of| if let Term::Cast(base) = self.facts.terms[of] { Some(base) } else { None });
+        base.is_some_and(|base| self.facts.bases.iter().any(|written| written.term == base))
     }
 
     /// Whether a function of the project extends such values under this name. Code can pass one on without calling it.
@@ -139,12 +192,23 @@ impl<'g> Resolver<'g> {
             && (symbol.is_some_and(is_part) || self.csharp_hits(key, name, Meaning::VALUE).is_partial)
     }
 
+    /// What a type says that has nothing of a name, if a tool can have written a part of it.
+    pub(super) fn unless_partial(&self, said: Said, (key, symbol): (ThingKey, Option<Symbol>), name: Name) -> Said {
+        if said == Said::No && self.can_have_more(key, symbol, name) {
+            Said::Missed(Reason::NoSuchMember)
+        } else {
+            said
+        }
+    }
+
     /// Whether the code around a name sees a member of something, of whose value `before` is the type. A call passes over one
     /// that it does not see.
     fn access(&self, id: UseId, found: &Found, before: Option<ThingKey>) -> Fit {
         let has = |flag| found.flags.has(flag);
         let is_protected = has(Flags::GUARDED);
-        if has(Flags::LOCAL) || !(has(Flags::PRIVATE) || is_protected || has(Flags::INTERNAL)) {
+        let is_open = has(Flags::LOCAL) || !(has(Flags::PRIVATE) || is_protected || has(Flags::INTERNAL));
+        // Documentation can name whatever there is.
+        if is_open || self.facts.scopes[self.facts.uses[id].scope].is_discarded {
             return Fit::Yes;
         }
         let of_project = self.csharp_assembly(found.symbol.file);
@@ -188,11 +252,10 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// What a use means out of all that its name can mean there: the method that a call runs, or for `Size.Empty`, where a
-    /// member has the name of its type, either of the two.
+    /// What a use means for which a lookup is not enough. In `Size.Empty`, where a member has the name of its type, it can be
+    /// either of the two.
     pub(crate) fn csharp_picked(&self, id: UseId, found: Resolution) -> Resolution {
         let picked = match self.facts.uses[id].usage {
-            Usage::Call(_) => self.csharp_run(id, found),
             Usage::Read => self.member_or_type(id, found),
             // `<see cref="Open{T}"/>` can also name a method, for which another role of the word asks.
             Usage::Type if found == Resolution::External => {
@@ -311,40 +374,50 @@ impl<'g> Resolver<'g> {
         })
     }
 
-    /// The method that a call runs: one of the type of the value, or a function of the project for such values.
-    fn csharp_run(&self, id: UseId, found: Resolution) -> Resolution {
-        // Nobody can call one of these. What documentation says about `Box{T}` can mean a function, or a type for which there
-        // is another role.
-        let is_no_function = |item: Item| is_type(item.kind) || item.kind == DeclKind::Namespace;
-        if self.first_target(found).and_then(|symbol| self.item_of(symbol)).is_some_and(is_no_function) {
-            return Resolution::External;
-        }
-        let (name, Some(call)) = (self.name_of(id), Csharp(self).call(id)) else { return found };
-        let receiver = self.receiver(id);
-        // The scopes of the file came upon something else, or upon what nobody understands.
-        let is_named = matches!(found, Resolution::Target(_) | Resolution::Several(_) | Resolution::OneOf(_));
-        let hits = match &receiver {
-            None if is_named => self.csharp_around(id, name),
-            None | Some((Ty::Unknown, _)) => return found,
-            Some((_, thing)) => thing.map_or_else(Rc::default, |(key, _)| self.csharp_hits(key, name, Meaning::VALUE)),
-        };
+    /// Whether something is a type or a namespace, which nobody can call.
+    pub(super) fn is_no_function(&self, found: Resolution) -> bool {
+        let item = self.first_target(found).and_then(|symbol| self.item_of(symbol));
+        item.is_some_and(|item| is_type(item.kind) || item.kind == DeclKind::Namespace)
+    }
+
+    /// Whether a name is called, and not only named by a comment.
+    pub(super) fn is_called(&self, ask: &Ask) -> bool {
+        ask.id.is_some_and(|id| self.csharp_terms().contains_key(&id))
+    }
+
+    /// The method that a call runs: one of those that a type or `using static` has, or a function of the project for the value
+    /// before the dot. Nothing if nobody can call anything of the name there, so that the call passes over it.
+    pub(super) fn csharp_run(&self, ask: &Ask, hits: &Hits, value: Option<&Ty<'g>>) -> Option<Said> {
         if hits.is_unclear {
-            return LOST;
+            return Some(Said::Unread(Reason::Unsupported));
         }
-        let value = receiver.map(|(receiver, thing)| (self.csharp_plain(&receiver), thing));
-        let value = value.filter(|(value, _)| !matches!(value, Ty::TypeName(_)));
-        // `base.Fill()` reads like a cast.
-        let is_base =
-            matches!(self.facts.uses[id].place, Place::Member(of) if matches!(self.facts.terms[of], Term::Cast(_)));
-        let before = value.as_ref().filter(|_| !is_base).and_then(|(_, thing)| *thing).map(|(key, _)| key);
-        let value = value.map(|(value, _)| value);
-        // A call passes over a value that nobody can call: `shapes.Count()` beside a property `Count`.
+        let Some((id, call)) = ask.id.and_then(|id| Some((id, Csharp(self).call(id)?))) else {
+            // Documentation can name a method without a call. For a type there is another role.
+            return self.csharp_all(hits).map(|said| match said {
+                Said::Here(found) if self.is_no_function(found) => Said::Given,
+                said => said,
+            });
+        };
+        let (name, before) = (ask.name, self.before_dot(id, value));
+        // `Fill<int>(1)` runs a method with as many type parameters, if there is one.
+        let is_generic = |each: &Found| {
+            is_function(each) && self.item_of(each.symbol).map(|item| item.type_parameters()) == call.types
+        };
+        let is_typed = call.types.is_some() && self.functions_on_way(id, name, hits).iter().any(is_generic);
         let can_run = |(_, each): &&(usize, Found)| {
-            (is_function(each) || self.can_be_called(each.symbol)) && self.access(id, each, before) != Fit::No
+            let is_callable = if is_typed { is_generic(each) } else { self.can_be_called(each) != Fit::No };
+            is_callable && self.access(id, each, before) != Fit::No
         };
         let mut functions: Vec<_> = hits.each.iter().filter(can_run).collect();
+        // `Fill(1)` beside a property `Fill` runs the method of a type above that the property hides. That is only likely, like
+        // all that a call comes upon behind something of its name.
+        let is_behind = functions.is_empty();
+        if is_behind {
+            functions.extend(hits.hidden.iter().filter(can_run));
+        }
+        let told = |run| Said::Here(if is_behind { self.unless_hidden(run) } else { run });
         if let Some((_, first)) = functions.first().filter(|(_, first)| !is_function(first)) {
-            return self.found(first);
+            return Some(told(self.value_run(id, name, first, hits)));
         }
         functions.retain(|(_, each)| is_function(each));
         let choices = functions.iter().filter_map(|(level, each)| {
@@ -353,44 +426,49 @@ impl<'g> Resolver<'g> {
         });
         let choices: Vec<_> = choices.collect();
         // If the method does not take the arguments, a function for such values can.
-        let added = value.as_ref().map_or(Vec::new(), |value| self.csharp_extensions(id, name, &call, value));
+        let added = value.map_or(Vec::new(), |value| self.csharp_extensions(id, name, &call, value));
         let given = |item: &Item<'g>| Csharp(self).given(id, item, &call, &[], false);
         let against = |choice: &Choice<'g>| self.against(&call, choice).sum::<usize>();
         let is_guess = self.reader.is_trusting && !added.is_empty();
         let own = choices.iter().filter(|_| is_guess).map(against).min();
         let other = added.iter().flatten().filter(|_| is_guess).map(against).min();
-        match Csharp(self).choose(choices, &call, given, &hits, added.is_empty()) {
+        // Nobody who guesses can say more.
+        const STUCK: Said = Said::Here(LOST);
+        match Csharp(self).choose(choices, &call, given, hits, added.is_empty()) {
             Some(Resolution::OneOf(_)) if !added.is_empty() && own >= other => {
                 if own == other {
-                    return LOST;
+                    return Some(STUCK);
                 }
             }
-            Some(run) => return run,
+            // A type above that nobody knows can have any other one, if the project has the type.
+            Some(Resolution::OneOf(_)) if hits.can_be_own && !self.reader.is_trusting => {
+                return Some(Said::Unread(Reason::Unsupported));
+            }
+            Some(run) => return Some(told(run)),
             None => {}
         }
         let mut added =
-            value.iter().zip([added]).flat_map(|(value, added)| added.into_iter().map(move |each| (value, each)));
+            value.into_iter().zip([added]).flat_map(|(value, added)| added.into_iter().map(move |each| (value, each)));
         if let Some(run) =
             added.find_map(|(value, choices)| self.csharp_extension_call(id, name, &call, value, choices))
         {
-            return run;
+            return Some(Said::Here(run));
         }
-        match functions[..] {
-            [] if !hits.each.is_empty() => self.of_package(name),
-            [] => found,
-            // `Equals(one, other)` in a type that has another one, and what nobody who guesses can say more about.
-            _ if OF_OBJECT.contains(&name) => Resolution::External,
-            _ if self.reader.is_trusting => LOST,
+        let ((_, first), others) = functions.split_first()?;
+        Some(match () {
+            // `Equals(one, other)` in a type that has another one.
+            _ if OF_OBJECT.contains(&name) => Said::Given,
+            _ if self.reader.is_trusting => STUCK,
             // One that nobody sees fits: of a type above that nobody knows, or of one from a package.
-            _ if hits.is_lost => LOST,
-            _ if hits.is_open => Resolution::External,
+            _ if hits.is_lost => Said::Unread(Reason::Unsupported),
+            _ if hits.is_open => Said::Given,
             // Nothing else can be meant: the method changed, and this call did not follow yet.
-            [(_, only)] if value.is_none() || !self.can_be_extended(id) => {
+            _ if others.is_empty() && (value.is_none() || !self.can_be_extended(id)) => {
                 self.unfit.borrow_mut().push(id);
-                self.found(only)
+                told(self.found(first))
             }
-            _ => self.at_most(functions.iter().map(|(_, found)| found.symbol), Reason::SeveralMembers),
-        }
+            _ => told(self.at_most(functions.iter().map(|(_, found)| found.symbol), Reason::SeveralMembers)),
+        })
     }
 
     /// Whether a package can have a function for any value here, because some `using` around opens a namespace of it.
@@ -398,33 +476,6 @@ impl<'g> Resolver<'g> {
         let spaces = self.csharp_blocks(id).into_iter().filter(|(_, is_type)| !is_type);
         let mut sources = spaces.map(|(key, _)| self.sources(key));
         sources.any(|sources| sources.is_open || sources.is_lost)
-    }
-
-    /// What stands before the dot of a name, as the code around it sees it, and the type that says what members it has.
-    fn receiver(&self, id: UseId) -> Option<(Ty<'g>, Option<(ThingKey, Option<Symbol>)>)> {
-        let each = &self.facts.uses[id];
-        let Place::Member(of) = each.place else { return None };
-        let receiver = self.seen_from(each.scope, self.eval(self.own(of)));
-        let of = if let Ty::TypeName(ty) = &receiver { ty.as_ref().clone() } else { self.csharp_plain(&receiver) };
-        let thing = of.unapplied().thing();
-        Some((receiver, thing))
-    }
-
-    /// What the nearest type around a name has, or what `using static` brings.
-    fn csharp_around(&self, id: UseId, name: Name) -> Rc<Hits> {
-        let each = self.csharp_blocks(id).into_iter().map(|(key, is_type)| {
-            if is_type {
-                return self.csharp_hits(key, name, Meaning::VALUE);
-            }
-            let mut all = Hits::default();
-            for (at, holder) in self.static_holders(&self.sources(key), name, Meaning::VALUE).iter().enumerate() {
-                let known = self.csharp_declared(*holder, name, Meaning::VALUE);
-                all.each.extend(known.found.into_iter().filter(is_usable_bare).map(|found| (at, found)));
-                all.is_unclear |= known.is_open;
-            }
-            Rc::new(all)
-        });
-        each.into_iter().find(|hits| !hits.each.is_empty()).unwrap_or_default()
     }
 
     /// The types and the blocks of namespaces around a name from the inside out, and whether each is a type.
@@ -442,8 +493,50 @@ impl<'g> Resolver<'g> {
         scopes.filter_map(|(_, scope)| block(scope)).collect()
     }
 
-    fn can_be_called(&self, symbol: Symbol) -> bool {
-        self.item_of(symbol).is_none_or(|item| is_type(item.kind) || self.csharp_can_run(&self.type_of_item(item)))
+    /// Whether a call can run something: a method, or a value of a type for functions.
+    fn can_be_called(&self, found: &Found) -> Fit {
+        if is_function(found) {
+            return Fit::Yes;
+        }
+        let Some(item) = self.item_of(found.symbol) else { return Fit::Unknown };
+        match item.typing {
+            _ if is_type(item.kind) => Fit::No,
+            // `dynamic`
+            Typing::Written(ty) if item.written(ty).term() == Term::Unknown => Fit::Yes,
+            _ => self.csharp_can_run(&self.type_of_item(item)),
+        }
+    }
+
+    /// The value that a call runs. If nobody knows whether its type is one for functions, the call can also pass over it.
+    fn value_run(&self, id: UseId, name: Name, first: &Found, hits: &Hits) -> Resolution {
+        if self.reader.is_trusting || self.can_be_called(first) == Fit::Yes {
+            return self.found(first);
+        }
+        let others = self.functions_on_way(id, name, hits);
+        if others.is_empty() {
+            return self.found(first);
+        }
+        self.at_most([*first].iter().chain(&others).map(|each| each.symbol), Reason::SeveralMembers)
+    }
+
+    /// The functions of a name that a call can come upon: those of what stands before the dot, or of the types around and
+    /// those that a `using static` brings.
+    fn functions_on_way(&self, id: UseId, name: Name, hits: &Hits) -> Vec<Found> {
+        let of = |hits: &Hits| {
+            let each = hits.each.iter().chain(&hits.hidden).map(|(_, each)| *each);
+            each.filter(is_function).collect::<Vec<_>>()
+        };
+        if self.facts.uses[id].place != Place::Bare {
+            return of(hits);
+        }
+        let around = self.csharp_blocks(id).into_iter().flat_map(|(key, is_type)| {
+            if is_type {
+                of(&self.csharp_hits(key, name, Meaning::VALUE))
+            } else {
+                of(&self.csharp_statics(key, name))
+            }
+        });
+        around.collect()
     }
 
     /// A method that a call can run by the number of its arguments. Without type arguments, the arguments have to say what
@@ -565,5 +658,5 @@ impl<'g> Resolver<'g> {
 /// A static import brings only names usable bare; extension calls look up imported owners separately.
 pub(super) fn is_usable_bare(found: &Found) -> bool {
     let is_free = found.flags.has(Flags::STATIC) || is_type(found.kind) || found.kind == DeclKind::Namespace;
-    is_free && is_shown(found.flags) && !found.flags.has(Flags::EXTENSION)
+    is_free && is_shown(found.flags.shared) && !found.flags.has(Flags::EXTENSION)
 }

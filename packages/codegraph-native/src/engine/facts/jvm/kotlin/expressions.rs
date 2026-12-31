@@ -433,7 +433,7 @@ impl Kotlin<'_, '_> {
             if part.kind() == "lambda_parameters" {
                 for each in parts(part) {
                     let input = self.b.term(Term::Element { of: argument, part: Part::Nth(parameters.len() as u32) });
-                    self.pattern(each, Flags::PARAMETER, 0, scope, |_| input);
+                    self.pattern(each, Flags::PARAMETER.into(), 0, scope, |_| input);
                     parameters.push(input);
                 }
             } else {
@@ -462,7 +462,7 @@ impl Kotlin<'_, '_> {
         let mut value = Builder::unknown();
         for part in parts(node) {
             if is_binding(part) {
-                binding = self.binding(part, Flags::LOCAL, self.b.span(node).end, self.b.scope());
+                binding = self.binding(part, Flags::LOCAL.into(), self.b.span(node).end, self.b.scope());
             } else {
                 self.flow.is_this = self.b.text(part) == "this";
                 value = self.node(part);
@@ -526,7 +526,7 @@ impl Kotlin<'_, '_> {
                 }
                 ("for_statement", _) if is_binding(part) => {
                     if let Some(input) = contents.next() {
-                        self.pattern(part, Flags::LOCAL, self.b.span(input).end, scope, |this| {
+                        self.pattern(part, Flags::LOCAL.into(), self.b.span(input).end, scope, |this| {
                             let of = this.node(input);
                             this.b.term(Term::Element { of, part: Part::Each })
                         });

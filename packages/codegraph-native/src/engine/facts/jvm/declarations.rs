@@ -1,10 +1,11 @@
 //! Types, members, parameters and local declarations. No initialized collection is a written type.
+use crate::engine::facts::flags::jvm as marks;
 use super::*;
 
-fn flags(node: Node, b: &Builder) -> Flags {
+fn flags(node: Node, b: &Builder) -> Properties {
     let implicit = node.parent().is_some_and(|p| matches!(p.kind(), "interface_body" | "annotation_type_body"))
         || node.kind() == "enum_constant";
-    let mut flags = if implicit { Flags::default() } else { Flags::INTERNAL };
+    let mut flags = Properties::from(if implicit { Flags::default() } else { Flags::INTERNAL });
     if node.kind() == "constant_declaration" {
         flags |= Flags::STATIC;
     }
@@ -36,12 +37,12 @@ fn flags(node: Node, b: &Builder) -> Flags {
             };
             match key {
                 "Data" | "Getter" | "Setter" | "Builder" | "With" | "SuperBuilder" | "Accessors" => {
-                    flags |= Flags::GENERATED
+                    flags |= marks::GENERATED
                 }
-                "Value" if lombok() && node.kind() == "class_declaration" => flags |= Flags::GENERATED,
-                name if "Entity Table ConfigurationProperties Embeddable MappedSuperclass Document Serializable XmlRootElement Id JsonTypeInfo JsonRootName JsonAutoDetect".split_ascii_whitespace().any(|marker|marker==name)=>flags|=Flags::MAPPED,
+                "Value" if lombok() && node.kind() == "class_declaration" => flags |= marks::GENERATED,
+                name if "Entity Table ConfigurationProperties Embeddable MappedSuperclass Document Serializable XmlRootElement Id JsonTypeInfo JsonRootName JsonAutoDetect".split_ascii_whitespace().any(|marker|marker==name)=>flags|=marks::MAPPED,
                 "Column" | "JsonProperty" | "Bean" | "Param" | "RequestParam" | "PathVariable" if !named() => {
-                    flags |= Flags::MAPPED
+                    flags |= marks::MAPPED
                 }
                 _ => {}
             }
@@ -241,7 +242,8 @@ impl Java<'_, '_> {
         }
         self.node(ty)
     }
-    pub(super) fn local(&mut self, name: Node, flags: Flags, ty: TermId) -> DeclId {
+    pub(super) fn local(&mut self, name: Node, flags: impl Into<Properties>, ty: TermId) -> DeclId {
+        let flags = flags.into();
         let decl = self.b.declare(name, DeclKind::Variable, flags | Flags::LOCAL);
         let entry = &mut self.b.facts.decls[decl];
         entry.typing = Typing::Written(ty);
@@ -374,7 +376,7 @@ impl Java<'_, '_> {
         if node.kind() == "annotation_type_element_declaration"
             && field(node, "name").is_some_and(|part| self.b.text(part) == "value")
         {
-            own |= Flags::MAPPED;
+            own |= marks::MAPPED;
         }
         let decl = field(node, "name").map(|name| {
             let known = if own.has(Flags::UNLISTED) {

@@ -299,7 +299,7 @@ impl<'s> Builder<'s> {
     }
 
     /// Declares the name written at `node` in the current scope and records the token.
-    pub(crate) fn declare(&mut self, node: Node, kind: DeclKind, flags: Flags) -> DeclId {
+    pub(crate) fn declare(&mut self, node: Node, kind: DeclKind, flags: impl Into<Properties>) -> DeclId {
         self.declare_in(node, kind, flags, self.scope, self.container())
     }
 
@@ -307,7 +307,7 @@ impl<'s> Builder<'s> {
         &mut self,
         node: Node,
         kind: DeclKind,
-        flags: Flags,
+        flags: impl Into<Properties>,
         scope: ScopeId,
         container: TypePath,
     ) -> DeclId {
@@ -321,10 +321,11 @@ impl<'s> Builder<'s> {
         node: Node,
         name: NameId,
         kind: DeclKind,
-        mut flags: Flags,
+        flags: impl Into<Properties>,
         scope: ScopeId,
         container: TypePath,
     ) -> DeclId {
+        let mut flags = flags.into();
         let span = self.spelled_range(node);
         if self.source[node.byte_range()].starts_with('@') && !self.facts.text(name).starts_with('@') {
             flags |= Flags::MARKED;

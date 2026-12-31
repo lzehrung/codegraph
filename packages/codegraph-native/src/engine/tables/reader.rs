@@ -9,11 +9,12 @@ use super::{
 };
 use crate::engine::arena::Id;
 use crate::engine::facts::{
-    name_in, tags_in, BaseKind, Binder, BuildTag, Condition, Decl, DeclId, DeclKind, FileFacts, Flags, ImportId,
-    ImportKind, ImportShape, Language, Lexical, List, Meaning, NameId, NameShape, Opening, ScopeKind, Signature, SignatureId, Tag,
+    name_in, tags_in, BaseKind, Binder, BuildTag, Condition, Decl, DeclId, DeclKind, FileFacts, ImportId,
+    ImportKind, ImportShape, Language, Lexical, List, Meaning, NameId, NameShape, Opening, Properties, ScopeKind, Signature, SignatureId, Tag,
     Term, TermId, TypePath, Typing, UseId,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
+use crate::engine::rules::DeclRole;
 
 /// Looks things up on behalf of one file and remembers every question. Whoever resolves a file has nothing else that
 /// leads to another one.
@@ -55,7 +56,7 @@ pub(crate) struct Reads {
 pub(crate) struct Found {
     pub symbol: Symbol,
     pub kind: DeclKind,
-    pub flags: Flags,
+    pub flags: Properties,
     /// The key of its members, if it is a type.
     pub ty: ThingKey,
 }
@@ -205,6 +206,11 @@ impl<'g> Reader<'g> {
     }
     pub(crate) fn has_nested_type(&self, unit: UnitId, name: Name) -> bool {
         self.renamed.is_some() || self.rows(Key::Nested(unit, name)).next().is_some()
+    }
+
+    /// Whether the project gives a name to a type anywhere, or will.
+    pub(crate) fn has_type(&self, unit: UnitId, name: Name) -> bool {
+        self.renamed.is_some_and(|edit| edit.new == name) || self.rows(Key::AnyType(unit, name)).next().is_some()
     }
 
     pub(crate) fn member_names(&self, ty: ThingKey) -> impl Iterator<Item = (Meaning, Name)> + use<'g> {
@@ -539,7 +545,7 @@ pub(crate) struct Item<'g> {
     pub name: Name,
     pub kind: DeclKind,
     pub meaning: Meaning,
-    pub flags: Flags,
+    pub flags: Properties,
     pub path: TypePath,
     /// The path of the type around it.
     pub container: TypePath,
@@ -550,6 +556,10 @@ pub(crate) struct Item<'g> {
 }
 
 impl<'g> Item<'g> {
+    pub(crate) fn has_decl_role(&self, role: DeclRole) -> bool {
+        (self.place.facts.rules().declaration)(self.flags, role)
+    }
+
     /// A declaration of the file that is being resolved, which needs no lookup.
     pub(crate) fn own(file: FileId, facts: &'g FileFacts, decl: DeclId) -> Self {
         let decl = &facts.decls[decl];

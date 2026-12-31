@@ -17,6 +17,7 @@ import {
   type BuildOptions,
   type BuildReport,
 } from "../src/index.js";
+import type { IndexManifest } from "../src/indexer/build-cache.js";
 import { closeDiskCacheDatabase } from "../src/indexer/build-cache/module-cache.js";
 import { __resetNativeTreeSitterBindingForTests } from "../src/native/runtime.js";
 import { SqliteDatabase } from "../src/sqlite-driver.js";
@@ -78,7 +79,7 @@ async function open(opts: BuildOptions = {}): Promise<{ said: string[]; read: st
   const paths = reading.mock.calls.map(([file]) => normalizePath(String(file)));
   reading.mockRestore();
   const read = [...new Set(paths)]
-    .filter((file) => /\.(?:go|java|ts|vue)$/.test(file))
+    .filter((file) => /\.(?:go|java|py|ts|vue)$/.test(file) && !file.endsWith("/setup.py"))
     .map((file) => file.slice(root.length + 1));
   const isBuilt = !!report.timings.steps?.some(({ name }) => name === "index-manifest");
   // A session also keeps the whole graph for the next process.
@@ -247,6 +248,51 @@ describe("a project that the Rust engine opens again", () => {
       database.prepare("UPDATE module_cache SET sig = ?, payload = ? WHERE file = ?").run(sig, payload, row.file);
     });
     expect(await open()).toEqual({ said, read: ["web/api.ts"], isBuilt: false });
+    expect(await open()).toEqual({ said, read: [], isBuilt: false });
+  });
+
+  it("rebuilds a 3.18.0 declaration cache before opening its marks", async () => {
+    const box = [
+      "class Box:",
+      "    @classmethod",
+      "    def make(cls): return cls()",
+      "    @staticmethod",
+      "    def static(): return 1",
+      "    def instance(self): return 2",
+      "",
+    ].join("\n");
+    await write("box.py", box);
+    commit();
+    const said = await fresh();
+    expect(said).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/"localName":"make".*?"callable":\{"kind":"class-method"/),
+        expect.stringMatching(/"localName":"static".*?"callable":\{"kind":"static-method"/),
+        expect.stringMatching(/"localName":"instance".*?"callable":\{"kind":"instance-method"/),
+      ]),
+    );
+    await open();
+    closeDiskCacheDatabase(root, { cache: "disk" });
+
+    const manifestPath = path.join(cacheFolder(root), "manifest.json");
+    const manifest: IndexManifest = JSON.parse(await fsp.readFile(manifestPath, "utf8"));
+    const oldEpoch = 5554663135237492;
+    manifest.buildOptions = { ...manifest.buildOptions, coreAlgorithmEpoch: oldEpoch };
+    await fsp.writeFile(manifestPath, JSON.stringify(manifest));
+    withRows((_rows, database) => {
+      // The native row for box.py written by the released 3.18.0 Windows addon (layout 31).
+      const sig = `e4ae9f07ebfdcfa4b4f2cb9a0502e8ea89cee0f4:python:d9dcd0228ad46995:${oldEpoch}`;
+      const payload = Buffer.from(
+        "SOg046hQscQAAUQehv14+/ACBQAAigEAAAADD3oBAAUPMLbExWndvw0BAAIRGwEBAi8BAQIyFgEBAmABAwIbHAEBAoEBAQQGBAYDAAEBAeILK3iL/N2eMLbExWndvw0tHgQCAAEi+548SEfgie4ByaHNs7g/KJUwtsTFad2/DQEAAwUDAwYBiIKAAUx9h2bCZE/VAgICJS0GBQABgoCAgAEw2qeWAq2AHAEhQm0XU9kqiwEBJBsIBgABBpxHcnjdPQ1F+QhdOC0gFCYBAgcJBAcGAYiCgAGy3vJOOP9kkwQBCGtEY5giCqfTCQ4GAwAAAAEBFAoLAQoBDhQEAgABAQEGBQMDAAIBHQ0DAwECAgEAAQIUCwwECgEOFQYFAAMBAQ4bCAYABAEBBgkEBwAFAQoAAQECMLbExWndvw0AAQQEAwEAAQUDAQIwtsTFad2/DQEaBAcDAQQAAAcAAQIBBwEFIAADAAAAAAEAAQAAAAEAAQEAAQAAAAIBAwEBAQEAAAAAAAAAAAAABTDap5YCrYAcA5xHcnjdPQ1FBLLe8k44/2STBeILK3iL/N2eAPuePEhH4InuAQAGcHl0aG9uBwALHDxOaYoBigEIAwsEAwwGCARCb3hjbGFzc21ldGhvZG1ha2VjbHNzdGF0aWNtZXRob2RzdGF0aWNpbnN0YW5jZXNlbGYAAAAAAAAAAAEAAAEAAA==",
+        "base64",
+      );
+      const change = database
+        .prepare("UPDATE module_cache SET sig = ?, payload = ? WHERE file = ?")
+        .run(sig, payload, "box.py");
+      expect(change.changes).toBe(1);
+    });
+
+    expect(await open()).toEqual({ said, read: ["box.py"], isBuilt: true });
     expect(await open()).toEqual({ said, read: [], isBuilt: false });
   });
 

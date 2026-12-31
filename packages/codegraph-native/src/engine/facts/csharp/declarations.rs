@@ -1,5 +1,6 @@
 //! Types, their members and parameters.
 
+use crate::engine::facts::flags::csharp as marks;
 use std::collections::HashSet;
 
 use super::types::generic;
@@ -80,17 +81,20 @@ impl<'s> CSharp<'_, 's> {
     }
 
     /// What a declaration says about itself in front of its name.
-    fn modifiers(&self, node: Node) -> Flags {
-        let mut flags = Flags::default();
+    fn modifiers(&self, node: Node) -> Properties {
+        let mut flags = Properties::default();
         let mut is_private = self.owner.is_some() && !self.is_interface;
         let words: Vec<_> =
             parts(node).filter(|part| part.kind() == "modifier").map(|part| self.b.text(part)).collect();
         for word in &words {
             is_private &= !["public", "internal", "protected"].contains(word);
-            flags |= match *word {
+            let modifier = match *word {
                 "partial" => Flags::PART,
                 "abstract" | "virtual" => Flags::OVERRIDABLE,
-                "override" => Flags::OVERRIDABLE | Flags::OVERRIDES,
+                "override" => {
+                    flags |= marks::OVERRIDES;
+                    Flags::OVERRIDABLE
+                }
                 "private" => Flags::PRIVATE,
                 "internal" => Flags::INTERNAL,
                 "protected" => Flags::GUARDED,
@@ -99,12 +103,13 @@ impl<'s> CSharp<'_, 's> {
                 "file" => Flags::REPLACED,
                 _ => Flags::default(),
             };
+            flags |= modifier;
         }
         if is_private {
             flags |= Flags::PRIVATE;
         }
         if self.is_mapped(node, &words) {
-            flags |= Flags::MAPPED;
+            flags |= marks::MAPPED;
         }
         flags
     }
@@ -156,7 +161,7 @@ impl<'s> CSharp<'_, 's> {
         self.documented(docs, [head, body], node);
         let mut modifiers = self.modifiers(node);
         if node.kind() == "struct_declaration" || has_word(node, "struct") {
-            modifiers |= Flags::VALUE_TYPE;
+            modifiers |= marks::VALUE_TYPE;
         }
         let member = if self.owner.is_some() { Flags::MEMBER } else { Flags::default() };
         // The base can stand in another part.
@@ -217,7 +222,10 @@ impl<'s> CSharp<'_, 's> {
                     }
                 }
                 ("type", _) => result = self.of_type(head, path, |csharp| csharp.ty(part)),
-                (_, "base_list") => self.of_type(head, path, |csharp| csharp.bases(part, path, kind)),
+                (_, "base_list") => {
+                    let can_extend = kind == DeclKind::Class && !marks::value_type(modifiers);
+                    self.of_type(head, path, |csharp| csharp.bases(part, path, kind, can_extend));
+                }
                 (_, "type_parameter_constraints_clause") => {
                     self.of_type(head, path, |csharp| csharp.constraints(part, decl));
                 }
@@ -261,8 +269,8 @@ impl<'s> CSharp<'_, 's> {
     }
 
     /// The first type can be a class. All others are interfaces, whose names nobody finds without a value of the type.
-    fn bases(&mut self, list: Node, path: TypePath, kind: DeclKind) {
-        let mut is_first = kind == DeclKind::Class;
+    fn bases(&mut self, list: Node, path: TypePath, kind: DeclKind, can_extend: bool) {
+        let mut is_first = can_extend;
         for part in parts(list) {
             let base = part.child_by_field_name("type").filter(|_| part.kind() == "primary_constructor_base_type");
             if part.kind() == "argument_list" {
@@ -277,11 +285,16 @@ impl<'s> CSharp<'_, 's> {
             }
             let last = named.child_by_field_name("name").unwrap_or(named);
             let text = self.b.text(generic(last).map_or(last, |(name, _)| name));
-            let is_class = std::mem::take(&mut is_first) && !is_interface(text);
-            if is_class {
+            let is_first = std::mem::take(&mut is_first);
+            if is_first {
                 self.base = self.b.term(Term::Cast(term));
             }
-            let kind = if is_class || kind == DeclKind::Interface { BaseKind::Extends } else { BaseKind::Implements };
+            let kind = match () {
+                // Only a class takes arguments here.
+                _ if is_first && is_interface(text) && base.is_none() => BaseKind::Either,
+                _ if is_first || kind == DeclKind::Interface => BaseKind::Extends,
+                _ => BaseKind::Implements,
+            };
             self.b.base(path, kind, term, Some(self.b.span(named)));
         }
     }
@@ -478,7 +491,7 @@ impl<'s> CSharp<'_, 's> {
         let is_misplaced = self.lost_from.is_some_and(|from| from < self.b.span(node).start)
             && self.b.facts.enclosing_function(self.b.scope(), false).is_none();
         let is_local = node.kind() == "local_function_statement" && receiver.is_none() && !is_misplaced;
-        let mut flags = if is_local { Flags::default() } else { self.modifiers(node) | Flags::MEMBER | Flags::METHOD };
+        let mut flags = if is_local { Properties::default() } else { self.modifiers(node) | Flags::MEMBER | Flags::METHOD };
         // `Box.Make()` calls a static one, and only the class around the block has it by its name.
         let receiver = receiver.filter(|_| !flags.has(Flags::STATIC));
         if receiver.is_some() {
@@ -764,9 +777,11 @@ impl<'s> CSharp<'_, 's> {
     }
 }
 
-/// Whether the name of a type is one that only interfaces have. `IOException` and `IPAddress` are classes.
+/// Whether the name of a type is one that only interfaces have. `IOException`, `IPAddress` and `IPv4InterfaceProperties` are
+/// classes.
 fn is_interface(name: &str) -> bool {
-    let mut letters = name.trim_start_matches('@').chars();
+    let name = name.trim_start_matches('@');
+    let mut letters = name.strip_prefix("IPv").map_or(name, |_| "").chars();
     let is_marked = letters.next() == Some('I') && letters.next().is_some_and(char::is_uppercase);
     is_marked && letters.next().is_none_or(char::is_lowercase)
 }

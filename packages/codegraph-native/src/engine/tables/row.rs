@@ -5,11 +5,11 @@ use std::sync::Arc;
 use super::{directory_of, join, FileId, Key, KeyHash, Manifest, PathKey, PathRules, Symbol, ThingKey, UnitId};
 use crate::engine::facts::{
     has_parts, is_reachable, name_in, BaseKind, BuildTag, Decl, DeclKind, ExportTarget, FileFacts, Flags, Import, ImportKind,
-    ImportShape, Language, Meaning, Place, Print, Scope, ScopeKind, Standing, TypePath, Typing, Usage,
+    ImportShape, Language, Meaning, Place, Print, Properties, Scope, ScopeKind, Standing, TypePath, Typing, Usage,
     GLOBAL_PATH,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
-use crate::engine::rules::{ModuleName, Sharing};
+use crate::engine::rules::{DeclRole, ModuleName, Sharing};
 
 /// Something in the facts of the file that others read there: a declaration, a base or a constraint.
 #[derive(Clone, Copy, Debug)]
@@ -40,7 +40,7 @@ pub(crate) enum Row {
     Decl {
         stable: u64,
         kind: DeclKind,
-        flags: Flags,
+        flags: Properties,
         ty: ThingKey,
     },
     MemberName(Meaning, Name),
@@ -349,8 +349,11 @@ impl Rows<'_> {
                 self.push(Key::Namespace(self.type_key(decl.container), name), Row::Namespace(decl.stable));
             }
             for meaning in decl.meaning.each().filter(|_| !is_replaced && !is_private && !is_space) {
-                if member && meaning == Meaning::TYPE && facts.rules().sharing == Sharing::Program {
-                    self.push(Key::Nested(self.unit, name), Row::Open);
+                if meaning == Meaning::TYPE && facts.rules().sharing == Sharing::Program {
+                    self.push(Key::AnyType(self.unit, name), Row::Open);
+                    if member {
+                        self.push(Key::Nested(self.unit, name), Row::Open);
+                    }
                 }
                 let key = self.key_of(scope, decl.container, meaning, name);
                 if let Key::Member(holder, meaning, name) = key {
@@ -369,7 +372,7 @@ impl Rows<'_> {
                     let ty = self.type_key(meant.path);
                     let flags = meant.flags | conditional;
                     let row = Row::Decl { stable: meant.stable, kind: meant.kind, flags, ty };
-                    if flags.has(Flags::ROOT_EXPORT) {
+                    if facts.has_decl_role(meant, DeclRole::RootExport) {
                         let program = UnitId::program(facts.language.family());
                         self.push(Key::Name(program, meaning, name), row.clone());
                     }

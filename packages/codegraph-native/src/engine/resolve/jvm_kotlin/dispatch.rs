@@ -1,5 +1,6 @@
 //! A call first asks the members of the receiver. Only if none can run does
 //! it ask for an extension, from the innermost available scope outwards.
+use crate::engine::facts::flags::jvm as marks;
 use super::super::jvm_platform::{among, known_base, required};
 use super::*;
 use crate::engine::facts::{Marks, SignatureId};
@@ -214,7 +215,7 @@ impl<'g> Dispatch<'_, 'g> {
                 (scope.kind == ScopeKind::Type && self.kt_key(item.path) == key).then_some(item)
             })
         });
-        let by_class = matches!(of, Ty::TypeName(_)) && !class.is_some_and(|it| it.flags.has(Flags::VALUE_TYPE));
+        let by_class = matches!(of, Ty::TypeName(_)) && !class.is_some_and(|it| marks::value_type(it.flags));
         if !by_class {
             // A declared no-argument method wins over inherited defaults and varargs.
             // A missing platform contract higher up cannot add a competing signature.
@@ -266,7 +267,7 @@ impl<'g> Dispatch<'_, 'g> {
                 if self.reader.is_trusting && text.strip_prefix("is").is_some_and(|s| s.starts_with(char::is_uppercase)) {
                     let read = Dispatch(self.0, Usage::Call(Some(0)), self.2);
                     let own = read.declared(key, name, Meaning::VALUE);
-                    let getter = read.select(own.found.into_iter().filter(|hit| hit.flags.has(Flags::OVERRIDES)));
+                    let getter = read.select(own.found.into_iter().filter(|hit| marks::overrides(hit.flags)));
                     if getter.is_found() { return getter; }
                 }
             }
@@ -318,7 +319,7 @@ impl<'g> Dispatch<'_, 'g> {
     // An override cannot repeat default values. It inherits them from the same
     // slot, while a written argument still names the overriding parameter.
     fn defaults_from(&self, hit: &Found, item: Item<'g>, n: u16) -> Option<Item<'g>> {
-        if !hit.flags.has(Flags::OVERRIDES) || n >= item.place.signature(item.signature?).min_args {
+        if !marks::overrides(hit.flags) || n >= item.place.signature(item.signature?).min_args {
             return None;
         }
         let class = self.type_at(item.symbol.file, item.container)?;
@@ -337,14 +338,14 @@ impl<'g> Dispatch<'_, 'g> {
     }
     pub(super) fn label(&self, id: UseId, found: Resolution, name: Name) -> Option<Resolution> {
         let mut item = self.item_behind(found)?;
-        if item.kind == DeclKind::Variable || item.flags.has(Flags::VALUE_TYPE) {
+        if item.kind == DeclKind::Variable || marks::value_type(item.flags) {
             let ty = self.type_of(found).value();
             let invoke = self.members(&ty, Name::new("invoke"));
             item = self.item_behind(self.pick_call(id, invoke))?;
-            if !item.flags.has(Flags::OPEN_USES | Flags::OVERRIDES) {
+            if !item.flags.has(Flags::OPEN_USES) && !marks::overrides(item.flags) {
                 return None;
             }
-        } else if !item.flags.has(Flags::OVERRIDES) {
+        } else if !marks::overrides(item.flags) {
             return None;
         }
         let (_, args, _) = self.jvm_call(id)?;

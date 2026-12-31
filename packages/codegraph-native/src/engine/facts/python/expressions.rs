@@ -1,5 +1,6 @@
 //! Python expressions and the terms they reduce to.
 
+use crate::engine::facts::flags::python as marks;
 use super::*;
 
 /// Forms with a value of which nobody asks for more than its parts.
@@ -274,7 +275,7 @@ impl<'s> Python<'_, 's> {
                 self.write_known(node, known);
                 return self.b.bind_in(own, known);
             }
-            let decl = self.b.declare(node, DeclKind::Variable, Flags::EXPRESSION_LOCAL);
+            let decl = self.b.declare(node, DeclKind::Variable, marks::EXPRESSION_LOCAL);
             self.variables.insert(spot, decl);
             return self.typing(decl, Typing::Value(source));
         }

@@ -1,27 +1,35 @@
 //! Bindings, constructor scopes and written signatures. A constructor property is one
 //! token with two roles; the constructor parameter and the field share its uses.
+use crate::engine::facts::flags::jvm as marks;
 use super::*;
 
 impl Kotlin<'_, '_> {
-    fn flags(&self, node: Node) -> Flags {
-        let mut flags = Flags::default();
+    fn flags(&self, node: Node) -> Properties {
+        let mut flags = Properties::default();
         let scope = &self.b.facts.scopes[self.b.scope()];
         if scope.kind == ScopeKind::Type {
             flags |= Flags::MEMBER;
         }
         for modifier in child(node, "modifiers").into_iter().flat_map(parts) {
-            flags |= match self.b.text(modifier) {
+            let modifier = match self.b.text(modifier) {
                 "actual" => Flags::CONDITIONAL,
                 "expect" => Flags::CONDITIONAL | Flags::SIGNATURE,
                 "private" => Flags::PRIVATE,
                 "internal" => Flags::INTERNAL,
                 "protected" => Flags::GUARDED,
-                "override" => Flags::OVERRIDES,
+                "override" => {
+                    flags |= marks::OVERRIDES;
+                    Flags::default()
+                }
                 "open" | "abstract" => Flags::OVERRIDABLE,
                 "operator" => Flags::OPEN_USES,
-                "data" => Flags::GENERATED,
+                "data" => {
+                    flags |= marks::GENERATED;
+                    Flags::default()
+                }
                 _ => Flags::default(),
             };
+            flags |= modifier;
         }
         if flags.has(Flags::MEMBER) && self.variant.has(Flags::SIGNATURE) {
             flags |= self.variant;
@@ -63,10 +71,10 @@ impl Kotlin<'_, '_> {
         let mut flags = self.flags(node);
         // The compiler makes a function of that name, which takes a lambda.
         if has(node, "interface") && has(node, "fun") {
-            flags |= Flags::GENERATED;
+            flags |= marks::GENERATED;
         }
         if matches!(node.kind(), "object_declaration" | "companion_object" | "object_literal") {
-            flags |= Flags::VALUE_TYPE;
+            flags |= marks::VALUE_TYPE;
         }
         let kind = match node.kind() {
             "type_alias" => {
@@ -101,7 +109,7 @@ impl Kotlin<'_, '_> {
                 owner: Some(path),
                 name,
                 usage: Usage::Either,
-                flags: Flags::STATIC,
+                flags: Flags::STATIC.into(),
                 spelling: ProjectedSpelling::Derived,
             });
         }
@@ -116,7 +124,7 @@ impl Kotlin<'_, '_> {
                         owner: Some(owner_path),
                         name,
                         usage: Usage::Either,
-                        flags: Flags::STATIC,
+                        flags: Flags::STATIC.into(),
                         spelling: ProjectedSpelling::Derived,
                     });
                 }
@@ -129,7 +137,7 @@ impl Kotlin<'_, '_> {
         let enclosing = std::mem::take(&mut self.parents);
         self.companion_of = (node.kind() == "companion_object").then(|| self.b.container());
         let init = self.init.take();
-        self.variant = Flags::from_bits(flags.bits() & (Flags::CONDITIONAL | Flags::SIGNATURE).bits());
+        self.variant = Flags::from_bits(flags.shared.bits() & (Flags::CONDITIONAL | Flags::SIGNATURE).bits());
         self.b.stand_in(head);
         self.b.enter_container(path);
         self.b.facts.scopes[head].decl = decl;
@@ -321,7 +329,7 @@ impl Kotlin<'_, '_> {
         if flags.has(Flags::MEMBER) {
             flags |= Flags::METHOD;
             // Overriding a Java getter exposes the same declaration as a property.
-            if flags.has(Flags::OVERRIDES)
+            if marks::overrides(flags)
                 && name.is_some_and(|name| {
                     ["get", "set", "is"].iter().any(|prefix| {
                         self.b.text(name).strip_prefix(prefix).is_some_and(|s| s.starts_with(char::is_uppercase))
@@ -424,7 +432,7 @@ impl Kotlin<'_, '_> {
         let mut entries = Vec::new();
         let mut required = 0;
         let (mut variadic, mut spread) = (false, false);
-        let mut binding = Flags::default();
+        let mut binding = Properties::default();
         for param in parts(node) {
             if param.kind() == "parameter_modifiers" {
                 spread = parts(param).any(|part| self.b.text(part) == "vararg");
@@ -458,7 +466,7 @@ impl Kotlin<'_, '_> {
                 binding |= framework(self.b, modifiers, true);
             }
             let parameter = self.b.declare(name, DeclKind::Variable, Flags::PARAMETER | Flags::LOCAL | binding);
-            binding = Flags::default();
+            binding = Properties::default();
             let mut ty = Builder::unknown();
             for part in pieces {
                 let term = self.node(part);
@@ -640,7 +648,7 @@ impl Kotlin<'_, '_> {
     pub(super) fn pattern(
         &mut self,
         node: Node,
-        flags: Flags,
+        flags: Properties,
         start: u32,
         written: ScopeId,
         input: impl FnOnce(&mut Self) -> TermId,
@@ -671,7 +679,7 @@ impl Kotlin<'_, '_> {
         }
     }
 
-    pub(super) fn binding(&mut self, node: Node, flags: Flags, start: u32, written: ScopeId) -> Option<DeclId> {
+    pub(super) fn binding(&mut self, node: Node, flags: Properties, start: u32, written: ScopeId) -> Option<DeclId> {
         let name = child(node, "identifier")?;
         let mut pieces = parts(node);
         for part in pieces.by_ref().take_while(|p| *p != name) {
@@ -696,8 +704,8 @@ impl Kotlin<'_, '_> {
 
 /// Some annotations promise to use the name of a parameter or field unless
 /// there is a literal key. A route or test name does not make that promise.
-fn framework(b: &Builder, modifiers: Node, parameter: bool) -> Flags {
-    let mut flags = Flags::default();
+fn framework(b: &Builder, modifiers: Node, parameter: bool) -> Properties {
+    let mut flags = Properties::default();
     for annotation in parts(modifiers).filter(|n| n.kind() == "annotation") {
         let ctor = child(annotation, "constructor_invocation").unwrap_or(annotation);
         let Some(name) = child(ctor, "user_type").and_then(|ty| parts(ty).last()) else { continue };
@@ -715,7 +723,7 @@ fn framework(b: &Builder, modifiers: Node, parameter: bool) -> Flags {
             | "Header" | "QueryParameter" | "PathParameter"
                 if parameter && !key =>
             {
-                flags |= Flags::MAPPED
+                flags |= marks::MAPPED
             }
             "Entity"
             | "Resource"
@@ -728,11 +736,11 @@ fn framework(b: &Builder, modifiers: Node, parameter: bool) -> Flags {
             | "JsonNaming"
                 if !parameter =>
             {
-                flags |= Flags::MAPPED
+                flags |= marks::MAPPED
             }
             "SerialName" | "SerializedName" | "JsonProperty" | "Json" | "ColumnInfo" | "Column" if !parameter => {
                 if key {
-                    flags |= Flags::MAPPED;
+                    flags |= marks::MAPPED;
                 } else {
                     flags |= Flags::OPEN_USES;
                 }

@@ -4,6 +4,7 @@
 //! Each type answers for itself. A class can also bring an inherited member together with an interface that the class of
 //! the member has never heard of.
 
+use crate::engine::facts::flags::csharp as marks;
 use super::csharp::{Csharp, LOST};
 use super::csharp_platform::{can_ask, is_harmless, OF_OBJECT};
 use super::inheritance::{is_shown, Hits, Inheritance, Slots};
@@ -21,6 +22,7 @@ impl<'g> Inheritance<'g> for Csharp<'_, 'g> {
         hits.is_open |= sources.is_open;
         hits.is_partial |= sources.is_partial;
         hits.is_lost |= sources.is_lost;
+        hits.can_be_own |= sources.can_be_own;
         hits.include(types, &sources.types);
     }
 
@@ -45,7 +47,7 @@ impl<'g> Inheritance<'g> for Csharp<'_, 'g> {
     }
     /// What not every code can call hides nothing from the rest, unless it says that it replaces it.
     fn hides(&self, near: &Found) -> bool {
-        !near.flags.has(Flags::PRIVATE | Flags::GUARDED | Flags::INTERNAL) || near.flags.has(Flags::OVERRIDES)
+        !near.flags.has(Flags::PRIVATE | Flags::GUARDED | Flags::INTERNAL) || marks::overrides(near.flags)
     }
     fn takes(&self, value: &Ty<'g>, wanted: &Ty<'g>, is_receiver: bool) -> Fit {
         self.csharp_takes(value, wanted, is_receiver)
@@ -113,13 +115,13 @@ impl<'g> Csharp<'_, 'g> {
         };
         let here: Vec<_> = above.classes.first().map(&declared).unwrap_or_default();
         let further: Vec<_> = above.classes.iter().skip(1).flat_map(&declared).collect();
-        for near in here.iter().filter(|each| each.flags.has(Flags::OVERRIDES)) {
+        for near in here.iter().filter(|each| marks::overrides(each.flags)) {
             if !self.tie(own, near, &further, &mut found) {
                 found.outside.push(near.symbol);
             }
         }
         // Only what every code can call stands for what an interface asks for.
-        let open: Vec<_> = here.iter().chain(&further).filter(|each| is_shown(each.flags)).copied().collect();
+        let open: Vec<_> = here.iter().chain(&further).filter(|each| is_shown(each.flags.shared)).copied().collect();
         for asked in above.interfaces.iter().filter(|_| !is_interface).flat_map(&declared) {
             if !self.tie(own, &asked, &open, &mut found) {
                 found.missing.push(asked.symbol);

@@ -4,12 +4,12 @@ use super::*;
 
 impl Rust<'_, '_> {
     /// An import that other builds may lack.
-    fn clause(&mut self, from: &str, kind: ImportKind, condition: Flags) -> Import {
+    fn clause(&mut self, from: &str, kind: ImportKind, condition: Properties) -> Import {
         let standing = if condition.has(Flags::VARIANT) { Standing::Shared } else { Standing::Sole };
         Import { standing, ..Import::new(from.into(), kind, self.b.scope()) }
     }
 
-    pub(super) fn module(&mut self, node: Node, word: Node, condition: Flags) {
+    pub(super) fn module(&mut self, node: Node, word: Node, condition: Properties) {
         self.b.arrive(node);
         let (span, name) = self.b.spelled(word);
         let mut from = format!("{}{}", self.namespace, self.b.facts.text(name));
@@ -87,7 +87,7 @@ impl Rust<'_, '_> {
         }
     }
 
-    fn tree(&mut self, node: Node, prefix: &str, alias: Option<Node>, public: bool, condition: Flags, depth: u32) {
+    fn tree(&mut self, node: Node, prefix: &str, alias: Option<Node>, public: bool, condition: Properties, depth: u32) {
         if depth > 64 {
             return;
         }

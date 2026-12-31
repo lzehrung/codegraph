@@ -36,6 +36,7 @@ use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
 use crate::engine::resolve::Resolution;
+use crate::engine::rules::DeclRole;
 use crate::engine::tables::{FileId, DATA};
 use crate::engine::work::{count, Work};
 
@@ -200,7 +201,11 @@ fn bases(facts: &FileFacts, path: TypePath) -> impl Iterator<Item = &Base> {
 
 /// Whether the types on both sides of a clause have the same members. `implements` says nothing about static ones.
 fn gives(base: &Base, is_static: bool) -> bool {
-    matches!(base.kind, BaseKind::Extends | BaseKind::Joins) || base.kind == BaseKind::Implements && !is_static
+    match base.kind {
+        BaseKind::Extends | BaseKind::Joins | BaseKind::Either => true,
+        BaseKind::Implements => !is_static,
+        _ => false,
+    }
 }
 
 /// The types around one that have the member too, step by step.
@@ -526,7 +531,7 @@ pub(super) fn form(facts: &FileFacts, decl: &Decl) -> Option<Form> {
         None if decl.flags.has(Flags::STRUCTURAL) || decl.flags.has(Flags::SIGNATURE) => Form::Shape,
         None => Form::Object,
         Some(DeclKind::Class) if !is_static => {
-            Form::Class { is_open: owner.is_some_and(|owner| !owner.flags.has(Flags::NOMINAL)) }
+            Form::Class { is_open: owner.is_some_and(|owner| !facts.has_decl_role(owner, DeclRole::NominalOwner)) }
         }
         _ => Form::Named,
     })

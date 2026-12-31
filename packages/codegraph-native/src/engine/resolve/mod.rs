@@ -29,6 +29,11 @@ pub(crate) mod python_members;
 pub(crate) mod python_modules;
 pub(crate) mod python_names;
 pub(crate) mod rust;
+mod search;
+/// It reads what only the resolver sees, like the rules of a language.
+#[cfg(test)]
+#[path = "../tests/trial_rules.rs"]
+pub(crate) mod trial;
 mod ty;
 
 use std::cell::{Cell, OnceCell, RefCell};
@@ -50,6 +55,9 @@ use super::work::{count, Work};
 pub(crate) use calls::fit;
 #[cfg(test)]
 pub(crate) use eval::MAX_GIVERS;
+#[cfg(test)]
+pub(crate) use search::said_together;
+pub(crate) use search::{Ask, Said};
 pub(crate) use ty::{Module, Origin, Ty};
 
 /// What an identifier refers to. Every token of a file gets exactly one per role.
@@ -675,9 +683,9 @@ impl<'g> Resolver<'g> {
         match each.place {
             Place::Declaration(decl) => self.declared(decl),
             Place::Excluded(_) => Resolution::NotAReference,
-            Place::Unplaced if self.reader.is_trusting => self.beyond(id, name),
+            Place::Unplaced if self.reader.is_trusting => self.despite_words(id, name),
             Place::Hint(None) if self.reader.is_trusting => self.bare(id, name),
-            Place::Hint(Some(of)) if self.reader.is_trusting => self.behind_dot(each, of, name),
+            Place::Hint(Some(of)) if self.reader.is_trusting => self.behind_dot(id, of, name),
             Place::Unplaced | Place::Hint(_) => Resolution::Unresolved(Reason::Unsupported),
             Place::Also(of) => self.added_to(id, of, name),
             Place::Argument(call) => self.picked(id, self.parameter(call, name)),
@@ -687,15 +695,15 @@ impl<'g> Resolver<'g> {
             },
             // An export clause passes on everything that has the name, unless only a part of the file sees it.
             Place::Bare if each.usage == Usage::Either && !self.is_hidden(each.lexical) => {
-                (self.rules.outer)(self, self.file, name, each.usage)
+                self.at_top(self.file, name, each.usage)
             }
             // The list is read when the file has run, wherever it stands.
             Place::Bare if each.usage == Usage::Listed && !matches!(each.lexical, Lexical::Local(_)) => {
-                (self.rules.outer)(self, self.file, name, each.usage)
+                self.at_top(self.file, name, each.usage)
             }
             Place::Bare if each.usage == Usage::Perhaps => self.perhaps(self.bare(id, name)),
             Place::Bare => self.bare(id, name),
-            Place::Member(of) => self.picked(id, self.behind_dot(each, of, name)),
+            Place::Member(of) => self.picked(id, self.behind_dot(id, of, name)),
             Place::Key(of) | Place::KeyOrName(of) => (self.rules.key)(self, id, name, of),
             Place::Import(import) | Place::ImportAlias(import) => self.bound(Binder::Import(import), each.usage),
             Place::ExportAlias(export) | Place::ReExport(export) => {
@@ -716,17 +724,6 @@ impl<'g> Resolver<'g> {
     /// Whether the scopes of the file lead to a declaration that other files cannot see.
     fn is_hidden(&self, lexical: Lexical) -> bool {
         matches!(lexical, Lexical::Local(decl) if self.facts.decls[decl].flags.has(Flags::LOCAL))
-    }
-
-    /// What a use behind a dot means if it has this name.
-    fn behind_dot(&self, each: &Use, of: TermId, name: Name) -> Resolution {
-        let receiver = self.seen_from(each.scope, self.eval(self.own(of)));
-        let found = (self.rules.member)(self, &receiver, name, each.usage, (self.file, Some(each.scope)));
-        if each.usage == Usage::Perhaps {
-            self.perhaps(found)
-        } else {
-            found
-        }
     }
 
     fn own(&self, term: TermId) -> Written<'g> {
@@ -780,7 +777,7 @@ impl<'g> Resolver<'g> {
         if others.is_empty() {
             return Some(self.found(first));
         }
-        let side = |each: &Found| (each.symbol.file, each.flags);
+        let side = |each: &Found| (each.symbol.file, each.flags.shared);
         let tie = |other| Tie::of(self.rules, &self.reader, side(first), side(other));
         let symbols = found.iter().map(|each| each.symbol);
         let is_one = others.iter().all(|other| tie(other) == Tie::Part);
@@ -885,25 +882,6 @@ impl<'g> Resolver<'g> {
         Resolution::OneOf(self.set(Set { targets: symbols.map(Target::Declaration).collect(), rest, is_one: false }))
     }
 
-    /// The result for what means `found` if it is a use of the name. Nobody works out whether it is, but it can be nothing
-    /// else of that name.
-    fn perhaps(&self, found: Resolution) -> Resolution {
-        if self.reader.is_trusting {
-            return found;
-        }
-        let only = match found {
-            Resolution::Target(symbol) => Target::Declaration(symbol),
-            Resolution::Local(decl) => {
-                Target::Declaration(Symbol { file: self.file, stable: self.facts.decls[decl].stable })
-            }
-            Resolution::Module(Module::File(file)) => Target::File(file),
-            Resolution::External | Resolution::Ambiguous(_) | Resolution::Unresolved(_) => return found,
-            _ => return Resolution::Unresolved(Reason::SeveralMembers),
-        };
-        let rest = Some(Resolution::Ambiguous(Reason::Unsupported));
-        Resolution::OneOf(self.set(Set { targets: [only].into(), rest, is_one: false }))
-    }
-
     /// The number of a set, which is the same for equal ones.
     fn set(&self, wanted: Set) -> u32 {
         *self.set_numbers.borrow_mut().entry(hash_of(&wanted)).or_insert_with(|| {
@@ -922,69 +900,9 @@ impl<'g> Resolver<'g> {
         })
     }
 
-    fn bare(&self, id: UseId, name: Name) -> Resolution {
-        let usage = self.facts.uses[id].usage;
-        let (found, is_hidden) = self.opened(self.own(TermId::new(0)), id);
-        let found = found.unwrap_or_else(|| match self.facts.uses[id].lexical {
-            Lexical::Local(decl) => self.declared(decl),
-            Lexical::Import(import) => self.bound(Binder::Import(import), usage),
-            Lexical::Unsure if self.reader.is_trusting => self.beyond(id, name),
-            Lexical::Unsure => Resolution::Unresolved(Reason::Unsupported),
-            Lexical::Among(among) => self.among(id, among, name, usage),
-            Lexical::Free => (self.rules.free)(self, id, name, usage),
-        });
-        let found = self.picked(id, found);
-        // What the head of a type declares counts before anything that the type could have from outside.
-        let is_of_head = |decl: DeclId| self.facts.scopes[self.facts.decls[decl].scope].kind == ScopeKind::Head;
-        let is_proven = || matches!(found, Resolution::Local(decl) if is_of_head(decl)) || self.is_confirmed(id, found);
-        if is_hidden && !is_proven() {
-            self.unless_hidden(found)
-        } else {
-            found
-        }
-    }
-
-    /// What a name means if no word is one more declaration of it that nobody knows here.
-    fn beyond(&self, id: UseId, name: Name) -> Resolution {
-        let free = || (self.rules.free)(self, id, name, self.facts.uses[id].usage);
-        bound_around(self.facts, id).map_or_else(free, |decl| self.declared(decl))
-    }
-
     /// What a use means out of several declarations of its name, if the code around it says so.
     fn picked(&self, id: UseId, found: Resolution) -> Resolution {
         self.rules.picks.map_or(found, |picks| picks(self, id, found))
-    }
-
-    /// The name behind the dot that follows a name.
-    fn behind(&self, id: UseId) -> Option<&'g Use> {
-        let is_of_name = |each: &&Use| {
-            let Place::Member(of) = each.place else { return false };
-            let of = if let Term::Applied { base, .. } = self.facts.terms[of] { base } else { of };
-            self.facts.terms[of] == Term::Name(id)
-        };
-        // Only the type arguments stand between the two.
-        const NEAR: usize = 16;
-        self.facts.uses.as_slice().iter().skip(id.index() + 1).take(NEAR).find(is_of_name)
-    }
-
-    /// Whether the member that code asks of a name is one that the type `found` has. Only by chance something else has both
-    /// names. That goes for no value: an exception has a `Message.Length` too.
-    fn is_confirmed(&self, id: UseId, found: Resolution) -> bool {
-        if self.item_behind(found).is_some_and(|item| !is_type(item.kind) && item.kind != DeclKind::Namespace) {
-            return false;
-        }
-        let has = |each: &Use| self.member(&self.type_of(found), self.facts.name(each.name), each.usage, self.file);
-        self.behind(id).is_some_and(|each| has(each).is_found())
-    }
-
-    /// The result for what means `found` unless something nearer has the name that nobody here can see.
-    fn unless_hidden(&self, found: Resolution) -> Resolution {
-        let (targets, _) = self.parted(std::iter::once(self.as_shared(found)));
-        if targets.is_empty() || self.reader.is_trusting {
-            return found;
-        }
-        let rest = Some(Resolution::Ambiguous(Reason::MayBeHidden));
-        Resolution::OneOf(self.set(Set { targets: targets.into(), rest, is_one: false }))
     }
 
     /// A set names the declarations of this file as other files do.
@@ -1066,53 +984,6 @@ impl<'g> Resolver<'g> {
         self.several(symbols.into_iter(), rest).or(rest)
     }
 
-    /// What the open scopes around a name in any file say about it, before anything that the file itself binds further
-    /// out. Nothing if none of them has it, together with whether one could have it from outside the project.
-    fn opened(&self, at: Written<'g>, id: UseId) -> (Option<Resolution>, bool) {
-        let mut is_hidden = false;
-        let found = at.openings(id).find_map(|(kind, opening)| {
-            let NameShape { name, usage, .. } = at.name(id);
-            let name = if at.is_own() { self.name_of(id) } else { name };
-            let ty = match opening {
-                Opening::MembersOf(term) => self.eval(at.at(term)),
-                Opening::Globs(first) if at.is_own() => return (self.rules.brought)(self, first, name, usage),
-                Opening::ReceiverOfArgument { call, argument } => self.receiver_of_argument(call, argument)?,
-                Opening::Unsaid | Opening::Globs(_) => Ty::Unknown,
-            };
-            let found = self.member(&ty, name, usage, at.file());
-            let is_doubt = self.reader.is_trusting && matches!(found, Resolution::Unresolved(_));
-            if is_doubt || found == Resolution::Unresolved(Reason::MayBeHidden) {
-                is_hidden = true;
-                return None;
-            }
-            let term = if let Opening::MembersOf(term) = opening { at.at(term).term() } else { Term::Unknown };
-            // A namespace can have the name of a class or an enum, and sees no members. The body of an enum sees nothing else.
-            // A block that has its names from elsewhere has whatever is there.
-            let is_space = kind == ScopeKind::Namespace;
-            let is_free = kind == ScopeKind::Function || matches!(term, Term::Space(_));
-            let is_name = |flags: Flags| flags.has(Flags::MEMBER) != is_space;
-            if !found.is_missing() && (is_free || self.item_behind(found).is_none_or(|item| is_name(item.flags))) {
-                return Some(found);
-            }
-            // Other files can have parts of the same body, and nothing says which of them run in one program.
-            let Term::This { class, .. } = term else { return None };
-            if class & GLOBAL_PATH == 0 {
-                return None;
-            }
-            let all = ThingKey::new(UnitId::global(), at.file(), class);
-            let parts = usage.meaning(self.rules).each().flat_map(|one| self.reader.members(all, one, name).found);
-            let mut parts = parts.filter(|part| is_name(part.flags)).peekable();
-            parts.peek()?;
-            Some(self.at_most(parts.map(|part| part.symbol), Reason::SeveralMembers))
-        });
-        (found, is_hidden)
-    }
-
-    /// The member of a receiver, as code in the file `from` writes it.
-    fn member(&self, receiver: &Ty<'g>, name: Name, usage: Usage, from: FileId) -> Resolution {
-        (self.rules.member)(self, receiver, name, usage, (from, None))
-    }
-
     /// See [`FileResults::owners`].
     fn owners(&self) -> Box<[(DeclId, Symbol)]> {
         let owner = |decl: &Decl| {
@@ -1143,7 +1014,7 @@ impl<'g> Resolver<'g> {
         let own = Symbol { file: self.file, stable: decl.stable };
         let side = |symbol: Symbol, flags| (symbol.file, flags);
         let is_part = |other: &Found| {
-            let tie = || Tie::of(self.rules, &self.reader, side(own, decl.flags), side(other.symbol, other.flags));
+            let tie = || Tie::of(self.rules, &self.reader, side(own, decl.flags.shared), side(other.symbol, other.flags.shared));
             other.symbol != own && tie() == Tie::Part
         };
         let all = self.reader.members(around, Meaning::TYPE, self.facts.name(decl.name)).found;

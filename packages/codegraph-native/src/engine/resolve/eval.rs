@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use super::ty::{Origin, Ty};
 use super::*;
+use crate::engine::rules::DeclRole;
 use crate::engine::facts::{of_name, path_of, Bound, DeclKind, List, Part, SignatureId, Term, TypePath, Typing};
 use crate::engine::tables::{FoundBase, Item, ThingKey};
 
@@ -41,7 +42,7 @@ impl<'g> Resolver<'g> {
                 other => other,
             },
             Term::After { call, value } => {
-                let rebinds = |found| self.item_behind(found).is_some_and(|item| item.flags.has(Flags::REBINDS));
+                let rebinds = |found| self.item_behind(found).is_some_and(|item| item.has_decl_role(DeclRole::Rebinds));
                 let changes = match self.meaning(at, call) {
                     Resolution::Several(set) | Resolution::OneOf(set) => {
                         self.sets.borrow()[set as usize].targets.iter().any(|&target| rebinds(target.into()))
@@ -283,7 +284,9 @@ impl<'g> Resolver<'g> {
             return None;
         }
         seen.push(key);
-        let is_above = |base: &FoundBase| matches!(base.kind, BaseKind::Extends | BaseKind::Implements);
+        let is_above = |base: &FoundBase| {
+            matches!(base.kind, BaseKind::Extends | BaseKind::Implements | BaseKind::Either)
+        };
         let mut above = self.bases(key).into_iter().filter(is_above);
         above.find_map(|base| {
             let ty = self.eval_value(base.written);
@@ -328,34 +331,6 @@ impl<'g> Resolver<'g> {
                 _ => Some(Ty::Unknown),
             },
             _ => None,
-        }
-    }
-
-    /// What a name inside a term means, in whichever file it stands.
-    pub(super) fn meaning(&self, at: Written<'g>, id: UseId) -> Resolution {
-        if at.is_own() {
-            return self.resolve(id);
-        }
-        let name = at.name(id);
-        let mut is_hidden = false;
-        if matches!(name.bound, Bound::Here(_) | Bound::Import(_) | Bound::Outer) {
-            let (found, hides) = self.opened(at, id);
-            if let Some(found) = found {
-                return if hides { self.unless_hidden(found) } else { found };
-            }
-            is_hidden = hides;
-        }
-        let found = match (name.of, name.bound) {
-            (Some(of), _) => self.member(&self.eval(at.at(of)), name.name, name.usage, at.file()),
-            (None, Bound::Here(stable)) => Resolution::Target(Symbol { file: at.file(), stable }),
-            (None, Bound::Outer) => (self.rules.outer)(self, at.file(), name.name, name.usage),
-            (None, Bound::Import(import)) => (self.rules.imported)(self, at, import, name.usage),
-            (None, Bound::Inside | Bound::Parameter(_)) => Resolution::Unresolved(Reason::Unsupported),
-        };
-        if is_hidden {
-            self.unless_hidden(found)
-        } else {
-            found
         }
     }
 

@@ -63,7 +63,8 @@ pub(super) fn globs(g: &Generation, files: &[u32]) -> GlobColumns {
 /// What the declarations of files say, which is most of all that there is to say about them.
 ///
 /// `files`: [file, declarations, exports, whether it has export clauses].
-/// `decls`: [declaration, name, kind, flags, range of the name, least arguments, most arguments, owner, documentation].
+/// `decls`: [declaration, name, kind with own marks in its upper 16 bits, shared flags, range of the name,
+/// least arguments, most arguments, owner, documentation]. The only own mark read by Node is Python's class receiver.
 /// `exports`: [kind, name, declaration, from, imported, target kind, target file, type only]. Kinds are a declaration of
 /// the file, a name, a module and all names of another module, and an unknown object whose members the file exports (0,
 /// 2, 3, 4, 5). When the file passes on what it imports, a 1 stands in place of the declaration. The last word is 1 for
@@ -337,6 +338,7 @@ pub(super) fn declarations(
         };
         let receivers: HashedMap<u32, &str> = receivers(facts).collect();
         let overloads = facts.rules().overloads;
+        let presentation = facts.rules().presentation;
         let mut above_overloads = HashMap::new();
         let mut listed = 0;
         for (id, decl) in facts.decls.iter() {
@@ -370,7 +372,8 @@ pub(super) fn declarations(
                 }
                 None => 0,
             };
-            let is_inside = decl.flags.has(Flags::EXPRESSION_LOCAL)
+            let shown_as = presentation.map(|show| show(decl));
+            let is_inside = shown_as.as_ref().is_some_and(|show| show.expression_local)
                 || facts.scopes_from(decl.scope).any(|(_, scope)| scope.kind == ScopeKind::Function);
             // No import finds a member, so what a TypeScript module exports without a declaration is none.
             if decl.container == EXPORTS_PATH && !facts.is_untyped {
@@ -379,15 +382,12 @@ pub(super) fn declarations(
             if is_inside {
                 flags |= Flags::IN_FUNCTION;
             }
-            let mut kind = decl.kind;
-            if flags.has(Flags::LIST_CLASS) { kind = DeclKind::Class; }
-            if flags.has(Flags::LIST_VARIABLE) { kind = DeclKind::Variable; }
             // A written program name can have an exact handle without its own graph node.
             if flags.has(Flags::OUTLINE_HIDDEN) && is_program(facts) {
                 flags.remove(Flags::UNLISTED);
             }
-            let flags = flags.bits() as u32;
-            decls.extend([id.index() as u32, shown(facts, decl, &mut strings), kind as u32, flags]);
+            let kind = shown_as.map_or(decl.kind as u32, |show| show.kind as u32 | u32::from(show.own) << 16);
+            decls.extend([id.index() as u32, shown(facts, decl, &mut strings), kind, flags.shared.bits()]);
             decls.extend(range(facts, decl.span));
             // The implementation answers for its overloads, which stand before it, also with the words above the first.
             let mut doc = decl.doc.as_deref();
@@ -780,7 +780,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    31
+    32
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

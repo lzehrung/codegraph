@@ -4,15 +4,22 @@ use std::sync::LazyLock;
 
 use unicode_normalization::UnicodeNormalization;
 
-use super::{At, MemberEdges, Reach, Relation, Rules, Sharing};
+use super::{At, MemberEdges, Reach, Relation, Rules, Sharing, Undeclared};
 use crate::engine::answers;
+use crate::engine::facts::flags::python as marks;
 use crate::engine::facts::{python, Kind};
 use crate::engine::name::HashedSet;
-use crate::engine::resolve::{python_modules, python_names, Reason, Resolution};
+use crate::engine::resolve::{python_modules, python_names, Reason, Resolution, Said};
 use crate::engine::tables::Passes;
 
 pub(super) static RULES: Rules = Rules {
     lower: python::lower,
+    declaration: |_, _| false,
+    presentation: Some(|decl| super::DeclPresentation {
+        kind: decl.kind,
+        expression_local: marks::expression_local(decl.flags),
+        own: u16::from(marks::class_method(decl.flags)),
+    }),
     skim: python::skim,
     kinds: &[
         (Kind::NO_NAME, &python::NOT_NAMES),
@@ -58,9 +65,14 @@ pub(super) static RULES: Rules = Rules {
     // A lookup goes from import to import itself, because their order decides.
     passes: |_| Passes::NOTHING,
     exported: None,
-    free: |resolver, id, name, _| resolver.python_free(id, name),
-    outer: |resolver, file, name, _| resolver.python_outer(file, name),
-    member: |resolver, receiver, name, _, _| resolver.python_member(receiver, name),
+    has: |resolver, ask, of| resolver.python_member(of, ask.name).into(),
+    beyond: &[|resolver, ask| {
+        Said::Here(match ask.id {
+            Some(id) => resolver.python_free(id, ask.name),
+            None => resolver.python_outer(ask.file, ask.name),
+        })
+    }],
+    undeclared: Undeclared::UNKNOWN,
     // The key in a dictionary is a value.
     picks: None,
     element: None,

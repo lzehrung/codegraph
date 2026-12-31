@@ -40,7 +40,7 @@ impl Stored for u8 {
 }
 
 /// Seven bits in each byte, because most numbers are small.
-fn put_varint(mut left: u64, out: &mut Vec<u8>) {
+pub(super) fn put_varint(mut left: u64, out: &mut Vec<u8>) {
     while left > 0x7F {
         out.push(left as u8 | 0x80);
         left >>= 7;
@@ -48,7 +48,7 @@ fn put_varint(mut left: u64, out: &mut Vec<u8>) {
     out.push(left as u8);
 }
 
-fn take_varint(from: &mut &[u8], width: u32) -> Option<u64> {
+pub(super) fn take_varint(from: &mut &[u8], width: u32) -> Option<u64> {
     let mut value = 0;
     for shift in (0..width).step_by(7) {
         let byte = u8::take(from)?;
@@ -67,16 +67,6 @@ impl Stored for u32 {
 
     fn take(from: &mut &[u8]) -> Option<Self> {
         take_varint(from, Self::BITS).map(|value| value as u32)
-    }
-}
-
-impl Stored for Flags {
-    fn put(&self, out: &mut Vec<u8>) {
-        put_varint(self.bits(), out);
-    }
-
-    fn take(from: &mut &[u8]) -> Option<Self> {
-        take_varint(from, Self::WIDTH).map(Self::from_bits)
     }
 }
 
@@ -519,7 +509,10 @@ stored_variants! {
         25 ConstraintOf { base, index }, 26 Receiver { method, value }, 27 InstanceSuper(base), 28 Space(path),
         29 BuiltIn(name), 30 Dispatch(owner, value), 31 After { call, value }, 32 WithTarget { value, target }
     }
-    BaseKind { 0 Embeds, 1 Extends, 2 Implements, 3 Same, 4 Defines, 5 Joins, 6 Adds, 7 Opens, 8 ReceiverUse(name), 9 Forwards }
+    BaseKind {
+        0 Embeds, 1 Extends, 2 Implements, 3 Same, 4 Defines, 5 Joins, 6 Adds, 7 Opens, 8 ReceiverUse(name), 9 Forwards,
+        10 Either
+    }
     ImportKind { 0 Namespace, 1 Named(name), 2 Default, 3 Whole, 4 Star, 5 Effect, 6 Dynamic, 7 Around }
     ExportTarget { 0 Local(name), 1 From { from, imported }, 2 Namespace { from }, 3 Star { from }, 4 Own(decl), 5 Open }
     BuildTag { 0 Is(tag), 1 Not(tag), 2 Other(tag), 3 Test }

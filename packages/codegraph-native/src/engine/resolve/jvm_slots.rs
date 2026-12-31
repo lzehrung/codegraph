@@ -1,5 +1,6 @@
 //! A Java or Kotlin declaration can implement several inherited contracts.
 //! Cache the distinct signatures left at each class, not every override of them.
+use crate::engine::facts::flags::jvm as marks;
 use super::collections::Collections;
 use super::inheritance::{Inheritance, Slots};
 use super::jvm_members::Java;
@@ -93,7 +94,7 @@ impl Contracts {
             let mut index = start;
             while index < methods.len() {
                 let one = methods[index];
-                if taken || outside && (!kotlin || one.flags.has(Flags::OVERRIDABLE | Flags::OVERRIDES)) {
+                if taken || outside && (!kotlin || one.flags.has(Flags::OVERRIDABLE) || marks::overrides(one.flags)) {
                     slots.outside.push(one.symbol)
                 }
                 let mut duplicate = false;
@@ -127,7 +128,7 @@ impl Contracts {
                 if duplicate {
                     methods.swap_remove(index);
                 } else {
-                    if kotlin && one.flags.has(Flags::OVERRIDES) {
+                    if kotlin && marks::overrides(one.flags) {
                         slots.outside.push(one.symbol);
                     }
                     index += 1;

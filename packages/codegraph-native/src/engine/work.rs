@@ -17,6 +17,8 @@ pub(crate) enum Work {
     EntriesCopied,
     /// A key of a part of the tables that an update writes, while the version before it keeps its own.
     KeysCopied,
+    /// A place that is asked for a name: an open scope, what stands before a dot, or a source of names beyond the file.
+    PlacesAsked,
     /// A read of an earlier result that is compared with what changed.
     ReadsCompared,
     /// A file whose uses are resolved, for the first time or again.

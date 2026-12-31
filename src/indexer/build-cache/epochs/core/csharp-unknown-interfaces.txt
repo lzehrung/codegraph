@@ -1,0 +1,1 @@
+Pass over interfaces of unknown origin and conditional aliases when a C# name is looked up.

@@ -96,7 +96,8 @@ export interface CompactQueryResults {
  * What the declarations of files say, which is most of all that there is to say about them.
  *
  * `files`: [file, declarations, exports, whether it has export clauses].
- * `decls`: [declaration, name, kind, flags, range of the name, least arguments, most arguments, owner, documentation].
+ * `decls`: [declaration, name, kind with own marks in its upper 16 bits, shared flags, range of the name,
+ * least arguments, most arguments, owner, documentation]. The only own mark read by Node is Python's class receiver.
  * `exports`: [kind, name, declaration, from, imported, target kind, target file, type only]. Kinds are a declaration of
  * the file, a name, a module and all names of another module, and an unknown object whose members the file exports (0,
  * 2, 3, 4, 5). When the file passes on what it imports, a 1 stands in place of the declaration. The last word is 1 for
