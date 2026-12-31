@@ -44,6 +44,7 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
         in_custom: false,
         handed: Vec::new(),
         declares: None,
+        bound: Default::default(),
         inherited: Flags::default(),
         types: Vec::new(),
     }
@@ -92,6 +93,8 @@ struct Rust<'b, 's> {
     handed: Vec<TermId>,
     /// The scope in which the macro whose arguments are being read can declare one of its words, if it stands for an item.
     declares: Option<ScopeId>,
+    /// The words that a pattern among the arguments of a macro can bind.
+    bound: std::collections::HashSet<Name>,
     /// What the conditions around the current body say. Two types for different builds have their members under one path.
     inherited: Flags,
     /// The types that the current implementation gives the names of its trait.

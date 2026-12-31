@@ -20,13 +20,6 @@ pub(super) enum Tokens {
     Replacement,
 }
 
-#[derive(Default)]
-struct Sides {
-    left: bool,
-    right: bool,
-    pattern: bool,
-}
-
 impl Rust<'_, '_> {
     /// Reads the arguments, and gives the value if it is known: `vec![item]`.
     pub(super) fn invocation(&mut self, node: Node) -> TermId {
@@ -73,7 +66,9 @@ impl Rust<'_, '_> {
         if self.arguments("", tokens).is_none() {
             let mut words = HashMap::default();
             self.sides(tokens, false, 0, &mut words);
-            self.hints(tokens, 0, &words);
+            words.retain(|_, (all, left)| *left > 0 && left < all);
+            self.bound = words.into_keys().collect();
+            self.hints(tokens, 0);
         }
         self.b.leave();
         self.in_custom = previous;
@@ -119,18 +114,16 @@ impl Rust<'_, '_> {
         }
     }
 
-    /// A label in `title=(help)` need not bind a variable. A pattern such as `Some(it) => it` can.
-    fn sides(&self, tokens: Node, is_left: bool, depth: u8, words: &mut HashMap<Name, Sides>) {
+    /// How often each word stands in the arguments, and how often in front of an arrow or an equals sign, where a pattern
+    /// can bind it: `name = read() => name.len()`, `Some(it) => it`.
+    fn sides(&self, tokens: Node, is_left: bool, depth: u8, words: &mut HashMap<Name, (u32, u32)>) {
         for token in parts(tokens) {
-            let next = token.next_sibling();
-            let left = is_left || next.is_some_and(|next| matches!(next.kind(), "=>" | "="));
+            let is_left = is_left || token.next_sibling().is_some_and(|next| matches!(next.kind(), "=>" | "="));
             match token.kind() {
-                "token_tree" if depth < 64 => self.sides(token, left, depth + 1, words),
+                "token_tree" if depth < 64 => self.sides(token, is_left, depth + 1, words),
                 "identifier" if !self.b.text(token).starts_with(char::is_uppercase) => {
-                    let sides = words.entry(Name::new(self.b.text(token))).or_default();
-                    sides.left |= left;
-                    sides.right |= !left;
-                    sides.pattern |= is_left || next.is_some_and(|next| next.kind() == "=>");
+                    let (all, left) = words.entry(Name::new(self.b.text(token))).or_default();
+                    (*all, *left) = (*all + 1, *left + u32::from(is_left));
                 }
                 _ => {}
             }
@@ -234,12 +227,12 @@ impl Rust<'_, '_> {
         self.b.bindings[&(scope, Name::new(name))].iter().all(is_other)
     }
 
-    fn hints(&mut self, tokens: Node, depth: u8, words: &HashMap<Name, Sides>) {
+    fn hints(&mut self, tokens: Node, depth: u8) {
         if depth >= 64 { return self.opaque(tokens); }
         for token in parts(tokens) {
             match token.kind() {
-                "token_tree" => self.hints(token, depth + 1, words),
-                "identifier" => self.hint(token, token.prev_sibling(), token.next_sibling(), words.get(&Name::new(self.b.text(token)))),
+                "token_tree" => self.hints(token, depth + 1),
+                "identifier" => self.hint(token, token.prev_sibling(), token.next_sibling()),
                 _ => self.opaque(token),
             }
         }
@@ -247,16 +240,25 @@ impl Rust<'_, '_> {
 
     /// When nobody reads the arguments, a bare word can still read a name. Punctuation distinguishes labels and
     /// metavariables. In the place of an item, it can also be the name of one.
-    fn hint(&mut self, word: Node, before: Option<Node>, behind: Option<Node>, sides: Option<&Sides>) {
+    fn hint(&mut self, word: Node, before: Option<Node>, behind: Option<Node>) {
         let is = |node: Option<Node>, kinds: &[&str]| node.is_some_and(|node| kinds.contains(&node.kind()));
         let pointer = || is(before.and_then(|part| part.prev_sibling()), &["*"]);
         let named = is(before, &["fn", "struct", "enum", "union", "trait", "type", "static", "ref", "mod"])
             || is(before, &["const"]) && !pointer();
         if named || is(before, &["$", ".", "::"]) || is(behind, &[":"]) {
             self.opaque(word);
-        } else if let Some(sides) = sides.filter(|s| s.left && s.right) {
-            // The right side of `let Some(x) = x` can still mean the outer binding.
-            if is(before, &["="]) || !sides.pattern && is(before, &["("]) {
+        } else if self.bound.contains(&Name::new(self.b.text(word))) {
+            // A template can use an outer value in `title=(title)` or `title=(help) { (title) }`.
+            // A group after a function name or a pattern is not such a value.
+            let label = || {
+                let group = word.parent()?;
+                let previous = group.prev_sibling()?;
+                if previous.kind() != "{" { return Some(previous); }
+                let value = group.parent()?.prev_sibling()?;
+                if value.kind() != "token_tree" { return None; }
+                value.prev_sibling()
+            };
+            if is(before, &["="]) || is(before, &["("]) && is(label(), &["="]) {
                 self.path_hint(word, None);
             } else {
                 self.opaque(word);
@@ -365,7 +367,7 @@ impl Rust<'_, '_> {
                 }
                 self.field(arg, "right");
             } else if arg.kind() == "identifier" && name.is_empty() {
-                self.hint(arg, None, None, None);
+                self.hint(arg, None, None);
             } else {
                 let term = self.node(arg);
                 if index == 0 { first = term; }
