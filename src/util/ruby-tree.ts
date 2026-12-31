@@ -462,6 +462,7 @@ function holdsUse(scope: SyntaxNodeLike, use: SyntaxNodeLike): boolean {
 
 /** Where a local is bound, and the block or lambda it is local to, or null where it is local to the whole scope. */
 type LocalSite = { start: number; block: SyntaxNodeLike | null; node: SyntaxNodeLike };
+const shorthandsByScope = new WeakMap<SyntaxNodeLike, SyntaxNodeLike[]>();
 
 /** The locals each definition, type body, or program binds, by name: the same answer for every use in it. */
 const localSitesByScope = new WeakMap<SyntaxNodeLike, ReadonlyMap<string, readonly LocalSite[]>>();
@@ -489,6 +490,7 @@ function localSitesOf(scope: SyntaxNodeLike): ReadonlyMap<string, readonly Local
     if (known) known.push({ start, block, node });
     else sites.set(name, [{ start, block, node }]);
   };
+  let shorthands: SyntaxNodeLike[] | undefined;
   const pending: Array<{ node: SyntaxNodeLike; block: SyntaxNodeLike | null }> = [];
   for (const child of scope.namedChildren) pending.push({ node: child, block: null });
   while (pending.length) {
@@ -496,6 +498,9 @@ function localSitesOf(scope: SyntaxNodeLike): ReadonlyMap<string, readonly Local
     const type = node.type;
     if (type === "identifier" || type === "hash_key_symbol") {
       if (bindsLocalAt(node)) add(node.text, node.startIndex, block, node);
+      else if (type === "hash_key_symbol" && node.parent?.type === "pair" && !node.parent.childForFieldName("value")) {
+        (shorthands ??= []).push(node);
+      }
       continue;
     }
     if (LOCAL_SCOPE_OWNERS.has(type)) continue;
@@ -503,6 +508,7 @@ function localSitesOf(scope: SyntaxNodeLike): ReadonlyMap<string, readonly Local
     const inner = BLOCK_SCOPES.has(type) ? node : block;
     for (const child of node.namedChildren) pending.push({ node: child, block: inner });
   }
+  if (shorthands) shorthandsByScope.set(scope, shorthands);
   localSitesByScope.set(scope, sites);
   return sites;
 }
@@ -723,10 +729,7 @@ function redefinedBesideConditionalBody(definition: SyntaxNodeLike): boolean {
   return false;
 }
 
-/**
- * Unsupported module singletons, separate local assignment bindings, `initialize`, which `new` and `super` call without
- * naming it, and a method that runs beside a redefinition of its type leave reference completeness unproven.
- */
+/** Module singletons, split local bindings, shorthand, `initialize`, and live redefinitions leave coverage unproven. */
 export function rubyReferenceFamilyUnproven(declaration: SyntaxNodeLike): boolean {
   let method = declaration.parent;
   if (method?.type === "setter") method = method.parent;
@@ -738,19 +741,16 @@ export function rubyReferenceFamilyUnproven(declaration: SyntaxNodeLike): boolea
   if (!rubyDeclaresLocalVariable(declaration)) return false;
   const scope = localScopeOf(declaration);
   const sites = localSitesOf(scope).get(declaration.text);
-  if (!sites || sites.length < 2) return false;
   const owner = localSiteOwner(declaration, scope);
-  for (const site of sites) {
+  for (const use of shorthandsByScope.get(scope) ?? []) {
+    if (use.text !== declaration.text || use.startIndex < declaration.startIndex) continue;
+    if (sameNode(localSiteOwner(use, scope), owner)) return true;
+  }
+  for (const site of sites ?? []) {
     const node = site.node;
-    if (sameNode(node, declaration)) continue;
-    const parentType = node.parent?.type;
-    if (!parentType) continue;
-    const separateBinding =
-      node.type === "binary" ||
-      parentType === "assignment" ||
-      PARAMETER_LISTS.has(parentType) ||
-      NAMED_PARAMETERS.has(parentType);
-    if (separateBinding && sameNode(localSiteOwner(node, scope, declaration.text), owner)) return true;
+    // Compound writes use the existing binding. Destructuring and patterns can introduce a separately indexed binding.
+    if (sameNode(node, declaration) || node.parent?.type === "operator_assignment") continue;
+    if (sameNode(localSiteOwner(node, scope, declaration.text), owner)) return true;
   }
   return false;
 }
@@ -769,12 +769,29 @@ export function rubyMethodIsPendingAt(declaration: SyntaxNodeLike, use: SyntaxNo
 }
 
 /** Whether `use` calls a method of `self` by name: a bare read, or a call with no receiver (`name(1)`, `name { }`). */
-function callsSelfMethod(use: SyntaxNodeLike): boolean {
+function callsSelfMethod(use: SyntaxNodeLike, explicit = false): boolean {
   const call = use.parent;
   if (call?.type === "call" && sameNode(call.childForFieldName("method"), use)) {
-    return !call.childForFieldName("receiver");
+    const receiver = call.childForFieldName("receiver");
+    return !receiver || (explicit && receiver.type === "self");
   }
   return rubyIsBareRead(use);
+}
+
+/** A related type's declaration or call can depend on the same method name. */
+export function rubyMethodFamilyUse(
+  node: SyntaxNodeLike | null,
+  matches: (node: SyntaxNodeLike) => boolean,
+): SyntaxNodeLike | undefined {
+  if (!node || node.type === "class" || node.type === "module") return;
+  const declared = NAMED_DEFINITIONS.has(node.type) && node.childForFieldName("name");
+  if (declared && matches(declared)) return declared;
+  if (node.type === "identifier" && matches(node) && callsSelfMethod(node, true) && !rubyNamesLocalVariable(node))
+    return node;
+  for (const child of node.namedChildren) {
+    const use = rubyMethodFamilyUse(child, matches);
+    if (use) return use;
+  }
 }
 
 /** A direct class or module body runs with the type as `self`, not one of its instances. */
@@ -1112,12 +1129,13 @@ export type RubyConstantDeclaration = {
   headers?: string[];
   superclass?: string;
   mixins?: string[];
+  extensions?: string[];
 };
 
 export function isOptionalRubyConstant(value: unknown): boolean {
   if (value === undefined) return true;
   if (!value || typeof value !== "object") return false;
-  const { kind, headers, opening, superclass, mixins } = value as Partial<RubyConstantDeclaration>;
+  const { kind, headers, opening, superclass, mixins, extensions } = value as Partial<RubyConstantDeclaration>;
   const strings = (names?: string[]): boolean =>
     names === undefined || (Array.isArray(names) && names.every((name) => typeof name === "string"));
   return (
@@ -1125,7 +1143,8 @@ export function isOptionalRubyConstant(value: unknown): boolean {
     (opening === undefined || (typeof opening === "string" && !!headers)) &&
     (superclass === undefined || typeof superclass === "string") &&
     strings(headers) &&
-    strings(mixins)
+    strings(mixins) &&
+    strings(extensions)
   );
 }
 
@@ -1153,17 +1172,16 @@ export function rubyLexicalHeaders(node: SyntaxNodeLike): string[] {
   return headers;
 }
 
-/** Only include/prepend contribute constants. An unknown argument still blocks an unproven fallback. */
-export function rubyConstantMixins(owner: SyntaxNodeLike): string[] | undefined {
-  let mixins: string[] | undefined;
+/** Only include/prepend contribute constants; extend contributes to method rename checks only. */
+export function noteRubyConstantMixins(owner: SyntaxNodeLike, fact: RubyConstantDeclaration): void {
   for (const call of owner.childForFieldName("body")?.namedChildren ?? []) {
-    if (call.type !== "call" || !isHeritageStatement(call) || call.childForFieldName("method")?.text === "extend")
-      continue;
+    if (call.type !== "call" || !isHeritageStatement(call)) continue;
+    const key = call.childForFieldName("method")?.text === "extend" ? "extensions" : "mixins";
     for (const arg of call.childForFieldName("arguments")?.namedChildren ?? []) {
-      if (arg.type !== "comment") (mixins ??= []).push(rubyConstantPath(arg));
+      if (arg.type === "comment" || (key === "extensions" && arg.type === "self")) continue;
+      (fact[key] ??= []).push(rubyConstantPath(arg));
     }
   }
-  return mixins;
 }
 
 /** The last constant of `Outer::Name`, or of a bare `Name`, or null for any other expression. */
@@ -2372,10 +2390,12 @@ export function rubyMethodNameMayReferTo(declaration: SyntaxNodeLike, use: Synta
 export function rubyConstantArgument(node: SyntaxNodeLike): SyntaxNodeLike | null {
   const arg = node.type === "string_content" ? node.parent : node;
   const args = arg?.parent;
-  if (args?.type !== "argument_list" || args.namedChildren[0]?.id !== arg?.id) return null;
+  if (args?.type !== "argument_list") return null;
   const call = args.parent;
   if (call?.type !== "call") return null;
   const method = call.childForFieldName("method")?.text;
+  if (method === "private_constant" || method === "public_constant" || method === "deprecate_constant") return call;
+  if (args.namedChildren[0]?.id !== arg?.id) return null;
   return method === "const_get" || method === "const_missing" || method === "autoload" ? call : null;
 }
 

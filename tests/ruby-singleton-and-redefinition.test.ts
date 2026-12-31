@@ -781,7 +781,7 @@ it("keeps another file's base or extended module method partial where a class-bo
       expect(await fixture.references(4, "setting")).toEqual({
         lines: [4],
         coverage: "partial",
-        doubt: "fixture.rb:7:5",
+        doubt: "base.rb:2:12",
       });
     },
     { "base.rb": baseFile.join("\n") },

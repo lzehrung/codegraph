@@ -1,5 +1,5 @@
 import {
-  rubyConstantMixins,
+  noteRubyConstantMixins,
   rubyConstantPath,
   rubyLexicalHeaders,
   type RubyConstantDeclaration,
@@ -23,12 +23,12 @@ export const rubyDeclarations: DeclarationHooks = {
     const rubyConstant: RubyConstantDeclaration = { kind };
     const superclass = owner.childForFieldName("superclass");
     if (superclass) rubyConstant.superclass = rubyConstantPath(superclass.namedChildren[0]);
-    const mixins = rubyConstantMixins(owner);
-    if (mixins) rubyConstant.mixins = mixins;
+    noteRubyConstantMixins(owner, rubyConstant);
     if (headers.length && (written.includes("::") || headers.some((s, i) => i && s.includes("::")))) {
       rubyConstant.opening = written;
     }
-    if (headers.length && (superclass || mixins || rubyConstant.opening)) rubyConstant.headers = headers;
+    if (headers.length && (superclass || rubyConstant.mixins || rubyConstant.extensions || rubyConstant.opening))
+      rubyConstant.headers = headers;
     entry.rubyConstant = rubyConstant;
   },
 };
