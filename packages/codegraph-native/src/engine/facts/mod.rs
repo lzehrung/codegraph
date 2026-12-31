@@ -836,6 +836,8 @@ pub(crate) enum BaseKind {
     Adds,
     /// No type at all: some code can give values of the written one any attribute, as in `vars(box).update(more)`.
     Opens,
+    /// No type at all: some code reads a name of what is written there. If the project declares none, others fill the place.
+    Reads,
     /// A member taken as a value or called with an explicit receiver.
     ReceiverUse(NameId),
     /// An imported member published by a namespace under its own path.
