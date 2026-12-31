@@ -173,7 +173,7 @@ impl Linker<'_> {
             let chain = self.bindings.get(&(scope, name));
             let candidates = chain.into_iter().flat_map(Chain::decls).inspect(|_| count(Work::PartsCompared, 1));
             let (mut found, before) = (None, others.len());
-            for id in candidates.filter(|id| binds(&facts.decls[*id], wanted, meaning)) {
+            for id in candidates.filter(|id| binds(facts, *id, wanted, meaning)) {
                 let flags = facts.decls[id].flags;
                 // A build without this one means whatever comes next. In `let size = grow(size)` for one build, that is
                 // no variant of the other builds.
@@ -300,12 +300,17 @@ impl Linker<'_> {
 pub(crate) fn bound_around(facts: &FileFacts, id: UseId) -> Option<DeclId> {
     let wanted = &facts.uses[id];
     let (name, meaning) = (facts.name(wanted.name), wanted.usage.meaning(facts.rules()));
-    let is_it = |decl: &Decl| facts.name(decl.name) == name && binds(decl, wanted, meaning);
-    let own = |scope| facts.decls.iter().find(|(_, decl)| decl.scope == scope && is_it(decl));
+    let is_it = |id, decl: &Decl| facts.name(decl.name) == name && binds(facts, id, wanted, meaning);
+    let own = |scope| facts.decls.iter().find(|(id, decl)| decl.scope == scope && is_it(*id, decl));
     facts.scopes_from(wanted.scope).find_map(|(scope, _)| own(scope)).map(|(id, _)| id)
 }
 
 /// Whether a use that asks for the meaning sees a declaration of its name.
-fn binds(decl: &Decl, wanted: &Use, meaning: Meaning) -> bool {
-    decl.visible_from <= wanted.span.start && decl.meaning.overlaps(meaning)
+fn binds(facts: &FileFacts, id: DeclId, wanted: &Use, meaning: Meaning) -> bool {
+    let decl = &facts.decls[id];
+    let is_apart = || {
+        let is_run = matches!(wanted.usage, Usage::Call(_)) && decl.kind == DeclKind::Variable;
+        is_run && !facts.rules().runs_variables
+    };
+    decl.visible_from <= wanted.span.start && decl.meaning.overlaps(meaning) && !is_apart()
 }

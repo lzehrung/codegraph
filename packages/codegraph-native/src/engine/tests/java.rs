@@ -12,7 +12,7 @@ fn check(files: &[(&str, &str)], source: &str, sites: &[(&str, &str)]) {
             assert_eq!(found, ["External"], "{at}");
         } else if wanted.is_empty() {
             assert!(
-                matches!(&found[..],[one] if one.starts_with("Unresolved(")||one.starts_with("Ambiguous(")),
+                matches!(&found[..],[one] if ["Unresolved(", "Ambiguous(", "one of "].iter().any(|open| one.starts_with(open))),
                 "{at}: {found:?}"
             );
         } else {

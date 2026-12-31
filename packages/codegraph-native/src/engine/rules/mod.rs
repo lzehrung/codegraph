@@ -204,6 +204,8 @@ pub(crate) struct Rules {
     pub type_names: Option<Meaning>,
     /// Do type arguments take the place of the type parameters in a declaration?
     pub applies_types: bool,
+    /// Can a call run what a variable of its name holds? Otherwise functions have names of their own.
+    pub runs_variables: bool,
     /// Which files share the names at the top of a file?
     pub sharing: Sharing,
     /// The manifest that marks a build boundary when looking up a name.

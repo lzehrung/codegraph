@@ -27,6 +27,7 @@ pub(super) static RULES: Rules = Rules {
     normal: None,
     type_names: None,
     applies_types: true,
+    runs_variables: true,
     sharing: Sharing::Package,
     build_marker: None,
     // A constraint, a platform in the file name, and `_test.go`.

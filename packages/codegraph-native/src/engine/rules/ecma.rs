@@ -39,6 +39,7 @@ pub(super) static RULES: Rules = Rules {
     type_names: Some(Meaning::VALUE),
     // Inference, defaults and conditional types decide as well, so nothing is known outside of the declaration.
     applies_types: false,
+    runs_variables: true,
     sharing: Sharing::Scripts,
     build_marker: None,
     conditions: |_, _| Vec::new(),

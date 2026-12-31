@@ -3,8 +3,9 @@
 //! including a parameter or result read from another file.
 use super::jvm_members::Java;
 use super::jvm_platform::{platform_type, qualified_platform};
+use super::search::{Ask, Said};
 use super::*;
-use crate::engine::facts::{jvm::package_path, of_name, path_of, ROOT_PATH};
+use crate::engine::facts::{jvm::package_path, of_name, path_of, ImportShape, ROOT_PATH};
 use crate::engine::tables::Candidates;
 pub(super) const MISSING: Resolution = Resolution::Unresolved(Reason::UnknownName);
 pub(super) const OPEN: Resolution = Resolution::Unresolved(Reason::Unsupported);
@@ -118,7 +119,11 @@ impl<'g> Resolver<'g> {
         })
     }
     fn jvm_in(&self, path: TypePath, name: Name) -> Resolution {
-        self.jvm_type(ThingKey::new(self.unit, self.file, path), name, self.file)
+        self.jvm_inside(ThingKey::new(self.unit, self.file, path), name)
+    }
+    /// The type of this name in a package or in another type, as this file sees it.
+    pub(super) fn jvm_inside(&self, key: ThingKey, name: Name) -> Resolution {
+        self.answer(self.jvm_type(key, name, self.file), MISSING)
     }
     pub(super) fn jvm_named(&self, key: ThingKey, meaning: Meaning, name: Name, from: FileId) -> Candidates {
         let own = || self.reader.members(key, meaning, name);
@@ -141,61 +146,39 @@ impl<'g> Resolver<'g> {
         }
         own()
     }
-    pub(super) fn jvm_type(&self, key: ThingKey, name: Name, from: FileId) -> Resolution {
-        let hits = self.jvm_named(key, Meaning::TYPE, name, from);
-        if hits.is_open {
-            return OPEN;
-        }
-        self.thing(&hits.found, Reason::SeveralMembers).unwrap_or(MISSING)
+    fn jvm_type(&self, key: ThingKey, name: Name, from: FileId) -> Said {
+        self.said(&self.jvm_named(key, Meaning::TYPE, name, from))
     }
-    fn jvm_package(&self, file: FileId, key: ThingKey, name: Name) -> Resolution {
-        let in_package = |path| self.jvm_type(ThingKey::new(self.unit, file, self.jvm_path(path)), name, file);
-        let mut explicit = None;
-        for import in self.reader.imports(file).filter(|i| i.kind == ImportKind::Named(name)) {
-            let Some((prefix, _)) = import.from.rsplit_once('.') else { continue };
-            let mut found = in_package(prefix);
-            if found == MISSING {
-                found = self.jvm_absent(prefix);
-            }
-            if explicit.is_some_and(|other| other != found) {
-                return MANY;
-            }
-            explicit = Some(found);
-        }
-        if let Some(single) = explicit {
-            return single;
-        }
-        let own = self.jvm_type(key, name, file);
-        if own != MISSING {
-            return own;
-        }
-        let mut brought = in_package("java.lang");
-        let mut known = platform_type("java.lang", name);
-        for import in self.reader.imports(file).filter(|i| i.kind == ImportKind::Star) {
-            let other = in_package(&import.from);
-            known |= platform_type(&import.from, name);
-            if other == MISSING {
-                continue;
-            }
-            if brought != MISSING && brought != other {
-                return MANY;
-            }
-            brought = other;
-        }
-        if known && brought == MISSING {
-            Resolution::External
-        } else {
-            brought
-        }
+    /// What a file calls a type: what a single import gives, then its own package, then `java.lang` and every `import *`.
+    fn jvm_package(&self, file: FileId, key: ThingKey, name: Name) -> Said {
+        let inside = |path: &str| self.jvm_type(ThingKey::new(self.unit, file, self.jvm_path(path)), name, file);
+        let imports = |kind| self.reader.imports(file).filter(move |import| import.kind == kind);
+        let single = |import: &ImportShape| {
+            let (prefix, _) = import.from.rsplit_once('.')?;
+            Some(match inside(prefix) {
+                Said::No => self.jvm_absent(prefix),
+                said => said,
+            })
+        };
+        let every = |path: &str| match inside(path) {
+            Said::No if platform_type(path, name) => Said::Given,
+            said => said,
+        };
+        let stars = || imports(ImportKind::Star).map(|import| every(&import.from));
+        self.nearest((0..3).map(|place| match place {
+            0 => self.equals(imports(ImportKind::Named(name)).filter_map(single)),
+            1 => self.jvm_type(key, name, file),
+            _ => self.equals(std::iter::once_with(|| every("java.lang")).chain(stars())),
+        }))
     }
     /// What an import means that leads to nothing here: something of a package that is not ours, or what nobody has read.
-    pub(super) fn jvm_absent(&self, prefix: &str) -> Resolution {
+    pub(super) fn jvm_absent(&self, prefix: &str) -> Said {
         let mut package = prefix;
         while let Some((around, _)) = package.rsplit_once('.').filter(|(_, last)| last.starts_with(char::is_uppercase)) {
             package = around;
         }
         let is_ours = self.reader.in_package(self.unit, Name::new(package)).next().is_some();
-        if is_ours { UNREAD } else { Resolution::External }
+        if is_ours { Said::Unread(Reason::MissingModule) } else { Said::Given }
     }
     /// Whether nobody understood what a type extends. One from a package is known to stand there.
     pub(super) fn is_lost(&self, base: Written<'g>) -> bool {
@@ -211,54 +194,65 @@ impl<'g> Resolver<'g> {
     pub(crate) fn reads_kotlin(&self, file: FileId) -> bool {
         file != self.file && self.reader.language(file) == Some(crate::engine::facts::Language::Kotlin)
     }
-    pub(crate) fn jvm_free(&self, _: UseId, name: Name, usage: Usage) -> Resolution {
-        if matches!(usage, Usage::Type | Usage::Construct(_) | Usage::Qualifier | Usage::Call(_)) {
-            return MISSING;
-        }
-        Java(self, usage).imported(name)
-    }
-    pub(crate) fn jvm_member(&self, of: &Ty<'g>, name: Name, usage: Usage, file: FileId) -> Resolution {
+    /// What a type, a value or the file around a name has under it.
+    pub(crate) fn jvm_has(&self, ask: &Ask, of: &Ty<'g>) -> Said {
+        let Ask { file, id, name, usage } = *ask;
         if self.reads_kotlin(file) {
             let declared = self.kotlin_member(of, name, usage, file);
-            if declared == MISSING && usage == Usage::Type && platform_type("java.lang", name) {
-                return Resolution::External;
-            }
-            return declared;
-        }
-        if matches!(usage, Usage::Qualifier | Usage::Call(_)) {
-            return MISSING;
+            let is_platform = declared == MISSING && usage == Usage::Type && platform_type("java.lang", name);
+            return if is_platform { Said::Given } else { declared.into() };
         }
         let ty = of.clone().value().unapplied();
-        let Some((key, symbol)) = ty.thing() else { return OPEN };
-        let typed = matches!(usage, Usage::Type | Usage::Construct(_) | Usage::ElementName);
-        if symbol.is_none() {
+        match (usage, id) {
+            (Usage::Qualifier, _) | (Usage::Call(_), None) => return Said::No,
+            (Usage::Call(_), Some(id)) => return Java(self, usage).called(id, name, &ty),
+            _ => {}
+        }
+        let is_type = matches!(usage, Usage::Type | Usage::Construct(_));
+        let is_typed = is_type || usage == Usage::ElementName;
+        match ty.thing() {
+            // The words before the dot can spell a package.
+            None => match id.map(|id| (id, self.facts.uses[id].place)) {
+                Some((id, Place::Member(of))) if is_typed => self.jvm_qualified(id, name, of).into(),
+                _ => Said::Unread(Reason::Unsupported),
+            },
             // `other.Base` with its whole package, which no import in that file changes.
-            if typed && matches!(of, Ty::Inline(..)) {
-                let found = self.jvm_type(key, name, file);
-                let path = super::jvm_platform::package_of(name).filter(|_| found == MISSING);
-                let is_outside = path.is_some_and(|path| ThingKey::new(self.unit, file, path) == key);
-                return if is_outside { Resolution::External } else { found };
-            }
-            if usage == Usage::ElementName && file == self.file {
-                let imported = Java(self, usage).imported(name);
-                if imported != MISSING {
-                    return imported;
+            Some((key, None)) if is_typed && matches!(of, Ty::Inline(..)) => {
+                let is_there = |path| ThingKey::new(self.unit, file, path) == key;
+                match self.jvm_type(key, name, file) {
+                    Said::No if super::jvm_platform::package_of(name).is_some_and(is_there) => Said::Given,
+                    Said::No => Said::Missed(Reason::UnknownName),
+                    said => said,
                 }
             }
-            return if typed { self.jvm_package(file, key, name) } else { MISSING };
+            Some((_, None)) if !is_typed => Said::No,
+            // In front of a dot, a value comes before a type of the same name.
+            Some((key, None)) => self.nearest((0..2).map(|place| match place {
+                0 if is_type || file != self.file => Said::No,
+                0 => Java(self, usage).brought(name),
+                _ => self.jvm_package(file, key, name),
+            })),
+            Some((key, Some(class))) => self.nearest((0..2).map(|place| match place {
+                0 if is_type => Said::No,
+                0 => Java(self, usage).field(ask, key, class),
+                // A common type such as an annotation need not walk every base of
+                // every class if no type of that name is nested anywhere in the unit.
+                _ if is_typed && self.reader.has_nested_type(self.unit, name) => {
+                    Java(self, Usage::Type).said_by(&Java(self, Usage::Type).members(key, name))
+                }
+                _ => Said::No,
+            })),
         }
-        if !matches!(usage, Usage::Type | Usage::Construct(_)) {
-            let value = Java(self, usage).named(key, name);
-            if value != MISSING {
-                return value;
-            }
-        }
-        // A common type such as an annotation need not walk every base of
-        // every class if no type of that name is nested anywhere in the unit.
-        if typed && self.reader.has_nested_type(self.unit, name) {
-            Java(self, Usage::Type).named(key, name)
-        } else {
-            MISSING
+    }
+    /// What a name can mean that nothing around it has: what a static import brings, or in Kotlin what the language has.
+    pub(crate) fn jvm_beyond(&self, ask: &Ask) -> Said {
+        match (ask.id, ask.usage) {
+            // A value of a Kotlin file can stand for something in a Java file.
+            (None, usage) if self.reads_kotlin(ask.file) => self.kotlin_free(ask.name, usage).into(),
+            (Some(id), Usage::Call(_)) => Java(self, ask.usage).called_by_import(id, ask.name),
+            // The file has already said what stands before a dot, and a static import gives no type.
+            (None, _) | (_, Usage::Type | Usage::Construct(_) | Usage::Qualifier | Usage::ElementName) => Said::No,
+            _ => Java(self, ask.usage).brought(ask.name),
         }
     }
     /// A qualifier which names a type stops being a package. Only an entirely unbound
@@ -335,11 +329,11 @@ impl<'g> Resolver<'g> {
                         let package = self.facts.package.map_or(ROOT_PATH, |id| package_path(self.facts.text(id)));
                         let key = ThingKey::new(self.unit, self.file, package);
                         let from = match self.jvm_package(self.file, key, first) {
-                            MISSING => path_of(ROOT_PATH, first),
-                            Resolution::Target(symbol) => {
+                            Said::No => path_of(ROOT_PATH, first),
+                            Said::Here(Resolution::Target(symbol)) => {
                                 let Some(item) = self.item_of(symbol) else { return OPEN };
                                 let nested = parts.fold(item.path, path_of);
-                                return self.nested_key(item, nested).map_or(OPEN, |key| self.jvm_type(key, name, self.file));
+                                return self.nested_key(item, nested).map_or(OPEN, |key| self.jvm_inside(key, name));
                             }
                             _ => return OPEN,
                         };
@@ -377,11 +371,11 @@ impl<'g> Resolver<'g> {
         if each.usage == Usage::Either && matches!(each.place, Place::Key(_)) {
             let Some((key, _)) = of.value().unapplied().thing() else { return OPEN };
             let found = Java(self, Usage::Either).static_import(key, name);
-            return if found == MISSING { self.jvm_type(key, name, self.file) } else { found };
+            return if found == MISSING { self.jvm_inside(key, name) } else { found };
         }
-        let found = self.jvm_member(&of, name, each.usage, self.file);
-        let nested = |key| either(key).unwrap_or_else(|| self.jvm_type(key, name, self.file));
-        let inside = of.value().unapplied().thing().filter(|_| found == MISSING && each.usage == Usage::Either);
+        let found = self.member(&of, name, each.usage, self.file);
+        let nested = |key| either(key).unwrap_or_else(|| self.jvm_inside(key, name));
+        let inside = of.value().unapplied().thing().filter(|_| found.is_missing() && each.usage == Usage::Either);
         inside.map_or(found, |(key, _)| nested(key))
     }
 }

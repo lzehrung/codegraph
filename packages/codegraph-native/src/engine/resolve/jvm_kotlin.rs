@@ -231,7 +231,7 @@ impl<'g> Resolver<'g> {
             }
         }
         let prefix = path.rsplit_once('.').map_or("", |(prefix, _)| prefix);
-        if found == MISSING { self.jvm_absent(prefix) } else { found }
+        if found == MISSING { self.answer(self.jvm_absent(prefix), MISSING) } else { found }
     }
     pub(crate) fn kotlin_import(&self, id: Option<ImportId>, from: &str) -> Lead<ImportTarget> {
         let missing = Lead::only(ImportTarget::Missing);
@@ -326,7 +326,7 @@ impl<'g> Resolver<'g> {
         self.reader.imports(file).filter(|imp| imp.kind == ImportKind::Star).filter_map(|imp| {
             let (prefix, last) = imp.from.rsplit_once('.').map_or((ROOT_PATH, imp.from.as_ref()), |(p, n)| (self.jvm_path(p), n));
             let holder = self.kt_key(prefix);
-            let owner = self.jvm_type(holder, Name::new(last), file);
+            let owner = self.jvm_inside(holder, Name::new(last));
             match self.item_behind(owner) {
                 Some(item) if marks::value_type(item.flags) => None,
                 Some(item) => Some(Star { path: item.path, class: true }),
