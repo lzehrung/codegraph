@@ -80,7 +80,7 @@ async function scorePackages(project, input, data) {
   for (const hidden of packageSets(data, MOST_SETS)) {
     const files = project.files.filter((_, at) => !hidden.has(at));
     const finish = await withSource(project, input, (root) =>
-      withEngine(engine, root, { table: data.files, files, support: [] }, (probe) =>
+      withEngine(engine, root, { table: data.files, files, support: project.support ?? [] }, (probe) =>
         prepareViewScore(withoutFiles(data, hidden), { ...probe, declared: undefined, rename: async () => undefined }),
       ),
     );
@@ -200,7 +200,7 @@ for await (const { project, input, data, commit } of stored()) {
   const deferred = Promise.withResolvers();
   const isLarge = Boolean(project.commit) || !!project.isApart;
   const finish = await withSource(project, input, (root) =>
-    withEngine(engine, root, { table: data.files, files: project.files, support: [] }, (probe) =>
+    withEngine(engine, root, { table: data.files, files: project.files, support: project.support ?? [] }, (probe) =>
       prepareViewScore(data, probe, undefined, {
         batch(jobs) {
           input.renames = jobs.map((group) => group.map(({ at, name, next, edits }) => ({ at, name, next, edits })));
