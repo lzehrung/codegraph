@@ -204,7 +204,7 @@ Situations that once went wrong in one language, asked of every language. Each c
 | 4. A variable holding one of two types           | right      | right   | right      | right   | WRONG   | right   | right   | n/a     | right   | right   | right\* | right   | right   | right\* | right\* |
 | 5. One name for a type and a value               | right      | right   | n/a        | miss    | miss    | right   | right   | right   | WRONG   | WRONG   | right\* | WRONG   | right   | WRONG\* | n/a     |
 | 6. Call on a receiver of unknown type            | right      | right   | right      | right   | right   | right   | right\* | n/a     | WRONG   | right\* | right\* | right   | right\* | right\* | right\* |
-| 7. Renaming an override or a required method     | miss       | miss    | right      | right   | WRONG   | miss    | right   | n/a     | miss    | miss    | right\* | WRONG   | right   | miss\*  | right\* |
+| 7. Renaming an override or a required method     | miss       | miss    | right      | right   | WRONG   | miss    | right   | n/a     | miss    | miss    | right\* | right   | right   | miss\*  | right\* |
 | 8. Member redeclared in another form             | miss       | miss    | right      | right   | WRONG   | miss    | right   | n/a     | miss    | miss    | right\* | right   | right   | miss\*  | n/a     |
 | 9. Parameters, types and members with one name   | miss       | miss    | miss       | miss    | miss    | right   | miss    | miss    | WRONG   | right   | miss\*  | miss    | right   | miss\*  | miss\*  |
 | 10. Import a neighbouring file could satisfy     | miss       | miss    | miss       | right   | WRONG   | right   | miss    | miss    | miss    | miss    | miss\*  | WRONG   | right   | miss\*  | miss\*  |
@@ -236,11 +236,11 @@ Situations that once went wrong in one language, asked of every language. Each c
 | C++        | 7     | 6    | 7     | 2   |
 | C#         | 14    | 6    | 2     | 0   |
 | Kotlin     | 19    | 2    | 1     | 0   |
-| Ruby       | 8     | 8    | 5     | 1   |
+| Ruby       | 9     | 8    | 4     | 1   |
 | Rust       | 18    | 1    | 1     | 2   |
 | Swift      | 11    | 10   | 1     | 0   |
 | Zig        | 7     | 4    | 3     | 8   |
-| Total      | 193   | 76   | 31    | 30  |
+| Total      | 194   | 76   | 30    | 30  |
 
 ### Why each situation matters
 
@@ -280,7 +280,6 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `cpp/unread-text` (everyday): A call in a macro body is not read, yet the list is called complete and the rename safe.
 - `csharp/type-and-value` (everyday): In the `Color Color` form, `Color.Red` opens the property: renaming the type or the property rewrites the wrong one.
 - `ruby/reassignment` (everyday): A second assignment is taken for a new variable.
-- `ruby/override-rename` (everyday): Renaming `each` in a class that includes `Enumerable` is called safe.
 - `zig/reassignment` (everyday): Each assignment is taken for a new variable: the global's list misses uses and is called complete.
 - `php/build-variants` (usual): Renaming one of two conditional definitions is called safe.
 - `php/gained-member` (usual): The new name of a method is not compared with the methods of another trait that the same class uses.

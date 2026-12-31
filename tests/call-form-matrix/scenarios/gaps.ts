@@ -569,11 +569,6 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "wrong: rename fn to to_money: renames cls instead",
     ],
   },
-  "ruby/override-rename": {
-    frequency: "everyday",
-    reason: "Renaming `each` in a class that includes `Enumerable` is called safe.",
-    failures: ["wrong: rename ext to walk: says safe"],
-  },
   "ruby/parameter-names": {
     frequency: "everyday",
     reason: "A keyword argument label is missed by the parameter's references, so the list is partial.",
