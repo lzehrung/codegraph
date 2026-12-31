@@ -14,7 +14,8 @@ export const QUERY_INDEX_NORMALIZER_VERSION = 2;
 // v6: a statement that binds several names is one unnamed chunk, and a blank line joins an oversized line only when it fits.
 // v5: chunks hold whole declarations (export, decorators, leading comments), skip locals, obey a character cap, and
 // use the model-token estimate with a budget of `QUERY_INDEX_CHUNK_MAX_TOKENS`.
-export const QUERY_INDEX_CHUNKER_VERSION = 8;
+// v9: files that can hold secrets have no text here.
+export const QUERY_INDEX_CHUNKER_VERSION = 9;
 /**
  * Token budget of a search chunk. The model-token estimate counts about 2.3 times as many tokens as the whitespace
  * word count that the old budget of 120 used; at 320, about as many declarations split into pieces as before.
@@ -192,8 +193,9 @@ export async function prepareQueryIndexFile(input: QueryIndexFileInput): Promise
       };
     }
 
-    const text = await fs.readFile(input.absolutePath, "utf8");
-    const support = supportForFileWithSource(input.absolutePath, text);
+    const source = await fs.readFile(input.absolutePath, "utf8");
+    const support = supportForFileWithSource(input.absolutePath, source);
+    const text = support?.isTextHidden ? "" : source;
     return {
       path: input.path,
       sourceIdentity: input.sourceIdentity,

@@ -281,6 +281,7 @@ export const IMPORT_RESOLUTION_ROWS: Record<string, ImportResolutionRow> = {
       reResolveAnyAddedExtensions: [".tf"],
     },
   },
+  "terraform-values": { omittedReason: "Terraform variable values; nothing parses them." },
   swift: {
     resolvesImportsFromDeclarationsOmittedReason:
       "An import names a module; same-module declarations are visible without resolving that import to a file.",

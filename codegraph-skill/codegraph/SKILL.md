@@ -69,6 +69,7 @@ Queries reuse the disk index automatically; `init`, `index`, and `sync` are not 
 - On cold start, `{ "status": "index_building" }` with `progress` is normal: call the same tool again; do not restart or switch tools.
 - Rename and refactor tools never edit source; no apply tool exists. Treat `safe: false` (or `rename.safe`), conflicts, unsafe sites, omissions, and `sectionIssues` as blockers. Keep `#` for JS/TS private members. Filename matches are suggestions only.
 - A `rename_preview` conflict says why the new name fails: `invalid_identifier` (reserved or changes test discovery), `name_collision` or `shadowing` (taken). Choose another name.
+- `recreates_resource` is different: Terraform would delete the resource or module and create it again. Never apply such a rename without the `moved` block that the message describes.
 - JSON default exports return `not_found` (exit 1) from CLI `refs` and an empty MCP `refs` result; `goto` resolves the module identity.
 - Duplicate matches, candidate tests, and `callCompatibility` hints are leads; verify with tests.
 - `affected` follows reverse dependencies only to `--depth` (default `1`); `None detected` is not proof that no test applies, so raise `--depth`.
