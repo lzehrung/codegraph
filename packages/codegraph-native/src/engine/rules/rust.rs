@@ -127,7 +127,7 @@ pub(super) static RULES: Rules = Rules {
         (special || taken).then_some(Doubt { kind: DoubtKind::Taken, file: target.file, at: None })
     },
     parted: None,
-    depends: None,
+    depends: super::is_no_namespace,
     overloads: None,
     files_behind: |_, _, _| Vec::new(),
     held: None,

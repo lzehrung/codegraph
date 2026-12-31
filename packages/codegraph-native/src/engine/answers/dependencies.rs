@@ -9,6 +9,7 @@ use crate::engine::facts::{FileFacts, Flags, Place, ScopeId, ScopeKind, Typing, 
 use crate::engine::generation::Generation;
 use crate::engine::name::HashedMap;
 use crate::engine::resolve::{ImportTarget, Resolution, Target};
+use crate::engine::rules::Sharing;
 use crate::engine::tables::FileId;
 
 /// One file or package that a file depends on.
@@ -27,15 +28,14 @@ pub(crate) fn dependencies(
     files: &[FileId],
     threads: usize,
 ) -> HashedMap<FileId, Vec<Dependency>> {
-    let is_asked = |file: &FileId| generation.head(*file).is_some_and(|facts| facts.rules().depends.is_some());
-    let files: Vec<_> = files.iter().copied().filter(is_asked).collect();
+    let shares = |file: &FileId| generation.head(*file).is_some_and(|facts| facts.rules().sharing == Sharing::Program);
+    let files: Vec<_> = files.iter().copied().filter(shares).collect();
     let each = in_turn(generation, &files, threads, |generation, file| of_file(generation, file).unwrap_or_default());
     files.iter().copied().zip(each).collect()
 }
 
 fn of_file(generation: &Generation, file: FileId) -> Option<Vec<Dependency>> {
     let (facts, results) = generation.facts(file).zip(generation.results(file))?;
-    let depends = facts.rules().depends?;
     let mut found: Vec<Dependency> = Vec::new();
     for name in brought(facts) {
         let target = match results.of(name) {
@@ -72,7 +72,7 @@ fn of_file(generation: &Generation, file: FileId) -> Option<Vec<Dependency>> {
             }
             let Some(there) = generation.facts(symbol.file) else { continue };
             let Some(Declared { decl, .. }) = Declared::of_symbol(generation, *symbol) else { continue };
-            if !depends(facts, results, id, &there.decls[decl]) {
+            if !(facts.rules().depends)(facts, results, id, &there.decls[decl]) {
                 continue;
             }
             known.insert(symbol.file);

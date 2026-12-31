@@ -15,7 +15,9 @@ import {
   type ProjectIndex,
 } from "../src/index.js";
 import { workspaceSymbols } from "../src/agent/workspace-symbols.js";
+import { analyzeImpact } from "../src/impact/analyzer.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
+import { locateChangedSymbols } from "./helpers/changed-symbols.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
 const BUILD: BuildOptions = { cache: "off", threads: 2, useNativeWorkers: false, logLevel: "silent" };
@@ -148,6 +150,22 @@ describe("a language on trial in the Rust engine", () => {
       // Only what a call can give or take is for the code outside of the folder.
       expect(exports.map((entry) => ("exportedAs" in entry ? entry.exportedAs : ""))).toEqual(["region"]);
     }
+    // Files of one folder are one module, so only a call makes one file depend on others.
+    const edges = (index: ProjectIndex) =>
+      index.graph.edges
+        .flatMap(({ from, to }) => (from === at("main.tf") && to.type === "file" ? [to.path] : []))
+        .sort();
+    expect(edges(trial)).toEqual([at("net/main.tf"), at("net/outputs.tf")]);
+    expect(edges(today)).toEqual(edges(trial));
+    expect(trial.graph.edges.filter(({ from }) => from.startsWith(at("net")))).toEqual([]);
+    // A change still reaches the other files of the module, and the module that calls it.
+    const hunks = [{ oldStart: 1, newStart: 1, lines: ['+variable "region" { default = 1 }'] }];
+    const changed = await locateChangedSymbols(trial, at("net/main.tf"), hunks);
+    const impact = await analyzeImpact(trial, changed, [{ path: at("net/main.tf"), kind: "modified", hunks }], {
+      depth: 3,
+    });
+    expect(impact.map(({ file }) => file).sort()).toEqual([at("main.tf"), at("net/main.tf"), at("net/outputs.tf")]);
+
     const region = trial.byFile.get(fileIdentityKey(at("main.tf")))!.locals[0]!;
     const uses = await findReferences(trial, { def: region });
     if (uses.status !== "ok") throw new Error(uses.reason);

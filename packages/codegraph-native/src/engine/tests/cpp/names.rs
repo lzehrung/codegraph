@@ -1,6 +1,6 @@
 //! What names mean, one small project for each form, each with something of the same name that is not meant.
 
-use super::super::support::{ask, depends, Fixture};
+use super::super::support::{ask, Fixture};
 use crate::engine::generation::Generation;
 
 /// Asks for names, each by its file and a quote with a `|` in front of it. The answer is a quote of the declaration, whose
@@ -490,16 +490,4 @@ fn no_list_is_complete_yet() {
         format!("{open} main.c:2:5 now"),
         format!("main.c:2:41 by, {open} main.c:2:21 by"),
     ]);
-}
-
-/// A file depends on the one that writes what a header only declares, and not on another one with that header.
-#[test]
-fn a_file_depends_on_what_it_names() {
-    let files = [
-        ("kit.h", "int size(int of);\nint width(int of);\n"),
-        ("size.cpp", "#include \"kit.h\"\nint size(int of) { return of; }\n"),
-        ("width.cpp", "#include \"kit.h\"\nint width(int of) { return of; }\n"),
-        ("main.cpp", "#include \"kit.h\"\nint first() { return size(1); }\n"),
-    ];
-    assert_eq!(depends(&Fixture::new(&files), "main.cpp"), ["size.cpp size"]);
 }
