@@ -1,0 +1,8 @@
+FROM node@sha256:b8d2197aff9129d16c801a3e3e1b2a873c4946480f5a310f38056df2268c38d9 AS release
+WORKDIR /opt/release
+RUN npm install --ignore-scripts --no-audit --no-fund @lzehrung/codegraph@3.18.1 \
+    && cd node_modules/@lzehrung \
+    && mkdir -p codegraph/packages/codegraph-native \
+    && cp codegraph-native-linux-x64-gnu/index.linux-x64-gnu.node codegraph/packages/codegraph-native/
+FROM codegraph-terraform-judge:1.17.3
+COPY --from=release /opt/release /opt/release
