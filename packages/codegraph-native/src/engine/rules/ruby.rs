@@ -3,7 +3,7 @@
 use super::{At, Reach, Relation, Rules, Sharing, Undeclared};
 use crate::engine::answers::{Doubt, DoubtKind};
 use crate::engine::facts::{ruby, Kind, Meaning};
-use crate::engine::resolve::{Reason, Resolution};
+use crate::engine::resolve::{Lead, Reason, Resolution};
 
 pub(super) static RULES: Rules = Rules {
     lower: ruby::lower,
@@ -20,6 +20,7 @@ pub(super) static RULES: Rules = Rules {
     // Whatever opens a module adds to it.
     sharing: Sharing::Program,
     relation: |_, _, _| Relation::Together,
+    import_target: |resolver, import, from| Lead::only(resolver.ruby_import_target(import, from)),
     has: |resolver, ask, of| resolver.ruby_has(ask, of),
     beyond: &[|resolver, ask| resolver.ruby_inherited(ask), |resolver, ask| resolver.ruby_top(ask)],
     outside: |resolver, at, id, _, _| resolver.ruby_outside(at, id),
@@ -29,5 +30,6 @@ pub(super) static RULES: Rules = Rules {
     new_name_obstacle: |_, target, _, _, _| {
         Some(Doubt { kind: DoubtKind::OpenUse(Reason::Unsupported), file: target.file, at: None })
     },
+    depends: crate::engine::resolve::ruby::depends,
     ..Rules::OPEN
 };

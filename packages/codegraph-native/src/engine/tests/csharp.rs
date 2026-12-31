@@ -1,6 +1,6 @@
 //! What names of variables, types and namespaces mean in C#, and that an update gives what a fresh build gives.
 
-use super::support::{ask, everything, file_id, uses_of, Fixture};
+use super::support::{ask, depends, everything, file_id, uses_of, Fixture};
 use crate::engine::answers::{dependencies, graph, Declared, EdgeLabel, Extent, Purpose};
 use crate::engine::generation::Generation;
 use crate::engine::resolve::ImportTarget;
@@ -561,21 +561,6 @@ fn a_class_is_used_where_it_is_made() {
     let now = Fixture::new(&[("a.cs", text)]).now();
     let at = ["a.cs:1:62 Box", "a.cs:1:78 Box", "a.cs:1:85 Box", "a.cs:1:103 Box"];
     assert_eq!(uses_of(&now, "a.cs", text, "class |Box", Purpose::Read), at);
-}
-
-/// Which files and packages a file depends on, each with the name that brings it. A `+` says that a `using` is needed.
-fn depends(project: &Fixture, path: &str) -> Vec<String> {
-    let now = project.now();
-    let file = file_id(&now, path);
-    let mut found = dependencies(&now, &[file], 1);
-    let each = found.remove(&file).unwrap().into_iter().map(|each| {
-        let target = match each.target {
-            ImportTarget::File(file) => now.file(file).path["/p/".len()..].to_string(),
-            other => format!("{other:?}"),
-        };
-        format!("{target} {}{}", if each.is_brought { "+" } else { "" }, each.from)
-    });
-    each.collect()
 }
 
 /// Nobody imports a file, so what its names mean says on which it depends. A `using` that nobody needs says nothing.

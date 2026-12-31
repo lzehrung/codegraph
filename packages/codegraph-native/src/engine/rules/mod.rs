@@ -32,7 +32,7 @@ use super::facts::{
 };
 use super::generation::Generation;
 use super::name::{HashedSet, Name};
-use super::resolve::{self, Ask, ImportTarget, Lead, Reason, Resolution, Resolver, Said, Target, Ty};
+use super::resolve::{self, Ask, FileResults, ImportTarget, Lead, Reason, Resolution, Resolver, Said, Target, Ty};
 use super::tables::{FileId, Item, Passes, Reader, ThingKey, Written};
 
 impl Family {
@@ -294,6 +294,9 @@ pub(crate) struct Rules {
     /// Which members of other types keep one of these from a new name, because values of the types can meet as long as
     /// both write the same? All of them stand in the given files, which spell the name.
     pub parted: Option<fn(&Generation, &HashSet<Declared>, &[FileId], usize) -> Vec<Doubt>>,
+    /// Does a file depend on another one because a use of its means this declaration there? A part of a namespace says nothing
+    /// about what is taken from it.
+    pub depends: fn(&FileFacts, &FileResults, UseId, &Decl) -> bool,
     /// Where do functions of one name overload each other, if at all?
     pub overloads: Option<OverloadOwner>,
     /// Which files that nobody lists could stand behind a path in an import, with a suffix of its ends, although none of
@@ -315,6 +318,11 @@ pub(crate) struct Rules {
 /// Where an overload cannot move from one build to another, its position in the file's group decides.
 fn same_position(_: &FileFacts, left: &Decl, _: &FileFacts, right: &Decl) -> bool {
     left.stable == right.stable
+}
+
+/// Every file can have a part of a namespace.
+fn is_no_namespace(_: &FileFacts, _: &FileResults, _: UseId, decl: &Decl) -> bool {
+    decl.kind != DeclKind::Namespace
 }
 
 impl Rules {
@@ -368,6 +376,7 @@ impl Rules {
         unproven: |_, _, _| Some(DoubtKind::OpenUse(Reason::Unsupported)),
         new_name_obstacle: |_, _, _, _, _| None,
         parted: None,
+        depends: is_no_namespace,
         overloads: None,
         files_behind: |_, _, _| Vec::new(),
         held: None,
