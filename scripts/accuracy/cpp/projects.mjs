@@ -1,34 +1,27 @@
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { tsImport } from "tsx/esm/api";
 import { compileCppJudge } from "../../maintainer/compile-corpus.mjs";
 import { cppPlaces } from "../combos/cpp-places.mjs";
-import { git, REPO, requireRegularInput, textDigest, withTempTree } from "../shared/projects.mjs";
+import {
+  normalizedText,
+  pinnedFiles,
+  readFixture,
+  REPO,
+  textDigest,
+  trackedFiles,
+  withTempTree,
+} from "../shared/projects.mjs";
 import pins from "./corpus.json" with { type: "json" };
 
 export const CASES = "tests/accuracy/cpp/cases";
 export const ANSWERS = path.join(REPO, "tests/accuracy/cpp/answers");
 export const isSource = (file) => /\.(?:c|h|cc|cpp|cxx|hpp|hh|ipp)$/.test(file);
-const normalize = (text) => text.replaceAll("\r\n", "\n");
-const tracked = (dir) => git(REPO, "ls-files", "-z", "--", dir).split("\0").filter(isSource);
 
-function fixture(id, dir, files, language) {
-  return {
-    id,
-    language,
-    files: Object.fromEntries(
-      files.map((file) => {
-        const source = path.join(REPO, file);
-        requireRegularInput(source);
-        return [file.slice(dir.length + 1), normalize(fs.readFileSync(source, "utf8"))];
-      }),
-    ),
-  };
-}
+const fixture = (id, dir, files, language) => ({ id, language, files: readFixture(dir, files) });
 
 function grouped(dir, key) {
-  return [...Map.groupBy(tracked(dir), key)].map(([root, files]) => {
+  return [...Map.groupBy(trackedFiles(dir, isSource), key)].map(([root, files]) => {
     const language = root === "c" || dir.endsWith("/c") || root.endsWith("-c") ? "c" : "cpp";
     return fixture(`${path.basename(dir)}-${root.replaceAll("/", "-")}`, `${dir}/${root}`, files, language);
   });
@@ -46,40 +39,11 @@ async function matrix() {
 }
 
 export function pinnedProject(directory, pin) {
-  const { id, commit, roots = ["."], omit = [], version } = pin;
-  const checkout = path.join(directory, id);
-  const repository = fs.existsSync(checkout) ? checkout : `${checkout}.git`;
-  if (git(repository, "rev-parse", "--verify", `${commit}^{commit}`) !== commit)
-    throw new Error(`Missing pinned commit for ${id}`);
-  const entries = git(repository, "ls-tree", "-rz", commit, "--", ...roots)
-    .split("\0")
-    .filter(Boolean)
-    .map((entry) => {
-      const tab = entry.indexOf("\t");
-      return [entry.slice(tab + 1), ...entry.slice(0, tab).split(" ")];
-    })
-    .filter(([file]) => isSource(file) && !omit.some((prefix) => file.startsWith(prefix)));
-  if (!entries.length || entries.length > 450) throw new Error(`Unexpected source count for ${id}: ${entries.length}`);
-  for (const [file, mode, type] of entries) {
-    if (type !== "blob" || !["100644", "100755"].includes(mode)) throw new Error(`Non-regular corpus source ${file}`);
-  }
-  const blobs = execFileSync("git", ["-C", repository, "cat-file", "--batch"], {
-    input: `${entries.map(([, , , sha]) => sha).join("\n")}\n`,
-    windowsHide: true,
-    maxBuffer: 32 * 1024 * 1024,
-  });
-  let cursor = 0;
-  const files = Object.fromEntries(
-    entries.map(([file, , , sha]) => {
-      const end = blobs.indexOf(10, cursor);
-      const header = blobs.subarray(cursor, end).toString("ascii");
-      const size = Number(header.split(" ").at(-1));
-      if (end < 0 || !header.startsWith(`${sha} blob `) || !Number.isSafeInteger(size) || blobs[end + 1 + size] !== 10)
-        throw new Error(`Invalid source blob for ${file}`);
-      cursor = end + size + 2;
-      return [file, normalize(blobs.toString("utf8", end + 1, cursor - 1))];
-    }),
-  );
+  const { id, roots = ["."], omit = [], version } = pin;
+  const wanted = (file) => isSource(file) && !omit.some((prefix) => file.startsWith(prefix));
+  const blobs = pinnedFiles(directory, pin, wanted, roots);
+  if (!blobs.size || blobs.size > 450) throw new Error(`Unexpected source count for ${id}: ${blobs.size}`);
+  const files = Object.fromEntries([...blobs].map(([file, blob]) => [file, normalizedText(blob)]));
   const support = {};
   if (version) {
     const [major, minor, patch] = version;

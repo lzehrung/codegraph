@@ -30,7 +30,18 @@ function hiddenView(data, hidden) {
   return view;
 }
 
-export async function planViews(engine, input, data, { hidden, renames, references, large }) {
+/** The written name that a definition starts with or comes to in its line. */
+function namesInLines(sites) {
+  const lines = Map.groupBy(sites, ({ at: [file, line] }) => `${file}:${line}`);
+  return (at, name) => {
+    // Without the owner, and without the `=` of a writer.
+    const last = name.slice(name.lastIndexOf(":") + 1).replace(/=$/, "");
+    const site = lines.get(`${at[0]}:${at[1]}`)?.find((each) => each.at[2] >= at[2] && each.name === last);
+    return site ? [...site.at] : at;
+  };
+}
+
+export async function planViews(engine, input, data, { hidden, renames, references, large, named }) {
   const views = [[input.id, data, new Set()]];
   if (hidden) {
     const excluded = hiddenFiles(data);
@@ -54,24 +65,28 @@ export async function planViews(engine, input, data, { hidden, renames, referenc
       };
       const files = data.files.filter((_, i) => !excluded.has(i));
       const support = [...row.hidden, ...Object.keys(input.support)];
-      row.finish = await withEngine(engine, root, { table: data.files, files, support }, (probe) =>
-        prepareViewScore(
-          view,
-          {
-            ...probe,
-            ...(renames ? {} : { declared: undefined, rename: async () => null }),
-            ...(references ? {} : { references: async () => null }),
-          },
-          undefined,
-          {
-            recordMissing: true,
-            large: large || input.run,
-            batch(jobs) {
-              row.jobs = jobs.map((group) => group.map(({ at, name, next, edits }) => ({ at, name, next, edits })));
-              return row.defer.promise;
+      row.finish = await withEngine(
+        engine,
+        root,
+        { table: data.files, files, support, nameAt: named ? namesInLines(data.sites) : undefined },
+        (probe) =>
+          prepareViewScore(
+            view,
+            {
+              ...probe,
+              ...(renames ? {} : { declared: undefined, rename: async () => null }),
+              ...(references ? {} : { references: async () => null }),
             },
-          },
-        ),
+            undefined,
+            {
+              recordMissing: true,
+              large: large || input.run,
+              batch(jobs) {
+                row.jobs = jobs.map((group) => group.map(({ at, name, next, edits }) => ({ at, name, next, edits })));
+                return row.defer.promise;
+              },
+            },
+          ),
       );
       rows.push(row);
     }
