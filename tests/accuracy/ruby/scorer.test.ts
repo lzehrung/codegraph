@@ -57,6 +57,31 @@ describe("Ruby answers", () => {
     expect(site("receivers.rb", "text.upcase", "upcase")).toMatchObject({ targets: [], reason: "outside" });
   });
 
+  it("keep a variable undecided if a block that nobody can place can write it", () => {
+    // The only write is in such a block, so the project may have the variable, or nobody has.
+    expect(site("undecided.rb", "def length", "@length")).toMatchObject({ unknown: true, targets: [] });
+    const both = site("undecided.rb", "def height", "@height");
+    expect(both).toMatchObject({ unknown: true, targets: [at("timer_height")] });
+    expect(data.declarations.map(({ at: place }) => positionKey(place))).toContain(positionKey(at("timer_height")));
+  });
+
+  it("keep a name undecided if code that never ran would define it", () => {
+    for (const [snippet, name] of [
+      ["let(:shade)", "shade"],
+      ["before { shade }", "shade"],
+      ["define_singleton_method(:glow)", "glow"],
+      ["def use = glow", "glow"],
+    ])
+      expect(site("undecided.rb", snippet!, name!)).toMatchObject({ unknown: true, targets: [] });
+  });
+
+  it("take a helper and the method that it calls for one name", () => {
+    const helper = site("undecided.rb", "helper_method :drawers", "drawers").at;
+    const both = [helper, at("desk_drawers")];
+    expect(site("undecided.rb", "helper_method :drawers", "drawers").targets).toEqual(both);
+    expect(site("undecided.rb", "def open_all", "drawers").targets).toEqual(both);
+  });
+
   it("score an answer that a run has reached as right, and another method as neither right nor wrong", async () => {
     const asked = site("receivers.rb", "def ask", "call_out");
     expect((await scoreDefinition(asked, at("cat_call"))).counts).toMatchObject({ right: 1, claimsUnknown: 0 });

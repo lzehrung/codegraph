@@ -110,7 +110,7 @@ class World
     $VERBOSE = nil
     @methods.each do |owner, names|
       names.each do |name, list|
-        method = method_of(owner, name)
+        method = own_method(owner, name)
         next unless method && list.any? { |_, site| site.role == "symbol" && site.outer.is_a?(Prism::CallNode) && %i[attr_reader attr_accessor].include?(site.outer.name) }
         next unless method.arity.zero? && !owner.frozen?
 
@@ -165,7 +165,7 @@ class World
   end
 
   def method_added(owner, name, skip)
-    method = method_of(owner, name) or return
+    method = own_method(owner, name) or return
     list = ((@methods[owner] ||= {})[name] ||= [])
     file = relative(method.source_location&.first)
     line = method.source_location&.last
@@ -217,6 +217,13 @@ class World
     @made_symbols ||= definitions.flatten(1).reject { |site| site.role == "method" }.to_h { |site| [site, true] }.compare_by_identity
   end
 
+  # Symbols that named a method, with the modules that have it.
+  def makers
+    @methods.each_with_object({}.compare_by_identity) do |(owner, names), table|
+      names.each_value { |list| list.each { |_, site| (table[site] ||= []) << owner if site.role == "symbol" } }
+    end
+  end
+
   def owned?(site) = @owners.key?(site.node)
 
   def definitions = @definitions_of ||= @methods.values.flat_map(&:values).map { |list| list.map(&:last) }.reject(&:empty?)
@@ -225,7 +232,7 @@ class World
   def replaced
     @methods.flat_map do |owner, names|
       names.filter_map do |name, list|
-        above = method_of(owner, name)&.super_method if list.any?
+        above = own_method(owner, name)&.super_method if list.any?
         # A class method `open` has nothing to do with the private `open` of every object.
         next if above.nil? || (above.owner == Kernel && Kernel.private_method_defined?(name) && !name.match?(/\A(initialize|respond_to)/))
 
@@ -282,6 +289,13 @@ class World
     INSTANCE_METHOD.bind_call(mod, name)
   rescue NameError
     nil
+  end
+
+  # The method of the module itself, although a prepended one has the same name.
+  def own_method(mod, name)
+    method = method_of(mod, name)
+    method = method.super_method until method.nil? || method.owner.equal?(mod)
+    method
   end
 
   # Written in C, or in Ruby as part of the interpreter.
@@ -430,6 +444,38 @@ class World
     name = call.name
     who, name = Self.new([who.object], true), :initialize if name == :new && Class === who&.object
     who ? lookup(who, name).flatten : named(call.name)
+  end
+
+  # Whether this code has run while the project loaded.
+  def loaded?(context)
+    until context.nil?
+      return false if context.kind == :def
+      return false if %i[block lambda].include?(context.kind) && !@runs.key?([@context_files[context], context.node.location.start_line])
+
+      context = context.parent
+    end
+    true
+  end
+
+  # The class body around some code, or the outermost block if there is none.
+  def body(context)
+    outermost = nil
+    until context.nil? || context.kind == :program
+      return context if context.kind == :class
+
+      outermost = context
+      context = context.parent
+    end
+    outermost
+  end
+
+  # What `self` is in the nearest code around a block of which that is known. In the body of a class it can be an object of it.
+  def around(context)
+    context = context.parent until context.nil? || self_of(context)
+    who = context && self_of(context)
+    return [] unless who
+
+    Module === who.object ? [*who.modules, who.object] : who.modules
   end
 
   # Code of a class body runs while it loads, and nowhere else.

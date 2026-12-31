@@ -20,6 +20,9 @@ class Verdicts
                     public_instance_method method_defined? public_method_defined? private_method_defined?].freeze
   OF_CONSTANTS = %i[private_constant public_constant deprecate_constant const_get const_defined? remove_const autoload].freeze
   OF_CLASS = %i[private_class_method public_class_method].freeze
+  MAKERS = %i[define_method define_singleton_method alias_method attr attr_reader attr_writer attr_accessor].freeze
+  # An object has these writes, and a block that nobody can place can write the same variable.
+  SHARED = "a block can write it"
 
   # `complete`: the project is a program that has run to its end, so what ran is all there is.
   def initialize(world, complete: false)
@@ -171,10 +174,17 @@ class Verdicts
     end
     @made = @world.made_symbols
     @made.each_key { |site| @methods_named[site.name] |= [site] }
-    # `let(:size)` in code that never ran: it would define `size`.
-    makers = @made.keys.filter_map { |site| site.outer.name if site.outer.is_a?(Prism::CallNode) }.uniq
-    @perhaps = @all.map(&:last).select { |site| site.symbol == :argument && makers.include?(site.outer.name) && !@made.key?(site) }
+    makers = MAKERS | @made.keys.filter_map { |site| site.outer.name if site.outer.is_a?(Prism::CallNode) }
+    @perhaps = @all.map(&:last).select { |site| site.symbol == :argument && !@made.key?(site) && may_make?(site, makers) }
       .to_h { |site| [site.name, true] }
+  end
+
+  # `let(:size) { 1 }` in code that has not run: it would define `size`.
+  def may_make?(site, makers)
+    call = site.outer
+    return true if makers.include?(call.name)
+
+    call.receiver.nil? && call.block.is_a?(Prism::BlockNode) && call.arguments.arguments.first.equal?(site.node) && !@world.loaded?(site.context)
   end
 
   def judge(site)
@@ -215,9 +225,23 @@ class Verdicts
       @world.definitions.each_with_object({}.compare_by_identity) do |sites, table|
         sites |= sites.flat_map { |each| unused.fetch([each.context.__id__, each.name], []) }
         sites.each { |each| (table[each] ||= []).concat(sites).uniq!(&:__id__) }
-      end
+      end.tap { |table| join_forwarders(table) }
     end
     @together[site] || [site]
+  end
+
+  # `helper_method :size` makes a method elsewhere that calls the `size` of this class: one name for both.
+  def join_forwarders(table)
+    @world.makers.each do |site, owners|
+      here = self_of(site)&.object
+      next unless Module === here && owners.none? { |owner| here <= owner || here.singleton_class <= owner }
+
+      named = @world.method_of(here, site.name.to_sym)&.then { |method| @world.written(method) }
+      next unless named.is_a?(Array)
+
+      all = [site, *named.map(&:last)].flat_map { |each| table[each] || [each] }.uniq(&:__id__)
+      all.each { |each| table[each] = all }
+    end
   end
 
   def call_verdict(site, name, who)
@@ -334,14 +358,38 @@ class Verdicts
         shared, groups = groups.partition { |group, _| modules.any? { |mod| group.any? { |other| related?(mod, other) } } }
         groups << [shared.flat_map(&:first) | modules, shared.flat_map(&:last) << site]
       end
-      groups.each do |_, members|
+      groups.each do |modules, members|
         writes = members.select { |site| site.symbol == :write }
-        verdict = writes.empty? ? OUTSIDE : Verdict.new(writes, false)
+        perhaps, ran = writes_in_blocks(strangers, modules, members)
+        verdict = writes.empty? && perhaps.empty? ? OUTSIDE : Verdict.new(writes | ran, perhaps.any?, reason_of(writes, perhaps, ran))
         members.each { |site| @verdicts[site] = verdict }
       end
       share_in_blocks(strangers, groups)
       @variables[name] = groups
     end
+  end
+
+  # Writes in blocks that nobody can place, if their `self` can be an object of these modules; and those that a run has shown.
+  def writes_in_blocks(sites, modules, members)
+    bodies = members.map { |site| @world.body(site.context) }.compact
+    perhaps, ran = [], []
+    sites.each do |site|
+      next unless site.symbol == :write
+
+      shown = @world.classes_of_block(site.context).any? { |mod| modules.any? { |other| mod <= other } }
+      ran << site if shown
+      near = shown || bodies.any? { |body| body.equal?(@world.body(site.context)) } ||
+             @world.around(site.context).any? { |mod| modules.any? { |other| related?(mod, other) } }
+      perhaps << site if near
+    end
+    [perhaps, ran]
+  end
+
+  def reason_of(writes, perhaps, ran)
+    return if perhaps.empty?
+    return SHARED if writes.any?
+
+    ran.any? ? "ran" : "self"
   end
 
   # A run shows for which classes a block ran, and so which writes it shares.
@@ -463,7 +511,9 @@ class Verdicts
     when "constant" then site.symbol && !@verdicts[site].unknown
     when "local" then site.variable.writes.first.equal?(site)
     when "symbol", "label" then @made.key?(site)
-    else !@verdicts[site].unknown && @verdicts[site].targets.first.equal?(site)
+    else
+      verdict = @verdicts[site]
+      (!verdict.unknown || verdict.reason == SHARED) && verdict.targets.first.equal?(site)
     end
   end
 end
