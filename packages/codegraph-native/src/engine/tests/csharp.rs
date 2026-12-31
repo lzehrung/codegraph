@@ -739,3 +739,80 @@ class Other : Gone { int Get() => Get(1); } class Far { int Get(int by) => 1; IC
     // Only what `Gone` is can matter for another type.
     assert_eq!(listed(&files[..1], text, "Far { int |Get"), ["OpenUse(Unsupported) a.cs:2:35 Get"]);
 }
+
+/// The first base of a class can be a class, whatever its name is. A package has none that is spelled like an interface. If
+/// nobody can read a part of the project, only the place, a declaration or .NET itself proves that a base is an interface.
+#[test]
+fn only_a_proven_interface_leaves_the_names_around_a_class_certain() {
+    let outer = "class Outer { static int Fill(int by) => by;";
+    let own = "interface IOwn { } class IClass { } class IFull { public static int Fill(int by) => 2; }";
+    // In a project of which everything is read, and in one with a source that nobody can read.
+    let is_certain = |using: &str, kind: &str, bases: &str| {
+        let text = format!("{using}\n{outer} {kind} Inner : {bases} {{ int Go() => Fill(1); }} }}");
+        ["", "?"].map(|project| {
+            let now = Fixture::new(&[(".csproj", project), ("own.cs", own), ("a.cs", &text)]).now();
+            let found = ask(&now, "a.cs", &text, "=> |Fill(1)");
+            assert_eq!(bases == "IFull", found == ["own.cs:1:69 Fill"], "{bases} {found:?}");
+            found == ["a.cs:2:26 Fill"]
+        })
+    };
+    let proven = [
+        ("using System;", "class", "IComparable"),
+        ("using System;", "class", "IEquatable<Outer>"),
+        ("", "class", "System.IComparable"),
+        ("using System.Collections.Generic;", "record", "IEnumerable<int>"),
+        ("", "class", "IOwn"),
+        ("", "class", "IOwn, IGone"),
+        ("", "class", "IClass, IGone"),
+        ("", "struct", "IGone"),
+        ("", "record struct", "IGone, IFar"),
+    ];
+    for (using, kind, bases) in proven {
+        assert_eq!(is_certain(using, kind, bases), [true, true], "{using} {kind} {bases}");
+    }
+    for (kind, bases) in
+        [("class", "IGone"), ("class", "IGone, IOwn"), ("class", "Far.IGone<int>"), ("record", "IComparable")]
+    {
+        assert_eq!(is_certain("", kind, bases), [true, false], "{kind} {bases}");
+    }
+    for bases in ["IPv4InterfaceProperties", "Gone", "IFull"] {
+        assert_eq!(is_certain("using System.Net.NetworkInformation;", "class", bases), [false, false], "{bases}");
+    }
+}
+
+/// A name proves nothing if the project gives it to something itself: with an alias in the file, in another one or in the
+/// project file, or with a type somewhere, if nobody knows which one is in reach.
+#[test]
+fn a_name_that_the_project_gives_away_proves_no_interface() {
+    let root = "namespace Lib { public class Root { public int Fill(int by) => by; } }";
+    let is_certain = |project: &str, other: &str, using: &str, base: &str| {
+        let text = format!(
+            "{using}\nclass Outer {{ static int Fill(int by) => by; class Inner : {base} {{ int Go() => Fill(1); }} }}"
+        );
+        let files = [(".csproj", project), ("lib.cs", root), ("other.cs", other), ("a.cs", &text)];
+        ask(&Fixture::new(&files).now(), "a.cs", &text, "=> |Fill(1)") == ["a.cs:2:26 Fill"]
+    };
+    let system = "using System;";
+    assert!(is_certain("", "", system, "IComparable"));
+    assert!(is_certain("Other=Lib.Root", "namespace Far { class Comparable { } }", system, "IComparable"));
+    let given = [
+        ("IComparable=Lib.Root", "", system),
+        ("?IComparable=Lib.Root", "", system),
+        ("?\nIComparable=Lib.Root", "", system),
+        ("", "global using IComparable = Lib.Root;", system),
+        ("", "global using IComparable = Gone.Root;", system),
+        ("", "", "using System; using IComparable = Gone.Root;"),
+        ("?", "namespace Far { class IComparable { } }", system),
+        ("?", "namespace Far { class Any { class IComparable { } } }", system),
+    ];
+    for (project, other, using) in given {
+        assert!(!is_certain(project, other, using, "IComparable"), "{project} {other} {using}");
+        // The whole name leads to .NET whatever else has its last word.
+        assert!(is_certain(project, other, using, "System.IComparable"), "{project} {other} {using}");
+    }
+    // Everything is read, so the type of the name is not the one that is out of reach.
+    for (using, base) in [(system, "IComparable"), ("", "IGone")] {
+        assert!(is_certain("", "", using, base));
+        assert!(is_certain("", &format!("namespace Far {{ class {base} {{ }} }}"), using, base), "{base}");
+    }
+}

@@ -2,4 +2,4 @@
 section: Fixed
 ---
 
-In C#, a part of a project file that Codegraph cannot read no longer puts most names of the project in doubt. A type takes no members from its interfaces, so it does not matter where an interface such as `IComparable` comes from. An alias in the project file that only some builds have leaves only its own name open. In Humanizer, 3,300 definitions are now certain instead of likely, and 750 lists of references are complete instead of partial.
+In C#, a part of a project file that Codegraph cannot read no longer puts most names of the project in doubt. An alias in the project file that only some builds have leaves only its own name open. A class takes no members from its interfaces, so one of .NET such as `IComparable` above it leaves nothing open either. In Humanizer, 1,800 definitions are now certain instead of likely, and 300 lists of references are complete instead of partial. A class of .NET with a name like that of an interface, such as `IPv4InterfaceProperties`, counts as a class.

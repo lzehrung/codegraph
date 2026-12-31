@@ -15,7 +15,7 @@ use super::overloads::Fit;
 use super::*;
 use crate::engine::answers::is_type;
 use crate::engine::facts::csharp::{CONSTRUCTOR, TOP};
-use crate::engine::facts::{of_values, DeclKind};
+use crate::engine::facts::{of_values, Bound, DeclKind};
 use crate::engine::name::HashedSet;
 use crate::engine::tables::{directory_of, Candidates, FoundBase, Manifest, Written};
 
@@ -60,6 +60,8 @@ pub(super) struct Sources {
     pub is_partial: bool,
     /// Whether nobody knows what one of them is.
     pub is_lost: bool,
+    /// Whether the project can have one that nobody knows.
+    pub can_be_own: bool,
     /// The names that the project file gives to types. No code of the project declares them.
     aliases: Vec<Name>,
 }
@@ -284,9 +286,16 @@ impl<'g> Resolver<'g> {
             let ty = self.eval_value(written);
             let known = if kind == BaseKind::Embeds { types_in(written) } else { None };
             found.known.extend(known);
-            // The project can have a part of the namespace as well.
-            if known.is_none() || !ty.is_of_platform() {
-                self.add_source(&mut found, kind, ty);
+            let is_interface = || match kind {
+                BaseKind::Implements => true,
+                BaseKind::Either => self.is_interface(written, &ty),
+                _ => false,
+            };
+            let is_declared = ty.clone().unapplied().thing().is_some();
+            // The project can have a part of the namespace as well. A class sees nothing of its interfaces, and what the
+            // project declares says itself that it is one.
+            if !(known.is_some() && ty.is_of_platform() || !is_declared && is_interface()) {
+                self.add_source(&mut found, kind, ty, Some(written));
             }
         }
         for using in project(&self.reader, self.file).into_iter().filter(|_| is_top).flat_map(|(_, usings)| usings) {
@@ -297,13 +306,16 @@ impl<'g> Resolver<'g> {
             }
             // Only some builds have it, or nobody can tell what it brings.
             if using.starts_with('?') {
-                found.is_lost = true;
+                (found.is_lost, found.can_be_own) = (true, true);
                 continue;
             }
             let (kind, path) = match using.strip_prefix("static ") {
                 Some(path) => (BaseKind::Extends, path),
                 None => (BaseKind::Embeds, &**using),
             };
+            if kind == BaseKind::Embeds {
+                found.known.extend(OF_PLATFORM.get(&path.split('.').map(Name::new).collect::<Vec<_>>()));
+            }
             let top = Ty::Inline(self.csharp_top(), None).type_name();
             let behind = |of: Ty<'g>, part| {
                 let found = self.member(&of, Name::new(part), Usage::Qualifier, self.file);
@@ -313,7 +325,7 @@ impl<'g> Resolver<'g> {
                     self.type_of(found)
                 }
             };
-            self.add_source(&mut found, kind, path.split('.').fold(top, behind).value());
+            self.add_source(&mut found, kind, path.split('.').fold(top, behind).value(), None);
         }
         dedup_types(&mut found.types);
         let found = Rc::new(found);
@@ -321,21 +333,61 @@ impl<'g> Resolver<'g> {
         found
     }
 
-    fn add_source(&self, found: &mut Sources, kind: BaseKind, ty: Ty<'g>) {
+    fn add_source(&self, found: &mut Sources, kind: BaseKind, ty: Ty<'g>, written: Option<Written<'g>>) {
         match ty.unapplied() {
             Ty::Inline(key, None) => found.own = Some(key),
             Ty::Named { key, kind: DeclKind::Namespace, .. } => found.spaces.push(key),
-            // The name of a base looks like that of an interface, but the project says what it is.
+            // The project says what the first base is.
             Ty::Named { key, kind: of, symbol } if kind == BaseKind::Extends || of == DeclKind::Class => {
                 found.types.push(key);
                 found.is_partial |= self.item_of(symbol).is_some_and(|item| item.flags.has(Flags::PART));
             }
             Ty::Named { .. } => {}
-            // A class sees nothing of its interfaces, and all of the class that it extends.
-            _ if kind == BaseKind::Implements => {}
             Ty::Outside(_) | Ty::Plain => found.is_open = true,
-            _ => found.is_lost = true,
+            _ => {
+                found.is_lost = true;
+                let is_type = kind != BaseKind::Embeds;
+                found.can_be_own |= is_type && written.is_none_or(|written| self.can_declare(written));
+            }
         }
+    }
+
+    /// Whether the project can have the type that a base names, although nobody knows which one it is.
+    fn can_declare(&self, base: Written<'g>) -> bool {
+        self.reader.is_damaged(self.unit) || base_name(base).is_none_or(|(base, id)| self.is_own_name(base, id))
+    }
+
+    /// Whether the project gives the name of a base to something itself: to a type anywhere, or with an alias around the base
+    /// or in a project file.
+    fn is_own_name(&self, base: Written<'g>, id: UseId) -> bool {
+        let NameShape { name, of, bound, .. } = base.name(id);
+        let is_alias = || self.blocks_around(base, id).any(|block| block.aliases.contains(&name));
+        matches!(bound, Bound::Here(_)) || self.reader.has_type(self.unit, name) || of.is_none() && is_alias()
+    }
+
+    /// What the namespaces around a base bring.
+    fn blocks_around(&self, base: Written<'g>, id: UseId) -> impl Iterator<Item = Rc<Sources>> + use<'_, 'g> {
+        self.types_around(base, id).filter_map(|around| match around {
+            Ty::Inline(block, None) => Some(self.sources(block)),
+            _ => None,
+        })
+    }
+
+    /// Whether a base that is only named like an interface is one. What certainly comes from a package is, and so is one of .NET
+    /// whose namespace is in reach, whatever nobody can read of the project: all that these namespaces have under such a name
+    /// are interfaces, apart from two types that nobody can extend. A name that the project gives to something itself says
+    /// nothing, unless everything around is read and the name leads to a package.
+    fn is_interface(&self, base: Written<'g>, ty: &Ty<'g>) -> bool {
+        let Some((base, id)) = base_name(base) else { return false };
+        let NameShape { name, of, .. } = base.name(id);
+        if let Some(space) = of {
+            return ty.is_of_platform() || types_in(base.at(space)).is_some_and(|types| types.contains(&name));
+        }
+        let mut blocks = self.blocks_around(base, id);
+        if self.is_own_name(base, id) {
+            return self.meaning(base, id) == Resolution::External && !blocks.any(|block| block.is_lost);
+        }
+        ty.is_of_platform() || blocks.any(|block| block.known.iter().any(|types| types.contains(&name)))
     }
 
     /// What a namespace or a type declares under a name itself.
@@ -388,18 +440,30 @@ impl<'g> Resolver<'g> {
             said
         });
         let (Said::Here(found), Usage::Call(_)) = (said, ask.usage) else { return said };
-        // A type ends the search as well, and nobody can call it.
-        if self.is_no_function(found) {
+        let kind = self.first_target(found).and_then(|symbol| self.item_of(symbol)).map(|item| item.kind);
+        // A namespace ends the search, and nobody can call it.
+        if kind == Some(DeclKind::Namespace) {
             return Said::Given;
         }
+        match self.csharp_run(ask, &self.csharp_statics(block, ask.name), None) {
+            // The call has passed over a type of the name.
+            Some(Said::Here(run)) if kind.is_some_and(is_type) => Said::Here(self.unless_hidden(run)),
+            Some(said) => said,
+            None if self.is_called(ask) => Said::Outside(None).or(self.sources(block).rest(ask.name)),
+            None => Said::Given,
+        }
+    }
+
+    /// What each `using static` of a block brings for a call of a name.
+    pub(super) fn csharp_statics(&self, block: ThingKey, name: Name) -> Hits {
         let sources = self.sources(block);
-        let mut hits = Hits { is_lost: sources.is_lost, ..Hits::default() };
-        for (at, holder) in self.static_holders(&sources, ask.name, meaning).iter().enumerate() {
-            let known = self.csharp_declared(*holder, ask.name, meaning);
+        let mut hits = Hits { is_lost: sources.is_lost, can_be_own: sources.can_be_own, ..Hits::default() };
+        for (at, holder) in self.static_holders(&sources, name, Meaning::VALUE).iter().enumerate() {
+            let known = self.csharp_declared(*holder, name, Meaning::VALUE);
             hits.each.extend(known.found.into_iter().filter(is_usable_bare).map(|found| (at, found)));
             hits.is_unclear |= known.is_open;
         }
-        self.csharp_run(ask, &hits, None).unwrap_or(Said::Given)
+        hits
     }
 
     /// What the `using` of a block bring under a name. One of a type only brings what the type declares itself, and nothing
@@ -431,6 +495,16 @@ impl<'g> Resolver<'g> {
             names
         });
         known.get(&(meaning, name)).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// The name of a base without its type arguments, and where it stands.
+fn base_name(base: Written) -> Option<(Written, UseId)> {
+    let base = if let Term::Applied { base: of, .. } = base.term() { base.at(of) } else { base };
+    if let Term::Name(id) = base.term() {
+        Some((base, id))
+    } else {
+        None
     }
 }
 

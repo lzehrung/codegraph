@@ -2,4 +2,4 @@
 section: Fixed
 ---
 
-In C#, a call such as `Fill(1)` in a nested class now opens the method `Fill` of the class around it, if the nested class has only a field, a property or a type of that name. Before, Codegraph said that the method is declared outside the project.
+In C#, `rename-preview` could call a rename safe that leaves out a call, so that the code no longer compiles. This happened to a method `Fill` if a class inside or below its own has a field, a property or a type of the same name: nobody can call those, so `Fill(1)` there runs the method, but Codegraph said that it is declared outside the project. It now suggests the method for such a call, as a likely definition (`confidence: "low"`). The list of its references is partial, its rename is not safe, and the call graph has no edge for the call. `Fill<int>(1)` beside a nearer `Fill` without type parameters gets the same answers.

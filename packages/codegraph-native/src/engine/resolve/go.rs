@@ -119,7 +119,7 @@ impl<'g> Resolver<'g> {
     /// A name of a package as a file can use it: another package only shows its upper-case names. `file` is one of the
     /// package. `is_alone` says whether nothing else can have the name.
     fn go_has_name(&self, (unit, file): (UnitId, FileId), ask: &Ask, is_alone: impl Fn() -> bool) -> Said {
-        let Candidates { mut found, is_open } = self.reader.names(unit, Meaning::VALUE, ask.name);
+        let Candidates { mut found, is_open, .. } = self.reader.names(unit, Meaning::VALUE, ask.name);
         found.retain(|each| each.flags.has(Flags::EXPORTED) || self.unit_of(ask.file) == Some(unit));
         match self.choose(&found, None, || is_alone() && !self.is_incomplete(unit, file)) {
             Some(found) => found.into(),

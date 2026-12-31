@@ -22,6 +22,7 @@ impl<'g> Inheritance<'g> for Csharp<'_, 'g> {
         hits.is_open |= sources.is_open;
         hits.is_partial |= sources.is_partial;
         hits.is_lost |= sources.is_lost;
+        hits.can_be_own |= sources.can_be_own;
         hits.include(types, &sources.types);
     }
 

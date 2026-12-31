@@ -53,7 +53,7 @@ impl From<Resolution> for Said {
 
 impl Said {
     /// What two places of one rank leave open together. Neither of them has something of the project.
-    fn or(self, other: Self) -> Self {
+    pub(super) fn or(self, other: Self) -> Self {
         let rank = |said: &Self| match said {
             Self::Given => 4,
             Self::Unread(_) => 3,

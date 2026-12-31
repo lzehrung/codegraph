@@ -493,12 +493,22 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// Whether a value of the type can be called like a function.
-    pub(super) fn csharp_can_run(&self, ty: &Ty<'g>) -> bool {
-        self.function_of(ty).is_some() || {
-            let ty = self.csharp_plain(ty);
-            let is_other = kind(&ty).is_some() || matches!(ty, Ty::Sequence(_) | Ty::Applied(..) | Ty::Pointer(_));
-            !is_other && ty.thing().is_none()
+    /// Whether a value of the type can be called like a function. Nobody knows it of a type from a package, which has some for
+    /// functions as well: `RequestDelegate next`.
+    pub(super) fn csharp_can_run(&self, ty: &Ty<'g>) -> Fit {
+        if self.function_of(ty).is_some() {
+            return Fit::Yes;
+        }
+        let ty = self.csharp_plain(ty);
+        let is_other = match &ty {
+            Ty::Sequence(_) | Ty::Pointer(_) => true,
+            Ty::Applied(of, _) if is_tuple(of) => true,
+            ty => kind(ty).is_some() || ty.clone().unapplied().thing().is_some(),
+        };
+        if is_other {
+            Fit::No
+        } else {
+            Fit::Unknown
         }
     }
 

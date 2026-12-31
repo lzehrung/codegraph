@@ -12,6 +12,8 @@ pub(super) struct Hits {
     /// The nearest first, without what another one hides. Each has the number of the type that counts for calls: an
     /// `override` stands for the method that it replaces.
     pub each: Vec<(usize, Found)>,
+    /// What a nearer one hides, each with the number of the type that declares it.
+    pub hidden: Vec<(usize, Found)>,
     /// By the number of a type, the numbers of all types above it.
     pub above: Vec<Vec<usize>>,
     /// Whether a type from a package is among those above.
@@ -20,6 +22,8 @@ pub(super) struct Hits {
     pub is_partial: bool,
     /// Whether nobody knows what all of those above it are.
     pub is_lost: bool,
+    /// Whether the project can have one that nobody knows.
+    pub can_be_own: bool,
     /// Whether one of the types has a word of the name that nobody understood, which can be one more.
     pub is_unclear: bool,
 }
@@ -113,6 +117,7 @@ pub(super) trait Inheritance<'g>: std::ops::Deref<Target = Resolver<'g>> {
                     && (!is_function(near) || !is_function(other) || self.hides(other) && replaces(other, near))
             };
             if all[..at].iter().any(is_hidden) {
+                hits.hidden.push((*own, *near));
                 continue;
             }
             let is_replaced = |(above, far): &&(usize, Found)| {

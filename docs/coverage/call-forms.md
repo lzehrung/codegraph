@@ -362,9 +362,9 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `zig/neighbour-import` (usual): A declaration that a same-named standard library import cannot reach is reported partial and unsafe to rename.
 - `zig/nesting` (usual): A nested struct's function called from outside is not found.
 - `ts/two-spellings` (rare): The preview refuses an edit where the source spells the name with an escape.
-- `ts/split-body` (rare): Nothing says which scripts run in one program, so a bare name that a part in another file can mean stays open.
+- `ts/split-body` (rare): Nothing says which scripts run in one program, so the part in another file is only the likely meaning of a bare name.
 - `tsx/two-spellings` (rare): The preview refuses an edit where the source spells the name with an escape.
-- `tsx/split-body` (rare): Nothing says which scripts run in one program, so a bare name that a part in another file can mean stays open.
+- `tsx/split-body` (rare): Nothing says which scripts run in one program, so the part in another file is only the likely meaning of a bare name.
 - `js/two-spellings` (rare): The preview refuses an edit where the source spells the name with an escape.
 - `python/type-and-value` (rare): Renaming an enum member named like a class is refused.
 - `python/build-variants` (rare): A call that can mean either `TYPE_CHECKING` variant is no edge.

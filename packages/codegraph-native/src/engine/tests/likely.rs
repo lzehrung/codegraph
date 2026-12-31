@@ -829,3 +829,63 @@ fn a_csharp_type_of_the_platform_is_likely_behind_an_unread_source() {
     check(&[(".csproj", ""), kit, user], &[("at.|Age", "", "int |Age")]);
     check(&[(".csproj", "?"), kit, user], &[("at.|Age", "likely", "int |Age")]);
 }
+
+/// Nobody can call a field, a property or a type. What a call of the name comes upon behind it is only likely: a method of a
+/// type above, or one further out. For whoever only reads the name, it is the nearest one.
+#[test]
+fn a_csharp_call_passes_over_what_nobody_can_call() {
+    let parent = "class Parent { public int Fill(int by) => by; protected int Pour(long by) => 1; private int Own(int by) => 1;
+public virtual int Mix(int by) => by; }
+class Middle : Parent { public new int Fill => 1; public override int Mix(int by) => 2; public class Mix2 { } }";
+    let user = "class Host { static int Fill(int by) => by; static int Own(int by) => by; static int Mix2(int by) => by;
+class Low : Middle { int Pour; new string Mix; int Own;
+int Go(Low it, Middle other) => Fill(1) + base.Fill(2) + it.Fill(3) + other.Fill(4) + Fill + it.Fill;
+int More(Low it) => Pour(1) + Pour + Mix(1) + it.Mix(2) + Own(1) + Mix2(1); } }";
+    let (method, property, mixed) = ("public int |Fill(int by)", "new int |Fill =>", "override int |Mix(int by)");
+    let expected = [
+        ("=> |Fill(1)", "likely", method),
+        ("base.|Fill(2)", "likely", method),
+        ("it.|Fill(3)", "likely", method),
+        ("other.|Fill(4)", "likely", method),
+        ("+ |Fill +", "", property),
+        ("it.|Fill;", "", property),
+        ("|Pour(1)", "likely", "protected int |Pour"),
+        ("+ |Pour +", "", "int |Pour;"),
+        ("|Mix(1)", "likely", mixed),
+        ("it.|Mix(2)", "likely", mixed),
+        ("|Own(1)", "likely", "static int |Own"),
+        ("|Mix2(1)", "likely", "static int |Mix2"),
+    ];
+    check(&[("parent.cs", parent), ("a.cs", user)], &expected);
+    // Type arguments belong to a method with as many type parameters, and to no value.
+    let typed = "class Up { public int Pour<T>(T by) => 1; } class Host { static int Fill<T>(T by) => 1; static int Own(int by) => by;
+class Low : Up { int Fill(int by) => by; new System.Func<int, int> Pour; int Own(string by) => 1;
+int Go() => Fill<int>(1) + Fill(2) + Pour<int>(3) + Pour(4) + Own<int>(5); } }";
+    let expected = [
+        ("|Fill<int>(1)", "likely", "int |Fill<T>"),
+        ("|Fill(2)", "", "int |Fill(int by)"),
+        ("|Pour<int>(3)", "likely", "int |Pour<T>"),
+        ("|Pour(4)", "", "Func<int, int> |Pour;"),
+        // Nobody has one with a type parameter, so the call did not follow a change yet.
+        ("|Own<int>(5)", "", "int |Own(string by)"),
+    ];
+    check(&[("a.cs", typed)], &expected);
+}
+
+/// What the code around a name does not see hides nothing above it. What stands there is likely.
+#[test]
+fn a_csharp_member_that_nobody_sees_hides_none_above() {
+    let kinds = "class Top { public int Wide; public class Kind { } public int High; }
+class Middle : Top { protected new int Wide; protected new class Kind { } public new int High; }";
+    let user = "class User { int Go(Middle it) => it.Wide + it.High; object Make() => new Middle.Kind(); }
+class Low : Middle { int Go() => Wide + this.Wide; }";
+    let (top, middle) = ("public int |Wide", "protected new int |Wide");
+    let expected = [
+        ("it.|Wide", "likely", top),
+        ("it.|High", "", "public new int |High"),
+        ("Middle.|Kind", "likely", "public class |Kind"),
+        ("=> |Wide", "", middle),
+        ("this.|Wide", "", middle),
+    ];
+    check(&[("kinds.cs", kinds), ("a.cs", user)], &expected);
+}
