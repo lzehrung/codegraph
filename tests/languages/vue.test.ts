@@ -122,9 +122,9 @@ describe("Vue SFC chunking", () => {
       const references = await findReferences(repaired, request);
       if (references.status !== "ok") throw new Error("Expected references of target");
       expect(references.referenceCoverage.state).toBe("complete");
-      expect(references.references.map(({ file, range }) => `${path.basename(file)}:${range.start.line}`).sort()).toEqual(
-        ["Deep.vue:2", "Deep.vue:4", "lib.ts:1"],
-      );
+      expect(
+        references.references.map(({ file, range }) => `${path.basename(file)}:${range.start.line}`).sort(),
+      ).toEqual(["Deep.vue:2", "Deep.vue:4", "lib.ts:1"]);
     } finally {
       await fs.promises.rm(root, { recursive: true, force: true });
       await fs.promises.rm(cacheDir, { recursive: true, force: true });
