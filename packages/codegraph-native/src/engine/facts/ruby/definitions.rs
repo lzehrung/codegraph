@@ -203,7 +203,7 @@ impl Ruby<'_, '_, '_> {
             let (flags, container) = match () {
                 // Nobody knows what has it.
                 _ if !is_known => (Flags::MEMBER | Flags::METHOD, self.b.unnamed_path()),
-                _ if is_of_self => (Flags::MEMBER | Flags::METHOD, self.main),
+                _ if is_of_self => (Flags::MEMBER | Flags::METHOD, of_main()),
                 _ => (Flags::EXPORTED, ROOT_PATH),
             };
             self.b.declare_at(token, name, DeclKind::Function, flags | Flags::OPEN_USES, around.home, container)

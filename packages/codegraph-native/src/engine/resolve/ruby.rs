@@ -14,9 +14,10 @@
 
 use super::*;
 use crate::engine::facts::flags::ruby as marks;
-use crate::engine::facts::ruby::{below, below_unnamed, read_from, CLASS_METHODS};
-use crate::engine::facts::{of_values, path_of, ROOT_PATH};
+use crate::engine::facts::ruby::{below, below_unnamed, of_main, read_from, CLASS_METHODS};
+use crate::engine::facts::{name_in, of_values, path_of, ROOT_PATH};
 use crate::engine::name::HashedSet;
+use crate::engine::tables::FoundBase;
 
 /// How many names a path has at most.
 const MAX_NAMES: usize = 16;
@@ -126,7 +127,7 @@ impl<'g> Resolver<'g> {
                     (Said::Here(object), Said::Here(class)) if object != class => self.ruby_one_of(&[object, class]),
                     (Said::Here(_) | Said::Perhaps(_), _) => object,
                     (_, Said::Here(_) | Said::Perhaps(_)) => class,
-                    _ => match self.ruby_at_top(ask) {
+                    _ => match self.ruby_at_top(ask, false) {
                         Said::No => Said::Unread(Reason::UnknownReceiver),
                         said => said,
                     },
@@ -134,8 +135,10 @@ impl<'g> Resolver<'g> {
             }
             _ => match self.ruby_in(ask, &self.eval(self.own(term))) {
                 said @ (Said::Here(_) | Said::Perhaps(_)) => said,
-                said => match self.ruby_at_top(ask) {
-                    Said::No if said == Said::No && !self.ruby_is_variable(ask) => Said::Outside(None),
+                said => match self.ruby_at_top(ask, matches!(self.facts.terms[term], Term::Inline(_))) {
+                    // Nobody writes the variable, so it is empty.
+                    Said::No if said == Said::No && self.ruby_is_variable(ask) => Said::Missed(Reason::NoSuchMember),
+                    Said::No if said == Said::No => Said::Outside(None),
                     Said::No => said,
                     top => top,
                 },
@@ -201,11 +204,15 @@ impl<'g> Resolver<'g> {
     }
 
     /// The methods outside of every class belong to everybody. Of several files, each most likely means its own.
-    fn ruby_at_top(&self, ask: &Ask) -> Said {
+    /// `def self.size` there makes one that only the code outside of every class has.
+    fn ruby_at_top(&self, ask: &Ask, is_outside: bool) -> Said {
         if self.ruby_is_variable(ask) {
             return Said::No;
         }
         let mut all = self.reader.names(self.unit, Meaning::VALUE, ask.name);
+        if is_outside && all.found.is_empty() {
+            all = self.reader.members(ThingKey::new(self.unit, self.file, of_main()), Meaning::VALUE, ask.name);
+        }
         if all.found.iter().any(|each| each.symbol.file == self.file) {
             all.found.retain(|each| each.symbol.file == self.file);
         }
@@ -374,8 +381,13 @@ impl<'g> Resolver<'g> {
             return too_far;
         }
         // The name in such a clause only knows the clauses before it.
-        let is_asked = |base: &crate::engine::tables::FoundBase| {
-            base.written.is_own() && ask.id.is_some_and(|id| base.written.term() == Term::Name(id))
+        let is_asked = |base: &FoundBase| {
+            let before = |id: &UseId| match self.facts.uses[*id].place {
+                Place::Member(of) => name_in(self.facts, of),
+                _ => None,
+            };
+            let Term::Name(last) = base.written.term() else { return false };
+            base.written.is_own() && ask.id.is_some_and(|asked| std::iter::successors(Some(last), before).any(|id| id == asked))
         };
         bases.truncate(bases.iter().position(is_asked).unwrap_or(bases.len()));
         bases.retain(|base| base.kind != BaseKind::Singleton);

@@ -9,8 +9,11 @@ fn used(files: &[(&str, &str)], path: &str, quote: &str) -> Vec<String> {
     let now = Fixture::new(files).now();
     let source = files.iter().find(|(each, _)| *each == path).unwrap().1;
     let mut found = uses_of(&now, path, source, quote, Purpose::Read);
-    found.retain(|each| !each.contains("OpenUse(Unsupported)"));
-    found.into_iter().map(|each| each.replace("OpenUse(SeveralMembers)", "can be")).collect()
+    // The doubt about the list itself stands at the declaration.
+    let before = &source[..source.find(&quote.replace('|', "")).unwrap() + quote.find('|').unwrap()];
+    let own = format!("{path}:{}:{} ", before.matches('\n').count() + 1, before.len() - before.rfind('\n').map_or(0, |at| at + 1) + 1);
+    found.retain(|each| !each.contains(&own));
+    found.into_iter().map(|each| each.replace("OpenUse(SeveralMembers)", "can be").replace("OpenUse(Unsupported)", "can be")).collect()
 }
 
 #[test]
@@ -320,7 +323,7 @@ class Pair < Reader; def alone = 8; def run = alone; end
     assert_eq!(at("Lone < Reader; def |alone"), Vec::<String>::new());
     assert_eq!(at("Pair < Reader; def |alone"), ["main.rb:10:47 alone"]);
     // The class itself and its objects are two levels.
-    assert_eq!(at("def self.|kind"), ["main.rb:3:20 kind"]);
+    assert_eq!(at("def self.|kind"), ["can be main.rb:3:20 kind"]);
     assert_eq!(at("extract = 4; def |kind"), Vec::<String>::new());
 }
 
@@ -342,4 +345,22 @@ fn a_receiver_that_nobody_knows_leaves_the_call_open() {
     // One that a gem brings is no doubt about what the project has.
     let main = "class Base; def size = 1; end\nclass Box < Base; include Gem::Kit; def go = size; end\n";
     check(&[], main, &[("go = |size", "main.rb:1:17 size")]);
+}
+
+#[test]
+fn a_class_below_can_stand_in_another_file_and_under_a_longer_name() {
+    let base = "class Kit::Out::Base < Gem::Base\n  def go = started(1)\n  def self.build = kind\nend\n";
+    let text = "class Kit::Out::Text < Kit::Out::Base\n  def self.build = 1\n  private\n    def started(row) = row\n  def self.kind = 2\nend\n";
+    let kit = "module Kit; end\n";
+    let page = "class Kit::Out::Page < Kit::Out::Base\n  def started(row) = 1\nend\n";
+    let now = Fixture::new(&[("base.rb", base), ("kit.rb", kit), ("page.rb", page), ("text.rb", text)]).now();
+    assert_eq!(ask(&now, "base.rb", base, "|started"), ["one of page.rb:2:7 started + text.rb:4:9 started"]);
+    assert_eq!(ask(&now, "base.rb", base, "= |kind"), ["one of text.rb:5:12 kind"]);
+}
+
+#[test]
+fn a_method_of_the_object_outside_of_every_class_is_for_every_file_there() {
+    let kit = "def self.setup = 1\nclass Box; def go = setup; end\n";
+    let main = "setup\nclass Lid\n  include Kit::Gone\n  def go = setup\nend\n";
+    check(&[("kit.rb", kit)], main, &[("|setup\nclass", "kit.rb:1:10 setup"), ("go = |setup", "External"), ("Kit::|Gone", "External")]);
 }

@@ -186,6 +186,11 @@ pub(crate) fn below_unnamed(stable: u64) -> TypePath {
     own_file_path(hash_of((stable, "<")))
 }
 
+/// What has the methods that `def self.size` makes outside of every class. All files share that object.
+pub(crate) fn of_main() -> TypePath {
+    of_values(path_of(EXPORTS_PATH, Name::new("main")))
+}
+
 /// The name that a symbol spells: `size` in `:size` and in `%i[size]`.
 pub(crate) fn symbol(node: Node, source: &str) -> Option<Range<usize>> {
     let range = node.byte_range();
@@ -443,9 +448,9 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         let each: Vec<_> = arguments.into_iter().flat_map(parts).map(|each| (each, self.node(each))).collect();
         let class = self.around.class;
         let kind = match name {
-            "include" if self.around.is_meta => BaseKind::Singleton,
+            "include" | "prepend" if self.around.is_meta => BaseKind::Singleton,
             "include" => BaseKind::Embeds,
-            "prepend" if !self.around.is_meta => BaseKind::Prepends,
+            "prepend" => BaseKind::Prepends,
             "extend" if !self.around.is_meta => BaseKind::Singleton,
             // From here on, each method is one of the module itself as well.
             "module_function" if each.is_empty() => {
