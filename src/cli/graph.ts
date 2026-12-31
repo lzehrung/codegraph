@@ -51,7 +51,11 @@ export type CompactSymbolProjection = {
 
 export type GraphCommandContext = {
   projectRootFs: string;
+  /** Whether folders, globs or a Git range ask for a part of the project. */
+  isPart: boolean;
   discoveryOptions: ProjectFileDiscoveryOptions;
+  /** The same without the globs of this one command, which must not change what the shared index holds. */
+  projectDiscoveryOptions: ProjectFileDiscoveryOptions;
   languageExtensions: LanguageExtensionMap | undefined;
   workerOpts: { useNativeWorkers: true } | Record<string, never>;
   progressHandler: BuildOptions["onProgress"];
@@ -71,7 +75,6 @@ export type GraphCommandContext = {
   hasFlag: (name: string) => boolean;
   cwd: () => string;
   resolveFiles: () => Promise<string[]>;
-  listFilesAround: () => Promise<string[] | undefined>;
   resolveChangedFilesWithDeletes: () => Promise<{
     existingFiles: string[];
     deletedFiles: string[];
@@ -228,10 +231,13 @@ export async function handleGraphCommand(context: GraphCommandContext): Promise<
     ? { command: "graph", timings: {} }
     : undefined;
   const commandStart = performance.now();
-  const resolveStart = performance.now();
-  const files = await context.resolveFiles();
-  if (commandReport) {
-    commandReport.timings.resolveFilesMs = Math.round(performance.now() - resolveStart);
+  let files: string[] | undefined;
+  if (context.isPart) {
+    const resolveStart = performance.now();
+    files = await context.resolveFiles();
+    if (commandReport) {
+      commandReport.timings.resolveFilesMs = Math.round(performance.now() - resolveStart);
+    }
   }
   const wantSymbols = hasGraphSymbolFlag(context.hasFlag);
   const outputArg = context.getOpt("--output") ?? context.getOpt("--out");
@@ -239,13 +245,6 @@ export async function handleGraphCommand(context: GraphCommandContext): Promise<
   const stderrArg = context.getOpt("--stderr-file");
   const detailedSymbols = context.hasFlag("--symbols-detailed");
   const threads = parseNonNegativeIntegerOption(context.getOpt("--threads"), "--threads", 0);
-  const cacheOptions = {
-    ...parseCliCacheOptions(context, "disk"),
-    ...(context.cacheLocation ? { cacheLocation: context.cacheLocation } : {}),
-  };
-  const languageExtensionOptions: Pick<BuildOptions, "languageExtensions"> = context.languageExtensions
-    ? { languageExtensions: context.languageExtensions }
-    : {};
   const stable = true;
   let format: "mermaid" | "dot" | "json" = "mermaid";
   if (context.hasFlag("--json")) {
@@ -255,9 +254,6 @@ export async function handleGraphCommand(context: GraphCommandContext): Promise<
   } else if (context.hasFlag("--pretty") || context.hasFlag("--mermaid")) {
     format = "mermaid";
   }
-  const resolveNodeModules = context.graphFlags.resolveNodeModules;
-  const dynamicImportHeuristics = context.graphFlags.dynamicImportHeuristics;
-  const resolutionHints = context.graphFlags.resolutionHints;
   const includeSqlArtifacts = context.hasFlag("--sql-artifacts");
   const outputFile =
     outputArg && !context.hasFlag("--stdout")
@@ -306,38 +302,34 @@ export async function handleGraphCommand(context: GraphCommandContext): Promise<
   if (commandReport) {
     commandReport.index = indexReport;
   }
+  const { resolutionHints, ...graphFlags } = context.graphFlags;
+  const buildOptions: BuildOptions = {
+    onProgress: context.progressHandler,
+    threads,
+    discovery: context.discoveryOptions,
+    ...context.workerOpts,
+    ...parseCliCacheOptions(context, "disk"),
+    ...(context.cacheLocation ? { cacheLocation: context.cacheLocation } : {}),
+    ...(context.languageExtensions ? { languageExtensions: context.languageExtensions } : {}),
+    graph: { ...graphFlags, ...(resolutionHints.length ? { resolutionHints } : {}) },
+    report: indexReport,
+  };
+  // The whole project is brought up to date like for every other command. Symbols of a part of it are those of its files.
+  const buildListed = async (): Promise<ProjectIndex> =>
+    files
+      ? await buildProjectIndexFromFiles(context.projectRootFs, files, buildOptions)
+      : await buildProjectIndexIncremental(context.projectRootFs, buildOptions);
   if (sqliteFile) {
     const changedSet = await context.resolveChangedFilesWithDeletes();
-    const graphOptions = {
-      resolveNodeModules,
-      dynamicImportHeuristics,
-      ...(resolutionHints.length ? { resolutionHints } : {}),
-    };
     const index = changedSet
       ? await buildProjectIndexIncremental(context.projectRootFs, {
-          onProgress: context.progressHandler,
-          threads,
-          discovery: context.discoveryOptions,
-          ...context.workerOpts,
-          ...cacheOptions,
-          ...languageExtensionOptions,
+          ...buildOptions,
           files: changedSet.existingFiles,
           ...(context.gitBase ? { gitBase: context.gitBase } : {}),
           ...(context.gitHead ? { gitHead: context.gitHead } : {}),
           ...(context.changedSince ? { changedSince: context.changedSince } : {}),
-          graph: graphOptions,
-          report: indexReport,
         })
-      : await buildProjectIndexFromFiles(context.projectRootFs, files, {
-          onProgress: context.progressHandler,
-          threads,
-          discovery: context.discoveryOptions,
-          ...context.workerOpts,
-          ...cacheOptions,
-          ...languageExtensionOptions,
-          graph: graphOptions,
-          report: indexReport,
-        });
+      : await buildListed();
     context.maybeWriteNativeBackendStatus(indexReport, context.showProgress);
 
     const detailedSymbols = context.hasFlag("--symbols-detailed");
@@ -374,24 +366,16 @@ export async function handleGraphCommand(context: GraphCommandContext): Promise<
     return;
   }
   // Only the whole project says to which files the names in a part of it lead.
-  const project = wantSymbols ? undefined : await context.listFilesAround();
-  const listed = project ? Array.from(new Set([...project, ...files])) : files;
-  const index = await buildProjectIndexFromFiles(context.projectRootFs, listed, {
-    onProgress: context.progressHandler,
-    threads,
-    discovery: context.discoveryOptions,
-    ...context.workerOpts,
-    ...cacheOptions,
-    ...languageExtensionOptions,
-    graph: {
-      resolveNodeModules,
-      dynamicImportHeuristics,
-      ...(resolutionHints.length ? { resolutionHints } : {}),
-    },
-    report: indexReport,
-  });
+  const index =
+    files && !wantSymbols
+      ? await buildProjectIndexIncremental(context.projectRootFs, {
+          ...buildOptions,
+          discovery: context.projectDiscoveryOptions,
+          additionalFiles: files,
+        })
+      : await buildListed();
   context.maybeWriteNativeBackendStatus(indexReport, context.showProgress);
-  const shown = project && partOfIndex(index, files);
+  const shown = files && !wantSymbols ? partOfIndex(index, files) : undefined;
   const analysis = summarizeAnalysis(shown ? { index: shown } : { index, report: indexReport });
   if (wantSymbols) {
     let sgraph: SymbolGraph;
@@ -440,7 +424,9 @@ export async function handleGraphCommand(context: GraphCommandContext): Promise<
   } else if (format === "dot") {
     await writeOut(graphToDOT(graphOut));
   } else {
-    const sqlFiles = includeSqlArtifacts ? files.filter((file) => isSqlFilePath(file, context.languageExtensions)) : [];
+    const sqlFiles = includeSqlArtifacts
+      ? Array.from(graph.nodes).filter((file) => isSqlFilePath(file, context.languageExtensions))
+      : [];
     const sqlArtifacts = sqlFiles.length ? await buildSqlArtifactGraphFromFiles(sqlFiles) : undefined;
     const { files: compactFiles, fileEdges } = compactFileGraph(graphOut, stable);
     await writeJsonOut({

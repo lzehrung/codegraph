@@ -107,6 +107,8 @@ export type CliProjectContext = CliBaseContext & {
   includeRootDiscoveryOptions: ProjectFileDiscoveryOptions;
   includeRoots: string[];
   includeRootsAbs: string[];
+  /** Whether folders, globs or a Git range ask for a part of the project. */
+  isPart: boolean;
   buildAgentOptions: () => BuildOptions;
   createDuplicateIndexLoader: () => CurrentProjectIndexLoader;
   createGraphQueryIndexLoader: (
@@ -115,8 +117,6 @@ export type CliProjectContext = CliBaseContext & {
   resolveFiles: () => Promise<string[]>;
   resolveFilesFromRoots: (discoveryContext?: ProjectDiscoveryContext) => Promise<string[]>;
   listProjectFilesForScan: (scanRoot: string) => Promise<string[]>;
-  /** The whole project if the command is about a part of it: some folders, globs, or what Git says has changed. */
-  listFilesAround: () => Promise<string[] | undefined>;
   resolveChangedFilesWithDeletes: () => Promise<{ existingFiles: string[]; deletedFiles: string[] } | null>;
 };
 
@@ -407,13 +407,6 @@ export async function loadCliProjectContext(base: CliBaseContext): Promise<CliPr
     return filterFilesByCliDiscoveryGlobs(files, scanRoot, cliGlobDiscoveryOptions);
   };
 
-  const listFilesAround = async (): Promise<string[] | undefined> => {
-    const isPart = !!includeRootsAbs.length || hasCliDiscoveryGlobs || !!gitBase || !!changedSince;
-    if (!isPart) return undefined;
-    const options = { ...diagnosticDiscoveryOptions, gitignoreRoot: projectRootFs };
-    return await listDiscoveredProjectFiles(projectRootFs, await resolveDiscoveryPatterns(), options);
-  };
-
   const resolveChangedFiles = async (): Promise<string[] | null> => {
     const { listChangedFiles } = await loadGitHelpers();
     if (gitBase) {
@@ -545,13 +538,13 @@ export async function loadCliProjectContext(base: CliBaseContext): Promise<CliPr
     includeRootDiscoveryOptions,
     includeRoots,
     includeRootsAbs,
+    isPart: !!includeRootsAbs.length || hasCliDiscoveryGlobs || !!gitBase || !!changedSince,
     buildAgentOptions,
     createDuplicateIndexLoader,
     createGraphQueryIndexLoader,
     resolveFiles,
     resolveFilesFromRoots,
     listProjectFilesForScan,
-    listFilesAround,
     resolveChangedFilesWithDeletes,
   };
 }

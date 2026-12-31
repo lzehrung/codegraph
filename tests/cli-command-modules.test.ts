@@ -8,7 +8,7 @@ import { handleChunkCommand, type ChunkCommandContext } from "../src/cli/chunk.j
 import type { CliAgentCommandContext } from "../src/cli/context.js";
 import { maybeWriteNativeBackendStatus, runWithCliRuntime } from "../src/cli/context.js";
 import { buildDoctorReport, findStaleNpmRetirementPaths } from "../src/cli/doctor.js";
-import { handleGraphCommand, type GraphCommandContext } from "../src/cli/graph.js";
+import { handleGraphCommand, type CompactFileProjection, type GraphCommandContext } from "../src/cli/graph.js";
 import { handleGraphDeltaCommand } from "../src/cli/graph-delta.js";
 import { handleGraphQueryCommand, type GraphQueryCommandContext } from "../src/cli/graph-queries.js";
 import {
@@ -167,7 +167,9 @@ function createGraphContext(overrides: Partial<GraphCommandContext>): GraphComma
   const projectRoot = path.join(os.tmpdir(), "codegraph-graph-context").replace(/\\/g, "/");
   const context = {
     projectRootFs: projectRoot,
+    isPart: false,
     discoveryOptions: {},
+    projectDiscoveryOptions: {},
     languageExtensions: undefined,
     workerOpts: {},
     cacheLocation: undefined,
@@ -186,8 +188,9 @@ function createGraphContext(overrides: Partial<GraphCommandContext>): GraphComma
     getOpt: () => undefined,
     hasFlag: (name: string) => name === "--json",
     cwd: () => projectRoot,
-    resolveFiles: async () => [],
-    listFilesAround: async () => undefined,
+    resolveFiles: () => {
+      throw new Error("a whole project is not listed by the command");
+    },
     resolveChangedFilesWithDeletes: async () => null,
     writeStdoutLine: () => {
       throw new Error("unexpected stdout");
@@ -1141,7 +1144,6 @@ describe("CLI command modules", () => {
       createGraphContext({
         projectRootFs: root,
         cwd: () => root,
-        resolveFiles: async () => [entryFile.replace(/\\/g, "/")],
         hasFlag: (name) => name === "--stdout" || name === "--json",
         writeStdoutLine: (message) => stdout.push(message),
         maybeWriteNativeBackendStatus: (report, showProgress) => {
@@ -1169,7 +1171,7 @@ describe("CLI command modules", () => {
       await fsp.writeFile(file, `${imported}export const value${index} = ${index};\n`, "utf8");
       files.push(file.replace(/\\/g, "/"));
     }
-    const base = { projectRootFs: root, cwd: () => root, resolveFiles: async () => files };
+    const base = { projectRootFs: root, cwd: () => root };
     const stdout: string[] = [];
 
     const limit = limitJsonStringLength(3_000, { prettyOnly: true });
@@ -1210,7 +1212,6 @@ describe("CLI command modules", () => {
         createGraphContext({
           projectRootFs: root,
           cwd: () => root,
-          resolveFiles: async () => [entry.replace(/\\/g, "/")],
           getOpt: (name) => (name === "--output" ? "graph.json" : undefined),
           hasFlag: (name) => name === "--json",
         }),
@@ -1258,7 +1259,6 @@ describe("CLI command modules", () => {
       createGraphContext({
         projectRootFs: root,
         cwd: () => root,
-        resolveFiles: async () => [entry.replace(/\\/g, "/")],
         getOpt: (name) => (name === "--output" ? path.join("reports", "latest.json") : undefined),
         hasFlag: (name) => name === "--json",
       }),
@@ -1283,7 +1283,6 @@ describe("CLI command modules", () => {
       createGraphContext({
         projectRootFs: root,
         cwd: () => root,
-        resolveFiles: async () => [entry.replace(/\\/g, "/")],
         hasFlag: (name) => name === "--stdout" || name === "--json",
         writeStdoutLine: (message) => direct.push(message),
         writeStdoutLineAndWait: (text) => {
@@ -1316,14 +1315,12 @@ describe("CLI command modules", () => {
       Array.from({ length: 60 }, (_, index) => `CREATE TABLE t${index} (id int primary key);`).join("\n"),
       "utf8",
     );
-    const files = [entry, schema].map((file) => file.replace(/\\/g, "/"));
     const toStdout = async (): Promise<Record<string, unknown>> => {
       const stdout: string[] = [];
       await handleGraphCommand(
         createGraphContext({
           projectRootFs: root,
           cwd: () => root,
-          resolveFiles: async () => files,
           hasFlag: (name) => name === "--stdout" || name === "--json" || name === "--sql-artifacts",
           writeStdoutLine: (message) => stdout.push(message),
         }),
@@ -1346,7 +1343,7 @@ describe("CLI command modules", () => {
     }
   });
 
-  test("graph --json --cache disk --cache-verify keeps the native backend when the module cache serves every file", async () => {
+  test("graph --symbols --cache disk --cache-verify keeps the native backend when the module cache serves every file", async () => {
     const root = await mkTmpDir("codegraph-graph-cache-verify-analysis-");
     const entryFile = path.join(root, "entry.ts");
     await fsp.writeFile(entryFile, "export const value = 1;\n", "utf8");
@@ -1356,10 +1353,11 @@ describe("CLI command modules", () => {
       await handleGraphCommand(
         createGraphContext({
           projectRootFs: root,
-          cwd: () => root,
+          isPart: true,
           resolveFiles: async () => [entryFile.replace(/\\/g, "/")],
+          cwd: () => root,
           getOpt: (name) => (name === "--cache" ? "disk" : undefined),
-          hasFlag: (name) => name === "--stdout" || name === "--json" || name === "--cache-verify",
+          hasFlag: (name) => ["--stdout", "--json", "--symbols", "--cache-verify"].includes(name),
           writeStdoutLine: (message) => stdout.push(message),
           maybeWriteNativeBackendStatus: (report) => {
             reports.push(report);
@@ -1384,6 +1382,46 @@ describe("CLI command modules", () => {
     }
   });
 
+  test("graph takes the saved index of the project, and shows where a part of it leads", async () => {
+    const root = await mkTmpDir("codegraph-graph-saved-index-");
+    await fsp.mkdir(path.join(root, "app"));
+    await fsp.writeFile(path.join(root, "app", "main.ts"), 'import { kit } from "../kit";\nkit();\n', "utf8");
+    await fsp.writeFile(path.join(root, "kit.ts"), 'export { kit } from "./deep";\n', "utf8");
+    await fsp.writeFile(path.join(root, "deep.ts"), "export function kit() {}\n", "utf8");
+    const at = (file: string): string => path.join(root, file).replace(/\\/g, "/");
+    const runGraph = async (overrides: Partial<GraphCommandContext> = {}) => {
+      const stdout: string[] = [];
+      let report: BuildReport | undefined;
+      await handleGraphCommand(
+        createGraphContext({
+          projectRootFs: root,
+          cwd: () => root,
+          writeStdoutLine: (message) => stdout.push(message),
+          maybeWriteNativeBackendStatus: (given) => {
+            report = given;
+          },
+          ...overrides,
+        }),
+      );
+      const { files, fileEdges } = JSON.parse(stdout.join("\n")) as CompactFileProjection;
+      const edges = fileEdges.map(({ from, to }) => [files[from], to.type === "file" ? files[to.path] : to.name]);
+      return { edges, reused: report?.manifest?.reused, parsed: report?.files?.parsed };
+    };
+
+    try {
+      const whole = [
+        [at("app/main.ts"), at("kit.ts")],
+        [at("kit.ts"), at("deep.ts")],
+      ];
+      expect(await runGraph()).toMatchObject({ edges: whole, parsed: 3 });
+      expect(await runGraph()).toEqual({ edges: whole, reused: true, parsed: 0 });
+      const part = await runGraph({ isPart: true, resolveFiles: async () => [at("app/main.ts")] });
+      expect(part).toEqual({ edges: [whole[0]], reused: true, parsed: 0 });
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("graph human output keeps the mermaid contract and backend reporting without progress", async () => {
     const root = await mkTmpDir("codegraph-graph-analysis-human-");
     const entryFile = path.join(root, "entry.ts");
@@ -1395,7 +1433,6 @@ describe("CLI command modules", () => {
       createGraphContext({
         projectRootFs: root,
         cwd: () => root,
-        resolveFiles: async () => [entryFile.replace(/\\/g, "/")],
         hasFlag: () => false,
         writeStdoutLine: (message) => stdout.push(message),
         maybeWriteNativeBackendStatus: (report, showProgress) => {
@@ -1599,7 +1636,6 @@ describe("CLI command modules", () => {
       createGraphContext({
         projectRootFs: root,
         cwd: () => root,
-        resolveFiles: async () => [entryFile.replace(/\\/g, "/")],
         hasFlag: (name) => name === "--stdout" || name === "--json",
         writeStdoutLine: (message) => stdout.push(message),
         setStderrFilePath: (filePath) => stderrFiles.push(filePath),
@@ -1617,14 +1653,13 @@ describe("CLI command modules", () => {
     const sqliteFile = path.join(root, "graph.sqlite");
     const cacheDir = path.join(root, "cache");
     await fsp.writeFile(entryFile, "export const value = 1;\n", "utf8");
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexFromFiles");
+    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental");
 
     try {
       await handleGraphCommand(
         createGraphContext({
           projectRootFs: root,
           cwd: () => root,
-          resolveFiles: async () => [entryFile.replace(/\\/g, "/")],
           getOpt: (name) => {
             if (name === "--cache") return "memory";
             if (name === "--cache-dir") return cacheDir;
@@ -1638,7 +1673,6 @@ describe("CLI command modules", () => {
       expect(buildSpy).toHaveBeenCalledOnce();
       expect(buildSpy).toHaveBeenCalledWith(
         root,
-        [entryFile.replace(/\\/g, "/")],
         expect.objectContaining({ cache: "memory", cacheDir, cacheVerify: true }),
       );
       expect(fs.existsSync(sqliteFile)).toBe(true);
@@ -1653,25 +1687,20 @@ describe("CLI command modules", () => {
     const entryFile = path.join(root, "entry.ts");
     const sqliteFile = path.join(root, "graph.sqlite");
     await fsp.writeFile(entryFile, "export const value = 1;\n", "utf8");
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexFromFiles");
+    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental");
 
     try {
       await handleGraphCommand(
         createGraphContext({
           projectRootFs: root,
           cwd: () => root,
-          resolveFiles: async () => [entryFile.replace(/\\/g, "/")],
           getOpt: (name) => (name === "--sqlite" ? sqliteFile : undefined),
           hasFlag: (name) => name === "--cache-verify",
         }),
       );
 
       expect(buildSpy).toHaveBeenCalledOnce();
-      expect(buildSpy).toHaveBeenCalledWith(
-        root,
-        [entryFile.replace(/\\/g, "/")],
-        expect.objectContaining({ cache: "disk", cacheVerify: true }),
-      );
+      expect(buildSpy).toHaveBeenCalledWith(root, expect.objectContaining({ cache: "disk", cacheVerify: true }));
     } finally {
       buildSpy.mockRestore();
       await fsp.rm(root, { recursive: true, force: true });
@@ -1682,14 +1711,13 @@ describe("CLI command modules", () => {
     const root = await mkTmpDir("codegraph-graph-symbols-cache-");
     const entryFile = path.join(root, "entry.ts");
     await fsp.writeFile(entryFile, "export const value = 1;\n", "utf8");
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexFromFiles");
+    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental");
 
     try {
       await handleGraphCommand(
         createGraphContext({
           projectRootFs: root,
           cwd: () => root,
-          resolveFiles: async () => [entryFile.replace(/\\/g, "/")],
           getOpt: (name) => (name === "--cache" ? "memory" : undefined),
           hasFlag: (name) => name === "--symbols" || name === "--json",
           writeStdoutLine: () => undefined,
@@ -1697,11 +1725,7 @@ describe("CLI command modules", () => {
       );
 
       expect(buildSpy).toHaveBeenCalledOnce();
-      expect(buildSpy).toHaveBeenCalledWith(
-        root,
-        [entryFile.replace(/\\/g, "/")],
-        expect.objectContaining({ cache: "memory" }),
-      );
+      expect(buildSpy).toHaveBeenCalledWith(root, expect.objectContaining({ cache: "memory" }));
     } finally {
       buildSpy.mockRestore();
       await fsp.rm(root, { recursive: true, force: true });
@@ -1712,25 +1736,20 @@ describe("CLI command modules", () => {
     const root = await mkTmpDir("codegraph-graph-symbols-default-cache-");
     const entryFile = path.join(root, "entry.ts");
     await fsp.writeFile(entryFile, "export const value = 1;\n", "utf8");
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexFromFiles");
+    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental");
 
     try {
       await handleGraphCommand(
         createGraphContext({
           projectRootFs: root,
           cwd: () => root,
-          resolveFiles: async () => [entryFile.replace(/\\/g, "/")],
           hasFlag: (name) => name === "--symbols" || name === "--json",
           writeStdoutLine: () => undefined,
         }),
       );
 
       expect(buildSpy).toHaveBeenCalledOnce();
-      expect(buildSpy).toHaveBeenCalledWith(
-        root,
-        [entryFile.replace(/\\/g, "/")],
-        expect.objectContaining({ cache: "disk", cacheVerify: false }),
-      );
+      expect(buildSpy).toHaveBeenCalledWith(root, expect.objectContaining({ cache: "disk", cacheVerify: false }));
     } finally {
       buildSpy.mockRestore();
       await fsp.rm(root, { recursive: true, force: true });
@@ -1741,25 +1760,20 @@ describe("CLI command modules", () => {
     const root = await mkTmpDir("codegraph-graph-default-cache-verify-");
     const entryFile = path.join(root, "entry.ts");
     await fsp.writeFile(entryFile, "export const value = 1;\n", "utf8");
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexFromFiles");
+    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental");
 
     try {
       await handleGraphCommand(
         createGraphContext({
           projectRootFs: root,
           cwd: () => root,
-          resolveFiles: async () => [entryFile.replace(/\\/g, "/")],
           hasFlag: (name) => name === "--cache-verify",
           writeStdoutLine: () => undefined,
         }),
       );
 
       expect(buildSpy).toHaveBeenCalledOnce();
-      expect(buildSpy).toHaveBeenCalledWith(
-        root,
-        [entryFile.replace(/\\/g, "/")],
-        expect.objectContaining({ cache: "disk", cacheVerify: true }),
-      );
+      expect(buildSpy).toHaveBeenCalledWith(root, expect.objectContaining({ cache: "disk", cacheVerify: true }));
     } finally {
       buildSpy.mockRestore();
       await fsp.rm(root, { recursive: true, force: true });
@@ -1770,25 +1784,20 @@ describe("CLI command modules", () => {
     const root = await mkTmpDir("codegraph-graph-symbols-cache-verify-");
     const entryFile = path.join(root, "entry.ts");
     await fsp.writeFile(entryFile, "export const value = 1;\n", "utf8");
-    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexFromFiles");
+    const buildSpy = vi.spyOn(indexerBuild, "buildProjectIndexIncremental");
 
     try {
       await handleGraphCommand(
         createGraphContext({
           projectRootFs: root,
           cwd: () => root,
-          resolveFiles: async () => [entryFile.replace(/\\/g, "/")],
           hasFlag: (name) => name === "--symbols" || name === "--json" || name === "--cache-verify",
           writeStdoutLine: () => undefined,
         }),
       );
 
       expect(buildSpy).toHaveBeenCalledOnce();
-      expect(buildSpy).toHaveBeenCalledWith(
-        root,
-        [entryFile.replace(/\\/g, "/")],
-        expect.objectContaining({ cache: "disk", cacheVerify: true }),
-      );
+      expect(buildSpy).toHaveBeenCalledWith(root, expect.objectContaining({ cache: "disk", cacheVerify: true }));
     } finally {
       buildSpy.mockRestore();
       await fsp.rm(root, { recursive: true, force: true });

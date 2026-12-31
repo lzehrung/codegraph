@@ -1338,7 +1338,7 @@ Oversized source files appear as `sourceTooLarge` in backend reports (`backend.n
 
 With `graph` and `index`, `--changed-since <ref>` or `--git-base <ref> [--git-head <ref>]` limits work to files reported by `git diff`:
 
-- `index`, plain `graph`, and symbol graphs process only those files.
+- `index` and symbol graphs process only those files. Plain `graph` shows only their edges, which can lead to any file of the project.
 - `graph --sqlite` updates the whole project index for those changed files and patches changed/deleted rows in the SQLite file.
 - `--git-head` accepts normal refs plus `WORKTREE` (tracked staged + unstaged edits), `STAGED`, or `INDEX`. Untracked files are excluded until tracked or staged.
 
