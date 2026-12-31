@@ -551,18 +551,18 @@ describe("codegraph config", () => {
     );
   });
 
-  it("rejects language extension mappings to unknown languages", async () => {
+  it.each(["wat", "terraform-values"])("rejects language extension mappings to %s", async (language) => {
     const root = await mkRepo();
     await writeConfig(root, {
       languages: {
         extensions: {
-          ".tpl": "wat",
+          ".tpl": language,
         },
       },
     });
 
     await expect(loadCodegraphConfig(root)).rejects.toThrow(
-      'languages.extensions[".tpl"] references unknown language "wat"',
+      `languages.extensions[".tpl"] references unknown language "${language}"`,
     );
   });
 });

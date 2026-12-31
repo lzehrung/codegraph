@@ -141,13 +141,16 @@ describe("project file discovery", () => {
   it("discovers every registered language extension without custom patterns", async () => {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "codegraph-project-aliases-"));
     const registeredExtensions = [...new Set(LANGUAGE_SUPPORTS.flatMap((support) => support.matchExts))].sort();
+    const wholeNames = registeredExtensions.filter((extension) => !extension.startsWith("."));
+    expect(wholeNames).toEqual(["terragrunt.hcl"]);
     const aliasFiles = registeredExtensions.map((extension, index) =>
-      path.join(tempDir, "aliases", `sample${index}${extension}`),
+      path.join(tempDir, "aliases", wholeNames.includes(extension) ? extension : `sample${index}${extension}`),
     );
     const ignoredAlias = path.join(tempDir, "node_modules", "pkg", "ignored.pyw");
     const unsupportedFiles = [
       path.join(tempDir, "unsupported", "styles.sass"),
       path.join(tempDir, "unsupported", "notes.foo"),
+      ...wholeNames.map((name) => path.join(tempDir, "unsupported", `old-${name}`)),
     ];
     const manifestFile = path.join(tempDir, "package.json");
 

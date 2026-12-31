@@ -12,10 +12,18 @@ pub(super) struct Makes {
     /// Whether there is a method that reads, and one that writes.
     reads: bool,
     writes: bool,
+    /// Whether they read and write `@name`.
+    is_variable: bool,
+}
+
+/// `Struct.new(:size)` and `Data.define(:size)`
+pub(super) const fn fields(writes: bool) -> Makes {
+    Makes { each: true, is_of_class: false, reads: true, writes, is_variable: false }
 }
 
 pub(super) fn by_word(word: &str) -> Option<Makes> {
-    let made = |each, is_of_class, reads, writes| Some(Makes { each, is_of_class, reads, writes });
+    let is_variable = word.starts_with("attr");
+    let made = |each, is_of_class, reads, writes| Some(Makes { each, is_of_class, reads, writes, is_variable });
     match word {
         "attr" | "attr_reader" => made(true, false, true, false),
         "attr_writer" => made(true, false, false, true),
@@ -28,42 +36,58 @@ pub(super) fn by_word(word: &str) -> Option<Makes> {
 }
 
 impl Ruby<'_, '_, '_> {
-    pub(super) fn make(&mut self, arguments: Node, makes: Makes) {
+    /// Declares what a word makes out of its arguments, and gives the last of it.
+    pub(super) fn make(&mut self, arguments: Node, makes: Makes) -> Option<DeclId> {
+        let mut last = None;
         for (at, argument) in parts(arguments).enumerate() {
             match argument.kind() {
                 "splat_argument" | "symbol_array" | "string_array" if makes.each => {
                     let list = first_part(argument).filter(|_| argument.kind() == "splat_argument").unwrap_or(argument);
                     match list.kind() {
-                        "symbol_array" | "string_array" => parts(list).for_each(|each| self.made(each, makes)),
+                        "symbol_array" | "string_array" => {
+                            parts(list).for_each(|each| last = self.made(each, makes));
+                        }
                         _ => {
                             self.node(argument);
                         }
                     }
                 }
-                "simple_symbol" | "string" if makes.each || at == 0 => self.made(argument, makes),
+                "simple_symbol" | "string" if makes.each || at == 0 => last = self.made(argument, makes),
                 // `alias_method :new, :old`
-                "simple_symbol" if at == 1 && !makes.each => self.names_method(argument),
+                "simple_symbol" if at == 1 && !makes.each => self.names_method(argument, self.around.is_meta),
                 _ => {
                     self.node(argument);
                 }
             }
         }
+        last
     }
 
-    fn made(&mut self, node: Node, makes: Makes) {
+    pub(super) fn made(&mut self, node: Node, makes: Makes) -> Option<DeclId> {
         // The text of a string is a token of its own.
         let token = if node.kind().ends_with("string") { first_part(node) } else { Some(node) };
         let Some(token) = token.filter(|token| matches!(token.kind(), "simple_symbol" | "bare_symbol" | "string_content")) else {
-            return self.children(node);
+            self.children(node);
+            return None;
         };
         if token.kind() != "string_content" && symbol(token, self.b.source).is_none() {
-            return self.children(node);
+            self.children(node);
+            return None;
         }
         self.read_texts(token.start_byte());
         let name = self.b.spelled(token).1;
         let reader = self.b.facts.name(name);
         let method = if makes.reads { reader } else { Name::new(&format!("{}=", self.b.facts.text(name))) };
         let decl = self.define_as(token, name, method, makes.is_of_class, true);
+        if makes.is_variable {
+            let variable = format!("@{}", self.b.facts.text(name));
+            let of = self.b.term(Term::This { class: self.around.class, instance: !self.around.is_meta });
+            let value = self.held(&variable, of);
+            self.b.facts.decls[decl].typing = Typing::Value(value);
+            if makes.writes {
+                self.written.push(path_of(self.b.facts.decls[decl].container, Name::new(&variable)));
+            }
+        }
         let flags = &mut self.b.facts.decls[decl].flags;
         if makes.writes {
             *flags |= marks::WRITES;
@@ -71,11 +95,12 @@ impl Ruby<'_, '_, '_> {
         if !makes.reads {
             *flags |= marks::ONLY_WRITES;
         }
+        Some(decl)
     }
 
     /// A symbol that stands for a method of the class around it.
-    pub(super) fn names_method(&mut self, node: Node) {
-        let of = self.b.term(Term::This { class: self.around.class, instance: !self.around.is_meta });
+    pub(super) fn names_method(&mut self, node: Node, is_of_class: bool) {
+        let of = self.b.term(Term::This { class: self.around.class, instance: !is_of_class });
         self.called(node, of, Usage::Call(None));
     }
 
