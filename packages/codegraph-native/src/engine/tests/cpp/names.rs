@@ -1,0 +1,493 @@
+//! What names mean, one small project for each form, each with something of the same name that is not meant.
+
+use super::super::support::{ask, Fixture};
+use crate::engine::generation::Generation;
+
+/// Asks for names, each by its file and a quote with a `|` in front of it. The answer is a quote of the declaration, whose
+/// file is the first that has it, or what else is known. A likely answer has a `~` in front.
+pub(super) fn check(files: &[(&str, &str)], expected: &[(&str, &str, &str)]) {
+    let now = Fixture::new(files).now();
+    let wrong = expected.iter().filter_map(|(path, quote, declared)| {
+        let (found, wanted) = (meant(&now, files, path, quote), shown(files, declared));
+        (found != wanted).then(|| format!("{path}: {quote} is {found}, not {wanted}"))
+    });
+    assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
+}
+
+fn text<'t>(files: &[(&str, &'t str)], path: &str) -> &'t str {
+    files.iter().find(|(own, _)| *own == path).unwrap().1
+}
+
+fn meant(now: &Generation, files: &[(&str, &str)], path: &str, quote: &str) -> String {
+    let found = ask(now, path, text(files, path), quote).join(" and ");
+    // The other parts of a thing are left out, and what it could be is a likely answer.
+    let first = found.split(" + ").next().unwrap_or_default().to_string();
+    match first.strip_prefix("one of ") {
+        Some(_) => likely(now, files, path, quote),
+        None if first.starts_with("Unresolved") => likely(now, files, path, quote),
+        None => first,
+    }
+}
+
+fn likely(now: &Generation, files: &[(&str, &str)], path: &str, quote: &str) -> String {
+    use super::super::support::{describe, file_id, offset_of};
+    let file = file_id(now, path);
+    let mut roles = now.facts(file).unwrap().uses_at(offset_of(path, text(files, path), quote));
+    let found = roles.find_map(|id| now.likely(file, id));
+    found.map_or("open".into(), |found| format!("~{}", describe(now, file, found)))
+}
+
+fn shown(files: &[(&str, &str)], declared: &str) -> String {
+    let (likely, quote) = declared.strip_prefix('~').map_or(("", declared), |quote| ("~", quote));
+    let plain = quote.replacen('|', "", 1);
+    let Some((path, text)) = files.iter().find(|(_, text)| quote.contains('|') && text.contains(&plain)) else {
+        assert!(!quote.contains('|'), "nobody declares {quote}");
+        return declared.into();
+    };
+    let start = text.find(&plain).unwrap() + quote.find('|').unwrap();
+    let line = text[..start].matches('\n').count() + 1;
+    let column = start - text[..start].rfind('\n').map_or(0, |at| at + 1) + 1;
+    let name: String = text[start..].chars().take_while(|each| each.is_alphanumeric() || *each == '_').collect();
+    format!("{likely}{path}:{line}:{column} {name}")
+}
+
+#[test]
+fn the_last_definition_of_a_macro_counts() {
+    let main = "#include \"kit.h\"
+#define ROW(a) (a)
+int first = ROW(1);
+#undef ROW
+#define ROW(a) (a + 1)
+int second = ROW(2), LIMIT = 3;
+#if defined WIDE
+#define SIZE 8
+#elif defined(__GNUC__) && defined(TALL)
+#define SIZE 7
+#else
+#define SIZE 4
+int inside = SIZE;
+#endif
+int third = SIZE;
+int fourth = TWICE(LIMIT) + TWICE;
+";
+    let kit = "#ifndef KIT_H\n#define KIT_H\n#define TWICE(a) (2 * (a))\nextern int TWICE;\n#endif\n";
+    let files = [("kit.h", kit), ("main.c", main), ("other.c", "#define LIMIT 9\n#define ROW(a) 0\nint SIZE;\n")];
+    check(&files, &[
+        ("main.c", "first = |ROW(1)", "#define |ROW(a) (a)\n"),
+        ("main.c", "second = |ROW(2)", "#define |ROW(a) (a + 1)"),
+        ("main.c", "inside = |SIZE", "#define |SIZE 4"),
+        ("main.c", "third = |SIZE", "~#define |SIZE 4"),
+        ("main.c", "|TWICE(LIMIT)", "#define |TWICE(a)"),
+        // Without brackets it is the variable, and nobody here includes the other file.
+        ("main.c", "+ |TWICE;", "extern int |TWICE"),
+        ("main.c", "TWICE(|LIMIT)", ", |LIMIT = 3"),
+        ("main.c", "#undef |ROW", "#define |ROW(a) (a)\n"),
+    ]);
+}
+
+#[test]
+fn a_type_of_another_build_is_only_likely() {
+    let kit = "#if defined WIDE\n#ifdef _WIN32\ntypedef WCHAR letter;\n#else\n#error no\n#endif\n#else\ntypedef char letter;\n#endif\n";
+    let files = [("kit.h", kit), ("main.c", "#include \"kit.h\"\nletter first;\n")];
+    check(&files, &[("main.c", "|letter first", "~typedef char |letter")]);
+}
+
+#[test]
+fn text_that_macros_break_keeps_its_meaning() {
+    let kit = "#define KIT_BEGIN namespace kit {
+#define KIT_END }
+#define KIT_API
+#define KIT_CALL
+#define KIT_OLD(why)
+#define KIT_PLAIN(T) T
+#define KIT_ENABLE_IF(...) int = 0
+#define KIT_PRAGMA(x)
+#define KIT_TRY
+#define KIT_TEST(a, b) void a##b()
+struct Lock { void take() KIT_OLD(size); };
+";
+    let main = "#include \"kit.h\"
+KIT_BEGIN
+KIT_PRAGMA(diagnostic ignored \"-Wall\")
+template <typename T> struct is_box { };
+template <typename T, KIT_ENABLE_IF(is_box<T>::value)> T first(T from) { return from; }
+template <typename Item> class Shelf {
+ public:
+  typedef KIT_PLAIN(Item) Plain;
+  KIT_API ~Shelf();
+  KIT_OLD(\"since 3\") void put(Plain item) { last = item; }
+  Plain last;
+};
+static void * KIT_CALL grow(int size) { return size ? 0 : 0; }
+void apart(int size)
+#define WIDE size
+{
+  int by = size;
+}
+void retry() {
+  KIT_TRY { apart(size); }
+}
+struct Hooks { void *(KIT_CALL *hook)(int size); };
+int size;
+KIT_END
+
+KIT_TEST(size, grow) { apart(size); }
+KIT_PLAIN(int)
+KIT_TEST2(size) { apart(size); }
+";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[
+        ("main.cpp", "|KIT_BEGIN", "#define |KIT_BEGIN"),
+        ("main.cpp", "|KIT_PRAGMA(", "#define |KIT_PRAGMA"),
+        // The parser fails on this one.
+        ("main.cpp", "|KIT_ENABLE_IF(", "~#define |KIT_ENABLE_IF"),
+        ("main.cpp", "IF(|is_box<T>", "struct |is_box"),
+        ("main.cpp", "is_box<|T>::value", "template <typename |T, KIT"),
+        ("main.cpp", "typedef |KIT_PLAIN(Item)", "#define |KIT_PLAIN"),
+        ("main.cpp", "KIT_PLAIN(|Item)", "~template <typename |Item>"),
+        ("main.cpp", "put(|Plain item)", "(Item) |Plain;"),
+        ("main.cpp", "|last = item", "Plain |last;"),
+        ("main.cpp", "last = |item", "Plain |item)"),
+        ("main.cpp", "return |size ?", "grow(int |size)"),
+        ("main.cpp", "by = |size;", "apart(int |size)"),
+        ("main.cpp", "KIT_TRY { |apart(size)", "void |apart"),
+        ("main.cpp", "apart(|size); }", "int |size;\nKIT_END"),
+        ("main.cpp", "(|KIT_CALL *hook", "#define |KIT_CALL"),
+        ("main.cpp", "|KIT_TEST(size, grow)", "#define |KIT_TEST"),
+        ("main.cpp", "|KIT_END\n\nKIT_TEST", "#define |KIT_END"),
+        ("main.cpp", "|hook)(int", "KIT_CALL *|hook)"),
+    ]);
+}
+
+#[test]
+fn names_in_a_function_are_those_around_the_place() {
+    let main = "struct Box { int size; Box(int first, int second); };
+enum class Kind { size, row };
+int size(int by), row = 3, by;
+#ifdef WIDE
+int inside(int by) {
+  int size = by;
+  return size;
+}
+#endif
+int main(int count, char **args) {
+  using Near = Kind;
+  Near kind = Near::row;
+  Box box(count, row);
+  Box other(static_cast<int>(row * 2), count);
+#ifdef TALL
+  int size = 1;
+  int tall = size;
+#else
+  long size = 2;
+  int low = size;
+#endif
+  for (int row = 0; row < count; ++row) {
+    int count = count + row;
+    count++;
+  }
+  auto add = [&box, sum = row](int by) { return by + sum + box.size; };
+  iterate(row) { by = 1; }
+  return size + row;
+}
+int late() { return size(by); }
+class Map {
+  bool file(int by) {
+#if defined(WIDE) && WIDE > 0
+    char *file = read();
+    if (file == 0) return false;
+#endif
+    return by;
+  }
+  static int open;
+};
+int Map::open = 3;
+template <typename T> class Buffer { public: T first; Buffer(); };
+template <typename T, int N> class Traits { T each[N]; };
+template <typename Out, int N, typename Base = Traits<Out, N>> class Shelf : public Base, public Buffer<Out> {
+  Out last[N];
+};
+using Bytes = Buffer<char>;
+void fill() {
+  auto bytes = Bytes();
+  int wide = Box(1, 2).size;
+  Map::open = 1;
+}
+";
+    check(&[("main.cpp", main)], &[
+        ("main.cpp", "return |size;", "int |size = by"),
+        ("main.cpp", "= |Near::row", "using |Near"),
+        ("main.cpp", "Near::|row", "size, |row }"),
+        ("main.cpp", "box(|count, row)", "main(int |count"),
+        ("main.cpp", "box(count, |row)", "|row = 3"),
+        ("main.cpp", "<int>(|row * 2)", "|row = 3"),
+        ("main.cpp", "tall = |size", "int |size = 1"),
+        ("main.cpp", "low = |size", "long |size = 2"),
+        ("main.cpp", "return |size + row", "~long |size = 2"),
+        ("main.cpp", "; |row < count", "int |row = 0"),
+        ("main.cpp", "count = |count + row", "int |count = count"),
+        ("main.cpp", "    |count++", "int |count = count"),
+        ("main.cpp", "return |by + sum", "](int |by)"),
+        ("main.cpp", "by + |sum", "|sum = row"),
+        ("main.cpp", "box.|size", "struct Box { int |size"),
+        ("main.cpp", "iterate(|row)", "|row = 3"),
+        ("main.cpp", "size + |row;", "|row = 3"),
+        ("main.cpp", "return |size(by)", "int |size(int by)"),
+        ("main.cpp", "size(|by); }", "row = 3, |by;"),
+        ("main.cpp", "(|file == 0)", "char *|file"),
+        ("main.cpp", "public |Buffer<Out>", "class |Buffer"),
+        ("main.cpp", "Buffer<|Out> {", "typename |Out"),
+        ("main.cpp", "last[|N]", "Out, int |N"),
+        ("main.cpp", "= |Box(1", "struct |Box { int size"),
+        ("main.cpp", "Box(1, 2).|size", "struct Box { int |size"),
+        ("main.cpp", "|Bytes();", "~using |Bytes"),
+        ("main.cpp", "Map::|open = 1", "Map::|open = 3"),
+    ]);
+}
+
+#[test]
+fn a_name_means_what_the_file_includes() {
+    let files = [
+        ("kit/base.h", "#pragma once\nnamespace kit { namespace inner { struct Row { int by; }; extern int count; } }\n#include \"kit/box.h\"\n"),
+        ("kit/box.h", "#pragma once
+#include \"base.h\"
+#include <vector>
+namespace kit {
+#ifdef _WIN32
+namespace inner { typedef int only; }
+#endif
+namespace inner { int size(Row row); }
+struct Box { static int most; int fill(int by); template <typename T> T as(); };
+template <typename T> struct Shelf { T all; };
+template <> struct Shelf<int> { int one; Shelf(const Shelf &other); };
+}
+"),
+        ("src/box.cpp", "#include \"kit/box.h\"
+#include <missing.h>
+static const int LIMIT = 3;
+int kit::inner::count = LIMIT;
+namespace kit {
+int Box::most;
+int Box::fill(int by) { return by + most + kit::inner::size({by}); }
+int inner::size(Row row) { return row.by; }
+}
+using namespace kit;
+Shelf<char> letters;
+Shelf<int> numbers;
+int also = other::size(gone);
+"),
+        ("src/other.cpp", "const int LIMIT = 4; int gone; namespace kit { struct Box { }; }\nint size() { return LIMIT; }\n"),
+        ("src/use.cpp", "#include \"kit/box.h\"\nint size();\nint now(kit::Box &box) { return box.fill(size()) + kit::inner::count + LIMIT; }\n"),
+    ];
+    check(&files, &[
+        ("src/box.cpp", "count = |LIMIT", "static const int |LIMIT"),
+        ("src/box.cpp", "kit::|inner::count", "namespace kit { namespace |inner"),
+        ("src/box.cpp", "int |Box::most", "struct |Box { static"),
+        ("src/box.cpp", "+ |most +", "int Box::|most;"),
+        ("src/box.cpp", "inner::|size({", "int inner::|size("),
+        ("src/box.cpp", "size(|Row row)", "{ struct |Row"),
+        ("src/box.cpp", "row.|by; }", "Row { int |by;"),
+        ("src/box.cpp", "|Shelf<char>", "~struct |Shelf { T"),
+        ("src/box.cpp", "|Shelf<int> numbers", "~struct |Shelf { T"),
+        ("src/box.cpp", "size(|gone)", "External"),
+        ("kit/box.h", "const |Shelf &other", "struct |Shelf<int>"),
+        ("kit/box.h", "size(|Row row)", "struct |Row"),
+        // The declaration here, because `kit::inner::size` is another one and nobody includes the body.
+        ("src/use.cpp", "fill(|size())", "int |size();"),
+        ("src/use.cpp", "box.|fill", "int Box::|fill"),
+        ("src/use.cpp", "inner::|count", "extern int |count"),
+        ("src/use.cpp", "+ |LIMIT;", "External"),
+    ]);
+}
+
+#[test]
+fn another_name_of_a_namespace_leads_into_it() {
+    let math = "namespace target { namespace deep { struct Row { int by; }; } int add(int a, int b); }\nnamespace dm { int add(int a, int b); }\n";
+    let main = "#include \"math.hpp\"
+namespace tm = target;
+namespace client {
+  namespace dm = target;
+  int inner() { return dm::add(1, 2) + tm::add(3, 4); }
+}
+int outer() {
+  namespace td = target::deep;
+  Row factory();
+  td::Row row = factory();
+  if (row.by) goto done;
+  using namespace tm;
+  add(5, 6);
+done: return dm::add(7, 8);
+}
+";
+    check(&[("math.hpp", math), ("main.cpp", main)], &[
+        ("main.cpp", "return |dm::add(1", "namespace |dm = target"),
+        ("main.cpp", "dm::|add(1", "} int |add(int a"),
+        ("main.cpp", "tm::|add(3", "} int |add(int a"),
+        ("main.cpp", "td::|Row row", "struct |Row"),
+        ("main.cpp", "row.|by", "int |by;"),
+        ("main.cpp", "= |factory()", "Row |factory()"),
+        ("main.cpp", "goto |done", "|done: return"),
+        ("main.cpp", "  |add(5", "} int |add(int a"),
+        ("main.cpp", "dm::|add(7", "namespace dm { int |add"),
+        ("main.cpp", "return |dm::add(7", "namespace |dm { int add"),
+    ]);
+}
+
+#[test]
+fn a_macro_ends_where_the_text_takes_it_back() {
+    let kit = "#define ROW int
+#define SIZE 4
+#define TALL 5
+ROW first();
+#undef ROW
+#if defined(WIDE)
+#undef TALL
+#endif
+";
+    let main = "#include \"kit.h\"
+struct ROW {};
+ROW second(int by = SIZE + TALL);
+#define EACH(name) int name;
+EACH(one)
+#undef EACH
+int EACH(int);
+int two = EACH(2);
+";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[
+        ("kit.h", "|ROW first", "#define |ROW int"),
+        ("kit.h", "#undef |ROW", "#define |ROW int"),
+        ("main.cpp", "|ROW second", "struct |ROW"),
+        ("main.cpp", "|SIZE + ", "#define |SIZE 4"),
+        ("main.cpp", "|TALL)", "#define |TALL 5"),
+        ("main.cpp", "|EACH(one)", "#define |EACH(name)"),
+        ("main.cpp", "|EACH(2)", "int |EACH(int)"),
+    ]);
+}
+
+#[test]
+fn a_name_that_nobody_has_read_counts_where_it_is_seen() {
+    let odd = "auto first = \"1\"size;\n";
+    let main = "#include \"kit.h\"\nint second = size;\n";
+    let kit = "extern int size;\n";
+    let expected = |quote| [("main.cpp", "= |size", quote)];
+    check(&[("kit.h", kit), ("odd.cpp", odd), ("main.cpp", main)], &expected("int |size"));
+    let main = main.replace("kit.h\"", "kit.h\"\n#include \"odd.cpp\"");
+    check(&[("kit.h", kit), ("odd.cpp", odd), ("main.cpp", &main)], &expected("~int |size"));
+}
+
+#[test]
+fn an_opened_namespace_counts_where_it_is_opened() {
+    let kit = "namespace kit { struct Node { int by(); int size; }; int add(int a, int b) { return a; } }
+namespace other { struct Node { int by(); int size; }; int add(int a, int b) { return b; } }
+";
+    let main = "#include \"kit.h\"
+#define API
+class API Tag {};
+Tag* tag();
+namespace app {
+  using namespace kit;
+  int inside(Node* node) { return add(1, 2) + node->size; }
+}
+namespace app {
+  namespace nested { int deeper() { return add(5, 6); } }
+}
+namespace client { using namespace other; Node* local; int own() { return local->by(); } }
+namespace deep { namespace kit { int add(int a, int b) { return 0; } } using namespace kit; int own() { return add(3, 4); } }
+namespace taken { using other::add; using kit::Node; int mine(Node& node) { return node.by() + add(7, 8); } }
+int beyond() { return taken::add(9, 9); }
+using namespace kit;
+int late() { return add(11, 1); }
+int pointer(int*);
+int pointer(int* value) { return 1; }
+int use_pointer() { return pointer(nullptr); }
+template <class T, int T::* Member> struct Carrier { int get(T& value) { return value.*Member; } };
+";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[
+        ("main.cpp", "|Tag* tag", "class API |Tag"),
+        ("main.cpp", "|API Tag", "#define |API"),
+        ("main.cpp", "inside(|Node", "kit { struct |Node"),
+        ("main.cpp", "|add(1", "int |add(int a, int b) { return a"),
+        ("main.cpp", "node->|size", "kit { struct Node { int by(); int |size"),
+        ("main.cpp", "|add(3", "deep { namespace kit { int |add"),
+        ("main.cpp", "|add(5", "int |add(int a, int b) { return a"),
+        ("main.cpp", "|Node* local", "other { struct |Node"),
+        ("main.cpp", "local->|by", "other { struct Node { int |by"),
+        ("main.cpp", "node.|by", "kit { struct Node { int |by"),
+        ("main.cpp", "|add(7", "int |add(int a, int b) { return b"),
+        ("main.cpp", "taken::|add(9", "int |add(int a, int b) { return b"),
+        ("main.cpp", "|add(11", "int |add(int a, int b) { return a"),
+        ("main.cpp", "|pointer(nullptr", "int |pointer(int* value"),
+        ("main.cpp", "value.*|Member", "int T::* |Member"),
+    ]);
+}
+
+#[test]
+fn a_macro_in_a_place_that_only_the_mender_could_read_is_never_something_else() {
+    let kit = "#define KIT_LAST
+#define KIT_LOCKS(x)
+#define KIT_IF(...) int = 0
+#define KIT_PLAIN(T) T
+template <class T> struct is_box { };
+";
+    let main = "#include \"kit.h\"
+struct Lock {
+  void take(int by KIT_LAST) { by = size; }
+  void hold() KIT_LOCKS(mutex) { size = 1; }
+  void keep() KIT_LAST;
+  int size;
+} KIT_LAST;
+template <class Item, KIT_IF(is_box<Item>::value)> void put(Item item) { item = item; }
+template <class Row> struct Table { typedef KIT_PLAIN(Row) Whole; Whole whole; Row row; };
+template <class Page> class Book : public is_box<Page> {
+ public:
+  typedef KIT_PLAIN(Page) Bound;
+  typedef is_box<Bound> View;
+  Bound bound; Page page;
+};
+";
+    let project = [("kit.h", kit), ("main.cpp", main)];
+    let now = Fixture::new(&project).now();
+    let allowed = [
+        ("by |KIT_LAST)", "#define |KIT_LAST"),
+        ("|KIT_LOCKS(mutex)", "#define |KIT_LOCKS"),
+        ("keep() |KIT_LAST", "#define |KIT_LAST"),
+        ("} |KIT_LAST;", "#define |KIT_LAST"),
+        ("|KIT_IF(is_box", "#define |KIT_IF"),
+        ("KIT_IF(|is_box", "struct |is_box"),
+        ("is_box<|Item>", "template <class |Item"),
+        ("put(|Item item)", "template <class |Item"),
+        ("|KIT_PLAIN(Row)", "#define |KIT_PLAIN"),
+        ("KIT_PLAIN(|Row)", "template <class |Row"),
+        ("|Whole whole", "KIT_PLAIN(Row) |Whole"),
+        ("|Row row;", "template <class |Row"),
+        ("by = |size;", "int |size;"),
+        ("KIT_PLAIN(|Page)", "template <class |Page"),
+        ("is_box<|Bound>", "KIT_PLAIN(Page) |Bound"),
+        ("|Bound bound", "KIT_PLAIN(Page) |Bound"),
+        ("|Page page;", "template <class |Page"),
+    ];
+    let wrong = allowed.iter().filter_map(|(quote, declared)| {
+        let (found, wanted) = (meant(&now, &project, "main.cpp", quote), shown(&project, declared));
+        let is_fair = found == wanted || found == format!("~{wanted}") || found == "open";
+        (!is_fair).then(|| format!("{quote} is {found}, not {wanted}"))
+    });
+    assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
+}
+
+/// Until somebody has worked out what a list can miss, none of them says that it is complete.
+#[test]
+fn no_list_is_complete_yet() {
+    use super::super::support::uses_of;
+    use crate::engine::answers::Purpose;
+    let files = [("kit.h", "int size(int by);\n"), ("main.c", "#include \"kit.h\"\nint now(void) { int by = 1; return size(by); }\n")];
+    let now = Fixture::new(&files).now();
+    let used = |path: &str, quote: &str| uses_of(&now, path, text(&files, path), quote, Purpose::Read);
+    let lists = [("kit.h", "|size"), ("kit.h", "|by"), ("main.c", "|now"), ("main.c", "|by = 1")];
+    let lists = lists.map(|(path, quote)| used(path, quote).join(", "));
+    let open = "OpenUse(Unsupported)";
+    assert_eq!(lists, [
+        format!("main.c:2:36 size, {open} kit.h:1:5 size"),
+        format!("{open} kit.h:1:14 by"),
+        format!("{open} main.c:2:5 now"),
+        format!("main.c:2:41 by, {open} main.c:2:21 by"),
+    ]);
+}
