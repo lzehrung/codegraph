@@ -980,10 +980,6 @@ function isPlainName(support: LanguageSupport | undefined, def: SymbolDef, token
 }
 
 /**
- * Terraform keeps one namespace per declaration kind (and per type for resources and data
- * sources) across the module directory, so the generic same-file and export checks do not apply.
- */
-/**
  * The values files beside the module of an input variable that the index does not have, or has as another language.
  * Nobody opens them: they can hold secrets.
  */
@@ -1000,6 +996,10 @@ async function unreadTerraformValues(index: ProjectIndex, target: SymbolDef): Pr
     .filter((file) => !isRead(file));
 }
 
+/**
+ * Terraform keeps one namespace per declaration kind (and per type for resources and data
+ * sources) across the module directory, so the generic same-file and export checks do not apply.
+ */
 async function addTerraformConflicts(
   snapshot: AgentProjectSnapshot,
   target: SymbolDef,
