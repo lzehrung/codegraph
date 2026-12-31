@@ -49,7 +49,17 @@ export async function projects(directory, only = "all") {
     .sort((a, b) => (a.id < b.id ? -1 : Number(a.id > b.id)));
 }
 
-export function projectInput({ id, files, engine = "postgres", dialect, boot = [], session = [], load, parameters = [], run }) {
+export function projectInput({
+  id,
+  files,
+  engine = "postgres",
+  dialect,
+  boot = [],
+  session = [],
+  load,
+  parameters = [],
+  run,
+}) {
   const inOrder = Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : Number(a > b))));
   const steps = load ?? IN_ORDER;
   return { id, files: inOrder, support: {}, engine, dialect, boot, session, load: steps, parameters, run: !!run };

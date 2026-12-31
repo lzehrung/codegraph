@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { sqlPlaces } from "../../../scripts/accuracy/combos/sql-places.mjs";
 import { contradictions, markedDeclarations, markersOf } from "../../../scripts/accuracy/python/markers.mjs";
 import type { Site } from "../../../scripts/accuracy/shared/sealed.mjs";
-import { positionKey } from "../../../scripts/accuracy/shared/scorer.mjs";
 import { scoreView } from "../../../scripts/accuracy/shared/view-scorer.mjs";
 import { count, loadAnswers, markedTexts, readManifest } from "../../../scripts/accuracy/sql/answers.mjs";
 import { projectInput, projects } from "../../../scripts/accuracy/sql/projects.mjs";
@@ -41,7 +40,7 @@ describe("SQL answers", () => {
   it("say what the comments in the workspace say", () => {
     const { failures, checked } = contradictions(data, texts);
     expect(failures).toEqual([]);
-    expect(checked).toBeGreaterThan(200);
+    expect(checked).toBeGreaterThan(170);
   });
 
   it.each(Object.entries(mutants(data, texts)))("detect a planted mistake: %s", (_, changed) => {

@@ -22,11 +22,7 @@
         "reverse": true
       }
     ],
-    "parameters": [
-      "sqlc\\.embed\\((\\w+)\\)",
-      "sqlc\\.(?:n?arg|slice)\\(\\s*'\\w+'\\s*\\)",
-      "(?<![\\w@])@\\w+"
-    ]
+    "parameters": ["sqlc\\.embed\\((\\w+)\\)", "sqlc\\.(?:n?arg|slice)\\(\\s*'\\w+'\\s*\\)", "(?<![\\w@])@\\w+"]
   },
   {
     "id": "supabase-storage",
@@ -41,9 +37,7 @@
       "create role service_role",
       "create role authenticator"
     ],
-    "session": [
-      "set search_path = storage, public"
-    ],
+    "session": ["set search_path = storage, public"],
     "load": [
       {
         "files": "."
@@ -102,9 +96,6 @@
         "prepare": true
       }
     ],
-    "parameters": [
-      "sqlpage\\.(\\w+)(?=\\()",
-      "[$:]\\w+"
-    ]
+    "parameters": ["sqlpage\\.(\\w+)(?=\\()", "[$:]\\w+"]
   }
 ]

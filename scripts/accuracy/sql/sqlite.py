@@ -140,9 +140,6 @@ class Statement:
     def place(self, i):
         return (self.index, self.base + self.words[i].start)
 
-    def names(self, *names):
-        return [token.name for token in self.words[: len(names)]] == list(names)
-
     def run(self):
         world, words = self.world, self.words
         first = words[0].name

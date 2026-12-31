@@ -46,10 +46,6 @@ def start_server():
         subprocess.run(command, shell=True, check=True, stdout=2)
 
 
-def literal(token):
-    return token.kind == "SCONST"
-
-
 class Postgres(World):
     def __init__(self, project):
         super().__init__(project["files"])
@@ -126,7 +122,7 @@ class Postgres(World):
     def hidden_texts(self):
         """Texts in function bodies. Loading a function does not show what they name."""
         for _, _, text in self.bodies:
-            yield from (text[token.start : token.end] for token in tokens_of(text) if literal(token))
+            yield from (text[token.start : token.end] for token in tokens_of(text) if token.kind == "SCONST")
 
     # What the database says.
     def ask(self, query, *values):

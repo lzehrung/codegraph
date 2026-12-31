@@ -337,8 +337,6 @@ class Statement:
                     world.use(self.place(i), "constraint", command.get("keys") or [world.constraint(oid, command["name"])])
                 elif "Trig" in command["subtype"]:
                     world.use(self.place(i), "trigger", [self.on_table("OBJECT_TRIGGER", oid, command["name"])])
-                elif command["subtype"] in ("AT_ClusterOn",):
-                    world.use(self.place(i), "index", [("rel", world.relation({"relname": command["name"]}))])
                 else:
                     world.use(self.place(i), "column", command.get("keys") or world.column_named(oid, command["name"]))
 

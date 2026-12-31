@@ -76,11 +76,16 @@ const COLUMNS_PG = {
   conflict: "insert into orders (id) values (1) on conflict (id) do update set total = excluded.total;",
   check: "alter table orders add constraint positive check (total > 0);",
   comment: "comment on column orders.total is 'x';",
+  copied: "create table later (like orders); select total from later;",
+  inherited: "create table later () inherits (orders); select total from later;",
+  type: "create function top() returns integer language plpgsql as $$ declare best orders.total%type; begin return best; end $$;",
   sql_body: "create function top() returns integer language sql as $$ select max(total) from orders $$;",
 };
 
-const FUNCTION = "create function twice(amount integer) returns integer language sql as $$ select amount * 2 $$; -- @def twice @def amount @goto amount";
-const OVERLOAD = "create function twice(amount text) returns text language sql as $$ select amount || amount $$; -- @def twice_text=twice";
+const FUNCTION =
+  "create function twice(amount integer) returns integer language sql as $$ select amount * 2 $$; -- @def twice @def amount @goto amount";
+const OVERLOAD =
+  "create function twice(amount text) returns text language sql as $$ select amount || amount $$; -- @def twice_text=twice";
 const CALLS = {
   select: "select {0}(1);",
   column: "select {0}(total) from orders;",
@@ -97,7 +102,8 @@ const CALLS = {
 
 // Names that only one statement knows, with the same name one level further in or out.
 const LOCALS = {
-  alias: "select o.id from orders o where exists (select 1 from archive a where a.id = o.id); -- @def o @def a @goto o @goto a",
+  alias:
+    "select o.id from orders o where exists (select 1 from archive a where a.id = o.id); -- @def o @def a @goto o @goto a",
   inner_alias: [
     "select x.id -- @goto outer_x=x",
     "from orders x -- @def outer_x=x",
@@ -116,7 +122,12 @@ const LOCALS = {
   order_output: "select id as rank from orders order by rank; -- @def rank @goto rank",
 };
 const LOCALS_PG = {
-  parameter: "create function pick(wanted integer) returns bigint language sql as $$ select count(*) from orders where id = wanted $$; -- @def wanted @goto wanted",
+  procedure: [
+    "create procedure clear(below integer) language sql as $$ delete from orders where id < below $$; -- @def clear @def below @goto below",
+    "call clear(1); -- @goto clear",
+  ].join("\n"),
+  parameter:
+    "create function pick(wanted integer) returns bigint language sql as $$ select count(*) from orders where id = wanted $$; -- @def wanted @goto wanted",
   variable: [
     "create function pick() returns bigint language plpgsql as $$",
     "declare found_rows bigint; -- @def found_rows",
@@ -154,8 +165,14 @@ const MIGRATIONS = {
     ["drop index by_id; -- @goto by_id"],
   ],
   view: [
-    ["create table bill (id integer); -- @def bill", "create view open_bill as select id from bill; -- @def first_open=open_bill"],
-    ["drop view open_bill; -- @goto first_open=open_bill", "create view open_bill as select id from bill; -- @def second_open=open_bill"],
+    [
+      "create table bill (id integer); -- @def bill",
+      "create view open_bill as select id from bill; -- @def first_open=open_bill",
+    ],
+    [
+      "drop view open_bill; -- @goto first_open=open_bill",
+      "create view open_bill as select id from bill; -- @def second_open=open_bill",
+    ],
     ["select id from open_bill; -- @goto second_open=open_bill"],
   ],
 };
@@ -167,20 +184,37 @@ const MIGRATIONS_PG = {
   ],
   schema: [
     ["create schema app; -- @def app", "create schema old; -- @def old"],
-    ["create table app.bill (id integer); -- @def app_bill=bill @goto app", "create table old.bill (id integer); -- @def old_bill=bill @goto old"],
-    ["select id from app.bill; -- @goto app_bill=bill @goto app", "select bill.id from old.bill; -- @goto old_bill=bill"],
+    [
+      "create table app.bill (id integer); -- @def app_bill=bill @goto app",
+      "create table old.bill (id integer); -- @def old_bill=bill @goto old",
+    ],
+    [
+      "select id from app.bill; -- @goto app_bill=bill @goto app",
+      "select bill.id from old.bill; -- @goto old_bill=bill",
+    ],
   ],
   constraint: [
     ["create table bill (id integer, constraint small check (id < 9)); -- @def bill @def small"],
     ["create table note (id integer, constraint small check (id < 9)); -- @def note @def note_small=small"],
     ["alter table bill drop constraint small; -- @goto small @goto bill"],
+    [
+      "alter table bill add constraint once unique (id); -- @def once",
+      "insert into bill values (1) on conflict on constraint once do nothing; -- @goto once",
+    ],
   ],
   trigger: [
     ["create table bill (id integer); -- @def bill", "create table note (id integer); -- @def note"],
     ["create function stamp() returns trigger language plpgsql as $$ begin return new; end $$; -- @def stamp"],
-    ["create trigger touch before insert on bill for each row execute function stamp(); -- @def touch @goto bill @goto stamp"],
-    ["create trigger touch before insert on note for each row execute function stamp(); -- @def note_touch=touch @goto note"],
-    ["drop trigger touch on bill; -- @goto touch @goto bill"],
+    [
+      "create trigger touch before insert on bill for each row execute function stamp(); -- @def touch @goto bill @goto stamp",
+    ],
+    [
+      "create trigger touch before insert on note for each row execute function stamp(); -- @def note_touch=touch @goto note",
+    ],
+    [
+      "alter table bill disable trigger touch; -- @goto touch @goto bill",
+      "drop trigger touch on bill; -- @goto touch @goto bill",
+    ],
   ],
 };
 
@@ -204,9 +238,18 @@ export function sqlPlaces() {
   const column = (place, text, engines) => add("total", place, [TABLES, [`${text} -- ${TOTAL}`]], engines);
   each(COLUMNS, column);
   each(COLUMNS_PG, column, ["postgres"]);
-  const call = (place, text, engines) => add("twice", place, [[...TABLES, FUNCTION], [`${text.replaceAll("{0}", "twice")} -- @goto twice`]], engines);
+  const call = (place, text, engines) =>
+    add("twice", place, [[...TABLES, FUNCTION], [`${text.replaceAll("{0}", "twice")} -- @goto twice`]], engines);
   each(CALLS, call, ["postgres"]);
-  add("twice", "overload", [[FUNCTION, OVERLOAD], ["select twice(1); -- @goto twice", "select twice('a'::text); -- @goto twice_text=twice"]], ["postgres"]);
+  add(
+    "twice",
+    "overload",
+    [
+      [FUNCTION, OVERLOAD],
+      ["select twice(1); -- @goto twice", "select twice('a'::text); -- @goto twice_text=twice"],
+    ],
+    ["postgres"],
+  );
   const local = (place, text, engines) => add("local", place, [TABLES, [text]], engines);
   each(LOCALS, local);
   each(LOCALS_PG, local, ["postgres"]);
