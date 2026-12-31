@@ -360,10 +360,9 @@ impl<'g> Resolver<'g> {
             let mut own = seen.iter().filter(|other| is_one(other, each));
             !marks::bodiless(each.flags) && own.any(|other| marks::bodiless(other.flags) && knows(&other))
         };
-        let bodies: Vec<_> = unseen.iter().filter(is_shown).filter(is_body).copied().collect();
-        if let [body] = bodies[..] {
-            seen.push(body);
-        }
+        let bodies = things(&unseen.iter().filter(is_shown).filter(is_body).copied().collect::<Vec<_>>());
+        // Two of one function belong to two programs.
+        seen.extend(bodies.iter().filter(|bodies| bodies.len() == 1).flatten());
         let mut things = things(&seen);
         if let (Some(id), None) = (ask.id, class) {
             let at = self.facts.uses[id].span.start;
@@ -372,7 +371,7 @@ impl<'g> Resolver<'g> {
                 things.retain(|thing| thing.iter().any(is_before));
             }
         }
-        let mut is_odd = is_all || has_special && !self.is_dependent(ask);
+        let mut is_odd = is_open || is_all || has_special && !self.is_dependent(ask);
         if let Usage::Call(Some(count)) = ask.usage {
             let takes = |each: &Found| {
                 let item = self.item_of(each.symbol);
@@ -385,7 +384,8 @@ impl<'g> Resolver<'g> {
             }
         }
         match &things[..] {
-            // The call cannot mean it, or the arguments can ask for another template.
+            // Something that nobody has read can have the name too, the call cannot mean it, or the arguments ask for another
+            // template.
             [only] if is_odd => self.cpp_thing(only).map_or(Said::No, Said::Perhaps),
             // What nobody here has a body for can come from a library, and so can what stands in another arm of an `#if`.
             [only] if only.iter().all(|each| self.is_elsewhere(ask, each)) => {
@@ -551,6 +551,11 @@ impl<'g> Resolver<'g> {
             {
                 self.perhaps(found)
             }
+            // A `#define` that nobody could read.
+            None if self.reader.names(self.unit, Meaning::VALUE, ask.name).is_open => match self.cpp_in_arm(id, found) {
+                Resolution::Local(_) if !self.reader.is_trusting => Resolution::Unresolved(Reason::Unsupported),
+                found => self.perhaps(found),
+            },
             None => self.cpp_in_arm(id, found),
             // Some builds have no such macro, and there the name is what it is without.
             Some((own, false)) if found.is_found() && !self.reader.is_trusting => {

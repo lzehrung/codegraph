@@ -269,7 +269,14 @@ pub(super) fn hidden(text: &str, root: Node, builder: &Builder) -> Vec<Beside> {
         }
         let gap = &text[last.min(node.start_byte())..node.start_byte()];
         if !gap.trim().is_empty() {
-            found.extend(words(gap).filter(|word| is_loud(&gap[word.clone()])).map(|word| {
+            let is_part = |each: char| each.is_alphanumeric() || each == '_';
+            let is_name = |word: &std::ops::Range<usize>| {
+                // `int =` can stand in place of a macro, and leaves the middle of its name here.
+                let is_whole = !text[..last + word.start].ends_with(is_part) && !text[last + word.end..].starts_with(is_part);
+                let is_quoted = gap[..word.start].matches('"').count() % 2 == 1;
+                is_whole && !is_quoted && !matches!(token_of("", &gap[word.clone()], false), Class | Const | Front | Plain | Sign(_))
+            };
+            found.extend(words(gap).filter(is_name).map(|word| {
                 let span = builder.byte_span(&(last + word.start..last + word.end));
                 Beside { is_bare: true, ..Beside::new(&gap[word], span) }
             }));
