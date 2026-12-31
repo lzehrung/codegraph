@@ -99,6 +99,10 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
         let how = if facts.uses[id].tentative { How::Tentative } else { How::Exact };
         return Answer::Module(module, how, taken(generation, file, facts, id).filter(is_way));
     }
+    // A local implementation can illustrate a member declared outside the project, but is not its declaration.
+    if let (Place::Member(_), Lexical::Local(decl)) = (facts.uses[id].place, facts.uses[id].lexical) {
+        if !results.of(id).is_found() { return Answer::Likely(Declared { file, decl }, How::Member); }
+    }
     match results.of(id) {
         Resolution::Module(Module::Directory(path)) if generation.reader().space_path(path).is_some() => {
             Answer::Directory

@@ -13,6 +13,13 @@ pub(super) enum Text<'a> {
     Format(&'a std::collections::HashSet<NameId>),
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Tokens {
+    Attribute,
+    Matcher,
+    Replacement,
+}
+
 impl Rust<'_, '_> {
     /// Reads the arguments, and gives the value if it is known: `vec![item]`.
     pub(super) fn invocation(&mut self, node: Node) -> TermId {
@@ -123,16 +130,50 @@ impl Rust<'_, '_> {
         }
     }
 
-    /// Reads the paths in a macro that start at the crate. Where any other name leads, the place of a call decides.
-    /// Returns whether the replacement can bind one of its arguments in a `let` pattern.
-    pub(super) fn expansion(&mut self, tokens: Node, depth: u8, mut pattern: bool) -> bool {
+    /// Only the arguments of a custom attribute can be expressions. The head and the words of a directive
+    /// such as `cfg(test)` or `derive(Debug)` are not names of values.
+    pub(super) fn attribute_paths(&mut self, attr: Node) {
+        let Some(key) = first_part(attr) else { return };
+        let directive = matches!(self.b.text(key), "cfg" | "cfg_attr" | "derive" | "allow" | "deny" | "warn"
+            | "forbid" | "expect" | "repr" | "doc" | "macro_use" | "feature");
+        for part in parts(attr) {
+            if !directive && part.kind() == "token_tree" {
+                self.paths(part, Tokens::Attribute, 0, false);
+            } else {
+                self.opaque(part);
+            }
+        }
+    }
+
+    fn path_hint(&mut self, token: Node, owner: Option<TermId>) -> Place {
+        let after = token.next_sibling();
+        let next = after.map(|next| next.kind());
+        let follows_dot = token.prev_sibling().is_some_and(|prev| prev.kind() == ".");
+        if follows_dot || matches!(next, Some("=" | ":")) {
+            self.opaque(token);
+            return Place::Hint(None);
+        }
+        let usage = match next {
+            Some("::") if after.and_then(|sep| sep.next_sibling()).is_some_and(|word| word.kind() == "<") => Usage::Read,
+            Some("::") => Usage::Type,
+            Some("!") => Usage::Qualifier,
+            _ if self.b.text(token).starts_with(char::is_uppercase) => Usage::Either,
+            _ => Usage::Read,
+        };
+        let id = self.b.add_use(token, Place::Hint(owner), usage);
+        Place::Hint((usage == Usage::Type).then(|| self.b.term(Term::Name(id))))
+    }
+
+    /// Only a path rooted at the crate in a macro rule is certain. The invocation can change what other
+    /// names mean. Returns whether the replacement can bind an argument in a `let` pattern.
+    pub(super) fn paths(&mut self, tokens: Node, region: Tokens, depth: u8, mut pattern: bool) -> bool {
         if depth >= 64 {
             self.opaque(tokens);
             return true;
         }
         let mut rebinds = false;
-        // What stands before the current `::`.
-        let mut path = None;
+        // Where to look for the next name after `::`.
+        let mut path = Place::Hint(None);
         for token in tokens.children(&mut tokens.walk()) {
             let is_behind = |kind| token.next_sibling().is_some_and(|next| next.kind() == kind);
             match token.kind() {
@@ -144,26 +185,29 @@ impl Rust<'_, '_> {
             path = match (token.kind(), path) {
                 ("::", path) => path,
                 (_, path) if token.is_extra() => path,
-                ("crate" | "metavariable", _) if self.b.text(token).trim_start_matches('$') == "crate" => {
+                ("crate" | "metavariable", _) if region != Tokens::Attribute && self.b.text(token).trim_start_matches('$') == "crate" => {
                     let (name, span) = (self.b.name("crate"), self.b.span(token));
                     let id = self.b.push_use(name, span, Place::Bare, Usage::Type);
-                    Some(self.b.term(Term::Name(id)))
+                    Place::Member(self.b.term(Term::Name(id)))
                 }
-                ("identifier", Some(owner)) => {
+                ("identifier", Place::Member(owner)) => {
                     let usage = match () {
                         _ if is_behind("::") => Usage::Type,
                         _ if is_behind("!") => Usage::Qualifier,
                         _ => Usage::Either,
                     };
-                    Some(self.b.name_term(token, Place::Member(owner), usage))
+                    Place::Member(self.b.name_term(token, Place::Member(owner), usage))
+                }
+                ("identifier" | "crate" | "self" | "super", Place::Hint(owner)) if region != Tokens::Matcher => {
+                    self.path_hint(token, owner)
                 }
                 ("token_tree" | "token_repetition", _) => {
-                    rebinds |= self.expansion(token, depth + 1, pattern);
-                    None
+                    rebinds |= self.paths(token, region, depth + 1, pattern);
+                    Place::Hint(None)
                 }
                 _ => {
                     self.opaque(token);
-                    None
+                    Place::Hint(None)
                 }
             };
         }
@@ -201,8 +245,24 @@ impl Rust<'_, '_> {
         let pointer = || is(before.and_then(|part| part.prev_sibling()), &["*"]);
         let named = is(before, &["fn", "struct", "enum", "union", "trait", "type", "static", "ref", "mod"])
             || is(before, &["const"]) && !pointer();
-        if named || is(before, &["$", ".", "::"]) || is(behind, &[":"]) || self.bound.contains(&Name::new(self.b.text(word))) {
+        if named || is(before, &["$", ".", "::"]) || is(behind, &[":"]) {
             self.opaque(word);
+        } else if self.bound.contains(&Name::new(self.b.text(word))) {
+            // A template can use an outer value in `title=(title)` or `title=(help) { (title) }`.
+            // A group after a function name or a pattern is not such a value.
+            let label = || {
+                let group = word.parent()?;
+                let previous = group.prev_sibling()?;
+                if previous.kind() != "{" { return Some(previous); }
+                let value = group.parent()?.prev_sibling()?;
+                if value.kind() != "token_tree" { return None; }
+                value.prev_sibling()
+            };
+            if is(before, &["="]) || is(before, &["("]) && is(label(), &["="]) {
+                self.path_hint(word, None);
+            } else {
+                self.opaque(word);
+            }
         } else {
             let text = self.b.text(word);
             let ty = text.starts_with(char::is_uppercase) && (text.len() == 1 || text.contains(char::is_lowercase));

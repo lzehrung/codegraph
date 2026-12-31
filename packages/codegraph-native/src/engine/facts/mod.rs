@@ -612,6 +612,8 @@ pub(crate) enum Place {
     Excluded(Exclusion),
     /// No rule took the name, so it can be a use or a declaration of anything.
     Unplaced,
+    /// An unread token with a possible path. Only a reader asking for a likely answer follows it.
+    Hint(Option<TermId>),
 }
 
 /// Why a name is no reference.
@@ -723,6 +725,11 @@ pub(crate) struct Use {
 }
 
 impl Use {
+    /// No role is known well enough to rule out any declaration.
+    pub(crate) fn is_unplaced(&self) -> bool {
+        matches!(self.place, Place::Unplaced | Place::Hint(_))
+    }
+
     /// An unplaced use that cannot declare anything, such as a macro token or a name in an inactive arm.
     pub(crate) fn is_unplaced_use(&self) -> bool {
         self.place == Place::Unplaced && self.usage == Usage::Perhaps

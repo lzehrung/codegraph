@@ -424,7 +424,7 @@ pub(super) fn lost_takers(generation: &Generation, module: FileId, mut names: Ha
             return Some(Doubt { kind: DoubtKind::UnreadableFile, file, at: None });
         }
         count(Work::UsesSeen, facts.uses.len());
-        let is_lost = |each: &Use| each.place == Place::Unplaced && names.contains(&facts.name(each.name));
+        let is_lost = |each: &Use| each.is_unplaced() && names.contains(&facts.name(each.name));
         let (at, _) = facts.uses.iter().find(|(_, each)| is_lost(each))?;
         Some(Doubt { kind: DoubtKind::OpenUse(Reason::Unsupported), file, at: Some(at) })
     };
@@ -928,7 +928,7 @@ impl Search<'_> {
     /// Whether the place of a name without a target proves that the declaration is not meant. Only proof keeps the name
     /// from being a doubt.
     fn is_ruled_out(&self, decl: &Decl, file: FileId, facts: &FileFacts, each: &Use) -> bool {
-        let (rules, has_no_role) = (facts.rules(), each.place == Place::Unplaced);
+        let (rules, has_no_role) = (facts.rules(), each.is_unplaced());
         if is_inner(decl) {
             // An unresolved call may invoke its local binding or a same-name
             // method. A key may denote a variable if it is not a field.
