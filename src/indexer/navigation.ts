@@ -208,6 +208,14 @@ const CPP_MEMBER_CONTAINER_TYPES = new Set(["class_specifier", "struct_specifier
 const MAX_REFERENCE_NAMESPACE_DEPTH = 8;
 const MAX_REFERENCE_NAMESPACE_PATHS = 64;
 
+/** Whether a file imports one that the Rust engine does not read. */
+function importsOlderFile(index: ProjectIndex, module: ModuleIndex): boolean {
+  return module.imports.some(
+    ({ resolved }) =>
+      typeof resolved === "string" && !engineFileOf(index, resolved) && index.byFile.has(fileIdentityKey(resolved)),
+  );
+}
+
 function shouldPreserveImportAlias(binding: ImportBinding, definitionName: string): boolean {
   if (binding.kind === "default") return true;
   if (binding.kind !== "named") return false;
@@ -1673,8 +1681,9 @@ async function findReferencesInternal(
     const fileKey = fileIdentityKey(fileId);
     const indexedCandidate = index.byFile.get(fileKey);
     if (!indexedCandidate) continue;
-    // The Rust engine reads whole language families, so none of its files names what this engine has read.
-    if (engineFileOf(index, fileId)) continue;
+    // The Rust engine reads whole language families, so its files name what this engine has read only through an
+    // import of such a file, as a script does with a CSS module.
+    if (engineFileOf(index, fileId) && !importsOlderFile(index, indexedCandidate)) continue;
     const module = withCsharpGlobalUsings(index, indexedCandidate);
     if (indexedCandidate.syntaxTreeUnavailableReason) {
       assertIndexedOversizedSourceCurrent(index, fileId);

@@ -5342,4 +5342,38 @@ describe("SCSS module navigation: nested callables, legacy call, comments, and e
       );
     },
   );
+
+  it("accounts for the scripts that import a stylesheet in the references of its names", async () => {
+    const card = ".card { color: red; }\n";
+    await withScssProject(
+      {
+        "a.module.scss": card,
+        "other.module.scss": card,
+        "star.ts": 'import * as styles from "./a.module.scss";\nexport const c = styles.card;\n',
+        "loaded.js": 'const styles = require("./a.module.scss");\nmodule.exports = styles.card;\n',
+        "own.ts": "export const styles = { card: 1 };\nexport const c = styles.card;\n",
+      },
+      async (project) => {
+        const refs = await scssRefs(project, "a.module.scss", ".card", 0, 1);
+        expect(refs.sites).toEqual(["a.module.scss:1", "loaded.js:2", "star.ts:2"]);
+        expect(refs.coverage?.state).toBe("complete");
+        const other = await scssRefs(project, "other.module.scss", ".card", 0, 1);
+        expect(other.sites).toEqual(["other.module.scss:1"]);
+        expect(other.coverage?.state).toBe("complete");
+      },
+    );
+    // What a default import of a stylesheet holds is up to the bundler.
+    const read = 'import styles from "./a.module.scss";\nexport const c = styles.card;\n';
+    const component = `<script setup lang="ts">\n${read.replace("export ", "")}</script>\n<template><p :class="c" /></template>\n`;
+    for (const [name, text] of [
+      ["use.ts", read],
+      ["Use.vue", component],
+    ] as const) {
+      await withScssProject({ "a.module.scss": card, [name]: text }, async (project) => {
+        const { coverage } = await scssRefs(project, "a.module.scss", ".card", 0, 1);
+        expect(coverage?.state).toBe("partial");
+        expect(coverage?.affectedFiles?.map(project.relative)).toEqual([name]);
+      });
+    }
+  });
 });
