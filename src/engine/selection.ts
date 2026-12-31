@@ -1,7 +1,7 @@
 import { dependencyFamilyOfLanguage } from "../languages/families.js";
 import type { BuildOptions, BuildReport, EngineBuildReport } from "../indexer/types.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
-import { logWithLevel } from "../logging.js";
+import { logWithLevel, shouldLog } from "../logging.js";
 import { getLanguageById } from "../languages/registry.js";
 import { getCurrentNativeBindingOrigin, loadBinding } from "../native/runtime.js";
 import { engineChoice } from "./choice.js";
@@ -69,7 +69,7 @@ let hasExplained = false;
 
 /** `CODEGRAPH_ENGINE=typescript` once brought back the older rules for every language. */
 function explainChoice(logLevel: BuildOptions["logLevel"]): void {
-  if (hasExplained) return;
+  if (hasExplained || !shouldLog(logLevel, "warn")) return;
   hasExplained = true;
   const text =
     "CODEGRAPH_ENGINE=typescript now applies only to C#, Java, Kotlin and Rust. " +

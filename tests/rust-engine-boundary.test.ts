@@ -1056,6 +1056,24 @@ describe("a native addon without the engine that this version reads", () => {
 });
 
 describe("the choice of an engine", () => {
+  it("warns once after a silent build when the older engine is requested", async () => {
+    vi.stubEnv("CODEGRAPH_ENGINE", "typescript");
+    vi.resetModules();
+    // Load a fresh copy so earlier tests cannot consume this process's one notice.
+    const { buildProjectIndex: build } = await import("../src/index.js");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const root = await project({ "api.ts": API });
+      await build(root, BUILD);
+      expect(warn).not.toHaveBeenCalled();
+      for (const _ of [1, 2]) await build(root, { ...BUILD, logLevel: "warn" });
+      const messages = warn.mock.calls.flat().filter((message) => String(message).includes("now applies only"));
+      expect(messages).toEqual([expect.stringContaining("no longer have other rules")]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it.each(["", " rust ", "typescript", " typescript"])("takes '%s'", async (value) => {
     vi.stubEnv("CODEGRAPH_ENGINE", value);
     const index = await buildProjectIndex(await project({ "Box.java": "class Box {}\n" }), BUILD);

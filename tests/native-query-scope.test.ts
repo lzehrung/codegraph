@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { supportById } from "../src/languages.js";
 import { collectModuleSpecifiersFromSource } from "../src/graphs.js";
+import { parseFile } from "../src/indexer.js";
+import type { BuildReport } from "../src/indexer/types.js";
+import { DEFAULT_NATIVE_SOURCE_MAX_BYTES } from "../src/native/source-limits.js";
+import { createTempProjectRoot } from "./helpers/filesystem.js";
 import {
   getCompactImportsExecution,
   getNativeQueryExecutionForState,
@@ -255,6 +259,35 @@ nativeDescribe("compact imports execution", () => {
     });
 
     expect(compactSpecs).toEqual(fullSpecs);
+  });
+
+  it.each([
+    ["a.go", 'package app\nimport "fmt"\n', "fmt"],
+    ["a.js", 'const a = require("./dep");\n', "./dep"],
+    ["a.py", "from pkg import name\n", "pkg"],
+    ["a.ts", 'import type { A } from "./dep";\n', "./dep"],
+  ])("reads %s when parseFile supplies no import captures", async (file, source, spec) => {
+    const root = await createTempProjectRoot("cg-source-captures-", [{ path: file, contents: source }]);
+    const parsed = await parseFile(`${root}/${file}`);
+    const expected = [{ spec, ...(file.endsWith(".ts") ? { typeOnly: true } : {}) }];
+    if (file.endsWith(".js")) Object.assign(expected[0]!, { exportCondition: "require" });
+    expect(
+      collectModuleSpecifiersFromSource(parsed.sup, parsed.source, {
+        tree: parsed.tree,
+        nativeQueries: parsed.nativeQueries ?? null,
+      }),
+    ).toEqual(expected);
+  });
+
+  it("reports an oversized native source instead of a successful empty import list", () => {
+    const report: BuildReport = { timings: {} };
+    const onDegraded = vi.fn();
+    const source = 'import "./dep";\n//' + "a".repeat(DEFAULT_NATIVE_SOURCE_MAX_BYTES);
+    expect(
+      collectModuleSpecifiersFromSource(supportById("js")!, source, { file: "main.js", onDegraded, report }),
+    ).toEqual([]);
+    expect(onDegraded).toHaveBeenCalledTimes(1);
+    expect(report.backend?.native).toMatchObject({ filesFellBack: 1, fallbackReasons: { sourceTooLarge: 1 } });
   });
 
   it("does not treat arbitrary JavaScript string arguments as imports", () => {

@@ -30,8 +30,14 @@ function hasMember(index: ProjectIndex, file: string, type: SyntaxNodeLike, name
   const locals = index.byFile.get(fileIdentityKey(file))?.locals ?? [];
   return locals.some(({ isMember, localName, range }) => {
     const start = range.start.index ?? -1;
-    return isMember && localName === name && start >= type.startIndex && start < type.endIndex;
+    if (!isMember || localName !== name || start < type.startIndex || start >= type.endIndex) return false;
+    return enclosingType(type.descendantForIndex(start, start))?.startIndex === type.startIndex;
   });
+}
+
+function enclosingType(node: SyntaxNodeLike | null): SyntaxNodeLike | null {
+  while (node && !TYPES.has(node.type) && node.type !== ALIAS) node = node.parent;
+  return node;
 }
 
 /**
@@ -48,8 +54,7 @@ export async function outsideSupertype(index: ProjectIndex, member: SymbolDef): 
     if (seen.has(key)) continue;
     seen.add(key);
     const { tree } = await ensureParsedContextForIndex(index, file);
-    let type: SyntaxNodeLike | null = tree.rootNode.descendantForIndex(start, start);
-    while (type && !TYPES.has(type.type) && type.type !== ALIAS) type = type.parent;
+    const type = enclosingType(tree.rootNode.descendantForIndex(start, start));
     if (!type || (definition !== member && hasMember(index, file, type, member.localName))) continue;
     for (const name of basesOf(type)) {
       const written = (type.type === ALIAS && alias) || name.text;

@@ -521,6 +521,29 @@ it("does not warn on an aliased Python re-export when a different definition own
 });
 
 describe("outside supertype member rename safety", () => {
+  it("does not confuse a nested class member with an override on the indexed base", async () => {
+    const source = [
+      'import { External } from "outside";',
+      "class Base extends External {",
+      "  other = class Other { run() {} };",
+      "}",
+      "class Child extends Base { run() {} }",
+    ].join("\n");
+    await withBatch3Fixture("cg-nested-external-supertype-", { "derived.ts": source }, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const symbols = await workspaceSymbolsInSnapshot(snapshot, { query: "run" });
+      const child = symbols.symbols.find(({ location }) => location.file === "derived.ts" && location.range.start.line === 5);
+      if (!child) throw new Error("Missing Child.run");
+      const preview = await previewRenameInSnapshot(snapshot, { root, handle: child.handle, newName: "execute" });
+      expect(preview.safe).toBe(false);
+      expect(outsideReason(preview)).toMatchObject({
+        location: child.location,
+        provenance: { reason: expect.stringContaining("External") },
+      });
+      expect(preview.edits).toMatchObject([{ file: "derived.ts", range: { start: { line: 5 } } }]);
+    });
+  });
+
   it.each(EXTERNAL_SUPERTYPE_RENAME_ROWS)("$language keeps outside member names intact", async (row) => {
     const owner = `derived.${row.extension}`;
     const bases = row.extension === "cpp" ? "bases.hpp" : `bases.${row.extension}`;

@@ -12,6 +12,8 @@ import type { Binding, BindingKind, Scope, ScopeIndex } from "../indexer/scope-t
 import { SymbolKind, type ExportEntry, type ModuleIndex, type SymbolDef } from "../indexer/types.js";
 import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
+import { recordNativeExecutionOutcome } from "../native/native-backend-report.js";
+import { DEFAULT_NATIVE_SOURCE_MAX_BYTES } from "../native/source-limits.js";
 import type { Range } from "../types.js";
 import { normalizePath } from "../util/paths.js";
 import { resolveImportSpecifier } from "../util/resolution.js";
@@ -32,7 +34,7 @@ import {
   type EngineDeclarations,
 } from "./modules.js";
 import type { EngineModule } from "./modules.js";
-import { engineOfText } from "./selection.js";
+import { engineOfText, isOnlyInRust } from "./selection.js";
 
 type EngineText = { row: EngineModule; declarations: EngineDeclarations; scopes: EngineScopeColumns | null };
 
@@ -98,19 +100,31 @@ function handedOn(imports: readonly ImportBinding[]): ExportEntry[] {
   });
 }
 
-/** The modules that a text depends on. Captures that a caller brings along are read as they are. */
+/** The modules that a text depends on. Only languages with the older reader use supplied query captures. */
 export function specifiersOfText(
   support: LanguageSupport,
   source: string,
   opts?: CollectModuleSpecifiersOptions,
 ): ModuleSpecifier[] {
-  const isCaptured = opts?.nativeQueries !== undefined || opts?.compactNativeImports !== undefined;
-  const row = isCaptured ? undefined : readText("text", source, support.id)?.row;
-  if (!row) return collectModuleSpecifiersFromSource(support, source, opts);
-  return row.edges.map(({ raw, typeOnly }) => ({
+  if (!isOnlyInRust(support.id)) return collectModuleSpecifiersFromSource(support, source, opts);
+  const tooLarge = Buffer.byteLength(source, "utf8") > DEFAULT_NATIVE_SOURCE_MAX_BYTES;
+  const row = tooLarge ? undefined : readText("text", source, support.id)?.row;
+  const fallbackReason = tooLarge ? "sourceTooLarge" : (row?.fallbackReason ?? (!row && "unavailable"));
+  if (fallbackReason) {
+    opts?.onDegraded?.();
+    recordNativeExecutionOutcome(opts?.report, {
+      ...(opts?.file ? { file: opts.file } : {}),
+      support,
+      results: null,
+      fallbackReason,
+      ...(row?.degraded ? { error: row.degraded } : {}),
+    });
+    return [];
+  }
+  return row!.edges.map(({ raw, typeOnly }) => ({
     spec: raw,
-    typeOnly: !!typeOnly,
-    ...(row.required?.has(raw) ? { exportCondition: "require" } : {}),
+    ...(typeOnly ? { typeOnly } : {}),
+    ...(row?.required?.has(raw) ? { exportCondition: "require" } : {}),
   }));
 }
 
