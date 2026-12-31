@@ -1,0 +1,115 @@
+//! On which files a Ruby file depends: those that it loads, and those with what its names mean.
+
+use super::super::support::{depends, file_id, Fixture};
+use crate::engine::resolve::ImportTarget;
+
+const KIT: &str = "$level = 1\nmodule Kit\n  def self.go = 1\nend\n";
+
+/// Every file can open a module. What a name is used for says which part of it counts.
+#[test]
+fn a_file_depends_on_the_part_that_it_uses() {
+    let user = |text: &str| {
+        let part = |name: &str| format!("module Kit\n  class {name}\n    SIZE = 1\n    def self.make = 1\n  end\nend\n");
+        let [base, near, far] = ["Base", "Near", "Far"].map(part);
+        let files = [
+            ("kit.rb", KIT),
+            ("base.rb", &base),
+            ("near.rb", &near),
+            ("far.rb", &far),
+            ("priced.rb", "module Priced\n  def total = 1\nend\n"),
+            ("priced/tax.rb", "module Priced\n  class Tax\n  end\nend\n"),
+            ("only.rb", "module Only\n  class Part\n  end\nend\n"),
+            ("lost.rb", "class Lost < StandardError; end\n"),
+            ("kept.rb", "class Kept < StandardError\n  class Part; end\nend\n"),
+            ("given.rb", "module Given\n  module ClassMethods\n  end\nend\n"),
+            // A gem has the module, and the project adds to it.
+            ("patch.rb", "module Gem\n  def self.near = 1\nend\n"),
+            ("patch/more.rb", "module Gem\n  def self.far = 1\nend\n"),
+            ("user.rb", text),
+        ];
+        depends(&Fixture::new(&files), "user.rb")
+    };
+    let forms: [(&str, &[&str]); 16] = [
+        ("Kit::Base", &["base.rb Base"]),
+        ("Kit::Base::SIZE", &["base.rb SIZE"]),
+        ("class Kit::Mine\nend\n", &[]),
+        ("module Kit\n  class Mine < Near\n  end\nend\n", &["near.rb Near"]),
+        ("Kit.go", &["kit.rb go"]),
+        // A gem can have the method, so all that is known is which part can.
+        ("Kit.gone", &["kit.rb Kit"]),
+        ("class Box\n  include Priced\nend\n", &["priced.rb Priced"]),
+        ("def run = total", &[]),
+        ("p Only", &[]),
+        ("raise Lost", &["lost.rb Lost"]),
+        ("raise Kept", &["kept.rb Kept"]),
+        ("class Box\n  include Given\nend\n", &["given.rb Given"]),
+        ("class Mine < Only::Part\nend\n", &["only.rb Part"]),
+        ("class Mine < Gem::Box\nend\n", &[]),
+        ("Gem.near", &["patch.rb near"]),
+        ("$level", &[]),
+    ];
+    for (text, expected) in forms {
+        assert_eq!(user(text), expected, "{text}");
+    }
+}
+
+/// However many files open a module, a use of it makes no more than a few edges.
+#[test]
+fn twice_the_parts_give_twice_the_edges() {
+    let edges = |count: usize| {
+        let text = |at: usize| {
+            let next = (at + 1) % count;
+            format!("module Kit\n  SIZE{at} = 1\n  class A{at} < Kit::A{next}\n    include Kit\n    def go = Kit.go\n  end\nend\n")
+        };
+        let texts: Vec<_> = (0..count).map(|at| (format!("a{at}.rb"), text(at))).collect();
+        let files: Vec<_> = texts.iter().map(|(path, text)| (&**path, &**text)).chain([("kit.rb", KIT)]).collect();
+        let project = Fixture::new(&files);
+        texts.iter().map(|(path, _)| depends(&project, path).len()).sum::<usize>()
+    };
+    let [once, twice] = [40, 80].map(edges);
+    assert!(once <= 40 * 5 && twice <= once * 2 + 5, "{once} edges, then {twice}");
+}
+
+#[test]
+fn a_file_depends_on_what_it_requires() {
+    let project = |text: &str| {
+        let files = [
+            ("lib/kit.rb", ""),
+            ("lib/kit/box.rb", ""),
+            ("lib/kit/json.rb", text),
+            ("lib/json.rb", "require 'json'"),
+            ("spec/helper.rb", ""),
+            ("spec/kit/box_spec.rb", text),
+            ("tools/lib/tool.rb", ""),
+            ("tools/run.rb", text),
+        ];
+        Fixture::new(&files)
+    };
+    let forms: [(&str, &str, &[&str]); 12] = [
+        ("lib/kit/json.rb", "require_relative 'box'", &["lib/kit/box.rb"]),
+        ("lib/kit/json.rb", "require_relative '../kit.rb'", &["lib/kit.rb"]),
+        ("lib/kit/json.rb", "require_relative 'gone'", &[]),
+        ("lib/kit/json.rb", "require 'kit/box'", &["lib/kit/box.rb"]),
+        ("lib/kit/json.rb", "autoload :Box, 'kit/box'", &["lib/kit/box.rb"]),
+        // Only the directories of the load path count, and never the file itself.
+        ("lib/kit/json.rb", "require 'box'", &[]),
+        ("lib/kit/json.rb", "require 'json'", &["lib/json.rb"]),
+        ("lib/json.rb", "", &[]),
+        ("spec/kit/box_spec.rb", "require 'helper'\nrequire 'kit'", &["spec/helper.rb", "lib/kit.rb"]),
+        ("tools/run.rb", "require 'tool'", &["tools/lib/tool.rb"]),
+        // Nobody knows what these load.
+        ("lib/kit/json.rb", "require \"kit/#{name}\"\nrequire name\nloader.require 'kit/box'", &[]),
+        ("lib/kit/json.rb", "load 'kit/box.rb'", &["lib/kit/box.rb"]),
+    ];
+    for (path, text, expected) in forms {
+        assert_eq!(loads(&project(text), path), expected, "{path}: {text}");
+    }
+}
+
+/// The files to which the loads of a file lead.
+fn loads(project: &Fixture, path: &str) -> Vec<String> {
+    let now = project.now();
+    let targets = &now.imports(file_id(&now, path)).unwrap().targets;
+    let files = targets.iter().filter_map(|target| if let ImportTarget::File(file) = target { Some(*file) } else { None });
+    files.map(|file| now.file(file).path["/p/".len()..].to_string()).collect()
+}

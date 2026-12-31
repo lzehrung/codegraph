@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::engine::answers::{
-    graph, module_references, references, Declared, DoubtKind, EdgeLabel, Extent, ModuleName, Purpose, References,
+    dependencies, graph, module_references, references, Declared, DoubtKind, EdgeLabel, Extent, ModuleName, Purpose, References,
 };
 use crate::engine::facts::{Beside, FileFacts, Language, Script, UseId};
 use crate::engine::generation::{Generation, UpdateStats, MOST_OPEN};
@@ -383,4 +383,19 @@ pub(super) fn listed_as(generation: &Generation, found: &References) -> Vec<Stri
         format!("{:?} {place}", doubt.kind)
     });
     found.sites.iter().map(|site| at(site.file, site.at)).chain(doubts).collect()
+}
+
+/// Which files and packages a file depends on, each with the name that brings it. A `+` says that a `using` is needed.
+pub(super) fn depends(project: &Fixture, path: &str) -> Vec<String> {
+    let now = project.now();
+    let file = file_id(&now, path);
+    let mut found = dependencies(&now, &[file], 1);
+    let each = found.remove(&file).unwrap().into_iter().map(|each| {
+        let target = match each.target {
+            ImportTarget::File(file) => now.file(file).path["/p/".len()..].to_string(),
+            other => format!("{other:?}"),
+        };
+        format!("{target} {}{}", if each.is_brought { "+" } else { "" }, each.from)
+    });
+    each.collect()
 }

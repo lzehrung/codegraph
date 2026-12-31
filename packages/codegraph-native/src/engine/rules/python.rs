@@ -96,6 +96,7 @@ pub(super) static RULES: Rules = Rules {
     unproven: answers::python::unproven,
     new_name_obstacle: answers::python::new_name_obstacle,
     parted: Some(answers::python::alike),
+    depends: super::is_no_namespace,
     overloads: None,
     files_behind: |_, _, _| Vec::new(),
     held: Some(answers::python::held),
