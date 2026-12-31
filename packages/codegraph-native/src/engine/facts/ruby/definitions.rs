@@ -12,6 +12,12 @@ pub(super) fn makes_class(source: &str, call: Node) -> bool {
     matches!((made, text("method")), (Some("Struct" | "Class" | "Module"), Some("new")) | (Some("Data"), Some("define")))
 }
 
+/// Whether a definition always runs, and not only in one branch.
+fn is_plain(definition: Node) -> bool {
+    let around = definition.parent().map_or("", |parent| parent.kind());
+    matches!(around, "body_statement" | "block_body" | "program" | "argument_list")
+}
+
 /// Where the name of a module or a constant is declared.
 struct Spot<'t> {
     name: Node<'t>,
@@ -75,22 +81,34 @@ impl Ruby<'_, '_, '_> {
 
     pub(super) fn module(&mut self, node: Node) {
         let Some(decl) = node.child_by_field_name("name").and_then(|name| self.declare_module(name)) else { return };
+        if node.kind() == "module" {
+            self.b.facts.decls[decl].flags |= marks::MIXIN;
+        }
         let path = self.b.facts.decls[decl].path;
         if let Some(base) = node.child_by_field_name("superclass").and_then(first_part) {
             let term = self.node(base);
-            self.b.base(path, BaseKind::Extends, term, Some(self.b.span(base)));
+            self.base(path, BaseKind::Extends, Some(base), term);
         }
         let scope = self.body_scope(node, path, Some(decl));
         self.b.facts.scopes[scope].opening = {
             let whole = self.b.term(Term::This { class: path, instance: false });
             Some(Opening::MembersOf(whole))
         };
-        let around = Around { class: path, home: scope, nesting: scope, itself: Itself::Class, is_body: true, is_meta: false };
+        let around = Around {
+            class: path,
+            home: scope,
+            nesting: scope,
+            itself: Itself::Class,
+            is_body: true,
+            is_meta: false,
+            is_group: false,
+            ..self.around
+        };
         self.body(node, scope, around);
     }
 
     /// Makes the scope that has what a class defines, beside the variables around the class.
-    fn body_scope(&mut self, node: Node, path: TypePath, decl: Option<DeclId>) -> ScopeId {
+    pub(super) fn body_scope(&mut self, node: Node, path: TypePath, decl: Option<DeclId>) -> ScopeId {
         let code = self.b.stand_in(self.around.nesting);
         let scope = self.b.open(ScopeKind::Type, self.b.span(node));
         self.b.stand_in(code);
@@ -103,7 +121,7 @@ impl Ruby<'_, '_, '_> {
     fn body(&mut self, node: Node, scope: ScopeId, around: Around) {
         let code = self.b.stand_in(scope);
         self.b.enter(ScopeKind::Block, self.b.span(node));
-        let outer = std::mem::replace(&mut self.around, around);
+        let outer = self.stand_for(around);
         self.b.enter_value(around.class);
         self.field(node, "body");
         self.read_texts(node.end_byte());
@@ -126,40 +144,45 @@ impl Ruby<'_, '_, '_> {
     pub(super) fn made_class(&mut self, node: Node, decl: Option<DeclId>) -> TermId {
         let path = self.b.path_or_unnamed(decl);
         let receiver = node.child_by_field_name("receiver");
-        receiver.map(|receiver| self.node(receiver));
         if let Some(method) = node.child_by_field_name("method") {
-            self.called(method, Builder::unknown(), Usage::Call(None));
+            let of = receiver.map_or(Builder::unknown(), |receiver| self.node(receiver));
+            self.called(method, of, Usage::Call(None));
         }
         let is_plain = receiver.is_some_and(|receiver| self.b.text(receiver).ends_with("Class"));
         for (at, each) in node.child_by_field_name("arguments").into_iter().flat_map(parts).enumerate() {
             let term = self.node(each);
             if is_plain && at == 0 {
-                self.b.base(path, BaseKind::Extends, term, Some(self.b.span(each)));
+                self.base(path, BaseKind::Extends, Some(each), term);
             }
         }
         if let Some(block) = node.child_by_field_name("block") {
             let home = self.body_scope(block, path, decl);
-            let around =
-                Around { class: path, home, itself: Itself::Class, is_body: true, is_meta: false, ..self.around };
-            self.block(block, around);
+            let around = Around {
+                class: path,
+                home,
+                itself: Itself::Class,
+                is_body: true,
+                is_meta: false,
+                is_group: false,
+                ..self.around
+            };
+            self.block(block, around, None);
         }
         self.b.term(Term::Inline(path))
     }
 
     /// `alias length size` makes a method.
     pub(super) fn alias(&mut self, node: Node) {
+        let is_known = matches!(self.around.itself, Itself::Class | Itself::Instance) && self.around.class != ROOT_PATH;
         for part in parts(node) {
-            let is_new = node.child_by_field_name("name") == Some(part) && part.kind() != "global_variable";
-            let is_known = matches!(self.around.itself, Itself::Class | Itself::Instance) && self.around.class != ROOT_PATH;
-            if !is_new || !is_known {
+            if !is_known || part.kind() == "global_variable" {
                 self.unknown(part);
-                continue;
+            } else if node.child_by_field_name("name") == Some(part) {
+                let (token, name) = self.method_name(part);
+                self.define(token, name, false, is_plain(node));
+            } else {
+                self.names_method(part);
             }
-            let class = self.around.class;
-            let container = if self.around.is_meta { of_name(class) } else { class };
-            let (token, name) = self.method_name(part);
-            let flags = Flags::MEMBER | Flags::METHOD | Flags::OPEN_USES;
-            self.b.declare_at(token, name, DeclKind::Function, flags, self.around.home, container);
         }
     }
 
@@ -173,20 +196,18 @@ impl Ruby<'_, '_, '_> {
             && (of.is_none() || is_of_self)
             && !(self.is_torn && around.class == ROOT_PATH);
         let is_of_class = (is_of_self || around.is_meta) && around.class != ROOT_PATH;
-        let is_top = around.class == ROOT_PATH && !is_of_self && is_known;
-        let container = match () {
-            // Whatever has it, no name leads there yet.
-            _ if !is_known || is_of_self && around.class == ROOT_PATH => self.b.unnamed_path(),
-            _ if is_of_class => of_name(around.class),
-            _ => around.class,
-        };
-        let flags = match () {
-            _ if is_top => Flags::EXPORTED,
-            _ if is_of_class => Flags::MEMBER | Flags::METHOD | Flags::STATIC,
-            _ => Flags::MEMBER | Flags::METHOD,
-        };
         let (token, name) = self.method_name(name);
-        let decl = self.b.declare_at(token, name, DeclKind::Function, flags | Flags::OPEN_USES, around.home, container);
+        let decl = if is_known && around.class != ROOT_PATH {
+            self.define(token, name, is_of_self, is_plain(node))
+        } else {
+            let (flags, container) = match () {
+                // Nobody knows what has it.
+                _ if !is_known => (Flags::MEMBER | Flags::METHOD, self.b.unnamed_path()),
+                _ if is_of_self => (Flags::MEMBER | Flags::METHOD, self.main),
+                _ => (Flags::EXPORTED, ROOT_PATH),
+            };
+            self.b.declare_at(token, name, DeclKind::Function, flags | Flags::OPEN_USES, around.home, container)
+        };
         let itself = match around.itself {
             _ if !is_known => Itself::Unknown,
             Itself::Main => Itself::Main,
@@ -198,7 +219,8 @@ impl Ruby<'_, '_, '_> {
         let own = &mut self.b.facts.scopes[scope];
         // A bare name that is no variable is a constant or a call, and neither can stand in a function.
         (own.opening, own.decl) = (None, Some(decl));
-        self.around = Around { itself, is_body: false, is_meta: false, ..around };
+        self.stand_for(Around { itself, is_body: false, is_meta: false, ..around });
+        let outer_hands_on = std::mem::take(&mut self.hands_on);
         self.b.enter_value(self.b.facts.decls[decl].path);
         self.parameters(node.child_by_field_name("parameters"));
         if let Some(body) = node.child_by_field_name("body") {
@@ -206,6 +228,9 @@ impl Ruby<'_, '_, '_> {
             self.node(body);
         }
         self.read_texts(node.end_byte());
+        if std::mem::replace(&mut self.hands_on, outer_hands_on) {
+            self.b.facts.decls[decl].flags |= marks::HANDS_ON;
+        }
         self.b.leave_container();
         self.around = around;
         self.b.stand_in(code);

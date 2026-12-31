@@ -4,28 +4,32 @@
 //! block or the body around them, and no `def`, `class` or `module` lets one through. So the code of a body stands in a
 //! block of its own, and whatever is defined in the body stands beside that block. Constants belong to the modules that are
 //! written around the place. Methods and `@name` belong to `self`.
+//!
+//! A group of tests, `describe "a box" do`, is a class without a name that extends the group around it.
 
 mod definitions;
+mod made;
 mod variables;
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::Range;
 
 use tree_sitter::Node;
 
 use super::builder::{first_part, parts, Builder, EXPORTS_PATH, ROOT_PATH};
+use super::flags::ruby as marks;
 use super::lowering::Lowering;
 use super::*;
+use crate::engine::name::hash_of;
 
 /// Forms that only stand around statements and expressions, each of which keeps its meaning inside.
-const TRANSPARENT: [&str; 60] = [
+const TRANSPARENT: [&str; 59] = [
     "argument_list",
     "array",
     "bare_string",
     "begin",
     "begin_block",
     "binary",
-    "block_argument",
     "block_body",
     "body_statement",
     "break",
@@ -81,6 +85,36 @@ const TRANSPARENT: [&str; 60] = [
     "yield",
 ];
 
+/// Calls with a block that open a group of tests.
+const GROUPS: [&str; 12] = [
+    "context",
+    "describe",
+    "example_group",
+    "fcontext",
+    "fdescribe",
+    "feature",
+    "include_examples",
+    "it_behaves_like",
+    "shared_context",
+    "shared_examples",
+    "shared_examples_for",
+    "xdescribe",
+];
+
+/// Methods of Ruby and of test libraries that run a block as the code around it.
+const KEEPING: [&str; 22] = [
+    "Array", "Hash", "Thread", "assert", "assert_difference", "assert_equal", "assert_nil", "assert_no_difference",
+    "assert_nothing_raised", "assert_raises", "at_exit", "catch", "expect", "fork", "format", "lambda", "loop", "open", "proc",
+    "refute", "silence_warnings", "trap",
+];
+
+/// Calls by which a method can run its block for another object.
+const HANDING_ON: [&str; 7] =
+    ["class_eval", "class_exec", "define_method", "instance_eval", "instance_exec", "module_eval", "module_exec"];
+
+/// The module that gives whoever includes the one around it methods for the class.
+pub(crate) const CLASS_METHODS: &str = "ClassMethods";
+
 /// Tokens with a kind of their own that spell no name.
 pub(crate) const NOT_NAMES: &[&str] = &[
     "character",
@@ -105,8 +139,27 @@ pub(crate) const NOT_NAMES: &[&str] = &[
 
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let module = Builder::module_scope();
-    let around = Around { class: ROOT_PATH, home: module, nesting: module, itself: Itself::Main, is_body: true, is_meta: false };
-    let mut ruby = Ruby { b: builder, around, texts: VecDeque::new(), main: None, is_torn: root.is_error(), read: HashSet::new() };
+    let main = builder.unnamed_path();
+    let around = Around {
+        class: ROOT_PATH,
+        home: module,
+        nesting: module,
+        itself: Itself::Main,
+        asked: builder.term(Term::Inline(main)),
+        is_body: true,
+        is_meta: false,
+        is_group: false,
+    };
+    let mut ruby = Ruby {
+        b: builder,
+        around,
+        texts: VecDeque::new(),
+        main,
+        is_torn: root.is_error(),
+        read: HashSet::new(),
+        methods: HashMap::new(),
+        hands_on: false,
+    };
     if ruby.b.source.contains("<<") {
         ruby.collect_texts(root);
     }
@@ -121,6 +174,16 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
 /// Where to find all constants that somebody reads from a module of this name, whatever stands around the module.
 pub(crate) fn read_from(module: Name) -> TypePath {
     of_values(path_of(EXPORTS_PATH, module))
+}
+
+/// Where to find whatever has a module of this name directly above it. The kind of the base says how.
+pub(crate) fn below(module: Name) -> TypePath {
+    of_values(path_of(path_of(EXPORTS_PATH, module), Name::new("<")))
+}
+
+/// The same for a class without a name, which only its own file knows, by its identity.
+pub(crate) fn below_unnamed(stable: u64) -> TypePath {
+    own_file_path(hash_of((stable, "<")))
 }
 
 /// The name that a symbol spells: `size` in `:size` and in `%i[size]`.
@@ -154,10 +217,14 @@ struct Around {
     /// The scope of the module that constants belong to.
     nesting: ScopeId,
     itself: Itself,
+    /// `self` as a term.
+    asked: TermId,
     /// The code runs while the module is defined, and not when somebody calls it.
     is_body: bool,
     /// What the code defines is for the class itself: `class << self`.
     is_meta: bool,
+    /// The class is a group of tests.
+    is_group: bool,
 }
 
 struct Ruby<'b, 's, 't> {
@@ -167,11 +234,15 @@ struct Ruby<'b, 's, 't> {
     /// wherever the tree has room for them.
     texts: VecDeque<Node<'t>>,
     /// The path of what `self` has outside of any class.
-    main: Option<TypePath>,
+    main: TypePath,
     /// Whether the parser lost the root of the file, so that nobody knows which class a method belongs to.
     is_torn: bool,
     /// The names with `::` that the file has read, each once for the module around it.
     read: HashSet<(TypePath, &'s str)>,
+    /// The last definition of each method so far, by the path of the name.
+    methods: HashMap<TypePath, DeclId>,
+    /// Whether the method around the place hands its block on.
+    hands_on: bool,
 }
 
 impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
@@ -186,13 +257,17 @@ impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
             "identifier" => return self.identifier(node),
             "constant" => return self.name_term(node, Place::Bare, Usage::Type),
             "scope_resolution" => return self.path(node),
-            "self" => return self.itself(),
+            "self" => return self.around.asked,
             "call" => return self.call(node),
             "class" | "module" => self.module(node),
             "singleton_class" => self.singleton_class(node),
             "method" | "singleton_method" => self.method(node),
             "lambda" => self.lambda(node),
             "pair" => self.pair(node),
+            "block_argument" => {
+                self.hands_on |= first_part(node).is_none_or(|block| block.kind() == "identifier");
+                self.children(node);
+            }
             "simple_symbol" | "bare_symbol" => self.symbol(node),
             "alias" => self.alias(node),
             "undef" => parts(node).for_each(|name| self.unknown(name)),
@@ -247,13 +322,25 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         }
     }
 
-    fn itself(&mut self) -> TermId {
-        let class = self.around.class;
-        match self.around.itself {
+    fn itself(&mut self, around: &Around) -> TermId {
+        let class = around.class;
+        match around.itself {
+            Itself::Main => self.b.term(Term::Inline(self.main)),
             Itself::Class => self.b.term(Term::This { class, instance: false }),
             Itself::Instance => self.b.term(Term::This { class, instance: true }),
-            Itself::Main | Itself::Either | Itself::Unknown => Builder::unknown(),
+            Itself::Either => {
+                let each = [true, false].map(|instance| self.b.term(Term::This { class, instance }));
+                let each = self.b.list(&each);
+                self.b.term(Term::OneOf(each))
+            }
+            Itself::Unknown => Builder::unknown(),
         }
+    }
+
+    /// Goes on with another `self`, and gives the one so far.
+    fn stand_for(&mut self, around: Around) -> Around {
+        let asked = self.itself(&around);
+        std::mem::replace(&mut self.around, Around { asked, ..around })
     }
 
     /// A word alone is a variable from its first write on, and a call before.
@@ -265,7 +352,10 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         if self.is_given(node) {
             self.name_term(node, Place::Excluded(Exclusion::Description), Usage::Read);
         } else {
-            self.called(node, Builder::unknown(), Usage::Call(Some(0)));
+            self.called(node, self.around.asked, Usage::Call(Some(0)));
+            if text == "module_function" && self.around.is_body && self.around.itself == Itself::Class {
+                self.add_modules(text, None);
+            }
         }
         Builder::unknown()
     }
@@ -277,9 +367,10 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         is_word && self.b.facts.scopes_from(self.b.scope()).take_while(|(_, scope)| is_block(scope)).count() > 1
     }
 
-    /// The name of a method in a call. Which one runs is not said yet.
-    fn called(&mut self, name: Node, _of: TermId, usage: Usage) -> TermId {
-        self.name_term(name, Place::Member(Builder::unknown()), usage)
+    /// The name of a method in a call.
+    fn called(&mut self, name: Node, of: TermId, usage: Usage) -> UseId {
+        self.read_texts(name.start_byte());
+        self.b.add_use(name, Place::Member(of), usage)
     }
 
     /// `Outer::Inner`, `::Top`, `Outer::method`
@@ -316,24 +407,100 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         if definitions::makes_class(self.b.source, node) {
             return self.made_class(node, None);
         }
-        let of = receiver.map_or(Builder::unknown(), |receiver| self.node(receiver));
-        if let Some(method) = method.filter(|method| method.kind() != "super") {
-            let count = arguments.and_then(|arguments| count(parts(arguments).count()));
-            self.called(method, of, Usage::Call(count));
-        }
-        let arguments: Vec<_> = arguments.into_iter().flat_map(parts).map(|each| (each, self.node(each))).collect();
+        let of = receiver.map_or(self.around.asked, |receiver| self.node(receiver));
         let is_own = receiver.is_none_or(|receiver| receiver.kind() == "self");
-        if name == "include" && is_own && self.around.is_body && !self.around.is_meta && self.around.itself == Itself::Class {
-            for (written, term) in arguments.into_iter().filter(|(_, term)| *term != Builder::unknown()) {
-                let at = self.b.span(written);
-                self.b.base(self.around.class, BaseKind::Embeds, term, Some(at));
-            }
+        let is_in_class = is_own && self.around.is_body && self.around.itself == Itself::Class;
+        let called = method.filter(|method| method.kind() != "super").map(|method| {
+            let count = arguments.and_then(|arguments| count(parts(arguments).count()));
+            self.called(method, of, Usage::Call(count))
+        });
+        self.hands_on |= HANDING_ON.contains(&name);
+        match made::by_word(name).filter(|_| is_own && self.around.itself == Itself::Class) {
+            Some(makes) => arguments.into_iter().for_each(|arguments| self.make(arguments, makes)),
+            None if is_in_class => self.add_modules(name, arguments),
+            None => arguments.into_iter().for_each(|arguments| self.children(arguments)),
         }
         if let Some(block) = block {
-            let around = self.inside_block_of(name, receiver);
-            self.block(block, around);
+            if self.opens_group(name, receiver) {
+                self.group(block);
+            } else if name == "class_methods" && is_in_class {
+                self.class_methods(block);
+            } else {
+                let around = self.inside_block_of(name, receiver);
+                let is_as_before = receiver.is_none() && around.itself == self.around.itself && !KEEPING.contains(&name);
+                self.block(block, around, called.filter(|_| is_as_before));
+            }
+        }
+        // The class of whatever runs the method. That can be one below the class around it, as with `self`.
+        if name == "class" && receiver.is_some_and(|receiver| receiver.kind() == "self") && self.around.itself == Itself::Instance {
+            return self.b.term(Term::This { class: self.around.class, instance: false });
         }
         Builder::unknown()
+    }
+
+    /// `include Kit`, `extend Kit` and `prepend Kit` in the body of a class, or any other call there.
+    fn add_modules(&mut self, name: &str, arguments: Option<Node>) {
+        let each: Vec<_> = arguments.into_iter().flat_map(parts).map(|each| (each, self.node(each))).collect();
+        let class = self.around.class;
+        let kind = match name {
+            "include" if self.around.is_meta => BaseKind::Singleton,
+            "include" => BaseKind::Embeds,
+            "prepend" if !self.around.is_meta => BaseKind::Prepends,
+            "extend" if !self.around.is_meta => BaseKind::Singleton,
+            // From here on, each method is one of the module itself as well.
+            "module_function" if each.is_empty() => {
+                let own = self.b.term(Term::This { class, instance: true });
+                return self.b.base(class, BaseKind::Singleton, own, None);
+            }
+            _ => return,
+        };
+        // The first of several comes first, and of several calls the last.
+        for (written, term) in each.into_iter().rev() {
+            self.base(class, kind, Some(written), term);
+        }
+    }
+
+    /// Says what stands above a class, and to whoever asks for that one what stands below it.
+    fn base(&mut self, class: TypePath, kind: BaseKind, written: Option<Node>, term: TermId) {
+        let at = written.map(|written| self.b.span(written));
+        self.b.base(class, kind, term, at);
+        let below = match self.b.facts.terms[term] {
+            Term::Name(id) => below(self.b.facts.name(self.b.facts.uses[id].name)),
+            Term::This { class, .. } => below_unnamed(FileFacts::first_stable(class)),
+            _ => return,
+        };
+        let own = self.b.term(Term::This { class, instance: true });
+        let both = self.b.term(Term::Dispatch(term, own));
+        self.b.base(below, kind, both, None);
+    }
+
+    /// Whether a call opens a group of tests: `describe Box do`.
+    fn opens_group(&self, name: &str, receiver: Option<Node>) -> bool {
+        let is_here = match receiver {
+            Some(receiver) => self.b.text(receiver) == "RSpec",
+            None => self.around.is_group || self.around.itself == Itself::Main,
+        };
+        is_here && GROUPS.contains(&name)
+    }
+
+    fn group(&mut self, block: Node) {
+        let path = self.b.unnamed_path();
+        let above = match self.around.is_group {
+            true => self.b.term(Term::This { class: self.around.class, instance: true }),
+            // Whoever runs the tests can add modules to every group.
+            false => Builder::unknown(),
+        };
+        self.base(path, BaseKind::Extends, None, above);
+        let home = self.body_scope(block, path, None);
+        let around = Around { class: path, home, itself: Itself::Class, is_body: true, is_meta: false, is_group: true, ..self.around };
+        self.block(block, around, None);
+    }
+
+    /// `class_methods do` writes the module `ClassMethods`.
+    fn class_methods(&mut self, block: Node) {
+        let path = of_values(path_of(self.around.class, Name::new(CLASS_METHODS)));
+        let home = self.body_scope(block, path, None);
+        self.block(block, Around { class: path, home, ..self.around }, None);
     }
 
     /// The grammar takes `size -1` and `list *2` for calls. With a variable of the name, they are sums and products.
@@ -360,17 +527,24 @@ impl<'s, 't> Ruby<'_, 's, 't> {
                 Itself::Unknown
             }
             "define_method" if is_own && around.itself == Itself::Class => Itself::Instance,
-            "included" | "class_methods" | "prepended" => around.itself,
+            "included" | "prepended" => around.itself,
             _ if is_class_body => Itself::Either,
             _ => around.itself,
         };
         Around { itself, is_body: around.is_body && itself == around.itself, ..around }
     }
 
-    fn block(&mut self, node: Node, around: Around) {
+    /// Reads a block. The method of a `call` can run it for another object than the one around it.
+    fn block(&mut self, node: Node, around: Around, call: Option<UseId>) {
         let whole = self.b.span(node);
         self.b.enter(ScopeKind::Block, whole);
-        let outer = std::mem::replace(&mut self.around, around);
+        let outer = self.around;
+        if (around.itself, around.class) != (outer.itself, outer.class) {
+            self.stand_for(around);
+        } else {
+            let asked = call.map(|call| self.b.term(Term::After { call, value: outer.asked }));
+            self.around = Around { asked: asked.unwrap_or(outer.asked), ..around };
+        }
         self.parameters(node.child_by_field_name("parameters"));
         self.field(node, "body");
         self.read_texts(node.end_byte());
@@ -382,7 +556,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
     fn lambda(&mut self, node: Node) {
         let around = self.inside_block_of("lambda", None);
         self.b.enter(ScopeKind::Block, self.b.span(node));
-        let outer = std::mem::replace(&mut self.around, around);
+        let outer = self.stand_for(around);
         self.parameters(node.child_by_field_name("parameters"));
         let body = node.child_by_field_name("body").and_then(|block| block.child_by_field_name("body"));
         body.map(|body| self.node(body));
@@ -397,9 +571,11 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         let Some(key) = node.child_by_field_name("key") else { return };
         let value = node.child_by_field_name("value");
         if value.is_none() && key.kind() == "hash_key_symbol" {
-            let is_variable = self.b.declaring_scope(self.b.text(key)).is_some();
-            let place = if is_variable { Place::Bare } else { Place::Member(Builder::unknown()) };
-            self.name_term(key, place, Usage::Read);
+            if self.b.declaring_scope(self.b.text(key)).is_some() {
+                self.name_term(key, Place::Bare, Usage::Read);
+            } else {
+                self.called(key, self.around.asked, Usage::Call(Some(0)));
+            }
             return;
         }
         if key.kind() == "hash_key_symbol" {
