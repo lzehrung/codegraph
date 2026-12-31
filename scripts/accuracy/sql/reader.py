@@ -185,7 +185,8 @@ class Reader:
                 place = node.get("location", -1)
                 if node[""] == "VAR" and place in columns:
                     fields = columns.pop(place)
-                    known[self.text_of(fields)] = self.variable(level, node, fields)
+                    self.variable(level, node, fields)
+                    known[self.text_of(fields)] = self.variable_keys(level, node)
                 elif node[""] == "PARAM" and place in columns:
                     self.parameter(place, columns.pop(place))
                 elif node[""] in ("FUNCEXPR", "AGGREF", "WINDOWFUNC") and place in calls:
@@ -233,13 +234,14 @@ class Reader:
                 self.world.owner(named[0][1], ("rel", entry["relid"]))
             if qualifier == 1:
                 self.world.use_schema(self.place(words[0]), self.tokens[words[0]].name)
-            return kind, named, keys
-        return None, None, keys
 
     @staticmethod
     def variable_keys(level, var):
-        kind, named = level.above(var["varlevelsup"]).item_key((var.get("varnosyn") or var["varno"]) - 1)
-        return kind, named, level.variable(var)
+        """What a column and the name in front of it mean, and the table of both."""
+        origin, i = level.above(var["varlevelsup"]), (var.get("varnosyn") or var["varno"]) - 1
+        kind, named = origin.item_key(i)
+        entry = origin.rtable[i]
+        return kind, named, level.variable(var), ("rel", entry["relid"]) if entry["rtekind"] == 0 else None
 
     def parameter(self, place, fields):
         if self.body:
@@ -330,11 +332,15 @@ class Reader:
                     if entry["expr"][""] == "VAR" and not (written and written.get("name")):
                         known.setdefault(text, self.variable_keys(level, entry["expr"]))
         if text in known:
-            kind, named, keys = known[text]
-            if text[-1] != "*":
-                self.world.use(self.place(words[len(text) - 1]), "column", keys)
+            kind, named, keys, table = known[text]
+            places = [self.place(words[len(text) - 1])] if text[-1] != "*" else []
+            if places:
+                self.world.use(places[0], "column", keys)
             if named is not None and len(text) > 1:
-                self.world.use(self.place(words[len(text) - 2]), kind, named)
+                places.append(self.place(words[len(text) - 2]))
+                self.world.use(places[-1], kind, named)
+            for each in places if table else []:
+                self.world.owner(each, table)
 
 
 def raw_statements(text):

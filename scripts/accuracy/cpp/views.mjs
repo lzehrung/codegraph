@@ -48,7 +48,14 @@ function namesBehindSchemas(sites) {
   return (at, name) => {
     const last = name.slice(name.lastIndexOf(".") + 1).replaceAll(/["`[\]]/g, "");
     let site = byPlace.get(positionKey(at));
-    if (!site) return inLine(at, last);
+    if (!site) {
+      const [file, line, column] = at;
+      const found = inLine(at, last);
+      // `create index if not exists` can end its line.
+      const below = [file, line + 1, 1];
+      const next = found === at ? inLine(below, last) : found;
+      return next === below ? [file, line, column] : next;
+    }
     while (site && site.name !== last) {
       const [file, line, column] = site.at;
       // A dot, or a dot between two quotes.
