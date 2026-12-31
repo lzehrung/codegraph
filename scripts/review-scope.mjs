@@ -74,8 +74,6 @@ const CACHE_FILES = new Set([
   "src/indexer/build-index.ts",
   "src/indexer/incremental-plan.ts",
   PARSED_CACHE_FILE,
-  "src/indexer/dependency-recorder.ts",
-  "src/graphs/detailed-graph-reuse.ts",
   "src/graphs/symbol-graph-detailed/file-units.ts",
   "src/util/confined-file.ts",
   "src/util/discovery-path.ts",

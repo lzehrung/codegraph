@@ -384,7 +384,7 @@ Key behavior:
 
 Each running server keeps one index for its root. HTTP starts at launch. Stdio starts early with `--warmup` or `--warmup-symbols`, or by default when the project has no saved search index.
 
-- Detailed symbol graphs rebuild incrementally for TypeScript, TSX, JavaScript, Vue, Svelte, and Python edits, and in full for other projects. See [Caching and graphs](./caching-and-graphs.md#detailed-symbol-graph).
+- A detailed symbol graph is built again after an edit. See [Caching and graphs](./caching-and-graphs.md#detailed-symbol-graph).
 - Hybrid and text searches reuse the disk search cache; see [Caching and graphs](./caching-and-graphs.md#search-store).
 - `refresh_index`, `artifact_build`, SQLite refreshes, and watcher refreshes run one at a time.
 - With `--allow-build`, `query_sqlite` refreshes stale SQLite artifacts after small edits; otherwise it refuses stale rows. `artifact_build` always refuses stale indexes.

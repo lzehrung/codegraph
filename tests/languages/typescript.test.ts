@@ -2,7 +2,6 @@ import {
   expectTypeScriptSplitMethods,
   typescriptSplitMethodSources,
 } from "../helpers/typescript-split-method-fixture.js";
-import { byEngine } from "../helpers/engine.js";
 import {
   TYPESCRIPT_MEMBER_CALL_CASES,
   TYPESCRIPT_MEMBER_CALL_SOURCES,
@@ -17,7 +16,6 @@ import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-rec
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { runQuery } from "@lzehrung/codegraph-native";
 import {
   buildProjectIndex,
   buildSymbolGraphDetailed,
@@ -30,9 +28,8 @@ import { defNodeId } from "../../src/graphs/symbol-graph.js";
 import { findImplementations } from "../../src/indexer/type-hierarchy.js";
 import { chunkFile } from "../../src/chunking/chunk-file.js";
 import { LANG_CONFIGS } from "../../src/bootstrap/tree-sitter-languages.js";
-import { collectLocalsAndExportsFromSource } from "../../src/indexer/locals-and-exports.js";
-import { collectImportsForFile } from "../../src/indexer/imports.js";
-import { getNativeQueryExecution } from "../../src/native/tree-sitter-native.js";
+import { collectLocalsAndExportsFromSource } from "../../src/indexer.js";
+import { collectImportsForFile } from "../../src/indexer.js";
 import { TS_SUPPORT } from "../../src/languages.js";
 import { createTestIndex, createTestIndexFromFiles } from "../test-utils.js";
 import { columnOf, writeFixtureFiles } from "./callable-consumer-fixtures.js";
@@ -275,7 +272,7 @@ describe("TypeScript declaration-only symbols", () => {
         expect(imported.status === "ok" && imported.definition.range.start.line, testCase.name).toBe(
           testCase.expectedLine,
         );
-        const isValue = testCase.line < 4 || byEngine("a namespace without a value", true, false);
+        const isValue = testCase.line < 4;
         const result = await goToDefinition(index, { file: consumerFile, line: testCase.line, column: 1 });
         expect(result.status, testCase.name).toBe(isValue ? "ok" : "not_found");
         if (result.status === "ok") {
@@ -313,13 +310,12 @@ it("keeps TypeScript methods partial for object literals with a visible return o
       const refs = await findReferences(index, { file: files["Api.ts"]!, ...at });
       expect(refs.status, token).toBe("ok");
       if (refs.status !== "ok") continue;
-      const isKnown = token === "keyed" && byEngine("a member behind a known type", false, true);
+      const isKnown = token === "keyed";
       if (token === "untyped" || isKnown) {
         expect(refs.referenceCoverage.state, token).toBe("complete");
       } else {
-        const reason = byEngine("the place of a doubt", "strategy_unavailable", "unaccounted_occurrence");
         expect(refs.referenceCoverage.state, token).toBe("partial");
-        expect(refs.referenceCoverage.reasons, token).toContain(reason);
+        expect(refs.referenceCoverage.reasons, token).toContain("unaccounted_occurrence");
       }
       expect(
         refs.references.map((ref) => ref.file),
@@ -574,7 +570,7 @@ describe("TypeScript enum and field member navigation", () => {
       const repo = { file, line: 1, token: "save" };
       await expectGoto(fixture, index, { file, line: 6, token: "save" }, repo);
       // The compiler reports the `static` before a constructor and still declares the field.
-      const isField = byEngine("a member behind a known type", false, true);
+      const isField = true;
       for (const line of [8, 9, 10]) {
         const isFound = line === 9 && isField;
         const field = { file, line, token: "repo" };
@@ -669,20 +665,6 @@ describe("TypeScript enum and field member navigation", () => {
 });
 
 describe("TypeScript per-specifier type-only bindings", () => {
-  it("captures the inline type token on mixed named imports", () => {
-    const source = 'import { type Inline, b } from "./m";\n';
-    const matches = runQuery(source, "ts", TS_SUPPORT.queries.importBindings).matches.map((match) => {
-      const byName = Object.fromEntries(match.captures.map((capture) => [capture.name, capture.text]));
-      return { iname: byName.iname, type_kw: byName.type_kw };
-    });
-    expect(matches).toEqual(
-      expect.arrayContaining([
-        { iname: "Inline", type_kw: "type" },
-        { iname: "b", type_kw: undefined },
-      ]),
-    );
-  });
-
   it("records mixed inline type imports per specifier and keeps import type on the statement", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-ts-type-only-"));
     try {
@@ -711,10 +693,7 @@ describe("TypeScript per-specifier type-only bindings", () => {
         'import type { Inline as Whole } from "./m";',
         'export { type Inline, b } from "./m";',
       ].join("\n");
-      const native = getNativeQueryExecution(source, TS_SUPPORT);
-      const mod = collectLocalsAndExportsFromSource(path.join(root, "consumer.ts"), source, TS_SUPPORT, [], {
-        nativeQueries: native.results,
-      });
+      const mod = collectLocalsAndExportsFromSource(path.join(root, "consumer.ts"), source, TS_SUPPORT, []);
       const reexports = mod.exports.filter((entry) => entry.type === "reexport");
       expect(reexports).toEqual(
         expect.arrayContaining([
@@ -812,7 +791,7 @@ describe("TypeScript declaration header tokens", () => {
       const index = await createTestIndexFromFiles(root, [file]);
       const at = (token: string) => ({ file, line: 1, column: source.indexOf(token) + 1 });
       const key = await goToDefinition(index, at("x:"));
-      const column = byEngine("a key of a nested type", "not_found", at("x:").column);
+      const column = at("x:").column;
       expect(key.status === "ok" ? key.definition.range.start.column : key.status).toBe(column);
       expect((await goToDefinition(index, at("number"))).status).toBe("not_found");
       const own = await goToDefinition(index, at("pick"));

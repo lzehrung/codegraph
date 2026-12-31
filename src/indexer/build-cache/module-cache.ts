@@ -678,7 +678,6 @@ function hasValidImportBindingRanges(value: unknown): boolean {
     jvmStaticWildcardName?: unknown;
     csharpDirectiveStartIndex?: unknown;
     csharpGlobal?: unknown;
-    pythonStatementStartIndex?: unknown;
     jvmPackageFiles?: unknown;
     jvmPackageLanguageId?: unknown;
     jvmPackageIncomplete?: unknown;
@@ -692,7 +691,6 @@ function hasValidImportBindingRanges(value: unknown): boolean {
     (binding.jvmTypeOwnerStartIndex === undefined || typeof binding.jvmTypeOwnerStartIndex === "number") &&
     (binding.csharpDirectiveStartIndex === undefined || typeof binding.csharpDirectiveStartIndex === "number") &&
     (binding.csharpGlobal === undefined || isCsharpProjectUsing(binding.csharpGlobal)) &&
-    (binding.pythonStatementStartIndex === undefined || typeof binding.pythonStatementStartIndex === "number") &&
     (binding.jvmTypeWildcardName === undefined || typeof binding.jvmTypeWildcardName === "string") &&
     (binding.jvmStaticWildcardName === undefined || typeof binding.jvmStaticWildcardName === "string") &&
     (binding.jvmPackageFiles === undefined ||
@@ -779,7 +777,6 @@ export function transformModule(
       ...binding,
       ...(typeof binding.resolved === "string" ? { resolved: mapPath(binding.resolved) } : {}),
       ...(binding.kind === "namespace" && binding.loadedModule ? { loadedModule: mapPath(binding.loadedModule) } : {}),
-      ...(binding.pythonAmbiguousFiles ? { pythonAmbiguousFiles: binding.pythonAmbiguousFiles.map(mapPath) } : {}),
       ...(binding.kind === "star" && binding.jvmPackageFiles
         ? { jvmPackageFiles: binding.jvmPackageFiles.map(mapPath) }
         : {}),
@@ -810,8 +807,6 @@ function rehydrateModulePaths(module: ModuleIndex, resolveStoredPath: StoredPath
     if (typeof binding.resolved === "string") binding.resolved = resolveStoredPath(binding.resolved);
     if (binding.kind === "namespace" && binding.loadedModule)
       binding.loadedModule = resolveStoredPath(binding.loadedModule);
-    if (binding.pythonAmbiguousFiles)
-      binding.pythonAmbiguousFiles = binding.pythonAmbiguousFiles.map(resolveStoredPath);
     if (binding.kind === "star" && binding.jvmPackageFiles)
       binding.jvmPackageFiles = binding.jvmPackageFiles.map(resolveStoredPath);
   }

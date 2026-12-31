@@ -10,6 +10,7 @@ import path from "node:path";
 import { compareCodeUnits } from "../util/collections.js";
 import { mapLimit } from "../util/concurrency.js";
 import { runWithProbeCache } from "../util/fs-probe-cache.js";
+import type { Observation, Observations } from "../util/observation-types.js";
 import {
   bytesHeld,
   isSettled,
@@ -21,8 +22,6 @@ import {
   readStamp,
   STAMP_GRAIN_MS,
   type FileStamp,
-  type Observation,
-  type Observations,
 } from "../util/observation.js";
 import { directoriesAround, normalizePath } from "../util/paths.js";
 import { readGoManifests } from "../util/resolution/go.js";
@@ -100,7 +99,8 @@ export type InputCheck = {
 function groupInputs(inputs: Observations, files: Iterable<string>, last: InputCheck | undefined) {
   const groups = new Map<string, InputGroup>();
   for (const file of files) {
-    const place = inputs.get(file) === "absent" ? path.posix.dirname(file) : file;
+    const seen = inputs.get(file);
+    const place = seen === "absent" || seen === "no-path" ? path.posix.dirname(file) : file;
     // path-identity: spelling -- The places come from one list with one spelling, and are only read.
     const group = groups.get(place);
     if (group) group.files.push(file);

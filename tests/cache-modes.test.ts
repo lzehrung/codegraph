@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import path from "node:path";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
-import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { brotliDecompressSync } from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
@@ -30,7 +30,6 @@ describe("Incremental cache modes", () => {
   };
 
   it("memory cache avoids recomputation on second run", async () => {
-    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-cache-mem-");
     const util = `export function a(){return 1}`;
     const utilPath = path.join(root, "util.ts");
@@ -56,14 +55,13 @@ describe("Incremental cache modes", () => {
   });
 
   it("disk cache persists across runs in the same directory", async () => {
-    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-cache-disk-");
-    const util = `export function a(){return 1}`;
-    const utilPath = path.join(root, "util.ts");
+    const util = `<?php function a(){return 1}`;
+    const utilPath = path.join(root, "util.php");
     await fsp.writeFile(utilPath, util, "utf8");
     const first = await buildProjectIndex(root, { threads: 2, cache: "disk" });
     const absoluteFile = normalize(path.resolve(utilPath));
-    const storedFile = "util.ts";
+    const storedFile = "util.php";
     const dbPath = diskCacheDbPathFor(root);
     expect(first.byFile.size).toBeGreaterThan(0);
     expect(fs.existsSync(dbPath)).toBe(true);

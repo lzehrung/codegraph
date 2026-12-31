@@ -237,7 +237,7 @@ Key JSON fields:
 - `native.supportedLanguageIds` lists loaded native grammars; `native.graphOnlyLanguageIds` lists document formats that need no native grammar.
 - `native.origin` is `workspace`, `package`, or `cache` (with `cacheError` if a package fallback happened).
 - `native.update` reports `staleRetirementPaths`, `runningVersion`, `installedVersion`, and `restartRequired`. Doctor never deletes files or stops processes.
-- `engine.families` maps each language family to its `engine` (`rust` or `typescript`), its number of `files`, and the `reason` when the TypeScript engine reads it: `unported-family`, `resolver-options`, or `addon-unavailable`. Without a `reason`, `CODEGRAPH_ENGINE` asks for that engine. The field is absent in a folder with no Git repository, no index, and no manifest such as `package.json` or `go.mod`, because `doctor` does not walk through such a folder.
+- `engine.families` maps each language family to its `engine` (`rust` or `typescript`), its number of `files`, and the `reason` when the TypeScript engine reads it: `unported-family` or `addon-unavailable`. Without a `reason`, `CODEGRAPH_ENGINE` asks for that engine. The field is absent in a folder with no Git repository, no index, and no manifest such as `package.json` or `go.mod`, because `doctor` does not walk through such a folder.
 - `mcpVersionDrift` reports `cliVersion`, `serverVersion`, and `kind` (`shared-owner` or `server`) when the registry in `--root` differs.
 - `updateNotice` (also in `status`) caches a 24-hour check for newer 3.x releases (1.5s timeout). Set `CODEGRAPH_NO_UPDATE_CHECK=1` to disable. Off in CI, tests, and `mcp serve`.
 
@@ -1049,7 +1049,7 @@ codegraph graph --root . --sql-artifacts --json
 | `--git-base <ref>`, `--git-head <ref>`, `--changed-since <ref>` | Scope graph build to Git-changed files (see [Git-scoped runs](#git-scoped-runs)). | none        |
 | `--include-root-glob <glob>`, `--ignore-root-glob <glob>`       | Project-root-relative glob filters.                                               | none        |
 
-Plain `graph` uses no cache; cache flags require `--symbols`, `--symbols-only`, `--symbols-detailed`, `--sqlite`, or `--cache-verify`. Document links (HTML, Astro, Handlebars, Markdown, MDX, reStructuredText, AsciiDoc) and SQL participate in file edges. `--dynamic-import-heuristics` adds confidence `0.7` edges for Python `importlib.import_module`/`__import__` and JS/TS loader calls. Supports `--report`/`--report-file`.
+The file edges are those of the project index, which `graph` builds or updates like the other commands. Document links (HTML, Astro, Handlebars, Markdown, MDX, reStructuredText, AsciiDoc) and SQL participate in file edges. `--dynamic-import-heuristics` adds confidence `0.7` edges for Python `importlib.import_module`/`__import__` and JS/TS loader calls. Supports `--report`/`--report-file`.
 
 #### `index`
 
@@ -1330,7 +1330,7 @@ Commands that scan a project read `codegraph.config.json` from `--root` when pre
 
 The CLI requires `@lzehrung/codegraph-native` for source parsing; there is no reduced mode. The `--native` flag is removed. If the addon cannot load, the command fails.
 
-The addon also holds the Rust engine, which reads Go, Python, C#, Rust, JavaScript, and TypeScript; [Engines](./language-parity.md#engines) says when the TypeScript engine reads them instead. To compare an answer, or to go back, set `CODEGRAPH_ENGINE=typescript`. Unset and `rust` mean the default, and any other value is an error. Stop a running [shared server](#mcp) after you change it.
+The addon also holds the Rust engine, which reads Go, Python, C#, Java, Kotlin, Rust, JavaScript, and TypeScript ([Engines](./language-parity.md#engines)). For C#, Java, Kotlin, and Rust you can still compare an answer with the older rules, or go back to them, with `CODEGRAPH_ENGINE=typescript`. The setting changes nothing for the other languages, and Codegraph says so once. Unset and `rust` mean the default, and any other value is an error. Stop a running [shared server](#mcp) after you change it.
 
 Oversized source files appear as `sourceTooLarge` in backend reports (`backend.native.byLanguage`), and failed native queries appear as `queryFailure` with no regex fallback. Graph-only document and stylesheet formats keep their supported extractors.
 
@@ -1338,7 +1338,7 @@ Oversized source files appear as `sourceTooLarge` in backend reports (`backend.n
 
 With `graph` and `index`, `--changed-since <ref>` or `--git-base <ref> [--git-head <ref>]` limits work to files reported by `git diff`:
 
-- `index`, plain `graph`, and symbol graphs process only those files.
+- `index` and symbol graphs process only those files. Plain `graph` shows only their edges, which can lead to any file of the project.
 - `graph --sqlite` updates the whole project index for those changed files and patches changed/deleted rows in the SQLite file.
 - `--git-head` accepts normal refs plus `WORKTREE` (tracked staged + unstaged edits), `STAGED`, or `INDEX`. Untracked files are excluded until tracked or staged.
 

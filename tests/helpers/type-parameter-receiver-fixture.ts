@@ -15,7 +15,7 @@ import { closeDiskCacheDatabase } from "../../src/indexer/build-cache/module-cac
 import { defNodeId } from "../../src/graphs/symbol-graph.js";
 import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "../languages/callable-consumer-fixtures.js";
-import { byEngine, useTypeScriptEngine } from "./engine.js";
+import { isInRust } from "./engine.js";
 import type { MatrixCell } from "../call-form-matrix/types.js";
 
 /** A call through a receiver typed by `T`: either the class `T` (a member is expected) or a type parameter `T` (none). */
@@ -390,6 +390,7 @@ export const TYPE_PARAMETER_RECEIVER_ROWS: readonly TypeParameterReceiverRow[] =
     },
     use: "m.py",
     declaration: { file: "t.py", line: 2, token: "hello" },
+    constraint: { file: "i.py", line: 2, token: "hello" },
     sites: [
       { line: 5, token: "hello", caller: "bounded", resolves: false },
       { line: 9, token: "hello", caller: "method", resolves: false },
@@ -435,7 +436,6 @@ export function describeTypeParameterReceiverRows(language: TypeParameterReceive
       it.each(rows.map((row) => ({ row, form: row.form })))(
         `never selects the class's members through a type-parameter receiver, and keeps the class (${mode}: $form)`,
         async ({ row }) => {
-          useTypeScriptEngine("a Python type parameter", /PEP 695 function and class/);
           await expectTypeParameterReceiverRow(row, mode);
         },
       );
@@ -457,8 +457,7 @@ async function expectRowConsumers(
   const useLines = row.files[row.use]!.split("\n");
   const declarationFile = paths[row.declaration.file]!;
   const declarationLines = row.files[row.declaration.file]!.split("\n");
-  const difference = row.language === "go" ? "a Go constraint method" : "a type parameter";
-  const constraint = row.constraint && byEngine(difference, undefined, row.constraint);
+  const constraint = isInRust(row.language) ? row.constraint : undefined;
 
   for (const site of row.sites) {
     const label = `${scope}: ${row.language} ${row.use}:${site.line}`;
@@ -469,7 +468,8 @@ async function expectRowConsumers(
     });
     const target = site.resolves ? row.declaration : constraint;
     if (!target) {
-      expect(result.status, label).toBe("not_found");
+      const opened = result.status === "ok" ? ` opens line ${result.definition.range.start.line}` : "";
+      expect(result.status, `${label}${opened}`).toBe("not_found");
       continue;
     }
     expect(result.status, label).toBe("ok");

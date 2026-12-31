@@ -12,7 +12,6 @@ import {
 
 import { bindingCoversUse, scopeNodesFor } from "../src/indexer/scope-nodes.js";
 import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 function columnOf(source: string, line: number, token: string, occurrence = 0): number {
   const text = source.split("\n")[line - 1] ?? "";
@@ -145,35 +144,35 @@ describe("declaration-order visibility", () => {
     });
   });
 
-  it("does not attach an earlier Python module-level read to a later assignment", async () => {
-    useTypeScriptEngine("a Python name read before its binding");
+  it("leads an earlier Python module-level read to the only assignment of its name", async () => {
     const source = ["print(value)", "value = 1", "print(value)", ""].join("\n");
     await withFile("module-order.py", source, async (file) => {
       const index = await buildProjectIndex(path.dirname(file), { cache: "off" });
       const earlier = await goToDefinition(index, { file, line: 1, column: columnOf(source, 1, "value") });
-      expect(earlier.status).toBe("not_found");
+      if (earlier.status !== "ok") throw new Error("Expected the only assignment");
+      expect(earlier.definition.range.start.line).toBe(2);
       const later = await goToDefinition(index, { file, line: 3, column: columnOf(source, 3, "value") });
       expect(later.status).toBe("ok");
       if (later.status === "ok") expect(later.definition.range.start.line).toBe(2);
       const refs = await findReferences(index, { file, line: 2, column: columnOf(source, 2, "value") });
-      expect(referenceLines(refs)).toEqual([2, 3]);
+      expect(referenceLines(refs)).toEqual([1, 2, 3]);
     });
   });
 
-  it("does not attach a Python module-level call before its function is defined", async () => {
-    useTypeScriptEngine("a Python name read before its binding");
+  it("leads a Python module-level call to its function, also one that is defined later", async () => {
     const source = ["later()", "def read():", "    return later()", "def later():", "    return 1", "later()", ""].join(
       "\n",
     );
     await withFile("module-function-order.py", source, async (file) => {
       const index = await buildProjectIndex(path.dirname(file), { cache: "off" });
       const earlier = await goToDefinition(index, { file, line: 1, column: columnOf(source, 1, "later") });
-      expect(earlier.status).toBe("not_found");
+      if (earlier.status !== "ok") throw new Error("Expected the only function of the name");
+      expect(earlier.definition.range.start.line).toBe(4);
       const deferred = await goToDefinition(index, { file, line: 3, column: columnOf(source, 3, "later") });
       expect(deferred.status).toBe("ok");
       if (deferred.status === "ok") expect(deferred.definition.range.start.line).toBe(4);
       const refs = await findReferences(index, { file, line: 4, column: columnOf(source, 4, "later") });
-      expect(referenceLines(refs)).toEqual([3, 4, 6]);
+      expect(referenceLines(refs)).toEqual([1, 3, 4, 6]);
       const graph = await buildSymbolGraphDetailed(index);
       const callers = graph.edges
         .filter((edge) => edge.label === "calls" && graph.nodes.get(edge.to)?.name === "later")
@@ -506,7 +505,6 @@ describe("declaration-order visibility", () => {
     });
   });
   it("skips Python class bindings from methods, nested classes, and comprehension elements", async () => {
-    useTypeScriptEngine("a Python list that needs no doubt");
     const source = [
       "x = 1",
       "class C:",
@@ -553,8 +551,7 @@ describe("declaration-order visibility", () => {
         const refs = await findReferences(index, { file, line, column: columnOf(source, line, name) });
         expect(referenceLines(refs)).toEqual(expected);
         if (refs.status !== "ok") continue;
-        if (name === "xs") expectReferenceDoubt(refs.referenceCoverage, path.dirname(file), "class-scope.py:19:11");
-        else expect(refs.referenceCoverage.state).toBe("complete");
+        expect(refs.referenceCoverage.state).toBe("complete");
       }
     });
   });

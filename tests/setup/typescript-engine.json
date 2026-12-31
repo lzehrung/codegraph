@@ -176,13 +176,6 @@
     ],
     "parts": []
   },
-  "detailed-graph-shadow-keys.test.ts": {
-    "answers": [],
-    "parts": [
-      "dependency recording does not depend on which unit filled a shared table > tests/edge-corpus/csharp/declarations: a second build on the same index records the same keys as the first",
-      "dependency recording does not depend on which unit filled a shared table > tests/samples/csharp: a second build on the same index records the same keys as the first"
-    ]
-  },
   "goto.test.ts": {
     "answers": [
       "Go to Definition > C# > agrees between goto and references for members of other parts and base classes",

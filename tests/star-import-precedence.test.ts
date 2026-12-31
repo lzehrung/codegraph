@@ -198,7 +198,6 @@ describe("star-import precedence", () => {
   });
 
   it("lets the later Python star import rebind a shared name", async () => {
-    useTypeScriptEngine("a Python name with several bindings");
     const earlier = "def helper():\n    return 1\n";
     const later = "def helper():\n    return 2\n";
     const main = "from zzz import *\nfrom aaa import *\n\ndef run():\n    helper()\n";
@@ -212,7 +211,7 @@ describe("star-import precedence", () => {
     if (resolved.status !== "ok") return;
     expect(baseName(resolved.definition.file)).toBe("aaa.py");
     expect(resolved.provenance?.resolution).toBe("import-star");
-    expect(resolved.provenance?.confidence).toBe("medium");
+    expect(resolved.provenance?.confidence).toBe("high");
     expect(fileIdentityKey(resolved.via?.importedFrom ?? "")).toBe(fileIdentityKey(fileIn(root, "aaa.py")));
     expect(resolved.via?.exportedName).toBe("helper");
 

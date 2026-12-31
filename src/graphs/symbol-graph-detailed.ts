@@ -1,19 +1,5 @@
 import { withCsharpGlobalUsings } from "../indexer/csharp-global-usings.js";
 import {
-  ABSENT_DEPENDENCY_VALUE,
-  dependencyRecording,
-  dependencyFamilyOf,
-  dependencyFamilyOfLanguage,
-  flattenDependencies,
-  isRecordingIndex,
-  recordDependencyDoubt,
-  recordLanguageFamilyRead,
-  recordModuleRead,
-  recordSyntaxRead,
-  recordUnit,
-  registerDependencyTable,
-} from "../indexer/dependency-recorder.js";
-import {
   moduleAliasIsUnshadowed,
   nameResolutionPreloadFiles,
   phpImportAtPosition,
@@ -40,15 +26,12 @@ import { logWithLevel, type LogLevel } from "../logging.js";
 import { assertNativeRequiredAvailable, isNativeRequiredUnavailableError } from "../native/tree-sitter-native.js";
 
 import { cppEquivalentCallableBindings } from "../indexer/cpp-callables.js";
-import { cjsRequireValueBinding, resolveExport } from "../indexer/navigation-resolve.js";
-import { typescriptOverloadImplementationAcceptsCount } from "../indexer/ts-callables.js";
-import { isJsTsLanguage } from "../languages/js-family.js";
+import { resolveExport } from "../indexer/navigation-resolve.js";
 import { isModuleNameCandidate } from "../indexer/name-lookup-policies/imports.js";
 import { isExportedDeclaration, languageHasDeclarationVisibility } from "../indexer/declaration-visibility.js";
 import { getPackageDeclarationName } from "../indexer/compilation-units.js";
 
 import {
-  createPythonReceiverResolutionCache,
   csharpAliasTableAnswers,
   resolveCsharpNameRoot,
   csharpAliasUsesHiddenByMembers,
@@ -56,26 +39,20 @@ import {
   innermostNamespaceImport,
   isDirectKeywordMemberDeclaration,
   peekCsharpOuterMember,
-  pythonDottedPhraseAtUse,
-  pythonImportAtUse,
   resolveMemberAccessDefinition,
   resolveWrittenReceiverOwner,
-  resolvePythonPackageChildAtUse,
   sameParameterTypes,
   warmCsharpOwnerChains,
-  type PythonReceiverResolutionCache,
 } from "../indexer/navigation-goto.js";
 import { inferPhpQualifiedReferenceImportType } from "../indexer/navigation-php.js";
 import { ensurePhpNamespaceSymbolIndex } from "../indexer/php-namespace-symbols.js";
-import { isPythonDottedImportBinding, pythonDottedImportPackageFile } from "../indexer/python-dotted-imports.js";
 import { findClosestBinding, getOrBuildScopeIndex } from "../indexer/navigation-local.js";
 import { findClosestScopeBinding } from "../indexer/scope-lookup.js";
-import { resolveStarImportedName, resolveStarImportedNamespace } from "../indexer/star-import-precedence.js";
 import { memberLookupPolicyFor, type MemberLookupPolicy } from "../indexer/member-lookup-policies/index.js";
 import { MEMBER_ACCESS_ROWS } from "../util/member-access-tables.js";
 import { graphRulesFor } from "../indexer/member-lookup-policies/graph-rules.js";
 import type { GraphHooks } from "../indexer/member-lookup-policies/types.js";
-import { SyntaxTreeUnavailableError, type ParsedFileContext } from "../indexer/parse-context.js";
+import { type ParsedFileContext } from "../indexer/parse-context.js";
 import { kotlinCallableAcceptsTrailingLambda } from "../indexer/kotlin-call-compatibility.js";
 import {
   assertQuerySourceForIndex,
@@ -85,13 +62,7 @@ import {
 } from "../indexer/parsed-cache.js";
 
 import { getCallableArityProfile, type CallableIdentity } from "../languages/callable-arity.js";
-import {
-  SymbolKind,
-  type ModuleIndex,
-  type ProjectIndex,
-  type ResolvedExport,
-  type SymbolDef,
-} from "../indexer/types.js";
+import { SymbolKind, type ModuleIndex, type ProjectIndex, type SymbolDef } from "../indexer/types.js";
 import type { Binding } from "../indexer/scope-types.js";
 import type { FileId } from "../types.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
@@ -109,8 +80,6 @@ import {
   type SharedOwnerPeer,
 } from "./symbol-graph-detailed/edge-passes.js";
 import {
-  CALLABLE_EXACT_NAME_TABLE,
-  CALLABLE_FREE_NAME_TABLE,
   CallableNameTable,
   DetailedGraphAssembly,
   detailedEdgeKey,
@@ -139,31 +108,11 @@ export type BuildDetailedSymbolGraphOptions = {
   logLevel?: LogLevel;
 };
 
-type ResolvedDetailedExport = ResolvedExport;
-
 export type DetailedSymbolGraph = SymbolGraph & {
   truncated?: boolean;
   limits?: { edges: number };
   omittedCounts?: { edges: number };
 };
-
-/**
- * Internal: the file units a build keeps for the next index generation, and the previous generation's units an
- * incremental build replays instead of building them again.
- */
-export type DetailedGraphUnitHooks = {
-  /** Every unit the build replayed, in `index.byFile` order. */
-  replayed: FileUnit[];
-  /** The previous generation's unit of `module`, when none of its recorded keys changed. */
-  reuse?: (module: ModuleIndex) => FileUnit | undefined;
-};
-
-/** Why an incremental build must give way to a full one: a fact a reused unit lacks. */
-export class DetailedGraphReuseFallback extends Error {
-  constructor(readonly reason: "python-receiver-unresolved") {
-    super(`incremental detailed graph fallback: ${reason}`);
-  }
-}
 
 const CPP_CLASS_DECLARATION_TYPES = new Set(["class_specifier", "struct_specifier", "union_specifier"]);
 
@@ -223,31 +172,6 @@ function recordCallableDeclarationAliases(
   }
 }
 
-function recordLocalCallableAliases(
-  moduleEntry: ModuleIndex,
-  collapse: GraphHooks["collapseLocalAliases"],
-  unit: FileUnitWriter,
-): void {
-  if (!collapse) return;
-  const groups = new Map<string, SymbolDef[]>();
-  for (const local of moduleEntry.locals) {
-    if (local.kind !== SymbolKind.Function || !local.callable || local.callable.role === "other") continue;
-    const group = groups.get(local.callable.key) ?? [];
-    group.push(local);
-    groups.set(local.callable.key, group);
-  }
-  for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    const canonical = collapse(group, (local) => local.callable);
-    if (!canonical) continue;
-    const canonicalId = defNodeId(canonical);
-    for (const local of group) {
-      const id = defNodeId(local);
-      if (id !== canonicalId) unit.setNodeAlias(id, canonicalId);
-    }
-  }
-}
-
 /**
  * The indexed symbol a definition names (with its member metadata), or null when the lexical
  * definition has no graph node.
@@ -289,29 +213,6 @@ function scanCallableNames(
   return names;
 }
 
-/** Each index's indexed callable names alone (no unit's proofs), for the values of the callable-name keys. */
-const indexedCallableNames = new WeakMap<ProjectIndex, CallableNames>();
-
-function indexedCallableNamesOf(index: ProjectIndex): CallableNames {
-  let names = indexedCallableNames.get(index);
-  if (!names) {
-    names = scanCallableNames(index, (file) => supportForFileWithoutHeaderSample(file, index.languageExtensions));
-    indexedCallableNames.set(index, names);
-  }
-  return names;
-}
-
-registerDependencyTable({
-  id: CALLABLE_EXACT_NAME_TABLE,
-  category: "name",
-  value: (index, name) => (indexedCallableNamesOf(index).exact.has(name) ? "function" : ABSENT_DEPENDENCY_VALUE),
-});
-registerDependencyTable({
-  id: CALLABLE_FREE_NAME_TABLE,
-  category: "name",
-  value: (index, name) => (indexedCallableNamesOf(index).free.has(name) ? "function" : ABSENT_DEPENDENCY_VALUE),
-});
-
 /**
  * What every file's passes read besides the index and the base graph: the build's options, per-file tables, and memos.
  * A memo's entry is the same whichever file computes it first.
@@ -325,7 +226,6 @@ type FileUnitInputs = {
   membersOnly: boolean;
   supportForIndexedFile: (file: string) => LanguageSupport | undefined;
   memberPoliciesByFile: ReadonlyMap<string, MemberLookupPolicy>;
-  resolveExportNamespace: (file: string, exportedName: string) => ResolvedDetailedExport | null;
   resolveExportFrom: (file: string, exportedName: string) => SymbolDef | null;
   resolveMemberPathFromModule: (startFile: string, names: string[]) => SymbolDef | null;
   ownershipParsedContexts: Map<string, Promise<ParsedFileContext | null>>;
@@ -334,8 +234,6 @@ type FileUnitInputs = {
   writtenOwners?: Map<string, Promise<SymbolDef | null | undefined>>;
   sharedOwnerPeers: Map<string, Promise<SharedOwnerPeer[]>>;
   mayNameFreeFunction: (name: string) => boolean;
-  /** Created by the first Python member lookup and shared by every later one. */
-  pythonReceiverResolutionCache: PythonReceiverResolutionCache | undefined;
 };
 
 export async function buildSymbolGraphDetailed(
@@ -377,23 +275,6 @@ export async function buildSymbolGraphDetailedWithUnitOrder(
   }
 }
 
-/**
- * Internal: {@link buildSymbolGraphDetailed} without options, keeping its file units in `hooks.replayed` and replaying
- * the units `hooks.reuse` returns instead of building them. Throws {@link DetailedGraphReuseFallback} when a reused
- * unit lacks a fact the global phase needs.
- */
-export async function buildSymbolGraphDetailedUnits(
-  index: ProjectIndex,
-  hooks: DetailedGraphUnitHooks,
-): Promise<DetailedSymbolGraph> {
-  const debug = startDetailedGraphDebug();
-  try {
-    return await buildDetailedGraph(index, undefined, debug, undefined, hooks);
-  } finally {
-    debug?.close();
-  }
-}
-
 /** The modules in the order `order` builds their units. */
 function unitBuildOrder(modules: readonly ModuleIndex[], order: FileUnitBuildOrder): ModuleIndex[] {
   if (order.kind === "independent") return [...modules];
@@ -419,7 +300,6 @@ async function buildDetailedGraph(
   opts: BuildDetailedSymbolGraphOptions | undefined,
   debug: DetailedGraphBuildDebug | undefined,
   unitOrder: FileUnitBuildOrder | undefined,
-  hooks?: DetailedGraphUnitHooks,
 ): Promise<DetailedSymbolGraph> {
   assertNativeRequiredAvailable();
   const fileSupports = new Map<string, LanguageSupport | undefined>();
@@ -450,7 +330,7 @@ async function buildDetailedGraph(
   const maxEdges = configuredMaxEdges ?? Number.POSITIVE_INFINITY;
   // Receiver calls into runtime and dependency APIs dominate real call sites. The table of callable names builds lazily,
   // so a scoped graph that has no receiver calls pays no allocation cost.
-  const callableNames = new CallableNameTable(index, () => scanCallableNames(index, supportForIndexedFile));
+  const callableNames = new CallableNameTable(() => scanCallableNames(index, supportForIndexedFile));
   const assembly = new DetailedGraphAssembly(maxEdges, hasPhpModules, callableNames, opts?.logLevel);
   const baseGraphOptions = opts?.files ? { files: opts.files } : undefined;
   await assembleBaseGraph(index, baseGraphOptions, assembly.nodes, assembly.pushBaseEdge);
@@ -470,22 +350,8 @@ async function buildDetailedGraph(
     }
   }
 
-  // A target's language can change along a namespace path; select its pattern once per target file.
-  let exportPatternsByFile: Map<string, RegExp | null> | undefined;
-
-  const resolveExportNamespace = (file: string, exportedName: string): ResolvedDetailedExport | null => {
-    let memberNamePattern = exportPatternsByFile?.get(file);
-    if (memberNamePattern === undefined) {
-      memberNamePattern =
-        supportForFileWithoutHeaderSample(file, index.languageExtensions)?.exportedNamePattern ?? null;
-      (exportPatternsByFile ??= new Map()).set(file, memberNamePattern);
-    }
-    if (memberNamePattern && !memberNamePattern.test(exportedName)) return null;
-    return resolveExport(index, file, exportedName);
-  };
-
-  const resolveExportDef = (file: string, exportedName: string): SymbolDef | null => {
-    const resolved = resolveExportNamespace(file, exportedName);
+  const resolveExportFrom = (file: string, exportedName: string): SymbolDef | null => {
+    const resolved = resolveExport(index, file, exportedName);
     return resolved?.kind === "resolved" ? resolved.def : null;
   };
 
@@ -494,18 +360,7 @@ async function buildDetailedGraph(
     let targetDef: SymbolDef | null = null;
     for (let at = names.length - 1; at >= 0 && file; at--) {
       const segment = names[at]!;
-      const languageId = supportForFileWithoutHeaderSample(file, index.languageExtensions)?.id;
-      const resolved =
-        languageId && isJsTsLanguage(languageId)
-          ? resolveExport(index, file, segment, { allowLocalFallback: false })
-          : resolveExportNamespace(file, segment);
-      // A positioned package path can only continue through a proven namespace, not a sibling export.
-      if (
-        at &&
-        resolved?.kind !== "namespace" &&
-        memberPoliciesByFile.get(fileIdentityKey(file))?.receiverResolution?.access?.positionedImports
-      )
-        return null;
+      const resolved = resolveExport(index, file, segment);
       if (!resolved) {
         targetDef = null;
         break;
@@ -524,7 +379,7 @@ async function buildDetailedGraph(
     const languageId = memberSupport?.id;
     // A member file whose exports are explicit, whose declarations carry their own visibility, or whose named imports
     // never fall back to its locals exposes no local that its exports do not name.
-    if (languageId && (isJsTsLanguage(languageId) || languageHasDeclarationVisibility(languageId))) return null;
+    if (languageId && languageHasDeclarationVisibility(languageId)) return null;
     const fileKey = typeof file === "string" ? fileIdentityKey(file) : null;
     const localFallbackClosed =
       !!fileKey && memberPoliciesByFile.get(fileKey)?.graph?.aliasExportOptions?.allowLocalFallback === false;
@@ -532,41 +387,24 @@ async function buildDetailedGraph(
 
     const moduleEntry = fileKey ? index.byFile.get(fileKey) : undefined;
     const lastName = names[0];
-    const memberNamePattern = memberSupport?.exportedNamePattern;
-    if (memberNamePattern && (!lastName || !memberNamePattern.test(lastName))) return null;
     return (
       moduleEntry?.locals.find((entry) => entry.localName === lastName && isModuleNameCandidate(entry, languageId)) ??
       null
     );
   };
 
-  const resolveExportFrom = (file: string, exportedName: string): SymbolDef | null =>
-    resolveExportDef(file, exportedName);
-
   const ownershipParsedContexts = new Map<string, Promise<ParsedFileContext | null>>();
-  // Files whose tree could not be read in this build for a reason that may pass (a locked file, say): every unit that
-  // reads one records a doubt, so that it is never kept for reuse with the facts the read would have given.
-  const failedReads = new Set<string>();
-  // A read of another file's tree is a read of its syntax, whether this build's memo answers it or not.
   const loadParsedFile = (file: string): Promise<ParsedFileContext | null> => {
     const fileKey = fileIdentityKey(file);
-    if (dependencyRecording.enabled) recordSyntaxRead(index, fileKey);
     let pending = ownershipParsedContexts.get(fileKey);
     if (!pending) {
       pending = ensureParsedContextForIndex(index, file).catch((error: unknown) => {
         rethrowStaleQuerySource(error);
-        if (!(error instanceof SyntaxTreeUnavailableError) && !isUnsupportedParserInputError(error)) {
-          failedReads.add(fileKey);
-        }
         return null;
       });
       ownershipParsedContexts.set(fileKey, pending);
     }
-    if (!dependencyRecording.enabled) return pending;
-    return pending.then((parsed) => {
-      if (!parsed && failedReads.has(fileKey)) recordDependencyDoubt(index, "failed-read");
-      return parsed;
-    });
+    return pending;
   };
   const hasCallableNamed = (candidate: ReceiverCallCandidate): boolean => {
     const names = callableNames.ensure();
@@ -590,7 +428,6 @@ async function buildDetailedGraph(
     membersOnly,
     supportForIndexedFile,
     memberPoliciesByFile,
-    resolveExportNamespace,
     resolveExportFrom,
     resolveMemberPathFromModule,
     ownershipParsedContexts,
@@ -598,18 +435,16 @@ async function buildDetailedGraph(
     resolveDeclaredReturn: createDeclaredReturnResolver(index, loadParsedFile),
     sharedOwnerPeers: new Map(),
     mayNameFreeFunction: (name: string): boolean => callableNames.freeFunctionNamed(name),
-    pythonReceiverResolutionCache: undefined,
   };
   // Each file's unit replays as soon as its passes finish, in `index.byFile` order. A unit reads only the base graph,
   // the index, and its own writes, so the order its passes run in does not change the graph.
-  let reusedFileKeys: Set<string> | undefined;
   const engineUnits = engineGraphUnits(index, unitInputs.optionFileKeys, membersOnly, nodes);
   if (unitOrder) {
     await buildFileUnitsInOrder(unitInputs, assembly, unitOrder, engineUnits, async () => {
       const reading = new DetailedGraphAssembly(
         maxEdges,
         hasPhpModules,
-        new CallableNameTable(index, () => scanCallableNames(index, supportForIndexedFile)),
+        new CallableNameTable(() => scanCallableNames(index, supportForIndexedFile)),
         "silent",
       );
       await assembleBaseGraph(index, baseGraphOptions, reading.nodes, reading.pushBaseEdge);
@@ -623,16 +458,8 @@ async function buildDetailedGraph(
         if (isInGraphScope(unitInputs, indexedModule)) assembly.replay(engineUnit);
         continue;
       }
-      const reused = hooks?.reuse?.(indexedModule);
-      if (reused) {
-        // A reused unit's file must still match the index, as the cold loop checks for every file.
-        assertQuerySourceForIndex(index, indexedModule.file);
-        (reusedFileKeys ??= new Set()).add(reused.fileKey);
-      }
-      const unit = reused ?? (await buildFileUnit(unitInputs, indexedModule, assembly));
-      if (!unit) continue;
-      assembly.replay(unit);
-      hooks?.replayed.push(unit);
+      const unit = await buildFileUnit(unitInputs, indexedModule, assembly);
+      if (unit) assembly.replay(unit);
     }
   }
   if (callableDeclarationPairs) {
@@ -661,7 +488,6 @@ async function buildDetailedGraph(
     phpUnprovenTraitOwners,
     generatedMemberIds,
     replacedByGeneratedMemberIds,
-    pythonMemberAccessResolvers,
     recordEdge,
   } = assembly;
   debug?.enterStage("kotlinProperties");
@@ -699,71 +525,7 @@ async function buildDetailedGraph(
       }
     }
   }
-  debug?.enterStage("pythonReceivers");
-  // Function-valued bindings are proven while each file is processed. Apply the callable-name
-  // prefilter only after that pass so receiver calls do not depend on file iteration order.
   const callableReceiverCalls = receiverCalls.filter(hasCallableNamed);
-  const pythonReceiverTargets = new Map<ReceiverCallCandidate, string | null>();
-  for (const candidate of callableReceiverCalls) {
-    if (!candidate.pythonInstanceReceiver) continue;
-    // Its unit resolved the receiver with the file's own context (hazard 10), unless the name was proven callable only
-    // by another unit.
-    if (candidate.pythonInstanceTarget !== undefined) {
-      pythonReceiverTargets.set(candidate, candidate.pythonInstanceTarget);
-      continue;
-    }
-    const fileKey = fileIdentityKey(candidate.site.file);
-    const resolver = pythonMemberAccessResolvers.get(fileKey);
-    // A reused unit keeps no resolver: its context belongs to an earlier index generation.
-    if (reusedFileKeys?.has(fileKey)) throw new DetailedGraphReuseFallback("python-receiver-unresolved");
-    const parsed = await loadParsedFile(candidate.site.file);
-    const startIndex = candidate.site.range.start.index;
-    const endIndex = candidate.site.range.end.index;
-    if (!resolver || !parsed || startIndex === undefined || endIndex === undefined) {
-      pythonReceiverTargets.set(candidate, null);
-      continue;
-    }
-    const property = parsed.tree.rootNode.descendantForIndex(startIndex, endIndex);
-    const definition = await resolver(property);
-    const targetId = definition?.kind === SymbolKind.Function ? defNodeId(definition) : null;
-    pythonReceiverTargets.set(candidate, targetId);
-  }
-  debug?.enterStage("typeScriptOverloads");
-  let typeScriptReceiverFiles: Set<string> | undefined;
-  let typeScriptReceiverNames: Set<string> | undefined;
-  for (const candidate of callableReceiverCalls) {
-    if (candidate.argumentCount === null) continue;
-    const siteKey = fileIdentityKey(candidate.site.file);
-    if (!memberPoliciesByFile.get(siteKey)?.graph?.overloadSignaturesGateCalls) continue;
-    (typeScriptReceiverFiles ??= new Set()).add(siteKey);
-    (typeScriptReceiverNames ??= new Set()).add(candidate.memberName);
-  }
-  const typeScriptReceiverTargets = typeScriptReceiverNames?.size
-    ? new Map<string, { def: SymbolDef; module: ModuleIndex; parsed: ParsedFileContext | null }>()
-    : undefined;
-  if (typeScriptReceiverTargets && typeScriptReceiverNames) {
-    for (const node of nodes.values()) {
-      if (!typeScriptReceiverNames.has(node.name)) continue;
-      const nodeKey = fileIdentityKey(node.file);
-      if (!memberPoliciesByFile.get(nodeKey)?.graph?.overloadSignaturesGateCalls) continue;
-      const module = index.byFile.get(nodeKey);
-      const def = module?.locals.find((candidate) => defNodeId(candidate) === node.id);
-      if (!module || !def || def.kind !== SymbolKind.Function) continue;
-      if (
-        !module.locals.some(
-          (candidate) =>
-            candidate.kind === SymbolKind.Function &&
-            candidate.localName === def.localName &&
-            candidate.range.start.index !== def.range.start.index,
-        )
-      ) {
-        continue;
-      }
-      const parsed = await loadParsedFile(def.file);
-      typeScriptReceiverTargets.set(node.id, { def, module, parsed });
-    }
-  }
-
   debug?.enterStage("memberIdentities");
   const trailingLambdaCalls = new Set<ReceiverCallCandidate>();
   const trailingLambdaNames = new Set<string>();
@@ -835,15 +597,8 @@ async function buildDetailedGraph(
       )
     : undefined;
   debug?.enterStage("receiverEdges");
-  let promotionByFile: Map<string, boolean> | undefined;
   const scopedGraph = !!unitInputs.optionFileKeys || scopeMode === "imported";
   const skippedSyntaxTreeFiles = assembly.skippedSyntaxTreeFiles;
-  const isUnreadable = (file: string): boolean => {
-    const key = fileIdentityKey(file);
-    if (skippedSyntaxTreeFiles?.has(key)) return true;
-    // A file outside the scoped units may have been skipped when building the index.
-    return scopedGraph && !!index.byFile.get(key)?.syntaxTreeUnavailableReason;
-  };
   const removedReceiverEdges = emitReceiverCallEdges(
     { nodes, edges },
     callableReceiverCalls,
@@ -863,20 +618,7 @@ async function buildDetailedGraph(
         // An instance field lives on the object, not on the parent prototype reached by super.
         if (candidate.viaSupertypes && receiverMemberScopes.get(targetId) === "instance") return false;
       }
-      if (pythonReceiverTargets.has(candidate) && pythonReceiverTargets.get(candidate) !== targetId) {
-        return false;
-      }
-      if (candidate.argumentCount === null || !typeScriptReceiverFiles?.has(fileIdentityKey(candidate.site.file))) {
-        return true;
-      }
-      const target = typeScriptReceiverTargets?.get(targetId);
-      if (!target) return true;
-      if (!target.parsed) return false;
-      return typescriptOverloadImplementationAcceptsCount({
-        implementation: target.def,
-        locals: target.module.locals,
-        argumentCount: candidate.argumentCount,
-      });
+      return true;
     },
     memberIdentities,
     overridingSignatures,
@@ -906,14 +648,7 @@ async function buildDetailedGraph(
       ? (ownerId) => {
           const owner = nodes.get(ownerId);
           if (!owner) return true;
-          const key = fileIdentityKey(owner.file);
-          const cached = promotionByFile?.get(key);
-          if (cached !== undefined) return cached;
-          const unreadable = memberPoliciesByFile.get(key)?.ownerResolution?.unreadableReceiverPackage;
-          if (!unreadable) return true;
-          const allowed = !unreadable(index, owner.file, isUnreadable);
-          (promotionByFile ??= new Map()).set(key, allowed);
-          return allowed;
+          return true;
         }
       : undefined,
     openEdges,
@@ -994,14 +729,11 @@ async function buildDetailedGraph(
       : {}),
   };
   if (nodeAliases.size) Object.defineProperty(graph, "nodeAliases", { value: nodeAliases });
-  // A kept unit outlives this build: its resolver would hold this generation's per-file context.
-  if (hooks) for (const unit of hooks.replayed) delete unit.pythonMemberAccessResolver;
   debug?.finish({
     nodes: nodes.size,
     edges: edges.length,
     receiverCandidates: receiverCalls.length,
     callableReceiverCandidates: callableReceiverCalls.length,
-    pythonInstanceReceivers: pythonReceiverTargets.size,
     nodeAliases: nodeAliases.size,
   });
   return graph;
@@ -1037,73 +769,11 @@ async function buildFileUnitsInOrder(
 }
 
 /**
- * Languages whose resolution tables (compilation units, package and namespace indexes, owner chains, load graphs) are
- * not keyed by entry yet: each of their units records one language-wide key, which any module of the language changes
- * (plan section 3, option (c)). JavaScript, TypeScript, single-file components, and Python record every read by key.
- */
-const LANGUAGE_WIDE_KEY_FAMILIES: Readonly<Record<string, true>> = {
-  cfamily: true,
-  csharp: true,
-  go: true,
-  jvm: true,
-  php: true,
-  ruby: true,
-  rust: true,
-  swift: true,
-  zig: true,
-};
-
-/**
- * Language families whose units an incremental detailed graph build serves: every read of their passes records its
- * key by entry. A family leaves {@link LANGUAGE_WIDE_KEY_FAMILIES} for this table once its tables are keyed and its
- * corpus matrix is clean (plan section 6, Phase 3).
- */
-const INCREMENTAL_FAMILIES: Readonly<Record<string, true>> = {
-  js: true,
-  python: true,
-};
-
-/**
  * Whether the detailed passes run for a file of `support`: a language without cross-module symbols contributes its
  * base graph nodes alone, unless the file is a single-file component, whose script runs them.
  */
 function runsDetailedPasses(support: LanguageSupport, file: string): boolean {
   return support.supportsCrossModuleSymbols || !!detectSFCFramework(file);
-}
-
-/**
- * Whether an incremental build may serve a reused unit of `file`: its language family records every read by key, or
- * its passes do not run at all (styles, markup, documents, data files), so that its unit reads only its own file.
- */
-export function fileUnitServesIncrementally(index: ProjectIndex, file: string): boolean {
-  const support = supportForFileWithoutHeaderSample(file, index.languageExtensions);
-  if (!support || !runsDetailedPasses(support, file)) return true;
-  return !!INCREMENTAL_FAMILIES[dependencyFamilyOfLanguage(support.id)];
-}
-
-/**
- * Runs one file's passes against the base graph, and returns everything they wrote as the file's unit: the writes of a
- * pass that failed part way stay in it. `undefined` for a file the build's options leave out. On a recording index the
- * unit carries the keys of what its passes read, its own file's module and syntax first.
- */
-async function buildFileUnit(
-  inputs: FileUnitInputs,
-  indexedModule: ModuleIndex,
-  assembly: DetailedGraphAssembly,
-): Promise<FileUnit | undefined> {
-  const { index } = inputs;
-  const recording = dependencyRecording.enabled && isRecordingIndex(index);
-  if (!recording) return await runFileUnit(inputs, indexedModule, assembly);
-  const { value: unit, recorder } = await recordUnit(index, () => {
-    const ownKey = fileIdentityKey(indexedModule.file);
-    recordModuleRead(index, ownKey);
-    recordSyntaxRead(index, ownKey);
-    const family = dependencyFamilyOf(index, indexedModule.file);
-    if (LANGUAGE_WIDE_KEY_FAMILIES[family]) recordLanguageFamilyRead(index, family);
-    return runFileUnit(inputs, indexedModule, assembly);
-  });
-  if (unit) unit.dependencies = flattenDependencies(recorder);
-  return unit;
 }
 
 /** A graph of imported code covers the files that declare a function or class and import something or are imported. */
@@ -1114,7 +784,11 @@ function isInGraphScope({ scopeMode, importedByOthers }: FileUnitInputs, module:
   return isImported && module.locals.some(isFuncOrClass);
 }
 
-async function runFileUnit(
+/**
+ * Runs one file's passes against the base graph, and returns everything they wrote as the file's unit: the writes of a
+ * pass that failed part way stay in it. `undefined` for a file the build's options leave out.
+ */
+async function buildFileUnit(
   inputs: FileUnitInputs,
   indexedModule: ModuleIndex,
   assembly: DetailedGraphAssembly,
@@ -1156,7 +830,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   const { sup, source: src, tree } = parsed;
   const access = MEMBER_ACCESS_ROWS[sup.id];
   if (!sup.supportsCrossModuleSymbols) return;
-  const memberNamePattern = sup.exportedNamePattern;
   const graphRules = graphRulesFor(sup.id);
   const memberPolicy = inputs.memberPoliciesByFile.get(fileKey)!;
   const lexicalBinding = memberPolicy.lexicalBinding;
@@ -1164,15 +837,11 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   const receiverRules = memberPolicy.receiverResolution;
   const accessRules = receiverRules?.access;
   const namespaceScopes = !!accessRules?.namespaceScopes;
-  const positionedImports = !!accessRules?.positionedImports;
-  const positionedStars = positionedImports && moduleEntry.imports.some((binding) => binding.kind === "star");
-  const classAttributeMembers = !!accessRules?.classAttributeMembers;
   // A namespace alias binds only through the innermost namespace import in scope at its use.
   const scopedNamespaceImports = namespaceScopes || !!accessRules?.innermostNamespaceImports;
   const lambdaReceiverThis = !!receiverRules?.lambdaReceiverThis;
   const roleQualifiedImports = !!memberPolicy.roleQualifiedImports;
   const positionedAliasProof = !!graphRules.positionedAliasProof;
-  const jsTsModule = isJsTsLanguage(sup.id);
   const graphDeclarationParameters = getCallableArityProfile(sup.id)?.graphDeclarationParameters;
   inputs.ownershipParsedContexts.set(fileKey, Promise.resolve(parsed));
 
@@ -1181,9 +850,7 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   const { aliasToTargetDef, aliasToTargetModule, aliasKey } = buildImportAliasMaps(
     index,
     moduleEntry,
-    inputs.resolveExportNamespace,
     inputs.resolveExportFrom,
-    scopeIndex,
   );
   // Where names follow enclosing-namespace lookup, a member of an enclosing type (own, partial, or inherited) binds
   // before an alias of its name. The member lookup is asynchronous and the walks below read alias facts
@@ -1193,16 +860,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     ? await csharpAliasUsesHiddenByMembers(index, moduleEntry, parsed, scopeIndex)
     : undefined;
   if (namespaceScopes) await warmCsharpOwnerChains(index, moduleEntry, parsed);
-  const aliasToSpecifier = new Map<string, string>();
-  if (jsTsModule) {
-    for (const imp of moduleEntry.imports) {
-      if (imp.kind !== "namespace" || typeof imp.resolved !== "string") continue;
-      const target = aliasToTargetModule.get(aliasKey(imp.localNS));
-      if (target && fileIdentityKey(imp.resolved) === fileIdentityKey(target)) {
-        aliasToSpecifier.set(imp.localNS, imp.from);
-      }
-    }
-  }
   const aliasExportOptions = graphRules.aliasExportOptions;
   if (aliasExportOptions) {
     for (const [alias, def] of [...aliasToTargetDef]) {
@@ -1221,7 +878,7 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     scopeIndex.hasGeneratedMembers,
     callerContextRules,
   );
-  const { functionNodes, classNodes, constStringOf } = declarations;
+  const { functionNodes, classNodes } = declarations;
   if (sup.generatedMembers && scopeIndex.hasGeneratedMembers) {
     const latestGeneratedByContainerAndName = new Map<string, number>();
     const containerByNode = new Map<(typeof functionNodes)[number], number>();
@@ -1248,77 +905,28 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
       }
     }
   }
-  const hasDottedImports = !!accessRules?.dottedImports && moduleEntry.imports.some(isPythonDottedImportBinding);
   debug?.lap("declarations");
 
   const memberResolver = createMemberChainResolver({
     sup,
     source: src,
-    constStringOf,
     aliasToTargetModule,
     aliasKey,
     resolveMemberPathFromModule: inputs.resolveMemberPathFromModule,
     resolveNamespaceAlias: (alias: string, useNode: SyntaxNodeLike): string | undefined => {
-      if (positionedImports) {
-        const binding = pythonImportAtUse(moduleEntry, useNode, src, tree, sup, scopeIndex);
-        if (!binding) {
-          if (binding === null || !positionedStars || findClosestScopeBinding(scopeIndex, alias, useNode, sup)) return;
-          if (resolveStarImportedName(index, moduleEntry, sup.id, alias).status !== "none") return;
-          const star = resolveStarImportedNamespace(index, moduleEntry, sup.id, alias);
-          if (star.status !== "resolved" || !star.imp.moduleLevel || star.imp.typeOnly) return;
-          const start = star.imp.pythonStatementStartIndex;
-          return start !== undefined && start < useNode.startIndex ? star.namespace : undefined;
-        }
-        if (binding.kind !== "namespace") return undefined;
-        if (binding.pythonStatementStartIndex !== undefined) {
-          const child = resolvePythonPackageChildAtUse(index, moduleEntry, binding, useNode);
-          return child?.kind === "namespace" ? child.file : undefined;
-        }
-        if (isPythonDottedImportBinding(binding)) return pythonDottedImportPackageFile(index, binding);
-        return typeof binding.resolved === "string" ? binding.resolved : undefined;
-      }
-      const imported =
-        scopedNamespaceImports || jsTsModule
-          ? innermostNamespaceImport(moduleEntry.imports, alias, useNode, sup.normalizeIdentifier)
-          : undefined;
+      const imported = scopedNamespaceImports
+        ? innermostNamespaceImport(moduleEntry.imports, alias, useNode, sup.normalizeIdentifier)
+        : undefined;
       if (hiddenAliasUses?.has(useNode.startIndex)) return undefined;
-      if (!moduleAliasIsUnshadowed(bareNameUse(alias, useNode), imported?.from ?? aliasToSpecifier.get(alias))) {
-        return undefined;
-      }
-      if (scopedNamespaceImports || jsTsModule) {
-        if (
-          jsTsModule &&
-          imported?.mechanism === "cjs" &&
-          typeof imported.resolved === "string" &&
-          cjsRequireValueBinding(index, imported.resolved)
-        ) {
-          return undefined;
-        }
-        if (typeof imported?.resolved === "string") return imported.resolved;
-        if (scopedNamespaceImports) return undefined;
-      }
+      if (!moduleAliasIsUnshadowed(bareNameUse(alias, useNode))) return undefined;
+      if (scopedNamespaceImports) return typeof imported?.resolved === "string" ? imported.resolved : undefined;
       return aliasToTargetModule.get(aliasKey(alias));
     },
-    ...(hasDottedImports
-      ? {
-          // A dotted spelling is usable only through the positioned package binding.
-          resolveNamespacePhrase: (alias: string, names: readonly string[], useNode: SyntaxNodeLike) => {
-            for (let consumed = names.length; consumed >= 1; consumed -= 1) {
-              const phrase = `${alias}.${names.slice(0, consumed).join(".")}`;
-              const file = pythonDottedPhraseAtUse(index, moduleEntry, useNode, phrase, src, tree, sup, scopeIndex);
-              if (file) return { file, consumed };
-              if (file === null) return undefined;
-            }
-            return undefined;
-          },
-        }
-      : {}),
   });
   const { memberExpressionType, optionalMemberTypes, propertyIdentifierTypes, resolveMemberChainTarget } =
     memberResolver;
 
   recordCallableDeclarationAliases(moduleEntry, graphRules.callableBindingGroups, scopeIndex.all, unit);
-  recordLocalCallableAliases(moduleEntry, graphRules.collapseLocalAliases, unit);
   // Files the shared name lookup reads synchronously for this module (imports, C++ includes).
   const parsedForResolution = new Map<string, ParsedFileContext>([[fileIdentityKey(file), { source: src, tree, sup }]]);
   for (const preload of nameResolutionPreloadFiles(index, moduleEntry, sup.id)) {
@@ -1403,7 +1011,7 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   const unshadowedModuleAlias = (name: string, node: SyntaxNodeLike): boolean =>
     !hiddenAliasUses?.has(node.startIndex) &&
     !boundByOuterOwner(name, node) &&
-    moduleAliasIsUnshadowed(bareNameUse(name, node), aliasToSpecifier.get(name));
+    moduleAliasIsUnshadowed(bareNameUse(name, node));
   // Kotlin values shadow aliases only in expressions. Deferred member lookup must settle
   // before its import fallback can prove a use; a type-position alias keeps its type namespace,
   // so only a type binding (a type parameter or a same-named type) can hide it there.
@@ -1445,7 +1053,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     access,
     index,
     sup,
-    memberNamePattern,
     source: src,
     tree,
     moduleEntry,
@@ -1462,7 +1069,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     membersNeedReceiver: graphRules.membersNeedReceiver,
     memberOwnerSyntax: graphRules.memberOwnerSyntax,
     qualifiedTypeChains: graphRules.qualifiedTypeChains,
-    namespaceDeclarationMembers: graphRules.namespaceDeclarationMembers,
     positionedAliasProof: graphRules.positionedAliasProof,
     typeCallsInstantiate: graphRules.typeCallsInstantiate,
     memberReadSelector: graphRules.memberReadSelector,
@@ -1529,8 +1135,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
         );
         if (viaThis) return viaThis.status === "ok" ? viaThis.definition : null;
       }
-      if (classAttributeMembers) inputs.pythonReceiverResolutionCache ??= createPythonReceiverResolutionCache();
-      const pythonReceiverResolutionCache = inputs.pythonReceiverResolutionCache;
       const resolved = await resolveMemberAccessDefinition({
         index,
         mod: moduleEntry,
@@ -1538,7 +1142,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
         source: src,
         tree,
         sup,
-        memberNamePattern: memberNamePattern ?? null,
         scopeIndex,
         resolveJvmTypeName,
         resolvePositionedName,
@@ -1571,7 +1174,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
           return resolveIdentifier(name, expression);
         },
         loadParsedFile,
-        ...(pythonReceiverResolutionCache ? { pythonReceiverResolutionCache } : {}),
       });
       return resolved?.status === "ok" ? resolved.definition : null;
     },
@@ -1581,62 +1183,13 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     resolveDeclaredReturn: inputs.resolveDeclaredReturn,
     parsedFiles: resolutionFiles,
   };
-  if (classAttributeMembers) unit.setPythonMemberAccessResolver(edgePassContext.resolveMemberAccessTarget);
-  specialized?.beforeModule?.(edgePassContext, tree.rootNode);
   debug?.lap("beforeModule");
   await emitFunctionBodyEdges(edgePassContext, declarations);
   debug?.lap("functionBodies");
-  await emitMemberOwnershipEdges(edgePassContext, functionNodes, classNodes, moduleParsed);
-  if (declarations.referencedFields) {
-    for (const field of declarations.referencedFields) {
-      const id = unit.ensureNode(field.def);
-      // The owning unit's lexical lookup records the initializer's binding dependencies, not its callers.
-      const target = resolveIdentifier(field.initializer.text, field.initializer);
-      const invocationArity = target?.kind === SymbolKind.Function ? (target.callable?.arity ?? null) : undefined;
-      if (invocationArity !== undefined) {
-        unit.markProvenCallable(id);
-        unit.noteCallableName(field.def.localName);
-      }
-      unit.setReceiverProperty(id, { ownerId: unit.ensureNode(field.owner), invocationArity });
-      unit.setReceiverMemberScope(id, declarationNodeIsStatic(field.declaration, src) ? "static" : "instance");
-      if (!isExportedDeclaration(sup.id, field.declaration)) unit.addFileHiddenMember(id);
-    }
-  }
+  await emitMemberOwnershipEdges(edgePassContext, functionNodes, classNodes);
   debug?.lap("ownership");
   await emitClassInheritanceEdges(edgePassContext, classNodes);
   debug?.lap("inheritance");
   await specialized?.afterModule?.(edgePassContext, tree.rootNode);
   debug?.lap("afterModule");
-  if (classAttributeMembers)
-    await resolvePythonInstanceReceivers(unit, edgePassContext.resolveMemberAccessTarget, tree);
-  debug?.lap("pythonReceivers");
-}
-
-/**
- * Resolves the unit's Python instance receivers with the file's own context (hazard 10), so that the global phase reads
- * their targets and a reused unit needs no closure over an earlier index generation. A call whose name neither an
- * indexed function nor this unit's own proof carries is left to the global phase's callable filter, and so is a
- * resolution that throws, which the global phase then repeats and throws as before.
- */
-async function resolvePythonInstanceReceivers(
-  unit: FileUnitWriter,
-  resolve: (node: SyntaxNodeLike) => Promise<SymbolDef | null>,
-  tree: ParsedFileContext["tree"],
-): Promise<void> {
-  for (const candidate of unit.pythonInstanceReceiverCalls()) {
-    if (!unit.mayNameCallable(candidate.memberName)) continue;
-    const startIndex = candidate.site.range.start.index;
-    const endIndex = candidate.site.range.end.index;
-    if (startIndex === undefined || endIndex === undefined) {
-      candidate.pythonInstanceTarget = null;
-      continue;
-    }
-    let definition: SymbolDef | null;
-    try {
-      definition = await resolve(tree.rootNode.descendantForIndex(startIndex, endIndex));
-    } catch {
-      continue;
-    }
-    candidate.pythonInstanceTarget = definition?.kind === SymbolKind.Function ? defNodeId(definition) : null;
-  }
 }

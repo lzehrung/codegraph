@@ -6,8 +6,6 @@ import { phpGraphHooks } from "./php-graph.js";
 import { swiftGraphHooks } from "./swift-graph.js";
 import { kotlinGraphHooks } from "./kotlin-graph.js";
 import { rubyGraphHooks } from "./ruby-graph.js";
-import { typescriptGraphHooks } from "./typescript-graph.js";
-import { goGraphHooks } from "./go-graph.js";
 import { rustGraphHooks } from "./rust-graph.js";
 import { zigGraphHooks } from "./zig-graph.js";
 import type { GraphHooks } from "./types.js";
@@ -22,9 +20,6 @@ const GRAPH_RULES: Readonly<Record<string, GraphHooks>> = {
   swift: swiftGraphHooks,
   kotlin: kotlinGraphHooks,
   ruby: rubyGraphHooks,
-  ts: typescriptGraphHooks,
-  tsx: typescriptGraphHooks,
-  go: goGraphHooks,
   rust: rustGraphHooks,
   zig: zigGraphHooks,
 };

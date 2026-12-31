@@ -14,7 +14,6 @@ import {
   updateAnswerSnapshots,
 } from "../scripts/answer-snapshot-lib.mjs";
 import type { AnswerProject } from "../scripts/answer-snapshot-lib.mjs";
-import { byEngine, RUST_ENGINE } from "./helpers/engine.js";
 import { createTempRootRegistry, isSymlinkUnavailable } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import { absoluteSnapshotPathPatterns } from "../scripts/snapshot-paths-lib.mjs";
@@ -234,7 +233,7 @@ describe("cross-language answer snapshots", () => {
   });
 
   // The TypeScript engine lists no reference of such a package.
-  it.runIf(RUST_ENGINE)("names the module that a dotted Python import loads with a project-relative path", async () => {
+  it("names the module that a dotted Python import loads with a project-relative path", async () => {
     const entry = await project({
       "pkg/__init__.py": "",
       "pkg/sub/__init__.py": "def run():\n    return 1\n",
@@ -268,7 +267,7 @@ describe("cross-language answer snapshots", () => {
         `${file}::${name}`,
       ).toBe(true);
     }
-    const kind = byEngine("an exported default", "default", "function");
+    const kind = "function";
     expect(records.some((line) => line.startsWith(`refs default.js:1:10-1:18 ${kind} "original" ->`))).toBe(true);
     const summaries = records.filter((line) => line.startsWith("refs "));
     const labels = summaries.map((line) => line.split(" -> ")[0]);

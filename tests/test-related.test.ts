@@ -149,12 +149,11 @@ describe("affected Vitest selection", () => {
     },
   );
 
-  it("selects the suites that run every fixture project when a project changes", () => {
-    const shadow = "tests/detailed-graph-shadow-projects.test.ts";
+  it("selects the suite that runs every edge case project when one of them changes", () => {
     const corpus = "tests/edge-corpus.test.ts";
-    const sources = { [shadow]: "", [corpus]: "", [otherTest]: "" };
-    expect([...select(["tests/edge-corpus/toy/main.txt"], sources).selected.keys()].sort()).toEqual([shadow, corpus]);
-    expect([...select(["tests/samples/toy/main.txt"], sources).selected.keys()]).toEqual([shadow]);
+    const sources = { [corpus]: "", [otherTest]: "" };
+    expect([...select(["tests/edge-corpus/toy/main.txt"], sources).selected.keys()]).toEqual([corpus]);
+    expect(select(["tests/samples/toy/main.txt"], sources).selected.size).toBe(0);
     expect(select(["tests/fixtures/toy/main.txt"], sources).selected.size).toBe(0);
   });
 

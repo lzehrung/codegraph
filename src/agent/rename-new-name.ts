@@ -133,7 +133,7 @@ async function* conflictsInFile(
   const spelling = sup.normalizeIdentifier(newName);
   const probe = sup.referenceSpelling?.(spelling) ?? spelling;
   const positions = owner ? undefined : "nonmember";
-  visitNamedNodeSpellings(index, module.file, parsed, probe, undefined, (node) => tokens.push(node), false, positions);
+  visitNamedNodeSpellings(index, module.file, parsed, probe, undefined, (node) => tokens.push(node), positions);
   const taken = tokens.find(isTaken);
   const reason = owner ? ("name_collision" as const) : ("shadowing" as const);
   const message = `"${newName}" already has a meaning here.`;
@@ -152,8 +152,7 @@ function starExportersOf(index: ProjectIndex, target: SymbolDef): ReadonlySet<Mo
       const isStar = module.exports.some(
         (entry) => entry.type === "exportStar" && fileIdentityKey(entry.fromModule) === key,
       );
-      // `{ ...required }` counts as a star too, but its keys keep their names.
-      if (!isStar || module.imports.some((binding) => binding.mechanism === "cjs")) continue;
+      if (!isStar) continue;
       const hit = resolveExport(index, module.file, localName, { allowLocalFallback: false });
       if (hit?.kind !== "resolved" || hit.def.kind !== kind || hit.def.localName !== localName) continue;
       if (fileIdentityKey(hit.def.file) !== fileIdentityKey(file)) continue;
@@ -184,8 +183,6 @@ export async function* newNameConflicts(
     if (refused) yield refused;
     return;
   }
-  const exported = targetSupport?.exportedNamePattern;
-  const unexports = exported?.test(target.localName) && !exported.test(newName);
   const peers = getCompilationUnitPeers(index, target.file).files;
   const isTopLevel = !target.functionScoped && !isMemberDefinition(target);
   // Files of one package, namespace or module share their top-level names.
@@ -208,9 +205,6 @@ export async function* newNameConflicts(
     const key = fileIdentityKey(path.join(root, file));
     const module = index.byFile.get(key);
     if (!module) continue;
-    const message = `This package cannot see "${newName}".`;
-    if (unexports && !peers.has(module.file))
-      yield { file, location: { file, range: inFile[0]!.range }, reason: "invalid_identifier" as const, message };
     const own = key === fileIdentityKey(target.file) ? target : undefined;
     const sup = supportForFileWithoutHeaderSample(module.file, index.languageExtensions);
     if (own || bloomFilterMayContainName(index.bloomFilters?.get(key), sup, [newName]))

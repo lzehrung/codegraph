@@ -1,10 +1,8 @@
 import path from "node:path";
 import { rm } from "node:fs/promises";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { buildProjectIndexIncremental } from "../src/index.js";
 import { createAgentSession } from "../src/agent.js";
-import { takeDetailedGraphDebugRecords } from "../src/graphs/detailed-graph-debug.js";
-import { DETAILED_GRAPH_SHADOW_COMPARE_FLAG } from "../src/graphs/detailed-graph-shadow.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
@@ -131,7 +129,6 @@ it.each(edits)(
 it.each(["memory", "disk"] as const)(
   "keeps Python attribute edits and the incremental graph fresh in %s",
   async (cache) => {
-    useTypeScriptEngine("a Python member of a known value");
     const scratch = await mkTmpDir("cg-python-attribute-edits-");
     const root = path.join(scratch, "source");
     const options = { cache, cacheDir: path.join(scratch, "cache"), threads: 1, logLevel: "silent" } as const;
@@ -152,35 +149,28 @@ it.each(["memory", "disk"] as const)(
         "use.py": "from host import Host\ndef run(h: Host): h.repo.save()\n",
         "parent.py": parent("    pass"),
       });
-      for (const [step, files, expected, complete] of [
-        ["annotation", { "host.py": annotated }, "repo.py", true],
-        ["remove annotation", { "host.py": host(construction) }, "repo.py", false],
+      for (const [step, files, expected] of [
+        ["annotation", { "host.py": annotated }, "repo.py"],
+        ["remove annotation", { "host.py": host(construction) }, "repo.py"],
         [
           "add subclass write",
           {
             "child.py": `${imports}from host import Host\nclass Child(Host):\n    def replace(self): self.repo = Other()\n`,
           },
-          "repo.py",
-          false,
+          null,
         ],
-        ["remove subclass write", {}, "repo.py", false],
-        ["restore annotation", { "host.py": annotated }, "repo.py", true],
-        ["change annotation", { "host.py": host("    repo: Other") }, "decoy.py", true],
+        ["remove subclass write", {}, "repo.py"],
+        ["restore annotation", { "host.py": annotated }, "repo.py"],
+        ["change annotation", { "host.py": host("    repo: Other") }, "decoy.py"],
         [
           "competing write",
           { "host.py": host("    def init(self): self.repo = Repo()\n    def replace(self): self.repo = Other()") },
           null,
-          false,
         ],
-        [
-          "move class",
-          { "host.py": "from moved import Host\n", "moved.py": host("    repo: Other") },
-          "decoy.py",
-          true,
-        ],
-        ["no declaration", { "moved.py": host("    pass") }, null, false],
-        ["base gains attribute", { "parent.py": parent("    repo: Repo") }, "repo.py", true],
-        ["restore", { "parent.py": parent("    pass"), "host.py": annotated }, "repo.py", true],
+        ["move class", { "host.py": "from moved import Host\n", "moved.py": host("    repo: Other") }, "decoy.py"],
+        ["no declaration", { "moved.py": host("    pass") }, null],
+        ["base gains attribute", { "parent.py": parent("    repo: Repo") }, "repo.py"],
+        ["restore", { "parent.py": parent("    pass"), "host.py": annotated }, "repo.py"],
       ] as const) {
         await writeFiles(root, files);
         if (step === "remove subclass write") await rm(path.join(root, "child.py"));
@@ -195,8 +185,9 @@ it.each(["memory", "disk"] as const)(
         ).toEqual(expected ? [`use.py:run -> ${expected}:save @${site}`] : []);
         for (const [i, { file }] of targets.entries()) {
           const sites = [`${file}:3:9`, ...(file === expected ? [site] : [])];
-          expect(cold.references[i], step).toEqual({ coverage: complete ? "complete" : "partial", sites });
-          expect(cold.renames[i], step).toMatchObject({ safe: complete, sites });
+          const coverage = expected ? { coverage: "complete" } : { coverage: "partial", unaccountedOccurrence: site };
+          expect(cold.references[i], step).toEqual({ ...coverage, sites });
+          expect(cold.renames[i], step).toMatchObject({ safe: !!expected, sites });
         }
         session.invalidate();
         const warm = await session.loadProject();
@@ -231,7 +222,6 @@ it.each(["memory", "disk"] as const)(
     const moved = "Moved.swift";
     const nested = { file: moved, line: 2, token: use.token };
     const mark = (site: Site) => requestAt(root, site).then(({ column }) => `${site.file}:${site.line}:${column}`);
-    vi.stubEnv(DETAILED_GRAPH_SHADOW_COMPARE_FLAG, "1");
     const session = createAgentSession({
       root,
       buildOptions: { ...disk, cache },
@@ -257,7 +247,6 @@ it.each(["memory", "disk"] as const)(
           [file]: `class Base {\n${withNested ? "  struct Repo { func runRepo() {} }\n" : ""}  let repo: ${type} = .init()\n}\n`,
           [extension.file]: withExtension ? "extension Repo { func runRepo() {} }\n" : "extension Repo {}\n",
         });
-        const first = !previous;
         previous = file;
         const declarations = [other, ...(withExtension ? [extension] : []), ...(withNested ? [nested] : [])];
         const probe = { uses: [use], declarations, rename: true, detail: true };
@@ -273,14 +262,8 @@ it.each(["memory", "disk"] as const)(
           if (declaration === target) sites.push(at);
           expect(cold.references[i]).toEqual({ coverage: target ? "complete" : "partial", sites: sites.sort() });
         }
-        takeDetailedGraphDebugRecords();
         session.invalidate();
         const warm = await session.loadProject();
-        if (!first) {
-          expect(takeDetailedGraphDebugRecords().filter((record) => record.kind === "shadow-compare")).toEqual([
-            expect.objectContaining({ mode: "incremental", match: true, unitMismatches: 0, keySetMismatches: 0 }),
-          ]);
-        }
         expect(await probeAnswers(root, warm, probe)).toEqual(cold);
         if (cache === "disk") {
           closeDiskCacheDatabase(root, disk);
@@ -290,8 +273,6 @@ it.each(["memory", "disk"] as const)(
         }
       }
     } finally {
-      takeDetailedGraphDebugRecords();
-      vi.unstubAllEnvs();
       closeDiskCacheDatabase(root, disk);
       clearMemoryCache();
       await rm(scratch, { recursive: true, force: true });

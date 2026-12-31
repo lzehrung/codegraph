@@ -26,14 +26,6 @@ import {
   writeDetailedSymbolGraphSnapshot,
 } from "../indexer/build-cache.js";
 import { buildSymbolGraphDetailed } from "../graphs/symbol-graph-detailed.js";
-import { detailedGraphShadowCompareEnabled } from "../graphs/detailed-graph-shadow.js";
-import {
-  buildDetailedGraphWithReuse,
-  indexServesIncrementalDetailedGraph,
-  type DetailedGraphState,
-} from "../graphs/detailed-graph-reuse.js";
-import { enableDependencyRecording, isRecordingIndex } from "../indexer/dependency-recorder.js";
-import { logWithLevel } from "../logging.js";
 import { buildSymbolGraph, type SymbolGraph } from "../graphs/symbol-graph.js";
 import type { Graph } from "../types.js";
 import {
@@ -64,7 +56,8 @@ import {
 } from "./watched-freshness.js";
 import { prepareDuplicateAnalysis, type DuplicatePreparedAnalysis } from "../duplicates.js";
 import { isMissingPathError } from "../util/errors.js";
-import { isSettled, STAMP_GRAIN_MS, type Observation } from "../util/observation.js";
+import type { Observation } from "../util/observation-types.js";
+import { isSettled, STAMP_GRAIN_MS } from "../util/observation.js";
 import {
   PYTHON_LEGACY_SETUP,
   PYTHON_MANIFEST,
@@ -614,23 +607,8 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
   let pendingViews: QuerySyntaxViews | undefined;
   // Change events whose file is being stat'ed, to tell a read that updated the last-access time from an edit.
   const pendingEventChecks = new Set<Promise<void>>();
-  // Incremental detailed graph (`detailed-graph-reuse.ts`): a session with a cache records what each detailed graph
-  // unit reads when every file of the index is in a language served incrementally, and keeps the last build's units
-  // across `invalidate`, so that the next build rebuilds only the units whose recorded inputs changed. A request session
-  // builds once and a session without a cache keeps nothing, so neither records. The shadow-compare debug option
-  // (`CODEGRAPH_DEBUG_DETAILED_GRAPH_SHADOW_COMPARE`) records every language and compares each build with a full one;
-  // after a mismatch the session builds every detailed graph in full and records nothing (plan section 4.4).
-  const keepsDetailedGraphUnits = options.buildOptions?.cache !== "off";
-  const shadowDetailedGraph = keepsDetailedGraphUnits && detailedGraphShadowCompareEnabled();
-  let detailedGraphState: DetailedGraphState | undefined;
-  let detailedGraphReuseOff = false;
-  // What the Rust engine updates from. Like the units above it stays across `invalidate`.
+  // What the Rust engine updates from. It stays across `invalidate`.
   const engineHistory = options.buildOptions?.cache === "off" ? undefined : memoryEngineHistory(options.root, true);
-  const recordsDetailedGraphUnits = (index: ProjectIndex): boolean => {
-    if (!keepsDetailedGraphUnits || detailedGraphReuseOff || requestSessions.has(session)) return false;
-    return shadowDetailedGraph || indexServesIncrementalDetailedGraph(index);
-  };
-
   const invalidate = (): void => {
     runSessionInvalidationHooks(session);
     invalidations += 1;
@@ -844,8 +822,6 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
           recordBuildBaseline(fileSignatures, buildMark, planMark, { ...filePlanSettings, reachesLinkedFiles });
         }
       }
-      // Before anything queries the index, so that every memo entry records what it read.
-      if (recordsDetailedGraphUnits(index)) enableDependencyRecording(index);
       const fileGraph = index.graph;
 
       return {
@@ -884,11 +860,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
         base.buildReport,
       );
       if (persisted) return persisted;
-      // An index that started recording before a shadow mismatch turned reuse off builds in full as well.
-      const reusesUnits = isRecordingIndex(base.index) && !detailedGraphReuseOff;
-      const built = reusesUnits
-        ? await buildReusingSymbolGraph(base.index)
-        : await buildUnrecordedSymbolGraph(base.index);
+      const built = await buildSymbolGraphDetailed(base.index);
       await writeDetailedSymbolGraphSnapshot(options.root, cacheOptions, base.index, built);
       return built;
     })();
@@ -897,36 +869,6 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       if (cachedSymbolGraph === loadPromise) cachedSymbolGraph = undefined;
     });
     return loadPromise;
-  };
-
-  const buildReusingSymbolGraph = async (index: ProjectIndex): Promise<SymbolGraph> => {
-    const invalidationsAtStart = invalidations;
-    const { graph, state, record } = await buildDetailedGraphWithReuse(index, detailedGraphState, {
-      logLevel: options.buildOptions?.logLevel,
-      shadow: shadowDetailedGraph,
-    });
-    if (record.fallbackReason === "shadow-mismatch") {
-      // A reused unit missed an input its keys did not cover, so no kept unit is trusted again.
-      detailedGraphReuseOff = true;
-      logWithLevel(
-        options.buildOptions?.logLevel,
-        "warn",
-        "Warning: incremental detailed symbol graph builds are off for the rest of this session after a shadow compare mismatch.",
-      );
-    }
-    if (detailedGraphReuseOff) {
-      detailedGraphState = undefined;
-      return graph;
-    }
-    // A build that `invalidate` detached may finish after a newer one: the newer build's state stands.
-    if (invalidations === invalidationsAtStart || !detailedGraphState) detailedGraphState = state;
-    return graph;
-  };
-
-  const buildUnrecordedSymbolGraph = async (index: ProjectIndex): Promise<SymbolGraph> => {
-    // An index that does not record cannot use kept units: holding them would only keep their memory.
-    detailedGraphState = undefined;
-    return await buildSymbolGraphDetailed(index);
   };
 
   const loadBasicSymbolGraph = async (base: AgentProjectBaseSnapshot): Promise<SymbolGraph> => {

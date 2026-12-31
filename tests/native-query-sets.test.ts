@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { collectLocalsAndExportsFromSource } from "../src/indexer.js";
 import { CPP_SUPPORT, supportForFile, SWIFT_SUPPORT, TS_SUPPORT } from "../src/languages.js";
 import type { NativeBinding, NativeQueryResults } from "../src/native/contracts.js";
-import { getCachedNormalizedQuery, getNativeQuerySetId, NATIVE_QUERY_KINDS } from "../src/native/queries.js";
+import { getNativeQuerySetId } from "../src/native/queries.js";
 import {
   __resetNativeTreeSitterBindingForTests,
   __setNativeTreeSitterBindingForTests,
@@ -21,6 +21,9 @@ import {
 } from "../src/native/tree-sitter-native.js";
 import { loadBinding } from "../src/native/runtime.js";
 import { createNativeWorkerPool } from "../src/worker/native-worker-pool.js";
+
+/** The queries that the addon runs for a file. */
+const NATIVE_QUERY_KINDS = ["imports", "exports", "locals", "importBindings"] as const;
 
 const nativeDescribe = isNativeTreeSitterAvailable() ? describe : describe.skip;
 
@@ -185,7 +188,7 @@ nativeDescribe("native query sets", () => {
 
   it("keeps C++ symbol query alternatives off high-state declaration and class roots", () => {
     for (const kind of ["exports", "locals"] as const) {
-      const text = getCachedNormalizedQuery(CPP_SUPPORT, kind);
+      const text = CPP_SUPPORT.queries[kind];
       expect(text).not.toMatch(/\((?:function_definition|declaration)\s+declarator:\s*\[/);
       expect(text).not.toMatch(
         /\((?:class_specifier|struct_specifier|union_specifier)\s+body:\s*\(field_declaration_list\b/,
@@ -262,7 +265,7 @@ nativeDescribe("native query sets", () => {
 
   it("keeps Swift symbol queries off container roots and declaration-kind patterns", () => {
     for (const kind of ["exports", "locals"] as const) {
-      const text = getCachedNormalizedQuery(SWIFT_SUPPORT, kind);
+      const text = SWIFT_SUPPORT.queries[kind];
       // A container root and a pattern per declaration kind each made these queries several times slower to compile.
       expect(text).not.toMatch(/\((?:source_file|class_body|enum_class_body|protocol_body)\b/);
       expect(text).not.toMatch(/declaration_kind:/);
@@ -429,7 +432,7 @@ nativeDescribe("native query sets", () => {
 
         // The first kind with text gets a comment nothing else has, so this set is private to this test and its
         // compile count is its own.
-        const texts = NATIVE_QUERY_KINDS.map((kind) => getCachedNormalizedQuery(support, kind));
+        const texts = NATIVE_QUERY_KINDS.map((kind) => support.queries[kind]);
         const firstActive = texts.findIndex((text) => text.trim());
         const registered = texts.map((text, index) => (index === firstActive ? `; ${randomUUID()}\n${text}` : text));
         const [imports = "", exports = "", locals = "", importBindings = ""] = registered;
@@ -481,12 +484,12 @@ nativeDescribe("native query sets", () => {
         },
       },
     });
-    const source = "import { a } from './a';\nexport const b = a;\n";
+    const source = '#include "a.h"\nint b() { return 1; }\n';
 
-    expect(getNativeExtractionExecution(source, TS_SUPPORT).results?.imports).toHaveLength(1);
-    expect(getNativeQueryExecution(source, TS_SUPPORT, "full").results?.exports).not.toHaveLength(0);
-    expect(getNativeQueryExecution(source, TS_SUPPORT, "imports").results?.imports).toHaveLength(1);
-    expect(getCompactImportsExecution(source, TS_SUPPORT).results?.imports).toHaveLength(1);
+    expect(getNativeExtractionExecution(source, CPP_SUPPORT).results?.imports).toHaveLength(1);
+    expect(getNativeQueryExecution(source, CPP_SUPPORT, "full").results?.exports).not.toHaveLength(0);
+    expect(getNativeQueryExecution(source, CPP_SUPPORT, "imports").results?.imports).toHaveLength(1);
+    expect(getCompactImportsExecution(source, CPP_SUPPORT).results?.imports).toHaveLength(1);
 
     expect(argumentCounts).toEqual({ extractLanguage: [2], runLanguageQueries: [2, 2], compact: [2] });
   });
@@ -496,12 +499,12 @@ nativeDescribe("native query sets", () => {
     const threadCount = 4;
     // A private set: the comment makes its text unlike any other test's, so its compile count is its own.
     const texts: [string, string, string, string] = [
-      `; ${randomUUID()}\n${getCachedNormalizedQuery(TS_SUPPORT, "imports")}`,
-      getCachedNormalizedQuery(TS_SUPPORT, "exports"),
-      getCachedNormalizedQuery(TS_SUPPORT, "locals"),
-      getCachedNormalizedQuery(TS_SUPPORT, "importBindings"),
+      `; ${randomUUID()}\n${CPP_SUPPORT.queries.imports}`,
+      CPP_SUPPORT.queries.exports,
+      CPP_SUPPORT.queries.locals,
+      CPP_SUPPORT.queries.importBindings,
     ];
-    const source = "import { a } from './a';\nexport const b = a;\nexport function c() {}\n";
+    const source = '#include "a.h"\nint b() { return 1; }\nint c() { return 2; }\n';
     // Every thread tells the main thread it has loaded the addon, then parks on `gate` until all have, so they ask
     // for the set at the same moment. The main thread learns that from their messages, not from a timer.
     const gate = new Int32Array(new SharedArrayBuffer(4));
@@ -521,7 +524,7 @@ nativeDescribe("native query sets", () => {
       const worker = new Worker(workerSource, {
         eval: true,
         execArgv: [],
-        workerData: { addonPath: path.resolve(loadedPath), gate: gate.buffer, language: "ts", texts, source },
+        workerData: { addonPath: path.resolve(loadedPath), gate: gate.buffer, language: "cpp", texts, source },
       });
       worker.on("message", (message: { type: "ready" } | { type: "done"; id: number; results: NativeQueryResults }) => {
         if (message.type === "ready") {
@@ -547,7 +550,7 @@ nativeDescribe("native query sets", () => {
     }
     expect(first.results.imports).toHaveLength(1);
     expect(first.results.exports.length).toBeGreaterThan(0);
-    expect(binding.registerQuerySet("ts", ...texts)).toBe(first.id);
+    expect(binding.registerQuerySet("cpp", ...texts)).toBe(first.id);
     expect(binding.runLanguageQueries(source, first.id)).toEqual(first.results);
     expect(compileCount(binding, first.id)).toBe(1);
   }, 60_000);

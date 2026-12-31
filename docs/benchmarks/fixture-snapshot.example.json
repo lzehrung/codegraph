@@ -229,8 +229,8 @@
       "files": [
         "tests/languages/scss.test.ts"
       ],
-      "tests": 147,
-      "passed": 147,
+      "tests": 148,
+      "passed": 148,
       "failed": 0,
       "skipped": 0,
       "status": "passing"
@@ -295,8 +295,8 @@
       "files": [
         "tests/languages/typescript.test.ts"
       ],
-      "tests": 36,
-      "passed": 36,
+      "tests": 35,
+      "passed": 35,
       "failed": 0,
       "skipped": 0,
       "status": "passing"

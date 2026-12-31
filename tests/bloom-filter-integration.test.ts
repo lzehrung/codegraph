@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import path from "node:path";
 import fsp from "node:fs/promises";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { buildProjectIndex, findReferences } from "../src/index.js";
 
 function isRetryableRmError(err: unknown): boolean {
@@ -125,13 +124,12 @@ describe("Bloom filter integration", () => {
   });
 
   it("builds bloom filters even when cache is used", async () => {
-    useTypeScriptEngine("snapshot files");
     const root = await mkTmpDir("dg-bloom-cache-");
-    const fileA = path.join(root, "a.ts");
-    const fileB = path.join(root, "b.ts");
+    const fileA = path.join(root, "a.php");
+    const fileB = path.join(root, "b.php");
 
-    await fsp.writeFile(fileA, "export const value = 123;\n", "utf8");
-    await fsp.writeFile(fileB, "import { value } from './a';\nconsole.log(value);\n", "utf8");
+    await fsp.writeFile(fileA, "<?php const value = 123;\n", "utf8");
+    await fsp.writeFile(fileB, "<?php require_once './a.php';\nconsole.log(value);\n", "utf8");
 
     try {
       await buildProjectIndex(root, { cache: "disk", useBloomFilters: true });

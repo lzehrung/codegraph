@@ -15,7 +15,6 @@ import {
 import { loadWorkspaceConfig } from "../src/util/workspace.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createTempRootRegistry, tryCreateDirectorySymlink } from "./helpers/filesystem.js";
-import { byEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 
@@ -218,7 +217,7 @@ describe("builtin names and tsconfig mappings", () => {
     const index = await buildProjectIndex(root, { cache: "off", logLevel: "silent" });
     const edges = index.graph.edges.filter((edge) => edge.from === normalizePath(main));
     expect(edges.map((edge) => (edge.to.type === "file" ? edge.to.path : `external:${edge.to.name}`)).sort()).toEqual(
-      [normalizePath(shim), byEngine("a mapped name with a colon", "external:app:util", util)].sort(),
+      [normalizePath(shim), util].sort(),
     );
   });
 

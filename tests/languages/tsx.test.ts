@@ -2,17 +2,14 @@ import {
   expectTypeScriptSplitMethods,
   typescriptSplitMethodSources,
 } from "../helpers/typescript-split-method-fixture.js";
-import { byEngine } from "../helpers/engine.js";
 import { writeFixtureFiles } from "./callable-consumer-fixtures.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-receiver-fixture.js";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { runQuery } from "@lzehrung/codegraph-native";
 import { findReferences, goToDefinition, listSymbols } from "../../src/index.js";
-import { collectImportsForFile } from "../../src/indexer/imports.js";
-import { TSX_SUPPORT } from "../../src/languages.js";
+import { collectImportsForFile } from "../../src/indexer.js";
 import { createTestIndexFromFiles } from "../test-utils.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
 import { runLanguageTests } from "./runner.js";
@@ -141,18 +138,6 @@ describe("TSX per-specifier type-only bindings", () => {
     try {
       await writeFile(path.join(root, "m.tsx"), "export type Inline = number;\nexport const b = 1;\n", "utf8");
       await writeFile(path.join(root, "consumer.tsx"), 'import { type Inline, b } from "./m";\n', "utf8");
-      const source = 'import { type Inline, b } from "./m";\n';
-      expect(
-        runQuery(source, "tsx", TSX_SUPPORT.queries.importBindings).matches.map((match) => {
-          const byName = Object.fromEntries(match.captures.map((capture) => [capture.name, capture.text]));
-          return { iname: byName.iname, type_kw: byName.type_kw };
-        }),
-      ).toEqual(
-        expect.arrayContaining([
-          { iname: "Inline", type_kw: "type" },
-          { iname: "b", type_kw: undefined },
-        ]),
-      );
       const bindings = await collectImportsForFile(path.join(root, "consumer.tsx"), root);
       expect(bindings.filter((binding) => binding.kind === "named")).toEqual(
         expect.arrayContaining([
@@ -240,13 +225,13 @@ describe("TSX declaration-only exports", () => {
       });
       expect(imported.status === "ok" && imported.definition.range.start.line).toBe(2);
       const toolkit = await goToDefinition(index, { file: consumerFile, line: 3, column: 1 });
-      expect(toolkit.status).toBe(byEngine("a namespace without a value", "ok", "not_found"));
+      expect(toolkit.status).toBe("not_found");
       if (toolkit.status === "ok") {
         expect(toolkit.definition.file).toBe(apiFile);
         expect(toolkit.definition.range.start.line).toBe(2);
       }
       const namespaceModule = await goToDefinition(index, { file: consumerFile, line: 4, column: 1 });
-      expect(namespaceModule.status).toBe(byEngine("a namespace without a value", "ok", "not_found"));
+      expect(namespaceModule.status).toBe("not_found");
       if (namespaceModule.status === "ok") {
         expect(namespaceModule.definition.file).toBe(apiFile);
         expect(namespaceModule.definition.range.start.line).toBe(3);

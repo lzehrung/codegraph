@@ -4,6 +4,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const RECEIPT = ".engine-build.json";
+/** The language families that the Rust engine reads, each with one of its languages. */
+const PORTED = { csharp: "csharp", go: "go", js: "js", jvm: "java", python: "python", rust: "rust" };
 const JS_INPUTS = [
   "src",
   "package.json",
@@ -73,7 +75,7 @@ function requireAddon(addon, digest, context) {
   }
 }
 
-/** Verify both built artifacts, and return the addon identity to require of each completed build. */
+/** Verify both built artifacts, and return what to require of each completed build: the addon, and the families only it reads. */
 export async function verifyCheckout(dist) {
   dist = path.resolve(dist);
   const root = path.dirname(dist);
@@ -85,10 +87,12 @@ export async function verifyCheckout(dist) {
     throw new Error(`ENGINE_DIST ${dist} does not match its checkout. Run npm run build.`);
   }
   const digest = nativeSources(root);
-  const { loadedEngineAddon } = await import(pathToFileURL(path.join(dist, "engine/selection.js")).href);
+  const { isOnlyInRust, loadedEngineAddon } = await import(pathToFileURL(path.join(dist, "engine/selection.js")).href);
   const addon = loadedEngineAddon();
   requireAddon(addon, digest, dist);
-  return addon;
+  // The TypeScript engine of an older build reads every language.
+  const onlyInRust = Object.keys(PORTED).filter((family) => isOnlyInRust?.(PORTED[family]));
+  return { ...addon, onlyInRust };
 }
 
 /**
@@ -108,16 +112,11 @@ export function requireEngineReport(report, addon, mode, context, families = [])
     if (!Object.hasOwn(evidence.families, family)) throw new Error(`ENGINE_ROUTE ${context}: missing ${family} route`);
   }
   for (const [family, { engine, files, fallback }] of Object.entries(evidence.families)) {
-    const ported = ["js", "go", "python", "csharp", "jvm", "rust"].includes(family);
-    const permitted = ported
-      ? ["resolver-options", "unported-family"].includes(fallback?.reason)
-      : fallback?.reason === "unported-family";
-    const valid =
-      mode !== "rust"
-        ? engine === "typescript" && !fallback
-        : (engine === "rust" && ported && !fallback) ||
-          (engine === "typescript" && permitted && fallback.files === files);
-    if (!valid || !Number.isSafeInteger(files) || files < 1) {
+    const isPorted = mode === "rust" ? Object.hasOwn(PORTED, family) : addon.onlyInRust.includes(family);
+    const isUnported = mode === "rust" && !isPorted;
+    const isExplained = isUnported ? fallback?.reason === "unported-family" && fallback.files === files : !fallback;
+    const isValid = engine === (isPorted ? "rust" : "typescript") && isExplained;
+    if (!isValid || !Number.isSafeInteger(files) || files < 1) {
       throw new Error(
         `ENGINE_ROUTE ${context}: ${family} answered by ${engine}, ${JSON.stringify({ files, fallback })}`,
       );

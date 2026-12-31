@@ -1,13 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createAgentSession, type AgentProjectSnapshot } from "../src/agent/session.js";
 import { buildProjectIndex, findReferences, goToDefinition } from "../src/index.js";
 import { defNodeId } from "../src/graphs/symbol-graph.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
-import * as parsedCache from "../src/indexer/parsed-cache.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { coldSnapshot, requestAt, siteOf, writeFiles, type Site } from "./helpers/warm-builds.js";
 
 const temps = createTempRootRegistry();
@@ -227,7 +225,7 @@ const tsOther = { file: "model.ts", line: 2, token: "hit" };
 const tsView = { file: "model.ts", line: 3, token: "seen" };
 const goUse = (line: number, token = "Hit"): Site => ({ file: "use/use.go", line, token });
 const tsUse = (line: number, token = "hit"): Site => ({ file: "use.tsx", line, token });
-const provenGo = (target: Site) => byEngine("a Go method or field reached through a known value", undefined, target);
+const provenGo = (target: Site) => target;
 
 describe("receivers from written call results", () => {
   it("selects the Go result slot and keeps shadowed, ambiguous, and indirect bindings out", async () => {
@@ -249,7 +247,7 @@ describe("receivers from written call results", () => {
       { target: goOther, coverage: "partial" },
       {
         target: goView,
-        coverage: byEngine("a Go method or field reached through a known value", "partial", "complete"),
+        coverage: "complete",
       },
       { target: { ...goView, line: 7 }, coverage: "complete" },
     ]);
@@ -307,12 +305,7 @@ describe("receivers from written call results", () => {
     const call = goUse(4);
     const alternate = { ...target, file: "use/impl_other.go" };
     const callCase = { site: call, target };
-    await actualAnswers(
-      root,
-      snapshot,
-      [byEngine<CallCase>("a Go name selected under different build conditions", callCase, { ...callCase, alternate })],
-      [],
-    );
+    await actualAnswers(root, snapshot, [{ ...callCase, alternate }], []);
     const refs = await findReferences(snapshot.index, await requestAt(root, alternate));
     if (refs.status !== "ok") throw new Error("Expected references to the alternate method");
     const position = await requestAt(root, call);
@@ -321,8 +314,7 @@ describe("receivers from written call results", () => {
     );
   });
 
-  it("reads package peer syntax once for different members of the same written Go result type", async () => {
-    useTypeScriptEngine("query syntax cache");
+  it("resolves different members of the same written Go result type without asking package peers", async () => {
     const root = await temps.create("declared-return-go-member-table-");
     await writeFiles(root, {
       "go.mod": GO_FILES["go.mod"],
@@ -341,29 +333,24 @@ describe("receivers from written call results", () => {
       ].join("\n"),
     });
     const index = await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
-    const load = vi.spyOn(parsedCache, "tryEnsureParsedContextForIndex");
-    try {
-      for (const [site, target] of [
-        [goUse(5), goGood],
-        [goUse(6, "Seen"), { ...goView, line: 7 }],
-      ] as const) {
-        const result = await goToDefinition(index, await requestAt(root, site));
-        if (result.status !== "ok") throw new Error(`No definition for ${site.token}`);
-        const expected = await requestAt(root, target);
-        expect(siteOf(root, result.definition.file, result.definition.range)).toBe(
-          siteOf(root, expected.file, { start: expected, end: expected }),
-        );
-      }
-      expect(load.mock.calls.filter(([, file]) => path.basename(file) === "peer.go")).toHaveLength(1);
-    } finally {
-      load.mockRestore();
+    await fs.rm(path.join(root, "model/peer.go"));
+    for (const [site, target] of [
+      [goUse(5), goGood],
+      [goUse(6, "Seen"), { ...goView, line: 7 }],
+    ] as const) {
+      const result = await goToDefinition(index, await requestAt(root, site));
+      if (result.status !== "ok") throw new Error(`No definition for ${site.token}`);
+      const expected = await requestAt(root, target);
+      expect(siteOf(root, result.definition.file, result.definition.range)).toBe(
+        siteOf(root, expected.file, { start: expected, end: expected }),
+      );
     }
   });
 
   it("proves receiver results across TS and TSX without guessing which overload was called", async () => {
     const root = await temps.create("declared-return-tsx-");
     await writeFiles(root, TS_FILES);
-    const proven = byEngine("a TypeScript member reached through a known value", undefined, tsGood);
+    const proven = tsGood;
     const cases = [
       ...[4, 5, 6].map((line) => ({ site: tsUse(line), target: tsGood })),
       { site: tsUse(11, "seen"), target: tsView },
@@ -371,9 +358,9 @@ describe("receivers from written call results", () => {
       {
         site: tsUse(10),
         target: proven,
-        ...byEngine("a TypeScript member reached through a known value", {}, { alternate: tsOther }),
+        ...{ alternate: tsOther },
       },
-      { site: tsUse(15), target: byEngine("a TypeScript member reached through a known value", undefined, tsUse(2)) },
+      { site: tsUse(15), target: tsUse(2) },
       ...[7, 8, 11, 16, 17].map((line) => ({ site: tsUse(line) })),
     ];
     await actualAnswers(root, await coldSnapshot(root), cases, [
@@ -464,11 +451,11 @@ describe("receivers from written call results", () => {
       [
         {
           target: cli,
-          coverage: byEngine("a Go method or field reached through a known value", "partial", "complete"),
+          coverage: "complete",
         },
         {
           target: other,
-          coverage: byEngine("a Go method or field reached through a known value", "partial", "complete"),
+          coverage: "complete",
         },
       ],
     );
@@ -569,7 +556,7 @@ describe("receivers from written call results", () => {
           await fs.writeFile(taggedAlternate, otherVariant + original);
           await check(primary, "complete");
           await fs.writeFile(taggedAlternate, otherVariant + changed);
-          const acrossBuilds = byEngine("a Go name selected under different build conditions", false, true);
+          const acrossBuilds = true;
           if (acrossBuilds) await check(primary, "complete", other);
           else await check(undefined, "partial");
           await fs.writeFile(taggedAlternate, otherVariant + original);

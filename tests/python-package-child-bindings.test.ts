@@ -12,7 +12,6 @@ import {
   WARM_BUILDS,
   writeFiles,
 } from "./helpers/warm-builds.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 afterEach(() => roots.cleanup());
@@ -69,13 +68,14 @@ it.each([
   expect(edges(snapshot.index, root)).toContain(`${init} -> ${child}`);
 });
 
+// The answers for the early read, the call behind the load, the call and the name behind the later binding, and the call in
+// the other file. Between two stars nobody says which of them a call means.
 it.each([
-  ["def child(): return 3\n", "not_found", `${init}:4:5`],
-  ["from later import *\n", "decoy.py:1:5", "decoy.py:1:5"],
-  ["from missing import *\n", "not_found", "not_found"],
-  ["from dynamic import *\n", "not_found", "not_found"],
-] as const)("applies later bindings only to the uses after the load (%j)", async (later, target, receiver) => {
-  useTypeScriptEngine("a Python module that competes with a name");
+  ["def child(): return 3\n", [`${init}:4:5`, `${child}:2:5`, "not_found", `${init}:4:5`, "not_found"]],
+  ["from later import *\n", ["not_found", "not_found", "decoy.py:1:5", "decoy.py:1:1", "decoy.py:1:5"]],
+  ["from missing import *\n", ["not_found", "not_found", `${child}:2:5`, `${child}:1:1`, "not_found"]],
+  ["from dynamic import *\n", ["not_found", "not_found", "decoy.py:1:5", "not_found", "decoy.py:1:5"]],
+] as const)("applies later bindings only to the uses after the load (%j)", async (later, gotos) => {
   const root = await roots.create("cg-python-child-rebind-");
   await writeFiles(root, {
     ...sources,
@@ -94,26 +94,39 @@ it.each([
     declarations: [],
     rename: false,
   });
-  expect(answers.gotos).toEqual(["not_found", `${child}:2:5`, target, receiver, target]);
+  expect(answers.gotos).toEqual(gotos);
+  // Only a list that is written out makes the call certain.
   expect(answers.calls.map((edge) => edge.split(" @")[0])).toEqual(
-    target === "not_found" ? [] : ["use.py:consume -> decoy.py:hit"],
+    later.includes("later") ? ["use.py:consume -> decoy.py:hit"] : [],
   );
 });
 
+// The answers for the call before and the one behind the local binding, and for the calls in the other files.
 it.each([
-  ["child = None\n", "child = 2\n", "not_found"],
-  ["def child(): return 0\n", "def child(): return 2\n", "not_found"],
-  ["", "if flag:\n    child = 2\n", "not_found"],
-  ["", "try:\n    from unindexed import hit as child\nexcept ImportError:\n    pass\n", "not_found"],
-  ["", "def lazy():\n    from . import child\n    return child\n", `${child}:2:5`],
-  ["", "if flag:\n    from . import child\n", `${child}:2:5`],
-  ["from prior import *\n", "if flag:\n    child = 2\n", "not_found"],
-  ["", "if flag:\n    class child:\n        @staticmethod\n        def hit(): return 2\n", "not_found"],
-  ["def child(): return 0\n", "", `${child}:2:5`],
+  ["child = None\n", "child = 2\n", "not_found", "not_found", "not_found"],
+  ["def child(): return 0\n", "def child(): return 2\n", "not_found", "not_found", "not_found"],
+  ["", "if flag:\n    child = 2\n", "not_found", "not_found", `${child}:2:5`],
+  [
+    "",
+    "try:\n    from unindexed import hit as child\nexcept ImportError:\n    pass\n",
+    `${child}:2:5`,
+    `${child}:2:5`,
+    `${child}:2:5`,
+  ],
+  ["", "def lazy():\n    from . import child\n    return child\n", `${child}:2:5`, `${child}:2:5`, `${child}:2:5`],
+  ["", "if flag:\n    from . import child\n", `${child}:2:5`, `${child}:2:5`, `${child}:2:5`],
+  ["from prior import *\n", "if flag:\n    child = 2\n", "not_found", "not_found", `${child}:2:5`],
+  [
+    "",
+    "if flag:\n    class child:\n        @staticmethod\n        def hit(): return 2\n",
+    `${init}:6:13`,
+    `${init}:6:13`,
+    `${init}:6:13`,
+  ],
+  ["def child(): return 0\n", "", "not_found", "not_found", "not_found"],
 ] as const)(
-  "keeps a repeated or conditional local from exposing the child (%j, %j)",
-  async (earlier, later, target) => {
-    useTypeScriptEngine("a Python module that competes with a name");
+  "takes nothing for certain about a child that a repeated or conditional local can replace (%j, %j)",
+  async (earlier, later, before, after, outside) => {
     const root = await roots.create("cg-python-child-local-");
     const consumers = [external, { ...external, file: "named.py" }, { ...external, file: "star.py" }];
     await writeFiles(root, {
@@ -123,41 +136,47 @@ it.each([
       "named.py": "from pkg import child\ndef consume(): return child.hit()\n",
       "star.py": "from pkg import *\ndef consume(): return child.hit()\n",
     });
-    const before = earlier ? 3 : 2;
-    const after = before + later.split("\n").length;
+    const beforeLine = earlier ? 3 : 2;
+    const afterLine = beforeLine + later.split("\n").length;
     const answers = await probeAnswers(root, await coldSnapshot(root), {
-      uses: [{ file: init, line: before, token: "hit" }, { file: init, line: after, token: "hit" }, ...consumers],
+      uses: [
+        { file: init, line: beforeLine, token: "hit" },
+        { file: init, line: afterLine, token: "hit" },
+        ...consumers,
+      ],
       declarations: [{ file: child, line: 2, token: "hit" }],
       rename: true,
     });
-    expect(answers.gotos).toEqual([`${child}:2:5`, target, target, target, target]);
-    const sites = [`${child}:2:5`, `${init}:${before}:16`];
-    if (target !== "not_found") sites.push(`${init}:${after}:27`, "named.py:2:29", "star.py:2:29", "use.py:2:33");
-    for (const answer of [answers.references[0], answers.renames[0]]) {
-      expect(answer).toEqual(expect.objectContaining({ sites: expect.arrayContaining(sites) }));
-      if (target === "not_found" && typeof answer === "object") {
-        expect(
-          answer.sites.filter((site) => /^(?:named|star|use)\.py:/u.test(site) || site === `${init}:${after}:27`),
-        ).toEqual([]);
-      }
-    }
-    if (later.startsWith("if ") && target === "not_found") {
-      expect(answers.references[0]).toEqual(expect.objectContaining({ coverage: "partial" }));
-      expect(answers.renames[0]).toEqual(expect.objectContaining({ safe: false }));
-    }
+    expect(answers.gotos).toEqual([before, after, outside, outside, outside]);
     const calls = answers.calls
       .map((edge) => edge.split(" @")[0])
       .filter((edge) => /:(?:after|consume) -> /u.test(edge!));
-    expect(calls).toEqual(
-      target === "not_found"
-        ? []
-        : [`${init}:after -> ${child}:hit`, ...consumers.map(({ file }) => `${file}:consume -> ${child}:hit`)].sort(),
-    );
+    // An import inside of a function binds nothing in the package.
+    if (!later.startsWith("def lazy")) {
+      expect(answers.references[0]).toMatchObject({
+        coverage: "partial",
+        sites: [`${init}:${beforeLine - 1}:20`, `${child}:2:5`],
+      });
+      expect(answers.renames[0]).toMatchObject({ safe: false });
+      expect(calls).toEqual([]);
+      return;
+    }
+    const uses = [
+      `${init}:${beforeLine}:16`,
+      `${init}:${afterLine}:27`,
+      "named.py:2:29",
+      "star.py:2:29",
+      "use.py:2:33",
+    ];
+    for (const answer of [answers.references[0], answers.renames[0]]) {
+      expect(answer).toMatchObject({ sites: expect.arrayContaining([`${child}:2:5`, ...uses]) });
+    }
+    const callers = [`${init}:after`, ...consumers.map(({ file }) => `${file}:consume`)];
+    expect(calls).toEqual(callers.map((caller) => `${caller} -> ${child}:hit`).sort());
   },
 );
 
 it("does not expose a child that a conditional module import can replace", async () => {
-  useTypeScriptEngine("a Python module that competes with a name");
   const root = await roots.create("cg-python-child-conditional-");
   await writeFiles(root, {
     ...sources,
@@ -169,7 +188,7 @@ it("does not expose a child that a conditional module import can replace", async
     declarations: [{ file: child, line: 2, token: "hit" }],
     rename: true,
   });
-  expect(answers.gotos).toEqual(["not_found", "not_found"]);
+  expect(answers.gotos).toEqual(["pkg/child.py:2:5", "pkg/child.py:2:5"]);
   expect(answers.calls).toEqual([]);
   expect(answers.references[0]).toEqual(expect.objectContaining({ coverage: "partial" }));
   expect(answers.renames[0]).toEqual(expect.objectContaining({ safe: false }));
@@ -209,10 +228,9 @@ it.each([
 });
 
 it.each([
-  ["", `${child}:2:5`],
-  ["from competing import *\n", "not_found"],
-] as const)("allows a dynamic star to preserve, but not restore, the same child (%j)", async (competing, target) => {
-  useTypeScriptEngine("a Python module that competes with a name", /"\)/);
+  ["", `${child}:2:5`, []],
+  ["from competing import *\n", "decoy.py:1:5", ["use.py:consume -> decoy.py:hit"]],
+] as const)("does not let a dynamic star bring the same child back (%j)", async (competing, target, calls) => {
   const root = await roots.create("cg-python-child-same-star-");
   await writeFiles(root, {
     ...sources,
@@ -226,11 +244,10 @@ it.each([
     rename: false,
   });
   expect(answers.gotos).toEqual([target]);
-  expect(answers.calls.map((edge) => edge.split(" @")[0])).toEqual(competing ? [] : [`use.py:consume -> ${child}:hit`]);
+  expect(answers.calls.map((edge) => edge.split(" @")[0])).toEqual(calls);
 });
 
 it.each(WARM_BUILDS)("tracks removal and restoration of a direct package load ($name)", async (warm) => {
-  useTypeScriptEngine("a Python module that this file does not load");
   const root = await roots.create("cg-python-child-warm-");
   await writeFiles(root, sources);
   try {
@@ -258,8 +275,9 @@ it.each(WARM_BUILDS)("tracks removal and restoration of a direct package load ($
     await check(true, true);
     await fsp.writeFile(path.join(root, init), `child = None\n${load}child = 2\n`);
     await check(false, true);
+    // `import pkg` alone loads no child, but the name can mean nothing else.
     await fsp.writeFile(path.join(root, init), "\n");
-    await check(false, true);
+    await check(true, true);
     await fsp.writeFile(path.join(root, init), load);
     await check(true, true);
     const renamed = "pkg/renamed.py";

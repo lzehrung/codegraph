@@ -102,7 +102,6 @@ describe("certified release workflows", () => {
     const scripts = packageManifest.scripts ?? {};
     const staticChecks = [
       "npm run language-checks:check",
-      "npm run graph-deps:check",
       "npm run path-identity:check",
       "npm run security:production",
       "npm run changes:check",

@@ -18,7 +18,7 @@ function nativeFromCaptures(source: string, support: typeof PHP_SUPPORT): string
 }
 
 describe("native import specifiers from @from", () => {
-  it("takes Python module specifiers from the path-bearing capture", () => {
+  it("lists Python module specifiers and preserves the future import", () => {
     const source = [
       "import os",
       "import os.path as p",
@@ -28,16 +28,14 @@ describe("native import specifiers from @from", () => {
       "from __future__ import annotations",
       "",
     ].join("\n");
-    const captured = nativeFromCaptures(source, PY_SUPPORT);
-    expect(captured).toEqual(["os", "os.path", "pkg.sub", ".rel", "pkg"]);
-    const nativeQueries = getNativeQueryExecution(source, PY_SUPPORT).results;
-    const specs = collectModuleSpecifiersFromSource(PY_SUPPORT, source, { nativeQueries }).map((entry) => entry.spec);
-    for (const spec of captured) expect(specs).toContain(spec);
-    expect(specs).toContain("__future__");
-    const futureMatch = (nativeQueries?.imports ?? []).find((match) =>
-      match.captures.some((capture) => capture.name === "stmt" && capture.text.includes("__future__")),
-    );
-    expect(futureMatch?.captures.some((capture) => capture.name === "from")).toBe(false);
+    expect(collectModuleSpecifiersFromSource(PY_SUPPORT, source).map(({ spec }) => spec)).toEqual([
+      "os",
+      "os.path",
+      "pkg.sub",
+      ".rel",
+      "pkg",
+      "__future__",
+    ]);
   });
 
   it("takes PHP require and use specifiers from the path-bearing capture", () => {

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import path from "node:path";
 import fsp from "node:fs/promises";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { buildProjectIndex } from "../src/indexer.js";
 import { fileIdentityKey } from "../src/util/paths.js";
@@ -87,13 +86,8 @@ describe("detailed symbol graph in native-only installs", () => {
   });
 
   it("builds the project index without per-file warnings when both tree paths are unavailable", async () => {
-    useTypeScriptEngine("native workers");
     const root = await mkTmpDir("cg-index-native-only-");
-    await fsp.writeFile(
-      path.join(root, "legacy.js"),
-      "angular.module('admin').controller('UserCtrl', function UserCtrl($scope) { return $scope; });\n",
-      "utf8",
-    );
+    await fsp.writeFile(path.join(root, "legacy.php"), "<?php function legacy() { return 1; }\n", "utf8");
 
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
@@ -128,13 +122,13 @@ describe("detailed symbol graph in native-only installs", () => {
     const index = await buildProjectIndex(root, { report });
     const warnings = warnSpy.mock.calls.map((call) => String(call[0] ?? ""));
     expect(index.byFile.size).toBe(1);
-    expect(index.byFile.get(fileIdentityKey(normalizePath(path.join(root, "legacy.js"))))).toBeDefined();
+    expect(index.byFile.get(fileIdentityKey(normalizePath(path.join(root, "legacy.php"))))).toBeDefined();
     expect(report.backend?.parser?.total).toBe(1);
-    expect(report.backend?.parser?.byLanguage.js).toBe(1);
+    expect(report.backend?.parser?.byLanguage.php).toBe(1);
     expect(report.backend?.parser?.files).toContainEqual(
       expect.objectContaining({
-        file: normalizePath(path.join(root, "legacy.js")),
-        languageId: "js",
+        file: normalizePath(path.join(root, "legacy.php")),
+        languageId: "php",
         nativeFallbackReason: "unavailable",
       }),
     );

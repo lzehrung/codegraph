@@ -1,6 +1,5 @@
 import { parseRustImportStatements } from "../../languages/import-statement-parsers.js";
 import { rustSpecifierForParsedImport } from "../../indexer/imports/text-import-extractors.js";
-import { pythonTypeCheckingContext } from "../../util/python-type-checking.js";
 import { isRustCfgTestStatement } from "../../util/rust-test-modules.js";
 import { cFamilyImportFormFromText, isRubyLoadForm } from "../../util/specifiers.js";
 import { collectSqlEdgesForFile } from "../../languages/sql/source-graph.js";
@@ -12,15 +11,7 @@ import type {
 import { appendUniqueSpecifiers, makeSeenSet } from "./collection-utils.js";
 import { PHP_SPECIFIER_COLLECTION } from "./php-specifiers.js";
 import { STYLESHEET_SPECIFIER_COLLECTION } from "./stylesheet-specifiers.js";
-import { TYPESCRIPT_SPECIFIER_COLLECTION } from "./typescript-specifiers.js";
 
-const ECMASCRIPT_COLLECTION: SpecifierCollectionHooks = {
-  exportCondition: { pattern: /\brequire\s*\(/, condition: "require" },
-};
-const TYPESCRIPT_COLLECTION: SpecifierCollectionHooks = {
-  ...ECMASCRIPT_COLLECTION,
-  ...TYPESCRIPT_SPECIFIER_COLLECTION,
-};
 const INCLUDE_COLLECTION: SpecifierCollectionHooks = { includeForm: cFamilyImportFormFromText };
 const NO_POLICY: SpecifierExtractionPolicy = {};
 const STYLESHEET_POLICY: SpecifierExtractionPolicy = { collect: STYLESHEET_SPECIFIER_COLLECTION };
@@ -32,21 +23,7 @@ const POLICIES: Readonly<Record<string, SpecifierExtractionPolicy>> = {
   less: STYLESHEET_POLICY,
   html: { collect: { importStatementRanges: collectEmbeddedImportRanges } },
   scss: STYLESHEET_POLICY,
-  js: { collect: ECMASCRIPT_COLLECTION },
-  ts: { collect: TYPESCRIPT_COLLECTION },
-  tsx: { collect: TYPESCRIPT_COLLECTION },
   php: { collect: PHP_SPECIFIER_COLLECTION },
-  python: {
-    collect: {
-      statementTypeOnlyAt: pythonTypeCheckingContext,
-      statement(statement, _source, _file, _startIndex, output) {
-        // The grammar has no named path node for this module, so @stmt owns the path.
-        if (!/^\s*from\s+__future__\b/.test(statement)) return false;
-        output.push({ spec: "__future__" });
-        return true;
-      },
-    },
-  },
   ruby: { collect: { loadForm: (method) => (isRubyLoadForm(method) ? method : undefined) } },
   rust: {
     collect: {

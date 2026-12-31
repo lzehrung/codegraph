@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import path from "node:path";
 import fsp from "node:fs/promises";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { RUST_ENGINE } from "./helpers/engine.js";
 import { buildProjectIndex, buildSymbolGraphDetailed } from "../src/index.js";
 
 function norm(p: string): string {
@@ -139,7 +138,7 @@ export function uses(): number { return utilFn() }
     const aEdge = sg.edges.find((e) => e.from === usesDef!.id && e.to === aDef!.id && e.label === "uses");
     const bEdge = sg.edges.find((e) => e.from === usesDef!.id && e.to === bDef!.id && e.label === "uses");
     expect(aEdge).toBeDefined();
-    expect(!!bEdge).toBe(!RUST_ENGINE);
+    expect(bEdge).toBeUndefined();
   });
 
   it("JavaScript (CJS): require default as namespace, member use produces uses edge", async () => {

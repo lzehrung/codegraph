@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildProjectIndex, buildProjectIndexFromFiles, buildProjectIndexIncremental } from "../src/index.js";
-import { collectModuleSpecifiersFromSource } from "../src/graphs/specifiers.js";
+import { collectModuleSpecifiersFromSource } from "../src/graphs.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import type { BuildReport, ProjectIndex } from "../src/indexer/types.js";
 import { supportById } from "../src/languages.js";

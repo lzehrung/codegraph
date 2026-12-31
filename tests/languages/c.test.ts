@@ -20,7 +20,7 @@ import {
 import { defNodeId } from "../../src/graphs/symbol-graph.js";
 import { collectImpactContext } from "../../src/impact/index.js";
 import { collectImportsForFile } from "../../src/indexer.js";
-import { collectLocalsAndExportsFromSource } from "../../src/indexer/locals-and-exports.js";
+import { collectLocalsAndExportsFromSource } from "../../src/indexer.js";
 import type { ExportEntry } from "../../src/indexer/types.js";
 import { getNativeQueryExecution } from "../../src/native/tree-sitter-native.js";
 

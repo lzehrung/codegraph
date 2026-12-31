@@ -1,12 +1,80 @@
 import { describe, it, expect } from "vitest";
 import path from "node:path";
-import { collectGraph, buildSymbolGraph, graphToMermaidSymbolsWithFiles } from "../src/index.js";
+import {
+  buildProjectIndexFromFiles,
+  buildSymbolGraph,
+  collectGraph,
+  graphToMermaidSymbolsWithFiles,
+} from "../src/index.js";
+import { createTempProjectRoot } from "./helpers/filesystem.js";
 import { createTestIndexFromFiles, getSamplePath } from "./test-utils.js";
 
 type EdgeTo = { type: "file"; path: string } | { type: "external"; name: string };
 const toStr = (to: EdgeTo) => (to.type === "file" ? to.path : to.name);
 
 describe("Dependency Graph", () => {
+  it("has the edges of an index of the same files, in the same order", async () => {
+    const sources: Record<string, string> = {
+      "package.json": '{"workspaces":["packages/*"]}',
+      "packages/kit/package.json": '{"name":"@shop/kit","main":"./index.ts"}',
+      "packages/kit/index.ts": "export type Size = number;\nexport const kit = 1;\n",
+      "packages/app/package.json": '{"name":"@shop/app","dependencies":{"@shop/kit":"*"}}',
+      "packages/app/main.ts":
+        'import type { Size } from "@shop/kit";\nimport { kit } from "@shop/kit";\nimport "react";\nexport const size: Size = kit;\n',
+      "web/Tile.vue": '<script setup lang="ts">\nimport { kit } from "../packages/kit";\n</script>\n',
+      "web/page.html": '<script type="module">import "./start.js";</script>\n',
+      "web/start.js": 'angular.module("app", []).controller("Main", function () {});\n',
+      "web/tile.js":
+        'angular.module("app").directive("tile", () => ({ controller: "Main", templateUrl: "./page.html" }));\n',
+      "py/__init__.py": "",
+      "py/kit.py": "Size = int\n",
+      "py/app.py": "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from .kit import Size\n",
+      "go.mod": "module shop\n",
+      "go/main.go": 'package main\n\nimport "shop/go/kit"\n\nfunc main() { kit.Run() }\n',
+      "go/kit/kit.go": "package kit\n\nfunc Run() {}\n",
+      "cs/Box.cs": "namespace Kit { public class Box { } }\n",
+      "cs/App.cs": "using Kit;\nclass App { Box box; }\n",
+      "rb/kit.rb": "module Kit; end\n",
+      "rb/app.rb": 'require_relative "kit"\n',
+      "cpp/kit.hpp": "int kit();\n",
+      "cpp/app.cpp": '#include "kit.hpp"\n#include <vector>\n',
+      "docs/readme.md": "[app](../packages/app/main.ts)\n",
+    };
+    const root = await createTempProjectRoot(
+      "cg-graph-like-index-",
+      Object.entries(sources).map(([file, contents]) => ({ path: file, contents })),
+    );
+    const files = Object.keys(sources).map((file) => path.join(root, file).replace(/\\/g, "/"));
+    const graph = await collectGraph(root, files);
+    const index = await buildProjectIndexFromFiles(root, files, { cache: "off" });
+
+    expect(graph.edges).toEqual(index.graph.edges);
+    expect([...graph.nodes]).toEqual([...index.graph.nodes]);
+    const relative = (file: string): string => path.relative(root, file).replace(/\\/g, "/");
+    const said = graph.edges.map(
+      ({ from, to, typeOnly }) =>
+        `${relative(from)} ${typeOnly ? "=>" : "->"} ${to.type === "file" ? relative(to.path) : to.name}`,
+    );
+    expect(said).toEqual([
+      "packages/app/main.ts => packages/kit/index.ts",
+      "packages/app/main.ts -> packages/kit/index.ts",
+      "packages/app/main.ts -> react",
+      "web/Tile.vue -> packages/kit/index.ts",
+      "web/page.html -> web/start.js",
+      "py/app.py -> typing",
+      "py/app.py => py/kit.py",
+      "go/main.go -> go/kit/kit.go",
+      "cs/App.cs -> cs/Box.cs",
+      "rb/app.rb -> rb/kit.rb",
+      "cpp/app.cpp -> cpp/kit.hpp",
+      "cpp/app.cpp -> <vector>",
+      "docs/readme.md -> packages/app/main.ts",
+      "packages/app/package.json -> packages/kit/package.json",
+      "web/tile.js -> web/page.html",
+      "web/tile.js -> web/start.js",
+    ]);
+  });
+
   describe("TypeScript Project", () => {
     it("should build dependency graph with correct edges", async () => {
       const samplePath = getSamplePath("typescript");

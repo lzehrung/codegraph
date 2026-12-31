@@ -13,10 +13,6 @@ import type {
   NativeSyntaxTree,
   NativeWorkerBindingHandoff,
 } from "../native/contracts.js";
-import type { ModuleRecordFallback, ModuleRecordPayload, ModuleRecordTask } from "../indexer/module-record-types.js";
-import type * as ModuleRecords from "../indexer/module-record.js";
-import type * as ProjectedTrees from "../native/projected-tree.js";
-import type { LanguageSupport } from "../languages.js";
 import { loadNativeBinding } from "../native/binding-loader.js";
 import { getNativeQuerySetId } from "../native/queries.js";
 import {
@@ -65,11 +61,6 @@ export type NativeExtractTask = {
   limits?: NativeExtractLimits | undefined;
   /** Reads only project-scan facts for a file outside module extraction; returns neither source nor tree. */
   projectFactsOnly?: boolean | undefined;
-  /**
-   * Build the file's module record (`module-record.ts`) from this extraction and return it in place of the native
-   * results and the syntax tree. A file the record does not cover returns the extraction as usual.
-   */
-  moduleRecord?: ModuleRecordTask | undefined;
 };
 
 export type NativeExtractResult = {
@@ -82,10 +73,6 @@ export type NativeExtractResult = {
   bloomFilter?: NativeBloomFilterPayload;
   fallbackReason?: NativeFallbackReason;
   error?: string;
-  /** The file's encoded module record, when the task asked for one. The native results and tree are then null. */
-  moduleRecord?: ModuleRecordPayload;
-  /** Why the task asked for a module record and got the extraction instead. */
-  moduleRecordFallback?: ModuleRecordFallback;
   projectFacts?: ProjectFileFacts;
 };
 
@@ -120,47 +107,6 @@ type NativeExtractorDeps = {
   /** Called once with the binding the extractor loaded and accepted. */
   onBindingLoaded?: (loaded: { binding: NativeBinding; origin: NativeBindingOrigin }) => void;
 };
-
-let moduleRecordModules: Promise<[typeof ModuleRecords, typeof ProjectedTrees]> | undefined;
-
-/** The module record code loads in a worker only once a task asks for a record. */
-function loadModuleRecordModules(): Promise<[typeof ModuleRecords, typeof ProjectedTrees]> {
-  moduleRecordModules ??= Promise.all([import("../indexer/module-record.js"), import("../native/projected-tree.js")]);
-  return moduleRecordModules;
-}
-
-/**
- * Builds the module record a task asked for from the file's extraction. The record takes the place of the native
- * results and the syntax tree; a file the record does not cover keeps the extraction and says why.
- */
-async function withModuleRecord(
-  recordTask: ModuleRecordTask,
-  task: NativeExtractTask,
-  support: LanguageSupport,
-  source: string,
-  extracted: NativeExtractResult,
-): Promise<NativeExtractResult> {
-  if (!extracted.syntaxTree || !extracted.nativeResults) return extracted;
-  const [records, trees] = await loadModuleRecordModules();
-  const outcome = await records.buildModuleRecord({
-    ...recordTask,
-    file: task.filePath,
-    source,
-    support,
-    nativeQueries: extracted.nativeResults,
-    tree: new trees.ProjectedSyntaxTree(source, extracted.syntaxTree),
-  });
-  if ("fallback" in outcome) return { ...extracted, moduleRecordFallback: outcome.fallback };
-  return {
-    filePath: task.filePath,
-    languageId: task.languageId,
-    nativeResults: null,
-    compactResults: null,
-    syntaxTree: null,
-    ...(extracted.bloomFilter ? { bloomFilter: extracted.bloomFilter } : {}),
-    moduleRecord: records.encodeModuleRecord(outcome.record),
-  };
-}
 
 export type NativeExtractor = (task: NativeExtractTask) => Promise<NativeExtractResult>;
 
@@ -445,7 +391,7 @@ export function createNativeExtractor(deps: NativeExtractorDeps): NativeExtracto
       });
     }
     if (readsSyntaxTree(task.languageId)) extracted = await withProjectFacts(task, source, extracted);
-    return task.moduleRecord ? await withModuleRecord(task.moduleRecord, task, support, source, extracted) : extracted;
+    return extracted;
   };
 }
 

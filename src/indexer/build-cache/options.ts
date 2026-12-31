@@ -88,7 +88,7 @@ function languageDefinitionFingerprintDescriptor(
       // CLI and library builds invalidate one another's caches.
       usesQueryDrivenLocals: definition.usesQueryDrivenLocals ?? false,
       membersAreImplicitlyInScope: definition.membersAreImplicitlyInScope ?? false,
-      supportsExportFromReferences: definition.supportsExportFromReferences ?? false,
+      supportsExportFromReferences: false,
       callableKeyShape: callableIdentityPolicyFor(definition.id).keyShape,
       ...(definition.exportedNamePattern ? { exportedNamePattern: definition.exportedNamePattern.toString() } : {}),
       capturesDocstrings: definition.capturesDocstrings ?? false,
@@ -152,6 +152,7 @@ export const languageDefinitionFingerprintCoverage: Readonly<Record<keyof Langua
   bloomProbeName: true,
   unreadScriptFamily: true, // Query-only reference coverage.
   rustEngineManifests: true, // Which engine indexes a file is a part of the engine selection.
+  hasOlderRules: true, // Chooses between the engines, which keep their indexes apart.
   bloomUnprobeableIdentifiers: true,
   alternateUseNames: true,
 };

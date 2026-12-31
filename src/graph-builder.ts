@@ -1,5 +1,11 @@
+import path from "node:path";
+import { readWithEngine, type EngineBuild } from "./engine/build.js";
+import { selectEngine } from "./engine/selection.js";
+import { collectWorkspaceManifestDependencyEdges } from "./indexer/build-cache/manifest.js";
+import { normalizeGraphOptions } from "./indexer/build-cache/options.js";
 import { isUnsupportedParserInputError } from "./languages/file-prep.js";
 import type { Edge, Graph } from "./types.js";
+import { listProjectFiles } from "./util/project-files.js";
 import { loadWorkspaceConfig } from "./util/workspace.js";
 import { fileIdentityKey, normalizePath, normalizeResolutionHints } from "./util/paths.js";
 import { currentProbeCache, runWithProbeCache } from "./util/fs-probe-cache.js";
@@ -13,7 +19,7 @@ import { initNativeBackendReport } from "./native/native-backend-report.js";
 import { collectAngularJsFrameworkEdges } from "./graphs/angularjs.js";
 import type { GraphCacheEntry } from "./graphs/types.js";
 import type { LanguageExtensionMap } from "./languages.js";
-import type { BuildReport, ModuleIndex } from "./indexer/types.js";
+import type { BuildOptions, BuildReport, ModuleIndex } from "./indexer/types.js";
 import type { ParsedFileContext } from "./indexer/parse-context.js";
 import { collectEdgesForFile, hasBetterProvenance, type FileEdgeSource } from "./graph-edge-collector.js";
 import { edgeKey } from "./util/graph-edges.js";
@@ -59,33 +65,81 @@ function edgesInFileOrder(files: readonly string[], edgeGroups: ReadonlyArray<re
   return ordered;
 }
 
-export async function collectGraph(
+type CollectGraphOptions = {
+  parsed?: Map<string, ParsedFileContext>;
+  edgeSources?: ReadonlyMap<string, FileEdgeSource>;
+  threads?: number;
+  resolveNodeModules?: boolean;
+  dynamicImportHeuristics?: boolean;
+  resolutionHints?: string[];
+  fileSignatures?: Map<string, GraphFileSignature>;
+  cachedFileEdges?: Map<string, GraphCacheEntry>;
+  onFileEdges?: (file: string, entry: GraphCacheEntry) => void;
+  /** @internal The final write set (including widened SQL rows) and proof of the project-edge contribution. */
+  onGraphEdges?: (replaced: ReadonlySet<string>, digest: string | undefined) => void;
+  report?: BuildReport;
+  baseGraph?: Graph;
+  additionalEdges?: readonly Edge[];
+  replaceFiles?: Set<string>;
+  logLevel?: LogLevel;
+  /** Every project file in listing order: the graph lists its nodes, and the edges of each file, in this order. */
+  allFiles?: string[];
+  languageExtensions?: LanguageExtensionMap;
+  angularJsModules?: Iterable<Pick<ModuleIndex, "file" | "angularJsFacts">>;
+};
+
+/** The part of a graph that starts in some of its files. */
+export function partOfGraph({ edges, nodes }: Graph, files: readonly string[]): Graph {
+  const own = new Set(files.map((file) => fileIdentityKey(file)));
+  const part = edges.filter(({ from }) => own.has(fileIdentityKey(from)));
+  const targets = new Set(part.flatMap(({ to }) => (to.type === "file" ? [to.path] : [])));
+  return {
+    edges: part,
+    nodes: new Set([...nodes].filter((node) => targets.has(node) || own.has(fileIdentityKey(node)))),
+  };
+}
+
+/**
+ * The dependencies of some files, the same that an index of the project has. Names lead to files that the caller need not
+ * have listed, so the whole project is read unless `allFiles` lists it. No cache is read or written.
+ */
+export async function collectGraph(projectRoot: string, files: string[], opts?: CollectGraphOptions): Promise<Graph> {
+  if (!currentProbeCache()) return runWithProbeCache(() => collectGraph(projectRoot, files, opts));
+  assertNativeRequiredAvailable();
+  const project = opts?.allFiles ?? (await listProjectFiles(projectRoot));
+  // The caller can spell a path in another way than the listing, and its spelling stands in the graph.
+  const spellings = new Map([...project, ...files].map((file) => [fileIdentityKey(file), normalizePath(file)]));
+  const listed = Array.from(spellings.values());
+  const { threads, logLevel, languageExtensions, report } = opts ?? {};
+  const buildOptions: BuildOptions = {
+    graph: normalizeGraphOptions(opts),
+    ...(threads ? { threads } : {}),
+    ...(logLevel ? { logLevel } : {}),
+    ...(languageExtensions ? { languageExtensions } : {}),
+    ...(report ? { report } : {}),
+  };
+  initNativeBackendReport(report);
+  const selection = selectEngine(listed, buildOptions, report);
+  const engineBuild = selection && (await readWithEngine(selection, projectRoot, listed, { opts: buildOptions }));
+  engineBuild?.reportFiles(report);
+  const packages = files.map(normalizePath).filter((file) => path.basename(file) === "package.json");
+  const packageEdges = await collectWorkspaceManifestDependencyEdges(projectRoot, packages, undefined, logLevel);
+  return await assembleGraph(
+    projectRoot,
+    files,
+    { ...opts, additionalEdges: [...packageEdges, ...(opts?.additionalEdges ?? [])] },
+    engineBuild?.rows,
+  );
+}
+
+/** Collects the edges of every file that `engineRows` does not have, and puts all of them in order. */
+export async function assembleGraph(
   projectRoot: string,
   files: string[],
-  opts?: {
-    parsed?: Map<string, ParsedFileContext>;
-    edgeSources?: ReadonlyMap<string, FileEdgeSource>;
-    threads?: number;
-    resolveNodeModules?: boolean;
-    dynamicImportHeuristics?: boolean;
-    resolutionHints?: string[];
-    fileSignatures?: Map<string, GraphFileSignature>;
-    cachedFileEdges?: Map<string, GraphCacheEntry>;
-    onFileEdges?: (file: string, entry: GraphCacheEntry) => void;
-    /** @internal The final write set (including widened SQL rows) and proof of the project-edge contribution. */
-    onGraphEdges?: (replaced: ReadonlySet<string>, digest: string | undefined) => void;
-    report?: BuildReport;
-    baseGraph?: Graph;
-    additionalEdges?: readonly Edge[];
-    replaceFiles?: Set<string>;
-    logLevel?: LogLevel;
-    /** Every project file in listing order: the graph lists its nodes, and the edges of each file, in this order. */
-    allFiles?: string[];
-    languageExtensions?: LanguageExtensionMap;
-    angularJsModules?: Iterable<Pick<ModuleIndex, "file" | "angularJsFacts">>;
-  },
+  opts?: CollectGraphOptions,
+  engineRows?: EngineBuild["rows"],
 ): Promise<Graph> {
-  if (!currentProbeCache()) return runWithProbeCache(() => collectGraph(projectRoot, files, opts));
+  if (!currentProbeCache()) return runWithProbeCache(() => assembleGraph(projectRoot, files, opts, engineRows));
   assertNativeRequiredAvailable();
   const normalizedFiles = files.map(normalizePath);
   const normalizedAllFiles = opts?.allFiles ? opts.allFiles.map(normalizePath) : normalizedFiles;
@@ -154,6 +208,12 @@ export async function collectGraph(
   const filePromises = await mapLimit(filesToCollect, conc, async (file) => {
     const sigEntry = opts?.fileSignatures?.get(file);
     if (opts?.onGraphEdges && !sigEntry?.sig) collectionFailed = true;
+    const row = engineRows?.get(file);
+    if (row) {
+      if (row.failure) logWithLevel(opts?.logLevel, "warn", `Warning: Failed to process file ${file}:`, row.failure);
+      if (sigEntry) opts?.onFileEdges?.(file, { ...sigEntry, edges: row.edges });
+      return row.edges;
+    }
     try {
       const shouldReplace = hasExplicitReplace && replaceSet.has(file);
       const cachedFileEdges = !shouldReplace ? opts?.cachedFileEdges?.get(file) : undefined;
@@ -201,7 +261,7 @@ export async function collectGraph(
     filesToCollect,
     workspaceConfig,
     opts?.parsed,
-    opts?.angularJsModules,
+    opts?.angularJsModules ?? (engineRows && filesToCollect.flatMap((file) => engineRows.get(file)?.module ?? [])),
   );
   addEdgeTargetsToGraph(angularJsEdges);
   // A full build lists each file's edges in turn, then the workspace manifests' edges, then the AngularJS edges. The

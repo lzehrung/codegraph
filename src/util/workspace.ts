@@ -4,12 +4,13 @@ const directoryExistsCache = new Map<string, boolean>();
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { globPaths } from "./glob.js";
-import { observeText, type Observation, type Observations } from "./observation.js";
+import type { Observation, Observations } from "./observation-types.js";
+import { observeText } from "./observation.js";
 import { fileIdentityKey, normalizePath } from "./paths.js";
 import { stripHashInlineComment } from "./comments.js";
 import { resolvePackageExportTargets, type PackageExportConditionMode } from "./package-exports.js";
 import { listResolutionCandidates } from "./resolution-candidates.js";
-import { currentProbeCache, resetCurrentProbeCache } from "./fs-probe-cache.js";
+import { currentProbeCache, currentResolutionProbes, probeKind, resetCurrentProbeCache } from "./fs-probe-cache.js";
 import { compareStrings } from "./strings.js";
 
 async function pathMatchesCachedStat(
@@ -31,12 +32,14 @@ async function pathMatchesCachedStat(
 }
 
 export async function fileExists(p: string): Promise<boolean> {
+  if (currentResolutionProbes()) return (await probeKind(p)) === "file";
   const probes = currentProbeCache();
   if (probes) return (await probes.kind(p)) === "file";
   return await pathMatchesCachedStat(fileExistsCache, p, (stat) => stat.isFile());
 }
 
 export async function directoryExists(p: string): Promise<boolean> {
+  if (currentResolutionProbes()) return (await probeKind(p)) === "directory";
   const probes = currentProbeCache();
   if (probes) return (await probes.kind(p)) === "directory";
   return await pathMatchesCachedStat(directoryExistsCache, p, (stat) => stat.isDirectory());

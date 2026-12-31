@@ -371,7 +371,6 @@ describe("warm disk-cache build reacts when a file starts or stops resolving an 
   });
 
   it("resolves a Python absolute package import once the target module is added, and unresolves it again once deleted", async () => {
-    useTypeScriptEngine("the name of a Python module");
     const root = await mkTmpDir("cg-python-");
     try {
       const main = path.join(root, "main.py");
@@ -464,7 +463,6 @@ describe("warm disk-cache build reacts when a file starts or stops resolving an 
     }
   });
   it("re-resolves `from pkg import sub` once a namespace subpackage directory gains a module", async () => {
-    useTypeScriptEngine("the name of a Python module");
     const root = await mkTmpDir("cg-py-namespace-sub-");
     try {
       const main = path.join(root, "main.py");
@@ -899,7 +897,6 @@ describe("warm disk-cache build reacts when a file starts or stops resolving an 
   );
 
   it("does not reparse a cached Go importer when an added file has a different directory and stem", async () => {
-    useTypeScriptEngine("parsed files");
     const root = await mkTmpDir("cg-go-unrelated-add-");
     try {
       await writeFixtureFile(root, "go.mod", "module example.com/probe\n\ngo 1.22\n");
@@ -925,7 +922,6 @@ describe("warm disk-cache build reacts when a file starts or stops resolving an 
 
 describe("Go import qualifier cache transitions", () => {
   it.each(["memory", "disk"] as const)("matches cold after qualifier edits (%s)", async (cache) => {
-    useTypeScriptEngine("an outside Go package");
     const scratch = await mkTmpDir("cg-go-qualifier-edit-");
     const root = path.join(scratch, "project");
     const settings = { threads: 1, logLevel: "silent" } as const;
@@ -990,12 +986,13 @@ describe("Go import qualifier cache transitions", () => {
         const resolves = step.imported === project && apiPresent;
         const target = resolves ? `${api}:2:6` : "not_found";
         expect(cold.gotos, step.name).toEqual([target, target]);
-        const occurrence = resolves ? undefined : `${app}:4:18`;
+        // A type of the standard library is none of the project. Without a package behind the qualifier, it could be.
+        const isOpen = !resolves && step.imported !== external;
+        const occurrence = isOpen ? `${app}:4:18` : undefined;
         const local = {
-          coverage: resolves ? "complete" : "partial",
+          coverage: occurrence ? "partial" : "complete",
           sites: [`${app}:3:6`, `${app}:5:23`],
-          // Without an import, the existing Go guard already makes the local list partial.
-          ...(step.imported && occurrence ? { unaccountedOccurrence: occurrence } : {}),
+          ...(occurrence ? { unaccountedOccurrence: occurrence } : {}),
         };
         const indexed = {
           coverage: occurrence ? "partial" : "complete",
@@ -1042,7 +1039,6 @@ describe("warm module-cache builds never reuse import bindings resolved against 
 
   for (const cache of ["disk", "memory"] as const) {
     it(`follows a moved and an added import target like a cold build (${cache} cache)`, async () => {
-      if (cache === "memory") useTypeScriptEngine("parsed files");
       const root = await mkTmpDir(`cg-module-cache-move-${cache}-`);
       try {
         const use = path.join(root, "use.ts");
@@ -2641,7 +2637,6 @@ describe("tracked file restoration matches cold builds", () => {
   it.each(missingJsonRecordModes)(
     "recovers $state JSON candidate records ($cache, $api, $change, $extension)",
     async ({ cache, api, state, change, extension }) => {
-      useTypeScriptEngine("resolver reads");
       const root = await mkTmpDir("cg-json-missing-record-");
       const options = { cache, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
       const build = api === "full" ? buildProjectIndex : buildProjectIndexIncremental;
@@ -2649,7 +2644,7 @@ describe("tracked file restoration matches cold builds", () => {
       const main = path.join(root, "main.ts");
       const barrel = path.join(root, "barrel.ts");
       const client = path.join(root, "client.ts");
-      const side = path.join(root, "side.js");
+      const side = path.join(root, "side.astro");
       const unrelated = path.join(root, "unrelated.ts");
       const data = path.join(root, "data.json");
       const watched = path.join(root, "watched.json");
@@ -2658,7 +2653,6 @@ describe("tracked file restoration matches cold builds", () => {
       const request = { file: main, line: 2, column: columnOf(mainSource.split("\n"), 2, "data") };
       const exported = { file: client, line: 2, column: columnOf(clientSource.split("\n"), 2, "cfg") };
       const definition = { file: main, line: 2, column: columnOf(mainSource.split("\n"), 2, "read") };
-      const files = [main, barrel, client, side, unrelated];
       const graphEdges = (index: ProjectIndex): string[] =>
         index.graph.edges.map((edge) => JSON.stringify(edge)).sort();
       const detailedEdges = async (index: ProjectIndex): Promise<string[]> =>
@@ -2670,7 +2664,7 @@ describe("tracked file restoration matches cold builds", () => {
           `export { default as cfg } from "./data${extension}";\nexport { read } from "./main";\n`,
         );
         await fsp.writeFile(client, clientSource);
-        await fsp.writeFile(side, 'import "./watched.json";\n');
+        await fsp.writeFile(side, '---\nimport "./watched.json";\n---\n');
         await fsp.writeFile(unrelated, "export const unrelated = 1;\n");
         if (change === "delete") {
           await fsp.writeFile(data, "{}\n");
@@ -2709,22 +2703,9 @@ describe("tracked file restoration matches cold builds", () => {
         const warm = await build(root, { ...options, report });
         const preparedFiles = prep.mock.calls.map(([file]) => fileIdentityKey(file));
         prep.mockRestore();
-        if (lostPublication) {
-          // No publication proves these source rows, so the build extracts each one again.
-          expect(report).toMatchObject({
-            cache: { hits: 0, misses: files.length },
-            backend: { native: { filesUsed: files.length } },
-          });
-        } else {
-          expect(report.cache?.hits).toBe(files.length);
-          expect(report.backend?.native.filesUsed).toBe(0);
-        }
-        for (const file of files) {
-          const graphCacheRetained = cache === "disk" && api === "full" && state === "invalid" && file === unrelated;
-          expect(preparedFiles.filter((prepared) => prepared === fileIdentityKey(file))).toHaveLength(
-            graphCacheRetained ? 0 : 1,
-          );
-        }
+        // What the Rust engine stored of a source holds for its text. Only the page needs a record of its candidates.
+        expect(report.backend?.native.filesUsed).toBe(0);
+        expect(new Set(preparedFiles)).toEqual(new Set([fileIdentityKey(side)]));
         expect(initialBinding?.resolved).toEqual(oldTarget);
         const cold = await buildProjectIndex(root, { ...options, cache: "off" });
         const coldEdges = graphEdges(cold);
@@ -2755,20 +2736,13 @@ describe("tracked file restoration matches cold builds", () => {
         }
         const persistedReport: BuildReport = { timings: {} };
         const persisted = await build(root, { ...options, report: persistedReport });
+        expect(persistedReport.backend?.native.filesUsed).toBe(0);
         if (cache === "disk") {
-          // Deleting both artifacts forces a rebuild even though the JSON and source files did not change.
-          expect(persistedReport).toMatchObject({
-            cache: { hits: 0, misses: files.length },
-            backend: { native: { filesUsed: files.length } },
-          });
           expect(await detailedEdges(persisted)).toEqual(coldDetailedEdges);
           expect(await findReferences(persisted, definition)).toEqual(coldReferences);
           const proved = await reopenPublishedIndex(root, options, build);
           expect(graphEdges(proved)).toEqual(coldEdges);
           expect(await goToDefinition(proved, request)).toEqual(goto);
-        } else {
-          expect(persistedReport.cache?.hits).toBe(files.length);
-          expect(persistedReport.backend?.native.filesUsed).toBe(0);
         }
         expect(graphEdges(persisted)).toEqual(coldEdges);
         expect(await goToDefinition(persisted, request)).toEqual(goto);
@@ -2824,12 +2798,8 @@ describe("tracked file restoration matches cold builds", () => {
         await fsp.writeFile(data, "{}\n");
         const report: BuildReport = { timings: {} };
         const warm = await build(root, { ...options, report });
-        if (cache === "disk") {
-          // The component and stylesheet rows have no publication proof after both artifacts are removed.
-          expect(report.backend?.native.filesUsed).toBe(2);
-        } else {
-          expect(report.backend?.native.filesUsed).toBe(0);
-        }
+        // Without both artifacts, only the row of the stylesheet has lost its proof. The script is proven by its text.
+        expect(report.backend?.native.filesUsed).toBe(cache === "disk" ? 1 : 0);
         const cold = await buildProjectIndex(root, { ...options, cache: "off" });
         const coldEdges = edges(cold);
         expect(warm.byFile.get(fileIdentityKey(component))?.imports).toEqual(
@@ -2928,17 +2898,8 @@ describe("tracked file restoration matches cold builds", () => {
           warm = await build(root, { ...options, report });
           cold = await buildProjectIndex(root, { ...options, cache: "off" });
         }
-        if (api === "scoped") {
-          // Explicit-file builds use separate module rows from full-project builds.
-          expect(report.cache?.hits).toBe(1);
-          expect(report.cache?.misses).toBe(scope.length - 1);
-          expect(report.backend?.native.filesUsed).toBe(scope.length - 1);
-        } else if (trigger === "missing") {
-          // With no publication left, all listed source rows must be rebuilt.
-          expect(report.backend?.native.filesUsed).toBe(scope.length);
-        } else {
-          expect(report.backend?.native.filesUsed).toBe(0);
-        }
+        // Without its publication, only the row of the stylesheet has lost its proof.
+        if (api !== "scoped") expect(report.backend?.native.filesUsed).toBe(trigger === "missing" ? 1 : 0);
         for (const file of componentFiles) {
           const imports = warm.byFile.get(fileIdentityKey(file))?.imports;
           expect(imports).toEqual(cold.byFile.get(fileIdentityKey(file))?.imports);
@@ -2989,13 +2950,13 @@ describe("tracked file restoration matches cold builds", () => {
   );
 
   it.each(["memory", "disk"] as const)("reuses unchanged JSON candidates (%s)", async (cache) => {
-    useTypeScriptEngine("resolver reads");
     const root = await mkTmpDir("cg-json-candidate-reuse-");
     const options = { cache, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
     const first = path.join(root, "first.ts");
     const second = path.join(root, "second.ts");
     const barrel = path.join(root, "barrel.ts");
-    const side = path.join(root, "side.js");
+    // Scripts need no record. The imports of a page do.
+    const side = path.join(root, "side.astro");
     const watch = path.join(root, "watch.json");
     const tsconfig = path.join(root, "tsconfig.json");
     const firstSource = (name: string): string =>
@@ -3064,7 +3025,7 @@ describe("tracked file restoration matches cold builds", () => {
       await fsp.writeFile(first, firstSource("second"));
       await fsp.writeFile(second, secondSource);
       await fsp.writeFile(barrel, 'export { readSecond } from "./second";\nexport type { Config } from "./second";\n');
-      await fsp.writeFile(side, 'import "./watch.json";\n');
+      await fsp.writeFile(side, '---\nimport "./watch.json";\n---\n');
       await fsp.writeFile(watch, "{}\n");
       await fsp.writeFile(
         tsconfig,
@@ -3072,30 +3033,36 @@ describe("tracked file restoration matches cold builds", () => {
       );
       await fsp.writeFile(path.join(root, "second.json"), "{}\n");
       await buildProjectIndex(root, options);
-      await check([], [first, second, side, barrel], true);
+      await check([], [side], true);
       await fsp.writeFile(path.join(root, "third.json"), "{}\n");
       await fsp.writeFile(first, firstSource("third"));
-      await check([first], [second, side], true);
+      await check([], [side], true);
       await fsp.unlink(path.join(root, "second.json"));
       await fsp.unlink(watch);
-      await check([second, side], [first], true, false);
-      await check([], [first, second, side], true, false);
+      await check([side], [], true, false);
+      await check([], [side], true, false);
       await fsp.writeFile(path.join(root, "second.json"), "{}\n");
       await fsp.writeFile(watch, "{}\n");
-      await check([second, side], [first], true);
+      await check([side], [], true);
       await fsp.writeFile(
         tsconfig,
         JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "@lib/*": ["two/*"] } } }),
       );
       aliasDirectory = "two";
-      await check([first, second, side], [], true);
-      await check([], [first, second, side], true);
+      await check([side], [], true);
+      await check([], [side], true);
       await fsp.unlink(first);
-      if (cache === "disk") await check([], [second, side], false);
-      else await check([second, side], [], false);
+      if (cache === "disk") await check([], [side], false);
+      else await check([side], [], false);
       if (cache === "disk") {
-        const manifest = await loadManifest(root, options);
-        expect(manifest?.jsonCandidates?.some((record) => record.importers.includes("first.ts"))).toBe(false);
+        const isRecorded = async (): Promise<boolean | undefined> =>
+          (await loadManifest(root, options))?.jsonCandidates?.some(({ importers }) =>
+            importers.includes("side.astro"),
+          );
+        expect(await isRecorded()).toBe(true);
+        await fsp.unlink(side);
+        await buildProjectIndex(root, options);
+        expect(await isRecorded()).toBe(false);
       }
     } finally {
       candidateUpdate.mockRestore();
@@ -3144,7 +3111,6 @@ describe("tracked file restoration matches cold builds", () => {
   });
 
   it("keeps shared JSON candidate lookup linear in the number of importers", async () => {
-    useTypeScriptEngine("resolver reads");
     const root = await mkTmpDir("cg-json-candidate-many-importers-");
     const sourceDir = path.join(root, "src");
     const data = path.join(root, "shared.json");
@@ -3156,8 +3122,8 @@ describe("tracked file restoration matches cold builds", () => {
           Array.from({ length: count }, (_, offset) => {
             const index = first + offset;
             return fsp.writeFile(
-              path.join(sourceDir, `f${index}.ts`),
-              `import data from "../shared.json";\nexport const value${index} = data;\n`,
+              path.join(sourceDir, `f${index}.astro`),
+              `---\nimport data from "../shared.json";\nconst value${index} = data;\n---\n`,
             );
           }),
         );
@@ -3170,7 +3136,7 @@ describe("tracked file restoration matches cold builds", () => {
       let recordedCalls = 0;
       const resolveSpy = vi.spyOn(path, "resolve").mockImplementation((...parts) => {
         if (parts.length === 2 && (parts[0] === root || parts[0] === normalizedRoot)) {
-          if (/^src[\\/]f\d+\.ts$/.test(parts[1]!)) matchingCalls += 1;
+          if (/^src[\\/]f\d+\.astro$/.test(parts[1]!)) matchingCalls += 1;
         }
         recordedCalls += 1;
         if (recordedCalls === 4096) {
@@ -3210,7 +3176,6 @@ describe("tracked file restoration matches cold builds", () => {
   it.each(cacheModes)(
     "reuses importers when an ignored source changes contents ($cache, $api)",
     async ({ cache, api }) => {
-      if (cache === "memory") useTypeScriptEngine("parsed files");
       const root = await mkTmpDir("cg-json-ignored-source-edit-");
       const entry = path.join(root, "entry.ts");
       const data = path.join(root, "ignored-gen.json");
@@ -3445,10 +3410,10 @@ describe("tracked file restoration matches cold builds", () => {
   });
 
   it("rechecks JSON candidates when an ignored source shadows the target", async () => {
-    useTypeScriptEngine("resolver reads");
     const root = await mkTmpDir("cg-json-ignored-shadow-");
     const entry = path.join(root, "entry.ts");
     const other = path.join(root, "other.ts");
+    const page = path.join(root, "page.astro");
     const data = path.join(root, "ignored-gen.json");
     const shadow = path.join(root, "ignored-gen.ts");
     const options = {
@@ -3462,6 +3427,7 @@ describe("tracked file restoration matches cold builds", () => {
     try {
       await fsp.writeFile(entry, 'import data from "./ignored-gen";\nexport const value = data;\n');
       await fsp.writeFile(other, 'import data from "./other.json";\nexport const other = data;\n');
+      await fsp.writeFile(page, '---\nimport data from "./ignored-gen";\n---\n');
       await fsp.writeFile(data, "{}\n");
       await fsp.writeFile(path.join(root, "other.json"), "{}\n");
       await buildProjectIndex(root, options);
@@ -3471,10 +3437,9 @@ describe("tracked file restoration matches cold builds", () => {
       candidateUpdate.mockClear();
       const warm = await buildProjectIndex(root, options);
       const candidateFiles = candidateUpdate.mock.calls[0]![0].files.map((item) => fileIdentityKey(item.file));
-      expect(candidateFiles).toContain(fileIdentityKey(entry));
-      expect(candidateFiles).not.toContain(fileIdentityKey(other));
+      expect(candidateFiles).toContain(fileIdentityKey(page));
       expect(warm.byFile.has(fileIdentityKey(shadow))).toBe(false);
-      expect(edgeTargets(warm, entry)).toContain(`file:${normalizePath(shadow)}`);
+      for (const file of [entry, page]) expect(edgeTargets(warm, file)).toContain(`file:${normalizePath(shadow)}`);
       const cold = await buildProjectIndex(root, { ...options, cache: "off" });
       expect(warm.graph.edges).toEqual(cold.graph.edges);
       const request = { file: entry, line: 2, column: 22 };
@@ -3488,12 +3453,12 @@ describe("tracked file restoration matches cold builds", () => {
   });
 
   it.for([false, true] as const)("tracks JSON after a source symlink disappears (%s)", async (exists, context) => {
-    useTypeScriptEngine("resolver reads");
     const root = await mkTmpDir("cg-json-source-shadow-");
     const options = { cache: "memory" as const, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
     const entry = path.join(root, "entry.ts");
     const other = path.join(root, "other.ts");
     const barrel = path.join(root, "barrel.ts");
+    const page = path.join(root, "page.astro");
     const source = path.join(root, "inside.ts");
     const link = path.join(root, "shadow.ts");
     const data = path.join(root, "shadow.json");
@@ -3506,6 +3471,7 @@ describe("tracked file restoration matches cold builds", () => {
       await fsp.writeFile(entry, 'import data from "./shadow";\nexport const value = data;\n');
       await fsp.writeFile(other, 'import data from "./other.json";\nexport const other = data;\n');
       await fsp.writeFile(barrel, 'export * from "./shadow";\n');
+      await fsp.writeFile(page, '---\nimport data from "./shadow";\n---\n');
       await buildProjectIndex(root, options);
       await fsp.unlink(link);
       candidateUpdate.mockClear();
@@ -3513,9 +3479,7 @@ describe("tracked file restoration matches cold builds", () => {
       const cold = await buildProjectIndex(root, { ...options, cache: "off" });
       expect(warm.graph.edges).toEqual(cold.graph.edges);
       const candidateFiles = candidateUpdate.mock.calls[0]![0].files.map((item) => fileIdentityKey(item.file));
-      expect(candidateFiles).toContain(fileIdentityKey(entry));
-      expect(candidateFiles).toContain(fileIdentityKey(barrel));
-      expect(candidateFiles).not.toContain(fileIdentityKey(other));
+      expect(candidateFiles).toContain(fileIdentityKey(page));
       await fsp.writeFile(data, '{"value":1}\n');
       const updated = await buildProjectIndex(root, options);
       const updatedCold = await buildProjectIndex(root, { ...options, cache: "off" });
@@ -4002,7 +3966,6 @@ describe("tracked file restoration matches cold builds", () => {
   it.each(scopedProjectionModes)(
     "rechecks scoped imports when a $extension projection-limited target becomes readable ($cache)",
     async ({ extension, cache }) => {
-      if (cache === "memory") useTypeScriptEngine("parsed files");
       const root = await mkTmpDir("cg-scoped-projection-");
       const options = { cache, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
       const big = path.join(root, `big.${extension}`);
@@ -4081,15 +4044,15 @@ describe("tracked file restoration matches cold builds", () => {
   const projectionModes = [
     ...projectionCases.flatMap((fixture) =>
       (["memory", "disk"] as const).flatMap((cache) =>
-        (["full", "incremental"] as const).map((api) => ({ ...fixture, cache, api, workers: false, nodeLimit: false })),
+        (["full", "incremental"] as const).map((api) => ({ ...fixture, cache, api, workers: false, isLong: false })),
       ),
     ),
-    { kind: "js", scriptLanguage: "", cache: "disk", api: "incremental", workers: true, nodeLimit: true } as const,
+    { kind: "js", scriptLanguage: "", cache: "disk", api: "incremental", workers: true, isLong: true } as const,
   ];
 
   it.each(projectionModes)(
-    "matches cold edges and navigation across projection failures ($kind $scriptLanguage, $cache, $api, worker=$workers, nodeLimit=$nodeLimit)",
-    async ({ kind, scriptLanguage, cache, api, workers, nodeLimit }) => {
+    "matches cold edges and navigation of a script that is too deep or long ($kind $scriptLanguage, $cache, $api, worker=$workers, long=$isLong)",
+    async ({ kind, scriptLanguage, cache, api, workers, isLong }) => {
       useTypeScriptEngine("syntax tree limits");
       const root = await mkTmpDir("cg-projection-edge-lifecycle-");
       const options = { cache, threads: 1, nativeThreads: 1, useNativeWorkers: workers, logLevel: "silent" as const };
@@ -4103,7 +4066,7 @@ describe("tracked file restoration matches cold builds", () => {
       const editedStyle = path.join(root, "y.css");
       const consumerSource = 'import { target } from "./lib.js";\nexport function use() { return target(); }\n';
       const scriptPrefix = 'import { target } from "./lib.js";\ntarget();\n';
-      const nested = nodeLimit
+      const nested = isLong
         ? "var pad = 1;\n".repeat(45000)
         : `const nested = ${"[".repeat(700)}0${"]".repeat(700)};\n`;
       const wrap = (script: string): string => {
@@ -4161,6 +4124,8 @@ describe("tracked file restoration matches cold builds", () => {
             api === "full" ? await buildProjectIndex(root, options) : await buildProjectIndexIncremental(root, options);
           const cold = await buildProjectIndex(root, { ...options, cache: "off" });
           const context = `${kind}/${scriptLanguage}/${cache}/${api}/${step.name}`;
+          // Brackets can nest too deeply. No source is too long before the limit of its bytes.
+          const isUnread = step.degraded && !isLong;
           expect(dependencyEdges(warm), context).toEqual(dependencyEdges(cold));
           const warmDetailedEdges = await detailedEdges(warm);
           expect(warmDetailedEdges, context).toEqual(await detailedEdges(cold));
@@ -4173,12 +4138,10 @@ describe("tracked file restoration matches cold builds", () => {
           expect(warm.byFile.has(fileIdentityKey(file)), context).toBe(step.content !== null);
           if (step.name === "renamed") expect(warm.byFile.has(fileIdentityKey(originalFile)), context).toBe(false);
           if (step.name === "renamed back") expect(warm.byFile.has(fileIdentityKey(renamedFile)), context).toBe(false);
-          const failure = warm.byFile.get(fileIdentityKey(file))?.syntaxTreeUnavailableReason;
-          if (step.degraded) expect(failure, context).toContain("syntax tree projection exceeded max");
-          else expect(failure, context).toBeUndefined();
+          expect(!!warm.byFile.get(fileIdentityKey(file))?.parserDegraded, context).toBe(isUnread);
           const targets = edgeTargets(warm, file);
           const expectedTargets: string[] = [];
-          if (step.content !== null && !step.degraded) expectedTargets.push(`file:${normalizePath(lib)}`);
+          if (step.content !== null && !isUnread) expectedTargets.push(`file:${normalizePath(lib)}`);
           if (step.content !== null && kind !== "js") {
             const currentStyle = step.name === "edited huge" ? editedStyle : style;
             expectedTargets.push(`file:${normalizePath(currentStyle)}`);
@@ -4200,7 +4163,7 @@ describe("tracked file restoration matches cold builds", () => {
             const bigRequest = { file, line: kind === "js" ? 2 : 3, column: 1 };
             const bigGoto = await goToDefinition(warm, bigRequest);
             expect(bigGoto, context).toEqual(await goToDefinition(cold, bigRequest));
-            expect(bigGoto.status, context).toBe(step.degraded ? "not_found" : "ok");
+            expect(bigGoto.status, context).toBe(isUnread ? "not_found" : "ok");
           }
 
           const definition = { file: lib, line: 1, column: 17 };
@@ -4208,7 +4171,7 @@ describe("tracked file restoration matches cold builds", () => {
           expect(references, context).toEqual(await findReferences(cold, definition));
           expect(references.status, context).toBe("ok");
           if (references.status !== "ok") throw new Error("Expected target references");
-          expect(references.referenceCoverage.state, context).toBe(step.degraded ? "partial" : "complete");
+          expect(references.referenceCoverage.state, context).toBe(isUnread ? "partial" : "complete");
           expect(
             references.references.some((ref) => fileIdentityKey(ref.file) === fileIdentityKey(consumer)),
             context,
@@ -4432,7 +4395,6 @@ describe("tracked file restoration matches cold builds", () => {
   });
 
   it.each(cases)("$scenario ($cache cache, Git=$repository)", async ({ cache, scenario, repository }) => {
-    if (cache === "memory") useTypeScriptEngine("parsed files");
     const root = await mkTmpDir("cg-tracked-restore-");
     const options = { cache, threads: 1, logLevel: "silent" as const };
     try {

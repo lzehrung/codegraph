@@ -64,63 +64,23 @@ function page(alias: string, manifest: string, changed: string[], embedded = fal
   ];
 }
 
-function ecmaGaps(mode: "typescript" | "rust"): KnownFinding[] {
-  const embedded = "embedded script joins family";
-  const lostMaps = new Map<string, string>();
-  if (mode === "typescript") {
-    lostMaps.set(embedded, "second");
-    lostMaps.set("initial package maps", "first");
-    lostMaps.set("ignored package retarget", "first");
-    lostMaps.set("watch reports package change", "first");
-    lostMaps.set("paths retarget", "second");
-  }
-  const findings: KnownFinding[] = [...lostMaps].flatMap(([step, alias]) => [
-    {
-      step,
-      query: "goto main.ts:5:25",
-      got: ["not_found"],
-      because: "The TypeScript engine does not resolve this self-package export.",
-    },
-    {
-      step,
-      query: "goto main.ts:5:42",
-      got: ["not_found"],
-      because: "The TypeScript engine does not resolve this package imports alias.",
-    },
-    {
-      step,
-      query: "graph main.ts::page",
-      got: [`${alias}.ts::pathChoice @ main.ts:5:10`],
-      because: "The package map calls are missing because neither import resolves.",
-    },
-  ]);
-  if (mode === "typescript") {
-    findings.push({
-      step: embedded,
-      query: "goto Panel.vue:4:19",
-      got: ["not_found"],
-      because: "The Vue template expression is not navigable even though the script import resolves.",
-    });
-  }
-  findings.push({
-    step: embedded,
-    query: "refs second.ts:1:17",
-    got: [
-      "coverage:partial",
-      "reason:unaccounted_occurrence",
-      "unaccounted:Panel.vue:4:19",
-      ...(mode === "rust" ? ["unchecked:Panel.vue"] : []),
-      "second.ts:1:17",
-      "main.ts:1:10",
-      "main.ts:5:10",
-      "Panel.vue:2:10",
-      "Tile.svelte:2:10",
-      "Tile.svelte:3:39",
-    ],
-    because: "Vue's template call is reported as doubt, not a proven use.",
-  });
-  return findings;
-}
+const EMBEDDED_GAP: KnownFinding = {
+  step: "embedded script joins family",
+  query: "refs second.ts:1:17",
+  got: [
+    "coverage:partial",
+    "reason:unaccounted_occurrence",
+    "unaccounted:Panel.vue:4:19",
+    "unchecked:Panel.vue",
+    "second.ts:1:17",
+    "main.ts:1:10",
+    "main.ts:5:10",
+    "Panel.vue:2:10",
+    "Tile.svelte:2:10",
+    "Tile.svelte:3:39",
+  ],
+  because: "Vue's template call is reported as doubt, not a proven use.",
+};
 
 it("ECMA: ignored package maps, paths, and embedded scripts", async () => {
   await runJourney({
@@ -153,6 +113,6 @@ it("ECMA: ignored package maps, paths, and embedded scripts", async () => {
         ask: page("second", "second", ["tsconfig.json"], true),
       },
     ],
-    findings: ecmaGaps,
+    findings: [EMBEDDED_GAP],
   });
 }, 80_000);

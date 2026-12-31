@@ -166,9 +166,9 @@ async function prepareWriterSources(
     jobs.map(async (job) => {
       const absolute = path.join(projectRoot, job.relativeFile);
       const source = [
-        'import { shared } from "./shared.js";',
-        "export const " + job.marker + " = 1;",
-        "export const value = shared;",
+        '<?php require_once "./shared.php";',
+        "<?php export const " + job.marker + " = 1;",
+        "<?php $value = shared;",
         "",
       ].join("\n");
       await fsp.writeFile(absolute, source, "utf8");
@@ -189,11 +189,11 @@ describe("disk cache multi-process concurrency", () => {
 
     try {
       await fsp.mkdir(path.join(projectRoot, "src"), { recursive: true });
-      await fsp.writeFile(path.join(projectRoot, "src", "shared.ts"), "export const shared = 1;\n", "utf8");
+      await fsp.writeFile(path.join(projectRoot, "src", "shared.php"), "<?php const shared = 1;\n", "utf8");
       for (let id = 0; id < writerCount; id += 1) {
         await fsp.writeFile(
-          path.join(projectRoot, "src", `worker-${id}.ts`),
-          `import { shared } from "./shared.js";\nexport const value${id} = shared + ${id};\n`,
+          path.join(projectRoot, "src", `worker-${id}.php`),
+          `<?php require_once "./shared.php";\n$value${id} = shared + ${id};\n`,
           "utf8",
         );
       }
@@ -211,7 +211,7 @@ describe("disk cache multi-process concurrency", () => {
           role: "writer",
           id,
           projectRoot,
-          relativeFile: path.join("src", `worker-${id}.ts`),
+          relativeFile: path.join("src", `worker-${id}.php`),
           marker: `MARKER_${id}_${nonce}`,
         });
       }

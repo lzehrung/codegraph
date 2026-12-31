@@ -4,7 +4,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildProjectIndexFromFiles, getUndocumentedApiSurface } from "../src/index.js";
 import { captureCli } from "./helpers/cli.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 
 const fixtures = [
   {
@@ -114,7 +113,6 @@ const fixtures = [
 
 describe("undocumented public API", () => {
   it.each(fixtures)("classifies $language exports", async (fixture) => {
-    useTypeScriptEngine("the documentation of a Python name", /\bpython\b/);
     const { extension, source, captures } = fixture;
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-undocumented-"));
     try {
@@ -131,8 +129,7 @@ describe("undocumented public API", () => {
       expect(!!documented?.target.docstring).toBe(captures);
       expect(undocumented?.target.docstring).toBeUndefined();
       const reported = getUndocumentedApiSurface(index);
-      const checkable = captures && fixture.language !== "python";
-      if (checkable) {
+      if (captures) {
         expect(reported.coverage).toEqual({ state: "complete" });
         expect(reported.symbols.map((item) => item.name.toLowerCase())).toContain("undocumented");
         expect(reported.symbols.map((item) => item.name.toLowerCase())).not.toContain("documented");
@@ -187,7 +184,6 @@ describe("undocumented public API", () => {
   });
 
   it("does not mislabel Python triple-quoted docstrings", async () => {
-    useTypeScriptEngine("the documentation of a Python name");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-undocumented-python-"));
     try {
       const file = path.join(root, "api.py");
@@ -198,9 +194,9 @@ describe("undocumented public API", () => {
       );
       const index = await buildProjectIndexFromFiles(root, [file], { cache: "off" });
       expect([...index.byFile.values()].flatMap((mod) => mod.exports).length).toBeGreaterThan(0);
-      expect(getUndocumentedApiSurface(index)).toEqual({
-        symbols: [],
-        coverage: { state: "partial", uncheckedFiles: [file.replaceAll("\\", "/")] },
+      expect(getUndocumentedApiSurface(index)).toMatchObject({
+        symbols: [{ name: "undocumented" }],
+        coverage: { state: "complete" },
       });
     } finally {
       await rm(root, { recursive: true, force: true });
@@ -387,7 +383,7 @@ describe("undocumented public API", () => {
       const mod = [...index.byFile.values()][0]!;
       const constant = mod.locals.find((def) => def.localName === "exports" && def.kind === "variable");
       const localExports = mod.exports.filter((entry) => entry.type === "local");
-      const exportedAs = byEngine("a CommonJS export", "exports", "default");
+      const exportedAs = "default";
       const exported = localExports.find((entry) => entry.exportedAs === exportedAs);
       expect(constant?.docstring).toBeUndefined();
       expect(exported?.target.kind).toBe("function");

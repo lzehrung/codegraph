@@ -9,13 +9,13 @@ import { writeProjectIndexSnapshot } from "../src/indexer/build-cache/project-sn
 import { loadManifest } from "../src/indexer/build-cache/manifest.js";
 import { closeDiskCacheDatabase } from "../src/indexer/build-cache/module-cache.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 
 const files = {
-  "a.ts": "export function run() { return 1; }\n",
-  "b.ts": "export function run() { return 2; }\n",
-  "caller.ts": 'import { run } from "./a";\nexport function call() { return run(); }\n',
+  "a.php": "<?php function run() { return 1; }\n",
+  "b.php": "<?php function run() { return 2; }\n",
+  "caller.php": '<?php require_once "./a.php";\nfunction call() { return run(); }\n',
 };
 
 async function writeFixture(root: string): Promise<void> {
@@ -41,20 +41,19 @@ function cachedCallables(root: string): Array<{ file: string; key: string }> {
 
 describe("portable callable identities", () => {
   it("stores file-relative, file-distinct callable keys in disk rows and embedded snapshots", async () => {
-    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("cg-callable-persist-");
     try {
       await writeFixture(root);
       const index = await buildProjectIndex(root, { cache: "disk", threads: 1 });
       closeDiskCacheDatabase(root, { cache: "disk" });
       const rows = cachedCallables(root);
-      expect(rows.filter((row) => row.file === "a.ts" || row.file === "b.ts")).toHaveLength(2);
-      expect(new Set(rows.filter((row) => row.file !== "caller.ts").map((row) => row.key)).size).toBe(2);
+      expect(rows.filter((row) => row.file === "a.php" || row.file === "b.php")).toHaveLength(2);
+      expect(new Set(rows.filter((row) => row.file !== "caller.php").map((row) => row.key)).size).toBe(2);
       expect(rows.some((row) => row.key.includes(root.replace(/\\/g, "/")))).toBe(false);
 
       const manifest = await loadManifest(root, { cache: "disk" });
       if (!manifest?.publicationId) throw new Error("Missing publication for embedded snapshot");
-      await writeProjectIndexSnapshot(root, { cache: "memory" }, index, "fixture", null, {
+      await writeProjectIndexSnapshot(root, { cache: "memory" }, index, "fixture", {
         publicationId: manifest.publicationId,
       });
       const snapshotFile = path.join(cacheFolder(root), "project-index-snapshot.json");
@@ -64,8 +63,8 @@ describe("portable callable identities", () => {
       const keys = snapshot.modules.flatMap((module) =>
         module.locals.flatMap((local) => (local.callable ? [{ file: local.file, key: local.callable.key }] : [])),
       );
-      expect(keys.filter((row) => row.file === "a.ts" || row.file === "b.ts")).toHaveLength(2);
-      expect(new Set(keys.filter((row) => row.file !== "caller.ts").map((row) => row.key)).size).toBe(2);
+      expect(keys.filter((row) => row.file === "a.php" || row.file === "b.php")).toHaveLength(2);
+      expect(new Set(keys.filter((row) => row.file !== "caller.php").map((row) => row.key)).size).toBe(2);
       expect(keys.some((row) => row.key.includes(root.replace(/\\/g, "/")))).toBe(false);
     } finally {
       await fs.rm(root, { recursive: true, force: true });
@@ -86,13 +85,13 @@ describe("portable callable identities", () => {
       await fs.cp(root, movedRoot, { recursive: true, preserveTimestamps: true });
       const report: BuildReport = { timings: {} };
       const index = await buildProjectIndexIncremental(movedRoot, { cache: "disk", threads: 1, report });
-      const target = path.join(movedRoot, "a.ts").replace(/\\/g, "/");
-      const decoy = path.join(movedRoot, "b.ts").replace(/\\/g, "/");
-      const caller = path.join(movedRoot, "caller.ts");
+      const target = path.join(movedRoot, "a.php").replace(/\\/g, "/");
+      const decoy = path.join(movedRoot, "b.php").replace(/\\/g, "/");
+      const caller = path.join(movedRoot, "caller.php");
       const goto = await goToDefinition(index, {
         file: caller,
         line: 2,
-        column: files["caller.ts"].split("\n")[1]!.lastIndexOf("run") + 1,
+        column: files["caller.php"].split("\n")[1]!.lastIndexOf("run") + 1,
       });
       expect(goto.status).toBe("ok");
       if (goto.status === "ok") expect(goto.definition.file).toBe(target);

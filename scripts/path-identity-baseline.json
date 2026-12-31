@@ -676,14 +676,6 @@
     {
       "file": "src/indexer/build-cache/project-snapshot.ts",
       "rule": "raw-path-key",
-      "symbol": "isListedFile",
-      "fingerprint": "3efb60093737032257cb74ed53591deebaae0981fd1896ebfec1a69fa30e18aa",
-      "expression": "listed . entries . has ( file )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-cache/project-snapshot.ts",
-      "rule": "raw-path-key",
       "symbol": "collectSnapshotModules",
       "fingerprint": "494e2da189885f32838b2255f54858a5f4e43b33e9e141539e4d6779d9608031",
       "expression": "hydratedSnapshotModulesCache . get ( snapshotPath )",
@@ -948,14 +940,6 @@
     {
       "file": "src/indexer/build-index.ts",
       "rule": "raw-path-key",
-      "symbol": "buildProjectIndexIncrementalInProbeCache::loadMatchPathForFile",
-      "fingerprint": "1da9c30f9fe50ca3b0e33bd997429585568c95a0cdb9ea3f78a304a36ed62266",
-      "expression": "tsconfigMatchPathByDirectory . get ( directory )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
       "symbol": "buildIndexFromFileListInProbeCache::<anonymous>",
       "fingerprint": "204fd73d56f497b991fa242425309271d85dffc2910ae9cbc663edcf659ab2b1",
       "expression": "manifestEntries . set ( file , initialManifestEntry )",
@@ -1212,14 +1196,6 @@
     {
       "file": "src/indexer/build-index.ts",
       "rule": "raw-path-key",
-      "symbol": "buildIndexFromFileListInProbeCache::loadMatchPathForFile",
-      "fingerprint": "61aca292830e36326539810ee1efe37c3e42e0c5b0b8d82d54d50511fec454fb",
-      "expression": "tsconfigMatchPathByDirectory . set ( directory , matchPath )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
       "symbol": "collectStaleCachedModules::<anonymous>",
       "fingerprint": "62fdfd5b6d3ecf6818620a9ea95f48f32878f3f9a61fbd8652203fcfb44fe3f8",
       "expression": "stale . add ( file )",
@@ -1348,14 +1324,6 @@
     {
       "file": "src/indexer/build-index.ts",
       "rule": "raw-path-key",
-      "symbol": "buildIndexFromFileListInProbeCache::loadMatchPathForFile",
-      "fingerprint": "77d909db837e77bfd5140b8eae935451e4a4d1477705953bbd02b538df2215d9",
-      "expression": "tsconfigMatchPathByDirectory . get ( directory )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
       "symbol": "buildIndexFromFileListInProbeCache",
       "fingerprint": "7b096d717815b02d78ad01267a036ec46a083fa3d72135472eccf1aba50a5e61",
       "expression": "baseline ?. files [ file ]",
@@ -1476,14 +1444,6 @@
     {
       "file": "src/indexer/build-index.ts",
       "rule": "raw-path-key",
-      "symbol": "buildProjectIndexIncrementalInProbeCache::loadMatchPathForFile",
-      "fingerprint": "9e37c7dd656e8264663371c33a371fb372c8de19dc90f4b478a0aba402f49c5a",
-      "expression": "tsconfigMatchPathByDirectory . set ( directory , matchPath )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
       "symbol": "collectStaleCachedModules::markImportersOfDeletedTargets",
       "fingerprint": "9f2c7ef04d355253e9588a6c9c845bcb6b5fe2218cb8938b3e9df28c054eaa95",
       "expression": "stale . add ( file )",
@@ -1495,14 +1455,6 @@
       "symbol": "extractProjectFilesBeforeResolution::<anonymous>",
       "fingerprint": "a0e2512af081714fde36d79b1672e480adbbc055eeaf5885bfd0e8327a2bda51",
       "expression": "args . trustedSources ?. get ( file )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
-      "symbol": "buildIndexedModuleForFile",
-      "fingerprint": "a1ce5eca4cdbcc3ac10b87cfbe5a0b8f732eb2882bf1bdcab2d035844f25661e",
-      "expression": "args . bloomFilterCache . set ( args . file , bloomFilterFromWorker ( prepared . workerBloomFilter ) )",
       "count": 1
     },
     {
@@ -1978,30 +1930,6 @@
       "count": 1
     },
     {
-      "file": "src/indexer/dependency-recorder.ts",
-      "rule": "raw-path-key",
-      "symbol": "recordFileSystemProbe",
-      "fingerprint": "21b6500d258469429ac0d0636246bcc3b05c96b489d238801af38a4fcbae0872",
-      "expression": "( recorder . files ??= new Set ( ) ) . add ( path )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/dependency-recorder.ts",
-      "rule": "raw-path-key",
-      "symbol": "recordModuleRead",
-      "fingerprint": "79965c137212c9f6112406f07e09bad21818c9bf704434793cdce0e739f7f8c3",
-      "expression": "( recorder . modules ??= new Set ( ) ) . add ( fileKey )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/dependency-recorder.ts",
-      "rule": "raw-path-key",
-      "symbol": "recordSyntaxRead",
-      "fingerprint": "a60fd819fa8f84843fdeee35a4265458b9b8171ac125e80ee30a37be47fa71be",
-      "expression": "( recorder . syntax ??= new Set ( ) ) . add ( fileKey )",
-      "count": 1
-    },
-    {
       "file": "src/indexer/file-generation-identity.ts",
       "rule": "raw-path-key",
       "symbol": "fileGenerationIdentity",
@@ -2039,30 +1967,6 @@
       "symbol": "appendPhpComposerImplicitImports",
       "fingerprint": "7acf97b8e64a8441e85d3eb0f91e883609ff1d53a63185f8e529a1a7add7cb2e",
       "expression": "seenResolved . has ( normalizedResolved )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/imports/python.ts",
-      "rule": "raw-path-key",
-      "symbol": "pythonPackageInitializer",
-      "fingerprint": "0a60f01a7e4ae606c84256df08b84572fb74dcc20ff7c0463cd7230c64e795a4",
-      "expression": "initializers . get ( file )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/imports/python.ts",
-      "rule": "raw-path-key",
-      "symbol": "pythonPackageInitializerReaders",
-      "fingerprint": "8950136040cb9a33bf0b759ad3c8ae4247c478f05c958ce030e264344629352b",
-      "expression": "skip . has ( file )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/imports/python.ts",
-      "rule": "raw-path-key",
-      "symbol": "pythonPackageInitializer",
-      "fingerprint": "96d92c4c0c7543418ce1da8eb80f397058b1999f9fd4cb9f8f504750ef418148",
-      "expression": "initializers . set ( file , initializer )",
       "count": 1
     },
     {
@@ -2143,14 +2047,6 @@
       "symbol": "partitionTrackedManifestFiles",
       "fingerprint": "2c0f4123a2a1101d25b66bbc15a079d12de200e2a3e6e57f1725b88b60d0ae5a",
       "expression": "trackedEntries [ file ]",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/incremental-plan.ts",
-      "rule": "raw-path-key",
-      "symbol": "pythonImportersOfPackages",
-      "fingerprint": "30b82ee7b1192e38643f75c93b9ec3ef1a48d954897feee0670df28011f7cbb7",
-      "expression": "importers . add ( file )",
       "count": 1
     },
     {
@@ -2466,14 +2362,6 @@
       "count": 1
     },
     {
-      "file": "src/indexer/module-record.ts",
-      "rule": "path-case",
-      "symbol": "collectJsonDependencies",
-      "fingerprint": "fd6a6d6d5b7e30b6a695c6790f112612cf851afdd9482cbf58abf3376fe2ce48",
-      "expression": "resolved ?. toLowerCase ( )",
-      "count": 1
-    },
-    {
       "file": "src/indexer/name-lookup-policies/java-switch-cases.ts",
       "rule": "raw-path-key",
       "symbol": "hasReachableEnumConstant",
@@ -2487,14 +2375,6 @@
       "symbol": "resolveCppUsingDirectiveName::<anonymous>",
       "fingerprint": "c4fc3e26ded8ec8d06664a988dd5446ccdae27604d3838b1cecc695156e5b33a",
       "expression": "entryOffsets . get ( directive . fileKey )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/navigation-goto.ts",
-      "rule": "raw-path-key",
-      "symbol": "resolveMemberAccessDefinition",
-      "fingerprint": "edb38dadbe9df1babd1d84892d99754b8de2ca1b0dd88f7040e86ecd661235e6",
-      "expression": "getCompilationUnitPeers ( index , mod . file ) . files . has ( memberDef . file )",
       "count": 1
     },
     {

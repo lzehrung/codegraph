@@ -89,7 +89,8 @@ describe("source module structure", () => {
     const result = spawnSync(
       process.execPath,
       ["./dist/cli.js", "cycles", "--root", ".", "./src", "--sort", "priority", "--json"],
-      { windowsHide: true, cwd: repoRoot, encoding: "utf8" },
+      // The older mode prints which languages it no longer changes.
+      { windowsHide: true, cwd: repoRoot, encoding: "utf8", env: { ...process.env, CODEGRAPH_ENGINE: "" } },
     );
 
     expect(result.status).toBe(0);

@@ -10,9 +10,8 @@ import type { ScopeIndex } from "../../indexer/scope-types.js";
 import { findCommentEnd } from "../../impact/call-compatibility/text-scanner.js";
 import { selectMember, type MemberModel, type MemberSelection } from "../../indexer/member-selection.js";
 import { SymbolKind, type ModuleIndex, type SymbolDef } from "../../indexer/types.js";
-import { GO_SUPPORT, type LanguageSupport } from "../../languages.js";
+import type { LanguageSupport } from "../../languages.js";
 import type { CallableIdentity } from "../../languages/callable-arity.js";
-import { isJsTsLanguage } from "../../languages/js-family.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { isCommentNode, rootNodeOf, sliceText } from "../../util/ast.js";
 import { foldPhpIdentifierCase, XID_IDENTIFIER_SOURCE } from "../../util/identifiers.js";
@@ -45,8 +44,6 @@ import type {
   ReceiverProperty,
 } from "./receiver-types.js";
 
-const GO_MEMBER_NAME_PATTERN = GO_SUPPORT.exportedNamePattern;
-
 export const receiverSyntaxDeps: ReceiverSyntaxDeps = {
   constructorNameNode,
   nearestMemberContainer,
@@ -54,7 +51,6 @@ export const receiverSyntaxDeps: ReceiverSyntaxDeps = {
   declarationMemberArity,
   findFirstNodeByType,
   isIdentifierType,
-  constructionTypeName,
   unwrapNamedType,
   sameSyntaxNode,
 };
@@ -72,8 +68,6 @@ export type ReceiverCallCandidate = {
   /** Resolve only through supertypes, for explicit `parent`/`super`/`base` receivers. */
   viaSupertypes: boolean;
   memberName: string;
-  /** Files proven to share the caller's Go package; only those see unexported methods. */
-  goPackagePeerFiles?: ReadonlySet<string>;
   /** Match the member name with PHP's ASCII case-insensitive method rule. */
   caseInsensitiveMemberName?: boolean;
   /**
@@ -86,13 +80,6 @@ export type ReceiverCallCandidate = {
   site: NonNullable<SymbolGraph["edges"][number]["site"]>;
   /** Required static/instance scope; omitted candidates are classified from site. */
   memberScope?: ReceiverMemberScope;
-  /** Python receiver syntax that can resolve to an instance-assigned attribute. */
-  pythonInstanceReceiver?: boolean;
-  /**
-   * The member the file's own receiver resolution proved for a Python instance receiver, as its unit computed it:
-   * a node id, or `null` when it proved none. Absent when the unit left the call to the global phase.
-   */
-  pythonInstanceTarget?: string | null;
   /** Receiver names a class context (e.g. `self` inside Ruby `Struct.new`), so generated instance members stay hidden. */
   hideGeneratedMembers?: boolean;
 };
@@ -252,16 +239,14 @@ const HIERARCHY_LABELS: Record<string, true> = {
 };
 const UNPROVEN_HERITAGE_EXPRESSION_TYPES = new Set([
   "binary_expression",
-  // Python `class A(make_base())` and Ruby `class A < Other.const_get(:Base)` call a function or method for the base:
-  // neither its callee chain nor its arguments is a base.
+  // Ruby `class A < Other.const_get(:Base)` calls a method for the base: neither its callee chain nor its arguments is a
+  // base.
   "call",
   "call_expression",
   // Ruby: `class P < (flag ? Other::Base : Object)` picks its base at run time.
   "conditional",
   // A Kotlin function type (`(Event) -> Unit`) inherits a function interface; its parameter and return types are not supertypes.
   "function_type",
-  // A TypeScript namespace-qualified type (`ns.Contract`) names a member of that namespace; its bare name would bind elsewhere.
-  "nested_type_identifier",
   "new_expression",
   "subscript_expression",
   "ternary_expression",
@@ -271,15 +256,11 @@ export function isUnprovenHeritageExpression(node: SyntaxNodeLike): boolean {
   return UNPROVEN_HERITAGE_EXPRESSION_TYPES.has(node.type);
 }
 
-/** Python base-list entries that are never base types: `metaclass=M` and other keyword arguments, and `*bases` splats. */
-const NON_BASE_HERITAGE_ARGUMENT_TYPES = new Set(["keyword_argument", "dictionary_splat", "list_splat"]);
-
 /** Parents whose `argument_list` is a base constructor call's arguments (C# `class C(int x) : Base(x)`, `record R(int x) : Base(x)`). */
 const BASE_CALL_ARGUMENT_PARENT_TYPES = new Set(["base_list", "primary_constructor_base_type"]);
 
-/** A base-list entry that never names a base type: a Python keyword argument or splat, or a base constructor call's arguments. */
+/** A base-list entry that never names a base type: a base constructor call's arguments. */
 export function isNonBaseHeritageArgument(node: SyntaxNodeLike): boolean {
-  if (NON_BASE_HERITAGE_ARGUMENT_TYPES.has(node.type)) return true;
   return node.type === "argument_list" && BASE_CALL_ARGUMENT_PARENT_TYPES.has(node.parent?.type ?? "");
 }
 
@@ -693,31 +674,6 @@ function rubyNewReceiverNameNode(node: SyntaxNodeLike, source: string, sup: Lang
 
 const NULLISH_TYPE_TEXT = new Set(["undefined", "null", "void"]);
 
-/**
- * The `typeof import("spec")` type query a TypeScript annotation names, ignoring `| undefined` and
- * `| null`: such a binding holds the module namespace of `spec`.
- */
-export function typescriptImportTypeQuery(annotation: SyntaxNodeLike): SyntaxNodeLike | null {
-  let current: SyntaxNodeLike | null = annotation;
-  while (current?.type === "type_annotation") current = current.namedChildren[0] ?? null;
-  if (current?.type === "union_type") {
-    const members: SyntaxNodeLike[] = current.namedChildren.filter(
-      (member) => !NULLISH_TYPE_TEXT.has(member.text.trim()),
-    );
-    current = members.length === 1 ? members[0]! : null;
-  }
-  if (current?.type !== "type_query") return null;
-  const call = current.namedChildren[0];
-  return call?.type === "call_expression" && call.childForFieldName("function")?.type === "import" ? current : null;
-}
-
-/** The module specifier of a `typeof import("spec")` type query. */
-export function importTypeQuerySpecifier(typeQuery: SyntaxNodeLike): string | null {
-  const argument = typeQuery.namedChildren[0]?.childForFieldName("arguments")?.namedChildren[0];
-  if (argument?.type !== "string") return null;
-  return argument.namedChildren.find((child) => child.type === "string_fragment")?.text ?? null;
-}
-
 export function unwrapNamedType(node: SyntaxNodeLike, sup: LanguageSupport): SyntaxNodeLike | null {
   let current: SyntaxNodeLike | null = node;
   while (current) {
@@ -926,14 +882,7 @@ function receiverBindingName(
   receiverName: string,
   source: string,
   sup: LanguageSupport,
-  syntax: ReceiverSyntaxContext,
 ): SyntaxNodeLike | undefined {
-  const parallel = syntax.policy?.receiverResolution?.syntax?.parallelBindings?.[node.type];
-  if (parallel) {
-    const normalized = sup.normalizeIdentifier(receiverName);
-    const matched = parallel.names(node).find((name) => sup.normalizeIdentifier(name.text) === normalized);
-    if (matched) return matched;
-  }
   const name = bindingIdentifier(node, sup);
   if (name && visibleReceiverBindingName(name, receiver, receiverName, source, sup)) return name;
   if (node.type !== "property_declaration") return;
@@ -957,15 +906,10 @@ function receiverBindingName(
 
 export function constructionTypeFromBinding(
   node: SyntaxNodeLike,
-  receiverName: string,
   source: string,
   sup: LanguageSupport,
   syntax: ReceiverSyntaxContext,
 ): SyntaxNodeLike | null {
-  const parallel = syntax.policy?.receiverResolution?.syntax?.parallelBindings?.[node.type];
-  if (parallel) {
-    return parallel.construction(node, receiverName, source, sup, syntax, receiverSyntaxDeps);
-  }
   const value = bindingValueExpression(node);
   if (value) {
     const fromValue = constructionTypeName(value, source, sup, syntax);
@@ -983,7 +927,7 @@ function bindingProof(
   syntax: ReceiverSyntaxContext,
 ): BindingProof {
   if (!BINDING_DECLARATION_TYPES.has(node.type)) return { status: "none" };
-  const declaration = receiverBindingName(node, receiver, receiverName, source, sup, syntax);
+  const declaration = receiverBindingName(node, receiver, receiverName, source, sup);
   if (!declaration) return { status: "none" };
   // A parameter written `T...` holds a collection of `T`, so its written type names no receiver type.
   for (let index = 0; ; index += 1) {
@@ -991,13 +935,9 @@ function bindingProof(
     if (!child) break;
     if (child.type === "...") return { status: "unproven" };
   }
-  const annotation = isJsTsLanguage(sup.id) ? node.childForFieldName("type") : null;
-  const annotated = annotation ? (unwrapNamedType(annotation, sup) ?? typescriptImportTypeQuery(annotation)) : null;
-  if (annotated) return { status: "declared", node: annotated, declaration };
-  const parallel = syntax.policy?.receiverResolution?.syntax?.parallelBindings?.[node.type];
-  const declared = !parallel || node.childForFieldName("type") ? declaredTypeNameNode(node, sup, syntax.access) : null;
+  const declared = declaredTypeNameNode(node, sup, syntax.access);
   if (declared) return { status: "declared", node: declared, declaration };
-  const typeNode = constructionTypeFromBinding(node, receiverName, source, sup, syntax);
+  const typeNode = constructionTypeFromBinding(node, source, sup, syntax);
   if (typeNode) return { status: "type", node: typeNode, declaration };
   const rules = syntax.skipDeclaredReturn ? undefined : syntax.policy?.receiverResolution?.syntax?.declaredReturn;
   const result = rules?.binding(node, receiverName, sup);
@@ -1034,7 +974,7 @@ function findPriorConstructorInContainer(
     const proof = bindingProof(current, receiver, receiverName, source, sup, syntax);
     if (proof.status === "declared") {
       typeEvidence = { typeNode: proof.node, origin: "declared-type", declaration: proof.declaration };
-      declared = isJsTsLanguage(sup.id);
+      declared = false;
       return true;
     }
     if (declared && proof.status !== "none") return true;
@@ -1056,7 +996,7 @@ function findPriorConstructorInContainer(
         const name = typeEvidence.declaration;
         const type = name?.parent?.childForFieldName("type");
         if (name && type) {
-          typeEvidence = { origin: "declared-return", result: { binding, declared: { name, type } } };
+          typeEvidence = { origin: "declared-return", result: { binding, declared: { name } } };
           return true;
         }
       }
@@ -1115,22 +1055,14 @@ function bindingContainerDeclaresNameBefore(
   receiverName: string,
   source: string,
   sup: LanguageSupport,
-  syntax: ReceiverSyntaxContext,
 ): boolean {
-  const assignmentUpdatesExisting = isJsTsLanguage(sup.id);
-  const parallelBindings = syntax.policy?.receiverResolution?.syntax?.parallelBindings;
   const receiverStart = receiver.startIndex;
   const visit = (current: SyntaxNodeLike): boolean => {
     if (current.startIndex >= receiverStart) return false;
     const type = current.type;
     if (current !== node && isSkippableBindingContainer(current, type, receiverStart, sup)) return false;
     // In these languages an assignment updates an existing binding instead of declaring one.
-    if (
-      BINDING_DECLARATION_TYPES.has(type) &&
-      !parallelBindings?.[type]?.assignment &&
-      (type !== "assignment_expression" || !assignmentUpdatesExisting) &&
-      receiverBindingName(current, receiver, receiverName, source, sup, syntax)
-    ) {
+    if (BINDING_DECLARATION_TYPES.has(type) && receiverBindingName(current, receiver, receiverName, source, sup)) {
       return true;
     }
     for (const child of current.namedChildren) {
@@ -1156,7 +1088,7 @@ function findVisiblePriorConstructor(
       sup.createsFunctionScope(current)
     ) {
       const constructor = findPriorConstructorInContainer(current, receiver, receiverName, source, sup, syntax);
-      if (constructor || bindingContainerDeclaresNameBefore(current, receiver, receiverName, source, sup, syntax)) {
+      if (constructor || bindingContainerDeclaresNameBefore(current, receiver, receiverName, source, sup)) {
         return constructor;
       }
     }
@@ -1299,38 +1231,6 @@ export function nodeInStaticMemberContext(node: SyntaxNodeLike, source: string):
   return false;
 }
 
-const JS_TS_DYNAMIC_THIS_FUNCTION_TYPES: Record<string, true> = {
-  function: true,
-  function_declaration: true,
-  function_expression: true,
-  generator_function: true,
-  generator_function_declaration: true,
-  method_definition: true,
-};
-
-/**
- * Ordinary JS/TS functions and object-literal methods own `this`/`super`; arrows preserve the
- * enclosing class member's receiver. Crossing one of those dynamic boundaries makes the class
- * receiver unproven.
- */
-export function keywordReceiverCrossesDynamicBoundary(sup: LanguageSupport, node: SyntaxNodeLike): boolean {
-  if (!isJsTsLanguage(sup.id)) return false;
-  const container = nearestMemberContainer(node);
-  if (!container) return false;
-  let current: SyntaxNodeLike | null = node.parent;
-  while (current && current !== container) {
-    if (JS_TS_DYNAMIC_THIS_FUNCTION_TYPES[current.type]) {
-      const directlyOwnedClassMethod =
-        current.type === "method_definition" &&
-        current.parent?.type === "class_body" &&
-        current.parent.parent?.startIndex === container.startIndex;
-      return !directlyOwnedClassMethod;
-    }
-    current = current.parent;
-  }
-  return false;
-}
-
 export function keywordReceiverMemberScope(
   sup: LanguageSupport,
   receiverName: string,
@@ -1374,7 +1274,6 @@ export function classifyReceiver(
   if (!text) return { kind: "unknown", receiver };
   const keywordKind = keywordReceiverKind(sup.id, text);
   if (keywordKind) {
-    if (keywordReceiverCrossesDynamicBoundary(sup, accessNode)) return { kind: "unknown", receiver };
     const memberScope = keywordReceiverMemberScope(sup, text, accessNode, source);
     return keywordKind === "own" ? { kind: "own-type", memberScope } : { kind: "supertype", memberScope };
   }
@@ -1962,12 +1861,7 @@ export function emitReceiverCallEdges(
         fileIdentityKey(node.file) !== fileIdentityKey(useFile)
       )
         return false;
-      return (
-        !activeCandidate.goPackagePeerFiles ||
-        !GO_MEMBER_NAME_PATTERN ||
-        GO_MEMBER_NAME_PATTERN.test(node.name) ||
-        activeCandidate.goPackagePeerFiles.has(node.file)
-      );
+      return true;
     },
     sameSignature: (a, b) => overridingSignatures?.get(a)?.has(b) ?? false,
   };
@@ -2005,7 +1899,7 @@ export function emitReceiverCallEdges(
     activeCandidate = candidate;
     activeOwner = owner;
     let phpLookupKey: string | undefined;
-    if (phpLookupsByOwner && candidate.caseInsensitiveMemberName && !candidate.goPackagePeerFiles) {
+    if (phpLookupsByOwner && candidate.caseInsensitiveMemberName) {
       const visibilityFile = fileHiddenMemberIds.size ? fileIdentityKey(candidate.site.file) : "";
       phpLookupKey = `${visibilityFile}\0${foldPhpIdentifierCase(candidate.memberName)}\0${memberScope}\0${candidate.argumentCount}\0${candidate.viaSupertypes}`;
     }

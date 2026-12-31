@@ -24,7 +24,7 @@ import {
 import type { ProjectIndex, SymbolDef } from "../src/indexer/types.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { exportedNamesOf, referenceCandidatesByFullScan, relativeTo } from "./helpers/reference-candidate-oracle.js";
 import { PYTHON_DOTTED_IMPORT_FILES } from "./helpers/python-dotted-import-fixture.js";
 
@@ -167,23 +167,6 @@ describe("reference candidate selection", () => {
       "src/use-outer.ts",
     ]);
     expect(result.referenceCoverage?.state).toBe("complete");
-  });
-
-  it("offers the consumers of an unaliased dotted Python import as candidates of the package's definitions", async () => {
-    useTypeScriptEngine("reference collector");
-    const root = await writeProject({ ...PYTHON_DOTTED_IMPORT_FILES });
-    const index = await buildProjectIndex(root, { cache: "off" });
-
-    const packageHelper = candidateFilesOf(index, root, definitionOf(index, "helper", "pkg/__init__.py"));
-    expect(packageHelper).toEqual(
-      expect.arrayContaining(["use_one.py", "use_deep.py", "use_plain.py", "use_both.py", "use_both2.py"]),
-    );
-    // `import pkg.mod as m` binds the submodule alone, so it cannot reach the package's `helper`.
-    expect(packageHelper).not.toContain("use_alias.py");
-
-    const submoduleHelper = candidateFilesOf(index, root, definitionOf(index, "helper", "pkg/mod.py"));
-    expect(submoduleHelper).toEqual(expect.arrayContaining(["use_one.py", "use_alias.py"]));
-    expect(submoduleHelper).not.toContain("use_deep.py");
   });
 
   it.each([false, true])(
@@ -375,13 +358,12 @@ class CountingMap<K, V> extends Map<K, V> {
 }
 
 const MEMBER_PROJECT: Record<string, string> = {
-  ...CHAIN_PROJECT,
-  "src/widget.ts":
-    "export class Widget {\n  render(): number {\n    return 1;\n  }\n  size = 2;\n}\nexport function make(): Widget {\n  return new Widget();\n}\n",
-  "src/use-widget.ts":
-    'import { Widget, make } from "./widget";\nexport const w = new Widget().render() + make().render();\n',
-  "src/widget-barrel.ts": 'export * from "./widget";\n',
-  "src/use-widget-barrel.ts": 'import { Widget } from "./widget-barrel";\nexport const v = new Widget().size;\n',
+  "src/Widget.php":
+    "<?php namespace Lib;\nclass Widget {\n  public function render(): int { return 1; }\n  public function measure(): int { return 2; }\n}\nfunction make(): Widget { return new Widget(); }\nfunction helper(): int { return 2; }\nfunction other(): int { return 3; }\n",
+  "src/use-widget.php":
+    "<?php namespace App;\nrequire_once './Widget.php';\nuse Lib\\Widget;\nuse function Lib\\make;\nuse function Lib\\helper;\nfunction run(Widget $widget): int { return $widget->render() + make()->measure() + helper(); }\n",
+  "src/decoy.php":
+    "<?php namespace Decoy;\nclass Widget { public function measure(): int { return 0; } public function render(): int { return 0; } }\n",
 };
 
 describe("per-index reference structures", () => {
@@ -392,14 +374,9 @@ describe("per-index reference structures", () => {
     const counting = new CountingMap(index.byFile);
     index.byFile = counting;
 
-    const lookups = [
-      definitionOf(index, "helper", "src/def.ts"),
-      definitionOf(index, "Widget", "src/widget.ts"),
-      definitionOf(index, "render", "src/widget.ts"),
-      definitionOf(index, "other", "src/def.ts"),
-      definitionOf(index, "make", "src/widget.ts"),
-      definitionOf(index, "size", "src/widget.ts"),
-    ];
+    const lookups = ["helper", "Widget", "render", "other", "make", "measure"].map((name) =>
+      definitionOf(index, name, "src/Widget.php"),
+    );
     // The first lookups of each kind build what they need: the member lookups the module table and coverage facts.
     for (const def of lookups.slice(0, 3)) await findReferences(index, { def });
     expect(counting.iterations).toBeGreaterThan(0);
@@ -547,7 +524,7 @@ describe("reference coverage of a member lookup", () => {
 
   it("reports only the files the receiver scan reached before the reference limit", async () => {
     // The Rust engine knows the names of every broken file before anybody asks.
-    const affected = byEngine("the place of a doubt", ["0-broken.ts"], ["0-broken.ts", "c-broken.ts", "z-broken.ts"]);
+    const affected = ["0-broken.ts", "c-broken.ts", "z-broken.ts"];
     expect(await coverageOf(1)).toEqual({ reasons: ["parse_error", "truncated"], affected });
   });
 });

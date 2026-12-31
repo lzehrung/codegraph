@@ -17,6 +17,7 @@ pub(super) static RULES: Rules = Rules {
         (Kind::HOLES, &["interpolation_format_clause"]),
         (Kind::ROLES, &["anonymous_object_creation_expression", "parameter", "tuple_expression"]),
     ],
+    mended: None,
     symbols: Some(csharp::has_symbol),
     // No string is a name.
     quoted: |_, _| None,

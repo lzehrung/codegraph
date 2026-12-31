@@ -6,17 +6,16 @@ import { takeDetailedGraphDebugRecords, type DetailedGraphBuildRecord } from "..
 import type { DetailedSymbolGraph } from "../src/graphs/symbol-graph-detailed.js";
 import { exportCutObserver } from "../src/indexer/export-cut-observer.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const FLAGS = ["CODEGRAPH_DEBUG_DETAILED_GRAPH_TIMINGS", "CODEGRAPH_DEBUG_EXPORT_CUTS"] as const;
 
-// `a.ts` and `b.ts` re-export each other. Looking `missing` up through `./a` walks a, b, and a again; the repeated
-// visit is a cut walk. The call in `c.ts` repeats that lookup with its argument count while the file's passes run.
+// The TypeScript exports form a cycle, but only the Ruby function bodies run through the older graph pass.
 const FIXTURE: Readonly<Record<string, string>> = {
   "a.ts": 'export * from "./b";\nexport function fromA(): number {\n  return 1;\n}\n',
   "b.ts": 'export * from "./a";\nexport function fromB(): number {\n  return 2;\n}\n',
   "c.ts":
     'import { fromB, missing } from "./a";\nexport function useBoth(): number {\n  return fromB() + missing(1);\n}\n',
+  "helper.rb": "def one\n  1\nend\n\ndef run\n  one\nend\n",
 };
 
 const STAGES = [
@@ -24,8 +23,6 @@ const STAGES = [
   "base",
   "files",
   "kotlinProperties",
-  "pythonReceivers",
-  "typeScriptOverloads",
   "memberIdentities",
   "inheritedSignatures",
   "receiverEdges",
@@ -66,8 +63,7 @@ describe("detailed graph debug measurements", () => {
     expect(exportCutObserver).toBeUndefined();
   });
 
-  it("measure stages, passes, files, and cut walks without changing the graph", async () => {
-    useTypeScriptEngine("detailed graph units");
+  it("attributes the export cycle cut to the base graph and measures the Ruby file passes", async () => {
     const root = await fixtureRoot();
     const plain = serialized(await buildGraph(root));
     for (const flag of FLAGS) process.env[flag] = "1";
@@ -81,9 +77,8 @@ describe("detailed graph debug measurements", () => {
     expect(Object.keys(build.stages ?? {})).toEqual(STAGES);
     expect(build.passes?.functionBodies).toBeGreaterThanOrEqual(0);
     const fileNames = (files: Iterable<string>): string[] => [...files].map((file) => path.basename(file)).sort();
-    expect(fileNames(Object.keys(build.fileWallMs ?? {}))).toEqual(["a.ts", "b.ts", "c.ts"]);
-    expect(build.files).toBe(3);
-    expect(build.exportCuts?.events).toBeGreaterThan(0);
-    expect(fileNames(build.exportCuts?.files ?? [])).toContain("c.ts");
+    expect(fileNames(Object.keys(build.fileWallMs ?? {}))).toEqual(["a.ts", "b.ts", "c.ts", "helper.rb"]);
+    expect(build.files).toBe(4);
+    expect(build.exportCuts).toEqual({ events: 1, roots: 1, byStage: { base: 1 }, files: [] });
   });
 });

@@ -12,7 +12,6 @@ import {
   type Batch3Fixture,
   type Place,
 } from "./csharp-java-batch3-fixture.js";
-import { byEngine } from "./engine.js";
 import { probeAnswers, siteOf, snapshotOf, type Site } from "./warm-builds.js";
 
 const TYPES = "p/types.go";
@@ -83,7 +82,7 @@ const valueOwners: Partial<Record<(typeof forms)[number][0], keyof typeof owners
   viaSameTypeRange: "cli",
 };
 const calls = forms.map(([name, , owner], index) => ({
-  owner: byEngine("a Go method or field reached through a known value", owner, valueOwners[name] ?? owner),
+  owner: valueOwners[name] ?? owner,
   use: { file: USE, line: header.length + index + 1, token: METHOD },
   caller: { file: USE, line: header.length + index + 1, token: name },
 }));
@@ -104,7 +103,7 @@ export async function expectGoReceiverOwnerReferences(fixture: Batch3Fixture, in
   // The receiver from the missing package is still an exact location of doubt, not a use of either method.
   const unknown = calls.find(({ caller }) => caller.token === "viaExternal")!.use;
   const { line, column } = placeOf(fixture.sources, unknown);
-  const witness = byEngine("the place of a doubt", {}, { unaccountedOccurrence: `${unknown.file}:${line}:${column}` });
+  const witness = { unaccountedOccurrence: `${unknown.file}:${line}:${column}` };
   expect(references).toEqual(
     declarations.map(([owner, declaration]) => {
       const uses = calls.filter((call) => call.owner === owner).map((call) => call.use);
@@ -203,17 +202,11 @@ export async function expectGoReceiverOwnerCacheTransitions(cache: "memory" | "d
         expect(await switchAnswer(await buildProjectIndex(root, { ...options, cache }))).toEqual(coldSwitch);
       }
       // The case clause supplies a type. A separate unresolved selector on the empty struct still blocks rename.
-      expect(coldSwitch.gotos).toEqual(
-        byEngine("a Go method or field reached through a known value", ["not_found"], ["owner.go:3:12"]),
-      );
+      expect(coldSwitch.gotos).toEqual(["owner.go:3:12"]);
       expect(coldSwitch.renames).toEqual([
         {
           safe: false,
-          sites: byEngine(
-            "a Go method or field reached through a known value",
-            ["owner.go:3:12"],
-            ["owner.go:3:12", "peer.go:5:7"],
-          ),
+          sites: ["owner.go:3:12", "peer.go:5:7"],
         },
       ]);
     } finally {

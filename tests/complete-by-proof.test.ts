@@ -58,20 +58,7 @@ const fixtures: readonly Fixture[] = [
     target: { file: "Definition.ts", line: 1, token: "entryPoint" },
     decoy: { file: "Decoy.js", line: 2, token: "entryPoint" },
     omitted: { file: "Use.js", line: 3, token: "entryPoint" },
-    isListed: byEngine("a script beside a script", false, true),
-  },
-  {
-    name: "Python member call",
-    files: {
-      "Target.py": "class Target:\n    def calculate(self):\n        return 1\n",
-      "Decoy.py":
-        "class Decoy:\n    def calculate(self):\n        return 2\n\ndef run(receiver: Decoy):\n    return receiver.calculate()\n",
-      "Use.py": "from Target import Target\ndef run(receiver: Target):\n    return receiver.calculate()\n",
-    },
-    target: { file: "Target.py", line: 2, token: "calculate" },
-    decoy: { file: "Decoy.py", line: 6, token: "calculate" },
-    omitted: { file: "Use.py", line: 3, token: "calculate" },
-    omitWithCollector: true,
+    isListed: true,
   },
   {
     name: "Java member call",
@@ -110,19 +97,6 @@ const fixtures: readonly Fixture[] = [
     target: { file: "Target.swift", line: 1, token: "calculate" },
     decoy: { file: "Decoy.swift", line: 2, token: "calculate" },
     omitted: { file: "Use.swift", line: 1, token: "calculate" },
-    omitWithCollector: true,
-  },
-  {
-    name: "Go member call",
-    files: {
-      "target.go": "package proof\ntype Target struct{}\nfunc (Target) Calculate() int { return 1 }\n",
-      "decoy.go":
-        "package proof\ntype Decoy struct{}\nfunc (Decoy) Calculate() int { return 2 }\nfunc decoy(receiver Decoy) int { return receiver.Calculate() }\n",
-      "use.go": "package proof\nfunc run(receiver Target) int { return receiver.Calculate() }\n",
-    },
-    target: { file: "target.go", line: 3, token: "Calculate" },
-    decoy: { file: "decoy.go", line: 4, token: "Calculate" },
-    omitted: { file: "use.go", line: 2, token: "Calculate" },
     omitWithCollector: true,
   },
   {
@@ -279,8 +253,7 @@ function omitVerifiedReferenceAt(
 
 describe("reference coverage accounts for same-name tokens", () => {
   it.each(fixtures)("preserves listed sites and reports the appropriate coverage for $name", async (fixture) => {
-    useTypeScriptEngine("a Python member of a known value", /\bPython\b/);
-    if (fixture.omitWithCollector) useTypeScriptEngine("reference collector", /\b(?:Go|Java)\b/);
+    if (fixture.omitWithCollector) useTypeScriptEngine("reference collector", /\bJava\b/);
     const root = await roots.create("cg-proof-");
     const { [fixture.omitted.file]: use, ...available } = fixture.files;
     await writeFiles(root, available);
@@ -437,25 +410,24 @@ describe("reference coverage accounts for same-name tokens", () => {
   });
 
   it("reuses the positioned answer at a site omitted after collection lookup", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await roots.create("cg-proof-memo-");
     await writeFiles(root, {
-      "Target.ts": "export class Target { calculate() { return 1; } }\n",
-      "Use.ts":
-        "import { Target } from './Target';\nexport function run(value: Target) { return value.calculate(); }\n",
+      "Target.php": "<?php class Target { function calculate() { return 1; } }\n",
+      "Use.php": "<?php require_once './Target.php';\nfunction run(Target $value) { return $value->calculate(); }\n",
     });
     const index = await buildProjectIndex(root, options);
-    const target = await requestAt(root, { file: "Target.ts", line: 1, token: "calculate" });
-    const at = await requestAt(root, { file: "Use.ts", line: 2, token: "calculate" });
+    const target = await requestAt(root, { file: "Target.php", line: 1, token: "calculate" });
+    const at = await requestAt(root, { file: "Use.php", line: 2, token: "calculate" });
     const parsed = await parsedCache.ensureParsedContextForIndex(index, at.file);
     const positioned = vi.spyOn(parsed.tree.rootNode, "descendantForPosition");
     const lookups = () =>
       positioned.mock.calls.filter(([start]) => start.row === at.line - 1 && start.column === at.column - 1).length;
     expect(await findReferences(index, target)).toMatchObject({
       status: "ok",
-      references: expect.arrayContaining([expect.objectContaining({ file: expect.stringContaining("Use.ts") })]),
+      references: expect.arrayContaining([expect.objectContaining({ file: expect.stringContaining("Use.php") })]),
     });
-    expect(lookups()).toBe(1);
+    // PHP checks the receiver syntax as well as asking for the positioned definition.
+    expect(lookups()).toBe(2);
     positioned.mockClear();
     omitVerifiedReferenceAt(true, at.file, at.line, at.column);
     expect(await findReferences(index, target)).toMatchObject({
@@ -464,12 +436,12 @@ describe("reference coverage accounts for same-name tokens", () => {
         state: "partial",
         reasons: ["unaccounted_occurrence"],
         unaccountedOccurrence: {
-          file: expect.stringContaining("Use.ts"),
+          file: expect.stringContaining("Use.php"),
           range: { start: { line: at.line, column: at.column } },
         },
       },
     });
-    expect(lookups()).toBe(1);
+    expect(lookups()).toBe(2);
   });
 
   it("reads only Bloom-positive files in the language family and does not reread them on repeat", async () => {
@@ -487,7 +459,7 @@ describe("reference coverage accounts for same-name tokens", () => {
     expect(cold).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
     const sourceReads = () =>
       read.mock.calls.flatMap(([file]) => (typeof file === "string" ? [path.basename(file)] : []));
-    expect(sourceReads().sort()).toEqual(byEngine("the text of the build", ["Comment.js", "Target.ts"], []));
+    expect(sourceReads().sort()).toEqual([]);
     read.mockClear();
     expect(await findReferences(index, target)).toEqual(cold);
     expect(sourceReads()).toEqual([]);
@@ -528,52 +500,43 @@ describe("reference coverage accounts for same-name tokens", () => {
         return Promise.resolve();
       },
     ],
-  ])("names an unrelated file that was %s", async (label, edit) => {
-    if (label !== "deleted") useTypeScriptEngine("query syntax cache");
+  ])("names an unrelated file that was %s", async (_label, edit) => {
     const root = await roots.create("cg-proof-unavailable-");
     await writeFiles(root, {
-      "Definition.ts": "export function entryPoint() { return 1; }\n",
-      "Use.ts": "import { entryPoint } from './Definition';\nentryPoint();\n",
-      "Other.ts": "export {};\nfunction entryPoint() { return 2; }\nentryPoint();\n",
+      "definition.c": "int entryPoint(void) { return 1; }\nint use(void) { return entryPoint(); }\n",
+      "other.c": "static int entryPoint(void) { return 2; }\nint other(void) { return entryPoint(); }\n",
     });
     const index = await buildProjectIndex(root, options);
-    const target = await requestAt(root, { file: "Definition.ts", line: 1, token: "entryPoint" });
+    const target = await requestAt(root, { file: "definition.c", line: 1, token: "entryPoint" });
     const before = await findReferences(index, target);
     if (before.status !== "ok") throw new Error(before.reason);
     expect(before.referenceCoverage.state).toBe("complete");
-    const other = path.join(root, "Other.ts");
+    const other = path.join(root, "other.c");
     const edited = await buildProjectIndex(root, options);
     await edit(other);
     const after = await findReferences(edited, target);
     if (after.status !== "ok") throw new Error(after.reason);
     expect(after.references).toEqual(before.references);
-    const unread = {
+    expect(after.referenceCoverage).toEqual({
       scope: "indexed_candidates",
       state: "partial",
       reasons: ["parser_degraded"],
-      affectedFiles: [expect.stringMatching(/Other\.ts$/)],
-    };
-    const isAnswered = label === "deleted" && byEngine("the text of the build", false, true);
-    expect(after.referenceCoverage).toEqual(isAnswered ? before.referenceCoverage : unread);
+      affectedFiles: [expect.stringMatching(/other\.c$/)],
+    });
     const preview = await previewRenameInSnapshot(await snapshotOf(root, edited), {
       root,
       handle: symbolId(after.definition),
       newName: "Replacement",
     });
-    expect(preview.safe).toBe(isAnswered);
-    const sites = isAnswered ? [] : [{ reason: "unresolved_reference", uncheckedFiles: ["Other.ts"] }];
-    expect(preview.unsafeSites).toMatchObject(sites);
+    expect(preview.safe).toBe(false);
+    expect(preview.unsafeSites).toMatchObject([{ reason: "unresolved_reference", uncheckedFiles: ["other.c"] }]);
   });
 
   // A rename edits the callers of `exports.helper` but not that key, so it must not be called safe. The name of a function
   // that such a key holds is its own.
   it.each([
     ["exports.helper = function helper() { return 1; };", 2, "partial"],
-    [
-      "function helper() { return 1; }\nexports.helper = helper;",
-      1,
-      byEngine("a CommonJS export", "partial", "complete"),
-    ],
+    ["function helper() { return 1; }\nexports.helper = helper;", 1, "complete"],
     ["module.exports.helper = function helper() { return 1; };", 2, "partial"],
     ["function helper() { return 1; }\nmodule.exports = { helper };", 1, "complete"],
     ["export function helper() { return 1; }", 1, "complete"],

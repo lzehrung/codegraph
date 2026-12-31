@@ -227,7 +227,6 @@ export function collectMemberAccessChain(args: {
   sup: LanguageSupport;
   source: string;
   chainNode: SyntaxNodeLike;
-  constStringOf?: Map<string, string>;
 }): MemberAccessChain | null {
   const names: string[] = [];
   let current: SyntaxNodeLike | null = args.chainNode;
@@ -251,13 +250,10 @@ export function collectMemberAccessChain(args: {
       nameNode = nameNode.childForFieldName("name") ?? nameNode.namedChildren[0] ?? nameNode;
     }
     if (nameNode.type !== "identifier" && !qualified?.constantSegmentTypes?.has(nameNode.type)) return;
-    const keyName = sliceText(nameNode, args.source);
-    const value = args.constStringOf?.get(keyName);
-    if (typeof value === "string") names.push(value);
     // C#/Java qualified names, Rust's `mod::item` path, and Ruby's `receiver.method` call node
     // all spell every segment as a plain `identifier`, with no dedicated property-identifier
     // node type to tell a name from a value.
-    else if (qualified?.literalSegmentTypes?.has(nameNode.type)) names.push(keyName);
+    if (qualified?.literalSegmentTypes?.has(nameNode.type)) names.push(sliceText(nameNode, args.source));
   };
 
   while (current && traversalTypes.has(current.type)) {

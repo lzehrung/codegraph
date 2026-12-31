@@ -99,7 +99,7 @@ pub(crate) enum Key {
     Export(FileId, Name),
     Imports(FileId),
     /// A whole-module binding by directory and source, independently of its local name.
-    Source(PathKey, Name),
+    Source(PathKey, PathKey),
     /// The unit a file belongs to, and the conditions for building the file.
     Unit(FileId),
     /// The path of a file as it is spelled.

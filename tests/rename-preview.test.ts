@@ -21,8 +21,8 @@ import { workspaceSymbolsInSnapshot, workspaceSymbolsWithSession } from "../src/
 import * as navigationModule from "../src/indexer/navigation.js";
 import { buildProjectIndexFromFiles } from "../src/indexer/build-index.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
-import { expectReferenceDoubt, expectRenameDoubt } from "./helpers/coverage-witness.js";
-import { byEngine, RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
+import { expectRenameDoubt } from "./helpers/coverage-witness.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { isSymlinkUnavailable, mkTmpDir } from "./helpers/filesystem.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { setAfterConfinedPathVerifiedForTests } from "../src/util/confined-file.js";
@@ -72,8 +72,7 @@ import {
   namespaceHeaderCallableSources,
 } from "./helpers/header-callable-fixture.js";
 
-it("includes both Python self-import member uses in an unsafe preview of a cyclic namespace", async () => {
-  useTypeScriptEngine("the partners of a Python name");
+it("renames both Python self-import member uses of a cyclic namespace", async () => {
   const root = await mkTmpDir("cg-python-self-import-rename-");
   await writeFixtureFiles(root, {
     "use_self/__init__.py": "",
@@ -84,7 +83,7 @@ it("includes both Python self-import member uses in an unsafe preview of a cycli
     handle: "use_self/selfimp.py::target",
     newName: "renamed",
   });
-  expect(preview.safe).toBe(false);
+  expect(preview.safe).toBe(true);
   expect(preview.edits.map((edit) => [edit.file, edit.range.start.line]).sort()).toEqual([
     ["use_self/selfimp.py", 4],
     ["use_self/selfimp.py", 7],
@@ -237,11 +236,7 @@ async function typeErrorsAfter(root: string, edits: readonly RenameEdit[]): Prom
     .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
 }
 
-function expectRenameProvenByRust(preview: RenamePreviewResponse, witness: string): void {
-  if (!RUST_ENGINE) {
-    expectRenameDoubt(preview, witness);
-    return;
-  }
+function expectProvenRename(preview: RenamePreviewResponse): void {
   expect(preview.safe).toBe(true);
   expect(preview.unsafeSites).toEqual([]);
 }
@@ -256,8 +251,13 @@ async function previewMember(snapshot: AgentProjectSnapshot, file: string, name:
 const outsideReason = (preview: RenamePreviewResponse) =>
   preview.unsafeSites.find((site) => site.provenance.reason?.includes("the outside supertype"));
 
+/** Python, and Java and Kotlin in the Rust engine, say that an outside type can have the member, and not which one. */
+const isBaseUnnamed = (extension: string): boolean =>
+  extension === "py" ||
+  ((extension === "kt" || extension === "java") && byEngine("an override in Java or Kotlin", false, true));
+
 function expectOutsideMember(preview: RenamePreviewResponse, extension: string, external: string) {
-  if ((extension === "kt" || extension === "java") && byEngine("an override in Java or Kotlin", false, true)) {
+  if (isBaseUnnamed(extension)) {
     expect(preview.unsafeSites).toContainEqual(
       expect.objectContaining({
         reason: "ambiguous_target",
@@ -296,8 +296,7 @@ async function expectWarmSupertypeRenames(
   }
 }
 
-it("points at Python rename partners without editing them, including after warm rebuilds", async () => {
-  useTypeScriptEngine("the partners of a Python name");
+it("renames Python partners together, including after warm rebuilds", async () => {
   const base = "pkg/base.py";
   const partner = "pkg/one.py";
   const moved = "pkg/two.py";
@@ -347,17 +346,10 @@ it("points at Python rename partners without editing them, including after warm 
         for (const [i, [, , expectedFile, line, column]] of cases.entries()) {
           const file = expectedFile === partner ? current : expectedFile;
           const preview = cold[i]!;
-          expect(preview.safe, JSON.stringify(preview.unsafeSites)).toBe(i !== 0 && !present);
+          expect(preview.safe, JSON.stringify(preview.unsafeSites)).toBe(true);
+          // The string in `__all__` and the same member of a class below take the new name as well.
           if (i === 0 || present) {
-            expect(preview.unsafeSites).toContainEqual(
-              expect.objectContaining({
-                location: {
-                  file,
-                  range: expect.objectContaining({ start: expect.objectContaining({ line, column }) }),
-                },
-              }),
-            );
-            expect(preview.edits).not.toContainEqual(
+            expect(preview.edits).toContainEqual(
               expect.objectContaining({
                 file,
                 range: expect.objectContaining({ start: expect.objectContaining({ line, column }) }),
@@ -375,13 +367,11 @@ it("points at Python rename partners without editing them, including after warm 
         }
       }
       const derived = await previewMember(await coldSnapshot(root), partner, "read");
-      expect(derived.unsafeSites).toContainEqual(
+      expect(derived.safe, JSON.stringify(derived.unsafeSites)).toBe(true);
+      expect(derived.edits).toContainEqual(
         expect.objectContaining({
-          reason: "ambiguous_target",
-          location: {
-            file: base,
-            range: expect.objectContaining({ start: expect.objectContaining({ line: 7, column: 9 }) }),
-          },
+          file: base,
+          range: expect.objectContaining({ start: expect.objectContaining({ line: 7, column: 9 }) }),
         }),
       );
     } finally {
@@ -390,8 +380,7 @@ it("points at Python rename partners without editing them, including after warm 
   });
 });
 
-it("does not confuse mangled class slots and checks __all__ from either arm of a module write", async () => {
-  useTypeScriptEngine("the partners of a Python name");
+it("does not confuse mangled class slots, and renames the entry of __all__ from either arm of a module write", async () => {
   const file = "exports.py";
   const sources = {
     [file]: ['__all__ = ["result"]', "try:", "    result = 1", "except LookupError:", "    result = 0"].join("\n"),
@@ -412,14 +401,11 @@ it("does not confuse mangled class slots and checks __all__ from either arm of a
         handle: symbolId(result.definition),
         newName: "renamedResult",
       });
-      expect(preview.safe).toBe(false);
-      expect(preview.unsafeSites).toContainEqual(
+      expect(preview.safe).toBe(true);
+      expect(preview.edits).toContainEqual(
         expect.objectContaining({
-          location: {
-            file,
-            range: expect.objectContaining({ start: expect.objectContaining({ line: 1, column: 13 }) }),
-          },
-          provenance: expect.objectContaining({ reason: expect.stringContaining("__all__") }),
+          file,
+          range: expect.objectContaining({ start: expect.objectContaining({ line: 1, column: 13 }) }),
         }),
       );
     }
@@ -433,9 +419,8 @@ it("does not confuse mangled class slots and checks __all__ from either arm of a
 });
 
 it.each(["def factory():", "class Outer:"])(
-  "uses the visible base under %s, not the module's namesake",
+  "renames a method with that of the visible base under %s, not with the module's namesake",
   async (outer) => {
-    useTypeScriptEngine("the partners of a Python name");
     const file = "members.py";
     const sources = {
       [file]: [
@@ -466,18 +451,9 @@ it.each(["def factory():", "class Outer:"])(
           handle: symbolId(result.definition),
           newName: "execute",
         });
-        expect(preview.safe, JSON.stringify(preview.unsafeSites)).toBe(partner === undefined);
-        if (partner !== undefined) {
-          expect(preview.unsafeSites).toContainEqual(
-            expect.objectContaining({
-              location: {
-                file,
-                range: expect.objectContaining({ start: expect.objectContaining({ line: partner, column: 13 }) }),
-              },
-            }),
-          );
-          expect(preview.edits.map((edit) => edit.range.start.line)).toEqual([line]);
-        }
+        expect(preview.safe, JSON.stringify(preview.unsafeSites)).toBe(true);
+        const lines = [line, ...(partner ? [partner] : [])].sort((left, right) => left - right);
+        expect(preview.edits.map((edit) => edit.range.start.line)).toEqual(lines);
       }
     });
   },
@@ -489,16 +465,16 @@ it.each([
   ["extend", '__all__ = []\n__all__.extend(["entry"])', 3, 18],
   ["concatenation", '__all__ = ["x"] + ["entry"]', 2, 21],
   ["annotated assignment", '__all__: list[str] = ["entry"]', 2, 24],
-] as const)("points at the __all__ string written using %s", async (_form, all, line, column) => {
-  useTypeScriptEngine("a Python member of a known value");
+] as const)("renames the __all__ string written using %s", async (_form, all, line, column) => {
   const file = "api.py";
   const sources = { [file]: `def entry(): return 1\n${all}\n` };
   await withBatch3Fixture("cg-python-literal-export-rename-", sources, async ({ root }) => {
     const preview = await previewMember(await coldSnapshot(root), file, "entry");
-    expect(preview.safe).toBe(false);
-    expect(preview.unsafeSites).toContainEqual(
+    expect(preview.safe).toBe(true);
+    expect(preview.edits).toContainEqual(
       expect.objectContaining({
-        location: { file, range: expect.objectContaining({ start: expect.objectContaining({ line, column }) }) },
+        file,
+        range: expect.objectContaining({ start: expect.objectContaining({ line, column }) }),
       }),
     );
   });
@@ -545,8 +521,32 @@ it("does not warn on an aliased Python re-export when a different definition own
 });
 
 describe("outside supertype member rename safety", () => {
+  it("does not confuse a nested class member with an override on the indexed base", async () => {
+    const source = [
+      'import { External } from "outside";',
+      "class Base extends External {",
+      "  other = class Other { run() {} };",
+      "}",
+      "class Child extends Base { run() {} }",
+    ].join("\n");
+    await withBatch3Fixture("cg-nested-external-supertype-", { "derived.ts": source }, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const symbols = await workspaceSymbolsInSnapshot(snapshot, { query: "run" });
+      const child = symbols.symbols.find(
+        ({ location }) => location.file === "derived.ts" && location.range.start.line === 5,
+      );
+      if (!child) throw new Error("Missing Child.run");
+      const preview = await previewRenameInSnapshot(snapshot, { root, handle: child.handle, newName: "execute" });
+      expect(preview.safe).toBe(false);
+      expect(outsideReason(preview)).toMatchObject({
+        location: child.location,
+        provenance: { reason: expect.stringContaining("External") },
+      });
+      expect(preview.edits).toMatchObject([{ file: "derived.ts", range: { start: { line: 5 } } }]);
+    });
+  });
+
   it.each(EXTERNAL_SUPERTYPE_RENAME_ROWS)("$language keeps outside member names intact", async (row) => {
-    useTypeScriptEngine("a Python member of a known value", /\bPython\b/);
     const owner = `derived.${row.extension}`;
     const bases = row.extension === "cpp" ? "bases.hpp" : `bases.${row.extension}`;
     await withBatch3Fixture(
@@ -558,11 +558,10 @@ describe("outside supertype member rename safety", () => {
           const preview = await previewMember(snapshot, owner, name);
           expect(preview.safe).toBe(false);
           expectOutsideMember(preview, row.extension, row.external);
-          if (!RUST_ENGINE || (row.extension !== "kt" && row.extension !== "java")) {
+          if (!isBaseUnnamed(row.extension)) {
             expect(outsideReason(preview)).toMatchObject({ location: preview.target.location, text: name });
           }
-          const isShared =
-            /^tsx?$/.test(row.extension) && name === "baseSlot" && byEngine("an implemented interface", false, true);
+          const isShared = /^tsx?$/.test(row.extension) && name === "baseSlot";
           const edited = isShared ? [bases, owner] : [owner];
           expect(preview.edits).toMatchObject(
             edited.map((file) => ({ file, oldText: name, newText: "renamedMember" })),
@@ -588,7 +587,6 @@ describe("outside supertype member rename safety", () => {
   });
 
   it.each(EXTERNAL_SUPERTYPE_FORMS)("checks $form without blocking a same-named decoy", async (row) => {
-    useTypeScriptEngine("a Python name with several bindings", /\bPython\b/);
     const owner = `derived.${row.extension}`;
     const decoy = `decoy.${row.extension}`;
     const sources = { [owner]: row.owner, [decoy]: row.decoy };
@@ -991,7 +989,7 @@ describe("rename preview", () => {
             if (!target) throw new Error("Missing split-method rename target");
             const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "renamed" });
             // The split signature redeclares a base method. Whoever edits only one declaration has to say so.
-            const isTied = byEngine("an implemented interface", false, true);
+            const isTied = true;
             const doubt = expect.objectContaining({
               reason: "unresolved_reference",
               provenance: expect.objectContaining({ reason: "Reference coverage is partial (strategy_unavailable)." }),
@@ -1048,17 +1046,8 @@ describe("rename preview", () => {
           const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "renamed" });
           // To the TypeScript engine the split method has a parse error and an unlinked base member. No engine knows
           // whether `this.m()` in a static method means the one of the base.
-          const isTied = !isStatic && byEngine("an implemented interface", false, true);
-          const doubt = byEngine(
-            "a name on two lines",
-            {
-              reason: "unresolved_reference",
-              provenance: expect.objectContaining({
-                reason: "Reference coverage is partial (parse_error, strategy_unavailable).",
-              }),
-            },
-            { reason: "ambiguous_target" },
-          );
+          const isTied = !isStatic;
+          const doubt = { reason: "ambiguous_target" };
           expect(result.safe).toBe(isTied);
           expect(result.conflicts).toEqual([]);
           if (isTied) expect(await newTypeErrors(root, result.edits)).toBe(0);
@@ -1096,10 +1085,9 @@ describe("rename preview", () => {
         );
         if (!target) throw new Error("Missing parameter property rename target");
         const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "storage" });
-        const isTied = redeclares && byEngine("an implemented interface", false, true);
         const redeclared = [4, 5].map((line) => ({ file: `shadow.${extension}`, line, token: "repo" }));
-        expect(result.safe, JSON.stringify(result.unsafeSites)).toBe(!redeclares || isTied);
-        const wanted = [declaration, ...uses, ...(isTied ? redeclared : [])].map((site) => {
+        expect(result.safe, JSON.stringify(result.unsafeSites)).toBe(true);
+        const wanted = [declaration, ...uses, ...(redeclares ? redeclared : [])].map((site) => {
           const { line, column } = placeOf(sources, site);
           return `${site.file}:${line}:${column}`;
         });
@@ -1108,22 +1096,7 @@ describe("rename preview", () => {
             .map((site) => site.join(":"))
             .sort(),
         ).toEqual(wanted.sort());
-        if (redeclares && !isTied) {
-          expect(result.unsafeSites).toContainEqual(
-            expect.objectContaining({
-              reason: "unresolved_reference",
-              provenance: expect.objectContaining({ reason: "Reference coverage is partial (strategy_unavailable)." }),
-            }),
-          );
-          const shadow = symbols.symbols.find(
-            ({ location }) => location.file === `shadow.${extension}` && location.range.start.line === 4,
-          );
-          if (!shadow) throw new Error("Missing subclass field rename target");
-          const subclass = await previewRenameInSnapshot(snapshot, { root, handle: shadow.handle, newName: "storage" });
-          expect(subclass.safe).toBe(false);
-        } else {
-          expect(await newTypeErrors(root, result.edits)).toBe(0);
-        }
+        expect(await newTypeErrors(root, result.edits)).toBe(0);
       });
     },
   );
@@ -1132,7 +1105,7 @@ describe("rename preview", () => {
     describe.each([
       { form: "ordinary field", declaration: "  readonly repo = 1;" },
       { form: "parameter property", declaration: "  constructor(readonly repo = 1) {}" },
-    ])("$form", ({ form: declarationForm, declaration }) => {
+    ])("$form", ({ declaration }) => {
       it.each([
         ["shorthand", "  readKey() { const { repo } = this; return repo; }", ""],
         ["renamed binding", "", "export function key(host: Host) { const { repo: r } = host; return r; }"],
@@ -1184,7 +1157,6 @@ describe("rename preview", () => {
           [`keys.${extension}`]: ['import { Host } from "./host";', crossFileKey].join("\n"),
         };
         const onlyDecoys = form === "only decoys";
-        const doubt = onlyDecoys && declarationForm === "ordinary field" ? `decoy.${extension}:3:43` : undefined;
         await withBatch3Fixture("cg-ts-field-key-rename-", sources, async ({ files, root }) => {
           const snapshot = await coldSnapshot(root);
           const site = { file: host, line: 2, token: "repo" };
@@ -1192,15 +1164,9 @@ describe("rename preview", () => {
           const refs = await navigationModule.findReferences(snapshot.index, { file: files[host]!, ...at });
           expect(refs.status).toBe("ok");
           if (refs.status !== "ok") return;
-          if (!RUST_ENGINE && doubt) expectReferenceDoubt(refs.referenceCoverage, root, doubt);
-          else expect(refs.referenceCoverage.state).toBe(RUST_ENGINE || onlyDecoys ? "complete" : "partial");
-          if (!RUST_ENGINE && !onlyDecoys) {
-            expect(refs.referenceCoverage.affectedFiles?.map((file) => path.basename(file))).toEqual([
-              ownKey ? host : `keys.${extension}`,
-            ]);
-          }
+          expect(refs.referenceCoverage.state).toBe("complete");
           const places = [site, { file: host, line: 3, token: "repo" }, { file: consumer, line: 2, token: "repo" }];
-          if (RUST_ENGINE && !onlyDecoys && form !== "generic receiver") {
+          if (!onlyDecoys && form !== "generic receiver") {
             places.push(
               ownKey ? { file: host, line: 4, token: "repo" } : { file: `keys.${extension}`, line: 2, token: "repo" },
             );
@@ -1223,16 +1189,15 @@ describe("rename preview", () => {
           if (!field) throw new Error("Missing field rename target");
           const result = await previewRenameInSnapshot(snapshot, { root, handle: field.handle, newName: "storage" });
           // The decoy files spell the name in strings, which a rename does not edit.
-          if (doubt && !RUST_ENGINE) expectRenameDoubt(result, doubt);
-          else expect(result.safe, JSON.stringify(result.unsafeSites)).toBe(false);
-          if (onlyDecoys && (RUST_ENGINE || !doubt))
+          expect(result.safe, JSON.stringify(result.unsafeSites)).toBe(false);
+          if (onlyDecoys)
             expect(new Set(result.unsafeSites.map((site) => site.reason))).toEqual(new Set(["unaccounted_occurrence"]));
           expect(
             editSites(result)
               .map((site) => site.join(":"))
               .sort(),
           ).toEqual(wanted);
-          if (onlyDecoys || (RUST_ENGINE && form === "shorthand")) {
+          if (onlyDecoys || form === "shorthand") {
             expect(await typeErrorsAfter(root, result.edits)).toEqual([]);
           }
         });
@@ -1246,7 +1211,7 @@ describe("rename preview", () => {
     { form: "with an unindexed base", baseIndexed: false, override: true },
   ])("renames a parameter property that redeclares a field with it or not at all $form", async (row) => {
     const { baseIndexed, override } = row;
-    const isTied = byEngine("an implemented interface", false, true);
+    const isTied = true;
     const { sources, sites } = parameterPropertyRedeclarationFixture(baseIndexed, override);
     await withBatch3Fixture("cg-ts-parameter-property-override-", sources, async ({ root, files }) => {
       const snapshot = await coldSnapshot(root);
@@ -1297,7 +1262,7 @@ describe("rename preview", () => {
       const snapshot = await coldSnapshot(root);
       const at = placeOf(sources, { file: "model.ts", line: 2, token: "state" });
       const result = await navigationModule.findReferences(snapshot.index, { file: files["model.ts"]!, ...at });
-      const isListed = byEngine("an implemented interface", false, true);
+      const isListed = true;
       expect(result).toMatchObject({
         status: "ok",
         referenceCoverage: isListed ? { state: "complete" } : { state: "partial", affectedFiles: [files["api.ts"]] },
@@ -1355,7 +1320,7 @@ describe("rename preview", () => {
       const target = symbols.symbols.find((symbol) => symbol.name === "sku" && symbol.location.file === "line.ts");
       if (!target) throw new Error("Missing interface property");
       const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "itemCode" });
-      const isFollowed = byEngine("a member behind a known type", false, KEYS_BY_TYPE.has(label));
+      const isFollowed = KEYS_BY_TYPE.has(label);
       expect(result.safe, JSON.stringify(result.unsafeSites)).toBe(isFollowed);
       expect(result.edits.map((edit) => [edit.file, edit.oldText])).toEqual([
         ["line.ts", "sku"],
@@ -1393,7 +1358,7 @@ describe("rename preview", () => {
       const target = symbols.symbols.find((symbol) => symbol.name === "sku" && symbol.location.file === "line.ts");
       if (!target) throw new Error("Missing interface property");
       const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "itemCode" });
-      const isFollowed = byEngine("a member behind a known type", false, KEYS_BY_TYPE.has(form));
+      const isFollowed = KEYS_BY_TYPE.has(form);
       const edited = ["line.ts", "read.ts", ...(isFollowed ? [`structural.${extension}`] : [])];
       expect(result.safe, JSON.stringify(result.unsafeSites)).toBe(isFollowed);
       expect(result.edits.map((edit) => edit.file)).toEqual(edited);
@@ -1492,12 +1457,10 @@ describe("rename preview", () => {
       const target = symbols.symbols.find((symbol) => symbol.location.file === "x.ts");
       if (!target) throw new Error("Missing default barrel rename target");
       const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "Renamed" });
-      // Renaming the declaration must not edit the barrel's export name or the importers' `{ D }`. The Rust engine knows
-      // that they are names of their own. The TypeScript engine reports the barrel's export declaration as unproven.
-      expect(result.safe).toBe(RUST_ENGINE);
-      if (!RUST_ENGINE) expect(result.unsafeSites.map((site) => site.location.file)).toContain("b3.ts");
-      else expect(result.edits.map((edit) => edit.file)).toEqual(["x.ts"]);
-      if (RUST_ENGINE) expect(await newTypeErrors(root, result.edits)).toBe(0);
+      // The barrel's export name and the importers' `{ D }` are names of their own, so only the declaration changes.
+      expect(result.safe).toBe(true);
+      expect(result.edits.map((edit) => edit.file)).toEqual(["x.ts"]);
+      expect(await newTypeErrors(root, result.edits)).toBe(0);
       expect(result.edits.some((edit) => edit.file === "decoy.ts")).toBe(false);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -1522,7 +1485,7 @@ describe("rename preview", () => {
       const target = symbols.symbols.find((symbol) => symbol.location.file === "x.ts");
       if (!target) throw new Error("Missing shorthand rename target");
       const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "Renamed" });
-      expectRenameProvenByRust(result, "use.ts:3:30");
+      expectProvenRename(result);
       expect(
         result.edits
           .map((edit) => [edit.file, edit.range.start.line, edit.oldText, edit.newText] as const)
@@ -1699,8 +1662,7 @@ describe("rename preview", () => {
     }
   });
 
-  it("marks renaming a Python property getter unsafe when accessor references are partial", async () => {
-    useTypeScriptEngine("the partners of a Python name");
+  it("renames a Python property with its setter and its reads", async () => {
     const root = await mkTmpDir("cg-rename-python-property-");
     const file = path.join(root, "models.py");
     await fsp.writeFile(
@@ -1730,13 +1692,8 @@ describe("rename preview", () => {
         handle: getter!.handle,
         newName: "total",
       });
-      expect(result.safe).toBe(false);
-      expect(result.unsafeSites).toContainEqual(
-        expect.objectContaining({
-          reason: "unresolved_reference",
-          provenance: expect.objectContaining({ reason: expect.stringContaining("strategy_unavailable") }),
-        }),
-      );
+      expect(result.safe).toBe(true);
+      expect(result.edits.map((edit) => edit.range.start.line)).toEqual([3, 5, 6, 9]);
     } finally {
       session.invalidate();
     }
@@ -1772,8 +1729,7 @@ describe("rename preview", () => {
       session.invalidate();
     }
   });
-  it("marks rename from a Python property deleter unsafe", async () => {
-    useTypeScriptEngine("the partners of a Python name");
+  it("renames a Python property from its deleter", async () => {
     const root = await mkTmpDir("cg-rename-python-property-deleter-");
     const file = path.join(root, "models.py");
     await fsp.writeFile(
@@ -1796,20 +1752,14 @@ describe("rename preview", () => {
       );
       expect(deleter).toBeDefined();
       const result = await previewRenameWithSession(session, { root, handle: deleter!.handle, newName: "total" });
-      expect(result.safe).toBe(false);
-      expect(result.unsafeSites).toContainEqual(
-        expect.objectContaining({
-          reason: "unresolved_reference",
-          provenance: expect.objectContaining({ reason: expect.stringContaining("strategy_unavailable") }),
-        }),
-      );
+      expect(result.safe).toBe(true);
+      expect(result.edits.map((edit) => edit.range.start.line)).toEqual([3, 5, 6]);
     } finally {
       session.invalidate();
     }
   });
 
-  it("renames Python instance attributes from a later write through the preferred initializer", async () => {
-    useTypeScriptEngine("a Python variable that several places write");
+  it("renames a Python instance attribute with its later writes and its reads", async () => {
     const root = await mkTmpDir("cg-rename-python-later-write-");
     const file = path.join(root, "models.py");
     await fsp.writeFile(
@@ -1828,15 +1778,12 @@ describe("rename preview", () => {
     const session = createAgentSession({ root, freshness: { policy: "check" } });
     try {
       const symbols = await workspaceSymbolsWithSession(session, { root, query: "count" });
-      const laterWrite = symbols.symbols.find(
-        (symbol) => symbol.location.file === "models.py" && symbol.location.range.start.line === 5,
+      // The first write stands for the attribute, and the later one is a use of it.
+      const attributes = symbols.symbols.filter(
+        ({ name, location }) => name === "count" && location.file === "models.py",
       );
-      expect(laterWrite).toBeDefined();
-      const result = await previewRenameWithSession(session, {
-        root,
-        handle: laterWrite!.handle,
-        newName: "total",
-      });
+      expect(attributes.map(({ location }) => location.range.start.line)).toEqual([3]);
+      const result = await previewRenameWithSession(session, { root, handle: attributes[0]!.handle, newName: "total" });
       expect(result.edits.map((edit) => [edit.range.start.line, edit.kind])).toEqual([
         [3, "definition"],
         [5, "reference"],
@@ -1847,12 +1794,11 @@ describe("rename preview", () => {
     }
   });
   it("marks a proven implementation that cannot resolve back to a definition unsafe", async () => {
-    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("cg-rename-missing-implementation-");
-    const file = path.join(root, "types.ts");
+    const file = path.join(root, "types.php");
     await fsp.writeFile(
       file,
-      ["export interface Contract { run(): void }", "export class Worker implements Contract { run(): void {} }"].join(
+      ["<?php interface Contract { function run(); }", "class Worker implements Contract { function run() {} }"].join(
         "\n",
       ),
     );
@@ -1876,7 +1822,7 @@ describe("rename preview", () => {
     expect(result.safe).toBe(false);
     expect(result.unsafeSites).toContainEqual(
       expect.objectContaining({
-        location: expect.objectContaining({ file: "types.ts" }),
+        location: expect.objectContaining({ file: "types.php" }),
         text: "Worker",
         reason: "unresolved_reference",
       }),
@@ -1905,7 +1851,7 @@ describe("rename preview", () => {
       newName: "execute",
     });
 
-    const isTied = byEngine("an implemented interface", false, true);
+    const isTied = true;
     expect(result.safe).toBe(isTied);
     if (isTied) {
       // The compiler reports the parameters of the third one before and after.
@@ -2072,7 +2018,7 @@ describe("rename preview", () => {
             const answers = [];
             for (const [file, line, name, newName, expected] of forms) {
               const { safe, conflicts, edits, unsafeSites } = await preview(file, line, name, newName);
-              const isFree = name !== "Mark3" || byEngine("an exported Go method", true, false);
+              const isFree = name !== "Mark3";
               expect(safe, `${file}:${line} ${name} -> ${newName}`).toBe(!expected.length && isFree);
               const collisions = conflicts.filter(({ reason }) => reason === "name_collision");
               expect(collisions.map(({ file, location }) => [file, location?.range.start.line]).sort()).toEqual(
@@ -2140,11 +2086,7 @@ describe("rename preview", () => {
     const reasons = [...result.unsafeSites, ...result.conflicts].map(({ reason }) => reason);
     const files = result.edits.map((edit) => edit.file);
     // Whoever knows the embedded field sees that `Occupied` is taken beside it.
-    const expected = byEngine(
-      "an embedded field",
-      { reason: "unresolved_reference", files: ["types.go"] },
-      { reason: "name_collision", files: ["types.go", "wrapper.go"] },
-    );
+    const expected = { reason: "name_collision", files: ["types.go", "wrapper.go"] };
     expect(reasons).toContain(expected.reason);
     expect(files).toEqual(expected.files);
   });
@@ -2212,11 +2154,10 @@ describe("rename preview", () => {
   });
 
   it("marks partial implementation-member coverage unsafe", async () => {
-    useTypeScriptEngine("reference collector");
     const root = await mkTmpDir("cg-rename-partial-implementation-");
     await fsp.writeFile(
-      path.join(root, "types.ts"),
-      ["export interface Contract { run(): void }", "export class Worker implements Contract { run(): void {} }"].join(
+      path.join(root, "types.php"),
+      ["<?php interface Contract { function run(); }", "class Worker implements Contract { function run() {} }"].join(
         "\n",
       ),
     );
@@ -2337,7 +2278,7 @@ describe("rename preview", () => {
       newName: "renamedValue",
     });
 
-    expectRenameProvenByRust(result, "consumer.ts:3:19");
+    expectProvenRename(result);
     expect(
       result.edits
         .filter((edit) => edit.file === "consumer.ts" && edit.kind === "reference")
@@ -2373,9 +2314,9 @@ describe("rename preview", () => {
     expect(target).toBeDefined();
     const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
 
-    // `group.value()` goes through the alias, which keeps the public name. Only the Rust engine proves that.
-    expect(result.safe).toBe(RUST_ENGINE);
-    expect(result.unsafeSites.map((site) => site.reason)).toEqual(RUST_ENGINE ? [] : ["unresolved_reference"]);
+    // `group.value()` goes through the alias, which keeps the public name.
+    expect(result.safe).toBe(true);
+    expect(result.unsafeSites).toEqual([]);
     expect(result.edits.map(({ file, range, oldText, newText }) => [file, range.start.line, oldText, newText])).toEqual(
       [
         ["alias.ts", 1, "value", "renamedValue"],
@@ -2404,8 +2345,8 @@ describe("rename preview", () => {
     expect(target).toBeDefined();
     const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
 
-    expect(result.safe).toBe(RUST_ENGINE);
-    expect(result.unsafeSites.map((site) => site.reason)).toEqual(RUST_ENGINE ? [] : ["unresolved_reference"]);
+    expect(result.safe).toBe(true);
+    expect(result.unsafeSites).toEqual([]);
     expect(result.edits.map(({ file, oldText, newText }) => [file, oldText, newText])).toEqual([
       ["alias.ts", "value", "renamedValue"],
       ["service.ts", "value", "renamedValue"],
@@ -2479,8 +2420,7 @@ describe("rename preview", () => {
       const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
 
       // The public export stays `value`, so `group.value()` must not become `group.renamedValue()`.
-      expect(result.safe).toBe(RUST_ENGINE);
-      expect(result.unsafeSites.some((site) => site.reason === "unresolved_reference")).toBe(!RUST_ENGINE);
+      expect(result.safe).toBe(true);
       expect(result.edits.some((edit) => edit.file === "consumer.ts" && edit.newText === "renamedValue")).toBe(false);
       if (!usesComponent) {
         expect(await typeErrorsAfter(root, [])).toEqual([]);
@@ -2553,7 +2493,7 @@ describe("rename preview", () => {
     expect(target).toBeDefined();
     const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
 
-    expectRenameProvenByRust(result, "barrel.ts:1:13");
+    expectProvenRename(result);
     expect(
       result.edits
         .filter((edit) => edit.file === "consumer.ts" && edit.kind === "reference")
@@ -2582,7 +2522,7 @@ describe("rename preview", () => {
     expect(target).toBeDefined();
     const result = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "renamedValue" });
 
-    expectRenameProvenByRust(result, "consumer.ts:1:19");
+    expectProvenRename(result);
     expect(result.conflicts).toEqual([]);
     expect(
       result.edits
@@ -2704,7 +2644,7 @@ describe("rename preview", () => {
       handle: interfaceMethod!.handle,
       newName: "execute",
     });
-    expect(result.safe).toBe(byEngine("a class with the same members", true, false));
+    expect(result.safe).toBe(false);
     expect(result.edits.filter((edit) => edit.kind === "definition").map((edit) => edit.range.start.line)).toEqual([
       1, 2,
     ]);
@@ -2722,7 +2662,7 @@ describe("rename preview", () => {
       "shoot",
     );
     // The TypeScript engine does not see what the pattern takes.
-    const pattern = byEngine("a member behind a known type", [], ["b.js:2 shoot: fire"]);
+    const pattern = ["b.js:2 shoot: fire"];
     expect(result.edits.map((edit) => `${edit.file}:${edit.range.start.line} ${edit.newText}`)).toEqual([
       "a.js:1 shoot",
       ...pattern,
@@ -2741,7 +2681,7 @@ describe("rename preview", () => {
       { file: "service.ts", line: 1, name: "run" },
       "execute",
     );
-    const isFollowed = byEngine("a member behind a known type", false, true);
+    const isFollowed = true;
     expect(result.safe).toBe(isFollowed);
     if (!isFollowed) {
       expect(result.unsafeSites).toContainEqual(
@@ -5145,8 +5085,8 @@ describe("names that are not plain identifiers", () => {
     {
       form: "TypeScript quoted member",
       file: "a.ts",
-      name: byEngine("a quoted name", '"my-key"', "my-key"),
-      uses: byEngine("a quoted name", [], [4]),
+      name: "my-key",
+      uses: [4],
       line: 2,
       lines: [
         "export class T {",
@@ -5190,7 +5130,7 @@ describe("names that are not plain identifiers", () => {
     },
   ])("keeps a $form rename unsafe at its declaration", async ({ form, file, name, uses = [], line, lines }) => {
     const answer = preview({ [file]: lines.join("\n") }, { file, name, line }, "other");
-    if (form === "TypeScript quoted module" && byEngine("a quoted name", false, true)) {
+    if (form === "TypeScript quoted module") {
       // The address of a module is no name, so there is no declaration to rename.
       await expect(answer).rejects.toThrow(`${file}::${name}`);
       return;

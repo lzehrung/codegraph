@@ -8,7 +8,7 @@ import { createNativeWorkerPool } from "../src/worker/native-worker-pool.js";
 import { getNativeWorkerBindingHandoff, loadBinding } from "../src/native/runtime.js";
 import { supportForFile } from "../src/languages.js";
 
-const SOURCE = "export const handoff = 1;\nexport function used(): number {\n  return handoff;\n}\n";
+const SOURCE = "<?php const handoff = 1;\nfunction used(){\n  return handoff;\n}\n";
 
 const pools: Array<{ destroy: () => Promise<void> }> = [];
 
@@ -30,7 +30,7 @@ function extractionTask(filePath: string): Record<string, unknown> {
 async function runInPool(workerData: unknown): Promise<NativeExtractBatchResult> {
   const pool = createNativeWorkerPool({ threads: 1, ...(workerData === undefined ? {} : { workerData }) });
   pools.push(pool);
-  const result = await pool.run({ tasks: [extractionTask(path.resolve("handoff-fixture.ts"))] });
+  const result = await pool.run({ tasks: [extractionTask(path.resolve("handoff-fixture.php"))] });
   return result as NativeExtractBatchResult;
 }
 

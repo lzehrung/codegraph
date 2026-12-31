@@ -1,17 +1,5 @@
 import { isEngineModule } from "../engine/modules.js";
 import { filterEarlierReplacedMembers, isGeneratedMember } from "../languages/generated-members.js";
-import {
-  computeMemoEntryAsync,
-  dependencyRecording,
-  linkMemoEntry,
-  noteUnitCacheRequest,
-  recordDependencyDoubt,
-  recordHistorySensitivePeek,
-  recordLanguageFamilyRead,
-  recordModuleRead,
-  recordSyntaxRead,
-  withoutDependencyRecording,
-} from "./dependency-recorder.js";
 import { csharpImportNamespace, csharpImportsForName, withCsharpGlobalUsings } from "./csharp-global-usings.js";
 import {
   CSHARP_SUPPORT,
@@ -20,16 +8,6 @@ import {
   supportForFileWithoutHeaderSample,
   type LanguageSupport,
 } from "../languages.js";
-import { pythonPropertyDecorator, type PythonPropertyDecorator } from "./python-property-decorator.js";
-import {
-  isPythonDottedImportBinding,
-  pythonDottedImportPackageFile,
-  pythonImportPosition,
-  pythonLaterImportScopeSpan,
-  pythonImportPrecedesUse,
-  pythonDottedPhraseFile,
-} from "./python-dotted-imports.js";
-import { isJsTsLanguage } from "../languages/js-family.js";
 import { isJvmLanguage } from "../util/syntax-tree.js";
 import type { MemberUseSyntax, ReceiverCallShape } from "./member-lookup-policies/receiver-syntax-types.js";
 import type { RubyConstantReference } from "./member-lookup-policies/ruby-owner-types.js";
@@ -47,14 +25,10 @@ import type { PhpObjectCreationKeyword } from "./member-lookup-policies/receiver
 import type {
   ExternalBaseOmits,
   OwnerHooks,
-  ReceiverClassRef,
-  ReceiverResolutionCache,
   ReceiverSyntaxContext,
   ReceiverSyntaxRules,
   ReceiverTypeMember,
-  WrittenAttributeOwner,
 } from "./member-lookup-policies/types.js";
-import { isPythonReceiverAttributeAssignmentName } from "../languages/definitions/python.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import { isCommentNode, sliceText, toRange } from "../util/ast.js";
 import { foldPhpIdentifierCase, normalizeKotlinIdentifier, normalizeSwiftIdentifier } from "../util/identifiers.js";
@@ -75,10 +49,7 @@ import {
   type MemberLookupDeps,
   type MemberUse,
 } from "./member-lookup-policies/index.js";
-import { fileIdentityKey, isAbsoluteFilePath } from "../util/paths.js";
-import { tsconfigAliasMappedTails } from "./incremental-plan.js";
-import { loadTsconfigResolutionInputsFor } from "../util/resolution/tsconfig.js";
-import { loadWorkspaceConfig, resolvePackageSubpath } from "../util/workspace.js";
+import { fileIdentityKey } from "../util/paths.js";
 import {
   collectMemberAccessChain,
   getMemberAccessParts,
@@ -88,7 +59,6 @@ import {
   isQualifiedTypeSuffix,
   isReceiverNameNode,
   memberAccessTraversalTypes,
-  memberExpressionTypeFor,
 } from "../util/member-access.js";
 import { definitionIdentityKey } from "./reference-context.js";
 import { RECEIVER_HIERARCHY_DEPTH, toTreeSitterPosition } from "./shared.js";
@@ -98,17 +68,13 @@ import {
   MEMBER_ACCESS_ROWS,
   supportsReceiverMemberNavigation,
 } from "../util/member-access-tables.js";
-import { typescriptMergedNamespaceContainers } from "./ts-callables.js";
-import { importNamePolicyFor } from "./name-lookup-policies/imports.js";
 import {
   effectiveExplicitBinding,
   isExpandedStarBinding,
   decideStarImportCandidates,
   type StarImportCandidate,
-  resolveStarImportedDefinition,
   resolveStarImportedName,
   resolveStarImportedNamespace,
-  starImportPrecedence,
 } from "./star-import-precedence.js";
 import {
   classifyReceiver,
@@ -128,17 +94,11 @@ import {
   isUnprovenHeritageExpression,
   csharpDottedNameRoot,
   nodeInStaticMemberContext,
-  importTypeQuerySpecifier,
   supportsStaticMemberScope,
   TRANSPARENT_MEMBER_CONTAINER_TYPES,
   unwrapNamedType,
 } from "../graphs/symbol-graph-detailed/receiver-calls.js";
 import { cppOutOfLineOwnerPath } from "./member-lookup-policies/cpp-receiver.js";
-import { pythonClassRefFromDef } from "./member-lookup-policies/python-owner.js";
-import {
-  pythonAttributeReceiverClass,
-  pythonNominalReceiver,
-} from "./member-lookup-policies/python-attribute-receivers.js";
 import { followSwiftAlias, swiftNestedType } from "./member-lookup-policies/swift-type-names.js";
 import { swiftExtensionOwnerType } from "../util/swift-tree.js";
 import type {
@@ -168,13 +128,7 @@ import {
   type LoadingParsedFileProvider,
   type ParsedFileProvider,
 } from "./parsed-cache.js";
-import {
-  csharpLookupName,
-  csharpQualifiedThroughGenericOwner,
-  definitionForBinding,
-  getOrBuildScopeIndex,
-  laterLocalShadowsUse,
-} from "./navigation-local.js";
+import { csharpLookupName, csharpQualifiedThroughGenericOwner, getOrBuildScopeIndex } from "./navigation-local.js";
 import { namedImportStageFor } from "./name-import-stages/index.js";
 import type { NamedImportStage } from "./name-import-stage-types.js";
 import { csharpQualifiedNameNode, findClosestScopeBinding } from "./scope-lookup.js";
@@ -185,7 +139,6 @@ import {
 } from "./name-resolution-types.js";
 import { swiftUnprovenPatternScope } from "./scope-binding-policies/swift-binding.js";
 import { csharpUsingStaticTypeCandidates } from "./name-lookup-policies/csharp-using-static.js";
-import { pythonForwardAnnotationAtUse } from "./name-lookup-policies/python-annotations.js";
 import { rustModuleInScope } from "./name-lookup-policies/rust-imports.js";
 import { csharpTypeOnlyName } from "./scope-nodes.js";
 import { bindsTypeParameter, typeParameterNamesInScope } from "./type-parameters.js";
@@ -201,7 +154,6 @@ import {
   UNPROVEN_CSHARP_ALIAS_MEMBER_REASON,
   RECEIVER_CYCLE_REASON,
   UNRESOLVED_QUALIFIED_TYPE_REASON,
-  UNPLACED_NAME_REASON,
 } from "./ambiguous-resolution.js";
 import { fileBindingIsUnshadowed, type Binding, type ScopeIndex } from "./scope.js";
 import { scopeNodesFor } from "./scope-nodes.js";
@@ -237,17 +189,14 @@ import {
   resolvePhpTraitUse,
 } from "./php-namespace-symbols.js";
 import {
-  cjsRequireValueBinding,
   csharpShadowedImports,
   csharpShadowedStarsMayHold,
-  directDefaultBase,
   memberContainerForDefinition,
   moduleLocalDefinitionsNamed,
   resolveCsharpQualifiedName,
   resolveExport,
   resolveImported,
   resolvePhpExportByImportType,
-  resolveImportTypeMember,
 } from "./navigation-resolve.js";
 import { perIndexCache } from "./reference-query-index.js";
 import {
@@ -392,13 +341,6 @@ function keywordOwners(index: ProjectIndex): KeywordOwnerMemos {
   return memos;
 }
 
-function recordKeywordOwnerRead(index: ProjectIndex, file: string): void {
-  if (!dependencyRecording.enabled) return;
-  const key = fileIdentityKey(file);
-  recordModuleRead(index, key);
-  recordSyntaxRead(index, key);
-}
-
 export function resolveSharedOwnerContainers(params: {
   index: ProjectIndex;
   ownerFile: string;
@@ -413,16 +355,11 @@ export function resolveSharedOwnerContainers(params: {
   const memo = keywordOwners(index).parts;
   const key = `${keywordContainerKey(ownerFile, ownerContainer)}:${languageId}:${!!externalSwift}`;
   const hit = memo.get(key);
-  if (hit) {
-    if (dependencyRecording.enabled) linkMemoEntry(index, memo, key);
-    return hit;
-  }
+  if (hit) return hit;
   let incomplete = false;
-  const pending = computeMemoEntryAsync(index, memo, key, () =>
-    collectSharedOwnerParts(params, sharedOwners, () => {
-      incomplete = true;
-    }),
-  );
+  const pending = collectSharedOwnerParts(params, sharedOwners, () => {
+    incomplete = true;
+  });
   memo.set(key, pending);
   void pending.then(
     () => {
@@ -439,7 +376,6 @@ async function collectSharedOwnerParts(
   onUnreadablePeer: () => void,
 ): Promise<SharedOwnerContainer[]> {
   const { index, ownerFile, ownerContainer, ownerSource, languageId, externalSwift } = params;
-  recordKeywordOwnerRead(index, ownerFile);
   const ownerFacts = getSharedOwnerFacts(index, ownerContainer, ownerSource, languageId, ownerFile);
   const ownerIdentity = ownerFacts.identity;
   if (!ownerIdentity) return [];
@@ -464,7 +400,6 @@ async function collectSharedOwnerParts(
       peerContext = await ensureParsedContextForIndex(index, peer.file);
     } catch (error) {
       rethrowStaleQuerySource(error);
-      recordDependencyDoubt(index, "failed-read");
       onUnreadablePeer();
       continue;
     }
@@ -613,9 +548,6 @@ export const memberLookupDeps: MemberLookupDeps = {
   resolveQualifiedCppOwner: resolveCppQualifiedMemberContainer,
   resolveJvmQualifiedPath,
   getScopeIndex: (index, mod, source, sup, tree) => getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree),
-  pythonImportAtUse,
-  pythonDottedPhraseAtUse,
-  resolveExportPath,
   nameNodeForDef: (context, def) => nameNodeForDef(context, def),
   sameParameterTypes: (index, left, right) => sameParameterTypes(index, left, right),
   memberAcceptsCallAt: (index, member, callee, source, languageId) =>
@@ -627,7 +559,7 @@ export const memberLookupDeps: MemberLookupDeps = {
   keywordClassRefFromNode: (index, mod, node) => keywordClassRefFromNode(index, mod, node),
   baseOwnersOf: (index, owner, options) =>
     options
-      ? baseRefsFromContainer(index, owner, options.classOnly, options.unresolved, options.lexical)
+      ? baseRefsFromContainer(index, owner, options.classOnly, options.unresolved)
       : keywordBaseRefs(index, owner, false),
   headerParameterMayBeInherited: async (index, owner, name) =>
     (await csharpHeaderParameterOverride(index, owner.module, owner.container, name, true)).status !== "none",
@@ -1155,12 +1087,9 @@ const JVM_PACKAGE_SUPPORTS = [
 ] as const;
 
 /**
- * Builds the package/name lookup once per index instead of rescanning the project per qualified use. Every reader
- * depends on every JVM module, which the JVM language key covers; the build records nothing, so the unit that happens
- * to read first is charged no more than the others.
+ * Builds the package/name lookup once per index instead of rescanning the project per qualified use.
  */
 function jvmPackageSymbolIndex(index: ProjectIndex): Map<string, SymbolDef[]> {
-  if (dependencyRecording.enabled) recordLanguageFamilyRead(index, "jvm");
   const cached = jvmPackageSymbolIndexes.get(index);
   if (
     cached &&
@@ -1170,23 +1099,20 @@ function jvmPackageSymbolIndex(index: ProjectIndex): Map<string, SymbolDef[]> {
   ) {
     return cached.names;
   }
-  const names = withoutDependencyRecording(() => {
-    const built = new Map<string, SymbolDef[]>();
-    for (const candidate of index.byFile.values()) {
-      const support = supportForFileWithoutHeaderSample(candidate.file, index.languageExtensions);
-      if (!support || !isJvmLanguage(support.id)) continue;
-      const packageName = getPackageDeclarationName(index, candidate.file, support.id);
-      if (!packageName) continue;
-      for (const entry of candidate.exports) {
-        if (entry.type !== "local" || entry.target.isMember) continue;
-        const key = `${support.id}\0${packageName}\0${support.normalizeIdentifier(entry.exportedAs)}`;
-        const declarations = built.get(key);
-        if (declarations) declarations.push(entry.target);
-        else built.set(key, [entry.target]);
-      }
+  const names = new Map<string, SymbolDef[]>();
+  for (const candidate of index.byFile.values()) {
+    const support = supportForFileWithoutHeaderSample(candidate.file, index.languageExtensions);
+    if (!support || !isJvmLanguage(support.id)) continue;
+    const packageName = getPackageDeclarationName(index, candidate.file, support.id);
+    if (!packageName) continue;
+    for (const entry of candidate.exports) {
+      if (entry.type !== "local" || entry.target.isMember) continue;
+      const key = `${support.id}\0${packageName}\0${support.normalizeIdentifier(entry.exportedAs)}`;
+      const declarations = names.get(key);
+      if (declarations) declarations.push(entry.target);
+      else names.set(key, [entry.target]);
     }
-    return built;
-  });
+  }
   jvmPackageSymbolIndexes.set(index, {
     byFile: index.byFile,
     size: index.byFile.size,
@@ -1332,257 +1258,6 @@ function resolveJvmPackageExpression(
   return target ? { kind: "resolved", def: target } : null;
 }
 
-type PythonImportLookup = {
-  imports: readonly ImportBinding[];
-  length: number;
-  byName: Map<string, ImportBinding[]>;
-  stars: readonly Extract<ImportBinding, { kind: "star" }>[];
-  hasDottedImports: boolean;
-  atUse: WeakMap<SyntaxNodeLike, { binding: ImportBinding | null | undefined }>;
-};
-
-// A scope index and its source tree belong to one parsed module. Retain positioned answers only
-// while that scope is alive, and discard them if its module's import list changes.
-const pythonImportLookups = new WeakMap<ScopeIndex, PythonImportLookup>();
-
-function pythonImportLookup(mod: ModuleIndex, scopeIndex: ScopeIndex): PythonImportLookup {
-  const cached = pythonImportLookups.get(scopeIndex);
-  if (cached && cached.imports === mod.imports && cached.length === mod.imports.length) return cached;
-  const byName = new Map<string, ImportBinding[]>();
-  const stars: Extract<ImportBinding, { kind: "star" }>[] = [];
-  let hasDottedImports = false;
-  for (const imp of mod.imports) {
-    if (imp.kind === "star") {
-      stars.push(imp);
-      continue;
-    }
-    if (!hasDottedImports && isPythonDottedImportBinding(imp)) hasDottedImports = true;
-    const name = imp.kind === "namespace" ? imp.localNS : imp.local;
-    const entries = byName.get(name);
-    if (entries) entries.push(imp);
-    else byName.set(name, [imp]);
-  }
-  const lookup: PythonImportLookup = {
-    imports: mod.imports,
-    length: mod.imports.length,
-    byName,
-    stars,
-    hasDottedImports,
-    atUse: new WeakMap(),
-  };
-  pythonImportLookups.set(scopeIndex, lookup);
-  return lookup;
-}
-
-/** A positioned result is specific to the identifier node, not just its function or spelling. */
-function rememberPythonImportAtUse(
-  lookup: PythonImportLookup,
-  root: SyntaxNodeLike,
-  binding: ImportBinding | null | undefined,
-): ImportBinding | null | undefined {
-  lookup.atUse.set(root, { binding });
-  return binding;
-}
-
-/** Module names in a nested function body are read after module initialization. */
-function pythonUsesModuleRuntimeBindings(node: SyntaxNodeLike): boolean {
-  for (let current = node.parent; current; current = current.parent) {
-    if (current.type !== "function_definition") continue;
-    const body = current.childForFieldName("body");
-    if (body && body.startIndex <= node.startIndex && body.endIndex >= node.endIndex) return true;
-  }
-  return false;
-}
-
-export function resolvePythonPackageChildAtUse(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  binding: Extract<ImportBinding, { kind: "namespace" }>,
-  node: SyntaxNodeLike,
-): ResolvedExport | null {
-  return resolveExport(index, mod.file, binding.localNS, {
-    positionedNamespace: binding,
-    ...(pythonUsesModuleRuntimeBindings(node) ? {} : { referenceIndex: node.startIndex }),
-  });
-}
-
-/** The Python import binding selected at a receiver use, after lexical shadowing and source-order lookup. */
-export function pythonImportAtUse(
-  mod: ModuleIndex,
-  root: SyntaxNodeLike,
-  source: string,
-  tree: SyntaxTreeLike,
-  sup: LanguageSupport,
-  scopeIndex: ScopeIndex,
-  name = sliceText(root, source),
-): ImportBinding | null | undefined {
-  const lookup = pythonImportLookup(mod, scopeIndex);
-  const imports = lookup.byName.get(name);
-  if (!imports?.length) return undefined;
-  const cached = lookup.atUse.get(root);
-  if (cached) return cached.binding;
-  const closest = findClosestScopeBinding(scopeIndex, name, root, sup);
-  if (closest && !closest.import) return rememberPythonImportAtUse(lookup, root, undefined);
-  if (laterLocalShadowsUse(scopeIndex, name, root, sup)) {
-    return rememberPythonImportAtUse(lookup, root, null);
-  }
-  const insideFunction = pythonUsesModuleRuntimeBindings(root);
-  let winner: ImportBinding | undefined;
-  let best: { span: number; start: number } | undefined;
-  let laterLocalSpan: number | undefined;
-  for (const imp of imports) {
-    if (isExpandedStarBinding(imp, mod.imports)) continue;
-    const laterSpan = pythonLaterImportScopeSpan(imp, root, tree);
-    if (laterSpan !== undefined && (laterLocalSpan === undefined || laterSpan < laterLocalSpan)) {
-      laterLocalSpan = laterSpan;
-    }
-    const position = pythonImportPosition(imp, root, tree, insideFunction, true);
-    if (!position) continue;
-    if (!best || position.span < best.span || (position.span === best.span && position.start > best.start)) {
-      best = position;
-      winner = imp;
-    }
-  }
-  if (laterLocalSpan !== undefined && (!best || best.span > laterLocalSpan)) {
-    return rememberPythonImportAtUse(lookup, root, null);
-  }
-  return rememberPythonImportAtUse(lookup, root, winner);
-}
-
-/** Bare signature annotations can read a star import, but never one the enclosing scope has not executed. */
-export function pythonSignatureStarNameAtUse(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  node: SyntaxNodeLike,
-  source: string,
-  tree: SyntaxTreeLike,
-  sup: LanguageSupport,
-  scopeIndex: ScopeIndex,
-): GoToResult | undefined {
-  if (node.type !== "identifier") return undefined;
-  const type = node.parent;
-  if (type?.type !== "type") return undefined;
-  const owner = type.parent;
-  const field = owner?.type === "function_definition" ? "return_type" : "type";
-  const inSignature =
-    owner?.type === "typed_parameter" ||
-    owner?.type === "typed_default_parameter" ||
-    owner?.type === "function_definition";
-  if (!inSignature || owner.childForFieldName(field)?.id !== type.id) return undefined;
-  const { stars } = pythonImportLookup(mod, scopeIndex);
-  if (!stars.length) return undefined;
-  const name = sliceText(node, source);
-  const closest = findClosestScopeBinding(scopeIndex, name, node, sup);
-  let winner: GoToResult | undefined;
-  let winnerStart = -1;
-  if (closest && !closest.import) {
-    let moduleBinding = scopeIndex.allScopes[0]?.map.get(closest.canonicalName);
-    while (moduleBinding && moduleBinding !== closest) moduleBinding = moduleBinding.earlierSameScope;
-    if (!moduleBinding) return undefined;
-    const definition = definitionForBinding(closest, mod.file, node, sup, source, tree);
-    if (definition) winner = okGoToResult(index, definition, { resolution: "exact", confidence: "high" });
-    winnerStart = closest.def?.start.index ?? -1;
-  }
-  const positioned = pythonImportAtUse(mod, node, source, tree, sup, scopeIndex);
-  if (positioned === null || (!closest && laterLocalShadowsUse(scopeIndex, name, node, sup))) return undefined;
-  const atRuntime = pythonUsesModuleRuntimeBindings(node);
-  if (positioned) {
-    const position = pythonImportPosition(positioned, node, tree, atRuntime, true);
-    if (position) {
-      const exportedName = positioned.kind === "named" ? positioned.imported : "default";
-      const definition = positioned.kind === "namespace" ? null : resolveImported(index, positioned, exportedName);
-      const importedFrom = typeof positioned.resolved === "string" ? positioned.resolved : undefined;
-      const result =
-        definition && !("namespace" in definition)
-          ? okGoToResult(index, definition, {
-              via: { exportedName, ...(importedFrom ? { importedFrom } : {}) },
-              resolution: "import",
-              confidence: "high",
-            })
-          : undefined;
-      if (position.span !== Number.POSITIVE_INFINITY) return result;
-      if (position.start > winnerStart) {
-        winner = result;
-        winnerStart = position.start;
-      }
-    }
-  }
-  for (const star of stars) {
-    const start = star.pythonStatementStartIndex;
-    if (start === undefined) return { status: "not_found", reason: AMBIGUOUS_STAR_IMPORT_REASON };
-    if (start <= winnerStart || (!atRuntime && start >= node.startIndex)) continue;
-    const importedFrom = typeof star.resolved === "string" ? star.resolved : undefined;
-    const target = importedFrom ? index.byFile.get(fileIdentityKey(importedFrom)) : undefined;
-    const starIsUnproven =
-      !star.moduleLevel ||
-      !target ||
-      target.parserDegraded ||
-      target.nativeOutcome === "skipped" ||
-      !!target.parseErrorRanges?.length;
-    if (starIsUnproven) {
-      winner = { status: "not_found", reason: AMBIGUOUS_STAR_IMPORT_REASON };
-      winnerStart = start;
-      continue;
-    }
-    const definition = resolveStarImportedDefinition(index, star, name, "python");
-    if (!definition) continue;
-    winner = okGoToResult(index, definition, {
-      via: { exportedName: name, ...(importedFrom ? { importedFrom } : {}) },
-      resolution: "import",
-      confidence: "medium",
-    });
-    winnerStart = start;
-  }
-  if (winner) return winner;
-  if (positioned?.kind === "namespace") return undefined;
-  return { status: "not_found", reason: UNPLACED_NAME_REASON };
-}
-
-/** Receiver type evidence uses the same positioned star and forward rules as the annotation use. */
-export function pythonSignatureReceiverTypeAtUse(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  node: SyntaxNodeLike,
-  source: string,
-  tree: SyntaxTreeLike,
-  sup: LanguageSupport,
-  scopeIndex: ScopeIndex,
-  name: string,
-): GoToResult | undefined {
-  const star = pythonSignatureStarNameAtUse(index, mod, node, source, tree, sup, scopeIndex);
-  if (star?.status === "ok" || (star?.status === "not_found" && star.reason !== UNPLACED_NAME_REASON)) return star;
-  return pythonForwardAnnotationAtUse(index, mod, node, source, tree, sup, scopeIndex, name) ?? star;
-}
-
-/** A dotted phrase names an imported module only when its root still names the imported package. */
-export function pythonDottedPhraseAtUse(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  root: SyntaxNodeLike,
-  phrase: string,
-  source: string,
-  tree: SyntaxTreeLike,
-  sup: LanguageSupport,
-  scopeIndex: ScopeIndex,
-  identifier = sliceText(root, source),
-): string | null | undefined {
-  const imports = pythonImportLookup(mod, scopeIndex).byName.get(identifier);
-  if (!imports?.some(isPythonDottedImportBinding)) return undefined;
-  const binding = pythonImportAtUse(mod, root, source, tree, sup, scopeIndex, identifier);
-  if (!binding || binding.kind !== "namespace") return undefined;
-  return pythonDottedPhraseFile(index, mod.imports, phrase, (candidate) => {
-    if (!isPythonDottedImportBinding(candidate) || !pythonImportPrecedesUse(candidate, root, tree)) return false;
-    if (isPythonDottedImportBinding(binding)) return binding.localNS === identifier;
-    const packageFile = pythonDottedImportPackageFile(index, candidate);
-    return (
-      binding.from === identifier &&
-      typeof binding.resolved === "string" &&
-      !!packageFile &&
-      fileIdentityKey(binding.resolved) === fileIdentityKey(packageFile)
-    );
-  });
-}
-
 /** Whether `node` is the property of a member access on the keyword `self` where `self` is the class, not an instance. */
 function isClassSelfMember(sup: LanguageSupport, node: SyntaxNodeLike): boolean {
   if (sup.selfIsInstanceAt?.(node) ?? true) return false;
@@ -1674,9 +1349,6 @@ type MemberAccessDefinitionParams = {
   onBoundExtension?: () => void;
   receiverDepth?: number;
   loadParsedFile?: PythonParsedFileLoader;
-  /** A preselected member-name restriction; null means the language has none. */
-  memberNamePattern?: RegExp | null;
-  pythonReceiverResolutionCache?: PythonReceiverResolutionCache;
 };
 
 /** Preserve the namespace identity that a positioned name's ordinary goto presents as an exported declaration. */
@@ -1779,7 +1451,7 @@ async function positionedOwner(
     if (!chain || !isReceiverNameNode(sup, chain.base.type)) return null;
     const root = await positionedReceiverName(params, mod, parsed, scope, chain.base);
     const names = chain.names.toReversed();
-    if (root?.kind === "namespace") owner = resolveExportPath(index, root.file, names, sup) ?? null;
+    if (root?.kind === "namespace") owner = resolveExportPath(index, root.file, names) ?? null;
     else if (root?.kind === "resolved" && declaresMembers(root.def)) {
       owner = (await resolveSwiftNestedTypePath(index, root.def, names, mod.file)) ?? null;
     } else return null;
@@ -1873,7 +1545,7 @@ async function readWrittenOwner(
       if (owner) return owner;
     }
     const syntax = { policy, access: MEMBER_ACCESS_ROWS[parsed.sup.id] };
-    type = constructionTypeFromBinding(binding, name.text, parsed.source, parsed.sup, syntax);
+    type = constructionTypeFromBinding(binding, parsed.source, parsed.sup, syntax);
   }
   if (!type) return null;
   const nominal = positionedOwner(params, mod, parsed, type);
@@ -1919,11 +1591,8 @@ export async function resolveWrittenReceiverOwner(
   if (!writtenOwners || nullable) return readWrittenOwner(params, declaration, !!nullable);
   const key = definitionIdentityKey(declaration);
   const hit = writtenOwners.get(key);
-  if (hit) {
-    linkMemoEntry(index, writtenOwners, key);
-    return hit;
-  }
-  const owner = computeMemoEntryAsync(index, writtenOwners, key, () => readWrittenOwner(params, declaration));
+  if (hit) return hit;
+  const owner = readWrittenOwner(params, declaration);
   writtenOwners.set(key, owner);
   return owner;
 }
@@ -1984,10 +1653,7 @@ export async function resolveMemberAccessDefinition(
     resolveDeclaredReturn,
     resolveJvmTypeName,
     loadParsedFile,
-    memberNamePattern: selectedMemberNamePattern,
   } = params;
-  const memberNamePattern =
-    selectedMemberNamePattern === undefined ? sup.exportedNamePattern : selectedMemberNamePattern;
   const lookupPolicy = MEMBER_LOOKUP_POLICIES[sup.id];
   const access = MEMBER_ACCESS_ROWS[sup.id];
   const syntax: ReceiverSyntaxContext = { policy: lookupPolicy, access, skipDeclaredReturn: !resolveDeclaredReturn };
@@ -2087,8 +1753,6 @@ export async function resolveMemberAccessDefinition(
 
   // The rules each step of the receiver chain reads, selected once for the use language.
   const typeNameType = traversal?.typeNameType;
-  const positionedImports = !!traversal?.positionedImports;
-  const dottedImports = !!traversal?.dottedImports;
   const namespaceClassNames = !!lookupPolicy?.namespaceClassNames;
   const positionedReceiverNames = !!traversal?.positionedReceiverNames;
   const innermostNamespaceImports = !!traversal?.innermostNamespaceImports;
@@ -2128,48 +1792,15 @@ export async function resolveMemberAccessDefinition(
       const aliasQualifier = isCsharpAliasQualifier(expr, access);
       const exprName = sliceText(expr, source);
       if (positionedReceiverNames) return positionedReceiverName(params, mod, params, ensureScopeIndex(), expr);
-      if (positionedImports) {
-        const signature = pythonSignatureReceiverTypeAtUse(
-          index,
-          mod,
-          expr,
-          source,
-          tree,
-          sup,
-          ensureScopeIndex(),
-          exprName,
-        );
-        if (signature?.status === "not_found") return null;
-        if (signature?.status === "ok") {
-          return { kind: "resolved", def: asMemberContainer(index, signature.definition) ?? signature.definition };
-        }
-      }
-      const pythonImport = positionedImports
-        ? pythonImportAtUse(mod, expr, source, tree, sup, ensureScopeIndex())
-        : undefined;
-      if (pythonImport === null) return null;
-      const pythonBinding = positionedImports ? findClosestScopeBinding(ensureScopeIndex(), exprName, expr, sup) : null;
       // A name bound by star expansion has no explicit import to position; the last-star rule below picks its source.
-      const pythonStarBound = !!pythonBinding?.import && isExpandedStarBinding(pythonBinding.import, mod.imports);
-      if (!aliasQualifier && !(pythonImport && pythonBinding?.import)) {
+      if (!aliasQualifier) {
         const lexicalBinding = resolveLexicalBinding?.(expr);
         if (lexicalBinding) return { kind: "resolved", def: lexicalBinding };
         if (namespaceScopes && !csharpNameUnshadowed(ensureScopeIndex(), expr, exprName)) return null;
       }
       let imp: ImportBinding | undefined;
       let lookupModule = mod;
-      if (positionedImports) {
-        imp = pythonImport;
-        // A local value must not fall back to a same-named module declaration or star import.
-        if (pythonBinding && !pythonBinding.import) return null;
-        if (!imp && !pythonStarBound) {
-          const importBindsName = !!pythonBinding?.import;
-          const importedNameIsShadowed =
-            pythonImportLookup(mod, ensureScopeIndex()).byName.has(exprName) &&
-            laterLocalShadowsUse(ensureScopeIndex(), exprName, expr, sup);
-          if (importBindsName || importedNameIsShadowed) return null;
-        }
-      } else if (namespaceClassNames) {
+      if (namespaceClassNames) {
         imp = findPhpImportAlias(mod.imports, exprName, "class") ?? undefined;
       } else if (innermostNamespaceImports) {
         imp = innermostNamespaceImport(mod.imports, exprName, expr);
@@ -2203,24 +1834,9 @@ export async function resolveMemberAccessDefinition(
             ((candidate.kind === "named" || candidate.kind === "default") && candidate.local === exprName) ||
             (candidate.kind === "namespace" && candidate.localNS === exprName),
         );
-        if (!imp && isJsTsLanguage(sup.id)) {
-          imp = innermostNamespaceImport(mod.imports, exprName, expr);
-        }
       }
       if (imp) {
         if (imp.kind === "namespace") {
-          if (positionedImports && imp.pythonStatementStartIndex !== undefined) {
-            return resolvePythonPackageChildAtUse(index, mod, imp, expr);
-          }
-          if (imp.mechanism === "cjs" && typeof imp.resolved === "string") {
-            const classValue = cjsRequireValueBinding(index, imp.resolved);
-            if (classValue) return { kind: "resolved", def: classValue };
-          }
-          // An unaliased `import a.b` binds the package `a`, not the leaf module its binding resolves to.
-          if (dottedImports && isPythonDottedImportBinding(imp)) {
-            const packageFile = pythonDottedImportPackageFile(index, imp);
-            return packageFile ? { kind: "namespace", file: packageFile.replace(/\\/g, "/") } : null;
-          }
           return {
             kind: "namespace",
             file: typeof imp.resolved === "string" ? imp.resolved.replace(/\\/g, "/") : imp.resolved?.external || "",
@@ -2242,9 +1858,6 @@ export async function resolveMemberAccessDefinition(
           const container = asMemberContainer(index, result);
           return { kind: "resolved", def: container ?? result };
         }
-        // Last-wins precedence (Python): the explicit import rebound the name, and an
-        // unresolved winner stays unresolved instead of falling back to an older star import.
-        if (starImportPrecedence(sup.id) === "last-wins") return null;
       }
 
       if (namespaceScopes) {
@@ -2295,28 +1908,6 @@ export async function resolveMemberAccessDefinition(
     }
 
     if (optionalMemberTypes.has(expr.type)) {
-      // A Python unaliased dotted import (`import a.b.c`) binds the package `a`, and the source reaches the package
-      // `a.b` and the leaf `a.b.c` by repeating their dotted phrases (`a.b.symbol(...)`, `a.b.c.symbol(...)`).
-      // Recognize those literal phrases up front so the chain walk below lands on the module each one names, instead
-      // of treating each dot as an ordinary member-access hop and failing on a segment the import only spells.
-      if (dottedImports && pythonImportLookup(mod, ensureScopeIndex()).hasDottedImports) {
-        const chain = collectMemberAccessChain({ sup, source, chainNode: expr });
-        if (chain && isReceiverNameNode(sup, chain.base.type)) {
-          const phraseFile = pythonDottedPhraseAtUse(
-            index,
-            mod,
-            chain.base,
-            sliceText(expr, source),
-            source,
-            tree,
-            sup,
-            ensureScopeIndex(),
-          );
-          if (phraseFile !== undefined) {
-            return phraseFile ? { kind: "namespace", file: phraseFile.replace(/\\/g, "/") } : null;
-          }
-        }
-      }
       const parts = getMemberAccessParts(sup, expr);
       const subObj = parts.object;
       let subProp = parts.property;
@@ -2356,9 +1947,7 @@ export async function resolveMemberAccessDefinition(
         }
         if (namespaceName) return resolveCsharpQualifiedName(index, mod, namespaceName, expr.startIndex);
         if (base?.kind === "namespace") {
-          if (memberNamePattern && !memberNamePattern.test(memberName)) return null;
-          const explicitName = positionedImports && importNamePolicyFor(sup.id).moduleLocals?.explicitName;
-          return resolveExport(index, base.file, memberName, { allowLocalFallback: explicitName === memberName });
+          return resolveExport(index, base.file, memberName, { allowLocalFallback: false });
         }
         if (base?.kind === "resolved") {
           const nestedMember = await lookupPolicy?.nestedMember?.(
@@ -2447,25 +2036,12 @@ export async function resolveMemberAccessDefinition(
           ensureScopeIndex,
         )
       : null;
-  const anonymousBodyMember = traversal?.anonymousBodyMember;
-  if (
-    obj &&
-    prop &&
-    anonymousBodyMember &&
-    receiverProof?.kind === "named-type" &&
-    receiverProof.proof !== "static-type"
-  ) {
-    const member = invokedMemberName(sup, prop, source);
-    const field = anonymousBodyMember(receiverProof.typeNode, obj, member, mod.file, sup, ensureScopeIndex);
-    if (field) return okGoToResult(index, field, { resolution: "member-access", confidence: "high" });
-  }
   let positionedDeclaration: SymbolDef | null | undefined;
   if (positionedReceiverNames && obj && isReceiverNameNode(sup, obj.type)) {
     positionedDeclaration = resolvedReceiver?.kind === "resolved" ? resolvedReceiver.def : null;
   }
   const receiverSyntax = lookupPolicy?.receiverResolution?.syntax;
   let written: SymbolDef | null | undefined;
-  let inferred = false;
   if (
     obj &&
     receiverSyntax &&
@@ -2481,19 +2057,10 @@ export async function resolveMemberAccessDefinition(
           ? receiverProof.typeNode
           : undefined;
       written = await resolveWrittenReceiverOwner(params, obj, construction, positionedDeclaration);
-    } else if (receiverSyntax.writtenAttribute && !resolvedReceiver && obj.type === memberExpressionTypeFor(sup)) {
-      const attribute = await resolvePythonWrittenAttribute(params, obj, receiverSyntax.writtenAttribute);
-      if (!attribute) return null;
-      ({ owner: written, inferred } = attribute);
     }
   }
   if (written === null) return null;
   const classLevelReceiver = namesClassItself(sup, receiverProof, node);
-  const classAttributeMembers = !!traversal?.classAttributeMembers;
-  const pythonInstanceReceiver =
-    classAttributeMembers &&
-    ((receiverProof?.kind === "own-type" && obj?.type === "identifier" && sliceText(obj, source) === "self") ||
-      (receiverProof?.kind === "named-type" && receiverProof.proof !== "static-type"));
   const chain = written ? null : await resolveExpression(memberNode);
   if (!chain && csharpLead) {
     const qualifier = csharpLead.qualifier;
@@ -2510,7 +2077,7 @@ export async function resolveMemberAccessDefinition(
     }
   }
   if (chain && prop && node.id === prop.id) {
-    if (chain.kind === "resolved" && !pythonInstanceReceiver) {
+    if (chain.kind === "resolved") {
       if (chain.def.kind === SymbolKind.Variable) {
         const accessRules = lookupPolicy?.memberAccessRules?.({
           memberNode,
@@ -2532,45 +2099,19 @@ export async function resolveMemberAccessDefinition(
         confidence: "medium",
       });
     }
-    if (chain.kind === "namespace") {
-      const targetMod = index.byFile.get(fileIdentityKey(chain.file));
-      const first = targetMod?.exports.find((entry) => entry.type === "local");
-      if (first) {
-        return okGoToResult(index, first.target, {
-          via: { exportedName: first.exportedAs },
-          resolution: "namespace",
-          confidence: "medium",
-        });
-      }
+    const targetMod = index.byFile.get(fileIdentityKey(chain.file));
+    const first = targetMod?.exports.find((entry) => entry.type === "local");
+    if (first) {
+      return okGoToResult(index, first.target, {
+        via: { exportedName: first.exportedAs },
+        resolution: "namespace",
+        confidence: "medium",
+      });
     }
   }
 
   if (obj && prop && receiverProof && supportsReceiverMemberNavigation(sup.id)) {
     const member = invokedMemberName(sup, prop, source);
-    if (classAttributeMembers) {
-      const cache = params.pythonReceiverResolutionCache;
-      const owner = await pythonReceiverClassRef(params, obj, resolveExpression, receiverProof, cache, written);
-      if (!owner) return null;
-      const { ref, startAtSupertype: base, preferInstanceAttributes: instance } = owner;
-      const memberDef = await lookupPythonClassMember(index, ref, member, base, instance, loadParsedFile, cache);
-      if (!memberDef) return null;
-      // A class default or ancestral declaration can share the instance slot. Do not attribute a new use to just one.
-      if (written && memberDef.kind === SymbolKind.Variable) {
-        const slot = await pythonClassRefFromDef(index, memberDef, loadParsedFile, cache);
-        const name = slot && nameNodeForDef(slot.context, memberDef);
-        if (slot && name && isPythonReceiverAttributeAssignmentName(name)) {
-          const { module, container, context } = slot;
-          if (findDirectLocalsWithinNode(module.locals, member, container, context, sup.normalizeIdentifier).length)
-            return null;
-          if (await lookupPythonClassMember(index, slot, member, "presence", false, loadParsedFile, cache)) return null;
-        }
-      }
-      return okGoToResult(index, memberDef, {
-        via: { exportedName: member },
-        resolution: "member-access",
-        confidence: inferred ? "low" : "medium",
-      });
-    }
     const keywordScope =
       receiverProof?.kind === "own-type" || receiverProof?.kind === "supertype" ? receiverProof.memberScope : "any";
     if (receiverProof?.kind === "own-type") {
@@ -2711,19 +2252,6 @@ export async function resolveMemberAccessDefinition(
       // function lookup resolves; the short name must not be read as a same-named class receiver.
       return null;
     }
-
-    const importType = isJsTsLanguage(sup.id) && receiverProof?.kind === "named-type" ? receiverProof.typeNode : null;
-    const importSpecifier = importType?.type === "type_query" ? importTypeQuerySpecifier(importType) : null;
-    if (importSpecifier) {
-      const memberDef = resolveImportTypeMember(index, mod.file, importSpecifier, member);
-      return memberDef
-        ? okGoToResult(index, memberDef, {
-            via: { exportedName: member },
-            resolution: "member-access",
-            confidence: "medium",
-          })
-        : null;
-    }
     let receiver: ResolvedReceiverDefinition | null;
     const ownerReport = syntax.policy?.receiverResolution?.construction?.scopePathTypes
       ? { ambiguous: false }
@@ -2789,15 +2317,6 @@ export async function resolveMemberAccessDefinition(
       };
       const container =
         receiver.valueBody ?? targetContext.tree.rootNode.descendantForPosition(targetPosition, targetPosition).parent;
-      if (
-        receiver.runtimeTypeOnly &&
-        container &&
-        container.type !== "enum_declaration" &&
-        container.type !== "internal_module" &&
-        container.type !== "module"
-      ) {
-        return null;
-      }
       if (container) {
         const targetModule = index.byFile.get(fileIdentityKey(objDef.file));
         if (targetModule) {
@@ -2810,7 +2329,7 @@ export async function resolveMemberAccessDefinition(
             getCallArgumentCount({ languageId: sup.id, source, call: memberNode.parent ?? memberNode }) ?? undefined;
           let memberDef: SymbolDef | undefined;
           const hierarchyLanguage = targetPolicy.ownerResolution?.lookup?.hierarchy;
-          if (hierarchyLanguage && declaresMembers(objDef) && !receiver.runtimeTypeOnly) {
+          if (hierarchyLanguage && declaresMembers(objDef)) {
             const report: KeywordMemberReport = { named: false, ambiguous: false };
             const writtenPropertyCall =
               written &&
@@ -2880,20 +2399,7 @@ export async function resolveMemberAccessDefinition(
               }
             }
           }
-          if (!memberDef && targetPolicy.ownerResolution?.lookup?.namespaceContainers?.[container.type]) {
-            memberDef = await findReceiverMemberDefinition(
-              index,
-              targetModule.locals,
-              member,
-              objDef,
-              container,
-              targetContext,
-              normalizeIdentifier,
-              memberScope,
-              knownArgumentCount,
-              classLevelReceiver,
-            );
-          } else if (!memberDef && (receiver.runtimeTypeOnly || targetPolicy.ownerResolution?.lookup?.directFallback)) {
+          if (!memberDef && targetPolicy.ownerResolution?.lookup?.directFallback) {
             const candidates = findDirectLocalsWithinNode(
               targetModule.locals,
               member,
@@ -2926,10 +2432,6 @@ export async function resolveMemberAccessDefinition(
               classLevelReceiver,
             );
           }
-          if (!memberDef) {
-            const unreadable = await targetPolicy.ownerResolution?.unreadableReceiverPackage?.(index, objDef.file);
-            if (unreadable) return { status: "not_found", reason: unreadable };
-          }
           const memberContext =
             memberDef && fileIdentityKey(memberDef.file) !== fileIdentityKey(objDef.file)
               ? await ensureParsedContextForIndex(index, memberDef.file)
@@ -2939,19 +2441,8 @@ export async function resolveMemberAccessDefinition(
             found && accessRules?.unnameableMember(found, () => hasStaticModifier(found, memberContext, container));
           if (unnameable) return { status: "not_found", reason: unnameable };
           const memberHidden = MEMBER_LOOKUP_POLICIES[memberContext.sup.id]?.ownerResolution?.memberHidden;
-          if (
-            memberDef &&
-            (!memberNamePattern ||
-              memberNamePattern.test(member) ||
-              getCompilationUnitPeers(index, mod.file).files.has(memberDef.file)) &&
-            !memberHidden?.(mod.file, memberDef, memberContext)
-          ) {
-            // A syntax-only member may carry a written type without publishing its own symbol.
-            const projectTarget = targetPolicy.ownerResolution?.receiverMemberTarget;
-            const target =
-              projectTarget && !params.receiverDepth ? await projectTarget(index, memberDef, memberContext) : undefined;
-            if (target === null) return null;
-            return okGoToResult(index, target ?? memberDef, {
+          if (memberDef && !memberHidden?.(mod.file, memberDef, memberContext)) {
+            return okGoToResult(index, memberDef, {
               via: { exportedName: member },
               resolution: "member-access",
               confidence: "medium",
@@ -3187,7 +2678,6 @@ function collectDeclaredBaseTypes(
   source: string,
   sup: LanguageSupport,
   index: ProjectIndex,
-  mod: ModuleIndex,
   superclassOnly = false,
   selectedPolicy?: MemberLookupPolicy,
   readUnresolved = false,
@@ -3373,63 +2863,6 @@ function importedMemberContainer(
   return asMemberContainer(index, result);
 }
 
-/** A null result delegates unsupported import bindings to the caller's ordinary lookup. */
-async function positionedMemberContainer(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  name: string,
-  node: SyntaxNodeLike,
-  support: LanguageSupport,
-  scope: ScopeIndex,
-  loadParsedFile?: PythonParsedFileLoader,
-  readUnresolved = false,
-  valueBinding = false,
-): Promise<SymbolDef | null | undefined> {
-  const binding = findClosestScopeBinding(scope, name, node, support, !valueBinding);
-  const imp = binding?.import;
-  if (imp?.kind === "named" || imp?.kind === "default") {
-    const result = resolveImported(index, imp, imp.kind === "named" ? imp.imported : "default");
-    const resolved =
-      importedMemberContainer(index, result) ??
-      (await resolveMergedInterfaceImport(index, imp, support, loadParsedFile));
-    if (resolved || result || !readUnresolved) return resolved;
-    const base = directDefaultBase(index, imp);
-    return base && resolveNamedMemberContainer(index, base.module, base.localName, support.normalizeIdentifier);
-  }
-  if (imp) {
-    if (imp.kind === "namespace" && imp.mechanism === "cjs" && typeof imp.resolved === "string") {
-      const value = cjsRequireValueBinding(index, imp.resolved);
-      if (value) return asMemberContainer(index, value) ?? null;
-    }
-    return null;
-  }
-  const start = binding?.def?.start.index;
-  if (start === undefined) return undefined;
-  const candidates = valueBinding ? moduleLocalDefinitionsNamed(index, mod.file, name) : mod.locals;
-  return candidates.find((local) => local.range.start.index === start && declaresMembers(local));
-}
-
-/** Imported declarations in the same module can all be parts of one interface. */
-async function resolveMergedInterfaceImport(
-  index: ProjectIndex,
-  binding: ImportBinding,
-  support: LanguageSupport,
-  loadParsedFile?: PythonParsedFileLoader,
-): Promise<SymbolDef | undefined> {
-  if (binding.kind !== "named" || typeof binding.resolved !== "string") return undefined;
-  const target = index.byFile.get(fileIdentityKey(binding.resolved));
-  if (!target) return undefined;
-  const candidates = memberDeclaringLocals(target, binding.imported, support.normalizeIdentifier);
-  if (candidates.length < 2) return undefined;
-  const parsed = await (loadParsedFile ? loadParsedFile(target.file) : ensureParsedContextForIndex(index, target.file));
-  if (!parsed) return undefined;
-  return memberLookupPolicyFor(parsed.sup.id).ownerResolution?.mergedInterfaceExport?.(
-    binding.imported,
-    candidates,
-    parsed,
-  );
-}
-
 function resolveNamedMemberContainer(
   index: ProjectIndex,
   mod: ModuleIndex,
@@ -3482,7 +2915,7 @@ export async function resolveQualifiedMemberContainer(
   path: readonly string[],
   normalize: (name: string) => string,
   sup: LanguageSupport,
-  use?: { node: SyntaxNodeLike; source: string; tree: SyntaxTreeLike; scopeIndex?: ScopeIndex },
+  use?: { node: SyntaxNodeLike },
 ): Promise<SymbolDef | undefined> {
   if (path.length === 0) return undefined;
   const ownerRules = memberLookupPolicyFor(sup.id).ownerResolution;
@@ -3501,23 +2934,15 @@ export async function resolveQualifiedMemberContainer(
   );
   if (namespaceImports.length !== 1) return undefined;
   const resolved = namespaceImports[0]!.resolved;
-  return typeof resolved === "string" ? resolveExportPath(index, resolved, path, sup) : undefined;
+  return typeof resolved === "string" ? resolveExportPath(index, resolved, path) : undefined;
 }
 
 /** The container `path` names when each part is an export of the module the part before it named, from `startFile`. */
-function resolveExportPath(
-  index: ProjectIndex,
-  startFile: string,
-  path: readonly string[],
-  sup: LanguageSupport,
-): SymbolDef | undefined {
+function resolveExportPath(index: ProjectIndex, startFile: string, path: readonly string[]): SymbolDef | undefined {
   let file = startFile;
-  const memberNamePattern = sup.exportedNamePattern;
   for (let partIndex = 0; partIndex < path.length; partIndex += 1) {
     const part = path[partIndex]!;
     const last = partIndex === path.length - 1;
-    // Go reaches another package through its exported names only.
-    if (memberNamePattern && !memberNamePattern.test(part)) return undefined;
     const hit = resolveExport(index, file, part, { allowLocalFallback: false });
     if (!hit) return undefined;
     if (hit.kind === "namespace") {
@@ -3597,25 +3022,6 @@ async function resolveReceiverTypeName(
   return resolveNamedMemberContainer(index, mod, trimmed, normalize);
 }
 
-/** JavaScript and TypeScript heritage can name a value binding instead of a class declaration. */
-function heritageBinding(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  parsed: ParsedFileContext,
-  base: DeclaredBaseType,
-): Binding | null {
-  if (base.kind !== "simple" && base.kind !== "qualified") return null;
-  const { sup, source, tree } = parsed;
-  if (!isJsTsLanguage(sup.id)) return null;
-  const node =
-    base.kind === "simple"
-      ? tree.rootNode.descendantForIndex(base.at, base.at + base.name.length)
-      : collectMemberAccessChain({ sup, source, chainNode: base.node })?.base;
-  if (!node) return null;
-  const scope = getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
-  return findClosestScopeBinding(scope, base.kind === "simple" ? base.name : base.base, node, sup);
-}
-
 /** The declaration a declared base names. `ownerRules` belong to the declaring file's language, selected per owner. */
 async function resolveDeclaredBase(
   index: ProjectIndex,
@@ -3627,8 +3033,6 @@ async function resolveDeclaredBase(
 ): Promise<SymbolDef | undefined> {
   const sup = parsed.sup;
   if (base.kind === "unproven") return undefined;
-  const binding = heritageBinding(index, mod, parsed, base);
-  if (binding?.kind === "param" || binding?.kind === "local") return undefined;
   if (base.kind === "ruby-constant") {
     const constant = resolveRubyConstantReference(index, mod, base.reference);
     return constant ? asMemberContainer(index, constant) : undefined;
@@ -3649,11 +3053,7 @@ async function resolveDeclaredBase(
   const named =
     base.kind === "simple"
       ? resolveNamedMemberContainer(index, mod, base.name, normalize)
-      : await resolveQualifiedMemberContainer(index, mod, base.base, base.path, normalize, sup, {
-          node: base.node,
-          source: parsed.source,
-          tree: parsed.tree,
-        });
+      : await resolveQualifiedMemberContainer(index, mod, base.base, base.path, normalize, sup, { node: base.node });
   if (!named || !ownerRules?.aliasesReachDeclarations) return named;
   return await swiftBaseDeclaration(index, named);
 }
@@ -3736,11 +3136,11 @@ async function containerBasesOmitMember(
   externalBaseOmits?: ExternalBaseOmits,
   resolvePositionedName?: PositionedNameResolver,
 ): Promise<boolean> {
-  const { context, module, container } = ref;
+  const { context, container } = ref;
   const { source, sup } = context;
   const policy = memberLookupPolicyFor(sup.id);
   if (containerHeritageIsUnproven(container, source, sup)) return false;
-  const bases = collectDeclaredBaseTypes(container, source, sup, index, module, false, policy);
+  const bases = collectDeclaredBaseTypes(container, source, sup, index, false, policy);
   for (const base of bases) {
     const baseDef = await resolveDeclaredBase(
       index,
@@ -3772,27 +3172,16 @@ async function containerBasesOmitMember(
   return true;
 }
 
-async function isExternalBase(index: ProjectIndex, ref: KeywordClassRef, base: DeclaredBaseType): Promise<boolean> {
+function isExternalBase(index: ProjectIndex, ref: KeywordClassRef, base: DeclaredBaseType): boolean {
   const root = index.projectRoot;
   if (!root) return false;
-  const binding = heritageBinding(index, ref.module, ref.context, base);
-  if (!binding) {
-    if (base.kind !== "simple") return false;
-    const normalize = ref.context.sup.normalizeIdentifier;
-    const name = normalize(base.name);
-    for (const mod of index.byFile.values()) {
-      if (mod.locals.some((local) => normalize(local.localName) === name)) return false;
-    }
-    return true;
+  if (base.kind !== "simple") return false;
+  const normalize = ref.context.sup.normalizeIdentifier;
+  const name = normalize(base.name);
+  for (const mod of index.byFile.values()) {
+    if (mod.locals.some((local) => normalize(local.localName) === name)) return false;
   }
-  const imported = binding.import;
-  if (typeof imported?.resolved !== "object") return false;
-  // The external marker also means "unresolved" for a project path or package.
-  const spec = imported.from;
-  if (spec.startsWith(".") || spec.startsWith("#") || isAbsoluteFilePath(spec)) return false;
-  const config = await loadTsconfigResolutionInputsFor(ref.file, root, "silent");
-  if (config && tsconfigAliasMappedTails(spec, config.paths).length) return false;
-  return !(await loadWorkspaceConfig(root))?.packages.has(resolvePackageSubpath(spec).name);
+  return true;
 }
 
 /**
@@ -3820,7 +3209,7 @@ export async function declarationReaches(
     const key = keywordContainerKey(ref.file, ref.container);
     if (seen.has(key)) return false;
     seen.add(key);
-    const { context, module, container } = ref;
+    const { context, container } = ref;
     const { source, sup } = context;
     const policy = memberLookupPolicyFor(sup.id);
     const incompleteCppOwner = policy.ownerResolution?.heritage?.scopePaths && !container.childForFieldName("body");
@@ -3828,10 +3217,10 @@ export async function declarationReaches(
       unknown = true;
       return false;
     }
-    const bases = collectDeclaredBaseTypes(container, source, sup, index, module, false, policy);
+    const bases = collectDeclaredBaseTypes(container, source, sup, index, false, policy);
     for (const base of bases) {
       const baseDef = await resolveDeclaredBase(index, ref.module, ref.context, base, policy.ownerResolution);
-      if (!baseDef) unknown ||= !ignoreExternalBases || !(await isExternalBase(index, ref, base));
+      if (!baseDef) unknown ||= !ignoreExternalBases || !isExternalBase(index, ref, base);
       else if (await reaches(baseDef)) return true;
     }
     return false;
@@ -3915,7 +3304,7 @@ export async function provenClassifiedReceiverOmitsMember(
   if (receiver.kind === "supertype") {
     if (containerHeritageIsUnproven(container, parsed.source, parsed.sup)) return false;
     const policy = memberLookupPolicyFor(parsed.sup.id);
-    const bases = collectDeclaredBaseTypes(container, parsed.source, parsed.sup, index, mod, true, policy);
+    const bases = collectDeclaredBaseTypes(container, parsed.source, parsed.sup, index, true, policy);
     if (!bases.length) return false;
     const seen = new Set<string>();
     for (const base of bases) {
@@ -3973,7 +3362,6 @@ async function baseRefsFromContainer(
   ref: KeywordClassRef,
   superclassOnly: boolean,
   unresolved?: (spelling: string, simpleName?: string) => void,
-  lexical = false,
 ): Promise<KeywordClassRef[]> {
   const { module: mod, container, context: parsed } = ref;
   const { source, sup, tree } = parsed;
@@ -3989,21 +3377,15 @@ async function baseRefsFromContainer(
   }
   const typeNameKey = memberPolicy?.typeNameKey;
   const report = !!unresolved;
-  const bases = collectDeclaredBaseTypes(container, source, sup, index, mod, superclassOnly, memberPolicy, report);
+  const bases = collectDeclaredBaseTypes(container, source, sup, index, superclassOnly, memberPolicy, report);
   const refs: KeywordClassRef[] = [];
   const seen = new Set<string>();
   const normalize = (name: string): string => {
     const normalized = sup.normalizeIdentifier(name);
     return typeNameKey ? typeNameKey(normalized) : normalized;
   };
-  if (!superclassOnly && ownerRules?.otherParts) {
-    for (const part of ownerRules.otherParts(mod.locals, container, parsed)) {
-      bases.push(...collectDeclaredBaseTypes(part, source, sup, index, mod, false, memberPolicy, report));
-    }
-  }
   const namedImports = namedImportStageFor(sup.id);
   const namespaceClassNames = !!memberPolicy?.namespaceClassNames;
-  const scopedBaseNames = !!ownerRules?.scopedBaseNames;
   const scopePathBases = !!ownerRules?.heritage?.scopePaths;
   const aliasesReachDeclarations = !!ownerRules?.aliasesReachDeclarations;
   const reportBase = (base: Exclude<DeclaredBaseType, { kind: "unproven" }>, bound = false): void => {
@@ -4019,10 +3401,6 @@ async function baseRefsFromContainer(
   for (const base of bases) {
     // An unreadable base contributes no members; the walk never substitutes another type for it.
     if (base.kind === "unproven") continue;
-    const binding = heritageBinding(index, mod, parsed, base);
-    if (binding?.kind === "param" || binding?.kind === "local") continue;
-    // A binding to an unindexed import cannot name a different project file with a same-named type.
-    const outsideImport = !!binding?.import && typeof binding.import.resolved !== "string";
     let def: SymbolDef | undefined;
     if (base.kind === "simple" && namespaceClassNames) {
       const alias = findPhpImportAlias(mod.imports, base.name, "class");
@@ -4034,67 +3412,30 @@ async function baseRefsFromContainer(
     } else if (scopePathBases) {
       def = await resolveDeclaredBase(index, mod, parsed, base, ownerRules);
       if (!def) {
-        reportBase(base, outsideImport);
+        reportBase(base, false);
         continue;
       }
     } else if (base.kind === "simple") {
-      const at =
-        (lexical || ownerRules?.positionedTypeName) &&
-        tree.rootNode.descendantForIndex(base.at, base.at + base.name.length);
-      if (at && (lexical || at.type === ownerRules?.positionedTypeName)) {
-        const scope = getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
-        const positioned = await positionedMemberContainer(
-          index,
-          mod,
-          base.name,
-          at,
-          sup,
-          scope,
-          undefined,
-          report,
-          lexical,
-        );
-        if (positioned === undefined || (lexical && !positioned)) {
-          reportBase(base, outsideImport);
-          continue;
-        }
-        def = positioned ?? resolveNamedMemberContainer(index, mod, base.name, normalize);
-      } else {
-        def = resolveNamedMemberContainer(index, mod, base.name, normalize);
-      }
+      def = resolveNamedMemberContainer(index, mod, base.name, normalize);
     } else if (base.kind === "ruby-constant") {
       const constant = resolveRubyConstantReference(index, mod, base.reference);
       def = constant ? asMemberContainer(index, constant) : undefined;
     } else {
       def = await resolveQualifiedMemberContainer(index, mod, base.base, base.path, normalize, sup, {
         node: base.node,
-        source,
-        tree,
       });
     }
     if (!def && base.kind === "simple" && !namespaceClassNames) {
-      const scope = scopedBaseNames ? getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree) : undefined;
-      const named = namedImports(
-        index,
-        mod,
-        mod.file,
-        sup,
-        base.name,
-        undefined,
-        container.startIndex,
-        undefined,
-        scope,
-      );
+      const named = namedImports(index, mod, mod.file, sup, base.name, undefined, container.startIndex);
       if (named?.status === "ok") def = asMemberContainer(index, named.definition);
     }
     if (def && aliasesReachDeclarations) def = await swiftBaseDeclaration(index, def);
     if (!def) {
-      reportBase(base, outsideImport);
+      reportBase(base, false);
       continue;
     }
     const ref = await keywordClassRefFromDef(index, def);
-    const unrepresentedAlias =
-      report && def.kind === SymbolKind.TypeAlias && (!ref || ownerRules?.unrepresentedHeritageAlias?.(ref.container));
+    const unrepresentedAlias = report && def.kind === SymbolKind.TypeAlias && !ref;
     if (unrepresentedAlias) reportBase(base, true);
     if (!ref || unrepresentedAlias) continue;
     // `super`, `base`, and `parent` follow class ancestors only. An own receiver also inherits
@@ -4130,14 +3471,8 @@ function keywordBaseRefs(
   const memo = keywordOwners(index).bases;
   const key = `${keywordContainerKey(ref.file, ref.container)}:${classOnly}`;
   const hit = memo.get(key);
-  if (hit) {
-    if (dependencyRecording.enabled) linkMemoEntry(index, memo, key);
-    return hit;
-  }
-  const pending = computeMemoEntryAsync(index, memo, key, () => {
-    recordKeywordOwnerRead(index, ref.file);
-    return baseRefsFromContainer(index, ref, classOnly);
-  });
+  if (hit) return hit;
+  const pending = baseRefsFromContainer(index, ref, classOnly);
   memo.set(key, pending);
   void pending.catch(() => memo.delete(key));
   return pending;
@@ -4186,7 +3521,6 @@ async function resolveKeywordReceiverMember(
   const walkRules = walk instanceof Promise ? await walk : walk;
   const spansHierarchy = !!walkRules?.spansHierarchy || !!memberPolicy.selection?.inheritOverloads;
   const ownerKey = (ref: KeywordClassRef): string => keywordContainerKey(ref.file, ref.container);
-  const preloadHiddenNames = isJsTsLanguage(current.context.sup.id) && knownArgumentCount !== undefined;
   const memberKey = (def: SymbolDef): string => `${fileIdentityKey(def.file)}:${def.range.start.index}`;
   const parentsByKey = new Map<string, readonly KeywordClassRef[]>();
   const membersByKey = new Map<string, SymbolDef[]>();
@@ -4266,20 +3600,6 @@ async function resolveKeywordReceiverMember(
             (local) => !hasStaticModifier(local, ref.context, ref.container),
           );
         }
-        if (refPolicy.ownerResolution?.otherParts) {
-          for (const part of refPolicy.ownerResolution.otherParts(ref.module.locals, ref.container, ref.context)) {
-            appendDirectKeywordMembers(
-              ref.module.locals,
-              member,
-              part,
-              ref.context,
-              ref.context.sup.normalizeIdentifier,
-              undefined,
-              matches,
-              memberUse,
-            );
-          }
-        }
         if (refPolicy.ownerResolution?.shared) {
           shared = await sharedPartsOf(ref);
           for (const peer of shared) {
@@ -4324,13 +3644,6 @@ async function resolveKeywordReceiverMember(
           hit.kind === SymbolKind.Function
         )
           continue;
-        if (
-          depth &&
-          refPolicy.ownerResolution?.inheritsMember?.(current.container, ref.container, () =>
-            nameNodeForDef(ref.context, hit),
-          ) === false
-        )
-          continue;
         if (walkRules) {
           const hitContext =
             fileIdentityKey(hit.file) === fileIdentityKey(ref.file)
@@ -4372,7 +3685,7 @@ async function resolveKeywordReceiverMember(
       if (walkRules && matches.length > 1)
         await walkRules.afterOwnerMatches(ref, current, matches, visible, scopeByMember);
       if (externalSwift) continue;
-      if (nameFound && !spansHierarchy && !preloadHiddenNames) continue;
+      if (nameFound && !spansHierarchy) continue;
       const classOnly = startAtAncestor && (!refPolicy.ownerResolution?.composedOwnerType || depth === 0);
       let bases = await keywordBaseRefs(index, ref, classOnly);
       let extraBases: KeywordClassRef[] | undefined;
@@ -4399,7 +3712,7 @@ async function resolveKeywordReceiverMember(
         next.push(base);
       }
     }
-    if (nameFound && !spansHierarchy && !preloadHiddenNames) break;
+    if (nameFound && !spansHierarchy) break;
     if (isTraitOwner) {
       const { composed, inherited } = splitComposedOwners(next, isTraitOwner);
       deferred.push(...inherited);
@@ -5259,8 +4572,6 @@ type CsharpOwnerCache = {
 
 const csharpOwnerCaches = new WeakMap<ProjectIndex, CsharpOwnerCache>();
 /** The owner chain cache's name for dependency recording: a peek may answer only from chains its unit asked for. */
-const CSHARP_OWNER_CHAIN_CACHE = "csharp-owner-chains";
-
 function csharpOwnerCache(index: ProjectIndex): CsharpOwnerCache {
   const cached = csharpOwnerCaches.get(index);
   if (cached && cached.source === index.byFile && cached.size === index.byFile.size) return cached;
@@ -5398,22 +4709,11 @@ async function buildCsharpOwnerChain(
 function csharpOwnerChainOf(index: ProjectIndex, owner: KeywordClassRef): Promise<CsharpOwnerChain | null> {
   const cache = csharpOwnerCache(index);
   const key = keywordContainerKey(owner.file, owner.container);
-  if (dependencyRecording.enabled) noteUnitCacheRequest(index, CSHARP_OWNER_CHAIN_CACHE, key);
-  // A chain keeps the recorder of the build that read its parts and bases; every later reader links it.
   const ready = cache.chains.get(key);
-  if (ready !== undefined) {
-    if (dependencyRecording.enabled) linkMemoEntry(index, cache.chains, key);
-    return Promise.resolve(ready);
-  }
+  if (ready !== undefined) return Promise.resolve(ready);
   let pending = cache.pending.get(key);
-  if (pending) {
-    if (dependencyRecording.enabled) linkMemoEntry(index, cache.chains, key);
-    return pending;
-  }
-  const built = dependencyRecording.enabled
-    ? computeMemoEntryAsync(index, cache.chains, key, () => buildCsharpOwnerChain(index, owner, cache))
-    : buildCsharpOwnerChain(index, owner, cache);
-  pending = built.then(
+  if (pending) return pending;
+  pending = buildCsharpOwnerChain(index, owner, cache).then(
     (chain) => {
       cache.chains.set(key, chain);
       cache.pending.delete(key);
@@ -5468,15 +4768,8 @@ export function peekCsharpOuterMember(
   const normalized = CSHARP_SUPPORT.normalizeIdentifier(name);
   const typeOnly = csharpTypeOnlyName(node, true);
   for (const owner of owners) {
-    const chainKey = keywordContainerKey(file, owner);
-    const chain = chains.get(chainKey);
+    const chain = chains.get(keywordContainerKey(file, owner));
     if (chain === undefined) return undefined;
-    // A chain this unit never asked for exists only because an earlier query built it (hazard 8); one it asked for
-    // carries the keys of its build.
-    if (dependencyRecording.enabled) {
-      recordHistorySensitivePeek(index, CSHARP_OWNER_CHAIN_CACHE, chainKey, "csharp-owner-chain-history");
-      linkMemoEntry(index, chains, chainKey);
-    }
     if (!chain) continue;
     const found = lookupCsharpOwnerChain(chain, normalized, typeOnly);
     if (found.status === "member") return found;
@@ -5975,7 +5268,6 @@ async function cppReceiverType(
 type ResolvedReceiverDefinition = {
   def: SymbolDef;
   memberScope: ReceiverMemberScope;
-  runtimeTypeOnly?: true;
   valueBody?: SyntaxNodeLike;
 };
 
@@ -5992,7 +5284,7 @@ function resolvePhpProvenBaseClass(
   source: string,
   sup: LanguageSupport,
 ): SymbolDef | null {
-  const bases = collectDeclaredBaseTypes(classNode, source, sup, index, mod, true);
+  const bases = collectDeclaredBaseTypes(classNode, source, sup, index, true);
   if (bases.length !== 1) return null;
   const base = bases[0];
   if (!base || base.kind !== "simple") return null;
@@ -6161,7 +5453,7 @@ async function resolveReceiverDefinition(
         tree,
         loadParsedFile,
       );
-      if (!owner || owner.runtimeTypeOnly) return null;
+      if (!owner) return null;
       const field = await resolveKeywordReceiverMember(
         index,
         mod,
@@ -6195,20 +5487,6 @@ async function resolveReceiverDefinition(
       const typeText = qualifiedDeclaredTypeText(annotatedType, fieldContext.source);
       // A type parameter in scope (`class Host<Repo>`) is not a nominal type; bounds are not solved.
       if (typeParameterNamesInScope(declaration, fieldContext.source).has(typeText.split(/[.:]/)[0]!)) return null;
-      if (annotatedType.type === memberLookupPolicyFor(fieldContext.sup.id).ownerResolution?.positionedTypeName) {
-        const { sup: fieldSupport, source: fieldSource, tree: fieldTree } = fieldContext;
-        const scope = getOrBuildScopeIndex(index, fieldModule.file, fieldSource, fieldSupport, fieldModule, fieldTree);
-        const def = await positionedMemberContainer(
-          index,
-          fieldModule,
-          typeText,
-          annotatedType,
-          fieldSupport,
-          scope,
-          loadParsedFile,
-        );
-        if (def !== null) return def ? { def, memberScope: "instance" } : null;
-      }
       const type = await resolveReceiverTypeName(index, fieldModule, fieldContext.sup, typeText);
       return type ? { def: type, memberScope: "instance" } : null;
     }
@@ -6258,22 +5536,6 @@ async function resolveReceiverDefinition(
     }
     const typeName = sliceText(constructor, source);
     if (bindsTypeParameter(typeName, constructor, source, sup)) return null;
-    if (
-      receiver.kind === "named-type" &&
-      receiver.proof === "declared-type" &&
-      constructor.type === syntax.policy?.ownerResolution?.positionedTypeName
-    ) {
-      const def = await positionedMemberContainer(
-        index,
-        mod,
-        typeName,
-        constructor,
-        sup,
-        getScopeIndex(),
-        loadParsedFile,
-      );
-      if (def !== null) return def ? { def, memberScope: "instance" } : null;
-    }
     const typedLocals = memberDeclaringLocals(mod, typeName, sup.normalizeIdentifier);
     if (typedLocals.length === 1) {
       return {
@@ -6315,9 +5577,6 @@ async function resolveReceiverDefinition(
   }
   const directContainer = direct?.kind === "resolved" ? asMemberContainer(index, direct.def) : undefined;
   if (directContainer) {
-    if (isJsTsLanguage(sup.id) && directContainer.kind === SymbolKind.TypeAlias) {
-      return { def: directContainer, memberScope: "any", runtimeTypeOnly: true };
-    }
     const memberScope = supportsStaticMemberScope(sup.id) ? "static" : "any";
     return { def: directContainer, memberScope };
   }
@@ -6441,36 +5700,6 @@ function directMemberCandidates(
   predicate: ((local: SymbolDef) => boolean) | undefined,
 ): SymbolDef[] {
   const matches = findDirectLocalsWithinNode(locals, member, container, targetContext, normalizeIdentifier, predicate);
-  const otherParts = memberLookupPolicyFor(targetContext.sup.id).ownerResolution?.otherParts;
-  if (otherParts) {
-    for (const part of otherParts(locals, container, targetContext)) {
-      matches.push(...findDirectLocalsWithinNode(locals, member, part, targetContext, normalizeIdentifier, predicate));
-    }
-  }
-  return matches;
-}
-
-/** Same-name namespace reopenings, excluding members of a decoy namespace or nested owner. */
-export function findTypeScriptNamespaceMemberCandidates(
-  locals: readonly SymbolDef[],
-  member: string,
-  receiverDef: SymbolDef,
-  context: ParsedFileContext,
-): SymbolDef[] {
-  if (!isJsTsLanguage(context.sup.id)) return [];
-  const containers = typescriptMergedNamespaceContainers(context.tree, locals, receiverDef);
-  const matches: SymbolDef[] = [];
-  for (const container of containers) {
-    for (const candidate of findDirectLocalsWithinNode(
-      locals,
-      member,
-      container,
-      context,
-      context.sup.normalizeIdentifier,
-    )) {
-      if (!matches.includes(candidate)) matches.push(candidate);
-    }
-  }
   return matches;
 }
 
@@ -6491,17 +5720,6 @@ async function findReceiverMemberDefinition(
     memberScope === "any"
       ? undefined
       : (local: SymbolDef) => matchesReceiverMemberScope(local, memberScope, targetContext, container);
-  if (memberPolicy.ownerResolution?.lookup?.namespaceContainers?.[container.type]) {
-    const candidates = findTypeScriptNamespaceMemberCandidates(locals, member, receiverDef, targetContext);
-    const selected = selectMember([receiverDef], indexedMemberModel(index, candidates, targetContext.sup.id), {
-      name: member,
-      argumentCount: knownArgumentCount ?? null,
-      scope: "any",
-      useFile: receiverDef.file,
-      keepUniqueArityMismatch: true,
-    });
-    return selected.status === "unique" ? selected.member : undefined;
-  }
   const receiverMatches = directMemberCandidates(
     locals,
     member,
@@ -6554,16 +5772,7 @@ async function findReceiverMemberDefinition(
     });
     return selected.status === "unique" ? selected.member : undefined;
   }
-  return memberPolicy.ownerResolution?.receiverMembers?.(
-    index,
-    receiverDef,
-    member,
-    targetContext,
-    locals,
-    normalizeIdentifier,
-    knownArgumentCount,
-    memberLookupDeps,
-  );
+  return undefined;
 }
 
 function matchesReceiverMemberScope(
@@ -6645,10 +5854,6 @@ function hasStaticModifier(local: SymbolDef, targetContext: ParsedFileContext, c
     column: local.range.start.column - 1,
   };
   let current: SyntaxNodeLike | null = targetContext.tree.rootNode.descendantForPosition(position, position);
-  // Only recovered type-body methods have a property-signature name and persisted
-  // instance-method facts. TypeScript ignores `static` on that MethodSignature.
-  const splitTypeMethod = current.parent?.type === "property_signature" && local.callable?.kind === "instance-method";
-  if (splitTypeMethod) return false;
   if (declarationIsStaticEquivalent(targetContext.sup.id, current)) return true;
   const memberPolicy = memberLookupPolicyFor(targetContext.sup.id);
   const staticDeclarationTypes = memberPolicy.staticDeclarationTypes;
@@ -7004,664 +6209,4 @@ export function isDirectKeywordMemberDeclaration(
   return current === container;
 }
 
-type PythonClassRef = ReceiverClassRef;
-
 type PythonParsedFileLoader = (file: string) => Promise<ParsedFileContext | null>;
-
-export type PythonReceiverResolutionCache = ReceiverResolutionCache;
-
-export function createPythonReceiverResolutionCache(): PythonReceiverResolutionCache {
-  return { classRefs: new Map(), members: new Map() };
-}
-
-type PythonReceiverClassRef = { ref: PythonClassRef; startAtSupertype: boolean; preferInstanceAttributes: boolean };
-
-async function pythonReceiverClassRef(
-  { index, mod, node, source, sup, loadParsedFile }: MemberAccessDefinitionParams,
-  obj: SyntaxNodeLike,
-  resolveExpression: (expr: SyntaxNodeLike) => Promise<ResolvedExport | null>,
-  receiver: ReceiverBinding,
-  cache: PythonReceiverResolutionCache | undefined,
-  written: SymbolDef | undefined,
-): Promise<PythonReceiverClassRef | null> {
-  const keyword = receiver.kind === "own-type" || receiver.kind === "supertype";
-  if (written || keyword) {
-    const container = keyword && nearestMemberContainer(node);
-    const def = written ?? (container ? definitionForContainer(mod, container) : undefined);
-    if (!def) return null;
-    const ref = await pythonClassRefFromDef(index, def, loadParsedFile, cache);
-    const preferInstanceAttributes = !!written || (receiver.kind === "own-type" && sliceText(obj, source) === "self");
-    return ref ? { ref, startAtSupertype: receiver.kind === "supertype", preferInstanceAttributes } : null;
-  }
-
-  let classDef: SymbolDef | undefined;
-  const constructor = receiver.kind === "named-type" && receiver.proof !== "static-type" ? receiver.typeNode : null;
-  if (constructor && bindsTypeParameter(sliceText(constructor, source), constructor, source, sup)) return null;
-  const preferInstanceAttributes = receiver.kind === "named-type" && receiver.proof !== "static-type";
-  if (constructor) {
-    const result = await resolveExpression(constructor);
-    if (result?.kind === "resolved" && result.def.kind === SymbolKind.Class) {
-      classDef = result.def;
-    }
-  }
-  if (!classDef) {
-    const direct = await resolveExpression(obj);
-    if (direct?.kind === "resolved" && direct.def.kind === SymbolKind.Class) {
-      classDef = direct.def;
-    }
-  }
-  if (!classDef) return null;
-  const ref = await pythonClassRefFromDef(index, classDef, loadParsedFile, cache);
-  return ref ? { ref, startAtSupertype: false, preferInstanceAttributes } : null;
-}
-
-/** How a receiver lookup treats attributes assigned through `self.x = value`; see `pythonMembersOnClass`. */
-type PythonInstanceAttributes = "prefer" | "fallback";
-
-/** Whether `nameNode` names a class-level annotation without a value (`count: int`), which declares a type and binds nothing. */
-function isPythonValuelessAnnotation(nameNode: SyntaxNodeLike): boolean {
-  const assignment = nameNode.parent;
-  return (
-    assignment?.type === "assignment" &&
-    assignment.childForFieldName("left")?.id === nameNode.id &&
-    !assignment.childForFieldName("right")
-  );
-}
-
-/** The `locals` of `classRef` that bind their name in the class namespace: every one but an annotation without a value. */
-function pythonBindingLocals(classRef: PythonClassRef, locals: readonly SymbolDef[]): SymbolDef[] {
-  return locals.filter((local) => {
-    const nameNode = nameNodeForDef(classRef.context, local);
-    return !nameNode || !isPythonValuelessAnnotation(nameNode);
-  });
-}
-
-/**
- * The members of one class named `member`. `prefer` (`self` and constructed receivers) lets a property decide first and
- * then an instance attribute beat a class attribute of the same class; `fallback` reaches instance attributes only
- * when the class has no class-level member.
- */
-function pythonMembersOnClass(
-  classRef: PythonClassRef,
-  member: string,
-  instanceAttributes: PythonInstanceAttributes = "fallback",
-): SymbolDef[] {
-  const normalizeIdentifier = classRef.context.sup.normalizeIdentifier;
-  let direct: SymbolDef[] | undefined;
-  if (instanceAttributes === "prefer") {
-    direct = findDirectLocalsWithinNode(
-      classRef.module.locals,
-      member,
-      classRef.container,
-      classRef.context,
-      normalizeIdentifier,
-    );
-    const propertyMembers = pythonPropertyDescriptorMembers(classRef, member, direct);
-    if (propertyMembers) return propertyMembers;
-    const instanceAttributeMembers = findPythonInstanceAttributesWithinClass(
-      classRef.module.locals,
-      member,
-      classRef.container,
-      classRef.context,
-      normalizeIdentifier,
-      "self",
-    );
-    const selectedInstanceAttribute = preferredPythonInstanceAttribute(
-      instanceAttributeMembers,
-      classRef.container,
-      classRef.context,
-    );
-    if (selectedInstanceAttribute) return [selectedInstanceAttribute];
-  }
-  direct ??= findDirectLocalsWithinNode(
-    classRef.module.locals,
-    member,
-    classRef.container,
-    classRef.context,
-    normalizeIdentifier,
-  );
-  if (direct.length) return direct;
-  return findPythonInstanceAttributesWithinClass(
-    classRef.module.locals,
-    member,
-    classRef.container,
-    classRef.context,
-    normalizeIdentifier,
-  );
-}
-
-/** What a function definition does to the property `member`: the role its decorators give it, `null` for a plain one. */
-function pythonPropertyRole(
-  decorators: readonly (PythonPropertyDecorator | null)[],
-  member: string,
-): "getter" | "setter" | "deleter" | null {
-  for (const decorator of decorators) {
-    if (decorator?.kind === "property") return "getter";
-    if (decorator?.kind === "accessor" && decorator.propertyName === member) return decorator.accessor;
-  }
-  return null;
-}
-
-/**
- * What the class-level binding that `nameNode` names does to the property `member` holds: `property` makes a new one whose
- * getter is the binding (`property(...)`, `@property`, a replacing `@member.getter`), `update` changes the one an
- * earlier binding made (`@member.setter`, `@member.deleter`), `plain` replaces it with something else, and `annotation`
- * (`member: int`) binds nothing.
- */
-function pythonPropertyBinding(
-  classRef: PythonClassRef,
-  nameNode: SyntaxNodeLike,
-  member: string,
-): "property" | "update" | "plain" | "annotation" {
-  if (isPythonValuelessAnnotation(nameNode)) return "annotation";
-  const assignment = nameNode.parent;
-  if (assignment?.type === "assignment" && assignment.childForFieldName("left")?.id === nameNode.id) {
-    const value = assignment.childForFieldName("right");
-    const callee = value?.type === "call" ? value.childForFieldName("function") : null;
-    const argumentsNode = value?.childForFieldName("arguments");
-    return callee?.text === "property" && (argumentsNode?.namedChildren.length ?? 0) >= 1 ? "property" : "plain";
-  }
-  let functionNode: SyntaxNodeLike | null = nameNode;
-  while (functionNode && functionNode.id !== classRef.container.id && functionNode.type !== "function_definition") {
-    functionNode = functionNode.parent;
-  }
-  const decorated = functionNode?.type === "function_definition" ? functionNode.parent : null;
-  const decorators =
-    decorated?.type === "decorated_definition"
-      ? decorated.namedChildren.filter((child) => child.type === "decorator")
-      : [];
-  const role = pythonPropertyRole(decorators.map(pythonPropertyDecorator), member);
-  if (role === "getter") return "property";
-  return role ? "update" : "plain";
-}
-
-/**
- * The property descriptor that `member` is in `classRef`, or `null` when it is not one. The class-level bindings of the
- * name run in source order and the last one decides what the name holds: `property(...)`, `@property`, and a replacing
- * `@member.getter` each make a new property whose getter is that definition, `@member.setter` and `@member.deleter` keep
- * the property an earlier binding made, so its getter stays the target, and any other binding replaces the property
- * (`count = 0` after `@property def count`). An annotation without a value binds nothing.
- */
-function pythonPropertyDescriptorMembers(
-  classRef: PythonClassRef,
-  member: string,
-  directMembers: readonly SymbolDef[],
-): SymbolDef[] | null {
-  let descriptor: SymbolDef | undefined;
-  const inSourceOrder = [...directMembers].sort(
-    (left, right) => (left.range.start.index ?? 0) - (right.range.start.index ?? 0),
-  );
-  for (const local of inSourceOrder) {
-    const nameNode = nameNodeForDef(classRef.context, local);
-    if (!nameNode) continue;
-    const binding = pythonPropertyBinding(classRef, nameNode, member);
-    if (binding === "property") descriptor = local;
-    else if (binding === "update") descriptor ??= local;
-    else if (binding === "plain") descriptor = undefined;
-  }
-  return descriptor ? [descriptor] : null;
-}
-
-function findPythonInstanceAttributesWithinClass(
-  locals: readonly SymbolDef[],
-  member: string,
-  container: SyntaxNodeLike,
-  targetContext: ParsedFileContext,
-  normalizeIdentifier: (name: string) => string,
-  receiver?: "self" | "cls",
-): SymbolDef[] {
-  const matches: SymbolDef[] = [];
-  const containerStart = container.startIndex;
-  const containerEnd = container.endIndex;
-  const normalizedMember = normalizeIdentifier(member);
-  for (const local of memberLocalsNamed(locals, normalizedMember, targetContext, normalizeIdentifier)) {
-    const startIndex = local.range.start.index;
-    const endIndex = local.range.end.index;
-    if (startIndex === undefined || endIndex === undefined || startIndex < containerStart || endIndex > containerEnd) {
-      continue;
-    }
-    const start = local.range.start;
-    const position = {
-      row: start.line - 1,
-      column: start.column - 1,
-    };
-    const nameNode = targetContext.tree.rootNode.descendantForPosition(position, position);
-    if (!isPythonReceiverAttributeAssignmentName(nameNode)) continue;
-    const object = nameNode.parent?.childForFieldName("object");
-    if (receiver && object?.text !== receiver) continue;
-    matches.push(local);
-  }
-  return matches;
-}
-
-function preferredPythonInstanceAttribute(
-  attributes: readonly SymbolDef[],
-  container: SyntaxNodeLike,
-  context: ParsedFileContext,
-): SymbolDef | undefined {
-  let firstMethodAssignment: SymbolDef | undefined;
-  let firstMethodStartIndex: number | undefined;
-  let initializerAssignment: SymbolDef | undefined;
-  let initializerStartIndex: number | undefined;
-  for (const attribute of attributes) {
-    const startIndex = attribute.range.start.index;
-    if (startIndex === undefined) continue;
-    const start = attribute.range.start;
-    const position = {
-      row: start.line - 1,
-      column: start.column - 1,
-    };
-    let current: SyntaxNodeLike | null = context.tree.rootNode.descendantForPosition(position, position);
-    let method: SyntaxNodeLike | null = null;
-    let invalidMethodScope = false;
-    while (current && current.id !== container.id) {
-      if (current.type === "class_definition") {
-        invalidMethodScope = true;
-        break;
-      }
-      if (current.type === "function_definition") {
-        if (method) {
-          invalidMethodScope = true;
-          break;
-        }
-        method = current;
-      }
-      current = current.parent;
-    }
-    if (invalidMethodScope || current?.id !== container.id || !method) continue;
-    if (firstMethodStartIndex === undefined || startIndex < firstMethodStartIndex) {
-      firstMethodAssignment = attribute;
-      firstMethodStartIndex = startIndex;
-    }
-    if (method.childForFieldName("name")?.text !== "__init__") continue;
-    if (initializerStartIndex === undefined || startIndex < initializerStartIndex) {
-      initializerAssignment = attribute;
-      initializerStartIndex = startIndex;
-    }
-  }
-  return initializerAssignment ?? firstMethodAssignment;
-}
-
-/** The base specifiers of a Python class: each bare name, and each dotted `module.Name` as one qualified specifier. */
-function pythonBaseSpecifierNodes(classNode: SyntaxNodeLike): SyntaxNodeLike[] {
-  const bases =
-    classNode.childForFieldName("superclasses") ??
-    (classNode.namedChildren ?? []).find((child) => child.type === "argument_list");
-  if (!bases) return [];
-  const specifiers: SyntaxNodeLike[] = [];
-  const visit = (node: SyntaxNodeLike): void => {
-    // A call computes its base (`Manager(BaseManager.from_queryset(QuerySet))`), so neither its callee chain nor its
-    // arguments is a base, and a keyword or splat argument is never one.
-    if (isNonBaseHeritageArgument(node) || isUnprovenHeritageExpression(node)) return;
-    if (node.type === "identifier" || node.type === "attribute") {
-      specifiers.push(node);
-      return;
-    }
-    if (node.type === "subscript") {
-      const value = node.childForFieldName("value");
-      if (value) visit(value);
-      return;
-    }
-    for (const child of node.namedChildren) visit(child);
-  };
-  visit(bases);
-  return specifiers;
-}
-
-function resolvePythonNamedClass(index: ProjectIndex, mod: ModuleIndex, name: string): SymbolDef | undefined {
-  const classes = mod.locals.filter((local) => local.kind === SymbolKind.Class && local.localName === name);
-  const topLevel = classes.filter((local) => !local.isMember);
-  const candidates = topLevel.length ? topLevel : classes;
-  if (candidates.length === 1) return candidates[0];
-  if (candidates.length > 1) return undefined;
-
-  const explicitBinding = effectiveExplicitBinding(
-    mod.imports,
-    "python",
-    (binding) => binding.kind === "named" && binding.local === name,
-  );
-  if (explicitBinding?.kind === "named") {
-    const result = resolveImported(index, explicitBinding, explicitBinding.imported);
-    if (result && !("namespace" in result) && result.kind === SymbolKind.Class) return result;
-  }
-  const starDecision = resolveStarImportedName(index, mod, "python", name);
-  if (starDecision.status === "resolved") {
-    return starDecision.definition.kind === SymbolKind.Class ? starDecision.definition : undefined;
-  }
-  const exported = resolveExport(index, mod.file, name, { preferredKind: SymbolKind.Class, allowLocalFallback: false });
-  if (exported?.kind === "resolved" && exported.def.kind === SymbolKind.Class) return exported.def;
-  return undefined;
-}
-
-/**
- * A dotted Python base (`other.Base`) is an attribute of the module the import binds to its leftmost name. The
- * attribute is read through that module's exports; its own last name is never looked up by itself.
- */
-async function resolvePythonQualifiedBase(
-  index: ProjectIndex,
-  classRef: PythonClassRef,
-  attribute: SyntaxNodeLike,
-): Promise<SymbolDef | undefined> {
-  const { source, sup } = classRef.context;
-  const names = qualifiedBaseNames(sup, source, attribute);
-  if (!names) return undefined;
-  const [base, ...path] = names;
-  const container = await resolveQualifiedMemberContainer(
-    index,
-    classRef.module,
-    base!,
-    path,
-    sup.normalizeIdentifier,
-    sup,
-    { node: attribute, source, tree: classRef.context.tree },
-  );
-  return container?.kind === SymbolKind.Class ? container : undefined;
-}
-
-async function pythonBaseClassRefs(
-  index: ProjectIndex,
-  classRef: PythonClassRef,
-  loadParsedFile: PythonParsedFileLoader | undefined,
-  cache: PythonReceiverResolutionCache | undefined,
-  unindexed?: { found: boolean },
-): Promise<PythonClassRef[]> {
-  const specifiers = pythonBaseSpecifierNodes(classRef.container);
-  const refs: PythonClassRef[] = [];
-  const seen = new Set<string>();
-  for (const specifier of specifiers) {
-    const def =
-      specifier.type === "attribute"
-        ? await resolvePythonQualifiedBase(index, classRef, specifier)
-        : resolvePythonNamedClass(index, classRef.module, sliceText(specifier, classRef.context.source));
-    if (!def && unindexed) unindexed.found = true;
-    if (!def) continue;
-    const key = definitionIdentityKey(def);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const ref = await pythonClassRefFromDef(index, def, loadParsedFile, cache);
-    if (ref) refs.push(ref);
-    else if (unindexed) unindexed.found = true;
-  }
-  return refs;
-}
-
-/**
- * What decides `self.<name>` in a class hierarchy; see `pythonPropertyPrecedence`. A property comes with the
- * definition that is its target.
- */
-type PythonPropertyPrecedence = { kind: "property"; getter: SymbolDef } | { kind: "attribute" } | { kind: "unproven" };
-
-/**
- * What decides `self.member` in `start`'s hierarchy: `property` when the first class that binds `member` at class level
- * binds a property, `attribute` when it binds anything else or no class binds it, and `unproven` when the method
- * resolution order would have to say. An annotation without a value (`member: int`) binds nothing. Python gives a
- * property (a data descriptor) precedence over the instance dictionary, so `self.member = value` writes through it
- * instead of declaring an attribute, while a plain class-level binding found first leaves the instance attribute in
- * charge. Along one chain of single bases the nearest binding is first. With several bases the order is not rebuilt: a
- * subclass always comes before its bases, so a binding class that no other binding class derives from comes first when
- * it is the only one, and with several of them it is not proven which does. A property is first only as that one class,
- * wherever it sits in the hierarchy, and it is the one whose getter answers.
- */
-async function pythonPropertyPrecedence(
-  index: ProjectIndex,
-  start: PythonClassRef,
-  member: string,
-  loadParsedFile: PythonParsedFileLoader | undefined,
-  cache: PythonReceiverResolutionCache | undefined,
-): Promise<PythonPropertyPrecedence> {
-  // The classes that bind `member`, each with the property its bindings make, or `null` when they make none.
-  const declarations = new Map<string, SymbolDef | null>();
-  const baseKeys = new Map<string, string[]>();
-  const visited = new Set<string>([definitionIdentityKey(start.def)]);
-  let level = [start];
-  let singleChain = true;
-  for (let depth = 0; depth < RECEIVER_HIERARCHY_DEPTH && level.length; depth += 1) {
-    if (level.length > 1) singleChain = false;
-    const next: PythonClassRef[] = [];
-    for (const ref of level) {
-      const key = definitionIdentityKey(ref.def);
-      const bindings = pythonBindingLocals(
-        ref,
-        findDirectLocalsWithinNode(
-          ref.module.locals,
-          member,
-          ref.container,
-          ref.context,
-          ref.context.sup.normalizeIdentifier,
-        ),
-      );
-      if (bindings.length) declarations.set(key, pythonPropertyDescriptorMembers(ref, member, bindings)?.[0] ?? null);
-      const bases = await pythonBaseClassRefs(index, ref, loadParsedFile, cache);
-      baseKeys.set(
-        key,
-        bases.map((base) => definitionIdentityKey(base.def)),
-      );
-      for (const base of bases) {
-        const baseKey = definitionIdentityKey(base.def);
-        if (visited.has(baseKey)) continue;
-        visited.add(baseKey);
-        next.push(base);
-      }
-    }
-    // On one chain of single bases the nearest declaration is first, so the walk ends at it.
-    if (singleChain && declarations.size) break;
-    level = next;
-  }
-  if (!declarations.size) return { kind: "attribute" };
-  // A declaring class that another declaring class extends comes later in every order, so only the others can be first.
-  const dominated = new Set<string>();
-  for (const declaring of declarations.keys()) {
-    const seen = new Set<string>();
-    const pending = [...(baseKeys.get(declaring) ?? [])];
-    while (pending.length) {
-      const ancestor = pending.pop()!;
-      if (seen.has(ancestor)) continue;
-      seen.add(ancestor);
-      if (declarations.has(ancestor)) dominated.add(ancestor);
-      pending.push(...(baseKeys.get(ancestor) ?? []));
-    }
-  }
-  const nearest = [...declarations].filter(([key]) => !dominated.has(key)).map(([, getter]) => getter);
-  if (!nearest.length) return { kind: "unproven" };
-  if (nearest.every((getter) => !getter)) return { kind: "attribute" };
-  const [getter] = nearest;
-  return nearest.length === 1 && getter ? { kind: "property", getter } : { kind: "unproven" };
-}
-
-async function lookupPythonClassMember(
-  index: ProjectIndex,
-  start: PythonClassRef,
-  member: string,
-  startAtSupertype: boolean | "presence" = false,
-  preferInstanceAttributes = false,
-  loadParsedFile?: PythonParsedFileLoader,
-  cache?: PythonReceiverResolutionCache,
-): Promise<SymbolDef | undefined> {
-  const key = `${definitionIdentityKey(start.def)}:${member}:${startAtSupertype}:${preferInstanceAttributes}`;
-  const cached = cache?.members.get(key);
-  if (cached) {
-    // A hit carries the keys of the files the lookup read when it ran (hazard 9).
-    if (dependencyRecording.enabled && cache) linkMemoEntry(index, cache.members, key);
-    return cached;
-  }
-  const pending =
-    dependencyRecording.enabled && cache
-      ? computeMemoEntryAsync(index, cache.members, key, () =>
-          lookupPythonClassMemberUncached(
-            index,
-            start,
-            member,
-            startAtSupertype,
-            preferInstanceAttributes,
-            loadParsedFile,
-            cache,
-          ),
-        )
-      : lookupPythonClassMemberUncached(
-          index,
-          start,
-          member,
-          startAtSupertype,
-          preferInstanceAttributes,
-          loadParsedFile,
-          cache,
-        );
-  cache?.members.set(key, pending);
-  return pending;
-}
-
-async function lookupPythonClassMemberUncached(
-  index: ProjectIndex,
-  start: PythonClassRef,
-  member: string,
-  startAtSupertype: boolean | "presence",
-  preferInstanceAttributes: boolean,
-  loadParsedFile: PythonParsedFileLoader | undefined,
-  cache: PythonReceiverResolutionCache | undefined,
-  readAttribute?: (ref: PythonClassRef) => Promise<SymbolDef | null | undefined>,
-): Promise<SymbolDef | undefined> {
-  const instanceAttributes: PythonInstanceAttributes = preferInstanceAttributes ? "prefer" : "fallback";
-  if (preferInstanceAttributes && !readAttribute) {
-    // An inherited property takes the write `self.x = value` and the read after it, so no instance attribute shadows it,
-    // and the class that binds it first answers, whichever level of the hierarchy it sits on.
-    const precedence = await pythonPropertyPrecedence(index, start, member, loadParsedFile, cache);
-    if (precedence.kind === "unproven") return undefined;
-    if (precedence.kind === "property") return precedence.getter;
-  }
-  const membersByOwner = readAttribute ? undefined : new Map<string, SymbolDef[]>();
-  const parentsByOwner = readAttribute ? undefined : new Map<string, PythonClassRef[]>();
-  const visited = new Set<string>([definitionIdentityKey(start.def)]);
-  let level = [start];
-  for (let depth = 0; depth < RECEIVER_HIERARCHY_DEPTH && level.length; depth += 1) {
-    let named = false;
-    let writtenOwner: SymbolDef | undefined;
-    for (const ref of level) {
-      if (readAttribute) {
-        const answer = await readAttribute(ref);
-        if (answer === undefined) continue;
-        if (!answer || writtenOwner) return undefined;
-        writtenOwner = answer;
-        continue;
-      }
-      const members = startAtSupertype && !depth ? [] : pythonMembersOnClass(ref, member, instanceAttributes);
-      if (startAtSupertype === "presence" && members.length) return members[0];
-      membersByOwner?.set(definitionIdentityKey(ref.def), members);
-      if (members.length) named = true;
-    }
-    if (writtenOwner) {
-      const precedence = await pythonPropertyPrecedence(index, start, member, loadParsedFile, cache);
-      return precedence.kind === "attribute" ? writtenOwner : undefined;
-    }
-    if (named) break;
-    const next: PythonClassRef[] = [];
-    const unindexed = readAttribute ? { found: false } : undefined;
-    for (const ref of level) {
-      if (unindexed && containerHeritageIsUnproven(ref.container, ref.context.source, ref.context.sup))
-        return undefined;
-      const parents = await pythonBaseClassRefs(index, ref, loadParsedFile, cache, unindexed);
-      if (unindexed?.found) return undefined;
-      parentsByOwner?.set(definitionIdentityKey(ref.def), parents);
-      for (const parent of parents) {
-        const key = definitionIdentityKey(parent.def);
-        if (visited.has(key)) continue;
-        visited.add(key);
-        next.push(parent);
-      }
-    }
-    level = next;
-  }
-  if (!membersByOwner || !parentsByOwner) return undefined;
-  const model: MemberModel<PythonClassRef, SymbolDef> = {
-    ownerKey: (ref) => definitionIdentityKey(ref.def),
-    members: (ref) => membersByOwner.get(definitionIdentityKey(ref.def)) ?? [],
-    supertypes: (ref) => parentsByOwner.get(definitionIdentityKey(ref.def)) ?? [],
-    name: (def) => def.localName,
-    key: (def) => def.callable?.key ?? definitionIdentityKey(def),
-    callable: (def) => def.callable,
-    scope: () => "any",
-    visible: () => true,
-  };
-  const selected = selectMember([start], model, {
-    name: member,
-    argumentCount: null,
-    scope: "any",
-    useFile: start.def.file,
-    startAtAncestor: !!startAtSupertype,
-  });
-  return selected.status === "unique" ? selected.member : undefined;
-}
-
-const pythonWrittenOwners = new WeakMap<ProjectIndex, Map<string, Promise<WrittenAttributeOwner | undefined>>>();
-
-async function resolvePythonWrittenAttribute(
-  params: MemberAccessDefinitionParams,
-  access: SyntaxNodeLike,
-  read: NonNullable<ReceiverSyntaxRules["writtenAttribute"]>,
-  depth = params.receiverDepth ?? 0,
-): Promise<WrittenAttributeOwner | undefined> {
-  const { index, mod, sup, source, tree, loadParsedFile, resolvePositionedName } = params;
-  const cache = params.pythonReceiverResolutionCache;
-  const { object, property } = getMemberAccessParts(sup, access);
-  if (!object || !property || depth >= RECEIVER_HIERARCHY_DEPTH) return undefined;
-  const chained = object.type === memberExpressionTypeFor(sup);
-  const preceding = chained ? await resolvePythonWrittenAttribute(params, object, read, depth + 1) : undefined;
-  let owner = preceding?.owner;
-  let instance = true;
-  if (!chained) {
-    if (!isReceiverNameNode(sup, object.type)) return undefined;
-    const scope = params.scopeIndex ?? getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
-    if (!isKeywordReceiver(sup.id, object.text)) {
-      const binding = findClosestScopeBinding(scope, object.text, object, sup);
-      if (!binding?.node?.parent?.childForFieldName("type") && !binding?.mergedDeclarations?.length) return undefined;
-    }
-    const syntax = { policy: memberLookupPolicyFor(sup.id), access: MEMBER_ACCESS_ROWS[sup.id] };
-    const proof = classifyReceiver(sup, syntax, object, source, null, 0, access, noLexicalBinding, undefined, scope);
-    if (proof.kind === "own-type") {
-      const container = pythonAttributeReceiverClass(object, scope, sup);
-      if (container) owner = definitionForContainer(mod, container);
-      instance = sup.normalizeIdentifier(object.text) === "self";
-    } else if (proof.kind === "named-type" && proof.proof === "declared-type") {
-      owner = (await pythonNominalReceiver(params, scope, proof.typeNode, memberLookupDeps)) ?? undefined;
-    }
-  }
-  if (!owner) return undefined;
-  const member = sup.normalizeIdentifier(property.text);
-  const key = `${definitionIdentityKey(owner)}:${member}:${instance}`;
-  let memo = pythonWrittenOwners.get(index);
-  if (!memo) pythonWrittenOwners.set(index, (memo = new Map()));
-  let pending = memo.get(key);
-  if (pending) {
-    linkMemoEntry(index, memo, key);
-  } else {
-    const definition = owner;
-    pending = computeMemoEntryAsync(index, memo, key, async () => {
-      const start = await pythonClassRefFromDef(index, definition, loadParsedFile, cache);
-      if (!start) return undefined;
-      let proof: WrittenAttributeOwner | undefined;
-      const readOwner = async (ref: PythonClassRef) => {
-        const { module, context, container } = ref;
-        if (!memberLocalsNamed(module.locals, member, context, sup.normalizeIdentifier).length) return undefined;
-        const answer = await read(index, ref, member, resolvePositionedName, memberLookupDeps, instance);
-        if (answer) proof = answer;
-        if (answer !== undefined) return answer?.owner ?? null;
-        const direct = findDirectLocalsWithinNode(module.locals, member, container, context, sup.normalizeIdentifier);
-        return direct.length ? null : undefined;
-      };
-      const selected = await lookupPythonClassMemberUncached(
-        index,
-        start,
-        member,
-        false,
-        instance,
-        loadParsedFile,
-        cache,
-        readOwner,
-      );
-      return selected ? proof : undefined;
-    });
-    memo.set(key, pending);
-  }
-  if (!preceding?.inferred) return pending;
-  const proof = await pending;
-  return proof && !proof.inferred ? { owner: proof.owner, inferred: true } : proof;
-}

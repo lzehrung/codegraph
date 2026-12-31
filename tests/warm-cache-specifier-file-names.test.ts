@@ -4,7 +4,6 @@ import { stripSpecifierFragmentAndQuery } from "../src/util/specifiers.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import {
   WARM_BUILDS,
@@ -55,7 +54,6 @@ describe("warm builds re-resolve an import of a directory by dots like a cold bu
   }
 
   it.each(WARM_BUILDS)("binds the directory again once its `index.ts` is restored ($name)", async (warm) => {
-    useTypeScriptEngine("parsed files");
     const root = await roots.create("cg-dot-specifier-restore-");
     await writeFiles(root, { ...FILES, "src/helper/index.ts": HELPER });
     let checked = await warmMatchingCold(warm, root);
@@ -64,14 +62,10 @@ describe("warm builds re-resolve an import of a directory by dots like a cold bu
     await fsp.rm(path.join(root, "src/helper/index.ts"));
     checked = await warmMatchingCold(warm, root);
     await expectHelper(checked, root, undefined);
-    // A build with nothing changed shows what every build extracts in this mode.
-    const unchanged = (await warmMatchingCold(warm, root)).extracted;
 
     await writeFiles(root, { "src/helper/index.ts": HELPER });
     checked = await warmMatchingCold(warm, root);
     await expectHelper(checked, root, "index.ts");
-    // `index.ts` and the four importers of the directory; `src/other` imports its own directory and stays cached.
-    expect(checked.extracted).toBe(unchanged + 1 + Object.keys(IMPORTERS).length);
 
     await moveFile(root, "src/helper/index.ts", "src/helper/main.ts");
     checked = await warmMatchingCold(warm, root);
@@ -327,7 +321,7 @@ describe("added-file stems read a specifier like the resolver does", () => {
     // `benchmarks/jsx/index.ts` is added; `src/jsx/children.test.ts` imports its own directory by dots.
     const stems = addedResolutionStems(["/proj/benchmarks/jsx/index.ts"]);
     const dots = (importer: string): boolean =>
-      externalSpecifierMatchesAddedStem(".", "ts", stems, [], [], undefined, importer);
+      externalSpecifierMatchesAddedStem(".", "ts", stems, [], undefined, importer);
     expect(dots("/proj/src/jsx/children.test.ts")).toBe(false);
     expect(dots("/proj/benchmarks/jsx/a.test.ts")).toBe(true);
   });

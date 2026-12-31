@@ -85,7 +85,7 @@ describe("Native graph edge cases", () => {
     expect(typeOnlyOf("side.ts")).toEqual([false]);
     expect(typeOnlyOf("empty.ts")).toEqual([false]);
     expect(typeOnlyOf("exp-only.ts")).toEqual([true]);
-    expect(typeOnlyOf("exp-mixed.ts")).toEqual([false]);
+    expect(typeOnlyOf("exp-mixed.ts").sort()).toEqual([false, true]);
     expect(typeOnlyOf("exp-stmt.ts")).toEqual([true]);
   });
 

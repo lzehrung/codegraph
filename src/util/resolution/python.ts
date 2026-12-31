@@ -22,7 +22,7 @@ import {
 
 type FileId = string;
 
-type PythonResolution = string | { file: string } | { external: string; candidates?: string[] };
+type PythonResolution = string | { file: string } | { external: string };
 
 type PythonFallbackRoots = { anchor: string | undefined; parent: string | undefined };
 type PackagingInputs = {
@@ -342,27 +342,6 @@ function packagedChild(
   return initializer;
 }
 
-/** Read an absolute child's target with the same constraints used to resolve a dotted packaged import. */
-export async function resolvePackagedPythonChild(
-  root: string,
-  initializer: string,
-  imported: string,
-): Promise<string | undefined> {
-  if (path.posix.basename(initializer) !== "__init__.py") return undefined;
-  const { layout } = pythonPackagingInputs(root);
-  if (!layout) return undefined;
-  const base = path.posix.dirname(initializer);
-  const source = path.posix.join(normalizePath(path.resolve(root)), "src");
-  const packageName = path.posix.relative(source, base).replaceAll("/", ".");
-  const target = packagedChild(
-    `${base}/${imported}`,
-    `${packageName}.${imported}`,
-    await acceptedPythonPaths(root),
-    layout,
-  );
-  return target ? ((await confineResolvedPath(root, target)) ?? undefined) : undefined;
-}
-
 function packagedDescendant(
   rootTarget: string,
   name: string,
@@ -435,17 +414,7 @@ async function resolvePackagedPythonModule(
   const flatRuntimeInitializer = regularInitializer(flatDirectory, files);
   // Competing source paths must be part of the accepted listing.
   const flat = flatRuntimeInitializer ?? [flatModule, flatStubInitializer, flatStub].find((file) => files.has(file));
-  if (flat || layout.hasNameClash(name)) {
-    const candidates = new Set<string>([top]);
-    if (target) candidates.add(target);
-    if (flat) {
-      // Include the flat spelling the old lookup could have selected, even when it is a stub.
-      candidates.add(flat);
-      const flatTarget = packagedDescendant(flat, name, targetParts, files);
-      if (flatTarget) candidates.add(flatTarget);
-    }
-    return { external: specifier, candidates: [...candidates] };
-  }
+  if (flat || layout.hasNameClash(name)) return { external: specifier };
   const confined = await confineResolvedPath(root, target);
   return confined ? { file: confined } : { external: specifier };
 }

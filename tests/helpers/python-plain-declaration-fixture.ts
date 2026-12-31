@@ -1,3 +1,4 @@
+import { isRun } from "./python-decorated-definition-fixture.js";
 import { expect } from "vitest";
 import { defNodeId } from "../../src/graphs/symbol-graph.js";
 import type { ProjectIndex } from "../../src/indexer/types.js";
@@ -138,7 +139,7 @@ export async function expectPythonPlainConsumers(fixture: Batch3Fixture, index: 
   };
   const graph = snapshot.symbolGraph;
   const calls = graph.edges.flatMap(({ label, from, to }) => {
-    if (label !== "calls") return [];
+    if (!isRun(label)) return [];
     const caller = graph.nodes.get(from)?.name;
     return caller === "use" || caller === "factory" ? [`${caller} -> ${to}`] : [];
   });

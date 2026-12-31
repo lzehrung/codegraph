@@ -15,7 +15,7 @@ import {
   type CodegraphLifecycleSyncResult,
 } from "../src/lifecycle/manifest.js";
 import { resolveNativeWorkerPath } from "../src/worker/native-worker-pool.js";
-import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 
 const execFileAsync = promisify(execFile);
@@ -27,9 +27,9 @@ async function createGitProject(atGitRoot = false): Promise<{ repository: string
   await execFileAsync("git", ["init", "--quiet"], { cwd: repository, windowsHide: true });
   const root = atGitRoot ? repository : path.join(repository, "sub");
   await fsp.mkdir(path.join(root, "src"), { recursive: true });
-  await fsp.writeFile(path.join(root, "src/a.ts"), "export const a = 1;\n", "utf8");
+  await fsp.writeFile(path.join(root, "src/a.php"), "<?php const a = 1;\n", "utf8");
   if (!atGitRoot) {
-    await fsp.writeFile(path.join(repository, "outside.ts"), "export const outside = 2;\n", "utf8");
+    await fsp.writeFile(path.join(repository, "outside.php"), "<?php const outside = 2;\n", "utf8");
   }
   return { repository, root };
 }
@@ -99,7 +99,7 @@ describe("lifecycle cache anchoring", () => {
       const cachePath = cacheFolder(root);
 
       expect(initialReport.files).toMatchObject({ total: 1, parsed: 1, cached: 0 });
-      expect(initialized.manifest.files).toEqual(["src/a.ts"]);
+      expect(initialized.manifest.files).toEqual(["src/a.php"]);
       expect((await fsp.readdir(cachePath)).length).toBeGreaterThan(0);
       expect(resolveCacheLocation(root).path).toBe(cachePath);
       await expectNoParentCache(repository);
@@ -115,7 +115,7 @@ describe("lifecycle cache anchoring", () => {
       const snapshot = await loadProject(root, { report: queryReport });
       expectWarmBuild(queryReport);
       const files = snapshot.files.map((file) => path.resolve(file));
-      expect(files).toEqual([path.join(root, "src/a.ts")]);
+      expect(files).toEqual([path.join(root, "src/a.php")]);
       expect(files).not.toContain(path.join(repository, "outside.ts"));
       expect(path.resolve(snapshot.index.cacheRootDir ?? "")).toBe(cachePath);
       await expectCurrentStatus(root);
@@ -236,7 +236,7 @@ describe("lifecycle cache anchoring", () => {
 
     const initialized = await initCodegraphLifecycle(root);
 
-    expect(initialized.manifest.files).toEqual(["src/a.ts"]);
+    expect(initialized.manifest.files).toEqual(["src/a.php"]);
     expect(resolveCacheLocation(root).path).toBe(cacheFolder(root));
     expect(await fsp.readFile(parentManifestPath)).toEqual(parentManifest);
     expect((await fsp.readdir(parentCache, { recursive: true })).sort()).toEqual(parentEntries);
@@ -246,7 +246,7 @@ describe("lifecycle cache anchoring", () => {
     const report: BuildReport = { timings: {} };
     const snapshot = await loadProject(root, { report });
     expectWarmBuild(report);
-    expect(snapshot.files.map((file) => path.resolve(file))).toEqual([path.join(root, "src/a.ts")]);
+    expect(snapshot.files.map((file) => path.resolve(file))).toEqual([path.join(root, "src/a.php")]);
     expect(snapshot.files.map((file) => path.resolve(file))).not.toContain(path.join(repository, "outside.ts"));
     await expectCurrentStatus(root);
   });
@@ -260,7 +260,7 @@ describe("lifecycle cache anchoring", () => {
       await runCli(repository, ["init", "sub", "--force", "--json", "--no-progress"]),
     ) as CodegraphLifecycleSyncResult;
 
-    expect(initialized.manifest.files).toEqual(["src/a.ts"]);
+    expect(initialized.manifest.files).toEqual(["src/a.php"]);
     const cachePath = cacheFolder(root);
     expect(resolveCacheLocation(root).path).toBe(cachePath);
     expect((await fsp.readdir(cachePath)).length).toBeGreaterThan(0);
@@ -272,7 +272,6 @@ describe("lifecycle cache anchoring", () => {
   });
 
   it("a native-worker initialization warms the same subproject anchor for the next session", async () => {
-    useTypeScriptEngine("native workers");
     expect(resolveNativeWorkerPath()).toBe(
       fileURLToPath(new URL("../dist/worker/native-extract-worker.js", import.meta.url)),
     );
@@ -295,7 +294,7 @@ describe("lifecycle cache anchoring", () => {
     const snapshot = await loadProject(root, { ...buildOptions, report });
     expectWarmBuild(report);
     expect(report.workerPool?.tasksSubmitted ?? 0).toBe(0);
-    expect(snapshot.files.map((file) => path.resolve(file))).toEqual([path.join(root, "src/a.ts")]);
+    expect(snapshot.files.map((file) => path.resolve(file))).toEqual([path.join(root, "src/a.php")]);
     expect(path.resolve(snapshot.index.cacheRootDir ?? "")).toBe(cachePath);
     await expectCurrentStatus(root, buildOptions);
     await expectNoParentCache(repository);
@@ -330,7 +329,7 @@ describe("lifecycle cache anchoring", () => {
       const initialized = JSON.parse(
         await runCli(repository, [...initializeArgs, "--json", "--no-progress"]),
       ) as CodegraphLifecycleSyncResult;
-      expect(initialized.manifest.files).toEqual(["src/a.ts"]);
+      expect(initialized.manifest.files).toEqual(["src/a.php"]);
       expect((await fsp.readdir(cacheFolder(root))).length).toBeGreaterThan(0);
       await expectNoParentCache(repository);
 

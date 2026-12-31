@@ -5,11 +5,11 @@ import type { CFamilyIncludeForm, RubyLoadForm } from "../util/specifiers.js";
 /** Per-file provenance; effective project-wide C# bindings are never persisted in another module. */
 export type ImportBinding = LanguageImportBinding & {
   csharpGlobal?: CsharpProjectUsing;
-  /** Unselected Python search-path alternatives, for reference coverage only. */
+  /** @deprecated Always absent, since the Rust engine reads Python. */
   pythonAmbiguousFiles?: string[];
   /** UTF-16 offset of the Rust statement that declares this import. */
   rustStatementStartIndex?: number;
-  /** UTF-16 statement offset for a Python star or the package attribute created by loading a child. */
+  /** @deprecated Always absent, since the Rust engine reads Python. */
   pythonStatementStartIndex?: number;
 };
 
@@ -23,7 +23,7 @@ type LanguageImportBinding =
       resolved?: FileId | { external: string };
       typeOnly?: boolean;
       mechanism?: "es" | "cjs" | "python" | "php";
-      /** Whether this Python import is declared at the module's top level. */
+      /** Whether this Python import is declared at the module's top level. Only `collectImportsForFile` says so. */
       moduleLevel?: boolean;
       resolvedType?: "heuristic" | "precise";
       confidence?: number;
@@ -54,12 +54,12 @@ type LanguageImportBinding =
       phpImportType?: "class" | "function" | "const";
       /** Namespace retained when a C include expands tags and ordinary names. */
       cNamespace?: "tag" | "ordinary";
-      /** Submodule selection already checked the configured package boundary and membership. */
+      /** @deprecated Always absent, since the Rust engine reads Python. */
       pythonPackaged?: true;
       resolved?: FileId | { external: string };
       typeOnly?: boolean;
       mechanism?: "es" | "cjs" | "python" | "php";
-      /** Whether this Python import is declared at the module's top level. */
+      /** Whether this Python import is declared at the module's top level. Only `collectImportsForFile` says so. */
       moduleLevel?: boolean;
       resolvedType?: "heuristic" | "precise";
       confidence?: number;
@@ -83,7 +83,7 @@ type LanguageImportBinding =
       loadedModule?: FileId;
       typeOnly?: boolean;
       mechanism?: "es" | "cjs" | "python" | "php";
-      /** Whether this Python import is declared at the module's top level. */
+      /** Whether this Python import is declared at the module's top level. Only `collectImportsForFile` says so. */
       moduleLevel?: boolean;
       resolvedType?: "heuristic" | "precise";
       confidence?: number;
@@ -96,7 +96,7 @@ type LanguageImportBinding =
       resolved?: FileId | { external: string };
       typeOnly?: boolean;
       mechanism?: "es" | "cjs" | "python" | "php";
-      /** Whether this Python import is declared at the module's top level. */
+      /** Whether this Python import is declared at the module's top level. Only `collectImportsForFile` says so. */
       moduleLevel?: boolean;
       resolvedType?: "heuristic" | "precise";
       confidence?: number;

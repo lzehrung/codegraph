@@ -46,7 +46,7 @@ function joined(
   ];
 }
 
-function mixedGaps(mode: "typescript" | "rust"): KnownFinding[] {
+function mixedGaps(): KnownFinding[] {
   const step = "edit behind old stamp";
   const cli = {
     step,
@@ -56,22 +56,11 @@ function mixedGaps(mode: "typescript" | "rust"): KnownFinding[] {
     because: "Disk validation trusts identical Git and stat evidence despite updated bytes.",
   } as const;
   const claimsFresh = { ...cli, kind: "false-fresh", freshness: "fresh" } as const;
-  const refs =
-    mode === "rust"
-      ? ["not_found"]
-      : [
-          "coverage:partial",
-          "reason:unresolved_import",
-          "target.ts:2:17",
-          "unchecked:caller.ts",
-          "unchecked:peer.ts",
-          "unchecked:staged.ts",
-        ];
   // Elsewhere Git also compares the change time of a file, which nobody can set back.
   const isStaleHere = process.platform === "win32";
   const stale: KnownFinding[] = [
     { ...cli, query: "goto caller.ts:3:10", got: ["function joined @ target.ts:1:17"] },
-    { ...cli, query: "refs target.ts:2:17", got: refs },
+    { ...cli, query: "refs target.ts:2:17", got: ["not_found"] },
     { ...claimsFresh, query: "search joined", got: ["decoy.ts:1:33", "target.ts:1:17"] },
     { ...claimsFresh, query: "rename target.ts::joined", got: ["unsafe"] },
   ];
@@ -151,6 +140,6 @@ it("Mixed: staged callers, refused reads, case and old timestamps", async () => 
         ask: joined("Target.ts", 1, true, "absent", true),
       },
     ],
-    findings: mixedGaps,
+    findings: mixedGaps(),
   });
 }, 85_000);

@@ -411,7 +411,9 @@ const CLI_COMMAND_TABLE: Readonly<Record<string, CliCommandEntry>> = {
       const { handleGraphCommand } = await import("./graph.js");
       await handleGraphCommand({
         projectRootFs: ctx.projectRootFs,
+        isPart: ctx.isPart,
         discoveryOptions: ctx.discoveryOptions,
+        projectDiscoveryOptions: ctx.diagnosticDiscoveryOptions,
         languageExtensions: ctx.config.languages?.extensions,
         cacheLocation: ctx.config.cache?.location,
         workerOpts: ctx.workerOpts,

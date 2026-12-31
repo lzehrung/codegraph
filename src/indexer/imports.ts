@@ -11,7 +11,6 @@ import { collectModuleSpecifiersFromSource } from "../graphs/specifiers.js";
 import type { GraphBuildOptions } from "../graphs/types.js";
 import type { LanguageExtensionMap } from "../languages.js";
 import { isGraphOnlyLanguage } from "../document-links.js";
-import { replaceContents } from "../util/collections.js";
 import {
   assertNativeRequiredAvailable,
   getNativeExtractionExecution,
@@ -38,7 +37,6 @@ import type {
 } from "./imports/context.js";
 import { attributeNamedBindingRanges, maskImportBindingTrivia } from "./imports/binding-ranges.js";
 import { collectGraphOnlyImports } from "./imports/graph-only.js";
-import { collectJsTextValueRequireImports } from "./imports/js-text-imports.js";
 import {
   applyStatementImportOverride,
   createStatementImportOverrideState,
@@ -176,11 +174,6 @@ export async function collectImportsForFile(
      * that caller should retry the source instead of reusing it.
      */
     onDegraded?: ImportDegradedHook;
-    /**
-     * Resolves the imports instead of a resolver created for this file. A module record passes one that defers each
-     * distinct request to the main thread (`module-record.ts`); every other caller omits it.
-     */
-    resolver?: FileImportResolver;
   },
 ): Promise<ImportBinding[]> {
   let source = opts?.source;
@@ -259,20 +252,7 @@ export async function collectImportsForFile(
   }
   if (!resolvedNativeQueries && !readsTree) return imports;
 
-  if (bindingRow?.captureBindings) {
-    if (!resolvedNativeQueries) return imports;
-    const context = {
-      file,
-      projectRoot,
-      source: resolvedSource,
-      pushBinding: (binding: ImportBinding) => imports.push(binding),
-      getBindings: () => imports,
-    };
-    await bindingRow.captureBindings(context, resolvedNativeQueries.importBindings);
-    return imports;
-  }
-
-  const resolver = opts?.resolver ?? (await createFileImportResolver(file, projectRoot, resolvedSup.id, opts));
+  const resolver = await createFileImportResolver(file, projectRoot, resolvedSup.id, opts);
   const resolveFrom = resolver.resolve;
   const jvmPackageFiles = resolver.jvmPackageFiles;
   const declaredPackage = jvmLanguageId && directiveTree ? jvmPackageName(directiveTree, jvmLanguageId) : null;
@@ -297,7 +277,6 @@ export async function collectImportsForFile(
       }),
     pushBinding: (binding: ImportBinding) => imports.push(binding),
     getBindings: () => imports,
-    replaceBindings: (bindings: ImportBinding[]) => replaceContents(imports, bindings),
   };
   const statementOverrideState = createStatementImportOverrideState();
 
@@ -359,15 +338,6 @@ export async function collectImportsForFile(
     return handled;
   };
 
-  const runValueRequireFallback = async () => {
-    await collectJsTextValueRequireImports({
-      source: resolvedSource,
-      languageId: resolvedSup.id,
-      resolveFrom,
-      pushBinding: (binding) => imports.push(binding),
-    });
-  };
-
   if (resolvedNativeQueries || (readsTree && directiveTree)) {
     try {
       if (directiveTree && bindingRow?.treeBindings) {
@@ -387,13 +357,6 @@ export async function collectImportsForFile(
         );
       }
       await finalizeImports();
-      // Native capture results are valid even when no bindings match. The CommonJS
-      // require supplement below remains native-owned for TS/TSX. Stripping comments only
-      // blanks characters, so a source without the word `require` has no `require(` to find.
-      if (bindingRow?.needsValueRequireSupplement?.(resolvedSource)) {
-        await runValueRequireFallback();
-        await finalizeImports();
-      }
       if (imports.length || !bindingRow?.fallbackBindingsFromSpecifiers) return imports;
     } catch (error) {
       if (isNativeRequiredUnavailableError(error)) throw error;

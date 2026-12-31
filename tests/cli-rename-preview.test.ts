@@ -6,7 +6,6 @@ import { createAgentSession } from "../src/agent/session.js";
 import { workspaceSymbolsWithSession } from "../src/agent/workspace-symbols.js";
 import { isPlainRecord } from "../src/util/guards.js";
 import { captureCli, stripCliProgressLines } from "./helpers/cli.js";
-import { byEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 
 let root = "";
@@ -287,18 +286,12 @@ describe("rename preview CLI", () => {
       if (!isPlainRecord(parsed) || !Array.isArray(parsed.unsafeSites))
         throw new Error("Rename CLI response was invalid");
       expect(parsed.safe).toBe(false);
-      const unchecked = {
-        reason: "unresolved_reference",
-        location: expect.objectContaining({ file: "service.ts" }),
-        text: "run",
-        uncheckedFiles: ["job.js"],
-      };
       const named = {
         reason: "unaccounted_occurrence",
         location: expect.objectContaining({ file: "job.js" }),
         text: "run",
       };
-      expect(parsed.unsafeSites).toEqual([expect.objectContaining(byEngine("the place of a doubt", unchecked, named))]);
+      expect(parsed.unsafeSites).toEqual([expect.objectContaining(named)]);
 
       const pretty = await captureCli([
         "rename-preview",
@@ -309,11 +302,7 @@ describe("rename preview CLI", () => {
         "--cache",
         "off",
       ]);
-      const lines = {
-        unchecked: /^ {2}unresolved_reference service\.ts:2:3 run \(not checked: job\.js\)$/m,
-        named: /^ {2}unaccounted_occurrence job\.js:2:18 run$/m,
-      };
-      expect(pretty.stdout).toMatch(byEngine("the place of a doubt", lines.unchecked, lines.named));
+      expect(pretty.stdout).toMatch(/^ {2}unaccounted_occurrence job\.js:2:18 run$/m);
     } finally {
       await fs.rm(partialRoot, { recursive: true, force: true });
     }

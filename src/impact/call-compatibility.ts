@@ -1,11 +1,11 @@
 import path from "node:path";
+import { engineDefinition } from "../engine/navigation.js";
 import { engineFileOf, engineViewOf } from "../engine/view.js";
 import { findUsageReferences, getCppEquivalentCallableDefinitions, goToDefinition } from "../indexer/navigation.js";
 import { ensureParsedContextForIndex, rethrowStaleQuerySource } from "../indexer/parsed-cache.js";
 import type { ParsedFileContext } from "../indexer/parse-context.js";
 import { getOrBuildScopeIndex } from "../indexer/navigation-local.js";
 import { cppNamedImportStage } from "../indexer/name-import-stages/c-family.js";
-import { pythonNamedImportStage } from "../indexer/name-import-stages/python.js";
 import { findClosestScopeBinding } from "../indexer/scope-lookup.js";
 import { cppEquivalentCallableBindings } from "../indexer/cpp-callables.js";
 import { getCachedReferenceCandidateFiles } from "../indexer/navigation-references.js";
@@ -748,13 +748,12 @@ function callBindingForm(input: {
   profile: CallableArityLanguageProfile | null;
   callNode: SyntaxNodeLike;
   source: string;
-  parsedCallsite: ParsedFileContext;
   file: string;
   index: ProjectIndex;
   declarationKind: CallableDeclarationKind | null;
   ownerTypeName: string | null;
 }): CallableBinding {
-  const { profile, callNode, source, parsedCallsite, file, index, declarationKind, ownerTypeName } = input;
+  const { profile, callNode, source, file, index, declarationKind, ownerTypeName } = input;
   const callee = callTargetNode(callNode);
   const unboundCallees = profile?.unboundCalleeTypes;
   if (unboundCallees) {
@@ -788,13 +787,10 @@ function callBindingForm(input: {
     return "unbound";
   }
   if (receiver.type === "identifier") {
-    const module = index.byFile.get(fileIdentityKey(file));
-    if (module) {
-      const resolved = pythonNamedImportStage(index, module, file, parsedCallsite.sup, receiverText);
-      if (resolved?.status === "ok" && resolved.definition.kind === SymbolKind.Class) {
-        return "unbound";
-      }
-    }
+    const { line, column } = toRange(receiver).start;
+    const named = engineDefinition(index, { file, line, column });
+    const isProven = named?.status === "ok" && named.provenance?.confidence !== "low";
+    if (isProven && named.definition.kind === SymbolKind.Class) return "unbound";
   }
   return "bound";
 }
@@ -867,7 +863,6 @@ async function buildCallCompatibilityHintForReference(input: {
           profile: getCallableArityProfile(parsedCallsite.sup.id),
           callNode,
           source: parsedCallsite.source,
-          parsedCallsite,
           file: ref.file,
           index,
           declarationKind,

@@ -525,6 +525,27 @@ run(r => r.visit());`;
     expect(graph.edges.filter(isDangling)).toEqual([]);
   });
 
+  it.each([0, 1])("warns about interface conversions only when the parameter count agrees (%s)", async (count) => {
+    const source = [
+      "package store",
+      "type Box struct{}",
+      "func (Box) draw(n int) {}",
+      `type Shape interface { draw(${count ? "int" : ""}) }`,
+      "func paint(box Box) { box.draw(1) }",
+    ].join("\n");
+    await load();
+    const state = await edit("store/shape.go", source);
+    const preview = await previewRenameInSnapshot(state.snapshot, {
+      root,
+      handle: defNodeId(declared(state, "store/shape.go", "draw")),
+      newName: "render",
+    });
+    expect(preview.unsafeSites.some(({ provenance }) => provenance.reason?.includes("Values of one type"))).toBe(
+      !!count,
+    );
+    expect(preview.edits.map(({ range }) => range.start.line)).toEqual([3, 5]);
+  });
+
   it("shows the edits in both Go builds without calling a build-dependent rename safe", async () => {
     const state = await load();
     const preview = async (definition: SymbolDef) => {
@@ -927,11 +948,16 @@ run(r => r.visit());`;
     expect(await bare()).toEqual(before);
   });
 
-  it("stays out of the way when it is not selected", async () => {
+  it("keeps Go and TypeScript on Rust while leaving Java on its older reader in TypeScript mode", async () => {
     vi.stubEnv("CODEGRAPH_ENGINE", "typescript");
+    const java = path.join(root, "Box.java");
+    await fsp.writeFile(java, "class Box {}\n");
     const index = await buildProjectIndex(root, { ...BUILD, cache: "off" });
-    expect(engineViewOf(index)).toBeUndefined();
-    expect(index.byFile.size).toBe(files.size);
+    expect(engineFileOf(index, path.join(root, "app/main.go"))).toBeDefined();
+    expect(engineFileOf(index, path.join(root, "web/page.ts"))).toBeDefined();
+    expect(engineFileOf(index, java)).toBeUndefined();
+    expect(index.byFile.get(fileIdentityKey(java))?.locals).toMatchObject([{ localName: "Box" }]);
+    expect(index.byFile.size).toBe(files.size + 1);
   });
 
   it("takes no update whose lists do not have one entry for each stale file", () => {

@@ -35,7 +35,6 @@ import {
 } from "../src/util/git.js";
 import { fileIdentityKey, normalizePath, resetFileIdentityCaseSensitivityForTests } from "../src/util/paths.js";
 import { createProjectDiscoveryContext } from "../src/util/project-files.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry, tryCreateDirectorySymlink } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 
@@ -703,7 +702,7 @@ describe("files inside submodules", () => {
       // The superproject reads the submodule as clean, and its own listings name no flag inside the submodule.
       runGit(submodule, ["update-index", "--assume-unchanged", "helper.ts"]);
       await fsp.writeFile(helper, HELPER_EDITED);
-      const seen = byEngine("a hidden edit", "./one", "./two");
+      const seen = "./two";
       expect(importSources(await buildProjectIndexIncremental(root, options), helper)).toEqual([seen]);
       const strict = await buildProjectIndexIncremental(root, { ...options, cacheStrict: true });
       expect(importSources(strict, helper)).toEqual(["./two"]);
@@ -1443,20 +1442,20 @@ describe.each(LAYOUTS)("flagged files in a project rooted as %s", (layout) => {
 
 describe("file signatures of text that is not valid UTF-8", () => {
   const INVALID = Buffer.concat([
-    Buffer.from("export const value = 1; // "),
+    Buffer.from("<?php function value() { return 1; } // "),
     Buffer.from([0xff, 0xfe, 0xc3, 0x28]),
     Buffer.from("\n"),
   ]);
 
   async function createInvalidRepo(): Promise<{ root: string; file: string; blob: string }> {
     const root = await createRepo({
-      "main.ts": 'import { value } from "./bad";\nexport function run() { return value; }\n',
+      "main.php": '<?php require_once "./bad.php";\nfunction run() { return (int) (value()); }\n',
     });
-    const file = path.join(root, "bad.ts");
+    const file = path.join(root, "bad.php");
     await fsp.writeFile(file, INVALID);
-    runGit(root, ["add", "bad.ts"]);
+    runGit(root, ["add", "bad.php"]);
     runGit(root, ["commit", "-qm", "bad"]);
-    return { root, file, blob: runGit(root, ["rev-parse", "HEAD:bad.ts"]) };
+    return { root, file, blob: runGit(root, ["rev-parse", "HEAD:bad.php"]) };
   }
 
   it("takes the raw size of a file that a confined read decodes to text of another length", async () => {
@@ -1473,9 +1472,8 @@ describe("file signatures of text that is not valid UTF-8", () => {
   });
 
   it("rebuilds an unpublished file-list row and reuses it once the project publishes it", async () => {
-    useTypeScriptEngine("module rows");
     const { root, file } = await createInvalidRepo();
-    const main = path.join(root, "main.ts");
+    const main = path.join(root, "main.php");
     const options = { cache: "disk", threads: 1, logLevel: "silent" } as const;
     try {
       await buildProjectIndexFromFiles(root, [file], options);

@@ -27,22 +27,22 @@ import {
   resolveNativeWorkerThreadCount,
 } from "../src/worker/native-worker-pool.js";
 import type { BuildOptions, BuildReport, ProjectIndex } from "../src/indexer/types.js";
-import { useTypeScriptEngine, withTypeScriptEngine } from "./helpers/engine.js";
+import { withTypeScriptEngine } from "./helpers/engine.js";
 
-async function makeProject(fileCount: number, extension = ".ts", paddingBytes = 0): Promise<string> {
+async function makeProject(fileCount: number, extension = ".php", paddingBytes = 0): Promise<string> {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-sizing-"));
   const padding = paddingBytes ? `\n/*${"x".repeat(paddingBytes)}*/\n` : "";
   for (let index = 0; index < fileCount; index += 1) {
     const source =
       extension === ".vue"
         ? `<script lang="ts">export const value${index} = ${index};</script>\n`
-        : `export const value${index} = ${index};\n`;
+        : `<?php const value${index} = ${index};\n`;
     await fsp.writeFile(path.join(root, `file-${index}${extension}`), source + padding, "utf8");
   }
   return root;
 }
 
-function filesIn(root: string, fileCount: number, extension = ".ts"): string[] {
+function filesIn(root: string, fileCount: number, extension = ".php"): string[] {
   return Array.from({ length: fileCount }, (_, index) => path.join(root, `file-${index}${extension}`));
 }
 
@@ -70,14 +70,16 @@ const CHAIN_WORK = { fileCount: CHAIN_FILES, sourceBytes: 2_600_000 };
 async function writeChainFiles(root: string, fileCount: number, paddingBytes: number, trailer = ""): Promise<void> {
   const padding = `\n/*${"x".repeat(paddingBytes)}*/\n${trailer}`;
   for (let index = 0; index < fileCount; index += 1) {
-    let source = "export function helper(x: number): number { return x; }\nexport const value0 = 0;\n";
+    let source = "<?php namespace Step0;\nfunction helper($x) { return $x; }\nconst value0 = 0;\n";
     if (index > 0) {
       source =
-        `import { value${index - 1}, helper as previousHelper } from "./file-${index - 1}";\n` +
-        `export function helper(x: number): number { return x + ${index}; }\n` +
-        `export const value${index} = value${index - 1} + previousHelper(${index});\n`;
+        `<?php namespace Step${index};\n` +
+        `require_once "./file-${index - 1}.php";\n` +
+        `use function Step${index - 1}\\helper as previousHelper;\n` +
+        `function helper($x) { return $x + ${index}; }\n` +
+        `$value${index} = previousHelper(${index});\n`;
     }
-    await fsp.writeFile(path.join(root, `file-${index}.ts`), source + padding, "utf8");
+    await fsp.writeFile(path.join(root, `file-${index}.php`), source + padding, "utf8");
   }
 }
 
@@ -102,9 +104,9 @@ function serializeIndex(index: ProjectIndex): SerializedIndex {
 type HelperReferences = { coverage: "complete" | "partial"; sites: string[]; occurrence: string | undefined };
 
 async function referencesToHelper(index: ProjectIndex): Promise<HelperReferences> {
-  const module = [...index.byFile.values()].find((candidate) => candidate.file.endsWith("/file-4.ts"));
+  const module = [...index.byFile.values()].find((candidate) => candidate.file.endsWith("/file-4.php"));
   const helper = module?.locals.find((local) => local.localName === "helper");
-  if (!module || !helper) throw new Error("Expected file-4.ts to declare helper.");
+  if (!module || !helper) throw new Error("Expected file-4.php to declare helper.");
   const { line, column } = helper.range.start;
   const answer = await findReferences(index, { file: module.file, line, column });
   if (answer.status !== "ok") throw new Error(answer.reason);
@@ -177,8 +179,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
     [50, 24, 3],
     [500, 3, 4],
   ])("sizes an automatic pool for %i parse misses of %i KB", async (fileCount, kilobytes, workLimit) => {
-    useTypeScriptEngine("native workers");
-    const root = await makeProject(fileCount, ".ts", kilobytes * 1024);
+    const root = await makeProject(fileCount, ".php", kilobytes * 1024);
     try {
       const report: BuildReport = { timings: {} };
       await buildProjectIndexFromFiles(root, filesIn(root, fileCount), { cache: "off", report });
@@ -191,9 +192,8 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
   });
 
   it.each(["full", "incremental"] as const)("sizes the %s pool from parse-miss bytes", async (mode) => {
-    useTypeScriptEngine("native workers");
     const parallelism = vi.spyOn(os, "availableParallelism").mockReturnValue(8);
-    const root = await makeProject(100, ".ts", 16 * 1024);
+    const root = await makeProject(100, ".php", 16 * 1024);
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-sizing-heavy-cache-"));
     try {
       const report: BuildReport = { timings: {} };
@@ -215,7 +215,6 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
   });
 
   it("sizes a warm incremental update from the bytes of changed files", async () => {
-    useTypeScriptEngine("native workers");
     const parallelism = vi.spyOn(os, "availableParallelism").mockReturnValue(8);
     const root = await makeProject(100);
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-sizing-incremental-cache-"));
@@ -224,7 +223,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
       const padding = `\n/*${"x".repeat(16 * 1024)}*/\n`;
       await Promise.all(
         filesIn(root, 100).map((file, index) =>
-          fsp.writeFile(file, `export const value${index} = ${index + 1000};\n${padding}`, "utf8"),
+          fsp.writeFile(file, `<?php const value${index} = ${index + 1000};\n${padding}`, "utf8"),
         ),
       );
       const report: BuildReport = { timings: {} };
@@ -248,8 +247,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
     { name: "forced", useNativeWorkers: true, nativeThreads: undefined },
     { name: "two explicit workers", useNativeWorkers: true, nativeThreads: 2 },
   ])("runs 16 build tasks through the $name pool without a failure", async ({ useNativeWorkers, nativeThreads }) => {
-    useTypeScriptEngine("native workers");
-    const root = await makeProject(150, ".ts", 7 * 1024);
+    const root = await makeProject(150, ".php", 7 * 1024);
     try {
       const report: BuildReport = { timings: {} };
       await buildProjectIndexFromFiles(root, filesIn(root, 150), {
@@ -270,9 +268,8 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
   });
 
   it.each(["full", "incremental"] as const)("excludes cached source bytes when sizing a %s pool", async (mode) => {
-    useTypeScriptEngine("native workers");
     const parallelism = vi.spyOn(os, "availableParallelism").mockReturnValue(8);
-    const root = await makeProject(100, ".ts", 16 * 1024);
+    const root = await makeProject(100, ".php", 16 * 1024);
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-sizing-partial-cache-"));
     const files = filesIn(root, 100);
     try {
@@ -282,7 +279,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
         await buildProjectIndexIncremental(root, { cache: "disk", cacheDir });
       }
       await Promise.all(
-        files.slice(0, 32).map((file, index) => fsp.writeFile(file, `export const value${index} = ${index};\n`)),
+        files.slice(0, 32).map((file, index) => fsp.writeFile(file, `<?php const value${index} = ${index};\n`)),
       );
       const report: BuildReport = { timings: {} };
       if (mode === "full") {
@@ -303,7 +300,6 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
   });
 
   it("honors an explicit native thread count above the automatic work limit", async () => {
-    useTypeScriptEngine("native workers");
     const root = await makeProject(3);
     try {
       const report: BuildReport = { timings: {} };
@@ -321,8 +317,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
   });
 
   it("creates no worker threads for a warm run with nothing changed", async () => {
-    useTypeScriptEngine("native workers");
-    const root = await makeProject(NATIVE_WORKER_AUTO_FILE_THRESHOLD + 8, ".ts", 32 * 1024);
+    const root = await makeProject(NATIVE_WORKER_AUTO_FILE_THRESHOLD + 8, ".php", 32 * 1024);
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-sizing-cache-"));
     try {
       const cold: BuildReport = { timings: {} };
@@ -364,14 +359,13 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
   }, 60_000);
 
   it("bounds an explicitly enabled full build pool to cache misses", async () => {
-    useTypeScriptEngine("native workers");
     const fileCount = NATIVE_WORKER_AUTO_FILE_THRESHOLD + 8;
     const root = await makeProject(fileCount);
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-pool-sizing-full-partial-"));
     try {
       const files = filesIn(root, fileCount);
       await buildProjectIndexFromFiles(root, files, { cache: "disk", cacheDir });
-      await fsp.writeFile(path.join(root, "file-0.ts"), "export const value0 = 1000;\n", "utf8");
+      await fsp.writeFile(path.join(root, "file-0.php"), "<?php const value0 = 1000;\n", "utf8");
 
       const partial: BuildReport = { timings: {} };
       await buildProjectIndexFromFiles(root, files, {
@@ -392,7 +386,6 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool sizing", () =>
   }, 60_000);
 
   it("never creates more threads than there are files to parse", async () => {
-    useTypeScriptEngine("native workers");
     const root = await makeProject(3);
     try {
       const report: BuildReport = { timings: {} };
@@ -519,7 +512,6 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool builds", () =>
     }, 60_000);
 
     it("parses on four workers and gives the output of a build without workers", async () => {
-      useTypeScriptEngine("native workers");
       vi.spyOn(os, "availableParallelism").mockReturnValue(8);
       const opened = trackWorkerPools();
       const report: BuildReport = { timings: {} };
@@ -538,11 +530,10 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool builds", () =>
       expect(serializeIndex(index)).toEqual(serial.output);
       const references = await referencesToHelper(index);
       expect(references).toEqual(serial.references);
-      // The imported side of `helper as previousHelper` names file 3, not file 4's declaration.
-      // Positioned lookup does not prove that distinction, so the sites stay exact but coverage is partial.
-      expect(references.coverage).toBe("partial");
-      expect(references.occurrence).toBe("file-4.ts:1:18");
-      expect([...new Set(references.sites.map((site) => site.split(":")[0]))]).toEqual(["file-4.ts", "file-5.ts"]);
+      // The qualified imports disambiguate every same-named helper in the chain.
+      expect(references.coverage).toBe("complete");
+      expect(references.occurrence).toBeUndefined();
+      expect([...new Set(references.sites.map((site) => site.split(":")[0]))]).toEqual(["file-4.php", "file-5.php"]);
     });
   });
 
@@ -560,7 +551,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool builds", () =>
     const opened = trackWorkerPools();
     const files = filesIn(root, CHAIN_FILES);
     const support = supportForFile(files[0]!);
-    if (!support) throw new Error("Expected TypeScript support.");
+    if (!support) throw new Error("Expected PHP support.");
     const setup = await setupWorkerPool({}, CHAIN_WORK);
     if (!setup.pool) throw new Error("Expected native workers to start.");
     try {

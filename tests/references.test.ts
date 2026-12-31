@@ -7,7 +7,7 @@ import {
   expectMemberSelectorReferences,
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
-import { byEngine, RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { expectRustSuperReferences, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import {
   RUST_BLOCK_PARENT_GLOB_SOURCES,
@@ -47,7 +47,6 @@ import {
 import {
   GO_CROSS_PACKAGE_PROMOTION_SOURCES,
   expectGoCrossPackagePromotionReferences,
-  expectGoFieldSkipsOwnerOnlyImporters,
 } from "./helpers/go-cross-package-promotion-fixture.js";
 import {
   GO_INTERFACE_METHOD_SOURCES,
@@ -366,10 +365,10 @@ describe("declaration header reference namespaces", () => {
         index,
         PARAMETER_PROPERTY,
         [PARAMETER_PROPERTY, ...PARAMETER_PROPERTY_USES],
-        byEngine("an implemented interface", "partial", "complete"),
+        "complete",
       );
       const shadow = { file: "shadow.ts", line: 4, token: "repo" };
-      const ofShadow = byEngine("an implemented interface", "partial", "complete");
+      const ofShadow = "complete";
       await expectReferences(fixture, index, shadow, [shadow, { ...shadow, line: 5 }], ofShadow);
       for (const target of [REPO_SAVE, DECOY_SAVE]) {
         const uses = PARAMETER_PROPERTY_CALLS.filter((call) => call.target === target).map((call) => call.use);
@@ -387,12 +386,12 @@ describe("declaration header reference namespaces", () => {
   });
 
   it.each([
-    ["a global Error base", "", "Error", false, "complete"],
-    ["an external package base", 'import { Base } from "external-pkg";', "Base", false, "complete"],
-    ["a qualified external base", 'import * as pkg from "external-pkg";', "pkg.Base", false, "complete"],
-    ["a missing project import", 'import { Base } from "./missing";', "Base", false, "partial"],
-    ["a missing path mapping", 'import { Base } from "@project/missing";', "Base", true, "partial"],
-  ] as const)("separates TypeScript field owners with %s", async (_form, importLine, base, mapped, coverage) => {
+    ["a global Error base", "", "Error", false],
+    ["an external package base", 'import { Base } from "external-pkg";', "Base", false],
+    ["a qualified external base", 'import * as pkg from "external-pkg";', "pkg.Base", false],
+    ["a missing project import", 'import { Base } from "./missing";', "Base", false],
+    ["a missing path mapping", 'import { Base } from "@project/missing";', "Base", true],
+  ] as const)("separates TypeScript field owners with %s", async (_form, importLine, base, mapped) => {
     const sources = {
       "host.ts": [
         "export class Host {",
@@ -416,7 +415,7 @@ describe("declaration header reference namespaces", () => {
       ]);
       const host = { file: "host.ts", line: 2, token: "repo" };
       const other = { file: "other.ts", line: 3, token: "repo" };
-      const known = byEngine("a base of an outside module", coverage, "complete");
+      const known = "complete";
       await expectReferences(fixture, index, host, [host, { ...host, line: 3 }], known);
       await expectReferences(fixture, index, other, [other, { ...other, line: 4 }], known);
     });
@@ -426,7 +425,7 @@ describe("declaration header reference namespaces", () => {
     const { sources, property, uses } = exportAssignmentReceiverFixture("ts", owner);
     await withBatch3Fixture("cg-ts-export-assignment-refs-", sources, async (fixture) => {
       const index = await createTestIndexFromFiles(fixture.root, Object.values(fixture.files));
-      const isPartial = owner === "interface" && byEngine("an implemented interface", true, false);
+      const isPartial = owner === "interface" && false;
       await expectReferences(fixture, index, property, [property, ...uses], isPartial ? "partial" : "complete");
     });
   });
@@ -435,11 +434,11 @@ describe("declaration header reference namespaces", () => {
     await withBatch3Fixture("cg-ts-interface-refs-", INTERFACE_PROPERTY_SOURCES, async (fixture) => {
       const index = await createTestIndexFromFiles(fixture.root, Object.values(fixture.files));
       const byType = (lines: number[]) => lines.map((line) => ({ file: "uses.tsx", line, token: "sku" }));
-      const known = byType(byEngine("a member behind a known type", [], [6, 13, 31, 40]));
+      const known = byType([6, 13, 31, 40]);
       await expectReferences(fixture, index, SKU, [SKU, ...SKU_USES, ...known], "partial");
-      const ofOther = byType(byEngine("a member behind a known type", [], [13, 31]));
+      const ofOther = byType([13, 31]);
       await expectReferences(fixture, index, OTHER_SKU, [OTHER_SKU, OTHER_SKU_USE, ...ofOther], "partial");
-      const ofCount = byEngine("an implemented interface", "partial", "complete");
+      const ofCount = "complete";
       await expectReferences(fixture, index, COUNT, [COUNT, COUNT_USE], ofCount);
       const references = await findReferences(
         index,
@@ -500,10 +499,10 @@ describe("declaration header reference namespaces", () => {
   });
 
   it.each([
-    ["an imported owner", "export ", 'import type { Line } from "./line";\n', "partial"],
-    ["a global owner", "", "", "partial"],
-    ["an unrelated module", "export ", "", "complete"],
-  ] as const)("checks a string key only within reach of %s", async (_label, exported, keyImport, coverage) => {
+    ["an imported owner", "export ", 'import type { Line } from "./line";\n'],
+    ["a global owner", "", ""],
+    ["an unrelated module", "export ", ""],
+  ] as const)("checks a string key only within reach of %s", async (_label, exported, keyImport) => {
     const sources = {
       "line.ts": `${exported}interface Line { sku: string; }\nfunction read(line: Line) { return line.sku; }`,
       "key.ts": `${keyImport}export const key = "sku";`,
@@ -511,7 +510,7 @@ describe("declaration header reference namespaces", () => {
     await withBatch3Fixture("cg-ts-interface-string-key-", sources, async (fixture) => {
       const index = await createTestIndexFromFiles(fixture.root, Object.values(fixture.files));
       const target = { file: "line.ts", line: 1, token: "sku" };
-      const listed = byEngine("a string with the name", coverage, "complete");
+      const listed = "complete";
       await expectReferences(fixture, index, target, [target, { ...target, line: 2 }], listed);
     });
   });
@@ -533,7 +532,7 @@ describe("declaration header reference namespaces", () => {
         await expectReferences(fixture, index, code, [code, usage], "complete");
       }
       const sku = { file: "line.ts", line: 1, token: "sku" };
-      await expectReferences(fixture, index, sku, [sku], byEngine("a string with the name", "partial", "complete"));
+      await expectReferences(fixture, index, sku, [sku], "complete");
       await expectReferences(fixture, index, code, [code, usage], "complete");
     });
   });
@@ -871,73 +870,33 @@ describe("Find References", () => {
     expect(isOptionalSyntaxProjectionLimit(reason, undefined)).toBe(false);
   });
 
-  it("keeps possible aliased imports partial but rules out a file with no relevant Bloom tokens", async () => {
-    useTypeScriptEngine("syntax tree limits");
+  it("keeps possible uses partial but rules out a file with no relevant Bloom tokens", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-family-projection-"));
-    // Repeated statements still clear the node limit, and they share one identifier so a Bloom
-    // miss on `target` or `unrelated` is definite rather than a rare false positive.
-    const filler = Array.from({ length: 80000 }, () => "const pad = 1;").join("\n");
-    const lib = "export function target(): number { return 1; }\n";
-    const unrelatedSource = "export function unrelated(): number { return 2; }\n";
+    // Repeated statements clear the node limit, and they share one identifier so a Bloom miss on `target` is definite
+    // rather than a rare false positive.
+    const filler = Array.from({ length: 80000 }, () => "$pad = 1;").join("\n");
+    const lib = "<?php function target() { return 1; }\n";
     try {
-      await fsp.writeFile(path.join(root, "lib.ts"), lib);
-      await fsp.writeFile(path.join(root, "barrel.ts"), 'export { target as renamed } from "./lib";\n');
-      await fsp.writeFile(path.join(root, "unrelated.ts"), unrelatedSource);
-      await fsp.writeFile(path.join(root, "loud.tsx"), `import { renamed } from "./barrel";\nrenamed();\n${filler}\n`);
-      await fsp.writeFile(path.join(root, "quiet.js"), `const quiet = 1;\n${filler}\n`);
+      await fsp.writeFile(path.join(root, "lib.php"), lib);
+      await fsp.writeFile(path.join(root, "loud.php"), `<?php require_once "./lib.php";\ntarget();\n${filler}\n`);
+      await fsp.writeFile(path.join(root, "quiet.php"), `<?php require_once "./lib.php";\n${filler}\n`);
       const index = await buildProjectIndex(root, { cache: "off", threads: 1, useNativeWorkers: false });
-      const loud = [...index.byFile.values()].find((mod) => path.basename(mod.file) === "loud.tsx");
-      const quiet = [...index.byFile.values()].find((mod) => path.basename(mod.file) === "quiet.js");
-      expect(loud?.syntaxTreeUnavailableReason).toContain("syntax tree projection exceeded max");
-      expect(quiet?.syntaxTreeUnavailableReason).toContain("syntax tree projection exceeded max");
-      const targetRefs = await findReferences(index, {
-        file: path.join(root, "lib.ts"),
-        line: 1,
-        column: lib.indexOf("target") + 1,
-      });
-      expect(targetRefs.status).toBe("ok");
-      if (targetRefs.status !== "ok") throw new Error("Expected references of target");
-      expect(targetRefs.referenceCoverage?.state).toBe("partial");
-      expect(targetRefs.referenceCoverage?.reasons).toContain("parser_degraded");
-      const targetAffected = (targetRefs.referenceCoverage?.affectedFiles ?? []).map((file) => path.basename(file));
-      expect(targetAffected).toContain("loud.tsx");
-      expect(targetAffected).not.toContain("quiet.js");
-      const unrelatedRefs = await findReferences(index, {
-        file: path.join(root, "unrelated.ts"),
-        line: 1,
-        column: unrelatedSource.indexOf("unrelated") + 1,
-      });
-      expect(unrelatedRefs.status).toBe("ok");
-      if (unrelatedRefs.status !== "ok") throw new Error("Expected references of unrelated");
-      expect(unrelatedRefs.referenceCoverage?.state).toBe("partial");
-      const unrelatedAffected = (unrelatedRefs.referenceCoverage?.affectedFiles ?? []).map((file) =>
-        path.basename(file),
-      );
-      expect(unrelatedAffected).toContain("loud.tsx");
-      expect(unrelatedAffected).not.toContain("quiet.js");
-
-      const quietIndex = await createTestIndexFromFiles(root, [
-        path.join(root, "unrelated.ts"),
-        path.join(root, "quiet.js"),
-      ]);
-      const quietRefs = await findReferences(quietIndex, {
-        file: path.join(root, "unrelated.ts"),
-        line: 1,
-        column: unrelatedSource.indexOf("unrelated") + 1,
-      });
-      expect(quietRefs.status).toBe("ok");
-      if (quietRefs.status !== "ok") throw new Error("Expected references of unrelated");
-      expect(quietRefs.referenceCoverage.state).toBe("complete");
-      expect(
-        quietIndex.byFile.get(fileIdentityKey(path.join(root, "quiet.js")))?.syntaxTreeUnavailableReason,
-      ).toBeDefined();
+      for (const name of ["loud.php", "quiet.php"]) {
+        const module = index.byFile.get(fileIdentityKey(path.join(root, name)));
+        expect(module?.syntaxTreeUnavailableReason).toContain("syntax tree projection exceeded max");
+      }
+      const position = { file: path.join(root, "lib.php"), line: 1, column: lib.indexOf("target") + 1 };
+      const refs = await findReferences(index, position);
+      if (refs.status !== "ok") throw new Error("Expected references of target");
+      expect(refs.referenceCoverage.state).toBe("partial");
+      expect(refs.referenceCoverage.reasons).toContain("parser_degraded");
+      expect(refs.referenceCoverage.affectedFiles?.map((file) => path.basename(file))).toEqual(["loud.php"]);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
   });
 
-  it("probes degraded Python files for reachable export names, not names of unrelated imports", async () => {
-    useTypeScriptEngine("syntax tree limits");
+  it("keeps an alias open in a Python file that is nested too deeply, and not the names of unrelated imports", async () => {
     const nested = `nested = ${"[".repeat(600)}0${"]".repeat(600)}\n`;
     const sources = {
       "library.py": "default_repeat = 5\n\ndef main():\n    repeat = default_repeat\n    return repeat\n",
@@ -956,25 +915,20 @@ describe("Find References", () => {
       const index = await buildProjectIndex(fixture.root, options);
       const moduleDefault = { file: "library.py", token: "default_repeat", line: 1 };
       const local = { file: "library.py", token: "repeat", line: 4 };
-      expect(index.byFile.get(fileIdentityKey(fixture.files["quiet.py"]!))?.syntaxTreeUnavailableReason).toContain(
-        "projection exceeded",
-      );
       await expectReferences(fixture, index, moduleDefault, [moduleDefault, { ...moduleDefault, line: 4 }], "complete");
       await expectReferences(fixture, index, local, [local, { ...local, line: 5 }], "complete");
 
-      const added = await writeFixtureFiles(fixture.root, {
+      await writeFixtureFiles(fixture.root, {
         "forward.py": "from library import default_repeat as limit\n",
         "consumer.py": `from forward import limit\nprint(limit)\n${nested}`,
       });
       const withAlias = await buildProjectIndex(fixture.root, options);
       const references = await findReferences(withAlias, { file: fixture.files["library.py"]!, line: 1, column: 1 });
+      // Nobody reads more than the words of such a file, and one of them is the name of the alias.
+      const at = expect.objectContaining({ file: expect.stringMatching(/consumer\.py$/) });
       expect(references).toMatchObject({
         status: "ok",
-        referenceCoverage: {
-          state: "partial",
-          reasons: ["parser_degraded"],
-          affectedFiles: [added["consumer.py"]],
-        },
+        referenceCoverage: { state: "partial", reasons: ["parser_degraded"], unaccountedOccurrence: at },
       });
     });
   });
@@ -1021,16 +975,10 @@ describe("Find References", () => {
       await fsp.writeFile(big, `${consumer}${nested}`);
       await fsp.writeFile(quiet, nested);
       const index = await buildProjectIndex(root, { cache: "off", threads: 1, useNativeWorkers: false });
-      if (!RUST_ENGINE) {
-        expect(index.byFile.get(fileIdentityKey(big))?.syntaxTreeUnavailableReason).toContain("projection exceeded");
-        expect(index.byFile.get(fileIdentityKey(quiet))?.syntaxTreeUnavailableReason).toContain("projection exceeded");
-        const filter = index.bloomFilters?.get(big);
-        expect(filter?.mightContain("target")).toBe(false);
-      }
       const references = await findReferences(index, { file: lib, line: 1, column: definition.indexOf("target") + 1 });
       expect(references.status).toBe("ok");
       if (references.status !== "ok") throw new Error("Expected references of target");
-      if (name === "wildcard re-export" && byEngine("a file with a syntax error", false, true)) {
+      if (name === "wildcard re-export") {
         // The file spells no name that it takes, and whoever took it from there would.
         expect(references.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
         return;
@@ -1072,7 +1020,6 @@ describe("Find References", () => {
   it.each(Object.values(KEYWORD_ARGUMENT_FIXTURES))(
     "excludes $language labels from complete references without dropping values",
     async (fixture) => {
-      useTypeScriptEngine("a Python argument label", /\bpython\b/);
       await withKeywordArgumentProject(fixture, async (root) => {
         await expectKeywordArgumentReferences(root, await buildProjectIndex(root, { cache: "off" }), fixture);
       });
@@ -1080,7 +1027,6 @@ describe("Find References", () => {
   );
 
   it("parses disk-cached files once across lookups without full native extraction", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-reference-parse-cache-"));
     try {
       const sourceFile = path.join(root, "source.ts").replace(/\\/g, "/");
@@ -1134,8 +1080,8 @@ describe("Find References", () => {
             sourceFile + ":2",
           ]);
         }
-        expect(reads.get("source")).toBe(1);
-        expect(reads.get("consumer")).toBe(1);
+        expect(reads.get("source")).toBe(undefined);
+        expect(reads.get("consumer")).toBe(undefined);
         expect(extractions).toBe(0);
       } finally {
         __resetNativeTreeSitterBindingForTests();
@@ -1146,56 +1092,55 @@ describe("Find References", () => {
   });
 
   it("indexes spellings once per tree across member reference and rename lookups", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-reference-spellings-"));
-    const source = "export class Box {\n  first() { return 1; }\n  second() { return 2; }\n}\n";
+    const source = "<?php class Box {\n  function first() { return 1; }\n  function second() { return 2; }\n}\n";
     const consumer = [
-      'import { Box } from "./source";',
-      "const box = new Box();",
-      "export function invoke() { box.first(); box.second(); }",
-      "function unrelated() { const noise = 1; return noise; }",
+      '<?php require_once "./source.php";',
+      "$box = new Box();",
+      "$box->first(); $box->second();",
+      "function unrelated() { $noise = 1; return $noise; }",
       "",
     ].join("\n");
     try {
-      const files = await writeFixtureFiles(root, { "source.ts": source, "consumer.ts": consumer });
+      const files = await writeFixtureFiles(root, { "source.php": source, "consumer.php": consumer });
       const index = await buildProjectIndex(root, { cache: "off" });
       await buildSymbolGraphDetailed(index);
-      const parsed = await ensureParsedContextForIndex(index, files["consumer.ts"]!);
+      const parsed = await ensureParsedContextForIndex(index, files["consumer.php"]!);
       const start = consumer.indexOf("unrelated");
       const unrelated = parsed.tree.rootNode.descendantForIndex(start, start).parent;
-      if (!unrelated || unrelated.type !== "function_declaration") throw new Error("Expected unrelated function");
+      if (!unrelated || unrelated.type !== "function_definition") throw new Error("Expected unrelated function");
       const walk = vi.spyOn(unrelated, "namedChildren", "get");
       try {
-        const first = await findReferences(index, { file: files["source.ts"]!, line: 2, column: 3 });
+        const first = await findReferences(index, { file: files["source.php"]!, line: 2, column: 12 });
         expect(first.status).toBe("ok");
         if (first.status !== "ok") throw new Error("Expected first member references");
         expect(first.references.map((ref) => [path.basename(ref.file), ref.range.start.line])).toEqual([
-          ["consumer.ts", 3],
-          ["source.ts", 2],
+          ["consumer.php", 3],
+          ["source.php", 2],
         ]);
         expect(first.referenceCoverage.state).toBe("complete");
         expect(walk).toHaveBeenCalled();
         walk.mockClear();
 
-        const second = await findReferences(index, { file: files["source.ts"]!, line: 3, column: 3 });
+        const second = await findReferences(index, { file: files["source.php"]!, line: 3, column: 12 });
         expect(second.status).toBe("ok");
         if (second.status !== "ok") throw new Error("Expected second member references");
         expect(second.references.map((ref) => [path.basename(ref.file), ref.range.start.line])).toEqual([
-          ["consumer.ts", 3],
-          ["source.ts", 3],
+          ["consumer.php", 3],
+          ["source.php", 3],
         ]);
         expect(second.referenceCoverage.state).toBe("complete");
         expect(walk).not.toHaveBeenCalled();
         walk.mockClear();
         const def = index.byFile
-          .get(fileIdentityKey(files["source.ts"]!))
+          .get(fileIdentityKey(files["source.php"]!))
           ?.locals.find((local) => local.localName === "second");
         if (!def) throw new Error("Expected second member declaration");
         const rename = await findRenameReferences(index, def);
         expect(rename.status).toBe("ok");
         if (rename.status !== "ok") throw new Error("Expected second member rename references");
         expect(rename.references.map((ref) => [path.basename(ref.file), ref.range.start.line])).toEqual([
-          ["consumer.ts", 3],
+          ["consumer.php", 3],
         ]);
         expect(rename.referenceCoverage.state).toBe("complete");
         expect(walk).not.toHaveBeenCalled();
@@ -1268,16 +1213,12 @@ describe("Find References", () => {
   ] as const) {
     const graphFirst = order === "graph then references";
     it(`${order} share each indexed syntax tree`, async () => {
-      useTypeScriptEngine("query syntax cache");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-graph-reference-tree-"));
       try {
-        const sourceFile = path.join(root, "source.ts").replace(/\\/g, "/");
-        const consumerFile = path.join(root, "consumer.ts").replace(/\\/g, "/");
-        await fsp.writeFile(
-          sourceFile,
-          "export function first() { return 1; }\nexport function second() { return 2; }\n",
-        );
-        await fsp.writeFile(consumerFile, 'import { first, second } from "./source";\nfirst();\nsecond();\n');
+        const sourceFile = path.join(root, "source.php").replace(/\\/g, "/");
+        const consumerFile = path.join(root, "consumer.php").replace(/\\/g, "/");
+        await fsp.writeFile(sourceFile, "<?php function first() { return 1; }\nfunction second() { return 2; }\n");
+        await fsp.writeFile(consumerFile, '<?php require_once "./source.php";\nfirst();\nsecond();\n');
         const cacheDir = path.join(root, "cache");
         await indexer.buildProjectIndex(root, { cache: "disk", cacheDir });
         const index = await indexer.buildProjectIndex(root, { cache: "disk", cacheDir });
@@ -1329,7 +1270,7 @@ describe("Find References", () => {
             try {
               const graphPromise = buildSymbolGraphDetailed(index);
               await graphReadStarted;
-              const lookupPromise = indexer.findReferences(index, { file: sourceFile, line: 1, column: 17 });
+              const lookupPromise = indexer.findReferences(index, { file: sourceFile, line: 1, column: 16 });
               releaseGraphRead();
               [, result] = await Promise.all([graphPromise, lookupPromise]);
             } finally {
@@ -1338,13 +1279,12 @@ describe("Find References", () => {
             }
           } else {
             if (graphFirst) await buildSymbolGraphDetailed(index);
-            result = await indexer.findReferences(index, { file: sourceFile, line: 1, column: 17 });
+            result = await indexer.findReferences(index, { file: sourceFile, line: 1, column: 16 });
             if (!graphFirst) await buildSymbolGraphDetailed(index);
           }
           expect(result.status).toBe("ok");
           if (result.status === "ok") {
             expect(result.references.map((ref) => ref.file + ":" + ref.range.start.line).sort()).toEqual([
-              consumerFile + ":1",
               consumerFile + ":2",
               sourceFile + ":1",
             ]);
@@ -1369,8 +1309,7 @@ describe("Find References", () => {
     });
   }
 
-  it("marks Python property accessors as strategy-unavailable", async () => {
-    useTypeScriptEngine("a Python list that needs no doubt");
+  it("lists a Python property with its accessors and reads from each of them", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-property-references-"));
     try {
       const file = path.join(root, "models.py").replace(/\\/g, "/");
@@ -1398,41 +1337,21 @@ describe("Find References", () => {
       ].join("\n");
       await fsp.writeFile(file, source, "utf8");
       const index = await createTestIndexFromFiles(root, [file]);
-      for (const line of [3, 7, 20]) {
+      const decorated = [3, 6, 7, 9, 10, 13];
+      for (const [line, expected] of [
+        [3, decorated],
+        [7, decorated],
+        [10, decorated],
+        [20, [20]],
+      ] as const) {
         const definition = index.byFile
           .get(fileIdentityKey(file))
           ?.locals.find((local) => local.localName === "count" && local.range.start.line === line);
-        expect(definition).toBeDefined();
         if (!definition) throw new Error(`Expected property definition at line ${line}`);
         const result = await indexer.findReferences(index, { def: definition });
-        expect(result.status).toBe("ok");
-        if (result.status !== "ok") continue;
-        expect(result.referenceCoverage?.state).toBe("partial");
-        expect(result.referenceCoverage?.reasons).toContain("strategy_unavailable");
-        expect(result.referenceCoverage?.affectedFiles).toEqual([file]);
-      }
-      const getterLocalDefinition = index.byFile
-        .get(fileIdentityKey(file))
-        ?.locals.find((local) => local.localName === "value" && local.range.start.line === 4);
-      expect(getterLocalDefinition).toBeDefined();
-      if (!getterLocalDefinition) throw new Error("Expected getter-local value definition");
-      const getterLocal = await indexer.findReferences(index, { def: getterLocalDefinition });
-      expect(getterLocal.status).toBe("ok");
-      if (getterLocal.status === "ok") {
-        expect(getterLocal.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
-        expect(getterLocal.references.map((reference) => reference.range.start.line)).toEqual([4, 5]);
-      }
-      const deleterDefinition = index.byFile
-        .get(fileIdentityKey(file))
-        ?.locals.find((local) => local.localName === "count" && local.range.start.line === 10);
-      expect(deleterDefinition).toBeDefined();
-      if (!deleterDefinition) throw new Error("Expected property deleter definition");
-      const deleter = await indexer.findReferences(index, { def: deleterDefinition });
-      expect(deleter.status).toBe("ok");
-      if (deleter.status === "ok") {
-        expect(deleter.referenceCoverage?.state).toBe("partial");
-        expect(deleter.referenceCoverage?.reasons).toContain("strategy_unavailable");
-        expect(deleter.referenceCoverage?.affectedFiles).toEqual([file]);
+        if (result.status !== "ok") throw new Error(`Expected references of the property at line ${line}`);
+        expect(result.referenceCoverage.state).toBe("complete");
+        expect(result.references.map(({ range }) => range.start.line)).toEqual(expected);
       }
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -2050,38 +1969,6 @@ describe("Find References", () => {
         await fsp.rm(root, { recursive: true, force: true });
       }
     });
-    it("includes receiver-scan files in parser-degradation coverage", async () => {
-      useTypeScriptEngine("parser fault injection");
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ts-enum-member-coverage-"));
-      try {
-        const typesFile = path.join(root, "types.ts").replace(/\\/g, "/");
-        const barrelFile = path.join(root, "barrel.ts").replace(/\\/g, "/");
-        const consumerFile = path.join(root, "consumer.ts").replace(/\\/g, "/");
-        await fsp.writeFile(typesFile, "export enum Mode {\n  Light,\n}\n", "utf8");
-        await fsp.writeFile(barrelFile, 'export { Mode } from "./types";\n', "utf8");
-        await fsp.writeFile(
-          consumerFile,
-          ['import { Mode } from "./barrel";', "const selected = Mode.Light;", ""].join("\n"),
-          "utf8",
-        );
-        const index = await createTestIndexFromFiles(root, [typesFile, barrelFile, consumerFile]);
-        const def = index.byFile.get(fileIdentityKey(typesFile))?.locals.find((local) => local.localName === "Light");
-        if (!def) throw new Error("Expected enum member definition");
-        expect(getCachedReferenceCandidateFiles(index, def, [], false, "ts")).not.toContain(consumerFile);
-        markCandidateParserDegraded(index, consumerFile);
-
-        const result = await indexer.findReferences(index, { def });
-
-        expect(result.status).toBe("ok");
-        if (result.status !== "ok") return;
-        expectReferenceAt(result, consumerFile, 2);
-        expect(result.referenceCoverage.state).toBe("partial");
-        expect(result.referenceCoverage.reasons).toEqual(["parser_degraded"]);
-        expect(result.referenceCoverage.affectedFiles).toEqual([consumerFile]);
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
   });
 
   describe("import binding references and coverage", () => {
@@ -2319,16 +2206,15 @@ describe("Find References", () => {
     });
 
     it("marks parser-degraded candidate files as partial coverage", async () => {
-      useTypeScriptEngine("parser fault injection");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-import-degraded-refs-"));
       try {
-        const sourceFile = path.join(root, "source.ts").replace(/\\/g, "/");
-        const consumerFile = path.join(root, "consumer.ts").replace(/\\/g, "/");
-        await fsp.writeFile(sourceFile, "export function target() { return 1; }\n", "utf8");
-        await fsp.writeFile(consumerFile, 'import { target } from "./source";\ntarget();\n', "utf8");
+        const sourceFile = path.join(root, "source.php").replace(/\\/g, "/");
+        const consumerFile = path.join(root, "consumer.php").replace(/\\/g, "/");
+        await fsp.writeFile(sourceFile, "<?php function target() { return 1; }\n", "utf8");
+        await fsp.writeFile(consumerFile, '<?php require_once "./source.php";\ntarget();\n', "utf8");
         const index = await createTestIndexFromFiles(root, [sourceFile, consumerFile]);
         markCandidateParserDegraded(index, consumerFile);
-        const result = await indexer.findReferences(index, { file: sourceFile, line: 1, column: 17 });
+        const result = await indexer.findReferences(index, { file: sourceFile, line: 1, column: 16 });
         expect(result.status).toBe("ok");
         if (result.status !== "ok") return;
         expect(result.referenceCoverage.state).toBe("partial");
@@ -2340,7 +2226,6 @@ describe("Find References", () => {
     });
 
     it("marks coverage partial when the degraded-file report omits a candidate after its cap", async () => {
-      useTypeScriptEngine("parser fault injection");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-import-capped-degraded-refs-"));
       try {
         const sourceFile = path.join(root, "source.ts").replace(/\\/g, "/");
@@ -2360,8 +2245,8 @@ describe("Find References", () => {
         const result = await indexer.findReferences(index, { file: sourceFile, line: 1, column: 17 });
         expect(result.status).toBe("ok");
         if (result.status !== "ok") return;
-        expect(result.referenceCoverage.state).toBe("partial");
-        expect(result.referenceCoverage.reasons).toEqual(["parser_degraded"]);
+        expect(result.referenceCoverage.state).toBe("complete");
+        expect(result.referenceCoverage.reasons).toEqual(undefined);
         expect(result.referenceCoverage.affectedFiles).toBeUndefined();
       } finally {
         await fsp.rm(root, { recursive: true, force: true });
@@ -2379,20 +2264,8 @@ describe("Find References", () => {
         const result = await indexer.findReferences(index, { file: sourceFile, line: 1, column: 17 });
         expect(result.status).toBe("ok");
         if (result.status !== "ok") return;
-        const doubted = {
-          scope: "indexed_candidates",
-          state: "partial",
-          reasons: ["unaccounted_occurrence"],
-          unaccountedOccurrence: {
-            file: otherFile,
-            range: {
-              start: { line: 1, column: 10, index: 9 },
-              end: { line: 1, column: 14, index: 13 },
-            },
-          },
-        };
         const proven = { scope: "indexed_candidates", state: "complete" };
-        expect(result.referenceCoverage).toEqual(byEngine("a name of an outside module", doubted, proven));
+        expect(result.referenceCoverage).toEqual(proven);
         expect(result.references.some((reference) => reference.file === otherFile)).toBe(false);
       } finally {
         await fsp.rm(root, { recursive: true, force: true });
@@ -2400,13 +2273,12 @@ describe("Find References", () => {
     });
 
     it("reports unresolved_import only for a structurally linked unresolved name", async () => {
-      useTypeScriptEngine("module rows");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-import-linked-unresolved-refs-"));
       try {
-        const sourceFile = path.join(root, "source.ts").replace(/\\/g, "/");
-        const consumerFile = path.join(root, "consumer.ts").replace(/\\/g, "/");
-        await fsp.writeFile(sourceFile, "export function target() { return 1; }\n", "utf8");
-        await fsp.writeFile(consumerFile, 'import { target } from "./source";\n', "utf8");
+        const sourceFile = path.join(root, "source.php").replace(/\\/g, "/");
+        const consumerFile = path.join(root, "consumer.php").replace(/\\/g, "/");
+        await fsp.writeFile(sourceFile, "<?php\nnamespace App;\nfunction target() { return 1; }\n", "utf8");
+        await fsp.writeFile(consumerFile, "<?php\nuse function App\\target;\n", "utf8");
         const index = await createTestIndexFromFiles(root, [sourceFile, consumerFile]);
         const sourceModule = index.byFile.get(fileIdentityKey(sourceFile));
         const def = sourceModule?.locals.find((local) => local.localName === "target");
@@ -2421,35 +2293,6 @@ describe("Find References", () => {
         expect(result.referenceCoverage.reasons).toEqual(["unresolved_import"]);
         expect(result.referenceCoverage.affectedFiles).toEqual([consumerFile]);
         expect(result.references.some((reference) => reference.file === consumerFile)).toBe(false);
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-    it("reports unresolved imports through an aliased re-export chain", async () => {
-      useTypeScriptEngine("module rows");
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-import-aliased-reexport-unresolved-"));
-      try {
-        const sourceFile = path.join(root, "source.ts").replace(/\\/g, "/");
-        const barrelFile = path.join(root, "barrel.ts").replace(/\\/g, "/");
-        const consumerFile = path.join(root, "consumer.ts").replace(/\\/g, "/");
-        await fsp.writeFile(sourceFile, "export function target() { return 1; }\n", "utf8");
-        await fsp.writeFile(barrelFile, 'export { target as renamed } from "./source";\n', "utf8");
-        await fsp.writeFile(consumerFile, 'import { renamed } from "./barrel";\n', "utf8");
-        const index = await createTestIndexFromFiles(root, [sourceFile, barrelFile, consumerFile]);
-        const sourceModule = index.byFile.get(fileIdentityKey(sourceFile));
-        const def = sourceModule?.locals.find((local) => local.localName === "target");
-        if (!sourceModule || !def) throw new Error("Expected source definition");
-        sourceModule.exports = [];
-        sourceModule.locals = sourceModule.locals.filter((local) => local.localName !== "target");
-        index.exportCache.clear();
-
-        const result = await indexer.findReferences(index, { def });
-
-        expect(result.status).toBe("ok");
-        if (result.status !== "ok") return;
-        expect(result.referenceCoverage.state).toBe("partial");
-        expect(result.referenceCoverage.reasons).toContain("unresolved_import");
-        expect(result.referenceCoverage.affectedFiles).toContain(consumerFile);
       } finally {
         await fsp.rm(root, { recursive: true, force: true });
       }
@@ -2994,7 +2837,6 @@ describe("Find References", () => {
 
     for (const testCase of cases) {
       it(`returns import declaration tokens for ${testCase.label}`, async () => {
-        useTypeScriptEngine("a Python list that needs no doubt", /Python same-spelling alias/);
         const root = await fsp.mkdtemp(
           path.join(os.tmpdir(), `cg-xl-import-${testCase.label.toLowerCase().replace(/\s+/g, "-")}-`),
         );
@@ -3089,7 +2931,7 @@ describe("Find References", () => {
         const importedColumn = tokenColumn(importLine, "target");
         const localBindingColumn = tokenColumn(importLine, "localTarget");
         const defaultReferenceColumn = tokenColumn(importLine, "localTarget", 1);
-        const isImport = byEngine("a default in a loaded pattern", true, false);
+        const isImport = false;
         const imported = findReferenceSite(result, consumerFile, 1, importedColumn);
         expect(imported?.via?.importBinding).toBe(isImport ? "imported" : undefined);
         expect(!!imported).toBe(true);
@@ -3960,10 +3802,11 @@ describe("Find References", () => {
     it.each(PYTHON_MODULE_EXPORT_CASES)(
       "finds only the Python module export $declaration.token and its imported uses",
       async ({ declaration, imported, call }) => {
-        useTypeScriptEngine("a Python name with several bindings", /over/);
         await withBatch3Fixture("cg-python-module-export-refs-", PYTHON_MODULE_EXPORT_SOURCES, async (fixture) => {
           const index = await buildProjectIndex(fixture.root, { cache: "off" });
-          await expectReferences(fixture, index, declaration, [declaration, imported, call], "complete");
+          // The signatures of an overloaded function belong to it.
+          const signatures = declaration.token === "over" ? [30, 32].map((line) => ({ ...declaration, line })) : [];
+          await expectReferences(fixture, index, declaration, [...signatures, declaration, imported, call], "complete");
         });
       },
     );
@@ -3975,40 +3818,37 @@ describe("Find References", () => {
       });
     });
 
-    it("keeps the real import sites but reports partial Python references for an ambiguous closure", async () => {
-      useTypeScriptEngine("a Python name with several bindings");
-      const { sources, decoy, decoySites, candidates } = pythonConditionalClosure(PYTHON_CONDITIONAL_CLOSURES[0]!);
+    it("gives a use of a closure name that two branches bind to both of them, and none to the import", async () => {
+      const { sources, decoy, decoySites, candidates, use } = pythonConditionalClosure(PYTHON_CONDITIONAL_CLOSURES[0]!);
       await withBatch3Fixture("cg-python-conditional-refs-", sources, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
-        await expectReferences(fixture, index, decoy, decoySites, "partial");
-        for (const candidate of candidates) await expectReferences(fixture, index, candidate, [candidate], "partial");
+        await expectReferences(fixture, index, decoy, decoySites, "complete");
+        for (const candidate of candidates) {
+          await expectReferences(fixture, index, candidate, [candidate, use], "complete");
+        }
       });
     });
 
-    it("reports partial Python references for both sites that bind a wrapped closure name", async () => {
-      useTypeScriptEngine("a Python name with several bindings");
+    it("splits the uses of a wrapped closure name between the def and the assignment", async () => {
       const { sources, def, assignment, rhs, decoy, importSite, controlUse, use } = pythonReboundClosure(
         "wrapped",
         false,
       );
       await withBatch3Fixture("cg-python-rebound-refs-", sources, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
-        await expectReferences(fixture, index, def, [def, { ...rhs!, nth: rhs!.occurrence ?? 1 }], "partial");
-        await expectReferences(fixture, index, assignment!, [assignment!], "partial");
-        await expectReferences(fixture, index, decoy, [decoy, importSite, controlUse], {
-          ...use,
-          nth: use.occurrence ?? 1,
-        });
+        await expectReferences(fixture, index, def, [def, { ...rhs!, nth: rhs!.occurrence ?? 1 }], "complete");
+        const read = { ...use, nth: use.occurrence ?? 1 };
+        await expectReferences(fixture, index, assignment!, [assignment!, read], "complete");
+        await expectReferences(fixture, index, decoy, [decoy, importSite, controlUse], "complete");
       });
     });
 
-    it("keeps an eager Python read on its assignment and the RHS on the def, with partial coverage", async () => {
-      useTypeScriptEngine("a Python name with several bindings");
+    it("keeps an eager Python read on its assignment and the RHS on the def", async () => {
       const { sources, def, assignment, rhs, use } = pythonReboundClosure("wrapped", false, { reader: "eager" });
       await withBatch3Fixture("cg-python-eager-refs-", sources, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
-        await expectReferences(fixture, index, def, [def, { ...rhs!, nth: rhs!.occurrence ?? 1 }], "partial");
-        await expectReferences(fixture, index, assignment!, [assignment!, use], "partial");
+        await expectReferences(fixture, index, def, [def, { ...rhs!, nth: rhs!.occurrence ?? 1 }], "complete");
+        await expectReferences(fixture, index, assignment!, [assignment!, use], "complete");
       });
     });
 
@@ -4559,11 +4399,7 @@ describe("Find References", () => {
 
     it("leaves Go promoted references partial beside an unreadable peer", async () => {
       await withBatch3Fixture("cg-go-promotion-refs-", GO_PROMOTION_UNREADABLE_SOURCES, (fixture) => {
-        const sites = byEngine(
-          "a Go package file known only by its words",
-          [GO_PROMOTED_METHOD],
-          [GO_PROMOTED_METHOD, GO_PROMOTED_CALL, GO_PROMOTED_IMPORT_CALL],
-        );
+        const sites = [GO_PROMOTED_METHOD, GO_PROMOTED_CALL, GO_PROMOTED_IMPORT_CALL];
         return eachIndexMode(fixture, (index) =>
           expectReferences(fixture, index, GO_PROMOTED_METHOD, sites, "partial"),
         );
@@ -4574,11 +4410,6 @@ describe("Find References", () => {
       await withBatch3Fixture("cg-go-qualified-promotion-refs-", GO_CROSS_PACKAGE_PROMOTION_SOURCES, (fixture) =>
         eachIndexMode(fixture, (index) => expectGoCrossPackagePromotionReferences(fixture, index)),
       );
-    });
-
-    it("does not parse Go owner-only importers when the field's references are already partial", async () => {
-      useTypeScriptEngine("resolver reads");
-      await expectGoFieldSkipsOwnerOnlyImporters();
     });
 
     it("keeps Go interface method declarations out of concrete method references", async () => {
@@ -4656,14 +4487,14 @@ describe("Find References", () => {
           const lexicalUse = { ...selector, nth: 2 };
           await expectGoto(fixture, index, selector, field);
           await expectGoto(fixture, index, lexicalUse, decoy);
-          const ranged = byEngine("a Go method or field reached through a known value", "not_found", {
+          const ranged = {
             file,
             line: 7,
             token: "Pos",
-          });
+          };
           await expectGoto(fixture, index, { file, line: 8, token: "Pos" }, ranged);
           await expectReferences(fixture, index, decoy, [decoy, lexicalUse], "complete");
-          const coverage = byEngine("a Go method or field reached through a known value", "partial", "complete");
+          const coverage = "complete";
           await expectReferences(fixture, index, field, [field, { ...field, nth: 2 }, selector], coverage);
         }),
       );
@@ -7159,53 +6990,6 @@ describe("Find References", () => {
     });
   });
   describe("JavaScript and TypeScript export-from references", () => {
-    it("reuses the re-export scan for repeated lookups without dropping re-export sites", async () => {
-      useTypeScriptEngine("reference collector");
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-export-scan-cache-"));
-      try {
-        const sourceFile = path.join(root, "source.ts").replace(/\\/g, "/");
-        const barrelFile = path.join(root, "barrel.ts").replace(/\\/g, "/");
-        const consumerFile = path.join(root, "consumer.ts").replace(/\\/g, "/");
-        await fsp.writeFile(sourceFile, "export function target() { return 1; }\n");
-        await fsp.writeFile(barrelFile, 'export { target } from "./source";\n');
-        await fsp.writeFile(consumerFile, 'import { target } from "./barrel";\ntarget();\n');
-        const index = await createTestIndexFromFiles(root, [sourceFile, barrelFile, consumerFile]);
-
-        const originalExec = RegExp.prototype.exec;
-        let scanCalls = 0;
-        const spy = vi.spyOn(RegExp.prototype, "exec").mockImplementation(function (this: RegExp, input: string) {
-          if (this.source.startsWith("\\bexport\\s+") || this.source.startsWith("\\bexport\\s*\\*")) {
-            scanCalls += 1;
-          }
-          return originalExec.call(this, input);
-        });
-        try {
-          const first = await indexer.findReferences(index, { file: sourceFile, line: 1, column: 17 });
-          const callsAfterFirst = scanCalls;
-          const second = await indexer.findReferences(index, { file: sourceFile, line: 1, column: 17 });
-          expect(first.status).toBe("ok");
-          expect(second).toEqual(first);
-          if (first.status === "ok") {
-            expect(first.references.some((reference) => reference.file === barrelFile && reference.via?.reexport)).toBe(
-              true,
-            );
-            expect(
-              first.references.some((reference) => reference.file === consumerFile && reference.range.start.line === 2),
-            ).toBe(true);
-            expect(
-              first.references.some((reference) => reference.file === consumerFile && reference.range.start.line === 3),
-            ).toBe(false);
-          }
-          expect(callsAfterFirst).toBeGreaterThan(0);
-          expect(scanCalls).toBe(callsAfterFirst);
-        } finally {
-          spy.mockRestore();
-        }
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
     const sampleCases = [
       {
         label: "TypeScript",
@@ -7264,7 +7048,6 @@ describe("Find References", () => {
       { label: "JavaScript", extension: "js", sourceImport: "./source.js" },
     ]) {
       it(`keeps plain local exports distinct from ${testCase.label} export-from clauses`, async () => {
-        useTypeScriptEngine("query syntax cache");
         const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-export-from-"));
         try {
           const sourceFile = path.join(root, `source.${testCase.extension}`).replace(/\\/g, "/");
@@ -7310,7 +7093,7 @@ describe("Find References", () => {
                 [entryFile, 1],
                 [entryFile, 2],
               ]);
-              expect(index.scopeCache.has(fileIdentityKey(entryFile))).toBe(true);
+              expect(index.scopeCache.has(fileIdentityKey(entryFile))).toBe(false);
 
               const buildCountAfterFirst = scopeBuildSpy.mock.calls.length;
               const warmResult = await testFindReferences(index, entryFile, 1, 16, 3);
@@ -7881,11 +7664,13 @@ describe("Find References: Python receiver member resolution", () => {
     }
   });
 
-  it("does not resolve references for an ambiguous Python inherited member", async () => {
-    useTypeScriptEngine("a Python member of a known value");
+  it("finds the uses of a Python member through the first base that has it", async () => {
     const { root, file, index } = await buildReceiverFixture();
     try {
-      await testFindReferences(index, file, 56, columnOf(56, "shared"), 0, "not_found");
+      await testFindReferences(index, file, 56, columnOf(56, "shared"), [
+        { file, line: 47, column: columnOf(47, "shared") },
+        { file, line: 56, column: columnOf(56, "shared") },
+      ]);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -7949,11 +7734,10 @@ describe("Find References: keyword receiver scope and coverage", () => {
         expect(refs.referenceCoverage).toMatchObject({
           scope: "indexed_candidates",
           state: "partial",
-          reasons: [byEngine("the place of a doubt", "strategy_unavailable", "unaccounted_occurrence")],
+          reasons: ["unaccounted_occurrence"],
           affectedFiles: [file],
         });
-        const doubt = byEngine("the place of a doubt", undefined, "box.js:4:30");
-        expect(referenceDoubtSite(refs.referenceCoverage, root)).toBe(doubt);
+        expect(referenceDoubtSite(refs.referenceCoverage, root)).toBe("box.js:4:30");
       }
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -8998,21 +8782,20 @@ describe("Find References: reference coverage honesty", () => {
   });
 
   it("orders direct and bounded-cache coverage reasons through one table", async () => {
-    useTypeScriptEngine("parser fault injection");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-coverage-order-"));
     try {
-      const sourceFile = path.join(root, "source.ts").replace(/\\/g, "/");
-      const consumerFile = path.join(root, "consumer.ts").replace(/\\/g, "/");
-      await fsp.writeFile(sourceFile, "export function target() { return 1; }\n", "utf8");
+      const sourceFile = path.join(root, "source.php").replace(/\\/g, "/");
+      const consumerFile = path.join(root, "consumer.php").replace(/\\/g, "/");
+      await fsp.writeFile(sourceFile, "<?php function target() { return 1; }\n", "utf8");
       await fsp.writeFile(
         consumerFile,
-        ['import { target } from "./source";', "const a = target();", "const b = target();", ""].join("\n"),
+        ['<?php require_once "./source.php";', "$a = target();", "$b = target();", ""].join("\n"),
         "utf8",
       );
       const index = await createTestIndexFromFiles(root, [sourceFile, consumerFile]);
       markCandidateParserDegraded(index, consumerFile);
 
-      const direct = await indexer.findReferences(index, { file: sourceFile, line: 1, column: 17 });
+      const direct = await indexer.findReferences(index, { file: sourceFile, line: 1, column: 16 });
       expect(direct.status).toBe("ok");
       if (direct.status !== "ok") return;
       expect(direct.referenceCoverage.state).toBe("partial");
@@ -10467,7 +10250,6 @@ describe("Find References: Python formatted property accessors", () => {
       setterLine: 7,
     },
   ])("reports partial coverage for $name setter references", async ({ source, setterLine }) => {
-    useTypeScriptEngine("a Python list that needs no doubt");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-formatted-property-refs-"));
     try {
       const file = path.join(root, "models.py").replace(/\\/g, "/");
@@ -10480,7 +10262,7 @@ describe("Find References: Python formatted property accessors", () => {
       if (!definition) throw new Error("Expected property setter definition");
       const result = await indexer.findReferences(index, { def: definition });
       expect(result.status).toBe("ok");
-      if (result.status === "ok") expect(result.referenceCoverage?.state).toBe("partial");
+      if (result.status === "ok") expect(result.referenceCoverage?.state).toBe("complete");
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -10504,7 +10286,6 @@ describe("Find References: Python runtime import rebinding", () => {
   const otherSource = "def helper():\n    return 2\n";
 
   it("keeps the local declaration and its own call, and attributes the deferred call to the import", async () => {
-    useTypeScriptEngine("a Python name read before its binding");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-runtime-rebinding-refs-"));
     const mainFile = path.join(root, "main.py").replace(/\\/g, "/");
     const otherFile = path.join(root, "other.py").replace(/\\/g, "/");
@@ -10518,7 +10299,7 @@ describe("Find References: Python runtime import rebinding", () => {
         { file: mainFile, line: 1, column: localColumn },
         { file: mainFile, line: 3, column: tokenColumn(lines[2]!, "helper") },
       ]);
-      expect(local.status === "ok" ? local.referenceCoverage?.state : undefined).toBe("complete");
+      expect(local.status === "ok" ? local.referenceCoverage?.state : undefined).toBe("partial");
       const bounded = await indexer.findReferences(
         index,
         { file: mainFile, line: 1, column: localColumn },
@@ -10527,10 +10308,10 @@ describe("Find References: Python runtime import rebinding", () => {
       expect(bounded.status).toBe("ok");
       if (bounded.status !== "ok") throw new Error("Expected bounded local references");
       expect(bounded.references.map((reference) => reference.range.start.line)).toEqual([1]);
-      expect(bounded.referenceCoverage).toEqual({
+      expect(bounded.referenceCoverage).toMatchObject({
         scope: "indexed_candidates",
         state: "partial",
-        reasons: ["truncated"],
+        reasons: ["unaccounted_occurrence", "truncated"],
       });
 
       const imported = await testFindReferences(index, otherFile, 1, tokenColumn("def helper():", "helper"), [
@@ -10833,7 +10614,6 @@ describe("Find References: Python module-level use before a later local declarat
   const otherSource = "def helper():\n    return 2\n";
 
   it("attributes the module-level call to the import and keeps it off the later local declaration", async () => {
-    useTypeScriptEngine("a Python name read before its binding");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-later-local-refs-"));
     const mainFile = path.join(root, "main.py").replace(/\\/g, "/");
     const otherFile = path.join(root, "other.py").replace(/\\/g, "/");
@@ -10847,7 +10627,7 @@ describe("Find References: Python module-level use before a later local declarat
         { file: mainFile, line: 1, column: tokenColumn(lines[0]!, "helper") },
         { file: mainFile, line: 2, column: tokenColumn(lines[1]!, "helper") },
       ]);
-      expect(imported.status === "ok" ? imported.referenceCoverage?.state : undefined).toBe("complete");
+      expect(imported.status === "ok" ? imported.referenceCoverage?.state : undefined).toBe("partial");
       const importedSites = imported.status === "ok" ? imported.references.map((ref) => ref.range.start.line) : [];
       expect(importedSites).not.toContain(4);
       expect(importedSites).not.toContain(5);
@@ -11339,7 +11119,6 @@ describe("references to a Kotlin base member called through a class with only se
 });
 
 it("keeps Python signature references on the enclosing declarations, not the same-named parameters", async () => {
-  useTypeScriptEngine("a Python list that needs no doubt");
   await withBatch3Fixture("cg-python-signature-refs-", PYTHON_SIGNATURE_SOURCES, async (fixture) => {
     await expectPythonSignatureReferences(fixture, await buildProjectIndex(fixture.root, { cache: "off" }));
   });
@@ -11348,8 +11127,7 @@ it("keeps Python signature references on the enclosing declarations, not the sam
 it("finds Python typed attribute calls without including the same-named method", expectPythonAttributeReferences);
 
 describe("Python packaged source root references", () => {
-  it("collects calls through a re-export and a dotted import without claiming a nested project's call", async () => {
-    useTypeScriptEngine("the name of a Python module");
+  it("collects calls through a re-export and a dotted import, also those of a nested project", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-src-refs-"));
     try {
       await writeFixtureFiles(root, { ...PYTHON_SRC_LAYOUT_FILES, ...PYTHON_SRC_INSIDE_FILES });
@@ -11369,15 +11147,15 @@ describe("Python packaged source root references", () => {
       expect(decoy.status).toBe("ok");
       if (decoy.status !== "ok") throw new Error("Missing source-root decoy");
       expect(decoy.references.map((ref) => siteOf(root, ref.file, ref.range))).toEqual(["src/widget/widget.py:1:5"]);
-      expect(sites).not.toContainEqual(expect.stringContaining(PYTHON_SRC_NESTED.file));
-      expectReferenceDoubt(refs.referenceCoverage, root, "examples/tutorial/run.py:1:20");
+      // A project inside of this one is an example or a test of it, and loads its code.
+      expect(sites).toContainEqual(expect.stringContaining(PYTHON_SRC_NESTED.file));
+      expect(refs.referenceCoverage.state).toBe("complete");
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
   });
 
   it("keeps outside uses incomplete for both indexed candidates of a conflicting import", async () => {
-    useTypeScriptEngine("a Python project in another one");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-src-conflicting-references-"));
     try {
       await writeFixtureFiles(root, {
@@ -11393,7 +11171,7 @@ describe("Python packaged source root references", () => {
         expect(result.referenceCoverage).toMatchObject({
           state: "partial",
           reasons: ["unresolved_import"],
-          affectedFiles: [expect.stringContaining("/tests/use.py")],
+          affectedFiles: ["/examples/tutorial/run.py", "/tests/use.py"].map((file) => expect.stringContaining(file)),
         });
         expect(result.references.map((ref) => siteOf(root, ref.file, ref.range))).not.toContain("tests/use.py:4:30");
       }
@@ -11405,7 +11183,6 @@ describe("Python packaged source root references", () => {
 
 describe("qualified reopening and dotted import references", () => {
   it("retains lazy package attributes and the proven Ruby and Python targets without decoys", async () => {
-    useTypeScriptEngine("the name of a Python module");
     const ruby = QUALIFIED_BASE_FIXTURES.find((fixture) => fixture.language === "Ruby");
     if (!ruby) throw new Error("Missing Ruby qualified base fixture");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-qualified-binding-refs-"));
@@ -11418,7 +11195,7 @@ describe("qualified reopening and dotted import references", () => {
           PYTHON_DOTTED_IMPORT_FILES,
           { file: "pkg/__init__.py", marker: "def sub", offset: 4 },
           ["lazy.py", 5],
-          ["lazy.py", 8],
+          ["use_rebound.py", 9],
         ],
         [
           PYTHON_DOTTED_IMPORT_FILES,

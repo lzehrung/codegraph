@@ -5,7 +5,6 @@ import { fileIdentityKey } from "../../util/paths.js";
 import { csharpNamespaceAt, isUnitBareNameVisible } from "../compilation-units.js";
 import { csharpGlobalUsingSource, csharpImportNamespace } from "../csharp-global-usings.js";
 import { isCsharpAccessibleOutsideType } from "../declaration-visibility.js";
-import { unrecordedModules } from "../dependency-recorder.js";
 import { csharpShadowedImports } from "../navigation-resolve.js";
 import { ensureParsedContextForIndex } from "../parsed-cache.js";
 import { definitionIdentityKey } from "../reference-context.js";
@@ -15,7 +14,7 @@ import type { ReceiverExtensionRules } from "./types.js";
 
 const extensionsByName = perIndexCache((index) => {
   const names = new Map<string, SymbolDef[]>();
-  for (const mod of unrecordedModules(index)) {
+  for (const mod of index.byFile.values()) {
     if (!mod.csharpNamespaceFacts) continue;
     for (const def of mod.locals) {
       // These two arities differ only when syntax declares a receiver parameter.

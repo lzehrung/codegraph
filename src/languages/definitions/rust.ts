@@ -14,6 +14,7 @@ import {
 export const RUST_DEF: LanguageDefinition = {
   id: "rust",
   rustEngineManifests: "cargo",
+  hasOlderRules: true,
   extensions: [".rs"],
   capturesDocstrings: true,
   usesQueryDrivenLocals: true,

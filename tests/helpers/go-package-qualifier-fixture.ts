@@ -1,15 +1,7 @@
 import { expect } from "vitest";
 import type { ProjectIndex } from "../../src/index.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
-import {
-  expectGoto,
-  expectReferences,
-  placeOf,
-  type Batch3Fixture,
-  type Place,
-  type Target,
-} from "./csharp-java-batch3-fixture.js";
-import { byEngine } from "./engine.js";
+import { expectGoto, expectReferences, placeOf, type Batch3Fixture, type Place } from "./csharp-java-batch3-fixture.js";
 import { probeAnswers, snapshotOf } from "./warm-builds.js";
 
 const FILE = "app/app.go";
@@ -80,12 +72,11 @@ const localReferences = [
   [here(18, "Build"), here(23, "Build")],
   [here(19, "Value"), here(23, "Value")],
 ];
-const localDoubts = [here(13, "token", 2), here(12, "Buffer"), here(14, "Kind"), here(13, "NoPos")];
 
 export async function expectGoPackageQualifierGoto(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
   for (const site of external) await expectGoto(fixture, index, site, "not_found");
   for (const [site, binding] of packages) {
-    await expectGoto(fixture, index, site, byEngine<Target>("a Go package name", "not_found", binding));
+    await expectGoto(fixture, index, site, binding);
   }
   await expectGoto(fixture, index, here(15, "Buffer"), imported);
   await expectGoto(fixture, index, here(15, "Buffer", 2), imported);
@@ -100,26 +91,10 @@ export async function expectGoPackageQualifierGoto(fixture: Batch3Fixture, index
 }
 
 export async function expectGoPackageQualifierReferences(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
-  for (const [i, sites] of localReferences.entries()) {
-    await expectReferences(
-      fixture,
-      index,
-      sites[0]!,
-      sites,
-      byEngine<Place | "complete">(
-        "a Go selector through an external package",
-        localDoubts[i] ?? "complete",
-        "complete",
-      ),
-    );
+  for (const sites of localReferences) {
+    await expectReferences(fixture, index, sites[0]!, sites, "complete");
   }
-  await expectReferences(
-    fixture,
-    index,
-    imported,
-    [imported, here(15, "Buffer"), here(15, "Buffer", 2)],
-    byEngine<Place | "complete">("a Go selector through an external package", here(12, "Buffer"), "complete"),
-  );
+  await expectReferences(fixture, index, imported, [imported, here(15, "Buffer"), here(15, "Buffer", 2)], "complete");
   await expectReferences(
     fixture,
     index,
@@ -128,22 +103,10 @@ export async function expectGoPackageQualifierReferences(fixture: Batch3Fixture,
     "complete",
   );
   await expectReferences(fixture, index, importedVariable, [importedVariable, here(22, "Value")], "complete");
-  await expectReferences(
-    fixture,
-    index,
-    decoy,
-    [decoy],
-    byEngine<Place | "complete">("a Go selector through an external package", here(12, "Buffer"), "complete"),
-  );
+  await expectReferences(fixture, index, decoy, [decoy], "complete");
   const field = { file: "fields/fields.go", line: 3, token: "Object" };
   const access = { file: field.file, line: 5, token: "Object", nth: 2 };
-  await expectReferences(
-    fixture,
-    index,
-    field,
-    [field, access],
-    byEngine<Place | "complete">("a Go selector through an external package", { ...field, nth: 2 }, "complete"),
-  );
+  await expectReferences(fixture, index, field, [field, access], "complete");
 }
 
 export async function expectGoPackageQualifierRenameAndGraph(
@@ -159,21 +122,16 @@ export async function expectGoPackageQualifierRenameAndGraph(
     detail: true,
   });
   expect(renames).toEqual(
-    localReferences.map((sites, i) => {
-      const doubt = byEngine("a Go selector through an external package", localDoubts[i], undefined);
-      return {
-        safe: !doubt,
-        warnings: doubt
-          ? [`unaccounted_occurrence:${FILE}:${doubt.line}:${placeOf(fixture.sources, doubt).column}`]
-          : [],
-        sites: sites
-          .map((site) => {
-            const { line, column } = placeOf(fixture.sources, site);
-            return `${site.file}:${line}:${column}`;
-          })
-          .sort(),
-      };
-    }),
+    localReferences.map((sites) => ({
+      safe: true,
+      warnings: [],
+      sites: sites
+        .map((site) => {
+          const { line, column } = placeOf(fixture.sources, site);
+          return `${site.file}:${line}:${column}`;
+        })
+        .sort(),
+    })),
   );
 
   const graph = snapshot.symbolGraph;

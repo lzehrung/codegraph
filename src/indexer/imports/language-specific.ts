@@ -42,7 +42,6 @@ async function appendTextImportBindings(context: LanguageSpecificImportContext):
 
 export async function finalizeLanguageSpecificImports(context: LanguageSpecificImportContext): Promise<void> {
   const row = IMPORT_BINDING_ROWS[context.languageId];
-  row?.normalizeBindings?.(context);
   await appendTextImportBindings(context);
   await row?.appendImplicitFiles?.(context);
 }

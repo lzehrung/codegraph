@@ -20,7 +20,7 @@ import { formatAgentSymbolHandle } from "../src/agent/handles.js";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { expectReferences, placeOf, withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { headerCallableFixture } from "./helpers/header-callable-fixture.js";
 import { siteOf } from "./helpers/warm-builds.js";
 import {
@@ -920,7 +920,7 @@ const rows: AgreementRow[] = [
     { file: "use.js", line: 2, token: "helper" },
     { file: "util.js", line: 1 },
     calls("use.js", "run"),
-    byEngine("a CommonJS export", { unaccountedOccurrence: "util.js:1:9" }, {}),
+    {},
   ),
   decoyRow(
     "require() module member call",
@@ -1410,16 +1410,12 @@ const rows: AgreementRow[] = [
     "TypeScript",
     defaultExportClass,
     { file: "widget.ts", line: 4, token: "this" },
-    byEngine("a place without a name", { file: "widget.ts", line: 1 }, "not_found"),
+    "not_found",
     undefined,
-    byEngine(
-      "a place without a name",
-      { keywordReceiver: true },
-      {
-        declaration: { file: "widget.ts", line: 1, token: "Widget" },
-        provenNonReference: "`this` is a word of the language",
-      },
-    ),
+    {
+      declaration: { file: "widget.ts", line: 1, token: "Widget" },
+      provenNonReference: "`this` is a word of the language",
+    },
   ),
   decoyRow(
     "default-exported class member call",

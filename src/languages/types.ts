@@ -37,19 +37,11 @@ export interface SyntaxTreeLike {
   };
 }
 
-/** The receiver written next to a property key whose use is not editable. */
-export type PropertyKeyReceiver = {
-  node: SyntaxNodeLike;
-  context: SyntaxNodeLike;
-  typeOnly?: true;
-};
-
 export type NativeQueryKind = "imports" | "exports" | "locals" | "importBindings";
 
-export type NativeCompatibilityQueryKind = NativeQueryKind | "adHoc";
-
 export interface NativeCompatibility {
-  normalizeQuery?: (kind: NativeCompatibilityQueryKind, query: string) => string;
+  /** @deprecated Never called, because no query is rewritten any more. */
+  normalizeQuery?: (kind: NativeQueryKind | "adHoc", query: string) => string;
   /** The exact query for a kind whose usual matches are checked in the projected tree. */
   queryWithoutTree?: (query: string, kind: "exports" | "locals") => string;
   authoritativeKinds?: NativeQueryKind[];
@@ -307,6 +299,9 @@ export interface LanguageDefinition {
    * call a list of uses complete although another file uses the name too.
    */
   rustEngineManifests?: "csharp-project" | "go-module" | "node-package" | "python-project" | "cargo" | "none";
+
+  /** Set for a language of the Rust engine that the TypeScript engine can read as well (`CODEGRAPH_ENGINE=typescript`). */
+  hasOlderRules?: true;
 
   /** Mark files whose identifier spellings cannot be ruled out by a single normalized Bloom probe. */
   bloomUnprobeableIdentifiers?: boolean;

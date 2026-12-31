@@ -3,6 +3,7 @@ import fs, { type Dirent } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { directoryListingPath, isMissingPathError } from "./errors.js";
+import type { Observation } from "./observation-types.js";
 
 /**
  * Answers the existence, type, and real-path questions of module resolution from one `readdir` per
@@ -472,6 +473,22 @@ export class FsProbeCache {
 
 const probeCacheStorage = new AsyncLocalStorage<FsProbeCache>();
 
+/** The extra paths that an optional resolver followed, or could not follow, during this build. */
+export type ResolutionProbeLog = {
+  id: symbol;
+  paths: Map<string, ProbeKind | null | "moved">;
+  texts: Map<string, Observation>;
+};
+const resolutionProbeStorage = new AsyncLocalStorage<ResolutionProbeLog>();
+
+export function currentResolutionProbes(): ResolutionProbeLog | undefined {
+  return resolutionProbeStorage.getStore();
+}
+
+export function withResolutionProbes<T>(log: ResolutionProbeLog | undefined, operation: () => T): T {
+  return log ? resolutionProbeStorage.run(log, operation) : operation();
+}
+
 /** The cache of the build the caller runs in, or `undefined` outside any build. */
 export function currentProbeCache(): FsProbeCache | undefined {
   return probeCacheStorage.getStore();
@@ -496,8 +513,17 @@ export function resetCurrentProbeCache(): void {
 
 /** `fs.stat` classification of a path through the current build's cache, or directly outside a build. */
 export async function probeKind(target: string): Promise<ProbeKind | null> {
+  const log = currentResolutionProbes();
   const cache = probeCacheStorage.getStore();
-  if (cache) return await cache.kind(target);
+  const kind = cache ? await cache.kind(target) : await uncachedKind(target);
+  if (log) {
+    const prior = log.paths.get(target);
+    log.paths.set(target, prior === undefined || prior === kind ? kind : "moved");
+  }
+  return kind;
+}
+
+async function uncachedKind(target: string): Promise<ProbeKind | null> {
   try {
     return classifyStat(await nodeOps.stat(target));
   } catch {

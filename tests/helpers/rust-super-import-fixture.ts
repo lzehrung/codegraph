@@ -1,8 +1,10 @@
 import { expect } from "vitest";
 import type { ProjectIndex } from "../../src/index.js";
 import { expectGoto, expectReferences, type Batch3Fixture, type Sources } from "./csharp-java-batch3-fixture.js";
-import { RUST_ENGINE } from "./engine.js";
+import { isInRust } from "./engine.js";
 import { edges, probeAnswers, requestAt, snapshotOf, type Site } from "./warm-builds.js";
+
+const RUST_ENGINE = isInRust("rust");
 
 export const RUST_PARENT_PATHS = ["src/model/mod.rs", "src/model.rs"] as const;
 export const RUST_PARENT_SOURCE = "pub mod checks;\npub fn ping() -> i32 { 1 }\n";

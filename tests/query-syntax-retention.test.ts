@@ -17,7 +17,6 @@ import {
 } from "../src/native/tree-sitter-native.js";
 import { loadBinding } from "../src/native/runtime.js";
 import { ProjectedSyntaxNode, ProjectedSyntaxTree } from "../src/native/projected-tree.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 function normalizedGraph(graph: DetailedSymbolGraph) {
   return {
@@ -37,13 +36,12 @@ async function makeIndex(root: string, cacheDir: string) {
 
 describe("bounded query syntax retention", () => {
   it("evicts views and scopes, reuses native columns, and preserves query results", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-retention-"));
     const cacheDir = path.join(root, "cache");
-    const libFile = path.join(root, "lib.ts").replace(/\\/g, "/");
-    const mainFile = path.join(root, "main.ts").replace(/\\/g, "/");
-    const libSource = "export function greet(name: string) { return name; }\n";
-    const mainSource = 'import { greet } from "./lib";\nexport const call = () => greet("ok");\n';
+    const libFile = path.join(root, "lib.php").replace(/\\/g, "/");
+    const mainFile = path.join(root, "main.php").replace(/\\/g, "/");
+    const libSource = "<?php function greet($name) { return name; }\n";
+    const mainSource = '<?php require_once "./lib.php";\n$call = fn() => greet("ok");\n';
     try {
       await fsp.writeFile(libFile, libSource, "utf8");
       await fsp.writeFile(mainFile, mainSource, "utf8");
@@ -160,36 +158,34 @@ describe("bounded query syntax retention", () => {
   });
 
   it("skips unaffordable spelling tables and evicts affordable tables before parsed views", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-spelling-budget-"));
-    const libFile = path.join(root, "lib.ts").replace(/\\/g, "/");
-    const mainFile = path.join(root, "main.ts").replace(/\\/g, "/");
+    const libFile = path.join(root, "lib.php").replace(/\\/g, "/");
+    const mainFile = path.join(root, "main.php").replace(/\\/g, "/");
     try {
-      await fsp.writeFile(libFile, "export function greet(name: string) { return name; }\n");
+      await fsp.writeFile(libFile, "<?php function greet($name) { return $name; }\n");
       await fsp.writeFile(
         mainFile,
         [
-          'import { greet } from "./lib";',
-          'export const call = () => greet("ok");',
-          "function unrelated() { const noise = 1; return noise; }",
+          '<?php require_once "./lib.php";',
+          '$call = fn() => greet("ok");',
+          "function unrelated() { $noise = 1; return $noise; }",
         ].join("\n"),
       );
       const index = await makeIndex(root, path.join(root, "cache"));
       await buildSymbolGraphDetailed(index);
       const context = await ensureParsedContextForIndex(index, mainFile);
-      const unrelated = context.tree.rootNode.namedChildren.find((node) => node.type === "function_declaration");
+      const unrelated = context.tree.rootNode.namedChildren.find((node) => node.type === "function_definition");
       if (!unrelated) throw new Error("Expected an unrelated function to count targeted walks");
       const before = __querySyntaxCacheStatsForTests(index);
       expect(before.liveEntries).toBe(2);
       expect(before.identifierSpellingBytes).toBe(0);
       __setQuerySyntaxCacheLimitsForTests(index, { liveBytes: before.liveBytes });
-      const result = await findReferences(index, { file: libFile, line: 1, column: 17 });
+      const result = await findReferences(index, { file: libFile, line: 1, column: 16 });
       expect(result.status).toBe("ok");
       if (result.status !== "ok") throw new Error("Expected greet references");
       expect(result.references.map((ref) => [path.basename(ref.file), ref.range.start.line])).toEqual([
-        ["lib.ts", 1],
-        ["main.ts", 1],
-        ["main.ts", 2],
+        ["lib.php", 1],
+        ["main.php", 2],
       ]);
       expect(result.referenceCoverage.state).toBe("complete");
       expect(__querySyntaxCacheStatsForTests(index).identifierSpellingBytes).toBe(0);
@@ -198,9 +194,9 @@ describe("bounded query syntax retention", () => {
       try {
         for (let lookup = 0; lookup < 3; lookup += 1) {
           walk.mockClear();
-          expect(await findReferences(index, { file: libFile, line: 1, column: 17 })).toEqual(result);
-          // Without an affordable table, the reference finder and the same-name token check each walk the tree once.
-          expect(walk).toHaveBeenCalledTimes(2);
+          expect(await findReferences(index, { file: libFile, line: 1, column: 16 })).toEqual(result);
+          // PHP also checks callable roles. A rejected spelling table must not start a fourth walk.
+          expect(walk).toHaveBeenCalledTimes(3);
         }
         const builtSpellingBucket = mapWrites.mock.calls.some(([, value]) => {
           if (!Array.isArray(value)) return false;
@@ -218,7 +214,7 @@ describe("bounded query syntax retention", () => {
       expect(after.compactEntries).toBe(before.compactEntries);
       expect(after.nativeBufferBytes).toBe(before.nativeBufferBytes);
       __setQuerySyntaxCacheLimitsForTests(index, { liveBytes: before.liveBytes + 1024 * 1024 });
-      expect(await findReferences(index, { file: libFile, line: 1, column: 17 })).toEqual(result);
+      expect(await findReferences(index, { file: libFile, line: 1, column: 16 })).toEqual(result);
       const withTables = __querySyntaxCacheStatsForTests(index);
       expect(withTables.identifierSpellingBytes).toBeGreaterThan(0);
       expect(withTables.liveEntries).toBe(before.liveEntries);
@@ -230,7 +226,7 @@ describe("bounded query syntax retention", () => {
       expect(tablesEvicted.liveEntries).toBe(before.liveEntries);
       expect(tablesEvicted.scopeBytes).toBe(withTables.scopeBytes);
       expect(tablesEvicted.nativeBufferBytes).toBe(before.nativeBufferBytes);
-      expect(await findReferences(index, { file: libFile, line: 1, column: 17 })).toEqual(result);
+      expect(await findReferences(index, { file: libFile, line: 1, column: 16 })).toEqual(result);
       __setQuerySyntaxCacheLimitsForTests(index, { liveBytes: 0 });
       expect(__querySyntaxCacheStatsForTests(index).identifierSpellingBytes).toBe(0);
     } finally {
@@ -239,21 +235,17 @@ describe("bounded query syntax retention", () => {
   });
 
   it("resumes spelling admission only for a larger budget or a new index after view pressure", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-spelling-pressure-"));
     const cacheDir = path.join(root, "cache");
-    const libFile = path.join(root, "lib.ts").replace(/\\/g, "/");
-    const mainFile = path.join(root, "main.ts").replace(/\\/g, "/");
-    const paddingFile = path.join(root, "padding.ts").replace(/\\/g, "/");
+    const libFile = path.join(root, "lib.php").replace(/\\/g, "/");
+    const mainFile = path.join(root, "main.php").replace(/\\/g, "/");
+    const paddingFile = path.join(root, "padding.php").replace(/\\/g, "/");
     try {
-      await fsp.writeFile(libFile, "export function greet(name: string) { return name; }\n");
-      await fsp.writeFile(mainFile, 'import { greet } from "./lib";\nexport const call = () => greet("ok");\n');
+      await fsp.writeFile(libFile, "<?php function greet($name) { return name; }\n");
+      await fsp.writeFile(mainFile, '<?php require_once "./lib.php";\n$call = fn() => greet("ok");\n');
       await fsp.writeFile(
         paddingFile,
-        Array.from(
-          { length: 64 },
-          (_, index) => `export function padding${index}(value: number) { return value; }`,
-        ).join("\n"),
+        Array.from({ length: 64 }, (_, index) => `<?php function padding${index}($value) { return value; }`).join("\n"),
       );
       const index = await makeIndex(root, cacheDir);
       await buildSymbolGraphDetailed(index);
@@ -310,13 +302,12 @@ describe("bounded query syntax retention", () => {
   });
 
   it("shares in-flight parses between concurrent reference, goto, and graph users", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-concurrent-"));
     const cacheDir = path.join(root, "cache");
-    const libFile = path.join(root, "lib.ts").replace(/\\/g, "/");
-    const mainFile = path.join(root, "main.ts").replace(/\\/g, "/");
-    const libSource = "export function greet(name: string) { return name; }\n";
-    const mainSource = 'import { greet } from "./lib";\nexport const call = () => greet("ok");\n';
+    const libFile = path.join(root, "lib.php").replace(/\\/g, "/");
+    const mainFile = path.join(root, "main.php").replace(/\\/g, "/");
+    const libSource = "<?php function greet($name) { return name; }\n";
+    const mainSource = '<?php require_once "./lib.php";\nfunction call() { return greet("ok"); }\n';
     try {
       await fsp.writeFile(libFile, libSource, "utf8");
       await fsp.writeFile(mainFile, mainSource, "utf8");
@@ -331,7 +322,7 @@ describe("bounded query syntax retention", () => {
         binding: {
           ...state.binding,
           parseSyntaxTree: (source, languageId) => {
-            const key = source.includes("export function greet") ? "lib" : "main";
+            const key = source.includes("<?php function greet") ? "lib" : "main";
             parsesBySource.set(key, (parsesBySource.get(key) ?? 0) + 1);
             return originalParse(source, languageId);
           },
@@ -353,7 +344,7 @@ describe("bounded query syntax retention", () => {
         expect(contexts.every((context) => context === contexts[0])).toBe(true);
         expect(references.status).toBe("ok");
         expect(goto.status).toBe("ok");
-        expect(normalizedGraph(graph).edges.some((edge) => edge.label === "uses")).toBe(true);
+        expect(normalizedGraph(graph).edges.some((edge) => edge.label === "calls")).toBe(true);
         expect(parsesBySource.get("lib")).toBe(1);
         expect(parsesBySource.get("main")).toBe(1);
         expect(__querySyntaxCacheStatsForTests(index).inFlight).toBe(0);
@@ -365,8 +356,7 @@ describe("bounded query syntax retention", () => {
     }
   });
 
-  it("preserves built-in and shadowed Python super calls when scopes are evicted", async () => {
-    useTypeScriptEngine("a Python member of a known value");
+  it("distinguishes Python's built-in super call from a callable parameter named super", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-super-"));
     try {
       await fsp.writeFile(
@@ -383,19 +373,19 @@ describe("bounded query syntax retention", () => {
           "",
         ].join("\n"),
       );
-      for (const evict of [false, true]) {
-        const index = await buildProjectIndex(root, { cache: "off", keepParsed: false });
-        if (evict) __setQuerySyntaxCacheLimitsForTests(index, { liveBytes: 0 });
-        const graph = await buildSymbolGraphDetailed(index);
-        const calls = graph.edges
-          .filter((edge) => edge.label === "calls")
-          .map((edge) => ({
-            from: graph.nodes.get(edge.from)?.name,
-            to: graph.nodes.get(edge.to)?.name,
-            line: edge.site?.range.start.line,
-          }));
-        expect(calls).toEqual([{ from: "run", to: "helper", line: 6 }]);
-      }
+      const index = await buildProjectIndex(root, { cache: "off", keepParsed: false });
+      const graph = await buildSymbolGraphDetailed(index);
+      const calls = graph.edges
+        .filter((edge) => edge.label === "calls")
+        .map((edge) => ({
+          from: graph.nodes.get(edge.from)?.name,
+          to: graph.nodes.get(edge.to)?.name,
+          line: edge.site?.range.start.line,
+        }));
+      expect(calls).toEqual([
+        { from: "run", to: "helper", line: 6 },
+        { from: "shadowed", to: "super", line: 8 },
+      ]);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -560,12 +550,11 @@ describe("bounded query syntax retention", () => {
   it.each(["off", "disk"] as const)(
     "rejects changed previously queried source after eviction with %s cache",
     async (cache) => {
-      useTypeScriptEngine("query syntax cache");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-stale-"));
-      const libFile = path.join(root, "lib.ts").replace(/\\/g, "/");
-      const mainFile = path.join(root, "main.ts").replace(/\\/g, "/");
-      const libSource = "export function greet() { return 1; }\nexport function other() { return 2; }\n";
-      const mainSource = 'import { greet, other } from "./lib";\nexport function run() { return greet(); }\n';
+      const libFile = path.join(root, "lib.php").replace(/\\/g, "/");
+      const mainFile = path.join(root, "main.php").replace(/\\/g, "/");
+      const libSource = "<?php function greet() { return 1; }\nfunction other() { return 2; }\n";
+      const mainSource = '<?php require_once "./lib.php";\nfunction run() { return greet(); }\n';
       const editedSource = mainSource.replace("return greet()", "return other()");
       try {
         await fsp.writeFile(libFile, libSource, "utf8");
@@ -617,10 +606,9 @@ describe("bounded query syntax retention", () => {
   );
 
   it("rejects a deleted previously queried file after eviction", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-deleted-"));
-    const file = path.join(root, "main.ts").replace(/\\/g, "/");
-    const source = "export function helper() { return 1; }\nexport function run() { return helper(); }\n";
+    const file = path.join(root, "main.php").replace(/\\/g, "/");
+    const source = "<?php function helper() { return 1; }\nfunction run() { return helper(); }\n";
     try {
       await fsp.writeFile(file, source, "utf8");
       const index = await buildProjectIndex(root, { cache: "off", keepParsed: false });
@@ -636,13 +624,12 @@ describe("bounded query syntax retention", () => {
   });
 
   it("continues using explicitly retained build-time syntax after a source edit", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-keep-parsed-"));
-    const file = path.join(root, "main.ts").replace(/\\/g, "/");
+    const file = path.join(root, "main.php").replace(/\\/g, "/");
     const source = [
-      "export function alpha() { return 1; }",
-      "export function omega() { return 2; }",
-      "export function run() { return alpha(); }",
+      "<?php function alpha() { return 1; }",
+      "<?php function omega() { return 2; }",
+      "<?php function run() { return alpha(); }",
       "",
     ].join("\n");
     try {
@@ -778,10 +765,9 @@ describe("bounded query syntax retention", () => {
   });
 
   it("rejects an in-flight parse when the index signature changes", async () => {
-    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-pending-signature-"));
-    const file = path.join(root, "main.ts").replace(/\\/g, "/");
-    const source = "export function helper() { return 1; }\nexport function run() { return helper(); }\n";
+    const file = path.join(root, "main.php").replace(/\\/g, "/");
+    const source = "<?php function helper() { return 1; }\nfunction run() { return helper(); }\n";
     try {
       await fsp.writeFile(file, source, "utf8");
       const index = await buildProjectIndex(root, { cache: "off", keepParsed: false });
@@ -857,27 +843,33 @@ describe("bounded query syntax retention", () => {
     }
   });
 
-  it("detects component edits outside the projected script after eviction", async () => {
-    useTypeScriptEngine("query syntax cache");
+  it("keeps source positions in an old component generation after markup moves the script", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-component-"));
     const file = path.join(root, "Widget.vue").replace(/\\/g, "/");
-    const lines = [
+    const call = "export function run() { return greet(); }";
+    const source = [
       "<template><div>alpha</div></template>",
       '<script lang="ts">',
       "export function greet() { return 1; }",
-      "export function run() { return greet(); }",
+      call,
       "</script>",
       "",
-    ];
+    ].join("\n");
     try {
-      const source = lines.join("\n");
       await fsp.writeFile(file, source, "utf8");
-      const index = await buildProjectIndex(root, { cache: "off", keepParsed: false });
-      const usage = { file, line: 4, column: lines[3]!.indexOf("greet") + 1 };
-      expect((await goToDefinition(index, usage)).status).toBe("ok");
-      __setQuerySyntaxCacheLimitsForTests(index, { compactBytes: 0, liveBytes: 0 });
-      await fsp.writeFile(file, source.replace("alpha", "omega"), "utf8");
-      await expect(goToDefinition(index, usage)).rejects.toThrow(/rebuild/i);
+      const options = { cache: "off", keepParsed: false } as const;
+      const old = await buildProjectIndex(root, options);
+      const usage = { file, line: 4, column: call.indexOf("greet") + 1 };
+      const before = await goToDefinition(old, usage);
+      expect(before).toMatchObject({ status: "ok", definition: { range: { start: { line: 3 } } } });
+
+      await fsp.writeFile(file, source.replace("alpha", "\nomega"), "utf8");
+      expect(await goToDefinition(old, usage)).toEqual(before);
+      const fresh = await buildProjectIndex(root, options);
+      expect(await goToDefinition(fresh, { ...usage, line: 5 })).toMatchObject({
+        status: "ok",
+        definition: { range: { start: { line: 4 } } },
+      });
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }

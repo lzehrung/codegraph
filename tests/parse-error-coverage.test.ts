@@ -15,7 +15,6 @@ import {
 } from "../src/native/tree-sitter-native.js";
 import { loadBinding } from "../src/native/runtime.js";
 import { createStubNativeSyntaxTree } from "./helpers/native.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import * as filePrep from "../src/languages/file-prep.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
 import { createAgentSession } from "../src/agent/session.js";
@@ -119,7 +118,7 @@ describe("parse-error reference coverage", () => {
 
   it("returns member affected files in path order regardless of input order", async () => {
     // The broken text does not hold the wanted name.
-    const isProven = byEngine("a file with a syntax error", false, true);
+    const isProven = true;
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-member-coverage-order-"));
     const definition = path.join(root, "definition.ts").replace(/\\/g, "/");
     const a = path.join(root, "a.ts").replace(/\\/g, "/");
@@ -157,7 +156,7 @@ describe("parse-error reference coverage", () => {
       expect(result.status).toBe("ok");
       if (result.status !== "ok") return;
       expect(parseErrorRanges.length).toBeGreaterThan(0);
-      const isNamed = ["TypeScript", "Python"].includes(language.name) && byEngine("the place of a doubt", false, true);
+      const isNamed = ["TypeScript", "Python"].includes(language.name);
       const place = { file: consumerFile, range: expect.anything() };
       expect(result.referenceCoverage).toEqual({
         scope: "indexed_candidates",
@@ -208,10 +207,10 @@ describe("parse-error reference coverage", () => {
     }
   });
 
-  it("marks an ERROR in the declaring file as partial coverage", async () => {
+  it("keeps a list complete when an ERROR in the declaring file does not hold the name", async () => {
     const language = languages[0];
     const definitionSource = `${language.definition}const broken = <unrelated;\n`;
-    const { result, definitionFile, definitionParseErrorRanges } = await findCoverage(
+    const { result, definitionParseErrorRanges } = await findCoverage(
       language,
       language.cleanReference,
       definitionSource,
@@ -220,13 +219,11 @@ describe("parse-error reference coverage", () => {
     expect(definitionParseErrorRanges.length).toBeGreaterThan(0);
     expect(result.status).toBe("ok");
     if (result.status !== "ok") return;
-    const doubt = { state: "partial", reasons: ["parse_error"], affectedFiles: [definitionFile] };
     // The broken text does not hold the wanted name.
-    const coverage = byEngine("a file with a syntax error", doubt, { state: "complete" });
-    expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", ...coverage });
+    expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
   });
 
-  it("marks a MISSING-only TypeScript range around a target reference partial", async () => {
+  it("keeps a list complete when only a bracket is missing around a target reference", async () => {
     const language = languages[0];
     const { result, consumerFile, parseErrorRanges } = await findCoverage(
       language,
@@ -234,14 +231,11 @@ describe("parse-error reference coverage", () => {
     );
 
     // Only a bracket is missing, so the text has every name.
-    const isWhole = byEngine("a file with a syntax error", false, true);
     expect(parseErrorRanges.length).toBeGreaterThan(0);
     expect(result.status).toBe("ok");
     if (result.status !== "ok") return;
     expect(result.references.some((reference) => reference.file === consumerFile)).toBe(true);
-    const doubt = { state: "partial", reasons: ["parse_error"], affectedFiles: [consumerFile] };
-    const coverage = isWhole ? { state: "complete" } : doubt;
-    expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", ...coverage });
+    expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
   });
 
   it("keeps the SCSS parse-error exemption", async () => {
@@ -315,7 +309,6 @@ describe("parse-error reference coverage", () => {
   });
 
   it("preserves parse-error coverage through a warm per-file cache", async () => {
-    useTypeScriptEngine("module rows");
     const language = languages[0];
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-parse-error-cache-"));
     const definitionFile = path.join(root, "definition" + language.extension).replace(/\\/g, "/");
@@ -341,6 +334,7 @@ describe("parse-error reference coverage", () => {
         state: "partial",
         reasons: ["parse_error"],
         affectedFiles: [consumerFile],
+        unaccountedOccurrence: expect.objectContaining({ file: consumerFile }),
       });
     } finally {
       await fsp.rm(root, { recursive: true, force: true });

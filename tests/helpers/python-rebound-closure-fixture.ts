@@ -23,7 +23,7 @@ export type ReboundClosureFixture = {
   reader: Site;
   owner: Site;
   rhsIsCall: boolean;
-  expectedUse: Site | undefined;
+  bindings: Site[];
   use: Site;
   nonlocal?: Site;
   local: Site;
@@ -103,8 +103,13 @@ export function pythonReboundClosure(
   const def = source.site("helper", "# closure def");
   const assignment = rebound ? source.site("helper", "# assignment") : undefined;
   const owner = source.site("factory", "# owner def");
-  let expectedUse = assignment ? undefined : def;
-  if (eager && assignment && !conditional) expectedUse = assignment;
+  // A closure reads the variable when it runs, so the last binding counts. An assignment that may not run leaves both.
+  let bindings = [def];
+  if (assignment)
+    bindings =
+      eager && conditional
+        ? [def, assignment]
+        : [def, assignment].sort((left, right) => left.line - right.line).slice(-1);
   return {
     sources: { [source.name]: source.text, [fallback.name]: fallback.text },
     def,
@@ -113,7 +118,7 @@ export function pythonReboundClosure(
     reader: reader === "closure" || reader === "nonlocal" ? source.site("reader", "# reader def") : owner,
     owner,
     rhsIsCall: eager,
-    expectedUse,
+    bindings,
     use: source.site("helper", "# use"),
     ...(reader === "nonlocal" ? { nonlocal: source.site("helper", "nonlocal helper") } : {}),
     local: source.site("helper", "# local def"),
@@ -132,7 +137,7 @@ export async function expectPythonReboundClosure(
   snapshot: AgentProjectSnapshot,
   fixture: ReboundClosureFixture,
 ) {
-  const { sources, def, assignment, rhs, use, localUse, parameterUse, controlUse, decoy, importSite, expectedUse } =
+  const { sources, def, assignment, rhs, use, localUse, parameterUse, controlUse, decoy, importSite, bindings } =
     fixture;
   const places = (...sites: Site[]) =>
     placeKeys(
@@ -140,7 +145,8 @@ export async function expectPythonReboundClosure(
       sites.map(({ file, line, token, occurrence }) => ({ file, line, token, nth: occurrence ?? 1 })),
     );
   const key = (site: Site) => places(site)[0]!;
-  const declarationSites = [def, ...(rhs ? [rhs] : []), ...(expectedUse === def ? [use] : [])];
+  const reads = fixture.nonlocal ? [fixture.nonlocal, use] : [use];
+  const readsOf = (declaration: Site): Site[] => (bindings.includes(declaration) ? reads : []);
   const answers = await probeAnswers(root, snapshot, {
     uses: [use, ...(rhs ? [rhs] : []), localUse, parameterUse, controlUse],
     declarations: [def, ...(assignment ? [assignment] : []), decoy],
@@ -149,43 +155,27 @@ export async function expectPythonReboundClosure(
     detail: true,
   });
   expect(answers.gotos).toEqual([
-    expectedUse ? key(expectedUse) : "not_found",
+    key(bindings[0]!),
     ...(rhs ? [key(def)] : []),
     key(fixture.local),
     key(fixture.parameter),
     key(decoy),
   ]);
-  const coverage = assignment ? "partial" : "complete";
-  const doubt = expectedUse ? undefined : key(fixture.nonlocal ?? use);
   const sites = [
-    places(...declarationSites),
-    ...(assignment ? [places(assignment, ...(expectedUse === assignment ? [use] : []))] : []),
+    places(def, ...(rhs ? [rhs] : []), ...readsOf(def)).sort(),
+    ...(assignment ? [places(assignment, ...readsOf(assignment)).sort()] : []),
     places(decoy, importSite, controlUse),
   ];
-  expect(answers.references).toEqual(
+  expect(answers.references).toEqual(sites.map((locations) => ({ coverage: "complete", sites: locations })));
+  // A read that stands for two declarations cannot take the new name of one of them.
+  const isShared = bindings.length > 1;
+  const shared = reads.map((site) => `unsupported_syntax:${key(site)}`);
+  expect(answers.renames).toEqual(
     sites.map((locations, index) => {
-      if (index !== sites.length - 1) return { coverage, sites: locations };
-      return doubt
-        ? { coverage: "partial", sites: locations, unaccountedOccurrence: doubt }
-        : { coverage: "complete", sites: locations };
+      const isSafe = !isShared || index === sites.length - 1;
+      return expect.objectContaining({ safe: isSafe, sites: locations, warnings: isSafe ? [] : shared });
     }),
   );
-  expect(answers.renames).toMatchObject(
-    sites.map((locations, index) => {
-      if (index !== sites.length - 1) return { safe: !assignment, sites: locations };
-      return doubt
-        ? { safe: false, sites: locations, warnings: [`unaccounted_occurrence:${doubt}`] }
-        : { safe: true, sites: locations };
-    }),
-  );
-  if (assignment) {
-    for (const rename of answers.renames.slice(0, 2)) {
-      expect(rename).toMatchObject({
-        warnings: expect.arrayContaining([expect.stringMatching(/^unresolved_reference:/u)]),
-      });
-    }
-    if (!expectedUse) expect(answers.uses?.filter((edge) => edge.endsWith(` @${key(use)}`))).toEqual([]);
-  }
 
   const definitions = new Map(
     [...snapshot.index.byFile.values()].flatMap((mod) =>
@@ -202,7 +192,7 @@ export async function expectPythonReboundClosure(
     return [[definitions.get(edge.from), definitions.get(edge.to), at]];
   });
   const expected = [[key(fixture.control), key(decoy), atControl]];
-  if (expectedUse) expected.push([key(fixture.reader), key(expectedUse), atUse]);
+  for (const binding of bindings) expected.push([key(fixture.reader), key(binding), atUse]);
   if (atRhs) expected.push([key(fixture.owner), key(def), atRhs]);
   expect(calls.sort()).toEqual(expected.sort());
   return answers;

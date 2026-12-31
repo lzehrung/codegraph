@@ -4,11 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   addedResolutionStems,
   collectDeletedTrackedFileDependents,
-  deletedImportTargetKeys,
-  pythonImportersOfPackages,
   collectTrackedFileDependents,
   externalSpecifierMatchesAddedStem,
-  tsconfigAliasMappedTails,
   listUntrackedProjectFiles,
   provenMembership,
   resolveIncrementalFilePlan,
@@ -67,28 +64,6 @@ describe("incremental-plan dependents", () => {
     };
     const deleted = new Set(["/proj/b.ts"]);
     expect(collectDeletedTrackedFileDependents(trackedEntries, deleted)).toEqual(new Set(["/proj/a.ts"]));
-  });
-
-  it("lists the directories above a deleted Python file, and no directory for another language", () => {
-    const keys = deletedImportTargetKeys(["/proj/pkg/ns/mod.py", "/proj/web/app.ts"]);
-    for (const target of ["/proj/pkg/ns/mod.py", "/proj/pkg/ns", "/proj/pkg", "/proj", "/proj/web/app.ts"]) {
-      expect(keys.has(fileIdentityKey(target))).toBe(true);
-    }
-    expect(keys.has(fileIdentityKey("/proj/web"))).toBe(false);
-    expect(keys.has(fileIdentityKey("/proj/pkg/__init__.py"))).toBe(false);
-  });
-
-  it("finds the Python importers of a namespace package directory and of an initializer above an added module", () => {
-    const importers = pythonImportersOfPackages(
-      [
-        ["/proj/ns_user.py", ["/proj/ns"]],
-        ["/proj/pkg_user.py", ["/proj/ns/pkg/__init__.py"]],
-        ["/proj/sibling_user.py", ["/proj/ns/a.py"]],
-        ["/proj/web/app.ts", ["/proj/ns"]],
-      ],
-      ["/proj/ns/pkg/b.py"],
-    );
-    expect(importers).toEqual(new Set(["/proj/ns_user.py", "/proj/pkg_user.py"]));
   });
 });
 
@@ -602,21 +577,6 @@ describe("added-file specifier stems", () => {
     expect(externalSpecifierMatchesAddedStem("pkg", "python", stems)).toBe(true);
     expect(externalSpecifierMatchesAddedStem("./widget", "ts", stems)).toBe(true);
     expect(externalSpecifierMatchesAddedStem("./other", "ts", stems)).toBe(false);
-    const mapped = tsconfigAliasMappedTails("@exact", { "@exact": ["./lib/target.ts"] });
-    expect(mapped).toEqual(["./lib/target.ts"]);
-    expect(externalSpecifierMatchesAddedStem("@exact", "ts", stems, mapped)).toBe(true);
-    // A fallback target counts: only the second target matches the added file.
-    const fallback = tsconfigAliasMappedTails("@lib/target", { "@lib/*": ["missing/miss-*", "lib/*"] });
-    expect(fallback).toEqual(["missing/miss-target", "lib/target"]);
-    expect(externalSpecifierMatchesAddedStem("@lib/target", "ts", stems, fallback)).toBe(true);
-    expect(
-      externalSpecifierMatchesAddedStem(
-        "@lib/other",
-        "ts",
-        stems,
-        tsconfigAliasMappedTails("@lib/other", { "@lib/*": ["missing/miss-*", "lib/*"] }),
-      ),
-    ).toBe(false);
   });
 
   it("matches a declaration file by its source stem and an index declaration by its directory", () => {
@@ -641,8 +601,8 @@ describe("added-file specifier stems", () => {
     expect(goStems).toContain("thing");
     expect(externalSpecifierMatchesAddedStem("example.com/probe/thing", "go", goStems)).toBe(true);
     expect(externalSpecifierMatchesAddedStem("example.com/probe/other", "go", goStems)).toBe(false);
-    expect(externalSpecifierMatchesAddedStem("P", "csharp", csharpStems, [], csharpFiles)).toBe(true);
-    expect(externalSpecifierMatchesAddedStem("P", "csharp", csharpStems, [], ["/proj/p/Thing.ts"])).toBe(false);
+    expect(externalSpecifierMatchesAddedStem("P", "csharp", csharpStems, csharpFiles)).toBe(true);
+    expect(externalSpecifierMatchesAddedStem("P", "csharp", csharpStems, ["/proj/p/Thing.ts"])).toBe(false);
   });
 
   it("leaves unrelated Rust and non-Rust specifiers to the ordinary stem rules", () => {
@@ -661,12 +621,12 @@ describe("added-file specifier stems", () => {
     const files = ["/proj/p/Helpers.jvm"];
     const stems = addedResolutionStems(files, "kotlin");
     const kotlin = (file: string): string | undefined => (file.endsWith(".jvm") ? "kotlin" : undefined);
-    expect(externalSpecifierMatchesAddedStem("p.Widget", "kotlin", stems, [], files, kotlin)).toBe(true);
+    expect(externalSpecifierMatchesAddedStem("p.Widget", "kotlin", stems, files, kotlin)).toBe(true);
     // Another language's importer is unaffected by the Kotlin file.
-    expect(externalSpecifierMatchesAddedStem("p.Widget", "java", stems, [], files, kotlin)).toBe(false);
+    expect(externalSpecifierMatchesAddedStem("p.Widget", "java", stems, files, kotlin)).toBe(false);
     // Without the language mapping the unknown suffix matches nothing.
-    expect(externalSpecifierMatchesAddedStem("p.Widget", "kotlin", stems, [], files)).toBe(false);
-    expect(externalSpecifierMatchesAddedStem("p.Widget", "kotlin", stems, [], files, () => undefined)).toBe(false);
+    expect(externalSpecifierMatchesAddedStem("p.Widget", "kotlin", stems, files)).toBe(false);
+    expect(externalSpecifierMatchesAddedStem("p.Widget", "kotlin", stems, files, () => undefined)).toBe(false);
   });
 
   it("treats an SCSS directory index partial as the directory it loads", () => {
@@ -772,7 +732,7 @@ describe("added-file specifier stems", () => {
   it("matches a specifier of only dots against the directory it names from the importer", () => {
     const stems = addedResolutionStems(["/proj/src/helper/index.ts"]);
     const matches = (specifier: string, importer?: string): boolean =>
-      externalSpecifierMatchesAddedStem(specifier, "ts", stems, [], [], undefined, importer);
+      externalSpecifierMatchesAddedStem(specifier, "ts", stems, [], undefined, importer);
     // `.` and `./` from a file in the directory, `..`, `../`, and `../..` from below it.
     expect(matches(".", "/proj/src/helper/index.test.ts")).toBe(true);
     expect(matches("./", "/proj/src/helper/stream.ts")).toBe(true);
@@ -786,17 +746,17 @@ describe("added-file specifier stems", () => {
     // A file named like the directory, beside it, ranks before the directory's index and satisfies the dots too.
     const sibling = addedResolutionStems(["/proj/src/helper.ts"]);
     const importer = "/proj/src/helper/index.test.ts";
-    expect(externalSpecifierMatchesAddedStem(".", "ts", sibling, [], [], undefined, importer)).toBe(true);
+    expect(externalSpecifierMatchesAddedStem(".", "ts", sibling, [], undefined, importer)).toBe(true);
     // A Python relative import is rebound by its own rule, and dots there are no directory path.
     const python = addedResolutionStems(["/proj/pkg/__init__.py"], "python");
-    expect(externalSpecifierMatchesAddedStem(".", "python", python, [], [], undefined, "/proj/pkg/mod.py")).toBe(false);
+    expect(externalSpecifierMatchesAddedStem(".", "python", python, [], undefined, "/proj/pkg/mod.py")).toBe(false);
   });
 
   it("reads a directory through the index files the resolver probes there, and no other file", () => {
     const directory = path.join("/proj", "src", "helper");
     const importer = path.join(directory, "index.test.ts");
     const dots = (file: string): boolean =>
-      externalSpecifierMatchesAddedStem(".", "ts", addedResolutionStems([file]), [], [], undefined, importer);
+      externalSpecifierMatchesAddedStem(".", "ts", addedResolutionStems([file]), [], undefined, importer);
     // Every `index` file the resolver probes for the directory satisfies the dots, whatever its extension.
     const entries = listResolutionCandidates(directory).filter((candidate) => path.dirname(candidate) === directory);
     expect(entries.length).toBeGreaterThan(1);
@@ -824,7 +784,7 @@ describe("added-file specifier stems", () => {
   it("matches a specifier of only dots that carries a fragment or a query", () => {
     const stems = addedResolutionStems(["/proj/docs/index.md"]);
     const matches = (specifier: string, importer: string): boolean =>
-      externalSpecifierMatchesAddedStem(specifier, "markdown", stems, [], [], undefined, importer);
+      externalSpecifierMatchesAddedStem(specifier, "markdown", stems, [], undefined, importer);
     expect(matches("./#top", "/proj/docs/guide.md")).toBe(true);
     expect(matches("./?raw", "/proj/docs/guide.md")).toBe(true);
     expect(matches("../#top", "/proj/docs/sub/page.md")).toBe(true);

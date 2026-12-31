@@ -11,10 +11,7 @@ import {
   JAVA_IDENTIFIER_IGNORABLE_SOURCE,
 } from "../src/util/identifiers.js";
 import { buildProjectIndex, collectImportsForFile, goToDefinition } from "../src/index.js";
-import { collectNativeCaptureImportBindings } from "../src/indexer/imports/native-captures.js";
-import { finalizeLanguageSpecificImports } from "../src/indexer/imports/language-specific.js";
 import type { ImportBinding } from "../src/indexer/types.js";
-import type { NativeMatch } from "../src/native/tree-sitter-native.js";
 
 type TokenRange = {
   start: { line: number; column: number; index: number };
@@ -424,101 +421,42 @@ describe("Identifier equality rules", () => {
 });
 
 describe("Unicode import parser seams", () => {
-  it("keeps native object-pattern bindings after nested defaults and regex literals", async () => {
-    const bindings: ImportBinding[] = [];
+  /** The imports of one source that stands in a file of its own. */
+  async function importsOf(name: string, source: string): Promise<ImportBinding[]> {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-unicode-imports-"));
+    try {
+      const file = path.join(root, name);
+      await fsp.writeFile(file, source);
+      return await collectImportsForFile(file, root);
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  }
+
+  it("keeps object-pattern bindings after nested defaults and regex literals", async () => {
     const source =
       "const { \u2118: localAlias\u200d, x = fallback(a, b, c), pattern = /[},(]/, y } = require('properties');";
-    const patternText = "{ \u2118: localAlias\u200d, x = fallback(a, b, c), pattern = /[},(]/, y }";
-    const patternStartIndex = source.indexOf(patternText);
-    const utf8Length = (value: string): number => new TextEncoder().encode(value).length;
-    const patternStartByte = utf8Length(source.slice(0, patternStartIndex));
-    const patternEndByte = patternStartByte + utf8Length(patternText);
-    const patternStart = { row: 0, column: patternStartIndex, index: patternStartByte };
-    const patternEnd = { row: 0, column: patternStartIndex + patternText.length, index: patternEndByte };
-    const point = { row: 0, column: 0, index: 0 };
-    const match: NativeMatch = {
-      patternIndex: 0,
-      captures: [
-        { name: "from", text: "'properties'", nodeType: "string", start: point, end: point },
-        {
-          name: "pattern",
-          text: patternText,
-          nodeType: "object_pattern",
-          start: patternStart,
-          end: patternEnd,
-        },
-      ],
-    };
-    const resolveFrom = async (from: string) => ({ external: from });
-    const pushBinding = (binding: ImportBinding) => bindings.push(binding);
-    const getBindings = () => bindings;
-    const replaceBindings = (next: ImportBinding[]) => bindings.splice(0, bindings.length, ...next);
+    const bindings = await importsOf("consumer.ts", source);
 
-    await collectNativeCaptureImportBindings(
-      {
-        source,
-        languageId: "ts",
-        isTypeOnly: () => false,
-        resolveFrom,
-        pushBinding,
-        languageContext: {
-          file: "consumer.ts",
-          projectRoot: process.cwd(),
-          source,
-          languageId: "ts",
-          resolveFrom,
-          pushBinding,
-          getBindings,
-          replaceBindings,
-        },
-        applyStatementOverride: async () => false,
-      },
-      [match],
-    );
-
-    const importedRange = rangeForToken(source, "\u2118");
-    const localRange = rangeForToken(source, "localAlias\u200d");
-    expect(bindings).toEqual([
+    expect(bindings).toMatchObject([
       {
         kind: "named",
         local: "localAlias\u200d",
         imported: "\u2118",
-        explicitAlias: true,
         from: "properties",
-        importedRange,
-        localRange,
+        importedRange: rangeForToken(source, "\u2118"),
+        localRange: rangeForToken(source, "localAlias\u200d"),
         resolved: { external: "properties" },
         typeOnly: false,
       },
-      expect.objectContaining({ kind: "named", imported: "x", local: "x" }),
-      expect.objectContaining({ kind: "named", imported: "pattern", local: "pattern" }),
-      expect.objectContaining({ kind: "named", imported: "y", local: "y" }),
+      // A name with a default is no import, because its value can be the default.
+      { kind: "named", imported: "y", local: "y" },
     ]);
-    expect(source.slice(importedRange.start.index, importedRange.end.index)).toBe("\u2118");
-    expect(source.slice(localRange.start.index, localRange.end.index)).toBe("localAlias\u200d");
   });
 
-  it("normalizes a Unicode Go import alias from text", async () => {
-    const bindings: ImportBinding[] = [
-      { kind: "namespace", localNS: "fallback", from: "example.test/dep", resolved: { external: "example.test/dep" } },
-    ];
-    const resolveFrom = async (from: string) => ({ external: from });
-    const pushBinding = (binding: ImportBinding) => bindings.push(binding);
-    const getBindings = () => bindings;
-    const replaceBindings = (next: ImportBinding[]) => bindings.splice(0, bindings.length, ...next);
-
-    await finalizeLanguageSpecificImports({
-      file: "consumer.go",
-      projectRoot: process.cwd(),
-      source: 'import \u4e2d "example.test/dep"',
-      languageId: "go",
-      resolveFrom,
-      pushBinding,
-      getBindings,
-      replaceBindings,
-    });
-
-    expect(bindings).toEqual([
+  it("reads a Unicode Go import alias", async () => {
+    const bindings = await importsOf("consumer.go", 'package main\nimport \u4e2d "example.test/dep"\n');
+    expect(bindings).toMatchObject([
       { kind: "namespace", localNS: "\u4e2d", from: "example.test/dep", resolved: { external: "example.test/dep" } },
     ]);
   });

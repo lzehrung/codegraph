@@ -1,12 +1,14 @@
-import { dependencyFamilyOfLanguage } from "../indexer/dependency-recorder.js";
+import { dependencyFamilyOfLanguage } from "../languages/families.js";
 import type { BuildOptions, BuildReport, EngineBuildReport } from "../indexer/types.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
+import { logWithLevel, shouldLog } from "../logging.js";
+import { getLanguageById } from "../languages/registry.js";
 import { getCurrentNativeBindingOrigin, loadBinding } from "../native/runtime.js";
-import { engineChoice, type EngineChoice } from "./choice.js";
+import { engineChoice } from "./choice.js";
 import type { EngineBinding } from "./contracts.js";
 
 /** The version of the column layouts that `modules.ts`, `graph.ts` and `navigation.ts` read. */
-const ENGINE_LAYOUT = 30;
+const ENGINE_LAYOUT = 31;
 
 /** The Rust engine with the files of one project that it indexes. */
 export type EngineSelection = {
@@ -33,19 +35,46 @@ export function loadedEngineAddon(): EngineBuildReport["addon"] {
   return { layout: ENGINE_LAYOUT, digest };
 }
 
-/**
- * The Rust engine of the loaded addon, if the build wants it. An addon without the one that this version reads is an error
- * for whoever has set the switch. For everybody else the TypeScript engine reads the project, and the report says why.
- */
-function selectedEngine({ isRust, isByHand }: EngineChoice): EngineBinding | undefined {
-  const state = isRust ? loadBinding() : undefined;
-  if (!state?.loaded) return undefined;
+/** The Rust engine of the loaded addon, or undefined without a loaded addon or one with the engine of this version. */
+function loadedEngine(): EngineBinding | undefined {
+  const state = loadBinding();
+  if (!state.loaded) return undefined;
   const { EngineGeneration, engineEdgeLabels, engineLayout } = state.binding;
-  if (EngineGeneration && engineEdgeLabels && engineLayout?.() === ENGINE_LAYOUT) {
-    return { EngineGeneration, engineEdgeLabels, engineLayout };
-  }
-  if (!isByHand) return undefined;
-  throw new Error("This native addon does not contain the Rust engine that this version of Codegraph reads.");
+  if (!EngineGeneration || !engineEdgeLabels || engineLayout?.() !== ENGINE_LAYOUT) return undefined;
+  return { EngineGeneration, engineEdgeLabels, engineLayout };
+}
+
+/** The same for files that nothing else can read. */
+function requiredEngine(): EngineBinding | undefined {
+  const engine = loadedEngine();
+  if (engine || !loadBinding().loaded) return engine;
+  throw new Error(
+    "The installed native addon does not match this version of Codegraph, which reads Go, JavaScript, Python and " +
+      "TypeScript with it. Reinstall @lzehrung/codegraph.",
+  );
+}
+
+/** Whether only the Rust engine reads a language. */
+export function isOnlyInRust(language: string): boolean {
+  const definition = getLanguageById(language);
+  return !!definition?.rustEngineManifests && !definition.hasOlderRules;
+}
+
+/** The Rust engine for a text of a language that has no other rules, or undefined for any other language. */
+export function engineOfText(language: string): EngineBinding | undefined {
+  return isOnlyInRust(language) ? requiredEngine() : undefined;
+}
+
+let hasExplained = false;
+
+/** `CODEGRAPH_ENGINE=typescript` once brought back the older rules for every language. */
+function explainChoice(logLevel: BuildOptions["logLevel"]): void {
+  if (hasExplained || !shouldLog(logLevel, "warn")) return;
+  hasExplained = true;
+  const text =
+    "CODEGRAPH_ENGINE=typescript now applies only to C#, Java, Kotlin and Rust. " +
+    "Go, JavaScript, Python and TypeScript no longer have other rules than those of the Rust engine.";
+  logWithLevel(logLevel, "warn", text);
 }
 
 /** Divides a project between the engines, or returns undefined when the TypeScript engine indexes all of it. */
@@ -55,31 +84,34 @@ export function selectEngine(
   report?: BuildReport,
 ): EngineSelection | undefined {
   const choice = engineChoice();
-  const redirects = redirectsImports(opts);
   const languages = new Map<string, string>();
-  const found = new Map<string, { files: number; isPorted: boolean }>();
+  const found = new Map<string, { files: number; isPorted: boolean; isOwned: boolean }>();
+  let isRequired = false;
   for (const file of files) {
     const support = supportForFileWithoutHeaderSample(file, opts?.languageExtensions);
     if (!support) continue;
     const family = dependencyFamilyOfLanguage(support.id);
     const isPorted = !!support.rustEngineManifests;
-    found.set(family, { files: (found.get(family)?.files ?? 0) + 1, isPorted });
-    if (isPorted && choice.isRust && !redirects) languages.set(file, support.id);
+    const isAlone = isPorted && isOnlyInRust(support.id);
+    const isOwned = isAlone || (isPorted && choice.isRust);
+    found.set(family, { files: (found.get(family)?.files ?? 0) + 1, isPorted, isOwned });
+    if (isOwned) languages.set(file, support.id);
+    isRequired ||= isAlone;
   }
+  if (isRequired && !choice.isRust) explainChoice(opts?.logLevel);
   // Only a project with files for the engine needs the addon. A warm index of other languages is read without it.
-  const engine = languages.size ? selectedEngine(choice) : undefined;
+  const isWanted = isRequired || (choice.isByHand && choice.isRust);
+  const findEngine = isWanted ? requiredEngine : loadedEngine;
+  const engine = languages.size ? findEngine() : undefined;
   const rustFamilies: string[] = [];
   if (report) {
     const addon = getCurrentNativeBindingOrigin() && loadedEngineAddon();
     const families: EngineBuildReport["families"] = Object.fromEntries(
-      Array.from(found, ([family, { files, isPorted }]) => {
+      Array.from(found, ([family, { files, isPorted, isOwned }]) => {
         let reason: NonNullable<EngineBuildReport["families"][string]["fallback"]>["reason"] | undefined;
-        if (choice.isRust) {
-          if (!isPorted) reason = "unported-family";
-          else if (redirects) reason = "resolver-options";
-          else if (!engine) reason = "addon-unavailable";
-        }
-        if (!reason && choice.isRust) rustFamilies.push(family);
+        if (!isPorted && choice.isRust) reason = "unported-family";
+        else if (isOwned && !engine) reason = "addon-unavailable";
+        if (isOwned && engine) rustFamilies.push(family);
         return [
           family,
           {
@@ -93,10 +125,4 @@ export function selectEngine(
     report.engine = { families, ...(addon ? { addon } : {}) };
   }
   return engine && languages.size ? { engine, languages, families: rustFamilies } : undefined;
-}
-
-/** Options that lead imports to other files, which only the TypeScript engine follows. */
-function redirectsImports(opts: BuildOptions | undefined): boolean {
-  const graph = opts?.graph;
-  return !!graph?.resolveNodeModules || !!graph?.dynamicImportHeuristics || !!graph?.resolutionHints?.length;
 }

@@ -13,12 +13,6 @@ import {
 } from "../util/csharp-tree.js";
 import { isJvmPackageKnown } from "../util/jvm-tree.js";
 import { CSHARP_PACKAGE_MANIFEST_NAMES, resolveNearestManifestRootSync } from "../util/resolution/files.js";
-import {
-  dependencyFamilyOf,
-  dependencyRecording,
-  recordLanguageFamilyRead,
-  withoutDependencyRecording,
-} from "./dependency-recorder.js";
 import { IMPORT_RESOLUTION_ROWS } from "./import-resolution-tables.js";
 import type { ModuleIndex, ProjectIndex } from "./types.js";
 
@@ -205,9 +199,7 @@ function unitFactFor(index: ProjectIndex, file: FileId): UnitFact {
   if (cached) return cached;
 
   const languageId = supportForFileWithoutHeaderSample(file, index.languageExtensions)?.id;
-  // Filled once per file for every later lookup, so filling it records nothing: the units that read unit facts record
-  // their language key, which covers every file of the group.
-  const identity = withoutDependencyRecording(() => unitIdentityOf(index, file, languageId));
+  const identity = unitIdentityOf(index, file, languageId);
   const fact: UnitFact = {
     file,
     group: languageId === undefined ? "unsupported" : unitLanguageGroup(languageId),
@@ -323,14 +315,6 @@ function aggregateCsharpDeclaredNames(index: ProjectIndex, files?: ReadonlySet<F
  * combined here, once per index and project, so an added, changed, or deleted file changes the answer without
  * touching any other file's cached module.
  */
-function csharpProjectDeclaredNames(index: ProjectIndex, file: FileId): CsharpProjectDeclarations {
-  if (!dependencyRecording.enabled) return projectDeclaredNames(index, file);
-  // The table combines every C# file of the project, which the C# language key covers; filling it records nothing, so
-  // the unit that happens to ask first is charged no more than the others.
-  recordLanguageFamilyRead(index, "csharp");
-  return withoutDependencyRecording(() => projectDeclaredNames(index, file));
-}
-
 function projectDeclaredNames(index: ProjectIndex, file: FileId): CsharpProjectDeclarations {
   let cached = csharpDeclaredNameCaches.get(index);
   if (!cached || cached.source !== index.byFile || cached.size !== index.byFile.size) {
@@ -368,7 +352,7 @@ export function csharpNamespaceMemberKind(
   genericArity = 0,
 ): CsharpDeclaredNameKind | "unavailable" | null {
   const declared = csharpTypeNameWithArity(namespaceName ? `${namespaceName}.${name}` : name, genericArity);
-  const declarations = csharpProjectDeclaredNames(index, mod.file);
+  const declarations = projectDeclaredNames(index, mod.file);
   if (mod.csharpNamespaceFacts?.types.includes(CSHARP_FILE_LOCAL_PREFIX + declared)) return "type";
   return declarations.names.get(declared) ?? (declarations.complete ? null : "unavailable");
 }
@@ -388,7 +372,7 @@ export function csharpNamespaceChainDeclares(
   name: string,
   aboveNamespace = "",
 ): boolean {
-  const declarations = csharpProjectDeclaredNames(index, mod.file);
+  const declarations = projectDeclaredNames(index, mod.file);
   for (let end = namespaceName.length; end > aboveNamespace.length; end = namespaceName.lastIndexOf(".", end - 1)) {
     const declared = `${namespaceName.slice(0, end)}.${name}`;
     if (
@@ -406,7 +390,7 @@ export function csharpNamespaceChainDeclares(
  * unavailable. That file could declare any type, so a type found once in the project is not proven the only one.
  */
 export function csharpProjectDeclarationsUnknown(index: ProjectIndex, mod: ModuleIndex): boolean {
-  return !csharpProjectDeclaredNames(index, mod.file).complete;
+  return !projectDeclaredNames(index, mod.file).complete;
 }
 
 /**
@@ -805,21 +789,6 @@ function csharpProjectPeers(index: ProjectIndex, file: FileId): CompilationUnitP
  * regardless of namespace or directory, for compilation-wide global usings and declaration facts.
  */
 export function getCompilationUnitPeers(
-  index: ProjectIndex,
-  file: FileId,
-  options?: { csharpQualifiedName?: boolean; csharpProject?: boolean },
-): CompilationUnitPeers {
-  if (!dependencyRecording.enabled) return compilationUnitPeers(index, file, options);
-  // Peers depend on every file of the language group, which its language key covers. The tables behind them are filled
-  // once per index for every later lookup, so filling them records nothing: the unit that happens to ask first is
-  // charged no more than the others.
-  const languageId = supportForFileWithoutHeaderSample(file, index.languageExtensions)?.id;
-  if (languageId && IMPLICIT_UNIT_LANGUAGES[languageId])
-    recordLanguageFamilyRead(index, dependencyFamilyOf(index, file));
-  return withoutDependencyRecording(() => compilationUnitPeers(index, file, options));
-}
-
-function compilationUnitPeers(
   index: ProjectIndex,
   file: FileId,
   options?: { csharpQualifiedName?: boolean; csharpProject?: boolean },

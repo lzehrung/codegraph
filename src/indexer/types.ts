@@ -1,4 +1,4 @@
-import type { Observation, Observations } from "../util/observation.js";
+import type { Observation, Observations } from "../util/observation-types.js";
 import type { GraphAdjacencyIndex } from "../graphs/adjacency.js";
 import type { GraphBuildOptions } from "../graphs/types.js";
 import type { LogLevel } from "../logging.js";
@@ -126,12 +126,12 @@ export type WrittenBase = string | [simple: string, qualified: string];
 
 export type InheritedMethodOwnerFact = {
   name?: string;
-  /** A direct default export that is not in the ordinary export table. */
+  /** @deprecated Always absent, since the Rust engine reads TypeScript. */
   defaultExport?: boolean;
   bases?: WrittenBase[];
   /** Name offsets of methods in this module's locals. */
   methods?: number[];
-  /** Function-valued object keys that have no local symbol. */
+  /** @deprecated Always absent, since the Rust engine reads TypeScript. */
   objectMethods?: string[];
 };
 
@@ -445,7 +445,9 @@ export type NativeBackendLanguageReport = {
   filesUsed: number;
   filesFellBack: number;
   fallbackReasons: Record<NativeBackendFallbackReason, number>;
+  /** @deprecated Always absent, because no query is rewritten any more. */
   normalizedQueryKinds?: string[];
+  /** @deprecated Always absent, because no query is rewritten any more. */
   skippedQueryKinds?: string[];
 };
 
@@ -494,7 +496,7 @@ export type WorkerPoolReport = {
   threads: number;
   tasksSubmitted: number;
   tasksFailed: number;
-  /** Files whose JavaScript or TypeScript module record the workers built, so the main thread only finished it. */
+  /** @deprecated Always absent. No worker builds a module of JavaScript or TypeScript any more, since the Rust engine reads both. */
   moduleRecords?: number;
   /**
    * Why a pool failed to start. With `enabled: false` no worker ran. With `enabled: true` the first pool started and
@@ -538,6 +540,7 @@ export type EngineBuildReport = {
       files: number;
       fallback?: {
         files: number;
+        /** Nothing gives `resolver-options` any more. The Rust engine follows those options itself. */
         reason: "unported-family" | "resolver-options" | "addon-unavailable";
       };
     }

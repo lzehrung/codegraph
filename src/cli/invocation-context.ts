@@ -107,6 +107,8 @@ export type CliProjectContext = CliBaseContext & {
   includeRootDiscoveryOptions: ProjectFileDiscoveryOptions;
   includeRoots: string[];
   includeRootsAbs: string[];
+  /** Whether folders, globs or a Git range ask for a part of the project. */
+  isPart: boolean;
   buildAgentOptions: () => BuildOptions;
   createDuplicateIndexLoader: () => CurrentProjectIndexLoader;
   createGraphQueryIndexLoader: (
@@ -536,6 +538,7 @@ export async function loadCliProjectContext(base: CliBaseContext): Promise<CliPr
     includeRootDiscoveryOptions,
     includeRoots,
     includeRootsAbs,
+    isPart: !!includeRootsAbs.length || hasCliDiscoveryGlobs || !!gitBase || !!changedSince,
     buildAgentOptions,
     createDuplicateIndexLoader,
     createGraphQueryIndexLoader,

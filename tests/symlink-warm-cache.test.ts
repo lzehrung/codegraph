@@ -21,7 +21,6 @@ import type { IncrementalBuildOptions } from "../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { createProjectDiscoveryContext } from "../src/util/project-files.js";
 import type { Edge } from "../src/types.js";
-import { byEngine } from "./helpers/engine.js";
 import { createTempRootRegistry, isSymlinkUnavailable } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import { bindings, edges, probeAnswers, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
@@ -840,11 +839,7 @@ describe.each([
       // Known cache limit: creating an ignored target does not invalidate an unresolved binding.
       // Rebuild with cache: "off" or clear the cache for the current answer.
       const warm = await buildProjectIndexIncremental(root, options);
-      expectTargets(
-        warm,
-        byEngine("a new ignored file", external, handler),
-        byEngine("a new ignored file", cache === "memory" ? handler : external, handler),
-      );
+      expectTargets(warm, handler, handler);
       const cold = await buildProjectIndex(root, { ...options, cache: "off" });
       expectTargets(cold, handler, handler);
       for (const index of [warm, cold]) {

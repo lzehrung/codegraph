@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefinition } from "../src/index.js";
 import { mkTmpDir, normalizeTestPath } from "./helpers/filesystem.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import {
   CSHARP_NEARER_RECEIVER_CASES,
   csharpNearerReceiverFixture,
@@ -558,8 +558,7 @@ describe("declared-type receiver proof", () => {
         const expectedUses = [2, 3, 4].map((occurrence) => locate(source, `${member}(`, occurrence));
         const raw = locate(source, `${member}(`, 5);
         // In TypeScript the initializer proves the field of `Host` has type `Repo`.
-        const rawIsProven =
-          language === "ts" && byEngine("a TypeScript member reached through a known value", false, true);
+        const rawIsProven = language === "ts";
         if (rawIsProven) expectedUses.push(raw);
         for (const use of expectedUses) {
           const result = await goToDefinition(p.index, { file, ...use });

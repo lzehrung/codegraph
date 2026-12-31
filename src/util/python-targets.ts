@@ -171,11 +171,6 @@ export function pythonScopeDirective(body: SyntaxNodeLike, canonicalName: string
   return scopeStatements(body).directives?.get(canonicalName);
 }
 
-/** Undefined for no recorded statement binding. */
-export function pythonStatementBinding(body: SyntaxNodeLike, canonicalName: string): StatementBinding | undefined {
-  return scopeStatements(body).bindings?.get(canonicalName);
-}
-
 /**
  * A captured declaration target listed by `global` or `nonlocal` writes the outer variable and declares no local.
  * Comprehension loop targets have a separate scope, unlike assignment expressions inside a comprehension.

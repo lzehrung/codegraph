@@ -894,17 +894,6 @@ export function validateCliArgs(command: string, parsed: ParsedCliArgs): void {
         "graph output selectors are mutually exclusive: choose one of --json, --dot, --mermaid, or --sqlite (alias: --db).",
       );
     }
-    const cacheOption = getExplicitCacheOption(parsed);
-    if (cacheOption) {
-      const sqlitePath = parsed.options.get("--sqlite")?.at(-1) ?? parsed.options.get("--db")?.at(-1);
-      const usesIndex =
-        sqlitePath || parsed.flags.has("--cache-verify") || hasGraphSymbolFlag((flag) => parsed.flags.has(flag));
-      if (!usesIndex) {
-        throw new Error(
-          `${cacheOption} for graph requires --symbols, --symbols-only, --symbols-detailed, --sqlite, or --cache-verify.`,
-        );
-      }
-    }
   }
 
   if (command === "file" && !parsed.flags.has("--include-graph-context")) {

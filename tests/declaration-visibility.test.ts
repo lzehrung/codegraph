@@ -15,7 +15,7 @@ import { fileIdentityKey } from "../src/util/paths.js";
 import type { ModuleIndex } from "../src/indexer/types.js";
 import { supportById } from "../src/languages.js";
 import { testGoToDefinition } from "./test-utils.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 function tokenColumn(line: string, token: string): number {
   const index = line.indexOf(token);
@@ -1078,7 +1078,7 @@ describe("declaration visibility local-fallback quadrants", () => {
       expect(resolveExport(index, libFile, "hidden")?.kind).toBe("resolved");
 
       await testGoToDefinition(index, consumerFile, 3, tokenColumn(consumerVisible, "visible"), libFile, 1);
-      const status = byEngine("an unexported name", "ok", "not_found");
+      const status = "not_found";
       await testGoToDefinition(index, consumerFile, 4, tokenColumn(consumerHidden, "hidden"), libFile, 2, status);
     });
   });

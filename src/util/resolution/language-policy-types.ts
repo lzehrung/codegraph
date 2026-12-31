@@ -40,8 +40,6 @@ export type SpecifierCollectionHooks = Readonly<{
     options: CollectModuleSpecifiersOptions | undefined,
     output: ModuleSpecifier[],
   ) => void;
-  statementTypeOnly?: (statement: string) => boolean;
-  statementTypeOnlyAt?: (source: string) => (startIndex: number) => boolean;
   /** A true result consumes the statement, including an intentionally empty result. */
   statement?: (
     statement: string,
@@ -52,7 +50,6 @@ export type SpecifierCollectionHooks = Readonly<{
   ) => boolean;
   statementNeedsStartIndex?: true;
   resolutionKind?: ModuleSpecifierResolutionKind;
-  exportCondition?: Readonly<{ pattern: RegExp; condition: ModuleSpecifierExportCondition }>;
   includeForm?: (statement: string, rawSpecifier: string | undefined) => CFamilyIncludeForm | undefined;
   loadForm?: (method: string | undefined) => RubyLoadForm | undefined;
   fileEdges?: typeof collectSqlEdgesForFile;

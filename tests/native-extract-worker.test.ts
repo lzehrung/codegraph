@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import { TS_SUPPORT } from "../src/languages.js";
 import type { NativeBinding, NativeQueryResults, NativeSyntaxTree } from "../src/native/contracts.js";
-import { getCachedNormalizedQuery } from "../src/native/queries.js";
 import { createNativeExtractor, REQUIRED_NATIVE_EXTRACTION_VERSION } from "../src/worker/native-extract-worker.js";
 import { createStubNativeSyntaxTree } from "./helpers/native.js";
 
@@ -71,10 +70,10 @@ describe("native extraction worker", () => {
     expect(registerQuerySet).toHaveBeenCalledTimes(1);
     expect(registerQuerySet).toHaveBeenCalledWith(
       "ts",
-      getCachedNormalizedQuery(TS_SUPPORT, "imports"),
-      getCachedNormalizedQuery(TS_SUPPORT, "exports"),
-      getCachedNormalizedQuery(TS_SUPPORT, "locals"),
-      getCachedNormalizedQuery(TS_SUPPORT, "importBindings"),
+      TS_SUPPORT.queries.imports,
+      TS_SUPPORT.queries.exports,
+      TS_SUPPORT.queries.locals,
+      TS_SUPPORT.queries.importBindings,
     );
     // Exactly the source and the id: no query text rides along on any call.
     expect(extractLanguage.mock.calls).toEqual([
@@ -109,7 +108,7 @@ describe("native extraction worker", () => {
       compact: true,
     });
 
-    expect(registerQuerySet).toHaveBeenCalledWith("ts", getCachedNormalizedQuery(TS_SUPPORT, "imports"), "", "", "");
+    expect(registerQuerySet).toHaveBeenCalledWith("ts", TS_SUPPORT.queries.imports, "", "", "");
     expect(runImportsQueryCompact.mock.calls).toEqual([["import { a } from './a';\n", 3]]);
     expect(output.compactResults).toEqual({ imports: [] });
   });

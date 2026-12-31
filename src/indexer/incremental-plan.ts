@@ -214,92 +214,6 @@ export function collectDeletedTrackedFileDependents(
   return dependents;
 }
 
-const PYTHON_SOURCE_PATTERN = /\.pyi?$/iu;
-
-/** The directories above `file`, nearest first, ending at the top of its path. */
-function* parentDirectories(file: string): Generator<string> {
-  let directory = path.posix.dirname(normalizePath(file));
-  let previous: string;
-  do {
-    yield directory;
-    previous = directory;
-    directory = path.posix.dirname(directory);
-  } while (directory !== previous);
-}
-
-/**
- * `from pkg import name` binds the `name` attribute of `pkg/__init__.py` when that file defines
- * one; otherwise, once `pkg/name.py` (or a namespace directory `pkg/name/` holding Python code)
- * exists, it binds the submodule. That edge is already resolved to `__init__.py`, or to the
- * directory of a namespace package, so no external edge names the added module. Returns cached
- * Python importers of every package on the added file's directory chain; they are reparsed instead
- * of reused. The walk is conservative: importers whose binding does not change reparse to the same
- * result.
- */
-export function collectPythonPackageImporters(
-  trackedEntries: Record<string, ManifestFileEntry>,
-  addedFiles: readonly string[],
-): Set<string> {
-  return pythonImportersOfPackages(
-    Object.entries(trackedEntries).map(([file, entry]) => [
-      file,
-      entry.edges.flatMap((edge) => (edge.to.type === "file" ? [edge.to.path] : [])),
-    ]),
-    addedFiles,
-  );
-}
-
-/**
- * Same as `collectPythonPackageImporters`, for builds without a manifest.
- * Takes the resolved import targets of each importer.
- */
-export function pythonImportersOfPackages(
-  importerTargets: Iterable<readonly [file: string, targets: readonly string[]]>,
-  addedFiles: readonly string[],
-): Set<string> {
-  const packages = new Set<string>();
-  for (const file of addedFiles) {
-    if (!PYTHON_SOURCE_PATTERN.test(file)) continue;
-    for (const directory of parentDirectories(file)) {
-      // A namespace package resolves to its directory, a regular package to its initializer. The
-      // directories above one already listed are listed too.
-      const directoryKey = fileIdentityKey(directory);
-      if (packages.has(directoryKey)) break;
-      packages.add(directoryKey);
-      for (const init of ["__init__.py", "__init__.pyi"]) {
-        packages.add(fileIdentityKey(path.posix.join(directory, init)));
-      }
-    }
-  }
-  const importers = new Set<string>();
-  if (!packages.size) return importers;
-  for (const [file, targets] of importerTargets) {
-    if (!PYTHON_SOURCE_PATTERN.test(file)) continue;
-    if (targets.some((target) => packages.has(fileIdentityKey(target)))) importers.add(file);
-  }
-  return importers;
-}
-
-/**
- * Identity keys of the import targets that deleting `deletedFiles` leaves stale: each deleted file
- * and, for a Python file, each directory above it. A Python import can resolve to a namespace
- * package directory, which stops being importable when its last Python file goes and stops
- * existing with its last file, so neither shows as a deleted file.
- */
-export function deletedImportTargetKeys(deletedFiles: Iterable<string>): Set<string> {
-  const keys = new Set<string>();
-  for (const file of deletedFiles) {
-    keys.add(fileIdentityKey(file));
-    if (!PYTHON_SOURCE_PATTERN.test(file)) continue;
-    for (const directory of parentDirectories(file)) {
-      const directoryKey = fileIdentityKey(directory);
-      if (keys.has(directoryKey)) break;
-      keys.add(directoryKey);
-    }
-  }
-  return keys;
-}
-
 const RESOLUTION_ENTRY_STEMS = new Set([DIRECTORY_INDEX_STEM, "__init__", "mod", "package"]);
 /** `.d.ts` and similar: a resolver probes `foo` + `.d.ts`, so `foo.d.ts` satisfies stem `foo`. */
 const MULTI_PART_RESOLUTION_EXTENSIONS = DEFAULT_RESOLUTION_EXTENSIONS.filter(
@@ -460,40 +374,6 @@ function spellingMatchesAddedStem(
 }
 
 /**
- * tsconfig `paths` substitutions for a specifier, ignoring whether each target exists. The
- * longest matching prefix selects the pattern, matching tsconfig-paths; every fallback target
- * of that pattern is returned in order, because an added file can satisfy any of them.
- */
-export function tsconfigAliasMappedTails(
-  specifier: string,
-  paths: Readonly<Record<string, readonly string[]>>,
-): string[] {
-  let best: { rank: number; tails: string[] } | null = null;
-  for (const [pattern, targets] of Object.entries(paths)) {
-    const star = pattern.indexOf("*");
-    let captured = "";
-    let rank = 0;
-    if (star === -1) {
-      if (specifier !== pattern) continue;
-      rank = pattern.length + 1000;
-    } else {
-      const prefix = pattern.slice(0, star);
-      const suffix = pattern.slice(star + 1);
-      if (!specifier.startsWith(prefix) || !specifier.endsWith(suffix)) continue;
-      if (specifier.length < prefix.length + suffix.length) continue;
-      captured = specifier.slice(prefix.length, specifier.length - suffix.length);
-      rank = prefix.length;
-    }
-    const tails = targets
-      .filter(Boolean)
-      .map((target) => (target.includes("*") ? target.replace("*", captured) : target));
-    if (!tails.length) continue;
-    if (!best || rank > best.rank) best = { rank, tails };
-  }
-  return best?.tails ?? [];
-}
-
-/**
  * True when an added file can satisfy `specifier`, written in a file of `languageId`. `importer`, the path of that
  * file, lets a specifier of only dots (`import "."`) name its directory.
  */
@@ -501,7 +381,6 @@ export function externalSpecifierMatchesAddedStem(
   specifier: string,
   languageId: string,
   addedStems: ReadonlySet<string>,
-  mappedTails: readonly string[] = [],
   addedFiles: readonly string[] = [],
   addedFileLanguageId?: (file: string) => string | undefined,
   importer?: string,
@@ -510,8 +389,7 @@ export function externalSpecifierMatchesAddedStem(
   const rule = externalSpecifierResolutionRule(languageId);
   if (hasAddedFileMatchingRule(rule, languageId, addedFiles, addedFileLanguageId)) return true;
   if (!addedStems.size) return false;
-  if (specifierMatchesAddedStem(specifier, rule, addedStems, importer)) return true;
-  return mappedTails.some((tail) => specifierMatchesAddedStem(tail, rule, addedStems));
+  return specifierMatchesAddedStem(specifier, rule, addedStems, importer);
 }
 
 /**

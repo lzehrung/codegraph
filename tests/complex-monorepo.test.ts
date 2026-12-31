@@ -2,8 +2,7 @@ import { describe, it, expect } from "vitest";
 import path from "node:path";
 import { collectGraph, buildProjectIndex } from "../src/index.js";
 import type { ImportBinding } from "../src/index.js";
-import { readOnlySamplePath } from "./helpers/filesystem.js";
-import { byEngine } from "./helpers/engine.js";
+import { createTempProjectRoot, readOnlySamplePath } from "./helpers/filesystem.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { exportedNameOf, expectFileEdgeTo } from "./helpers/narrow.js";
 
@@ -19,43 +18,18 @@ function expectNamespaceImport(binding: ImportBinding | undefined, localNS: stri
 describe("Complex Monorepo Scenarios", () => {
   const root = readOnlySamplePath("complex-monorepo");
   // The `paths` of the web app replace those of the config that it extends, and the package has no manifest.
-  const sharedTypes = byEngine(
-    "a name without a mapping",
-    expect.stringContaining("packages/shared-types/src/index.ts"),
-    {
-      external: "@complex/shared-types",
-    },
-  );
+  const sharedTypes = {
+    external: "@complex/shared-types",
+  };
 
-  it("resolves path aliases from tsconfig.json", async () => {
+  it("lets the paths of a config replace those of the config that it extends", async () => {
     const mainFile = path.join(root, "packages/web-app/src/main.ts").replace(/\\/g, "/");
     const graph = await collectGraph(root, [mainFile]);
-
-    // Check if @complex/core-logic resolves to packages/core-logic/src/index.ts
-    const hasCoreLogicEdge = graph.edges.some(
-      (e) =>
-        e.from === mainFile &&
-        e.raw === "@complex/core-logic" &&
-        e.to.type === "file" &&
-        e.to.path.endsWith("packages/core-logic/src/index.ts"),
-    );
-    expect(hasCoreLogicEdge).toBe(true);
-
-    // Check if @complex/shared-types resolves to packages/shared-types/src/index.ts
-    const sharedTypesEdge = graph.edges.find(
-      (e) =>
-        e.from === mainFile &&
-        e.raw === "@complex/shared-types" &&
-        e.to.type === "file" &&
-        e.to.path.endsWith("packages/shared-types/src/index.ts"),
-    );
-    expect(sharedTypesEdge).toBeDefined();
-    expect(sharedTypesEdge?.typeOnly).toBe(true);
-
-    // Check if @complex/shadowed resolves to packages/core-logic/src/auth.ts
-    const shadowedEdge = graph.edges.find((e) => e.from === mainFile && e.raw === "@complex/shadowed");
-    expect(shadowedEdge).toBeDefined();
-    expect(expectFileEdgeTo(shadowedEdge?.to).path).toContain("packages/core-logic/src/auth.ts");
+    for (const name of ["@complex/core-logic", "@complex/shared-types", "@complex/shadowed", "react"]) {
+      const edge = graph.edges.find(({ from, raw }) => from === mainFile && raw === name);
+      expect(edge?.to).toEqual({ type: "external", name });
+    }
+    expect(graph.edges.find(({ raw }) => raw === "@complex/shared-types")?.typeOnly).toBe(true);
   });
 
   it("handles barrel circularity and local cycles", async () => {
@@ -141,14 +115,17 @@ describe("Complex Monorepo Scenarios", () => {
     expect(hasSharedTypes).toBe(true);
   });
 
-  it("prioritizes path aliases over node_modules (shadowing)", async () => {
-    const mainFile = path.join(root, "packages/web-app/src/main.ts").replace(/\\/g, "/");
-    const graph = await collectGraph(root, [mainFile]);
-
-    // 'react' is shadowed to shared-types/src/index.ts in root tsconfig.json
-    const reactEdge = graph.edges.find((e) => e.from === mainFile && e.raw === "react");
-    expect(reactEdge).toBeDefined();
-    expect(expectFileEdgeTo(reactEdge?.to).path).toContain("packages/shared-types/src/index.ts");
+  it("prefers a path alias to a package of the same name", async () => {
+    const project = await createTempProjectRoot("cg-alias-before-package-", [
+      { path: "tsconfig.json", contents: '{ "compilerOptions": { "paths": { "react": ["./shims/react"] } } }' },
+      { path: "shims/react.ts", contents: "export const version = 1;\n" },
+      { path: "node_modules/react/index.js", contents: "exports.version = 2;\n" },
+      { path: "main.ts", contents: 'import { version } from "react";\nversion;\n' },
+    ]);
+    for (const resolveNodeModules of [false, true]) {
+      const graph = await collectGraph(project, [path.join(project, "main.ts")], { resolveNodeModules });
+      expect(expectFileEdgeTo(graph.edges[0]?.to).path).toContain("/shims/react.ts");
+    }
   });
 
   it("identifies impact from ambient global type changes", async () => {

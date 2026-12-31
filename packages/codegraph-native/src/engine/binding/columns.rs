@@ -11,8 +11,9 @@ use crate::engine::answers::{
     dependencies, Declared, Dependency, Doubt, DoubtKind, EdgeLabel, Graph, Origin, References,
 };
 use crate::engine::facts::{
-    BuildTag, Builder, Decl, DeclId, DeclKind, ExportId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Literal,
-    Place, PublicApi, ScopeKind, SignatureId, Standing, Term, TermId, Typing, Usage, UseId, Way, EXPORTS_PATH, WHOLE,
+    Binder, BuildTag, Builder, Decl, DeclId, DeclKind, ExportId, ExportTarget, FileFacts, Flags, Import, ImportId, ImportKind,
+    Lexical, Literal, Place, PublicApi, Scope, ScopeKind, SignatureId, Standing, Term, TermId, Typing, Usage, Use, UseId, Way,
+    EXPORTS_PATH, WHOLE,
 };
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::resolve::{ImportResults, ImportTarget};
@@ -23,8 +24,8 @@ use crate::engine::text::Span;
 /// `files`: [file, outcome, imports, errors, build tag, marks, note, public-name count]. The marks are 1 for a file with
 /// export clauses, 2 if it spells the given word, 4 for renameable imports, 8 for an unchecked list, 16 for a literal one,
 /// and 32 for a program whose files share their names.
-/// `imports`: [kind, from, local, imported, target kind, target file or path string, type only, local range,
-/// imported range]. The kind 5 is a package around another import, on which the file does not depend by itself.
+/// `imports`: [kind, from, local, imported, target kind, target file or path string, marks, local range, imported
+/// range]. The marks are 1 for types only, 2 for tests only and 4 for `require`. The kind 5 is a package around another import, on which the file does not depend by itself.
 /// What other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
 /// `errors`: [start, end].
 /// `public_names`: the names of each literal list, as string numbers.
@@ -73,6 +74,52 @@ pub struct DeclarationColumns {
     pub files: Uint32Array,
     pub decls: Uint32Array,
     pub exports: Uint32Array,
+}
+
+/// What the scopes of one file bind, and where a bare name means it.
+///
+/// `scopes`: [kind, start, end, parent plus one], in the order of their numbers.
+/// `decls`: [declaration, scope], without labels.
+/// `loaded`: [import, scope], for the names that a declaration takes from `require`.
+/// `uses`: [whether it is an import, the number of the import or declaration, range], without the names in both of those.
+#[napi(object)]
+pub struct ScopeColumns {
+    pub scopes: Uint32Array,
+    pub decls: Uint32Array,
+    pub loaded: Uint32Array,
+    pub uses: Uint32Array,
+}
+
+pub(super) fn scopes(facts: &FileFacts) -> ScopeColumns {
+    let parent = |scope: &Scope| scope.parent.map_or(0, |id| id.index() as u32 + 1);
+    let scopes = facts.scopes.iter().flat_map(|(_, each)| [each.kind as u32, each.span.start, each.span.end, parent(each)]);
+    let decls = facts.decls.iter().filter(|(_, decl)| decl.kind != DeclKind::Label && decl.narrows.is_none());
+    let decls = decls.flat_map(|(id, decl)| [id.index() as u32, decl.scope.index() as u32]);
+    let loaded = facts.imports.iter().filter(|(_, each)| each.by_require() && each.local.is_some());
+    let loaded = loaded.flat_map(|(id, each)| [id.index() as u32, each.scope.index() as u32]);
+    let bound = |binder| match binder {
+        Binder::Decl(id) => Some([0, facts.meant(id).index() as u32]),
+        Binder::Import(id) => Some([1, id.index() as u32]),
+        Binder::Stars { .. } => None,
+    };
+    // Only resolving binds the names of packages. One without a name of its own is known by the end of its path.
+    let called = |each: &Import| each.local.map(|name| facts.name(name)).or(each.from.rsplit('/').next().map(Name::new));
+    let packages = facts.imports.iter().filter(|(_, each)| matches!(each.kind, ImportKind::Namespace));
+    let packages: HashedMap<_, _> = packages.filter_map(|(id, each)| Some((called(each)?, id))).collect();
+    let means = |each: &Use| match each.lexical {
+        Lexical::Local(id) => bound(Binder::Decl(id)),
+        Lexical::Import(id) => bound(Binder::Import(id)),
+        Lexical::Among(id) => facts.among[id].each.iter().find_map(|each| bound(*each)),
+        Lexical::Free if each.place == Place::Bare => bound(Binder::Import(*packages.get(&facts.name(each.name))?)),
+        Lexical::Free | Lexical::Unsure => None,
+    };
+    let is_use = |each: &Use| !matches!(each.place, Place::Declaration(_));
+    let uses = facts.uses.iter().filter(|(_, each)| is_use(each));
+    let uses = uses.filter_map(|(_, each)| Some((means(each)?, range(facts, each.span))));
+    let uses = uses.flat_map(|(bound, range)| bound.into_iter().chain(range));
+    let [scopes, decls] = [scopes.collect::<Vec<_>>(), decls.collect()].map(Uint32Array::from);
+    let [loaded, uses] = [loaded.collect::<Vec<_>>(), uses.collect()].map(Uint32Array::from);
+    ScopeColumns { scopes, decls, loaded, uses }
 }
 
 /// `edges`: [from file, from declaration, to file, to declaration, label, flags, range of the site], with a line of
@@ -188,7 +235,10 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
             imports.push(if is_program(facts) {
                 visibility(&import.from, lead, !import.type_only)
             } else {
-                u32::from(import.type_only) | u32::from(import.way == Way::ForTests) << 1
+                u32::from(import.type_only)
+                    | u32::from(import.way == Way::ForTests) << 1
+                    | u32::from(import.by_require()) << 2
+                    | u32::from(import.way == Way::Within) << 3
             });
             imports.extend(optional_range(facts, import.local_span.or(name.map(|decl| decl.span))));
             imports.extend(optional_range(facts, import.imported_span));
@@ -537,9 +587,8 @@ fn given_away<'g>(
         // A redundant alias has a source token just before the binding token, both belonging to this import.
         let reexport = || {
             let at = import.local_span.and_then(|span| facts.uses_at(span.start).next());
-            let prior = at.and_then(|at| at.index().checked_sub(1)).map(|at| facts.uses[UseId::new(at)].place);
-            prior == Some(Place::Import(id)) && import.local_span == import.imported_span
-                || prior == Some(Place::Address(Some(id))) && facts.text(local) == &*import.from
+            let prior = at.and_then(|at| before(facts, at));
+            prior == Some(Place::Import(id)) || prior == Some(Place::Address(Some(id))) && facts.text(local) == &*import.from
         };
         if !explicit && !internal && !reexport() {
             if import.standing == Standing::Shared { omitted.insert(name); }
@@ -674,7 +723,12 @@ pub(super) fn references(generation: &Generation, found: &References) -> EngineR
         let member = site.through.filter(|through| through.is_member);
         let member = member.map_or(0, |_| names.add(facts.text(each.name)) + 1);
         let imported = site.through.is_some_and(|via| facts.imports[via.import].imported_span == Some(each.span));
-        let role = if imported && matches!(each.place, Place::Key(_)) { 1 } else { place(each.place) };
+        let role = match each.place {
+            Place::Key(_) if imported => 1,
+            // `from kit import load as load`
+            Place::Import(_) if before(facts, site.at) == Some(each.place) => 2,
+            other => place(other),
+        };
         sites.extend([site.how as u32, role, import, member]);
     }
     let twins: Vec<_> = found.twins.iter().flat_map(|Declared { file, decl }| [file.0, decl.index() as u32]).collect();
@@ -705,6 +759,11 @@ fn doubt_rows(generation: &Generation, doubts: &[Doubt]) -> Vec<u32> {
     rows
 }
 
+/// The place of the use before another one.
+fn before(facts: &FileFacts, id: UseId) -> Option<Place> {
+    id.index().checked_sub(1).map(|at| facts.uses[UseId::new(at)].place)
+}
+
 /// 1 and 2 for the two names an import can have, 3 for a name in an export clause, 0 for everything else.
 fn place(place: Place) -> u32 {
     match place {
@@ -718,7 +777,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    30
+    31
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

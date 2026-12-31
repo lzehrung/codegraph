@@ -1,15 +1,12 @@
+import { scopesOfText } from "../engine/text.js";
 import { withCsharpGlobalUsings } from "./csharp-global-usings.js";
 import type { LanguageSupport } from "../languages.js";
-import { isJsTsLanguage } from "../languages/js-family.js";
-import { getCallArgumentCount } from "../languages/callable-arity.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { FileId } from "../types.js";
 import { cppSelectCallableBinding } from "./cpp-callables.js";
-import { typescriptCallableCandidatesInContainer, typescriptSelectOverloadCandidate } from "./ts-callables.js";
 import { cTagRole } from "../languages/definitions/c.js";
 import {
   bindingCoversUse,
-  isTypeParameterBinding,
   laterLocalBlocksOuterUse,
   scopeAllowsUse,
   scopeIdentifierKey,
@@ -92,13 +89,6 @@ const DYNAMIC_THIS_FUNCTION_TYPES = new Set([
   "generator_function_declaration",
 ]);
 
-/** A property name or a predefined type, which is never the name of the declaration around it. */
-function isWrittenTypeToken(node: SyntaxNodeLike): boolean {
-  return (
-    node.type === "property_identifier" || node.type === "predefined_type" || node.parent?.type === "predefined_type"
-  );
-}
-
 /**
  * The declared name for a position on a declaration's own header (its keywords, name, or the
  * space between them), and the enclosing class name for a JavaScript/TypeScript `this` whose
@@ -114,8 +104,6 @@ export function findDeclarationNameNode(
   if (!currentNode) return null;
   // `in` and `out` modify a type parameter: they name nothing, not even the declaration that holds them.
   if (currentNode.type === "variance" || currentNode.parent?.type === "variance") return null;
-  // In `(p: { x: number })`, neither `x` nor `number` names the function whose header holds them.
-  if (isJsTsLanguage(sup.id) && isWrittenTypeToken(currentNode)) return null;
   const isThis = currentNode.type === "this";
   let current: SyntaxNodeLike | null = currentNode;
   while (current) {
@@ -164,11 +152,13 @@ export function getOrBuildScopeIndex(
     sup = shared.sup;
     tree = shared.tree;
   }
-  scopeIndex = buildScopeIndexFromSource(file, source, sup, mod.imports, {
-    tree,
-    locals: mod.locals,
-    parseErrorRanges: mod.parseErrorRanges,
-  });
+  scopeIndex =
+    scopesOfText(file, source, sup, mod.imports, tree) ??
+    buildScopeIndexFromSource(file, source, sup, mod.imports, {
+      tree,
+      locals: mod.locals,
+      parseErrorRanges: mod.parseErrorRanges,
+    });
   retainScopeIndexForIndex(index, file, parsed, scopeIndex);
   return scopeIndex;
 }
@@ -183,7 +173,7 @@ export function laterLocalShadowsUse(
 ): boolean {
   const row = selectedRow ?? scopeNodesFor(support.id);
   if (typeOnlyName(row, currentNode)) return false;
-  if (!row.laterLocalBlocksOuterKinds && !row.moduleBindingsAtFunctionRuntime) return false;
+  if (!row.laterLocalBlocksOuterKinds) return false;
   const canonicalName = scopeIdentifierKey(row, bindingName, currentNode, support.normalizeIdentifier);
   let scope = closestContainingScope(scopeIndex, currentNode);
   while (scope) {
@@ -206,33 +196,10 @@ export function laterLocalShadowsUse(
     while (binding && !bindingCoversUse(row, scope, binding, currentNode.startIndex, currentNode, support)) {
       binding = binding.earlierSameScope;
     }
-    const deferred = row.deferredBindings?.unprovenAt(scope, canonicalName, currentNode, !!binding);
-    if (deferred) return typeof deferred !== "object";
     if (binding) return false;
     scope = scope.parent;
   }
   return false;
-}
-
-function selectTypeScriptOverloadBinding(
-  binding: Binding,
-  currentNode: SyntaxNodeLike,
-  source: string,
-  languageId: string,
-): Binding | null {
-  const call = currentNode.parent;
-  if (!call || call.type !== "call_expression") return binding;
-  const candidates = typescriptCallableCandidatesInContainer(
-    binding.sameScopeFunctionBindings ?? [binding],
-    (candidate) => candidate.callable,
-    binding.callable?.key,
-  );
-  const selected = typescriptSelectOverloadCandidate({
-    group: candidates,
-    identityOf: (candidate) => candidate.callable,
-    argumentCount: getCallArgumentCount({ languageId, source, call }),
-  });
-  return selected ?? null;
 }
 
 export function findClosestBinding(
@@ -248,9 +215,9 @@ export function findClosestBinding(
   return binding ? definitionForBinding(binding, file, currentNode, support, source, tree) : null;
 }
 
-/** The definition a scope binding names at a use, choosing C++ and TypeScript overloads by arity. */
+/** The definition a scope binding names at a use, choosing C++ overloads by arity. */
 export function definitionForBinding(
-  closest: Binding,
+  binding: Binding,
   file: FileId,
   currentNode: SyntaxNodeLike,
   support: LanguageSupport,
@@ -258,7 +225,6 @@ export function definitionForBinding(
   tree?: SyntaxTreeLike,
   selectedRow?: ScopeNodeRow,
 ): SymbolDef | null {
-  let binding = closest;
   if (!binding.def) return null;
   const row = selectedRow ?? scopeNodesFor(support.id);
   const callableGrouping = row.bindingRules?.functionRedeclarations;
@@ -276,11 +242,6 @@ export function definitionForBinding(
       };
     }
   }
-  if (callableGrouping === "signature-group" && binding.kind === "function" && source && tree) {
-    const selected = selectTypeScriptOverloadBinding(binding, currentNode, source, support.id);
-    if (!selected?.def) return null;
-    binding = selected;
-  }
   let kind = SymbolKind.Variable;
   if (binding.kind === "function") {
     kind = SymbolKind.Function;
@@ -290,7 +251,6 @@ export function definitionForBinding(
     kind = SymbolKind.TypeAlias;
   }
   const range = binding.def;
-  if (!range) return null;
   const tagRole = row.bindingRules?.usesTagNamespace && binding.node ? cTagRole(binding.node) : undefined;
   return {
     file,
@@ -298,7 +258,6 @@ export function definitionForBinding(
     kind,
     range,
     ...(binding.callable ? { callable: binding.callable } : {}),
-    ...(isTypeParameterBinding(row, binding) ? { typeParameter: true } : {}),
     ...(tagRole ? { cTag: tagRole } : {}),
   };
 }

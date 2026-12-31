@@ -75,7 +75,8 @@ const repoUses = [
   ...["# static", "# default", "# generic type"].flatMap((marker) =>
     [1, 2].map((nth) => SIGNATURES.at("Repo", marker, nth)),
   ),
-  ...[2, 3, 4].map((nth) => SIGNATURES.at("Repo", "# variadic", nth)),
+  // The first one is a string, which an annotation reads like a name.
+  ...[1, 2, 3, 4].map((nth) => SIGNATURES.at("Repo", "# variadic", nth)),
   ...[1, 2, 3].flatMap((nth) => [
     SIGNATURES.at("Repo", "# async", nth),
     SIGNATURES.at("Repo", "# ordinary method", nth),
@@ -117,13 +118,15 @@ const gotoCases: Array<readonly [Place, Target]> = [
   ...[2, 3].map(
     (nth) => [SIGNATURES.at("Repo", "# inner parameter", nth), SIGNATURES.at("Repo", "# outer parameter")] as const,
   ),
-  ...[2, 4].map((nth) => [SIGNATURES.at("Repo", "# type parameter", nth), "not_found"] as const),
-  ...["# class type parameter", "# enclosing function type parameter"].flatMap((marker) =>
-    [1, 2].map((nth) => [SIGNATURES.at("T", marker, nth), "not_found"] as const),
+  ...[2, 4].map(
+    (nth) => [SIGNATURES.at("Repo", "# type parameter", nth), SIGNATURES.at("Repo", "# type parameter")] as const,
   ),
-  ...[1, 2].map((nth) => [SIGNATURES.at("Repo", "# imported type parameter", nth), "not_found"] as const),
+  ...[1, 2].flatMap((nth) => [
+    [SIGNATURES.at("T", "# class type parameter", nth), SIGNATURES.at("T", "class Box[")] as const,
+    [SIGNATURES.at("T", "# enclosing function type parameter", nth), SIGNATURES.at("T", "def outer[")] as const,
+    [SIGNATURES.at("Repo", "# imported type parameter", nth), SIGNATURES.at("Repo", "class Container[")] as const,
+  ]),
   [SIGNATURES.at("Repo", "# qualified"), "not_found"],
-  [SIGNATURES.at("Repo", "# variadic"), SIGNATURES.at("b", "# variadic")],
   [SIGNATURES.at("save", "# static"), REPO.at("save", "def save")],
 ];
 
@@ -132,9 +135,9 @@ export async function expectPythonSignatureGoto(fixture: Batch3Fixture, index: P
 }
 
 export async function expectPythonSignatureReferences(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
-  await expectReferences(fixture, index, repoDecl, repoReferences, SIGNATURES.at("Repo", "# qualified"));
+  await expectReferences(fixture, index, repoDecl, repoReferences, "complete");
   await expectReferences(fixture, index, dateDecl, dateReferences, "complete");
-  await expectReferences(fixture, index, typeDecoy, [typeDecoy], SIGNATURES.at("T", "class Box[T]"));
+  await expectReferences(fixture, index, typeDecoy, [typeDecoy], "complete");
   for (const { declaration, body } of shadowed) {
     await expectReferences(fixture, index, declaration, [declaration, body], "complete");
   }
@@ -165,9 +168,9 @@ export async function pythonSignatureAnswers(
 export async function expectPythonSignatureRenameAndCalls(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
   const answers = await pythonSignatureAnswers(fixture.root, index);
   expect(answers.renames).toEqual([
-    { safe: false, sites: placeKeys(fixture.sources, repoReferences) },
+    { safe: true, sites: placeKeys(fixture.sources, repoReferences) },
     { safe: true, sites: placeKeys(fixture.sources, dateReferences) },
-    { safe: false, sites: placeKeys(fixture.sources, [typeDecoy]) },
+    { safe: true, sites: placeKeys(fixture.sources, [typeDecoy]) },
   ]);
   expect(answers.calls.filter((edge) => edge.startsWith("signatures.py:a ->"))).toEqual([
     `signatures.py:a -> repo.py:save @${placeKeys(fixture.sources, [SIGNATURES.at("save", "# static")])[0]}`,

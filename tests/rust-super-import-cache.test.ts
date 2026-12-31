@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { buildProjectIndex, buildProjectIndexIncremental, type BuildReport, type ProjectIndex } from "../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { placeOf, withBatch3Fixture, type Sources } from "./helpers/csharp-java-batch3-fixture.js";
-import { RUST_ENGINE } from "./helpers/engine.js";
+import { isInRust } from "./helpers/engine.js";
 import { runGit } from "./helpers/git.js";
 import {
   RUST_PARENT_PATHS,
@@ -13,6 +13,8 @@ import {
   rustSuperSources,
 } from "./helpers/rust-super-import-fixture.js";
 import { bindings, coldSnapshot, edges, probeAnswers, snapshotOf } from "./helpers/warm-builds.js";
+
+const RUST_ENGINE = isInRust("rust");
 
 const [legacy, modern] = RUST_PARENT_PATHS;
 const moved = "src/archived.rs";
@@ -142,11 +144,7 @@ describe.each(["named", "glob"] as const)("Rust %s super imports", (form) => {
         };
         await check("declaration in model", false);
         const [unchanged] = await pair("unchanged warm build");
-        // A no-change disk build can also retain Cargo.toml. After an edit,
-        // count the unchanged Rust sources alone: the manifest is refreshed.
-        const unchangedCached = RUST_ENGINE
-          ? Object.keys(sources).filter((file) => file.endsWith(".rs")).length
-          : (unchanged.buildReport?.files?.cached ?? 0);
+        const unchangedCached = unchanged.buildReport?.files?.cached ?? 0;
         await writeFile(path.join(root, spare), `${spareSource}// unrelated edit\n`);
         await check("unchanged mod declarations", false, { cached: unchangedCached - 1 });
         await writeFile(path.join(root, modern), RUST_PARENT_SOURCE.replace("pub mod checks;", ""));

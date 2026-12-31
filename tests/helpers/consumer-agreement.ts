@@ -36,7 +36,7 @@ import { normalizePath } from "../../src/util/paths.js";
 import { expectReferenceDoubt } from "./coverage-witness.js";
 import { mkTmpDir } from "./filesystem.js";
 import { engineChoice } from "../../src/engine/choice.js";
-import { askTypeScriptEngine, RUST_ENGINE } from "./engine.js";
+import { askTypeScriptEngine, PREFERS_RUST } from "./engine.js";
 
 export type ConsumerAgreementFixture = {
   root: string;
@@ -70,7 +70,7 @@ export async function buildConsumerAgreementFixture(
   const byDefault = await build();
   // One fixture serves a whole suite, of which some tests ask for the TypeScript engine.
   const restore = askTypeScriptEngine();
-  const byTypeScript = RUST_ENGINE ? await build().finally(restore) : byDefault;
+  const byTypeScript = PREFERS_RUST ? await build().finally(restore) : byDefault;
   restore();
   const chosen = (): typeof byDefault => (engineChoice().isRust ? byDefault : byTypeScript);
   return {

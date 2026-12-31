@@ -1,6 +1,5 @@
 import { performance } from "node:perf_hooks";
 import { setExportCutObserver } from "../indexer/export-cut-observer.js";
-import type { DetailedGraphReuseRecord, DetailedGraphShadowRecord } from "./detailed-graph-shadow-record.js";
 
 /**
  * Debug-only measurements of the detailed symbol graph build, read by `scripts/benchmarks/profile-operation.mjs`. Each
@@ -8,7 +7,7 @@ import type { DetailedGraphReuseRecord, DetailedGraphShadowRecord } from "./deta
  * nothing else is called.
  *
  * - `CODEGRAPH_DEBUG_DETAILED_GRAPH_TIMINGS=1`: CPU and wall time per build stage, wall time per per-file pass summed
- *   over files, wall time per file, the persisted snapshot's load and write, and what each session build reused.
+ *   over files, wall time per file, and the persisted snapshot's load and write.
  * - `CODEGRAPH_DEBUG_EXPORT_CUTS=1`: `resolveExport` walks that a repeated module visit cut short, per build stage, the
  *   distinct root lookups that cut one, and the files whose per-file passes cut one.
  *
@@ -23,8 +22,6 @@ export type DetailedGraphStage =
   | "base"
   | "files"
   | "kotlinProperties"
-  | "pythonReceivers"
-  | "typeScriptOverloads"
   | "memberIdentities"
   | "inheritedSignatures"
   | "receiverEdges"
@@ -43,7 +40,6 @@ export type DetailedGraphPass =
   | "ownership"
   | "inheritance"
   | "afterModule"
-  | "pythonReceivers"
   | "other";
 
 export type DetailedGraphTiming = { cpuMs: number; wallMs: number };
@@ -63,7 +59,6 @@ export type DetailedGraphBuildCounts = {
   edges: number;
   receiverCandidates: number;
   callableReceiverCandidates: number;
-  pythonInstanceReceivers: number;
   nodeAliases: number;
 };
 
@@ -82,27 +77,13 @@ export type DetailedGraphSnapshotRecord =
   | { kind: "snapshot-write"; encodeMs: number; writeMs: number; bytes: number }
   | { kind: "snapshot-load"; wallMs: number; hit: boolean };
 
-export type DetailedGraphDebugRecord =
-  | DetailedGraphBuildRecord
-  | DetailedGraphSnapshotRecord
-  | DetailedGraphReuseRecord
-  | DetailedGraphShadowRecord;
+export type DetailedGraphDebugRecord = DetailedGraphBuildRecord | DetailedGraphSnapshotRecord;
 
 const records: DetailedGraphDebugRecord[] = [];
 
 /** Returns and clears the records collected since the previous call. */
 export function takeDetailedGraphDebugRecords(): DetailedGraphDebugRecord[] {
   return records.splice(0);
-}
-
-/** Keeps one shadow comparison (`detailed-graph-shadow.ts`), which runs only while its own debug flag is set. */
-export function pushDetailedGraphShadowRecord(record: DetailedGraphShadowRecord): void {
-  records.push(record);
-}
-
-/** Keeps what one session build reused (`detailed-graph-reuse.ts`) while timings are on. */
-export function pushDetailedGraphReuseRecord(record: DetailedGraphReuseRecord): void {
-  if (flagSet(TIMINGS_FLAG)) records.push(record);
 }
 
 function flagSet(name: string): boolean {

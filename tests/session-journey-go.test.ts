@@ -1,5 +1,5 @@
 import { it } from "vitest";
-import { ask, rename, runJourney, type KnownFinding } from "./helpers/session-journey.js";
+import { ask, rename, runJourney } from "./helpers/session-journey.js";
 
 const workspace = (directory: string) => `go 1.22\n\nuse (\n  .\n  ./${directory}\n)\n`;
 const vendor = "vendor/example.test/vendorpkg/source.go";
@@ -13,13 +13,13 @@ func Entry() {
 }
 `;
 
-function edges(provider: string, variants: boolean): string[] {
+function edges(provider: string): string[] {
   // Call sites start at the callee expression; goto and refs below point at the member token.
   return [
     `${provider}/helper.go::Assist @ main.go:5:3`,
     `${vendor}::VendorHelp @ main.go:6:3`,
     "platform_default.go::Platform @ main.go:7:3",
-    ...(variants ? ["platform_feature.go::Platform @ main.go:7:3"] : []),
+    "platform_feature.go::Platform @ main.go:7:3",
   ];
 }
 
@@ -32,46 +32,10 @@ function entry(provider: string) {
     ask("refs", `${provider}/helper.go:3:6`, "coverage:complete", `${provider}/helper.go:3:6`, "main.go:5:7"),
     rename("platform_default.go::Platform", "PlatformRenamed", "unsafe"),
     ask("callers", `${provider}/helper.go::Assist`, "main.go::Entry @ main.go:5:3"),
-    ask("graph", "main.go::Entry", ...edges(provider, true)),
+    ask("graph", "main.go::Entry", ...edges(provider)),
     ask("search", "Assist", "alt/helper.go:3:6", "dep/helper.go:3:6"),
     ask("impact", "WORKTREE"),
   ];
-}
-
-function goGaps(mode: "typescript" | "rust"): KnownFinding[] {
-  const initial = "workspace and build variants";
-  const retarget = "ignored workspace retarget";
-  const reopen = "workspace reopen";
-  const variants = mode === "rust";
-  const findings: KnownFinding[] = [];
-  if (!variants) {
-    for (const [step, provider] of [
-      [initial, "dep"],
-      [retarget, "alt"],
-      [reopen, "alt"],
-    ]) {
-      findings.push(
-        {
-          step,
-          query: "graph main.go::Entry",
-          got: edges(provider, false),
-          because: "The detailed graph omits the non-default build variant.",
-        },
-        {
-          step,
-          query: "rename platform_default.go::Platform",
-          got: [
-            "main.go:7:3 -> PlatformRenamed",
-            "platform_default.go:5:6 -> PlatformRenamed",
-            "platform_feature.go:5:6 -> PlatformRenamed",
-            "safe",
-          ],
-          because: "Previewing the rename of one build variant is not certified safe.",
-        },
-      );
-    }
-  }
-  return findings;
 }
 
 it("Go: tags, workspace membership and a vendor package", async () => {
@@ -102,6 +66,5 @@ it("Go: tags, workspace membership and a vendor package", async () => {
       },
       { name: "workspace reopen", reopen: true, ask: entry("alt") },
     ],
-    findings: goGaps,
   });
 }, 80_000);

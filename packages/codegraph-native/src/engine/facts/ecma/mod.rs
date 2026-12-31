@@ -51,6 +51,60 @@ const TRANSPARENT: [&str; 31] = [
     "optional_type",
 ];
 
+/// Join lines only where the grammar split an export clause into statements. A property called `export` or `from`,
+/// a comment and a string can have exactly the same spelling on their own lines without declaring anything.
+pub(crate) fn mended(text: &str, root: Node) -> Option<String> {
+    let standalone = |at: usize, end: usize| {
+        let node = root.descendant_for_byte_range(at, end)?;
+        let is_word = node.kind() == "identifier" && node.start_byte() == at && node.end_byte() == end;
+        node.parent().filter(|parent| is_word && parent.kind() == "expression_statement" && parent.byte_range() == (at..end))
+    };
+    let mut exports = text.match_indices("export").peekable();
+    exports.peek()?;
+    let mut gaps = Vec::new();
+    for (at, _) in exports {
+        let end = at + "export".len();
+        let tail = &text[end..];
+        let next = tail.trim_start();
+        if !tail[..tail.len() - next.len()].contains('\n') || next.is_empty() {
+            continue;
+        }
+        let line = text[..at].rsplit_once('\n').map_or(&text[..at], |(_, line)| line);
+        if line.trim().is_empty() && standalone(at, end).is_some() {
+            gaps.push(end..text.len() - next.len());
+        }
+    }
+    for (at, _) in text.match_indices("from") {
+        if !text[at + "from".len()..].trim_start().starts_with(['"', '\'']) {
+            continue;
+        }
+        let before = text[..at].trim_end();
+        if !before.ends_with('}') || !text[before.len()..at].contains('\n') {
+            continue;
+        }
+        let Some(previous) = standalone(at, at + "from".len()).and_then(|node| node.prev_named_sibling()) else {
+            continue;
+        };
+        let export = previous.kind() == "export_statement";
+        let split = previous.kind() == "statement_block" && gaps.iter().any(|gap| gap.end == previous.start_byte());
+        if (export || split) && previous.end_byte() == before.len() {
+            gaps.push(before.len()..at);
+        }
+    }
+    if gaps.is_empty() {
+        return None;
+    }
+    let mut bytes = text.as_bytes().to_vec();
+    for gap in gaps {
+        for byte in &mut bytes[gap] {
+            if matches!(byte, b'\r' | b'\n') {
+                *byte = b' ';
+            }
+        }
+    }
+    String::from_utf8(bytes).ok()
+}
+
 /// Tokens with a kind of their own that spell no name.
 pub(crate) const NOT_NAMES: [&str; 25] = [
     "accessibility_modifier",

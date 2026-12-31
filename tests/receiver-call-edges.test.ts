@@ -21,7 +21,7 @@ import * as filePrep from "../src/languages/file-prep.js";
 import { ProjectedSyntaxTree } from "../src/native/projected-tree.js";
 import { getNativeSyntaxTreeExecution, isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { cppCells } from "./call-form-matrix/languages/cpp.js";
 import { goCells } from "./call-form-matrix/languages/go.js";
 import { phpCells } from "./call-form-matrix/languages/php.js";
@@ -67,6 +67,7 @@ function membersOwnedBy(
     (node) =>
       node.name === ownerName &&
       node.kind !== "function" &&
+      node.kind !== "variable" &&
       (ownerFile === undefined || path.basename(node.file) === ownerFile),
   );
   expect(owners, `expected exactly one ${ownerName} type`).toHaveLength(1);
@@ -253,7 +254,7 @@ nativeDescribe("receiver proof syntax-site isolation", () => {
         [16, 12],
       ] as const) {
         // The parameter says in its type which member it has.
-        const expected = byEngine("a member behind a known type", "not_found", { file: "scope.ts", line: declared });
+        const expected = { file: "scope.ts", line: declared };
         await assertConsumerAgreement(fixture, { file: "scope.ts", line, token: "run", expected });
       }
       for (const line of [5, 10, 18, 26]) {
@@ -279,7 +280,7 @@ nativeDescribe("receiver proof syntax-site isolation", () => {
         .sort((a, b) => (a.site?.range.start.index ?? 0) - (b.site?.range.start.index ?? 0))
         .map((edge) => ({ line: edge.site?.range.start.line, target: edge.to }));
       const inline = calls.filter(({ target }) => target !== outer[0] && target !== inner[0]);
-      expect(inline.map(({ line }) => line)).toEqual(byEngine("a member behind a known type", [], [8, 16]));
+      expect(inline.map(({ line }) => line)).toEqual([8, 16]);
       expect(calls.filter((call) => !inline.includes(call))).toEqual([
         { line: 5, target: outer[0] },
         { line: 10, target: outer[0] },
@@ -293,7 +294,6 @@ nativeDescribe("receiver proof syntax-site isolation", () => {
   });
 
   it("keeps Python default-expression proof out of a same-named keyword-only parameter's body", async () => {
-    useTypeScriptEngine("a Python argument label");
     const cell = pythonCells.find((candidate) => candidate.id === "python/static-receiver-keyword-only-shadow");
     if (!cell) throw new Error("missing Python keyword-only receiver matrix cell");
     const fixture = await buildConsumerAgreementFixture("cg-receiver-site-default-", cell.files);
@@ -433,13 +433,7 @@ nativeDescribe("receiver method call edges", () => {
         ["viaMethod", memberId("method", 10), 17],
         ["viaThis", memberId("match", 4), 14],
       ];
-      const legacy = [
-        ["viaArrow", memberId("arrow", 8), 15],
-        ["viaExpression", memberId("expression", 9), 16],
-      ];
-      expect(calls).toEqual(
-        byEngine("an instance super field call", [...throughFields, ...legacy].sort(), throughFields),
-      );
+      expect(calls).toEqual(throughFields);
     } finally {
       await disposeConsumerAgreementFixture(fixture);
     }
@@ -461,7 +455,7 @@ nativeDescribe("receiver method call edges", () => {
     const derived = nodeIn(graph, "derived.ts", "shared");
     const run = nodeIn(graph, "derived.ts", "run");
     expect(callsiteTexts(graph, base, run, files)).toBeNull();
-    const found = byEngine("a call with too many arguments", null, ["shared"]);
+    const found = ["shared"];
     expect(callsiteTexts(graph, derived, run, files)).toEqual(found);
   });
 
@@ -851,8 +845,7 @@ nativeDescribe("receiver method call edge language parity", () => {
       prepareSpy.mockRestore();
     }
   });
-  it("does not attribute Python instance-shadowed calls to class methods", async () => {
-    useTypeScriptEngine("a Python member of a known value");
+  it("leads a call of a method that the instance replaces to its declaration in Python", async () => {
     const files: Record<string, string> = {
       "pyexample.py": [
         "class PyExample:",
@@ -866,8 +859,8 @@ nativeDescribe("receiver method call edge language parity", () => {
     const graph = await buildFixture("cg-receiver-py-instance-shadow-", files);
     const helper = nodeIn(graph, "pyexample.py", "py_helper");
     const run = nodeIn(graph, "pyexample.py", "py_run");
-    expect(callsiteTexts(graph, helper, run, files)).toBeNull();
-    expect(outgoingCallCount(graph, run)).toBe(0);
+    expect(callsiteTexts(graph, helper, run, files)).toEqual(["py_helper"]);
+    expect(outgoingCallCount(graph, run)).toBe(1);
   });
 
   it("records calls edges for C# this receivers", async () => {
@@ -2197,7 +2190,7 @@ nativeDescribe("receiver construction, reassignment, typed parameters, and stati
       const member = nodeIn(graph, testCase.file, testCase.member);
       if (callsiteTexts(graph, member, caller, files)) resolved.push(testCase.file);
     }
-    expect(resolved).toEqual([...byEngine("a member behind a known type", [], ["run.ts"]), "Run.java", "run.go"]);
+    expect(resolved).toEqual([...["run.ts"], "Run.java", "run.go"]);
   });
 
   it("records static calls through Java values without crossing C# or PHP member scopes", async () => {
@@ -3252,7 +3245,7 @@ nativeDescribe("receiver call arity and callable metadata regressions", () => {
         callsiteTexts(graph, member, nodeIn(graph, testCase.file, testCase.oneCaller), files),
         `${testCase.file} one-argument control call`,
       ).toEqual([testCase.member]);
-      const isCounted = /\.[jt]sx?$/.test(testCase.file) && byEngine("a call with too many arguments", false, true);
+      const isCounted = /\.[jt]sx?$/.test(testCase.file);
       expect(
         callsiteTexts(graph, member, nodeIn(graph, testCase.file, testCase.badCaller), files),
         `${testCase.file} over-arity call`,
@@ -3538,7 +3531,6 @@ nativeDescribe("receiver call arity and callable metadata regressions", () => {
     expect(outgoingCallCount(pyGraph, nodeIn(pyGraph, "box.py", "caller"))).toBe(0);
   });
   it("resolves Python non-callable callees to their bindings without call edges", async () => {
-    useTypeScriptEngine("a call of a Python class");
     const source = [
       "class Box:",
       "    count = 1",
@@ -3580,7 +3572,7 @@ nativeDescribe("receiver call arity and callable metadata regressions", () => {
       expect(countGoto.definition.kind).toBe(SymbolKind.Variable);
       expect(countGoto.definition.range.start.line).toBe(2);
     }
-    expect(outgoingCallCount(graph, nodeIn(graph, "box.py", "make"))).toBe(0);
+    expect(outgoingCallCount(graph, nodeIn(graph, "box.py", "make"))).toBe(1);
     expect(outgoingCallCount(graph, nodeIn(graph, "box.py", "caller"))).toBe(0);
   });
   it("records C# partial and Swift extension receiver calls across shared owners", async () => {

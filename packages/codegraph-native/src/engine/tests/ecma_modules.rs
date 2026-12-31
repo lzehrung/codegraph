@@ -49,6 +49,21 @@ fn a_path_stands_for_a_file_and_then_for_a_folder() {
     assert_eq!(near(&[("app/kit.js", RUN)]), "app/kit.js:1:17 run");
 }
 
+/// `export` and `from` can stand on lines of their own. Nothing else moves, so the places behind them are right as well.
+#[test]
+fn an_export_can_stand_on_several_lines() {
+    let user = "import { run } from './kit'\nrun()\n";
+    let at = |kit: &str| meant(&[("app/deep.ts", RUN), ("app/kit.ts", kit)], user, "|run()");
+    let deep = "app/deep.ts:1:17 run";
+    assert_eq!(at("export\n{\nrun\n}\nfrom './deep'\n"), deep);
+    assert_eq!(at("export { run }\r\n  from './deep'\r\n"), deep);
+    assert_eq!(at("export\n\nfunction run() {}\n"), "app/kit.ts:3:10 run");
+    assert_eq!(at("export\n{ run }\nfunction run() {}\n"), "app/kit.ts:3:10 run");
+    // A comment ends with its line, and what stands in a string is no code.
+    assert_eq!(at("// export\nfunction run() {}\n"), "Unresolved(UnknownName)");
+    assert_eq!(at("const text = `\nexport\n`\nfunction run() {}\n"), "Unresolved(UnknownName)");
+}
+
 /// A package can have a file for each way of loading. The importing file and the config of the compiler say which way an
 /// `import` is compiled to. Where neither does, both files count.
 #[test]

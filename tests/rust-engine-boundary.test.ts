@@ -11,9 +11,11 @@ import { searchCodegraphWithSession } from "../src/agent/search.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { selectEngine } from "../src/engine/selection.js";
 import { engineFileOf, engineViewOf } from "../src/engine/view.js";
+import type { GraphBuildOptions } from "../src/graphs/types.js";
 import {
   buildGraphDelta,
   buildProjectIndex,
+  buildProjectIndexIncremental,
   buildSymbolGraph,
   buildSymbolGraphDetailed,
   findReferences,
@@ -31,13 +33,14 @@ import {
   type Range,
   type SymbolDef,
 } from "../src/index.js";
-import { dependencyFamilyOfLanguage } from "../src/indexer/dependency-recorder.js";
+import { dependencyFamilyOfLanguage } from "../src/languages/families.js";
 import { getAllLanguages } from "../src/languages/registry.js";
 import { createCodegraphMcpHandlers } from "../src/mcp/handlers.js";
 import { __resetNativeTreeSitterBindingForTests, getCurrentNativeBindingOrigin } from "../src/native/runtime.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { loadOtherAddon } from "./helpers/engine.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
+import { runGit } from "./helpers/git.js";
 
 const BUILD: BuildOptions = { cache: "off", threads: 2, useNativeWorkers: false, logLevel: "silent" };
 const ENGINES = ["typescript", "rust"] as const;
@@ -334,7 +337,11 @@ describe("the files of the Rust engine", () => {
     expect(mixed.buildReport?.engine?.families.js?.engine).toBe("rust");
     const use = await goToDefinition(mixed, { file: at(root, "Other.kt"), line: 2, column: 13 });
     expect(use).toMatchObject({ status: "ok", definition: { file: at(root, "Box.java"), localName: "Box" } });
-    expect(engineViewOf(await build(root, "typescript"))).toBeUndefined();
+    const older = await build(root, "typescript");
+    expect(older.buildReport?.engine?.families).toMatchObject({
+      jvm: { engine: "typescript" },
+      js: { engine: "rust" },
+    });
   });
 
   it("keeps an anonymous object's supertype out of unresolved imports", async () => {
@@ -501,7 +508,6 @@ describe("the files of the Rust engine", () => {
       const { byFile, graph } = await build(root, "rust", opts);
       return shown(root, [[...byFile.values()], [...graph.nodes].sort(), graph.edges.map((edge) => edge).sort(byText)]);
     };
-    // Only the other engine follows a hint.
     const elsewhere = { graph: { resolutionHints: ["."] } };
     const steps: [step: () => Promise<void>, opts: BuildOptions][] = [
       [async () => {}, elsewhere],
@@ -517,15 +523,141 @@ describe("the files of the Rust engine", () => {
     }
   });
 
-  it("do not include a project whose options send imports elsewhere", async () => {
-    const root = await project({ "api.ts": API });
-    const index = await build(root, "rust", { ...BUILD, graph: { resolutionHints: ["."] } });
-    expect(engineViewOf(index)).toBeUndefined();
+  it.each([
+    [
+      "heuristic",
+      'const path = require("path");\nrequire(path.join(__dirname, "hidden", "kit"));\n',
+      "./hidden/kit",
+      "hidden/kit.js",
+      { dynamicImportHeuristics: true },
+    ],
+    ["package", 'import "kit";\n', "kit", "node_modules/kit/index.js", { resolveNodeModules: true }],
+    ["hint", 'import "kit";\n', "kit", "hidden/kit.js", { resolutionHints: ["hidden"] }],
+  ] satisfies readonly [string, string, string, string, GraphBuildOptions][])(
+    "invalidates cached %s edges when an unlisted target changes",
+    async (name, source, raw, file, graph) => {
+      const root = await project({ "main.js": source, ".gitignore": "hidden/\nnode_modules/\n" });
+      if (name !== "package") await fsp.mkdir(path.dirname(at(root, file)), { recursive: true });
+      runGit(root, ["init"]);
+      runGit(root, ["add", "."]);
+      runGit(root, ["commit", "-m", "start"]);
+      const session = createAgentSession({
+        root,
+        buildOptions: { ...BUILD, cache: "memory", graph },
+        freshness: { policy: "auto" },
+      });
+      const target = (index: ProjectIndex) => index.graph.edges.find((edge) => edge.raw === raw)?.to;
+      const absent = { type: "external", name: raw };
+      const present = { type: "file", path: at(root, file) };
+      const create = async () => {
+        await fsp.mkdir(path.dirname(at(root, file)), { recursive: true });
+        await fsp.writeFile(at(root, file), "module.exports = 1;\n");
+      };
+      const remove = () => fsp.rm(at(root, file));
+      const move = (from: string, to: string) => fsp.rename(at(root, from), at(root, to));
+      const disk = () => buildProjectIndexIncremental(root, { ...BUILD, cache: "disk", graph });
+      const check = async (expected: typeof absent | typeof present) => {
+        expect(target(await buildProjectIndex(root, { ...BUILD, graph }))).toEqual(expected);
+        expect(target(await disk())).toEqual(expected);
+        expect(target(await disk())).toEqual(expected);
+        expect(target((await session.loadProject()).index)).toEqual(expected);
+      };
+      try {
+        await check(absent);
+        for (const [change, expected] of [
+          [create, present],
+          [() => move(file, `${file}.away`), absent],
+          [() => move(`${file}.away`, file), present],
+          [remove, absent],
+          [create, present],
+        ] as const) {
+          await change();
+          session.markChanged!();
+          expect(await session.checkFreshness!()).toMatchObject({ state: "refreshed" });
+          await check(expected);
+        }
+        if (name === "package") {
+          const alternate = "node_modules/kit/alternate.js";
+          await fsp.writeFile(at(root, alternate), "module.exports = 2;\n");
+          await fsp.writeFile(at(root, "node_modules/kit/package.json"), '{"main":"./alternate.js"}');
+          session.markChanged!();
+          expect(await session.checkFreshness!()).toMatchObject({ state: "refreshed" });
+          await check({ type: "file", path: at(root, alternate) });
+        }
+      } finally {
+        session.invalidate();
+      }
+    },
+  );
+
+  it("lead imports where the options of a build say, and only as long as it says so", async () => {
+    const api = "export function send(): void {}\n";
+    const root = await project({
+      "src/page.ts": 'import { send } from "kit/api";\nimport { pick } from "box";\nsend();\npick();\n',
+      "src/old.cjs": 'const { pick } = require("box");\npick();\n',
+      "src/loader.js": 'const path = require("path");\nrequire("./named");\nrequire(path.join(__dirname, "found"));\n',
+      "src/found.js": 'require(path.join(__dirname, "named"));\nrequire("./named");\n',
+      "src/named.js": "module.exports = 1;\n",
+      "src/api.ts": api,
+      "lib/kit/api.ts": api,
+      "app/node_modules/box/index.js": "exports.pick = 1;\n",
+      "node_modules/box/package.json":
+        '{ "name": "box", "exports": { "import": "./esm.mjs", "require": "./cjs.cjs" } }',
+      "node_modules/box/esm.mjs": "export function pick() {}\n",
+      "node_modules/box/cjs.cjs": "exports.pick = () => {};\n",
+    });
+    const read = async (graph: BuildOptions["graph"], cache: "off" | "disk" | "memory"): Promise<string[]> => {
+      const index = await build(root, "rust", { ...BUILD, cache, ...(graph ? { graph } : {}) });
+      expect(engineFileOf(index, at(root, "src/page.ts"))).toBeDefined();
+      const opened = await goToDefinition(index, { file: at(root, "src/page.ts"), line: 3, column: 1 });
+      const own = (file: string): string => normalizePath(path.relative(root, file));
+      const edges = index.graph.edges.map(({ from, to, resolved, confidence }) => {
+        const target = to.type === "file" ? own(to.path) : to.name;
+        return `${own(from)} -> ${target}${resolved ? ` ${resolved} ${confidence}` : ""}`;
+      });
+      return [opened.status === "ok" ? own(opened.definition.file) : opened.status, ...edges.sort()];
+    };
+    const always = ["src/found.js -> src/named.js", "src/loader.js -> path", "src/loader.js -> src/named.js"];
+    const outside = ["src/old.cjs -> box", "src/page.ts -> box", "src/page.ts -> kit/api"];
+    const plain = ["not_found", ...always, ...outside];
+    const hinted = [
+      "lib/kit/api.ts",
+      ...always,
+      "src/old.cjs -> box",
+      "src/page.ts -> box",
+      "src/page.ts -> lib/kit/api.ts",
+    ];
+    const installed = [
+      "not_found",
+      ...always,
+      "src/old.cjs -> node_modules/box/cjs.cjs",
+      "src/page.ts -> kit/api",
+      "src/page.ts -> node_modules/box/esm.mjs",
+    ];
+    const guessed = ["not_found", ...[...always, "src/loader.js -> src/found.js heuristic 0.7", ...outside].sort()];
+    const lib = path.join(root, "lib/kit/api.ts");
+    const nothing = async (): Promise<void> => {};
+    const steps: [name: string, step: () => Promise<void>, graph: BuildOptions["graph"], expected: string[]][] = [
+      ["no option", nothing, undefined, plain],
+      ["a hint", nothing, { resolutionHints: ["missing", "lib"] }, hinted],
+      ["a hint without its file", async () => await fsp.rm(lib), { resolutionHints: ["lib"] }, plain],
+      ["a hint with its file again", async () => await fsp.writeFile(lib, api), { resolutionHints: ["lib"] }, hinted],
+      ["no hint any more", nothing, undefined, plain],
+      ["packages", nothing, { resolveNodeModules: true }, installed],
+      ["heuristics", nothing, { dynamicImportHeuristics: true }, guessed],
+      ["no option any more", nothing, undefined, plain],
+    ];
+    for (const [name, step, graph, expected] of steps) {
+      await step();
+      for (const cache of ["off", "disk", "memory"] as const) {
+        expect(await read(graph, cache), `${name}, cache ${cache}`).toEqual(expected);
+      }
+    }
   });
 });
 
 describe("a list that a place asks for", () => {
-  it.each(ENGINES)("is about what go-to-definition opens there (engine '%s')", async (engine) => {
+  it("is about what go-to-definition opens there", async () => {
     const lines = {
       "a.ts": [
         "export interface Theme { color: string }",
@@ -546,7 +678,7 @@ describe("a list that a place asks for", () => {
     };
     const text = Object.entries(lines).map(([file, each]) => [file, `${each.join("\n")}\n`]);
     const root = await project({ "go.mod": "module a\n\ngo 1.22\n", ...Object.fromEntries(text) });
-    const index = await build(root, engine);
+    const index = await build(root, "rust");
     const asked = async (request: { file: string } & Pos): Promise<string[]> => {
       const found = await findReferences(index, { ...request, file: at(root, request.file) });
       return found.status === "ok" ? placesOf(root, [found.definition, ...found.references]) : [found.reason];
@@ -557,16 +689,14 @@ describe("a list that a place asks for", () => {
     expect(await asked({ file: "a.ts", line: 4, column: 22 })).toEqual(["a.ts:2:7", ...variable]);
     // The signature itself, although go-to-definition opens the implementation.
     expect((await asked({ file: "a.ts", line: 6, column: 17 }))[0]).toBe("a.ts:6:17");
-    // An embedded field has no other name to ask by. The TypeScript engine lists its type as well.
-    const field = ["a.go:3:18", "a.go:4:35"];
-    const embedded = engine === "rust" ? ["a.go:3:18", ...field] : ["a.go:2:6", "a.go:2:6", ...field];
+    // An embedded field has no other name to ask by.
+    const embedded = ["a.go:3:18", "a.go:3:18", "a.go:4:35"];
     expect(await asked({ file: "a.go", line: 3, column: 18 })).toEqual(embedded);
 
-    // Whoever asks by the symbol of the property still gets the property, which the TypeScript engine does not find.
+    // Whoever asks by the symbol of the property still gets the property.
     const shade = await goToDefinition(index, { file: at(root, "a.ts"), line: 8, column: 26 });
     const found = shade.status === "ok" && (await findReferences(index, { def: shade.definition }));
-    const property = engine === "rust" && ["a.ts:4:22", "a.ts:8:26"];
-    expect(found && found.status === "ok" && placesOf(root, found.references)).toEqual(property);
+    expect(found && found.status === "ok" && placesOf(root, found.references)).toEqual(["a.ts:4:22", "a.ts:8:26"]);
   });
 });
 
@@ -950,33 +1080,35 @@ describe("a native addon without the engine that this version reads", () => {
   const unported = { ...owned, fallback: { reason: "unported-family", files: 1 } };
 
   // Layout 25 predates the import visibility bits and the additional JVM import kind.
-  it.each([1, 25, undefined])("is an error only for whoever asks for that engine (layout %s)", async (layout) => {
-    const root = await project({ "api.ts": API });
+  it.each([1, 25, undefined])("is an error for a language without older rules (layout %s)", async (layout) => {
+    const [script, java] = [await project({ "api.ts": API }), await project({ "Box.java": "class Box {}\n" })];
     loadOtherAddon(layout);
-    await expect(build(root, "rust")).rejects.toThrow("does not contain the Rust engine");
-    for (const [engine, js] of [
+    for (const engine of ["rust", "typescript", ""] as const) {
+      await expect(build(script, engine), engine).rejects.toThrow("does not match this version of Codegraph");
+    }
+    await expect(build(java, "rust")).rejects.toThrow("does not match this version of Codegraph");
+    for (const [engine, jvm] of [
       ["typescript", owned],
       ["", left],
     ] as const) {
       const report: BuildReport = { timings: {} };
-      const index = await build(root, engine, { ...BUILD, report });
-      expect(await uses(root, index, "send")).toEqual(["complete", "api.ts:1:17", "api.ts:2:1"]);
-      expect(report.engine).toEqual({ families: { js } });
+      await build(java, engine, { ...BUILD, report });
+      expect(report.engine).toEqual({ families: { jvm } });
     }
   });
 
-  it("leaves the project to the TypeScript engine, and says why for each family", () => {
+  it("leaves the languages with older rules to the TypeScript engine, and says why for each family", () => {
     vi.stubEnv("CODEGRAPH_ENGINE", "");
-    const files = ["/p/api.ts", "/p/main.go", "/p/notes.rb"];
+    const files = ["/p/Box.java", "/p/Kit.cs", "/p/notes.rb"];
     const select = (): [readonly string[] | undefined, unknown] => {
       const report: BuildReport = { timings: {} };
       const selected = selectEngine(files, BUILD, report);
       return [selected?.families, report.engine?.families];
     };
-    expect(select()).toEqual([["js", "go"], { js: owned, go: owned, ruby: unported }]);
+    expect(select()).toEqual([["jvm", "csharp"], { jvm: owned, csharp: owned, ruby: unported }]);
     for (const layout of [1, undefined]) {
       loadOtherAddon(layout);
-      expect(select()).toEqual([undefined, { js: left, go: left, ruby: unported }]);
+      expect(select()).toEqual([undefined, { jvm: left, csharp: left, ruby: unported }]);
       __resetNativeTreeSitterBindingForTests();
     }
   });
@@ -994,9 +1126,27 @@ describe("a native addon without the engine that this version reads", () => {
 });
 
 describe("the choice of an engine", () => {
+  it("warns once after a silent build when the older engine is requested", async () => {
+    vi.stubEnv("CODEGRAPH_ENGINE", "typescript");
+    vi.resetModules();
+    // Load a fresh copy so earlier tests cannot consume this process's one notice.
+    const { buildProjectIndex: build } = await import("../src/index.js");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const root = await project({ "api.ts": API });
+      await build(root, BUILD);
+      expect(warn).not.toHaveBeenCalled();
+      for (const _ of [1, 2]) await build(root, { ...BUILD, logLevel: "warn" });
+      const messages = warn.mock.calls.flat().filter((message) => String(message).includes("now applies only"));
+      expect(messages).toEqual([expect.stringContaining("no longer have other rules")]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it.each(["", " rust ", "typescript", " typescript"])("takes '%s'", async (value) => {
     vi.stubEnv("CODEGRAPH_ENGINE", value);
-    const index = await buildProjectIndex(await project({ "api.ts": API }), BUILD);
+    const index = await buildProjectIndex(await project({ "Box.java": "class Box {}\n" }), BUILD);
     expect(!!engineViewOf(index)).toBe(!value.includes("typescript"));
   });
 

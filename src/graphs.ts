@@ -17,7 +17,7 @@ export {
   graphToMermaidSymbols,
   graphToMermaidSymbolsWithFiles,
 } from "./graphs/symbol-render.js";
-export { collectModuleSpecifiersFromSource } from "./graphs/specifiers.js";
+export { specifiersOfText as collectModuleSpecifiersFromSource } from "./engine/text.js";
 export { buildSymbolGraph } from "./graphs/symbol-graph.js";
 export { buildSymbolGraphDetailed } from "./graphs/symbol-graph-detailed.js";
 export type { AstGrepHit, TextGrepHit } from "./graphs/grep.js";

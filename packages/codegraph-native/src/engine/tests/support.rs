@@ -194,7 +194,7 @@ impl Fixture {
             let on_disk =
                 self.now.sought().into_iter().filter(|path| is_unlisted(path) && self.files.contains_key(path));
             let (closed, files) = on_disk.partition(|path| self.files[path] == UNREAD);
-            let Some((next, work)) = self.now.beside(files, closed, 1) else { break };
+            let Some((next, work)) = self.now.beside(files, closed, Vec::new(), 1) else { break };
             (self.now, self.last) = (Arc::new(next), self.last.and(work));
         }
         (self.now(), self.last)

@@ -23,7 +23,7 @@ use super::parallel;
 use super::tables::{FileId, PathRules};
 use super::text::Span;
 use super::update::{Listing, Reading, Update, UpdateError};
-use columns::{DeclarationColumns, GlobColumns, GraphColumns, ModuleColumns};
+use columns::{DeclarationColumns, GlobColumns, GraphColumns, ModuleColumns, ScopeColumns};
 
 /// A listed file: its absolute path with forward slashes, the language id if this engine owns it, and what
 /// TypeScript compares to see whether it changed.
@@ -313,11 +313,18 @@ impl EngineGeneration {
     }
 
     /// The same state with exactly those files beside the listed ones, some of those that were sought. Imports can lead to
-    /// them. At the `closed` paths stands something that nobody can or may read. Nothing if it has all of that already.
-    /// After any other answer it can seek further paths.
+    /// them. At the `closed` paths stands something that nobody can or may read. The `manifests` stay until the next call.
+    /// Nothing if it has all of that already. After any other answer it can seek further paths.
     #[napi]
-    pub fn beside(&self, env: Env, files: Vec<String>, closed: Vec<String>) -> Result<Option<EngineGeneration>> {
-        let next = guarded(|| self.generation.beside(files, closed, self.threads))?;
+    pub fn beside(
+        &self,
+        env: Env,
+        files: Vec<String>,
+        closed: Vec<String>,
+        manifests: Vec<EngineManifest>,
+    ) -> Result<Option<EngineGeneration>> {
+        let manifests = manifests.into_iter().map(|each| (each.path, each.text.unwrap_or_default())).collect();
+        let next = guarded(|| self.generation.beside(files, closed, manifests, self.threads))?;
         next.map(|(generation, work)| Self::new(env, generation, self.work.and(work), self.threads)).transpose()
     }
 
@@ -348,6 +355,12 @@ impl EngineGeneration {
             parallel::map(&files, threads, |file| generation.facts(*file).is_some());
             columns::declarations(generation, files.iter().copied(), None)
         })
+    }
+
+    /// The scopes of a file with what they bind. Nothing for a file without facts.
+    #[napi]
+    pub fn scopes(&mut self, file: u32) -> Result<Option<ScopeColumns>> {
+        self.answer(|generation| generation.facts(FileId(file)).map(|facts| columns::scopes(facts)))
     }
 
     /// The files with an occurrence that code outside the file could name. A caller still needs to resolve each site.

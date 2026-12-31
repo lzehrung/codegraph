@@ -9,7 +9,7 @@ import type { ProjectIndex } from "../src/indexer/types.js";
 import { expectReferenceDoubt, expectRenameDoubt } from "./helpers/coverage-witness.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { requestAt, siteOf, snapshotOf, writeFiles, type Site } from "./helpers/warm-builds.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine } from "./helpers/engine.js";
 
 const FORMS = ["read", "call", "write", "chain"] as const;
 const DECOYS = ["none", "local", "parameter", "function", "none"] as const;
@@ -220,12 +220,14 @@ function fixture(row: Row, decoy: Decoy) {
 }
 
 const PARTIAL_FUNCTIONS = new Set(["java", "csharp", "c", "ruby", "swift"]);
-const FUNCTION_SELECTOR_DOUBTS = new Set(["go", "js", "python", "rust", "ts", "tsx"]);
+const FUNCTION_SELECTOR_DOUBTS = new Set(["go", "js", "rust", "ts", "tsx"]);
 const POSITION_RENAME_LIMITS: Readonly<Record<string, readonly Decoy[]>> = {
   php: ["local", "parameter"],
-  python: ["parameter"],
   ruby: ["parameter"],
 };
+
+// A call can pass the parameter by its name, also one that nothing in the project shows.
+const NAMED_PARAMETERS = new Set(["python"]);
 
 function readPosition(position: Position): Position {
   return { line: position.line, column: position.column };
@@ -308,14 +310,13 @@ async function checkMatrix(index: ProjectIndex, root: string, file: string, lang
   const edits = rename.edits.map(({ range }) => readPosition(range.start));
   expect.soft(edits, `${language}/${decoy} rename edits`).toEqual(expectedSites);
   if (doubt) expectRenameDoubt(rename, doubt);
-  else expect(rename.safe).toBe(!expectedPartial);
+  else expect(rename.safe).toBe(!expectedPartial && !(decoy === "parameter" && NAMED_PARAMETERS.has(language)));
   return { outcomes, locations, coverage: references.referenceCoverage, bare: bare.status, edits, safe: rename.safe };
 }
 
 it.each(Object.entries(ROWS))(
   "%s keeps selector slots out of bare lookup on cold and warm indexes",
   async (language, row) => {
-    useTypeScriptEngine("a Python list that needs no doubt", /\bpython\b/);
     const root = await mkTmpDir("cg-selector-resolution-");
     const file = path.join(root, row.file);
     const moved = path.join(root, `moved-${row.file}`);

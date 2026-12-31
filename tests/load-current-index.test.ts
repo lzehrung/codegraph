@@ -184,7 +184,8 @@ describe("loadCurrentProjectIndex freshness decisions", () => {
     await loadProjectScope(root, report, { graph: { resolveNodeModules: true } });
     expect(report.manifest?.reused).toBe(false);
     expect(report.manifest?.reason).toBe("graphOptionsMismatch");
-    expect(report.files?.parsed).toBe(3);
+    // The options only redirect imports, so what the texts say is still known.
+    expect(report.files?.parsed).toBe(0);
   });
 
   it("falls back safely when the persisted snapshot is malformed", async () => {

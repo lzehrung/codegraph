@@ -17,7 +17,7 @@ export type CallResultEvidence = {
   binding: CallResultBinding;
   previous?: CallResultEvidence;
   /** The local's own written type must agree with a call assigned to it. */
-  declared?: { name: SyntaxNodeLike; type: SyntaxNodeLike };
+  declared?: { name: SyntaxNodeLike };
 };
 
 /** Receiver lookup sees the property even when its ability to accept a call is not proven. */

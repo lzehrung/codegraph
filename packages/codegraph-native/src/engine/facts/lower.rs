@@ -89,7 +89,12 @@ fn read(language: Language, path: &str, source: &str, script: Option<&Script>) -
         return Err(LowerError::TooLarge);
     }
     let grammar = language_for_id(language.id()).ok_or(LowerError::Parse)?;
-    let parse = |source: &str| parse_source(source, language.id(), &grammar).map_err(|_| LowerError::Parse);
+    let raw = |source: &str| parse_source(source, language.id(), &grammar).map_err(|_| LowerError::Parse);
+    let parse = |source: &str| {
+        let tree = raw(source)?;
+        let mended = language.rules().mended.and_then(|mended| mended(source, tree.root_node()));
+        mended.as_deref().map_or(Ok(tree), raw)
+    };
     let mut tree = parse(source)?;
     let active = language.rules().symbols.and_then(|has| arms::active(source, tree.root_node(), &has));
     let (source, left_out) = active.as_ref().map_or((source, &[][..]), |(text, left_out)| (text, left_out));

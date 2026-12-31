@@ -19,7 +19,6 @@ import {
   type CheckedBuild,
   type WarmBuild,
 } from "./helpers/warm-builds.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const PYTHON_MONOREPO_MANIFEST = '[project]\nname = "PKG"\nversion = "0.0.1"\n';
 
@@ -42,10 +41,8 @@ type ImportCase = {
   /** A from-import can keep its package edge even without the named child. */
   packageEdge?: string;
   stdlib?: true;
-  /** The rename preview stays unsafe: it does not edit the name inside a from-import. */
-  unsafeRename?: true;
-  /** A same-name import token comes before the call when the module is absent. */
-  unboundNameLine?: number;
+  /** The line of a name that stays open without the module. A member of a missing module is one of a package. */
+  openNameLine?: number;
 };
 
 const cases: ImportCase[] = [
@@ -90,29 +87,28 @@ const cases: ImportCase[] = [
     name: "absolute named import in an initialized stub package",
     importer: "pkg/run.pyi",
     source: "from palette import render\n\ndef draw():\n    return render()\n",
-    unboundNameLine: 1,
+    openNameLine: 1,
     files: { "pkg/__init__.pyi": "" },
     specifier: "palette",
     target: "palette.pyi",
     decoy: "pkg/palette.pyi",
-    unsafeRename: true,
   },
   {
     name: "absolute star import in a package initializer",
     importer: "pkg/__init__.py",
     source: "from palette import *\n\ndef draw():\n    return render()\n",
+    openNameLine: 4,
     files: {},
     specifier: "palette",
     target: "palette.py",
     decoy: "pkg/palette.py",
-    unsafeRename: true,
   },
   {
     name: "type-only absolute import",
     importer: "pkg/run.py",
     source:
       "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from palette import render\ndef draw(): render()\n",
-    unboundNameLine: 3,
+    openNameLine: 3,
     files: { "pkg/__init__.py": "" },
     specifier: "palette",
     target: "palette.py",
@@ -137,16 +133,6 @@ const cases: ImportCase[] = [
     decoy: "other/palette.py",
   },
   {
-    name: "manifest-rooted import of an initializer's own package",
-    importer: "example/widget/__init__.py",
-    source: "from widget import views\n\ndef draw():\n    return views.render()\n",
-    files: { "example/__init__.py": "", "example/pyproject.toml": PYTHON_SRC_FLIT },
-    specifier: "widget",
-    target: "example/widget/views.py",
-    decoy: "example/widget/widget/views.py",
-    packageEdge: "example/widget/__init__.py",
-  },
-  {
     name: "qualified self-import from the declared source root",
     importer: "src/widget/palette.py",
     source: "import widget.palette as colors\n\ndef draw():\n    return colors.render()\n",
@@ -157,24 +143,14 @@ const cases: ImportCase[] = [
     packageEdge: "src/widget/palette.py",
   },
   {
-    name: "absolute import beside an initializer-chain gap",
-    importer: "plugins/namespace/entry/__init__.py",
-    source: USE,
-    files: { "plugins/__init__.py": "" },
-    specifier: "palette",
-    target: "palette.py",
-    decoy: "plugins/namespace/palette.py",
-  },
-  {
     name: "relative import beside a root-level namesake",
     importer: "pkg/run.py",
     source: "from .palette import render\n\ndef draw():\n    return render()\n",
-    unboundNameLine: 1,
+    openNameLine: 1,
     files: { "pkg/__init__.py": "" },
     specifier: ".palette",
     target: "pkg/palette.py",
     decoy: "palette.py",
-    unsafeRename: true,
   },
   {
     name: "absolute import of a stdlib namesake in a monorepo package",
@@ -194,20 +170,12 @@ const cases: ImportCase[] = [
 
 type TargetedCase = ImportCase & { target: string };
 
-/**
- * A module that imports itself by an absolute alias is left out: its use of the alias resolves for go-to-definition and
- * the call graph, but the declaration's references and rename edits miss it (the same on the base build).
- */
-function hasSeparateTarget(row: ImportCase): row is TargetedCase {
-  return !!row.target && row.target !== row.importer;
+function hasTarget(row: ImportCase): row is TargetedCase {
+  return !!row.target;
 }
 
 describe("Python import roots", () => {
   it.each(cases)("uses only the real target for $name", async (row) => {
-    useTypeScriptEngine(
-      "a Python list that needs no doubt",
-      /absolute alias in a regular pa|absolute import under an unini|absolute import from the proje|absolute import of the importi|sibling of a standalone script|sibling of a pytest test witho|manifest-rooted import of an i|qualified self-import from the|absolute import beside an init|absolute import of a stdlib na/,
-    );
     const root = await roots.create("cg-python-absolute-");
     const files = { ...row.files, [row.decoy]: FUNCTION, [row.importer]: row.source };
     await writeFiles(root, files);
@@ -226,9 +194,9 @@ describe("Python import roots", () => {
       const targetLine = row.target === row.importer ? 5 : 1;
       expect(answers.gotos).toEqual([target ? `${target}:${targetLine}:5` : "not_found"]);
       const decoySite = `${row.decoy}:${declarations[0]!.line}:5`;
-      const witnessLine = row.unboundNameLine ?? site.line;
-      const witnessColumn = row.source.split("\n")[witnessLine - 1]!.indexOf(site.token) + 1;
-      const unaccountedOccurrence = target ? undefined : `${row.importer}:${witnessLine}:${witnessColumn}`;
+      const openLine = target ? undefined : row.openNameLine;
+      const openColumn = openLine && row.source.split("\n")[openLine - 1]!.indexOf(site.token) + 1;
+      const unaccountedOccurrence = openLine && `${row.importer}:${openLine}:${openColumn}`;
       expect(answers.references).toEqual([
         {
           coverage: unaccountedOccurrence ? "partial" : "complete",
@@ -236,7 +204,7 @@ describe("Python import roots", () => {
           ...(unaccountedOccurrence ? { unaccountedOccurrence } : {}),
         },
       ]);
-      expect(answers.renames).toEqual([{ safe: !!target, sites: [decoySite] }]);
+      expect(answers.renames).toEqual([{ safe: !unaccountedOccurrence, sites: [decoySite] }]);
       expect(answers.calls.some((call) => call.startsWith(`${row.importer}:draw -> ${row.decoy}:render`))).toBe(false);
       const filesOnDisk = [...Object.keys(files), ...(target ? [target] : [])];
       const standalone = await collectGraph(
@@ -261,13 +229,9 @@ describe("Python import roots", () => {
     }
   });
 
-  it.each(cases.filter(hasSeparateTarget))(
+  it.each(cases.filter(hasTarget))(
     "reports the use as a reference, rename edit and call of the real target for $name",
     async (row) => {
-      useTypeScriptEngine(
-        "the partners of a Python name",
-        /absolute named import in an in|absolute star import in a pack|manifest-rooted import of an i|absolute import beside an init|relative import beside a root-/,
-      );
       const root = await roots.create("cg-python-absolute-");
       const { target } = row;
       await writeFiles(root, {
@@ -296,7 +260,7 @@ describe("Python import roots", () => {
         { coverage: "complete", sites: [decoySite] },
       ]);
       expect(answers.renames).toEqual([
-        { safe: !row.unsafeRename, sites: expect.arrayContaining([targetSite, useSite]) },
+        { safe: true, sites: expect.arrayContaining([targetSite, useSite]) },
         { safe: true, sites: [decoySite] },
       ]);
       const callsAtUse = (callee: string): string[] =>
@@ -307,6 +271,49 @@ describe("Python import roots", () => {
       expect(callsAtUse(row.decoy)).toEqual([]);
     },
   );
+
+  it("does not find a package through the manifest of a folder that is a package itself", async () => {
+    const root = await roots.create("cg-python-absolute-");
+    const importer = "example/widget/__init__.py";
+    const views = ["example/widget/views.py", "example/widget/widget/views.py"];
+    await writeFiles(root, {
+      "example/__init__.py": "",
+      "example/pyproject.toml": PYTHON_SRC_FLIT,
+      [importer]: "from widget import views\n\ndef draw():\n    return views.render()\n",
+      ...Object.fromEntries(views.map((file) => [file, FUNCTION])),
+    });
+    const index = await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
+    const answers = await probeAnswers(root, await snapshotOf(root, index), {
+      uses: [{ file: importer, ...site }],
+      declarations: views.map((file) => ({ file, line: 1, token: "render" })),
+      rename: true,
+    });
+    expect(answers.gotos).toEqual(["not_found"]);
+    expect(answers.references).toEqual(views.map((file) => ({ coverage: "complete", sites: [`${file}:1:5`] })));
+    const targets = index.graph.edges.filter(({ raw }) => raw === "widget").map(({ to }) => to);
+    expect(targets).toEqual([{ type: "external", name: "widget" }]);
+  });
+
+  it("looks beside the outermost package before it looks in the project", async () => {
+    const root = await roots.create("cg-python-absolute-");
+    // `plugins/namespace` has no initializer, so `entry` is a package by itself.
+    const importer = "plugins/namespace/entry/__init__.py";
+    await writeFiles(root, { "plugins/__init__.py": "", "palette.py": FUNCTION, [importer]: USE });
+    for (const target of ["palette.py", "plugins/namespace/palette.py"]) {
+      await writeFiles(root, { [target]: FUNCTION });
+      const index = await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
+      const answers = await probeAnswers(root, await snapshotOf(root, index), {
+        uses: [{ file: importer, ...site }],
+        declarations: [{ file: target, line: 1, token: "render" }],
+        rename: true,
+      });
+      const sites = [`${target}:1:5`, `${importer}:4:19`].sort();
+      expect(answers.gotos).toEqual([`${target}:1:5`]);
+      expect(answers.references).toEqual([{ coverage: "complete", sites }]);
+      expect(answers.renames).toEqual([{ safe: true, sites }]);
+      expect(answers.calls).toEqual([expect.stringContaining(`${importer}:draw -> ${target}:render`)]);
+    }
+  });
 
   const reopened: WarmBuild = {
     name: "reopened disk update",
@@ -325,13 +332,13 @@ describe("Python import roots", () => {
   /**
    * Walks the package, sibling and root-level module changes that move the three importers between the sibling, the
    * root-level module and no module, and runs `verify` on a warm build checked against a cold build at each step.
-   * `expected` is the module every importer reaches, or undefined when none is reachable. The project root is searched
-   * before a package directory, so a root-level module wins over the sibling whether or not the package has an
-   * initializer.
+   * `expected` gives the module that an importer reaches, if any. A file looks beside its outermost package first and then
+   * in the project. So while `pkg` is no package, the sibling serves `pkg/run.py` and the package `pkg/sub`, and never the
+   * plain folder `pkg/namespace`.
    */
   async function walkPackageChanges(
     warm: WarmBuild,
-    verify: (result: CheckedBuild, root: string, expected: string | undefined) => Promise<void>,
+    verify: (result: CheckedBuild, root: string, expected: (importer: string) => string | undefined) => Promise<void>,
   ): Promise<void> {
     const root = await roots.create("cg-python-absolute-cache-");
     const held = "pkg/held.py";
@@ -342,7 +349,8 @@ describe("Python import roots", () => {
       [sibling]: FUNCTION,
       "pkg/sub/__init__.py": "",
     });
-    const check = async (expected: string | undefined) => verify(await warmMatchingCold(warm, root), root, expected);
+    const check = async (near: string | undefined, far = near === sibling ? undefined : near) =>
+      verify(await warmMatchingCold(warm, root), root, (importer) => (importer === importers[2] ? far : near));
     const stubInitializer = `${initializer}i`;
     try {
       await check(sibling);
@@ -362,9 +370,9 @@ describe("Python import roots", () => {
       await check(undefined);
       await writeFiles(root, { [sibling]: FUNCTION });
       await check(sibling);
-      // A root-level module takes the imports from the sibling, with or without an initializer.
+      // With an initializer `pkg` is the outermost package, and only the root-level module is left.
       await writeFiles(root, { [rootPalette]: FUNCTION });
-      await check(rootPalette);
+      await check(sibling, rootPalette);
       await writeFiles(root, { [initializer]: "" });
       await check(rootPalette);
       await fsp.unlink(path.join(root, rootPalette));
@@ -372,7 +380,7 @@ describe("Python import roots", () => {
       await writeFiles(root, { [rootPalette]: FUNCTION });
       await check(rootPalette);
       await fsp.unlink(path.join(root, initializer));
-      await check(rootPalette);
+      await check(sibling, rootPalette);
       await fsp.unlink(path.join(root, rootPalette));
       await check(sibling);
     } finally {
@@ -381,16 +389,15 @@ describe("Python import roots", () => {
   }
 
   it.each(warmModes)("tracks package and sibling changes in a $name", async (warm) => {
-    useTypeScriptEngine("a Python project in another one");
     await walkPackageChanges(warm, async (result, root, expected) => {
       for (const file of importers) {
-        expect(await definitionLocation(result, root, { file, ...site })).toBe(expected && `${expected}:1`);
+        const target = expected(file);
+        expect(await definitionLocation(result, root, { file, ...site })).toBe(target && `${target}:1`);
       }
     });
   });
 
   it.each(warmModes)("moves references, renames and calls with the import root in a $name", async (warm) => {
-    useTypeScriptEngine("a Python project in another one");
     await walkPackageChanges(warm, async (result, root, expected) => {
       const exists = (file: string): Promise<boolean> =>
         fsp.access(path.join(root, file)).then(
@@ -404,26 +411,19 @@ describe("Python import roots", () => {
       const probe = { uses: importers.map((file) => ({ file, ...site })), declarations, rename: true, detail: true };
       const answers = await probeAnswers(root, await snapshotOf(root, result.index), probe);
       expect(answers).toEqual(await probeAnswers(root, await snapshotOf(root, result.cold), probe));
-      const useSites = importers.map((file) => `${file}:4:19`);
-      const sitesOf = (file: string): string[] =>
-        file === expected ? [`${file}:1:5`, ...useSites].sort() : [`${file}:1:5`];
-      const unaccountedOccurrence = expected ? undefined : "pkg/namespace/run.py:4:19";
+      const sitesOf = (file: string): string[] => {
+        const users = importers.filter((importer) => expected(importer) === file);
+        return [`${file}:1:5`, ...users.map((importer) => `${importer}:4:19`)].sort();
+      };
       expect(answers.references).toEqual(
-        declarations.map(({ file }) => ({
-          coverage: unaccountedOccurrence ? "partial" : "complete",
-          sites: sitesOf(file),
-          ...(unaccountedOccurrence ? { unaccountedOccurrence } : {}),
-        })),
+        declarations.map(({ file }) => ({ coverage: "complete", sites: sitesOf(file) })),
       );
       expect(answers.renames).toEqual(
-        declarations.map(({ file }) => ({
-          safe: !unaccountedOccurrence,
-          sites: sitesOf(file),
-          warnings: unaccountedOccurrence ? [`unaccounted_occurrence:${unaccountedOccurrence}`] : [],
-        })),
+        declarations.map(({ file }) => ({ safe: true, sites: sitesOf(file), warnings: [] })),
       );
+      const reached = importers.filter((file) => expected(file));
       expect(answers.calls).toEqual(
-        expected ? importers.map((file) => `${file}:draw -> ${expected}:render @${file}:4:12`).sort() : [],
+        reached.map((file) => `${file}:draw -> ${expected(file)}:render @${file}:4:12`).sort(),
       );
     });
   });

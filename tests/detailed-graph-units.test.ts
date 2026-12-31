@@ -17,7 +17,7 @@ import {
   FileUnitWriter,
 } from "../src/graphs/symbol-graph-detailed/file-units.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
-import { RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const TIMINGS_FLAG = "CODEGRAPH_DEBUG_DETAILED_GRAPH_TIMINGS";
 
@@ -330,8 +330,8 @@ describe("detailed graph file units", () => {
     expect(calls).toContain("b-use.ts::useEarlier -> a-lib.ts::make");
     expect(calls).toContain("c-use.ts::useLater -> z-lib.ts::make");
     // A constant assigned a known function is callable through the module's type.
-    expect(calls.includes("b-use.ts::useEarlier -> a-lib.ts::helper")).toBe(RUST_ENGINE);
-    expect(calls.includes("c-use.ts::useLater -> z-lib.ts::helper")).toBe(RUST_ENGINE);
+    expect(calls).toContain("b-use.ts::useEarlier -> a-lib.ts::helper");
+    expect(calls).toContain("c-use.ts::useLater -> z-lib.ts::helper");
   });
 
   it("assembles a multi-file build into the graph the unsplit build produced, in every unit order", async () => {
@@ -358,17 +358,17 @@ describe("detailed graph file units", () => {
 
   it("keeps the writes a failing file made before its failure, warns once, and builds the next file", async () => {
     const root = await writeProject({
-      "a.ts": lines(
-        "export class Widget {",
-        "  render(): number {",
+      "a.php": lines(
+        "<?php class Widget {",
+        "  function render() {",
         "    return helper();",
         "  }",
         "}",
-        "export function helper(): number {",
+        "function helper() {",
         "  return 1;",
         "}",
       ),
-      "b.ts": lines("export class Panel {", "  show(): number {", "    return 2;", "  }", "}"),
+      "b.php": lines("<?php class Panel {", "  function show() {", "    return 2;", "  }", "}"),
     });
     const index = await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
     vi.resetModules();
@@ -377,7 +377,7 @@ describe("detailed graph file units", () => {
       return {
         ...actual,
         emitMemberOwnershipEdges: vi.fn(async (...args: Parameters<typeof actual.emitMemberOwnershipEdges>) => {
-          if (path.basename(args[0].moduleEntry.file) === "a.ts") throw new Error("ownership failed");
+          if (path.basename(args[0].moduleEntry.file) === "a.php") throw new Error("ownership failed");
           await actual.emitMemberOwnershipEdges(...args);
         }),
       };
@@ -394,7 +394,7 @@ describe("detailed graph file units", () => {
       return `${from?.name} -[${edge.label}]-> ${to?.name}`;
     });
 
-    // The calls of `a.ts` come from the pass before the one that failed.
+    // The calls of `a.php` come from the pass before the one that failed.
     expect(labeledEdges).toContain("render -[calls]-> helper");
     expect(labeledEdges).not.toContain("render -[member_of]-> Widget");
     expect(labeledEdges).toContain("show -[member_of]-> Panel");
@@ -402,14 +402,14 @@ describe("detailed graph file units", () => {
       warnSpy.mock.calls
         .filter((call) => String(call[0]).startsWith("Warning: Failed to build detailed"))
         .map((call) => path.basename(String(call[0]).replace(/:$/, "")));
-    expect(failures()).toEqual(["a.ts"]);
+    expect(failures()).toEqual(["a.php"]);
     // The failure and its warning replay from the unit, once, whichever order the units are built in.
     warnSpy.mockClear();
     await buildInEveryUnitOrder(root, undefined, {
       inFileOrder: buildWithFailingOwnership,
       inUnitOrder: buildInUnitOrderWithFailingOwnership,
     });
-    expect(failures()).toEqual(Array.from({ length: UNIT_ORDERS.length + 1 }, () => "a.ts"));
+    expect(failures()).toEqual(Array.from({ length: UNIT_ORDERS.length + 1 }, () => "a.php"));
   });
 
   it("gives a Ruby file the same unit whether a JavaScript file that proves names callable sorts before or after it", async () => {
@@ -438,15 +438,7 @@ describe("detailed graph file units", () => {
   });
 
   it("takes no write after the unit is handed over", () => {
-    const modules = new Map();
-    const index: ProjectIndex = {
-      graph: { nodes: new Set<string>(), edges: [] },
-      modules,
-      byFile: modules,
-      exportCache: new Map(),
-      scopeCache: new Map(),
-    };
-    const callableNames = new CallableNameTable(index, () => ({ exact: new Set(), free: new Set() }));
+    const callableNames = new CallableNameTable(() => ({ exact: new Set(), free: new Set() }));
     const assembly = new DetailedGraphAssembly(Number.POSITIVE_INFINITY, false, callableNames, "silent");
     const writer = new FileUnitWriter("/project/a.ts", assembly);
     writer.recordEdge("/project/a.ts::caller::0", "/project/a.ts::early::10", "calls");

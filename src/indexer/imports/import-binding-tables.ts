@@ -30,10 +30,7 @@ import type { CFamilyIncludeForm, RubyLoadForm } from "../../util/specifiers.js"
 import type { ImportBinding } from "../types.js";
 import type { LanguageSpecificImportContext, ResolvedImportTarget } from "./context.js";
 import type { CsharpProjectUsing } from "../../util/csharp-project-usings.js";
-import { normalizeGoImports } from "./go-imports.js";
 import { appendPhpComposerImplicitImports } from "./php-imports.js";
-import { collectPythonImportsFromNativeMatches } from "./python.js";
-import { needsValueRequireSupplement } from "./js-text-imports.js";
 
 /**
  * Per-language import-binding registry for statement overrides, tree/capture extraction,
@@ -83,11 +80,8 @@ export type ImportBindingRow = {
   omittedReason?: string;
   applyStatement?: ApplyStatementImportOverride;
   appendImplicit?: AppendImplicitImportBinding;
-  normalizeBindings?: (context: LanguageSpecificImportContext) => void;
   appendImplicitFiles?: (context: LanguageSpecificImportContext) => Promise<void>;
-  captureBindings?: typeof collectPythonImportsFromNativeMatches;
   treeBindings?: (context: LanguageSpecificImportContext, tree: SyntaxTreeLike) => Promise<void>;
-  needsValueRequireSupplement?: (source: string) => boolean;
   fallbackBindingsFromSpecifiers?: true;
   /** Present only with `applyStatement`. */
   maskTrivia?: StatementTriviaMask;
@@ -557,24 +551,6 @@ function appendRubyImplicitBinding(
   context.pushBinding({ kind: "star", from, resolved, ...(rubyLoadForm ? { rubyLoadForm } : {}) });
 }
 
-function appendGoImplicitBinding(
-  context: LanguageSpecificImportContext,
-  { from, resolved, alias }: ImplicitImportBindingArgs,
-): void {
-  if (alias === "_") return;
-  if (alias === ".") {
-    context.pushBinding({ kind: "star", from, resolved });
-    return;
-  }
-  if (alias) {
-    context.pushBinding({ kind: "namespace", localNS: alias, from, resolved });
-    return;
-  }
-  const parts = from.replace(/"/g, "").split("/");
-  const last = parts[parts.length - 1];
-  if (last) context.pushBinding({ kind: "namespace", localNS: last, from, resolved });
-}
-
 function appendRustImplicitBinding(
   context: LanguageSpecificImportContext,
   { from, resolved, stmtText, stmtStartIndex, source }: ImplicitImportBindingArgs,
@@ -696,10 +672,7 @@ async function appendJvmTreeBindings(context: LanguageSpecificImportContext, tre
   }
 }
 
-const ECMASCRIPT_STATEMENT_OMITTED =
-  "ECMAScript import bindings come from native captures and the JS text fallback, not a statement parser override.";
-const ECMASCRIPT_IMPLICIT_OMITTED =
-  "ECMAScript named/default/namespace/star bindings are emitted from native captures; implicit mapping is unused.";
+const RUST_ENGINE = "The Rust engine reads this language; `engine/text.ts` gives the imports of a single file.";
 const STYLESHEET_OMITTED = "Style language; import bindings are graph-only stylesheet specifiers, not this registry.";
 const INCLUDE_STATEMENT_OMITTED =
   "C/C++ #include bindings are implicit star imports from native captures; there is no statement parser override.";
@@ -726,12 +699,7 @@ export const IMPORT_BINDING_ROWS: Record<string, ImportBindingRow> = {
       "C# using directives are bound from syntax-tree nodes by applyCsharpImportDirective, not from statement text.",
     implicitOmittedReason: "C# using directives are bound from syntax-tree nodes; no native capture is mapped.",
   },
-  go: {
-    normalizeBindings: normalizeGoImports,
-    appendImplicit: appendGoImplicitBinding,
-    statementOmittedReason:
-      "Go import bindings come from native captures plus implicit alias/blank/dot mapping; there is no statement parser override.",
-  },
+  go: { omittedReason: RUST_ENGINE },
   "dotnet-markup": { omittedReason: "Razor and XAML document format; nothing parses the C# in it." },
   hbs: { omittedReason: "Handlebars document format; embedded scripts parse as their own language." },
   html: {
@@ -745,10 +713,7 @@ export const IMPORT_BINDING_ROWS: Record<string, ImportBindingRow> = {
       "Java imports are bound from syntax-tree nodes by applyJvmImportDirective, not from statement text.",
     implicitOmittedReason: "Java imports are bound from syntax-tree nodes; no native capture is mapped.",
   },
-  js: {
-    statementOmittedReason: ECMASCRIPT_STATEMENT_OMITTED,
-    implicitOmittedReason: ECMASCRIPT_IMPLICIT_OMITTED,
-  },
+  js: { omittedReason: RUST_ENGINE },
   kotlin: {
     treeBindings: appendJvmTreeBindings,
     statementOmittedReason:
@@ -768,11 +733,7 @@ export const IMPORT_BINDING_ROWS: Record<string, ImportBindingRow> = {
     maskTrivia: "use-keyword",
     implicitOmittedReason: "PHP use and include statements are fully handled by the statement override.",
   },
-  python: {
-    captureBindings: collectPythonImportsFromNativeMatches,
-    statementOmittedReason: "Python import bindings are collected in python.ts, not through statement overrides.",
-    implicitOmittedReason: "Python import bindings are collected in python.ts, not through implicit mapping.",
-  },
+  python: { omittedReason: RUST_ENGINE },
   rst: { omittedReason: "reStructuredText document format; embedded code blocks parse as their own language." },
   ruby: {
     appendImplicit: appendRubyImplicitBinding,
@@ -801,16 +762,8 @@ export const IMPORT_BINDING_ROWS: Record<string, ImportBindingRow> = {
     statementOmittedReason:
       "Swift import bindings are implicit namespace/star (or named) mappings from native captures; there is no statement parser override.",
   },
-  ts: {
-    needsValueRequireSupplement,
-    statementOmittedReason: ECMASCRIPT_STATEMENT_OMITTED,
-    implicitOmittedReason: ECMASCRIPT_IMPLICIT_OMITTED,
-  },
-  tsx: {
-    needsValueRequireSupplement,
-    statementOmittedReason: ECMASCRIPT_STATEMENT_OMITTED,
-    implicitOmittedReason: ECMASCRIPT_IMPLICIT_OMITTED,
-  },
+  ts: { omittedReason: RUST_ENGINE },
+  tsx: { omittedReason: RUST_ENGINE },
   vue: { omittedReason: "Vue component format; script blocks parse as js/ts and templates as html." },
   zig: {
     appendImplicit: appendZigImplicitBinding,

@@ -7,7 +7,6 @@ import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-c
 import type { BuildOptions } from "../src/indexer/types.js";
 import { normalizePath } from "../src/util/paths.js";
 import { eachIndexMode, withBatch3Fixture, type Place, type Sources } from "./helpers/csharp-java-batch3-fixture.js";
-import { RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { markedSource, type MarkedSource } from "./helpers/marked-source.js";
 import { placeKeys } from "./helpers/rename-edits.js";
@@ -281,7 +280,6 @@ describe("Python module names against function-scoped declarations", () => {
   });
 
   it.each(WARM_BUILDS)("keeps a warm build equal to a cold build through edits ($name)", async (warm) => {
-    useTypeScriptEngine("a Python name read before its binding");
     const root = await roots.create("cg-fn-scoped-warm-");
     await writeFiles(root, SOURCES);
     try {
@@ -298,7 +296,6 @@ describe("Python module names against function-scoped declarations", () => {
   });
 
   it("keeps a build that reads only the disk cache equal to a cold build through edits", async () => {
-    useTypeScriptEngine("a Python name read before its binding");
     const root = await roots.create("cg-fn-scoped-reopened-");
     const cacheDir = await roots.create("cg-fn-scoped-reopened-cache-");
     const options: BuildOptions = { cache: "disk", cacheDir, threads: 1, logLevel: "silent" };
@@ -327,7 +324,6 @@ function itAnswersInEveryBuild(
   check: (root: string, snapshot: AgentProjectSnapshot) => Promise<void>,
 ): void {
   it("answers in every index mode", async () => {
-    useTypeScriptEngine("a chain of Python modules", /member chains/);
     await withBatch3Fixture("cg-fn-modes-", sources, async (fixture) => {
       try {
         await eachIndexMode(fixture, async (index) => {
@@ -340,14 +336,12 @@ function itAnswersInEveryBuild(
   });
 
   it.each(WARM_BUILDS)("keeps a warm build equal to a cold build ($name)", async (warm) => {
-    useTypeScriptEngine("a chain of Python modules", /member chains/);
     const root = await roots.create("cg-fn-warm-");
     await writeFiles(root, sources);
     try {
       await warmMatchingCold(warm, root);
       const { index, extracted } = await warmMatchingCold(warm, root);
-      // `rust-engine-updates.test.ts` counts what the Rust engine reads again.
-      if (!RUST_ENGINE) expect(extracted, warm.name).toBe(0);
+      expect(extracted, warm.name).toBe(0);
       await check(root, await snapshotOf(root, index));
     } finally {
       closeDiskCacheDatabase(root);
@@ -355,7 +349,6 @@ function itAnswersInEveryBuild(
   });
 
   it("keeps a build that reads only the disk cache equal to a cold build", async () => {
-    useTypeScriptEngine("a chain of Python modules", /member chains/);
     const root = await roots.create("cg-fn-reopened-");
     const cacheDir = await roots.create("cg-fn-reopened-cache-");
     const options: BuildOptions = { cache: "disk", cacheDir, threads: 1, logLevel: "silent" };
@@ -426,7 +419,7 @@ function consumerEdges(root: string, snapshot: AgentProjectSnapshot): { calls: s
 
 async function expectChainEdges(root: string, snapshot: AgentProjectSnapshot): Promise<void> {
   const edges = consumerEdges(root, snapshot);
-  const [call] = placeKeys(CHAIN_SOURCES, [CHAIN.consumer.at("osreal", "# chain through the import")]);
+  const [call] = placeKeys(CHAIN_SOURCES, [CHAIN.consumer.at("path", "# chain through the import")]);
   // Only the chain through a real module export reaches a declaration, the module-level `dirname`.
   expect(edges.calls).toEqual([`consumer.py:working -> posixlike.py:dirname @${call}`]);
   expect(edges.uses).toEqual([expect.stringMatching(/^consumer\.py:working -> posixlike\.py:dirname @/)]);

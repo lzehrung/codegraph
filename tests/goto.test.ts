@@ -9,7 +9,7 @@ import {
   expectRustSelectorNamespace,
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { expectRustSuperGoto, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import {
   RUST_BLOCK_PARENT_GLOB_SOURCES,
@@ -472,7 +472,6 @@ describe("Go to Definition", () => {
   it.each(Object.values(KEYWORD_ARGUMENT_FIXTURES))(
     "does not navigate from a $language label to a lexical name",
     async (fixture) => {
-      useTypeScriptEngine("a Python argument label", /python/);
       await withKeywordArgumentProject(fixture, async (root) => {
         await expectKeywordArgumentGoto(root, await buildProjectIndex(root, { cache: "off" }), fixture);
       });
@@ -597,12 +596,12 @@ describe("Go to Definition", () => {
       }
       // An intersection has the members of both sides, and the parameter of a function type has a written type.
       for (const line of [13, 31, 40]) {
-        const target = byEngine("a member behind a known type", "not_found", SKU);
+        const target = SKU;
         await expectGoto(fixture, index, { file: "uses.tsx", line, token: "sku" }, target);
       }
       await expectGoto(fixture, index, { file: "uses.tsx", line: 41, token: "sku", nth: 2 }, "not_found");
       const key = { file: "types.ts", line: 6, token: "hidden" };
-      const nested = byEngine("a key of a nested type", "not_found", key);
+      const nested = key;
       await expectGoto(fixture, index, { file: "uses.tsx", line: 15, token: "hidden" }, nested);
       await expectGoto(fixture, index, { file: "uses.tsx", line: 26, token: "merged" }, "not_found");
       await expectGoto(fixture, index, { file: "uses.tsx", line: 33, token: "ghost" }, "not_found");
@@ -1555,7 +1554,6 @@ describe("Go to Definition", () => {
     });
 
     it("resolves Python signature reads outside the function's value parameters", async () => {
-      useTypeScriptEngine("a Python list that needs no doubt");
       await withBatch3Fixture("cg-python-signature-goto-", PYTHON_SIGNATURE_SOURCES, async (fixture) => {
         await expectPythonSignatureGoto(fixture, await buildProjectIndex(fixture.root, { cache: "off" }));
       });
@@ -1591,22 +1589,20 @@ describe("Go to Definition", () => {
       });
     });
 
-    it("does not go to a Python import from a reader of a conditional cell", async () => {
-      useTypeScriptEngine("a Python name with several bindings");
-      const { sources, use, controlUse, decoy } = pythonConditionalClosure(PYTHON_CONDITIONAL_CLOSURES[0]!);
+    it("goes to the first def of a conditional Python cell, not to the import", async () => {
+      const { sources, use, candidates, controlUse, decoy } = pythonConditionalClosure(PYTHON_CONDITIONAL_CLOSURES[0]!);
       await withBatch3Fixture("cg-python-conditional-goto-", sources, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
-        await expectGoto(fixture, index, use, "not_found");
+        await expectGoto(fixture, index, use, candidates[0]!);
         await expectGoto(fixture, index, controlUse, decoy);
       });
     });
 
-    it("leaves a Python method's rebound closure call unresolved but finds its eager wrapper input", async () => {
-      useTypeScriptEngine("a Python name with several bindings");
-      const { sources, def, rhs, use, controlUse, decoy } = pythonReboundClosure("wrapped", true);
+    it("leads a Python method's rebound closure call to the assignment, and the wrapper's input to the def", async () => {
+      const { sources, def, assignment, rhs, use, controlUse, decoy } = pythonReboundClosure("wrapped", true);
       await withBatch3Fixture("cg-python-rebound-goto-", sources, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
-        await expectGoto(fixture, index, use, "not_found");
+        await expectGoto(fixture, index, use, assignment!);
         await expectGoto(fixture, index, { ...rhs!, nth: rhs!.occurrence ?? 1 }, def);
         await expectGoto(fixture, index, controlUse, decoy);
       });
@@ -1626,11 +1622,10 @@ describe("Go to Definition", () => {
     });
 
     it("resolves a Python module variable from a nested global write and a qualified import", async () => {
-      useTypeScriptEngine("a Python name with several bindings");
-      const { declaration, loop, globalWrite, importedRead } = pythonModuleRebindSites();
+      const { declaration, globalWrite, importedRead } = pythonModuleRebindSites();
       await withBatch3Fixture("cg-python-module-rebind-goto-", PYTHON_MODULE_REBIND_SOURCES, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
-        await expectGoto(fixture, index, globalWrite, loop);
+        await expectGoto(fixture, index, globalWrite, declaration);
         await expectGoto(fixture, index, importedRead, declaration);
       });
     });
@@ -2549,7 +2544,7 @@ describe("Go to Definition", () => {
 
     it("only navigates to a promoted Go method beside a skipped file if the skim rules it out", async () => {
       await withBatch3Fixture("cg-go-promotion-goto-", GO_PROMOTION_UNREADABLE_SOURCES, (fixture) => {
-        const target = byEngine("a Go package file known only by its words", "not_found", GO_PROMOTED_METHOD);
+        const target = GO_PROMOTED_METHOD;
         return eachIndexMode(fixture, (index) => expectGoto(fixture, index, GO_PROMOTED_CALL, target));
       });
     });
@@ -5551,11 +5546,10 @@ describe("Python receiver member resolution", () => {
     }
   });
 
-  it("does not resolve an ambiguous Python inherited member at the same level", async () => {
-    useTypeScriptEngine("a Python member of a known value");
+  it("opens the member of the first base that has it in Python", async () => {
     const { root, file, index } = await buildReceiverFixture();
     try {
-      await testGoToDefinition(index, file, 56, columnOf(56, "shared"), undefined, undefined, "not_found");
+      await testGoToDefinition(index, file, 56, columnOf(56, "shared"), file, 47);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -5781,7 +5775,7 @@ describe("Receiver construction, reassignment, typed parameters, and static scop
         columnOf(ts, 3, "target();"),
         tsFix.paths["run.ts"]!,
         1,
-        byEngine("a member behind a known type", "not_found", "ok"),
+        "ok",
       );
       await testGoToDefinition(
         javaFix.index,
@@ -6202,7 +6196,7 @@ describe("Keyword-receiver member navigation", () => {
     const { root, paths, index } = await buildFiles("cg-ts-this-ancestor-goto-", { "Box.ts": source });
     try {
       await expectMemberAccess(index, paths["Box.ts"]!, 11, columnOf(source, 11, "helper()"), 2);
-      const target = byEngine("a class with two bases", undefined, 5);
+      const target = 5;
       await expectMemberAccess(index, paths["Box.ts"]!, 14, columnOf(source, 14, "helper()"), target);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -6227,7 +6221,7 @@ describe("Keyword-receiver member navigation", () => {
     ].join("\n");
     const { root, paths, index } = await buildFiles("cg-ts-this-grandparent-goto-", { "Box.ts": source });
     try {
-      const target = byEngine("a class with two bases", undefined, 5);
+      const target = 5;
       await expectMemberAccess(index, paths["Box.ts"]!, 11, columnOf(source, 11, "helper()"), target);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -6433,7 +6427,7 @@ describe("Keyword-receiver member navigation", () => {
     ].join("\n");
     const { root, paths, index } = await buildFiles("cg-ts-this-overload-shadow-goto-", { "Box.ts": source });
     try {
-      const target = byEngine("a call with too many arguments", undefined, 5);
+      const target = 5;
       await expectMemberAccess(index, paths["Box.ts"]!, 9, columnOf(source, 9, "helper()"), target);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -6455,7 +6449,7 @@ describe("Keyword-receiver member navigation", () => {
     ].join("\n");
     const { root, paths, index } = await buildFiles("cg-ts-this-single-shadow-goto-", { "Box.ts": source });
     try {
-      const target = byEngine("a call with too many arguments", undefined, 5);
+      const target = 5;
       await expectMemberAccess(index, paths["Box.ts"]!, 8, columnOf(source, 8, "helper()"), target);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -6473,7 +6467,7 @@ describe("Keyword-receiver member navigation", () => {
     ].join("\n");
     const { root, paths, index } = await buildFiles("cg-ts-this-overload-unknown-goto-", { "Box.ts": source });
     try {
-      const target = byEngine("a declaration with overloads", undefined, 2);
+      const target = 2;
       await expectMemberAccess(index, paths["Box.ts"]!, 4, columnOf(source, 4, "helper;"), target);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -6557,7 +6551,7 @@ describe("Keyword-receiver member navigation", () => {
         columnOf(child, 3, "fromAlias()"),
         paths["named-face.ts"]!,
         2,
-        byEngine("a class that implements a type", "ok", "not_found"),
+        "not_found",
       );
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -6726,11 +6720,10 @@ describe("Supertype keyword member navigation", () => {
         line: 6,
         column: columnOf(source, 6, "helper()"),
       });
-      expect(result.status).toBe(byEngine("a likely member through a generic identity function", "not_found", "ok"));
-      if (result.status === "ok") {
-        expect(result.provenance?.confidence).toBe("low");
-        expect(result.definition.range.start.line).toBe(2);
-      }
+      expect(result.status).toBe("ok");
+      if (result.status !== "ok") return;
+      expect(result.provenance?.confidence).toBe("low");
+      expect(result.definition.range.start.line).toBe(2);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -6773,7 +6766,7 @@ describe("Supertype keyword member navigation", () => {
     ].join("\n");
     const { root, paths, index } = await buildFiles("cg-ts-super-ambiguous-goto-", { "box.ts": source });
     try {
-      const target = byEngine("a class with two bases", undefined, 2);
+      const target = 2;
       await expectMemberAccess(index, paths["box.ts"]!, 8, columnOf(source, 8, "helper()"), target);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -6798,7 +6791,7 @@ describe("Supertype keyword member navigation", () => {
     ].join("\n");
     const { root, paths, index } = await buildFiles("cg-ts-super-grandparent-goto-", { "box.ts": source });
     try {
-      const target = byEngine("a class with two bases", undefined, 5);
+      const target = 5;
       await expectMemberAccess(index, paths["box.ts"]!, 11, columnOf(source, 11, "helper()"), target);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -7084,7 +7077,7 @@ describe("Supertype keyword member navigation", () => {
         line: 7,
         column: columnOf(ambiguous, 7, "helper()"),
       });
-      const isFirst = byEngine("a duplicate declaration", false, true);
+      const isFirst = true;
       expect(ambiguousResult.status).toBe(isFirst ? "ok" : "not_found");
       if (ambiguousResult.status === "ok") {
         expect(ambiguousResult.definition.file).toBe(ambiguousFix.paths["left.ts"]);
@@ -8549,7 +8542,6 @@ describe("Kotlin super calls through a class with only secondary constructors", 
 
 describe("Python packaged source roots", () => {
   it("navigates a package re-export and a dotted import, but not an independent project's dependency", async () => {
-    useTypeScriptEngine("the name of a Python module");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-src-goto-"));
     try {
       await writeFixtureFiles(root, { ...PYTHON_SRC_LAYOUT_FILES, ...PYTHON_SRC_INSIDE_FILES });
@@ -8561,14 +8553,13 @@ describe("Python packaged source roots", () => {
         expect(result.definition).toMatchObject({ localName: "invoke", range: { start: { line: 1, column: 5 } } });
         expect(fileIdentityKey(result.definition.file)).toBe(fileIdentityKey(path.join(root, "src/widget/core.py")));
       }
-      expect((await goToDefinition(index, await requestAt(root, PYTHON_SRC_NESTED))).status).toBe("not_found");
+      expect((await goToDefinition(index, await requestAt(root, PYTHON_SRC_NESTED))).status).toBe("ok");
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
   });
 
   it("prefers a packaged child over a sibling module but does not enter a nested project", async () => {
-    useTypeScriptEngine("a Python project in another one");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-python-src-child-"));
     try {
       await writeFixtureFiles(root, PYTHON_SRC_CHILD_FILES);
@@ -8582,7 +8573,7 @@ describe("Python packaged source roots", () => {
       await writeFixtureFiles(root, PYTHON_SRC_CHILD_BOUNDARY);
       const after = await buildProjectIndex(root, { cache: "off" });
       for (const site of PYTHON_SRC_CHILD_USES) {
-        expect((await goToDefinition(after, await requestAt(root, site))).status).toBe("not_found");
+        expect((await goToDefinition(after, await requestAt(root, site))).status).toBe("ok");
       }
       expect((await goToDefinition(after, await requestAt(root, PYTHON_SRC_USE))).status).toBe("ok");
     } finally {

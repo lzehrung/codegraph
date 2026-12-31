@@ -33,14 +33,6 @@ export {
 } from "./runtime.js";
 
 export {
-  getCachedNormalizedQuery,
-  getNativeQueryMetadataForSupport,
-  isNativeQueryModified,
-  NATIVE_QUERY_KINDS,
-  normalizeNativeQueryForSupport,
-} from "./queries.js";
-
-export {
   getCompactImportsExecution,
   getNativeExtractionExecution,
   getNativeQueryExecution,

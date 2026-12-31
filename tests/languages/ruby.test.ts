@@ -19,7 +19,7 @@ import { collectDetailedDeclarations } from "../../src/graphs/symbol-graph-detai
 import { collectImportsForFile, collectLocalsAndExportsFromSource, parseFile } from "../../src/indexer.js";
 import { findRenameReferences } from "../../src/indexer/navigation.js";
 import * as navigationResolve from "../../src/indexer/navigation-resolve.js";
-import { buildScopeIndexFromSource } from "../../src/indexer/scope.js";
+import { buildScopeIndexFromSource } from "../../src/indexer.js";
 import { exportedNameOf } from "../helpers/narrow.js";
 import { expectReferenceDoubt, referenceDoubtSite } from "../helpers/coverage-witness.js";
 import { createTestIndexFromFiles } from "../test-utils.js";

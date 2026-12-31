@@ -56,7 +56,7 @@ import {
   type ConsumerAgreementFixture,
   type ConsumerAgreementSite,
 } from "../helpers/consumer-agreement.js";
-import { RUST_ENGINE, useTypeScriptEngine } from "../helpers/engine.js";
+import { PREFERS_RUST, useTypeScriptEngine } from "../helpers/engine.js";
 import { mkTmpDir } from "../helpers/filesystem.js";
 import { elsewhereDecoyFiles } from "./decoys.js";
 import { scenarioCells, type PlacedScenario } from "./scenarios/cells.js";
@@ -756,12 +756,6 @@ export function registerMatrixSuite(cells: readonly MatrixCell[]): void {
         if (difference) useTypeScriptEngine(difference);
         return runCellCore(cell);
       };
-      // The answers that these cells state also differ in the checks that move or edit the program.
-      const isStated = ["python/bare-call", "python/member-read"].includes(cell.id);
-      const checkChange = (check: () => Promise<void>) => (): Promise<void> => {
-        if (difference && isStated) useTypeScriptEngine(difference);
-        return check();
-      };
       const gap = cell.knownGap;
       if (gap) {
         it.fails(
@@ -771,20 +765,14 @@ export function registerMatrixSuite(cells: readonly MatrixCell[]): void {
         return;
       }
       it(`${cell.id}: resolves and agrees across goto, references, and the detailed graph`, checkCell);
-      it(
-        `${cell.id}: an unrelated same-named decoy elsewhere does not change the answer`,
-        checkChange(() => runUnrelatedDecoyMetamorphic(cell)),
-      );
-      it(
-        `${cell.id}: a warm disk-cache build matches a cold build across a mutation sequence`,
-        checkChange(() => runWarmColdMetamorphic(cell)),
-      );
+      it(`${cell.id}: an unrelated same-named decoy elsewhere does not change the answer`, () =>
+        runUnrelatedDecoyMetamorphic(cell));
+      it(`${cell.id}: a warm disk-cache build matches a cold build across a mutation sequence`, () =>
+        runWarmColdMetamorphic(cell));
       const moved = cell.moved;
       if (moved) {
-        it(
-          `${cell.id}: moving the declaration keeps the answer on the moved declaration`,
-          checkChange(() => runMovedVariant(cell, moved)),
-        );
+        it(`${cell.id}: moving the declaration keeps the answer on the moved declaration`, () =>
+          runMovedVariant(cell, moved));
       }
     });
   }
@@ -1153,7 +1141,7 @@ export async function evaluateScenario(
 
 /** Registers one test per scenario cell of a language under the enclosing `describe`. */
 export function registerScenarioSuite(language: Language, scenarios: LanguageScenarios): void {
-  const gaps = scenarioGaps(RUST_ENGINE);
+  const gaps = scenarioGaps(PREFERS_RUST);
   for (const cell of scenarioCells(language, scenarios)) {
     const gap = gaps[cell.id];
     it(`${cell.id}: answers match the language, apart from its listed gaps`, async () => {

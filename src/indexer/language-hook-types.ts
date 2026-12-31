@@ -16,10 +16,6 @@ export type ScopeManifestGroup = Readonly<{
   names: readonly string[];
   /** The resolver reads the manifest, so its contents count, not only which directory holds it. */
   readsContent?: true;
-  /** Manifests at or below the governing one whose contents the resolver also reads, such as a workspace's modules. */
-  readsManifestsBelow?: readonly string[];
-  /** Resolve other directories that can hold those same member manifests, from the governing manifest's source. */
-  referencedMemberDirectories?: (file: string, source: string) => readonly string[];
   /**
    * The resolver also reads every manifest of the group above the governing one, up to the project root, for names the
    * governing one does not map, so each file depends on all of them.
@@ -29,8 +25,6 @@ export type ScopeManifestGroup = Readonly<{
 
 /** Optional file preparation and module-fact operations. */
 export type ModuleIndexHooks = Readonly<{
-  /** Resolve source-module paths with the nearest tsconfig when building or invalidating imports. */
-  tsconfigPaths?: true;
   /** Facts needed to resolve declarations across files of this compilation unit. */
   projectFacts?: ProjectFactsPolicy;
   /** Own-file module declarations, collected before cached importers are selected. */
@@ -88,31 +82,12 @@ export type DeclarationHooks = Readonly<{
   /** Key and replacement role for duplicate local export declarations. */
   localExportKey?: (entry: Extract<ExportEntry, { type: "local" }>) => string;
   preferredTagRole?: "declaration";
-  /** Reconcile declarations sharing one language-level namespace. */
-  mergeLocals?: (locals: SymbolDef[]) => SymbolDef[];
-  /** Extra complexity keywords beyond the shared set. */
-  complexityKeywords?: readonly RegExp[];
-  /** Recover a parser-split method name only for a matching declaration candidate. */
-  splitMethodName?: (node: SyntaxNodeLike) => SyntaxNodeLike | undefined;
   /** Proof for shallow @candidate_name matches. `native.queryWithoutTree` serves a file without a projected tree. */
   acceptCandidateName?: (node: SyntaxNodeLike) => boolean;
   /** Owns a nonlexical member name captured separately from ordinary locals and exports. */
   memberName?: (capture: SyntaxNodeLike) => SyntaxNodeLike | null;
   /** The projected pointer declarator survives an unparsed calling-convention prefix. */
   recoverPointerDeclaratorPrefix?: true;
-  /** Native captures for a language's explicit module export list. */
-  explicitExportList?: {
-    updateStarNames?: (current: ModuleIndex["pythonStarNames"], name: SyntaxNodeLike) => ModuleIndex["pythonStarNames"];
-    targetCapture: string;
-    methodCapture: string;
-    itemCapture: string;
-    declarationCapture: string;
-    /** Start an export correction when a module declaration's name first matched a nested binding. */
-    preferCapturedDeclaration?: (name: SyntaxNodeLike) => boolean;
-    targetName: string;
-    additiveMethods: ReadonlySet<string>;
-    privatePrefix: string;
-  };
   /** Qualify an extracted export and, when distinct, add a second visible spelling. */
   qualifyExport?: (node: SyntaxNodeLike, source: string, entry: Extract<ExportEntry, { type: "local" }>) => void;
   alternateExportName?: (node: SyntaxNodeLike, source: string, name: string) => string;
@@ -149,14 +124,6 @@ export type DeclarationHooks = Readonly<{
     parameter?: (node: SyntaxNodeLike) => SyntaxNodeLike | null;
     variable: (node: SyntaxNodeLike, source?: string) => SyntaxNodeLike | null;
   };
-  completeExports?: (
-    imports: readonly ImportBinding[],
-    exports: ExportEntry[],
-    locals: readonly SymbolDef[],
-    explicitNames: ReadonlySet<string>,
-    hasExplicitList: boolean,
-    starNames: ModuleIndex["pythonStarNames"],
-  ) => void;
 }>;
 
 /** Indexing additions; an absent field retains the existing generic path. */

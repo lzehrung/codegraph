@@ -3,14 +3,12 @@ import { fileIdentityKey } from "../util/paths.js";
 import { isRustRelativeSpecifier } from "../util/resolution/rust.js";
 import type { ImportBinding, ModuleIndex } from "./types.js";
 import type { ReferenceCandidateIndex } from "./reference-candidate-types.js";
-import { pythonDottedImportPackageCandidates } from "./python-dotted-imports.js";
-import { referenceRulesFor } from "./name-lookup-policies/reference-rules.js";
 import { rustPatternName } from "./scope-binding-policies/rust-pattern-syntax.js";
 
 /** Imports that can name declarations of the importing file through a second spelling. */
 export function canReferenceThroughOwnImport(binding: ImportBinding | undefined): boolean {
   if (binding?.kind === "namespace") {
-    return !!binding.mechanism && !!referenceRulesFor(binding.mechanism).sameFileNamespaceImports;
+    return false;
   }
   return binding?.kind === "named" && !!binding.importedRange && binding.rustStatementStartIndex !== undefined;
 }
@@ -34,8 +32,8 @@ export function buildReferenceCandidateIndex(modules: ReadonlyMap<FileId, Module
         for (const targetFile of imp.jvmPackageFiles) recordTarget(targetFile);
       } else if (typeof imp.resolved === "string") {
         recordTarget(imp.resolved, imp);
-        // An unaliased Python `import a.b.c` also loads and names the packages `a` and `a.b`.
-        for (const packageFile of pythonDottedImportPackageCandidates(imp)) recordTarget(packageFile);
+        // A Python `import a.b.c` names the package `a` and loads the module `a.b.c`.
+        if (imp.kind === "namespace" && imp.loadedModule) recordTarget(imp.loadedModule);
       } else if (imp.kind === "named" && isRustRelativeSpecifier(imp.from)) {
         const name = rustPatternName(imp.imported);
         unresolvedRustImportsByName ??= new Map();
@@ -43,7 +41,6 @@ export function buildReferenceCandidateIndex(modules: ReadonlyMap<FileId, Module
         if (files) files.add(importerKey);
         else unresolvedRustImportsByName.set(name, new Set([importerKey]));
       }
-      for (const targetFile of imp.pythonAmbiguousFiles ?? []) recordTarget(targetFile);
     }
   }
   return { byTargetFile, ...(unresolvedRustImportsByName ? { unresolvedRustImportsByName } : {}) };

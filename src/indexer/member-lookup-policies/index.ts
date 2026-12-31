@@ -9,45 +9,16 @@ import { cFieldArgumentUnproven, cFieldReferenceSyntax } from "./c-references.js
 import { resolveCFieldAccess } from "./c-receiver.js";
 import { cppUnprovenDeclarationCounterpart } from "../navigation-cpp.js";
 import { csharpMemberLookupPolicy } from "./csharp.js";
-import { externalSupertypeRenames } from "./external-supertype-rename.js";
+import { externalSupertypeRenames, outsideContract } from "./external-supertype-rename.js";
 import { phpMemberLookupPolicy } from "./php.js";
 import { rubyMemberLookupPolicy } from "./ruby.js";
 import { swiftMemberLookupPolicy } from "./swift.js";
+import { outsideSupertype } from "./typescript-supertypes.js";
 import { javaImplicitReceiverRules, javaMemberUseSyntax, javaReceiverSyntax } from "./java-receiver.js";
 import { kotlinPropertyReferences, kotlinReceiverHooks } from "./kotlin-receiver.js";
 import { cppQualifiedOwner, cppValueMemberBody } from "./cpp-receiver.js";
-import { goReceiverSyntax, goValueMemberBody } from "./go-receiver.js";
-import {
-  GO_LITERAL_FIELD_UNPROVEN,
-  GO_LITERAL_FIELD_UNINDEXED,
-  goBuildTagDeclarationCounterpart,
-  goCallableDeclarationPairs,
-  goInterfaceRenameCompanions,
-  goReceiverMemberTarget,
-  goReceiverReferenceSyntax,
-  goRenameMemberCollisions,
-  goInterfaceRenameLinkageUnproven,
-  goUnreadableReceiverPackage,
-  goUnprovenPackageTypeCounterpart,
-  resolveGoWrittenType,
-  selectGoAnonymousBodyMember,
-  selectGoReceiverMember,
-} from "./go-owner.js";
-import { goDeclaresStructField, goUnprovenReferenceCandidate } from "../scope-binding-policies/go-binding.js";
+import { goCallableDeclarationPairs } from "./go-owner.js";
 import { jvmCrossFileMemberHidden, jvmQualifiedOwner } from "./jvm-owner.js";
-import {
-  javascriptOwnerResolution,
-  typescriptOwnerResolution,
-  typescriptPropertyReferences,
-} from "./typescript-owner.js";
-import { typescriptReceiverSyntax } from "./typescript-receiver.js";
-import {
-  pythonAllRename,
-  pythonAttributeFamilyUnproven,
-  pythonAttributePartner,
-  pythonQualifiedOwner,
-} from "./python-owner.js";
-import { pythonWrittenAttribute } from "./python-attribute-receivers.js";
 import { kotlinOwnerSyntax } from "./kotlin-owner.js";
 import {
   resolveRustAccess,
@@ -61,7 +32,6 @@ import { rustConditionalCallableFamily, rustFieldReadSelector } from "../scope-b
 import { graphRulesFor } from "./graph-rules.js";
 import { zigConstMemberBody } from "../../languages/definitions/zig.js";
 import { zigParameterReferencesUnproven } from "./zig-reference.js";
-import { goControlBinding } from "../../languages/definitions/go.js";
 import { javaUnprovenReferenceCandidate } from "../../util/java-designators.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { getCompilationUnitPeers } from "../compilation-units.js";
@@ -98,6 +68,22 @@ const KOTLIN_DEFAULT_BASE_PACKAGES = new Set([
   "kotlin.text",
 ]);
 
+/** A Go type satisfies an interface without naming it, also one of another module. */
+const interfaceContract: MemberLookupPolicy["engineContract"] = (_index, target, { obstacles }) => {
+  const isOfType = target.isMember || obstacles.some(({ neededBy }) => !!neededBy);
+  const reason =
+    "Go interface satisfaction is implicit; renaming this method may change which types satisfy an interface.";
+  return Promise.resolve(target.kind === SymbolKind.Function && isOfType ? reason : undefined);
+};
+
+/** Names the outside type that a class or an interface around the member extends. */
+const supertypeContract: MemberLookupPolicy["engineContract"] = async (index, target, { obstacles, isOpen }) => {
+  const isNeeded = isOpen || obstacles.some(({ neededBy }) => neededBy === "outside type");
+  if (!isNeeded || !target.isMember || target.localName === "constructor") return undefined;
+  const base = await outsideSupertype(index, target);
+  return base && outsideContract(base);
+};
+
 export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>> = {
   c: {
     graph: graphRulesFor("c"),
@@ -124,65 +110,10 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     renameCompanions: externalSupertypeRenames.cpp,
     graph: graphRulesFor("cpp"),
   },
-  go: {
-    receiverResolution: {
-      syntax: { ...goReceiverSyntax, writtenTypeOwner: resolveGoWrittenType },
-      access: { anonymousBodyMember: selectGoAnonymousBodyMember },
-    },
-    ownerResolution: {
-      valueMemberBody: goValueMemberBody,
-      receiverMembers: selectGoReceiverMember,
-      receiverMemberTarget: goReceiverMemberTarget,
-      hierarchyOmissionUnproven: true,
-      unreadableReceiverPackage: goUnreadableReceiverPackage,
-    },
-    receiverDeclaredTypeSurvivesAssignment: true,
-    dottedCallsUseMemberLookup: "receivers",
-    // Implicit interface witnesses and the case-specific bindings of a type switch are not modeled.
-    referenceFamilyUnproven: (name) =>
-      name.parent?.type === "method_elem" || goControlBinding(name)?.type === "type_switch_statement",
-    declarationCounterpart: goBuildTagDeclarationCounterpart,
-    callableDeclarationPairs: goCallableDeclarationPairs,
-    unprovenDeclarationCounterpart: goUnprovenPackageTypeCounterpart,
-    receiverReferenceSyntax: goReceiverReferenceSyntax,
-    unprovenReferenceCandidate: goUnprovenReferenceCandidate,
-    unprovenReference: (_node, reason, declaration) => {
-      const typeName = declaration.type === "type_identifier";
-      if (reason === GO_LITERAL_FIELD_UNINDEXED) return typeName || goDeclaresStructField(declaration);
-      return (
-        reason === GO_LITERAL_FIELD_UNPROVEN &&
-        (typeName || declaration.type === "identifier" || goDeclaresStructField(declaration))
-      );
-    },
-    renameLinkageUnproven: goInterfaceRenameLinkageUnproven,
-    renameCompanions: goInterfaceRenameCompanions,
-    renameMemberCollisions: goRenameMemberCollisions,
-    graph: graphRulesFor("go"),
-  },
-  js: {
-    separateMemberScopes: true,
-    ownerResolution: javascriptOwnerResolution,
-    renameCompanions: externalSupertypeRenames.ts,
-    engineFindsRelatives: true,
-  },
-  ts: {
-    ...typescriptPropertyReferences,
-    separateMemberScopes: true,
-    receiverResolution: { syntax: typescriptReceiverSyntax },
-    ownerResolution: typescriptOwnerResolution,
-    renameCompanions: externalSupertypeRenames.ts,
-    engineFindsRelatives: true,
-    graph: graphRulesFor("ts"),
-  },
-  tsx: {
-    ...typescriptPropertyReferences,
-    separateMemberScopes: true,
-    receiverResolution: { syntax: typescriptReceiverSyntax },
-    ownerResolution: typescriptOwnerResolution,
-    renameCompanions: externalSupertypeRenames.ts,
-    engineFindsRelatives: true,
-    graph: graphRulesFor("tsx"),
-  },
+  go: { callableDeclarationPairs: goCallableDeclarationPairs, engineContract: interfaceContract },
+  js: { engineFindsRelatives: true, engineContract: supertypeContract },
+  ts: { engineFindsRelatives: true, engineContract: supertypeContract },
+  tsx: { engineFindsRelatives: true, engineContract: supertypeContract },
   kotlin: {
     ...kotlinPropertyReferences,
     separateMemberScopes: true,
@@ -247,21 +178,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     },
   },
   php: { ...phpMemberLookupPolicy, renameCompanions: externalSupertypeRenames.php, graph: graphRulesFor("php") },
-  python: {
-    receiverResolution: {
-      access: { positionedImports: true, dottedImports: true, classAttributeMembers: true },
-      syntax: { writtenAttribute: pythonWrittenAttribute },
-    },
-    ownerResolution: { qualified: pythonQualifiedOwner, scopedBaseNames: true },
-    referenceFamilyUnproven: pythonAttributeFamilyUnproven,
-    findUnprovenReferenceFile: pythonAttributePartner,
-    renameCompanions(args) {
-      // The Rust engine renames an override and a name in `__all__` along, and says itself what it refuses.
-      if (engineFileOf(args.index, args.target.file)) return Promise.resolve(undefined);
-      return args.target.isMember ? externalSupertypeRenames.python(args) : pythonAllRename(args);
-    },
-    engineFindsRelatives: true,
-  },
+  python: { engineFindsRelatives: true },
   ruby: { ...rubyMemberLookupPolicy, renameCompanions: externalSupertypeRenames.ruby, graph: graphRulesFor("ruby") },
   rust: {
     engineFindsRelatives: true,

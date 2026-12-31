@@ -3,8 +3,7 @@ import type { FileId } from "../types.js";
 import { normalizeKotlinQualifiedName } from "../util/identifiers.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { memberLookupPolicyFor } from "./member-lookup-policies/index.js";
-import type { OwnerHooks } from "./member-lookup-policies/types.js";
-import { directDefaultBase, memberContainerForDefinition, resolveImported } from "./navigation-resolve.js";
+import { resolveImported } from "./navigation-resolve.js";
 import { perIndexCache } from "./reference-query-index.js";
 import {
   SymbolKind,
@@ -15,17 +14,13 @@ import {
   type WrittenBase,
 } from "./types.js";
 
-// A name from an object method without an indexed declaration cannot be covered by a rename edit.
-type MethodDeclarations = SymbolDef | SymbolDef[] | null;
-
 type Owner = {
   file: FileId;
   fileKey: string;
   packageName?: string | null;
   bases?: (readonly Owner[])[];
-  unknownBase?: true;
   subtypes?: Owner[];
-  methods?: Map<string, MethodDeclarations>;
+  methods?: Map<string, SymbolDef | SymbolDef[]>;
 };
 
 type Family = {
@@ -36,7 +31,6 @@ type Family = {
 type BaseContext = {
   module: ModuleIndex;
   family: Family;
-  group: NonNullable<OwnerHooks["inheritedMethodFamily"]>;
   normalize: (name: string) => string;
   fileKey: string;
   packageName: string | undefined;
@@ -94,42 +88,14 @@ function visiblePackageOwners(
   return visible ?? candidates;
 }
 
-function namespaceBaseOwner(
-  index: ProjectIndex,
-  context: BaseContext,
-  qualifier: string,
-  name: string,
-): Owner | undefined {
-  const { module, family, normalize } = context;
-  let declaration: SymbolDef | undefined;
-  for (const binding of module.imports) {
-    if (binding.kind !== "namespace" || normalize(binding.localNS) !== qualifier) continue;
-    if (declaration || !binding.localRange || binding.resolvedType === "heuristic") return undefined;
-    const target = resolveImported(index, binding, name, { typeOnly: true, allowLocalFallback: false });
-    if (!target || !("localName" in target) || !isTypeDeclaration(target)) return undefined;
-    declaration = target;
-  }
-  if (!declaration || module.locals.some((local) => normalize(local.localName) === qualifier)) return undefined;
-  return uniqueInFile(family.named.get(normalize(declaration.localName)), fileIdentityKey(declaration.file));
-}
-
 /** Keep the name-only candidates unless a written qualifier, import, or package proves the owner. */
-function baseOwners(
-  index: ProjectIndex,
-  context: BaseContext,
-  owner: Owner,
-  written: WrittenBase,
-): readonly Owner[] | undefined {
+function baseOwners(index: ProjectIndex, context: BaseContext, written: WrittenBase): readonly Owner[] | undefined {
   const { module, family, normalize, fileKey } = context;
   const name = normalize(typeof written === "string" ? written : written[0]);
   const candidates = family.named.get(name);
   if (typeof written !== "string") {
     if (module.jvmFacts?.incomplete || module.parseErrorRanges?.length) return candidates;
     const qualifier = normalize(normalizeKotlinQualifiedName(written[1].slice(0, -written[0].length - 1)));
-    if (context.group === "typescript") {
-      const declared = namespaceBaseOwner(index, context, qualifier, name);
-      return declared ? [declared] : candidates;
-    }
     if (!candidates || candidates.length < 2) return candidates;
     const declared = uniqueInPackage(candidates, qualifier);
     return declared ? [declared] : candidates;
@@ -156,19 +122,15 @@ function baseOwners(
       sawStar = true;
     }
     const exported = binding.kind === "named" ? binding.imported : "default";
-    const isDefault = context.group === "typescript" && exported === "default";
     // Star expansions have no declaration token of their own. They do not prove an explicit binding.
-    const options = isDefault ? { allowLocalFallback: false } : { typeOnly: true };
+    const options = { typeOnly: true };
     const target = explicit ? resolveImported(index, binding, exported, options) : null;
     const symbol = target && "localName" in target ? target : undefined;
-    const member = isDefault && symbol ? memberContainerForDefinition(index, symbol) : symbol;
-    const trustworthyImport = explicit && binding.resolvedType !== "heuristic";
+    const member = symbol;
     let declaration: ImportedBase | undefined;
     if (member && isTypeDeclaration(member)) declaration = member;
-    else if (isDefault && !target) declaration = directDefaultBase(index, binding);
     if (declaration) imported = declaration;
     else if (explicit) ambiguous = true;
-    if (isDefault && (!declaration || !trustworthyImport)) owner.unknownBase = true;
     const alias = normalize(declaration?.localName ?? symbol?.localName ?? exported);
     if (alias === name || alias === "default") continue;
     const alternate = family.named.get(alias);
@@ -191,11 +153,6 @@ function baseOwners(
     return declared ? [declared] : possible;
   }
   if (sawStar) return possible;
-  if (context.group === "typescript") {
-    if (possible.length < 2) return possible;
-    const declared = uniqueInFile(possible, fileKey);
-    return declared ? [declared] : possible;
-  }
   if (context.packageName === undefined) return possible;
   const visible = visiblePackageOwners(possible, context.packageName, context.defaultPackages);
   if (visible.length < 2) return visible;
@@ -215,7 +172,7 @@ function indexMethod(owner: Owner, name: string, declaration: SymbolDef): void {
   const existing = methods.get(name);
   if (existing === undefined) methods.set(name, declaration);
   else if (Array.isArray(existing)) existing.push(declaration);
-  else if (existing) methods.set(name, [existing, declaration]);
+  else methods.set(name, [existing, declaration]);
 }
 
 function hasUnlinkedMethod(
@@ -225,7 +182,7 @@ function hasUnlinkedMethod(
 ): boolean {
   const declarations = owner.methods?.get(name);
   if (declarations === undefined) return false;
-  if (!declarations || !includesDeclaration) return true;
+  if (!includesDeclaration) return true;
   if (Array.isArray(declarations)) return declarations.some((declaration) => !includesDeclaration(declaration));
   return !includesDeclaration(declarations);
 }
@@ -252,7 +209,6 @@ const inheritedMethodFamilies = perIndexCache((index): Map<string, Family> => {
     const context = {
       module,
       family,
-      group,
       normalize,
       packageName,
       fileKey,
@@ -263,10 +219,6 @@ const inheritedMethodFamilies = perIndexCache((index): Map<string, Family> => {
       const name = declaration.name ? normalize(declaration.name) : undefined;
       const owner: Owner = { file: module.file, fileKey };
       if (name) indexOwner(family.named, name, owner);
-      if (declaration.objectMethods) {
-        const methods = (owner.methods ??= new Map());
-        for (const method of declaration.objectMethods) methods.set(normalize(method), null);
-      }
       for (const offset of declaration.methods ?? []) byOffset.set(offset, owner);
       if (declaration.bases) connections.push({ context, owner, bases: declaration.bases });
     }
@@ -292,7 +244,7 @@ const inheritedMethodFamilies = perIndexCache((index): Map<string, Family> => {
   }
   for (const { context, owner, bases } of connections) {
     for (const base of bases) {
-      const parents = baseOwners(index, context, owner, base);
+      const parents = baseOwners(index, context, base);
       if (!parents?.length || (parents.length === 1 && parents[0] === owner)) continue;
       (owner.bases ??= []).push(parents);
       for (const parent of parents) {
@@ -320,7 +272,6 @@ export function unlinkedInheritedMethodFile(
   const family = inheritedMethodFamilies(index).get(familyName);
   const start = family?.methodOwners.get(fileIdentityKey(definition.file))?.get(offset);
   if (!start) return undefined;
-  if (start.unknownBase) return start.file;
   const name = normalize(definition.localName);
   const descendants: Owner[] = [start];
   const seenDescendants = new Set<Owner>(descendants);

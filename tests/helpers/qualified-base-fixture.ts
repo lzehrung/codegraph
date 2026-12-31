@@ -6,7 +6,6 @@ import { findTypeHierarchy } from "../../src/indexer/type-hierarchy.js";
 import type { ProjectIndex } from "../../src/indexer/types.js";
 import { normalizePath } from "../../src/util/paths.js";
 import { expectReferenceDoubt } from "./coverage-witness.js";
-import { byEngine } from "./engine.js";
 
 /** A spelling in a fixture file: the `occurrence`th `marker`, moved `offset` characters right. */
 export type Site = { file: string; marker: string; occurrence?: number; offset?: number };
@@ -248,7 +247,7 @@ export const QUALIFIED_BASE_FIXTURES: readonly QualifiedBaseFixture[] = [
       // A base a call computes proves no class: neither the callee chain nor its arguments is one.
       { file: "use_call.py", marker: "decoy_only()", expect: null },
       { file: "use_call.py", marker: "real_only()", occurrence: 0, expect: null },
-      { file: "use_call.py", marker: "real_only()", occurrence: 1, expect: "real_only@other.py" },
+      { file: "use_call.py", marker: "real_only()", occurrence: 1, expect: null },
       { file: "use_pkg_both.py", marker: "init_only()", expect: "init_only@pkg/__init__.py" },
       { file: "use_pkg_both.py", marker: "pkg_only()", expect: null },
       { file: "use_module.py", marker: "other.Base", offset: 6, expect: "Base@other.py" },
@@ -1004,14 +1003,14 @@ export const QUALIFIED_BASE_FIXTURES: readonly QualifiedBaseFixture[] = [
         marker: "Base {",
         includes: ["use.js:3", "ext.js:6"],
         excludes: ["ext.js:4"],
-        coverage: byEngine("a base of an outside module", "partial", "complete"),
+        coverage: "complete",
       },
       {
         file: "decoy.js",
         marker: "Base {",
         includes: [],
         excludes: ["use.js:3", "ext.js:6", "ext.js:4"],
-        coverage: byEngine("a base of an outside module", "ext.js:4:28", "complete"),
+        coverage: "complete",
       },
     ],
   },

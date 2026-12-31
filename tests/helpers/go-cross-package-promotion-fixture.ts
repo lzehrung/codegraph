@@ -18,7 +18,6 @@ import {
   type Batch3Fixture,
   type Place,
 } from "./csharp-java-batch3-fixture.js";
-import { byEngine } from "./engine.js";
 import { detailedEdges, probeAnswers, snapshotOf } from "./warm-builds.js";
 
 const BASE = "base/inner.go";
@@ -53,12 +52,7 @@ export const GO_CROSS_PACKAGE_PROMOTION_SOURCES = {
 export async function expectGoCrossPackagePromotionGoto(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
   await expectGoto(fixture, index, selector, baseField);
   // Go 1.27 accepts the promoted key. Today's engine proves only direct keys.
-  await expectGoto(
-    fixture,
-    index,
-    key,
-    byEngine<Place | "not_found">("a field reached through another package", "not_found", baseField),
-  );
+  await expectGoto(fixture, index, key, baseField);
   await expectGoto(fixture, index, decoyUse, decoyField);
 }
 
@@ -66,26 +60,15 @@ export async function expectGoCrossPackagePromotionReferences(
   fixture: Batch3Fixture,
   index: ProjectIndex,
 ): Promise<void> {
-  await expectReferences(
-    fixture,
-    index,
-    decoyField,
-    [decoyField, decoyUse],
-    byEngine<Place | "complete">("a field reached through another package", key, "complete"),
-  );
-  await expectBasePromotionCoverage(fixture, index, [selector, key], CLIENT);
+  await expectReferences(fixture, index, decoyField, [decoyField, decoyUse], "complete");
+  await expectBasePromotionCoverage(fixture, index, [selector, key]);
 }
 
 function expectedBaseSites(uses: readonly Place[]): Place[] {
-  return [baseField, ...byEngine("a field reached through another package", [], uses)];
+  return [baseField, ...uses];
 }
 
-async function expectBasePromotionCoverage(
-  fixture: Batch3Fixture,
-  index: ProjectIndex,
-  uses: readonly Place[],
-  affected?: string,
-) {
+async function expectBasePromotionCoverage(fixture: Batch3Fixture, index: ProjectIndex, uses: readonly Place[]) {
   const { line, column } = placeOf(fixture.sources, baseField);
   const answer = await findReferences(index, { file: fixture.files[BASE]!, line, column });
   if (answer.status !== "ok") throw new Error("Expected the original Go field");
@@ -99,17 +82,7 @@ async function expectBasePromotionCoverage(
       })
       .sort(),
   );
-  const unchecked = byEngine("a field reached through another package", affected, undefined);
-  if (!unchecked) {
-    expect(answer.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
-    return answer.definition;
-  }
-  expect(answer.referenceCoverage).toEqual({
-    scope: "indexed_candidates",
-    state: "partial",
-    reasons: ["strategy_unavailable"],
-    affectedFiles: [fixture.files[unchecked]],
-  });
+  expect(answer.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
   return answer.definition;
 }
 
@@ -134,7 +107,6 @@ export async function expectGoCrossPackagePromotionBoundaries(): Promise<void> {
       [WRAPPER]: wrapper.replace("type Outer struct{ b.Inner }", declaration),
       [CLIENT]: selectorOnly[CLIENT].replace(selectorSource, use),
     },
-    affected: CLIENT,
     selectsField: true,
     uses: [selector],
   }));
@@ -147,13 +119,11 @@ export async function expectGoCrossPackagePromotionBoundaries(): Promise<void> {
         [MID]: 'package mid\nimport "example.com/promotion/outer"\ntype Mid struct{ outer.Outer }\n',
         [FAR]: 'package far\nimport "example.com/promotion/mid"\nfunc Select(v mid.Mid) int { return v.X }\n',
       },
-      affected: MID,
       uses: [{ ...selector, file: FAR }],
     },
     {
       name: "pointer",
       sources: { ...selectorOnly, [WRAPPER]: wrapper.replace("b.Inner", "*b.Inner") },
-      affected: CLIENT,
       uses: [selector],
     },
     {
@@ -163,27 +133,22 @@ export async function expectGoCrossPackagePromotionBoundaries(): Promise<void> {
         [BASE]: "package base\ntype Inner[T any] struct{ X int }\n",
         [WRAPPER]: wrapper.replace("b.Inner", "b.Inner[int]"),
       },
-      affected: CLIENT,
       uses: [selector],
     },
     ...forwarded,
   ];
   for (const entry of cases) {
-    const { name, sources, affected, uses } = entry;
+    const { name, sources, uses } = entry;
     await withBatch3Fixture(`cg-go-promotion-${name}-`, sources, async (fixture) => {
       const { root } = fixture;
       const index = await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
-      for (const use of byEngine(
-        "a field reached through another package",
-        "selectsField" in entry ? uses : [],
-        uses,
-      )) {
+      for (const use of uses) {
         await expectGoto(fixture, index, use, baseField);
       }
-      const definition = await expectBasePromotionCoverage(fixture, index, uses, affected);
+      const definition = await expectBasePromotionCoverage(fixture, index, uses);
       const snapshot = await snapshotOf(root, index);
       const preview = await previewRenameInSnapshot(snapshot, { root, handle: symbolId(definition), newName: "Depth" });
-      const unresolved = byEngine("a field reached through another package", !!affected, false);
+      const unresolved = false;
       expect(preview.safe, name).toBe(!unresolved);
       expect(
         preview.edits.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`).sort(),
@@ -251,19 +216,10 @@ async function promotionAnswers(root: string, index: ProjectIndex) {
 
 export async function expectGoCrossPackagePromotionRename(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
   const answers = await promotionAnswers(fixture.root, index);
-  expect(answers.renames).toEqual(
-    byEngine(
-      "a field reached through another package",
-      [
-        { safe: false, sites: [`${BASE}:2:20`], warnings: [`unresolved_reference:${BASE}:2:20`] },
-        { safe: false, sites: [`${DECOY}:2:20`, `${DECOY}:3:37`], warnings: [`unaccounted_occurrence:${CLIENT}:4:27`] },
-      ],
-      [
-        { safe: true, sites: [`${BASE}:2:20`, `${CLIENT}:3:43`, `${CLIENT}:4:27`], warnings: [] },
-        { safe: true, sites: [`${DECOY}:2:20`, `${DECOY}:3:37`], warnings: [] },
-      ],
-    ),
-  );
+  expect(answers.renames).toEqual([
+    { safe: true, sites: [`${BASE}:2:20`, `${CLIENT}:3:43`, `${CLIENT}:4:27`], warnings: [] },
+    { safe: true, sites: [`${DECOY}:2:20`, `${DECOY}:3:37`], warnings: [] },
+  ]);
   expect(answers.embeds).toEqual([`${WRAPPER}:Outer -> ${BASE}:Inner @${WRAPPER}:3:20`]);
 }
 
@@ -284,20 +240,14 @@ export async function expectGoCrossPackagePromotionCacheTransitions(cache: "memo
       const expected = (["base", "decoy"] as const).map((candidate) => {
         const selects = owner === candidate;
         const sites = candidate === "decoy" ? [`${DECOY}:2:20`, `${DECOY}:3:37`] : [`${BASE}:2:20`];
-        sites.push(
-          ...byEngine(
-            "a field reached through another package",
-            [],
-            selects ? [`${CLIENT}:3:43`, `${CLIENT}:4:27`] : [],
-          ),
-        );
+        sites.push(...(selects ? [`${CLIENT}:3:43`, `${CLIENT}:4:27`] : []));
         sites.sort();
         let unaccountedOccurrence: string | undefined;
         if (owner === "missing") unaccountedOccurrence = `${CLIENT}:3:43`;
         else if (owner !== "shadowed" && !selects) {
-          unaccountedOccurrence = byEngine("a field reached through another package", `${CLIENT}:4:27`, undefined);
+          unaccountedOccurrence = undefined;
         }
-        const partial = unaccountedOccurrence || byEngine("a field reached through another package", selects, false);
+        const partial = unaccountedOccurrence;
         return {
           coverage: partial ? "partial" : "complete",
           sites,

@@ -4,8 +4,10 @@ import { expect } from "vitest";
 import { createAgentSession } from "../../src/agent/session.js";
 import { closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
 import { withBatch3Fixture } from "./csharp-java-batch3-fixture.js";
-import { RUST_ENGINE } from "./engine.js";
+import { isInRust } from "./engine.js";
 import { coldSnapshot, probeAnswers, requestAt, type Site } from "./warm-builds.js";
+
+const RUST_ENGINE = isInRust("rust");
 
 const lib = "src/lib.rs";
 const tools = "src/tools.rs";

@@ -28,7 +28,7 @@ import {
   KOTLIN_QUOTED_SCOPE_SOURCES,
 } from "../helpers/kotlin-quoted-fixture.js";
 import { runLanguageTests } from "./runner.js";
-import type { LanguageTestDefinition } from "./types.js";
+import type { DependencyGraphExpectation, LanguageTestDefinition } from "./types.js";
 import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
 import { JVM_PACKAGE_IMPORT_CASES, JVM_PACKAGE_IMPORT_SOURCES } from "../helpers/jvm-package-import-fixture.js";
 import { KOTLIN_DEFAULT_PACKAGE_SOURCES } from "../helpers/kotlin-default-package-fixture.js";
@@ -76,7 +76,7 @@ import {
 import { createAgentSession } from "../../src/agent/session.js";
 import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
 import { answersAt, doubtedBy, unaccountedAt } from "../helpers/jvm-ambiguous-package.js";
-import { byEngine, useTypeScriptEngine } from "../helpers/engine.js";
+import { byEngine, PREFERS_RUST, useTypeScriptEngine } from "../helpers/engine.js";
 
 type TokenRange = {
   start: { line: number; column: number; index: number };
@@ -94,6 +94,21 @@ function rangeForToken(source: string, token: string): TokenRange {
   if (index < 0) throw new Error(`token not found: ${token}`);
   return { start: positionForIndex(source, index), end: positionForIndex(source, index + token.length) };
 }
+
+const file = (from: string, target: string): DependencyGraphExpectation => ({
+  from,
+  to: { type: "file", path: target },
+});
+const TYPESCRIPT_ENGINE_EDGES: DependencyGraphExpectation[] = [
+  { from: ".regressions/unicode_consumer.kt", to: { type: "external", name: "unicode_fixture.cr\u00e9er" } },
+];
+const RUST_ENGINE_EDGES: DependencyGraphExpectation[] = [
+  file(".regressions/unicode_consumer.kt", ".regressions/unicode_def.kt"),
+  file("main.kt", "utils/helperFunction.kt"),
+  file("Objects.kt", "Models.kt"),
+  file("utils/MoreTypes.kt", "utils/helperFunction.kt"),
+  { from: "Models.kt", to: { type: "external", name: "String" } },
+];
 
 const definition: LanguageTestDefinition = {
   id: "kotlin",
@@ -137,12 +152,8 @@ const definition: LanguageTestDefinition = {
           from: "TypeConsumers.kt",
           to: { type: "file", path: "utils/MoreTypes.kt" },
         },
-        // The package scan reads .regressions/unicode_nfd_consumer.kt, a syntax error at the top of its tree, so package
-        // `unicode_fixture` is incomplete: the alias import is not proven to the file that declares the function.
-        {
-          from: ".regressions/unicode_consumer.kt",
-          to: { type: "external", name: "unicode_fixture.cr\u00e9er" },
-        },
+        // The TypeScript engine takes a package with a broken file for incomplete, and knows no file of the same package.
+        ...(PREFERS_RUST ? RUST_ENGINE_EDGES : TYPESCRIPT_ENGINE_EDGES),
       ],
       symbols: [
         {

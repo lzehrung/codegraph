@@ -151,7 +151,6 @@ type ProjectSnapshotModulesPayload = Pick<
   | "implementationFingerprint"
   | "modules"
   | "fileSignatures"
-  | "unlistedPythonBindings"
   | "rowKeyEnvironment"
 >;
 
@@ -202,12 +201,6 @@ type ProjectIndexSnapshotPayload = {
   analysis?: AnalysisSummary;
   analysisReport?: SnapshotAnalysisReport;
   /**
-   * What the snapshot proved about the Python imports bound to files that no manifest entry names: a digest of those
-   * bindings, or null when there were none. A snapshot written before the digest existed has neither, and so proves
-   * nothing about them: a reader does not trust it (see `provesUnlistedPythonBindings`).
-   */
-  unlistedPythonBindings?: string | null;
-  /**
    * Digest of the resolver and options environment this snapshot accepted. A load must match it and each file's exact
    * `rowKey`. An update can keep a row proved by the previous snapshot if it did not have to extract the file again.
    */
@@ -218,94 +211,8 @@ type ProjectIndexSnapshotPayload = {
 
 const refreshedSnapshotUsings = new WeakMap<ProjectIndexSnapshotPayload, CsharpProjectUsingFacts[]>();
 
-const PYTHON_SOURCE_FILE = /\.pyi?$/u;
-
 /** What a files signature reads of a manifest entry. */
 type SignedManifestEntry = { sig: string; gitSig?: string; sqlCorpusSig?: string };
-
-/** The files that some manifest entries list. The key set is built once the exact key misses, which most projects never do. */
-type ListedFiles = { entries: ReadonlyMap<string, unknown>; keys?: Set<string> };
-
-/** Whether `file` is listed: the exact key spells it the way the listing does, and only a miss compares by file identity. */
-function isListedFile(listed: ListedFiles, file: string): boolean {
-  if (listed.entries.has(file)) return true;
-  listed.keys ??= new Set([...listed.entries.keys()].map((entry) => fileIdentityKey(entry)));
-  return listed.keys.has(fileIdentityKey(file));
-}
-
-/** The module files that no entry lists and that `mod`, a Python module, binds: each `.py` or `.pyi` of its namespace imports. */
-function* unlistedPythonTargets(mod: ModuleIndex, listed: ListedFiles): Generator<string> {
-  if (!PYTHON_SOURCE_FILE.test(mod.file)) return;
-  for (const binding of mod.imports) {
-    if (binding.mechanism !== "python" || binding.kind !== "namespace" || typeof binding.resolved !== "string")
-      continue;
-    // A directory (a PEP 420 namespace package) is no module file: only an unlisted `.py` or `.pyi` is.
-    if (!PYTHON_SOURCE_FILE.test(binding.resolved) || isListedFile(listed, binding.resolved)) continue;
-    yield binding.resolved;
-  }
-}
-
-/** An ordinary fallback row has no snapshot evidence for its bindings to unlisted Python files. */
-export function unlistedPythonBindingCheck(entries: ReadonlyMap<string, unknown>): (mod: ModuleIndex) => boolean {
-  const listed: ListedFiles = { entries };
-  return (mod) => !unlistedPythonTargets(mod, listed).next().done;
-}
-
-/**
- * The Python imports bound to a module no manifest entry names, as sorted `importer\0target` lines. Extraction reads
- * such a module (an ignored submodule) from the file system, so it decides a binding while no file signature changes.
- */
-function unlistedPythonBindings(
-  modules: Iterable<ModuleIndex>,
-  entries: ReadonlyMap<string, SignedManifestEntry>,
-  projectRoot: string | undefined,
-): string[] {
-  const lines: string[] = [];
-  const listed: ListedFiles = { entries };
-  const display = (file: string): string => (projectRoot ? cacheRelativePath(projectRoot, file) : file);
-  for (const mod of modules) {
-    for (const target of unlistedPythonTargets(mod, listed)) lines.push(`${display(mod.file)}\0${display(target)}`);
-  }
-  return lines.sort(compareCodeUnits);
-}
-
-/** A digest of the Python imports bound to a file no manifest entry names, or undefined when the modules bind none. */
-export function unlistedPythonBindingsDigest(
-  modules: Iterable<ModuleIndex>,
-  entries: ReadonlyMap<string, SignedManifestEntry>,
-  projectRoot: string | undefined,
-): string | undefined {
-  const lines = unlistedPythonBindings(modules, entries, projectRoot);
-  if (!lines.length) return undefined;
-  const hash = createHash("sha256");
-  for (const line of lines) hash.update(`${line}\0`);
-  return hash.digest("hex");
-}
-
-/**
- * What a snapshot of `index` is written under: the files signature (`projectSnapshotFilesSignature`) with the digest of
- * the unlisted Python files the index's imports bound, and that digest, which the snapshot stores so a reader signs the
- * same way without hydrating the modules. `configSignature` is the signature of the config read set the build recorded
- * (`ResolverConfigInputs.signature`), when it read any.
- */
-export function signProjectIndexSnapshot(
-  index: Pick<ProjectIndex, "byFile">,
-  manifestEntries: ReadonlyMap<string, SignedManifestEntry>,
-  projectRoot: string,
-  configSignature: string | undefined,
-): { filesSignature: string; unlistedPythonBindings: string | null } {
-  const unlistedPythonBindings =
-    unlistedPythonBindingsDigest(index.byFile.values(), manifestEntries, projectRoot) ?? null;
-  return {
-    filesSignature: projectSnapshotFilesSignature(
-      manifestEntries,
-      projectRoot,
-      configSignature,
-      unlistedPythonBindings,
-    ),
-    unlistedPythonBindings,
-  };
-}
 
 /**
  * The signature of the files a snapshot was derived from, and of the TypeScript configs it was resolved with
@@ -314,15 +221,11 @@ export function signProjectIndexSnapshot(
  * alias binding resolved to, so a snapshot or a graph built from the same file signatures belongs to one set of
  * configs. A project that read no config signs its files alone, as before. The signature does not depend on the
  * installed-package tree, so a project whose resolver environment is too large to fingerprint signs the same way.
- * `unlistedPythonBindings` (`unlistedPythonBindingsDigest`) names the Python files no entry lists that the snapshot's
- * imports bound: extraction reads them from the file system, so a graph built before such a file appeared or went does
- * not match one built after. Null signs that there were none; undefined is a legacy unsigned snapshot.
  */
 export function projectSnapshotFilesSignature(
   entries: ReadonlyMap<string, SignedManifestEntry>,
   projectRoot?: string,
   configSignature?: string,
-  unlistedPythonBindings?: string | null,
 ): string {
   const hash = createHash("sha256");
   for (const [file, entry] of [...entries.entries()].sort(([left], [right]) => compareCodeUnits(left, right))) {
@@ -336,7 +239,6 @@ export function projectSnapshotFilesSignature(
     hash.update("\0");
   }
   if (configSignature) hash.update(`resolverConfig\0${configSignature}\0`);
-  if (unlistedPythonBindings !== undefined) hash.update(`unlistedPython\0${unlistedPythonBindings ?? ""}\0`);
   return hash.digest("hex");
 }
 /**
@@ -659,7 +561,6 @@ function transformCachedProjectSnapshotModules(
     implementationFingerprint: payload.implementationFingerprint ?? "",
     modules,
     fileSignatures,
-    ...(payload.unlistedPythonBindings !== undefined ? { unlistedPythonBindings: payload.unlistedPythonBindings } : {}),
     ...(payload.rowKeyEnvironment !== undefined ? { rowKeyEnvironment: payload.rowKeyEnvironment } : {}),
   };
   const immutablePayload = freezeSnapshotPayload(transformed);
@@ -701,11 +602,6 @@ function snapshotMatchesPublication(
   manifest: SnapshotManifest,
 ): boolean {
   return !!manifest.publicationId && payload.publicationId === manifest.publicationId;
-}
-
-/** Legacy snapshots proved nothing about imports bound to unlisted Python files. */
-function provesUnlistedPythonBindings(payload: Partial<ProjectIndexSnapshotPayload>): boolean {
-  return payload.unlistedPythonBindings !== undefined;
 }
 
 function hasSnapshotGraphStructure(value: unknown): value is { nodes: string[]; edges: unknown[] } {
@@ -752,21 +648,8 @@ export async function tryLoadProjectIndexSnapshot(
       recordSnapshotInvalidation(snapshotPath, "project snapshot publication mismatch", opts?.logLevel);
       return null;
     }
-    if (!provesUnlistedPythonBindings(payload)) {
-      recordSnapshotInvalidation(
-        snapshotPath,
-        "project snapshot did not sign its unlisted Python bindings",
-        opts?.logLevel,
-      );
-      return null;
-    }
     const manifestEntries = new Map(Object.entries(manifest.files));
-    const filesSignature = projectSnapshotFilesSignature(
-      manifestEntries,
-      projectRoot,
-      configSignature,
-      payload.unlistedPythonBindings,
-    );
+    const filesSignature = projectSnapshotFilesSignature(manifestEntries, projectRoot, configSignature);
     if (!snapshotIdentityMatches(payload, filesSignature)) {
       recordSnapshotInvalidation(
         projectSnapshotPath(projectRoot, opts),
@@ -873,15 +756,9 @@ export async function tryLoadWorkspaceManifestEdgesFromSnapshot(
     if (
       payload.version !== PROJECT_SNAPSHOT_VERSION ||
       !snapshotMatchesPublication(payload, manifest) ||
-      !provesUnlistedPythonBindings(payload) ||
       !snapshotIdentityMatches(
         payload,
-        projectSnapshotFilesSignature(
-          new Map(Object.entries(manifest.files)),
-          projectRoot,
-          configSignature,
-          payload.unlistedPythonBindings,
-        ),
+        projectSnapshotFilesSignature(new Map(Object.entries(manifest.files)), projectRoot, configSignature),
       ) ||
       !hasSnapshotGraphStructure(payload.graph)
     ) {
@@ -965,7 +842,6 @@ export async function tryLoadProjectSnapshotModules(
     }
     if (
       !snapshotMatchesPublication(payload, manifest) ||
-      !provesUnlistedPythonBindings(payload) ||
       payload.nativeRuntimeFingerprint !== nativeRuntimeFingerprint ||
       payload.implementationFingerprint !== implementationFingerprint
     ) {
@@ -1299,7 +1175,6 @@ export async function writeProjectIndexSnapshot(
   opts: BuildOptions | undefined,
   index: ProjectIndex,
   filesSignature: string,
-  unlistedPythonBindings: string | null,
   options: {
     publicationId: string;
     resolverEnvironmentFingerprint?: string | null | undefined;
@@ -1353,7 +1228,6 @@ export async function writeProjectIndexSnapshot(
       ...(serializedBloomFilters ? { bloomFilters: serializedBloomFilters } : {}),
       ...(snapshotAnalysis ? { analysis: snapshotAnalysis } : {}),
       ...(snapshotAnalysisReport ? { analysisReport: snapshotAnalysisReport } : {}),
-      unlistedPythonBindings,
       rowKeyEnvironment: moduleSignatureEnvironmentDigest(rowEnvironment),
       ...(options.inputs !== undefined ? { inputs: options.inputs } : {}),
     },
@@ -1466,7 +1340,6 @@ function isProjectSnapshotModulesPayload(value: unknown): value is ProjectSnapsh
     Array.isArray(payload.modules) &&
     payload.modules.every(isModuleIndex) &&
     isSnapshotFileSignatureRecord(payload.fileSignatures) &&
-    (payload.unlistedPythonBindings == null || typeof payload.unlistedPythonBindings === "string") &&
     (payload.rowKeyEnvironment === undefined || typeof payload.rowKeyEnvironment === "string")
   );
 }
@@ -1493,9 +1366,6 @@ function isProjectIndexSnapshotPayload(value: unknown): value is ProjectIndexSna
     (payload.analysisReport === undefined || isSnapshotAnalysisReport(payload.analysisReport)) &&
     (payload.csharpProjectUsings === undefined ||
       (Array.isArray(payload.csharpProjectUsings) && payload.csharpProjectUsings.every(isCsharpProjectUsingFacts))) &&
-    (payload.unlistedPythonBindings === undefined ||
-      payload.unlistedPythonBindings === null ||
-      typeof payload.unlistedPythonBindings === "string") &&
     (payload.rowKeyEnvironment === undefined || typeof payload.rowKeyEnvironment === "string") &&
     (payload.projectFiles === undefined ||
       (Array.isArray(payload.projectFiles) && payload.projectFiles.every(isProjectFileInfo)))
@@ -1760,11 +1630,7 @@ function isImportBinding(value: unknown): value is ImportBinding {
   if (
     typeof binding.from !== "string" ||
     !isResolvedImportTarget(binding.resolved) ||
-    (binding.pythonAmbiguousFiles !== undefined &&
-      (!Array.isArray(binding.pythonAmbiguousFiles) ||
-        !binding.pythonAmbiguousFiles.every((file) => typeof file === "string"))) ||
     !isOptionalBoolean(binding.typeOnly) ||
-    !isOptionalNumber(binding.pythonStatementStartIndex) ||
     (binding.csharpGlobal !== undefined && !isCsharpProjectUsing(binding.csharpGlobal)) ||
     !isImportMechanism(binding.mechanism) ||
     !isResolvedType(binding.resolvedType) ||
@@ -1791,7 +1657,6 @@ function isImportBinding(value: unknown): value is ImportBinding {
       isOptionalBoolean(binding.explicitAlias) &&
       isOptionalRange(binding.importedRange) &&
       isOptionalRange(binding.localRange) &&
-      (binding.pythonPackaged === undefined || binding.pythonPackaged === true) &&
       (binding.jvmTypeOwnerStartIndex === undefined || typeof binding.jvmTypeOwnerStartIndex === "number") &&
       (binding.jvmStaticWildcardName === undefined || typeof binding.jvmStaticWildcardName === "string") &&
       isOptionalBoolean(binding.jvmSamePackage) &&

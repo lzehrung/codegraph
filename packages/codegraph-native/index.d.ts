@@ -21,10 +21,10 @@ export declare class EngineGeneration {
   sought(): Array<string>
   /**
    * The same state with exactly those files beside the listed ones, some of those that were sought. Imports can lead to
-   * them. At the `closed` paths stands something that nobody can or may read. Nothing if it has all of that already.
-   * After any other answer it can seek further paths.
+   * them. At the `closed` paths stands something that nobody can or may read. The `manifests` stay until the next call.
+   * Nothing if it has all of that already. After any other answer it can seek further paths.
    */
-  beside(files: Array<string>, closed: Array<string>): EngineGeneration | null
+  beside(files: Array<string>, closed: Array<string>, manifests: Array<EngineManifest>): EngineGeneration | null
   /**
    * The contents of the module index of these files, without what their declarations say, and without the files that
    * say what they said in `base`. Those that spell `word` get a mark.
@@ -32,6 +32,8 @@ export declare class EngineGeneration {
   modules(files: Uint32Array, word: string, base?: EngineGeneration | undefined | null): ModuleColumns
   /** The declarations of these files and what they export. */
   declarations(files: Uint32Array): DeclarationColumns
+  /** The scopes of a file with what they bind. Nothing for a file without facts. */
+  scopes(file: number): ScopeColumns | null
   /** The files with an occurrence that code outside the file could name. A caller still needs to resolve each site. */
   spellingCandidates(name: string): Uint32Array
   /** Named graph edges for wildcard imports of a scope, including an enum or a nested module. */
@@ -226,8 +228,8 @@ export interface GraphColumns {
  * `files`: [file, outcome, imports, errors, build tag, marks, note, public-name count]. The marks are 1 for a file with
  * export clauses, 2 if it spells the given word, 4 for renameable imports, 8 for an unchecked list, 16 for a literal one,
  * and 32 for a program whose files share their names.
- * `imports`: [kind, from, local, imported, target kind, target file or path string, type only, local range,
- * imported range]. The kind 5 is a package around another import, on which the file does not depend by itself.
+ * `imports`: [kind, from, local, imported, target kind, target file or path string, marks, local range, imported
+ * range]. The marks are 1 for types only, 2 for tests only and 4 for `require`. The kind 5 is a package around another import, on which the file does not depend by itself.
  * What other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
  * `errors`: [start, end].
  * `public_names`: the names of each literal list, as string numbers.
@@ -366,6 +368,21 @@ export declare function runLanguageQueries(source: string, querySetId: number): 
  * only the captures of those names carry their source text; the others have empty `text`.
  */
 export declare function runQuery(source: string, languageId: string, queryText: string, textCaptureNames?: Array<string> | undefined | null): NativeQueryRunResult
+
+/**
+ * What the scopes of one file bind, and where a bare name means it.
+ *
+ * `scopes`: [kind, start, end, parent plus one], in the order of their numbers.
+ * `decls`: [declaration, scope], without labels.
+ * `loaded`: [import, scope], for the names that a declaration takes from `require`.
+ * `uses`: [whether it is an import, the number of the import or declaration, range], without the names in both of those.
+ */
+export interface ScopeColumns {
+  scopes: Uint32Array
+  decls: Uint32Array
+  loaded: Uint32Array
+  uses: Uint32Array
+}
 
 export declare function supportedLanguageIds(): Array<string>
 

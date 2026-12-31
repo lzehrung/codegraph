@@ -18,7 +18,6 @@ export type ImportNameResolutionOptions = Readonly<{
   isCallableUse?: boolean;
   typeOnly?: boolean;
   starImport?: true;
-  positionedNamespace?: Extract<ImportBinding, { kind: "namespace" }>;
 }>;
 
 export type ImportNameResult = SymbolDef | { namespace: FileId } | null;
@@ -120,14 +119,6 @@ export type ImportNameRules = Readonly<{
   exportStars?: "last-wins";
   starExpansion?: StarExpansionRules;
   /** Which locals of a module a lookup by name falls back to when the module exports nothing by that name. */
-  moduleLocals?: Readonly<{ excludeMembers?: true; explicitName?: string }>;
-  /** A failed explicit lookup does not prove that a star or raw local owns this name. */
-  exportFallbackUnproven?: (module: ModuleIndex, canonicalName: string) => boolean;
-  /** Whether an import between a loaded child and `end` can bind the child's name to another module. */
-  childMayBeReplaced?: (
-    imports: readonly ImportBinding[],
-    child: Extract<ImportBinding, { kind: "namespace" }>,
-    end?: number,
-  ) => boolean;
+  moduleLocals?: Readonly<{ excludeMembers?: true }>;
   star?: StarImportRules;
 }>;

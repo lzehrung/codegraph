@@ -2,7 +2,7 @@ import { rm } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createAgentSession } from "../src/agent/session.js";
-import { detailedGraphRecords } from "../src/graphs/detailed-graph-shadow.js";
+import { detailedGraphRecords } from "./helpers/detailed-graph-records.js";
 import {
   clearMemoryCache,
   closeDiskCacheDatabase,

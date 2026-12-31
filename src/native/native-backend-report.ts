@@ -2,7 +2,6 @@ import type { LanguageSupport } from "../languages.js";
 import {
   getNativeTreeSitterLoadError,
   getNativeTreeSitterSupportedLanguageIds,
-  getNativeQueryMetadataForSupport,
   isNativeTreeSitterAvailable,
 } from "./tree-sitter-native.js";
 import type {
@@ -83,7 +82,6 @@ function getOrCreateNativeLanguageReport(
   if (existing) {
     return existing;
   }
-  const metadata = getNativeQueryMetadataForSupport(support);
   const created: NativeBackendLanguageReport = {
     filesSeen: 0,
     filesUsed: 0,
@@ -94,8 +92,6 @@ function getOrCreateNativeLanguageReport(
       queryFailure: 0,
       sourceTooLarge: 0,
     },
-    ...(metadata.normalizedQueryKinds.length ? { normalizedQueryKinds: [...metadata.normalizedQueryKinds] } : {}),
-    ...(metadata.skippedQueryKinds.length ? { skippedQueryKinds: [...metadata.skippedQueryKinds] } : {}),
   };
   backend.native.byLanguage = withLanguage(backend.native.byLanguage, support.id, created);
   return created;

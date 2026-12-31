@@ -16,7 +16,7 @@ import { getLanguageById } from "../src/languages/registry.js";
 import { supportForFile } from "../src/languages.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { RUST_ENGINE_MARKERS } from "./helpers/edge-corpus-rust-engine.js";
-import { RUST_ENGINE } from "./helpers/engine.js";
+import { isInRust } from "./helpers/engine.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
 type MarkerKind = "def" | "ref" | "not-ref" | "not-ref-block" | "goto" | "coverage" | "rename" | "known-gap";
@@ -685,16 +685,13 @@ describe("Tree-sitter edge corpus", () => {
     if (knownGaps.length) {
       process.stdout.write(`Known edge-corpus gaps:\n${knownGaps.join("\n")}\n`);
     }
-    if (RUST_ENGINE) {
-      const languages = new Set(scenarios.map((scenario) => scenario.language));
-      const expected = Object.values(RUST_ENGINE_MARKERS).flat();
-      const observed = failures.map((failure) =>
-        failure.replace(/; input=.*$/s, "").replace(/^tests\/edge-corpus\//, ""),
-      );
-      const ofRun = expected.filter((marker) => languages.has(marker.split("/")[0]!));
-      expect(observed.sort(), failures.join("\n")).toEqual(ofRun.sort());
-      return;
-    }
-    expect(failures, [...failures, ...knownGaps].join("\n")).toEqual([]);
+    const inRust = scenarios.filter(({ language }) => isInRust(language === "typescript" ? "ts" : language));
+    const languages = new Set(inRust.map((scenario) => scenario.language));
+    const markers = Object.values(RUST_ENGINE_MARKERS).flat();
+    const expected = markers.filter((marker) => languages.has(marker.split("/")[0]!));
+    const observed = failures.map((failure) =>
+      failure.replace(/; input=.*$/s, "").replace(/^tests\/edge-corpus\//, ""),
+    );
+    expect(observed.sort(), [...failures, ...knownGaps].join("\n")).toEqual(expected.sort());
   }, 120_000);
 });

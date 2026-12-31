@@ -13,7 +13,8 @@ export type EngineDifferenceProgram = {
   files: Record<string, string>;
   uses: Site[];
   declarations: Site[];
-  typescript: EngineAnswer;
+  /** What the TypeScript engine says of a language that it still reads. */
+  typescript?: EngineAnswer;
   rust: EngineAnswer;
 };
 
@@ -40,13 +41,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "target",
       },
     ],
-    typescript: {
-      gotos: ["box.ts:2:3"],
-      kinds: ["function"],
-      references: ["complete box.ts:2:3 box.ts:3:24"],
-      safe: [true],
-      calls: [],
-    },
     rust: {
       gotos: ["box.ts:2:3"],
       kinds: ["function"],
@@ -76,13 +70,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "Load",
       },
     ],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial api/api.go:3:6"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["not_found"],
       kinds: ["not_found"],
@@ -117,13 +104,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "Load",
       },
     ],
-    typescript: {
-      gotos: ["not_found", "not_found"],
-      kinds: ["not_found", "not_found"],
-      references: ["complete api/api.go:3:6 main.go:8:31"],
-      safe: [true],
-      calls: [],
-    },
     rust: {
       gotos: ["main.go:4:2", "main.go:5:2"],
       kinds: ["module", "module"],
@@ -158,13 +138,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "Hello",
       },
     ],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial t.go:3:19", "partial t.go:7:10"],
-      safe: [false, false],
-      calls: [],
-    },
     rust: {
       gotos: ["t.go:3:19"],
       kinds: ["function"],
@@ -194,13 +167,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "stop",
       },
     ],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial a.go:5:16"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["a.go:5:16"],
       kinds: ["function"],
@@ -234,13 +200,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "run",
       },
     ],
-    typescript: {
-      gotos: ["a.ts:2:38"],
-      kinds: ["function"],
-      references: ["partial a.ts:1:27", "partial a.ts:2:38 a.ts:3:37"],
-      safe: [true, false],
-      calls: ["a.ts:use -> a.ts:run @a.ts:3:37"],
-    },
     rust: {
       gotos: ["a.ts:2:38"],
       kinds: ["function"],
@@ -271,13 +230,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "Save",
       },
     ],
-    typescript: {
-      gotos: ["core.go:5:13"],
-      kinds: ["function"],
-      references: ["partial core.go:5:13 outer.go:5:23"],
-      safe: [false],
-      calls: ["outer.go:use -> core.go:Save @outer.go:5:23"],
-    },
     rust: {
       gotos: ["core.go:5:13"],
       kinds: ["function"],
@@ -307,13 +259,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "repo",
       },
     ],
-    typescript: {
-      gotos: ["a.ts:1:42"],
-      kinds: ["variable"],
-      references: ["partial a.ts:1:42 a.ts:2:63"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["a.ts:1:42"],
       kinds: ["variable"],
@@ -342,13 +287,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "Run",
       },
     ],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial a.go:5:16"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["a.go:5:16"],
       kinds: ["function"],
@@ -384,13 +322,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "Speed",
       },
     ],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial one.go:5:6", "partial two.go:5:6"],
-      safe: [false, false],
-      calls: [],
-    },
     rust: {
       gotos: ["one.go:5:6"],
       kinds: ["function"],
@@ -418,13 +349,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "make",
       },
     ],
-    typescript: {
-      gotos: ["a.ts:2:10"],
-      kinds: ["function"],
-      references: ["partial a.ts:2:10 a.ts:5:7"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["a.ts:2:10"],
       kinds: ["function"],
@@ -458,13 +382,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "Buffer",
       },
     ],
-    typescript: {
-      gotos: ["not_found", "a.go:5:6"],
-      kinds: ["not_found", "type"],
-      references: ["partial a.go:5:6 a.go:9:9"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["not_found", "a.go:5:6"],
       kinds: ["not_found", "type"],
@@ -495,13 +412,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "Repo",
       },
     ],
-    typescript: {
-      gotos: ["store/repo.go:3:6"],
-      kinds: ["type"],
-      references: ["complete main.go:5:28 main.go:7:24 store/repo.go:3:6 store/repo.go:5:8"],
-      safe: [true],
-      calls: ["main.go:main -> store/repo.go:Save @main.go:7:29"],
-    },
     rust: {
       gotos: ["main.go:5:28"],
       kinds: ["variable"],
@@ -537,13 +447,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "Run",
       },
     ],
-    typescript: {
-      gotos: ["contract.go:3:6"],
-      kinds: ["type"],
-      references: ["partial contract.go:3:24 main.go:7:24", "complete main.go:3:10"],
-      safe: [false, false],
-      calls: ["main.go:Use -> contract.go:Run @main.go:7:24"],
-    },
     rust: {
       gotos: ["contract.go:3:6"],
       kinds: ["type"],
@@ -574,13 +477,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "Size",
       },
     ],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial base/inner.go:3:20"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["base/inner.go:3:20"],
       kinds: ["variable"],
@@ -610,13 +506,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "Base",
       },
     ],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial other.js:1:14"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["not_found"],
       kinds: ["not_found"],
@@ -646,13 +535,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "value",
       },
     ],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial lib/thing.ts:1:17"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["not_found"],
       kinds: ["not_found"],
@@ -688,13 +570,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "Run",
       },
     ],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial types.go:5:12", "partial use.go:5:14"],
-      safe: [false, false],
-      calls: [],
-    },
     rust: {
       gotos: ["use.go:5:14"],
       kinds: ["function"],
@@ -723,13 +598,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "run",
       },
     ],
-    typescript: {
-      gotos: ["a.ts:2:3"],
-      kinds: ["function"],
-      references: ["partial a.ts:2:3 a.ts:7:13"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["a.ts:2:3"],
       kinds: ["function"],
@@ -758,13 +626,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "first",
       },
     ],
-    typescript: {
-      gotos: ["lib.ts:1:17"],
-      kinds: ["function"],
-      references: ["complete lib.ts:1:17"],
-      safe: [true],
-      calls: [],
-    },
     rust: {
       gotos: ["lib.ts:1:1"],
       kinds: ["module"],
@@ -793,13 +654,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "original",
       },
     ],
-    typescript: {
-      gotos: ["a.js:1:10"],
-      kinds: ["default"],
-      references: ["complete a.js:1:10 a.js:2:16 b.js:1:8 b.js:2:1"],
-      safe: [true],
-      calls: [],
-    },
     rust: {
       gotos: ["a.js:1:10"],
       kinds: ["function"],
@@ -817,13 +671,6 @@ export const ENGINE_DIFFERENCES = table({
     },
     uses: [{ file: "app.ts", line: 3, token: "helper" }],
     declarations: [{ file: "model.ts", line: 1, token: "helper" }],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial model.ts:1:21"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["model.ts:1:21"],
       kinds: ["function"],
@@ -867,13 +714,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "run",
       },
     ],
-    typescript: {
-      gotos: ["not_found", "not_found", "not_found"],
-      kinds: ["not_found", "not_found", "not_found"],
-      references: ["partial a.ts:1:25", "partial a.ts:5:20"],
-      safe: [false, false],
-      calls: ["a.ts:use -> a.ts:make @a.ts:8:9"],
-    },
     rust: {
       gotos: ["a.ts:1:25", "a.ts:1:25", "a.ts:5:20"],
       kinds: ["variable", "variable", "function"],
@@ -907,13 +747,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "hidden",
       },
     ],
-    typescript: {
-      gotos: ["lib.ts:2:10", "lib.ts:1:17"],
-      kinds: ["function", "function"],
-      references: ["complete lib.ts:2:10 use.ts:1:10 use.ts:2:1"],
-      safe: [true],
-      calls: [],
-    },
     rust: {
       gotos: ["not_found", "lib.ts:1:17"],
       kinds: ["not_found", "function"],
@@ -947,13 +780,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "run",
       },
     ],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial a.ts:1:14", "partial a.ts:2:15"],
-      safe: [false, false],
-      calls: [],
-    },
     rust: {
       gotos: ["a.ts:1:14"],
       kinds: ["function"],
@@ -981,13 +807,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "run",
       },
     ],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["complete a.ts:2:3"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["a.ts:2:4"],
       kinds: ["function"],
@@ -1016,13 +835,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "sku",
       },
     ],
-    typescript: {
-      gotos: ["a.ts:1:25"],
-      kinds: ["variable"],
-      references: ["partial a.ts:1:25 a.ts:3:42"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["a.ts:1:25"],
       kinds: ["variable"],
@@ -1051,13 +863,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "run",
       },
     ],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial lib.ts:1:17"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["not_found"],
       kinds: ["not_found"],
@@ -1091,13 +896,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "run",
       },
     ],
-    typescript: {
-      gotos: ["lib.ts:2:19", "lib.ts:2:19"],
-      kinds: ["function", "function"],
-      references: ["complete lib.ts:2:19 use.ts:1:10 use.ts:2:1 use.ts:3:5"],
-      safe: [true],
-      calls: [],
-    },
     rust: {
       gotos: ["not_found", "lib.ts:2:19"],
       kinds: ["not_found", "function"],
@@ -1130,13 +928,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "Box",
       },
     ],
-    typescript: {
-      gotos: ["a.ts:1:14", "not_found"],
-      kinds: ["class", "not_found"],
-      references: ["complete a.ts:1:14"],
-      safe: [true],
-      calls: ["a.ts:go -> a.ts:run @a.ts:3:15"],
-    },
     rust: {
       gotos: ["not_found", "not_found"],
       kinds: ["not_found", "not_found"],
@@ -1171,13 +962,6 @@ export const ENGINE_DIFFERENCES = table({
         occurrence: 2,
       },
     ],
-    typescript: {
-      gotos: ["lib.js:1:24"],
-      kinds: ["function"],
-      references: ["not_found", "partial lib.js:1:24 use.js:1:9 use.js:2:1"],
-      safe: [false, false],
-      calls: [],
-    },
     rust: {
       gotos: ["lib.js:1:9"],
       kinds: ["function"],
@@ -1211,13 +995,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "run",
       },
     ],
-    typescript: {
-      gotos: ["not_found", "not_found"],
-      kinds: ["not_found", "not_found"],
-      references: ["not_found"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["lib.js:1:1", "lib.js:1:9"],
       kinds: ["module", "function"],
@@ -1252,13 +1029,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "parse",
       },
     ],
-    typescript: {
-      gotos: ["a.ts:3:3"],
-      kinds: ["function"],
-      references: ["complete a.ts:2:3", "complete a.ts:3:3 a.ts:5:47"],
-      safe: [true, true],
-      calls: ["a.ts:use -> a.ts:parse @a.ts:5:47"],
-    },
     rust: {
       gotos: ["a.ts:3:3"],
       kinds: ["function"],
@@ -1293,13 +1063,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "run",
       },
     ],
-    typescript: {
-      gotos: ["lib.ts:1:17", "use.ts:5:14"],
-      kinds: ["function", "variable"],
-      references: ["complete lib.ts:1:17 use.ts:1:10 use.ts:4:5"],
-      safe: [true],
-      calls: ["use.ts:go -> lib.ts:run @use.ts:4:5", "use.ts:go -> use.ts:run @use.ts:6:5"],
-    },
     rust: {
       gotos: ["lib.ts:1:17", "use.ts:5:14"],
       kinds: ["function", "variable"],
@@ -1335,13 +1098,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "Item",
       },
     ],
-    typescript: {
-      gotos: ["not_found", "not_found"],
-      kinds: ["not_found", "not_found"],
-      references: ["complete a.ts:1:13"],
-      safe: [true],
-      calls: [],
-    },
     rust: {
       gotos: ["a.ts:1:45", "a.ts:2:26"],
       kinds: ["type", "type"],
@@ -1369,13 +1125,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "#run",
       },
     ],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial a.ts:2:3"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["a.ts:2:3"],
       kinds: ["function"],
@@ -1403,13 +1152,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "run",
       },
     ],
-    typescript: {
-      gotos: ["a.ts:1:25"],
-      kinds: ["function"],
-      references: ["complete a.ts:1:25 a.ts:3:15"],
-      safe: [true],
-      calls: ["a.ts:go -> a.ts:run @a.ts:3:15"],
-    },
     rust: {
       gotos: ["not_found"],
       kinds: ["not_found"],
@@ -1443,13 +1185,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "Kit",
       },
     ],
-    typescript: {
-      gotos: ["lib.ts:1:18", "lib.ts:1:18"],
-      kinds: ["type", "type"],
-      references: ["complete lib.ts:1:18 use.ts:1:10 use.ts:2:1"],
-      safe: [true],
-      calls: [],
-    },
     rust: {
       gotos: ["lib.ts:1:18", "not_found"],
       kinds: ["type", "not_found"],
@@ -1467,13 +1202,6 @@ export const ENGINE_DIFFERENCES = table({
     },
     uses: [{ file: "go.ts", line: 2, token: "run" }],
     declarations: [{ file: "contract.ts", line: 1, token: "run" }],
-    typescript: {
-      gotos: ["contract.ts:1:28"],
-      kinds: ["variable"],
-      references: ["complete contract.ts:1:28 go.ts:2:55"],
-      safe: [true],
-      calls: [],
-    },
     rust: {
       gotos: ["contract.ts:1:28"],
       kinds: ["variable"],
@@ -1502,13 +1230,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "run",
       },
     ],
-    typescript: {
-      gotos: ["a.ts:1:18"],
-      kinds: ["function"],
-      references: ["not_found"],
-      safe: [false],
-      calls: ["a.ts:go -> a.ts:run @a.ts:5:36"],
-    },
     rust: {
       gotos: ["a.ts:3:3"],
       kinds: ["variable"],
@@ -1543,13 +1264,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "size",
       },
     ],
-    typescript: {
-      gotos: ["not_found", "not_found"],
-      kinds: ["not_found", "not_found"],
-      references: ["not_found"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["a.ts:1:33", "a.ts:1:33"],
       kinds: ["variable", "variable"],
@@ -1584,13 +1298,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "Job",
       },
     ],
-    typescript: {
-      gotos: ["a.ts:2:18"],
-      kinds: ["type"],
-      references: ["complete lib.ts:1:18", "complete a.ts:2:18 a.ts:3:33"],
-      safe: [true, true],
-      calls: [],
-    },
     rust: {
       gotos: ["lib.ts:1:18"],
       kinds: ["type"],
@@ -1619,13 +1326,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "run",
       },
     ],
-    typescript: {
-      gotos: ["a.ts:1:13"],
-      kinds: ["function"],
-      references: ["complete a.ts:1:13 a.ts:3:37"],
-      safe: [true],
-      calls: ["a.ts:go -> a.ts:run @a.ts:3:37"],
-    },
     rust: {
       gotos: ["a.ts:1:13"],
       kinds: ["function"],
@@ -1654,13 +1354,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "run",
       },
     ],
-    typescript: {
-      gotos: ["lib.js:1:10"],
-      kinds: ["function"],
-      references: ["complete lib.js:1:10 lib.js:2:15 use.js:1:9 use.js:2:1"],
-      safe: [true],
-      calls: [],
-    },
     rust: {
       gotos: ["lib.js:2:15"],
       kinds: ["variable"],
@@ -1694,13 +1387,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "#size",
       },
     ],
-    typescript: {
-      gotos: ["not_found", "not_found"],
-      kinds: ["not_found", "not_found"],
-      references: ["partial a.js:2:7 a.js:3:7 a.js:4:17 a.js:4:30"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["a.js:2:7", "a.js:7:7"],
       kinds: ["function", "function"],
@@ -1735,13 +1421,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "go",
       },
     ],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial lib.ts:1:17", "complete mid.ts:1:10 mid.ts:2:10 mid.ts:2:16 other.ts:1:17"],
-      safe: [false, true],
-      calls: [],
-    },
     rust: {
       gotos: ["other.ts:1:17"],
       kinds: ["function"],
@@ -1775,13 +1454,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "run",
       },
     ],
-    typescript: {
-      gotos: ["not_found", "use.js:1:14"],
-      kinds: ["not_found", "variable"],
-      references: ["complete lib.js:1:17 use.js:1:14 use.js:1:9"],
-      safe: [true],
-      calls: [],
-    },
     rust: {
       gotos: ["lib.js:1:17", "use.js:1:14"],
       kinds: ["function", "variable"],
@@ -1811,13 +1483,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "size",
       },
     ],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial lib/util.ts:1:14"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["lib/util.ts:1:14"],
       kinds: ["variable"],
@@ -1851,13 +1516,6 @@ export const ENGINE_DIFFERENCES = table({
         token: "reset",
       },
     ],
-    typescript: {
-      gotos: ["a.go:5:17"],
-      kinds: ["function"],
-      references: ["complete a.go:5:17 a.go:9:24", "complete a.go:5:33 a.go:7:17"],
-      safe: [true, true],
-      calls: ["a.go:SetupTest -> a.go:reset @a.go:5:33", "a.go:Use -> a.go:SetupTest @a.go:9:24"],
-    },
     rust: {
       gotos: ["a.go:5:17"],
       kinds: ["function"],
@@ -1871,13 +1529,6 @@ export const ENGINE_DIFFERENCES = table({
     files: { "main.py": "run()\ndef run():\n    return 1\n" },
     uses: [{ file: "main.py", line: 1, token: "run" }],
     declarations: [{ file: "main.py", line: 2, token: "run" }],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial main.py:2:5"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["main.py:2:5"],
       kinds: ["function"],
@@ -1891,13 +1542,6 @@ export const ENGINE_DIFFERENCES = table({
     files: { "main.py": "for c in (1, 2):\n    print(c)\nfor c in (3, 4):\n    print(c)\n" },
     uses: [{ file: "main.py", line: 4, token: "c" }],
     declarations: [{ file: "main.py", line: 1, token: "c" }],
-    typescript: {
-      gotos: ["main.py:3:5"],
-      kinds: ["variable"],
-      references: ["complete main.py:1:5 main.py:2:11 main.py:3:5 main.py:4:11"],
-      safe: [true],
-      calls: [],
-    },
     rust: {
       gotos: ["main.py:1:5"],
       kinds: ["variable"],
@@ -1915,13 +1559,6 @@ export const ENGINE_DIFFERENCES = table({
     },
     uses: [{ file: "main.py", line: 9, token: "helper" }],
     declarations: [{ file: "fallback.py", line: 1, token: "helper" }],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial fallback.py:1:5 main.py:1:22 main.py:7:30"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["main.py:4:13"],
       kinds: ["function"],
@@ -1935,13 +1572,6 @@ export const ENGINE_DIFFERENCES = table({
     files: { "main.py": "def area(width):\n    return width\n\narea(width=2)\n" },
     uses: [{ file: "main.py", line: 4, token: "width" }],
     declarations: [{ file: "main.py", line: 1, token: "area" }],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["complete main.py:1:5 main.py:4:1"],
-      safe: [true],
-      calls: [],
-    },
     rust: {
       gotos: ["main.py:1:10"],
       kinds: ["variable"],
@@ -1958,13 +1588,6 @@ export const ENGINE_DIFFERENCES = table({
     },
     uses: [{ file: "main.py", line: 9, token: "go" }],
     declarations: [{ file: "main.py", line: 2, token: "go" }],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial main.py:2:9"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["main.py:2:9"],
       kinds: ["function"],
@@ -1982,13 +1605,6 @@ export const ENGINE_DIFFERENCES = table({
     },
     uses: [{ file: "main.py", line: 2, token: "tools" }],
     declarations: [{ file: "pkg/tools.py", line: 1, token: "run" }],
-    typescript: {
-      gotos: ["pkg/tools.py:1:5"],
-      kinds: ["function"],
-      references: ["complete main.py:2:7 pkg/tools.py:1:5"],
-      safe: [true],
-      calls: [],
-    },
     rust: {
       gotos: ["pkg/tools.py:1:1"],
       kinds: ["module"],
@@ -2006,13 +1622,6 @@ export const ENGINE_DIFFERENCES = table({
     },
     uses: [{ file: "main.py", line: 2, token: "run" }],
     declarations: [{ file: "pkg/tools.py", line: 1, token: "run" }],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial pkg/tools.py:1:5"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["pkg/tools.py:1:5"],
       kinds: ["function"],
@@ -2026,13 +1635,6 @@ export const ENGINE_DIFFERENCES = table({
     files: { "kit.py": '__all__ = ["run"]\n\ndef run():\n    return 1\n', "main.py": "from kit import run\nrun()\n" },
     uses: [{ file: "main.py", line: 2, token: "run" }],
     declarations: [{ file: "kit.py", line: 3, token: "run" }],
-    typescript: {
-      gotos: ["kit.py:3:5"],
-      kinds: ["function"],
-      references: ["complete kit.py:3:5 main.py:1:17 main.py:2:1"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["kit.py:3:5"],
       kinds: ["function"],
@@ -2051,13 +1653,6 @@ export const ENGINE_DIFFERENCES = table({
     },
     uses: [{ file: "pkg/run.py", line: 3, token: "draw" }],
     declarations: [{ file: "pkg/palette.py", line: 1, token: "draw" }],
-    typescript: {
-      gotos: ["palette.py:1:5"],
-      kinds: ["function"],
-      references: ["complete pkg/palette.py:1:5"],
-      safe: [true],
-      calls: [],
-    },
     rust: {
       gotos: ["palette.py:1:1"],
       kinds: ["module"],
@@ -2071,13 +1666,6 @@ export const ENGINE_DIFFERENCES = table({
     files: { "main.py": 'class Row:\n    pass\nlink = ForeignKey("Row")\nRow()\n' },
     uses: [{ file: "main.py", line: 4, token: "Row" }],
     declarations: [{ file: "main.py", line: 1, token: "Row" }],
-    typescript: {
-      gotos: ["main.py:1:7"],
-      kinds: ["class"],
-      references: ["complete main.py:1:7 main.py:4:1"],
-      safe: [true],
-      calls: [],
-    },
     rust: {
       gotos: ["main.py:1:7"],
       kinds: ["class"],
@@ -2094,13 +1682,6 @@ export const ENGINE_DIFFERENCES = table({
     },
     uses: [{ file: "main.py", line: 4, token: "add" }],
     declarations: [{ file: "main.py", line: 1, token: "add" }],
-    typescript: {
-      gotos: ["kit.py:1:5"],
-      kinds: ["function"],
-      references: ["complete main.py:1:5"],
-      safe: [false],
-      calls: ["main.py:both -> kit.py:add @main.py:4:12"],
-    },
     rust: {
       gotos: ["kit.py:1:5"],
       kinds: ["function"],
@@ -2117,13 +1698,6 @@ export const ENGINE_DIFFERENCES = table({
     },
     uses: [{ file: "main.py", line: 2, token: "run" }],
     declarations: [{ file: "kit.py", line: 1, token: "run" }],
-    typescript: {
-      gotos: ["kit.py:1:5"],
-      kinds: ["function"],
-      references: ["complete kit.py:1:5 main.py:2:1"],
-      safe: [false],
-      calls: [],
-    },
     rust: { gotos: ["kit.py:1:5"], kinds: ["function"], references: ["partial kit.py:1:5"], safe: [false], calls: [] },
   },
   "a Python type parameter": {
@@ -2131,7 +1705,6 @@ export const ENGINE_DIFFERENCES = table({
     files: { "main.py": "class T:\n    pass\ndef first[T](items: list[T]) -> T:\n    return items[0]\n" },
     uses: [{ file: "main.py", line: 3, token: "T", occurrence: 2 }],
     declarations: [],
-    typescript: { gotos: ["not_found"], kinds: ["not_found"], references: [], safe: [], calls: [] },
     rust: { gotos: ["main.py:3:11"], kinds: ["type"], references: [], safe: [], calls: [] },
   },
   "a Python project in another one": {
@@ -2144,13 +1717,6 @@ export const ENGINE_DIFFERENCES = table({
     },
     uses: [{ file: "examples/one/run.py", line: 2, token: "make" }],
     declarations: [{ file: "src/widget/__init__.py", line: 1, token: "make" }],
-    typescript: {
-      gotos: ["not_found"],
-      kinds: ["not_found"],
-      references: ["partial src/widget/__init__.py:1:5"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["src/widget/__init__.py:1:5"],
       kinds: ["function"],
@@ -2164,13 +1730,6 @@ export const ENGINE_DIFFERENCES = table({
     files: { "main.py": "class Widget:\n    pass\ndef make():\n    return Widget()\n" },
     uses: [{ file: "main.py", line: 4, token: "Widget" }],
     declarations: [{ file: "main.py", line: 1, token: "Widget" }],
-    typescript: {
-      gotos: ["main.py:1:7"],
-      kinds: ["class"],
-      references: ["complete main.py:1:7 main.py:4:12"],
-      safe: [true],
-      calls: ["main.py:make -> main.py:Widget @main.py:4:12"],
-    },
     rust: {
       gotos: ["main.py:1:7"],
       kinds: ["class"],
@@ -2188,13 +1747,6 @@ export const ENGINE_DIFFERENCES = table({
     },
     uses: [{ file: "main.py", line: 2, token: "hit" }],
     declarations: [{ file: "pkg/child.py", line: 1, token: "hit" }],
-    typescript: {
-      gotos: ["pkg/child.py:1:5"],
-      kinds: ["function"],
-      references: ["complete main.py:2:11 pkg/__init__.py:3:20 pkg/child.py:1:5"],
-      safe: [false],
-      calls: [],
-    },
     rust: {
       gotos: ["not_found"],
       kinds: ["not_found"],

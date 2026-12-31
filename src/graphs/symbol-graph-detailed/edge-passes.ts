@@ -5,13 +5,11 @@ import type { ParsedFileContext } from "../../indexer/parse-context.js";
 import type { ReceiverSyntaxContext } from "../../indexer/member-lookup-policies/types.js";
 import { SymbolKind, type ModuleIndex, type ProjectIndex, type SymbolDef } from "../../indexer/types.js";
 
-import { getCompilationUnitPeers } from "../../indexer/compilation-units.js";
 import {
   isExportedDeclaration,
   isSwiftCrossFileHiddenSharedOwnerMember,
   isSwiftFileHiddenSharedOwnerMember,
 } from "../../indexer/declaration-visibility.js";
-import { goMethodReceiverName } from "../../indexer/go-build-tags.js";
 import {
   cppCallIsInFunctionBody,
   cppLocalQualifiedMemberContainer,
@@ -24,13 +22,10 @@ import {
   cppQualifiedInstanceOwner,
   csharpAliasAt,
   resolveCsharpQualifiedReceiverType,
-  findTypeScriptNamespaceMemberCandidates,
-  innermostNamespaceImport,
   isDirectKeywordMemberDeclaration,
   memberAcceptsCallAt,
   memberLookupDeps,
   qualifiedBaseNames,
-  pythonSignatureReceiverTypeAtUse,
   resolvePhpObjectCreationTarget,
   resolveQualifiedMemberContainer,
   resolveSharedOwnerContainers,
@@ -57,23 +52,15 @@ import {
   phpUnresolvedTraitMemberNames,
 } from "../../indexer/navigation-php.js";
 import { phpOwnerComposesUnprovenTrait, resolvePhpExplicitImport } from "../../indexer/php-namespace-symbols.js";
-import {
-  cjsRequireValueBinding,
-  moduleLocalDefinitionsNamed,
-  resolveImportTypeMember,
-} from "../../indexer/navigation-resolve.js";
-import { resolveEcmaPrivateName, selectMember } from "../../indexer/member-selection.js";
 import type { MemberCallEdge } from "../../indexer/member-lookup-policies/index.js";
 import type { GraphHooks, MemberLookupPolicy, OwnerHooks } from "../../indexer/member-lookup-policies/types.js";
 import { kotlinThisNeedsScopeProof } from "../../indexer/kotlin-lambda-receiver.js";
 import { kotlinHasTrailingLambda } from "../../indexer/kotlin-call-compatibility.js";
-import { effectiveExplicitBinding } from "../../indexer/star-import-precedence.js";
 import { isSwiftExtensionContainer } from "../../indexer/member-lookup-policies/swift-owner.js";
 import { selectCsharpPartialRepresentative } from "../../indexer/member-lookup-policies/csharp-owner.js";
 import { kotlinMayNameClassBare } from "../../indexer/member-lookup-policies/kotlin-owner.js";
 import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../../languages.js";
 import { isModuleNameCandidate } from "../../indexer/name-lookup-policies/imports.js";
-import { isJsTsLanguage } from "../../languages/js-family.js";
 import {
   getCallArgumentCount,
   memberLookupBinding,
@@ -92,7 +79,6 @@ import {
   isReceiverNameNode,
   isQualifiedTypeSuffix,
   kotlinQualifiedExpression,
-  memberExpressionTypeFor,
   rustTokenTreeHoldsExpressions,
   rustTokenTreeNameFollowsSeparator,
 } from "../../util/member-access.js";
@@ -115,7 +101,6 @@ import { isJvmLanguage } from "../../util/syntax-tree.js";
 import {
   MEMBER_ACCESS_ROWS,
   type ReceiverAncestorClause,
-  type ReceiverAncestorEmbed,
   type ReceiverAncestryRelation,
 } from "../../util/member-access-tables.js";
 import { localExportsNamed } from "../../indexer/reference-query-index.js";
@@ -124,7 +109,6 @@ import { defNodeId, type SymbolGraph } from "../symbol-graph.js";
 import {
   declarationMemberArity,
   DETAILED_CALL_NODE_TYPES,
-  findFirstNodeByType,
   isIdentifierType,
   type CallerContextSyntaxRules,
   type DetailedClassNode,
@@ -153,7 +137,6 @@ import {
   type ReceiverCallAccess,
   type MemberArityRange,
   type ReceiverProof,
-  importTypeQuerySpecifier,
 } from "./receiver-calls.js";
 import {
   cppOutOfLineOwnerPath,
@@ -164,7 +147,6 @@ import type { ReceiverBinding, ReceiverMemberScope } from "./receiver-types.js";
 type EdgePassContext = ReceiverSyntaxContext & {
   index: ProjectIndex;
   sup: LanguageSupport;
-  memberNamePattern: RegExp | undefined;
   source: string;
   tree: SyntaxTreeLike;
   moduleEntry: ModuleIndex;
@@ -181,7 +163,6 @@ type EdgePassContext = ReceiverSyntaxContext & {
   membersNeedReceiver: GraphHooks["membersNeedReceiver"];
   memberOwnerSyntax: GraphHooks["memberOwnerSyntax"];
   qualifiedTypeChains: GraphHooks["qualifiedTypeChains"];
-  namespaceDeclarationMembers: GraphHooks["namespaceDeclarationMembers"];
   positionedAliasProof: GraphHooks["positionedAliasProof"];
   typeCallsInstantiate: GraphHooks["typeCallsInstantiate"];
   memberReadSelector: GraphHooks["memberReadSelector"];
@@ -447,64 +428,6 @@ function getNewTarget(node: SyntaxNodeLike): SyntaxNodeLike | null {
   return namedType ?? node.child(0);
 }
 
-export function emitPythonDecoratorEdges(context: EdgePassContext, rootNode: SyntaxNodeLike): void {
-  const addDecoratorUses = (node: SyntaxNodeLike): void => {
-    if (node.type === "decorated_definition") {
-      const fn = node.namedChildren.find((child) => child.type === "function_definition");
-      if (fn) addDecoratorUses(fn);
-      for (const decoratorChild of node.namedChildren) {
-        if (decoratorChild.type !== "decorator") continue;
-        const nameNode = fn?.childForFieldName("name");
-        if (!nameNode) continue;
-        const name = sliceText(nameNode, context.source);
-        // A decorated function is a function: an earlier variable of the same name (a loop variable) is not it.
-        const def = context.moduleEntry.locals.find(
-          (local) => local.kind === SymbolKind.Function && local.localName === name,
-        );
-        if (!def) continue;
-        const fromId = ensureNode(context, def);
-        const expr =
-          decoratorChild.childForFieldName?.("name") ?? decoratorChild.namedChildren?.[0] ?? decoratorChild.child(1);
-        if (expr) tryResolveNode(context, expr, fromId, "decorates");
-      }
-    } else if (node.type === "function_definition") {
-      const nameNode = node.childForFieldName("name");
-      if (nameNode) {
-        const name = sliceText(nameNode, context.source);
-        const def = context.moduleEntry.locals.find(
-          (local) => local.kind === SymbolKind.Function && local.localName === name,
-        );
-        if (def) {
-          const fromId = ensureNode(context, def);
-          let prev = node.previousSibling;
-          while (prev) {
-            if (prev.type === "decorated_definition") {
-              for (const decoratorChild of prev.namedChildren) {
-                if (decoratorChild.type === "decorator") {
-                  const expr =
-                    decoratorChild.childForFieldName?.("name") ??
-                    decoratorChild.namedChildren?.[0] ??
-                    decoratorChild.child(1);
-                  if (expr) tryResolveNode(context, expr, fromId, "decorates");
-                } else if (decoratorChild.type === "attribute") {
-                  tryResolveNode(context, decoratorChild, fromId, "decorates");
-                }
-              }
-            } else if (prev.type === "decorator") {
-              const expr = prev.childForFieldName?.("name") ?? prev.namedChildren?.[0] ?? prev.child(1);
-              if (expr) tryResolveNode(context, expr, fromId, "decorates");
-            }
-            prev = prev.previousSibling;
-          }
-        }
-      }
-    }
-    for (const child of node.namedChildren) addDecoratorUses(child);
-  };
-
-  addDecoratorUses(rootNode);
-}
-
 /** Whether a function declaration can participate in class member lookup and ownership. */
 function isClassMemberFunction(fn: DetailedFunctionNode): boolean {
   return fn.node.type !== "local_function_statement";
@@ -514,35 +437,7 @@ export async function emitMemberOwnershipEdges(
   context: EdgePassContext,
   functionNodes: DetailedFunctionNode[],
   classNodes: DetailedClassNode[],
-  parsed: ParsedFileContext,
 ): Promise<void> {
-  const owners = context.policy?.ownerResolution;
-  const propertyOwner = owners?.structuralPropertyOwner;
-  if (propertyOwner) {
-    let ownerByStart: Map<number, SymbolDef> | undefined;
-    for (const property of context.moduleEntry.locals) {
-      const start = property.range.start.index;
-      if (!property.isMember || property.kind !== SymbolKind.Variable || start === undefined) continue;
-      const name = context.tree.rootNode.descendantForIndex(start, property.range.end.index ?? start);
-      const owner = propertyOwner(name);
-      if (!owner) continue;
-      ownerByStart ??= new Map(classNodes.map(({ node, def }) => [node.startIndex, def]));
-      const definition = ownerByStart.get(owner.startIndex);
-      if (!definition) continue;
-      const id = ensureNode(context, property);
-      recordDefEdge(context, id, definition, "member_of");
-      // An unproven callable property still declares the name. Let member selection stop here;
-      // the existing invocation check decides whether the selected member can get a call edge.
-      context.unit.setReceiverProperty(id, { ownerId: defNodeId(definition), invocationArity: undefined });
-      context.unit.setReceiverMemberScope(id, "instance");
-      if (!owners.otherParts) continue;
-      const sameName = moduleLocalDefinitionsNamed(context.index, definition.file, definition.localName);
-      for (const part of owners.otherParts(sameName, owner, parsed)) {
-        const peer = ownerByStart.get(part.startIndex);
-        if (peer) context.unit.addSharedOwnerAccessibleMembers(defNodeId(peer), [id]);
-      }
-    }
-  }
   const abstractMemberOwnerType = context.abstractMemberOwnerType;
   const memberVisibility = context.memberVisibility;
   const mergeCallableDeclarations = context.callableBindingGroups === "equivalent-signature";
@@ -588,16 +483,13 @@ export async function emitMemberOwnershipEdges(
     markImplementationTarget(
       context,
       memberId,
-      outOfLineDeclaration?.node ?? fn.modifierNode ?? fn.node,
+      outOfLineDeclaration?.node ?? fn.node,
       outOfLineDeclaration?.source ?? context.source,
       fn.def,
     );
     const arityNode = outOfLineDeclaration?.node ?? fn.node;
-    // Keep call arity below, but do not give a Go interface requirement an implementation identity based on arity.
-    if (arityNode.type !== "method_elem") {
-      markMemberArity(context, definitionId, arityNode);
-      if (memberId !== definitionId) markMemberArity(context, memberId, arityNode);
-    }
+    markMemberArity(context, definitionId, arityNode);
+    if (memberId !== definitionId) markMemberArity(context, memberId, arityNode);
     const memberScope = memberScopeForDefinition(context, fn, owner.cppOutOfLine, outOfLineDeclaration);
     const outOfLineMember = outOfLineDeclaration ? memberDef : undefined;
     const arityRange = mergeCallableDeclarations
@@ -707,13 +599,7 @@ function memberScopeForDefinition(
   // Kotlin has no `static` keyword; a member of a `companion object` or a named `object`
   // declaration is the language's static-equivalent mechanism (reachable as `Outer.member()`).
   if (declarationIsStaticEquivalent(context.sup.id, fn.node)) return "static";
-  let declarationNode = fn.node;
-  if (fn.modifierNode?.type === "public_field_definition") {
-    declarationNode = fn.modifierNode;
-  } else if (fn.node.parent?.type === "public_field_definition" || fn.node.parent?.type === "field_definition") {
-    declarationNode = fn.node.parent;
-  }
-  return declarationNodeIsStatic(declarationNode, context.source) ? "static" : "instance";
+  return declarationNodeIsStatic(fn.node, context.source) ? "static" : "instance";
 }
 
 type MemberOwner = { def: SymbolDef; container: SyntaxNodeLike | null; cppOutOfLine: boolean };
@@ -721,7 +607,7 @@ type MemberOwner = { def: SymbolDef; container: SyntaxNodeLike | null; cppOutOfL
 /** Peer owner defs sharing one type identity, with the container's Swift extension kind. */
 export type SharedOwnerPeer = { def: SymbolDef; isExtension: boolean; visibleMemberIds?: string[] };
 
-/** Lexical type body, named Go receiver type, or named C++ out-of-line owner. */
+/** Lexical type body, or the named owner of a member outside of it. */
 async function memberOwner(
   context: EdgePassContext,
   fn: DetailedFunctionNode,
@@ -729,20 +615,6 @@ async function memberOwner(
 ): Promise<MemberOwner | null> {
   if (!isClassMemberFunction(fn)) return null;
   const ownerSyntax = context.memberOwnerSyntax;
-  if (ownerSyntax === "receiver-parameter") {
-    if (fn.node.type === "method_declaration") {
-      const def = goMethodReceiverTypeDef(context, fn.node);
-      return def ? { def, container: null, cppOutOfLine: false } : null;
-    }
-    if (fn.node.type === "method_elem") {
-      const body = fn.node.parent;
-      const container = body?.parent;
-      // An interface nested in a signature or struct field does not belong to the enclosing named type.
-      if (body?.type !== "interface_type" || container?.type !== "type_spec") return null;
-      const def = memberContainerDef(context.moduleEntry, container);
-      return def ? { def, container, cppOutOfLine: false } : null;
-    }
-  }
   const owners = classNodes
     .filter(
       (candidate) => candidate.node.startIndex <= fn.node.startIndex && candidate.node.endIndex >= fn.node.endIndex,
@@ -768,7 +640,7 @@ async function memberOwner(
     return def ? { def, container: null, cppOutOfLine: false } : null;
   }
   if (ownerSyntax === "impl-self-type") {
-    // A Rust impl method sits beside its self type, not inside it (like Go's receiver type);
+    // A Rust impl method sits beside its self type, not inside it;
     // the `impl` block's self type is the owner, and only direct impl members count.
     const container = nearestMemberContainer(fn.node);
     if (
@@ -812,14 +684,6 @@ async function cppOutOfLineMemberDeclaration(
   return declaration ? { node: declaration.node, nameNode: declaration.nameNode, source: parsed.source } : null;
 }
 
-/** Receiver type of `func (b *T) M()` / `func (b T) M()`, unwrapped through pointers. */
-function goMethodReceiverTypeDef(context: EdgePassContext, methodNode: SyntaxNodeLike): SymbolDef | null {
-  const namedType = goMethodReceiverName(methodNode);
-  if (!namedType) return null;
-  const target = context.resolveIdentifier(sliceText(namedType, context.source), namedType);
-  return target && declaresMembers(target) ? target : null;
-}
-
 /** Type-like defs only, so a PHP `use function` alias cannot steal `Example::m()`. */
 function resolveNamedType(context: EdgePassContext, name: string, node: SyntaxNodeLike): SymbolDef | null {
   const construction = context.policy?.receiverResolution?.construction;
@@ -834,31 +698,14 @@ function resolveNamedType(context: EdgePassContext, name: string, node: SyntaxNo
       context.parsedFiles,
     );
   }
-  // A Go composite literal or Zig struct initializer can name a qualified cross-file type
-  // (`pkg.Type{}` / `ns.Type{}`); the receiver's typeName is then dotted text, not one
-  // identifier, so resolve the chain directly instead of treating it as a plain name.
+  // A Zig struct initializer can name a qualified cross-file type (`ns.Type{}`); the receiver's typeName is then
+  // dotted text, not one identifier, so resolve the chain directly instead of treating it as a plain name.
   if (context.qualifiedTypeChains && context.optionalMemberTypes.has(node.type)) {
     const qualified = context.resolveMemberChainTarget(node);
     return qualified && declaresMembers(qualified) ? qualified : null;
   }
   // A type parameter shadows a same-named class, and it declares no members.
   if (bindsTypeParameter(name, node, context.source, context.sup)) return null;
-  if (context.policy?.receiverResolution?.access?.positionedImports) {
-    const signature = pythonSignatureReceiverTypeAtUse(
-      context.index,
-      context.moduleEntry,
-      node,
-      context.source,
-      context.tree,
-      context.sup,
-      context.scopeIndex,
-      name,
-    );
-    if (signature) {
-      if (signature.status !== "ok") return null;
-      return declaresMembers(signature.definition) ? signature.definition : null;
-    }
-  }
   const target = context.resolveIdentifier(name, node);
   if (target && declaresMembers(target)) return target;
   // Namespace-aware type roots, including C# generic arity, are settled by the shared positioned lookup.
@@ -906,57 +753,6 @@ function recordZigQualifiedTypeReceiverCall(
   return true;
 }
 
-/**
- * Collection can attach an arrow to any same-name local when the binding site is
- * not that local (`obj.helper = () => 1` beside `const helper = 1`). Prove that
- * this function is the value of `fn.def` itself: the declarator name is that
- * definition, or an identifier assignment resolves to it. Member and pattern
- * left-hand sides do not prove a local binding.
- */
-function provesCallableBinding(context: EdgePassContext, fn: DetailedFunctionNode): boolean {
-  const parent = fn.node.parent;
-  if (!parent) return false;
-  const start = fn.def.range.start.index;
-  const end = fn.def.range.end.index;
-  if (start === undefined || end === undefined) return false;
-
-  const sameNodeRange = (candidate: SyntaxNodeLike | null): boolean =>
-    !!candidate && candidate.startIndex === fn.node.startIndex && candidate.endIndex === fn.node.endIndex;
-  if (
-    (parent.type === "variable_declarator" ||
-      parent.type === "public_field_definition" ||
-      parent.type === "field_definition") &&
-    sameNodeRange(parent.childForFieldName("value"))
-  ) {
-    const bindingName = parent.childForFieldName("name") ?? parent.childForFieldName("property");
-    return (
-      !!bindingName &&
-      (isIdentifierType(context.sup, bindingName.type) || context.propertyIdentifierTypes.includes(bindingName.type)) &&
-      bindingName.startIndex === start &&
-      bindingName.endIndex === end
-    );
-  }
-
-  if (parent.type === "assignment_expression" && sameNodeRange(parent.childForFieldName("right"))) {
-    const left = parent.childForFieldName("left");
-    if (!left || !isIdentifierType(context.sup, left.type)) return false;
-    const resolved = context.resolveIdentifier(sliceText(left, context.source), left);
-    return !!resolved && defNodeId(resolved) === defNodeId(fn.def);
-  }
-
-  return false;
-}
-
-/**
- * Whether a resolved member can be a `calls` target: a function, or a binding of this file that the declaration pass
- * proved holds a function. A plain value (`export const value = 1`) is not, and neither is a function-valued binding of
- * another file, which only that file's own unit proves. A JS/TS class is not callable without `new`; construction is an
- * `instantiates` edge instead.
- */
-function isCallTarget(context: EdgePassContext, def: SymbolDef): boolean {
-  return def.kind === SymbolKind.Function || context.unit.definitionIsProvenCallable(def);
-}
-
 /** The edge a resolved dotted member call records, or null when its target cannot be the callee. */
 async function dottedCallEdge(
   context: EdgePassContext,
@@ -967,89 +763,6 @@ async function dottedCallEdge(
   if (callEdge) return await callEdge(context.index, member, callee, context.source, memberLookupDeps);
   // The graph records no edge for a call its target cannot accept, as for other member calls.
   return memberAcceptsCallAt(context.index, member, callee, context.source, context.sup.id) ? "calls" : null;
-}
-
-/**
- * A member of a proven same-file TS namespace receiver, selected with navigation's container and
- * overload rules. `undefined` means the receiver is not such a namespace.
- */
-function resolveTypeScriptNamespaceMember(
-  context: EdgePassContext,
-  call: SyntaxNodeLike,
-  receiverNode: SyntaxNodeLike,
-  property: SyntaxNodeLike,
-): SymbolDef | null | undefined {
-  if (!context.namespaceDeclarationMembers || !isIdentifierType(context.sup, receiverNode.type)) return undefined;
-  const receiver = context.resolveIdentifier(sliceText(receiverNode, context.source), receiverNode);
-  if (!receiver || fileIdentityKey(receiver.file) !== fileIdentityKey(context.moduleEntry.file)) return undefined;
-  const member = sliceText(property, context.source);
-  const candidates = findTypeScriptNamespaceMemberCandidates(context.moduleEntry.locals, member, receiver, context);
-  if (!candidates.length) return undefined;
-  const selected = selectMember(
-    [receiver],
-    {
-      ownerKey: (def) => def.callable?.owner ?? fileIdentityKey(def.file),
-      members: () => candidates,
-      supertypes: () => [],
-      name: (def) => def.localName,
-      key: (def) => def.callable?.key ?? `${fileIdentityKey(def.file)}:${def.range.start.index}`,
-      callable: (def) => def.callable,
-      scope: () => "any",
-      visible: () => true,
-    },
-    {
-      name: member,
-      argumentCount: getCallArgumentCount({ languageId: context.sup.id, source: context.source, call }),
-      scope: "any",
-      useFile: context.moduleEntry.file,
-    },
-  );
-  return selected.status === "unique" ? selected.member : null;
-}
-
-function recordTypeScriptNamespaceCall(
-  context: EdgePassContext,
-  call: SyntaxNodeLike,
-  access: ReceiverCallAccess,
-  fromId: string,
-): boolean {
-  const selected = resolveTypeScriptNamespaceMember(context, call, access.receiver, access.property);
-  if (selected === undefined) return false;
-  if (selected && isCallTarget(context, selected)) recordDefEdge(context, fromId, selected, "calls", access.property);
-  return true;
-}
-
-/** `new N.C()` on a same-file TS namespace constructs the namespace's class. */
-function recordTypeScriptNamespaceConstruction(
-  context: EdgePassContext,
-  node: SyntaxNodeLike,
-  target: SyntaxNodeLike,
-  fromId: string,
-): boolean {
-  if (!isMemberAccessNode(context.sup, target)) return false;
-  const { object, property } = getMemberAccessParts(context.sup, target);
-  if (!object || !property) return false;
-  const selected = resolveTypeScriptNamespaceMember(context, node, object, property);
-  if (selected === undefined) return false;
-  if (selected?.kind === SymbolKind.Class) recordDefEdge(context, fromId, selected, "instantiates", property);
-  return true;
-}
-
-/** A member call on a `typeof import("spec")` binding names that module's export. */
-function recordImportTypeCall(
-  context: EdgePassContext,
-  access: ReceiverCallAccess,
-  fromId: string,
-  proof: ReceiverBinding,
-): boolean {
-  if (!isJsTsLanguage(context.sup.id)) return false;
-  const importType = proof.kind === "named-type" ? proof.typeNode : null;
-  const specifier = importType?.type === "type_query" ? importTypeQuerySpecifier(importType) : null;
-  if (!specifier) return false;
-  const member = sliceText(access.property, context.source);
-  const target = resolveImportTypeMember(context.index, context.moduleEntry.file, specifier, member);
-  if (target && isCallTarget(context, target)) recordDefEdge(context, fromId, target, "calls", access.property);
-  return true;
 }
 
 /** Swift `Foo()` / `Worker(name:)` is construction. Record `instantiates` and skip the call path. */
@@ -1064,21 +777,6 @@ function recordSwiftCapitalizedConstruction(context: EdgePassContext, node: Synt
   if (!target || !declaresMembers(target)) return false;
   recordDefEdge(context, fromId, target, "instantiates", constructed);
   return true;
-}
-
-function recordGoBuiltinConstruction(
-  context: EdgePassContext,
-  node: SyntaxNodeLike,
-  fromId: string,
-): boolean | undefined {
-  const callTarget = getCallTarget(node);
-  const calleeName =
-    callTarget && isIdentifierType(context.sup, callTarget.type) ? sliceText(callTarget, context.source) : null;
-  if (calleeName !== "new" && calleeName !== "make") return undefined;
-  const argList = node.childForFieldName("arguments") ?? node.childForFieldName("argument_list");
-  const typeNode = argList?.namedChildren?.find((child) => child.type === "type_identifier") ?? null;
-  if (typeNode) tryResolveNode(context, typeNode, fromId, "instantiates");
-  return false;
 }
 
 function recordRubySuper(
@@ -1281,7 +979,6 @@ type SpecializedEdgePassRow = CallerContextSyntaxRules & {
    * name in the project, and a deferred candidate for a name no function carries is dropped after the walk anyway.
    */
   skipsReceiverCall?: (context: EdgePassContext, access: ReceiverCallAccess) => boolean;
-  beforeModule?: (context: EdgePassContext, rootNode: SyntaxNodeLike) => void;
   afterModule?: (context: EdgePassContext, rootNode: SyntaxNodeLike) => void | Promise<void>;
   /**
    * Called per named body or per file's unowned sites, so a language can keep state in source order.
@@ -1306,7 +1003,6 @@ type SpecializedEdgePassRow = CallerContextSyntaxRules & {
 
 /** Specialized syntax stays with its language; the common walker only dispatches these hooks. */
 export const SPECIALIZED_EDGE_PASSES: Readonly<Record<string, SpecializedEdgePassRow>> = {
-  python: { beforeModule: emitPythonDecoratorEdges },
   rust: {
     unownedCallVisitorTypes: new Set(["token_tree"]),
     afterModule: emitRustImplEdges,
@@ -1319,12 +1015,6 @@ export const SPECIALIZED_EDGE_PASSES: Readonly<Record<string, SpecializedEdgePas
         if (node.type === "token_tree") recordRustMacroArgumentCalls(context, node, fromId);
         return undefined;
       };
-    },
-  },
-  go: {
-    onCall: recordGoBuiltinConstruction,
-    skipsReceiverCall(context, access) {
-      return !context.unit.mayNameCallable(invokedMemberName(context.sup, access.property, context.source));
     },
   },
   ruby: {
@@ -1370,7 +1060,6 @@ export async function emitFunctionBodyEdges(
   const scopeRow = scopeNodesFor(context.sup.id);
   const isAliasDeclarationName = context.policy?.graph?.declarationShapes?.isAliasDeclarationName;
   const specialized = SPECIALIZED_EDGE_PASSES[context.sup.id];
-  const memberNamePattern = context.memberNamePattern;
   const caseInsensitiveCallableNames = context.callableNameForm === "case-folded";
   const normalizeCallableName = context.callableNameForm === "normalized" ? context.sup.normalizeIdentifier : undefined;
   const dottedCallsUseMemberLookup = context.dottedCallsUseMemberLookup;
@@ -1378,8 +1067,6 @@ export async function emitFunctionBodyEdges(
   const receiverRules = context.policy?.receiverResolution;
   const accessRules = receiverRules?.access;
   const namespaceScopes = !!accessRules?.namespaceScopes;
-  const dottedImports = !!accessRules?.dottedImports;
-  const classAttributeMembers = !!accessRules?.classAttributeMembers;
   const trailingLambdaCalls = !!receiverRules?.trailingLambdaCalls;
   const invokableProperties = !!receiverRules?.callablePropertyArity;
   const lambdaReceiverThis = !!receiverRules?.lambdaReceiverThis;
@@ -1413,13 +1100,10 @@ export async function emitFunctionBodyEdges(
   const dottedReceiverCalls: Array<{ fromId: string; access: ReceiverCallAccess }> = [];
   const { memberReadSelector } = context;
   let memberReads: { fromId: string; node: SyntaxNodeLike }[] | undefined;
-  // An arrow field declared later becomes known callable when its own body is visited.
-  const pendingPrivateCalls: Array<{ fromId: string; member: SymbolDef; access: ReceiverCallAccess }> = [];
   const newNodeTypes: Record<string, true> = {
     new_expression: true,
     object_creation_expression: true,
     struct_expression: true,
-    composite_literal: true,
     // tree-sitter-zig's own struct-literal node, e.g. `Widget{}` or a qualified `ns.Widget{}`.
     struct_initializer: true,
   };
@@ -1608,12 +1292,9 @@ export async function emitFunctionBodyEdges(
               exportedName = sliceText(prop, context.source);
             }
           }
-          // An unaliased Python `import a.b` makes `a.b` the submodule, whatever `a`'s `__init__` declares as `b`.
-          const namesDottedModule =
-            !!exportedName && dottedImports && context.aliasToTargetModule.has(`${nameKey}.${exportedName}`);
-          if (exportedName && !namesDottedModule) {
+          if (exportedName) {
             target = context.resolveExportFrom(modFile, exportedName);
-            if (!target && (!memberNamePattern || memberNamePattern.test(exportedName))) {
+            if (!target) {
               const targetModule = context.index.byFile.get(fileIdentityKey(modFile));
               const targetLanguageId = supportForFileWithoutHeaderSample(modFile, context.index.languageExtensions)?.id;
               target =
@@ -1634,13 +1315,6 @@ export async function emitFunctionBodyEdges(
       if (!context.optionalMemberTypes.has(node.type)) return;
       const targetDef = context.resolveMemberChainTarget(node);
       if (targetDef) recordDefEdge(context, fromId, targetDef, "uses");
-      else if (receiverRules?.syntax?.writtenAttribute) {
-        const { object, property } = getMemberAccessParts(context.sup, node);
-        const callee = node.parent?.type === "call" && node.parent.childForFieldName("function")?.id === node.id;
-        if (object?.type === memberExpressionTypeFor(context.sup) && property && !callee) {
-          (memberReads ??= []).push({ fromId, node: property });
-        }
-      }
     };
 
     const classifyImport = (name: string, node: SyntaxNodeLike): "module-import" | "static-type" | null => {
@@ -1649,23 +1323,6 @@ export async function emitFunctionBodyEdges(
         if (alias?.kind === "named" && context.moduleAliasIsUnshadowed(name, node)) {
           const target = context.resolveIdentifier(name, node);
           if (target && declaresMembers(target)) return "static-type";
-        }
-      }
-      if (isJsTsLanguage(context.sup.id) && isIdentifierType(context.sup, node.type)) {
-        const imported =
-          effectiveExplicitBinding(
-            context.moduleEntry.imports,
-            context.sup.id,
-            (candidate) => candidate.kind === "namespace" && candidate.localNS === name,
-            node.startIndex,
-          ) ?? innermostNamespaceImport(context.moduleEntry.imports, name, node);
-        if (imported?.mechanism === "cjs" && typeof imported.resolved === "string") {
-          const value = cjsRequireValueBinding(context.index, imported.resolved);
-          const lexical = value ? context.resolveIdentifier(name, node) : null;
-          if (value && declaresMembers(value) && lexical && defNodeId(value) === defNodeId(lexical)) {
-            return "static-type";
-          }
-          return "module-import";
         }
       }
       if (context.aliasToTargetModule.has(context.aliasKey(name)) && context.moduleAliasIsUnshadowed(name, node)) {
@@ -1702,10 +1359,6 @@ export async function emitFunctionBodyEdges(
           classifyImport,
           context.scopeIndex,
         );
-      const pythonInstanceReceiver =
-        classAttributeMembers &&
-        ((binding.kind === "own-type" && sliceText(access.receiver, context.source) === "self") ||
-          (binding.kind === "named-type" && binding.proof !== "static-type"));
       if (binding.kind === "module-import" || binding.kind === "unknown" || binding.kind === "declared-return") return;
 
       const site = { file: context.moduleEntry.file, range: toRange(access.property) };
@@ -1729,10 +1382,6 @@ export async function emitFunctionBodyEdges(
           site,
           ...(trailingLambdaCalls && kotlinHasTrailingLambda(access.property) ? { kotlinTrailingLambda: true } : {}),
           memberScope: forcedMemberScope ?? binding.memberScope,
-          ...(pythonInstanceReceiver ? { pythonInstanceReceiver: true } : {}),
-          ...(memberNamePattern && !memberNamePattern.test(memberName)
-            ? { goPackagePeerFiles: getCompilationUnitPeers(context.index, context.moduleEntry.file).files }
-            : {}),
           caseInsensitiveMemberName: caseInsensitiveCallableNames,
         });
         return;
@@ -1798,7 +1447,6 @@ export async function emitFunctionBodyEdges(
         site,
         ...(trailingLambdaCalls && kotlinHasTrailingLambda(access.property) ? { kotlinTrailingLambda: true } : {}),
         memberScope: binding.memberScope,
-        ...(pythonInstanceReceiver ? { pythonInstanceReceiver: true } : {}),
         ...(hideGenerated ? { hideGeneratedMembers: true } : {}),
         caseInsensitiveMemberName: caseInsensitiveCallableNames,
       });
@@ -1827,26 +1475,6 @@ export async function emitFunctionBodyEdges(
           if (!specialized?.skipsReceiverCall?.(context, access)) dottedReceiverCalls.push({ fromId, access });
           return;
         }
-        if (isJsTsLanguage(context.sup.id) && access.property.type === "private_property_identifier") {
-          const target = resolveEcmaPrivateName(access.property, context.moduleEntry.locals);
-          if (target.status === "resolved" && target.target) {
-            const member = target.target;
-            const acceptsCall = memberAcceptsCallAt(
-              context.index,
-              member,
-              access.accessNode,
-              context.source,
-              context.sup.id,
-            );
-            if (acceptsCall && isCallTarget(context, member)) {
-              recordDefEdge(context, fromId, member, "calls", access.property);
-            } else if (acceptsCall && member.kind === SymbolKind.Variable) {
-              pendingPrivateCalls.push({ fromId, member, access });
-            }
-          }
-          return;
-        }
-        if (recordTypeScriptNamespaceCall(context, node, access, fromId)) return;
         if (typeScopedCall) {
           const qualifiedName = cppQualifiedNameSegments(access.accessNode, context.source).join("::");
           const qualifiedTarget = context.resolveIdentifier(qualifiedName, access.property);
@@ -1895,7 +1523,6 @@ export async function emitFunctionBodyEdges(
           });
           return;
         }
-        if (recordImportTypeCall(context, access, fromId, receiverProof)) return;
         const writtenType = context.policy?.receiverResolution?.syntax?.writtenType;
         if (
           ((writtenType || supportsDeclaredFieldChains(context.sup.id)) &&
@@ -1966,13 +1593,6 @@ export async function emitFunctionBodyEdges(
           return;
         }
         if (tryResolveChain(context, access.accessNode, fromId, "calls")) return;
-        if (receiverRules?.syntax?.writtenAttribute && access.receiver.type === memberExpressionTypeFor(context.sup)) {
-          const member = context.sup.normalizeIdentifier(
-            invokedMemberName(context.sup, access.property, context.source),
-          );
-          if (context.unit.mayNameCallable(member)) dottedReceiverCalls.push({ fromId, access });
-          return;
-        }
         const specializedCall = specialized?.onReceiverCall?.(context, access, fromId, hasLexicalBinding, node);
         if (specializedCall) {
           if (typeof specializedCall !== "boolean") (deferredSpecializedCalls ??= []).push(specializedCall);
@@ -2074,7 +1694,6 @@ export async function emitFunctionBodyEdges(
         } else {
           const target = constructionTypeName(node, context.source, context.sup, context) ?? getNewTarget(node);
           if (target) {
-            if (recordTypeScriptNamespaceConstruction(context, node, target, fromId)) return true;
             const property = isMemberAccessNode(context.sup, target)
               ? getMemberAccessParts(context.sup, target).property
               : null;
@@ -2091,12 +1710,6 @@ export async function emitFunctionBodyEdges(
 
     if (fn) {
       const fromId = rootId!;
-      const provenKind = context.unit.nodeKind(fromId);
-      // Function-valued bindings keep their `variable` kind and receive a separate callable proof.
-      if (provenKind && provenKind !== "function" && provesCallableBinding(context, fn)) {
-        context.unit.markProvenCallable(fromId);
-        context.unit.noteCallableName(fn.name, caseInsensitiveCallableNames, normalizeCallableName);
-      }
       const walkFunctionBody = (node: SyntaxNodeLike, allowCallProcessing: boolean, recordsOwnCall = true): void => {
         if (node !== root && namedBodies.has(node)) return;
         // A field selector is not a bare use of a same-named import.
@@ -2208,9 +1821,6 @@ export async function emitFunctionBodyEdges(
   }
   if (deferredSpecializedCalls) {
     for (const call of deferredSpecializedCalls) await call();
-  }
-  for (const { fromId, member, access } of pendingPrivateCalls) {
-    if (isCallTarget(context, member)) recordDefEdge(context, fromId, member, "calls", access.property);
   }
   if (memberReads) {
     for (const { fromId, node } of memberReads) {
@@ -2359,10 +1969,6 @@ function collectBaseSpecifierIdentifiers(
   }
   const narrowed = narrowBaseSpecifierNode(node);
   if (isUnprovenHeritageExpression(narrowed)) return;
-  if (isJsTsLanguage(sup.id) && narrowed.type === "member_expression") {
-    out.push(narrowed);
-    return;
-  }
   if (isMemberAccessBase(sup, narrowed)) {
     out.push(narrowed);
     return;
@@ -2473,7 +2079,7 @@ async function resolveQualifiedPathBase(
     path,
     context.sup.normalizeIdentifier,
     context.sup,
-    { node: qualified, source: context.source, tree: context.tree, scopeIndex: context.scopeIndex },
+    { node: qualified },
   );
   return container ?? null;
 }
@@ -2482,10 +2088,6 @@ async function resolveBaseSpecifier(context: EdgePassContext, identifier: Syntax
   const scopePathType = context.scopePathType;
   if (scopePathType && identifier.type === scopePathType) {
     return await resolveCppPositionedType(context.index, context.moduleEntry, context, context.scopeIndex, identifier);
-  }
-  if (isJsTsLanguage(context.sup.id) && identifier.type === "member_expression") {
-    const qualified = context.resolveMemberChainTarget(identifier);
-    return qualified && declaresMembers(qualified) ? qualified : null;
   }
   if (isMemberAccessBase(context.sup, identifier)) return await resolveQualifiedPathBase(context, identifier);
   return await resolveBareBase(context, identifier);
@@ -2634,29 +2236,6 @@ async function baseClauseRelation(
   return "extends";
 }
 
-/** Records an edge for every embedded type of a Go interface or struct declaration, labeled by the embedding rule. */
-async function recordEmbedRelations(
-  context: EdgePassContext,
-  fromId: string,
-  declaration: SyntaxNodeLike,
-  embeds: readonly ReceiverAncestorEmbed[],
-): Promise<void> {
-  const declaredType = declaration.childForFieldName("type");
-  if (!declaredType) return;
-  for (const rule of embeds) {
-    if (declaredType.type !== rule.body) continue;
-    const list = rule.memberList ? findFirstNodeByType(declaredType, rule.memberList) : declaredType;
-    if (!list) continue;
-    for (const member of list.namedChildren ?? []) {
-      if (member.type !== rule.member) continue;
-      if (rule.nameless && member.childForFieldName("name")) continue;
-      const specifier = rule.typeField ? member.childForFieldName(rule.typeField) : member;
-      if (!specifier) continue;
-      await recordIdentifierRelations(context, fromId, specifier, () => rule.relation);
-    }
-  }
-}
-
 export async function emitClassInheritanceEdges(
   context: EdgePassContext,
   classNodes: DetailedClassNode[],
@@ -2729,8 +2308,6 @@ export async function emitClassInheritanceEdges(
         if (args) await recordIdentifierRelations(context, fromId, args, () => "mixin");
       }
     }
-
-    if (rules.embeds) await recordEmbedRelations(context, fromId, cls.node, rules.embeds);
   }
 }
 

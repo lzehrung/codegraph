@@ -1343,7 +1343,7 @@ it("builds only head when a different head changes an unrelated script", async (
   expect(pinnedJobCounts()).toEqual(["2", "2"]);
   expect(ledgerJobs()).toEqual(["6", "6"]);
   harness.advanceHead();
-  write(path.join(harness.source, "scripts", "graph-dependency-registry.json"), '{"different":true}\n');
+  write(path.join(harness.source, "scripts", "path-identity-baseline.json"), '{"different":true}\n');
   harness.commands.length = 0;
   const worker = await harness.run<{ cached: { snapshots: Record<string, { base: string; head: null }> } }>({
     snapshotKeysOnly: true,

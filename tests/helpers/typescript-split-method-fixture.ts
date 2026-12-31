@@ -3,7 +3,6 @@ import ts from "typescript";
 import { expect } from "vitest";
 import { buildSymbolGraphDetailed, findReferences, goToDefinition, type ProjectIndex } from "../../src/index.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
-import { byEngine } from "./engine.js";
 
 export function typescriptSplitMethodSources(extension: "ts" | "tsx"): Record<string, string> {
   return {
@@ -118,7 +117,7 @@ export async function expectTypeScriptSplitMethods(
       if (references.status === "ok") {
         // Native class recovery still contains a missing name. Preserve the calls
         // without claiming that every candidate in this module parsed completely.
-        const isWhole = byEngine("a name on two lines", false, true);
+        const isWhole = true;
         expect(references.referenceCoverage.state).toBe(isWhole ? "complete" : "partial");
         if (!isWhole) expect(references.referenceCoverage.reasons).toContain("parse_error");
         expect(

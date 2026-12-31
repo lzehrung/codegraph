@@ -24,7 +24,7 @@ import type { ModuleIndex, ProjectIndex } from "../src/indexer/types.js";
 import { MANIFEST_VERSION, type IndexManifest } from "../src/indexer/build-cache/manifest.js";
 import { SqliteDatabase, SqliteStatement } from "../src/sqlite-driver.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 
 function cacheDir(root: string): string {
@@ -298,7 +298,6 @@ async function seedAbsoluteProjectSnapshotVersion(root: string, version: 4 | 5):
 
 describe("disk cache uses sqlite backend", () => {
   it("persists module cache in sqlite and reuses entries", async () => {
-    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-disk-cache-");
     await fsp.writeFile(path.join(root, "a.ts"), 'import { b } from "./b";\nexport const a = b + 1;\n', "utf8");
     await fsp.writeFile(path.join(root, "b.ts"), "export const b = 2;\n", "utf8");
@@ -1072,9 +1071,8 @@ describe("disk cache uses sqlite backend", () => {
   });
 
   it("migrates absolute-path module cache rows and reuses their payloads", async () => {
-    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-disk-cache-module-abs-migrate-");
-    await fsp.writeFile(path.join(root, "a.ts"), "export const migratedModule = 1;\n", "utf8");
+    await fsp.writeFile(path.join(root, "a.php"), "<?php const migratedModule = 1;\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
     const seeded = seedAbsoluteModuleCacheRows(root);
 
@@ -1097,7 +1095,7 @@ describe("disk cache uses sqlite backend", () => {
       .get(absoluteProjectPath(root, seeded.relativeFile)) as { count: number };
     after.close();
 
-    expect(Array.from(index.modules.keys()).some((file) => file.endsWith("a.ts"))).toBe(true);
+    expect(Array.from(index.modules.keys()).some((file) => file.endsWith("a.php"))).toBe(true);
     expect(row?.file).toBe(seeded.relativeFile);
     expect(absoluteCount.count).toBe(0);
     expect(row?.updated_at).toBe(seeded.updatedAt);
@@ -1142,7 +1140,6 @@ describe("disk cache uses sqlite backend", () => {
   });
 
   it("migrates a legacy v3 absolute-path manifest and reuses cached edges", async () => {
-    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-disk-cache-manifest-v3-migrate-");
     await fsp.writeFile(path.join(root, "a.ts"), 'import { b } from "./b";\nexport const a = b;\n', "utf8");
     await fsp.writeFile(path.join(root, "b.ts"), "export const b = 2;\n", "utf8");
@@ -1166,9 +1163,8 @@ describe("disk cache uses sqlite backend", () => {
   });
 
   it.each([4, 5] as const)("migrates a legacy v%s absolute-path project snapshot and reuses it", async (version) => {
-    useTypeScriptEngine("module rows");
     const root = await mkTmpDir(`dg-disk-cache-snapshot-v${version}-migrate-`);
-    await fsp.writeFile(path.join(root, "entry.ts"), "export const snapshotMigrated = 1;\n", "utf8");
+    await fsp.writeFile(path.join(root, "entry.php"), "<?php const snapshotMigrated = 1;\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
     await seedAbsoluteProjectSnapshotVersion(root, version);
 
@@ -1182,13 +1178,13 @@ describe("disk cache uses sqlite backend", () => {
     expect(loaded).not.toBeNull();
     expect(
       loaded?.index.byFile
-        .get(fileIdentityKey(absoluteProjectPath(root, "entry.ts")))
+        .get(fileIdentityKey(absoluteProjectPath(root, "entry.php")))
         ?.locals.some((local) => local.localName === "snapshotMigrated"),
     ).toBe(true);
 
     const report: BuildReport = { timings: {} };
     const index = await buildProjectIndexIncremental(root, { cache: "disk", threads: 1, report });
-    expect(index.byFile.has(fileIdentityKey(absoluteProjectPath(root, "entry.ts")))).toBe(true);
+    expect(index.byFile.has(fileIdentityKey(absoluteProjectPath(root, "entry.php")))).toBe(true);
     expect(report.files?.parsed ?? 0).toBe(0);
     expect((report.files?.cached ?? 0) > 0).toBe(true);
 

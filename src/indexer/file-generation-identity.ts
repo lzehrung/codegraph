@@ -2,16 +2,12 @@ import { createHash } from "node:crypto";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { withCsharpGlobalUsings } from "./csharp-global-usings.js";
-import type { ExportEntry, ImportBinding, ModuleIndex, ProjectIndex } from "./types.js";
+import type { ImportBinding, ModuleIndex, ProjectIndex } from "./types.js";
 
-/**
- * What a derived view of one file reads: its syntax alone; its syntax and the module view a scope index binds; or, for
- * a detailed graph unit that reads another file's module, also the module's re-export targets.
- */
-export type FileGenerationIdentityLevel = "syntax" | "module" | "graph";
+/** What a derived view of one file reads: its syntax alone, or its syntax and the module view a scope index binds. */
+export type FileGenerationIdentityLevel = "syntax" | "module";
 
 const importDigests = new WeakMap<readonly ImportBinding[], string>();
-const reexportDigests = new WeakMap<readonly ExportEntry[], string>();
 
 /**
  * The module view that a scope index of `file` binds: the indexed module's imports after star expansion, plus the C#
@@ -31,18 +27,6 @@ function importsDigest(imports: readonly ImportBinding[]): string {
   return digest;
 }
 
-/** The export entries that read other files (re-export and `export *` targets); local exports are facts of content. */
-function reexportsDigest(exports: readonly ExportEntry[]): string {
-  let digest = reexportDigests.get(exports);
-  if (digest === undefined) {
-    const hash = createHash("sha256");
-    for (const entry of exports) if (entry.type !== "local") hash.update(JSON.stringify(entry)).update("\n");
-    digest = hash.digest("base64");
-    reexportDigests.set(exports, digest);
-  }
-  return digest;
-}
-
 /**
  * The identity of one indexed file's derived query views (parsed tree, scope index) in an index generation. A later
  * generation may reuse a view of the file only while this value is unchanged. Undefined when `index` has no module or
@@ -57,8 +41,6 @@ function reexportsDigest(exports: readonly ExportEntry[]): string {
  * - `module`: the `syntax` inputs plus the imports of `scopeModuleView`, which read other files: resolved targets,
  *   names bound by star expansion, and C# global usings and their project. A `parserDegraded` module has none, since
  *   its locals are not a complete fact of its content.
- * - `graph`: the `module` inputs plus the module's re-export and `export *` entries, whose targets were resolved
- *   against other files. Every other module fact is a fact of the file's own content.
  */
 export function fileGenerationIdentity(
   index: ProjectIndex,
@@ -73,7 +55,5 @@ export function fileGenerationIdentity(
   const syntax = `${mod.file}\0${language}\0${signature.gitSig ?? signature.cacheSig ?? signature.sig}`;
   if (level === "syntax") return syntax;
   if (mod.parserDegraded) return undefined;
-  const moduleIdentity = `${syntax}\0${importsDigest(withCsharpGlobalUsings(index, mod).imports)}`;
-  if (level === "module") return moduleIdentity;
-  return `${moduleIdentity}\0${reexportsDigest(mod.exports)}`;
+  return `${syntax}\0${importsDigest(withCsharpGlobalUsings(index, mod).imports)}`;
 }

@@ -10,7 +10,6 @@ import {
   type LanguageSupport,
 } from "../languages.js";
 import { isUnmappedCHeader } from "../languages/extension-mapping.js";
-import { isJsTsLanguage } from "../languages/js-family.js";
 import {
   DECLARATION_RESOLVED_IMPORT_LANGUAGES,
   IMPORT_RESOLUTION_ROWS,
@@ -29,12 +28,7 @@ import {
   type SymlinkTarget,
 } from "../util/project-files.js";
 import { isGitRepo, getGitBlobHashes, listChangedFiles } from "../util/git.js";
-import {
-  clearResolutionCaches,
-  loadNearestTsconfigFor,
-  resolveImportSpecifier,
-  type MatchPathFn,
-} from "../util/resolution.js";
+import { clearResolutionCaches, resolveImportSpecifier, type MatchPathFn } from "../util/resolution.js";
 import { collectJvmFileFacts } from "../util/jvm-tree.js";
 import { projectFactsSlot } from "../util/project-file-facts.js";
 import { isJvmLanguage, readsSyntaxTree } from "../util/syntax-tree.js";
@@ -43,7 +37,6 @@ import { primeCsharpNamespaceFacts, setCsharpNamespaceFactsReader } from "../uti
 import { primeJvmFileFacts, resolveJvmPackageImportPaths, setJvmFileFactsReader } from "../util/resolution/jvm.js";
 import { primePhpModuleImportNames, setPhpModuleImportNamesReader } from "../util/resolution/php-module-facts-cache.js";
 import { runWithProjectScanDiscovery } from "../util/resolution/project-symbols.js";
-import { loadTsconfigResolutionInputsFor } from "../util/resolution/tsconfig.js";
 import { isCppNamedModuleSpecifier } from "../util/resolution/cpp.js";
 import { resolveModuleSpecifierEdges } from "../graphs/edge-resolution.js";
 import { resolveSpecifierTargets } from "../util/resolution/specifier-targets.js";
@@ -71,8 +64,7 @@ import { runWithProbeCache } from "../util/fs-probe-cache.js";
 import { pythonPackagingInputs, setPythonResolutionFiles } from "../util/resolution/python.js";
 import { PYTHON_MANIFEST } from "../util/resolution/python-source-layout.js";
 import { logWithLevel } from "../logging.js";
-import { collectGraph } from "../graph-builder.js";
-import { extractAngularJsFileFacts } from "../languages/frameworks/angularjs.js";
+import { assembleGraph } from "../graph-builder.js";
 import { collectAngularJsFrameworkEdges } from "../graphs/angularjs.js";
 import { EMPTY_PROJECT_EDGE_DIGEST, isProjectEdgeDigest, projectEdgeDigest } from "../graphs/project-edge-digest.js";
 import { collectEdgesForFile, type FileEdgeSource } from "../graph-edge-collector.js";
@@ -88,18 +80,9 @@ import {
 import { ProjectedSyntaxTree } from "../native/projected-tree.js";
 import { collectImportsForFile } from "./imports.js";
 import type { ImportDegradedHook } from "./imports/context.js";
-import { pythonPackageInitializerReaders } from "./imports/python.js";
 import { collectLocalsAndExportsFromSource } from "./locals-and-exports.js";
 import { phpModuleImportNamesFromDeclarations } from "./php-namespace-symbols.js";
 import type { PhpModuleImportNames } from "./php-module-facts-types.js";
-import {
-  buildModuleRecord,
-  collectJsonDependencies,
-  finishModuleRecord,
-  isModuleRecordLanguage,
-  resolveCrossModuleSymbolExports,
-} from "./module-record.js";
-import type { ModuleRecord, ModuleRecordTask } from "./module-record-types.js";
 import { collectParseErrorRanges } from "./parse-errors.js";
 import { expandStarImports, unexpandedModule } from "./expand-star-imports.js";
 import { edgeKey } from "./shared.js";
@@ -130,7 +113,7 @@ import {
   normalizeIndexedFileInputs,
   normalizeIndexedFileInputsWithinRoot,
   normalizeLanguageExtensions,
-  signProjectIndexSnapshot,
+  projectSnapshotFilesSignature,
   recordConfigHashResult,
   recordFileFailure,
   sanitizeManifestEntriesForRoot,
@@ -178,8 +161,11 @@ import {
   unownedModuleRowKey,
   type ModuleCacheLookup,
 } from "./build-cache/module-cache.js";
-import { unlistedPythonBindingCheck } from "./build-cache/project-snapshot.js";
-import { readResolverEnvironment, updateResolverConfigScope } from "./build-cache/resolver-environment.js";
+import {
+  readResolverEnvironment,
+  updateResolverConfigScope,
+  type ResolverEnvironment,
+} from "./build-cache/resolver-environment.js";
 import type { CargoManifestRead } from "../util/resolution/cargo-targets.js";
 import {
   createScopeInputs,
@@ -234,14 +220,10 @@ import {
   buildTrackedFileReverseDependencies,
   addedResolutionStems,
   collectDeletedTrackedFileDependents,
-  deletedImportTargetKeys,
   collectDirectDependents,
   collectTrackedFileDependents,
   collectSpecifierEdgeCandidates,
-  collectPythonPackageImporters,
-  pythonImportersOfPackages,
   externalSpecifierMatchesAddedStem,
-  tsconfigAliasMappedTails,
   isMissingGitRevisionError,
   listUntrackedProjectFiles,
   findIndexedFilesNoLongerListed,
@@ -289,12 +271,6 @@ type IndexedFileModuleResult = {
   graphContext: FileEdgeSource;
 };
 
-/**
- * How a build indexes JavaScript and TypeScript files through module records (`module-record.ts`): on the main thread
- * whenever it parses such a file there, and in the native workers when `inWorkers` is set.
- */
-type ModuleRecordPolicy = { inWorkers: boolean };
-
 type IndexedFileBuildArgs = {
   file: string;
   support: LanguageSupport;
@@ -315,8 +291,6 @@ type IndexedFileBuildArgs = {
   scopeManifests?: ScopeInputs;
   confinedRoot?: string;
   trustedSource?: string | undefined;
-  /** Index JavaScript and TypeScript files through module records; without it every file is indexed as before them. */
-  moduleRecords?: ModuleRecordPolicy;
   preparedFile?: PreparedFileContextWithWorkerBloomFilter;
 };
 
@@ -948,46 +922,12 @@ function bloomFilterFromWorker(payload: NativeBloomFilterPayload): BloomFilter {
   return BloomFilter.fromBuffer(Buffer.from(payload.bits), payload.size, payload.hashCount, payload.itemCount);
 }
 
-async function finishModuleRecordForBuild(
-  args: IndexedFileBuildArgs,
-  record: ModuleRecord,
-  sup: LanguageSupport,
-): Promise<IndexedFileModuleResult> {
-  const cacheSignature = moduleCacheSignature(args);
-  const finished = await finishModuleRecord(record, {
-    file: args.file,
-    support: sup,
-    projectRoot: args.projectRoot,
-    graphOptions: args.graphOptions,
-    ...(args.workspaceConfig ? { workspaceConfig: args.workspaceConfig } : {}),
-    ...(args.matchPath ? { matchPath: args.matchPath } : {}),
-    ...(args.opts?.logLevel ? { logLevel: args.opts.logLevel } : {}),
-    ...(args.opts?.languageExtensions ? { languageExtensions: args.opts.languageExtensions } : {}),
-    ...(args.report ? { report: args.report } : {}),
-    parsedFiles: args.parsedMap,
-    ...(cacheSignature ? { cacheSignature } : {}),
-  });
-  return {
-    module: finished.module,
-    ...(finished.cacheWrite ? { cacheWrite: finished.cacheWrite } : {}),
-    graphContext: finished.edgeSource,
-  };
-}
-
 /** Reuse the failed extraction for graph edges without losing independently parsed embedded blocks. */
 function unprojectableEdgeSource(sup: LanguageSupport): FileEdgeSource {
   return readsSyntaxTree(sup.id) ? { sup, specifiers: [] } : { sup, nativeQueries: null };
 }
 
 async function buildIndexedModuleForFile(args: IndexedFileBuildArgs): Promise<IndexedFileModuleResult> {
-  const recordTask: ModuleRecordTask | undefined =
-    args.moduleRecords && isModuleRecordLanguage(args.support.id)
-      ? {
-          projectRoot: args.projectRoot,
-          dynamicImportHeuristics: !!args.graphOptions.dynamicImportHeuristics,
-          ...(args.opts?.logLevel ? { logLevel: args.opts.logLevel } : {}),
-        }
-      : undefined;
   const prepared =
     args.preparedFile ??
     (await prepareFileContextForBuild(
@@ -1000,14 +940,7 @@ async function buildIndexedModuleForFile(args: IndexedFileBuildArgs): Promise<In
       args.projectRoot,
       args.trustedSource,
       !!args.bloomFilterCache,
-      args.moduleRecords?.inWorkers ? recordTask : undefined,
     ));
-  if (prepared.moduleRecord) {
-    if (args.bloomFilterCache && prepared.workerBloomFilter) {
-      args.bloomFilterCache.set(args.file, bloomFilterFromWorker(prepared.workerBloomFilter));
-    }
-    return await finishModuleRecordForBuild(args, prepared.moduleRecord, prepared.sup);
-  }
   const { source, sup, nativeQueries, embeddedBlocks } = prepared;
   const modulePolicy = indexLanguagePolicyFor(sup.id).module;
   const sourceModule = modulePolicy?.sourceModule;
@@ -1102,27 +1035,6 @@ async function buildIndexedModuleForFile(args: IndexedFileBuildArgs): Promise<In
     args.bloomFilterCache.set(args.file, filter);
   }
 
-  // A file the main thread parsed is indexed through the same module record a worker would have built. A worker that
-  // declined the record decided it from the file's content, so the main thread would decline it as well.
-  if (
-    recordTask &&
-    !prepared.moduleRecordFallback &&
-    tree instanceof ProjectedSyntaxTree &&
-    !embeddedBlocks &&
-    !prepared.nativeFallbackReason &&
-    isModuleRecordLanguage(sup.id)
-  ) {
-    const outcome = await buildModuleRecord({
-      ...recordTask,
-      file: args.file,
-      source,
-      support: sup,
-      nativeQueries,
-      tree,
-    });
-    if ("record" in outcome) return await finishModuleRecordForBuild(args, outcome.record, sup);
-  }
-
   // A failed extraction leaves this file's imports incomplete, so it marks the module like a missing syntax tree.
   const onDegraded: ImportDegradedHook = (cause) => {
     parserDegraded = true;
@@ -1176,10 +1088,6 @@ async function buildIndexedModuleForFile(args: IndexedFileBuildArgs): Promise<In
       ...(args.opts?.logLevel ? { logLevel: args.opts.logLevel } : {}),
     });
   }
-  if (isJsTsLanguage(sup.id)) {
-    const angularJsFacts = extractAngularJsFileFacts(source, tree);
-    if (angularJsFacts) mod.angularJsFacts = angularJsFacts;
-  }
   mod.imports = imports;
   if (tree instanceof ProjectedSyntaxTree) {
     mod.parseErrorRanges = prepared.phpModule?.parseErrorRanges ?? collectParseErrorRanges(tree);
@@ -1206,16 +1114,6 @@ async function buildIndexedModuleForFile(args: IndexedFileBuildArgs): Promise<In
     ? prepared.moduleResolutionSignature
     : modulePolicy?.moduleResolutionSignature?.(prepared);
   if (resolutionSignature !== undefined) mod.moduleResolutionSignature = resolutionSignature;
-  await resolveCrossModuleSymbolExports(
-    args.file,
-    mod,
-    sup,
-    args.projectRoot,
-    args.graphOptions,
-    args.workspaceConfig,
-    args.matchPath,
-  );
-
   const cacheSignature =
     projectionLimit || (!prepared.nativeFallbackReason && !lacksParserContext) ? moduleCacheSignature(args) : undefined;
   const cacheWrite: PendingModuleCacheWrite | undefined = cacheSignature
@@ -1267,6 +1165,14 @@ function ensureJsonModule(modules: Map<FileId, ModuleIndex>, filePath: string): 
  * Indexes each JSON file an import of `modules` names and no module covers, in the order the modules first name
  * them. The modules are what the index holds, so a module an update replaced leaves no file behind.
  */
+function collectJsonDependencies(imports: readonly ImportBinding[], bucket: Map<string, string>): void {
+  for (const imp of imports) {
+    const resolved = typeof imp.resolved === "string" ? normalizePath(imp.resolved) : null;
+    // path-identity: spelling -- Only the extension is compared.
+    if (resolved?.toLowerCase().endsWith(".json")) bucket.set(fileIdentityKey(resolved), resolved);
+  }
+}
+
 function ensureJsonModules(modules: Map<FileId, ModuleIndex>): void {
   const jsonFiles = new Map<string, string>();
   for (const mod of modules.values()) collectJsonDependencies(mod.imports, jsonFiles);
@@ -1322,10 +1228,8 @@ async function specifierResolutionChanged(
   workspaceConfig: WorkspaceConfig | undefined,
   graphOptions: GraphBuildOptions,
   languageExtensions: BuildOptions["languageExtensions"],
-  loadMatchPath: (file: string) => Promise<MatchPathFn | undefined>,
   addedFiles: readonly string[],
   addedResolutionForLanguage: AddedResolutionForLanguage,
-  loadTsconfigPaths: (file: string) => Promise<Record<string, readonly string[]> | undefined>,
 ): Promise<boolean> {
   const support = supportForFileWithoutHeaderSample(file, languageExtensions);
   if (!support) return false;
@@ -1343,18 +1247,15 @@ async function specifierResolutionChanged(
     );
   }
   const modulePolicy = indexLanguagePolicyFor(support.id).module;
-  const usesTsconfigPaths = modulePolicy?.tsconfigPaths;
   const matchesAddedSpecifier = matcher ? (await matcher)(file) : undefined;
 
   const matching: Edge[] = [];
-  const needsAlias: Edge[] = [];
   for (const edge of specifierEdges) {
     const specifier = edgeSpecifier(edge);
     const matchesAddedStem = externalSpecifierMatchesAddedStem(
       specifier,
       support.id,
       stems,
-      [],
       addedFiles,
       addedFileLanguageId,
       file,
@@ -1379,28 +1280,6 @@ async function specifierResolutionChanged(
         continue;
       }
     }
-    if (usesTsconfigPaths && specifier && !relative) needsAlias.push(edge);
-  }
-  if (needsAlias.length) {
-    const paths = await loadTsconfigPaths(file);
-    if (paths && Object.keys(paths).length) {
-      for (const edge of needsAlias) {
-        const mapped = tsconfigAliasMappedTails(edgeSpecifier(edge), paths);
-        if (
-          mapped.length &&
-          externalSpecifierMatchesAddedStem(
-            edgeSpecifier(edge),
-            support.id,
-            stems,
-            mapped,
-            addedFiles,
-            addedFileLanguageId,
-          )
-        ) {
-          matching.push(edge);
-        }
-      }
-    }
   }
   if (!matching.length) return false;
   // Stylesheet, document, and other unstored per-occurrence inputs cannot be
@@ -1408,8 +1287,6 @@ async function specifierResolutionChanged(
   if (!PRECISE_SPECIFIER_RESOLUTION_LANGUAGES[support.id]) return true;
   const needsSource = modulePolicy?.specifierNeedsSource;
   if (needsSource && matching.some((edge) => needsSource(edge, projectRoot))) return true;
-
-  const matchPath = usesTsconfigPaths ? await loadMatchPath(file) : undefined;
   const groups = new Map<string, Edge[]>();
   for (const edge of matching) {
     const key = `${edge.raw}\0${edge.includeForm ?? ""}\0${edge.typeOnly ? 1 : 0}`;
@@ -1431,7 +1308,7 @@ async function specifierResolutionChanged(
         file,
         projectRoot,
         workspaceConfig,
-        matchPath,
+        matchPath: undefined,
         resolveNodeModules: !!graphOptions.resolveNodeModules,
         ...(graphOptions.resolutionHints ? { resolutionHints: graphOptions.resolutionHints } : {}),
         ...(languageExtensions ? { languageExtensions } : {}),
@@ -1518,6 +1395,8 @@ type BuildIndexHelperOptions = {
 
 type ReconciledFiles = {
   fileSignatures: Map<string, FileSignature>;
+  /** What decides where imports lead. Its configs are those of exactly the listed files. */
+  resolverEnvironment: ResolverEnvironment;
   unlistedSymlinkTargets: NonNullable<IndexManifest["unlistedSymlinkTargets"]>;
   /** The recorded links that the listing does not reach and that lead elsewhere now. */
   changedUnlistedLinks: string[];
@@ -1811,11 +1690,9 @@ type FullDiscoveryBuildOptions = BuildOptions & Pick<IncrementalBuildOptions, "a
  * A cached module is keyed by its own content, but its import bindings depend on other files.
  * A module is stale when:
  * - it changed;
- * - an import or re-export target no longer exists, or a Python namespace package directory it targets lost a file;
+ * - an import or re-export target no longer exists;
  * - an added file can satisfy one of its specifiers;
  * - it resolves imports through namespace or package declarations, and a file it depends on changed;
- * - a Python `from pkg import name` of it read a changed `pkg/__init__.py` to choose between the attribute and the
- *   submodule (`pythonPackageInitializerReaders`);
  * - a lookup of its imports over other files could not read one of them (`importLookupIncomplete`). Nothing records
  *   that file when no module covers it, so the file reading again changes no signature, manifest edge, or cache row.
  *
@@ -1851,7 +1728,6 @@ async function collectStaleCachedModules(args: {
   graphOptions: GraphBuildOptions;
   cargoManifests: readonly CargoManifestRead[] | undefined;
   opts: BuildOptions | undefined;
-  loadMatchPathForFile: (file: string) => Promise<MatchPathFn | undefined>;
   concurrency: number;
   canRetireDeletedFiles: boolean;
   recoverJsonFiles: ReadonlySet<string>;
@@ -1918,10 +1794,9 @@ async function collectStaleCachedModules(args: {
     if (mod.importLookupIncomplete) stale.add(file);
   }
   // A deletion can leave a target that no existence probe finds missing: a file that an ignore rule or a symlink no
-  // longer reaches still exists, and a Python namespace package directory can outlive its last Python file
-  // (`deletedImportTargetKeys`).
+  // longer reaches still exists.
   const markImportersOfDeletedTargets = (deleted: Iterable<string>): void => {
-    const deletedKeys = deletedImportTargetKeys(deleted);
+    const deletedKeys = new Set(Array.from(deleted, fileIdentityKey));
     for (const [file, { mod }] of cachedModules) {
       if (stale.has(file)) continue;
       const targets = cachedModuleTargets(mod, args.recoverJsonFiles.has(file));
@@ -1943,10 +1818,6 @@ async function collectStaleCachedModules(args: {
     if (args.previousModules.get(file)?.syntaxTreeUnavailableReason) return true;
     return !!unknownPreviousFiles?.has(fileIdentityKey(file));
   };
-  const loadTsconfigPaths = (importer: string) =>
-    loadTsconfigResolutionInputsFor(importer, args.projectRoot, args.opts?.logLevel).then((inputs) => inputs?.paths);
-  // The changed and added files, which can be package initializers that a Python importer read.
-  let changedOrAddedFiles: readonly string[];
   if (manifestFiles) {
     const currentKeys = new Set(args.files.map(fileIdentityKey));
     // A cache miss proves a change, even when a non-strict manifest signature (mtime:size) matches.
@@ -2003,7 +1874,6 @@ async function collectStaleCachedModules(args: {
     if (!args.canRetireDeletedFiles) {
       for (const file of deleted) provenMissing.add(file);
     }
-    changedOrAddedFiles = [...changed, ...added];
     for (const file of [
       ...changed,
       ...collectDeletedTrackedFileDependents(manifestFiles, deleted),
@@ -2061,16 +1931,13 @@ async function collectStaleCachedModules(args: {
           args.workspaceConfig,
           args.graphOptions,
           args.opts?.languageExtensions,
-          args.loadMatchPathForFile,
           checkOnlyAdditions ? added : resolutionInputs,
           checkOnlyAdditions ? additionsResolution : addedResolutionForLanguage,
-          loadTsconfigPaths,
         );
       });
       candidates.forEach((candidate, index) => {
         if (changedResolution[index]) stale.add(candidate);
       });
-      for (const importer of collectPythonPackageImporters(manifestFiles, added)) stale.add(importer);
       if (added.length || removedPaths.length || args.editedDeclarations.length) {
         const cachedImporters: Array<readonly [string, ModuleIndex, readonly Edge[]]> = [];
         for (const [file, { mod }] of cachedModules) {
@@ -2080,7 +1947,6 @@ async function collectStaleCachedModules(args: {
           importers: cachedImporters,
           addedFiles: added,
           addedResolutionForLanguage: additionsResolution,
-          loadTsconfigPaths,
           languageExtensions: args.opts?.languageExtensions,
           concurrency: args.concurrency,
         });
@@ -2097,7 +1963,6 @@ async function collectStaleCachedModules(args: {
       }
     }
   } else {
-    changedOrAddedFiles = [...args.cacheMisses.changed, ...args.cacheMisses.added];
     const added = [...args.cacheMisses.added, ...args.cacheMisses.changed.filter(canRestoreResolution)];
     const removedPaths = deletedFiles.filter((file) =>
       rechecksDeletedSpecifierPath(file, args.opts?.languageExtensions),
@@ -2120,20 +1985,10 @@ async function collectStaleCachedModules(args: {
           anyLanguageFile: true,
           addedResolutionForLanguage,
           cachedModule: mod,
-          loadTsconfigPaths,
           languageExtensions: args.opts?.languageExtensions,
         });
         if (addedCanSatisfy) stale.add(file);
       }
-    }
-    if (added.length) {
-      // `from . import mod` targets `__init__.py`, so no specifier names an added `mod.py`.
-      // Find these importers through their cached targets.
-      const packageImporters = pythonImportersOfPackages(
-        Array.from(cachedModules, ([file, { mod }]) => [file, cachedModuleTargets(mod)] as const),
-        added,
-      );
-      for (const file of packageImporters) stale.add(file);
     }
     if (args.cacheMisses.added.length) {
       const implicitImporters = await implicitImportersOfAddedFiles({
@@ -2236,15 +2091,6 @@ async function collectStaleCachedModules(args: {
       }
     }
   }
-  // A Python `from pkg import name` reads `pkg/__init__.py` to choose between the attribute and the submodule.
-  const initializerReaders = await pythonPackageInitializerReaders(
-    args.projectRoot,
-    changedOrAddedFiles,
-    cachedModules,
-    stale,
-    args.concurrency,
-  );
-  for (const file of initializerReaders) stale.add(file);
   // A package star depends on every package file, not just its representative edge. A type
   // wildcard (`import p.C.*` naming class `p.C`) turns into a package star once package `p.C` exists.
   const isJvmFile = (file: string): boolean => {
@@ -2395,14 +2241,10 @@ async function addedFileCanSatisfy(args: {
   anyLanguageFile: boolean;
   addedResolutionForLanguage: AddedResolutionForLanguage;
   cachedModule?: ModuleIndex;
-  loadTsconfigPaths: (file: string) => Promise<Record<string, readonly string[]> | undefined>;
   languageExtensions: BuildOptions["languageExtensions"];
 }): Promise<boolean> {
   const languageId = supportForFileWithoutHeaderSample(args.file, args.languageExtensions)?.id ?? "default";
   const { stems, matcher } = args.addedResolutionForLanguage(languageId);
-  const tsconfigPaths = indexLanguagePolicyFor(languageId).module?.tsconfigPaths
-    ? await args.loadTsconfigPaths(args.file)
-    : undefined;
   const addedFileLanguageId = (added: string): string | undefined =>
     supportForFileWithoutHeaderSample(added, args.languageExtensions)?.id;
   if (
@@ -2411,7 +2253,6 @@ async function addedFileCanSatisfy(args: {
         specifier,
         languageId,
         stems,
-        tsconfigPaths ? tsconfigAliasMappedTails(specifier, tsconfigPaths) : [],
         args.anyLanguageFile ? args.addedFiles : [],
         addedFileLanguageId,
         args.file,
@@ -2563,7 +2404,6 @@ async function importersOfAddedFilesWithoutEdges(args: {
   importers: Iterable<readonly [file: string, mod: ModuleIndex, edges: readonly Edge[]]>;
   addedFiles: readonly string[];
   addedResolutionForLanguage: AddedResolutionForLanguage;
-  loadTsconfigPaths: (file: string) => Promise<Record<string, readonly string[]> | undefined>;
   languageExtensions: BuildOptions["languageExtensions"];
   concurrency: number;
 }): Promise<string[]> {
@@ -2583,7 +2423,6 @@ async function importersOfAddedFilesWithoutEdges(args: {
       addedFiles: args.addedFiles,
       anyLanguageFile,
       addedResolutionForLanguage: args.addedResolutionForLanguage,
-      loadTsconfigPaths: args.loadTsconfigPaths,
       languageExtensions: args.languageExtensions,
     });
   const satisfied = await mapLimit(candidates, args.concurrency, async ({ file, specifiers }) => {
@@ -2867,7 +2706,14 @@ async function buildIndexFromFileListInProbeCache(
   const implementationChanged = manifestOptionDiffs.includes("implementation");
   const workspaceConfig = await loadWorkspaceConfig(projectRoot);
   const resolverEnvironment = cacheEnabled
-    ? await readResolverEnvironment(projectRoot, normalizedFiles, opts ?? {}, workspaceConfig, discoveryContext)
+    ? await readResolverEnvironment(
+        projectRoot,
+        normalizedFiles,
+        opts ?? {},
+        workspaceConfig,
+        discoveryContext,
+        helperOpts.reconciled?.resolverEnvironment,
+      )
     : undefined;
   const resolverEnvironmentFingerprint = resolverEnvironment?.fingerprint;
   const resolverConfigInputs = resolverEnvironment?.configInputs;
@@ -3059,14 +2905,6 @@ async function buildIndexFromFileListInProbeCache(
     listedManifests: () => scopeManifestFiles,
     signatureOf: (file) => fileSignatures.get(file)?.cacheSig,
     languageExtensions: opts?.languageExtensions,
-    ...(trustedSources
-      ? {
-          readManifestSource: (file: string) => {
-            // path-identity: spelling -- The confined reads and scope lookups use the same listed spellings.
-            return trustedSources.get(file);
-          },
-        }
-      : {}),
   });
   let sqlFactCachePromise: Promise<SqlFactCache> | undefined;
   const getSqlFactCache = (): Promise<SqlFactCache> => {
@@ -3209,16 +3047,6 @@ async function buildIndexFromFileListInProbeCache(
       })
     : undefined;
   engineBuild?.reportFiles(report);
-  const tsconfigMatchPathByDirectory = new Map<string, Promise<MatchPathFn | undefined>>();
-  const loadMatchPathForFile = (file: string): Promise<MatchPathFn | undefined> => {
-    const directory = path.dirname(file);
-    let matchPath = tsconfigMatchPathByDirectory.get(directory);
-    if (!matchPath) {
-      matchPath = loadNearestTsconfigFor(file, projectRoot, opts?.logLevel).then((tsconfig) => tsconfig.matchPath);
-      tsconfigMatchPathByDirectory.set(directory, matchPath);
-    }
-    return matchPath;
-  };
   let workerSetup = emptyWorkerPoolSetup();
   try {
     const initialCacheMisses = Array.from(cacheProbes, ([file, probe]) =>
@@ -3373,7 +3201,6 @@ async function buildIndexFromFileListInProbeCache(
         workspaceConfig,
         graphOptions,
         opts,
-        loadMatchPathForFile,
         concurrency: conc,
         canRetireDeletedFiles,
         recoverJsonFiles,
@@ -3475,18 +3302,6 @@ async function buildIndexFromFileListInProbeCache(
       for (const [file, extraction] of lateExtractions) projectFileExtractions.set(file, extraction);
       projectExtractionMs += performance.now() - lateExtractionStart;
     }
-    // A worker that builds a file's module record keeps the file's syntax tree. Count only misses that can retain a
-    // parsed tree; unsupported and graph-only files cannot use the parsed-file cache.
-    let parsedCacheMisses = 0;
-    if (opts?.keepParsed) {
-      for (const file of cacheMisses) {
-        const support = supportForFileWithoutHeaderSample(file, opts.languageExtensions);
-        if (support && !isGraphOnlyLanguage(support.id)) parsedCacheMisses += 1;
-      }
-    }
-    const moduleRecords: ModuleRecordPolicy = {
-      inWorkers: !opts?.keepParsed || parsedCacheMisses > parsedCacheMaxEntries(opts),
-    };
     // Twice the pool's ceiling in flight keeps workers busy while the main thread finishes other files,
     // even when the pool is still sizing itself. An explicit `threads` keeps its own limit.
     const threadsRequested = Number(opts?.threads || 0) > 0;
@@ -3600,14 +3415,19 @@ async function buildIndexFromFileListInProbeCache(
           }
           return [file, mod, edges, recoveredJsonWrites.get(file)] as const;
         }
-        if (fileReport) fileReport.parsed = (fileReport.parsed ?? 0) + 1;
         const support = supportForFile(file, opts?.languageExtensions);
+        if (fileReport) {
+          // Nobody reads a file without a language, so one that did not change is no work of this build.
+          // path-identity: spelling -- The manifest entry uses the file's listed spelling.
+          const isUnchanged = manifestFileSignatureMatches(manifestFiles[file], sigInfo, opts?.cacheStrict);
+          const count = !support && isUnchanged ? "cached" : "parsed";
+          fileReport[count] = (fileReport[count] ?? 0) + 1;
+        }
         if (!support) return [file, unparsedModuleIndex(file), [], undefined] as const;
         ensureBuildProgressStarted();
         let graphContext: FileEdgeSource | undefined;
         let cacheWrite = recoveredJsonWrites.get(file);
         const modulePolicy = indexLanguagePolicyFor(support.id).module;
-        const matchPath = modulePolicy?.tsconfigPaths ? await loadMatchPathForFile(file) : undefined;
         let edges: Edge[] | undefined;
         if (mod) {
           await restoreReusedBloomFilter(file, sigInfo, mod);
@@ -3642,7 +3462,6 @@ async function buildIndexFromFileListInProbeCache(
             report,
             graphOptions,
             ...(workspaceConfig ? { workspaceConfig } : {}),
-            ...(matchPath ? { matchPath } : {}),
             workerSetup,
             ...(resolverEnvironmentFingerprint !== undefined ? { resolverEnvironmentFingerprint } : {}),
             scopeManifests,
@@ -3652,7 +3471,6 @@ async function buildIndexFromFileListInProbeCache(
             fileSignatures,
             cacheEnabled,
             ...(confinedRoot ? { confinedRoot, trustedSource: trustedSources?.get(file) } : {}),
-            moduleRecords,
             ...(preparedFile ? { preparedFile } : {}),
           });
           mod = built.module;
@@ -4014,13 +3832,12 @@ async function buildIndexFromFileListInProbeCache(
         total: totalFiles,
         mode: progressMode,
         fn: () => {
-          const { filesSignature, unlistedPythonBindings } = signProjectIndexSnapshot(
-            index,
+          const filesSignature = projectSnapshotFilesSignature(
             manifestEntries,
             projectRoot,
             resolverConfigInputs?.signature,
           );
-          return writeProjectIndexSnapshot(projectRoot, opts, index, filesSignature, unlistedPythonBindings, {
+          return writeProjectIndexSnapshot(projectRoot, opts, index, filesSignature, {
             publicationId,
             resolverEnvironmentFingerprint,
             ...(rowKeys ? { rowKeys } : {}),
@@ -5134,18 +4951,6 @@ async function buildProjectIndexIncrementalInProbeCache(
     dependentFilesOfDeletedTracked.forEach(markAsChanged);
     if (fileReport) fileReport.changed = changedFiles.size;
 
-    const tsconfigMatchPathByDirectory = new Map<string, Promise<MatchPathFn | undefined>>();
-    const loadMatchPathForFile = (file: string): Promise<MatchPathFn | undefined> => {
-      const directory = path.dirname(file);
-      let matchPath = tsconfigMatchPathByDirectory.get(directory);
-      if (!matchPath) {
-        matchPath = loadNearestTsconfigFor(file, projectRoot, opts?.logLevel).then((tsconfig) => tsconfig.matchPath);
-        tsconfigMatchPathByDirectory.set(directory, matchPath);
-      }
-      return matchPath;
-    };
-    const loadTsconfigPaths = (importer: string) =>
-      loadTsconfigResolutionInputsFor(importer, projectRoot, opts?.logLevel).then((inputs) => inputs?.paths);
     const recheckSpecifierEdges = async (
       addedFiles: readonly string[],
       addedResolutionForLanguage: AddedResolutionForLanguage,
@@ -5165,10 +4970,8 @@ async function buildProjectIndexIncrementalInProbeCache(
           workspaceConfig,
           graphOptions,
           opts.languageExtensions,
-          loadMatchPathForFile,
           addedFiles,
           addedResolutionForLanguage,
-          loadTsconfigPaths,
         );
       });
       return candidates.filter((_, index) => stale[index]);
@@ -5468,7 +5271,13 @@ async function buildProjectIndexIncrementalInProbeCache(
           projectFiles,
           transientFiles,
           symlinks: linkedPlan.links,
-          reconciled: { fileSignatures, unlistedSymlinkTargets, changedUnlistedLinks, completeCheckProgress },
+          reconciled: {
+            fileSignatures,
+            resolverEnvironment,
+            unlistedSymlinkTargets,
+            changedUnlistedLinks,
+            completeCheckProgress,
+          },
         });
       }
       const publicationId = newModulePublicationId();
@@ -5481,7 +5290,6 @@ async function buildProjectIndexIncrementalInProbeCache(
         report,
         previousFingerprint,
       );
-      const bindsUnlistedPython = unlistedPythonBindingCheck(fileSignatures);
       const persistedBloomFilters = bloomFilterCache
         ? await tryLoadPersistedBloomFilters(projectRoot, opts, report)
         : null;
@@ -5542,8 +5350,7 @@ async function buildProjectIndexIncrementalInProbeCache(
           cached = lookup.mod;
           if (cached) rowKey = lookup.rowSig ?? undefined;
         }
-        const unprovedPythonBinding = cached && !snapshotMod && bindsUnlistedPython(cached);
-        if (cached && (cached.importLookupIncomplete || unprovedPythonBinding)) {
+        if (cached?.importLookupIncomplete) {
           // Its own facts still match the source. Bindings without proof must be collected again.
           primeReusedFileFacts(file, cached, opts);
           changedFiles.add(file);
@@ -5644,10 +5451,9 @@ async function buildProjectIndexIncrementalInProbeCache(
         markAsChanged(candidate);
       };
       // A loaded module can target a deleted file that no manifest edge names, so `dependentFilesOfDeletedTracked`
-      // misses its importer: the submodule a Python `from pkg import name` bound, or a namespace package directory
-      // (`deletedImportTargetKeys`).
+      // misses its importer.
       if (deletedTrackedFiles.size) {
-        const deletedKeys = deletedImportTargetKeys(deletedTrackedFiles);
+        const deletedKeys = new Set(Array.from(deletedTrackedFiles, fileIdentityKey));
         for (const file of allFiles) {
           if (changedFiles.has(file)) continue;
           const mod = modules.get(fileIdentityKey(file));
@@ -5684,9 +5490,6 @@ async function buildProjectIndexIncrementalInProbeCache(
         }
       }
       if (addedResolutionForLanguage && (addedFiles.length || removedPaths.length || editedDeclarations.length)) {
-        for (const importer of collectPythonPackageImporters(trackedEntries, addedFiles)) {
-          if (allFiles.has(importer) && !changedFiles.has(importer)) reparseCachedFile(importer);
-        }
         const loadedImporters: Array<readonly [string, ModuleIndex, readonly Edge[]]> = [];
         for (const [file, entry] of Object.entries(trackedEntries)) {
           if (!allFiles.has(file) || changedFiles.has(file)) continue;
@@ -5697,7 +5500,6 @@ async function buildProjectIndexIncrementalInProbeCache(
           importers: loadedImporters,
           addedFiles,
           addedResolutionForLanguage,
-          loadTsconfigPaths,
           languageExtensions: opts?.languageExtensions,
           concurrency: conc,
         });
@@ -5841,7 +5643,6 @@ async function buildProjectIndexIncrementalInProbeCache(
             const support = supportForFile(file, opts?.languageExtensions);
             if (!support) return [file, unparsedModuleIndex(file)] as const;
             const modulePolicy = indexLanguagePolicyFor(support.id).module;
-            const matchPath = modulePolicy?.tsconfigPaths ? await loadMatchPathForFile(file) : undefined;
             const extraction = projectFileExtractions.get(file);
             projectFileExtractions.delete(file);
             if (extraction && "error" in extraction) throw extraction.error;
@@ -5855,7 +5656,6 @@ async function buildProjectIndexIncrementalInProbeCache(
               report,
               graphOptions,
               ...(workspaceConfig ? { workspaceConfig } : {}),
-              ...(matchPath ? { matchPath } : {}),
               workerSetup,
               parsedMap,
               parsedCacheMaxEntries: parsedCacheMaxEntries(opts),
@@ -6008,7 +5808,7 @@ async function buildProjectIndexIncrementalInProbeCache(
           : []);
       const graphStart = performance.now();
       let writtenProjectDigest: string | undefined;
-      const graph = await collectGraph(projectRoot, filesList, {
+      const graph = await assembleGraph(projectRoot, filesList, {
         parsed: parsedMap,
         ...(edgeSources ? { edgeSources } : {}),
         resolveNodeModules: !!graphOptions.resolveNodeModules,
@@ -6188,13 +5988,12 @@ async function buildProjectIndexIncrementalInProbeCache(
           total: allFiles.size,
           mode: "update",
           fn: () => {
-            const { filesSignature, unlistedPythonBindings } = signProjectIndexSnapshot(
-              index,
+            const filesSignature = projectSnapshotFilesSignature(
               manifestEntries,
               projectRoot,
               resolverConfigInputs?.signature,
             );
-            return writeProjectIndexSnapshot(projectRoot, opts, index, filesSignature, unlistedPythonBindings, {
+            return writeProjectIndexSnapshot(projectRoot, opts, index, filesSignature, {
               publicationId,
               rowKeys,
               resolverEnvironmentFingerprint,

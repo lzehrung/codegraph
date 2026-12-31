@@ -2,12 +2,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AgentProjectSnapshot } from "../src/agent/session.js";
-import {
-  buildProjectIndexIncremental,
-  buildSymbolGraphDetailed,
-  findReferences,
-  type ProjectIndex,
-} from "../src/index.js";
+import { buildProjectIndexIncremental, buildSymbolGraphDetailed, type ProjectIndex } from "../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import type { BuildOptions } from "../src/indexer/types.js";
 import { normalizePath } from "../src/util/paths.js";
@@ -33,7 +28,6 @@ import {
   writeFiles,
   type Site,
 } from "./helpers/warm-builds.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 
@@ -240,24 +234,19 @@ const nestedComprehensions: Group = async (goto, fixture, index) => {
   );
 };
 
-/** A reference lookup at a name no declaration binds reports nothing to look up. */
-async function expectNoDeclaration(fixture: Batch3Fixture, index: ProjectIndex, use: Place): Promise<void> {
-  const result = await findReferences(index, {
-    file: fixture.files[use.file]!,
-    ...placeOf(fixture.sources, use),
-  });
-  expect(result.status, `${use.token} on line ${use.line}`).toBe("not_found");
-}
-
-/** Module level, and the limits: a tuple or list target under `with ... as` is not a declaration, a plain name is. */
-const moduleLevelAndLimits: Group = async (goto, fixture, index) => {
+/** Module level, and the names that `with ... as` binds. */
+const moduleLevelAndWith: Group = async (goto) => {
   await goto(at("lead", "print(lead, last)"), at("lead", "*lead, last"));
   await goto(at("lead", "for entry in lead"), at("lead", "*lead, last"));
   await goto(at("entry", "print(entry)"), at("entry", "for entry in lead"));
   await goto(at("handle", "print(handle)"), at("handle", "as handle"));
-  for (const use of [at("a", "print(a, b)"), at("b", "print(a, b)"), at("c", "print(c, d)"), at("d", "print(c, d)")]) {
-    await goto(use, "not_found");
-    await expectNoDeclaration(fixture, index, use);
+  for (const [name, read, target] of [
+    ["a", "print(a, b)", "as (a, b)"],
+    ["b", "print(a, b)", "as (a, b)"],
+    ["c", "print(c, d)", "as [c, d]"],
+    ["d", "print(c, d)", "as [c, d]"],
+  ] as const) {
+    await goto(at(name, read), at(name, target));
   }
 };
 
@@ -266,30 +255,30 @@ const GROUPS: Record<string, Group> = {
   "loop and comprehension variables": loopVariables,
   "comprehension scope": comprehensionScope,
   "nested comprehensions": nestedComprehensions,
-  "module level and limits": moduleLevelAndLimits,
+  "module level and with": moduleLevelAndWith,
 };
 
 /** The variable nodes of the detailed graph that each name has: one for every declaration of it in `main.py`. */
 const VARIABLE_NODES: Readonly<Record<string, number>> = {
-  // A starred name in an assignment and at module level.
-  rest: 1,
+  // A starred name in an assignment, and a parameter of `decoy`.
+  rest: 2,
   lead: 1,
-  // A loop variable in a function, a starred one, and one at module level.
+  // A loop variable in a function, a starred one beside a parameter, and one at module level.
   head: 1,
-  tail: 1,
+  tail: 2,
   entry: 1,
-  // A loop and a comprehension variable in two functions.
-  item: 2,
-  line: 2,
-  // The loop variable and the assignment that reuses it are two declarations.
+  // A loop and a comprehension variable in two functions, and a parameter.
+  item: 3,
+  line: 3,
+  // A loop variable that an assignment reuses, and a parameter.
   count: 2,
-  // An assignment, a comprehension variable, and a second comprehension variable beside a parameter of the same name.
-  x: 3,
-  // A tuple or list target of `with ... as` declares nothing.
-  a: 0,
-  b: 0,
-  c: 0,
-  d: 0,
+  // An assignment, two comprehension variables, and a parameter.
+  x: 4,
+  // The targets of `with ... as`.
+  a: 1,
+  b: 1,
+  c: 1,
+  d: 1,
 };
 
 async function expectGraphNodes(index: ProjectIndex): Promise<void> {
@@ -303,7 +292,6 @@ async function expectGraphNodes(index: ProjectIndex): Promise<void> {
 describe("Python target declarations", () => {
   for (const [name, group] of Object.entries(GROUPS)) {
     it(`resolves ${name} through goto and references in every index mode`, async () => {
-      useTypeScriptEngine("a Python variable that several places write", /module level and limits/);
       await withBatch3Fixture("cg-py-targets-", SOURCES, async (fixture) => {
         try {
           await eachIndexMode(fixture, async (index) => {
@@ -317,7 +305,6 @@ describe("Python target declarations", () => {
   }
 
   it("lists every declared target in the detailed graph", async () => {
-    useTypeScriptEngine("a Python variable that several places write");
     await withBatch3Fixture("cg-py-targets-graph-", SOURCES, async (fixture) => {
       try {
         await eachIndexMode(fixture, expectGraphNodes);
@@ -617,12 +604,14 @@ async function expectStepAnswers(root: string, snapshot: AgentProjectSnapshot, s
   for (const name of ["lead", "entry", "item", "line", "count", "head", "tail"]) {
     expect(names.includes(`variable:${name}`), `${step.name}: ${name}`).toBe(true);
   }
-  expect(names.includes("variable:rest"), step.name).toBe(!step.text.includes("*others"));
+  // The other one is a parameter of `decoy`.
+  expect(names.filter((name) => name === "variable:rest").length, step.name).toBe(
+    step.text.includes("*others") ? 1 : 2,
+  );
 }
 
 describe("Python target declarations across cache updates", () => {
   it.each(WARM_BUILDS)("keeps a warm build equal to a cold build through edits ($name)", async (warm) => {
-    useTypeScriptEngine("a Python variable that several places write");
     const root = await roots.create("cg-py-targets-warm-");
     await writeFiles(root, SOURCES);
     try {
@@ -639,7 +628,6 @@ describe("Python target declarations across cache updates", () => {
   });
 
   it("keeps a build that reads only the disk cache equal to a cold build through edits", async () => {
-    useTypeScriptEngine("a Python variable that several places write");
     const root = await roots.create("cg-py-targets-reopened-");
     const cacheDir = await roots.create("cg-py-targets-reopened-cache-");
     const options: BuildOptions = { cache: "disk", cacheDir, threads: 1, logLevel: "silent" };

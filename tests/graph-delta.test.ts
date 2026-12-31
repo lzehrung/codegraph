@@ -27,7 +27,7 @@ import type { Edge } from "../src/types.js";
 import { createRootAliasRegistry } from "./helpers/aliased-roots.js";
 import { captureCli } from "./helpers/cli.js";
 import { runGit } from "./helpers/git.js";
-import { cacheFolder, RUST_ENGINE, useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import {
   createTempProjectRoot,
   createTempRootRegistry,
@@ -1213,16 +1213,18 @@ describe("Graph delta consumer oracle", () => {
   });
 
   it("withholds the graph proof after a failed edge replacement and reloads after recovery", async () => {
-    useTypeScriptEngine("file edge collector");
-    const root = await createProject({ "main.ts": TS_MAIN, "util.ts": TS_UTIL }, "no git");
+    const root = await createProject(
+      { "main.php": "<?php require_once './util.php';\n", "util.php": "<?php function util() {}\n" },
+      "no git",
+    );
     await follow(root);
-    await writeFiles(root, { "main.ts": "import 'replacement';\n" });
+    await writeFiles(root, { "main.php": "<?php require_once './replacement.php';\n" });
     clearMemoryCache();
     const readEdges = vi
       .spyOn(edgeCollector, "collectEdgesForFile")
       .mockRejectedValueOnce(new Error("edge read failed"));
     try {
-      expect(await buildGraphDelta(root, SETTINGS)).toStrictEqual({ changedFiles: ["main.ts"], ...RELOAD });
+      expect(await buildGraphDelta(root, SETTINGS)).toStrictEqual({ changedFiles: ["main.php"], ...RELOAD });
     } finally {
       readEdges.mockRestore();
     }
@@ -1230,14 +1232,14 @@ describe("Graph delta consumer oracle", () => {
     expect(stored.projectEdgesDigest).toBeUndefined();
 
     // An ordinary update can reuse partial cache rows, but cannot turn them into a delta baseline.
-    await writeFiles(root, { "unrelated.ts": "export const other = 1;\n" });
+    await writeFiles(root, { "unrelated.php": "<?php function other() {}\n" });
     clearMemoryCache();
     await buildProjectIndexIncremental(root, SETTINGS);
     clearMemoryCache();
     expect(await buildGraphDelta(root, SETTINGS)).toMatchObject(RELOAD);
     clearMemoryCache();
     const reloaded = await buildProjectIndexIncremental(root, SETTINGS);
-    expect(edgesOf(root, reloaded)).toEqual([externalEdge("main.ts", "replacement")]);
+    expect(edgesOf(root, reloaded)).toEqual([externalEdge("main.php", "./replacement.php")]);
     expect(edgesOf(root, reloaded)).toEqual(await coldEdges(root));
     expect(await buildGraphDelta(root, SETTINGS)).toStrictEqual({ changedFiles: [], added: [], removed: [] });
   });
@@ -1252,8 +1254,6 @@ describe("Graph delta consumer oracle", () => {
         expect(buildReport.files?.failed).toBe(1);
         const initial = JSON.parse(await fsp.readFile(manifestPathFor(root), "utf8")) as IndexManifest;
         expect(initial.projectEdgesDigest).toBeUndefined();
-        // Rust can reuse its own file facts even when a read failure prevents a project snapshot.
-        if (!RUST_ENGINE) await fsp.stat(path.join(path.dirname(manifestPathFor(root)), "project-index-snapshot.json"));
 
         const next = externalEdge("main.ts", "replacement");
         await writeFiles(root, { "main.ts": "import 'replacement';\n" });
@@ -2500,9 +2500,7 @@ describe("Graph delta consumer oracle", () => {
           },
           {
             // The identically spelled import is from api.ts, not the export declared in this file.
-            ...(RUST_ENGINE
-              ? { coverage: "complete" }
-              : { coverage: "partial", unaccountedOccurrence: "hidden/dropped.custom:1:10" }),
+            coverage: "complete",
             sites: ["dropped.ts:1:10", "dropped.ts:1:18", "dropped.ts:2:36", "hidden/dropped.custom:2:17"],
           },
           {
@@ -2535,7 +2533,7 @@ describe("Graph delta consumer oracle", () => {
         ],
         renames: [
           { safe: true, sites: ["hidden/retained.custom:1:17", "retained.ts:1:10"] },
-          { safe: RUST_ENGINE, sites: ["dropped.ts:1:10", "hidden/dropped.custom:2:17"] },
+          { safe: true, sites: ["dropped.ts:1:10", "hidden/dropped.custom:2:17"] },
           { safe: true, sites: ["api.ts:1:17", "hidden/dropped.custom:1:10"] },
           { safe: true, sites: ["decoy.ts:1:17", "dynamic/caller.custom:1:10", "near.ts:1:10", "near.ts:2:33"] },
         ],

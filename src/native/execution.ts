@@ -10,7 +10,7 @@ import type {
   NativeSingleQueryExecution,
   NativeSyntaxTreeExecution,
 } from "./contracts.js";
-import { getNativeQuerySetId, normalizeNativeQueryForSupport } from "./queries.js";
+import { getNativeQuerySetId } from "./queries.js";
 import { assertNativeRequiredAvailable, loadBinding } from "./runtime.js";
 import {
   isColumnarSyntaxTree,
@@ -135,10 +135,9 @@ export function getNativeSingleQueryExecution(
       error: "native binding does not expose runQuery",
     };
   }
-  const normalizedQuery = normalizeNativeQueryForSupport(support, "adHoc", queryText);
   try {
     return {
-      matches: state.binding.runQuery(source, support.id, normalizedQuery, textCaptureNames).matches,
+      matches: state.binding.runQuery(source, support.id, queryText, textCaptureNames).matches,
     };
   } catch (error) {
     return {

@@ -1,17 +1,9 @@
-import {
-  dependencyRecording,
-  recordModuleRead,
-  recordTableRead,
-  withoutDependencyRecording,
-  type RecordedDependencies,
-} from "../../indexer/dependency-recorder.js";
-import type { ProjectIndex, SymbolDef } from "../../indexer/types.js";
+import type { SymbolDef } from "../../indexer/types.js";
 import type { LogLevel } from "../../logging.js";
 import { logWithLevel } from "../../logging.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { detachedString, toRange } from "../../util/ast.js";
 import { pushAll, replaceContents } from "../../util/collections.js";
-import { foldPhpIdentifierCase } from "../../util/identifiers.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import {
   defNodeId,
@@ -46,16 +38,8 @@ function isCallerContextId(id: string): boolean {
   return id.startsWith(CALLER_CONTEXT_PREFIX);
 }
 
-export type PythonMemberAccessResolver = (node: SyntaxNodeLike) => Promise<SymbolDef | null>;
-
 /** The node properties a unit writes, in the order it first wrote each. */
-type NodePatch = { implementationTarget?: true; memberArity?: number; kind?: SymbolNodeKind; callable?: true };
-
-type CallableNameNote = {
-  name: string;
-  caseInsensitive: boolean;
-  normalizeIdentifier: ((value: string) => string) | undefined;
-};
+type NodePatch = { implementationTarget?: true; memberArity?: number; kind?: SymbolNodeKind };
 
 /**
  * The writes of one file's passes, each collection in the order the passes made them. A table holds the unit's part of
@@ -81,7 +65,6 @@ export type FileUnit = {
   receiverCalls?: ReceiverCallCandidate[];
   receiverMemberScopes?: Map<string, ReceiverMemberScope>;
   receiverMemberArities?: Map<string, MemberArityRange>;
-  receiverProperties?: Map<string, ReceiverProperty>;
   sharedOwnerAnchors?: Map<string, string>;
   sharedOwnerAccessibleMembers?: Map<string, Set<string>>;
   fileHiddenMemberIds?: Set<string>;
@@ -91,11 +74,6 @@ export type FileUnit = {
   phpUnprovenTraitOwners?: Set<string>;
   generatedMemberIds?: Set<string>;
   replacedByGeneratedMemberIds?: Set<string>;
-  callableNameNotes?: CallableNameNote[];
-  /** Resolves the file's Python instance receivers in the global phase, with the file's own context. */
-  pythonMemberAccessResolver?: PythonMemberAccessResolver;
-  /** What the passes read, when the index records dependencies; never reused while a key changed or a doubt is set. */
-  dependencies?: RecordedDependencies;
   /** No syntax tree was available for the file. */
   skippedSyntaxTree?: true;
   /** What a failing pass threw; the writes made before it stay in the unit. */
@@ -110,25 +88,14 @@ export type CallableNames = {
   swiftNormalized?: Set<string>;
 };
 
-/** Dependency tables of the indexed callable names: one key per name a unit tests, a negative answer included. */
-export const CALLABLE_EXACT_NAME_TABLE = "callable-exact";
-export const CALLABLE_FREE_NAME_TABLE = "callable-free";
-
 /**
  * The names a receiver call is tested against: built on first use from every indexed function, then grown by the
- * names units prove callable (function-valued bindings, whose locals index as variables). Those proofs replay with
- * their units, so a unit reads only indexed function names; the global phase reads every name. A unit's read records
- * the name's key in {@link CALLABLE_EXACT_NAME_TABLE} or {@link CALLABLE_FREE_NAME_TABLE}.
+ * callable properties that the global phase proves. A unit reads only indexed function names.
  */
 export class CallableNameTable {
   private names: CallableNames | undefined;
-  /** Names in `exact` that only a proof added, so a read can tell them from indexed function names. */
-  private readonly proven = new Set<string>();
 
-  constructor(
-    readonly index: ProjectIndex,
-    private readonly scan: () => CallableNames,
-  ) {}
+  constructor(private readonly scan: () => CallableNames) {}
 
   /** The table, or `undefined` while nothing has read or grown it. */
   get current(): CallableNames | undefined {
@@ -136,30 +103,22 @@ export class CallableNameTable {
   }
 
   ensure(): CallableNames {
-    this.names ??= withoutDependencyRecording(this.scan);
+    this.names ??= this.scan();
     return this.names;
   }
 
-  /** Whether an indexed function carries `name`, which no unit's proof changes. */
+  /** Whether an indexed function carries `name`. */
   indexedFunctionNamed(name: string): boolean {
-    if (dependencyRecording.enabled) recordTableRead(this.index, CALLABLE_EXACT_NAME_TABLE, name);
-    return this.ensure().exact.has(name) && !this.proven.has(name);
+    return this.ensure().exact.has(name);
   }
 
   /** Whether an indexed function that is not a member carries `name`. */
   freeFunctionNamed(name: string): boolean {
-    if (dependencyRecording.enabled) recordTableRead(this.index, CALLABLE_FREE_NAME_TABLE, name);
     return this.ensure().free.has(name);
   }
 
-  note(name: string, caseInsensitive = false, normalizeIdentifier?: (value: string) => string): void {
-    const names = this.ensure();
-    if (!names.exact.has(name)) {
-      names.exact.add(name);
-      this.proven.add(name);
-    }
-    if (caseInsensitive) (names.phpFolded ??= new Set()).add(foldPhpIdentifierCase(name));
-    if (normalizeIdentifier) (names.swiftNormalized ??= new Set()).add(normalizeIdentifier(name));
+  note(name: string): void {
+    this.ensure().exact.add(name);
   }
 }
 
@@ -211,7 +170,6 @@ export class DetailedGraphAssembly {
   readonly phpUnprovenTraitOwners: Set<string> | undefined;
   generatedMemberIds: Set<string> | undefined;
   replacedByGeneratedMemberIds: Set<string> | undefined;
-  readonly pythonMemberAccessResolvers = new Map<string, PythonMemberAccessResolver>();
   skippedSyntaxTreeFiles?: Set<string>;
 
   constructor(
@@ -326,20 +284,12 @@ export class DetailedGraphAssembly {
 
   /** Whether the base graph holds node `id`. */
   hasBaseNode(id: string): boolean {
-    if (dependencyRecording.enabled) this.recordBaseNodeRead(id);
     return this.nodes.has(id) && !this.unitNodeIds.has(id);
   }
 
   /** The base graph's node `id`, never one that only a unit added. */
   baseNode(id: string): SymbolNode | undefined {
-    if (dependencyRecording.enabled) this.recordBaseNodeRead(id);
     return this.unitNodeIds.has(id) ? undefined : this.nodes.get(id);
-  }
-
-  /** A base node comes from its file's module (a local or an import), which a node id names before its first `::`. */
-  private recordBaseNodeRead(id: string): void {
-    const separator = id.indexOf("::");
-    recordModuleRead(this.callableNames.index, fileIdentityKey(separator < 0 ? id : id.slice(0, separator)));
   }
 
   /**
@@ -370,7 +320,6 @@ export class DetailedGraphAssembly {
     if (unit.receiverCalls) for (const candidate of unit.receiverCalls) this.receiverCalls.push(candidate);
     mergeMap(this.receiverMemberScopes, unit.receiverMemberScopes);
     mergeMap(this.receiverMemberArities, unit.receiverMemberArities);
-    mergeMap(this.receiverProperties, unit.receiverProperties);
     mergeMap(this.sharedOwnerAnchors, unit.sharedOwnerAnchors);
     if (unit.sharedOwnerAccessibleMembers) {
       for (const [ownerId, memberIds] of unit.sharedOwnerAccessibleMembers) {
@@ -394,14 +343,6 @@ export class DetailedGraphAssembly {
     if (unit.replacedByGeneratedMemberIds) {
       this.replacedByGeneratedMemberIds ??= new Set();
       mergeSet(this.replacedByGeneratedMemberIds, unit.replacedByGeneratedMemberIds);
-    }
-    if (unit.callableNameNotes) {
-      for (const note of unit.callableNameNotes) {
-        this.callableNames.note(note.name, note.caseInsensitive, note.normalizeIdentifier);
-      }
-    }
-    if (unit.pythonMemberAccessResolver) {
-      this.pythonMemberAccessResolvers.set(unit.fileKey, unit.pythonMemberAccessResolver);
     }
     if (unit.skippedSyntaxTree) (this.skippedSyntaxTreeFiles ??= new Set()).add(unit.fileKey);
     if (unit.failure) {
@@ -475,20 +416,6 @@ export class FileUnitWriter {
     if (this.nodeKind(id) === "class") this.patch(id).kind = "interface";
   }
 
-  /** The binding of node `id` was proven to hold a function. */
-  markProvenCallable(id: string): void {
-    this.patch(id).callable = true;
-  }
-
-  /**
-   * Whether the node of `def`, which is not a function, was proven to hold one. Only the unit of a definition's own
-   * file proves its binding, so a definition of another file never counts.
-   */
-  definitionIsProvenCallable(def: SymbolDef): boolean {
-    const unit = this.unit();
-    return fileIdentityKey(def.file) === unit.fileKey && !!unit.nodePatches?.get(defNodeId(def))?.callable;
-  }
-
   recordEdge(fromId: string, toId: string, label?: string, site?: EdgeSite): void {
     const unit = this.unit();
     unit.edgeFrom.push(fromId);
@@ -512,14 +439,9 @@ export class FileUnitWriter {
   }
 
   addReceiverCall(candidate: ReceiverCallCandidate): void {
-    // A session keeps units across index generations: a member name sliced from the source keeps the whole file text.
+    // A name sliced from the source keeps the whole text of its file until the graph is done.
     candidate.memberName = detachedString(candidate.memberName);
     (this.unit().receiverCalls ??= []).push(candidate);
-  }
-
-  /** This unit's receiver calls whose receiver may be a Python instance attribute, in the order the passes added them. */
-  pythonInstanceReceiverCalls(): ReceiverCallCandidate[] {
-    return this.unit().receiverCalls?.filter((candidate) => candidate.pythonInstanceReceiver) ?? [];
   }
 
   setReceiverMemberScope(id: string, scope: ReceiverMemberScope): void {
@@ -528,10 +450,6 @@ export class FileUnitWriter {
 
   setReceiverMemberArity(id: string, arity: MemberArityRange): void {
     (this.unit().receiverMemberArities ??= new Map()).set(id, arity);
-  }
-
-  setReceiverProperty(id: string, property: ReceiverProperty): void {
-    (this.unit().receiverProperties ??= new Map()).set(id, property);
   }
 
   setSharedOwnerAnchor(ownerId: string, anchorId: string): void {
@@ -579,21 +497,9 @@ export class FileUnitWriter {
     (this.unit().replacedByGeneratedMemberIds ??= new Set()).add(id);
   }
 
-  /** Registers a name the passes proved callable (a function-valued binding). */
-  noteCallableName(name: string, caseInsensitive = false, normalizeIdentifier?: (value: string) => string): void {
-    (this.unit().callableNameNotes ??= []).push({ name: detachedString(name), caseInsensitive, normalizeIdentifier });
-  }
-
-  /** Whether an indexed function, or a binding this unit proved callable, has exactly this name. */
+  /** Whether an indexed function has exactly this name. */
   mayNameCallable(name: string): boolean {
-    return (
-      this.assembly.callableNames.indexedFunctionNamed(name) ||
-      !!this.unit().callableNameNotes?.some((note) => note.name === name)
-    );
-  }
-
-  setPythonMemberAccessResolver(resolver: PythonMemberAccessResolver): void {
-    this.unit().pythonMemberAccessResolver = resolver;
+    return this.assembly.callableNames.indexedFunctionNamed(name);
   }
 
   markSkippedSyntaxTree(): void {

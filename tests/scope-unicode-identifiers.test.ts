@@ -6,7 +6,7 @@ import { previewRenameWithSession } from "../src/agent/rename-preview.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { workspaceSymbolsWithSession } from "../src/agent/workspace-symbols.js";
 import { buildProjectIndexFromFiles } from "../src/indexer/build-index.js";
-import { buildScopeIndexFromSource } from "../src/indexer/scope.js";
+import { buildScopeIndexFromSource } from "../src/indexer.js";
 import { workspaceSymbols } from "../src/indexer/workspace-symbols.js";
 import { supportById } from "../src/languages.js";
 import type { ImportBinding } from "../src/indexer/types.js";

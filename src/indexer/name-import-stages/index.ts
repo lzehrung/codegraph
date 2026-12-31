@@ -8,17 +8,12 @@ import { scopeNodesFor } from "../scope-nodes.js";
 import { cNamedImportStage, cppNamedImportStage } from "./c-family.js";
 import { csharpNamedImportStage } from "./csharp.js";
 import { kotlinNamedImportStage } from "./kotlin.js";
-import { pythonNamedImportStage } from "./python.js";
 
 const STAGES: Readonly<Record<string, NamedImportStage>> = {
   c: cNamedImportStage,
   cpp: cppNamedImportStage,
   csharp: csharpNamedImportStage,
-  go: namedImportStage({
-    directExportIsVisible: (def, use) => def.callable?.kind !== "instance-method" || use?.type === "field_identifier",
-  }),
   kotlin: kotlinNamedImportStage,
-  python: pythonNamedImportStage,
   swift: namedImportStage({ scopeRow: scopeNodesFor("swift"), typeOnlyUses: true }),
 };
 

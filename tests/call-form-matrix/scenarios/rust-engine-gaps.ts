@@ -8,37 +8,6 @@ import { SCENARIO_GAPS } from "./gaps.js";
 
 /** The cells of the call-form matrix that state an answer of the TypeScript engine on which the engines differ on purpose. */
 export const RUST_ENGINE_CELLS: Readonly<Record<string, Parameters<typeof useTypeScriptEngine>[0]>> = {
-  "go/typed-interface-receiver": "an interface method",
-  "go/untyped-shadow": "a local value",
-  "go/unproven-local-named-like-type": "a local value",
-  "go/inherited-member-unreadable-peer": "a file with a syntax error",
-  "go/external-qualified-construction": "an outside Go package",
-  "ts/interface-property-read": "an implemented interface",
-  "ts/redeclared-interface-property-call": "an implemented interface",
-  "tsx/interface-property-read": "an implemented interface",
-  "tsx/redeclared-interface-property-call": "an implemented interface",
-  "ts/inherited-member-static-shadow": "a static member of the same name",
-  "ts/split-generic-method-shadowing": "a name on two lines",
-  "ts/split-generic-method-optional": "a name on two lines",
-  "ts/split-generic-method-readonly": "a name on two lines",
-  "ts/split-generic-method-readonly-optional": "a name on two lines",
-  "tsx/split-generic-method-shadowing": "a name on two lines",
-  "tsx/split-generic-method-optional": "a name on two lines",
-  "tsx/split-generic-method-readonly": "a name on two lines",
-  "tsx/split-generic-method-readonly-optional": "a name on two lines",
-  "python/member-read": "a Python attribute that a function reads",
-  "python/packaged-source-root": "a Python project in another one",
-  "python/keyword-argument-label": "a Python argument label",
-  "python/recursive-keyword-argument-label": "a Python argument label",
-  "python/rebound-recursive-keyword-argument-label": "a Python argument label",
-  "python/self-keyword-argument-label": "a Python argument label",
-  "python/static-receiver-keyword-only-shadow": "a Python argument label",
-  "python/bare-call": "a Python list with a doubt",
-  "python/bare-call-decorated-export": "a Python list with a doubt",
-  "python/bare-call-conditional-closure": "a Python name with several bindings",
-  "python/bare-call-rebound-closure": "a Python name with several bindings",
-  "python/bare-call-eager-after-rebound-def": "a Python name with several bindings",
-  "python/construction": "a call of a Python class",
   "java/constructor-property": "a member of a known Java or Kotlin value",
   "java/untyped-shadow": "a member of a known Java or Kotlin value",
   "java/enclosing-field-inner": "a member of a known Java or Kotlin value",
@@ -322,8 +291,8 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
 
 /** The gaps of the engines that answer: those of the TypeScript engine, except where the Rust engine owns the language. */
 export function scenarioGaps(isRust: boolean): Readonly<Record<string, ScenarioGap>> {
-  if (!isRust) return SCENARIO_GAPS;
-  const owned = /^(?:go|java|js|kotlin|python|rust|ts|tsx)\//u;
+  const owned = isRust ? /^(?:go|java|js|kotlin|python|rust|ts|tsx)\//u : /^(?:go|js|python|ts|tsx)\//u;
+  const own = Object.entries(RUST_ENGINE_GAPS).filter(([id]) => owned.test(id));
   const others = Object.entries(SCENARIO_GAPS).filter(([id]) => !owned.test(id));
-  return { ...Object.fromEntries(others), ...RUST_ENGINE_GAPS };
+  return Object.fromEntries([...others, ...own]);
 }

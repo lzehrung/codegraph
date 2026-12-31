@@ -117,6 +117,9 @@ export const PYTHON_DECORATED_LOCAL_READS: ReadonlyArray<{ use: Place; target: P
   },
 ];
 
+/** A call of a class makes an object of it. */
+export const isRun = (label: string | undefined): boolean => label === "calls" || label === "instantiates";
+
 export function expectPythonDecoratedCalls(fixture: Batch3Fixture, index: ProjectIndex, graph: SymbolGraph): void {
   for (const { declaration, callers } of PYTHON_DECORATED_CASES) {
     const at = placeOf(fixture.sources, declaration);
@@ -127,7 +130,7 @@ export function expectPythonDecoratedCalls(fixture: Batch3Fixture, index: Projec
     expect(definition, declaration.token).toBeDefined();
     const target = defNodeId(definition!);
     const edges = graph.edges.flatMap((edge) => {
-      if (edge.label !== "calls" || graph.nodes.get(edge.to)?.name !== declaration.token) return [];
+      if (!isRun(edge.label) || graph.nodes.get(edge.to)?.name !== declaration.token) return [];
       const from = graph.nodes.get(edge.from)!;
       return [[`${normalizePath(path.relative(fixture.root, from.file))}:${from.name}`, edge.to]];
     });

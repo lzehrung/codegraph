@@ -16,7 +16,7 @@ import { defNodeId } from "../../src/graphs/symbol-graph.js";
 import { parseSyntaxTree, runQuery } from "@lzehrung/codegraph-native";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
 import { cppSelectCallableBinding } from "../../src/indexer/cpp-callables.js";
-import { collectLocalsAndExportsFromSource } from "../../src/indexer/locals-and-exports.js";
+import { collectLocalsAndExportsFromSource } from "../../src/indexer.js";
 import { ProjectedSyntaxTree } from "../../src/native/projected-tree.js";
 import { getNativeQueryExecution, getNativeSyntaxTreeExecution } from "../../src/native/tree-sitter-native.js";
 import type { LanguageSupport } from "../../src/languages.js";

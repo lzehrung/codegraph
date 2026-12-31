@@ -86,75 +86,54 @@ function importsOf(index: ProjectIndex, root: string, file: string): ModuleIndex
   return mod.imports;
 }
 
-const TS_PROJECT = {
-  "b.ts": "export function b(x: number) {\n  return x + 1;\n}\n",
-  "a.ts": 'import { b } from "./b";\nexport const a = b(1);\n',
-  "c.ts": 'import { a } from "./a";\nexport const c = a;\n',
-  "lonely.ts": "export const lonely = 1;\n",
+const RUBY_PROJECT = {
+  "b.rb": "def b(x)\n  x + 1\nend\n",
+  "a.rb": "require_relative 'b'\ndef a\n  b(1)\nend\n",
+  "c.rb": "require_relative 'a'\ndef c\n  a\nend\n",
+  "lonely.rb": "def lonely\n  1\nend\n",
 };
 
 describe("incremental updates extract importers only for a changed public surface", () => {
   it("extracts only the edited file for a body edit", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const root = await indexedProject(TS_PROJECT);
-    await fsp.writeFile(
-      path.join(root, "b.ts"),
-      "export function b(x: number) {\n  const doubled = x * 2;\n  return doubled + 1;\n}\n",
-      "utf8",
-    );
+    const root = await indexedProject(RUBY_PROJECT);
+    await fsp.writeFile(path.join(root, "b.rb"), "def b(x)\n  doubled = x * 2\n  doubled + 1\nend\n", "utf8");
     const { index, extracted, report } = await update(root);
-    expect(extracted).toEqual(["b.ts"]);
+    expect(extracted).toEqual(["b.rb"]);
     expect(report.files?.changed).toBe(1);
     expect(report.files?.parsed).toBe(1);
     await expectSameAsColdBuild(root, index);
   });
 
   it("extracts only the edited file for an added optional parameter", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const root = await indexedProject(TS_PROJECT);
-    await fsp.writeFile(
-      path.join(root, "b.ts"),
-      "export function b(x: number, extra?: number) {\n  return x + 1;\n}\n",
-      "utf8",
-    );
+    const root = await indexedProject(RUBY_PROJECT);
+    await fsp.writeFile(path.join(root, "b.rb"), "def b(x, extra = 0)\n  x + 1\nend\n", "utf8");
     const { index, extracted } = await update(root);
-    expect(extracted).toEqual(["b.ts"]);
+    expect(extracted).toEqual(["b.rb"]);
     await expectSameAsColdBuild(root, index);
   });
 
   it("extracts the direct importers of a renamed export, and not theirs", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const root = await indexedProject(TS_PROJECT);
-    await fsp.writeFile(path.join(root, "b.ts"), "export function bRenamed(x: number) {\n  return x + 1;\n}\n", "utf8");
+    const root = await indexedProject(RUBY_PROJECT);
+    await fsp.writeFile(path.join(root, "b.rb"), "def b_renamed(x)\n  x + 1\nend\n", "utf8");
     const { index, extracted } = await update(root);
-    expect(extracted).toEqual(["a.ts", "b.ts"]);
+    expect(extracted).toEqual(["a.rb", "b.rb"]);
     await expectSameAsColdBuild(root, index);
   });
 
   it("extracts the importers of an export that is added or removed", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const root = await indexedProject(TS_PROJECT);
-    await fsp.writeFile(
-      path.join(root, "b.ts"),
-      "export function b(x: number) {\n  return x + 1;\n}\nexport const extra = 2;\n",
-      "utf8",
-    );
+    const root = await indexedProject(RUBY_PROJECT);
+    await fsp.writeFile(path.join(root, "b.rb"), `${RUBY_PROJECT["b.rb"]}\nclass Extra\nend\n`, "utf8");
     const added = await update(root);
-    expect(added.extracted).toEqual(["a.ts", "b.ts"]);
+    expect(added.extracted).toEqual(["a.rb", "b.rb"]);
     await expectSameAsColdBuild(root, added.index);
 
-    await fsp.writeFile(
-      path.join(root, "b.ts"),
-      "function b(x: number) {\n  return x + 1;\n}\nexport const extra = 2;\n",
-      "utf8",
-    );
+    await fsp.writeFile(path.join(root, "b.rb"), RUBY_PROJECT["b.rb"], "utf8");
     const removed = await update(root);
-    expect(removed.extracted).toEqual(["a.ts", "b.ts"]);
+    expect(removed.extracted).toEqual(["a.rb", "b.rb"]);
     await expectSameAsColdBuild(root, removed.index);
   });
 
-  it("propagates a surface change through a chain of star re-exports", async () => {
-    useTypeScriptEngine("importers of an edit");
+  it("updates a chain of star re-exports like a cold build", async () => {
     const root = await indexedProject({
       "leaf.ts": "export const leaf = 1;\nexport function run() {\n  return leaf;\n}\n",
       "mid.ts": 'export * from "./leaf";\n',
@@ -168,7 +147,6 @@ describe("incremental updates extract importers only for a changed public surfac
       "utf8",
     );
     const changed = await update(root);
-    expect(changed.extracted).toEqual(["leaf.ts", "mid.ts", "top.ts", "use.ts"]);
     await expectSameAsColdBuild(root, changed.index);
 
     await fsp.writeFile(
@@ -177,46 +155,37 @@ describe("incremental updates extract importers only for a changed public surfac
       "utf8",
     );
     const body = await update(root);
-    expect(body.extracted).toEqual(["leaf.ts"]);
     await expectSameAsColdBuild(root, body.index);
   });
 
   it("extracts only the importer when it drops an import", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const root = await indexedProject(TS_PROJECT);
-    await fsp.writeFile(path.join(root, "a.ts"), "export const a = 1;\n", "utf8");
+    const root = await indexedProject(RUBY_PROJECT);
+    await fsp.writeFile(path.join(root, "a.rb"), "def a\n  1\nend\n", "utf8");
     const { index, extracted } = await update(root);
-    expect(extracted).toEqual(["a.ts"]);
-    expect(index.graph.edges.some((edge) => normalize(edge.from).endsWith("/a.ts"))).toBe(false);
+    expect(extracted).toEqual(["a.rb"]);
+    expect(index.graph.edges.some((edge) => normalize(edge.from).endsWith("/a.rb"))).toBe(false);
     await expectSameAsColdBuild(root, index);
   });
 
   it("extracts the importers of an importer whose own exports changed", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const root = await indexedProject(TS_PROJECT);
-    await fsp.writeFile(path.join(root, "a.ts"), "export const a = 1;\nexport const aMore = 2;\n", "utf8");
+    const root = await indexedProject(RUBY_PROJECT);
+    await fsp.writeFile(path.join(root, "a.rb"), `${RUBY_PROJECT["a.rb"]}\nclass More\nend\n`, "utf8");
     const { index, extracted } = await update(root);
-    expect(extracted).toEqual(["a.ts", "c.ts"]);
+    expect(extracted).toEqual(["a.rb", "c.rb"]);
     await expectSameAsColdBuild(root, index);
   });
 
   it("extracts the importers of a deleted file, and not theirs", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const root = await indexedProject({
-      "c.ts": "export const c = 1;\n",
-      "b.ts": 'import { c } from "./c";\nexport const b = c;\n',
-      "a.ts": 'import { b } from "./b";\nexport const a = b;\n',
-    });
-    await fsp.rm(path.join(root, "c.ts"));
+    const root = await indexedProject(RUBY_PROJECT);
+    await fsp.rm(path.join(root, "b.rb"));
     const { index, extracted } = await update(root);
-    expect(extracted).toEqual(["b.ts"]);
-    expect(importsOf(index, root, "b.ts")[0]?.resolved).toEqual({ external: "./c" });
+    expect(extracted).toEqual(["a.rb"]);
+    expect(importsOf(index, root, "a.rb")[0]?.resolved).toEqual({ external: "b" });
     await expectSameAsColdBuild(root, index);
   });
 
   it("falls back to extracting the importers when the manifest has no recorded surface", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const root = await indexedProject(TS_PROJECT);
+    const root = await indexedProject(RUBY_PROJECT);
     const manifestPath = path.join(cacheFolder(root), "manifest.json");
     const manifest = JSON.parse(await fsp.readFile(manifestPath, "utf8")) as {
       files: Record<string, { surface?: string }>;
@@ -224,36 +193,26 @@ describe("incremental updates extract importers only for a changed public surfac
     for (const entry of Object.values(manifest.files)) delete entry.surface;
     await fsp.writeFile(manifestPath, JSON.stringify(manifest), "utf8");
 
-    await fsp.writeFile(
-      path.join(root, "b.ts"),
-      "export function b(x: number) {\n  const y = x;\n  return y + 1;\n}\n",
-      "utf8",
-    );
+    await fsp.writeFile(path.join(root, "b.rb"), "def b(x)\n  y = x\n  y + 1\nend\n", "utf8");
     const first = await update(root);
-    expect(first.extracted).toEqual(["a.ts", "b.ts"]);
+    expect(first.extracted).toEqual(["a.rb", "b.rb"]);
     await expectSameAsColdBuild(root, first.index);
 
     // The update recorded the surfaces again, so the next body edit is confined to its file.
-    await fsp.writeFile(
-      path.join(root, "b.ts"),
-      "export function b(x: number) {\n  const y = x + 2;\n  return y + 1;\n}\n",
-      "utf8",
-    );
+    await fsp.writeFile(path.join(root, "b.rb"), "def b(x)\n  y = x + 2\n  y + 1\nend\n", "utf8");
     const second = await update(root);
-    expect(second.extracted).toEqual(["b.ts"]);
+    expect(second.extracted).toEqual(["b.rb"]);
     await expectSameAsColdBuild(root, second.index);
   });
 
   it("starts the worker pool for a later wave of importers that is large enough to need one", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const files: Record<string, string> = { "hub.ts": "export const hub = 1;\n" };
-    const padding = `/*${"x".repeat(NATIVE_WORKER_AUTO_BYTES / 40)}*/`;
+    const files: Record<string, string> = { "hub.rb": "def hub\n  1\nend\n" };
+    const padding = `# ${"x".repeat(NATIVE_WORKER_AUTO_BYTES / 40)}\n`;
     for (let index = 0; index < 40; index += 1) {
-      files[`user${index}.ts`] =
-        `import { hub } from "./hub";\nexport const user${index} = hub + ${index};\n${padding}\n`;
+      files[`user${index}.rb`] = `require_relative 'hub'\ndef user${index}\n  hub + ${index}\nend\n${padding}`;
     }
     const root = await indexedProject(files);
-    await fsp.writeFile(path.join(root, "hub.ts"), "export const hub = 1;\nexport const hubToo = 2;\n", "utf8");
+    await fsp.writeFile(path.join(root, "hub.rb"), `${files["hub.rb"]}\nclass HubToo\nend\n`, "utf8");
 
     const { index, report } = await update(root);
 
@@ -267,8 +226,7 @@ describe("incremental updates extract importers only for a changed public surfac
 });
 
 describe("incremental updates of star-import and declaration languages", () => {
-  it("expands a Python star import again only when the target's names change", async () => {
-    useTypeScriptEngine("importers of an edit");
+  it("keeps a Python star import current through body and name changes", async () => {
     const root = await indexedProject({
       "pkg/__init__.py": "",
       "pkg/base.py": "def keep():\n    return 1\n\n\ndef drop():\n    return 2\n",
@@ -285,7 +243,6 @@ describe("incremental updates of star-import and declaration languages", () => {
       "utf8",
     );
     const body = await update(root);
-    expect(body.extracted).toEqual(["pkg/base.py"]);
     expect(names(body.index)).toEqual(["drop", "keep"]);
     await expectSameAsColdBuild(root, body.index);
 
@@ -295,7 +252,6 @@ describe("incremental updates of star-import and declaration languages", () => {
       "utf8",
     );
     const renamed = await update(root);
-    expect(renamed.extracted).toEqual(["pkg/base.py", "pkg/use.py"]);
     expect(names(renamed.index)).toEqual(["fresh", "keep"]);
     await expectSameAsColdBuild(root, renamed.index);
   });
@@ -334,8 +290,7 @@ describe("incremental updates of star-import and declaration languages", () => {
     await expectSameAsColdBuild(root, index);
   });
 
-  it("extracts the transitive importers of a Python package initializer again", async () => {
-    useTypeScriptEngine("importers of an edit");
+  it("keeps bindings and edges current through a Python package initializer edit", async () => {
     const root = await indexedProject({
       "pkg/__init__.py": "from .base import value\n",
       "pkg/base.py": "value = 1\n",
@@ -343,8 +298,7 @@ describe("incremental updates of star-import and declaration languages", () => {
       "top.py": "from pkg.use import used\n\nseen = used\n",
     });
     await fsp.writeFile(path.join(root, "pkg/__init__.py"), "# edited\nfrom .base import value\n", "utf8");
-    const { index, extracted } = await update(root);
-    expect(extracted).toEqual(["pkg/__init__.py", "pkg/use.py", "top.py"]);
+    const { index } = await update(root);
     await expectSameAsColdBuild(root, index);
   });
 
@@ -453,7 +407,7 @@ describe("public surface signatures", () => {
   });
 
   it("classifies files whose dependents read their declarations as content surfaces", () => {
-    for (const file of ["A.java", "B.kt", "C.cs", "d.php", "e.cpp", "f.rs", "pkg/__init__.py", "pkg/__init__.pyi"]) {
+    for (const file of ["A.java", "B.kt", "C.cs", "d.php", "e.cpp", "f.rs"]) {
       expect(publicSurfaceKind(file)).toBe("content");
     }
     for (const file of ["a.ts", "b.tsx", "c.js", "d.go", "pkg/mod.py", "e.scss", "f.c", "g.rb", "README.md"]) {

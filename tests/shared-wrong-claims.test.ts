@@ -9,7 +9,7 @@ import {
   type ProjectIndex,
   type SymbolDef,
 } from "../src/index.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { requestAt, snapshotOf, warmBuildsWith, writeFiles, type Site } from "./helpers/warm-builds.js";
@@ -513,10 +513,10 @@ describe("a string that equals a member's name", () => {
       ].join("\n"),
     };
     expect(await renaming(go, { file: "a.go", line: 5, token: "Title" }, ["Head"])).toEqual({
-      Head: byEngine("an exported Go method", "unaccounted_occurrence", "ambiguous_target,unaccounted_occurrence"),
+      Head: "ambiguous_target,unaccounted_occurrence",
     });
     expect(await renaming(go, { file: "a.go", line: 6, token: "Body" }, ["Text"])).toEqual({
-      Text: byEngine("an exported Go method", "safe", "ambiguous_target"),
+      Text: "ambiguous_target",
     });
   });
 });
@@ -558,13 +558,15 @@ describe("a label that can name a parameter", () => {
     ],
   ])(
     "leaves a %s parameter partial at its label only in a call of its function",
-    async (_language, file, source, site) => {
-      useTypeScriptEngine("a Python argument label", /\bPython\b/);
+    async (language, file, source, site) => {
       const { root, index } = await project({ [file]: source });
       const answer = await referencesAt(root, index, { file, ...site });
       const { state, unaccountedOccurrence } = answer.referenceCoverage;
       const called = source.indexOf("width", source.lastIndexOf("area("));
-      if (_language === "Kotlin" && byEngine("a Java or Kotlin call among overloads", false, true)) {
+      const isFollowed =
+        language === "Python" ||
+        (language === "Kotlin" && byEngine("a Java or Kotlin call among overloads", false, true));
+      if (isFollowed) {
         expect(state).toBe("complete");
         expect(answer.references.map((reference) => reference.range.start.index)).toContain(called);
       } else {
@@ -595,14 +597,13 @@ describe("a label that can name a parameter", () => {
   });
 
   it("reads a constructor's label under the name of its type and in a subclass", async () => {
-    useTypeScriptEngine("a Python argument label");
     const box = "class Box:\n    def __init__(self, width=0):\n        self.size = width\n";
     const target = { file: "box.py", line: 2, token: "width" };
     const direct = "from box import Box\n\nprint(Box(width=3))\n";
-    expect(await coverageOf({ "box.py": box, "use.py": direct }, target)).toBe("partial");
+    expect(await coverageOf({ "box.py": box, "use.py": direct }, target)).toBe("complete");
     const subclass =
       "from box import Box\n\n\nclass Frame(Box):\n    def __init__(self):\n        super().__init__(width=3)\n";
-    expect(await coverageOf({ "box.py": box, "use.py": subclass }, target)).toBe("partial");
+    expect(await coverageOf({ "box.py": box, "use.py": subclass }, target)).toBe("complete");
     const ruby = {
       "box.rb": "class Box\n  def initialize(width:)\n    @size = width\n  end\nend\n",
       "use.rb": "require_relative 'box'\nputs Box.new(width: 3)\n",
@@ -902,7 +903,7 @@ describe("a new name that a star export already gives to someone else", () => {
       "index.js": 'const a = require("./a"), b = require("./b");\nmodule.exports = { ...a, ...b };\n',
     };
     const answer = await renaming(files, { file: "b.js", line: 1, token: "paint" }, ["draw"]);
-    expect(answer).toEqual({ draw: byEngine("a spread object", "unaccounted_occurrence", "safe") });
+    expect(answer).toEqual({ draw: "safe" });
   });
 
   it("says nothing about a name that the file does not export", async () => {
@@ -919,7 +920,6 @@ describe("a new name that a star export already gives to someone else", () => {
   });
 
   it("refuses a name that a later Python star import would hide, unless `__all__` stops it", async () => {
-    useTypeScriptEngine("a Python name with several bindings");
     const files = {
       "pkg/a.py": "def draw():\n    return 2\n",
       "pkg/b.py": "def paint():\n    return 1\n",

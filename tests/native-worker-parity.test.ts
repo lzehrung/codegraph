@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import { buildProjectIndexFromFiles, listProjectFiles, type ProjectIndex, type BuildReport } from "../src/index.js";
 import * as nativeRuntime from "../src/native/tree-sitter-native.js";
 import * as nativeWorkerPool from "../src/worker/native-worker-pool.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const nativeDescribe = nativeRuntime.isNativeTreeSitterAvailable() ? describe : describe.skip;
 
@@ -48,15 +47,14 @@ function serializableGraph(index: ProjectIndex) {
 
 nativeDescribe("native worker parity", () => {
   const fixtureRoots = [
-    { name: "typescript", dir: path.join(sampleRoot, "typescript") },
-    { name: "python", dir: path.join(sampleRoot, "python") },
-    { name: "go", dir: path.join(sampleRoot, "go") },
+    { name: "php", dir: path.join(sampleRoot, "php") },
+    { name: "ruby", dir: path.join(sampleRoot, "ruby") },
+    { name: "c", dir: path.join(sampleRoot, "c") },
     { name: "mixed", dir: sampleRoot },
   ];
 
   for (const { name, dir } of fixtureRoots) {
     it(`produces identical output for ${name} fixtures`, async () => {
-      if (["typescript", "go", "python"].includes(name)) useTypeScriptEngine("native workers");
       const files = await listProjectFiles(dir);
       expect(files.length).toBeGreaterThan(0);
 
@@ -99,8 +97,7 @@ nativeDescribe("native worker parity", () => {
   }
 
   it("records worker startup failures in the build report", async () => {
-    useTypeScriptEngine("native workers");
-    const files = await listProjectFiles(path.join(sampleRoot, "typescript"));
+    const files = await listProjectFiles(path.join(sampleRoot, "php"));
     expect(files.length).toBeGreaterThan(0);
 
     const report: BuildReport = { timings: {} };
@@ -109,7 +106,7 @@ nativeDescribe("native worker parity", () => {
     });
 
     try {
-      const index = await buildProjectIndexFromFiles(path.join(sampleRoot, "typescript"), files, {
+      const index = await buildProjectIndexFromFiles(path.join(sampleRoot, "php"), files, {
         useNativeWorkers: true,
         report,
       });

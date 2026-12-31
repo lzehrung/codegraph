@@ -11,7 +11,7 @@ import {
   type TsconfigFilesRead,
   type TsconfigResolution,
 } from "../../util/resolution/tsconfig.js";
-import type { Observation } from "../../util/observation.js";
+import type { Observation } from "../../util/observation-types.js";
 import { pythonPackagingInputs } from "../../util/resolution/python.js";
 import { PYTHON_MANIFEST } from "../../util/resolution/python-source-layout.js";
 import type { CargoManifestRead } from "../../util/resolution/cargo-targets.js";
@@ -207,7 +207,7 @@ type ResolverEnvironmentSummary = {
   configInputs: ResolverConfigInputs | undefined;
 };
 
-type ResolverEnvironment = ResolverEnvironmentSummary & {
+export type ResolverEnvironment = ResolverEnvironmentSummary & {
   directories: Map<string, ConfigDirectory>;
   configs: Map<TsconfigFilesRead, ActiveConfig>;
   sharedInputs: crypto.Hash | null | undefined;
@@ -386,11 +386,14 @@ export async function readResolverEnvironment(
   opts: Pick<BuildOptions, "graph" | "languageExtensions" | "logLevel">,
   workspace: WorkspaceConfig | undefined,
   discoveryContext?: ProjectDiscoveryContext,
+  /** The configs of exactly these files, where `updateResolverConfigScope` has followed them already. */
+  known?: Pick<ResolverEnvironment, "directories" | "configs">,
 ): Promise<ResolverEnvironment> {
-  const directories = new Map<string, ConfigDirectory>();
-  const configs = new Map<TsconfigFilesRead, ActiveConfig>();
-  for (const file of files) addConfigSource(directories, file, opts.languageExtensions);
-  await loadDirectoryConfigs(directories.values(), configs, projectRoot, opts);
+  const { directories, configs } = known ?? { directories: new Map(), configs: new Map() };
+  if (!known) {
+    for (const file of files) addConfigSource(directories, file, opts.languageExtensions);
+    await loadDirectoryConfigs(directories.values(), configs, projectRoot, opts);
+  }
   const inputs = await readSharedResolverInputs(projectRoot, files, opts, workspace, discoveryContext);
   return {
     directories,

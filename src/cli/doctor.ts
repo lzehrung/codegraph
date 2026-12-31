@@ -229,9 +229,8 @@ function pushNestedSection(body: string[], title: string, nestedBody: readonly s
   }
 }
 
-const ENGINE_REASONS: Readonly<Record<EngineReason, string>> = {
+const ENGINE_REASONS: Readonly<Partial<Record<EngineReason, string>>> = {
   "unported-family": "not in the Rust engine",
-  "resolver-options": "graph.resolutionHints is set",
   "addon-unavailable": "the native addon has no matching Rust engine",
 };
 
@@ -244,7 +243,7 @@ function engineLines({ families, error }: DoctorEngineReport): string[] {
   const rows = Object.entries(families).sort((left, right) => compareStrings(place(left), place(right)));
   const byLabel = Map.groupBy(rows, ([, { engine, reason }]) => {
     if (engine === "rust") return "Rust";
-    return `TypeScript (${reason ? ENGINE_REASONS[reason] : "CODEGRAPH_ENGINE asks for it"})`;
+    return `TypeScript (${reason ? (ENGINE_REASONS[reason] ?? reason) : "CODEGRAPH_ENGINE asks for it"})`;
   });
   return Array.from(byLabel, ([label, rows]) => `${label}: ${rows.map(([family]) => family).join(", ")}`);
 }

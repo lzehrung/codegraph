@@ -14,7 +14,6 @@ import {
 import { normalizePath } from "../src/util/paths.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { byEngine } from "./helpers/engine.js";
 import { snapshotOf } from "./helpers/warm-builds.js";
 
 /**
@@ -451,7 +450,7 @@ it.each(["js", "jsx", "ts", "tsx", "vue", "svelte"] as const)(
       return result;
     };
 
-    const isProven = byEngine("a caught value", true, false);
+    const isProven = false;
 
     /** What the language proves when the variables are named `helper` (shadowed) or `helpex`. */
     const expected = (shadowed: boolean): Record<string, Answer> => {
@@ -592,6 +591,6 @@ it("binds labeled, const and module-level var headers of plain for loops", async
   }
   const totals = [...(await targets(6, "total")), ...(await targets(7, "total")), ...(await targets(8, "total"))];
   // A question on a declaration answers with that one of the two.
-  const isOwn = byEngine("a variable with two declarations", false, true);
+  const isOwn = true;
   expect(totals).toEqual([6, 6, 6, isOwn ? 7 : 6, 6, 6, 6]);
 });

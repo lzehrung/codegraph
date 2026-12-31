@@ -8,7 +8,7 @@ import { buildProjectIndex, buildProjectIndexIncremental, findReferences, goToDe
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { referenceDoubtSite } from "./helpers/coverage-witness.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { coldSnapshot, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
 
@@ -115,7 +115,7 @@ const CONTAINERS: ContainerCase[] = [
 `,
     },
     // An assignment never changes the type of a Go variable.
-    ...byEngine("a local value", { memberPartial: true } as const, { target: true } as const),
+    ...({ target: true } as const),
   },
   {
     name: "Kotlin same-spelled local",
@@ -347,11 +347,7 @@ func run(o interface{ @member@goCall() }) { o.@use@goCall() }
     },
     target: true,
     caller: "run",
-    ...byEngine(
-      "an interface method",
-      { memberPartial: true, decoyPartial: true } as const,
-      { memberRenameUnsafe: true, decoyRenameUnsafe: true } as const,
-    ),
+    ...({ memberRenameUnsafe: true, decoyRenameUnsafe: true } as const),
   },
   {
     name: "Ruby runtime class factory",
@@ -470,7 +466,7 @@ function run(item: Outer, others: Inner[]) {
   }
 }
 `,
-    ...byEngine("a member behind a known type", {}, { resolvedShadow: "decoy" as const }),
+    ...{ resolvedShadow: "decoy" as const },
   },
   {
     name: "Python with variable",
@@ -608,7 +604,7 @@ it.each(SHADOWS)("takes a receiver type only from its binding: $name", async (ro
         const target = binding === "item" ? row.resolvedShadow : "member";
         expect(cold.result).toBe(target ? cold.references[target]?.id : "not_found");
         expect(cold.edges).toEqual(target ? [{ caller: "run", target: cold.references[target]?.id }] : []);
-        const isAlike = row.file.endsWith(".ts") && byEngine("a class with the same members", false, true);
+        const isAlike = row.file.endsWith(".ts");
         for (const [key, answer] of Object.entries(cold.references)) {
           expect(answer).toMatchObject({
             coverage: target ? "complete" : "partial",

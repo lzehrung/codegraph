@@ -7,7 +7,7 @@ import type { SyntaxNodeLike } from "../languages/types.js";
 import type { FileId } from "../types.js";
 import type { ScopeNodeRow } from "./scope-nodes.js";
 import type { ScopeIndex } from "./scope-types.js";
-import type { GoToResult, ImportBinding, ModuleIndex, ProjectIndex, SymbolDef } from "./types.js";
+import type { GoToResult, ImportBinding, ModuleIndex, ProjectIndex } from "./types.js";
 
 /** The use a named lookup answers: its name node, the file source, and whether the use names a type. */
 export type NamedImportCallSite = { node: SyntaxNodeLike; source: string; typeOnly?: boolean };
@@ -32,8 +32,8 @@ export type NamedImportStage = (
 /** One language's facts for its named stage, fixed when the stage is built; an absent field keeps the generic step. */
 export type NamedImportRules = Readonly<{
   /**
-   * The language's scope row, for a stage that reads its generic-arity operation, runtime module bindings or type-only
-   * names. The generic stage reads no scope facts, so a language whose scope row declares one needs its own stage.
+   * The language's scope row, for a stage that reads its generic-arity operation or type-only names.
+   * The generic stage reads no scope facts, so a language whose scope row declares one needs its own stage.
    */
   scopeRow?: ScopeNodeRow;
   /** A callable reference whose last named child is the use (Kotlin `::Name`) names a callable, not a type receiver. */
@@ -47,21 +47,12 @@ export type NamedImportRules = Readonly<{
    * namespace-aware export lookup.
    */
   splitExportNamespaces?: true;
-  /** Whether the same-file export shortcut may answer this use before package lookup. */
-  directExportIsVisible?: (definition: SymbolDef, use: SyntaxNodeLike | undefined) => boolean;
   /** Only a name qualified with this separator reads the export lookup; another name resolves through imports. */
   exportLookupSeparator?: string;
   /** The export lookup reads the use position, so directives and namespace regions apply from where they appear. */
   positionedExportLookup?: true;
   /** A declaration the export lookup finds in another file arrived through an include and is reported as imported. */
   crossFileExportsAreImports?: true;
-  /** The file whose first export a namespace export names, when it is not the export's own file. */
-  namespaceExportFile?: (
-    index: ProjectIndex,
-    imports: readonly ImportBinding[],
-    name: string,
-    file: string,
-  ) => string | undefined;
   /** Whether a star import that an enclosing namespace shadows may still bring the name in, leaving stars ambiguous. */
   starsMayHoldName?: (index: ProjectIndex, module: ModuleIndex, name: string) => boolean;
 }>;

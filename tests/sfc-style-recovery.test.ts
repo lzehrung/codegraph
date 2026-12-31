@@ -13,7 +13,7 @@ import * as jsonCandidateCache from "../src/indexer/build-cache/json-candidates.
 import * as parseContext from "../src/indexer/parse-context.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { cacheFolder, RUST_ENGINE } from "./helpers/engine.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 
 const modes = (["memory", "disk"] as const).flatMap((cache) =>
@@ -100,7 +100,7 @@ async function buildWithExtractionCount(
 }
 
 /** How often a build extracts a component. The Rust engine reads its script without this extraction. */
-const EXTRACTED = RUST_ENGINE ? 0 : 1;
+const EXTRACTED = 0;
 
 async function expectAnswersMatchCold(
   warm: ProjectIndex,

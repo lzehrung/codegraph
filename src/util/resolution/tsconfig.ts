@@ -14,7 +14,8 @@ import { logWithLevel, type LogLevel } from "../../logging.js";
 import { parseJsonc } from "../comments.js";
 import { isMissingPathError } from "../errors.js";
 import { currentProbeCache } from "../fs-probe-cache.js";
-import { textDigest, type Observation } from "../observation.js";
+import type { Observation } from "../observation-types.js";
+import { textDigest } from "../observation.js";
 import { fileIdentityKey, isFilePathWithinRoot, normalizePath, stripBom } from "../paths.js";
 import { fileExists } from "../workspace.js";
 
@@ -309,14 +310,6 @@ export async function loadNearestTsconfigFor(
   logLevel?: LogLevel,
 ): Promise<{ matchPath?: MatchPathFn }> {
   return (await loadTsconfigFor(file, projectRoot, logLevel)).result;
-}
-
-export async function loadTsconfigResolutionInputsFor(
-  file: string,
-  projectRoot: string,
-  logLevel?: LogLevel,
-): Promise<TsconfigResolutionInputs | undefined> {
-  return (await loadTsconfigFor(file, projectRoot, logLevel)).inputs;
 }
 
 /** What the nearest config of a file resolves to, and every config file that resolution read or looked for. */

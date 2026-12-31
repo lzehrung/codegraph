@@ -3,7 +3,6 @@ import { expectGoto, expectReferences, withBatch3Fixture } from "./helpers/cshar
 import { markedSource } from "./helpers/marked-source.js";
 import { editKeys, placeKeys, previewRenameAt } from "./helpers/rename-edits.js";
 import { coldSnapshot, detailedEdges } from "./helpers/warm-builds.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 
 describe("Python forward annotations", () => {
   it.each(["from __future__ import annotations", ""])("links unique later declarations (%j)", async (future) => {
@@ -61,7 +60,7 @@ describe("Python forward annotations", () => {
         await expectReferences(fixture, snapshot.index, other, [other], "complete");
         await expectReferences(fixture, snapshot.index, target, [target, ...uses], "complete");
         const rename = await previewRenameAt(fixture, snapshot.index, snapshot, target);
-        expect(rename.safe).toBe(byEngine("a Python class that a text names", true, false));
+        expect(rename.safe).toBe(false);
         expect(editKeys(fixture, rename)).toEqual(placeKeys(fixture.sources, [target, ...uses]));
         const member = source.at("render", "# member");
         const call = source.at("render", "# forward use");
@@ -75,8 +74,7 @@ describe("Python forward annotations", () => {
     );
   });
 
-  it("withholds competing later names and keeps their renames unsafe", async () => {
-    useTypeScriptEngine("a Python name with several bindings");
+  it("leads an annotation to the last of several later declarations of its name", async () => {
     const source = markedSource("models.py", [
       "from __future__ import annotations",
       'def f(value: Conflict) -> "Conflict": return value  # ambiguous use',
@@ -89,20 +87,24 @@ describe("Python forward annotations", () => {
     ]);
     await withBatch3Fixture("cg-python-forward-ambiguous-", { [source.name]: source.text }, async (fixture) => {
       const snapshot = await coldSnapshot(fixture.root);
-      for (const nth of [1, 2]) {
-        await expectGoto(fixture, snapshot.index, source.at("Conflict", "# ambiguous use", nth), "not_found");
-      }
-      for (const marker of ["# first declaration", "# second declaration"]) {
-        const declaration = source.at("Conflict", marker);
-        await expectReferences(fixture, snapshot.index, declaration, [declaration], "partial");
-        const rename = await previewRenameAt(fixture, snapshot.index, snapshot, declaration);
-        expect(rename.safe).toBe(false);
-      }
-      await expectGoto(fixture, snapshot.index, source.at("Mixed", "# mixed use"), "not_found");
-      for (const marker of ["# mixed class", "# mixed assignment"]) {
-        const declaration = source.at("Mixed", marker);
-        await expectReferences(fixture, snapshot.index, declaration, [declaration], "partial");
-        expect((await previewRenameAt(fixture, snapshot.index, snapshot, declaration)).safe).toBe(false);
+      for (const [uses, first, last] of [
+        [
+          [1, 2].map((nth) => source.at("Conflict", "# ambiguous use", nth)),
+          source.at("Conflict", "# first declaration"),
+          source.at("Conflict", "# second declaration"),
+        ],
+        [
+          [source.at("Mixed", "# mixed use")],
+          source.at("Mixed", "# mixed class"),
+          source.at("Mixed", "# mixed assignment"),
+        ],
+      ] as const) {
+        for (const use of uses) await expectGoto(fixture, snapshot.index, use, last);
+        await expectReferences(fixture, snapshot.index, first, [first], "complete");
+        await expectReferences(fixture, snapshot.index, last, [last, ...uses], "complete");
+        for (const declaration of [first, last]) {
+          expect((await previewRenameAt(fixture, snapshot.index, snapshot, declaration)).safe).toBe(true);
+        }
       }
     });
   });

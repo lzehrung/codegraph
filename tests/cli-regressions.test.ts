@@ -426,7 +426,7 @@ describe("CLI regressions", () => {
     expect(Array.isArray(graph.symbols)).toBe(true);
     expect(Array.isArray(graph.symbolEdges)).toBe(true);
     expect(result.stderr).toContain("Backend:");
-    expect(result.stderr).toContain("files processed");
+    expect(result.stderr).toContain("[Progress]");
     expect(result.stdout.trim()).toBe("");
   });
 
@@ -979,6 +979,8 @@ describe("CLI regressions", () => {
       "--report",
       "--report-file",
       reportPath,
+      "--cache",
+      "off",
       tsRoot,
     ]);
 

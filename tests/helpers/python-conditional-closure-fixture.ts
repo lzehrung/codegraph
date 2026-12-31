@@ -9,7 +9,6 @@ type ConditionalClosureCase = {
   shape: string;
   suite: readonly string[];
   decoy?: "module" | "star" | "conditional-import";
-  keepsAssignment?: boolean;
   reader?: "method" | "lambda" | "nonlocal";
   imports?: readonly string[];
 };
@@ -18,11 +17,11 @@ type ConditionalClosureFixture = {
   sources: Record<string, string>;
   binding: "helper" | "replacement" | "absent";
   decoy: Site;
-  starDecoy: boolean;
   decoySites: Site[];
   candidates: Site[];
   caller: Site;
   use: Site;
+  nonlocal: Site | undefined;
   control: Site;
   controlUse: Site;
 };
@@ -59,7 +58,6 @@ export const PYTHON_CONDITIONAL_CLOSURES: readonly ConditionalClosureCase[] = [
   },
   {
     shape: "try/except assignment",
-    keepsAssignment: true,
     suite: [
       "    try:",
       "        if flag:",
@@ -172,7 +170,8 @@ export function pythonConditionalClosure(
   const decoySites = [decoy, controlUse];
   if (!moduleDecoy && !starDecoy) decoySites.push(source.site("helper", "# imported"));
   if (binding !== "helper") decoySites.push(use);
-  return { sources, binding, decoy, starDecoy, decoySites, candidates, caller, use, control, controlUse };
+  const nonlocal = reader === "nonlocal" && binding === "helper" ? source.site("helper", "nonlocal helper") : undefined;
+  return { sources, binding, decoy, decoySites, candidates, caller, use, nonlocal, control, controlUse };
 }
 
 function places(fixture: ConditionalClosureFixture, sites: readonly Site[]): string[] {
@@ -186,12 +185,10 @@ export async function expectPythonConditionalClosure(
   root: string,
   snapshot: AgentProjectSnapshot,
   fixture: ConditionalClosureFixture,
-  keepsAssignment = false,
 ) {
-  const { use, controlUse, decoy, decoySites, candidates } = fixture;
-  const uncertain = fixture.binding === "helper";
-  let target: Site | undefined = decoy;
-  if (uncertain) target = keepsAssignment ? candidates.at(-1) : undefined;
+  const { use, controlUse, decoy, decoySites, candidates, nonlocal } = fixture;
+  // The reader runs after the suite, so its read means whatever a branch of the suite has bound.
+  const targets = candidates.length ? candidates : [decoy];
   const key = (site: typeof use): string => places(fixture, [site])[0]!;
   const answers = await probeAnswers(root, snapshot, {
     uses: [use, controlUse],
@@ -200,23 +197,22 @@ export async function expectPythonConditionalClosure(
     rename: true,
     detail: true,
   });
-  expect(answers.gotos).toEqual([target ? key(target) : "not_found", key(decoy)]);
+  expect(answers.gotos).toEqual([key(targets[0]!), key(decoy)]);
+  const reads = nonlocal && candidates.length ? [nonlocal, use] : [use];
   const sites = [
     places(fixture, decoySites),
-    ...candidates.map((candidate) => places(fixture, candidate === target ? [candidate, use] : [candidate])),
+    ...candidates.map((candidate) => places(fixture, [candidate, ...reads]).sort()),
   ];
-  const coverage = uncertain ? "partial" : "complete";
-  expect(answers.references).toEqual(sites.map((locations) => ({ coverage, sites: locations })));
-  // A wildcard import has no editable name token, independent of closure coverage.
-  const safe = !uncertain && !fixture.starDecoy;
-  expect(answers.renames).toMatchObject(sites.map((locations) => ({ safe, sites: locations })));
-  if (uncertain) {
-    for (const rename of answers.renames) {
-      expect(rename).toMatchObject({
-        warnings: expect.arrayContaining([expect.stringMatching(/^unresolved_reference:/u)]),
-      });
-    }
-  }
+  expect(answers.references).toEqual(sites.map((locations) => ({ coverage: "complete", sites: locations })));
+  // A read that stands for two declarations cannot take the new name of one of them.
+  const isShared = candidates.length > 1;
+  const shared = reads.map((site) => `unsupported_syntax:${key(site)}`);
+  expect(answers.renames).toEqual(
+    sites.map((locations, index) => {
+      const isSafe = !index || !isShared;
+      return expect.objectContaining({ safe: isSafe, sites: locations, warnings: isSafe ? [] : shared });
+    }),
+  );
 
   const definitions = new Map(
     [...snapshot.index.byFile.values()].flatMap((mod) =>
@@ -224,7 +220,6 @@ export async function expectPythonConditionalClosure(
     ),
   );
   const at = key(use);
-  if (!target) expect(answers.uses?.filter((edge) => edge.endsWith(` @${at}`))).toEqual([]);
   const atControl = key(controlUse);
   const calls = snapshot.symbolGraph.edges.flatMap((edge) => {
     if (edge.label !== "calls" || !edge.site) return [];
@@ -233,7 +228,7 @@ export async function expectPythonConditionalClosure(
     return [[definitions.get(edge.from), definitions.get(edge.to), site]];
   });
   const expected = [[key(fixture.control), key(decoy), atControl]];
-  if (target) expected.push([key(fixture.caller), key(target), at]);
+  for (const target of targets) expected.push([key(fixture.caller), key(target), at]);
   expect(calls.sort()).toEqual(expected.sort());
   return answers;
 }

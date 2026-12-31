@@ -9,7 +9,7 @@ import {
   type ConsumerAgreementFixture,
   type ConsumerAgreementSite,
 } from "./helpers/consumer-agreement.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 /**
  * `super`, `this`, and bare member calls inside an unnamed type body (Java `new Base() { ... }`, Kotlin
@@ -634,24 +634,12 @@ nativeDescribe("anonymous class and object bodies own super and this", () => {
   ): Promise<void> {
     const from = { file: site.file, name: "exercise" };
     const written = { file: site.file, line: 3 };
-    await assertConsumerAgreement(
-      fixture,
-      byEngine<ConsumerAgreementSite>(
-        "a member behind a known type",
-        {
-          ...site,
-          expected: "not_found",
-          sameNameDeclaration: imported,
-          edges: [{ label: "calls", from, absent: true }],
-        },
-        { ...site, expected: written, edges: [{ label: "calls", from }] },
-      ),
-    );
+    await assertConsumerAgreement(fixture, { ...site, expected: written, edges: [{ label: "calls", from }] });
     await assertConsumerAgreement(fixture, {
       ...site,
       mustNotMatch: imported,
       absentEdge: { label: "calls", from },
-      ...byEngine("a member behind a known type", {}, { provablyNotAReference: true }),
+      ...{ provablyNotAReference: true },
     });
   }
 

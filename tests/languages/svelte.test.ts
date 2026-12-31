@@ -1,9 +1,8 @@
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import { chunkSFCFile } from "../../src/chunking/chunk-sfc.js";
 import { buildProjectIndex, collectGraph, findReferences, goToDefinition } from "../../src/index.js";
 import { runLanguageTests } from "./runner.js";
@@ -13,12 +12,6 @@ import { parseSFC } from "../../src/languages/sfc.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
 import { createTestIndexFromFiles } from "../test-utils.js";
 import type { ProjectIndex } from "../../src/indexer/types.js";
-import {
-  __resetNativeTreeSitterBindingForTests,
-  __setNativeTreeSitterBindingForTests,
-} from "../../src/native/tree-sitter-native.js";
-import { loadBinding } from "../../src/native/runtime.js";
-import { useTypeScriptEngine } from "../helpers/engine.js";
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 const samplePath = path.join(dirname, "samples", "svelte.sample.svelte");
@@ -40,8 +33,7 @@ describe("Svelte SFC chunking", () => {
     expect(templateChunks.every((chunk) => chunk.languageId === "html")).toBe(true);
   });
 
-  it("keeps style imports and reuses a projection failure for an oversized script", async () => {
-    useTypeScriptEngine("syntax tree limits");
+  it("keeps style imports through a deeply nested script and a warm style edit", async () => {
     const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), "cg-svelte-projection-"));
     const cacheDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "cg-svelte-projection-cache-"));
     const styleTargets = (index: ProjectIndex): string[] =>
@@ -58,59 +50,16 @@ describe("Svelte SFC chunking", () => {
       const options = { cache: "disk" as const, cacheDir, threads: 1, useNativeWorkers: false };
       const cold = await buildProjectIndex(root, options);
       const warm = await buildProjectIndex(root, options);
-      const svelte = [...cold.byFile.values()].find((mod) => path.basename(mod.file) === "Deep.svelte");
-      expect(svelte?.syntaxTreeUnavailableReason).toContain("syntax tree projection exceeded max");
-      expect(svelte?.syntaxTreeUnavailableFingerprint).toBe(createHash("sha256").update(component).digest("hex"));
-      expect(styleTargets(cold)).toContain("x.css");
+      expect(styleTargets(cold)).toEqual(["x.css"]);
       expect(styleTargets(warm)).toEqual(styleTargets(cold));
 
-      const state = loadBinding();
-      if (!state.loaded || !state.binding.parseSyntaxTree) throw new Error("Native syntax parser required");
-      const parse = state.binding.parseSyntaxTree;
-      let projections = 0;
-      __setNativeTreeSitterBindingForTests({
-        ...state,
-        binding: {
-          ...state.binding,
-          parseSyntaxTree: (text, language) => {
-            projections += 1;
-            return parse(text, language);
-          },
-        },
-      });
-      const result = await goToDefinition(warm, { file, line: 2, column: 7 });
-      expect(result).toMatchObject({ status: "not_found", reason: expect.stringContaining("projection exceeded") });
-      expect(projections).toBe(0);
-      await fs.promises.utimes(file, 0, 0);
-      const fileKey = fileIdentityKey(file);
-      const reads = vi.spyOn(fs, "readFileSync");
-      try {
-        for (let query = 0; query < 2; query += 1) {
-          expect(await goToDefinition(warm, { file, line: 2, column: 7 })).toMatchObject({
-            status: "not_found",
-            reason: expect.stringContaining("projection exceeded"),
-          });
-        }
-        const readsOfFile = reads.mock.calls.filter(
-          ([candidate]) => typeof candidate === "string" && fileIdentityKey(candidate) === fileKey,
-        );
-        expect(readsOfFile).toHaveLength(1);
-      } finally {
-        reads.mockRestore();
-      }
-      expect(projections).toBe(0);
-      __resetNativeTreeSitterBindingForTests();
       await fs.promises.writeFile(path.join(root, "y.css"), "h1 { color: blue; }\n");
       await fs.promises.writeFile(file, component.replace("./x.css", "./y.css"));
-      await fs.promises.utimes(file, 2, 2);
-      await expect(goToDefinition(warm, { file, line: 2, column: 7 })).rejects.toMatchObject({
-        name: "StaleQuerySourceError",
-      });
       const rebuilt = await buildProjectIndex(root, options);
-      expect(styleTargets(rebuilt)).toContain("y.css");
-      expect(styleTargets(rebuilt)).not.toContain("x.css");
+      const fresh = await buildProjectIndex(root, { ...options, cache: "off" });
+      expect(styleTargets(rebuilt)).toEqual(["y.css"]);
+      expect(styleTargets(rebuilt)).toEqual(styleTargets(fresh));
     } finally {
-      __resetNativeTreeSitterBindingForTests();
       await fs.promises.rm(root, { recursive: true, force: true });
       await fs.promises.rm(cacheDir, { recursive: true, force: true });
     }

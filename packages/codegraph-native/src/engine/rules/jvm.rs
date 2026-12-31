@@ -19,6 +19,7 @@ pub(super) const RULES: Rules = Rules {
         (Kind::TEXT, &["string_fragment", "multiline_string_fragment"]),
         (Kind::ROLES, &["formal_parameter", "string_literal"]),
     ],
+    mended: None,
     symbols: None,
     quoted: |_, _| None,
     documented: Some(jvm::names_in_comment),
