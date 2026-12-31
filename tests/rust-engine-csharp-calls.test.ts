@@ -245,7 +245,10 @@ describe("a C# name that something nearer has as well", () => {
     const item = `<Using Include="Lib.Root" Alias="IComparable" />`;
     await write({ "App.csproj": `<Project><ItemGroup>${item}</ItemGroup></Project>\n` });
     expect(await told()).toEqual(open);
+    // Nothing brings the namespace of this type, which is certain only if all of the project is read.
     await write({ "App.csproj": undefined, "Far.cs": "namespace Far; public class IComparable { }\n" });
+    expect(await told()).toEqual(sure);
+    await write({ "App.csproj": UNREAD_IMPORT });
     expect(await told()).toEqual(open);
     await write({ "Far.cs": undefined });
     expect(await told()).toEqual(sure);
