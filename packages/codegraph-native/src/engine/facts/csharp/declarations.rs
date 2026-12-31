@@ -223,7 +223,7 @@ impl<'s> CSharp<'_, 's> {
                 }
                 ("type", _) => result = self.of_type(head, path, |csharp| csharp.ty(part)),
                 (_, "base_list") => {
-                    let can_extend = kind == DeclKind::Class && !modifiers.has(Flags::VALUE_TYPE);
+                    let can_extend = kind == DeclKind::Class && !marks::value_type(modifiers);
                     self.of_type(head, path, |csharp| csharp.bases(part, path, kind, can_extend));
                 }
                 (_, "type_parameter_constraints_clause") => {
