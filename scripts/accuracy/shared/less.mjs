@@ -101,14 +101,15 @@ async function namesOf({ api, ensureParsedContextForIndex, supportForFile }, ind
   return names;
 }
 
-/** What a reader is told: the place of the definition, and whether it is only likely. */
+/** What a reader is told: the place of the definition, and whether it is only likely, also as one that another build reads. */
 async function answer(api, index, root, { file, line, column }) {
   const result = await api.goToDefinition(index, { file, line, column });
   if (result.status !== "ok") return { reason: result.reason };
   const { definition, provenance } = result;
   const { start } = definition.range;
   const at = { file: definition.file, line: start.line, column: start.column };
-  return { place: placeOf(root, at), at, isLikely: provenance?.confidence === "low" };
+  const isLikely = !!provenance && provenance.confidence !== "high";
+  return { place: placeOf(root, at), at, isLikely };
 }
 
 const placeOf = (root, { file, line, column }) =>
