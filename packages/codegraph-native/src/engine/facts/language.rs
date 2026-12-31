@@ -14,6 +14,11 @@ pub(crate) enum Language {
     Rust,
     Java,
     Kotlin,
+    C,
+    Cpp,
+    /// A `.h` that nobody has mapped to one of the two. Its text says which it is ([`Language::of_text`]).
+    CHeader,
+    Ruby,
 }
 
 /// Languages whose files can refer to each other. Shared code only compares families with each other. How one differs
@@ -26,12 +31,14 @@ pub(crate) enum Family {
     CSharp,
     Rust,
     Jvm,
+    Cpp,
+    Ruby,
 }
 
 /// The grammar that also reads JSON with comments, by its id.
 pub(crate) const JSON_GRAMMAR: &str = "js";
 
-pub(crate) const LANGUAGES: [Language; 9] = [
+pub(crate) const LANGUAGES: [Language; 13] = [
     Language::Go,
     Language::JavaScript,
     Language::TypeScript,
@@ -41,6 +48,10 @@ pub(crate) const LANGUAGES: [Language; 9] = [
     Language::Rust,
     Language::Java,
     Language::Kotlin,
+    Language::C,
+    Language::Cpp,
+    Language::CHeader,
+    Language::Ruby,
 ];
 
 impl Language {
@@ -59,6 +70,10 @@ impl Language {
             Self::Rust => "rust",
             Self::Java => "java",
             Self::Kotlin => "kotlin",
+            Self::C => "c",
+            Self::Cpp => "cpp",
+            Self::CHeader => "c-header",
+            Self::Ruby => "ruby",
         }
     }
 
@@ -70,6 +85,16 @@ impl Language {
             Self::CSharp => Family::CSharp,
             Self::Rust => Family::Rust,
             Self::Java | Self::Kotlin => Family::Jvm,
+            Self::C | Self::Cpp | Self::CHeader => Family::Cpp,
+            Self::Ruby => Family::Ruby,
+        }
+    }
+
+    /// The language whose grammar reads a text, where the name of the file leaves that open.
+    pub(crate) fn of_text(self, source: &str) -> Self {
+        match self {
+            Self::CHeader => super::cpp::of_header(source),
+            _ => self,
         }
     }
 

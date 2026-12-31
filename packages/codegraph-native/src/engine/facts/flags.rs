@@ -227,11 +227,13 @@ macro_rules! own_flags {
     };
 }
 
+pub(crate) mod cpp;
 pub(crate) mod csharp;
 pub(crate) mod ecma;
 pub(crate) mod go;
 pub(crate) mod jvm;
 pub(crate) mod python;
+pub(crate) mod ruby;
 pub(crate) mod rust;
 
 #[cfg(test)]
@@ -240,7 +242,16 @@ mod tests {
 
     #[test]
     fn each_family_has_distinct_private_bits() {
-        for family in [csharp::BITS, ecma::BITS, go::BITS, jvm::BITS, python::BITS, rust::BITS] {
+        for family in [
+            cpp::BITS,
+            csharp::BITS,
+            ecma::BITS,
+            go::BITS,
+            jvm::BITS,
+            python::BITS,
+            ruby::BITS,
+            rust::BITS,
+        ] {
             let mut seen = 0_u16;
             for &(name, bit) in family {
                 assert!(bit < u16::BITS, "{name} exceeds the private mark width");

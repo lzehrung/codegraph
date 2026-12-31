@@ -1,0 +1,119 @@
+/**
+ * Languages whose rules in the Rust engine are not written yet. Nobody gets them without a switch, and with it their files
+ * stay without answers and leave those of other languages alone.
+ */
+import fsp from "node:fs/promises";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  buildProjectIndex,
+  buildSymbolGraphDetailed,
+  findReferences,
+  goToDefinition,
+  listSymbols,
+  type BuildOptions,
+  type ProjectIndex,
+} from "../src/index.js";
+import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
+import { createTempProjectRoot } from "./helpers/filesystem.js";
+
+const BUILD: BuildOptions = { cache: "off", threads: 2, useNativeWorkers: false, logLevel: "silent" };
+const FILES = {
+  "app.go": "package main\n\nfunc size() int { return 1 }\n\nfunc main() { size() }\n",
+  "box.rb": "class Box\n  def size = 1\n  def twice = size * 2\nend\n",
+  "use.rb": 'require_relative "box"\nputs Box.new.size\n',
+  "kit.h": "namespace kit { int size(); }\n",
+  "kit.cpp": '#include "kit.h"\nint kit::size() { return 1; }\nint main() { return kit::size(); }\n',
+  "row.h": "int width(void);\n",
+  "row.c": '#include "row.h"\nint width(void) { return 1; }\nint twice(void) { return width() * 2; }\n',
+};
+
+let root = "";
+
+beforeEach(async () => {
+  root = await createTempProjectRoot(
+    "cg-rust-trials-",
+    Object.entries(FILES).map(([file, contents]) => ({ path: file, contents })),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+/** The index of the project with some of the families on trial. */
+async function build(trials: string, opts: BuildOptions = {}, engine = "rust"): Promise<ProjectIndex> {
+  vi.stubEnv("CODEGRAPH_ENGINE", engine);
+  for (const name of ["CPP", "RUBY"]) vi.stubEnv(`CODEGRAPH_RUST_${name}`, trials.includes(name) ? "1" : "");
+  return await buildProjectIndex(root, { ...BUILD, ...opts });
+}
+
+const at = (file: string): string => normalizePath(path.join(root, file));
+const enginesOf = ({ buildReport }: ProjectIndex): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(buildReport?.engine?.families ?? {}).map(([family, { engine }]) => [family, engine]),
+  );
+const namesIn = (index: ProjectIndex, file: string): string[] =>
+  listSymbols(index, { file: at(file) }).map(({ name }) => name);
+
+/** The file and line that a name leads to. */
+async function targetOf(index: ProjectIndex, file: string, line: number, name: string): Promise<string> {
+  const text = await fsp.readFile(at(file), "utf8");
+  const column = text.split("\n")[line - 1]!.lastIndexOf(name) + 1;
+  const found = await goToDefinition(index, { file: at(file), line, column });
+  if (found.status !== "ok") return found.status;
+  return `${normalizePath(path.relative(root, found.definition.file))}:${found.definition.range.start.line}`;
+}
+
+describe("a language on trial in the Rust engine", () => {
+  it("is read there only behind its own switch", async () => {
+    const [ruby, cpp, go] = ["ruby", "cfamily", "go"];
+    const engines = async (trials: string, engine?: string): Promise<unknown> =>
+      enginesOf(await build(trials, {}, engine));
+    expect(await engines("")).toEqual({ [ruby]: "typescript", [cpp]: "typescript", [go]: "rust" });
+    expect(await engines("RUBY")).toEqual({ [ruby]: "rust", [cpp]: "typescript", [go]: "rust" });
+    expect(await engines("CPP")).toEqual({ [ruby]: "typescript", [cpp]: "rust", [go]: "rust" });
+    expect(await engines("CPP RUBY", "typescript")).toMatchObject({ [ruby]: "typescript", [cpp]: "typescript" });
+  });
+
+  it("answers nothing yet, and changes no answer of the other languages", async () => {
+    const [today, trial] = [await build(""), await build("CPP RUBY")];
+    const asked = [
+      ["use.rb", 2, "Box"],
+      ["box.rb", 3, "size"],
+      ["kit.cpp", 3, "size"],
+      ["row.c", 3, "width"],
+    ] as const;
+    for (const [file, line, name] of asked) {
+      expect(await targetOf(today, file, line, name), file).toMatch(/:\d+$/);
+      expect(await targetOf(trial, file, line, name), file).toBe("not_found");
+      expect(namesIn(trial, file)).toEqual([]);
+    }
+    const graph = await buildSymbolGraphDetailed(trial);
+    expect([...graph.nodes.values()].map(({ file }) => file)).not.toContain(at("box.rb"));
+
+    for (const index of [today, trial]) {
+      expect(await targetOf(index, "app.go", 5, "size")).toBe("app.go:3");
+      const def = index.byFile
+        .get(fileIdentityKey(at("app.go")))!
+        .locals.find(({ localName }) => localName === "size")!;
+      const uses = await findReferences(index, { def });
+      if (uses.status !== "ok") throw new Error(uses.reason);
+      expect(uses.referenceCoverage.state).toBe("complete");
+      expect(uses.references.map(({ range }) => range.start.line)).toEqual([3, 5]);
+    }
+  });
+
+  it("neither takes nor leaves a stored index of the usual rules", async () => {
+    const stored: BuildOptions = { cache: "disk" };
+    for (const trials of ["", "CPP RUBY", "RUBY", "", "CPP RUBY"]) {
+      const index = await build(trials, stored);
+      expect(namesIn(index, "box.rb").includes("Box"), `Ruby with "${trials}"`).toBe(!trials.includes("RUBY"));
+      expect(namesIn(index, "row.c").includes("width"), `C with "${trials}"`).toBe(!trials.includes("CPP"));
+    }
+    // A header can become C++ with an edit.
+    await fsp.writeFile(at("row.h"), "class Row { public: int width(); };\n");
+    expect(await targetOf(await build("CPP RUBY", stored), "row.c", 3, "width")).toBe("not_found");
+    expect(await targetOf(await build("CPP RUBY", stored), "app.go", 5, "size")).toBe("app.go:3");
+  });
+});

@@ -11,7 +11,12 @@ import { initCacheReport, recordFileFailure } from "../indexer/build-cache/repor
 import { dependencyFamilyOfLanguage } from "../languages/families.js";
 import { contentIdentity, sourceMatchesSignature, type ContentSignature } from "../indexer/parsed-cache.js";
 import type { BuildOptions, BuildReport, ModuleIndex, ProjectIndex } from "../indexer/types.js";
-import { supportForFileWithoutHeaderSample, type LanguageExtensionMap } from "../languages.js";
+import {
+  normalizeLanguageExtensions,
+  supportForFileWithoutHeaderSample,
+  type LanguageExtensionMap,
+} from "../languages.js";
+import { mappedLanguageIdForFile } from "../languages/extension-mapping.js";
 import { prepareSourceInput } from "../languages/file-prep.js";
 import { ANGULAR_JS_GLOBAL, extractAngularJsFileFacts } from "../languages/frameworks/angularjs.js";
 import { getLanguageById } from "../languages/registry.js";
@@ -163,8 +168,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   clock("engine-manifests");
   const update = origin.update(
     listed.map(({ file, language, signature }) => {
-      // Which language the script of a component has, only its text says.
-      const listedAs = language && sfcFrameworkForLanguage(language) ? "js" : language;
+      const listedAs = language && listedLanguage(file, language, opts?.languageExtensions);
       return { path: file, ...(listedAs ? { language: listedAs } : {}), ...(signature ? { signature } : {}) };
     }),
   );
@@ -322,6 +326,14 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
       if (store && stale.length + rekeyed.length) store.keep(factsRead());
     },
   };
+}
+
+/** The language of a file as far as its name says it. The text of a component or a header says more. */
+function listedLanguage(file: string, language: string, extensions: LanguageExtensionMap | undefined): string {
+  if (sfcFrameworkForLanguage(language)) return "js";
+  const isHeader = path.extname(file).toLowerCase() === ".h";
+  const isMapped = isHeader && mappedLanguageIdForFile(file, normalizeLanguageExtensions(extensions));
+  return isHeader && !isMapped ? "c-header" : language;
 }
 
 /** How many files a walk decodes at a time. More saves no time, and the engine reads the details of all of them. */
