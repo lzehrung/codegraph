@@ -4,7 +4,7 @@
 
 use super::*;
 
-/// How many ways a value can come from before nobody follows them.
+/// How many ends of a method anybody follows.
 const MAX_WAYS: usize = 16;
 
 impl Ruby<'_, '_, '_> {
@@ -122,7 +122,7 @@ impl Ruby<'_, '_, '_> {
             [only] => *only,
             _ if ways.iter().all(|way| *way == Builder::unknown()) => Builder::unknown(),
             _ => {
-                let args = if ways.len() <= MAX_WAYS { self.b.list(ways) } else { self.b.list(&[Builder::unknown()]) };
+                let args = self.b.list(ways);
                 self.b.term(Term::Call { callee: Builder::unknown(), args })
             }
         }

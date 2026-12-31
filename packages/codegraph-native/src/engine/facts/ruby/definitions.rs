@@ -139,13 +139,30 @@ impl Ruby<'_, '_, '_> {
         self.b.stand_in(code);
     }
 
-    /// `class << self`
+    /// `class << self`. The one of another object is a class without a name, which has more than stands here.
     pub(super) fn singleton_class(&mut self, node: Node) {
         let Some(of) = node.child_by_field_name("value") else { return };
         let is_own = of.kind() == "self" && self.around.itself == Itself::Class;
         self.node(of);
-        let itself = if is_own { Itself::Class } else { Itself::Unknown };
-        self.body(node, self.around.home, Around { itself, is_body: true, is_meta: true, ..self.around });
+        if is_own {
+            return self.body(node, self.around.home, Around { is_body: true, is_meta: true, ..self.around });
+        }
+        let class = self.b.unnamed_path();
+        self.base(class, BaseKind::Extends, None, Builder::unknown());
+        let home = self.body_scope(node, class, None);
+        let itself = Itself::Class;
+        self.body(node, home, Around { class, home, itself, is_body: true, is_meta: false, is_group: false, ..self.around });
+    }
+
+    /// The class for which `def Box.size` defines a method, if the text says which one it is.
+    fn named_class(&self, of: Option<Node>) -> Option<TypePath> {
+        let name = of.filter(|of| of.kind() == "constant").map(|of| self.b.text(of))?;
+        let class = self.around.class;
+        if class == ROOT_PATH {
+            return Some(of_values(path_of(ROOT_PATH, Name::new(name))));
+        }
+        let own = self.b.facts.scopes[self.around.home].decl?;
+        (self.b.facts.text(self.b.facts.decls[own].name) == name).then_some(class)
     }
 
     /// Reads a call that makes a class. Its block defines the methods, and still sees the variables around it. Its
@@ -222,18 +239,23 @@ impl Ruby<'_, '_, '_> {
         let Some(name) = node.child_by_field_name("name") else { return };
         let of = node.child_by_field_name("object");
         of.map(|of| self.node(of));
+        let (outer, named) = (self.around, self.named_class(of));
+        if let Some(class) = named {
+            self.around = Around { class, itself: Itself::Class, is_meta: false, ..outer };
+        }
         let around = self.around;
-        let is_of_self = of.is_some_and(|of| of.kind() == "self");
         // In a block of a class, the method is one of its objects, whichever of the two `self` is.
-        let is_known = (matches!(around.itself, Itself::Class | Itself::Main | Itself::Instance)
-            && (of.is_none() || is_of_self)
-            || around.itself == Itself::Either && of.is_none())
+        let is_known = around.itself != Itself::Unknown
+            && (of.is_none_or(|of| of.kind() == "self") || named.is_some())
             && !(self.is_torn && around.class == ROOT_PATH);
+        // What an object defines for itself, no class has.
+        let is_of_self = of.is_some() && !matches!(around.itself, Itself::Instance | Itself::Either);
         let is_of_class = (is_of_self || around.is_meta) && around.class != ROOT_PATH;
         let (token, name) = self.method_name(name);
         let decl = if is_known && around.class != ROOT_PATH {
             // Each of several blocks can define its own.
-            self.define(token, name, is_of_self, is_plain(node) && around.itself != Itself::Either)
+            let is_plain = is_plain(node) && around.itself != Itself::Either && (of.is_none() || is_of_self);
+            self.define(token, name, is_of_self, is_plain)
         } else {
             let (flags, container) = match () {
                 // Nobody knows what has it.
@@ -275,7 +297,7 @@ impl Ruby<'_, '_, '_> {
             self.b.facts.decls[decl].flags |= marks::HANDS_ON;
         }
         self.b.leave_container();
-        self.around = around;
+        self.around = outer;
         self.b.stand_in(code);
     }
 

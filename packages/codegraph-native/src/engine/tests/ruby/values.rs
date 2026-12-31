@@ -59,6 +59,7 @@ fn a_value_is_of_the_class_that_every_way_gives() {
         ("left, row = Decoy.new, Row.new\nrow.|size", ROW),
         ("left, row = pair\nrow.|size", "Unresolved(UnknownReceiver)"),
         ("FIRST = Row.new\nFIRST.|size", ROW),
+        ("(rows[:first] ||= Row.new).|size", &likely),
         // Another way gives another value.
         ("row = Row.new\nlist.each { row = Decoy.new }\nrow.|size", &both),
         ("row = Row.new\nrow = given\nrow.|size", &likely),
@@ -79,6 +80,10 @@ fn a_call_gives_what_the_method_has_at_its_ends() {
         ("Deep.build.|size", DEEP),
         ("Deep.new.twin.|size", DEEP),
         ("Row.new.twin.twin.|size", ROW),
+        // The method calls another one, and the class below has its own.
+        ("class Row; def go = part; def part = Row.new; end\nclass Deep; def part = Decoy.new; end\nDeep.new.go.|size", DECOY),
+        ("module Making; def make = new; end\nclass Row; extend Making; end\nRow.make.|size", ROW),
+        ("def give = Decoy.new\nclass Row; def go = give; end\nRow.new.go.|size", DECOY),
         ("Row.made(1).|size", ROW),
         ("def make = Row.new\nmake.|size", ROW),
         ("def make = Row.new\ndef make = Decoy.new\nmake.|size", &both),
@@ -214,6 +219,7 @@ class Box
 end
 Box.new.public_send(:size)
 Box.public_send(:size)
+Kit.const_defined?(:LIMIT)
 ";
     let part = ("part.rb", "module Kit; class Part; end; end\n");
     check(&[part], main, &[
@@ -228,7 +234,50 @@ Box.public_send(:size)
         ("before_action :|size", "main.rb:9:7 size"),
         ("only: :|go", "Unresolved(UnknownReceiver)"),
         ("unknown_word :|size", "Unresolved(UnknownReceiver)"),
+        ("defined?(:|LIMIT", "main.rb:2:3 LIMIT"),
         ("new.public_send(:|size", "main.rb:9:7 size"),
         ("Box.public_send(:|size", "main.rb:8:12 size"),
     ]);
+}
+
+#[test]
+fn a_method_can_belong_to_one_object() {
+    let main = "class Box
+  def set
+    def self.open = 1
+    open
+  end
+  def Box.make = 2
+  def go = [open, make]
+  def self.go = [open, make]
+end
+class << Gem.kit
+  def near = 3
+  def far = [near, gone]
+end
+def Lid.make = 4
+class Lid; def self.go = make; end
+def near = 5
+";
+    check(&[], main, &[
+        ("1\n    |open", "main.rb:3:14 open"),
+        ("go = [open, |make]\n  def", "External"),
+        ("self.go = [open, |make", "main.rb:6:11 make"),
+        ("self.go = [|open", "External"),
+        ("far = [|near", "main.rb:11:7 near"),
+        ("near, |gone", "Unresolved(Unsupported)"),
+        ("self.go = |make", "main.rb:14:9 make"),
+    ]);
+}
+
+#[test]
+fn a_block_that_a_class_hands_on_can_run_for_an_object() {
+    let main = "class Page
+  def self.kept(*names) = super(*names, if: proc { fresh? && kind })
+  def self.kind = 1
+  def fresh? = 2
+  def kind = 3
+end
+";
+    check(&[], main, &[("{ |fresh?", "one of main.rb:4:7 fresh?"), ("&& |kind", "main.rb:3:12 kind")]);
 }

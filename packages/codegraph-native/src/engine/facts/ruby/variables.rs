@@ -99,6 +99,8 @@ impl Ruby<'_, '_, '_> {
                 let ways = self.given.get(&variable.index()).cloned().unwrap_or_default();
                 self.one_of(&ways)
             }
+            // `rows[:first] ||= Row.new` gives what stood there before, if anything did.
+            _ if is_kept => self.one_of(&[Builder::unknown(), value]),
             _ => Builder::unknown(),
         }
     }

@@ -12,25 +12,56 @@
 
 use super::*;
 use crate::engine::tables::Item;
-use crate::engine::facts::{of_values, path_of, List, NameShape, ROOT_PATH};
+use crate::engine::facts::{of_values, path_of, List, NameShape, TypePath, ROOT_PATH};
 
 /// Methods that give the object itself, or one like it.
 const SAME: [&str; 6] = ["clone", "dup", "freeze", "itself", "tap", "with_indifferent_access"];
 /// How many classes a value can be of.
 const MAX_CLASSES: usize = 4;
+/// How many calls are followed for one value. A method can call several others, and each of them again.
+const MAX_STEPS: usize = 64;
 /// How many modules below a class are asked what they write into a variable of its objects.
 const MAX_WRITERS: usize = 64;
 
+/// Who runs a method: `self` in the code of this class.
+#[derive(Clone, Copy)]
+struct Runs<'a, 'g> {
+    me: &'a Ty<'g>,
+    class: TypePath,
+}
+
 impl<'g> Resolver<'g> {
     pub(crate) fn ruby_call(&self, at: Written<'g>, callee: TermId, args: List) -> Ty<'g> {
+        let outer = self.memory.ruby.steps.replace(MAX_STEPS);
+        let ty = self.ruby_asked(at, callee, args, None);
+        self.memory.ruby.steps.set(outer);
+        ty
+    }
+
+    /// The value of a term in a method, for whoever runs it. A class below can have other methods than the one that writes it.
+    fn ruby_seen(&self, at: Written<'g>, by: Option<Runs<'_, 'g>>) -> Ty<'g> {
+        match (at.term(), by) {
+            (Term::Call { callee, args }, Some(_)) => self.ruby_asked(at, callee, args, by),
+            (Term::This { class, instance }, Some(Runs { me, class: own })) if of_values(class) == own => match me {
+                Ty::TypeName(_) => me.clone(),
+                me if instance => me.clone(),
+                me => me.clone().type_name(),
+            },
+            _ => self.eval(at),
+        }
+    }
+
+    fn ruby_asked(&self, at: Written<'g>, callee: TermId, args: List, by: Option<Runs<'_, 'g>>) -> Ty<'g> {
+        let Some(steps) = self.memory.ruby.steps.get().checked_sub(1) else { return Ty::Unknown };
+        self.memory.ruby.steps.set(steps);
         let callee = at.at(callee);
         let id = match callee.term() {
             Term::Name(id) => id,
             Term::BuiltIn(name) => {
-                let of = at.list(args).next().map(|of| self.eval(of));
+                let of = at.list(args).next().map(|of| self.ruby_seen(of, by));
                 return self.ruby_variable(of, callee.spelling(name));
             }
-            Term::Unknown => return self.ruby_choice(at.list(args).map(|way| self.eval(way)).collect()),
+            Term::Unknown => return self.ruby_choice(at.list(args).map(|way| self.ruby_seen(way, by)).collect()),
             Term::Cast(class) => {
                 return match self.eval_value(callee.at(class)) {
                     Ty::Named { key, symbol, .. } => Ty::Inline(key, Some(symbol)),
@@ -40,12 +71,15 @@ impl<'g> Resolver<'g> {
             _ => return Ty::Unknown,
         };
         let NameShape { name, of, usage, .. } = callee.name(id);
-        let receiver = of.map(|of| self.eval(callee.at(of)));
+        let receiver = of.map(|of| self.ruby_seen(callee.at(of), by));
         if !matches!(usage, Usage::Call(_)) {
             return self.ruby_variable(receiver, name);
         }
         let Some(receiver) = receiver else { return Ty::Unknown };
-        let (methods, rest) = self.ruby_methods(self.meaning(callee, id));
+        let (methods, rest) = self.ruby_methods(match by {
+            None => self.meaning(callee, id),
+            Some(_) => self.ruby_run_by(&Ask { file: callee.file(), id: None, name, usage, scope: None }, &receiver),
+        });
         let is_class = matches!(&receiver, Ty::TypeName(of) if of.thing().is_some());
         if is_class && name == Name::new("new") && methods.iter().all(|method| method.name == Name::new("initialize")) {
             return receiver.value();
@@ -81,18 +115,21 @@ impl<'g> Resolver<'g> {
     /// What a method gives back to whoever calls it on this receiver, which is `self` in it.
     fn ruby_result(&self, method: &Item<'g>, receiver: &Ty<'g>) -> Ty<'g> {
         let Typing::Value(term) = method.typing else { return Ty::Unknown };
-        let given = self.eval(method.written(term));
-        let own = self.type_key(method.symbol.file, of_values(method.container));
-        let receiver = Some(receiver.clone().value()).filter(|receiver| receiver.thing().is_some());
-        let is_self = |ty: &Ty| matches!(ty, Ty::Inline(key, _) if Some(*key) == own);
-        let seen_from = |ty: &Ty<'g>| match (ty, &receiver) {
-            (Ty::TypeName(of), Some(receiver)) if is_self(of) => receiver.clone().type_name(),
-            (of, Some(receiver)) if is_self(of) => receiver.clone(),
-            _ => ty.clone(),
-        };
-        match &given {
-            Ty::PerBuild(types) => Ty::PerBuild(types.iter().map(seen_from).collect()),
-            ty => seen_from(ty),
+        let by = (!matches!(receiver, Ty::Unknown)).then_some(Runs { me: receiver, class: of_values(method.container) });
+        self.ruby_seen(method.written(term), by)
+    }
+
+    /// The method that a call in another method means, for a receiver of its own. Those outside of every class are for all.
+    fn ruby_run_by(&self, ask: &Ask, receiver: &Ty<'g>) -> Resolution {
+        if matches!(receiver, Ty::Unknown) {
+            return Resolution::Unresolved(Reason::UnknownReceiver);
+        }
+        match self.ruby_has(ask, receiver) {
+            said @ (Said::Here(_) | Said::Perhaps(_)) => self.answer(said, Resolution::External),
+            said => {
+                let at_top = self.ruby_at_top(ask, false);
+                self.answer(if at_top == Said::No { said } else { at_top }, Resolution::External)
+            }
         }
     }
 
@@ -138,6 +175,9 @@ impl<'g> Resolver<'g> {
         let (mut known, mut is_open) = (Vec::<Ty<'g>>::new(), false);
         let flat = ways.iter().flat_map(|way| if let Ty::PerBuild(each) = way { &each[..] } else { std::slice::from_ref(way) });
         for way in flat {
+            if known.len() > MAX_CLASSES {
+                return Ty::Unknown;
+            }
             match way {
                 Ty::Plain => {}
                 Ty::Unknown => is_open = true,
@@ -160,7 +200,6 @@ impl<'g> Resolver<'g> {
         match &known[..] {
             [] => Ty::Unknown,
             [only] if !is_open => only.clone(),
-            _ if known.len() > MAX_CLASSES => Ty::Unknown,
             _ => Ty::PerBuild(known.into_iter().chain(is_open.then_some(Ty::Unknown)).collect()),
         }
     }

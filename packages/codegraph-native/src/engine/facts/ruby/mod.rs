@@ -505,6 +505,9 @@ impl<'s, 't> Ruby<'_, 's, 't> {
                 _ if at == 0 && SENDING.contains(&word) => {
                     self.called(each, of, Usage::Call(None));
                 }
+                _ if at == 0 && matches!(word, "const_defined?" | "const_get" | "const_source_location") => {
+                    self.name_term(each, Place::Member(of), Usage::Type);
+                }
                 _ if !is_in_class => self.symbol(each),
                 _ if OF_CONSTANTS.contains(&word) => {
                     self.name_term(each, Place::Bare, Usage::Type);
@@ -616,7 +619,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         let is_class_body = around.is_body && around.itself == Itself::Class;
         let is_own = receiver.is_none_or(|receiver| receiver.kind() == "self");
         let itself = match name {
-            "class_eval" | "class_exec" | "module_eval" if is_own => around.itself,
+            "class_eval" | "class_exec" | "module_eval" | "define_singleton_method" if is_own => around.itself,
             "class_eval" | "class_exec" | "module_eval" | "instance_eval" | "instance_exec" | "define_singleton_method" => {
                 Itself::Unknown
             }

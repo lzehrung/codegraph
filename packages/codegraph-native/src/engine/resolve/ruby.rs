@@ -41,6 +41,8 @@ pub(crate) struct Memory {
     spaces: RefCell<HashedMap<(ThingKey, Name), Resolution>>,
     /// What writes a variable, and whether more does than anybody follows.
     pub(super) writes: RefCell<HashMap<(ThingKey, Name, bool), (Rc<[Symbol]>, bool)>>,
+    /// How many more calls are followed for the value in question.
+    pub(super) steps: Cell<usize>,
     orders: RefCell<HashedMap<ThingKey, Rc<Order>>>,
     below: RefCell<HashedMap<ThingKey, Rc<Below>>>,
 }
@@ -164,18 +166,18 @@ impl<'g> Resolver<'g> {
                 said if self.ruby_only_calls(call) => said,
                 Said::Here(found) => Said::Perhaps(found),
                 Said::Perhaps(found) => Said::Perhaps(found),
-                _ => Said::Unread(Reason::UnknownReceiver),
+                _ => self.ruby_of_object(ask, value),
             },
             // A block in the body of a class most often runs for an object of it, and else for the class.
-            Term::OneOf(each) => {
-                let mut each = self.facts.list(each).iter().map(|of| self.ruby_in(ask, &self.eval(self.own(*of))));
+            Term::OneOf(all) => {
+                let mut each = self.facts.list(all).iter().map(|of| self.ruby_in(ask, &self.eval(self.own(*of))));
                 let (object, class) = (each.next().unwrap_or(Said::No), each.next().unwrap_or(Said::No));
                 match (object, class) {
                     (Said::Here(object), Said::Here(class)) if object != class => self.ruby_one_of(&[object, class]),
                     (Said::Here(_) | Said::Perhaps(_), _) => object,
                     (_, Said::Here(_) | Said::Perhaps(_)) => class,
                     _ => match self.ruby_at_top(ask, false) {
-                        Said::No => Said::Unread(Reason::UnknownReceiver),
+                        Said::No => self.ruby_of_object(ask, self.facts.list(all)[0]),
                         said => said,
                     },
                 }
@@ -190,6 +192,15 @@ impl<'g> Resolver<'g> {
                     top => top,
                 },
             },
+        }
+    }
+
+    /// What an object has under a name that its class does not have itself. A block that the class hands on can run for one.
+    fn ruby_of_object(&self, ask: &Ask, term: TermId) -> Said {
+        let Term::This { class, instance: false } = self.facts.terms[term] else { return Said::Unread(Reason::UnknownReceiver) };
+        match self.type_at(self.file, class).map(|object| self.ruby_in(ask, &object)) {
+            Some(Said::Here(found) | Said::Perhaps(found)) => Said::Perhaps(found),
+            _ => Said::Unread(Reason::UnknownReceiver),
         }
     }
 
@@ -262,7 +273,7 @@ impl<'g> Resolver<'g> {
 
     /// The methods outside of every class belong to everybody. Of several files, each most likely means its own.
     /// `def self.size` there makes one that only the code outside of every class has.
-    fn ruby_at_top(&self, ask: &Ask, is_outside: bool) -> Said {
+    pub(super) fn ruby_at_top(&self, ask: &Ask, is_outside: bool) -> Said {
         if self.ruby_is_variable(ask) {
             return Said::No;
         }
