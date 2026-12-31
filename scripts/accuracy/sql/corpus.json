@@ -1,0 +1,95 @@
+[
+  {
+    "id": "taproot-assets",
+    "url": "https://github.com/lightninglabs/taproot-assets.git",
+    "commit": "3472f9e31d2b5d3c3007b8580582fa7a805c9075",
+    "license": "MIT",
+    "files": "^tapdb/sqlc/(migrations|queries)/",
+    "boot": [
+      "create domain blob as bytea",
+      "create function unhex(text, text) returns bytea language sql as $$ select decode($1, 'hex') $$"
+    ],
+    "load": [
+      {
+        "files": "\\.up\\.sql$"
+      },
+      {
+        "files": "/queries/",
+        "prepare": true
+      },
+      {
+        "files": "\\.down\\.sql$",
+        "reverse": true
+      }
+    ],
+    "parameters": ["sqlc\\.embed\\((\\w+)\\)", "sqlc\\.(?:n?arg|slice)\\(\\s*'\\w+'\\s*\\)", "(?<![\\w@])@\\w+"]
+  },
+  {
+    "id": "supabase-storage",
+    "url": "https://github.com/supabase/storage.git",
+    "commit": "d8bd5dab92288e953fd7e6b1cccbc67606290ffc",
+    "license": "Apache-2.0",
+    "files": "^migrations/tenant/",
+    "boot": ["create role anon", "create role authenticated", "create role service_role", "create role authenticator"],
+    "session": ["set search_path = storage, public"],
+    "load": [
+      {
+        "files": "."
+      }
+    ]
+  },
+  {
+    "id": "pagila",
+    "url": "https://github.com/devrimgunduz/pagila.git",
+    "commit": "fef9675714cfba1756df4719b5e36075a7ddf90e",
+    "license": "PostgreSQL",
+    "files": "^(pagila-schema|scripts/).*\\.sql$",
+    "load": [
+      {
+        "files": "^pagila-schema\\.sql$"
+      },
+      {
+        "files": "."
+      }
+    ]
+  },
+  {
+    "id": "jaffle-shop",
+    "url": "https://github.com/dbt-labs/jaffle-shop-classic.git",
+    "commit": "fd7bfacae4f497ff044a6a0275268676bf1b64c3",
+    "license": "Apache-2.0",
+    "files": "^models/.*\\.sql$",
+    "dialect": "dbt",
+    "boot": [
+      "create table raw_customers (id int, first_name text, last_name text)",
+      "create table raw_orders (id int, user_id int, order_date date, status text)",
+      "create table raw_payments (id int, order_id int, payment_method text, amount int)"
+    ],
+    "load": [
+      {
+        "files": "/staging/"
+      },
+      {
+        "files": "."
+      }
+    ]
+  },
+  {
+    "id": "sqlpage-site",
+    "url": "https://github.com/sqlpage/SQLPage.git",
+    "commit": "32e79de65a8eaeefe66aec871cb86e3e85e97ef7",
+    "license": "MIT",
+    "engine": "sqlite",
+    "files": "^examples/official-site/.*\\.sql$",
+    "load": [
+      {
+        "files": "/sqlpage/migrations/"
+      },
+      {
+        "files": ".",
+        "prepare": true
+      }
+    ],
+    "parameters": ["sqlpage\\.(\\w+)(?=\\()", "[$:]\\w+"]
+  }
+]
