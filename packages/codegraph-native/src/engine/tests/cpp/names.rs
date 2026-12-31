@@ -550,6 +550,25 @@ fn text_that_has_lost_its_class_is_only_likely() {
     check(&[("kit.h", kit), ("main.cpp", main)], &[("main.cpp", "|open(\"path\")", "~  void |open(const char*")]);
 }
 
+#[test]
+fn a_class_with_a_body_for_each_build_is_one_class() {
+    let kit = "#ifdef KIT_SMALL
+class Core { public: int size; int by() { return size; } };
+#else
+class Core { public: int size; int wide; int by() { return size + 1; } };
+#endif
+class Box : public Core { public: int fill(); };
+";
+    let main = "#include \"kit.h\"\nint wide;\nint Box::fill() { return wide + size; }\nint use(Box box, Core core) { return box.wide + core.by(); }\n";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[
+        ("kit.h", "by() { return |size; }", "class Core { public: int |size; int by() { return size; }"),
+        ("kit.h", "by() { return |size + 1", "class Core { public: int |size; int wide"),
+        ("main.cpp", "return |wide + size", "~int |wide; int by"),
+        ("main.cpp", "box.|wide", "int |wide; int by"),
+        ("main.cpp", "core.|by()", "~int |by() { return size + 1"),
+    ]);
+}
+
 /// Until somebody has worked out what a list can miss, none of them says that it is complete.
 #[test]
 fn no_list_is_complete_yet() {

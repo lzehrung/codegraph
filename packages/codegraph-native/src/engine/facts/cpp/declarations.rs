@@ -170,6 +170,16 @@ impl Cpp<'_, '_> {
         self.state.is_chosen |= is_made && self.owner.is_none() && !self.is_inside_code();
         let flags = self.front(node);
         let is_typed = self.is_typed(node);
+        let ty = part(node, "type").filter(|ty| ty.kind() == "type_identifier" && is_loud(self.b.text(*ty)));
+        let given = part(node, "declarator").filter(|list| list.kind() == "parenthesized_declarator");
+        // `Box::~Box() KIT_LOCKS(&mutex) {}`: the parser passes over the head, and takes the macro for a type.
+        if let (Some(ty), Some(list)) = (ty, given) {
+            self.of_call(ty, None, Form::Body);
+            self.arguments(list);
+            part(node, "body").into_iter().for_each(|body| self.children(body));
+            self.leave_head(0);
+            return;
+        }
         // `void lock() KIT_LOCKS(mutex) {}` in a class: the parser passes over the head, and takes the macro for it.
         let passed = parts(node).find(|part| part.is_error() && part.named_child_count() == 1).and_then(first_part);
         let is_loud = |head: Node| function_name(head).is_some_and(|name| is_loud(self.b.text(name)));
@@ -197,7 +207,7 @@ impl Cpp<'_, '_> {
         }
         if let Some(body) = body {
             let mut between = node.next_named_sibling();
-            while let Some(part) = between.filter(|part| part.end_byte() < body.start_byte()) {
+            while let Some(part) = between.filter(|part| part.end_byte() <= body.start_byte()) {
                 self.node(part);
                 between = part.next_named_sibling();
             }

@@ -15,6 +15,7 @@ use crate::engine::facts::flags::cpp as marks;
 use crate::engine::facts::{name_in, numbered_path, of_values, Language, List, TypePath, ROOT_PATH};
 use crate::engine::name::HashedSet;
 use crate::engine::tables::{directory_of, join, Candidates, End, Given, Key, Row, Standing as At, Stars, Written};
+use crate::engine::text::Span;
 
 /// How many files of one name are looked at for the end of a path in an `#include`.
 const MAX_NAMESAKES: usize = 64;
@@ -38,7 +39,7 @@ pub(crate) struct Memory {
     /// whether a macro opens one as well.
     parts: RefCell<HashedMap<TypePath, Part>>,
     /// What a class above another one has under a name, itself or from those above it.
-    above: RefCell<HashedMap<(ThingKey, Name, Usage, Option<UseId>), Said>>,
+    above: RefCell<HashedMap<(ThingKey, Name, Usage, bool, Option<UseId>), Said>>,
     /// See [`Resolver::cpp_calls`].
     pub(super) calls: OnceCell<std::collections::HashMap<UseId, List>>,
     /// See [`Resolver::cpp_joined`].
@@ -244,7 +245,7 @@ impl<'g> Resolver<'g> {
     /// code.
     fn cpp_above(&self, ask: &Ask, key: ThingKey, class: Symbol) -> Said {
         // The arguments of a call choose, so each has an answer of its own.
-        let wanted = (key, ask.name, ask.usage, ask.id.filter(|_| matches!(ask.usage, Usage::Call(_))));
+        let wanted = (key, ask.name, ask.usage, self.is_bare(ask), ask.id.filter(|_| matches!(ask.usage, Usage::Call(_))));
         if let Some(known) = self.memory.cpp.above.borrow().get(&wanted) {
             return *known;
         }
@@ -388,6 +389,14 @@ impl<'g> Resolver<'g> {
         if !is_all {
             found.retain(|each| !is_special(each));
         }
+        // The arms of an `#if` can each have a class of one name. In the body of one, its own members count.
+        if let (Some(_), Some(id), true) = (class, ask.id, found.len() > 1) {
+            let is_in = |span: Span, each: &Found| self.own_start(each).is_some_and(|start| span.start <= start && start < span.end);
+            let mut around = self.facts.scopes_from(self.facts.uses[id].scope).filter(|(_, scope)| scope.kind == ScopeKind::Type);
+            if let Some((_, own)) = around.find(|(_, scope)| found.iter().any(|each| marks::chosen(each.flags) && is_in(scope.span, each))) {
+                found.retain(|each| marks::outside(each.flags) || is_in(own.span, each));
+            }
+        }
         // `typedef struct row { } row;`, but not one of another arm of an `#if`, which only C++ code can have.
         let is_c = self.facts.language == Language::C;
         if found.iter().any(|each| each.flags.has(Flags::ALIAS) && (is_c || !marks::chosen(each.flags))) {
@@ -452,6 +461,10 @@ impl<'g> Resolver<'g> {
             // Something that nobody has read can have the name too, the call cannot mean it, or the arguments ask for another
             // template.
             [only] if is_odd => self.cpp_thing(only).map_or(Said::No, Said::Perhaps),
+            // A class with a body in each arm of an `#if`.
+            [only] if only.iter().filter(|each| is_type(each.kind) && marks::chosen(each.flags) && !marks::bodiless(each.flags)).count() > 1 => {
+                self.cpp_thing(only).map_or(Said::No, Said::Here)
+            }
             // What nobody here has a body for can come from a library, and so can what stands in another arm of an `#if`.
             [only] if only.iter().all(|each| self.is_elsewhere(ask, each)) => {
                 self.cpp_thing(only).map_or(Said::No, Said::Perhaps)
@@ -489,6 +502,11 @@ impl<'g> Resolver<'g> {
     /// Whether a declaration only says that something else has the thing, or stands where few builds read it.
     fn is_elsewhere(&self, ask: &Ask, found: &Found) -> bool {
         let is_promised = marks::bodiless(found.flags) && is_type(found.kind);
+        // Behind a dot nothing else has the name, also if some builds leave the member out.
+        let is_behind_dot = ask.id.is_some_and(|id| matches!(self.facts.uses[id].place, Place::Member(_))) && found.flags.has(Flags::MEMBER);
+        if is_behind_dot && !is_type(found.kind) && !marks::picky(found.flags) {
+            return false;
+        }
         is_promised || marks::picky(found.flags) || (marks::unusual(found.flags) || marks::chosen(found.flags)) && !self.is_inside(ask, found)
     }
 
@@ -511,10 +529,13 @@ impl<'g> Resolver<'g> {
         let is_rival = bodies.len() > 1 && bodies.iter().all(|each| marks::chosen(each.flags));
         if is_rival {
             let usual = bodies.iter().find(|each| !marks::unusual(each.flags)).unwrap_or(&bodies[0]);
-            return Some(match self.reader.is_trusting {
-                true => self.found(usual),
-                false => self.at_most(bodies.iter().map(|each| each.symbol), Reason::BuildVariants),
-            });
+            if self.reader.is_trusting {
+                return Some(self.found(usual));
+            }
+            let others = bodies.iter().filter(|each| each.symbol != usual.symbol);
+            let targets = std::iter::once(usual).chain(others).map(|each| Target::Declaration(each.symbol)).collect();
+            let rest = Some(Resolution::Ambiguous(Reason::BuildVariants));
+            return Some(Resolution::OneOf(self.set(Set { targets, rest, is_one: is_type(usual.kind) })));
         }
         // Two of them cannot stand beside each other, so one is in a namespace that a macro opens.
         let is_apart = bodies.iter().any(|each| each.symbol.file != bodies[0].symbol.file);

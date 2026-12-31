@@ -319,7 +319,8 @@ impl Cpp<'_, '_> {
                 "base" => drop(self.ty(part)),
                 "body" => {
                     let path = own.map(|own| of_values(self.b.facts.decls[own].path));
-                    if let Some(class) = path {
+                    if let Some(own) = own {
+                        let class = self.b.facts.decls[own].path;
                         term = self.b.term(Term::This { class, instance: false });
                     }
                     self.enumerators(part, path.filter(|_| is_closed), around, term);

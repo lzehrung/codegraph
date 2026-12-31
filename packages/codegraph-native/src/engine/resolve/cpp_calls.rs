@@ -159,6 +159,7 @@ impl<'g> Resolver<'g> {
             _ if named(param, &TEXT_NAMES) && named(arg, &TEXT_NAMES) => Fit::Made,
             _ if named(param, &TEXT_NAMES) && is_number(arg) || named(arg, &TEXT_NAMES) && is_number(param) => Fit::No,
             _ if is_number(param) && self.is_enum(arg) => Fit::Changed,
+            (_, Ty::Pointer(_)) if self.is_enum(arg) => Fit::No,
             (_, Ty::Named { kind: DeclKind::Enum, .. }) => Fit::No,
             (_, Ty::Named { .. } | Ty::Inline(_, Some(_))) => self.cpp_fit_class(arg, param, can_make),
             (Ty::Named { .. }, _) if (is_number(param) || matches!(param, Ty::Pointer(_)) || named(param, &TEXT_NAMES)) && self.cpp_stays(arg) => Fit::No,
