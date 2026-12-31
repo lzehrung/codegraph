@@ -1084,6 +1084,7 @@ async function findReferencesInternal(
   const terraformReferences = await findTerraformReferences(index, def, {
     includeDefinition: collectionMode === "all",
     ...(maxReferences === undefined ? {} : { maxReferences }),
+    ...(opts?.deferNamedOccurrenceProof ? { deferNameProof: opts.deferNamedOccurrenceProof } : {}),
   });
   if (terraformReferences) {
     if (terraformReferences.status === "ok") await attachReferenceContext(index, terraformReferences.references, opts);

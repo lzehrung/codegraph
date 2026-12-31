@@ -1,6 +1,7 @@
 import { createNavigationProvenance, okGoToResult } from "../../indexer/navigation-provenance.js";
 import { buildIndexedCandidateCoverage } from "../../indexer/navigation-references.js";
 import { rangeContains, sameDef } from "../../indexer/reference-context.js";
+import { unreadScriptUses } from "../../indexer/unread-script.js";
 import { siteKey } from "../../indexer/shared.js";
 import type {
   FindReferencesResult,
@@ -8,6 +9,7 @@ import type {
   GoToResult,
   ProjectIndex,
   Reference,
+  ReferenceCoverage,
   SymbolDef,
 } from "../../indexer/types.js";
 import type { FileId, Range } from "../../types.js";
@@ -17,6 +19,8 @@ import {
   resolveTerraformTarget,
   TERRAFORM_LANGUAGE_ID,
   terraformAddressMayName,
+  terraformNameInOtherLanguage,
+  terraformValuesCanReach,
   terraformDeclarationForDefinition,
   terraformFactsForFile,
   terraformModuleCallerFiles,
@@ -48,6 +52,8 @@ export async function goToTerraformDefinition(index: ProjectIndex, req: GoToRequ
 type FindTerraformReferencesOptions = {
   includeDefinition: boolean;
   maxReferences?: number;
+  /** Only a rename asks for the name in files of other languages, and only when nothing else makes it unsafe. */
+  deferNameProof?: (proof: () => Promise<ReferenceCoverage | undefined>) => void;
 };
 
 /** Declarations another module can name: inputs, outputs, and what a resource address names. */
@@ -57,7 +63,8 @@ const CROSS_MODULE_KINDS = new Set(["variable", "output", "module", "resource", 
  * References to a Terraform declaration, or null for other languages. Candidates are the files
  * of the declaring module plus, for input variables and outputs, the files that call that module
  * through a local source. Every candidate site resolves through `resolveTerraformTarget`, so
- * references agree with go-to-definition.
+ * references agree with go-to-definition. A values file that holds the name of an input variable
+ * is not read, so it leaves the list partial.
  */
 export async function findTerraformReferences(
   index: ProjectIndex,
@@ -81,6 +88,13 @@ export async function findTerraformReferences(
         candidateFiles.push(caller);
       }
     }
+  }
+  if (declaration?.kind === "variable") {
+    unavailableFiles.push(...unreadScriptUses(index, def, { canReach: terraformValuesCanReach(index, def) }));
+  }
+  if (declaration?.kind === "variable" || declaration?.kind === "output") {
+    const { kind } = declaration;
+    options.deferNameProof?.(() => Promise.resolve(terraformNameInOtherLanguage(index, def, kind)));
   }
   const maxReferences = options.maxReferences;
   const collectionLimit = maxReferences === undefined ? undefined : maxReferences + 1;

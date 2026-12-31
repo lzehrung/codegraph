@@ -57,6 +57,7 @@ import { newNameConflicts } from "./rename-new-name.js";
 import {
   isTerraformFile,
   isTerraformReservedRename,
+  terraformAddressChange,
   terraformRenameCollisions,
   terraformScopedDataCaptures,
 } from "../languages/terraform/resolution.js";
@@ -116,7 +117,14 @@ export type RenameUnsafeSite = {
 export type RenameConflict = {
   file: string;
   location?: SemanticLocation;
-  reason: "name_collision" | "shadowing" | "duplicate_export" | "invalid_identifier" | "case_only_filesystem_risk";
+  reason:
+    | "name_collision"
+    | "shadowing"
+    | "duplicate_export"
+    | "invalid_identifier"
+    | "case_only_filesystem_risk"
+    /** Terraform deletes the resource and creates it again, unless a `moved` block names both addresses. */
+    | "recreates_resource";
   existingHandle?: string;
   message: string;
 };
@@ -988,6 +996,18 @@ async function addTerraformConflicts(
       location: { file, range: target.range },
       reason: "invalid_identifier",
       message: `"${newName}" is reserved for Terraform module call arguments and cannot name an input variable.`,
+    });
+  }
+  const change = await terraformAddressChange(snapshot.index, target, newName);
+  if (change) {
+    const { kind, from, to } = change;
+    const file = normalizeAgentFilePath(snapshot.root, target.file);
+    const what = kind === "module" ? `every resource in ${from}` : from;
+    conflicts.push({
+      file,
+      location: { file, range: target.range },
+      reason: "recreates_resource",
+      message: `Terraform deletes ${what} and creates it again as ${to}, unless you add a "moved" block with from = ${from} and to = ${to}.`,
     });
   }
   for (const collision of await terraformRenameCollisions(snapshot.index, target, newName)) {

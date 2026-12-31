@@ -295,6 +295,9 @@ export interface LanguageDefinition {
    */
   unreadScriptFamily?: string;
 
+  /** The part of a file that search stores and shows, line by line, when the rest can hold secrets. */
+  searchedText?: (source: string) => string;
+
   /**
    * Set for a language the Rust engine can index: the kind of manifest that places its imports, or "none". A family has it
    * in all of its languages or in none. Its files name each other's declarations, so an engine that sees only some of them would

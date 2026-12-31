@@ -14,6 +14,7 @@ import {
   AGENT_SEARCH_RANK_REASONS_PER_RESULT_LIMIT,
   AGENT_SEARCH_RESULT_LIMIT,
 } from "../presentation/bounds.js";
+import { supportForFileWithoutHeaderSample } from "../languages.js";
 import { normalizePath } from "../util/paths.js";
 import { mapLimit } from "../util/concurrency.js";
 import { errorMessage } from "../util/errors.js";
@@ -1247,7 +1248,8 @@ async function readSearchableFile(file: string): Promise<string | null> {
   try {
     const stat = await fs.stat(file);
     if (stat.size > MAX_TEXT_BYTES) return null;
-    return await fs.readFile(file, "utf8");
+    const source = await fs.readFile(file, "utf8");
+    return supportForFileWithoutHeaderSample(file)?.searchedText?.(source) ?? source;
   } catch {
     return null;
   }

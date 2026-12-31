@@ -1,14 +1,22 @@
 import path from "node:path";
 import { getCompilationUnitPeers } from "../../indexer/compilation-units.js";
+import { unaccountedAt } from "../../indexer/navigation-references.js";
 import {
   assertQuerySourceForIndex,
   ensureParsedContextForIndex,
+  isQuerySourceUnavailable,
+  readQuerySourceForIndexSync,
   rethrowStaleQuerySource,
 } from "../../indexer/parsed-cache.js";
-import type { ModuleIndex, ProjectIndex, SymbolDef } from "../../indexer/types.js";
+import { referenceModuleTable } from "../../indexer/reference-query-index.js";
+import type { ModuleIndex, ProjectIndex, ReferenceCoverage, SymbolDef } from "../../indexer/types.js";
+import { unreadScriptCoverage } from "../../indexer/unread-script.js";
+import { isGraphOnlyLanguage } from "../../document-links/language-ids.js";
 import { supportForFileWithoutHeaderSample } from "../../languages.js";
 import { isNativeRequiredUnavailableError } from "../../native/runtime.js";
 import type { FileId, Range } from "../../types.js";
+import { bloomFilterMayContainName } from "../../util/bloom-filter.js";
+import { collectLineStartOffsets, positionAtOffset } from "../../util/lines.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { terraformLocalModuleDirectory } from "../../util/resolution/terraform.js";
 import {
@@ -111,6 +119,60 @@ function indexedTerraformFileInDirectory(index: ProjectIndex, directory: string)
     directoryLookups.set(index, lookup);
   }
   return lookup.files.get(fileIdentityKey(directory));
+}
+
+/**
+ * Whether a file that sets input variables can set those of the module that declares `def`. It sets
+ * the ones of its own directory, or of the nearest module above it (`env/prod.tfvars`). A
+ * `terragrunt.hcl` with no module beside it names one in its `source`, and a `.tfvars` file with
+ * none above it is named on a command line. Nobody reads either, so both can mean any module.
+ */
+export function terraformValuesCanReach(index: ProjectIndex, def: SymbolDef): (entry: { file: FileId }) => boolean {
+  const moduleKey = fileIdentityKey(path.dirname(def.file));
+  return ({ file }) => {
+    const namesModule = path.extname(file).toLowerCase() === ".hcl";
+    for (let directory = path.dirname(file); ; directory = path.dirname(directory)) {
+      if (indexedTerraformFileInDirectory(index, directory)) return fileIdentityKey(directory) === moduleKey;
+      if (namesModule || path.dirname(directory) === directory) return true;
+    }
+  };
+}
+
+/**
+ * The first place where a file of another language holds the name of an input variable or an output
+ * as a word: a test that reads the output `vpc_id`, or a script that sets `TF_VAR_region`. A name in
+ * documentation breaks nothing when it stays. The name filters choose which files are read.
+ */
+export function terraformNameInOtherLanguage(
+  index: ProjectIndex,
+  def: SymbolDef,
+  kind: "variable" | "output",
+): ReferenceCoverage | undefined {
+  const name = def.localName;
+  const names = kind === "variable" ? [name, `TF_VAR_${name}`] : [name];
+  const word = new RegExp(`(?<!\\p{ID_Continue})(?:${names.join("|")})(?!\\p{ID_Continue})`, "u");
+  for (const { file, key, support } of referenceModuleTable(index).entries) {
+    if (!support || support.id === TERRAFORM_LANGUAGE_ID || isGraphOnlyLanguage(support.id)) continue;
+    if (!bloomFilterMayContainName(index.bloomFilters?.get(key), support, names)) continue;
+    const source = readableSource(index, file);
+    if (source === null) return unreadScriptCoverage(file);
+    const match = word.exec(source);
+    if (!match) continue;
+    const lineStarts = collectLineStartOffsets(source);
+    const end = match.index + match[0].length;
+    const start = positionAtOffset(lineStarts, end - name.length);
+    return unaccountedAt(file, { start, end: positionAtOffset(lineStarts, end) });
+  }
+  return undefined;
+}
+
+function readableSource(index: ProjectIndex, file: FileId): string | null {
+  try {
+    return readQuerySourceForIndexSync(index, file);
+  } catch (error) {
+    if (!isQuerySourceUnavailable(error)) throw error;
+    return null;
+  }
 }
 
 /** Every indexed Terraform file, in path order. */
@@ -334,6 +396,22 @@ export async function terraformScopedDataCaptures(
     if (inCapturingCheck) captured.push(reference);
   }
   return captured;
+}
+
+/**
+ * The addresses of a resource or a module call before and after a rename. Terraform keeps what it
+ * created under this address, so it replaces everything there when the address changes.
+ */
+export async function terraformAddressChange(
+  index: ProjectIndex,
+  def: SymbolDef,
+  newName: string,
+): Promise<{ kind: "resource" | "module"; from: string; to: string } | undefined> {
+  if (!isTerraformFile(index, def.file)) return undefined;
+  const declaration = await terraformDeclarationForDefinition(index, def);
+  if (declaration?.kind !== "resource" && declaration?.kind !== "module") return undefined;
+  const type = declaration.kind === "module" ? "module" : declaration.type;
+  return { kind: declaration.kind, from: `${type}.${declaration.name}`, to: `${type}.${newName}` };
 }
 
 /** Input variable names Terraform reserves because module calls use them as meta-arguments. */

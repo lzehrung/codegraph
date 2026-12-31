@@ -57,6 +57,7 @@ export type LanguageSupport = {
   referenceRange?: LanguageDefinition["referenceRange"];
   bloomProbeName?: (name: string) => string;
   unreadScriptFamily?: string;
+  searchedText?: (source: string) => string;
   rustEngineManifests?: LanguageDefinition["rustEngineManifests"];
   bloomUnprobeableIdentifiers?: boolean;
   alternateUseNames?: (declared: string) => readonly string[];
@@ -106,6 +107,7 @@ function adaptDefinition(def: LanguageDefinition): LanguageSupport {
     ...(def.referenceRange ? { referenceRange: def.referenceRange } : {}),
     ...(def.bloomProbeName ? { bloomProbeName: def.bloomProbeName } : {}),
     ...(def.unreadScriptFamily ? { unreadScriptFamily: def.unreadScriptFamily } : {}),
+    ...(def.searchedText ? { searchedText: def.searchedText } : {}),
     get rustEngineManifests() {
       return def.rustEngineManifests;
     },
@@ -202,7 +204,18 @@ export function supportForFileWithoutHeaderSample(
   const mapped = mappedSupportForFile(filename, extensionMap);
   if (mapped) return mapped;
   const ext = path.extname(filename).toLowerCase();
-  return LANGUAGE_SUPPORTS.find((s) => s.matchExts.includes(ext));
+  return LANGUAGE_SUPPORTS.find((s) => s.matchExts.includes(ext)) ?? supportForLongEnding(filename);
+}
+
+/** The endings that hold more than the last extension of a file, such as `.tfvars.json`. */
+const LONG_ENDINGS = LANGUAGE_SUPPORTS.flatMap((support) =>
+  support.matchExts.filter((ending) => path.extname(`file${ending}`) !== ending).map((ending) => ({ ending, support })),
+);
+
+function supportForLongEnding(filename: string): LanguageSupport | undefined {
+  // path-identity: spelling -- This is a case-insensitive suffix check, not a path identity comparison.
+  const lowerFilename = filename.toLowerCase();
+  return LONG_ENDINGS.find(({ ending }) => lowerFilename.endsWith(ending))?.support;
 }
 
 export function supportForFile(

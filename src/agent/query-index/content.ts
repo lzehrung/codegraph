@@ -192,8 +192,9 @@ export async function prepareQueryIndexFile(input: QueryIndexFileInput): Promise
       };
     }
 
-    const text = await fs.readFile(input.absolutePath, "utf8");
-    const support = supportForFileWithSource(input.absolutePath, text);
+    const source = await fs.readFile(input.absolutePath, "utf8");
+    const support = supportForFileWithSource(input.absolutePath, source);
+    const text = support?.searchedText?.(source) ?? source;
     return {
       path: input.path,
       sourceIdentity: input.sourceIdentity,
