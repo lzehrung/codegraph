@@ -31,6 +31,10 @@ pub(crate) const MACROS: TypePath = 16;
 /// The scope that only a name behind `struct`, `union` or `enum` stands in, where C looks for a tag before anything else.
 pub(crate) const TAGS: TypePath = 32;
 
+/// What stands in front of the name of a module in an import, and of the one that a file has bodies for.
+pub(crate) const MODULE: &str = "module ";
+pub(crate) const OWN_MODULE: &str = "own module ";
+
 /// What holds the names of the namespaces that macros open.
 pub(crate) const HIDDEN: TypePath = 48;
 
@@ -74,7 +78,7 @@ pub(crate) const NOT_NAMES: &[&str] = &[
 ];
 
 /// Words of C++ that the grammar of C takes for the name of a type, as in `namespace kit { int size(void); }`.
-const WORDS: [&str; 6] = ["class", "constexpr", "namespace", "template", "typename", "using"];
+const WORDS: [&str; 7] = ["class", "constexpr", "import", "namespace", "template", "typename", "using"];
 
 /// What only C++ has. A text full of macros can look better to that grammar by chance.
 const ONLY_CPP: [&str; 10] = [
@@ -154,7 +158,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let (this, owner, opened, entered, friend_of, defined) = Default::default();
     let state = State { is_plain: is_c, ..State::default() };
     let condition = None;
-    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, given: HashSet::new(), asked: String::new(), bound: None, is_broken: false, done: 0, is_condition: false };
+    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, given: HashSet::new(), asked: String::new(), bound: None, module: None, is_broken: false, done: 0, is_condition: false };
     if root.is_error() {
         cpp.broken(root);
     } else {
@@ -182,6 +186,8 @@ struct State {
     is_unusual: bool,
     /// In a namespace without a name.
     is_internal: bool,
+    /// Behind the `export` of a module.
+    is_exported: bool,
     /// In C, or in `extern "C"`.
     is_plain: bool,
     /// Where the innermost arm of an `#if` ends, if the current place is in one. Up to there the arm is all there is.
@@ -225,6 +231,8 @@ struct Cpp<'b, 's> {
     bound: Option<Range<usize>>,
     /// The macros that the file has defined so far.
     defined: HashMap<Name, Vec<DeclId>>,
+    /// The module that the file belongs to.
+    module: Option<String>,
     /// Whether the current place is in text that the parser gave up on.
     is_broken: bool,
     /// Up to where the text has been read out of its order.
@@ -377,6 +385,13 @@ impl<'s> Lowering<'s> for Cpp<'_, 's> {
             // Behind these stands the name of a macro, and nothing else.
             "attribute_macro" | "macro_statement" | "preproc_defined" => self.of_macro(node),
             "attribute_declaration" | "attribute_specifier" | "gnu_asm_expression" => self.opaque(node),
+            "module_declaration" => self.module(node),
+            "import_declaration" => self.module_import(node),
+            "export_declaration" => {
+                let around = std::mem::replace(&mut self.state.is_exported, true);
+                self.children(node);
+                self.state.is_exported = around;
+            }
             "namespace_definition" => self.namespace(node),
             "using_declaration" => self.using(node),
             "linkage_specification" => {
@@ -466,11 +481,51 @@ impl Cpp<'_, '_> {
             self.is_condition = false;
             return;
         }
-        let from = self.b.text(path).trim_matches('"').into();
-        let span = Some(self.b.spelled(path).0);
-        let import = Import { imported_span: span, ..Import::new(from, ImportKind::Effect, Builder::module_scope()) };
+        self.import_from(self.b.text(path).trim_matches('"').to_string(), path);
+    }
+
+    /// `export module kit.core;` in the file that declares it. `module kit.core;` stands in one that has bodies for it, and
+    /// sees all of it.
+    fn module(&mut self, node: Node) {
+        let Some(name) = node.child_by_field_name("name") else { return };
+        let part = node.child_by_field_name("partition").map_or("", |part| self.b.text(part));
+        let whole = format!("{}{part}", self.b.text(name));
+        self.module = Some(self.b.text(name).to_string());
+        if has_word(node, "export") {
+            self.b.facts.package = Some(self.b.name(&whole));
+            self.leads(name, None);
+        } else {
+            self.import_from(format!("{OWN_MODULE}{whole}"), name);
+        }
+    }
+
+    /// `import kit.core;`, `import :part;` and `import "kit.h";`
+    fn module_import(&mut self, node: Node) {
+        let field = |name| node.child_by_field_name(name);
+        if let Some(name) = field("name") {
+            self.import_from(format!("{MODULE}{}", self.b.text(name)), name);
+        } else if let Some(part) = field("partition") {
+            let own = self.module.clone().unwrap_or_default();
+            self.import_from(format!("{MODULE}{own}{}", self.b.text(part)), part);
+        } else if let Some(header) = field("header") {
+            self.import_from(self.b.text(header).trim_matches('"').to_string(), header);
+        }
+    }
+
+    fn import_from(&mut self, from: String, name: Node) {
+        let span = Some(self.b.spelled(name).0);
+        let import = Import { imported_span: span, ..Import::new(from.into(), ImportKind::Effect, Builder::module_scope()) };
         let id = self.b.import(import);
-        self.b.add_use(path, Place::Address(Some(id)), Usage::Read);
+        self.leads(name, Some(id));
+    }
+
+    /// Takes a path, or each word in the name of a module.
+    fn leads(&mut self, name: Node, import: Option<ImportId>) {
+        let is_path = matches!(name.kind(), "string_literal" | "system_lib_string");
+        match name.named_child_count() {
+            count if count > 0 && !is_path => parts(name).for_each(|word| self.leads(word, import)),
+            _ => drop(self.b.add_use(name, Place::Address(import), Usage::Read)),
+        }
     }
 
     /// `#define`. The body can mean something else at each place that uses the macro, so its names are only likely.
@@ -687,6 +742,10 @@ impl Cpp<'_, '_> {
     fn marks(&self) -> Properties {
         let State { is_chosen, is_unusual, is_internal, .. } = self.state;
         let mut flags = Properties::default();
+        // A module keeps what it does not export to itself.
+        if self.module.is_some() && !self.state.is_exported && self.owner.is_none() {
+            flags |= Flags::PRIVATE;
+        }
         for (is_set, mark) in [(is_chosen, marks::CHOSEN), (is_unusual, marks::UNUSUAL), (is_internal, marks::INTERNAL)] {
             if is_set {
                 flags |= mark;

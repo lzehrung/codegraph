@@ -333,6 +333,15 @@ done: return dm::add(7, 8);
 }
 
 #[test]
+fn a_macro_counts_from_the_include_on_that_brings_it() {
+    let main = "int SIZE = 0;\n#include \"kit.h\"\nint first = SIZE;\n";
+    check(&[("kit.h", "#define SIZE 3\n"), ("main.cpp", main)], &[
+        ("main.cpp", "int |SIZE", "int |SIZE"),
+        ("main.cpp", "first = |SIZE", "#define |SIZE"),
+    ]);
+}
+
+#[test]
 fn a_macro_ends_where_the_text_takes_it_back() {
     let kit = "#define ROW int
 #define SIZE 4
@@ -548,6 +557,44 @@ fn text_that_has_lost_its_class_is_only_likely() {
 ";
     let main = "#include \"kit.h\"\nvoid run() { open(\"path\"); }\n";
     check(&[("kit.h", kit), ("main.cpp", main)], &[("main.cpp", "|open(\"path\")", "~  void |open(const char*")]);
+}
+
+#[test]
+fn an_import_brings_what_its_module_exports() {
+    let core = "export module kit.core;\nexport int size() { return wide(); }\nint wide();\nexport namespace kit { struct Row { int by; }; }\nexport { int late; }\n";
+    let own = "module kit.core;\nint wide() { return late; }\n";
+    let main = "import kit.core;\nimport twice;\nint use(kit::Row row) { return size() + row.by + wide() + late + both(); }\n";
+    let [one, two] = ["export module twice;\nexport int both();\n", "export module twice;\nexport int both() { return 2; }\n"];
+    let files = [("core.cppm", core), ("core.cpp", own), ("main.cpp", main), ("one.cppm", one), ("two.cppm", two), ("other.cpp", "int size();\n")];
+    check(&files, &[
+        ("main.cpp", "return |size()", "int |size() {"),
+        ("main.cpp", "kit::|Row", "struct |Row"),
+        ("main.cpp", "row.|by", "int |by"),
+        ("main.cpp", "+ |late", "int |late"),
+
+        ("core.cpp", "return |late", "int |late"),
+        ("core.cpp", "int |wide", "int |wide() { return late"),
+    ]);
+    let now = Fixture::new(&files).now();
+    assert_eq!(ask(&now, "main.cpp", main, "|wide()"), ["External"]);
+}
+
+#[test]
+fn a_macro_in_a_class_can_declare_what_it_is_given() {
+    let kit = "#define KIT_VALUE(name) int name
+#define KIT_FIXED(name) name(const name&) = delete
+extern KIT_VALUE(size);
+class Box { public: KIT_VALUE(size); int fill() const; Box(); KIT_FIXED(Box); };
+class Lid { KIT_VALUE(wide); int fill() const; int wide; };
+";
+    let main = "#include \"kit.h\"\nint Box::fill() const { return size; }\nint use(Box& box) { return box.size + size; }\nBox* made = new Box();\nint Lid::fill() const { return wide; }\n";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[
+        ("main.cpp", "{ return |size; }", "~KIT_VALUE(|size); int fill"),
+        ("main.cpp", "box.|size", "~KIT_VALUE(|size); int fill"),
+        ("main.cpp", "+ |size", "extern KIT_VALUE(|size)"),
+        ("main.cpp", "new |Box()", "class |Box"),
+        ("main.cpp", "return |wide", "const; int |wide"),
+    ]);
 }
 
 #[test]

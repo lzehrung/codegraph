@@ -10,7 +10,7 @@ use std::sync::LazyLock;
 use super::cpp_calls::Choice;
 use super::ty::{Origin, Ty};
 use super::*;
-use crate::engine::facts::cpp::{is_loud, HIDDEN, MACROS, TAGS};
+use crate::engine::facts::cpp::{is_loud, HIDDEN, MACROS, MODULE, OWN_MODULE, TAGS};
 use crate::engine::facts::flags::cpp as marks;
 use crate::engine::facts::{name_in, numbered_path, of_values, Language, List, TypePath, ROOT_PATH};
 use crate::engine::name::HashedSet;
@@ -44,6 +44,8 @@ pub(crate) struct Memory {
     pub(super) calls: OnceCell<std::collections::HashMap<UseId, List>>,
     /// See [`Resolver::cpp_joined`].
     joined: OnceCell<HashedSet<UseId>>,
+    /// From where on in the text of this file another one is a part of it.
+    starts: OnceCell<HashedMap<FileId, u32>>,
     /// What the names of templates are given.
     given: OnceCell<HashedMap<UseId, List>>,
 }
@@ -85,6 +87,14 @@ impl<'g> Resolver<'g> {
     /// Where an `#include` leads: beside the file, below the root, or to the only file with such an end of its path.
     pub(crate) fn cpp_include(&self, import: Option<ImportId>, from: &str) -> ImportTarget {
         let from = import.map_or(from, |import| &self.facts.imports[import].from);
+        if let Some(name) = from.strip_prefix(MODULE).or(from.strip_prefix(OWN_MODULE)) {
+            let mut all = self.reader.in_package(self.unit, Name::new(name));
+            return match (all.next(), all.next()) {
+                (Some(only), None) => ImportTarget::File(only),
+                (None, _) => ImportTarget::Outside,
+                _ => ImportTarget::Missing,
+            };
+        }
         let (path, is_quoted) = from.strip_prefix('<').map_or((from, true), |rest| (rest.trim_end_matches('>'), false));
         let stands = |directory: &str| match self.reader.standing(&join(directory, path))? {
             At::File(file, _) | At::Closed(file) => Some(ImportTarget::File(file)),
@@ -143,6 +153,22 @@ impl<'g> Resolver<'g> {
     /// Whether the text of a file is a part of this one.
     fn cpp_sees(&self, file: FileId) -> bool {
         file == self.file || self.cpp_seen().1.contains(&file)
+    }
+
+    /// Where the first `#include` stands that brings a file.
+    fn cpp_start(&self, file: FileId) -> Option<u32> {
+        let starts = self.memory.cpp.starts.get_or_init(|| {
+            let mut starts = HashedMap::default();
+            for (id, import) in self.facts.imports.iter() {
+                let (ImportTarget::File(file), Some(span)) = (self.cpp_include(Some(id), ""), import.imported_span) else { continue };
+                self.cpp_included(file, |files| files.iter().for_each(|file| {
+                    let first = starts.entry(*file).or_insert(span.start);
+                    *first = span.start.min(*first);
+                }));
+            }
+            starts
+        });
+        starts.get(&file).copied()
     }
 
     fn cpp_top(&self) -> ThingKey {
@@ -212,7 +238,12 @@ impl<'g> Resolver<'g> {
         }
         if brought != Said::No {
             let is_near = sources.given.iter().any(|(name, ..)| *name == ask.name);
-            return if !is_near && self.is_in_class(ask, key) { Said::No } else { brought };
+            return match brought {
+                _ if !is_near && self.is_in_class(ask, key) => Said::No,
+                // Another namespace that is opened here can have the name too, and nobody knows which one that is.
+                Said::Here(found) if !is_near && sources.is_unknown => Said::Perhaps(found),
+                _ => brought,
+            };
         }
         let above = self.equals(sources.above.iter().map(|(key, class)| self.cpp_above(ask, *key, *class)));
         match above {
@@ -389,6 +420,11 @@ impl<'g> Resolver<'g> {
         if !is_all {
             found.retain(|each| !is_special(each));
         }
+        // A macro that is given the name of a member does not declare one: `void run() KIT_LOCKS(mutex);`.
+        let is_value = |each: &Found| each.kind == DeclKind::Variable && !marks::picky(each.flags);
+        if class.is_some() && found.iter().any(is_value) {
+            found.retain(|each| each.kind != DeclKind::Variable || is_value(each));
+        }
         // The arms of an `#if` can each have a class of one name. In the body of one, its own members count.
         if let (Some(_), Some(id), true) = (class, ask.id, found.len() > 1) {
             let is_in = |span: Span, each: &Found| self.own_start(each).is_some_and(|start| span.start <= start && start < span.end);
@@ -402,6 +438,12 @@ impl<'g> Resolver<'g> {
         if found.iter().any(|each| each.flags.has(Flags::ALIAS) && (is_c || !marks::chosen(each.flags))) {
             found.retain(|each| each.flags.has(Flags::ALIAS) || !is_type(each.kind));
         }
+        // What a module does not export, only its own files see.
+        let is_kept = |each: &Found| each.flags.has(Flags::PRIVATE) && each.symbol.file != self.file && {
+            let mut own = self.facts.imports.iter().filter(|(_, import)| import.from.starts_with(OWN_MODULE));
+            !own.any(|(id, _)| self.cpp_include(Some(id), "") == ImportTarget::File(each.symbol.file))
+        };
+        found.retain(|each| !is_kept(each));
         let is_seen = |each: &Found| match class {
             Some(class) if !marks::outside(each.flags) => each.symbol.file == class.file,
             _ => self.cpp_sees(each.symbol.file),
@@ -635,9 +677,11 @@ impl<'g> Resolver<'g> {
         let is_over = |each: &Found| {
             marks::undone(each.flags) && (own(each).is_none() || at != u32::MAX && until(each).is_some_and(|until| until <= at))
         };
-        found.retain(|each| {
-            is_used(each) && self.cpp_sees(each.symbol.file) && own(each).is_none_or(|start| start < at) && !is_over(each)
-        });
+        let is_before = |each: &Found| match each.symbol.file {
+            file if file == self.file => own(each).is_none_or(|start| start < at),
+            file => self.cpp_start(file).is_none_or(|start| start < at),
+        };
+        found.retain(|each| is_used(each) && self.cpp_sees(each.symbol.file) && is_before(each) && !is_over(each));
         // The last definition in the file itself takes the place of all before it, up to the end of its arm of an `#if`.
         let last = found.iter().filter(|each| own(each).is_some()).max_by_key(|each| own(each)).copied();
         if let Some(last) = last.filter(|last| until(last).is_some_and(|until| until > at)) {

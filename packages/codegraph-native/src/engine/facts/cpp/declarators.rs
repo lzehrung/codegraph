@@ -379,7 +379,21 @@ impl Cpp<'_, '_> {
             Some(list) if self.membership() == Flags::MEMBER && !self.is_inside_code() => {
                 let names: Vec<_> = parts(list).map(|part| self.b.text(part).to_string()).collect();
                 self.given.extend(names.iter().map(|name| self.b.name(name)));
-                self.opaque(list);
+                // `KIT_VALUE(size);` most likely declares a value of this name.
+                let mut inner = parts(list).last().filter(|part| names.len() == 1 && part.kind() == "parameter_declaration");
+                while let Some(part) = inner.filter(|part| part.child_count() > 0) {
+                    inner = first_part(part).filter(|_| part.named_child_count() == 1);
+                }
+                let class = self.b.facts.scopes[self.outside_of_heads()].decl.map(|class| self.b.facts.decls[class].name);
+                let is_class = |own: Node| class.is_some_and(|class| self.b.facts.text(class) == self.b.text(own));
+                let is_made = |own: &Node| own.kind().ends_with("identifier") && !is_class(*own);
+                match inner.filter(is_made) {
+                    Some(own) => {
+                        let flags = self.marks() | Flags::MEMBER | marks::PICKY;
+                        self.b.declare_in(own, DeclKind::Variable, flags, self.outside_of_heads(), of_values(self.b.container()));
+                    }
+                    None => self.opaque(list),
+                }
             }
             Some(list) => self.arguments(list),
             None => {}
