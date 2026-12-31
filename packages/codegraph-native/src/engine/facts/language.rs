@@ -38,6 +38,37 @@ pub(crate) enum Family {
 /// The grammar that also reads JSON with comments, by its id.
 pub(crate) const JSON_GRAMMAR: &str = "js";
 
+/// Grammar lookup for lowering source and embedded text, not the public parser API.
+pub(super) fn grammar_for_id(id: &str) -> Option<tree_sitter::Language> {
+    match id {
+        "postgres" => Some(tree_sitter_postgres::LANGUAGE.into()),
+        "plpgsql" => Some(tree_sitter_postgres::LANGUAGE_PLPGSQL.into()),
+        _ => crate::languages::language_for_id(id),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::grammar_for_id;
+
+    #[test]
+    fn postgres_grammars_are_private_and_read_statements_and_functions() {
+        for (id, source, expected) in [
+            ("postgres", "SELECT id FROM books WHERE id = 1;", "SelectStmt"),
+            ("postgres", "CREATE FUNCTION total() RETURNS integer AS $$ BEGIN RETURN 1; END; $$ LANGUAGE plpgsql;", "CreateFunctionStmt"),
+            ("plpgsql", "BEGIN PERFORM 1; END;", "stmt_perform"),
+            ("plpgsql", "DECLARE total integer := 1; BEGIN RETURN total; END;", "stmt_return"),
+        ] {
+            assert!(crate::languages::language_for_id(id).is_none());
+            let grammar = grammar_for_id(id).unwrap();
+            let tree = crate::parser_pool::parse_source(source, id, &grammar).unwrap();
+            let root = tree.root_node();
+            let parsed = root.to_sexp();
+            assert!(!root.has_error() && parsed.contains(&format!("({expected}")), "{id}: {parsed}");
+        }
+    }
+}
+
 pub(crate) const LANGUAGES: [Language; 13] = [
     Language::Go,
     Language::JavaScript,
