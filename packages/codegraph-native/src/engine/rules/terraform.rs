@@ -17,5 +17,6 @@ pub(super) static RULES: Rules = Rules {
     loaded: |resolver, at, import| resolver.terraform_loaded(at, import),
     has: |resolver, ask, of| resolver.terraform_has(ask, of),
     beyond: &[|resolver, ask| resolver.terraform_own(ask)],
+    depends: Some(super::is_no_namespace),
     ..Rules::OPEN
 };

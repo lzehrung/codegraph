@@ -1,6 +1,6 @@
 //! Terraform in the engine.
 
-use super::support::{ask, declared_in, everything, uses_of, Fixture};
+use super::support::{ask, declared_in, depends, everything, uses_of, Fixture};
 use crate::engine::answers::{rename_references, DoubtKind, Purpose};
 use crate::engine::facts::FileFacts;
 
@@ -365,5 +365,31 @@ fn an_edit_asks_again_what_it_touches() {
         let now = project.edit(path, text);
         assert_eq!(far(&project), meant, "{path}");
         assert_eq!(everything(&now), everything(&project.fresh()), "{path}");
+    }
+}
+
+/// A file depends on those with what it names, and not on the others of its folder.
+#[test]
+fn a_file_depends_on_what_it_names() {
+    let files = [
+        ("variables.tf", "variable \"zone\" {}\n"),
+        ("locals.tf", "locals {\n  zone = 1\n}\n"),
+        ("calls.tf", "module \"box\" {\n  source = \"./box\"\n}\n"),
+        ("box/main.tf", "variable \"zone\" {}\n"),
+        ("box/outputs.tf", "output \"zone\" {\n  value = 1\n}\n"),
+        ("far/main.tf", "variable \"zone\" {}\n"),
+    ];
+    let forms: [(&str, &[&str]); 5] = [
+        ("var.zone", &["variables.tf zone"]),
+        ("local.zone", &["locals.tf zone"]),
+        ("module.box.zone", &["calls.tf box", "box/outputs.tf zone"]),
+        ("[for zone in [] : zone]", &[]),
+        ("\"var.zone\"", &[]),
+    ];
+    for (value, expected) in forms {
+        let text = format!("resource \"box_thing\" \"a\" {{\n  size = {value}\n}}\n");
+        let mut all = files.to_vec();
+        all.push(("user.tf", &text));
+        assert_eq!(depends(&Fixture::new(&all), "user.tf"), expected, "{value}");
     }
 }

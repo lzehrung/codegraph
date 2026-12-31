@@ -301,8 +301,8 @@ pub(crate) struct Rules {
     /// both write the same? All of them stand in the given files, which spell the name.
     pub parted: Option<fn(&Generation, &HashSet<Declared>, &[FileId], usize) -> Vec<Doubt>>,
     /// Does a file depend on another one because a use of its means this declaration there? A part of a namespace says nothing
-    /// about what is taken from it.
-    pub depends: fn(&FileFacts, &FileResults, UseId, &Decl) -> bool,
+    /// about what is taken from it. Nothing where the imports say all that a file depends on.
+    pub depends: Option<fn(&FileFacts, &FileResults, UseId, &Decl) -> bool>,
     /// Where do functions of one name overload each other, if at all?
     pub overloads: Option<OverloadOwner>,
     /// Which files that nobody lists could stand behind a path in an import, with a suffix of its ends, although none of
@@ -384,7 +384,7 @@ impl Rules {
         unproven: |_, _, _| Some(DoubtKind::OpenUse(Reason::Unsupported)),
         new_name_obstacle: |_, _, _, _, _| None,
         parted: None,
-        depends: is_no_namespace,
+        depends: None,
         overloads: None,
         files_behind: |_, _, _| Vec::new(),
         held: None,
