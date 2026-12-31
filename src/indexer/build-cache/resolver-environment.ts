@@ -11,7 +11,7 @@ import {
   type TsconfigFilesRead,
   type TsconfigResolution,
 } from "../../util/resolution/tsconfig.js";
-import type { Observation } from "../../util/observation.js";
+import type { Observation } from "../../util/observation-types.js";
 import { pythonPackagingInputs } from "../../util/resolution/python.js";
 import { PYTHON_MANIFEST } from "../../util/resolution/python-source-layout.js";
 import type { CargoManifestRead } from "../../util/resolution/cargo-targets.js";

@@ -20,13 +20,8 @@ import type { LanguageDefinition } from "../languages/types.js";
 import { recordNativeBackendOutcome, recordParserBackendDegradation } from "../native/native-backend-report.js";
 import { parseJsonc } from "../util/comments.js";
 import { mapLimit } from "../util/concurrency.js";
-import {
-  collectResolutionProbes,
-  observeFiles,
-  observeText,
-  type Observation,
-  type Observations,
-} from "../util/observation.js";
+import type { Observation, Observations } from "../util/observation-types.js";
+import { collectResolutionProbes, observeFiles, observeText } from "../util/observation.js";
 import { withResolutionProbes, type ResolutionProbeLog } from "../util/fs-probe-cache.js";
 import { readCsharpManifests } from "../util/csharp-project-usings.js";
 import { directoriesAround, fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";

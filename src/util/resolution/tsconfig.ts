@@ -14,7 +14,8 @@ import { logWithLevel, type LogLevel } from "../../logging.js";
 import { parseJsonc } from "../comments.js";
 import { isMissingPathError } from "../errors.js";
 import { currentProbeCache } from "../fs-probe-cache.js";
-import { textDigest, type Observation } from "../observation.js";
+import type { Observation } from "../observation-types.js";
+import { textDigest } from "../observation.js";
 import { fileIdentityKey, isFilePathWithinRoot, normalizePath, stripBom } from "../paths.js";
 import { fileExists } from "../workspace.js";
 

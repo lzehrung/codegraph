@@ -8,7 +8,7 @@ import {
   type ProjectFileInfo,
 } from "../util/project-files.js";
 import type { FileId, Graph } from "../types.js";
-import type { Observations } from "../util/observation.js";
+import type { Observations } from "../util/observation-types.js";
 import type { BloomFilterCache } from "../util/bloom-filter.js";
 import type { ParsedFileContext } from "./parse-context.js";
 import { retainedParsedCache } from "./parsed-cache.js";

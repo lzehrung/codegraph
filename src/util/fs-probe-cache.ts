@@ -3,7 +3,7 @@ import fs, { type Dirent } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { directoryListingPath, isMissingPathError } from "./errors.js";
-import type { Observation } from "./observation.js";
+import type { Observation } from "./observation-types.js";
 
 /**
  * Answers the existence, type, and real-path questions of module resolution from one `readdir` per

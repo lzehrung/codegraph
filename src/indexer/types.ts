@@ -1,4 +1,4 @@
-import type { Observation, Observations } from "../util/observation.js";
+import type { Observation, Observations } from "../util/observation-types.js";
 import type { GraphAdjacencyIndex } from "../graphs/adjacency.js";
 import type { GraphBuildOptions } from "../graphs/types.js";
 import type { LogLevel } from "../logging.js";

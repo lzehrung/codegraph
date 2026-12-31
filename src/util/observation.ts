@@ -9,23 +9,10 @@ import { mapLimit } from "./concurrency.js";
 import { OutsideProjectRootError } from "./confined-file.js";
 import { isMissingPathError } from "./errors.js";
 import { currentProbeCache, currentResolutionProbes, type ResolutionProbeLog } from "./fs-probe-cache.js";
+import type { Observation, Place, Text } from "./observation-types.js";
 import { isFilePathWithinRoot, isPhysicalPathWithinRoot, normalizePath, stripBom } from "./paths.js";
 
 const CONCURRENCY = 64;
-
-/**
- * - The digest and the length of a text: a file holds it.
- * - `file`: there is one, and nobody asks what it holds.
- * - `absent`: there is none.
- * - `directory`, `no-path`: the resolver saw a directory, or saw neither a file nor a directory.
- * - `excluded`: there is one that leads out of the project, where nobody may follow it.
- * - `unreadable`: somebody asked what it holds, and the system refused.
- * - `unknown`: somebody asked whether there is one, and the system refused.
- * - `moved`: two looks of one build saw different things. No look by itself ever ends like this.
- */
-export type Observation = Text | Place | "unreadable" | "moved";
-type Text = `${string}:${number}`;
-type Place = "file" | "absent" | "excluded" | "unknown" | "directory" | "no-path";
 
 const PLACES: ReadonlySet<Observation> = new Set<Place>([
   "file",
@@ -36,9 +23,6 @@ const PLACES: ReadonlySet<Observation> = new Set<Place>([
   "no-path",
 ]);
 const isPlace = (seen: Observation): boolean => PLACES.has(seen);
-
-/** What somebody saw, by absolute path in `normalizePath` spelling. */
-export type Observations = ReadonlyMap<string, Observation>;
 
 /**
  * Whether the same is there for as long as nobody touches it. What the system refuses it can grant at any moment, when

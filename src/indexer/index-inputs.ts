@@ -10,6 +10,7 @@ import path from "node:path";
 import { compareCodeUnits } from "../util/collections.js";
 import { mapLimit } from "../util/concurrency.js";
 import { runWithProbeCache } from "../util/fs-probe-cache.js";
+import type { Observation, Observations } from "../util/observation-types.js";
 import {
   bytesHeld,
   isSettled,
@@ -21,8 +22,6 @@ import {
   readStamp,
   STAMP_GRAIN_MS,
   type FileStamp,
-  type Observation,
-  type Observations,
 } from "../util/observation.js";
 import { directoriesAround, normalizePath } from "../util/paths.js";
 import { readGoManifests } from "../util/resolution/go.js";

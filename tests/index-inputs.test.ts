@@ -12,7 +12,8 @@ import { attachSessionChangeWatch, runWithWatchedFreshness } from "../src/agent/
 import { engineViewOf } from "../src/engine/view.js";
 import { goToDefinition, type BuildOptions } from "../src/index.js";
 import { createInputCheck, type InputCheck } from "../src/indexer/index-inputs.js";
-import { textDigest, type Observation } from "../src/util/observation.js";
+import type { Observation } from "../src/util/observation-types.js";
+import { textDigest } from "../src/util/observation.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createTempProjectRoot, tryCreateDirectorySymlink } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";

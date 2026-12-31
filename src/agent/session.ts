@@ -56,7 +56,8 @@ import {
 } from "./watched-freshness.js";
 import { prepareDuplicateAnalysis, type DuplicatePreparedAnalysis } from "../duplicates.js";
 import { isMissingPathError } from "../util/errors.js";
-import { isSettled, STAMP_GRAIN_MS, type Observation } from "../util/observation.js";
+import type { Observation } from "../util/observation-types.js";
+import { isSettled, STAMP_GRAIN_MS } from "../util/observation.js";
 import {
   PYTHON_LEGACY_SETUP,
   PYTHON_MANIFEST,
