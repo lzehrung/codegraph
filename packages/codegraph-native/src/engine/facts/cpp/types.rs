@@ -111,9 +111,6 @@ impl Cpp<'_, '_> {
             }
             "template_type" | "template_function" | "template_method" => {
                 let arguments = node.child_by_field_name("arguments");
-                // `KIT_REMOVE_CONST(Row)`, which the parser gets with other brackets.
-                let is_macro = arguments.is_some_and(|list| self.b.text(list).starts_with('('));
-                let usage = if is_macro { Usage::Call(None) } else { usage };
                 let base = node.child_by_field_name("name").map_or(Builder::unknown(), |name| self.path(name, of, usage));
                 self.applied(arguments, base)
             }
@@ -255,7 +252,7 @@ impl Cpp<'_, '_> {
     }
 
     /// Declares a class or an enum by its name: `Box`, `kit::Box`, or `Box<int>`, which is another one than `Box`.
-    fn declare_type(
+    pub(super) fn declare_type(
         &mut self,
         name: Node,
         kind: DeclKind,

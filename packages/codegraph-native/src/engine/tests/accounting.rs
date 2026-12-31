@@ -244,7 +244,7 @@ fn every_name_in_a_text_is_accounted_for() {
             // Macros stand as words in a text that the parser got without them.
             let raw = to_account_for(&text, tree.root_node(), language);
             if let Some(mended) = language.rules().mended.and_then(|mended| mended(&text, tree.root_node())) {
-                tree = parse_source(&mended, language.id(), &grammar).unwrap();
+                tree = parse_source(&mended.text, language.id(), &grammar).unwrap();
             }
             let bytes: Vec<_> =
                 text.char_indices().flat_map(|(at, each)| std::iter::repeat_n(at, each.len_utf16())).collect();

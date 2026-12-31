@@ -166,7 +166,12 @@ impl<'g> Resolver<'g> {
         if is_above == Some(true) {
             return Fit::Changed;
         }
-        let Some(class) = param.thing().and_then(|(_, symbol)| self.item_of(symbol?)).filter(|_| can_make) else { return Fit::Unknown };
+        // Only one constructor can stand between.
+        if !can_make {
+            let is_other = is_above == Some(false) || arg.clone().unapplied().thing().is_none();
+            return if is_other { Fit::No } else { Fit::Unknown };
+        }
+        let Some(class) = param.thing().and_then(|(_, symbol)| self.item_of(symbol?)) else { return Fit::Unknown };
         let key = ThingKey::new(self.unit, class.symbol.file, of_values(class.path));
         let own = self.reader.members(key, Meaning::VALUE, class.name).found.into_iter().filter(|each| marks::constructor(each.flags));
         let own = own.filter_map(|each| self.item_of(each.symbol)).filter(|own| own.signature.is_some_and(|id| own.place.signature(id).takes(1)));
@@ -174,6 +179,7 @@ impl<'g> Resolver<'g> {
         // A class can say itself what it is turned into, and `Row{}` can stand without a constructor for it.
         let is_closed = !marks::bodiless(class.flags) && (arg.clone().unapplied().thing().is_none() || is_above.is_some() && self.cpp_stays(arg));
         match best {
+            None if is_closed && is_above == Some(false) => Fit::No,
             Some(Fit::No) | None if is_closed && (is_number(arg) || matches!(arg, Ty::Pointer(_)) || is_above == Some(false)) => Fit::No,
             Some(Fit::No | Fit::Unknown) | None => Fit::Unknown,
             Some(_) => Fit::Made,

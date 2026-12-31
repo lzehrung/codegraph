@@ -53,7 +53,7 @@ const TRANSPARENT: [&str; 31] = [
 
 /// Join lines only where the grammar split an export clause into statements. A property called `export` or `from`,
 /// a comment and a string can have exactly the same spelling on their own lines without declaring anything.
-pub(crate) fn mended(text: &str, root: Node) -> Option<String> {
+pub(crate) fn mended(text: &str, root: Node) -> Option<Mended> {
     let standalone = |at: usize, end: usize| {
         let node = root.descendant_for_byte_range(at, end)?;
         let is_word = node.kind() == "identifier" && node.start_byte() == at && node.end_byte() == end;
@@ -102,7 +102,7 @@ pub(crate) fn mended(text: &str, root: Node) -> Option<String> {
             }
         }
     }
-    String::from_utf8(bytes).ok()
+    String::from_utf8(bytes).ok().map(|text| Mended { text, names: Vec::new() })
 }
 
 /// Tokens with a kind of their own that spell no name.

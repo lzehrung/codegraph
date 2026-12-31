@@ -27,12 +27,12 @@ use tree_sitter::Node;
 
 use super::answers::{Declared, Doubt, DoubtKind, Related, Site};
 use super::facts::{
-    is_inner, Binder, BuildTag, Builder, Decl, DeclKind, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Meaning, Part, Properties,
+    is_inner, Binder, BuildTag, Builder, Decl, DeclKind, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Meaning, Mended, Part, Properties,
     Roles, TermId, Usage, UseId,
 };
 use super::generation::Generation;
 use super::name::{HashedSet, Name};
-use super::resolve::{self, Ask, ImportTarget, Lead, Reason, Resolution, Resolver, Said, Target, Ty};
+use super::resolve::{self, Ask, FileResults, ImportTarget, Lead, Reason, Resolution, Resolver, Said, Target, Ty};
 use super::tables::{FileId, Item, Passes, Reader, ThingKey, Written};
 
 impl Family {
@@ -194,7 +194,7 @@ pub(crate) struct Rules {
     /// How the declaration is presented across the Node binding, if not as written.
     pub presentation: Option<fn(&Decl) -> DeclPresentation>,
     /// What does the parser read where the grammar takes a text wrongly? A text of the same length, so every place stays.
-    pub mended: Option<fn(&str, Node) -> Option<String>>,
+    pub mended: Option<fn(&str, Node) -> Option<Mended>>,
     /// Takes from a text that nobody can parse what still says where its names belong.
     pub skim: fn(&str, &mut Builder),
     /// Which kinds of nodes matter before any rule reads the tree? Every named token that is not listed is a name.
@@ -295,6 +295,9 @@ pub(crate) struct Rules {
     /// Which members of other types keep one of these from a new name, because values of the types can meet as long as
     /// both write the same? All of them stand in the given files, which spell the name.
     pub parted: Option<fn(&Generation, &HashSet<Declared>, &[FileId], usize) -> Vec<Doubt>>,
+    /// Does a file depend on another one because a use of its means this declaration there? A part of a namespace says nothing
+    /// about what is taken from it.
+    pub depends: fn(&FileFacts, &FileResults, UseId, &Decl) -> bool,
     /// Where do functions of one name overload each other, if at all?
     pub overloads: Option<OverloadOwner>,
     /// Which files that nobody lists could stand behind a path in an import, with a suffix of its ends, although none of
@@ -316,6 +319,11 @@ pub(crate) struct Rules {
 /// Where an overload cannot move from one build to another, its position in the file's group decides.
 fn same_position(_: &FileFacts, left: &Decl, _: &FileFacts, right: &Decl) -> bool {
     left.stable == right.stable
+}
+
+/// Every file can have a part of a namespace.
+fn is_no_namespace(_: &FileFacts, _: &FileResults, _: UseId, decl: &Decl) -> bool {
+    decl.kind != DeclKind::Namespace
 }
 
 impl Rules {
@@ -369,6 +377,7 @@ impl Rules {
         unproven: |_, _, _| Some(DoubtKind::OpenUse(Reason::Unsupported)),
         new_name_obstacle: |_, _, _, _, _| None,
         parted: None,
+        depends: is_no_namespace,
         overloads: None,
         files_behind: |_, _, _| Vec::new(),
         held: None,

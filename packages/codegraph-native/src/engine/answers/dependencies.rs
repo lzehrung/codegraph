@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use super::graph::{in_turn, is_unrun};
 use super::{name_in, Declared};
-use crate::engine::facts::{DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Typing, UseId};
+use crate::engine::facts::{FileFacts, Flags, Place, ScopeId, ScopeKind, Typing, UseId};
 use crate::engine::generation::Generation;
 use crate::engine::name::HashedMap;
 use crate::engine::resolve::{ImportTarget, Resolution, Target};
@@ -72,8 +72,7 @@ fn of_file(generation: &Generation, file: FileId) -> Option<Vec<Dependency>> {
             }
             let Some(there) = generation.facts(symbol.file) else { continue };
             let Some(Declared { decl, .. }) = Declared::of_symbol(generation, *symbol) else { continue };
-            // Every file can have a part of a namespace, and its name says nothing about what is taken from it.
-            if there.decls[decl].kind == DeclKind::Namespace {
+            if !(facts.rules().depends)(facts, results, id, &there.decls[decl]) {
                 continue;
             }
             known.insert(symbol.file);

@@ -88,7 +88,7 @@ impl Cpp<'_, '_> {
             "operator_cast" => {
                 let (name, container) = (self.b.name(TURNS), of_values(self.b.container()));
                 let flags = self.membership() | Flags::UNLISTED;
-                self.b.declare_at(node, name, DeclKind::Function, flags, self.outside_of_heads(), container);
+                self.b.declare_at(node.child(0).unwrap_or(node), name, DeclKind::Function, flags, self.outside_of_heads(), container);
                 for (field, part) in fields(node) {
                     if field == "type" {
                         self.ty(part);
@@ -288,7 +288,12 @@ impl Cpp<'_, '_> {
             return decl;
         };
         let entered = std::mem::take(&mut self.entered);
-        let (around, mut container) = self.friend_of.take().unwrap_or((self.outside_of_heads(), of_values(self.b.container())));
+        let (mut around, mut container) = self.friend_of.take().unwrap_or((self.outside_of_heads(), of_values(self.b.container())));
+        if front.form == Form::Body {
+            // No function stands in another one, also where the text in front is broken.
+            let mut scopes = self.b.facts.scopes_from(around);
+            around = scopes.find(|(_, scope)| !matches!(scope.kind, ScopeKind::Block | ScopeKind::Function | ScopeKind::Head)).map_or(around, |(scope, _)| scope);
+        }
         let (at, name) = self.stand_at(name);
         let mut flags = front.flags | self.membership() | Flags::VARIANT;
         if let Some((path, of)) = at {

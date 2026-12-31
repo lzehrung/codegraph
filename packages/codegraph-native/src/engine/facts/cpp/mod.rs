@@ -108,16 +108,28 @@ fn defects(language: Language, source: &str) -> Option<(usize, bool)> {
     let (mut count, mut has_own) = (0, false);
     each_node(tree.root_node(), |node| {
         let is_word = || node.kind() == "type_identifier" && WORDS.contains(&&source[node.byte_range()]);
-        // `class KIT_API Row {};` is read as a variable `Row` of a class `KIT_API`.
-        let is_variable = || {
-            let is_it = |field, kind| node.child_by_field_name(field).filter(|part| part.kind() == kind);
-            let class = Some(node).filter(|node| node.kind() == "declaration").and_then(|_| is_it("type", "class_specifier"));
-            class.is_some_and(|class| class.child_by_field_name("body").is_none()) && is_it("declarator", "init_declarator").is_some()
-        };
-        count += usize::from(node.is_error() || node.is_missing() || is_word() || is_variable());
+        count += usize::from(node.is_error() || node.is_missing() || is_word());
         has_own |= ONLY_CPP.contains(&node.kind());
     });
     Some((count, has_own))
+}
+
+/// The names that the grammar has passed over inside a form that is whole otherwise.
+fn passed_over(root: Node, builder: &Builder) -> Vec<Beside> {
+    let (mut found, mut broken) = (Vec::new(), 0);
+    let uses = builder.facts.uses.as_slice();
+    each_node(root, |node| {
+        broken = broken.max(if node.is_error() { node.end_byte() } else { 0 });
+        let is_name = node.child_count() == 0 && !node.is_error() && node.kind().ends_with("identifier");
+        if !is_name || node.start_byte() >= broken {
+            return;
+        }
+        let span = builder.byte_span(&node.byte_range());
+        if uses.binary_search_by_key(&span.start, |each| each.span.start).is_err() {
+            found.push(Beside { is_bare: true, ..Beside::new(&builder.source[node.byte_range()], span) });
+        }
+    });
+    found
 }
 
 /// Goes over a tree in the order of the text.
@@ -158,7 +170,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
             decl.flags |= marks::FIRST;
         }
     }
-    let hidden = mend::hidden(builder.source, root, builder);
+    let hidden = passed_over(root, builder);
     builder.beside(&hidden);
 }
 

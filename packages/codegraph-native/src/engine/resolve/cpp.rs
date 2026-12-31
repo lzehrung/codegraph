@@ -38,7 +38,7 @@ pub(crate) struct Memory {
     /// whether a macro opens one as well.
     parts: RefCell<HashedMap<TypePath, Part>>,
     /// What a class above another one has under a name, itself or from those above it.
-    above: RefCell<HashedMap<(ThingKey, Name, Usage), Said>>,
+    above: RefCell<HashedMap<(ThingKey, Name, Usage, Option<UseId>), Said>>,
     /// See [`Resolver::cpp_calls`].
     pub(super) calls: OnceCell<std::collections::HashMap<UseId, List>>,
     /// See [`Resolver::cpp_joined`].
@@ -238,7 +238,8 @@ impl<'g> Resolver<'g> {
     /// What a class above another one has. A class can be above another one in many ways, and even above itself in broken
     /// code.
     fn cpp_above(&self, ask: &Ask, key: ThingKey, class: Symbol) -> Said {
-        let wanted = (key, ask.name, ask.usage);
+        // The arguments of a call choose, so each has an answer of its own.
+        let wanted = (key, ask.name, ask.usage, ask.id.filter(|_| matches!(ask.usage, Usage::Call(_))));
         if let Some(known) = self.memory.cpp.above.borrow().get(&wanted) {
             return *known;
         }
@@ -335,7 +336,10 @@ impl<'g> Resolver<'g> {
             }
             first
         };
-        let mut first = self.cpp_seen().0.iter().filter(|file| **file != self.file).find_map(|file| part_in(*file));
+        // A part that the code writes itself says more than one in a macro.
+        let is_plain = |part: &Symbol| self.item_of(*part).is_some_and(|item| !item.flags.has(Flags::UNLISTED));
+        let others = || self.cpp_seen().0.iter().filter(|file| **file != self.file).filter_map(|file| part_in(*file));
+        let mut first = others().find(is_plain).or_else(|| others().next());
         // What the text has first stands in the file that the others include.
         for _ in 0..MAX_NAMESAKES {
             let Some(at) = first else { break };
@@ -635,7 +639,10 @@ impl<'g> Resolver<'g> {
     /// What the name of a declaration means, which can be a macro.
     fn cpp_declared(&self, id: UseId, decl: DeclId, found: Resolution) -> Resolution {
         let own = &self.facts.decls[decl];
-        if own.container == MACROS || own.flags.has(Flags::PARAMETER) {
+        // The parameters of a macro stand in a scope that nothing opens.
+        let around = self.facts.scopes[own.scope].parent.map(|around| &self.facts.scopes[around]);
+        let is_of_macro = around.is_some_and(|around| around.kind == ScopeKind::Namespace && around.opening.is_none());
+        if own.container == MACROS || is_of_macro {
             return found;
         }
         let name = self.name_of(id);
@@ -677,6 +684,11 @@ impl<'g> Resolver<'g> {
         }
         let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: self.facts.uses[id].usage, scope: None };
         match self.cpp_macro(&ask, false) {
+            // Nothing else has the name, so it is the macro in a place where the grammar has lost the brackets.
+            None if found == Resolution::External && ask.usage == Usage::Type => {
+                let own = self.cpp_macro(&Ask { usage: Usage::Call(None), ..ask }, false);
+                own.map_or(found, |(own, _)| self.perhaps(own))
+            }
             // A constructor of what the other name stands for.
             None if matches!(ask.usage, Usage::Call(_))
                 && self.item_behind(found).is_some_and(|item| item.flags.has(Flags::ALIAS)) =>

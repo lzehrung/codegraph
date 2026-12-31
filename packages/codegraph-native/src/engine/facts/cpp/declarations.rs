@@ -92,6 +92,9 @@ impl Cpp<'_, '_> {
             bits.child_by_field_name("argument").and_then(|name| self.declarator(name, front));
             return;
         }
+        if self.is_behind_macro(node, form) {
+            return;
+        }
         let mut flags = self.front(node);
         if flags.has(Flags::STATIC) || marks::bodiless(flags) {
             flags |= Flags::VARIANT;
@@ -110,6 +113,37 @@ impl Cpp<'_, '_> {
             }
         }
         self.leave_head(around);
+    }
+
+    /// Reads two forms in which the grammar takes a macro for the type: `class KIT_API Row {};`, and
+    /// `typedef KIT_PLAIN(Row) Plain;` with the name in what it could not read. False for any other one.
+    fn is_behind_macro(&mut self, node: Node, form: Form) -> bool {
+        let [ty, inner] = ["type", "declarator"].map(|field| node.child_by_field_name(field));
+        let (Some(ty), Some(inner)) = (ty, inner) else { return false };
+        let is_empty = |value: Node| value.kind() == "initializer_list" && value.named_child_count() == 0;
+        if ty.kind() == "class_specifier" && ty.child_by_field_name("body").is_none() && inner.child_by_field_name("value").is_some_and(is_empty) {
+            let [Some(name), Some(own)] = [ty.child_by_field_name("name"), inner.child_by_field_name("declarator")] else { return false };
+            let is_it = is_loud(self.b.text(name)) && !has_word(inner, "=") && own.kind().ends_with("identifier");
+            if is_it {
+                self.path(name, None, Usage::Read);
+                let around = (self.outside_of_heads(), of_values(self.b.container()));
+                let flags = self.marks() | Flags::VARIANT | self.membership();
+                self.declare_type(own, DeclKind::Class, flags, around);
+            }
+            return is_it;
+        }
+        if form != Form::Alias || inner.kind() != "parenthesized_declarator" || !is_loud(self.b.text(ty)) {
+            return false;
+        }
+        // The name is broken, or stands in the next node as if it were the type of something.
+        let broken = parts(node).last().filter(|last| last.is_error());
+        let next = node.next_named_sibling().filter(|next| broken.is_none() && next.named_child_count() == 1);
+        let Some(name) = broken.or(next).and_then(first_part).filter(|name| name.kind().ends_with("identifier")) else { return false };
+        self.done = self.done.max(next.map_or(0, |next| next.end_byte()));
+        self.path(ty, None, Usage::Call(None));
+        self.opaque(inner);
+        self.declarator(name, Front { ty: Builder::unknown(), flags: self.marks(), form, from: None, is_typed: true });
+        true
     }
 
     /// `iterate(rows) { }` for a macro that is written like a function. The grammar takes it for a variable of a type.
@@ -218,16 +252,6 @@ impl Cpp<'_, '_> {
 
     pub(super) fn template_parameter(&mut self, node: Node) {
         if !node.kind().contains("type_parameter") && node.kind() != "template_template_parameter_declaration" {
-            // `KIT_ENABLE_IF(is_kit<T>::value)`, which the parser gets as `int = (is_kit<T>::value)`.
-            let text = self.b.text(node);
-            let end = text.find('(').map_or(0, |at| text[..at].trim_end().len());
-            if node.kind().starts_with("optional_") && is_loud(&text[..end]) && !text[..end].contains(char::is_whitespace) {
-                let (name, span) = (self.b.name(&text[..end]), node.start_byte()..node.start_byte() + end);
-                let span = self.b.byte_span(&span);
-                self.b.push_use(name, span, Place::Bare, Usage::Call(None));
-                self.field(node, "default_value");
-                return;
-            }
             let (mut ty, kind) = (Builder::unknown(), node.kind());
             for (field, part) in fields(node) {
                 match field {

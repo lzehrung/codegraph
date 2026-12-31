@@ -84,6 +84,15 @@ impl Ruby<'_, '_, '_> {
         if node.kind() == "module" {
             self.b.facts.decls[decl].flags |= marks::MIXIN;
         }
+        // Whoever includes the module gets the methods of its `ClassMethods`.
+        let is_nested = |each: Node| {
+            let name = each.child_by_field_name("name").map(|name| self.b.text(name));
+            matches!(each.kind(), "class" | "module") && name != Some(CLASS_METHODS)
+        };
+        let body = node.child_by_field_name("body").filter(|_| node.child_by_field_name("superclass").is_none());
+        if body.is_some_and(|body| parts(body).next().is_some() && parts(body).all(is_nested)) {
+            self.b.facts.decls[decl].flags |= marks::NESTS;
+        }
         let path = self.b.facts.decls[decl].path;
         if let Some(base) = node.child_by_field_name("superclass").and_then(first_part) {
             let term = self.node(base);
