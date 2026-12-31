@@ -1,0 +1,1 @@
+Rust file dependencies include project modules used as import path prefixes.
