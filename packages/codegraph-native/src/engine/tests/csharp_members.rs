@@ -30,6 +30,17 @@ fn at(file: &str, text: &str, quote: &str) -> String {
     format!("{file}:{line}:{column} {word}")
 }
 
+/// Documentation names members that the code there does not see. Code passes over them, which leaves a likely one.
+#[test]
+fn documentation_sees_every_member() {
+    let kit = "public class Top { public int Wide; public class Kind { } }
+public class Mid : Top { protected new int Wide; protected new class Kind { } private int Deep; }";
+    let user = "/// <see cref=\"Mid.|Wide\"/> <see cref=\"Mid.|Kind\"/> <see cref=\"Mid.|Deep\"/>
+class User { int Go(Mid mid) => mid.|Wide; }";
+    let expected = ["kit.cs:2:44 Wide", "kit.cs:2:70 Kind", "kit.cs:2:91 Deep", "one of kit.cs:1:31 Wide"];
+    assert_eq!(meant(&[("kit.cs", kit)], user), expected);
+}
+
 /// Asks for all names behind a `|` in the last text, and says by a quote of a declaration what each has to mean.
 fn check_members(files: &[(&str, &str)], text: &str, expected: &[&str]) {
     let (found, own) = (meant(files, text), ("a.cs", text));

@@ -22,6 +22,8 @@ pub(super) struct Hits {
     pub is_partial: bool,
     /// Whether nobody knows what all of those above it are.
     pub is_lost: bool,
+    /// Whether the project can have one that nobody knows.
+    pub can_be_own: bool,
     /// Whether one of the types has a word of the name that nobody understood, which can be one more.
     pub is_unclear: bool,
 }

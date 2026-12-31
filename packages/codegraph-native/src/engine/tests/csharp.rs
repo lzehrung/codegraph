@@ -781,7 +781,7 @@ fn only_a_proven_interface_leaves_the_names_around_a_class_certain() {
 }
 
 /// A name proves nothing if the project gives it to something itself: with an alias in the file, in another one or in the
-/// project file, or with a type that can stand anywhere.
+/// project file, or with a type somewhere, if nobody knows which one is in reach.
 #[test]
 fn a_name_that_the_project_gives_away_proves_no_interface() {
     let root = "namespace Lib { public class Root { public int Fill(int by) => by; } }";
@@ -802,7 +802,7 @@ fn a_name_that_the_project_gives_away_proves_no_interface() {
         ("", "global using IComparable = Lib.Root;", system),
         ("", "global using IComparable = Gone.Root;", system),
         ("", "", "using System; using IComparable = Gone.Root;"),
-        ("", "namespace Far { class IComparable { } }", system),
+        ("?", "namespace Far { class IComparable { } }", system),
         ("?", "namespace Far { class Any { class IComparable { } } }", system),
     ];
     for (project, other, using) in given {
@@ -810,6 +810,9 @@ fn a_name_that_the_project_gives_away_proves_no_interface() {
         // The whole name leads to .NET whatever else has its last word.
         assert!(is_certain(project, other, using, "System.IComparable"), "{project} {other} {using}");
     }
-    assert!(is_certain("", "", "", "IGone"));
-    assert!(!is_certain("", "namespace Far { class IGone { } }", "", "IGone"));
+    // Everything is read, so the type of the name is not the one that is out of reach.
+    for (using, base) in [(system, "IComparable"), ("", "IGone")] {
+        assert!(is_certain("", "", using, base));
+        assert!(is_certain("", &format!("namespace Far {{ class {base} {{ }} }}"), using, base), "{base}");
+    }
 }

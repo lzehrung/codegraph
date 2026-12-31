@@ -206,7 +206,9 @@ impl<'g> Resolver<'g> {
     fn access(&self, id: UseId, found: &Found, before: Option<ThingKey>) -> Fit {
         let has = |flag| found.flags.has(flag);
         let is_protected = has(Flags::GUARDED);
-        if has(Flags::LOCAL) || !(has(Flags::PRIVATE) || is_protected || has(Flags::INTERNAL)) {
+        let is_open = has(Flags::LOCAL) || !(has(Flags::PRIVATE) || is_protected || has(Flags::INTERNAL));
+        // Documentation can name whatever there is.
+        if is_open || self.facts.scopes[self.facts.uses[id].scope].is_discarded {
             return Fit::Yes;
         }
         let of_project = self.csharp_assembly(found.symbol.file);
@@ -438,8 +440,8 @@ impl<'g> Resolver<'g> {
                     return Some(STUCK);
                 }
             }
-            // A type above that nobody understood can have any other one.
-            Some(Resolution::OneOf(_)) if hits.is_lost && !self.reader.is_trusting => {
+            // A type above that nobody knows can have any other one, if the project has the type.
+            Some(Resolution::OneOf(_)) if hits.can_be_own && !self.reader.is_trusting => {
                 return Some(Said::Unread(Reason::Unsupported));
             }
             Some(run) => return Some(told(run)),

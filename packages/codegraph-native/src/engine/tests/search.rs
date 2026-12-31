@@ -184,6 +184,16 @@ fn an_unknown_base_keeps_the_lists_of_its_methods_open() {
     assert_eq!(ask(&now, "a.cs", user, "=> |Fill"), ["Unresolved(Unsupported)"]);
     // The list of the method that the call can run as well says so.
     let text = format!("{one} class Other {{ }}");
-    let found = listed(&[("two.cs", kits[1].1), ("b.cs", user)], &text, "void |Fill");
+    let found = listed(&[("two.cs", kits[1].1), ("b.cs", user)], &text, "void |Fill(long");
     assert_eq!(found, ["OpenUse(Unsupported) b.cs:1:88 Fill"]);
+    // One that the project gives the name to nothing is from a package, which has no method of the project.
+    let user = "class User : IGone { void Fill(string by) { } void Go(Gone it) => Fill(it.Size); }";
+    let open = |project: &str, far: &str| {
+        let files = [(".csproj", project), ("far.cs", far), ("b.cs", user)];
+        listed(&files, "class Other { public void Fill(long by) { } }", "void |Fill(long")
+    };
+    assert_eq!(open("?", ""), [""; 0]);
+    for (project, far) in [("?", "namespace Far { class IGone { } }"), ("?\nIGone=Other", ""), ("?IGone=Other", "")] {
+        assert_eq!(open(project, far), ["OpenUse(Unsupported) b.cs:1:67 Fill"], "{project} {far}");
+    }
 }
