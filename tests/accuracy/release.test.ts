@@ -35,25 +35,15 @@ function compare(next: string, projects = "mixed", baseline = dist) {
   const output = path.join(scratch, "report.json");
   const ledger = path.join(scratch, "reviewed.json");
   fs.writeFileSync(ledger, "[]\n");
-  const entry = `import { runComparison } from ${JSON.stringify(pathToFileURL(script).href)};
-    await runComparison(process.argv.slice(1), ${JSON.stringify(ledger)});`;
+  const entry = path.join(scratch, "run.mjs");
+  fs.writeFileSync(
+    entry,
+    `import { runComparison } from ${JSON.stringify(pathToFileURL(script).href)};
+await runComparison(process.argv.slice(2), ${JSON.stringify(ledger)});\n`,
+  );
   const run = spawnSync(
     process.execPath,
-    [
-      "--input-type=module",
-      "--eval",
-      entry,
-      "--",
-      next,
-      "--old",
-      baseline,
-      "--projects",
-      projects,
-      "--corpora",
-      scratch,
-      "--json",
-      output,
-    ],
+    [entry, next, "--old", baseline, "--projects", projects, "--corpora", scratch, "--json", output],
     {
       encoding: "utf8",
       windowsHide: true,
