@@ -14,6 +14,8 @@ use std::collections::{HashMap, HashSet};
 
 use declarators::{function_name, Form, Front};
 pub(crate) use mend::{is_loud, mended};
+use std::ops::Range;
+
 use tree_sitter::Node;
 
 use super::builder::{Builder, ROOT_PATH};
@@ -140,7 +142,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let (this, owner, opened, entered, friend_of, defined) = Default::default();
     let state = State { is_plain: is_c, ..State::default() };
     let condition = None;
-    let mut cpp = Cpp { b: builder, is_c, macros, plain, this, owner, state, opened, entered, friend_of, condition, defined, done: 0, is_condition: false };
+    let mut cpp = Cpp { b: builder, is_c, macros, plain, this, owner, state, opened, entered, friend_of, condition, defined, bound: None, done: 0, is_condition: false };
     if root.is_error() {
         cpp.broken(root);
     } else {
@@ -176,6 +178,10 @@ struct State {
     since: u32,
 }
 
+/// What stands behind a pointer: `*it`, and `it->` for a member of it.
+pub(crate) const POINTEE: Part = Part::Key;
+pub(crate) const ARROW: Part = Part::Rest;
+
 struct Cpp<'b, 's> {
     b: &'b mut Builder<'s>,
     is_c: bool,
@@ -195,6 +201,8 @@ struct Cpp<'b, 's> {
     friend_of: Option<(ScopeId, TypePath)>,
     /// What must hold for a build to have the current place.
     condition: Option<Condition>,
+    /// The names that a structured binding has declared and that wait for its value, by their numbers.
+    bound: Option<Range<usize>>,
     /// The macros that the file has defined so far.
     defined: HashMap<Name, Vec<DeclId>>,
     /// Up to where the text has been read out of its order.

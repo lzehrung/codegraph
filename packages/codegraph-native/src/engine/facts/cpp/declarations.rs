@@ -265,6 +265,7 @@ impl Cpp<'_, '_> {
                 self.b.leave();
             }
             "for_range_loop" => self.range_loop(node),
+            "expression_statement" if self.function_pointer(node).is_some() => {}
             "labeled_statement" => {
                 for (field, part) in fields(node) {
                     if field == "label" {
@@ -280,6 +281,31 @@ impl Cpp<'_, '_> {
         true
     }
 
+    /// `Row (*make)() = other;`, which the grammar takes for calls.
+    fn function_pointer(&mut self, node: Node) -> Option<()> {
+        let whole = first_part(node)?;
+        let is_set = whole.kind() == "assignment_expression";
+        let outer = if is_set { whole.child_by_field_name("left")? } else { whole };
+        let inner = Some(outer).filter(|outer| outer.kind() == "call_expression").and_then(|outer| part(outer, "function"))?;
+        let ty = Some(inner).filter(|inner| inner.kind() == "call_expression").and_then(|inner| part(inner, "function"))?;
+        let star = part(inner, "arguments").filter(|list| list.named_child_count() == 1).and_then(first_part)?;
+        let name = Some(star).filter(|star| star.kind() == "pointer_expression" && has_word(*star, "*"))?;
+        let name = part(name, "argument").filter(|name| name.kind() == "identifier")?;
+        let ty = self.ty(ty);
+        let results = self.b.list(&[ty]);
+        let signature = self.b.facts.signatures.push(Signature { results, ..Signature::default() });
+        let ty = self.b.term(Term::Function(signature));
+        let front = Front { ty, flags: Properties::default(), form: Form::Variable, from: None, is_typed: true };
+        let decl = self.declarator(name, front);
+        for given in part(outer, "arguments").into_iter().flat_map(parts) {
+            self.ty(given);
+        }
+        if let Some(value) = part(whole, "right").filter(|_| is_set) {
+            self.initializer(value, decl);
+        }
+        Some(())
+    }
+
     fn range_loop(&mut self, node: Node) {
         self.b.enter(ScopeKind::Block, self.b.span(node));
         let from = node.child_by_field_name("right").map(|right| self.b.span(right).end);
@@ -292,10 +318,11 @@ impl Cpp<'_, '_> {
                 }
                 "right" => {
                     let of = self.node(part);
+                    let each = self.b.term(Term::Element { of, part: Part::Each });
                     if let Some(decl) = decl.filter(|_| ty == Builder::unknown()) {
-                        let each = self.b.term(Term::Element { of, part: Part::Each });
                         self.b.facts.decls[decl].typing = Typing::Value(each);
                     }
+                    self.bind(each);
                 }
                 _ => drop(self.node(part)),
             }
@@ -306,4 +333,8 @@ impl Cpp<'_, '_> {
 
 fn has_members(node: Node) -> bool {
     matches!(node.kind(), "class_specifier" | "struct_specifier" | "union_specifier")
+}
+
+fn part<'t>(of: Node<'t>, field: &str) -> Option<Node<'t>> {
+    of.child_by_field_name(field)
 }

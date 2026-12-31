@@ -6,7 +6,7 @@ use tree_sitter::Node;
 
 use super::{At, MemberEdges, ModuleName, OverloadOwner, Relation, Rules, Sharing, Undeclared};
 use crate::engine::facts::{cpp, Kind, Meaning, Roles};
-use crate::engine::resolve::{Lead, Origin, Resolution, Ty};
+use crate::engine::resolve::{Lead, Resolution};
 
 pub(super) static RULES: Rules = Rules {
     lower: cpp::lower,
@@ -35,12 +35,10 @@ pub(super) static RULES: Rules = Rules {
     // What no file of the project declares comes from a library.
     undeclared: Undeclared { alone: Resolution::External, ..Undeclared::UNKNOWN },
     picks: Some(|resolver, id, found| resolver.cpp_picked(id, found)),
-    element: Some(|resolver, _, of, _| resolver.cpp_element(of)),
+    element: Some(|resolver, _, of, part| resolver.cpp_element(of, part)),
     key: |resolver, id, name, of| resolver.cpp_key(id, name, of),
-    // What a library holds or gives back can be of the project.
-    outside: |_, _, _, before, given| {
-        Ty::Outside(if before.is_none() && given.is_empty() { Origin::Unread } else { Origin::Handed })
-    },
+    outside: |resolver, at, id, before, given| resolver.cpp_outside(at, id, before, given),
+    built_in_call: |resolver, at, callee, args| resolver.cpp_called(at, callee, args),
     member_edges: MemberEdges::Accesses,
     reach: &[(At::Label, &[])],
     overloads: Some(OverloadOwner::Scope),

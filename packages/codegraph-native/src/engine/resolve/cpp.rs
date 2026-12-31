@@ -516,7 +516,8 @@ impl<'g> Resolver<'g> {
                         }
                     }
                     Ty::Named { key, symbol, .. } | Ty::Inline(key, Some(symbol)) => found.above.push((values(key), symbol)),
-                    Ty::Outside(_) => found.is_outside = true,
+                    // `using namespace std;` in a block hides nothing that stands outside of it.
+                    Ty::Outside(_) => found.is_outside |= base.kind != BaseKind::Embeds,
                     Ty::Parameter { .. } => found.is_dependent = true,
                     _ => found.is_unknown = true,
                 }
@@ -624,14 +625,6 @@ impl<'g> Resolver<'g> {
                 let symbols = own.iter().map(|own| Symbol { file: self.file, stable: self.facts.decls[*own].stable });
                 self.at_most(symbols, Reason::BuildVariants)
             }
-        }
-    }
-
-    /// What stands at a place in an array, or behind a pointer to one. What a container of a library holds is not known yet.
-    pub(crate) fn cpp_element(&self, of: &Ty<'g>) -> Ty<'g> {
-        match of.clone().value() {
-            Ty::Pointer(of) | Ty::Sequence(of) => of.as_ref().clone(),
-            _ => Ty::Unknown,
         }
     }
 

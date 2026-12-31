@@ -64,6 +64,8 @@ impl Cpp<'_, '_> {
     pub(super) fn declarator(&mut self, node: Node, front: Front) -> Option<DeclId> {
         let ty = front.ty;
         match node.kind() {
+            // `auto *next = first;` is a pointer because `first` is one.
+            "pointer_declarator" if ty == Builder::unknown() => self.inside(node, front),
             "pointer_declarator" => {
                 let ty = self.b.term(Term::Pointer(ty));
                 self.inside(node, Front { ty, ..front })
@@ -75,9 +77,11 @@ impl Cpp<'_, '_> {
             "function_declarator" => self.function_head(node, front),
             "init_declarator" => self.initialized(node, front),
             "structured_binding_declarator" => {
+                let first = self.b.facts.decls.len();
                 for name in parts(node) {
                     self.variable(name, Front { ty: Builder::unknown(), ..front });
                 }
+                self.bound = Some(first..self.b.facts.decls.len());
                 None
             }
             // `operator bool()` has no other name.
@@ -135,6 +139,8 @@ impl Cpp<'_, '_> {
         let typing = decl.map_or(Typing::Unknown, |decl| self.b.facts.decls[decl].typing);
         let ty = if let Typing::Written(ty) = typing { ty } else { Builder::unknown() };
         let term = match value.kind() {
+            // `auto row{find(3)};`
+            "initializer_list" if ty == Builder::unknown() && value.named_child_count() == 1 => self.content(value),
             "initializer_list" => self.literal(value, ty),
             "argument_list" => {
                 self.children(value);
@@ -144,6 +150,15 @@ impl Cpp<'_, '_> {
         };
         if let (Some(decl), true) = (decl, ty == Builder::unknown() && term != Builder::unknown()) {
             self.b.facts.decls[decl].typing = Typing::Value(term);
+        }
+        self.bind(term);
+    }
+
+    /// Gives the names in `auto [first, second] = entry;` what stands at their place in the value.
+    pub(super) fn bind(&mut self, of: TermId) {
+        for (at, decl) in self.bound.take().into_iter().flatten().enumerate() {
+            let part = self.b.term(Term::Element { of, part: Part::Nth(at as u32) });
+            self.b.facts.decls[Id::new(decl)].typing = Typing::Value(part);
         }
     }
 

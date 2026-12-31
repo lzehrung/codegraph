@@ -35,7 +35,7 @@ impl Cpp<'_, '_> {
             }
             "pointer_expression" => {
                 let of = self.field(node, "argument").unwrap_or(Builder::unknown());
-                if has_word(node, "&") { Term::Address(of) } else { Term::Dereference(of) }
+                if has_word(node, "&") { Term::Address(of) } else { Term::Element { of, part: POINTEE } }
             }
             "parameter_pack_expansion" | "parenthesized_expression" => return self.last(node),
             "comma_expression" => return self.last(node),
@@ -84,6 +84,7 @@ impl Cpp<'_, '_> {
                 }
                 Term::Literal(Literal::Number)
             }
+            "null" => Term::Literal(Literal::Nothing),
             "char_literal" | "false" | "number_literal" | "true" => Term::Literal(Literal::Number),
             "concatenated_string" | "raw_string_literal" | "string_literal" => {
                 self.children(node);
@@ -116,12 +117,22 @@ impl Cpp<'_, '_> {
             "field_expression" => self.member(function, Usage::Call(None)),
             _ => self.node(function),
         };
-        let given = function.child_by_field_name("arguments").filter(|_| function.kind() == "template_function");
-        let is_cast = given.is_some() && function.child_by_field_name("name").is_some_and(|name| self.b.text(name).ends_with("_cast"));
+        let mut named = Some(function);
+        while let Some(path) = named.filter(|named| named.kind() == "qualified_identifier") {
+            named = path.child_by_field_name("name");
+        }
+        let named = named.filter(|named| named.kind() == "template_function");
+        let given = named.and_then(|named| Some((self.b.text(named.child_by_field_name("name")?), named.child_by_field_name("arguments")?)));
+        let is_cast = given.is_some_and(|(name, _)| name.ends_with("_cast") && !name.ends_with("pointer_cast"));
+        let place = given.filter(|(name, _)| *name == "get").and_then(|(_, given)| self.b.text(first_part(given)?).parse().ok());
         let (mut args, mut is_open) = (Vec::new(), false);
         for argument in node.child_by_field_name("arguments").into_iter().flat_map(parts) {
             is_open |= argument.kind() == "parameter_pack_expansion" || argument.kind().starts_with("preproc_") || argument.is_error();
             args.push(self.node(argument));
+        }
+        // `std::get<1>(entry)`
+        if let (Some(at), &[of]) = (place, &args[..]) {
+            return self.b.term(Term::Element { of, part: Part::Nth(at) });
         }
         // `static_cast<Box*>(it)`
         if let (true, Term::Applied { args, .. }) = (is_cast, self.b.facts.terms[callee]) {
@@ -137,7 +148,7 @@ impl Cpp<'_, '_> {
     fn member(&mut self, node: Node, usage: Usage) -> TermId {
         let mut of = self.field(node, "argument").unwrap_or(Builder::unknown());
         if has_word(node, "->") {
-            of = self.b.term(Term::Dereference(of));
+            of = self.b.term(Term::Element { of, part: ARROW });
         }
         // `row.*field` takes what the variable `field` says.
         if let Some(field) = node.child_by_field_name("field").filter(|_| has_word(node, ".*") || has_word(node, "->*")) {
