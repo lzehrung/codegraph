@@ -20,13 +20,6 @@ class Body(Reader):
         self.variables = {name: [place] for name, place in world.parameters.get(function, {}).items()}
         self.rows, self.covered = {}, []
 
-    def part(self, start, text):
-        """A statement of the body that shares the variables."""
-        part = Reader(self.world, self.index, self.base + start, text)
-        part.body = self
-        self.covered.append((start, start + len(text)))
-        return part
-
     def declarations(self):
         """`name type` between DECLARE and BEGIN, and the types that repeat a table or a column."""
         inside, first = False, False
@@ -150,21 +143,26 @@ def read_body(world, function, index, base, text, language, trees, relations):
             body.query(parse(tree), raw)
         return None
     body.declarations()
+    # The longest texts look for their places first, because a short one can stand in them as well.
+    placed = []
     for source, tree in sorted(set(trees), key=lambda each: (-len(each[0]), each[0], each[1])):
         for start in list(positions(body, source)):
-            try:
-                raw = raw_of(source)
-            except ParseError:
-                raw = None
-            query = parse(tree)
-            if raw and query["commandType"] == 6 and function is None:
-                statement = Statement(world, index, base + start, source, False, "")
-                statement.read()
-                statement.ran(query)
-            if not raw or query["commandType"] == 6:
-                continue
-            part = body.part(start, source)
+            body.covered.append((start, start + len(source)))
+            placed.append((start, source, tree))
+    for start, source, tree in sorted(placed):
+        try:
+            raw = raw_of(source)
+        except ParseError:
+            continue
+        query = parse(tree)
+        if raw and query["commandType"] != 6:
+            part = Reader(world, index, base + start, source)
+            part.body = body
             part.declare_locals(raw)
             part.query(query, raw)
+        elif raw and function is None:
+            statement = Statement(world, index, base + start, source, False, "")
+            statement.read()
+            statement.ran(query)
     body.leftovers()
     return None

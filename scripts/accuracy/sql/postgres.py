@@ -102,6 +102,11 @@ class Postgres(World):
             text = re.sub(pattern, parameter, text)
         return text
 
+    def declare(self, key, place, kind, name, is_skipped=False):
+        # A template puts some names together while it runs. Nobody has written those.
+        if not self.texts[place[0]].startswith("{", place[1]):
+            super().declare(key, place, kind, name, is_skipped)
+
     def tokens(self, index):
         found = {}
         for start, text in [(0, self.plain[index]), *((base, text) for file, base, text in self.bodies if file == index)]:

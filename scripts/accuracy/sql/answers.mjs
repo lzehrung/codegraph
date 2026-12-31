@@ -35,7 +35,7 @@ export const checker = createChecker({
 
 export const { readManifest, loadAnswers } = checker;
 
-const FIELDS = ["names", "right", "near", "wrong", "missing", "unknown", "falseComplete", "listOfTable", "falseSafe"];
+const FIELDS = ["names", "right", "near", "wrong", "missing", "unknown", "falseComplete", "otherList", "falseSafe"];
 
 /**
  * Numbers by kind. `near`: the table of a column, of an alias or behind a schema, in place of its own declaration.
@@ -73,12 +73,12 @@ export function count(data, report) {
     if (question === "definition" && found.has(key(at))) add(kindOf.get(key(at)), "right");
   for (const row of report.missing) add(kindOf.get(positionKey(row.at)), "missing");
   // Asked about a column of CREATE TABLE, Codegraph lists the uses of the table. The list says so, but it is no answer.
-  const tables = new Set(data.declarations.filter(({ at }) => ["table", "view"].includes(kindOf.get(key(at)))).map(({ at }) => key(at)));
-  const isOther = (row) => tables.has(positionKey(row.actualTarget)) && positionKey(row.actualTarget) !== positionKey(row.at);
+  const isOther = ({ at, actualTarget: [file, line, column] }) =>
+    file === at[0] && (line < at[1] || (line === at[1] && column < at[2]));
   for (const row of report.falseComplete)
-    add(kindOf.get(positionKey(row.at)), isOther(row) ? "listOfTable" : "falseComplete");
+    add(kindOf.get(positionKey(row.at)), isOther(row) ? "otherList" : "falseComplete");
   for (const row of report.falseSafe) add(kindOf.get(positionKey(row.at)), "falseSafe");
-  const refCounts = { ...report.refCounts, listOfTable: report.falseComplete.filter(isOther).length };
-  refCounts.falseComplete -= refCounts.listOfTable;
+  const refCounts = { ...report.refCounts, otherList: report.falseComplete.filter(isOther).length };
+  refCounts.falseComplete -= refCounts.otherList;
   return { counts, refCounts, wrong: report.wrong.filter((row) => !isNear(row)), kinds };
 }

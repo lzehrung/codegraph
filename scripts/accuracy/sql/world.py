@@ -53,6 +53,13 @@ class World:
             site = {"kind": kind, "keys": [], "unknown": True, "reason": "two answers"}
         self.sites[place] = site
 
+    def removed(self, place, kind, keys):
+        """A name in DROP IF EXISTS. If nothing has it now, a reader can still mean what had it before."""
+        if any(key in self.entities for key in keys):
+            self.use(place, kind, keys)
+        else:
+            self.doubt(place, kind, "nothing has this name at that moment")
+
     def doubt(self, place, kind, reason):
         self.sites.setdefault(place, {"kind": kind, "keys": [], "unknown": True, "reason": reason})
 

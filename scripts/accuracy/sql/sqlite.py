@@ -155,7 +155,7 @@ class Statement:
         i += 2 if kind and i + 2 < len(words) and words[i + 1].name == "." else 0
         old = world.objects.get(words[i].name) if kind else None
         if first == "drop" and kind:
-            world.use(self.place(i), kind, [old] if old else [], None if old else "nothing has this name")
+            world.removed(self.place(i), kind, [old] if old else [])
         if first == "alter":
             self.alter_before(i, old)
         text = f"explain {self.text}" if is_query and self.prepare else self.text

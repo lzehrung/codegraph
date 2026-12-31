@@ -95,10 +95,11 @@ class Statement:
         is_skipped = is_skipped or self.kind != "ViewStmt" and key in self.present
         self.world.declare(key, self.place(i), kind, self.reader.tokens[i].name, is_skipped)
 
-    def named(self, i, kind, keys, reason=None):
+    def named(self, i, kind, keys):
         """A name with its schema in front."""
         chain = self.reader.chain(i)
-        self.world.use(self.place(chain[-1]), kind, keys, reason)
+        use = self.world.removed if self.kind == "DropStmt" else self.world.use
+        use(self.place(chain[-1]), kind, keys)
         if len(chain) > 1:
             self.world.use_schema(self.place(chain[0]), self.reader.tokens[chain[0]].name)
 
@@ -154,7 +155,7 @@ class Statement:
             oid = self.oid(node)
             kind = self.world.relation_kind(oid) if oid else "table"
             if self.place(chain[-1]) not in self.world.sites:
-                self.named(chain[0], self.kinds.get(oid, kind), [("rel", oid)], None if oid else "nothing has this name")
+                self.named(chain[0], self.kinds.get(oid, kind), [("rel", oid)])
             if "alias" in node and oid:
                 self.world.owner(self.place(self.reader.alias("RangeVar", node)), ("rel", oid))
 
@@ -509,14 +510,15 @@ class Statement:
                     world.use_schema(self.place(chain[0]), name[0])
             elif kind in ON_TABLE:
                 i = reader.find(name[-1], i + 1)
-                world.use(self.place(i), ON_TABLE[kind][0], [key])
+                use = world.removed if self.kind == "DropStmt" else world.use
+                use(self.place(i), ON_TABLE[kind][0], [key])
                 i = reader.find(name[0], i + 1)
                 table = {"relname": name[-2], "schemaname": name[-3] if len(name) > 2 else None}
                 oid = world.relation(table)
                 self.named(i, world.relation_kind(oid) if oid else "table", [("rel", oid)])
             else:
                 i = reader.find(name[0], i + 1)
-                self.named(i, kind, [key], None if key[1] else "nothing has this name")
+                self.named(i, kind, [key])
                 last = reader.chain(i)[-1] + 1
                 if kind == "function" and last < len(reader.tokens) and reader.tokens[last].kind == OPEN:
                     for word in range(last, reader.closing(last)):
