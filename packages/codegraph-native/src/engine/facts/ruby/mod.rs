@@ -452,8 +452,8 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             "include" => BaseKind::Embeds,
             "prepend" => BaseKind::Prepends,
             "extend" if !self.around.is_meta => BaseKind::Singleton,
-            // From here on, each method is one of the module itself as well.
-            "module_function" if each.is_empty() => {
+            // The methods are some of the module itself as well. Nobody calls one there that the word leaves out.
+            "module_function" => {
                 let own = self.b.term(Term::This { class, instance: true });
                 return self.b.base(class, BaseKind::Singleton, own, None);
             }

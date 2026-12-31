@@ -120,6 +120,10 @@ fn the_level_of_the_class_has_every_way_to_write_it() {
   module_function
   def pour = 1
 end
+module Mime
+  def type = 1
+  module_function :type
+end
 module Own
   extend self
   def pour = 2
@@ -145,20 +149,21 @@ class Box
   def size = 5
   def go = self.class.make
 end
-Kit.pour; Own.pour; Box.find; Box.seek; Box.build; Box.size
+Kit.pour; Mime.type; Own.pour; Box.find; Box.seek; Box.build; Box.size
 ";
     check(&[], main, &[
         ("Kit.|pour", "main.rb:3:7 pour"),
-        ("Own.|pour", "main.rb:7:7 pour"),
-        ("def go = |pour", "main.rb:7:7 pour"),
-        ("Box.|find", "main.rb:12:9 find"),
-        ("Box.|seek", "main.rb:16:28 seek"),
-        ("Box.|build", "main.rb:24:11 build"),
-        ("alias build |make", "main.rb:23:9 make"),
-        ("Box.|size", "main.rb:22:20 size"),
-        ("make = |size", "main.rb:22:20 size"),
-        ("self.|size = 1", "main.rb:22:20 size"),
-        ("self.class.|make", "main.rb:23:9 make"),
+        ("Mime.|type", "main.rb:6:7 type"),
+        ("Own.|pour", "main.rb:11:7 pour"),
+        ("def go = |pour", "main.rb:11:7 pour"),
+        ("Box.|find", "main.rb:16:9 find"),
+        ("Box.|seek", "main.rb:20:28 seek"),
+        ("Box.|build", "main.rb:28:11 build"),
+        ("alias build |make", "main.rb:27:9 make"),
+        ("Box.|size", "main.rb:26:20 size"),
+        ("make = |size", "main.rb:26:20 size"),
+        ("self.|size = 1", "main.rb:26:20 size"),
+        ("self.class.|make", "main.rb:27:9 make"),
     ]);
 }
 
@@ -363,4 +368,28 @@ fn a_method_of_the_object_outside_of_every_class_is_for_every_file_there() {
     let kit = "def self.setup = 1\nclass Box; def go = setup; end\n";
     let main = "setup\nclass Lid\n  include Kit::Gone\n  def go = setup\nend\n";
     check(&[("kit.rb", kit)], main, &[("|setup\nclass", "kit.rb:1:10 setup"), ("go = |setup", "External"), ("Kit::|Gone", "External")]);
+}
+
+#[test]
+fn new_leads_to_what_sets_the_object_up() {
+    let main = "class Base; def initialize(a) = @a = a; end
+class Box < Base
+  def self.build = new(1)
+  def twin = self.class.new(2)
+end
+class Lid < Box; def initialize = super(3); end
+class Odd; def initialize; end; def self.new = 1; end
+class Bare; end
+class Odder < Base; class << self; alias build new; end; end
+Box.new(1); Odd.new; Bare.new; Gone.new
+";
+    check(&[], main, &[
+        ("Box.|new", "main.rb:1:17 initialize"),
+        ("Odd.|new", "main.rb:7:42 new"),
+        ("Bare.|new", "External"),
+        ("alias build |new", "External"),
+        ("Gone.|new", "External"),
+        ("build = |new", "one of main.rb:1:17 initialize + main.rb:6:22 initialize"),
+        ("class.|new", "one of main.rb:1:17 initialize + main.rb:6:22 initialize"),
+    ]);
 }

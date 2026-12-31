@@ -17,7 +17,7 @@ use crate::engine::facts::flags::ruby as marks;
 use crate::engine::facts::ruby::{below, below_unnamed, of_main, read_from, CLASS_METHODS};
 use crate::engine::facts::{name_in, of_values, path_of, ROOT_PATH};
 use crate::engine::name::HashedSet;
-use crate::engine::tables::FoundBase;
+use crate::engine::tables::{Candidates, FoundBase};
 
 /// How many names a path has at most.
 const MAX_NAMES: usize = 16;
@@ -199,6 +199,9 @@ impl<'g> Resolver<'g> {
     /// One of several things, and only a run says which.
     fn ruby_one_of(&self, each: &[Resolution]) -> Said {
         let (targets, _) = self.parted(each.iter().map(|each| self.as_shared(*each)));
+        if self.reader.is_trusting {
+            return self.joined(targets.into_iter(), None, false).map_or(Said::No, Said::Here);
+        }
         let rest = Some(Resolution::Ambiguous(Reason::SeveralMembers));
         Said::Here(Resolution::OneOf(self.set(Set { targets: targets.into(), rest, is_one: false })))
     }
@@ -216,7 +219,7 @@ impl<'g> Resolver<'g> {
         if all.found.iter().any(|each| each.symbol.file == self.file) {
             all.found.retain(|each| each.symbol.file == self.file);
         }
-        self.said(&all)
+        self.ruby_last_of(&all)
     }
 
     /// Asks the modules of an order for a method or a variable, up to one of them.
@@ -224,7 +227,7 @@ impl<'g> Resolver<'g> {
         let order = self.ruby_order(key);
         for (at, module) in order.modules.iter().enumerate() {
             if Some(*module) == until {
-                return Said::No;
+                break;
             }
             match self.ruby_member(ask, *module) {
                 Said::No => {}
@@ -232,7 +235,18 @@ impl<'g> Resolver<'g> {
                 said => return said,
             }
         }
-        if order.unread_from.is_some() { Said::Unread(Reason::Unsupported) } else { Said::No }
+        // `alias build new` means the method of Ruby itself, whatever that hands on to.
+        let is_call = ask.usage != Usage::Call(None);
+        match is_call && key == key.of_name() && ask.name == Name::new("new") {
+            // `Box.new` hands on to `initialize`.
+            true => {
+                let of_object = |key: ThingKey| ThingKey(key.0 & !1);
+                let ask = Ask { name: Name::new("initialize"), ..*ask };
+                self.ruby_find(&ask, of_object(key), until.map(of_object))
+            }
+            _ if until.is_none() && order.unread_from.is_some() => Said::Unread(Reason::Unsupported),
+            false => Said::No,
+        }
     }
 
     /// The method or variable that a module declares itself.
@@ -251,7 +265,16 @@ impl<'g> Resolver<'g> {
             all = self.reader.members(key, Meaning::VALUE, plain);
             all.found.retain(|each| marks::writes(each.flags));
         }
-        self.said(&all)
+        self.ruby_last_of(&all)
+    }
+
+    /// What several definitions of one name mean. Two branches or two files can have one each, and only a run says which one
+    /// comes last.
+    fn ruby_last_of(&self, all: &Candidates) -> Said {
+        if all.found.len() < 2 {
+            return self.said(all);
+        }
+        self.ruby_one_of(&all.found.iter().map(|each| self.found(each)).collect::<Vec<_>>())
     }
 
     fn ruby_order(&self, key: ThingKey) -> Rc<Order> {
