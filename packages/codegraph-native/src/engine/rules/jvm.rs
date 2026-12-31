@@ -1,11 +1,11 @@
 //! Java and Kotlin share the package tables, but not the grammar or the order of lookup.
-use super::{At, Relation, Rules, Sharing};
+use super::{At, Relation, Rules, Sharing, Undeclared};
 use crate::engine::answers::{jvm as names, jvm_kotlin as kotlin_names};
 use crate::engine::facts::{
     jvm::{self, kotlin},
     Kind, Meaning, Roles,
 };
-use crate::engine::resolve::{Reason, Resolution};
+use crate::engine::resolve::{Reason, Resolution, Said};
 use crate::engine::tables::Passes;
 
 pub(super) const RULES: Rules = Rules {
@@ -55,15 +55,16 @@ pub(super) const RULES: Rules = Rules {
     globs: None,
     passes: |_| Passes::NOTHING,
     exported: None,
-    free: |resolver, id, name, usage| resolver.jvm_free(id, name, usage),
-    outer: |resolver, file, name, usage| {
-        if resolver.reads_kotlin(file) {
-            resolver.kotlin_free(name, usage)
-        } else {
-            Resolution::Unresolved(Reason::UnknownName)
-        }
-    },
-    member: |resolver, of, name, usage, (from, _)| resolver.jvm_member(of, name, usage, from),
+    has: |resolver, ask, of| resolver.jvm_member(of, ask.name, ask.usage, ask.file).into(),
+    beyond: &[|resolver, ask| {
+        Said::Here(match ask.id {
+            Some(id) => resolver.jvm_free(id, ask.name, ask.usage),
+            // A value of a Kotlin file can stand for something in a Java file.
+            None if resolver.reads_kotlin(ask.file) => resolver.kotlin_free(ask.name, ask.usage),
+            None => Resolution::Unresolved(Reason::UnknownName),
+        })
+    }],
+    undeclared: Undeclared::UNKNOWN,
     picks: Some(|resolver, id, found| resolver.jvm_selection(id, resolver.jvm_picked(id, found))),
     element: Some(|resolver, at, of, part| resolver.jvm_element(at, of, part)),
     key: |resolver, id, name, of| resolver.jvm_selection(id, resolver.jvm_qualified(id, name, of)),
@@ -115,9 +116,8 @@ pub(crate) static KOTLIN: Rules = Rules {
     module_name: kotlin::facade,
     import_target: |resolver, id, from| resolver.kotlin_import(id, from),
     imported: |resolver, at, id, usage| resolver.kotlin_imported(at, id, usage),
-    free: |resolver, _, name, usage| resolver.kotlin_free(name, usage),
-    outer: |resolver, _, name, usage| resolver.kotlin_free(name, usage),
-    member: |resolver, of, name, usage, (file, _)| resolver.kotlin_member(of, name, usage, file),
+    has: |resolver, ask, of| resolver.kotlin_member(of, ask.name, ask.usage, ask.file).into(),
+    beyond: &[|resolver, ask| Said::Here(resolver.kotlin_free(ask.name, ask.usage))],
     key: |resolver, id, name, of| resolver.kotlin_key(id, name, of),
     picks: Some(|resolver, id, found| resolver.kotlin_pick(id, found)),
     element: Some(|resolver, at, of, part| resolver.kotlin_element(at, of, part)),

@@ -207,6 +207,11 @@ impl<'g> Reader<'g> {
         self.renamed.is_some() || self.rows(Key::Nested(unit, name)).next().is_some()
     }
 
+    /// Whether the project gives a name to a type anywhere, or will.
+    pub(crate) fn has_type(&self, unit: UnitId, name: Name) -> bool {
+        self.renamed.is_some_and(|edit| edit.new == name) || self.rows(Key::AnyType(unit, name)).next().is_some()
+    }
+
     pub(crate) fn member_names(&self, ty: ThingKey) -> impl Iterator<Item = (Meaning, Name)> + use<'g> {
         self.rows(Key::MemberNames(ty)).filter_map(|(_, row)| match *row {
             Row::MemberName(meaning, name) => Some((meaning, name)),

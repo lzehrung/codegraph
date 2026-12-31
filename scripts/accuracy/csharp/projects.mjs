@@ -73,10 +73,11 @@ const PIN_VIEWS = {
   },
 };
 
-const tracked = (root, dir) =>
-  git(root, "ls-files", "-z", "--", dir)
+const listed = (root, ...paths) =>
+  git(root, "ls-files", "-z", "--", ...paths)
     .split("\0")
-    .filter((file) => file.endsWith(".cs"));
+    .filter(Boolean);
+const tracked = (root, dir) => listed(root, dir).filter((file) => file.endsWith(".cs"));
 const byName = (a, b) => (a < b ? -1 : Number(a > b));
 
 function fixture(dir, paths, settings = {}) {
@@ -167,7 +168,9 @@ export async function projects(pinned, { matrix = true, repros = false } = {}) {
       .filter((file) => pin.include.some((glob) => path.posix.matchesGlob(file, glob)))
       .sort(byName);
     if (!files.length) throw new Error(`No C# files selected for ${id}.`);
-    return [{ id, root, commit: pin.commit, files, view }];
+    // The engine reads these as in the checkout of a user. The compiler gets the settings above.
+    const support = listed(root, "*.csproj", "*.props", "*.targets");
+    return [{ id, root, commit: pin.commit, files, support, view }];
   });
   return [...small, ...real].sort((a, b) => byName(a.id, b.id));
 }

@@ -58,5 +58,95 @@
     "cause": "answer changed",
     "digest": "651c4a151f2a9cbf76d9dda4cf5719901b0d325f14f65391a461fae2152491c3",
     "reason": "The edit now reaches six more files through the grep library. Missing links from its users to the library previously hid those downstream files."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "humanizer",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "unsafe -> safe",
+    "digest": "6a3dcdbce9340a53f4a4b66dafb1e1d99740574eaf2e73f00dcd69b847857257",
+    "reason": "Every use is known now. The C# compiler accepted all renames that Codegraph offers as safe in this project."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "humanizer",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto miss explanation changed",
+    "digest": "c4c41ac11b38728f78d0993838247c1969bde785cfa5072fa5e2ac21c7d29272",
+    "reason": "A part of a project file that Codegraph cannot read no longer puts every name in doubt. These names have no definition in the project, as before; the answer now says that they come from outside. The C# compiler agrees."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "humanizer",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto confidence changed",
+    "digest": "840164e4eeaf03f9c6c1f13a38ebe6609eaec62c79c7c1ffda5a82602c88d0c8",
+    "reason": "The same definitions, now certain instead of likely, because the unread part of the project file can only declare its own alias. The C# compiler confirms them."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "humanizer",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference coverage partial -> complete",
+    "digest": "8463d9c4b83c43c341a1b62cf23dea0769130b4a2c27bdd7b49f6196d2009288",
+    "reason": "No use of these names is in doubt any more after the project file change. The C# compiler finds no missing use, also with files hidden."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "humanizer",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites added",
+    "digest": "123e983ec71da67bf4a08cffa520cdf13f46acd1d7b54e966e2abca4eae71b0a",
+    "reason": "Uses that were only likely are now certain, so the lists show them."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "humanizer",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "answer changed",
+    "digest": "af776726523cf01126301ee7621b374c80c5a44651652409db6407b33fae2ccf",
+    "reason": "Follows from the definitions that are now certain: the same answer with more proven uses, calls or dependencies."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "humanizer",
+    "phase": "before",
+    "surface": "callees",
+    "cause": "answer changed",
+    "digest": "f17af8b6b0a9b3d498d241955006f3a113546a3997a6175c10bd0fc1a509047e",
+    "reason": "Follows from the definitions that are now certain: the same answer with more proven uses, calls or dependencies."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "humanizer",
+    "phase": "before",
+    "surface": "cycles",
+    "cause": "answer changed",
+    "digest": "41adf231b3c625112f71eb52db127c5b311917c675f33fcbd3dcc8d3c991b0ac",
+    "reason": "Follows from the definitions that are now certain: the same answer with more proven uses, calls or dependencies."
+  },
+  {
+    "oldVersion": "3.18.0",
+    "newVersion": "next",
+    "project": "humanizer",
+    "phase": "before",
+    "surface": "impact",
+    "cause": "answer changed",
+    "digest": "be40f74b8c64e958f7983a01854333e2e38f31a3fb502253a16d7c22f6478825",
+    "reason": "Follows from the definitions that are now certain: the same answer with more proven uses, calls or dependencies."
   }
 ]

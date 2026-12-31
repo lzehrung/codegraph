@@ -7,7 +7,7 @@ use super::collections::{lost_in, platform, Collections, Gives, Kind};
 use super::csharp::Csharp;
 use super::overloads::{Fit, Overloads};
 use super::*;
-use crate::engine::facts::csharp::{CONSTRUCTOR, CONVERSION, INDEXER};
+use crate::engine::facts::csharp::{CONVERSION, INDEXER};
 use crate::engine::facts::{name_in, DeclKind, List, Part, SignatureId};
 use crate::engine::name::HashedSet;
 use crate::engine::tables::Item;
@@ -281,10 +281,13 @@ impl<'g> Collections<'g> for Csharp<'_, 'g> {
             _ => match (ty.clone().unapplied().thing(), part) {
                 (None, _) => lost_in(&ty),
                 (Some((_, Some(symbol))), Part::Nth(index)) => self.taken_by(&ty, symbol, index as usize),
-                (Some((key, _)), Part::Value) => match self.csharp_inside(key, Name::new(INDEXER), Meaning::VALUE) {
-                    Resolution::Target(symbol) => self.of_member(&ty, symbol),
-                    _ => self.part_above(&ty, part),
-                },
+                (Some((key, _)), Part::Value) => {
+                    let ask = Ask { file: self.file, id: None, name: Name::new(INDEXER), usage: Usage::Read };
+                    match self.csharp_inside(&ask, key, Meaning::VALUE) {
+                        Said::Here(Resolution::Target(symbol)) => self.of_member(&ty, symbol),
+                        _ => self.part_above(&ty, part),
+                    }
+                }
                 _ => self.part_above(&ty, part),
             },
         }
@@ -489,12 +492,22 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// Whether a value of the type can be called like a function.
-    pub(super) fn csharp_can_run(&self, ty: &Ty<'g>) -> bool {
-        self.function_of(ty).is_some() || {
-            let ty = self.csharp_plain(ty);
-            let is_other = kind(&ty).is_some() || matches!(ty, Ty::Sequence(_) | Ty::Applied(..) | Ty::Pointer(_));
-            !is_other && ty.thing().is_none()
+    /// Whether a value of the type can be called like a function. Nobody knows it of a type from a package, which has some for
+    /// functions as well: `RequestDelegate next`.
+    pub(super) fn csharp_can_run(&self, ty: &Ty<'g>) -> Fit {
+        if self.function_of(ty).is_some() {
+            return Fit::Yes;
+        }
+        let ty = self.csharp_plain(ty);
+        let is_other = match &ty {
+            Ty::Sequence(_) | Ty::Pointer(_) => true,
+            Ty::Applied(of, _) if is_tuple(of) => true,
+            ty => kind(ty).is_some() || ty.clone().unapplied().thing().is_some(),
+        };
+        if is_other {
+            Fit::No
+        } else {
+            Fit::Unknown
         }
     }
 
@@ -527,9 +540,8 @@ impl<'g> Resolver<'g> {
 
     /// The constructor that runs for a type if only one can.
     fn csharp_constructor(&self, ty: &Ty<'g>, usage: Usage) -> Option<Item<'g>> {
-        let of = ty.clone().unapplied().type_name();
-        match self.csharp_member(&of, Name::new(CONSTRUCTOR), usage, self.file) {
-            Resolution::Target(symbol) => self.item_of(symbol),
+        match self.csharp_constructed(ty, usage) {
+            Said::Here(Resolution::Target(symbol)) => self.item_of(symbol),
             _ => None,
         }
     }

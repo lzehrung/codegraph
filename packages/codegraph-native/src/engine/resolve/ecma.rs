@@ -404,7 +404,7 @@ impl<'g> Resolver<'g> {
     /// A name that no module declares: one of a script file, which every file sees, or of the platform. Which of several
     /// scripts belongs to the program of a file is written in configuration that nothing here reads.
     fn global_name(&self, name: Name, meaning: Meaning) -> Resolution {
-        let Candidates { found, is_open } = self.reader.names(UnitId::global(), meaning, name);
+        let Candidates { found, is_open, .. } = self.reader.names(UnitId::global(), meaning, name);
         self.thing(&found, Reason::SeveralMembers).unwrap_or_else(|| {
             // Only a project that was read as a whole proves that the platform declares the name.
             if is_open {
@@ -496,7 +496,7 @@ impl<'g> Resolver<'g> {
         }
         seen.push(key);
         let own = |(key, owner): &Part| {
-            let Candidates { found, is_open } = self.reader.members(members(*key), meaning, name);
+            let Candidates { found, is_open, .. } = self.reader.members(members(*key), meaning, name);
             if !found.iter().all(|each| self.is_part_of(*owner, each.symbol.file)) {
                 return Some(self.at_most(found.iter().map(|each| each.symbol), Reason::SeveralMembers));
             }
