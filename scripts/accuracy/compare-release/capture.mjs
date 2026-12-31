@@ -27,6 +27,8 @@ function covers([file, line, column], [refFile, startLine, startColumn, endLine,
   return line !== endLine || column < endColumn;
 }
 const RENAME_STRIDE = 101;
+const TARGET_REFUSAL =
+  /^(?:Symbol handle is stale or missing\.|No matching symbol for handle\.|Call hierarchy requires |Implementation lookup requires |Member implementation lookup (?:requires |is ambiguous ))/;
 
 export const FIXTURE_EDIT = {
   file: "panel.ts",
@@ -219,8 +221,8 @@ export async function captureQueries(side, declarations) {
           rows.push([kind, at, { entries, callerContexts, implementations, omittedCounts }]);
         }
       } catch (error) {
-        // These commands can reject individual targets (for example, a variable is not a callable).
-        // Keep the rejection visible rather than substituting an empty answer.
+        // A variable is not callable, but a broken command is not an expected target refusal.
+        if (!(error instanceof Error) || !TARGET_REFUSAL.test(error.message)) throw error;
         rows.push([kind, at, { rejected: error.message }]);
       }
     }

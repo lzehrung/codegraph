@@ -22,12 +22,12 @@ type Comparison = {
   errors: { project: string; error: string }[];
 };
 
-function compare(next: string, projects = "mixed") {
+function compare(next: string, projects = "mixed", baseline = dist) {
   const scratch = mkTmpDirSync("release-report-");
   const output = path.join(scratch, "report.json");
   const run = spawnSync(
     process.execPath,
-    [script, next, "--old", dist, "--projects", projects, "--corpora", scratch, "--json", output],
+    [script, next, "--old", baseline, "--projects", projects, "--corpora", scratch, "--json", output],
     {
       encoding: "utf8",
       windowsHide: true,
@@ -37,7 +37,7 @@ function compare(next: string, projects = "mixed") {
   return { run, report };
 }
 
-function mutatedBuild() {
+function mutatedBuild(overrides: Record<string, string> = {}) {
   const root = mkTmpDirSync("release-dist-");
   const patch: Record<string, string> = {
     "index.js": `
@@ -86,6 +86,7 @@ export function buildFileGraphContext(snapshot, file) {
     "indexer/build-cache.js": "",
     "indexer/parsed-cache.js": "",
     "languages/file-prep.js": "",
+    ...overrides,
   };
   fs.writeFileSync(path.join(root, "package.json"), '{"type":"module"}');
   const built = path.join(root, "dist");
@@ -137,10 +138,24 @@ it("names a lost definition, a lost complete-list site, an unsafe rename, an out
 
 it("fails instead of treating missing inputs as empty projects", () => {
   const missing = path.join(mkTmpDirSync("release-missing-"), "dist");
-  const absentDist = compare(missing);
+  const absentDist = compare(dist, "mixed", missing);
   expect(absentDist.run.status).toBe(1);
   expect(absentDist.run.stderr).toContain("index.js is missing");
   const absentCorpus = compare(dist, "gin");
   expect(absentCorpus.run.status).toBe(1);
   expect(absentCorpus.report?.errors[0]?.project).toBe("gin");
+});
+
+it.each([
+  ["empty name inventory", { "index.js": "export function supportForFile() {}" }, "No names to compare"],
+  [
+    "unexpected command failure",
+    { "agent.js": 'export function previewRenameInSnapshot() { throw new TypeError("broken rename query"); }' },
+    "broken rename query",
+  ],
+] as const)("reports %s instead of accepting an empty answer", (_case, overrides, message) => {
+  const { run, report } = compare(mutatedBuild(overrides));
+  expect(run.status, run.stderr).toBe(1);
+  expect(report?.errors[0]?.error).toContain(message);
+  expect(report?.projects).toEqual([]);
 });
