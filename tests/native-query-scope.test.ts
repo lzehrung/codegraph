@@ -279,6 +279,25 @@ nativeDescribe("compact imports execution", () => {
     ).toEqual(expected);
   });
 
+  it.each([
+    ["ts", 'import { item } from "kit";\nconst other = require("kit");', [{ spec: "kit" }]],
+    ["ts", 'import type { Item } from "kit";\nconst other = require("kit");', [{ spec: "kit", typeOnly: true }]],
+    ["ts", 'const { item } = require("kit");', []],
+    [
+      "ts",
+      'import kit = require("kit");\nimport("kit");',
+      [{ spec: "kit", exportCondition: "require" }, { spec: "kit" }],
+    ],
+    ["js", 'const kit = require("kit");\nimport("kit");', [{ spec: "kit", exportCondition: "require" }, { spec: "kit" }]],
+    [
+      "js",
+      'import { item } from "kit";\nconst other = require("kit");',
+      [{ spec: "kit" }, { spec: "kit", exportCondition: "require" }],
+    ],
+  ] as const)("keeps source specifier conditions for %s: %s", (id, source, expected) => {
+    expect(collectModuleSpecifiersFromSource(supportById(id)!, source)).toEqual(expected);
+  });
+
   it("reports an oversized native source instead of a successful empty import list", () => {
     const report: BuildReport = { timings: {} };
     const onDegraded = vi.fn();

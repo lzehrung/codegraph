@@ -15,8 +15,8 @@ export type EngineModule = {
   /** What the names of packages of several files open, by the numbers of the imports. */
   packages: SymbolDef[];
   edges: Edge[];
-  /** The paths that a script loads with `require`. */
-  required?: ReadonlySet<string>;
+  /** The written script specifiers, only requested by the single-text API. */
+  specifiers?: ReadonlyArray<{ spec: string; typeOnly: boolean; byRequire: boolean; binding: ImportBinding | null }>;
   /** The Python imports that stand inside of another statement. */
   nested?: ReadonlySet<ImportBinding>;
   /** Why the file has no symbols. */
@@ -170,6 +170,7 @@ export function decodeModules(
   columns: EngineModuleColumns,
   pathOf: (file: number) => string,
   add: (file: number, decoded: EngineModule) => void,
+  writtenSpecifiers = false,
 ): void {
   const { strings, files } = columns;
   let importAt = 0;
@@ -215,7 +216,8 @@ export function decodeModules(
     const edges: Edge[] = [];
     const loaded = new Set<string>();
     let hasGlobs = false;
-    let required: Set<string> | undefined;
+    const specifiers: NonNullable<EngineModule["specifiers"]>[number][] | undefined =
+      writtenSpecifiers && isEcma ? [] : undefined;
     let nested: Set<ImportBinding> | undefined;
     let loadedModule: ImportTarget | undefined;
     const decodeOther = isEcma ? decodeEcmaImport : decodeImport;
@@ -282,7 +284,7 @@ export function decodeModules(
         relativePackage && binding?.kind === "namespace" ? from + strings[columns.imports[importAt + 3]! - 1]! : from;
       const mark = columns.imports[importAt + 6]!;
       if (kind !== AROUND && !isAround && !(isRust && mark === FOR_TESTS)) addEdge(raw, target, !!(mark & TYPE_ONLY));
-      if (isEcma && mark & BY_REQUIRE) (required ??= new Set()).add(raw);
+      specifiers?.push({ spec: raw, typeOnly: !!(mark & TYPE_ONLY), byRequire: !!(mark & BY_REQUIRE), binding });
       if (isPython && binding && mark & WITHIN) (nested ??= new Set()).add(binding);
     }
     for (const end = errorAt + files[at + 3]! * 2; errorAt < end; errorAt += 2) {
@@ -300,7 +302,7 @@ export function decodeModules(
       hasAngular,
       isPython,
       ...(hasGlobs ? { hasGlobs } : {}),
-      ...(required ? { required } : {}),
+      ...(specifiers ? { specifiers } : {}),
       ...(nested ? { nested } : {}),
       ...(note ? { note: strings[note - 1]! } : {}),
       ...(failure ? { failure } : {}),

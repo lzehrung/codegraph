@@ -19,7 +19,7 @@ import { normalizePath } from "../util/paths.js";
 import { resolveImportSpecifier } from "../util/resolution.js";
 import { resolveGoImportPath } from "../util/resolution/go.js";
 import { resolvePythonModule } from "../util/resolution/python.js";
-import type { ModuleSpecifier } from "../util/specifiers.js";
+import { isJsTsTypeOnlySpecifierStatement, type ModuleSpecifier } from "../util/specifiers.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
 import { loadWorkspaceConfig } from "../util/workspace.js";
 import { readWithEngine } from "./build.js";
@@ -46,7 +46,7 @@ const USE_WORDS = 8;
 const SCOPE_KINDS: readonly Scope["kind"][] = ["module", "block", "function", "block", "type", "member"];
 
 /** What the engine says about a text by itself, or undefined if other rules read the language. */
-function readText(file: string, source: string, language: string): EngineText | undefined {
+function readText(file: string, source: string, language: string, writtenSpecifiers = false): EngineText | undefined {
   const engine = engineOfText(language);
   if (!engine) return undefined;
   const script = scriptOf({ file, language }, source);
@@ -61,6 +61,7 @@ function readText(file: string, source: string, language: string): EngineText | 
     generation.modules(files, ""),
     () => file,
     (_, decoded) => (row = decoded),
+    writtenSpecifiers,
   );
   decodeDeclarations(
     generation.declarations(files),
@@ -83,21 +84,58 @@ export function moduleOfText(
   const text = readText(file, source, language);
   if (!text) return undefined;
   const { row, declarations } = text;
-  const locals = withParameters ? row.module.locals : declarations.withoutParameters();
-  const { exports } = row.module;
-  return { ...row.module, imports, exports: row.isPython ? [...exports, ...handedOn(imports)] : exports, locals };
+  let locals = withParameters ? row.module.locals : declarations.withoutParameters();
+  let { exports } = row.module;
+  if (row.isPython) exports = pythonExports(exports, row.module.pythonStarNames, imports);
+  if (language === "js") {
+    const duplicates = new Set<SymbolDef>();
+    let tree: SyntaxTreeLike | null | undefined;
+    exports = exports.map((entry) => {
+      if (entry.type !== "local" || !entry.target.isMember || entry.target.kind !== SymbolKind.Function) return entry;
+      const start = entry.target.range.start.index!;
+      tree ??= parseSyntaxTree(source, supportForFileWithoutHeaderSample("text.js")!).tree;
+      let node = tree?.rootNode.descendantForIndex(start, start) ?? null;
+      while (node && node.type !== "assignment_expression") node = node.parent;
+      const right = node?.childForFieldName("right");
+      if (right?.type !== "function_expression" && right?.type !== "generator_function") return entry;
+      const name = right.childForFieldName("name");
+      if (name?.text !== entry.target.localName) return entry;
+      const declared = locals.find((local) => local.range.start.index === name.startIndex);
+      if (!declared) return entry;
+      duplicates.add(entry.target);
+      return { ...entry, target: declared };
+    });
+    if (duplicates.size) locals = locals.filter((local) => !duplicates.has(local));
+  }
+  return { ...row.module, imports, exports, locals };
 }
 
 /** A Python module hands on what it imports. An index knows the files behind it, and for a text only the caller does. */
-function handedOn(imports: readonly ImportBinding[]): ExportEntry[] {
-  return imports.flatMap((imp): ExportEntry[] => {
-    if (imp.moduleLevel === false || typeof imp.resolved !== "string") return [];
-    const { from, resolved: fromModule } = imp;
-    const passed = { fromModule, moduleSpecifier: from, forwardsImportBinding: true as const };
-    if (imp.kind === "namespace") return [{ type: "namespaceReexport", exportedAs: imp.localNS, ...passed }];
-    if (imp.kind !== "named") return [];
-    return [{ type: "reexport", exportedAs: imp.local, sourceSpecifier: imp.imported, ...passed }];
-  });
+function pythonExports(
+  exports: readonly ExportEntry[],
+  publicNames: ModuleIndex["pythonStarNames"],
+  imports: readonly ImportBinding[],
+): ExportEntry[] {
+  const listed = Array.isArray(publicNames) ? new Set(publicNames) : undefined;
+  const entries = new Map(exports.filter(({ exportedAs }) => !listed || listed.has(exportedAs)).map((entry) => [
+    entry.exportedAs,
+    entry,
+  ]));
+  for (const imp of imports) {
+    if (imp.moduleLevel === false || typeof imp.resolved !== "string" || imp.kind === "star" || imp.kind === "default") {
+      continue;
+    }
+    const exportedAs = imp.kind === "namespace" ? imp.localNS : imp.local;
+    if ((listed && !listed.has(exportedAs)) || entries.get(exportedAs)?.type === "local") continue;
+    const passed = { fromModule: imp.resolved, moduleSpecifier: imp.from, forwardsImportBinding: true as const };
+    entries.set(
+      exportedAs,
+      imp.kind === "namespace"
+        ? { type: "namespaceReexport", exportedAs, ...passed }
+        : { type: "reexport", exportedAs, sourceSpecifier: imp.imported, ...passed },
+    );
+  }
+  return [...entries.values()];
 }
 
 /** The modules that a text depends on. Only languages with the older reader use supplied query captures. */
@@ -108,7 +146,7 @@ export function specifiersOfText(
 ): ModuleSpecifier[] {
   if (!isOnlyInRust(support.id)) return collectModuleSpecifiersFromSource(support, source, opts);
   const tooLarge = Buffer.byteLength(source, "utf8") > DEFAULT_NATIVE_SOURCE_MAX_BYTES;
-  const row = tooLarge ? undefined : readText("text", source, support.id)?.row;
+  const row = tooLarge ? undefined : readText("text", source, support.id, true)?.row;
   const fallbackReason = tooLarge ? "sourceTooLarge" : (row?.fallbackReason ?? (!row && "unavailable"));
   if (fallbackReason) {
     opts?.onDegraded?.();
@@ -121,11 +159,29 @@ export function specifiersOfText(
     });
     return [];
   }
-  return row!.edges.map(({ raw, typeOnly }) => ({
-    spec: raw,
-    ...(typeOnly ? { typeOnly } : {}),
-    ...(row?.required?.has(raw) ? { exportCondition: "require" } : {}),
-  }));
+  if (!row) return [];
+  if (!row.specifiers) return row.edges.map(({ raw: spec, typeOnly }) => (typeOnly ? { spec, typeOnly } : { spec }));
+
+  const result: ModuleSpecifier[] = [];
+  const seen = new Set<string>();
+  let tree = opts?.tree;
+  for (const { spec, byRequire, binding, typeOnly: isType } of row.specifiers) {
+    let typeOnly = isType;
+    if (support.id !== "js" && (byRequire || (isType && binding))) {
+      const start = binding && binding.kind !== "star" ? binding.localRange?.start.index : undefined;
+      tree ??= parseSyntaxTree(source, support).tree ?? undefined;
+      let node = start === undefined ? null : (tree?.rootNode.descendantForIndex(start, start) ?? null);
+      while (node && node.type !== "import_statement" && node.type !== "variable_declarator") node = node.parent;
+      // TypeScript's file dependency API includes import-equals, not an ordinary require call.
+      if (byRequire && !node?.namedChildren.some((part) => part.type === "import_require_clause")) continue;
+      if (isType && node?.type === "import_statement") typeOnly = isJsTsTypeOnlySpecifierStatement(node.text);
+    }
+    const key = `${spec}\0${typeOnly}\0${byRequire}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({ spec, ...(typeOnly ? { typeOnly } : {}), ...(byRequire ? { exportCondition: "require" } : {}) });
+  }
+  return result;
 }
 
 /** What a file imports, with the targets that an index of the project gives. The source can differ from the file. */
