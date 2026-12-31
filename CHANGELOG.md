@@ -9,6 +9,39 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 ## [Unreleased]
 
+## [3.18.0] - 2026-12-31
+
+### Changed
+
+- `codegraph graph` and `collectGraph` now list the same file dependencies as every other command. Before, they read imports with simpler rules of their own. In a workspace such as Zod's, they called an import of another package of the workspace external, and they did not mark most type-only imports. `graph` now also saves and reuses the index like the other commands, unless you pass `--cache off`: every later run takes about half the time or less, while the first run on a small project takes about 0.1 s longer.
+- `--resolve-node-modules`, `--resolution-hint` and `--dynamic-import-heuristics` no longer switch a whole project to the older TypeScript rules. All answers are now the ones without the option, except that an import which nothing in the project explains goes where the option leads it. A resolution hint no longer applies to Go: with the hint `.`, `import "errors"` led to a file `errors.go` in the project, although it always means the package of the standard library.
+- Eleven optional fields of the library's types, such as `moduleRecords` in the report of the workers, never have a value any more, because only the older rules for Python, JavaScript and TypeScript gave them one. They stay in the types and are marked as deprecated. `collectImportsForFile` now also says where the name of a Python `import os` or `import a.b as c` stands (`localRange`).
+- Go, Python, JavaScript and TypeScript have only the Rust engine now. `CODEGRAPH_ENGINE=typescript` no longer brings back their older answers, and Codegraph says so once when it is set. It still selects the older rules for C#, Java, Kotlin and Rust. A native addon that does not fit the version of Codegraph is now an error for these four languages; install the package again to repair it.
+- For a deleted Go, Python, JavaScript or TypeScript file, `codegraph review` now lists the same symbols that the index listed while the file was there: also the members of its types, but no variables inside of functions.
+- Java and Kotlin: when `Service` declares both `send(String)` and `send(int)`, `codegraph refs` now lists `service.send("text")` under the first method and `service.send(3)` under the second. Previously both lists missed both calls. Codegraph also follows calls between Java and Kotlin and includes links in Javadoc and KDoc. In Kotlin, it finds the enum property in `Status.PAID.label` and the method in `Status.entries.map { it.cost() }`. In a Kotlin script such as `build.gradle.kts`, `codegraph goto` finds a local variable inside `doLast { ... }` without mistaking it for a setting in another script. In a multiplatform project, `sink.write()` opens the version for the source set that contains the call. If a library outside the project could supply a closer match, `codegraph goto` can show a `likely definition, not certain`. The reference list stays partial and the rename is unsafe. Codegraph does not run Maven or Gradle, so it can miss generated code and custom source sets. To compare with the previous behavior, set `CODEGRAPH_ENGINE=typescript` for that command, for example `CODEGRAPH_ENGINE=typescript codegraph goto src/Client.java:12:17`.
+- Rust answers are more accurate. The code that finds Rust definitions, references and callers, and checks whether a rename is safe, is now written in Rust, as it is for Go, JavaScript, TypeScript, Python and C#. For example, `store.lock().unwrap().find(id)?.name` now opens the field of the item, a call between two crates of a workspace opens the function, and of two functions under `#[cfg(feature = "tls")]` and `#[cfg(not(feature = "tls"))]` the one opens that the default features select. A rename of an exported macro now includes calls through paths such as `tools::stamp!()`. Codegraph still does not run Cargo or expand macros, so a use in the arguments of a custom macro keeps a reference list partial and a rename unsafe. If an answer looks wrong, `CODEGRAPH_ENGINE=typescript` gives the one of the previous engine.
+- When the installed native addon is missing or does not match this version, Codegraph now warns once that C#, Java, Kotlin and Rust files are read by older rules that can answer differently. Reinstall `@lzehrung/codegraph` and run `codegraph doctor` to check.
+
+### Fixed
+
+- In C#, a rename preview could call the rename of a parameter safe although it left out a use. This happened when the body of a method with `=>` stands in `#if` and `#else`: only the branch that the newest .NET compiles was changed. The preview now says that the rename is not safe, and the list of references is marked as partial.
+- Two kinds of extreme source files no longer end the process: a Go file with thousands of nested parentheses in its `//go:build` line, and a Python type between quotes with thousands of parts, such as `x: "A | A | ..."`. Codegraph now leaves such a line unread and marks the answers that it could change as incomplete.
+- On Linux and macOS, Codegraph installed from npm now answers with its Rust engine, as it always did on Windows. From 3.14.0 to 3.17.0 it silently kept using the older TypeScript rules there, which are slower and less accurate. To see which one reads a project, run `codegraph doctor`: the section "Engine" lists every language. The index is rebuilt once after the update.
+- Codegraph finds the exports of a clause that is written over several lines, such as `export { run }` with `from "./kit"` on the next line. JavaScript and TypeScript files with such a clause looked as if they did not export the name.
+- Go-to-definition in Rust now suggests where names such as `server` and `Kind::Tar` in `#[case(server(1), Kind::Tar)]` or `Csv::new()` in a macro body are declared. In a macro argument such as `title=(title)`, it can suggest the outer variable for the value on the right. For `Self::Ok` in an implementation of a trait from another crate, it can suggest `type Ok = ...` in that implementation. These suggestions have low confidence and cannot make a rename safe.
+- Report static C# methods as static in callable metadata while keeping extension methods callable on an instance.
+- In TypeScript, `goToDefinition` can now offer a likely definition for a member reached through an array, map, set, promise, tuple or dictionary. For example, with `rows: Row[]`, `visit` in `rows.map(row => row.visit())` can open `Row.visit`. The suggestion does not count as a reference or make a rename safe.
+- After a small edit, the build report no longer counts every JSON file of the project under `files.parsed`. A file that no language reads, such as `package.json` or `Cargo.toml`, counts as `cached` as long as it stays the same.
+
+### Internal
+
+- The answer snapshots that reviews compare no longer stop at Python projects with imports such as `import package.module`.
+- CI now packs the four packages, installs them with npm into an empty folder and asks them for definitions and references on Linux. It runs when native code, a package manifest, packaging scripts or the lockfile change, and on `main`.
+- The Rust accuracy checks now count implicit format arguments such as `println!("{sum}")` as references. Escaped braces and explicit formatting names are not local variable references.
+- The new Rust support leaves modules under `#[cfg(test)]` out of the file dependencies, as 3.17.0 does, so `codegraph cycles` does not report a cycle between a file and its tests.
+- Two tests now also pass with `CODEGRAPH_ENGINE=typescript`, the setting that answers with the older TypeScript code.
+- The TypeScript accuracy comparison now accepts both positions TypeScript gives for a quoted property: the opening quote and the first character of the name.
+
 ## [3.17.0] - 2026-12-30
 
 ### Added
@@ -1575,7 +1608,8 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.17.0...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.18.0...HEAD
+[3.18.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.18.0
 [3.17.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.17.0
 [3.16.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.16.0
 [3.15.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.15.0
