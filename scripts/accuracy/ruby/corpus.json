@@ -1,0 +1,75 @@
+[
+  {
+    "id": "rack",
+    "url": "https://github.com/rack/rack.git",
+    "commit": "9ea4721aa55ca62e02f2083ffa1e3a1a2cea730e",
+    "license": "MIT",
+    "files": "^(lib|test|[^/]*$)",
+    "support": "^test/",
+    "load": "^(lib|test/spec_|test/helper)",
+    "boot": ["require \"rack\"", "require \"minitest\"", "Minitest.define_singleton_method(:autorun) {}"],
+    "tests": ["Minitest.run([\"--seed\", \"1\"])"]
+  },
+  {
+    "id": "rubocop",
+    "url": "https://github.com/rubocop/rubocop.git",
+    "commit": "89b5a60b4378a7f3be5462111de281e59c21c62b",
+    "license": "MIT",
+    "files": "^lib/",
+    "omit": "^lib/rubocop/cop/(style|lint|layout)/",
+    "support": "^(config|lib|assets|spec/|\\.rubocop|\\.rspec)",
+    "load": "^lib/(?!rubocop/mcp|ruby_lsp)",
+    "boot": [
+      "ENV[\"RUBOCOP_CORE_DEVELOPMENT\"] = \"true\"",
+      "$LOAD_PATH.unshift(File.expand_path(\"spec\"))",
+      "require \"rspec/core\"",
+      "require \"spec_helper\""
+    ],
+    "tests": [
+      "RSpec::Core::Runner.run([\"--seed\", \"1\", \"--order\", \"defined\", *Dir[\"spec/rubocop/*_spec.rb\"].sort.reject { |f| f.match?(/server|cli_spec|remote/) }, *Dir[\"spec/rubocop/{formatter,cop}/*_spec.rb\"].sort, *Dir[\"spec/rubocop/cop/{metrics,naming,gemspec,bundler,security,variable_force}/**/*_spec.rb\"].sort])"
+    ]
+  },
+  {
+    "id": "kamal",
+    "url": "https://github.com/basecamp/kamal.git",
+    "commit": "a60ddb0813e0006b872a36f8dc7a6475f3289c64",
+    "license": "MIT",
+    "files": "^(lib|test|bin|[^/]*$)",
+    "omit": "^test/integration/",
+    "support": "^(lib|test|bin)/",
+    "load": "^(lib/kamal/|test/)",
+    "boot": [
+      "require \"minitest\"",
+      "Minitest.define_singleton_method(:autorun) {}",
+      "$LOAD_PATH.unshift(File.expand_path(\"test\"))",
+      "require \"test_helper\"",
+      "Zeitwerk::Loader.eager_load_all"
+    ],
+    "tests": ["Minitest.run([\"--seed\", \"1\"])"]
+  },
+  {
+    "id": "lobsters",
+    "url": "https://github.com/lobsters/lobsters.git",
+    "commit": "063b69dc91edf66da24bd0520cd831c3d27b51ea",
+    "license": "BSD-3-Clause",
+    "files": "^(app|lib|config|spec|extras|db/seeds|[^/]*$)",
+    "omit": "^db/",
+    "support": "^(app|bin|config|db|extras|lib|public(?!/apple)|script|spec|vendor)/|^\\.(rspec|ruby-version)$",
+    "load": "^spec/(?!factories|css_widely)",
+    "boot": [
+      "ENV[\"RAILS_ENV\"] = \"test\"",
+      "require \"rspec/core\"",
+      "$LOAD_PATH.unshift(File.expand_path(\"spec\"))",
+      "File.write(\"config/database.yml\", File.read(\"config/database.yml.sample\"))",
+      "require \"./config/environment\"",
+      "ActiveRecord.maintain_test_schema = false",
+      "ActiveRecord::Schema.verbose = false; load \"db/schema.rb\"",
+      "Rails.application.eager_load!",
+      "ActiveRecord::Base.descendants.each { |model| model.define_attribute_methods if !model.abstract_class? && model.table_exists? }"
+    ],
+    "tests": [
+      "ActiveRecord::Base.logger = nil",
+      "RSpec::Core::Runner.run([\"--seed\", \"1\", \"--order\", \"defined\", *Dir[\"spec/{models,requests,controllers,helpers,jobs,mailers,lib,extras,routing}/**/*_spec.rb\"].sort])"
+    ]
+  }
+]
