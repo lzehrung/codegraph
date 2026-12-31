@@ -370,7 +370,7 @@ class Statement:
             depth += {OPEN: 1, CLOSE: -1}.get(tokens[i].kind, 0)
             i += 1
         rest, self.reader.tokens = self.reader.tokens, tokens[:i]
-        self.probe(oid, start) if tokens[start].kind != OPEN else self.probe(oid, start)
+        self.probe(oid, start)
         self.reader.tokens = rest
 
     def make_ViewStmt(self, node):
@@ -442,14 +442,11 @@ class Statement:
     def make_CreatePolicyStmt(self, node):
         oid = self.world.relation(node["table"])
         i = self.after("POLICY")
-        self.world.use(self.place(i), "policy", [])
         self.declare(("policy", self.world.one("select oid from pg_policy where polrelid = %s and polname = %s", oid, node["policy_name"])), i, "policy")
         self.named(self.reader.start(node["table"]), self.world.relation_kind(oid), [("rel", oid)])
         for i, token in enumerate(self.reader.tokens):
             if token.kind in ("USING", "CHECK") and self.reader.tokens[i + 1].kind == OPEN:
                 self.probe(oid, i + 1)
-
-    make_AlterPolicyStmt = None
 
     def make_CreateSchemaStmt(self, node):
         if node.get("schemaname"):

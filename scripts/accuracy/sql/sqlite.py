@@ -143,7 +143,10 @@ class Statement:
         kind = next((name for name in head[1:4] if name in ("table", "view", "index", "trigger")), None)
         is_query = first in ("select", "with", "insert", "update", "delete", "replace", "values")
         if first in ("begin", "commit", "end", "pragma", "rollback", "analyze", "vacuum"):
-            return [world.use(self.place(i), "setting", []) for i, token in enumerate(words) if token.is_word] and None
+            for i, token in enumerate(words):
+                if token.is_word:
+                    world.use(self.place(i), "setting", [])
+            return None
         i = next((i for i, token in enumerate(words) if i > head.index(kind) and token.name not in ("if", "not", "exists")), 0) if kind else 0
         i += 2 if kind and i + 2 < len(words) and words[i + 1].name == "." else 0
         old = world.objects.get(words[i].name) if kind else None
