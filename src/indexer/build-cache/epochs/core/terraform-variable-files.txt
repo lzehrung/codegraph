@@ -1,0 +1,1 @@
+Terraform variable files and terragrunt.hcl join the index as text, so earlier file sets and coverage must be rebuilt.

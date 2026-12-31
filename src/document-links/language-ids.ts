@@ -4,7 +4,16 @@
  * not pull the extraction chain into the CLI startup module graph
  * (`tests/cli-startup-eager-modules.test.ts` bounds it).
  */
-export const GRAPH_ONLY_LANGUAGE_IDS = new Set(["markdown", "mdx", "astro", "hbs", "rst", "adoc", "dotnet-markup"]);
+export const GRAPH_ONLY_LANGUAGE_IDS = new Set([
+  "markdown",
+  "mdx",
+  "astro",
+  "hbs",
+  "rst",
+  "adoc",
+  "dotnet-markup",
+  "terraform-values",
+]);
 
 const GRAPH_ONLY_ALIAS_LANGUAGE_IDS = new Set(["mdx", "astro"]);
 
