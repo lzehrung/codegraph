@@ -49,9 +49,9 @@ Use `-` for the pinned directory to work on the small projects alone. `SQL_CORPU
 | Project                                                               | What it is                                        | Database   | Files | Names | Decided |
 | --------------------------------------------------------------------- | ------------------------------------------------- | ---------- | ----: | ----: | ------: |
 | Taproot Assets                                                        | 75 migrations up and down, and queries for `sqlc` | PostgreSQL |   165 | 9,714 |   98.9% |
-| Supabase Storage                                                      | migrations with many PL/pgSQL functions           | PostgreSQL |    83 | 7,313 |   94.3% |
-| Pagila 3.1                                                            | sample schema with views, functions and triggers  | PostgreSQL |     2 | 1,805 |   97.5% |
-| SQLPage website                                                       | an application written in SQL                     | SQLite     |   244 | 4,767 |   88.3% |
+| Supabase Storage                                                      | migrations with many PL/pgSQL functions           | PostgreSQL |    83 | 7,319 |   94.5% |
+| Pagila 3.1                                                            | sample schema with views, functions and triggers  | PostgreSQL |     2 | 1,805 |   97.6% |
+| SQLPage website                                                       | an application written in SQL                     | SQLite     |   244 | 4,767 |   88.2% |
 | Jaffle Shop                                                           | dbt project                                       | PostgreSQL |     5 |   118 |    100% |
 | [Marked workspace](cases)                                             | written by hand, each kind of name with a decoy   | both       |     6 |       |         |
 | [Generated programs](../../../scripts/accuracy/combos/sql-places.mjs) | each kind of name in each place                   | both       |       |       |         |
@@ -67,16 +67,16 @@ A rename that Codegraph calls safe is applied, and everything is loaded again. N
 | Input                            | Right |  Near | Wrong | Missing | Complete lists | False complete | Lists of another name | Safe renames |
 | -------------------------------- | ----: | ----: | ----: | ------: | -------------: | -------------: | --------------------: | -----------: |
 | Taproot Assets                   | 1,876 | 1,786 |   327 |   5,102 |              0 |              0 |                     0 |            0 |
-| Supabase Storage                 |   193 |   153 |     0 |   5,268 |              0 |              0 |                     0 |            0 |
-| Pagila                           |   405 |   369 |     9 |     697 |              0 |              0 |                     0 |            0 |
-| SQLPage website                  |   178 |    48 |   337 |   3,081 |              0 |              0 |                     0 |            0 |
+| Supabase Storage                 |   193 |   153 |     0 |   5,287 |              0 |              0 |                     0 |            0 |
+| Pagila                           |   405 |   369 |     9 |     704 |              0 |              0 |                     0 |            0 |
+| SQLPage website                  |   178 |    45 |   337 |   3,080 |              0 |              0 |                     0 |            0 |
 | Jaffle Shop                      |     0 |     0 |     0 |      90 |              0 |              0 |                     0 |            0 |
-| 96 small projects for PostgreSQL |   425 |    69 |     6 |     933 |            695 |             13 |                   489 |            0 |
-| 62 small projects for SQLite     |   264 |    41 |    13 |     526 |            479 |              5 |                   339 |            0 |
+| 96 small projects for PostgreSQL |   430 |    78 |     6 |     972 |            695 |             13 |                   489 |            0 |
+| 62 small projects for SQLite     |   264 |    41 |    13 |     531 |            479 |              5 |                   339 |            0 |
 
 - **Right** counts names whose declaration was found. **Missing** is no answer where the project has one. Most of it is documented: columns, aliases, parameters and variables are not indexed.
 - **Wrong** has two causes in real projects. A word that is spelled like a table opens that table, such as `select 'title' as component` (347). A table that a migration drops and builds again leads to the dropped one, also through its aliases and columns (326).
 - **Lists of another name**: asked for the references of a column in `CREATE TABLE`, Codegraph lists the uses of the table and calls that complete.
 - **No list is complete in a real project**, because one statement that the grammar cannot read makes every list of the project partial. 153 of 494 files have one; the Jaffle Shop is not in that count.
-- **No rename is ever safe**: all 917 previews were refused. So nothing here shows that a safe rename of a SQL name would be right.
+- **No rename is ever safe**: all 920 previews were refused. So nothing here shows that a safe rename of a SQL name would be right.
 - With some files hidden from Codegraph, no project has more wrong answers, and no list becomes complete.

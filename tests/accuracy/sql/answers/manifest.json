@@ -6,10 +6,10 @@
     "parser": "v7.25",
     "driver": "2.9.10"
   },
-  "judgeSha256": "d4a795a8352dac17ace1973b9bd0687479d89d39d1404e551aa9fe368ffe2ee1",
+  "judgeSha256": "0fb6c8741706c6c813fc2f321e2f559515674c02c6ccb2d21752326504c810b7",
   "sets": [
     {"id":"handwritten","inputSha256":"5120b8cee5b39c25f617cf03047e5209a4247f053d1bda19966c9f76d2cb99d3","answerSha256":"148ea6b9c64259f80c46254a17f9dd336f02ef6edcb2bcae48064ab254059471","file":"handwritten.json.gz","files":4,"names":331,"declarations":82,"unknown":7,"outside":24,"disagreements":0,"errors":1},
-    {"id":"handwritten-sqlite","inputSha256":"da32a174f42ad8df8d3d2b7a0514de81f51010005d2b186aa0ebe969748e55a9","answerSha256":"a65e9f5ca8f4a938329e2a689f00f24baf745e530447c9871683671cd1aa3e9d","files":2,"names":89,"declarations":22,"unknown":0,"outside":11,"disagreements":0,"errors":0},
+    {"id":"handwritten-sqlite","inputSha256":"a4eb0b8d1862a847a3b835439d1d3dbbf4ec5fe09dd51218803832a110b35fa9","answerSha256":"3b5440f98a61c5ee9bdfc45711586e5f4abee735e1700b53fa6c194de80a200b","files":2,"names":96,"declarations":24,"unknown":2,"outside":11,"disagreements":0,"errors":0},
     {"id":"jaffle-shop","commit":"fd7bfacae4f497ff044a6a0275268676bf1b64c3","inputSha256":"1578d57e99f447ad1c67b268fdd0118f742654da59d9d5bee7086e271764e4a2","answerSha256":"b16ecaf29bdefd97d8969353e78df3e9173083895c14703ebd9f3cf871a3dad1","files":5,"names":118,"declarations":28,"unknown":0,"outside":28,"disagreements":0,"errors":0},
     {"id":"pagila","commit":"fef9675714cfba1756df4719b5e36075a7ddf90e","inputSha256":"a73873d60d5a56b627919ac04767da26bed9bac8f23080fa61f5bf7098adc049","answerSha256":"708949566f90dfc525febe5f5059359fd76fcba89623c238c22e022e344e1c87","files":2,"names":1805,"declarations":371,"unknown":44,"outside":567,"disagreements":0,"errors":2},
     {"id":"program-local-alias","inputSha256":"384aeeb7c289bed15995c320939fb43464cade9ec76204dfc5c8b1a677ca14ed","answerSha256":"0752934abc1685026a4a625f8aa82c96c61210ea086b488454a49065b6619874","files":2,"names":18,"declarations":10,"unknown":0,"outside":0,"disagreements":0,"errors":0},
@@ -168,7 +168,7 @@
     {"id":"program-twice-view","inputSha256":"e4e4441953e2e7f1e382f316b7fb8811fa6331960e4923481d0f790b69f2cea1","answerSha256":"9a66eb2128a15e5df54631eedf7d02426d0d084b3dcf871bc69a85427a98ae88","files":2,"names":16,"declarations":12,"unknown":0,"outside":0,"disagreements":0,"errors":0},
     {"id":"program-twice-where","inputSha256":"42b1380a2b1b8f68ab24c5ede1a70339d453aff1d07cea15f147209cac96a4e2","answerSha256":"e439d117a0c990edb37ef02347cabf764857f089cb6e5ad20047db752eba7047","files":2,"names":15,"declarations":10,"unknown":0,"outside":0,"disagreements":0,"errors":0},
     {"id":"samples-graph","inputSha256":"65ea68dab126d3f11a8d094485fe1ab58b6e0c0a585c57a32a846c04c9b7b3ab","answerSha256":"b39ee94dd170dbbf45595cc499c1a566854c57b319f079205c690f7e37cd9db1","files":5,"names":13,"declarations":3,"unknown":3,"outside":1,"disagreements":0,"errors":1},
-    {"id":"sqlpage-site","commit":"32e79de65a8eaeefe66aec871cb86e3e85e97ef7","inputSha256":"605769deb2c88e2e2c6158a8aab8bc7020e1b970d1602a1e870193f119fe9c7c","answerSha256":"7082095d078165dc8aae04cdca234cad6694d1d44487d5768cd66552f25644ae","files":244,"names":4767,"declarations":2817,"unknown":557,"outside":566,"disagreements":0,"errors":91},
+    {"id":"sqlpage-site","commit":"32e79de65a8eaeefe66aec871cb86e3e85e97ef7","inputSha256":"605769deb2c88e2e2c6158a8aab8bc7020e1b970d1602a1e870193f119fe9c7c","answerSha256":"ce16ac701e0575e53212d571ac456e180b905488d677334ff9e3df0d5c456e54","files":244,"names":4767,"declarations":2820,"unknown":561,"outside":566,"disagreements":0,"errors":91},
     {"id":"supabase-storage","commit":"d8bd5dab92288e953fd7e6b1cccbc67606290ffc","inputSha256":"d8507160e504633dff28a1eb5e068b8b686935959c9dfee1c35d673bb29c5a34","answerSha256":"00128561fbf30b14f5fc7e904f43a744415a4e2222e9b86bd56fa721e0efb1ed","files":83,"names":7319,"declarations":1136,"unknown":405,"outside":1281,"disagreements":0,"errors":10},
     {"id":"taproot-assets","commit":"3472f9e31d2b5d3c3007b8580582fa7a805c9075","inputSha256":"c00b15743f7feb4006dcc5b01888ac6badb6f9ed5dc9d2349e48a52127a33d5c","answerSha256":"0a75bed41420e900458194e23babc70576f6d7aead3cde2fc338c1556594bb11","files":165,"names":9714,"declarations":1766,"unknown":110,"outside":513,"disagreements":0,"errors":8}
   ]

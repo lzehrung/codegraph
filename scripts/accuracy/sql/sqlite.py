@@ -318,6 +318,8 @@ class Statement:
         """SQLite refuses to rename a column whose name goes on through a subquery. Then each use has to follow."""
         db = self.world.copy(without)
         places = [j for j, token in enumerate(self.words) if token.is_word and token.name == column and j not in self.meaning]
+        if any(self.follows_using(j) for j in places):
+            return
         sql = db.execute("select sql from sqlite_master where lower(name) = ?", (table,)).fetchone()
         if not sql or not places or self.world.attempt(db, f'alter table "{table}" rename column "{column}" to {FRESH}')[1]:
             return
