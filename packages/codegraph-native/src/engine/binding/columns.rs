@@ -475,10 +475,11 @@ fn exported<'g>(
         // not keep to its type.
         let shared = |decl: &Decl| {
             let hidden = decl.flags.has(Flags::LOCAL) || decl.flags.has(Flags::TYPE_PARAMETER);
-            let is_internal = || decl.flags.has(Flags::INTERNAL) && !decl.flags.has(Flags::MEMBER);
-            let kept = if is_program(facts) {
+            let is_internal = decl.flags.has(Flags::INTERNAL) && !decl.flags.has(Flags::MEMBER);
+            let kept = if is_internal {
+                true
+            } else if is_program(facts) {
                 [Flags::PRIVATE, Flags::UNLISTED, Flags::PARAMETER].iter().any(|flag| decl.flags.has(*flag))
-                    || is_internal()
             } else {
                 decl.flags.has(Flags::MEMBER) && !decl.flags.has(Flags::METHOD) || decl.flags.has(Flags::SIGNATURE)
             };
