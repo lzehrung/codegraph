@@ -36,6 +36,8 @@ export async function openEngine(dist, { released } = {}) {
     ...parsed,
     ...preview,
     ...analysis,
+    /** A project can have files that this version does not read: every question there stays without an answer. */
+    reads: (file) => !!languages.supportForFileWithoutHeaderSample(file),
     checkEngine(index, files, context) {
       const families = new Set();
       for (const file of files) {
@@ -51,24 +53,26 @@ export async function openEngine(dist, { released } = {}) {
 
 /**
  * Indexes a scratch copy of `files` (plus `support` files that are read but not
- * indexed) and hands the callback a probe over positions in `table`.
+ * indexed) and hands the callback a probe over positions in `table`. `nameAt` moves the start of a definition, such as
+ * the colon of `:size`, to its written name.
  */
-export function withEngine(engine, source, { table, files, support }, callback) {
+export function withEngine(engine, source, { table, files, support, nameAt = (at) => at }, callback) {
   return withTempTree(async (root) => {
     copyInput(source, root, [...files, ...support]);
+    const read = engine.reads ? files.filter(engine.reads) : files;
     const index = await engine.buildProjectIndexFromFiles(
       root,
-      files.map((file) => path.join(root, file)),
+      read.map((file) => path.join(root, file)),
       BUILD,
     );
-    engine.checkEngine(index, files, source);
+    engine.checkEngine(index, read, source);
     const relative = (file) => path.relative(root, path.resolve(root, file)).split(path.sep).join("/");
     const indices = new Map(table.map((file, i) => [file, i]));
     const position = (file, value) => [indices.get(relative(file)) ?? -1, value.line, value.column];
     const modules = new Map();
     const definitions = new Map();
     function remember(def) {
-      const p = position(def.file, def.range.start);
+      const p = nameAt(position(def.file, def.range.start), def.localName);
       definitions.set(positionKey(p), def);
       return p;
     }
@@ -107,7 +111,9 @@ export function withEngine(engine, source, { table, files, support }, callback) 
           target: remember(result.definition),
           isLikely: result.provenance?.confidence === "low",
           complete: result.referenceCoverage.state === "complete",
-          sites: result.references.map(({ file, range }) => position(file, range.start)),
+          sites: result.references.map(({ file, range }) =>
+            nameAt(position(file, range.start), result.definition.localName),
+          ),
         };
       },
       async rename(at, newName) {
