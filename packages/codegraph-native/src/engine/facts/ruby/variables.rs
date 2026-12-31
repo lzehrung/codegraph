@@ -13,7 +13,13 @@ impl Ruby<'_, '_, '_> {
             "assignment" => self.assignment(node),
             "operator_assignment" => {
                 let (left, right) = (node.child_by_field_name("left"), node.child_by_field_name("right"));
-                left.into_iter().for_each(|left| self.target(left));
+                match left {
+                    // It reads what it writes, and one name can only mean one of the two methods.
+                    Some(left) if left.kind() == "call" => {
+                        self.node(left);
+                    }
+                    left => left.into_iter().for_each(|left| self.target(left)),
+                }
                 right.map(|right| self.node(right));
             }
             "exception_variable" => first_part(node).into_iter().for_each(|name| self.target(name)),
@@ -63,6 +69,8 @@ impl Ruby<'_, '_, '_> {
             "constant" | "scope_resolution" => {
                 self.constant(node);
             }
+            // `self.size = 1` calls `size=`.
+            "call" if node.child_by_field_name("arguments").is_none() => self.write_by_call(node),
             "left_assignment_list" | "destructured_left_assignment" | "rest_assignment" => {
                 parts(node).for_each(|part| self.target(part));
             }
@@ -70,6 +78,17 @@ impl Ruby<'_, '_, '_> {
                 self.node(node);
             }
         }
+    }
+
+    fn write_by_call(&mut self, node: Node) {
+        let (Some(receiver), Some(method)) = (node.child_by_field_name("receiver"), node.child_by_field_name("method")) else {
+            return self.children(node);
+        };
+        let of = self.node(receiver);
+        self.read_texts(method.start_byte());
+        let text = self.b.text(method);
+        let name = self.b.name_as(&format!("{text}="), text);
+        self.b.add_use_as(method, name, Place::Member(of), Usage::Call(Some(1)));
     }
 
     fn write(&mut self, node: Node) {
@@ -108,8 +127,7 @@ impl Ruby<'_, '_, '_> {
         Some(match self.around.itself {
             Itself::Unknown => return None,
             Itself::Main => {
-                let main = *self.main.get_or_insert_with(|| self.b.unnamed_path());
-                (main, Term::Inline(main))
+                (self.main, Term::Inline(self.main))
             }
             Itself::Class if !is_shared => (of_name(class), Term::This { class, instance: false }),
             // A block in the body of a class most often runs for a value of it.

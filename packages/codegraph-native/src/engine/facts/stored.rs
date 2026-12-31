@@ -511,7 +511,7 @@ stored_variants! {
     }
     BaseKind {
         0 Embeds, 1 Extends, 2 Implements, 3 Same, 4 Defines, 5 Joins, 6 Adds, 7 Opens, 8 ReceiverUse(name), 9 Forwards,
-        10 Either, 11 Reads
+        10 Either, 11 Reads, 12 Prepends, 13 Singleton
     }
     ImportKind { 0 Namespace, 1 Named(name), 2 Default, 3 Whole, 4 Star, 5 Effect, 6 Dynamic, 7 Around }
     ExportTarget { 0 Local(name), 1 From { from, imported }, 2 Namespace { from }, 3 Star { from }, 4 Own(decl), 5 Open }

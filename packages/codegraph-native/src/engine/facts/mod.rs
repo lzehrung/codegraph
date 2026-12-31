@@ -836,6 +836,10 @@ pub(crate) enum BaseKind {
     Adds,
     /// No type at all: some code can give values of the written one any attribute, as in `vars(box).update(more)`.
     Opens,
+    /// Members that count before those of the type itself: `prepend Loud`.
+    Prepends,
+    /// Members that the type itself gets, and not its values: `extend Kit`.
+    Singleton,
     /// No type at all: some code reads a name of what is written there. If the project declares none, others fill the place.
     Reads,
     /// A member taken as a value or called with an explicit receiver.
