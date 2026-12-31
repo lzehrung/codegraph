@@ -302,6 +302,14 @@ const JUDGES = {
     prepare: "",
     command: ["ruby", "judge.rb"],
   },
+  sql: {
+    title: "SQL",
+    image: "codegraph-sql-judge:17.12",
+    release: "codegraph-sql-release:3.18.0",
+    sources: ["judge", "world", "postgres", "ddl", "body", "reader", "trees", "sqlite"].map((name) => `${name}.py`),
+    prepare: "",
+    command: ["python3", "-B", "judge.py"],
+  },
 };
 
 /** The files that decide what a judge answers. */
@@ -352,6 +360,8 @@ export const compileCppJudge = (input, judge, options) => runJudged("cpp", input
 export const scoreCppRelease = (input, judge, options) => runJudged("cpp", input, judge, { ...options, score: true });
 export const runRubyJudge = (input, judge, options) => runJudged("ruby", input, judge, options);
 export const scoreRubyRelease = (input, judge, options) => runJudged("ruby", input, judge, { ...options, score: true });
+export const runSqlJudge = (input, judge, options) => runJudged("sql", input, judge, options);
+export const scoreSqlRelease = (input, judge, options) => runJudged("sql", input, judge, { ...options, score: true });
 
 export async function compileRustJudge(input, judge, { signal } = {}) {
   const sources = ["model.py", "bindings.py", "renames.py", "judge.py"];
