@@ -18,6 +18,12 @@ function envFlag(name) {
   return value === "true" || value === "1" || value === "yes";
 }
 
+// npm 10 runs `prepare` for `npm pack` even with --ignore-scripts. A build would replace what is packed, and what it
+// prints would end up in the output of --json.
+if (envValue("npm_command") === "pack" && envFlag("npm_config_ignore_scripts") && !envFlag("npm_config_dry_run")) {
+  process.exit(0);
+}
+
 const isGlobalInstall = envFlag("npm_config_global");
 // npm pack still runs the prepare lifecycle even with --ignore-scripts (npm 10); dry-run
 // pack must not wipe a warm dist/ out from under parallel test workers.

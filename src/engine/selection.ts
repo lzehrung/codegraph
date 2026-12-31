@@ -77,6 +77,18 @@ function explainChoice(logLevel: BuildOptions["logLevel"]): void {
   logWithLevel(logLevel, "warn", text);
 }
 
+let hasWarnedOfOlderRules = false;
+
+/** Without a matching engine the older rules answer for their languages, which nothing else would show. */
+function warnOfOlderRules(logLevel: BuildOptions["logLevel"]): void {
+  if (hasWarnedOfOlderRules || !shouldLog(logLevel, "warn")) return;
+  hasWarnedOfOlderRules = true;
+  const text =
+    "The native addon of Codegraph is missing or does not match this version, so older rules read C#, Java, " +
+    "Kotlin and Rust files and can answer differently. Reinstall @lzehrung/codegraph, then run `codegraph doctor`.";
+  logWithLevel(logLevel, "warn", text);
+}
+
 /** Divides a project between the engines, or returns undefined when the TypeScript engine indexes all of it. */
 export function selectEngine(
   files: readonly string[],
@@ -87,6 +99,7 @@ export function selectEngine(
   const languages = new Map<string, string>();
   const found = new Map<string, { files: number; isPorted: boolean; isOwned: boolean }>();
   let isRequired = false;
+  let hasOlderRulesFile = false;
   for (const file of files) {
     const support = supportForFileWithoutHeaderSample(file, opts?.languageExtensions);
     if (!support) continue;
@@ -97,12 +110,14 @@ export function selectEngine(
     found.set(family, { files: (found.get(family)?.files ?? 0) + 1, isPorted, isOwned });
     if (isOwned) languages.set(file, support.id);
     isRequired ||= isAlone;
+    hasOlderRulesFile ||= isOwned && !isAlone;
   }
   if (isRequired && !choice.isRust) explainChoice(opts?.logLevel);
   // Only a project with files for the engine needs the addon. A warm index of other languages is read without it.
   const isWanted = isRequired || (choice.isByHand && choice.isRust);
   const findEngine = isWanted ? requiredEngine : loadedEngine;
   const engine = languages.size ? findEngine() : undefined;
+  if (hasOlderRulesFile && !engine) warnOfOlderRules(opts?.logLevel);
   const rustFamilies: string[] = [];
   if (report) {
     const addon = getCurrentNativeBindingOrigin() && loadedEngineAddon();

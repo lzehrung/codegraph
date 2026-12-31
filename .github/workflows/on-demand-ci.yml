@@ -20,6 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.paths.outputs.code }}
+      installed: ${{ steps.paths.outputs.installed }}
     steps:
       - name: Checkout PR merge
         if: github.event_name == 'pull_request'
@@ -33,6 +34,7 @@ jobs:
         run: |
           if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "installed=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # The first parent of the PR merge commit is the base. Count both sides of a rename.
@@ -98,6 +100,11 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      # The tests run a checkout. npm loads the addon of an installed package another way.
+      - name: Check the installed package
+        if: needs.paths.outputs.installed == 'true'
+        run: node scripts/certification/installed-package-check.mjs
 
       - name: Check generated documentation examples
         run: npm run docs:examples:check

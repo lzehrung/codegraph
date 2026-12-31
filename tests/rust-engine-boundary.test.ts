@@ -1144,6 +1144,35 @@ describe("the choice of an engine", () => {
     }
   });
 
+  it("warns once when the older rules answer because the addon does not match", async () => {
+    vi.resetModules();
+    // A fresh copy, with its own loaded addon and its own unused notice.
+    const { buildProjectIndex: build } = await import("../src/index.js");
+    const { loadOtherAddon: loadOther } = await import("./helpers/engine.js");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const notices = (): unknown[] =>
+      warn.mock.calls.flat().filter((message) => String(message).includes("codegraph doctor"));
+    try {
+      const root = await project({ "Box.java": "class Box {}\n" });
+      const buildAs = async (engine: Engine | "", logLevel: "warn" | "silent"): Promise<void> => {
+        vi.stubEnv("CODEGRAPH_ENGINE", engine);
+        await build(root, { ...BUILD, logLevel });
+      };
+      await buildAs("", "warn");
+      expect(notices()).toEqual([]);
+
+      loadOther();
+      await buildAs("typescript", "warn");
+      await buildAs("", "silent");
+      expect(notices()).toEqual([]);
+
+      for (const _ of [1, 2]) await buildAs("", "warn");
+      expect(notices()).toEqual([expect.stringContaining("Reinstall @lzehrung/codegraph")]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it.each(["", " rust ", "typescript", " typescript"])("takes '%s'", async (value) => {
     vi.stubEnv("CODEGRAPH_ENGINE", value);
     const index = await buildProjectIndex(await project({ "Box.java": "class Box {}\n" }), BUILD);
