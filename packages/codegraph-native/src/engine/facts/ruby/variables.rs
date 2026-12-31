@@ -197,7 +197,7 @@ impl Ruby<'_, '_, '_> {
     }
 
     /// What has the `@name` of a place, and the term for it. A class and its values share `@@name`.
-    fn object(&mut self, is_shared: bool) -> Option<(TypePath, Term)> {
+    pub(super) fn object(&self, is_shared: bool) -> Option<(TypePath, Term)> {
         let class = self.around.class;
         Some(match self.around.itself {
             Itself::Unknown => return None,

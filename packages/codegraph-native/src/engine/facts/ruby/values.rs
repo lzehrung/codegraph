@@ -31,15 +31,28 @@ impl Ruby<'_, '_, '_> {
             "binary" => {
                 let [left, right] = self.parts_for(node, ["left", "right"]);
                 match node.child_by_field_name("operator").map(|operator| operator.kind()) {
+                    Some("=~") => {
+                        node.child_by_field_name("left").into_iter().for_each(|pattern| self.capture(pattern));
+                        Builder::unknown()
+                    }
                     Some("||" | "or") => self.one_of(&[left, right]),
                     Some("&&" | "and") => right,
                     _ => Builder::unknown(),
                 }
             }
-            "return" => {
+            "return" | "break" | "next" => {
                 let given: Vec<_> = first_part(node).into_iter().flat_map(parts).map(|part| self.node(part)).collect();
-                let end = if let [only] = given[..] { only } else { self.nothing() };
-                self.ends.push(end);
+                let end = match given[..] {
+                    [] => self.nothing(),
+                    [only] => only,
+                    _ => Builder::unknown(),
+                };
+                match node.kind() {
+                    "return" => self.ends.push(end),
+                    "next" if self.around.is_made => self.ends.push(end),
+                    "break" => self.breaks |= !given.is_empty(),
+                    _ => {}
+                }
                 self.nothing()
             }
             "nil" => self.nothing(),
@@ -51,6 +64,20 @@ impl Ruby<'_, '_, '_> {
             "regex" => self.of_core(node, "Regexp"),
             _ => return None,
         })
+    }
+
+    /// The variables that `/(?<year>\d+)/ =~ text` writes.
+    fn capture(&mut self, pattern: Node) {
+        if pattern.kind() != "regex" {
+            return;
+        }
+        for name in self.b.text(pattern).split("(?<").skip(1).filter_map(|part| Some(part.split_once('>')?.0)) {
+            if self.b.declaring_scope(name).is_none() {
+                self.captured.insert(name);
+            } else if let Some(variable) = self.b.known(name).and_then(|name| self.b.meant(self.b.scope(), name).0) {
+                self.give(Some(variable), Builder::unknown());
+            }
+        }
     }
 
     /// Reads all parts of a node in their order, and gives the terms of these. One that is not written gives nothing.

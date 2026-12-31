@@ -7,6 +7,7 @@
 //!
 //! A group of tests, `describe "a box" do`, is a class without a name that extends the group around it.
 
+mod changes;
 mod definitions;
 mod made;
 mod values;
@@ -24,11 +25,10 @@ use super::*;
 use crate::engine::name::hash_of;
 
 /// Forms that only stand around statements and expressions, each of which keeps its meaning inside.
-const TRANSPARENT: [&str; 31] = [
+const TRANSPARENT: [&str; 29] = [
     "argument_list",
     "bare_string",
     "begin_block",
-    "break",
     "delimited_symbol",
     "element_reference",
     "end_block",
@@ -40,7 +40,6 @@ const TRANSPARENT: [&str; 31] = [
     "if_guard",
     "in",
     "interpolation",
-    "next",
     "pattern",
     "program",
     "range",
@@ -84,12 +83,14 @@ const KEEPING: [&str; 22] = [
 /// Words of a class body that add a module.
 const ADDING: [&str; 3] = ["extend", "include", "prepend"];
 
-/// Words of a class body whose symbols name methods of its objects.
-const OF_METHODS: [&str; 26] = [
+/// Words of Ruby in a class body whose symbols name methods of its objects.
+const OF_METHODS: [&str; 6] = ["module_function", "private", "protected", "public", "ruby2_keywords", "undef_method"];
+
+/// The same for words of Rails. Only a run can show that the library calls the method.
+const CALLING_BACK: [&str; 20] = [
     "after_action", "after_commit", "after_create", "after_create_commit", "after_destroy", "after_destroy_commit", "after_find",
-    "after_initialize", "after_save", "after_update_commit", "around_action", "before_action", "before_create",
-    "before_destroy", "before_save", "before_validation", "helper_method", "memoize", "module_function", "private", "protected",
-    "public", "ruby2_keywords", "skip_before_action", "validate", "undef_method",
+    "after_initialize", "after_save", "after_update_commit", "around_action", "before_action", "before_create", "before_destroy",
+    "before_save", "before_validation", "helper_method", "memoize", "skip_before_action", "validate",
 ];
 
 /// Words whose symbols name constants of the module.
@@ -140,6 +141,8 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         is_body: true,
         is_meta: false,
         is_group: false,
+        is_in_branch: false,
+        is_made: false,
     };
     let mut ruby = Ruby {
         b: builder,
@@ -155,6 +158,8 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         objects: HashMap::new(),
         written: Vec::new(),
         ends: Vec::new(),
+        breaks: false,
+        captured: HashSet::new(),
         core: HashMap::new(),
     };
     if ruby.b.source.contains("<<") {
@@ -228,6 +233,10 @@ struct Around {
     is_meta: bool,
     /// The class is a group of tests.
     is_group: bool,
+    /// The class is opened in a branch, which may never run.
+    is_in_branch: bool,
+    /// The code is the block of a word that makes a method, so `next` gives what the method gives.
+    is_made: bool,
 }
 
 struct Ruby<'b, 's, 't> {
@@ -256,6 +265,10 @@ struct Ruby<'b, 's, 't> {
     written: Vec<TypePath>,
     /// What `return` gives in the method around the place.
     ends: Vec<TermId>,
+    /// Whether `break` gives the call around the place another value.
+    breaks: bool,
+    /// The variables that a pattern such as `/(?<year>\d+)/ =~ text` writes.
+    captured: HashSet<&'s str>,
     /// A value of each class of Ruby itself that the file writes.
     core: HashMap<&'static str, TermId>,
 }
@@ -288,7 +301,12 @@ impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
             }
             "simple_symbol" | "bare_symbol" => self.symbol(node),
             "alias" => self.alias(node),
-            "undef" => parts(node).for_each(|name| self.unknown(name)),
+            "undef" => {
+                for name in parts(node) {
+                    self.unknown(name);
+                    self.change_module(self.around.class, Some(self.b.text(name).trim_start_matches(':')));
+                }
+            }
             _ => return self.variable_form(node),
         }
         Builder::unknown()
@@ -374,6 +392,8 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         }
         if self.is_given(node) {
             self.name_term(node, Place::Excluded(Exclusion::Description), Usage::Read);
+        } else if self.captured.contains(text) {
+            self.unknown(node);
         } else {
             let name = self.called(node, self.around.asked, Usage::Call(Some(0)));
             if text == "module_function" && self.around.is_body && self.around.itself == Itself::Class {
@@ -444,11 +464,13 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             self.called(method, of, Usage::Call(count))
         });
         self.hands_on |= HANDING_ON.contains(&name);
+        self.changed_by(name, receiver, arguments, is_in_class);
         if let ("require" | "require_relative" | "load" | "autoload", None, Some(arguments)) = (name, receiver, arguments) {
             self.load(name, arguments);
         }
         let callee = called.map(|called| self.b.term(Term::Name(called)));
         let mut made = None;
+        let outer_breaks = std::mem::take(&mut self.breaks);
         match (made::by_word(name).filter(|_| is_own && self.around.itself == Itself::Class), arguments) {
             (_, None) => {}
             (Some(makes), Some(arguments)) => made = self.make(arguments, makes),
@@ -461,8 +483,10 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             } else if name == "class_methods" && is_in_class {
                 self.class_methods(block);
             } else if let Some(made) = made {
-                let last = self.block(block, self.inside_block_of(name, receiver), None);
-                let value = self.result(last, Vec::new());
+                let outer_ends = std::mem::take(&mut self.ends);
+                let last = self.block(block, Around { is_made: true, ..self.inside_block_of(name, receiver) }, None);
+                let ends = std::mem::replace(&mut self.ends, outer_ends);
+                let value = self.result(last, ends);
                 self.b.facts.decls[made].typing = Typing::Value(value);
             } else {
                 let around = self.inside_block_of(name, receiver);
@@ -470,6 +494,9 @@ impl<'s, 't> Ruby<'_, 's, 't> {
                 let is_as_before = receiver.is_none() && is_same && !KEEPING.contains(&name);
                 self.block(block, around, called.filter(|_| is_as_before));
             }
+        }
+        if std::mem::replace(&mut self.breaks, outer_breaks) {
+            return Builder::unknown();
         }
         // The class of whatever runs the method. That can be one below the class around it, as with `self`.
         if name == "class" && receiver.is_some_and(|receiver| receiver.kind() == "self") && self.around.itself == Itself::Instance {
@@ -513,6 +540,11 @@ impl<'s, 't> Ruby<'_, 's, 't> {
                     self.name_term(each, Place::Bare, Usage::Type);
                 }
                 _ if OF_METHODS.contains(&word) => self.names_method(each, self.around.is_meta),
+                _ if CALLING_BACK.contains(&word) => {
+                    let own = self.b.term(Term::This { class: self.around.class, instance: true });
+                    let likely = self.one_of(&[own, Builder::unknown()]);
+                    self.called(each, likely, Usage::Call(None));
+                }
                 _ if matches!(word, "private_class_method" | "public_class_method") => self.names_method(each, true),
                 _ => self.symbol(each),
             }
@@ -628,7 +660,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             _ if is_class_body => Itself::Either,
             _ => around.itself,
         };
-        Around { itself, is_body: around.is_body && itself == around.itself, ..around }
+        Around { itself, is_body: around.is_body && itself == around.itself, is_made: false, ..around }
     }
 
     /// Reads a block. The method of a `call` can run it for another object than the one around it.

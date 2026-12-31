@@ -104,6 +104,58 @@ fn a_call_gives_what_the_method_has_at_its_ends() {
 }
 
 #[test]
+fn what_others_change_is_only_likely() {
+    let likely = format!("one of {ROW}");
+    let loud = "module Loud; def size = 4; end\n";
+    sizes(&[
+        // An object gets a method of its own.
+        ("row = Row.new\ndef row.size = 5\nrow.|size", &likely),
+        ("row = Row.new\nrow.define_singleton_method(:size) { 5 }\nrow.twin.|size", &likely),
+        ("row = Row.new\nrow.extend(Loud)\nrow.|size", &likely),
+        ("row = Row.new\nclass << row; def size = 5; end\nrow.|size", &likely),
+        ("row = Row.new\nother.extend(Loud)\nrow.|size", ROW),
+        // So does a class, from outside.
+        ("Row.prepend(Loud)\nRow.new.|size", &likely),
+        ("Row.send(:include, Loud)\nRow.new.|size", &likely),
+        ("Row.class_eval { def size = 5 }\nRow.new.|size", &likely),
+        ("module Kit; Row.define_method(:size) { 5 }; end\nRow.new.|size", &likely),
+        ("Row.singleton_class.prepend(Loud)\nRow.build.|size", &likely),
+        ("Decoy.prepend(Loud)\nRow.new.|size", ROW),
+        ("class Kid < Row; undef size; end\nKid.new.|size", &likely),
+        ("class Kid < Row; undef other; end\nKid.new.|size", ROW),
+        ("Row.define_method(:other) { 5 }\nRow.new.|size", ROW),
+        ("Row.define_method(name) { 5 }\nRow.new.|size", &likely),
+        // Of an object, this is no word of Ruby.
+        ("class Row; def go = expect(self).to(include(Loud)); end\nRow.new.|size", ROW),
+        ("class Row; def go = extend(Loud); end\nRow.new.|size", &likely),
+        // A class that extends it has what it is sure of itself.
+        ("class Kid < Row; def size = 5; end\nRow.prepend(Loud)\nKid.new.|size", "main.rb:1:22 size"),
+        // One that only one build of the program opens.
+        ("if flag\n  class Row; def size = 5; end\nend\nRow.new.|size", "one of kit.rb:2:7 size + main.rb:2:18 size"),
+    ]);
+    // A constant is no method.
+    check(&[], "class Row; PART = 1; def go = PART; end\nRow.prepend(Loud)\n", &[("go = |PART", "main.rb:1:12 PART")]);
+    let box_ = "class Box; attr_reader :row; def initialize = @row = Row.new; end\n";
+    let set = |name| meant(&format!("{loud}{box_}box = Box.new\nbox.instance_variable_set(:{name}, 1)\nBox.new.row.|size"));
+    assert_eq!((set("@row"), set("@other")), (likely, ROW.into()));
+}
+
+#[test]
+fn a_block_can_end_the_call_with_another_value() {
+    sizes(&[
+        ("Row.new.tap { break Decoy.new }.|size", "Unresolved(UnknownReceiver)"),
+        ("Row.new { |row| break if row }.|size", ROW),
+        ("class Row; define_method(:made) { next Decoy.new if flag; Row.new }; end\nRow.new.made.|size", &format!("one of {ROW} + {DECOY}")),
+        ("class Row; define_method(:made) { list.each { next Decoy.new }; Row.new }; end\nRow.new.made.|size", ROW),
+        ("def make\n  return 1, 2 if flag\n  Row.new\nend\nmake.|size", &format!("one of {ROW}")),
+        // A pattern writes the variables that it names.
+        ("row = Row.new\n/(?<row>a)/ =~ text\nrow.|size", &format!("one of {ROW}")),
+        ("row = Row.new\n/(?<other>a)/ =~ text\nrow.|size", ROW),
+        ("class Row; def go(text) = /(?<size>a)/ =~ text && |size; end", "Unresolved(UnknownReceiver)"),
+    ]);
+}
+
+#[test]
 fn a_variable_of_an_object_holds_what_every_method_writes() {
     let likely = format!("one of {ROW}");
     let both = format!("one of {ROW} + {DECOY}");
@@ -231,7 +283,7 @@ Kit.const_defined?(:LIMIT)
         ("other(:|size", "Unresolved(UnknownReceiver)"),
         ("private :|size", "main.rb:9:7 size"),
         ("class_method :|size", "main.rb:8:12 size"),
-        ("before_action :|size", "main.rb:9:7 size"),
+        ("before_action :|size", "one of main.rb:9:7 size"),
         ("only: :|go", "Unresolved(UnknownReceiver)"),
         ("unknown_word :|size", "Unresolved(UnknownReceiver)"),
         ("defined?(:|LIMIT", "main.rb:2:3 LIMIT"),

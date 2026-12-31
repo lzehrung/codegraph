@@ -1,0 +1,99 @@
+//! What others change in a class or an object that already is one. What it has is only likely then, because the order in which
+//! that happens is no part of the text.
+
+use super::*;
+
+/// Methods that change what the class or the object before the dot has.
+const CHANGING: [&str; 14] = [
+    "class_eval", "class_exec", "define_method", "define_singleton_method", "extend", "include", "instance_eval", "instance_exec",
+    "instance_variable_set", "module_eval", "module_exec", "prepend", "remove_method", "undef_method",
+];
+
+/// How many of the modules around a constant are asked for it when others change what it stands for.
+const MAX_AROUND: usize = 8;
+
+impl<'s> Ruby<'_, 's, '_> {
+    /// Takes note of a call that changes what a class or an object has, unless the body of the class around it says so.
+    pub(super) fn changed_by(&mut self, word: &str, receiver: Option<Node>, arguments: Option<Node>, is_in_class: bool) {
+        let mut given = arguments.into_iter().flat_map(parts);
+        let mut first = given.next();
+        let mut word = word;
+        let is_sent = SENDING.contains(&word);
+        if is_sent {
+            word = first.map_or("", |first| self.b.text(first).trim_start_matches(':'));
+            first = given.next();
+        }
+        if !CHANGING.contains(&word) {
+            return;
+        }
+        // The only name that changes, if the text says which one.
+        let name = first.filter(|first| matches!(first.kind(), "simple_symbol" | "string"));
+        let name = name.map(|name| self.b.text(name).trim_matches([':', '"', '\'']));
+        let is_by_name = matches!(word, "define_method" | "define_singleton_method" | "remove_method" | "undef_method");
+        let is_own = receiver.is_none_or(|receiver| receiver.kind() == "self");
+        let is_class = self.around.itself == Itself::Class;
+        let is_known = match word {
+            // Other rules read these in the body of a class.
+            "class_eval" | "class_exec" | "module_eval" | "module_exec" | "define_method" | "extend" if is_in_class && !is_sent => true,
+            // Of an object, `include(row)` is no word of Ruby, and `instance_eval(&block)` most often only reads.
+            "include" | "prepend" => is_own && (!is_class || is_in_class && !is_sent),
+            "instance_eval" | "instance_exec" => is_own,
+            // A class makes methods of names that code works out, and these are hardly ever ones that it has.
+            _ => is_own && is_by_name && name.is_none(),
+        };
+        if is_known {
+            return;
+        }
+        match (word, name) {
+            // Whoever has such a variable can be the one.
+            ("instance_variable_set", Some(name)) => self.b.base(read_from(Name::new(name)), BaseKind::Reads, Builder::unknown(), None),
+            _ => match receiver {
+                Some(of) => self.change(of, name.filter(|_| is_by_name)),
+                None => self.change_module(self.around.class, name.filter(|_| is_by_name)),
+            },
+        }
+    }
+
+    /// Says that what this has is only likely from now on: `Row.prepend(Kit)`, `def row.size`. If only one method changes, it
+    /// is the one of the name.
+    pub(super) fn change(&mut self, of: Node, name: Option<&'s str>) {
+        match of.kind() {
+            "constant" | "scope_resolution" => {
+                let around = self.b.facts.scopes_from(self.around.nesting).filter(|(_, scope)| scope.opening.is_some());
+                let around: Vec<_> = around.map(|(_, scope)| scope.container).take(MAX_AROUND).chain([ROOT_PATH]).collect();
+                for path in around.into_iter().filter_map(|around| self.path_in(around, of)).collect::<Vec<_>>() {
+                    self.change_module(path, name);
+                }
+            }
+            "instance_variable" => {
+                let variable = self.object(false).map(|(class, _)| path_of(class, Name::new(self.b.text(of))));
+                self.give(variable.and_then(|path| self.objects.get(&path).copied()), Builder::unknown());
+            }
+            "identifier" if self.b.declaring_scope(self.b.text(of)).is_some() => {
+                let variable = self.variable(of);
+                self.give(variable, Builder::unknown());
+            }
+            "self" => self.change_module(self.around.class, name),
+            "identifier" if self.b.text(of) == "singleton_class" => self.change_module(self.around.class, name),
+            // `self.class.prepend(Kit)`, `Row.singleton_class.define_method(:size)`
+            "call" if of.child_by_field_name("method").is_some_and(|name| matches!(self.b.text(name), "class" | "singleton_class")) => {
+                of.child_by_field_name("receiver").into_iter().for_each(|of| self.change(of, name));
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn change_module(&mut self, path: TypePath, name: Option<&'s str>) {
+        if path == ROOT_PATH || !self.read.insert((path, name.unwrap_or_default())) {
+            return;
+        }
+        let what = match name {
+            Some(name) => {
+                let name = self.b.name_as(name, name);
+                self.b.term(Term::BuiltIn(name))
+            }
+            None => Builder::unknown(),
+        };
+        self.b.base(path, BaseKind::Reads, what, None);
+    }
+}

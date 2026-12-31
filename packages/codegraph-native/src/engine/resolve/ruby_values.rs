@@ -12,6 +12,7 @@
 
 use super::*;
 use crate::engine::tables::Item;
+use crate::engine::facts::ruby::read_from;
 use crate::engine::facts::{of_values, path_of, List, NameShape, TypePath, ROOT_PATH};
 
 /// Methods that give the object itself, or one like it.
@@ -153,7 +154,9 @@ impl<'g> Resolver<'g> {
             return known.clone();
         }
         let mut modules = self.ruby_order(key).modules.clone();
-        let mut is_open = false;
+        // `row.instance_variable_set(:@size, 1)`
+        let set = self.type_key(self.file, read_from(name));
+        let mut is_open = set.is_some_and(|set| !self.bases(set).is_empty());
         if let Some(of) = below {
             let below = self.ruby_below(of);
             is_open = below.is_cut || below.before.len() + below.after.len() > MAX_WRITERS;

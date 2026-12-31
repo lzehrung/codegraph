@@ -48,7 +48,7 @@ impl Ruby<'_, '_, '_> {
     }
 
     /// The path of a written module. Nothing for one that code works out.
-    fn path_in(&self, around: TypePath, node: Node) -> Option<TypePath> {
+    pub(super) fn path_in(&self, around: TypePath, node: Node) -> Option<TypePath> {
         let (container, name) = match node.kind() {
             "constant" => (around, node),
             "scope_resolution" => {
@@ -111,6 +111,7 @@ impl Ruby<'_, '_, '_> {
             is_body: true,
             is_meta: false,
             is_group: false,
+            is_in_branch: self.around.is_in_branch || !is_plain(node),
             ..self.around
         };
         self.body(node, scope, around);
@@ -144,6 +145,9 @@ impl Ruby<'_, '_, '_> {
         let Some(of) = node.child_by_field_name("value") else { return };
         let is_own = of.kind() == "self" && self.around.itself == Itself::Class;
         self.node(of);
+        if !is_own && of.kind() != "self" {
+            self.change(of, None);
+        }
         if is_own {
             return self.body(node, self.around.home, Around { is_body: true, is_meta: true, ..self.around });
         }
@@ -251,10 +255,14 @@ impl Ruby<'_, '_, '_> {
         // What an object defines for itself, no class has.
         let is_of_self = of.is_some() && !matches!(around.itself, Itself::Instance | Itself::Either);
         let is_of_class = (is_of_self || around.is_meta) && around.class != ROOT_PATH;
+        if let Some(of) = of.filter(|of| of.kind() != "self" && named.is_none()) {
+            self.change(of, Some(self.b.text(name)));
+        }
         let (token, name) = self.method_name(name);
         let decl = if is_known && around.class != ROOT_PATH {
             // Each of several blocks can define its own.
-            let is_plain = is_plain(node) && around.itself != Itself::Either && (of.is_none() || is_of_self);
+            let is_always = is_plain(node) && !around.is_in_branch;
+            let is_plain = is_always && around.itself != Itself::Either && (of.is_none() || is_of_self);
             self.define(token, name, is_of_self, is_plain)
         } else {
             let (flags, container) = match () {
@@ -276,7 +284,7 @@ impl Ruby<'_, '_, '_> {
         let own = &mut self.b.facts.scopes[scope];
         // A bare name that is no variable is a constant or a call, and neither can stand in a function.
         (own.opening, own.decl) = (None, Some(decl));
-        self.stand_for(Around { itself, is_body: false, is_meta: false, ..around });
+        self.stand_for(Around { itself, is_body: false, is_meta: false, is_made: false, ..around });
         let outer_hands_on = std::mem::take(&mut self.hands_on);
         self.b.enter_value(self.b.facts.decls[decl].path);
         self.parameters(node.child_by_field_name("parameters"));

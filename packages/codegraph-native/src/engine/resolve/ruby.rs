@@ -64,10 +64,13 @@ pub(super) struct Order {
     pub modules: Vec<ThingKey>,
     /// From which one on something else can come before, because nobody can read all that stands above.
     unread_from: Option<usize>,
+    /// The methods that others define or remove in one of the modules, whenever that is.
+    changed: Vec<(ThingKey, Name)>,
 }
 
 impl Order {
     fn add(&mut self, other: &Self) {
+        self.changed.extend_from_slice(&other.changed);
         let read = other.unread_from.unwrap_or(usize::MAX);
         for (at, module) in other.modules.iter().enumerate() {
             if at == read || self.modules.len() == MAX_ABOVE {
@@ -304,14 +307,16 @@ impl<'g> Resolver<'g> {
     /// Asks a class and what stands above it for a method or a variable.
     pub(super) fn ruby_find(&self, ask: &Ask, key: ThingKey) -> Said {
         let order = self.ruby_order(key);
+        let mut is_changed = false;
         for (at, module) in order.modules.iter().enumerate() {
+            is_changed |= order.changed.contains(&(*module, ask.name));
             match self.ruby_member(ask, *module) {
                 Said::No => {}
-                Said::Here(found) if order.unread_from.is_some_and(|from| from <= at) => return Said::Perhaps(found),
+                Said::Here(found) if is_changed || order.unread_from.is_some_and(|from| from <= at) => return Said::Perhaps(found),
                 said => return said,
             }
         }
-        if order.unread_from.is_some() { Said::Unread(Reason::Unsupported) } else { Said::No }
+        if is_changed || order.unread_from.is_some() { Said::Unread(Reason::Unsupported) } else { Said::No }
     }
 
     /// The method or variable that a module declares itself.
@@ -351,8 +356,8 @@ impl<'g> Resolver<'g> {
             return known.clone();
         }
         // A class above itself is no program.
-        self.memory.ruby.orders.borrow_mut().insert(key, Rc::new(Order { modules: vec![key], unread_from: None }));
-        let order = Rc::new(self.bounded(Order { modules: vec![key], unread_from: Some(1) }, || self.ruby_ordered(key)));
+        self.memory.ruby.orders.borrow_mut().insert(key, Rc::new(Order { modules: vec![key], ..Order::default() }));
+        let order = Rc::new(self.bounded(Order { modules: vec![key], unread_from: Some(1), ..Order::default() }, || self.ruby_ordered(key)));
         self.memory.ruby.orders.borrow_mut().insert(key, order.clone());
         order
     }
@@ -374,6 +379,13 @@ impl<'g> Resolver<'g> {
             None if matches!(of, Ty::Outside(origin) if *origin != Origin::Handed) => {}
             None => order.stop(),
         };
+        // Others change what the module has.
+        for change in bases.iter().filter(|base| base.kind == BaseKind::Reads) {
+            match change.written.term() {
+                Term::BuiltIn(name) => order.changed.push((key, change.written.spelling(name))),
+                _ => order.stop(),
+            }
+        }
         if is_class {
             order.modules.push(key);
             of_kind(BaseKind::Singleton).for_each(|of| add(&mut order, of, false));
@@ -542,7 +554,7 @@ impl<'g> Resolver<'g> {
             base.written.is_own() && ask.id.is_some_and(|asked| std::iter::successors(Some(last), before).any(|id| id == asked))
         };
         bases.truncate(bases.iter().position(is_asked).unwrap_or(bases.len()));
-        bases.retain(|base| base.kind != BaseKind::Singleton);
+        bases.retain(|base| !matches!(base.kind, BaseKind::Singleton | BaseKind::Reads));
         bases.reverse();
         bases.sort_by_key(|base| base.kind == BaseKind::Extends);
         for base in bases {
