@@ -214,14 +214,18 @@ def judge_renames(project, load):
         head = load({**project, "files": edited(project["files"], table, renames)})
         back = {rename["next"].lower(): rename["name"].strip('"`').lower() for rename in renames}
         words = re.compile("|".join(sorted(map(re.escape, back), key=len, reverse=True)))
-        # PostgreSQL writes quotes only around the names that need them.
-        restore = lambda rows: sorted(words.sub(lambda m: back[m[0]], row.lower().replace('"', "")) for row in rows)
+
+        def restored(row):
+            # PostgreSQL writes quotes only around the names that need them, and it has read `x` for other letters.
+            row = words.sub(lambda m: back[m[0]], row.lower().replace('"', ""))
+            return re.sub(r"[^\x00-\x7f]", "x", row)
+
         # A statement that fails anyway can fail for another reason.
         failures = base.failures()
         for place, message in head.failures().items():
             if place not in failures:
                 return f"load: {place}: {message}"
-        old, new = restore(base.catalog()), restore(head.catalog())
+        old, new = sorted(map(restored, base.catalog())), sorted(map(restored, head.catalog()))
         if old != new:
             lost, gained = [row for row in old if row not in new], [row for row in new if row not in old]
             return f"catalog: {(gained or lost or ['another number of rows'])[0][:300]}"
