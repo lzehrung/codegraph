@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { engineMode, requireEngineReport, verifyCheckout } from "../../conform/engine-evidence.mjs";
@@ -6,14 +7,25 @@ import { positionKey } from "./scorer.mjs";
 
 const BUILD = { cache: "off", threads: 1, logLevel: "silent", useNativeWorkers: false };
 
-export async function openEngine(dist) {
+export async function openEngine(dist, { released } = {}) {
   const load = (name) => import(pathToFileURL(path.resolve(dist, name)).href);
+  async function installedAddon() {
+    const manifest = JSON.parse(fs.readFileSync(path.resolve(dist, "..", "package.json"), "utf8"));
+    if (manifest.name !== "@lzehrung/codegraph" || manifest.version !== released)
+      throw new Error(`Expected installed @lzehrung/codegraph ${released}`);
+    const { loadedEngineAddon, isOnlyInRust } = await load("engine/selection.js");
+    const addon = loadedEngineAddon();
+    if (!addon?.digest || !addon.layout) throw new Error("The release did not load its native addon.");
+    const onlyInRust = ["csharp", "go", "js", "java", "python", "rust"].filter((id) => isOnlyInRust?.(id));
+    if (onlyInRust.includes("java")) onlyInRust.push("jvm");
+    return { ...addon, onlyInRust };
+  }
   const [api, parsed, preview, analysis, addon, languages, known] = await Promise.all([
     load("index.js"),
     load("indexer/parsed-cache.js"),
     load("agent/rename-preview.js"),
     load("analysis-summary.js"),
-    verifyCheckout(dist),
+    released ? installedAddon() : verifyCheckout(dist),
     load("languages.js"),
     // Up to version 3.17 another module has the families.
     load("languages/families.js").catch(() => load("indexer/dependency-recorder.js")),
