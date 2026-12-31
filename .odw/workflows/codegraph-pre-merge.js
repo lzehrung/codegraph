@@ -1430,6 +1430,41 @@ async function timingRunner() {
   }
   fs.writeFileSync(evidence, JSON.stringify({ timings }));
 
+  function measureResult(argv, cwd, operation) {
+    const lastResult = (text) => JSON.parse(text.trimEnd().split("\n").at(-1));
+    let text;
+    try {
+      text = execFileSync(process.execPath, argv, { cwd, encoding: "utf8", windowsHide: true, stdio: "pipe" });
+    } catch (error) {
+      // Node on Windows can abort in libuv teardown after printing the complete result.
+      const teardown = /^Assertion failed: !\(handle->flags & UV_HANDLE_CLOSING\), file src\\win\\async\.c(?:, line \d+)?$/;
+      if (!error.status || error.signal || !teardown.test(error.stderr?.trim())) throw error;
+      let result;
+      try {
+        result = lastResult(error.stdout);
+      } catch {
+        throw error;
+      }
+      if (result?.op !== operation) throw error;
+      if (operation === "prepare") {
+        const { sites, touch } = result;
+        if (Array.isArray(sites) && sites.length && typeof touch?.file === "string" && typeof touch.append === "string")
+          return result;
+      } else {
+        const counters = {
+          cold: ["files"],
+          nochange: ["files"],
+          graph: ["nodes", "edges"],
+          refs: ["sites", "found", "references"],
+        };
+        const complete = counters[operation]?.every((key) => Number.isInteger(result[key]) && result[key] >= 0);
+        if (complete && Number.isFinite(result.ms) && result.ms > 0) return result;
+      }
+      throw error;
+    }
+    return lastResult(text);
+  }
+
   async function timeProject(corpusId, corpus, buildOptions, touchExtension, directory) {
     const project = path.join(directory, "project");
     const caches = path.join(directory, "cache");
@@ -1449,8 +1484,7 @@ async function timingRunner() {
       fs.writeFileSync(workload, JSON.stringify({ buildOptions, touchExtension }));
       // The base build picks the edited file and the reference positions once, and both builds use them.
       const prepare = [measure, checkouts.base, project, "prepare", path.join(caches, "prepare"), workload];
-      const prepared = execFileSync(process.execPath, prepare, { cwd: project, encoding: "utf8", windowsHide: true });
-      const { sites, touch } = JSON.parse(prepared.trim().split("\n").at(-1));
+      const { sites, touch } = measureResult(prepare, project, "prepare");
       fs.writeFileSync(workload, JSON.stringify({ buildOptions, sites, touch }));
       const edited = path.resolve(project, touch.file);
       const relative = path.relative(project, edited);
@@ -1460,8 +1494,7 @@ async function timingRunner() {
       function sample(side, operation, name, warmup = false) {
         const cache = path.join(caches, name, side);
         const argv = ["--expose-gc", measure, checkouts[side], project, operation, cache, workload];
-        const text = execFileSync(process.execPath, argv, { cwd: project, encoding: "utf8", windowsHide: true });
-        const result = JSON.parse(text.trim().split("\n").at(-1));
+        const result = measureResult(argv, project, operation);
         if (!Number.isFinite(result.ms) || result.ms <= 0) throw new Error(`${side} ${name}: invalid elapsed time.`);
         commands.push({ operation: name, side, warmup, argv: [process.execPath, ...argv], result });
         return result.ms;
