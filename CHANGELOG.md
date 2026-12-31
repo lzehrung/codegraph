@@ -9,6 +9,21 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 ## [Unreleased]
 
+## [3.18.1] - 2026-12-31
+
+### Fixed
+
+- In C#, `rename-preview` could call a rename safe that leaves out a call, so that the code no longer compiles. This happened to a method `Fill` if a class inside or below its own has a field, a property or a type of the same name: nobody can call those, so `Fill(1)` there runs the method, but Codegraph said that it is declared outside the project. It now suggests the method for such a call, as a likely definition (`confidence: "low"`). The list of its references is partial, its rename is not safe, and the call graph has no edge for the call. `Fill<int>(1)` beside a nearer `Fill` without type parameters gets the same answers.
+- In C#, a part of a project file that Codegraph cannot read no longer puts most names of the project in doubt. An alias in the project file that only some builds have leaves only its own name open. A class takes no members from its interfaces, so one of .NET such as `IComparable` above it leaves nothing open either. In Humanizer, 1,800 definitions are now certain instead of likely, and 300 lists of references are complete instead of partial. A class of .NET with a name like that of an interface, such as `IPv4InterfaceProperties`, counts as a class.
+- `codegraph apisurface` no longer lists renamed imports from outside the project as part of its public API. For example, `from werkzeug.wrappers import Response as BaseResponse` does not publish `BaseResponse` in the report unless the module lists it in `__all__`.
+- `codegraph rdeps` now finds Rust files that import through a crate that re-exports another one. For example, `use facade::printer::Color` counts as a dependency on `facade` as well as the crate it exports as `printer`. Test-only imports stay out of the production dependency graph.
+- In TypeScript, a namespace can have parts in several files. If one part calls `price()` and another part declares it, go-to-definition now suggests that function as a likely definition. Before, it found nothing.
+
+### Internal
+
+- Added a Clang-based checker for C and C++ that compares Codegraph's navigation, reference lists, and rename previews against compiler bindings.
+- Add `npm run compare:release` to catch changes in definitions, reference coverage, rename safety, command results, and cached answers before publishing.
+
 ## [3.18.0] - 2026-12-31
 
 ### Changed
@@ -1608,7 +1623,8 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.18.0...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.18.1...HEAD
+[3.18.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.18.1
 [3.18.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.18.0
 [3.17.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.17.0
 [3.16.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.16.0

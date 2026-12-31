@@ -1,6 +1,6 @@
 //! What C# answers.
 
-use super::{At, MemberEdges, Reach, Rules, Sharing};
+use super::{At, MemberEdges, Reach, Rules, Sharing, Undeclared};
 use crate::engine::answers;
 use crate::engine::facts::{csharp, Kind, Meaning};
 use crate::engine::resolve::csharp::relation;
@@ -48,10 +48,10 @@ pub(super) static RULES: Rules = Rules {
     globs: None,
     passes: |_| Passes::NOTHING,
     exported: None,
+    has: |resolver, ask, of| resolver.csharp_has(ask, of),
     // The scopes around a name lead to everything in the project that it can mean.
-    free: |resolver, id, name, usage| resolver.csharp_free(id, name, usage),
-    outer: |_, _, _, _| Resolution::External,
-    member: |resolver, receiver, name, usage, (from, _)| resolver.csharp_member(receiver, name, usage, from),
+    beyond: &[|resolver, ask| resolver.csharp_beyond(ask)],
+    undeclared: Undeclared { alone: Resolution::External, ..Undeclared::UNKNOWN },
     picks: Some(|resolver, id, found| resolver.csharp_picked(id, found)),
     element: Some(|resolver, at, of, part| resolver.csharp_element(at, of, part)),
     key: |resolver, id, name, of| resolver.csharp_key(id, name, of),

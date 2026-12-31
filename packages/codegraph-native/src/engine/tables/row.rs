@@ -349,8 +349,11 @@ impl Rows<'_> {
                 self.push(Key::Namespace(self.type_key(decl.container), name), Row::Namespace(decl.stable));
             }
             for meaning in decl.meaning.each().filter(|_| !is_replaced && !is_private && !is_space) {
-                if member && meaning == Meaning::TYPE && facts.rules().sharing == Sharing::Program {
-                    self.push(Key::Nested(self.unit, name), Row::Open);
+                if meaning == Meaning::TYPE && facts.rules().sharing == Sharing::Program {
+                    self.push(Key::AnyType(self.unit, name), Row::Open);
+                    if member {
+                        self.push(Key::Nested(self.unit, name), Row::Open);
+                    }
                 }
                 let key = self.key_of(scope, decl.container, meaning, name);
                 if let Key::Member(holder, meaning, name) = key {

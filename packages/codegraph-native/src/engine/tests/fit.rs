@@ -129,7 +129,7 @@ impl Project {
     }
 }
 
-fn child<'t>(node: Node<'t>, kind: &str) -> Option<Node<'t>> {
+pub(super) fn child<'t>(node: Node<'t>, kind: &str) -> Option<Node<'t>> {
     parts(node).into_iter().find(|part| part.kind() == kind)
 }
 
