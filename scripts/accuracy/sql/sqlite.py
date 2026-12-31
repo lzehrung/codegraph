@@ -285,7 +285,7 @@ class Statement:
         """SQLite renames something, and the names that it has changed in the statement mean that."""
         db.execute("savepoint judge")
         _, error = self.world.attempt(db, command)
-        rows = db.execute("select sql from sqlite_master where name = ?", (probe,)).fetchall()
+        rows = db.execute("select sql from sqlite_master where lower(name) = ?", (probe,)).fetchall()
         db.execute("rollback to judge")
         db.execute("release judge")
         if error or not rows:
@@ -297,16 +297,29 @@ class Statement:
         offset = len(self.words) - len(tokens)
         for j, token in enumerate(tokens):
             # SQLite also rewrites `excluded`, the row that an INSERT did not put in.
-            if token == FRESH and j + offset >= 0 and j + offset != i and self.words[j + offset].name != "excluded":
+            if token != FRESH or j + offset < 0 or j + offset == i or self.words[j + offset].name == "excluded":
+                continue
+            if not self.follows_using(j + offset):
                 self.meaning.setdefault(j + offset, (kind, keys))
                 if owner:
                     self.world.owner(self.place(j + offset), owner)
         return True
 
+    def follows_using(self, j):
+        """`WITH pick(a) AS ... USING (a)`: a rename of `a` in the other table changes both words, but only one means it."""
+        opened = self.group(j)
+        if not opened:
+            return False
+        lists = [k + 1 for k in range(len(self.words)) if self.is_cte(k) and self.words[k + 1].name == "("]
+        same = [k for k, token in enumerate(self.words) if token.name == self.words[j].name and self.group(k)[-1:] and self.group(k)[-1] in lists]
+        return j in same or bool(same) and self.words[opened[-1] - 1].name == "using"
+
     def followed(self, table, column, keys, without):
         """SQLite refuses to rename a column whose name goes on through a subquery. Then each use has to follow."""
         db = self.world.copy(without)
         places = [j for j, token in enumerate(self.words) if token.is_word and token.name == column and j not in self.meaning]
+        if any(self.follows_using(j) for j in places):
+            return
         sql = db.execute("select sql from sqlite_master where lower(name) = ?", (table,)).fetchone()
         if not sql or not places or self.world.attempt(db, f'alter table "{table}" rename column "{column}" to {FRESH}')[1]:
             return
@@ -428,7 +441,9 @@ class Statement:
     def outputs(self, view, i):
         """The columns of a view with what gives each its name."""
         words, world = self.words, self.world
-        real = [row[1].lower() for row in world.db.execute(f'pragma table_xinfo("{view}")')]
+        # A view that cannot be read has no columns.
+        rows, _ = world.attempt(world.db, f'pragma table_xinfo("{view}")')
+        real = [row[1].lower() for row in rows or []]
         start = next(j for j, token in enumerate(words) if j > i and token.name == "select" and token.depth == words[i].depth)
         named = {}
         for j in range(start, len(words)):

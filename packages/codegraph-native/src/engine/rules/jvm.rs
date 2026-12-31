@@ -5,7 +5,7 @@ use crate::engine::facts::{
     jvm::{self, kotlin},
     Kind, Meaning, Roles,
 };
-use crate::engine::resolve::{Reason, Resolution, Said};
+use crate::engine::resolve::{Reason, Resolution};
 use crate::engine::tables::Passes;
 
 pub(super) const RULES: Rules = Rules {
@@ -28,6 +28,7 @@ pub(super) const RULES: Rules = Rules {
     normal: Some(jvm::normal),
     type_names: Some(Meaning::TYPE),
     applies_types: true,
+    runs_variables: false,
     sharing: Sharing::Program,
     build_marker: Some(".build-directory"),
     conditions: |_, _| Vec::new(),
@@ -57,17 +58,10 @@ pub(super) const RULES: Rules = Rules {
     globs: None,
     passes: |_| Passes::NOTHING,
     exported: None,
-    has: |resolver, ask, of| resolver.jvm_member(of, ask.name, ask.usage, ask.file).into(),
-    beyond: &[|resolver, ask| {
-        Said::Here(match ask.id {
-            Some(id) => resolver.jvm_free(id, ask.name, ask.usage),
-            // A value of a Kotlin file can stand for something in a Java file.
-            None if resolver.reads_kotlin(ask.file) => resolver.kotlin_free(ask.name, ask.usage),
-            None => Resolution::Unresolved(Reason::UnknownName),
-        })
-    }],
+    has: |resolver, ask, of| resolver.jvm_has(ask, of),
+    beyond: &[|resolver, ask| resolver.jvm_beyond(ask)],
     undeclared: Undeclared::UNKNOWN,
-    picks: Some(|resolver, id, found| resolver.jvm_selection(id, resolver.jvm_picked(id, found))),
+    picks: Some(|resolver, id, found| resolver.jvm_selection(id, found)),
     element: Some(|resolver, at, of, part| resolver.jvm_element(at, of, part)),
     key: |resolver, id, name, of| resolver.jvm_selection(id, resolver.jvm_qualified(id, name, of)),
     outside: |resolver, at, id, receiver, given| resolver.jvm_outside(at, id, receiver, given),
@@ -98,6 +92,7 @@ pub(super) const RULES: Rules = Rules {
 
 pub(crate) static KOTLIN: Rules = Rules {
     lower: kotlin::lower,
+    runs_variables: true,
     kinds: &[
         (Kind::NO_NAME, kotlin::NOT_NAMES),
         (Kind::LINKS, &["block_comment"]),
@@ -118,8 +113,8 @@ pub(crate) static KOTLIN: Rules = Rules {
     module_name: kotlin::facade,
     import_target: |resolver, id, from| resolver.kotlin_import(id, from),
     imported: |resolver, at, id, usage| resolver.kotlin_imported(at, id, usage),
-    has: |resolver, ask, of| resolver.kotlin_member(of, ask.name, ask.usage, ask.file).into(),
-    beyond: &[|resolver, ask| Said::Here(resolver.kotlin_free(ask.name, ask.usage))],
+    has: |resolver, ask, of| resolver.kotlin_has(ask, of),
+    beyond: &[|resolver, ask| resolver.kotlin_free(ask.name, ask.usage)],
     key: |resolver, id, name, of| resolver.kotlin_key(id, name, of),
     picks: Some(|resolver, id, found| resolver.kotlin_pick(id, found)),
     element: Some(|resolver, at, of, part| resolver.kotlin_element(at, of, part)),

@@ -640,6 +640,7 @@ export type MemberLookupPolicy = {
     context: ParsedFileContext,
     hasReference: (file: FileId, range: Range) => boolean,
     deps: MemberLookupDeps,
+    isRename: boolean,
   ): Promise<FileId | Pick<Reference, "file" | "range"> | undefined>;
   /** An import token excluded from the ordinary occurrence walk may itself name the member. */
   unprovenMemberImport?(index: ProjectIndex, file: FileId, definition: SymbolDef, name: SyntaxNodeLike): boolean;

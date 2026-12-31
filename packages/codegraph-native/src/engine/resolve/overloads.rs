@@ -166,7 +166,7 @@ pub(super) trait Overloads<'g>: Inheritance<'g> + Collections<'g> {
                 return Fit::Yes;
             }
             let (value, wanted) = (self.eval_value(*arg), wanted());
-            let fit = self.takes(&value, &wanted, false);
+            let fit = self.takes_argument(arg, &value, &wanted);
             match &wanted {
                 Ty::Sequence(each) if param.marks.has(Marks::MANY) && fit != Fit::Same => {
                     fit.max(self.takes(&value, each, false).min(Fit::Yes))
@@ -177,6 +177,11 @@ pub(super) trait Overloads<'g>: Inheritance<'g> + Collections<'g> {
             }
         });
         args.min().unwrap_or(Fit::Same)
+    }
+
+    /// Whether a parameter takes an argument, by the type of its value unless the language looks at how it is written.
+    fn takes_argument(&self, _: &Written<'g>, value: &Ty<'g>, wanted: &Ty<'g>) -> Fit {
+        self.takes(value, wanted, false)
     }
 
     /// Whether an argument is a function literal, or a method that code passes on by its name.

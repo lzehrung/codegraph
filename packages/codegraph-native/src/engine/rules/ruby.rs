@@ -7,6 +7,7 @@ use crate::engine::resolve::{Reason, Resolution};
 
 pub(super) static RULES: Rules = Rules {
     lower: ruby::lower,
+    runs_variables: false,
     kinds: &[
         (Kind::NO_NAME, ruby::NOT_NAMES),
         (Kind::OF_PARENT, &["constant", "identifier"]),

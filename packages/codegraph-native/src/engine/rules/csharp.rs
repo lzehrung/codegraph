@@ -28,6 +28,7 @@ pub(super) static RULES: Rules = Rules {
     // `new Size()` makes a type, also where a property has the name.
     type_names: Some(Meaning::TYPE),
     applies_types: true,
+    runs_variables: true,
     sharing: Sharing::Program,
     build_marker: None,
     conditions: |_, _| Vec::new(),

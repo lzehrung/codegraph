@@ -45,13 +45,13 @@ import {
   JAVA_SELECTOR_SCOPE_SOURCES,
 } from "./helpers/header-parameter-fixture.js";
 import { placeOf, withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
-import { coldSnapshot, moveFile, snapshotOf, warmBuildsWith, WARM_BUILDS } from "./helpers/warm-builds.js";
+import { coldSnapshot, moveFile, REOPENED, snapshotOf, warmBuildsWith, WARM_BUILDS } from "./helpers/warm-builds.js";
 import { PYTHON_DOTTED_IMPORT_FILES } from "./helpers/python-dotted-import-fixture.js";
 import {
   parameterPropertyRedeclarationFixture,
   parameterPropertyReferenceFixture,
 } from "./helpers/typescript-parameter-properties-fixture.js";
-import { symbolId, type BuildOptions } from "../src/index.js";
+import { findReferences, goToDefinition, symbolId, type BuildOptions } from "../src/index.js";
 import { closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import {
   CSHARP_BATCH5_REVIEW_SOURCES,
@@ -576,7 +576,7 @@ describe("outside supertype member rename safety", () => {
         expect(outsideReason(indexed)).toBeUndefined();
         const privateName = row.extension === "py" ? "__hidden" : "hidden";
         const hidden = await previewMember(snapshot, owner, privateName);
-        expect(hidden.safe, JSON.stringify(hidden.unsafeSites)).toBe(true);
+        expect(hidden.safe, JSON.stringify(hidden.unsafeSites)).toBe(row.extension !== "rb");
         expect((await previewMember(snapshot, owner, "onlyHere")).safe).toBe(true);
         for (const name of row.unrelated ?? []) {
           const preview = await previewMember(snapshot, owner, name);
@@ -631,7 +631,8 @@ describe("outside supertype member rename safety", () => {
         }),
       );
       const helper = await previewMember(snapshot, row.owner, "helper");
-      expect(helper.safe, JSON.stringify(helper.unsafeSites)).toBe(true);
+      expect(helper.safe).toBe(false);
+      expect(outsideReason(helper)).toBeUndefined();
     });
   });
 
@@ -5276,6 +5277,255 @@ describe("names that are not plain identifiers", () => {
     const sources = { [file]: `${open}\nconst $el = 1;\nexport const el = $el;\n${close}\n` };
     const result = await preview(sources, { file, name: "$el" }, "other");
     expect(result).toMatchObject({ safe: true, unsafe: [], edits: [`${file}:2 $el->other`, `${file}:3 $el->other`] });
+  });
+
+  it.each([
+    ["override", "class Base; def work; end; end", "class Item < Base; def work; end; end"],
+    ["include", "module Base; def work; end; end", "class Item; include Base; def work; end; end"],
+    ["prepend", "module Base; def work; end; end", "class Item; prepend Base; def work; end; end"],
+    ["extend", "module Base; def work; end; end", "class Item; extend Base; def self.work; end; end"],
+    ["template", "class Base; def render; self.work; end; end", "class Item < Base; def work; end; end"],
+    ["unread mixin", "", "class Item; include Outside; def work; end; end"],
+  ])("refuses a Ruby %s method rename without blocking another class", async (form, base, item) => {
+    const sources = { "base.rb": base, "item.rb": item, "decoy.rb": "class Standalone; def alone; end; end\n" };
+    await withBatch3Fixture("cg-ruby-family-", sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const request = { file: path.join(root, "item.rb"), line: 1, column: item.indexOf("work") + 1 };
+      expect(await findReferences(snapshot.index, request)).toMatchObject({
+        status: "ok",
+        referenceCoverage: { state: form === "template" ? "partial" : "complete" },
+      });
+      expect((await previewMember(snapshot, "item.rb", "work")).safe).toBe(false);
+      expectProvenRename(await previewMember(snapshot, "decoy.rb", "alone"));
+    });
+  });
+
+  it.each(["title", "self.title"])("renames a Ruby inherited %s call but not a sibling's own method", async (call) => {
+    const sources = {
+      "report.rb": `class Report\n  def title; end\nend\nclass Weekly < Report\n  def show; ${call}; end\nend\n`,
+      "shape.rb": "class Shape; end\n",
+      "circle.rb": "class Circle < Shape\n  def radius; end\n  def show; radius; end\nend\n",
+      "disk.rb": "class Disk < Shape\n  def radius; end\n  def show; radius; end\nend\n",
+    };
+    await withBatch3Fixture("cg-ruby-inherited-call-", sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const inherited = await previewMember(snapshot, "report.rb", "title");
+      expectProvenRename(inherited);
+      expect(inherited.edits.map(({ range }) => range.start.line)).toEqual([2, 5]);
+      const sibling = await previewMember(snapshot, "circle.rb", "radius");
+      expectProvenRename(sibling);
+      expect(sibling.edits.map(({ file }) => file)).toEqual(["circle.rb", "circle.rb"]);
+    });
+  });
+
+  it.each(["attr_reader :title", "attr_accessor :title"])(
+    "refuses to split a Ruby method from a descendant's %s",
+    async (declaration) => {
+      const sources = {
+        "base.rb": "class Base\n  def title; end\nend\n",
+        "child.rb": `class Child < Base\n  ${declaration}\n  def show; self.title; end\nend\n`,
+      };
+      await withBatch3Fixture("cg-ruby-generated-override-", sources, async ({ root }) => {
+        const snapshot = await coldSnapshot(root);
+        const refs = await findReferences(snapshot.index, { file: path.join(root, "base.rb"), line: 2, column: 7 });
+        expect(refs).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+        if (refs.status !== "ok") throw new Error("Expected references to the base method");
+        expect(refs.references.map(({ file }) => path.basename(file))).toEqual(["base.rb"]);
+        expect((await previewMember(snapshot, "base.rb", "title")).safe).toBe(false);
+      });
+    },
+  );
+
+  it("keeps Ruby class and instance methods separate across ancestors and nested extensions", async () => {
+    const sources = {
+      "base.rb": "class Base\n  def build; end\nend\n",
+      "child.rb":
+        "class Child < Base\n  module ClassMethods\n    def label; end\n  end\n" +
+        "  extend ClassMethods\n  extend Outside\n  def build_local; end\n  class << self\n    def build; end\n  end\nend\n",
+      "nested.rb":
+        "class Nested\n  module ClassMethods\n    def label; end\n  end\n" +
+        "  extend ClassMethods\n  def self.label; super; end\n  def self.other; end\nend\n",
+    };
+    await withBatch3Fixture("cg-ruby-related-levels-", sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      expectProvenRename(await previewMember(snapshot, "base.rb", "build"));
+      expectProvenRename(await previewMember(snapshot, "child.rb", "build_local"));
+      expect((await previewMember(snapshot, "child.rb", "build")).safe).toBe(false);
+      const override = await previewRenameInSnapshot(snapshot, {
+        root,
+        handle: "nested.rb:6:12",
+        newName: "title",
+      });
+      expect(override.safe).toBe(false);
+      expectProvenRename(await previewMember(snapshot, "nested.rb", "other"));
+    });
+  });
+
+  it("refuses a Ruby rename when a listed template call also dispatches to a sibling", async () => {
+    const sources = {
+      "shared.rb":
+        "class Shared\n  def show; render; end\nend\n" +
+        "class Left < Shared\n  def render; end\nend\nclass Right < Shared\n  def render; end\nend\n",
+      "siblings.rb":
+        "class Parent; end\nclass One < Parent\n  def render; end\nend\n" +
+        "class Two < Parent\n  def render; end\nend\n",
+      "owned.rb": "class Owned\n  def render; end\n  def show; render; end\nend\nclass Kid < Owned; end\n",
+      "single.rb": "class Template\n  def show; pretty; end\nend\nclass Only < Template\n  def pretty; end\nend\n",
+    };
+    await withBatch3Fixture("cg-ruby-shared-template-", sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const preview = (handle: string) => previewRenameInSnapshot(snapshot, { root, handle, newName: "display" });
+      const shared = await preview("shared.rb:8:7");
+      expect(shared.edits.map(({ range }) => range.start.line)).toEqual([2, 8]);
+      expect(shared.safe).toBe(false);
+      expectProvenRename(await preview("siblings.rb:3:7"));
+      expectProvenRename(await preview("owned.rb:2:7"));
+      expectProvenRename(await preview("single.rb:5:7"));
+    });
+  });
+
+  it("refreshes Ruby extension rename doubt after changing the related file", async () => {
+    const base = "module Base\n  def work; end\nend\n";
+    const item = "class Item\n  extend Base\n  def self.work; end\nend\n";
+    await withBatch3Fixture("cg-ruby-extend-edits-", { "base.rb": base, "item.rb": item }, async ({ root }) => {
+      const file = path.join(root, "base.rb");
+      const moved = path.join(root, "moved.rb");
+      for (const [edit, safe] of [
+        [async () => {}, false],
+        [() => fsp.writeFile(file, "module Base; def unrelated; end; end\n"), true],
+        [() => fsp.rm(file), false],
+        [() => fsp.writeFile(file, base), false],
+        [() => fsp.rename(file, moved), false],
+        [() => fsp.rename(moved, file), false],
+      ] as const) {
+        await edit();
+        expect((await previewMember(await coldSnapshot(root), "item.rb", "work")).safe).toBe(safe);
+        for (const mode of [...WARM_BUILDS, REOPENED]) {
+          const snapshot = await snapshotOf(root, await mode.build(root, { timings: {} }));
+          expect((await previewMember(snapshot, "item.rb", "work")).safe, mode.name).toBe(safe);
+        }
+      }
+    });
+  });
+
+  it.each([
+    ["Gemfile", 'gem "zeitwerk"\n', false],
+    ["app.gemspec", 'Gem::Specification.new { |spec| spec.add_dependency "railties" }\n', false],
+    ["boot.rb", 'autoload :Something, "elsewhere"\n', false],
+    ["Gemfile", 'gem "rack"\n', true],
+  ])("checks Ruby file-name renames with %s evidence (%s)", async (file, source, safe) => {
+    const sources = {
+      [file]: source,
+      "http_invoice.rb": "class HTTPInvoice; end\nmodule Decoy; end\n",
+    };
+    await withBatch3Fixture("cg-ruby-autoload-rename-", sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const invoice = { file: path.join(root, "http_invoice.rb"), line: 1, column: 7 };
+      expect(await findReferences(snapshot.index, invoice)).toMatchObject({
+        status: "ok",
+        referenceCoverage: { state: "complete" },
+      });
+      const preview = await previewRenameInSnapshot(snapshot, {
+        root,
+        handle: "http_invoice.rb:1:7",
+        newName: "Bill",
+      });
+      expect(preview.safe).toBe(safe);
+      expectProvenRename(
+        await previewRenameInSnapshot(snapshot, { root, handle: "http_invoice.rb:2:8", newName: "Different" }),
+      );
+    });
+  });
+
+  it("does not inherit rename doubt from an unread mixin of a Ruby subclass", async () => {
+    const sources = { "types.rb": "class Base; def alone; end; end\nclass Child < Base; include Outside; end\n" };
+    await withBatch3Fixture("cg-ruby-unread-child-", sources, async ({ root }) => {
+      expectProvenRename(await previewMember(await coldSnapshot(root), "types.rb", "alone"));
+    });
+  });
+
+  it("keeps Ruby constant visibility symbols unedited and unsafe", async () => {
+    const sources = {
+      "a.rb": "class Box\n  Limit = 1\n  Spare = 2\n  private_constant :Spare, :Limit\n  Public = 3\nend\n",
+      "decoy.rb": "class Other\n  Limit = 2\n  def display; Limit; end\nend\n",
+    };
+    await withBatch3Fixture("cg-ruby-constant-visibility-", sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const preview = async (line: number, newName: string) => {
+        const def = await goToDefinition(snapshot.index, { file: path.join(root, "a.rb"), line, column: 3 });
+        if (def.status !== "ok" || !def.definition) throw new Error("Expected a Ruby constant definition");
+        return previewRenameInSnapshot(snapshot, { root, handle: symbolId(def.definition), newName });
+      };
+      const limit = await preview(2, "NewLimit");
+      const refs = await findReferences(snapshot.index, { file: path.join(root, "a.rb"), line: 2, column: 3 });
+      expect(refs).toMatchObject({ status: "ok", referenceCoverage: { state: "partial" } });
+      expect(limit.safe).toBe(false);
+      expect(limit.edits.map(({ range }) => range.start.line)).not.toContain(4);
+      expectProvenRename(await preview(5, "NewPublic"));
+      const other = await findReferences(snapshot.index, { file: path.join(root, "decoy.rb"), line: 2, column: 3 });
+      expect(other).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+      const renamed = await previewRenameInSnapshot(snapshot, {
+        root,
+        handle: "decoy.rb:2:3",
+        newName: "Maximum",
+      });
+      expectProvenRename(renamed);
+      expect(renamed.edits.map(({ file }) => file)).toEqual(["decoy.rb", "decoy.rb"]);
+    });
+  });
+
+  it.each(["{ x: }", "publish(x:)"])("refuses to rename a Ruby local used in %s shorthand", async (use) => {
+    const sources = { "a.rb": `def go\n  x = 1\n  y = 2\n  ${use}\n  { y: 3 }\n  y\nend\n` };
+    expect((await renameInFixture(sources, { file: "a.rb", name: "x" }, "nextX")).safe).toBe(false);
+    expectProvenRename(await renameInFixture(sources, { file: "a.rb", name: "y" }, "nextY"));
+  });
+
+  it("keeps Ruby callbacks fixed without reserving the same local name", async () => {
+    const file = "item.rb";
+    const sources = {
+      [file]:
+        "class Item\n  def self.inherited(child); end\n  def inspect; 'Item'; end\n  def render\n    inspect = 1\n    inspect\n  end\nend\n",
+    };
+    for (const [line, name] of [
+      [2, "inherited"],
+      [3, "inspect"],
+    ] as const) {
+      const method = await renameInFixture(sources, { file, name, line }, "new_name");
+      expect(method).toMatchObject({ safe: false, conflicts: [{ reason: "invalid_identifier" }] });
+    }
+    expectProvenRename(await renameInFixture(sources, { file, name: "inspect", line: 5 }, "label"));
+  });
+
+  it.each([
+    ["  x, y = y, x if flip", [2, 4, 4, 5]],
+    ["  begin; run; rescue StandardError => x; end", [2, 4, 5]],
+    ["  for x in values; end", [2, 4, 5]],
+  ])("keeps a listed Ruby local rebinding complete in `%s`", async (update, lines) => {
+    const sources = { "a.rb": `def render\n  x = nil\n  y = nil\n${update}\n  [x, y]\nend\n` };
+    await withBatch3Fixture("cg-ruby-listed-rebind-", sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const refs = await findReferences(snapshot.index, { file: path.join(root, "a.rb"), line: 2, column: 3 });
+      expect(refs).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+      const preview = await previewRenameInSnapshot(snapshot, { root, handle: "a.rb:2:3", newName: "result" });
+      expectProvenRename(preview);
+      expect(preview.edits.map(({ range }) => range.start.line).sort()).toEqual(lines);
+    });
+  });
+
+  it("refuses to rename a Ruby local apart from an unlisted destructuring binding", async () => {
+    const file = "item.rb";
+    const sources = { [file]: "def render\n  x, z = [3, 4]\n  y = 2\n  x = x + 1\n  x + y + z\nend\n" };
+    await withBatch3Fixture("cg-ruby-destructured-local-", sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const request = { file: path.join(root, file), line: 4, column: 3 };
+      expect(await findReferences(snapshot.index, request)).toMatchObject({
+        status: "ok",
+        referenceCoverage: { state: "partial" },
+      });
+      const rebound = await previewRenameInSnapshot(snapshot, { root, handle: `${file}:4:3`, newName: "value" });
+      expect(rebound.safe).toBe(false);
+      expectProvenRename(await previewRenameInSnapshot(snapshot, { root, handle: `${file}:3:3`, newName: "other" }));
+    });
   });
 
   it("keeps a Ruby writer rename unsafe", async () => {

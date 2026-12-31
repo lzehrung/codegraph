@@ -7,7 +7,7 @@ from trees import Level, inner, raw_nodes, within
 
 # What ends an item of a SELECT list outside of brackets.
 CLAUSES = {"FROM", "WHERE", "GROUP_P", "HAVING", "WINDOW", "UNION", "INTERSECT", "EXCEPT", "ORDER", "LIMIT", "OFFSET"}
-CLAUSES |= {"FETCH", "FOR", "INTO", "ASCII_44", "ASCII_59", "RETURNING"}
+CLAUSES |= {"FETCH", "FOR", "INTO", "WITH", "ASCII_44", "ASCII_59", "RETURNING"}
 OPEN, CLOSE, DOT = "ASCII_40", "ASCII_41", "ASCII_46"
 COMMENTS = {"SQL_COMMENT", "C_COMMENT"}
 
@@ -186,7 +186,7 @@ class Reader:
                 if node[""] == "VAR" and place in columns:
                     fields = columns.pop(place)
                     self.variable(level, node, fields)
-                    known[self.text_of(fields)] = self.variable_keys(level, node)
+                    known[(id(level), self.text_of(fields))] = self.variable_keys(level, node)
                 elif node[""] == "PARAM" and place in columns:
                     self.parameter(place, columns.pop(place))
                 elif node[""] in ("FUNCEXPR", "AGGREF", "WINDOWFUNC") and place in calls:
@@ -217,7 +217,8 @@ class Reader:
         whole = var["varattno"] == 0
         keys = [] if whole else level.variable(var)
         if not is_star and not whole:
-            self.world.use(self.place(words[count - 1]), "column", keys)
+            kind, named = level.above(var["varlevelsup"]).only_column(var, fields[-1]) or ("column", keys)
+            self.world.use(self.place(words[count - 1]), kind, named)
             entry = level.above(var["varlevelsup"]).rtable[(var.get("varnosyn") or var["varno"]) - 1]
             if entry["rtekind"] == 0:
                 self.world.owner(self.place(words[count - 1]), ("rel", entry["relid"]))
@@ -317,8 +318,12 @@ class Reader:
         """A name in ORDER BY or GROUP BY that stands for a column of the SELECT list, or repeats one."""
         text = self.text_of(fields)
         words = self.chain(self.at[place])
+        clauses = ("sortClause", "groupClause", "distinctClause")
+        # The query whose clause it stands in: another one can have the same name for another table.
+        own = [level for level in levels if any(node.get("location", 0) == place for _, node in raw_nodes([level.raw.get(clause) for clause in clauses], {"ColumnRef"}))]
+        text_here = (id(own[0]) if own else None, text)
         for level in levels:
-            for clause in ("sortClause", "groupClause", "distinctClause"):
+            for clause in clauses:
                 for i, item in enumerate(level.raw.get(clause, [])):
                     node = item.get("SortBy", {}).get("node", item).get("ColumnRef")
                     if not node or node.get("location", 0) != place or i >= len(level.query[clause] or []):
@@ -330,9 +335,9 @@ class Reader:
                     if len(text) == 1 and entry["resname"] == text[0]:
                         return self.world.use(self.place(words[0]), "column", level.output(entry["resno"]))
                     if entry["expr"][""] == "VAR" and not (written and written.get("name")):
-                        known.setdefault(text, self.variable_keys(level, entry["expr"]))
-        if text in known:
-            kind, named, keys, table = known[text]
+                        known.setdefault((id(level), text), self.variable_keys(level, entry["expr"]))
+        if text_here in known:
+            kind, named, keys, table = known[text_here]
             places = [self.place(words[len(text) - 1])] if text[-1] != "*" else []
             if places:
                 self.world.use(places[0], "column", keys)

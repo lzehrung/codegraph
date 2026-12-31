@@ -239,7 +239,6 @@ class Known
 end
 `,
     ],
-    indexedSafe: true,
   },
 ];
 

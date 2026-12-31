@@ -43,6 +43,7 @@ pub(super) static RULES: Rules = Rules {
     }),
     type_names: None,
     applies_types: true,
+    runs_variables: true,
     sharing: Sharing::File,
     build_marker: None,
     conditions: |_, _| Vec::new(),

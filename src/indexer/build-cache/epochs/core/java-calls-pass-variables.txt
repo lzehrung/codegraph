@@ -1,0 +1,1 @@
+A Java call no longer binds to a local variable of its name, so stored Java names must be rebuilt.

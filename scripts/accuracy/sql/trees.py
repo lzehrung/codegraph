@@ -230,6 +230,16 @@ class Level:
             return [self.reader.local(self.reader.output_name(node))]
         return self.expression(entry["expr"])
 
+    def only_column(self, var, field):
+        """`unnest(xs) AS x`: the alias names the one column as well."""
+        i = (var.get("varnosyn") or var["varno"]) - 1
+        kind, item = self.items.get(i, (None, {}))
+        alias = item.get("alias", {})
+        is_named = self.rtable[i]["rtekind"] == FUNCTION and kind == "RangeFunction" and not alias.get("colnames")
+        if is_named and alias.get("aliasname") == field.get("String", {}).get("sval") and not self.column(i, var["varattno"]):
+            return self.item_key(i)
+        return None
+
     def item_key(self, i):
         """What a qualifier in front of a column names: a written alias, a table, or a CTE."""
         kind, item = self.items.get(i, (None, {}))

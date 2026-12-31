@@ -571,7 +571,7 @@ goto jvm-java-static-qualified/app/Consumer.java:14:11 "point" -> ok jvm-java-st
 goto jvm-java-static-qualified/app/Consumer.java:14:23 "Point" -> ok jvm-java-static-qualified/geo/Point.java:3:14-3:19 class "Point" via={"exportedName":"Point","importedFrom":"jvm-java-static-qualified/geo/Point.java"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto jvm-java-static-qualified/app/Consumer.java:14:5 "Point" -> ok jvm-java-static-qualified/geo/Point.java:3:14-3:19 class "Point" via={"exportedName":"Point","importedFrom":"jvm-java-static-qualified/geo/Point.java"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto jvm-java-static-qualified/app/Consumer.java:15:12 "point" -> ok jvm-java-static-qualified/app/Consumer.java:14:11-14:16 variable "point" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto jvm-java-static-qualified/app/Consumer.java:15:18 "hashCode" -> not_found "The syntax around the name is not supported"
+goto jvm-java-static-qualified/app/Consumer.java:15:18 "hashCode" -> not_found "The type has no such member"
 goto jvm-java-static-qualified/app/Consumer.java:1:9 "app" -> not_found "No name to resolve at position"
 goto jvm-java-static-qualified/app/Consumer.java:3:12 "Point" -> ok jvm-java-static-qualified/geo/Point.java:3:14-3:19 class "Point" via={"exportedName":"Point","importedFrom":"jvm-java-static-qualified/geo/Point.java"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto jvm-java-static-qualified/app/Consumer.java:3:8 "geo" -> not_found "No declaration of the name is visible here"

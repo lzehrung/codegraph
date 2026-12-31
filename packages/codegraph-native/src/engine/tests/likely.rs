@@ -92,7 +92,7 @@ class Button : Checkable {
     let rival = ("Other.kt", "class Other { fun isChecked() = true; fun action() {} }");
     for path in ["Use.kt", "src/jvmMain/kotlin/Use.kt", "build.gradle.kts"] {
         let files = [rival, (path, src)];
-        check(&files, &[("= |isChecked", "likely", "override fun |isChecked"), ("{ |action()", "likely", "onStart(|action"), ("= |isBusy", "Unsupported", "")]);
+        check(&files, &[("= |isChecked", "likely", "override fun |isChecked"), ("{ |action()", "likely", "onStart(|action"), ("= |isBusy", "UnknownName", "")]);
         let g = Fixture::new(&files).now();
         for target in ["override fun |isChecked", "onStart(|action"] {
             let decl = declared_in(&g, path, src, target);
@@ -828,6 +828,27 @@ fn a_csharp_type_of_the_platform_is_likely_behind_an_unread_source() {
     let user = ("a.cs", "using System; namespace Kit; class Use { DateTime at; int Go() => at.Age(); }");
     check(&[(".csproj", ""), kit, user], &[("at.|Age", "", "int |Age")]);
     check(&[(".csproj", "?"), kit, user], &[("at.|Age", "likely", "int |Age")]);
+}
+
+/// A lambda of a library alone puts no name in doubt. A receiver from outside does, because its type can have a member of
+/// the name, also for an extension that is for the lambda inside.
+#[test]
+fn an_extension_in_a_library_lambda_keeps_the_doubt_around_it() {
+    let routes = "package app\nimport server.*\nfun Route.login(n: Int) {}\nfun plain(n: Int) {}\nobject Users { val email = 1 }";
+    let names = [("{ |login(1)", "fun Route.|login"), ("; |plain(2)", "fun |plain"), ("; |Users.email", "object |Users")];
+    for (head, how) in [("fun main()", ""), ("fun Application.main()", "likely")] {
+        let main = format!("package app\nimport server.*\n{head} {{ routing {{ login(1); plain(2); Users.email }} }}");
+        let files = [("Routes.kt", routes), ("Main.kt", main.as_str())];
+        let g = Fixture::new(&files).now();
+        for (quote, target) in names {
+            check(&files, &[(quote, how, target)]);
+            let decl = declared_in(&g, "Routes.kt", routes, target);
+            let list = crate::engine::answers::references(&g, decl, Purpose::Read, 1);
+            assert_eq!(list.is_complete(), how.is_empty(), "{head} {target}");
+            let rename = crate::engine::answers::rename_references(&g, decl, "other", 1);
+            assert_eq!(rename.is_complete(), how.is_empty(), "{head} {target}");
+        }
+    }
 }
 
 /// Nobody can call a field, a property or a type. What a call of the name comes upon behind it is only likely: a method of a

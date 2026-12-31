@@ -7,7 +7,7 @@ from reader import CLOSE, OPEN, Reader, moved, raw_statements
 from trees import inner, parse, raw_nodes, within
 
 QUERIES = {"SelectStmt", "InsertStmt", "UpdateStmt", "DeleteStmt", "MergeStmt"}
-MAKERS = {"CreateStmt", "IndexStmt", "CreateEnumStmt", "CreateSchemaStmt", "CreateTrigStmt", "CreatePolicyStmt", "AlterTableStmt"}
+MAKERS = {"CreateStmt", "IndexStmt", "CreateEnumStmt", "CreateSchemaStmt", "CreateTrigStmt", "CreatePolicyStmt", "AlterTableStmt", "RenameStmt"}
 TABLES = {"RangeVar", "relation", "view", "rel", "sequence", "pktable", "name"}
 # Statements that only name what is there already, beside tables and columns that every statement can name.
 OBJECTS = {"OBJECT_TABLE", "OBJECT_VIEW", "OBJECT_MATVIEW", "OBJECT_INDEX", "OBJECT_SEQUENCE", "OBJECT_FOREIGN_TABLE"}
@@ -70,7 +70,21 @@ class Statement:
         removes = any(each["AlterTableCmd"]["subtype"].startswith("AT_Drop") for each in self.node.get("cmds", []))
         if self.kind in MAKERS and not removes:
             self.gone, self.kinds, self.columns, self.world.scope = [], {}, set(), {}
+            if self.kind == "RenameStmt" and not self.renamed():
+                return
             self.explain({}, [tree])
+
+    def renamed(self):
+        """What a rename in a DO block has renamed, asked for by its new name."""
+        world, node = self.world, self.node
+        kind, relation = node["renameType"], node.get("relation")
+        if kind == "OBJECT_TABLE":
+            oid = world.relation({**relation, "relname": node["newname"]})
+            self.old = {tuple(filter(None, [relation.get("schemaname"), relation["relname"]])): oid}
+            self.gone.append((world.relation_kind(oid) if oid else "table", [("rel", oid)], [relation["relname"]]))
+        elif kind == "OBJECT_COLUMN":
+            self.gone.append(("column", world.column_named(world.relation(relation), node["newname"]), [node["subname"]]))
+        return bool(self.gone)
 
     def explain(self, before, trees):
         self.old = before
@@ -169,6 +183,8 @@ class Statement:
             if oid:
                 self.kinds[oid] = world.relation_kind(oid)
         objects = node.get("objects") or [node["object"]] if "object" in node or "objects" in node else []
+        if node.get("targtype") == "ACL_TARGET_ALL_IN_SCHEMA":
+            kind = "OBJECT_SCHEMA"
         for each in objects:
             name = words(each) if not isinstance(each, str) else [each]
             if "RangeVar" in each:
@@ -274,6 +290,27 @@ class Statement:
                 if each["PartitionElem"].get("name"):
                     self.world.use(self.place(word), "column", self.world.column_named(oid, each["PartitionElem"]["name"]))
 
+    def make_CreateForeignTableStmt(self, node):
+        self.make_CreateStmt(node["base"])
+
+    def make_DefineStmt(self, node):
+        """CREATE AGGREGATE, and the functions that do its work."""
+        if node["kind"] != "OBJECT_AGGREGATE":
+            return
+        world, reader = self.world, self.reader
+        chain = reader.chain(self.after("AGGREGATE"))
+        made = [oid for oid in world.named("proc", "proname", words(node["defnames"])) if ("fn", oid) not in world.entities]
+        if len(chain) > 1:
+            world.use_schema(self.place(chain[0]), reader.tokens[chain[0]].name)
+        if len(made) != 1:
+            return world.doubt(self.place(chain[-1]), "function", "nobody knows which function it made")
+        self.declare(("fn", made[0]), chain[-1], "function")
+        for each in node["definition"]:
+            option = each["DefElem"]
+            if option["defname"].endswith("func") and "TypeName" in option.get("arg", {}):
+                found = list(world.named("proc", "proname", words(option["arg"])))
+                self.named(reader.start(option["arg"]["TypeName"]), "function", [("fn", found[0])] if len(found) == 1 else [])
+
     def column_definition(self, oid, node):
         i = self.reader.start(node)
         number = self.world.one("select attnum from pg_attribute where attrelid = %s and attname = %s", oid, node["colname"])
@@ -352,21 +389,22 @@ class Statement:
             elements = node.get(field, [])
             for word, each in zip(reader.listed(i, len(elements)) if elements else [], elements):
                 name = each["IndexElem"].get("name")
+                operators = None
                 if "opclass" in each["IndexElem"]:
                     operators = reader.find(words(each["IndexElem"]["opclass"])[0], word + 1)
                     world.use(self.place(reader.chain(operators)[-1]), "setting", [])
                 if name:
                     world.use(self.place(word), "column", world.column_named(oid, name))
                 else:
-                    self.probe_until(oid, word)
+                    self.probe_until(oid, word, operators)
                 i = word
         if "whereClause" in node:
             self.probe(oid, reader.seek("WHERE", i) + 1)
 
-    def probe_until(self, oid, i):
-        """An expression in a list, up to its comma or the end of the list."""
+    def probe_until(self, oid, i, end=None):
+        """An expression in a list, up to its comma, the end of the list or the word `end`."""
         tokens, start, depth = self.reader.tokens, i, 0
-        while depth or tokens[i].kind not in ("ASCII_44", CLOSE, "ASC", "DESC"):
+        while i != end and (depth or tokens[i].kind not in ("ASCII_44", CLOSE, "ASC", "DESC")):
             depth += {OPEN: 1, CLOSE: -1}.get(tokens[i].kind, 0)
             i += 1
         rest, self.reader.tokens = self.reader.tokens, tokens[:i]
@@ -490,7 +528,8 @@ class Statement:
             kind, keys = self.kinds.get(oid, "table"), [("rel", oid)]
             self.named(reader.start(node["relation"]), kind, keys)
         for key in keys:
-            if world.entities.get(key):
+            # A constraint without a written name has none until now.
+            if world.entities.get(key) or kind == "constraint" and key[1]:
                 self.declare(key, last, kind)
 
     def others(self):
@@ -520,10 +559,11 @@ class Statement:
                 i = reader.find(name[0], i + 1)
                 self.named(i, kind, [key])
                 last = reader.chain(i)[-1] + 1
+                named = {node.get("name") for _, node in raw_nodes(self.raw, {"FunctionParameter"})}
                 if kind == "function" and last < len(reader.tokens) and reader.tokens[last].kind == OPEN:
                     for word in range(last, reader.closing(last)):
                         parameter = world.named_parameter(key[1], reader.tokens[word].name)
-                        if parameter:
+                        if parameter and reader.tokens[word].name in named:
                             world.use(self.place(word), "parameter", parameter)
         reader.types(self.raw)
         for _, node in raw_nodes(self.raw, {"FuncCall"}):

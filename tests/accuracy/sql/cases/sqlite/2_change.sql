@@ -11,3 +11,5 @@ select name from people; -- @goto people @goto user_name=name
 drop table orders; -- @goto orders
 create table orders (id integer); -- @def orders_again=orders
 insert into orders (id) select id from people; -- @goto orders_again=orders @goto people
+with picked(name) as (values ('a')) -- @def picked @def picked_name=name
+select picked.name from picked left join people using (name); -- @goto picked @goto people
