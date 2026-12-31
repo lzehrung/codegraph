@@ -72,7 +72,7 @@ A rename that Codegraph calls safe is applied, and everything is loaded again. N
 | SQLPage website                  |   178 |    48 |   337 |   3,081 |              0 |              0 |                     0 |            0 |
 | Jaffle Shop                      |     0 |     0 |     0 |      90 |              0 |              0 |                     0 |            0 |
 | 96 small projects for PostgreSQL |   425 |    69 |     6 |     933 |            695 |             13 |                   489 |            0 |
-| 62 small projects for SQLite     |   264 |    43 |    11 |     526 |            479 |              5 |                   339 |            0 |
+| 62 small projects for SQLite     |   264 |    41 |    13 |     526 |            479 |              5 |                   339 |            0 |
 
 - **Right** counts names whose declaration was found. **Missing** is no answer where the project has one. Most of it is documented: columns, aliases, parameters and variables are not indexed.
 - **Wrong** has two causes in real projects. A word that is spelled like a table opens that table, such as `select 'title' as component` (347). A table that a migration drops and builds again leads to the dropped one, also through its aliases and columns (326).
