@@ -74,7 +74,7 @@ Nobody can decide in general which method a call on an untyped value runs, what 
 
 - **Wrong** includes answers that lead into the project for a library name. **Missing** is no answer where the project has one.
 - In Lobsters each preview is unsafe because the scan of its tests reaches a limit. Without that limit 2,149 renames would be called safe, and 170 of them break something.
-- 98 calls on undecided receivers in Lobsters, Kamal, Rack and RuboCop got an answer that a type could justify, and 5 got a method that the run never reached. Neither counts as right or wrong. `likely` in the report holds these numbers.
+- 112 calls on undecided receivers in Lobsters, Kamal, Rack and RuboCop got an answer that a type could justify, and 5 got a method that the run never reached. Neither counts as right or wrong. `likely` in the report holds these numbers.
 - With some files hidden from Codegraph, the same shares stay: at most 14 wrong answers and 54 false complete lists per project.
 
 The generated programs get an object in 38 ordinary ways and call a method on it in 10 places. Five ways work today: `Row.new.measure`, a local variable, a default argument, `row&.measure` and `self.measure`. One argument, as in `Row.new(7)`, is enough to lose the call.

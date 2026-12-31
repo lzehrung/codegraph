@@ -59,7 +59,7 @@ export async function openEngine(dist, { released } = {}) {
 export function withEngine(engine, source, { table, files, support, nameAt = (at) => at }, callback) {
   return withTempTree(async (root) => {
     copyInput(source, root, [...files, ...support]);
-    const read = files.filter(engine.reads);
+    const read = engine.reads ? files.filter(engine.reads) : files;
     const index = await engine.buildProjectIndexFromFiles(
       root,
       read.map((file) => path.join(root, file)),
