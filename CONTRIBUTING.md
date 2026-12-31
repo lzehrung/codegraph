@@ -120,35 +120,33 @@ It runs Go and C# in sealed containers and Python with `python3` on this machine
 
 `tests/accuracy/combos.test.ts` keeps about 130 of the programs without a container or Python. It fails when the engine offers a rename in a Go or Python program that nobody has proven: `--sample` runs those programs and stores the proof.
 
-### Compare two builds name by name
+### Compare a build with the published release
 
-A build can be right wherever a compiler checks it and still stop answering names that the last release found. `scripts/accuracy/shared/lost.mjs` asks two builds of Codegraph for go-to-definition at every name of a project, and shows what only the old one finds. It needs no compiler and takes seconds for a project of 50,000 names.
+`compare:release` checks whether a new build loses or changes answers without building or running the projects it indexes. Build `dist` and prepare the pinned checkouts once with `node scripts/benchmarks/create-pinned-corpora.mjs .local/corpora`. The command installs the latest published baseline in a temporary folder with lifecycle scripts disabled.
 
-To compare the two engines on [NCalc](https://github.com/ncalc/ncalc), with the TypeScript one (`CODEGRAPH_ENGINE=typescript`) as the old side:
+Before opening a pull request that changes answers, choose a few projects that exercise the change. This example covers Go, Python, and a mixed-language fixture in about 20 seconds:
 
 ```sh
-npm run build
-node scripts/accuracy/shared/lost.mjs dist dist ../ncalc --old-env CODEGRAPH_ENGINE=typescript
+npm run compare:release -- dist --projects gin,flask,mixed
 ```
 
-```text
-names 22034
-old engines: csharp=typescript css=typescript markdown=typescript
-new engines: csharp=rust css=typescript markdown=typescript
-same 17820 gained 4113 elsewhere 91 lost 10
-lost by extension: .cs 10
-lost 5 .cs: Declared outside the project
-  src/NCalc.Core/ExpressionContextBase.cs:8:52 CultureInfo -> src/NCalc.Core/ExpressionContextBase.cs:8:24 | public CultureInfo CultureInfo { get; set; } = CultureInfo.CurrentCulture;
-  ...
+Before a release, use all 14 default projects. Allow about nine minutes, not including building `dist`:
+
+```sh
+npm run compare:release -- dist
 ```
 
-- `same` counts names that both builds answer alike, including names that neither finds. `gained` is found by the new build only, `lost` by the old build only, and `elsewhere` by both at different places.
-- Lost answers are grouped by file extension and by the reason that the new build gives, with up to five examples. `--json <file>` writes all of them.
-- The two paths are the `dist` folders of two builds, such as one from an installed release and one from your checkout. `--old-env` and `--new-env` set an environment variable for one side.
-- `--fail-above <n>` exits with 1 if more than `n` answers are lost. `--language <id>` and `--every <n>` ask less.
-- `--lists` also checks the new build against itself: a use whose go-to-definition finds a declaration must be in that declaration's reference list, if the list claims to be complete. A name in an import statement, an object or pattern shorthand and `Self` are counted apart, as known gaps that are harmless.
+Use `--old-version 3.18.0` for a specific published baseline, `--old <dist>` for an existing build offline, or `--corpora <dir>` for another checkout folder. `--projects benchmarks` selects the 13 benchmark projects; `--projects all` also adds the [extra release pins](scripts/accuracy/compare-release/projects.json). For an extra project, put a clean checkout of its listed revision in `<dir>/<id>`; `accuracyId` reuses a pin from [the accuracy manifest](scripts/accuracy/corpus.json). Unpinned AJV, ESLint, Hermes, Hurl, and the three JVM sample trees are not included.
 
-The names come from the syntax tree, so words in strings and comments are not asked. The project is indexed without a cache and is not written to.
+Both builds get go-to-definition at every identifier found in either syntax tree and references at every indexed declaration. The report compares list sites and coverage, including references between languages. It also compares `symbols`, file outlines, `apisurface`, file dependencies, cycles, unresolved imports, and detailed symbol graph rows, plus `impact` and `review` for a proposed edit. Rename previews, implementations, callers and callees query every 101st declaration in file and position order; the small `mixed` project queries all of them.
+
+The command compares structured answers, not terminal formatting. It edits only copies of `mixed`: after a TypeScript stylesheet use changes, it compares both versions and checks the new version's incremental and reopened-disk answers against a fresh index. It checks that a complete list contains same-name uses that go-to-definition resolves and does not claim completeness for a likely match; import-clause tokens, shorthand syntax, and `Self` are counted separately. Disagreements present at the same place in both builds are listed under `also in <old version>` and do not fail the comparison.
+
+Each project line shows counts, elapsed time, and work done on both builds. The summary puts newly safe renames first, then lost sites in complete reference lists, moved definitions, other losses, other changes, and gains. Each group shows up to three examples; reference examples show lost and gained sites side by side. `--json <file>` writes all differences, work counts, engine routing, and timings to a new file outside the checkouts; without that option, the command prints the temporary report path.
+
+A gain alone does not fail the comparison. Unreviewed losses, changed answers, new inconsistencies, missing inputs, and stale reviews exit with 1. To accept an intentional change, add an entry to [reviewed.json](scripts/accuracy/compare-release/reviewed.json) using the [tested example](tests/accuracy/compare-release/review-example.json): copy `oldVersion` and `newVersion` from `reviewPair.old` and `reviewPair.new`, identify the difference, and explain the reason. A build from a checkout is called `next` because its package still carries the last release's version. Use the group's digest to review the entire group, or add `place` (the JSON place array joined with `:`) and use a single row's digest.
+
+A reason applies only to the recorded version pair and exact answers. Use `npm run compare:release -- dist --drop-stale-reviews` when the versions change to remove records for other pairs. The command still reports unmatched reviews for the current pair; check those before deleting them.
 
 ### Hide one file
 

@@ -257,7 +257,7 @@ impl<'g> Resolver<'g> {
                         others.push(file);
                     }
                 }
-                Lead { target, others: (!others.is_empty()).then(|| others.into()) }
+                Lead { others: (!others.is_empty()).then(|| others.into()), ..Lead::only(target) }
             }
             _ => missing,
         }

@@ -8,7 +8,7 @@ mod holders;
 use std::cell::LazyCell;
 
 use super::*;
-use crate::engine::facts::{Builder, Condition, Decl, DeclKind, Import, ImportShape, Language, ROOT_PATH, Scope};
+use crate::engine::facts::{Builder, Condition, Decl, DeclKind, Import, ImportShape, Language, ROOT_PATH, Scope, Way};
 use crate::engine::name::HashedSet;
 use crate::engine::rules::ModuleName;
 use crate::engine::tables::{directory_of, join, Clause, ExportRow, Manifest, Stars};
@@ -1117,12 +1117,20 @@ impl<'g> Resolver<'g> {
             }
             owner
         };
-        Lead::only(match target {
+        let is_dependency_prefix = id.is_some_and(|id| {
+            let import = &self.facts.imports[id];
+            let is_prefix = import.kind == ImportKind::Around && import.imported_span.is_some() && import.way != Way::ForTests;
+            // A `use` can visit other modules on the way. Going out through one's own parent adds no dependency.
+            is_prefix && matches!(target, Resolution::Module(Module::File(file))
+                if file != self.file && !self.descends_from(self.file, file))
+        });
+        let target = match target {
             Resolution::Module(Module::File(file)) => ImportTarget::File(file),
             Resolution::Target(symbol) => ImportTarget::File(symbol.file),
             Resolution::External => ImportTarget::Outside,
             _ => ImportTarget::Missing,
-        })
+        };
+        Lead { is_dependency_prefix, ..Lead::only(target) }
     }
 
     pub(crate) fn rust_holds(&self, id: ImportId) -> Vec<FileId> {

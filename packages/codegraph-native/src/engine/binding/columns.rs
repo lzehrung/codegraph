@@ -263,8 +263,10 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
         };
         // The address of the file itself is empty, and leads to no other one.
         let exported = exported.filter(|(from, ..)| !from.is_empty() && !(has_tests && is_for_tests(from)));
+        // A prefix does not replace the full written specifier if both lead to the same file.
+        let prefixes = targets.dependency_prefixes.iter().map(|id| (&facts.imports[*id].from, targets.targets[id.index()], false));
         let mut loads = facts.imports.len() as u32;
-        for (from, other, type_only) in others.chain(passed_on).chain(exported) {
+        for (from, other, type_only) in others.chain(passed_on).chain(exported).chain(prefixes) {
             loads += 1;
             let kind = if is_program(facts) { 3 } else { 4 };
             imports.extend([kind, strings.add(from), 0, 0]);
@@ -588,7 +590,8 @@ fn given_away<'g>(
         let reexport = || {
             let at = import.local_span.and_then(|span| facts.uses_at(span.start).next());
             let prior = at.and_then(|at| before(facts, at));
-            prior == Some(Place::Import(id)) || prior == Some(Place::Address(Some(id))) && facts.text(local) == &*import.from
+            prior == Some(Place::Import(id)) && import.local_span == import.imported_span
+                || prior == Some(Place::Address(Some(id))) && facts.text(local) == &*import.from
         };
         if !explicit && !internal && !reexport() {
             if import.standing == Standing::Shared { omitted.insert(name); }

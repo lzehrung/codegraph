@@ -291,6 +291,8 @@ pub(crate) struct ImportResults {
     pub targets: Box<[ImportTarget]>,
     /// By export, for those that name another module.
     pub exports: Box<[Option<ImportTarget>]>,
+    /// Imports of a path prefix that also depend on that file.
+    pub dependency_prefixes: Box<[ImportId]>,
     /// Where other builds lead an import, or an export that names another module. Few packages do that.
     pub other_targets: Box<[(ImportId, ImportTarget)]>,
     pub other_exports: Box<[(ExportId, ImportTarget)]>,
@@ -329,12 +331,14 @@ pub(crate) struct Lead<T> {
     pub target: T,
     /// Where other builds get, if that is somewhere else.
     pub others: Option<Rc<[T]>>,
+    /// A path component that depends on its target like an ordinary import.
+    pub is_dependency_prefix: bool,
 }
 
 impl<T: Copy> Lead<T> {
     /// A place that every build gets to.
     pub(crate) fn only(target: T) -> Self {
-        Self { target, others: None }
+        Self { target, others: None, is_dependency_prefix: false }
     }
 
     fn each(&self) -> impl Iterator<Item = T> + '_ {
@@ -343,7 +347,7 @@ impl<T: Copy> Lead<T> {
 
     fn map<U>(&self, change: impl Fn(T) -> U) -> Lead<U> {
         let others = self.others.as_ref().map(|others| others.iter().map(|other| change(*other)).collect());
-        Lead { target: change(self.target), others }
+        Lead { target: change(self.target), others, is_dependency_prefix: self.is_dependency_prefix }
     }
 }
 
@@ -575,8 +579,12 @@ pub(crate) fn has_member(file: FileId, facts: &FileFacts, reader: Reader, ty: Ty
 pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, reader: Reader) -> ImportResults {
     let resolver = Resolver::new(file, facts, reader);
     let (mut other_targets, mut other_exports) = (Vec::new(), Vec::new());
+    let mut dependency_prefixes = Vec::new();
     let targets = facts.imports.iter().map(|(id, import)| {
         let lead = (resolver.rules.import_target)(&resolver, Some(id), &import.from);
+        if lead.is_dependency_prefix {
+            dependency_prefixes.push(id);
+        }
         other_targets.extend(lead.each().skip(1).map(|other| (id, other)));
         lead.target
     });
@@ -602,7 +610,8 @@ pub(crate) fn resolve_imports(file: FileId, facts: &FileFacts, reader: Reader) -
     let (other_targets, other_exports) = (other_targets.into(), other_exports.into());
     let Reads { keys: reads, own, ends } = resolver.reader.into_reads();
     assert!(own.is_empty() && ends.is_empty(), "what modules give comes from here");
-    ImportResults { targets, exports, other_targets, other_exports, holds, passes, sought, reached, reads }
+    let dependency_prefixes = dependency_prefixes.into();
+    ImportResults { targets, exports, dependency_prefixes, other_targets, other_exports, holds, passes, sought, reached, reads }
 }
 
 impl<'g> Resolver<'g> {

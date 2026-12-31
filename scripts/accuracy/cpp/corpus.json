@@ -1,0 +1,63 @@
+[
+  {
+    "id": "cjson",
+    "url": "https://github.com/DaveGamble/cJSON.git",
+    "commit": "6d9f2443ab071f86e5d9b43025a40929ec41c46c",
+    "license": "MIT",
+    "language": "c",
+    "flags": ["-Itests/unity/src", "-Itests", "-DCJSON_HIDE_SYMBOLS"]
+  },
+  {
+    "id": "md4c",
+    "url": "https://github.com/mity/md4c.git",
+    "commit": "729e6b8b320caa96328968ab27d7db2235e4fb47",
+    "license": "MIT",
+    "language": "c",
+    "flags": ["-Isrc", "-DNDEBUG"]
+  },
+  {
+    "id": "fmt",
+    "url": "https://github.com/fmtlib/fmt.git",
+    "commit": "123913715afeb8a437e6388b4473fcc4753e1c9a",
+    "license": "MIT",
+    "language": "cpp",
+    "flags": ["-Iinclude", "-Itest/gtest", "-Itest", "-DNDEBUG"]
+  },
+  {
+    "id": "ugrep",
+    "url": "https://github.com/Genivia/ugrep.git",
+    "commit": "7df8274d9d3cd1ddd1ec8a04920d576a8d8203d9",
+    "license": "BSD-3-Clause",
+    "language": "cpp",
+    "roots": ["include", "lib", "src"],
+    "flags": ["-Iinclude", "-Isrc", "-DHAVE_MMAP", "-DHAVE_PTHREAD_H", "-DNDEBUG"]
+  },
+  {
+    "id": "tesseract",
+    "url": "https://github.com/tesseract-ocr/tesseract.git",
+    "commit": "64eab6c457b2337dd690746a5fde5c222b40d5f8",
+    "license": "Apache-2.0",
+    "language": "cpp",
+    "roots": ["include", "src"],
+    "omit": ["src/training/"],
+    "flags": [
+      "-Iinclude",
+      "-Isrc/api",
+      "-Isrc/arch",
+      "-Isrc/ccmain",
+      "-Isrc/ccstruct",
+      "-Isrc/ccutil",
+      "-Isrc/classify",
+      "-Isrc/cutil",
+      "-Isrc/dict",
+      "-Isrc/lstm",
+      "-Isrc/textord",
+      "-Isrc/viewer",
+      "-Isrc/wordrec",
+      "-isystem/opt/leptonica/usr/include/leptonica",
+      "-DGRAPHICS_DISABLED",
+      "-DNDEBUG"
+    ],
+    "version": [5, 5, 0]
+  }
+]

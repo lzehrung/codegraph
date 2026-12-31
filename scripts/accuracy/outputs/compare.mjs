@@ -27,7 +27,7 @@ function relative(root, text) {
     .replaceAll(slash, ".");
 }
 
-function stable(value, root) {
+export function stable(value, root) {
   return JSON.stringify(value, (_key, item) => {
     if (volatile.has(_key)) return undefined;
     if (typeof item === "string") return relative(root, item);
@@ -188,7 +188,7 @@ async function capture(api, agent, session, root, plan, diffText, prove) {
   return { rows, families };
 }
 
-function makeEdit(root, scratch, { file, before, after }) {
+export function makeEdit(root, scratch, { file, before, after }) {
   const target = path.resolve(root, file);
   const local = path.relative(root, target);
   if (local === ".." || local.startsWith(`..${path.sep}`) || path.isAbsolute(local) || !fs.lstatSync(target).isFile()) {
@@ -209,10 +209,15 @@ function makeEdit(root, scratch, { file, before, after }) {
     target,
     source.replace(before, () => after),
   );
+  return editDiff(file, original, target);
+}
+
+export function editDiff(file, original, target) {
   const diff = spawnSync(
     "git",
     ["diff", "--no-index", "--no-ext-diff", "--no-textconv", "--text", "--", original, target],
     {
+      cwd: path.dirname(original),
       encoding: "utf8",
       windowsHide: true,
     },

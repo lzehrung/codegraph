@@ -105,7 +105,7 @@ impl<'g> Resolver<'g> {
         let mut files = self.reader.in_package(self.unit, Name::new(from)).map(ImportTarget::File);
         let target = files.next()?;
         let others: Vec<_> = files.collect();
-        Some(Lead { target, others: (!others.is_empty()).then(|| others.into()) })
+        Some(Lead { others: (!others.is_empty()).then(|| others.into()), ..Lead::only(target) })
     }
     /// What the path in an import leads to. The types inside an enum stand behind its name, which no spelling shows.
     pub(super) fn jvm_path(&self, path: &str) -> TypePath {

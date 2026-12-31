@@ -114,7 +114,8 @@ impl Rust<'_, '_> {
         }
         for word in words.into_iter().rev() {
             self.extend(&mut path, word);
-            let id = self.b.import(Import::new(path.as_str().into(), ImportKind::Around, scope));
+            let prefix = Import::new(path.as_str().into(), ImportKind::Around, scope);
+            let id = self.b.import(Import { imported_span: Some(self.b.span(word)), ..prefix });
             self.b.add_use(word, Place::Import(id), Usage::Type);
         }
         if let Some(list) = field(node, "list") {

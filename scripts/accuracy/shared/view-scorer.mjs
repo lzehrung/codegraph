@@ -20,7 +20,7 @@ function group(entries) {
 function requiredUses(uses, key, record) {
   const dropped = new Set((record?.dropped ?? []).map(positionKey));
   const found = (uses.get(key) ?? []).filter((p) => !dropped.has(positionKey(p)));
-  return [...found, ...(record?.strings ?? [])];
+  return [...found, ...(record?.strings ?? []), ...(record?.linked ?? [])];
 }
 
 /**
@@ -76,6 +76,7 @@ export async function prepareViewScore(data, probe, check, options = {}) {
   const pick = (name) => (/^\p{Lu}/u.test(name) ? exported : unexported);
   const conventions = { original: 0, binding: 0, self: 0 };
   const missingByRole = {};
+  const missing = [];
   const unknownClaims = [];
 
   const accepted = (site, key) =>
@@ -94,6 +95,8 @@ export async function prepareViewScore(data, probe, check, options = {}) {
         if (!site.targets.length) return site.unknown ? "refusesUnknown" : "refusesCorrectly";
         if (site.refusalOk) return "refusesCorrectly";
         missingByRole[site.role] = (missingByRole[site.role] ?? 0) + 1;
+        if (options.recordMissing)
+          missing.push({ at: show(site.at), name: site.name, role: site.role, expected: site.targets.map(show) });
         return "missing";
       }
       const key = positionKey(actual);
@@ -184,5 +187,11 @@ export async function prepareViewScore(data, probe, check, options = {}) {
     },
     { exact: 0, equivalent: 0, refused: 0, unavailable: 0, unknown: 0, falseSafe: 0, failed: 0 },
   );
-  return async () => ({ ...(await finish()), conventions, missingByRole, unknownClaims });
+  return async () => ({
+    ...(await finish()),
+    conventions,
+    missingByRole,
+    unknownClaims,
+    ...(options.recordMissing ? { missing } : {}),
+  });
 }
