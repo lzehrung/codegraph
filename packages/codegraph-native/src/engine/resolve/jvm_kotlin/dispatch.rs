@@ -147,12 +147,25 @@ impl<'g> Overloads<'g> for Dispatch<'_, 'g> {
     fn call(&self, id: UseId) -> Option<Call<'g>> {
         super::super::jvm_members::Java(self.0, self.1).call(id)
     }
-    /// A whole number in the text also is a `Long`, a `Short` or a `Byte`. A variable that holds one is not.
+    /// A whole number in the text also is a `Long`, and a `Short` or a `Byte` if it is small enough. A variable that holds
+    /// one is not.
     fn takes_argument(&self, arg: &Written<'g>, value: &Ty<'g>, wanted: &Ty<'g>) -> Fit {
-        let is_number = matches!(arg.term(), Term::Cast(of) if matches!(arg.at(of).term(), Term::BuiltIn(_)))
+        let (mut of, mut casts) = (*arg, 0);
+        while let Term::Cast(inner) = of.term() {
+            of = of.at(inner);
+            casts += 1;
+        }
+        let is_number = matches!(of.term(), Term::BuiltIn(_))
             && matches!(value, Ty::Outside(Origin::Named(name)) if *name == Name::new("Int"));
+        // The facts say with the number of casts how small it is.
+        let can_be = match casts {
+            _ if !is_number => "",
+            0 | 1 => "Long",
+            2 => "Long Short",
+            _ => "Long Short Byte",
+        };
         match wanted.clone().dereferenced() {
-            Ty::Outside(Origin::Named(name)) if is_number && among(name, "Long Short Byte") => Fit::Yes,
+            Ty::Outside(Origin::Named(name)) if among(name, can_be) => Fit::Yes,
             _ => self.takes(value, wanted, false),
         }
     }
@@ -614,12 +627,15 @@ impl<'g> Dispatch<'_, 'g> {
                         let Some(choice) = self.choice(&call, 0, hit, false) else {
                             continue;
                         };
-                        // `1 and 0xff` runs the operator of the language, which takes just such a number.
-                        let is_number = matches!(self.kind(receiver), Some((Kind::Number, _)));
-                        let is_operator = is_number && platform::competes(name);
+                        // `1 and 0xff` runs the operator of the language, which takes numbers and nothing else.
+                        let is_number = |ty: &Ty<'g>| matches!(self.kind(ty), Some((Kind::Number, _)));
+                        let is_operator = || {
+                            let of_numbers = platform::competes(name) && is_number(receiver);
+                            of_numbers && call.args.iter().all(|(_, arg)| is_number(&self.eval_value(*arg)))
+                        };
                         match self.fit(&call, &choice, &[]) {
                             Fit::No => continue,
-                            Fit::Yes if is_operator => continue,
+                            Fit::Yes if is_operator() => continue,
                             // An unknown argument can still exclude the nearest
                             // receiver. Do not silently promote it over a base.
                             Fit::Unknown if overloaded => return MANY,

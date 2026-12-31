@@ -159,6 +159,22 @@ fn each_place_is_asked_once_for_a_name() {
     assert_eq!(kotlin("size", "val size = 1"), 2);
 }
 
+/// Every `import x.*` is one question to the tables, also if the first of them has the name.
+#[test]
+fn each_star_import_is_asked_once_for_a_name() {
+    let reads = |stars: usize, body: &str| {
+        let imports: String = (0..stars).map(|n| format!("import s{n}.*\n")).collect();
+        let text = format!("package app\n{imports}{body}\n");
+        let now = Fixture::new(&[("Use.kt", text.as_str()), ("Token.kt", "package s0\nclass Token")]).now();
+        let (_, counts) = counted(|| now.results(file_id(&now, "Use.kt")).is_some());
+        counts.get(&Work::TableReads).copied().unwrap_or_default()
+    };
+    let own = |stars: usize| reads(stars, "fun go(token: Token) = 1") - reads(stars, "fun go() = 1");
+    let (two, six) = (own(2), own(6));
+    // Two questions find out for the whole file whether a star means a package or a class, and two ask for the name.
+    assert_eq!(six - two, 4 * 4, "{two} -> {six}");
+}
+
 /// Only a method, or a value that somebody can call, ends the search for what a call runs. What stands behind anything else of
 /// the name is no more than likely.
 #[test]

@@ -2460,6 +2460,35 @@ fun Buf.first() { need(3) }\nfun Buf.second(b: Int) { need(b) }\nfun third(b: In
         ("first() { |need", "Buf { fun |need"), ("Int) { |need", "1L\nfun |need"), ("(b |and 0xff", ""), ("(b.|and(n", "Int.|and"),
     ]);
 }
+/// A member that takes a `Byte` comes before an extension that takes an `Int`, but only for a number that is one.
+#[test]
+fn a_whole_number_fits_a_small_type_only_if_it_is_small() {
+    let api = "class Api { fun send(n: Byte) {}\nfun size(n: Short) {}\nfun pick(n: Byte) {}\nfun pick(n: Int) {} }";
+    let meant = |call: &str| {
+        let text = format!("{api}\nfun Api.send(n: Int) {{}}\nfun Api.size(n: Int) {{}}\nfun Api.go(b: Int) {{ {call} }}");
+        let g = Fixture::new(&[("Use.kt", &text)]).now();
+        ask(&g, "Use.kt", &text, &format!("{{ |{call}"))[0].split_once(':').unwrap().1.to_string()
+    };
+    for call in ["send(127)", "send(-128)", "send(n = 5)", "send(0x7f)", "send(0b101)"] {
+        assert_eq!(meant(call), "1:17 send", "{call}");
+    }
+    for call in ["send(128)", "send(-129)", "send(0xff)", "send(1_000)", "send(b)"] {
+        assert_eq!(meant(call), "5:9 send", "{call}");
+    }
+    assert_eq!([meant("size(32_767)"), meant("size(32_768)")], ["2:5 size", "6:9 size"]);
+    assert_eq!(meant("pick(5)"), "4:5 pick");
+}
+
+/// The operators of the language take numbers. What else stands behind one runs the function of the project.
+#[test]
+fn an_operator_of_the_language_takes_only_numbers() {
+    let text = "open class Mask\nclass Bits : Mask()\ninfix fun Int.and(m: Mask) = 1\noperator fun Int.plus(m: Mask) = 2
+fun go(n: Int, b: Bits, m: Mask) = listOf(n and b, n and m, n.plus(b), n and 7)";
+    check(&[], text, &[
+        ("n |and b", "Int.|and"), ("n |and m", "Int.|and"), ("n.|plus(b", "Int.|plus"), ("n |and 7", ""),
+    ]);
+}
+
 /// Code in a companion sees the classes beside it, and code in a nested class what stands behind the name around it.
 #[test]
 fn a_nested_class_sees_the_static_side_of_the_one_around_it() {

@@ -425,9 +425,12 @@ impl<'g> Resolver<'g> {
         let is_function = matches!(usage, Usage::Call(_) | Usage::ElementName) && !self.reader.is_trusting;
         let brought = |stars: &[Star]| {
             let found = |star: &Star| self.kt_lookup(self.kt_key(star.path), name, usage, from, star.class);
-            let said = || stars.iter().map(|star| Said::from(found(star)));
-            let unread = said().find(|said| is_function && matches!(said, Said::Unread(_)));
-            unread.unwrap_or_else(|| self.equals(said()))
+            let mut unread = None;
+            let all = self.equals(stars.iter().map(|star| match Said::from(found(star)) {
+                Said::Unread(why) if is_function => Said::Unread(*unread.get_or_insert(why)),
+                said => said,
+            }));
+            unread.map_or(all, Said::Unread)
         };
         self.nearest((0..4).map(|place| match place {
             0 => self.kt_named(key, name, usage, from).into(),
