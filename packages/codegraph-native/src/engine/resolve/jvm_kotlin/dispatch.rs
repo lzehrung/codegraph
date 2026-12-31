@@ -147,6 +147,15 @@ impl<'g> Overloads<'g> for Dispatch<'_, 'g> {
     fn call(&self, id: UseId) -> Option<Call<'g>> {
         super::super::jvm_members::Java(self.0, self.1).call(id)
     }
+    /// A whole number in the text also is a `Long`, a `Short` or a `Byte`. A variable that holds one is not.
+    fn takes_argument(&self, arg: &Written<'g>, value: &Ty<'g>, wanted: &Ty<'g>) -> Fit {
+        let is_number = matches!(arg.term(), Term::Cast(of) if matches!(arg.at(of).term(), Term::BuiltIn(_)))
+            && matches!(value, Ty::Outside(Origin::Named(name)) if *name == Name::new("Int"));
+        match wanted.clone().dereferenced() {
+            Ty::Outside(Origin::Named(name)) if is_number && among(name, "Long Short Byte") => Fit::Yes,
+            _ => self.takes(value, wanted, false),
+        }
+    }
     fn takes_function(&self, literal: SignatureId, wanted: &Ty<'g>) -> Fit {
         let Ty::Function(place, sig, _) = wanted else {
             // Only an interface with one function takes a lambda as well.
@@ -197,6 +206,16 @@ impl<'g> Dispatch<'_, 'g> {
     }
     pub(super) fn members(&self, of: &Ty<'g>, name: Name) -> Resolution {
         self.lookup(of, name, None)
+    }
+    /// The body of a class also sees the companions of the classes above it.
+    pub(super) fn above_companions(&self, of: &Ty<'g>, name: Name) -> Said {
+        let has_companion = |ty: &Ty<'g>| {
+            let item = ty.clone().unapplied().thing().and_then(|(_, symbol)| self.item_of(symbol?));
+            item.is_some_and(|item| item.flags.has(Flags::STATIC))
+        };
+        let above = self.further_above(of).into_iter().filter(has_companion);
+        let mut found = above.map(|ty| self.members(&ty.type_name(), name));
+        found.find(|found| !matches!(*found, MISSING | OPEN | HIDDEN)).map_or(Said::No, Said::Here)
     }
     /// Avoid treating the instance members of a class as static members.
     fn lookup(&self, of: &Ty<'g>, name: Name, implicit: Option<UseId>) -> Resolution {
@@ -587,8 +606,11 @@ impl<'g> Dispatch<'_, 'g> {
                         let Some(choice) = self.choice(&call, 0, hit, false) else {
                             continue;
                         };
+                        // `1 and 0xff` runs the operator of the language, which takes just such a number.
+                        let is_operator = platform::competes(name) && matches!(self.kind(receiver), Some((Kind::Number, _)));
                         match self.fit(&call, &choice, &[]) {
                             Fit::No => continue,
+                            Fit::Yes if is_operator => continue,
                             // An unknown argument can still exclude the nearest
                             // receiver. Do not silently promote it over a base.
                             Fit::Unknown if overloaded => return MANY,

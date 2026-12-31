@@ -1138,7 +1138,7 @@ class Use { void load(int n) {} void go(int load, int sent) { load(load); sent(s
         ("-> |load", "void |load"),
     ];
     check(&[kit], text, &sites);
-    let mut g = Fixture::new(&[kit, ("Use.java", text)]);
+    let g = Fixture::new(&[kit, ("Use.java", text)]);
     let list = references(&g.now(), declared_in(&g.now(), "Use.java", text, "void |load"), Purpose::Read, 1);
     assert_eq!((list.sites.len(), list.is_complete()), (2, true));
 }

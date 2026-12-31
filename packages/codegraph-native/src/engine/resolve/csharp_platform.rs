@@ -283,7 +283,8 @@ impl<'g> Collections<'g> for Csharp<'_, 'g> {
                 (None, _) => lost_in(&ty),
                 (Some((_, Some(symbol))), Part::Nth(index)) => self.taken_by(&ty, symbol, index as usize),
                 (Some((key, _)), Part::Value) => {
-                    let ask = Ask { file: self.file, id: None, name: Name::new(INDEXER), usage: Usage::Read };
+                    let (name, usage) = (Name::new(INDEXER), Usage::Read);
+                    let ask = Ask { file: self.file, id: None, name, usage, scope: None };
                     match self.csharp_inside(&ask, key, Meaning::VALUE) {
                         Said::Here(Resolution::Target(symbol)) => self.of_member(&ty, symbol),
                         _ => self.part_above(&ty, part),

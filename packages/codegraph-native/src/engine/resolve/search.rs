@@ -16,6 +16,8 @@ pub(crate) struct Ask {
     pub id: Option<UseId>,
     pub name: Name,
     pub usage: Usage,
+    /// What kind of scope around the name is asked, and nothing for what stands before a dot.
+    pub scope: Option<ScopeKind>,
 }
 
 /// What one place says about a name.
@@ -100,7 +102,7 @@ impl<'g> Resolver<'g> {
         if let Some(found) = known.filter(|found| found.is_found()) {
             return self.picked(id, found);
         }
-        let ask = Ask { file: self.file, id: Some(id), name, usage };
+        let ask = Ask { file: self.file, id: Some(id), name, usage, scope: None };
         let heard = self.search(self.own(TermId::new(0)), id, &ask, || known.or_else(bound));
         let found = self.picked(id, self.answer(self.together(&heard), self.rules.undeclared.alone));
         if heard.is_hidden && !self.is_proven(id, found) {
@@ -122,7 +124,7 @@ impl<'g> Resolver<'g> {
         if matches!(bound, Bound::Inside | Bound::Parameter(_)) {
             return Resolution::Unresolved(Reason::Unsupported);
         }
-        let ask = Ask { file: at.file(), id: None, name, usage };
+        let ask = Ask { file: at.file(), id: None, name, usage, scope: None };
         let heard = self.search(at, id, &ask, || match bound {
             Bound::Here(stable) => Some(Resolution::Target(Symbol { file: at.file(), stable })),
             Bound::Import(import) => Some((self.rules.imported)(self, at, import, usage)),
@@ -138,7 +140,7 @@ impl<'g> Resolver<'g> {
 
     /// What a name means at the top of a file, as other files see it.
     pub(super) fn at_top(&self, file: FileId, name: Name, usage: Usage) -> Resolution {
-        let ask = Ask { file, id: None, name, usage };
+        let ask = Ask { file, id: None, name, usage, scope: None };
         self.answer(self.nearest(self.beyond(&ask)), self.rules.undeclared.alone)
     }
 
@@ -146,7 +148,7 @@ impl<'g> Resolver<'g> {
     pub(super) fn behind_dot(&self, id: UseId, of: TermId, name: Name) -> Resolution {
         let Use { usage, scope, .. } = self.facts.uses[id];
         let receiver = self.seen_from(scope, self.eval(self.own(of)));
-        let said = self.has(&Ask { file: self.file, id: Some(id), name, usage }, &receiver);
+        let said = self.has(&Ask { file: self.file, id: Some(id), name, usage, scope: None }, &receiver);
         let found = self.answer(said, self.rules.undeclared.behind_dot);
         if usage == Usage::Perhaps {
             self.perhaps(found)
@@ -157,7 +159,7 @@ impl<'g> Resolver<'g> {
 
     /// The member of a receiver, as code in the file `from` writes it.
     pub(super) fn member(&self, receiver: &Ty<'g>, name: Name, usage: Usage, from: FileId) -> Resolution {
-        let said = self.has(&Ask { file: from, id: None, name, usage }, receiver);
+        let said = self.has(&Ask { file: from, id: None, name, usage, scope: None }, receiver);
         self.answer(said, self.rules.undeclared.behind_dot)
     }
 
@@ -211,9 +213,9 @@ impl<'g> Resolver<'g> {
         // A block that has its names from elsewhere has whatever is there.
         let is_space = kind == ScopeKind::Namespace;
         let is_free = kind == ScopeKind::Function || matches!(term, Term::Space(_));
-        let is_name = |flags: Flags| flags.has(Flags::MEMBER) != is_space;
+        let is_name = |flags: Flags| flags.has(Flags::MEMBER) != is_space || flags.has(Flags::EXTENSION);
         let is_seen = |found| is_free || self.item_behind(found).is_none_or(|item| is_name(item.flags.shared));
-        let said = match self.has(ask, &ty) {
+        let said = match self.has(&Ask { scope: Some(kind), ..*ask }, &ty) {
             Said::Here(found) if !is_seen(found) => Said::No,
             said => said,
         };
@@ -406,7 +408,8 @@ impl<'g> Resolver<'g> {
 
     /// What a name means if no word is one more declaration of it that nobody knows here.
     pub(super) fn despite_words(&self, id: UseId, name: Name) -> Resolution {
-        let ask = Ask { file: self.file, id: Some(id), name, usage: self.facts.uses[id].usage };
+        let usage = self.facts.uses[id].usage;
+        let ask = Ask { file: self.file, id: Some(id), name, usage, scope: None };
         let beyond = || self.answer(self.nearest(self.beyond(&ask)), self.rules.undeclared.alone);
         bound_around(self.facts, id).map_or_else(beyond, |decl| self.declared(decl))
     }

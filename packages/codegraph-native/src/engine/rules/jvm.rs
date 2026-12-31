@@ -5,7 +5,7 @@ use crate::engine::facts::{
     jvm::{self, kotlin},
     Kind, Meaning, Roles,
 };
-use crate::engine::resolve::{Reason, Resolution, Said};
+use crate::engine::resolve::{Reason, Resolution};
 use crate::engine::tables::Passes;
 
 pub(super) const RULES: Rules = Rules {
@@ -113,8 +113,8 @@ pub(crate) static KOTLIN: Rules = Rules {
     module_name: kotlin::facade,
     import_target: |resolver, id, from| resolver.kotlin_import(id, from),
     imported: |resolver, at, id, usage| resolver.kotlin_imported(at, id, usage),
-    has: |resolver, ask, of| resolver.kotlin_member(of, ask.name, ask.usage, ask.file).into(),
-    beyond: &[|resolver, ask| Said::Here(resolver.kotlin_free(ask.name, ask.usage))],
+    has: |resolver, ask, of| resolver.kotlin_has(ask, of),
+    beyond: &[|resolver, ask| resolver.kotlin_free(ask.name, ask.usage)],
     key: |resolver, id, name, of| resolver.kotlin_key(id, name, of),
     picks: Some(|resolver, id, found| resolver.kotlin_pick(id, found)),
     element: Some(|resolver, at, of, part| resolver.kotlin_element(at, of, part)),

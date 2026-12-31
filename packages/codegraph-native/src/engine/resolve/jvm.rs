@@ -212,7 +212,7 @@ impl<'g> Resolver<'g> {
     }
     /// What a type, a value or the file around a name has under it.
     pub(crate) fn jvm_has(&self, ask: &Ask, of: &Ty<'g>) -> Said {
-        let Ask { file, id, name, usage } = *ask;
+        let Ask { file, id, name, usage, .. } = *ask;
         if self.reads_kotlin(file) {
             let declared = self.kotlin_member(of, name, usage, file);
             let is_platform = declared == MISSING && usage == Usage::Type && platform_type("java.lang", name);
@@ -264,7 +264,7 @@ impl<'g> Resolver<'g> {
     pub(crate) fn jvm_beyond(&self, ask: &Ask) -> Said {
         match (ask.id, ask.usage) {
             // A value of a Kotlin file can stand for something in a Java file.
-            (None, usage) if self.reads_kotlin(ask.file) => self.kotlin_free(ask.name, usage).into(),
+            (None, usage) if self.reads_kotlin(ask.file) => self.kotlin_free(ask.name, usage),
             (Some(id), Usage::Call(_)) => Java(self, ask.usage).called_by_import(id, ask.name),
             // The file has already said what stands before a dot, and a static import gives no type.
             (None, _) | (_, Usage::Type | Usage::Construct(_) | Usage::Qualifier | Usage::ElementName) => Said::No,

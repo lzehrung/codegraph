@@ -12,7 +12,7 @@ fn check(others: &[(&str, &str)], text: &str, sites: &[(&str, &str)]) {
             assert_eq!(found, ["External"], "{site}");
         } else if target.is_empty() {
             assert!(
-                matches!(&found[..],[one] if one.starts_with("Unresolved(") || one.starts_with("Ambiguous(")),
+                matches!(&found[..],[one] if ["Unresolved(", "Ambiguous(", "one of "].iter().any(|open| one.starts_with(open))),
                 "{site}: {found:?}"
             );
         } else {
@@ -2449,4 +2449,35 @@ fn a_function_beside_a_property_of_its_name_is_another_thing() {
         assert!(read.is_complete(), "{declared} {:?}", listed_as(&g, &read));
         assert_eq!(read.sites.len(), uses, "{declared} {:?}", listed_as(&g, &read));
     }
+}
+
+/// A whole number in the text fits a `Long`, but not before the operators of the language are asked.
+#[test]
+fn a_whole_number_fits_what_the_text_can_mean() {
+    let text = "class Buf { fun need(n: Long) {} }\ninfix fun Int.and(other: Long): Long = 1L\nfun need(n: Int) {}
+fun Buf.first() { need(3) }\nfun Buf.second(b: Int) { need(b) }\nfun third(b: Int, n: Long) = (b and 0xff) + (b.and(n))";
+    check(&[], text, &[
+        ("first() { |need", "Buf { fun |need"), ("Int) { |need", "1L\nfun |need"), ("(b |and 0xff", ""), ("(b.|and(n", "Int.|and"),
+    ]);
+}
+/// Code in a companion sees the classes beside it, and code in a nested class what stands behind the name around it.
+#[test]
+fn a_nested_class_sees_the_static_side_of_the_one_around_it() {
+    let text = "class Student(val id: Int) {\nclass Page(val key: String) {\ncompanion object { fun from(row: Student) = Page(key = row.id.toString()) }\nfun again() = count() + id }
+companion object { fun count() = 1 } }";
+    let sites = [
+        ("= |Page(", "class |Page"),
+        ("Page(|key =", "val |key"),
+        ("row.|id", "val |id"),
+        ("again() = |count", "fun |count"),
+        ("+ |id", ""),
+    ];
+    check(&[], text, &sites);
+}
+/// Functions of two packages overload each other, so one that nobody could read leaves open which of them a call runs.
+#[test]
+fn an_unread_package_beside_another_leaves_a_call_open() {
+    let files = [("A.kt", "package a\nclass Service(val n: Int)"), ("B.kt", "package b\nclass Before\n\"\nfun Service(s: String) = s")];
+    let text = "package u\nimport a.*\nimport b.*\nfun run() = Service(\"x\")\nfun take(s: Service) {}";
+    check(&files, text, &[("= |Service", ""), ("s: |Service", "A.kt#class |Service")]);
 }

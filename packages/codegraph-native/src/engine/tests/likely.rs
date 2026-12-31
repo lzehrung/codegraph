@@ -92,7 +92,7 @@ class Button : Checkable {
     let rival = ("Other.kt", "class Other { fun isChecked() = true; fun action() {} }");
     for path in ["Use.kt", "src/jvmMain/kotlin/Use.kt", "build.gradle.kts"] {
         let files = [rival, (path, src)];
-        check(&files, &[("= |isChecked", "likely", "override fun |isChecked"), ("{ |action()", "likely", "onStart(|action"), ("= |isBusy", "Unsupported", "")]);
+        check(&files, &[("= |isChecked", "likely", "override fun |isChecked"), ("{ |action()", "likely", "onStart(|action"), ("= |isBusy", "UnknownName", "")]);
         let g = Fixture::new(&files).now();
         for target in ["override fun |isChecked", "onStart(|action"] {
             let decl = declared_in(&g, path, src, target);

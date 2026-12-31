@@ -204,7 +204,8 @@ impl<'g> Resolver<'g> {
 
     /// The member that a literal or an attribute sets, or that a pattern asks for.
     pub(crate) fn csharp_key(&self, id: UseId, name: Name, of: TermId) -> Resolution {
-        let ask = Ask { file: self.file, id: Some(id), name, usage: self.facts.uses[id].usage };
+        let usage = self.facts.uses[id].usage;
+        let ask = Ask { file: self.file, id: Some(id), name, usage, scope: None };
         let said = self.csharp_of_value(&ask, &self.eval_value(self.own(of)).dereferenced());
         self.answer(said, self.rules.undeclared.behind_dot)
     }

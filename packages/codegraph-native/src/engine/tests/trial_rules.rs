@@ -72,7 +72,8 @@ pub(crate) fn cpp_picked(r: &Resolver, id: UseId, found: Resolution) -> Resoluti
         _ => None,
     });
     let Some(args) = args.filter(|_| !is_member && r.facts.uses[id].place == super::Place::Bare) else { return found };
-    let ask = Ask { file: r.file, id: Some(id), name: r.name_of(id), usage: r.facts.uses[id].usage };
+    let (name, usage) = (r.name_of(id), r.facts.uses[id].usage);
+    let ask = Ask { file: r.file, id: Some(id), name, usage, scope: None };
     let beside = r.own(TermId::new(0)).list(args).filter_map(|arg| {
         let item = r.eval_value(arg).unapplied().thing().and_then(|(_, symbol)| r.item_of(symbol?))?;
         Some(own(r, &ask, ThingKey::new(r.unit, item.symbol.file, item.container)))
