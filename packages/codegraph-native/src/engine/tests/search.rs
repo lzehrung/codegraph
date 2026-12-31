@@ -134,6 +134,29 @@ fn each_place_is_asked_once_for_a_name() {
     assert_eq!(asked(&[("a.go", go)]), 4);
     assert_eq!(asked(&[("a.go", go), ("b.go", "package p\n\nfunc fill() {}\n")]), 2);
     assert_eq!(asked(&[("a.go", &format!("{go}\nfunc fill() {{}}\n"))]), 0);
+    // Only the names of the body count here, and not those of the declarations around it.
+    let own = |of: &dyn Fn(&str) -> usize, body: &str| of(body) - of("");
+    let java = |body: &str, more: &str| {
+        let around = |body: &str| {
+            let text = format!("class Outer {{ class Inner {{ void go() {{ {body} }} }} {more} }}");
+            asked(&[("Outer.java", &format!("package p; import static far.Kit.*; {text}"))])
+        };
+        own(&around, body)
+    };
+    // Two types, the file, and what its static imports bring.
+    assert_eq!(java("fill();", ""), 4);
+    assert_eq!(java("fill(1);", "void fill(int by) {}"), 2);
+    assert_eq!(java("size = 1;", ""), 4);
+    let kotlin = |body: &str, more: &str| {
+        let around = |body: &str| {
+            asked(&[("Outer.kt", &format!("package p\nclass Outer {{ {more}\nfun String.go() {{ {body} }} }}"))])
+        };
+        own(&around, body)
+    };
+    // The receiver of the function, the type, the file, and the words of the language.
+    assert_eq!(kotlin("fill()", ""), 4);
+    assert_eq!(kotlin("fill(1)", "fun fill(by: Int) {}"), 2);
+    assert_eq!(kotlin("size", "val size = 1"), 2);
 }
 
 /// Only a method, or a value that somebody can call, ends the search for what a call runs.
@@ -150,7 +173,20 @@ fn a_call_passes_over_what_nobody_can_call() {
     assert_eq!(meant("class Fill { }"), ["a.cs:1:27 Fill"]);
     // These can be called, whether or not the arguments fit.
     assert_eq!(meant("static void Fill(string by) { }"), ["a.cs:1:70 Fill"]);
-    assert_eq!(meant("System.Action<int> Fill;"), ["a.cs:1:77 Fill"]);
+    for (kind, column) in [("System.Action<int>", 77), ("event System.Action<int>", 83), ("dynamic", 66)] {
+        assert_eq!(meant(&format!("{kind} Fill;")), [format!("a.cs:1:{column} Fill")]);
+    }
+    // Nobody knows whether this type of a package is one for functions.
+    assert_eq!(meant("Gone Fill;"), ["one of a.cs:1:63 Fill + a.cs:1:27 Fill"]);
+    // A namespace is no member. It ends the search, and the program does not compile.
+    let brought = |other: &str| {
+        let kit = format!("namespace Kit {{ static class Tools {{ public static int Fill(int by) => by; }} }} {other}");
+        let user = "using static Kit.Tools; class User { int Go() => Fill(1); }";
+        ask(&Fixture::new(&[("kit.cs", &kit), ("a.cs", user)]).now(), "a.cs", user, "=> |Fill(1)")
+    };
+    assert_eq!(brought("class Fill { }"), ["kit.cs:1:56 Fill"]);
+    assert_eq!(brought("namespace Fill { class Any { } }"), ["External"]);
+    assert_eq!(brought("namespace Far.Fill { class Any { } }"), ["kit.cs:1:56 Fill"]);
 }
 
 /// A method above in a type that nobody understood is one of the project as well.

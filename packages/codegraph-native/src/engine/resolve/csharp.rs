@@ -285,8 +285,16 @@ impl<'g> Resolver<'g> {
             let ty = self.eval_value(written);
             let known = if kind == BaseKind::Embeds { types_in(written) } else { None };
             found.known.extend(known);
-            // The project can have a part of the namespace as well.
-            if known.is_none() || !ty.is_of_platform() {
+            let is_interface = || match kind {
+                BaseKind::Implements => true,
+                // Only what certainly comes from a package is one because of its name.
+                BaseKind::Either => ty.is_of_platform() || self.is_platform_interface(written),
+                _ => false,
+            };
+            let is_declared = ty.clone().unapplied().thing().is_some();
+            // The project can have a part of the namespace as well. A class sees nothing of its interfaces, and what the
+            // project declares says itself that it is one.
+            if !(known.is_some() && ty.is_of_platform() || !is_declared && is_interface()) {
                 self.add_source(&mut found, kind, ty);
             }
         }
@@ -305,6 +313,9 @@ impl<'g> Resolver<'g> {
                 Some(path) => (BaseKind::Extends, path),
                 None => (BaseKind::Embeds, &**using),
             };
+            if kind == BaseKind::Embeds {
+                found.known.extend(OF_PLATFORM.get(&path.split('.').map(Name::new).collect::<Vec<_>>()));
+            }
             let top = Ty::Inline(self.csharp_top(), None).type_name();
             let behind = |of: Ty<'g>, part| {
                 let found = self.member(&of, Name::new(part), Usage::Qualifier, self.file);
@@ -326,17 +337,31 @@ impl<'g> Resolver<'g> {
         match ty.unapplied() {
             Ty::Inline(key, None) => found.own = Some(key),
             Ty::Named { key, kind: DeclKind::Namespace, .. } => found.spaces.push(key),
-            // The name of a base looks like that of an interface, but the project says what it is.
+            // The project says what the first base is.
             Ty::Named { key, kind: of, symbol } if kind == BaseKind::Extends || of == DeclKind::Class => {
                 found.types.push(key);
                 found.is_partial |= self.item_of(symbol).is_some_and(|item| item.flags.has(Flags::PART));
             }
             Ty::Named { .. } => {}
-            // A class sees nothing of its interfaces, and all of the class that it extends.
-            _ if kind == BaseKind::Implements => {}
             Ty::Outside(_) | Ty::Plain => found.is_open = true,
             _ => found.is_lost = true,
         }
+    }
+
+    /// Whether a base with a name like that of an interface is one of .NET, whose namespace is in reach there. That holds
+    /// whatever nobody can read of the project. All that these namespaces have under such a name are interfaces, apart from two
+    /// types that nobody can extend.
+    fn is_platform_interface(&self, base: Written<'g>) -> bool {
+        let base = if let Term::Applied { base: of, .. } = base.term() { base.at(of) } else { base };
+        let Term::Name(id) = base.term() else { return false };
+        let NameShape { name, of, .. } = base.name(id);
+        if let Some(space) = of {
+            return types_in(base.at(space)).is_some_and(|types| types.contains(&name));
+        }
+        self.types_around(base, id).any(|around| {
+            let Ty::Inline(block, None) = around else { return false };
+            self.sources(block).known.iter().any(|types| types.contains(&name))
+        })
     }
 
     /// What a namespace or a type declares under a name itself.
@@ -389,8 +414,9 @@ impl<'g> Resolver<'g> {
             said
         });
         let (Said::Here(found), Usage::Call(_)) = (said, ask.usage) else { return said };
-        // A type ends the search as well, and nobody can call it.
-        if self.is_no_function(found) {
+        // A call passes over a type of the name. A namespace ends the search, and nobody can call it.
+        let first = self.first_target(found).and_then(|symbol| self.item_of(symbol));
+        if first.is_some_and(|item| item.kind == DeclKind::Namespace) {
             return Said::Given;
         }
         let sources = self.sources(block);
@@ -400,7 +426,8 @@ impl<'g> Resolver<'g> {
             hits.each.extend(known.found.into_iter().filter(is_usable_bare).map(|found| (at, found)));
             hits.is_unclear |= known.is_open;
         }
-        self.csharp_run(ask, &hits, None).unwrap_or(Said::Given)
+        let run = self.csharp_run(ask, &hits, None);
+        run.unwrap_or_else(|| if self.is_called(ask) { sources.rest(ask.name) } else { Said::Given })
     }
 
     /// What the `using` of a block bring under a name. One of a type only brings what the type declares itself, and nothing

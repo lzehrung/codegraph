@@ -57,6 +57,38 @@ public class Shelf<T> { public T First; public T Get(int at) => First; public Sh
 public class Squares : Shelf<Square> { }
 ";
 
+/// What nobody can call hides no method of a type above. For whoever only reads the name, it does.
+#[test]
+fn a_call_passes_over_a_field_to_a_method_above() {
+    let parent =
+        "class Parent { public int Fill(int by) => by; protected int Pour(long by) => 1; private int Own(int by) => 1;
+public int this[int at] => at; public virtual int Mix(int by) => by; }
+class Middle : Parent { public new int Fill => 1; public override int Mix(int by) => 2; public class Mix2 { } }";
+    let text =
+        "class Host { static int Fill(int by) => by; static int Own(int by) => by; static int Mix2(int by) => by;
+class Low : Middle { int Pour; new string Mix; int Own;
+int Go(Low it, Middle other) => |Fill(1) + base.|Fill(1) + it.|Fill(1) + other.|Fill(1) + |Fill + it.|Fill;
+int More(Low it) => |Pour(1) + |Pour + |Mix(1) + it.|Mix(1) + |Own(1) + |Mix2(1); } }";
+    let (method, property) = ("public int |Fill(int by)", "new int |Fill =>");
+    let mixed = "override int |Mix(int by)";
+    let (pour, own) = (["protected int |Pour", "int |Pour;"], ["static int |Own", "static int |Mix2"]);
+    let first = [method, method, method, method, property, property];
+    let expected = [&first[..], &pour, &[mixed, mixed], &own].concat();
+    check_members(&[("parent.cs", parent)], text, &expected);
+}
+
+/// Without another class above it, the `base` of a class is an `object`.
+#[test]
+fn an_interface_gives_the_word_base_nothing() {
+    check_members(
+        &[],
+        "using System; interface IShape { int Area(); string ToString(); } class Box : IShape { public int Area() => 1;
+int Go(IShape it) => base.|ToString() + base.|Area() + ((IShape)this).|Area() + it.|Area(); }
+class Low : Box, IShape { int Go() => base.|Area(); } class Far : IComparable { int Go() => base.|GetHashCode(); }",
+        &["External", "External", "int |Area();", "int |Area();", "public int |Area", "External"],
+    );
+}
+
 #[test]
 fn a_handler_passes_the_written_type_to_the_event_argument_but_not_the_sender() {
     check_members(

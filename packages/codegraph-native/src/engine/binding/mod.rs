@@ -71,6 +71,7 @@ impl EngineScript {
             is_set: place[2] & 16 != 0,
             is_own_key: place[2] & 32 != 0,
             left_out_of: None,
+            is_callable: false,
         });
         let beside = beside.collect();
         let part = (part[1] > 0).then(|| Span { start: part[0], end: part[1] });

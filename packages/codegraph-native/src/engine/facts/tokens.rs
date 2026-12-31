@@ -398,6 +398,8 @@ struct Open {
     is_spaced: bool,
     /// See [`Beside::left_out_of`].
     left_out_of: Option<u32>,
+    /// See [`Beside::is_callable`].
+    is_callable: bool,
 }
 
 impl Builder<'_> {
@@ -449,13 +451,13 @@ impl Builder<'_> {
             if let Some(place) = place {
                 let name = self.name(&self.facts.rules().spelled(canonical(&self.source[range])));
                 let usage = if is_said { Usage::Perhaps } else { Usage::Read };
-                open.push(Open { place, usage, span, name, is_spaced, left_out_of: None });
+                open.push(Open { place, usage, span, name, is_spaced, left_out_of: None, is_callable: false });
             }
             // A path that no rule takes can be the address of a module, and a broken clause can say more about one.
             for end in ends.filter(|_| place.is_some() || is_lost) {
                 let (span, name) = (self.byte_span(&end), self.name(&self.source[end]));
-                let (place, usage) = (Place::Unplaced, Usage::Read);
-                open.push(Open { place, usage, span, name, is_spaced: false, left_out_of: None });
+                let (place, usage, is_spaced) = (Place::Unplaced, Usage::Read, false);
+                open.push(Open { place, usage, span, name, is_spaced, left_out_of: None, is_callable: false });
             }
         }
         if !open.is_empty() {
@@ -467,7 +469,9 @@ impl Builder<'_> {
     pub(super) fn beside(&mut self, words: &[Beside]) {
         let mut open = Vec::new();
         let written = self.facts.names.len();
-        for Beside { name, span, is_bare, is_member, is_key, is_own_key, is_set, is_stored, left_out_of } in words {
+        for word in words {
+            let Beside { name, span, is_bare, is_member, is_key, is_own_key, is_set, is_stored, .. } = word;
+            let (left_out_of, is_callable) = (word.left_out_of, word.is_callable);
             if *is_stored && (self.declaring_scope(name).is_none() || self.made.contains(&Name::new(name))) {
                 continue;
             }
@@ -482,8 +486,8 @@ impl Builder<'_> {
             ];
             let is_unknown = roles.iter().all(Option::is_none);
             let roles = roles.into_iter().chain([is_unknown.then_some((Place::Unplaced, Usage::Read))]).flatten();
-            let left_out_of = *left_out_of;
-            open.extend(roles.map(|(place, usage)| Open { place, usage, span, name, is_spaced: false, left_out_of }));
+            let is_spaced = false;
+            open.extend(roles.map(|(place, usage)| Open { place, usage, span, name, is_spaced, left_out_of, is_callable }));
         }
         open.sort_by_key(|each| each.span.start);
         if !open.is_empty() {
@@ -531,7 +535,7 @@ fn add_uses(facts: &mut FileFacts, open: Vec<Open>) {
     };
     let (mut next, mut last) = (0, ScopeId::new(0));
     let mut add = |facts: &mut FileFacts, each: Open| {
-        let Open { place, usage, span, name, is_spaced, left_out_of } = each;
+        let Open { place, usage, span, name, is_spaced, left_out_of, is_callable } = each;
         while let Some((_, started)) = starts.get(next).filter(|(start, _)| *start <= span.start) {
             (next, last) = (next + 1, ScopeId::new(*started));
         }
@@ -541,6 +545,9 @@ fn add_uses(facts: &mut FileFacts, open: Vec<Open>) {
             let before = starts.partition_point(|(start, _)| *start <= at).checked_sub(1);
             around(facts, Span { start: at, end: at }, before.map_or(ScopeId::new(0), |i| ScopeId::new(starts[i].1)))
         });
+        if is_callable {
+            facts.elsewhere.push((scope, name));
+        }
         let (lexical, opened) = (Lexical::Free, None);
         facts.uses.push(Use { name, span, scope, place, usage, lexical, opened, is_spaced, tentative: false });
     };
@@ -553,6 +560,8 @@ fn add_uses(facts: &mut FileFacts, open: Vec<Open>) {
     for each in open {
         add(facts, each);
     }
+    facts.elsewhere.sort_unstable_by_key(elsewhere_key);
+    facts.elsewhere.dedup();
     for term in facts.terms.as_mut_slice() {
         if let Term::Name(id) = term {
             *id = moved[id.index()];

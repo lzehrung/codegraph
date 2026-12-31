@@ -79,6 +79,7 @@ fn script_in(path: &str, source: &str) -> Option<Script> {
                     is_set,
                     is_stored,
                     left_out_of: None,
+                    is_callable: false,
                 });
             }
             before = word.chars().last().unwrap();

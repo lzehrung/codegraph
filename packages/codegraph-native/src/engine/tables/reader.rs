@@ -67,6 +67,8 @@ pub(crate) struct Candidates {
     pub found: Vec<Found>,
     /// A name that no rule took may be one more, so nothing follows from an empty list.
     pub is_open: bool,
+    /// Another build has something of the name there that a call can run.
+    pub is_elsewhere: bool,
 }
 
 impl<'r> FromIterator<(FileId, &'r Row)> for Candidates {
@@ -78,6 +80,7 @@ impl<'r> FromIterator<(FileId, &'r Row)> for Candidates {
                     candidates.found.push(Found { symbol: Symbol { file, stable }, kind, flags, ty });
                 }
                 Row::Open => candidates.is_open = true,
+                Row::Elsewhere => candidates.is_elsewhere = true,
                 _ => {}
             }
         }
