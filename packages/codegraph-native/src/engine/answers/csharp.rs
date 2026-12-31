@@ -9,6 +9,7 @@
 //!
 //! What a name means after the edit is no question here: each use is looked up again as if somebody had made it.
 
+use crate::engine::facts::flags::csharp as marks;
 use std::collections::{HashMap, HashSet};
 
 use super::members::{Kin, Related};
@@ -159,7 +160,7 @@ pub(crate) fn related(
 /// Where something can look for a public property or field, or for a name of an enum, without spelling it.
 fn looked_up(generation: &Generation, at: Declared, facts: &FileFacts, decl: &Decl) -> Option<Doubt> {
     let own = || Some(Doubt { kind: DoubtKind::Exposed, file: at.file, at: facts.declaring_use(at.decl) });
-    if decl.flags.has(Flags::MAPPED) {
+    if marks::mapped(decl.flags) {
         return own();
     }
     let hidden = Flags::PRIVATE | Flags::GUARDED | Flags::INTERNAL | Flags::REPLACED;

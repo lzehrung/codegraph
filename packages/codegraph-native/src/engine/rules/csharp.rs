@@ -9,6 +9,8 @@ use crate::engine::tables::Passes;
 
 pub(super) static RULES: Rules = Rules {
     lower: csharp::lower,
+    presentation: None,
+    declaration: |_, _| false,
     skim: csharp::skim,
     kinds: &[
         (Kind::NO_NAME, &csharp::NOT_NAMES),

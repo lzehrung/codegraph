@@ -6,6 +6,7 @@
 
 mod calls;
 mod collections;
+pub(crate) mod cpp;
 pub(crate) mod csharp;
 mod csharp_members;
 mod csharp_platform;
@@ -28,6 +29,7 @@ pub(crate) mod python;
 pub(crate) mod python_members;
 pub(crate) mod python_modules;
 pub(crate) mod python_names;
+pub(crate) mod ruby;
 pub(crate) mod rust;
 mod search;
 /// It reads what only the resolver sees, like the rules of a language.
@@ -777,7 +779,7 @@ impl<'g> Resolver<'g> {
         if others.is_empty() {
             return Some(self.found(first));
         }
-        let side = |each: &Found| (each.symbol.file, each.flags);
+        let side = |each: &Found| (each.symbol.file, each.flags.shared);
         let tie = |other| Tie::of(self.rules, &self.reader, side(first), side(other));
         let symbols = found.iter().map(|each| each.symbol);
         let is_one = others.iter().all(|other| tie(other) == Tie::Part);
@@ -1014,7 +1016,7 @@ impl<'g> Resolver<'g> {
         let own = Symbol { file: self.file, stable: decl.stable };
         let side = |symbol: Symbol, flags| (symbol.file, flags);
         let is_part = |other: &Found| {
-            let tie = || Tie::of(self.rules, &self.reader, side(own, decl.flags), side(other.symbol, other.flags));
+            let tie = || Tie::of(self.rules, &self.reader, side(own, decl.flags.shared), side(other.symbol, other.flags.shared));
             other.symbol != own && tie() == Tie::Part
         };
         let all = self.reader.members(around, Meaning::TYPE, self.facts.name(decl.name)).found;

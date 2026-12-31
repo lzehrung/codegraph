@@ -10,6 +10,7 @@
 //! | stand in the code of two functions or of two blocks | whatever hands a value on writes a type outside of the block |
 //! | any other two, one without a name | nothing says so |
 
+use crate::engine::facts::flags::go as marks;
 use std::collections::{HashMap, HashSet};
 
 use super::{is_type, name_in, Declared, Doubt, DoubtKind};
@@ -179,7 +180,7 @@ impl<'g> Struct<'g> {
         let same_unit = self.generation.unit(self.file) == self.generation.unit(other.file);
         let is_one = |(left, right): (&Decl, &Decl)| {
             self.facts.name(left.name) == other.facts.name(right.name)
-                && left.flags.has(Flags::EMBEDDED) == right.flags.has(Flags::EMBEDDED)
+                && marks::embedded(left.flags) == marks::embedded(right.flags)
                 && (same_unit || left.flags.has(Flags::EXPORTED))
         };
         let (left, right) = (self.fields(), other.fields());

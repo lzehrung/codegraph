@@ -5,6 +5,7 @@ mod conditions;
 mod imports;
 mod macros;
 
+use crate::engine::facts::flags::rust as marks;
 use super::lexical::Chain;
 use super::lowering::Lowering;
 use super::*;
@@ -37,15 +38,15 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
     Rust {
         b,
         owner: None,
-        associated: Flags::default(),
-        condition: Flags::default(),
+        associated: Properties::default(),
+        condition: Properties::default(),
         namespace: String::new(),
         fragments: 0,
         in_custom: false,
         handed: Vec::new(),
         declares: None,
         bound: Default::default(),
-        inherited: Flags::default(),
+        inherited: Properties::default(),
         types: Vec::new(),
     }
     .body(root);
@@ -83,9 +84,9 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
 struct Rust<'b, 's> {
     b: &'b mut Builder<'s>,
     owner: Option<TermId>,
-    associated: Flags,
+    associated: Properties,
     /// What the attributes before the next item say about the builds that have it.
-    condition: Flags,
+    condition: Properties,
     namespace: String,
     fragments: u8,
     in_custom: bool,
@@ -96,7 +97,7 @@ struct Rust<'b, 's> {
     /// The words that a pattern among the arguments of a macro can bind.
     bound: std::collections::HashSet<Name>,
     /// What the conditions around the current body say. Two types for different builds have their members under one path.
-    inherited: Flags,
+    inherited: Properties,
     /// The types that the current implementation gives the names of its trait.
     types: Vec<Associated<'s>>,
 }
@@ -555,7 +556,7 @@ impl Rust<'_, '_> {
     /// Reads a body, and gives the value of its last expression.
     fn body(&mut self, node: Node) -> TermId {
         let mut value = Builder::unknown();
-        let (mut condition, mut conditions, mut for_tests) = (Flags::default(), Vec::new(), false);
+        let (mut condition, mut conditions, mut for_tests) = (Properties::default(), Vec::new(), false);
         let mut docs = Docs::default();
         for part in node.named_children(&mut node.walk()) {
             let kind = part.kind();
@@ -580,7 +581,7 @@ impl Rust<'_, '_> {
             // Only what binds a name here can take the place of another one.
             let binds = item(kind).is_some()
                 || matches!(kind, "impl_item" | "use_declaration" | "extern_crate_declaration" | "let_declaration");
-            self.condition = if binds { condition | self.inherited } else { Flags::default() };
+            self.condition = if binds { condition | self.inherited } else { Properties::default() };
             let conditions = std::mem::take(&mut conditions);
             value = if conditions.is_empty() { self.node(part) } else { self.under(conditions, part) };
             (self.condition, condition) = Default::default();
@@ -600,7 +601,7 @@ impl Rust<'_, '_> {
 
     /// What an attribute says about the next item: that another build can have something else in its place, and when a build
     /// has the item.
-    fn attribute(&mut self, node: Node, docs: &mut Docs) -> (Flags, Vec<Condition>) {
+    fn attribute(&mut self, node: Node, docs: &mut Docs) -> (Properties, Vec<Condition>) {
         let nothing = Default::default;
         let Some(attr) = first_part(node) else { return nothing() };
         let directive = first_part(attr).map_or("", |word| self.b.text(word));
@@ -622,11 +623,11 @@ impl Rust<'_, '_> {
             }
         }
         self.attribute_paths(attr);
-        if directive == "macro_export" { return (Flags::ROOT_EXPORT, Vec::new()); }
+        if directive == "macro_export" { return (marks::ROOT_EXPORT.into(), Vec::new()); }
         let Some(args) = field(attr, "arguments") else { return nothing() };
         match directive {
-            "cfg" if self.b.text(args) != "(test)" => (Flags::VARIANT, self.conditions(args)),
-            "cfg_attr" if parts(args).any(|part| matches!(self.b.text(part), "cfg" | "path")) => (Flags::VARIANT, Vec::new()),
+            "cfg" if self.b.text(args) != "(test)" => (Flags::VARIANT.into(), self.conditions(args)),
+            "cfg_attr" if parts(args).any(|part| matches!(self.b.text(part), "cfg" | "path")) => (Flags::VARIANT.into(), Vec::new()),
             _ => nothing(),
         }
     }
@@ -694,7 +695,7 @@ impl Rust<'_, '_> {
         for part in parts(node) {
             if Some(part) == field(node, "pattern") {
                 let from = first_part(part).map_or(self.b.span(part).end, |inner| self.b.span(inner).end);
-                self.pattern(part, from, Flags::default(), value);
+                self.pattern(part, from, Properties::default(), value);
             } else {
                 result = self.node(part);
             }
@@ -720,7 +721,7 @@ impl Rust<'_, '_> {
             }
             if Some(part) == field(node, "pattern") {
                 let from = field(node, "body").map_or(self.b.span(part).end, |body| self.b.span(body).start);
-                self.pattern(part, from, Flags::default(), input);
+                self.pattern(part, from, Properties::default(), input);
                 continue;
             }
             let term = self.node(part);
@@ -761,7 +762,7 @@ impl Rust<'_, '_> {
     fn binding(&mut self, node: Node) {
         let is_closure = node.kind() == "closure_parameters";
         let flags = if is_closure || node.kind() == "parameter" {
-            Flags::PARAMETER
+            Flags::PARAMETER.into()
         } else {
             std::mem::take(&mut self.condition)
         };
@@ -793,7 +794,7 @@ impl Rust<'_, '_> {
     }
 
     /// Declares what a pattern binds. Each name takes its part of the value.
-    fn pattern(&mut self, node: Node, from: u32, flags: Flags, value: TermId) {
+    fn pattern(&mut self, node: Node, from: u32, flags: Properties, value: TermId) {
         match node.kind() {
             // `self: Box<Self>`
             "self" => {
@@ -827,7 +828,7 @@ impl Rust<'_, '_> {
                         if word.kind() == "shorthand_field_identifier" {
                             // Expanding just the token cannot move a leading ref or mut.
                             let marked = slot.start_byte() != word.start_byte();
-                            self.pattern(word, from, if marked { flags | Flags::PREFIXED } else { flags }, held);
+                            self.pattern(word, from, if marked { flags | marks::PREFIXED } else { flags }, held);
                         }
                         // A pattern reads an existing member. It does not declare a
                         // second property under the literal key alongside the binding.
@@ -884,10 +885,10 @@ impl Rust<'_, '_> {
     }
 
     // A data format or arbitrary derive can depend on the old spelling.
-    fn observability(&self, mut node: Node) -> Flags {
+    fn observability(&self, mut node: Node) -> Properties {
         let foreign = || node.parent().and_then(|list| list.parent()).is_some_and(|parent| parent.kind() == "foreign_mod_item");
         if child(node, "function_modifiers").and_then(|mods| child(mods, "extern_modifier")).is_some() || foreign() {
-            return Flags::OBSERVABLE;
+            return marks::OBSERVABLE.into();
         }
         while let Some(previous) = node.prev_named_sibling() {
             node = previous;
@@ -898,18 +899,18 @@ impl Rust<'_, '_> {
             let derives = match self.b.text(key) {
                 "derive" => field(attr, "arguments"),
                 "cfg_attr" => field(attr, "arguments").and_then(|args| self.conditional_derive(args)),
-                "no_mangle" | "export_name" | "unsafe" | "proc_macro" => return Flags::OBSERVABLE,
+                "no_mangle" | "export_name" | "unsafe" | "proc_macro" => return marks::OBSERVABLE.into(),
                 _ => continue,
             };
-            let Some(derives) = derives else { return Flags::OBSERVABLE };
+            let Some(derives) = derives else { return marks::OBSERVABLE.into() };
             for name in parts(derives) {
                 match self.b.text(name) {
                     "Debug" | "Clone" | "Copy" | "Default" | "PartialEq" | "Eq" | "PartialOrd" | "Ord" | "Hash" => {}
-                    _ => return Flags::OBSERVABLE,
+                    _ => return marks::OBSERVABLE.into(),
                 }
             }
         }
-        Flags::default()
+        Properties::default()
     }
 
     fn item(&mut self, node: Node, kind: DeclKind) {
@@ -929,7 +930,7 @@ impl Rust<'_, '_> {
         }
         let parameter = syntax.ends_with("_parameter");
         let mut flags = condition | if parameter {
-            Flags::LOCAL | Flags::UNLISTED
+            (Flags::LOCAL | Flags::UNLISTED).into()
         } else {
             self.associated
         };
@@ -952,8 +953,8 @@ impl Rust<'_, '_> {
         if kind == DeclKind::Function && flags.has(Flags::MEMBER) {
             flags |= Flags::METHOD;
         }
-        if kind == DeclKind::Interface { flags |= Flags::LIST_CLASS; }
-        if syntax == "enum_variant" { flags |= Flags::LIST_VARIABLE; }
+        if kind == DeclKind::Interface { flags |= marks::LIST_CLASS; }
+        if syntax == "enum_variant" { flags |= marks::LIST_VARIABLE; }
         if field(node, "body").is_some_and(|body| body.kind() == "ordered_field_declaration_list") {
             flags |= Flags::CALLABLE;
         }
@@ -981,7 +982,7 @@ impl Rust<'_, '_> {
         if syntax == "macro_definition" {
             decl.meaning = Meaning::NAMESPACE;
             decl.visible_from = decl.span.end;
-            if flags.has(Flags::ROOT_EXPORT) {
+            if marks::root_export(flags) {
                 decl.flags.remove(Flags::LOCAL);
                 decl.flags |= Flags::EXPORTED;
                 let name = Some(decl.name);
@@ -993,7 +994,7 @@ impl Rust<'_, '_> {
                 let body = part.kind() == "token_tree";
                 let region = if body { macros::Tokens::Replacement } else { macros::Tokens::Matcher };
                 if self.paths(part, region, 0, false) && body {
-                    self.b.facts.decls[id].flags |= Flags::REBINDS;
+                    self.b.facts.decls[id].flags |= marks::REBINDS;
                 }
             }
             return;
@@ -1036,8 +1037,8 @@ impl Rust<'_, '_> {
             self.namespace.push_str("::");
         }
         let old = (self.owner, self.associated);
-        self.associated = Flags::default();
-        let inherited = if kind == DeclKind::Function { Flags::default() } else { condition };
+        self.associated = Properties::default();
+        let inherited = if kind == DeclKind::Function { Properties::default() } else { condition };
         let inherited = std::mem::replace(&mut self.inherited, inherited);
         if matches!(kind, DeclKind::Class | DeclKind::Interface | DeclKind::Enum) {
             let key = (scope, Name::new("Self"));
@@ -1046,8 +1047,8 @@ impl Rust<'_, '_> {
                 class: path,
                 instance: true,
             }));
-            self.associated = Flags::MEMBER;
-            if flags.has(Flags::OBSERVABLE) { self.associated |= Flags::OBSERVABLE; }
+            self.associated = Flags::MEMBER.into();
+            if marks::observable(flags) { self.associated |= marks::OBSERVABLE; }
             if kind != DeclKind::Class && flags.has(Flags::EXPORTED) { self.associated |= Flags::EXPORTED; }
             if kind == DeclKind::Interface {
                 self.associated |= Flags::OVERRIDABLE;

@@ -4,14 +4,18 @@
 //! of them in a file of its own, so a new family cannot leave one out, and a new question cannot leave out a family. An
 //! answer is plain data wherever it can be, and a function only where families do different work.
 //!
+//! A family whose rules are not written yet takes the missing answers from [`Rules::OPEN`].
+//!
 //! What only one family would ever answer differently is no question for the others. Its lowering states a fact instead. So
 //! `scripts/engine-family-checks.mjs` wants two families that answer each question with more than nothing.
 
+mod cpp;
 mod csharp;
 mod ecma;
 mod go;
 pub(crate) mod jvm;
 mod python;
+mod ruby;
 mod rust;
 
 use std::borrow::Cow;
@@ -23,7 +27,7 @@ use tree_sitter::Node;
 
 use super::answers::{Declared, Doubt, DoubtKind, Related, Site};
 use super::facts::{
-    is_inner, Binder, BuildTag, Builder, Decl, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Meaning, Part,
+    is_inner, Binder, BuildTag, Builder, Decl, DeclKind, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Meaning, Part, Properties,
     Roles, TermId, Usage, UseId,
 };
 use super::generation::Generation;
@@ -44,6 +48,8 @@ impl Family {
             Self::CSharp => &csharp::RULES,
             Self::Rust => &rust::RULES,
             Self::Jvm => &jvm::RULES,
+            Self::Cpp => &cpp::RULES,
+            Self::Ruby => &ruby::RULES,
         }
     }
 }
@@ -160,10 +166,31 @@ impl Undeclared {
 type NewNameObstacle = fn(&Generation, Declared, &HashSet<Declared>, &[Site], &str) -> Option<Doubt>;
 type GlobImports = for<'g> fn(&'g Generation, FileId, &'g FileFacts, &mut dyn FnMut(&'g str, Declared));
 
+/// What consumers need to know without interpreting the family's private declaration marks.
+#[derive(Clone, Copy)]
+pub(crate) enum DeclRole {
+    TiedName,
+    NominalOwner,
+    ComputedHead,
+    RootExport,
+    Rebinds,
+}
+
+/// A declaration's listing can differ from how its name is resolved.
+pub(crate) struct DeclPresentation {
+    pub kind: DeclKind,
+    pub expression_local: bool,
+    pub own: u16,
+}
+
 #[cfg_attr(test, derive(Clone, Copy))]
 pub(crate) struct Rules {
     /// Reads a syntax tree.
     pub lower: fn(Node, &mut Builder),
+    /// A declaration role, interpreted by the family that wrote the declaration.
+    pub declaration: fn(Properties, DeclRole) -> bool,
+    /// How the declaration is presented across the Node binding, if not as written.
+    pub presentation: Option<fn(&Decl) -> DeclPresentation>,
     /// What does the parser read where the grammar takes a text wrongly? A text of the same length, so every place stays.
     pub mended: Option<fn(&str, Node) -> Option<String>>,
     /// Takes from a text that nobody can parse what still says where its names belong.
@@ -288,6 +315,63 @@ fn same_position(_: &FileFacts, left: &Decl, _: &FileFacts, right: &Decl) -> boo
 }
 
 impl Rules {
+    /// What a family says as long as it has no rule: every name in its files is an open question.
+    pub(super) const OPEN: Self = Self {
+        lower: |_, _| {},
+        declaration: |_, _| false,
+        presentation: None,
+        mended: None,
+        skim: |_, _| {},
+        kinds: &[],
+        symbols: None,
+        quoted: |_, _| None,
+        documented: None,
+        normal: None,
+        type_names: None,
+        applies_types: false,
+        sharing: Sharing::File,
+        build_marker: None,
+        conditions: |_, _| Vec::new(),
+        relation: |_, _, _| Relation::Unknown,
+        variant: same_position,
+        settles: |_, _, _, _| None,
+        reaches: |_, _, _| None,
+        constructor: None,
+        telling_decls: usize::MAX,
+        import_target: |_, _, _| Lead::only(ImportTarget::Missing),
+        imported: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
+        ordered: None,
+        in_build: None,
+        is_decided: None,
+        brought: |_, _, _, _| None,
+        module_name: |_, _| None,
+        holds: None,
+        globs: None,
+        passes: |_| Passes::NOTHING,
+        exported: None,
+        has: |_, _, _| Said::Unread(Reason::Unsupported),
+        beyond: &[|_, _| Said::Unread(Reason::Unsupported)],
+        undeclared: Undeclared::UNKNOWN,
+        picks: None,
+        element: None,
+        key: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
+        outside: |_, _, _, _, _| Ty::Unknown,
+        built_in_call: |_, _, _, _| None,
+        member_edges: MemberEdges::None,
+        renames_imports: false,
+        reach: &[],
+        related: None,
+        unproven: |_, _, _| Some(DoubtKind::OpenUse(Reason::Unsupported)),
+        new_name_obstacle: |_, _, _, _, _| None,
+        parted: None,
+        overloads: None,
+        files_behind: |_, _, _| Vec::new(),
+        held: None,
+        global_objects: None,
+        given_names: |_| &[],
+        roles: |_, _, _| Some(Roles::ANY),
+    };
+
     pub(crate) fn spelled<'t>(&self, name: Cow<'t, str>) -> Cow<'t, str> {
         if let Some(normal) = self.normal {
             normal(name)

@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use super::ty::{Origin, Ty};
 use super::*;
+use crate::engine::rules::DeclRole;
 use crate::engine::facts::{of_name, path_of, Bound, DeclKind, List, Part, SignatureId, Term, TypePath, Typing};
 use crate::engine::tables::{FoundBase, Item, ThingKey};
 
@@ -41,7 +42,7 @@ impl<'g> Resolver<'g> {
                 other => other,
             },
             Term::After { call, value } => {
-                let rebinds = |found| self.item_behind(found).is_some_and(|item| item.flags.has(Flags::REBINDS));
+                let rebinds = |found| self.item_behind(found).is_some_and(|item| item.has_decl_role(DeclRole::Rebinds));
                 let changes = match self.meaning(at, call) {
                     Resolution::Several(set) | Resolution::OneOf(set) => {
                         self.sets.borrow()[set as usize].targets.iter().any(|&target| rebinds(target.into()))

@@ -6,6 +6,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::{At, MemberEdges, Reach, Relation, Rules, Sharing, Undeclared};
 use crate::engine::answers;
+use crate::engine::facts::flags::python as marks;
 use crate::engine::facts::{python, Kind};
 use crate::engine::name::HashedSet;
 use crate::engine::resolve::{python_modules, python_names, Reason, Resolution, Said};
@@ -13,6 +14,12 @@ use crate::engine::tables::Passes;
 
 pub(super) static RULES: Rules = Rules {
     lower: python::lower,
+    declaration: |_, _| false,
+    presentation: Some(|decl| super::DeclPresentation {
+        kind: decl.kind,
+        expression_local: marks::expression_local(decl.flags),
+        own: u16::from(marks::class_method(decl.flags)),
+    }),
     skim: python::skim,
     kinds: &[
         (Kind::NO_NAME, &python::NOT_NAMES),

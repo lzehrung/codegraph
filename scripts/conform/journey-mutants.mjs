@@ -132,8 +132,8 @@ const faults = [
     mode: "rust",
     signal: "ENGINE_DIST",
     file: "dist/engine/selection.js",
-    before: "const ENGINE_LAYOUT = 26;",
-    after: "const ENGINE_LAYOUT = 25;",
+    before: "const ENGINE_LAYOUT = 32;",
+    after: "const ENGINE_LAYOUT = 31;",
   },
   {
     name: "mcp-coverage-dropped",

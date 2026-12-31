@@ -208,12 +208,12 @@ impl Go<'_, '_> {
     }
 
     /// Declares `node` unless it is blank.
-    fn declare(&mut self, node: Node, kind: DeclKind, flags: Flags) -> Option<DeclId> {
+    fn declare(&mut self, node: Node, kind: DeclKind, flags: impl Into<Properties>) -> Option<DeclId> {
         if self.is_blank(node) {
             return None;
         }
         let exported = if is_exported(self.b.text(node)) { Flags::EXPORTED } else { Flags::default() };
-        Some(self.b.declare(node, kind, flags | exported))
+        Some(self.b.declare(node, kind, flags.into() | exported))
     }
 
     fn function(&mut self, node: Node) {

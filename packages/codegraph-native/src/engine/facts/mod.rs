@@ -5,9 +5,11 @@
 
 mod arms;
 mod builder;
+pub(crate) mod cpp;
 pub(crate) mod csharp;
 mod docs;
 pub(crate) mod ecma;
+pub(crate) mod flags;
 mod flow;
 pub(crate) mod go;
 pub(crate) mod jvm;
@@ -16,6 +18,7 @@ mod lexical;
 mod lower;
 mod lowering;
 pub(crate) mod python;
+pub(crate) mod ruby;
 pub(crate) mod rust;
 mod shape;
 mod spelling;
@@ -28,9 +31,10 @@ use std::sync::Arc;
 
 use crate::engine::arena::{Arena, Id};
 use crate::engine::name::Name;
-use crate::engine::rules::Rules;
+use crate::engine::rules::{DeclRole, Rules};
 use crate::engine::text::{LineStarts, Span};
 pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, ROOT_PATH, WHOLE};
+pub(crate) use flags::{Flags, Properties};
 pub(crate) use language::{Family, Language, JSON_GRAMMAR, LANGUAGES};
 pub(crate) use lexical::{bound_around, has_parts};
 pub(crate) use lower::{in_other_build, lower, words_of, Beside, LowerError, Script};
@@ -395,152 +399,6 @@ impl std::ops::BitOr for Meaning {
     }
 }
 
-/// Properties of a declaration, combined with `|`. Six bytes occupy the padding in the facts and table rows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub(crate) struct Flags([u16; 3]);
-
-macro_rules! declaration_flags {
-    ($($(#[$doc:meta])* $name:ident = $bit:literal,)*; $($reserved:ident = $slot:literal,)*) => {
-        impl Flags {
-            $($(#[$doc])* pub(crate) const $name: Self = Self::from_bits(1_u64 << $bit);)*
-
-            #[cfg(test)]
-            pub(crate) const DECLARED_BITS: &[(&str, u32)] = &[
-                $((stringify!($name), $bit),)*
-                $((stringify!($reserved), $slot),)*
-            ];
-        }
-    };
-}
-
-declaration_flags! {
-    /// Another file can name it.
-    EXPORTED = 0,
-    /// Declared in the body of a type and reached through a receiver.
-    MEMBER = 1,
-    METHOD = 2,
-    /// Inside a function or a block, or a type parameter, so no other file can name it.
-    LOCAL = 3,
-    TYPE_PARAMETER = 4,
-    /// A method whose first parameter is the type around it, not a value.
-    CLASS_METHOD = 5,
-    /// A Go field that also makes the members of its type available.
-    EMBEDDED = 6,
-    /// Another name for the same type.
-    ALIAS = 7,
-    PARAMETER = 8,
-    /// A callable without a body: an overload, an abstract or an interface method.
-    SIGNATURE = 9,
-    /// A property written in an object type or an interface.
-    STRUCTURAL = 10,
-    /// Declared in a Go file that not every build has. Only the tables know, because the path decides as well.
-    CONDITIONAL = 11,
-    /// Holds a function although it is declared as a variable.
-    CALLABLE = 12,
-    /// Its uses find it, but no index lists it: a field of a type without a name, a type parameter that a receiver
-    /// repeats.
-    UNLISTED = 13,
-    /// A method that says that another one stands behind it: `abstract`, `override`.
-    OVERRIDABLE = 14,
-    /// A binding that names can still reach but that an implicit public surface leaves out.
-    IMPLICIT_PRIVATE = 15,
-    /// An assignment exports it on a way that nobody follows, so other files can have it unseen.
-    HANDED_OUT = 16,
-    /// A class whose name gets another value later, or a variable that every script can give one ([`FileFacts::given`]).
-    LOOSE = 17,
-    /// Written with `private` or `protected`, so that no value of another type can stand in for one that has it.
-    GUARDED = 18,
-    /// A class with such a member or one with a `#`.
-    NOMINAL = 19,
-    /// Written with `?`, bound only on some paths, or inferred from the name of a tuple element.
-    OPTIONAL = 20,
-    /// A written name that can be found but is not part of a module outline.
-    OUTLINE_HIDDEN = 21,
-    /// Nobody outside finds it by its name: a later binding certainly takes its place before the scope ends, or the
-    /// language itself starts it, like `init` in Go.
-    REPLACED = 22,
-    /// All declarations with the same path that say so are one thing if their files belong together: an interface that is
-    /// written twice, an overload, a partial class.
-    PART = 23,
-    /// Another declaration with the same path can stand in its place: both arms of an `if` or of a `#if`.
-    VARIANT = 24,
-    /// The head scope of this method owns the uses of its computed key, but not its calls.
-    COMPUTED_KEY = 25,
-    /// The type of a field can prove it callable after name resolution.
-    CHECK_CALLABLE = 26,
-    /// Its scope is local to an expression; it does not bind a name in the enclosing body.
-    EXPRESSION_LOCAL = 27,
-    /// A member of the type, not an instance; a static method has no implicit receiver.
-    STATIC = 28,
-    /// A function available on a type that does not declare it.
-    EXTENSION = 29,
-    /// Column projection only: the declaration is inside a function.
-    IN_FUNCTION = 30,
-    /// The text marks a name with a prefix that is not part of its spelling.
-    MARKED = 32,
-    /// A value type that needs a different type to represent absence.
-    VALUE_TYPE = 33,
-    /// Only code in the declaring type can name this member.
-    PRIVATE = 34,
-    /// This declaration takes the place of a member of a base type.
-    OVERRIDES = 35,
-    /// This declaration is not visible from other projects.
-    INTERNAL = 36,
-    /// Not every form that can name this declaration is modeled.
-    OPEN_USES = 37,
-    /// A code generator can derive names from this declaration.
-    GENERATED = 38,
-    /// Something outside of the project finds this member by its name.
-    MAPPED = 39,
-    /// A derive or other attribute consumes the spelling.
-    OBSERVABLE = 40,
-    /// The kind printed in a list can differ from how the name is resolved.
-    LIST_CLASS = 43,
-    LIST_VARIABLE = 44,
-    /// The binding in a pattern starts before the token that names its field too.
-    PREFIXED = 42,
-    /// A declaration published at the root of its unit, even from a nested scope in another file.
-    ROOT_EXPORT = 46,
-    /// A call can introduce a new binding under the name of an argument.
-    REBINDS = 47,
-    ;
-}
-
-impl Flags {
-    pub(crate) const WIDTH: u32 = 48;
-
-    pub(crate) const fn from_bits(bits: u64) -> Self {
-        Self([bits as u16, (bits >> 16) as u16, (bits >> 32) as u16])
-    }
-
-    pub(crate) const fn bits(self) -> u64 {
-        let [low, mid, high] = self.0;
-        low as u64 | (mid as u64) << 16 | (high as u64) << 32
-    }
-
-    pub(crate) fn has(self, flag: Self) -> bool {
-        self.bits() & flag.bits() != 0
-    }
-
-    pub(crate) fn remove(&mut self, flag: Self) {
-        *self = Self::from_bits(self.bits() & !flag.bits());
-    }
-}
-
-impl std::ops::BitOr for Flags {
-    type Output = Self;
-
-    fn bitor(self, other: Self) -> Self {
-        Self::from_bits(self.bits() | other.bits())
-    }
-}
-
-impl std::ops::BitOrAssign for Flags {
-    fn bitor_assign(&mut self, other: Self) {
-        *self = *self | other;
-    }
-}
-
 /// How a declaration gets its type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Typing {
@@ -560,7 +418,7 @@ pub(crate) struct Decl {
     pub doc: Option<Arc<str>>,
     pub kind: DeclKind,
     pub meaning: Meaning,
-    pub flags: Flags,
+    pub flags: Properties,
     pub scope: ScopeId,
     /// The path of the named declaration around it: for a member, its type.
     pub container: TypePath,
@@ -1205,7 +1063,7 @@ pub(crate) struct Projection {
     pub owner: Option<TypePath>,
     pub name: NameId,
     pub usage: Usage,
-    pub flags: Flags,
+    pub flags: Properties,
     pub spelling: ProjectedSpelling,
 }
 
@@ -1469,13 +1327,17 @@ impl FileFacts {
         (first..uses.len()).take_while(move |&index| Some(uses[index].span) == span).map(Id::new)
     }
 
+    pub(crate) fn has_decl_role(&self, decl: &Decl, role: DeclRole) -> bool {
+        (self.rules().declaration)(decl.flags, role)
+    }
+
     /// The named function around a scope. A computed key is evaluated before the method runs.
     pub(crate) fn enclosing_function(&self, scope: ScopeId, include_key: bool) -> Option<DeclId> {
         self.scopes_from(scope).find_map(|(_, each)| match each.kind {
             ScopeKind::Function => each.decl,
             ScopeKind::Head => each.decl.filter(|&id| {
                 let decl = &self.decls[id];
-                decl.kind == DeclKind::Function && (include_key || !decl.flags.has(Flags::COMPUTED_KEY))
+                decl.kind == DeclKind::Function && (include_key || !self.has_decl_role(decl, DeclRole::ComputedHead))
             }),
             _ => None,
         })

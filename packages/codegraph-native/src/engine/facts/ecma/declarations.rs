@@ -1,5 +1,6 @@
 //! Functions, classes, types, variables and binding patterns.
 
+use crate::engine::facts::flags::ecma as marks;
 use std::collections::BTreeMap;
 
 use super::*;
@@ -440,7 +441,7 @@ impl Ecma<'_, '_> {
             let is_nominal = has_private
                 || own.into_iter().any(|own| own.flags.has(Flags::GUARDED) && of_values(own.container) == path);
             if let Some(decl) = decl.filter(|_| is_nominal) {
-                self.b.facts.decls[decl].flags |= Flags::NOMINAL;
+                self.b.facts.decls[decl].flags |= marks::NOMINAL;
             }
             self.classes.pop();
         }
@@ -526,9 +527,9 @@ impl Ecma<'_, '_> {
         let Some(name) = key_name(key) else {
             // `[Symbol.iterator]() {}`: nobody finds it by a name, but it has code of its own.
             let head = kind == DeclKind::Function && key.kind() == "computed_property_name";
-            let mut flags = Flags::MEMBER | self.modifiers(node);
+            let mut flags = Properties::from(Flags::MEMBER | self.modifiers(node));
             if head {
-                flags |= Flags::COMPUTED_KEY;
+                flags |= marks::COMPUTED_KEY;
             }
             let decl = self.b.declare_in(key, kind, flags, self.b.scope(), self.b.container());
             if head {

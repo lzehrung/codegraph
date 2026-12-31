@@ -111,7 +111,7 @@ impl<'g> Resolver<'g> {
             let item = self.item_of(each.symbol).filter(|_| each.flags.has(Flags::VARIANT));
             item.map_or(0, |item| self.unmet(each.symbol.file, item.conditions()))
         };
-        let mut all: Vec<_> = found.map(|each| (unmet(each), each.flags, self.found(each))).collect();
+        let mut all: Vec<_> = found.map(|each| (unmet(each), each.flags.shared, self.found(each))).collect();
         // No build has two of one name. So beside one that is there, one without conditions is for tests, which nobody notes.
         all.sort_by_key(|(unmet, flags, _)| (*unmet, !flags.has(Flags::VARIANT)));
         let lacking = |unmet| if unmet > 0 { Flags::OPTIONAL } else { Flags::default() };

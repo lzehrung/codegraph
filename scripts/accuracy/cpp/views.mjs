@@ -30,7 +30,45 @@ function hiddenView(data, hidden) {
   return view;
 }
 
-export async function planViews(engine, input, data, { hidden, renames, references, large }) {
+/** The written name that a definition starts with or comes to in its line. */
+function namesInLines(sites) {
+  const lines = Map.groupBy(sites, ({ at: [file, line] }) => `${file}:${line}`);
+  return (at, name) => {
+    // Without the owner, and without the `=` of a writer.
+    const last = name.slice(name.lastIndexOf(":") + 1).replace(/=$/, "");
+    const site = lines.get(`${at[0]}:${at[1]}`)?.find((each) => each.at[2] >= at[2] && each.name === last);
+    return site ? [...site.at] : at;
+  };
+}
+
+/** The name behind its schema, as in `app.orders`, where a definition or a use starts. */
+function namesBehindSchemas(sites) {
+  const byPlace = new Map(sites.map((site) => [positionKey(site.at), site]));
+  const inLine = namesInLines(sites);
+  return (at, name) => {
+    const last = name.slice(name.lastIndexOf(".") + 1).replaceAll(/["`[\]]/g, "");
+    let site = byPlace.get(positionKey(at));
+    if (!site) {
+      const [file, line, column] = at;
+      const found = inLine(at, last);
+      // `create index if not exists` can end its line.
+      const below = [file, line + 1, 1];
+      const next = found === at ? inLine(below, last) : found;
+      return next === below ? [file, line, column] : next;
+    }
+    while (site && site.name !== last) {
+      const [file, line, column] = site.at;
+      // A dot, or a dot between two quotes.
+      const behind = [1, 3].map((gap) => positionKey([file, line, column + site.name.length + gap]));
+      site = byPlace.get(behind[0]) ?? byPlace.get(behind[1]);
+    }
+    return site ? [...site.at] : at;
+  };
+}
+
+const NAME_AT = { true: namesInLines, schemas: namesBehindSchemas };
+
+export async function planViews(engine, input, data, { hidden, renames, references, large, named }) {
   const views = [[input.id, data, new Set()]];
   if (hidden) {
     const excluded = hiddenFiles(data);
@@ -54,24 +92,28 @@ export async function planViews(engine, input, data, { hidden, renames, referenc
       };
       const files = data.files.filter((_, i) => !excluded.has(i));
       const support = [...row.hidden, ...Object.keys(input.support)];
-      row.finish = await withEngine(engine, root, { table: data.files, files, support }, (probe) =>
-        prepareViewScore(
-          view,
-          {
-            ...probe,
-            ...(renames ? {} : { declared: undefined, rename: async () => null }),
-            ...(references ? {} : { references: async () => null }),
-          },
-          undefined,
-          {
-            recordMissing: true,
-            large: large || input.run,
-            batch(jobs) {
-              row.jobs = jobs.map((group) => group.map(({ at, name, next, edits }) => ({ at, name, next, edits })));
-              return row.defer.promise;
+      row.finish = await withEngine(
+        engine,
+        root,
+        { table: data.files, files, support, nameAt: named && NAME_AT[named](data.sites) },
+        (probe) =>
+          prepareViewScore(
+            view,
+            {
+              ...probe,
+              ...(renames ? {} : { declared: undefined, rename: async () => null }),
+              ...(references ? {} : { references: async () => null }),
             },
-          },
-        ),
+            undefined,
+            {
+              recordMissing: true,
+              large: large || input.run,
+              batch(jobs) {
+                row.jobs = jobs.map((group) => group.map(({ at, name, next, edits }) => ({ at, name, next, edits })));
+                return row.defer.promise;
+              },
+            },
+          ),
       );
       rows.push(row);
     }
