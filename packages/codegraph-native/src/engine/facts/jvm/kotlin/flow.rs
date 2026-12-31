@@ -84,6 +84,9 @@ impl Kotlin<'_, '_> {
             .iter()
             .rev()
             .find_map(|&(scope, decl, value)| (function == scope && decl == id).then_some(value))
+            // A write cancels the old type test, not the binding. A later
+            // test needs the original name to refine it again.
+            .filter(|&value| value != Builder::unknown())
     }
     fn assume(&mut self, test: Option<Test>, positive: bool) {
         if let Some(test) =

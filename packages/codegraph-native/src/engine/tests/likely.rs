@@ -126,6 +126,33 @@ class Host : Base() {
 }
 
 #[test]
+fn a_second_type_test_after_a_write_refines_the_same_binding() {
+    let src = "sealed class Node {
+    class Leaf(val target: String) : Node()
+    class Folder(val children: List<Node>, val target: Int) : Node()
+    fun access(now: Long, modified: Boolean = false) {}
+}
+fun walk(root: Node, follow: Boolean) {
+    var current: Node = root
+    for (i in 1..3) {
+        if (current !is Node.Folder) throw Exception()
+        current = current.children[i] ?: break
+        if (current is Node.Leaf && follow) {
+            current.access(now = 1L)
+            print(current.target)
+        }
+    }
+}";
+    for path in ["Use.kt", "src/commonMain/kotlin/Use.kt", "run.main.kts"] {
+        check(&[(path, src)], &[
+            ("current.|access", "", "fun |access"),
+            ("current.|target", "", "class Leaf(val |target"),
+            ("current.|children", "", "class Folder(val |children"),
+        ]);
+    }
+}
+
+#[test]
 fn a_foreign_common_signature_can_disambiguate_a_sample_call() {
     let sample = "package app
 import files.Path

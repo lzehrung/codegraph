@@ -1,0 +1,1 @@
+Follow a new type test after assigning to a Kotlin local.
