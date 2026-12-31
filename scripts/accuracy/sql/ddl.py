@@ -69,11 +69,13 @@ class Statement:
         self.kind, self.node = inner(self.raw)
         removes = any(each["AlterTableCmd"]["subtype"].startswith("AT_Drop") for each in self.node.get("cmds", []))
         if self.kind in MAKERS and not removes:
-            self.gone, self.kinds, self.world.scope = [], {}, {}
+            self.gone, self.kinds, self.columns, self.world.scope = [], {}, set(), {}
             self.explain({}, [tree])
 
     def explain(self, before, trees):
         self.old = before
+        # What was there before the statement: IF NOT EXISTS leaves it as it is.
+        self.present = {("rel", oid) for oid in before.values() if oid}
         self.reader.declare_locals(self.raw)
         self.definitions()
         for tree in trees:
@@ -89,8 +91,9 @@ class Statement:
     def place(self, i):
         return self.reader.place(i)
 
-    def declare(self, key, i, kind):
-        self.world.declare(key, self.place(i), kind, self.reader.tokens[i].name)
+    def declare(self, key, i, kind, is_skipped=False):
+        is_skipped = is_skipped or self.kind != "ViewStmt" and key in self.present
+        self.world.declare(key, self.place(i), kind, self.reader.tokens[i].name, is_skipped)
 
     def named(self, i, kind, keys, reason=None):
         """A name with its schema in front."""
@@ -158,7 +161,7 @@ class Statement:
     # What a statement removes or renames has to be asked for before it runs.
     def before(self):
         world, node = self.world, self.node
-        self.gone, self.kinds = [], {}
+        self.gone, self.kinds, self.columns = [], {}, set()
         kind = node.get("removeType") or node.get("renameType") or node.get("objtype") or node.get("objectType")
         for _, relation in raw_nodes(self.raw, {"relation"}):
             oid = world.relation(relation) if "relname" in relation else None
@@ -195,6 +198,9 @@ class Statement:
             relation = world.relation(node["relation"])
             for each in node["cmds"]:
                 command = each["AlterTableCmd"]
+                if command["subtype"] == "AT_AddColumn" and relation:
+                    name = command["def"]["ColumnDef"]["colname"]
+                    self.columns.add((relation, world.one("select attnum from pg_attribute where attrelid = %s and attname = %s", relation, name)))
                 if command["subtype"] in ("AT_DropColumn", "AT_DropConstraint") and relation:
                     is_column = command["subtype"] == "AT_DropColumn"
                     keys = world.column_named(relation, command["name"]) if is_column else [world.constraint(relation, command["name"])]
@@ -266,7 +272,7 @@ class Statement:
     def column_definition(self, oid, node):
         i = self.reader.start(node)
         number = self.world.one("select attnum from pg_attribute where attrelid = %s and attname = %s", oid, node["colname"])
-        self.declare(("column", oid, number), i, "column")
+        self.declare(("column", oid, number), i, "column", ("rel", oid) in self.present and self.kind == "CreateStmt" or (oid, number) in self.columns)
         for each in node.get("constraints", []):
             self.constraint_definition(oid, each["Constraint"])
 

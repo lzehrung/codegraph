@@ -23,13 +23,16 @@ class World:
         self.disagreements = []
 
     # A thing gets a name when it is made, and again by a rename. Each time counts as a period of its own.
-    def declare(self, key, place, kind, name):
+    def declare(self, key, place, kind, name, is_skipped=False):
+        """`is_skipped`: IF NOT EXISTS has found the thing, so this place gives it nothing."""
         periods = self.entities.setdefault(key, [])
         if not periods or periods[-1]["name"] != name:
-            periods.append({"name": name, "places": []})
+            periods.append({"name": name, "places": [], "now": 0})
         places = periods[-1]["places"]
         if place not in places:
             places.append(place)
+        if not is_skipped:
+            periods[-1]["now"] = places.index(place)
         self.sites[place] = {"kind": kind, "keys": [(key, len(periods) - 1, places.index(place))], "declares": True}
 
     def use(self, place, kind, keys, reason=None):
@@ -38,7 +41,7 @@ class World:
         for key in keys:
             periods = self.entities.get(key)
             if periods:
-                found.append((key, len(periods) - 1, len(periods[-1]["places"]) - 1))
+                found.append((key, len(periods) - 1, periods[-1]["now"]))
         site = {"kind": kind, "keys": found}
         if not found:
             site["reason"] = reason or OUTSIDE
@@ -57,7 +60,7 @@ class World:
         """`place` names a column or an alias of the table `key`, which is a less exact answer for it."""
         periods = self.entities.get(key)
         if periods:
-            self.near[place] = periods[-1]["places"][-1]
+            self.near[place] = periods[-1]["places"][periods[-1]["now"]]
 
     def fail(self, place, length, message):
         self.errors.append([place, message])

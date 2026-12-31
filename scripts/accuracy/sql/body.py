@@ -103,7 +103,8 @@ class Body(Reader):
                 verb, start = token.kind, False
             if token.kind in BREAKS:
                 start = True
-            if token.kind != "IDENT" and token.name not in ("new", "old") or self.place(i) in self.world.sites:
+            is_name = token.kind == "IDENT" or token.name in ("new", "old") or token.is_word and token.name in self.variables
+            if not is_name or self.place(i) in self.world.sites:
                 continue
             if self.tokens[i - 1].kind == "ASCII_46":
                 continue

@@ -124,7 +124,9 @@ class Sqlite(World):
             if name.lower() == without or name.startswith("sqlite_"):
                 continue
             if kind == "view":
-                columns = ", ".join('"' + row[1].replace('"', '""') + '"' for row in self.db.execute(f'pragma table_xinfo("{name}")'))
+                # A view whose table is gone has no columns.
+                rows, _ = self.attempt(self.db, f'pragma table_xinfo("{name}")')
+                columns = ", ".join('"' + row[1].replace('"', '""') + '"' for row in rows or [])
                 sql = f'create table "{name}" ({columns})'
             self.attempt(db, sql)
         db.execute("create table judge_dummy (a)")
@@ -178,7 +180,7 @@ class Statement:
         world = self.world
         name = self.words[i].name
         if old:
-            return world.declare(old, self.place(i), kind, name)
+            return world.declare(old, self.place(i), kind, name, is_skipped=True)
         world.made += 1
         key = world.objects[name] = (kind, name, world.made)
         world.declare(key, self.place(i), kind, name)
@@ -234,7 +236,10 @@ class Statement:
             world.columns[(old, words[last].name)] = keys
             world.declare(keys[0], self.place(last), "column", words[last].name)
         elif action[0] == "add":
-            self.new_column(old, i + 2 + (words[i + 2].name == "column"))
+            j = i + 2 + (words[i + 2].name == "column")
+            self.new_column(old, j)
+            if j + 1 < len(words) and words[j + 1].is_word:
+                world.use(self.place(j + 1), "type", [])
             for j, token in enumerate(words):
                 if token.name == "references":
                     table = world.objects.get(words[j + 1].name)

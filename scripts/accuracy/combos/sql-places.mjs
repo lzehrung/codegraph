@@ -61,7 +61,7 @@ const COLUMNS = {
   order: "select total from orders order by total;",
   group: "select total from orders group by total;",
   on: "select 1 from orders join archive on orders.total = archive.id;",
-  insert: "insert into orders (total) values (1);",
+  insert: "insert into orders (id, total) values (1, 1);",
   set: "update orders set total = 1;",
   index: "create index by_total on orders (total);",
   view: "create view later as select total from orders;",

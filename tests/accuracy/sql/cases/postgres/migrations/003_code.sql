@@ -8,8 +8,9 @@ create function shop.spent(customer integer, name text default '') returns numer
 $$;
 
 -- The same name with other types.
-create function shop.spent(region text) returns numeric language sql as $$ -- @def spent_region=spent @def region_wanted=region
-  select sum(shop.spent(c.id)) from shop.customers c where c.region = spent.region -- @goto customer_id=id @goto spent @not-ref spent_region
+create function shop.spent(region_name text) returns numeric language sql as $$ -- @def spent_region=spent @def region_name
+  select sum(shop.spent(c.id)) from shop.customers c -- @goto customer_id=id @goto spent @not-ref spent_region
+  where c.region = spent.region_name -- @goto spent_region=spent @goto region_name @goto region
 $$;
 
 create function shop.stamp() returns trigger language plpgsql as $$ -- @def stamp
