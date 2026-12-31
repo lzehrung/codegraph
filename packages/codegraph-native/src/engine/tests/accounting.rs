@@ -48,7 +48,7 @@ const RESERVED: [&str; 26] = [
 ];
 
 /// Tokens whose text is no code.
-const TEXT: [&str; 36] = [
+const TEXT: [&str; 37] = [
     "character_literal_content",
     "comment",
     "escape_sequence",
@@ -56,6 +56,7 @@ const TEXT: [&str; 36] = [
     "float_literal",
     "format_specifier",
     "hash_bang_line",
+    "heredoc_identifier",
     "html_character_reference",
     "html_comment",
     "imaginary_literal",
@@ -130,7 +131,7 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
         Family::Ecma if leaf.kind() == "undefined" => leaf.parent().is_some_and(|up| up.kind() == "literal_type"),
         Family::Ecma => !is_name && RESERVED.contains(&word),
         Family::Rust => !is_name && !matches!(leaf.kind(), "self" | "crate" | "super"),
-        Family::Python | Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby => {
+        Family::Python | Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform => {
             // The parser skipped what stands directly in an error, or in the file itself.
             let is_skipped = leaf.child_count() > 0 && (leaf.is_error() || leaf.parent().is_none());
             !is_name && !is_skipped
@@ -274,7 +275,7 @@ fn every_name_in_a_text_is_accounted_for() {
                         && node.byte_range() == (start..end)
                 };
                 leaf.is_some_and(|leaf| {
-                    matches!(leaf.kind(), "comment" | "block_comment" | "string_content" | "preproc_arg")
+                    matches!(leaf.kind(), "comment" | "block_comment" | "string_content" | "preproc_arg" | "template_literal")
                         || language == Language::Rust
                             && matches!(leaf.kind(), "doc_comment" | "[" | "?" | "integer_literal")
                         || is_name(leaf)
@@ -330,7 +331,7 @@ fn lists(generation: &Generation, purpose: Purpose) -> BTreeMap<String, (BTreeSe
         let imports: Vec<_> = match facts.language.family() {
             Family::Go => facts.imports.ids().map(Some).collect(),
             Family::Ecma | Family::Python | Family::Rust => vec![None],
-            Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby => Vec::new(),
+            Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform => Vec::new(),
         };
         for import in imports {
             let found = module_references(generation, ModuleName { file, import }, 1);

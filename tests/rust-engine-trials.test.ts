@@ -14,6 +14,7 @@ import {
   type BuildOptions,
   type ProjectIndex,
 } from "../src/index.js";
+import { workspaceSymbols } from "../src/agent/workspace-symbols.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
@@ -26,6 +27,11 @@ const FILES = {
   "kit.cpp": '#include "kit.h"\nint kit::size() { return 1; }\nint main() { return kit::size(); }\n',
   "row.h": "int width(void);\n",
   "row.c": '#include "row.h"\nint width(void) { return 1; }\nint twice(void) { return width() * 2; }\n',
+  "main.tf":
+    'variable "region" {}\nlocals {\n  region = var.region\n}\nmodule "net" {\n  source = "./net"\n  region = local.region\n}\n' +
+    'output "id" {\n  value = module.net.id\n}\n',
+  "net/main.tf": 'variable "region" {}\nresource "box_net" "main" {\n  region = var.region\n}\n',
+  "net/outputs.tf": 'output "id" {\n  value = box_net.main.id\n}\n',
 };
 
 let root = "";
@@ -44,7 +50,7 @@ afterEach(() => {
 /** The index of the project with some of the families on trial. */
 async function build(trials: string, opts: BuildOptions = {}, engine = "rust"): Promise<ProjectIndex> {
   vi.stubEnv("CODEGRAPH_ENGINE", engine);
-  for (const name of ["CPP", "RUBY"]) vi.stubEnv(`CODEGRAPH_RUST_${name}`, trials.includes(name) ? "1" : "");
+  for (const name of ["CPP", "RUBY", "TERRAFORM"]) vi.stubEnv(`CODEGRAPH_RUST_${name}`, trials.includes(name) ? "1" : "");
   return await buildProjectIndex(root, { ...BUILD, ...opts });
 }
 
@@ -67,13 +73,15 @@ async function targetOf(index: ProjectIndex, file: string, line: number, name: s
 
 describe("a language on trial in the Rust engine", () => {
   it("is read there only behind its own switch", async () => {
-    const [ruby, cpp, go] = ["ruby", "cfamily", "go"];
+    const [ruby, cpp, go, terraform] = ["ruby", "cfamily", "go", "terraform"];
     const engines = async (trials: string, engine?: string): Promise<unknown> =>
       enginesOf(await build(trials, {}, engine));
-    expect(await engines("")).toEqual({ [ruby]: "typescript", [cpp]: "typescript", [go]: "rust" });
-    expect(await engines("RUBY")).toEqual({ [ruby]: "rust", [cpp]: "typescript", [go]: "rust" });
-    expect(await engines("CPP")).toEqual({ [ruby]: "typescript", [cpp]: "rust", [go]: "rust" });
-    expect(await engines("CPP RUBY", "typescript")).toMatchObject({ [ruby]: "typescript", [cpp]: "typescript" });
+    const today = { [ruby]: "typescript", [cpp]: "typescript", [terraform]: "typescript", [go]: "rust" };
+    expect(await engines("")).toEqual(today);
+    expect(await engines("RUBY")).toEqual({ ...today, [ruby]: "rust" });
+    expect(await engines("CPP")).toEqual({ ...today, [cpp]: "rust" });
+    expect(await engines("TERRAFORM")).toEqual({ ...today, [terraform]: "rust" });
+    expect(await engines("CPP RUBY TERRAFORM", "typescript")).toMatchObject({ ...today, [go]: "rust" });
   });
 
   it("answers what its rules can prove, and changes no answer of the other languages", async () => {
@@ -103,6 +111,32 @@ describe("a language on trial in the Rust engine", () => {
       expect(uses.referenceCoverage.state).toBe("complete");
       expect(uses.references.map(({ range }) => range.start.line)).toEqual([3, 5]);
     }
+  });
+
+  it("finds the names of a Terraform module, and shows them as they are written", async () => {
+    const [today, trial] = [await build(""), await build("TERRAFORM")];
+    const asked = [
+      ["main.tf", 3, "region", "main.tf:1"],
+      ["main.tf", 7, "region", "main.tf:3"],
+      ["main.tf", 10, "net", "main.tf:5"],
+      ["main.tf", 10, "id", "net/outputs.tf:1"],
+      ["net/main.tf", 3, "region", "net/main.tf:1"],
+      ["net/outputs.tf", 2, "main", "net/main.tf:2"],
+    ] as const;
+    for (const index of [today, trial]) {
+      for (const [file, line, name, found] of asked) expect(await targetOf(index, file, line, name)).toBe(found);
+      // The tables of the engine know `region` as `var.region` and as `local.region`.
+      expect(namesIn(index, "main.tf")).toEqual(["region", "region", "net", "id"]);
+      expect(namesIn(index, "net/main.tf")).toEqual(["region", "main"]);
+    }
+    const region = trial.byFile.get(fileIdentityKey(at("main.tf")))!.locals[0]!;
+    const uses = await findReferences(trial, { def: region });
+    if (uses.status !== "ok") throw new Error(uses.reason);
+    expect(uses.references.map(({ range }) => range.start.line)).toEqual([1, 3]);
+    // Not every way to a name has a rule yet.
+    expect(uses.referenceCoverage.state).toBe("partial");
+    const { symbols } = await workspaceSymbols({ root, query: "region", buildOptions: BUILD });
+    expect(symbols.map(({ name }) => name)).toEqual(["region", "region", "region"]);
   });
 
   it("neither takes nor leaves a stored index of the usual rules", async () => {
