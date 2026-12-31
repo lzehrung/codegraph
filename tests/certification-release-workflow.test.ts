@@ -124,7 +124,7 @@ describe("certified release workflows", () => {
     const script = stepRun(stepBlock(job, "Check affected paths"));
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "codegraph-ci-paths-"));
     const output = path.join(root, "output");
-    const detectsCode = (event: string) => {
+    const detects = (event: string) => {
       fs.writeFileSync(output, "");
       const run = spawnSync(bash, ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script], {
         cwd: root,
@@ -133,7 +133,13 @@ describe("certified release workflows", () => {
         windowsHide: true,
       });
       expect(run.status, run.stderr).toBe(0);
-      return fs.readFileSync(output, "utf8").trim();
+      return Object.fromEntries(
+        fs
+          .readFileSync(output, "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => line.split("=")),
+      );
     };
     try {
       fs.mkdirSync(path.join(root, "scripts"));
@@ -155,13 +161,13 @@ describe("certified release workflows", () => {
         runGit(root, ["add", name]);
       }
       runGit(root, ["commit", "-qm", "Docs"]);
-      expect(detectsCode("pull_request")).toBe("code=false");
-      expect(detectsCode("push")).toBe("code=true");
-      expect(detectsCode("workflow_dispatch")).toBe("code=true");
+      expect(detects("pull_request")).toEqual({ code: "false", installed: "false" });
+      expect(detects("push")).toEqual({ code: "true", installed: "true" });
+      expect(detects("workflow_dispatch")).toEqual({ code: "true", installed: "true" });
 
       runGit(root, ["mv", "source.ts", "docs/source.md"]);
       runGit(root, ["commit", "-qm", "Move code to docs"]);
-      expect(detectsCode("pull_request")).toBe("code=true");
+      expect(detects("pull_request")).toEqual({ code: "true", installed: "false" });
 
       for (const name of [
         "docs/benchmarks/fixture-snapshot.previous.md",
@@ -177,7 +183,21 @@ describe("certified release workflows", () => {
         fs.writeFileSync(file, "# Changed\n");
         runGit(root, ["add", name]);
         runGit(root, ["commit", "-qm", name]);
-        expect(detectsCode("pull_request"), name).toBe("code=true");
+        expect(detects("pull_request"), name).toEqual({ code: "true", installed: "false" });
+      }
+      for (const name of [
+        "package-lock.json",
+        "packages/codegraph-core/package.json",
+        "packages/codegraph-native/index.js",
+        "src/native/binding-loader.ts",
+        "scripts/stage-native-package.mjs",
+      ]) {
+        const file = path.join(root, name);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, "\n");
+        runGit(root, ["add", name]);
+        runGit(root, ["commit", "-qm", name]);
+        expect(detects("pull_request"), name).toEqual({ code: "true", installed: "true" });
       }
     } finally {
       fs.rmSync(root, { recursive: true, force: true });

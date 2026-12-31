@@ -316,7 +316,7 @@ function assertInstallOutsideCheckout(installDirectory, checkoutDirectory) {
   }
 }
 
-function createInstallDirectory(options) {
+export function createInstallDirectory(options) {
   if (options.installDirectory) {
     const installDirectory = path.resolve(options.installDirectory);
     assertInstallOutsideCheckout(installDirectory, options.checkoutDirectory);
@@ -345,7 +345,7 @@ function writeInstallManifest(installDirectory) {
   );
 }
 
-async function installPackages({ entries, manifestDirectory, installDirectory, commandRunner }) {
+export async function installPackages({ entries, manifestDirectory, installDirectory, commandRunner }) {
   writeInstallManifest(installDirectory);
   const tarballs = entries.map((entry) => path.resolve(manifestDirectory, entry.file));
   const args = [
