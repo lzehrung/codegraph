@@ -78,12 +78,13 @@ impl Sources {
     /// What is known about a name that none of them declares.
     fn rest(&self, name: Name) -> Said {
         let is_known = || self.known.iter().any(|types| types.contains(&name));
-        if self.is_lost || self.aliases.contains(&name) {
-            Said::Unread(Reason::Unsupported)
-        } else if self.is_open || is_known() {
-            Said::Outside(None)
-        } else {
-            Said::No
+        match () {
+            _ if self.aliases.contains(&name) => Said::Unread(Reason::Unsupported),
+            // Another type of the name in a source that nobody could read would not compile.
+            _ if is_known() => Said::Outside(None),
+            _ if self.is_lost => Said::Unread(Reason::Unsupported),
+            _ if self.is_open => Said::Outside(None),
+            _ => Said::No,
         }
     }
 }
@@ -289,13 +290,14 @@ impl<'g> Resolver<'g> {
             }
         }
         for using in project(&self.reader, self.file).into_iter().filter(|_| is_top).flat_map(|(_, usings)| usings) {
+            // An alias brings one name, whether or not every build has it.
+            if let Some((alias, _)) = using.trim_start_matches('?').split_once('=') {
+                found.aliases.push(Name::new(alias));
+                continue;
+            }
             // Only some builds have it, or nobody can tell what it brings.
             if using.starts_with('?') {
                 found.is_lost = true;
-                continue;
-            }
-            if let Some((alias, _)) = using.split_once('=') {
-                found.aliases.push(Name::new(alias));
                 continue;
             }
             let (kind, path) = match using.strip_prefix("static ") {
@@ -330,7 +332,8 @@ impl<'g> Resolver<'g> {
             }
             Ty::Named { .. } => {}
             // A class sees nothing of its interfaces, and all of the class that it extends.
-            Ty::Outside(_) | Ty::Plain => found.is_open |= kind != BaseKind::Implements,
+            _ if kind == BaseKind::Implements => {}
+            Ty::Outside(_) | Ty::Plain => found.is_open = true,
             _ => found.is_lost = true,
         }
     }

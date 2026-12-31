@@ -481,6 +481,8 @@ fn a_project_file_brings_names() {
     let open = "Unresolved(Unsupported)";
     assert_eq!(found("Kit\n?More\n?static Kit.Box"), [tool, open, open, first, open, open]);
     assert_eq!(found("More\nShort=Kit.Tool")[3..], [second, "External", "Unresolved(Unsupported)"]);
+    // An alias that only some builds have leaves no other name open.
+    assert_eq!(found("Kit\n?Short=Kit.Tool"), [tool, "External", "External", first, "External", open]);
     assert_eq!(
         found("Kit\n?"),
         [
@@ -722,4 +724,18 @@ new Open(1);
     assert_eq!(own("public |Row()"), ["a.cs:17:5 Row"]);
     assert_eq!(own("public |MarkAttribute"), ["a.cs:11:2 Mark"]);
     assert_eq!(own("|Open(int by)"), ["OpenUse(SeveralMembers) a.cs:25:5 Open"]);
+}
+
+/// What nobody can read about a project hides neither a type that .NET certainly has nor anything that an interface has.
+#[test]
+fn an_unread_source_of_a_project_leaves_little_open() {
+    let text = "using System; interface IOwn { } class Size : IGone, IComparable { int Get() => Get(1); int Get(int by) => 1; }
+class Other : Gone { int Get() => Get(1); } class Far { int Get(int by) => 1; IComparable own; Kind kind; }";
+    let files = [(".csproj", "?"), ("a.cs", text)];
+    let now = Fixture::new(&files).now();
+    let of = |quote: &str| ask(&now, "a.cs", text, quote).join(" ");
+    assert_eq!(of("=> |Get(1); int"), "a.cs:1:93 Get");
+    assert_eq!([of("|IComparable own"), of("|Kind kind")], ["External", "Unresolved(Unsupported)"]);
+    // Only what `Gone` is can matter for another type.
+    assert_eq!(listed(&files[..1], text, "Far { int |Get"), ["OpenUse(Unsupported) a.cs:2:35 Get"]);
 }
