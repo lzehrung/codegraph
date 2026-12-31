@@ -24,6 +24,7 @@ pub(super) static RULES: Rules = Rules {
     // No string is a name.
     quoted: |_, _| None,
     documented: None,
+    known_as: None,
     normal: None,
     type_names: None,
     applies_types: true,
@@ -41,6 +42,7 @@ pub(super) static RULES: Rules = Rules {
     import_target: |resolver, import, _| {
         Lead::only(import.map_or(ImportTarget::Missing, |import| resolver.go_import_target(import)))
     },
+    loaded: |_, _, _| Ty::Unknown,
     imported: |resolver, at, import, _| resolver.go_import(at, import),
     // No order decides between the file and a dot import, so nobody asks.
     ordered: None,

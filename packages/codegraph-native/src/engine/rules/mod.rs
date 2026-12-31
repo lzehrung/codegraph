@@ -27,7 +27,7 @@ use tree_sitter::Node;
 
 use super::answers::{Declared, Doubt, DoubtKind, Related, Site};
 use super::facts::{
-    is_inner, Binder, BuildTag, Builder, Decl, DeclKind, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Meaning, Part, Properties,
+    is_inner, Binder, BuildTag, Builder, Decl, DeclId, DeclKind, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Meaning, Part, Properties,
     Roles, TermId, Usage, UseId,
 };
 use super::generation::Generation;
@@ -204,6 +204,8 @@ pub(crate) struct Rules {
     pub quoted: fn(Node, &str) -> Option<Range<usize>>,
     /// The names in a comment that the compiler looks up like those in code, in their order.
     pub documented: Option<fn(&str) -> Vec<Range<usize>>>,
+    /// Under which name do the tables know a declaration with this text, if they know it by more than its text?
+    pub known_as: Option<fn(&FileFacts, DeclId, &str) -> Option<String>>,
     /// What is the one spelling of a name that can be written with other characters?
     pub normal: Option<fn(Cow<'_, str>) -> Cow<'_, str>>,
     /// Do types have names of their own, so that a value of the same spelling is something else? Then this is which of the
@@ -234,6 +236,8 @@ pub(crate) struct Rules {
     pub telling_decls: usize,
     /// Where does an import lead, in every build? Without one, an export clause names the module.
     pub import_target: fn(&Resolver, Option<ImportId>, &str) -> Lead<ImportTarget>,
+    /// What is the module that an expression loads as a whole? The term is one from the file with the import.
+    pub loaded: for<'g> fn(&Resolver<'g>, Written<'g>, ImportId) -> Ty<'g>,
     /// What does a name mean that an import binds, or that an import clause takes? The term is one from the same file.
     pub imported: for<'g> fn(&Resolver<'g>, Written<'g>, ImportId, Usage) -> Resolution,
     /// Of several bindings in a file, which one does the usual build have at a use? It gives their results in the order for a
@@ -330,6 +334,7 @@ impl Rules {
         symbols: None,
         quoted: |_, _| None,
         documented: None,
+        known_as: None,
         normal: None,
         type_names: None,
         applies_types: false,
@@ -343,6 +348,7 @@ impl Rules {
         constructor: None,
         telling_decls: usize::MAX,
         import_target: |_, _, _| Lead::only(ImportTarget::Missing),
+        loaded: |_, _, _| Ty::Unknown,
         imported: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
         ordered: None,
         in_build: None,
