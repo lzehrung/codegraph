@@ -756,6 +756,7 @@ fn only_a_proven_interface_leaves_the_names_around_a_class_certain() {
         ("using System;", "class", "IComparable"),
         ("using System;", "class", "IEquatable<Outer>"),
         ("", "class", "System.IComparable"),
+        ("", "class", "System.Dynamic.IDynamicMetaObjectProvider"),
         ("using System.Collections.Generic;", "record", "IEnumerable<int>"),
         ("", "class", "IOwn"),
         ("", "class", "IOwn, IGone"),

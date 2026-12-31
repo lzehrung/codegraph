@@ -152,6 +152,9 @@ impl<'g> Resolver<'g> {
     /// What a name behind a value means.
     pub(super) fn csharp_of_value(&self, ask: &Ask, receiver: &Ty<'g>) -> Said {
         let value = self.csharp_plain(receiver);
+        if self.is_object(ask, &value) {
+            return self.or_of_package(ask, Said::No);
+        }
         let of = value.clone().unapplied().thing();
         let hits = of.map_or_else(Rc::default, |(key, _)| self.csharp_hits(key, ask.name, Meaning::VALUE));
         let seen = self.csharp_seen(ask, &hits, Some(&value));
@@ -169,6 +172,14 @@ impl<'g> Resolver<'g> {
             _ => Said::No,
         };
         said.unwrap_or_else(|| self.or_of_package(ask, rest()))
+    }
+
+    /// Whether the value before the dot is the `base` of a class that only has interfaces.
+    fn is_object(&self, ask: &Ask, value: &Ty<'g>) -> bool {
+        let Ty::Named { kind: DeclKind::Interface, .. } = value.clone().unapplied() else { return false };
+        let of = ask.id.and_then(|id| if let Place::Member(of) = self.facts.uses[id].place { Some(of) } else { None });
+        let base = of.and_then(|of| if let Term::Cast(base) = self.facts.terms[of] { Some(base) } else { None });
+        base.is_some_and(|base| self.facts.bases.iter().any(|written| written.term == base))
     }
 
     /// Whether a function of the project extends such values under this name. Code can pass one on without calling it.

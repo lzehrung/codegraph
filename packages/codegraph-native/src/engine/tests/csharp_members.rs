@@ -77,6 +77,18 @@ int More(Low it) => |Pour(1) + |Pour + |Mix(1) + it.|Mix(1) + |Own(1) + |Mix2(1)
     check_members(&[("parent.cs", parent)], text, &expected);
 }
 
+/// Without another class above it, the `base` of a class is an `object`.
+#[test]
+fn an_interface_gives_the_word_base_nothing() {
+    check_members(
+        &[],
+        "using System; interface IShape { int Area(); string ToString(); } class Box : IShape { public int Area() => 1;
+int Go(IShape it) => base.|ToString() + base.|Area() + ((IShape)this).|Area() + it.|Area(); }
+class Low : Box, IShape { int Go() => base.|Area(); } class Far : IComparable { int Go() => base.|GetHashCode(); }",
+        &["External", "External", "int |Area();", "int |Area();", "public int |Area", "External"],
+    );
+}
+
 #[test]
 fn a_handler_passes_the_written_type_to_the_event_argument_but_not_the_sender() {
     check_members(

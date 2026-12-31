@@ -41,7 +41,7 @@ struct Level {
 }
 
 impl Level {
-    fn go_to(&mut self, source: &str, to: usize) {
+    fn read_to(&mut self, source: &str, to: usize) {
         let mut signs = source[self.at..to].char_indices().map(|(at, sign)| (self.at + at, sign));
         while let Some((at, sign)) = signs.next() {
             match (self.inside, sign) {
@@ -152,14 +152,14 @@ pub(super) fn active(
             let left_out_of = outermost.map(|first| arms[first].2);
             for word in words(line) {
                 let (start, after) = (at + word.start, &line[word.end..]);
-                level.go_to(source, start);
+                level.read_to(source, start);
                 let span = Span { start: offsets.at(start), end: offsets.at(at + word.end) };
                 // `Fill(size: 1)` can name the parameter of any function.
                 let is_key = source[at + word.end..].trim_start().starts_with(':');
                 let is_callable = level.before(source).is_some_and(|before| declares(before, after));
                 left_out.push(Beside { left_out_of, is_key, is_callable, ..Beside::new(&line[word], span) });
             }
-            level.go_to(source, end);
+            level.read_to(source, end);
         } else {
             level.at = end;
         }

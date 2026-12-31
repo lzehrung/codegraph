@@ -410,7 +410,12 @@ impl<'g> Resolver<'g> {
             self.memory.csharp.names.borrow_mut().insert(asked, said);
             said
         });
-        let (Said::Here(_), Usage::Call(_)) = (said, ask.usage) else { return said };
+        let (Said::Here(found), Usage::Call(_)) = (said, ask.usage) else { return said };
+        // A call passes over a type of the name. A namespace ends the search, and nobody can call it.
+        let first = self.first_target(found).and_then(|symbol| self.item_of(symbol));
+        if first.is_some_and(|item| item.kind == DeclKind::Namespace) {
+            return Said::Given;
+        }
         let sources = self.sources(block);
         let mut hits = Hits { is_lost: sources.is_lost, ..Hits::default() };
         for (at, holder) in self.static_holders(&sources, ask.name, meaning).iter().enumerate() {

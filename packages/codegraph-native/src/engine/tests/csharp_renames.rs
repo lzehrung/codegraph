@@ -351,3 +351,13 @@ namespace App { using Kit; using More; class User { Box box; Tool tool; } } name
     assert_eq!(to(labels, "by"), "Captured");
     assert_eq!(to(labels, "to"), "");
 }
+
+/// A bare call finds a namespace of its name before what a `using static` further out brings.
+#[test]
+fn a_method_cannot_take_the_name_of_a_namespace_in_reach() {
+    let kit = "namespace Kit; static class Tools { public static int |Run() => 1; }";
+    let of = |user: &str, name: &str| refused(&[("kit.cs", kit), ("a.cs", user)], name);
+    let user = "using static Kit.Tools; namespace App { class User { int Go() => Run(); } }";
+    assert_eq!(of(user, "Kit"), ["Captured Run"]);
+    assert_eq!(of("namespace App { using static Kit.Tools; class User { int Go() => Run(); } }", "Kit"), [""; 0]);
+}

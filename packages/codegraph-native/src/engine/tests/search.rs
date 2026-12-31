@@ -155,6 +155,15 @@ fn a_call_passes_over_what_nobody_can_call() {
     }
     // Nobody knows whether this type of a package is one for functions.
     assert_eq!(meant("Gone Fill;"), ["one of a.cs:1:63 Fill + a.cs:1:27 Fill"]);
+    // A namespace is no member. It ends the search, and the program does not compile.
+    let brought = |other: &str| {
+        let kit = format!("namespace Kit {{ static class Tools {{ public static int Fill(int by) => by; }} }} {other}");
+        let user = "using static Kit.Tools; class User { int Go() => Fill(1); }";
+        ask(&Fixture::new(&[("kit.cs", &kit), ("a.cs", user)]).now(), "a.cs", user, "=> |Fill(1)")
+    };
+    assert_eq!(brought("class Fill { }"), ["kit.cs:1:56 Fill"]);
+    assert_eq!(brought("namespace Fill { class Any { } }"), ["External"]);
+    assert_eq!(brought("namespace Far.Fill { class Any { } }"), ["kit.cs:1:56 Fill"]);
 }
 
 /// A method above in a type that nobody understood is one of the project as well.
