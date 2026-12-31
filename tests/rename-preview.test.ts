@@ -5361,6 +5361,29 @@ describe("names that are not plain identifiers", () => {
     });
   });
 
+  it("refuses a Ruby rename when a listed template call also dispatches to a sibling", async () => {
+    const sources = {
+      "shared.rb":
+        "class Shared\n  def show; render; end\nend\n" +
+        "class Left < Shared\n  def render; end\nend\nclass Right < Shared\n  def render; end\nend\n",
+      "siblings.rb":
+        "class Parent; end\nclass One < Parent\n  def render; end\nend\n" +
+        "class Two < Parent\n  def render; end\nend\n",
+      "owned.rb": "class Owned\n  def render; end\n  def show; render; end\nend\nclass Kid < Owned; end\n",
+      "single.rb": "class Template\n  def show; pretty; end\nend\nclass Only < Template\n  def pretty; end\nend\n",
+    };
+    await withBatch3Fixture("cg-ruby-shared-template-", sources, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const preview = (handle: string) => previewRenameInSnapshot(snapshot, { root, handle, newName: "display" });
+      const shared = await preview("shared.rb:8:7");
+      expect(shared.edits.map(({ range }) => range.start.line)).toEqual([2, 8]);
+      expect(shared.safe).toBe(false);
+      expectProvenRename(await preview("siblings.rb:3:7"));
+      expectProvenRename(await preview("owned.rb:2:7"));
+      expectProvenRename(await preview("single.rb:5:7"));
+    });
+  });
+
   it("refreshes Ruby extension rename doubt after changing the related file", async () => {
     const base = "module Base\n  def work; end\nend\n";
     const item = "class Item\n  extend Base\n  def self.work; end\nend\n";

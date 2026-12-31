@@ -186,15 +186,20 @@ export const rubyMemberLookupPolicy: MemberLookupPolicy = {
     const links = relatedOwners(index);
     if (!links.has(start)) return;
     const name = sup.normalizeIdentifier(definition.localName);
-    for (const upwards of [true, false]) {
-      const seen = new Set([start]);
+    const shared = new Set<string>();
+    const checked = new Set([start]);
+    for (const direction of ["ancestors", "descendants", "shared"] as const) {
+      const upwards = direction === "ancestors";
+      const siblings = direction === "shared";
+      const seen = siblings ? shared : new Set([start]);
       for (const path of seen) {
         for (const [, related, above] of links.get(path) ?? []) {
           if (above !== upwards) continue;
           if (related) seen.add(related);
           else if (isRename) return definition.file;
         }
-        if (path === start) continue;
+        if (checked.has(path)) continue;
+        checked.add(path);
         let doubt: Pick<Reference, "file" | "range"> | undefined;
         for (const { entry } of table.get(path.slice(0, -1)) ?? []) {
           if (!entry.rubyConstant || entry.rubyConstant.kind === "assignment") continue;
@@ -205,7 +210,13 @@ export const rubyMemberLookupPolicy: MemberLookupPolicy = {
             name,
             path.endsWith(".") ? "class" : "instance",
             sup.normalizeIdentifier,
-            (token) => hasReference(ref.file, toRange(token)),
+            (token) => {
+              if (siblings) return true;
+              const listed = hasReference(ref.file, toRange(token));
+              // Editing a listed template call still breaks other overrides it can dispatch to.
+              if (listed && isRename && upwards) shared.add(path);
+              return listed;
+            },
           );
           if (evidence.declaration) {
             if (isRename) return { file: ref.file, range: toRange(evidence.declaration) };
