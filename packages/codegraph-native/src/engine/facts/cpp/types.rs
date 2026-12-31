@@ -110,18 +110,21 @@ impl Cpp<'_, '_> {
         if let Some(outside) = self.owner.filter(|_| self.is_c) {
             return outside;
         }
-        let is_head = |scope: &(ScopeId, &Scope)| scope.1.kind == ScopeKind::Head;
-        let scope = self.b.facts.scopes_from(self.b.scope()).find(|scope| !is_head(scope));
-        (scope.map_or(Builder::module_scope(), |(scope, _)| scope), of_values(self.b.container()))
+        (self.outside_of_heads(), of_values(self.b.container()))
     }
 
-    /// The flag of what stands directly in a class.
+    /// The flag of what stands directly in a class, behind the head of a template or not.
     pub(super) fn membership(&self) -> Flags {
-        if self.owner.is_some() && !self.is_c {
+        let scope = self.outside_of_heads();
+        if self.b.facts.scopes[scope].kind == ScopeKind::Type {
             Flags::MEMBER
         } else {
             Flags::default()
         }
+    }
+
+    fn type_membership(&self) -> Flags {
+        if self.is_c { Flags::default() } else { self.membership() }
     }
 
     /// Reads a class, or a mention of one. `struct row;` alone says that there is one.
@@ -144,7 +147,7 @@ impl Cpp<'_, '_> {
         for (field, part) in fields(node) {
             match (field, part.kind()) {
                 ("name", _) => {
-                    let mut flags = self.marks() | self.membership() | Flags::VARIANT;
+                    let mut flags = self.marks() | self.type_membership() | Flags::VARIANT;
                     if body.is_none() {
                         flags |= marks::BODILESS;
                     }
@@ -238,9 +241,13 @@ impl Cpp<'_, '_> {
             self.node(name);
             return None;
         }
+        if own != name {
+            flags |= marks::SPECIAL;
+        }
         let known: String = self.b.text(name).split_whitespace().collect();
         let known = self.b.name_as(&known, self.b.text(own));
         let decl = self.b.declare_at(own, known, kind, flags, scope, container);
+        self.until(decl);
         self.b.facts.decls[decl].meaning = Meaning::VALUE | Meaning::TYPE;
         if let Some(arguments) = name.child_by_field_name("arguments") {
             self.children(arguments);
@@ -248,10 +255,15 @@ impl Cpp<'_, '_> {
         Some(decl)
     }
 
-    /// The name that a part of a path is known by, without its arguments.
+    /// The name that a part of a path in front of a declaration is known by. Its arguments belong to it if no template
+    /// around names them: `int Box<int>::size() {}`.
     pub(super) fn name_of(&mut self, node: Node) -> Name {
         let name = node.child_by_field_name("name").filter(|_| node.kind().starts_with("template_"));
-        Name::new(self.b.text(name.unwrap_or(node)))
+        let has_head = self.b.facts.scopes[self.b.scope()].kind == ScopeKind::Head || self.entered > 0;
+        match name {
+            Some(name) if has_head => Name::new(self.b.text(name)),
+            _ => Name::new(&self.b.text(node).split_whitespace().collect::<String>()),
+        }
     }
 
     /// Reads an enum. Its names belong to what is around it, unless it says `enum class`.
@@ -265,7 +277,7 @@ impl Cpp<'_, '_> {
                 "name" if body.is_none() && !is_closed => term = self.tag(part),
                 "name" => {
                     let bodiless = if body.is_none() { marks::BODILESS.into() } else { Properties::default() };
-                    let flags = self.marks() | self.membership() | Flags::VARIANT | bodiless;
+                    let flags = self.marks() | self.type_membership() | Flags::VARIANT | bodiless;
                     own = self.declare_type(part, DeclKind::Enum, flags, around);
                 }
                 "base" => drop(self.ty(part)),
@@ -283,7 +295,7 @@ impl Cpp<'_, '_> {
     }
 
     fn enumerators(&mut self, body: Node, path: Option<TypePath>, around: (ScopeId, TypePath), ty: TermId) {
-        let (mut holder, mut flags) = (around, self.marks() | self.membership());
+        let (mut holder, mut flags) = (around, self.marks() | self.type_membership());
         if let Some(path) = path {
             let scope = self.b.enter(ScopeKind::Type, self.b.span(body));
             self.b.enter_value(path);
@@ -299,7 +311,10 @@ impl Cpp<'_, '_> {
             };
             let decl = self.b.declare_in(name, DeclKind::Variable, flags | Flags::STATIC, holder.0, holder.1);
             self.b.facts.decls[decl].typing = Typing::Written(ty);
-            self.b.facts.decls[decl].visible_from = self.b.span(name).end;
+            if self.b.facts.decls[decl].flags.has(Flags::LOCAL) {
+                self.b.facts.decls[decl].visible_from = self.b.span(name).end;
+            }
+            self.until(decl);
             self.field(part, "value");
         }
         if path.is_some() {

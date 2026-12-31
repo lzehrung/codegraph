@@ -7,13 +7,16 @@
 mod declarations;
 mod declarators;
 mod expressions;
+mod mend;
 mod types;
 
 use std::collections::HashMap;
 
+use declarators::{Form, Front};
+pub(crate) use mend::mended;
 use tree_sitter::Node;
 
-use super::builder::{first_part, parts, Builder, ROOT_PATH};
+use super::builder::{Builder, ROOT_PATH};
 use super::lowering::Lowering;
 use super::spelling::words;
 use super::*;
@@ -117,56 +120,20 @@ fn each_node<'t>(root: Node<'t>, mut see: impl FnMut(Node<'t>)) {
     }
 }
 
-/// Whether a name is written like most macros.
-fn is_loud(name: &str) -> bool {
-    name.len() > 1 && !name.contains(|each: char| each.is_lowercase()) && name.contains(char::is_alphabetic)
-}
-
-/// A macro that stands alone on its line has no `;`, so the grammar takes the next line for more of the same statement. The
-/// rules read a text with a `;` in place of the end of such a line, if the grammar fails on less of that.
-pub(crate) fn mended(text: &str, root: Node) -> Option<String> {
-    if !root.has_error() {
-        return None;
-    }
-    let is_cpp = root.language().id_for_node_kind("namespace_definition", true) != 0;
-    let language = if is_cpp { Language::Cpp } else { Language::C };
-    let line_of = |at: usize| text[..at].rfind('\n').map_or(0, |end| end + 1);
-    let (mut places, mut alone) = (Vec::new(), None);
-    // Where the last token ended, and whether a statement can start behind it.
-    let (mut last, mut is_free) = (0, true);
-    each_node(root, |node| {
-        if node.child_count() > 0 || node.kind() == "comment" || node.start_byte() == node.end_byte() {
-            return;
-        }
-        let (start, end, own) = (node.start_byte(), node.end_byte(), &text[node.byte_range()]);
-        let is_next = own.starts_with(|each: char| each.is_alphanumeric() || matches!(each, '_' | '#' | '}' | '~' | '['));
-        if let Some(place) = alone.take().filter(|place| is_next && line_of(start) > *place) {
-            places.push(place);
-            is_free = true;
-        }
-        let is_first = text[line_of(start)..start].trim().is_empty() && line_of(start) >= last.min(start);
-        let is_name = node.kind().ends_with("identifier") && is_loud(own);
-        if is_free && is_first && is_name && text[end..].starts_with(char::is_whitespace) {
-            alone = Some(end);
-        }
-        is_free = own.ends_with([';', '{', '}', ':']) || text[line_of(start)..].trim_start().starts_with('#');
-        last = end;
-    });
-    places.extend(alone);
-    let mut mended = text.as_bytes().to_vec();
-    places.iter().for_each(|place| mended[*place] = b';');
-    let mended = String::from_utf8(mended).ok().filter(|_| !places.is_empty())?;
-    let is_better = defects(language, &mended)?.0 < defects(language, text)?.0;
-    is_better.then_some(mended)
-}
-
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let is_c = builder.facts.language == Language::C;
     let [macros, plain] = [Term::Space(MACROS), Term::Literal(Literal::Number)].map(|term| builder.term(term));
     let (this, owner, opened, entered, friend_of) = Default::default();
     let state = State { is_plain: is_c, ..State::default() };
-    let mut cpp = Cpp { b: builder, is_c, macros, plain, this, owner, state, opened, entered, friend_of, is_condition: false };
-    cpp.children(root);
+    let condition = None;
+    let mut cpp = Cpp { b: builder, is_c, macros, plain, this, owner, state, opened, entered, friend_of, condition, is_condition: false };
+    if root.is_error() {
+        cpp.broken(root);
+    } else {
+        cpp.children(root);
+    }
+    let hidden = mend::hidden(builder.source, root, builder);
+    builder.beside(&hidden);
 }
 
 /// What holds for everything in a part of the text.
@@ -200,8 +167,24 @@ struct Cpp<'b, 's> {
     entered: usize,
     /// Where the function is declared that is being read, if a class only calls it a friend.
     friend_of: Option<(ScopeId, TypePath)>,
+    /// What must hold for a build to have the current place.
+    condition: Option<Condition>,
     /// Whether the current place is the condition of an `#if`, where every name is a macro.
     is_condition: bool,
+}
+
+/// Whether a child carries meaning. The words that the parser has passed over do, although it calls them extra.
+fn is_part(node: &Node) -> bool {
+    node.is_named() && (!node.is_extra() || node.is_error())
+}
+
+fn parts<'t>(node: Node<'t>) -> impl Iterator<Item = Node<'t>> {
+    (0..node.named_child_count() as u32).filter_map(move |at| node.named_child(at)).filter(is_part)
+}
+
+/// The first part that the parser could read.
+fn first_part(node: Node) -> Option<Node> {
+    parts(node).find(|part| !part.is_error())
 }
 
 /// The named children that carry meaning, each with the field that it fills.
@@ -210,8 +193,10 @@ fn fields<'t>(node: Node<'t>) -> Vec<(&'t str, Node<'t>)> {
     let (mut found, mut is_there) = (Vec::new(), cursor.goto_first_child());
     while is_there {
         let each = cursor.node();
-        if each.is_named() && !each.is_extra() {
-            found.push((cursor.field_name().unwrap_or_default(), each));
+        if is_part(&each) {
+            // The words that it has passed over stand between two fields, and in none.
+            let field = cursor.field_name().filter(|_| !each.is_error());
+            found.push((field.unwrap_or_default(), each));
         }
         is_there = cursor.goto_next_sibling();
     }
@@ -234,11 +219,44 @@ impl<'s> Lowering<'s> for Cpp<'_, 's> {
         self.b
     }
 
-    /// The parser gave up on what is around the word, so it only proves that it stands there.
-    fn loose(&mut self, word: Node) {
-        if matches!(word.kind(), "field_identifier" | "identifier" | "namespace_identifier" | "type_identifier") {
-            self.b.add_use(word, Place::Hint(None), Usage::Read);
+    /// A function that the parser gave up on still has its head, and what follows stands in it.
+    fn broken(&mut self, node: Node) {
+        let around = (self.this, std::mem::take(&mut self.entered));
+        let mut ty = Builder::unknown();
+        for (field, part) in fields(node) {
+            if self.is_head(part) {
+                self.leave_head(0);
+                self.head(part, ty);
+                ty = Builder::unknown();
+            } else if part.kind() == "template_parameter_list" {
+                self.leave_head(0);
+                let span = Span { end: self.b.span(node).end, ..self.b.span(part) };
+                self.b.enter(ScopeKind::Head, span);
+                self.entered = 1;
+                parts(part).for_each(|parameter| self.template_parameter(parameter));
+            } else if part.named_child_count() > 0 {
+                ty = if field == "type" { self.ty(part) } else { self.node(part) };
+            } else {
+                self.loose(part);
+            }
         }
+        self.this = around.0;
+        self.leave_head(around.1);
+    }
+
+    fn children(&mut self, node: Node) {
+        for part in parts(node) {
+            self.node(part);
+        }
+    }
+
+    fn content(&mut self, node: Node) -> TermId {
+        let mut found = Builder::unknown();
+        for part in parts(node) {
+            let term = self.node(part);
+            found = if part.is_error() { found } else { term };
+        }
+        found
     }
 
     fn type_argument(&mut self, node: Node) -> TermId {
@@ -273,6 +291,34 @@ impl<'s> Lowering<'s> for Cpp<'_, 's> {
 }
 
 impl Cpp<'_, '_> {
+    /// The parser gave up on what is around the word, so it only proves that it stands there.
+    fn loose(&mut self, word: Node) {
+        if word.kind().ends_with("identifier") && word.kind() != "statement_identifier" && word.child_count() == 0 {
+            self.b.add_use(word, Place::Hint(None), Usage::Read);
+        }
+    }
+
+    /// Whether a part of broken text is the head of a function, and not the call of a macro that looks like one.
+    fn is_head(&self, node: Node) -> bool {
+        let mut head = node;
+        while head.kind().ends_with("_declarator") && head.kind() != "function_declarator" {
+            let Some(inner) = head.child_by_field_name("declarator").or(first_part(head)) else { return false };
+            head = inner;
+        }
+        let list = head.child_by_field_name("parameters").filter(|_| head.kind() == "function_declarator");
+        list.is_some_and(|list| {
+            let is_whole = |part: Node| part.child_by_field_name("declarator").is_some() || self.b.text(part) == "void";
+            !list.has_error() && parts(list).all(is_whole)
+        })
+    }
+
+    /// Reads the head of a function, and leaves the names in it open for what follows.
+    fn head(&mut self, node: Node, ty: TermId) {
+        let front = Front { ty, flags: self.marks(), form: Form::Body, from: None, is_typed: true };
+        self.declarator(node, front);
+        self.this = self.object().or(self.this);
+    }
+
     /// Names that something else than the rules of the language reads.
     fn opaque(&mut self, node: Node) {
         for part in parts(node) {
@@ -302,8 +348,11 @@ impl Cpp<'_, '_> {
     /// `#define`. The body can mean something else at each place that uses the macro, so its names are only likely.
     fn define(&mut self, node: Node) {
         // A comment in the body ends the directive for the grammar, which then takes a later word for the name.
-        let first = first_part(node).filter(|first| first.is_error()).and_then(first_part);
-        let Some(name) = first.or(node.child_by_field_name("name")) else { return };
+        let mut first = parts(node).next();
+        while let Some(broken) = first.filter(|first| first.is_error()) {
+            first = parts(broken).next();
+        }
+        let Some(name) = first.filter(|name| name.kind() == "identifier") else { return };
         let around = self.b.stand_in(Builder::module_scope());
         let holder = self.b.enter(ScopeKind::Namespace, self.b.span(node));
         self.b.facts.scopes[holder].opening = None;
@@ -317,12 +366,10 @@ impl Cpp<'_, '_> {
         for parameter in parameters.into_iter().flat_map(parts).filter(|part| part.kind() == "identifier") {
             self.b.declare(parameter, DeclKind::Variable, Flags::PARAMETER);
         }
-        for part in parts(node).filter(|part| *part != name && Some(*part) != parameters) {
-            if part.is_error() {
-                parts(part).filter(|part| *part != name).for_each(|part| self.words(part, Place::Hint(None)));
-            } else {
-                self.words(part, Place::Hint(None));
-            }
+        for part in parts(node).filter(|part| Some(*part) != parameters) {
+            // The name itself can stand in a part that is broken.
+            let each: Vec<_> = if part.is_error() { parts(part).collect() } else { vec![part] };
+            each.into_iter().filter(|part| *part != name).for_each(|part| self.words(part, Place::Hint(None)));
         }
         self.b.leave();
         self.b.leave();
@@ -336,8 +383,29 @@ impl Cpp<'_, '_> {
             let is_call = text[word.end..].trim_start().starts_with('(');
             let usage = if is_call { Usage::Call(None) } else { Usage::Read };
             let (name, span) = (self.b.name(&text[word.clone()]), start + word.start..start + word.end);
-            self.b.push_use(name, self.b.byte_span(&span), place, usage);
+            let span = self.b.byte_span(&span);
+            // `#define KIT_BEGIN namespace kit {`: what stands at the top behind the macro is in the namespace.
+            if text[..word.start].trim_end().ends_with("namespace") && text[word.end..].trim_start().starts_with('{') {
+                self.hidden_space(node, name, span);
+            } else {
+                self.b.push_use(name, span, place, usage);
+            }
         }
+    }
+
+    /// Declares a namespace that a macro opens. Nobody knows where it ends, so what it holds is only likely.
+    fn hidden_space(&mut self, body: Node, name: NameId, span: Span) {
+        let around = self.b.stand_in(Builder::module_scope());
+        let flags = Flags::PART | Flags::UNLISTED | marks::UNUSUAL;
+        let decl = self.b.declare_at(body, name, DeclKind::Namespace, flags, Builder::module_scope(), ROOT_PATH);
+        // The token holds the whole body.
+        self.b.facts.decls[decl].span = span;
+        if let Some(own) = self.b.facts.uses.as_mut_slice().last_mut() {
+            own.span = span;
+        }
+        let (path, top) = (of_values(self.b.facts.decls[decl].path), self.b.term(Term::Space(ROOT_PATH)));
+        self.b.base(path, BaseKind::Embeds, top, Some(span));
+        self.b.stand_in(around);
     }
 
     fn directive(&mut self, node: Node) {
@@ -370,11 +438,16 @@ impl Cpp<'_, '_> {
         };
         // The grammar can take all of a header for the arm that opens an `extern "C" {`.
         let is_linkage = condition.is_some_and(|condition| self.b.text(condition).contains("__cplusplus"));
-        let is_guard = is_not && first.is_some_and(is_same) || is_linkage;
-        if !is_guard {
+        let is_guard = is_not && first.is_some_and(is_same);
+        let written = condition.map(|condition| Condition::Is(self.b.text(condition).into()));
+        let written = if is_not { written.map(|written| Condition::Not(vec![written])) } else { written };
+        let outside = self.condition.clone();
+        self.stands_under(self.b.span(node).start, written.clone());
+        if !is_linkage {
             let end = node.child_by_field_name("alternative").map_or(self.b.span(node).end, |next| self.b.span(next).start);
-            (self.state.is_chosen, self.state.until) = (true, Some(end));
-            self.state.is_unusual |= holds == Some(false);
+            self.state.until = Some(end);
+            self.state.is_chosen |= !is_guard;
+            self.state.is_unusual |= !is_guard && holds == Some(false);
         }
         for (field, part) in fields(node) {
             if field != "alternative" {
@@ -388,12 +461,24 @@ impl Cpp<'_, '_> {
                 self.state = State { is_chosen: true, is_unusual, until, ..around };
             }
             if part.kind() == "preproc_else" {
+                let other = match &written {
+                    Some(Condition::Not(each)) => each.first().cloned(),
+                    written => written.clone().map(|written| Condition::Not(vec![written])),
+                };
+                self.stands_under(self.b.span(part).start, other);
                 self.children(part);
             } else {
                 self.arm(part);
             }
         }
+        self.stands_under(self.b.span(node).end, outside);
         self.state = around;
+    }
+
+    /// Takes note of the condition that is in force from a place on.
+    fn stands_under(&mut self, from: u32, condition: Option<Condition>) {
+        self.b.facts.conditions.push((from, condition.clone()));
+        self.condition = condition;
     }
 
     /// Whether a condition holds in the usual build, if its form says so.

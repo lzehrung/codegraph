@@ -19,22 +19,19 @@ pub(super) trait Lowering<'s>: Sized {
             return Builder::unknown();
         }
         if node.is_error() {
-            // Whole forms keep their meaning in broken text. The loose words around them have none.
-            for part in parts(node) {
-                if part.named_child_count() > 0 {
-                    self.node(part);
-                } else {
-                    self.loose(part);
-                }
-            }
+            self.broken(node);
             return Builder::unknown();
         }
         self.builder().arrive(node);
         self.read(node)
     }
 
-    /// A word that belongs to no form, because the parser could not read what is around it.
-    fn loose(&mut self, _: Node) {}
+    /// Reads broken text. Whole forms keep their meaning in it. The loose words around them have none.
+    fn broken(&mut self, node: Node) {
+        for part in parts(node).filter(|part| part.named_child_count() > 0) {
+            self.node(part);
+        }
+    }
 
     fn children(&mut self, node: Node) {
         for child in parts(node) {

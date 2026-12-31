@@ -205,7 +205,7 @@ impl Cpp<'_, '_> {
             self.node(node);
             return;
         };
-        let front = Front { ty: Builder::unknown(), flags: Properties::default(), form: Form::Variable, from: None };
+        let front = Front { ty: Builder::unknown(), flags: Properties::default(), form: Form::Variable, from: None, is_typed: true };
         let decl = self.declarator(name, Front { from: Some(self.b.span(value).end), ..front });
         self.initializer(value, decl);
     }

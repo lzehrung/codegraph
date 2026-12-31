@@ -57,12 +57,13 @@ impl Cpp<'_, '_> {
             flags |= Flags::VARIANT;
         }
         let is_alone = node.child_by_field_name("declarator").is_none();
+        let is_typed = node.child_by_field_name("type").is_some();
         let (mut ty, mut last) = (Builder::unknown(), None);
         for (field, part) in fields(node) {
             match field {
                 "type" if part.kind().ends_with("_specifier") && has_members(part) => ty = self.class(part, is_alone),
                 "type" => ty = self.ty(part),
-                "declarator" => last = self.declarator(part, Front { ty, flags, form, from: None }),
+                "declarator" => last = self.declarator(part, Front { ty, flags, form, from: None, is_typed }),
                 "default_value" | "value" => self.initializer(part, last),
                 _ => drop(self.node(part)),
             }
@@ -71,13 +72,14 @@ impl Cpp<'_, '_> {
 
     fn function(&mut self, node: Node) {
         let flags = self.front(node);
+        let is_typed = node.child_by_field_name("type").is_some();
         let around = (self.this, std::mem::take(&mut self.entered));
         let mut ty = Builder::unknown();
         for (field, part) in fields(node) {
             match (field, part.kind()) {
                 ("type", _) => ty = self.ty(part),
                 ("declarator", _) => {
-                    self.declarator(part, Front { ty, flags, form: Form::Body, from: None });
+                    self.declarator(part, Front { ty, flags, form: Form::Body, from: None, is_typed });
                     self.end_head(node);
                     self.this = self.object().or(around.0);
                 }
@@ -92,7 +94,7 @@ impl Cpp<'_, '_> {
     }
 
     /// The type of `this` in a function that stands outside of its class. It is known by the name in front of the function.
-    fn object(&self) -> Option<TermId> {
+    pub(super) fn object(&self) -> Option<TermId> {
         let mut scopes = self.b.facts.scopes_from(self.b.scope()).take(self.entered);
         scopes.find_map(|(_, scope)| match scope.opening {
             Some(Opening::MembersOf(of)) => Some(of),
@@ -104,7 +106,7 @@ impl Cpp<'_, '_> {
     fn alias(&mut self, node: Node) {
         let Some(name) = node.child_by_field_name("name") else { return };
         let is_space = node.kind() == "namespace_alias_definition";
-        let front = Front { ty: Builder::unknown(), flags: self.marks(), form: Form::Alias, from: None };
+        let front = Front { ty: Builder::unknown(), flags: self.marks(), form: Form::Alias, from: None, is_typed: true };
         let decl = self.declarator(name, front);
         for part in parts(node).filter(|part| *part != name) {
             let ty = match part.kind() {
@@ -138,14 +140,14 @@ impl Cpp<'_, '_> {
         self.b.leave();
     }
 
-    fn template_parameter(&mut self, node: Node) {
+    pub(super) fn template_parameter(&mut self, node: Node) {
         if !node.kind().contains("type_parameter") && node.kind() != "template_template_parameter_declaration" {
             let (mut ty, kind) = (Builder::unknown(), node.kind());
             for (field, part) in fields(node) {
                 match field {
                     "type" => ty = self.ty(part),
                     "declarator" if kind.ends_with("parameter_declaration") && !part.kind().starts_with("abstract_") => {
-                        self.declarator(part, Front { ty, flags: Flags::LOCAL.into(), form: Form::Parameter, from: None });
+                        self.declarator(part, Front { ty, flags: Flags::LOCAL.into(), form: Form::Parameter, from: None, is_typed: true });
                     }
                     _ => drop(self.node(part)),
                 }
@@ -230,7 +232,7 @@ impl Cpp<'_, '_> {
             match field {
                 "type" => ty = self.ty(part),
                 "declarator" => {
-                    decl = self.declarator(part, Front { ty, flags: Properties::default(), form: Form::Variable, from });
+                    decl = self.declarator(part, Front { ty, flags: Properties::default(), form: Form::Variable, from, is_typed: true });
                 }
                 "right" => {
                     let of = self.node(part);

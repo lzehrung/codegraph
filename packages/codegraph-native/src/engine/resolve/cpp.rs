@@ -13,7 +13,7 @@ use crate::engine::facts::cpp::{MACROS, TAGS};
 use crate::engine::facts::flags::cpp as marks;
 use crate::engine::facts::{of_values, ROOT_PATH};
 use crate::engine::name::HashedSet;
-use crate::engine::tables::{directory_of, join, Candidates, End, Given, Standing as At, Stars};
+use crate::engine::tables::{directory_of, join, Candidates, End, Given, Item, Standing as At, Stars};
 
 /// How many files of one name are looked at for the end of a path in an `#include`.
 const MAX_NAMESAKES: usize = 64;
@@ -205,11 +205,20 @@ impl<'g> Resolver<'g> {
     /// What one namespace or class has itself. The own name of a class is one of them, which also stands for its constructors.
     fn cpp_level(&self, ask: &Ask, key: ThingKey, class: Option<Symbol>) -> Said {
         match class.and_then(|class| self.item_of(class)) {
-            Some(item) if item.name == ask.name && is_type(item.kind) => {
+            Some(item) if is_type(item.kind) && self.is_known_as(&item, ask.name) => {
                 Said::Here(self.found(&Found { symbol: item.symbol, kind: item.kind, flags: item.flags, ty: key }))
             }
             _ => self.cpp_own(ask, key, class),
         }
+    }
+
+    /// Whether a class has this name in its own body. There `Box` is the `Box<int>` that is being declared.
+    fn is_known_as(&self, item: &Item<'g>, name: Name) -> bool {
+        let own = || {
+            let own = self.facts.decl_with_stable(item.symbol.stable).filter(|_| item.symbol.file == self.file)?;
+            Some(Name::new(self.facts.text(self.facts.decls[own].name)))
+        };
+        item.name == name || marks::special(item.flags) && own() == Some(name)
     }
 
     /// What a namespace or a class declares itself.
@@ -220,7 +229,7 @@ impl<'g> Resolver<'g> {
                 return Said::Outside(None);
             }
             if let Some(space) = self.reader.namespace(key, ask.name) {
-                return self.cpp_part(space);
+                return self.cpp_part(ask, space);
             }
         }
         let meaning = if is_before { Meaning::TYPE } else { ask.usage.meaning(self.rules) };
@@ -233,12 +242,21 @@ impl<'g> Resolver<'g> {
     }
 
     /// The part of a namespace that this file sees first. All parts have one identity.
-    fn cpp_part(&self, space: Symbol) -> Said {
-        let there = |file: FileId| Symbol { file, ..space };
-        let is_there = |file: &&FileId| self.item_of(there(**file)).is_some();
-        match self.cpp_seen().0.iter().find(is_there) {
-            Some(file) => Said::Here(Resolution::Target(there(*file))),
-            None => Said::Perhaps(Resolution::Target(space)),
+    fn cpp_part(&self, ask: &Ask, space: Symbol) -> Said {
+        // A part further down in the file itself is none yet.
+        let is_open = |item: &Item<'g>| {
+            let own = Some(item.symbol.stable).filter(|_| item.symbol.file == self.file);
+            let own = own.and_then(|own| self.facts.decl_with_stable(own)).zip(ask.id);
+            own.is_none_or(|(own, id)| self.facts.decls[own].span.start <= self.facts.uses[id].span.start)
+        };
+        let each = self.cpp_seen().0.iter().filter_map(|file| self.item_of(Symbol { file: *file, ..space }));
+        let mut each = each.filter(is_open);
+        // What a macro opens is only likely.
+        let is_written = |item: &Item| !marks::unusual(item.flags);
+        let first = each.next();
+        match first.filter(is_written).or_else(|| each.find(is_written)) {
+            Some(item) => Said::Here(Resolution::Target(item.symbol)),
+            None => Said::Perhaps(Resolution::Target(first.map_or(space, |item| item.symbol))),
         }
     }
 
@@ -300,10 +318,27 @@ impl<'g> Resolver<'g> {
             }
         }
         match &things[..] {
+            // What nobody here has a body for can come from a library, and so can what stands in another arm of an `#if`.
+            [only] if only.iter().all(|each| self.is_elsewhere(ask, each)) => {
+                self.cpp_thing(only).map_or(Said::No, Said::Perhaps)
+            }
             [only] => self.cpp_thing(only).map_or(Said::No, Said::Here),
             [first, ..] if self.reader.is_trusting => self.cpp_thing(first).map_or(Said::No, Said::Here),
             all => Said::Here(self.at_most(all.iter().map(|thing| thing[0].symbol), Reason::SeveralMembers)),
         }
+    }
+
+    /// Whether a declaration only says that something else has the thing, or stands where few builds read it.
+    fn is_elsewhere(&self, ask: &Ask, found: &Found) -> bool {
+        let is_promised = marks::bodiless(found.flags) && is_type(found.kind);
+        is_promised || marks::unusual(found.flags) && !self.is_inside(ask, found)
+    }
+
+    /// Whether a use stands in the arm of an `#if` that a declaration of the same file stands in, or something in there.
+    fn is_inside(&self, ask: &Ask, found: &Found) -> bool {
+        let own = Some(found.symbol.stable).filter(|_| found.symbol.file == self.file);
+        let own = own.and_then(|own| self.facts.decl_with_stable(own)).zip(ask.id);
+        own.is_some_and(|(own, id)| self.facts.uses[id].span.start < self.facts.decls[own].visible_from)
     }
 
     /// What the declarations of one thing stand for: the body first, if there is only one.
@@ -384,7 +419,7 @@ impl<'g> Resolver<'g> {
             Some(self.facts.decls[self.facts.decl_with_stable(own)?].span.start)
         };
         // Without brackets behind it, the name of a macro with parameters is something else.
-        let is_used = |each: &Found| is_only || !is_function(each) || matches!(ask.usage, Usage::Call(_));
+        let is_used = |each: &Found| is_only || !is_function(each) || matches!(ask.usage, Usage::Call(_) | Usage::Perhaps);
         found.retain(|each| is_used(each) && self.cpp_sees(each.symbol.file) && own(each).is_none_or(|start| start < at));
         // The last definition in the file itself takes the place of all before it, up to the end of its arm of an `#if`.
         let last = found.iter().filter(|each| own(each).is_some()).max_by_key(|each| own(each)).copied();
@@ -394,7 +429,10 @@ impl<'g> Resolver<'g> {
         }
         match found[..] {
             [] => None,
-            [only] => Some((Resolution::Target(only.symbol), !marks::chosen(only.flags))),
+            [only] if !is_only && marks::unusual(only.flags) && !self.reader.is_trusting => {
+                Some((self.at_most([only.symbol].into_iter(), Reason::BuildVariants), true))
+            }
+            [only] => Some((Resolution::Target(only.symbol), is_only || !marks::chosen(only.flags))),
             _ if self.reader.is_trusting => {
                 let usual = found.iter().find(|each| !marks::unusual(each.flags)).unwrap_or(&found[0]);
                 Some((Resolution::Target(usual.symbol), true))
@@ -407,7 +445,13 @@ impl<'g> Resolver<'g> {
     pub(crate) fn cpp_picked(&self, id: UseId, found: Resolution) -> Resolution {
         let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: self.facts.uses[id].usage };
         match self.cpp_macro(&ask, false) {
-            None => found,
+            // A constructor of what the other name stands for.
+            None if matches!(ask.usage, Usage::Call(_))
+                && self.item_behind(found).is_some_and(|item| item.flags.has(Flags::ALIAS)) =>
+            {
+                self.perhaps(found)
+            }
+            None => self.cpp_in_arm(id, found),
             // Some builds have no such macro, and there the name is what it is without.
             Some((own, false)) if found.is_found() && !self.reader.is_trusting => {
                 let targets = self.parted([own, self.as_shared(found)].into_iter()).0;
@@ -415,6 +459,27 @@ impl<'g> Resolver<'g> {
                 Resolution::OneOf(self.set(Set { targets: targets.into(), rest, is_one: false }))
             }
             Some((own, _)) => own,
+        }
+    }
+
+    /// What a name means that several arms of an `#if` around it declare in one function: the one in its own arm.
+    fn cpp_in_arm(&self, id: UseId, found: Resolution) -> Resolution {
+        let each = &self.facts.uses[id];
+        let Lexical::Among(among) = each.lexical else { return found };
+        let binders = self.facts.among[among].each.iter();
+        let own: Vec<_> = binders.filter_map(|each| if let Binder::Decl(own) = each { Some(*own) } else { None }).collect();
+        let here = self.facts.conditions_at((each.scope, each.span.start));
+        let condition = |own: DeclId| self.facts.conditions_at(self.facts.place_of(Binder::Decl(own))).first().copied();
+        if let Some(own) = own.iter().find(|own| condition(**own).is_some_and(|own| here.contains(&own))) {
+            return self.declared(*own);
+        }
+        let usual = own.iter().find(|own| !marks::unusual(self.facts.decls[**own].flags)).or(own.first());
+        match usual {
+            Some(usual) if self.reader.is_trusting => self.declared(*usual),
+            _ => {
+                let symbols = own.iter().map(|own| Symbol { file: self.file, stable: self.facts.decls[*own].stable });
+                self.at_most(symbols, Reason::BuildVariants)
+            }
         }
     }
 

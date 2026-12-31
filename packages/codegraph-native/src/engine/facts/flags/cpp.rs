@@ -14,4 +14,6 @@ own_flags! {
     UNUSUAL = 5 => unusual,
     /// The types of its parameters are no part of its name, as in C.
     PLAIN = 6 => plain,
+    /// A template for certain arguments, which is known by them as well: `Box<int>`.
+    SPECIAL = 7 => special,
 }

@@ -11,6 +11,8 @@ pub(super) struct Front {
     pub form: Form,
     /// Where the names are known from on, if not directly behind them.
     pub from: Option<u32>,
+    /// Whether a type stands in front. Without one, only a constructor is a function.
+    pub is_typed: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -172,9 +174,16 @@ impl Cpp<'_, '_> {
         }
         let kind = if is_alias { DeclKind::Type } else { DeclKind::Variable };
         let decl = self.b.declare_in(name, kind, flags, scope, container);
+        self.until(decl);
         let from = front.from.unwrap_or(self.b.span(name).end);
         let own = &mut self.b.facts.decls[decl];
-        own.visible_from = from;
+        if own.flags.has(Flags::LOCAL) {
+            own.visible_from = from;
+            // Another arm of the `#if` can declare it as well.
+            if marks::chosen(own.flags) {
+                own.flags |= Flags::VARIANT;
+            }
+        }
         own.typing = if front.ty == Builder::unknown() { Typing::Unknown } else { Typing::Written(front.ty) };
         if is_alias {
             own.meaning = Meaning::VALUE | Meaning::TYPE;
@@ -182,8 +191,17 @@ impl Cpp<'_, '_> {
         Some(decl)
     }
 
+    /// Says up to where a declaration certainly counts that stands in an arm of an `#if`. A name inside a function has another
+    /// use for the place.
+    pub(super) fn until(&mut self, decl: DeclId) {
+        let own = &mut self.b.facts.decls[decl];
+        if let (Some(until), false) = (self.state.until, own.flags.has(Flags::LOCAL)) {
+            own.visible_from = until;
+        }
+    }
+
     /// The scope around the parameters of the templates that the current place stands in.
-    fn outside_of_heads(&self) -> ScopeId {
+    pub(super) fn outside_of_heads(&self) -> ScopeId {
         let mut scopes = self.b.facts.scopes_from(self.b.scope());
         scopes.find(|(_, scope)| scope.kind != ScopeKind::Head).map_or(Builder::module_scope(), |(scope, _)| scope)
     }
@@ -197,16 +215,25 @@ impl Cpp<'_, '_> {
         let is_value = |list: Node| {
             let is_plain = |part: Node| part.kind() == "parameter_declaration" && part.named_child_count() == 1;
             let is_name = |part: Node| part.named_child(0).is_some_and(|ty| ty.kind().ends_with("identifier"));
-            list.named_child_count() > 0 && parts(list).all(|part| is_plain(part) && is_name(part))
+            let is_all_names = || list.named_child_count() > 0 && parts(list).all(|part| is_plain(part) && is_name(part));
+            list.has_error() || is_all_names()
         };
         if let (Some(name), true, Some(list)) = (name, is_inside && front.form == Form::Variable, parameters) {
             if is_value(list) {
                 let decl = self.variable(name, front);
+                if list.has_error() {
+                    self.opaque(list);
+                    return decl;
+                }
                 for argument in parts(list).filter_map(|part| part.named_child(0)) {
                     self.path(argument, None, Usage::Read);
                 }
                 return decl;
             }
+        }
+        if let Some(name) = name.filter(|name| !front.is_typed && self.is_call(*name)) {
+            self.of_call(name, parameters, front.form);
+            return None;
         }
         let results = self.b.list(&[front.ty]);
         let signature = self.b.facts.signatures.push(Signature { results, ..Signature::default() });
@@ -255,6 +282,27 @@ impl Cpp<'_, '_> {
         decl
     }
 
+    /// Whether what looks like a function without a type is the call of a macro: `KIT_TEST(first, second) {}`.
+    fn is_call(&self, name: Node) -> bool {
+        let class = self.b.facts.scopes[self.outside_of_heads()].decl.map(|class| self.b.facts.decls[class].name);
+        let is_constructor = class.is_some_and(|class| self.b.facts.text(class) == self.b.text(name));
+        let is_old = self.is_c && self.b.text(name).contains(char::is_lowercase);
+        matches!(name.kind(), "field_identifier" | "identifier") && !is_constructor && !is_old
+    }
+
+    /// Reads such a call. What the macro makes of its arguments nobody knows, and its body is one of a function.
+    fn of_call(&mut self, name: Node, parameters: Option<Node>, form: Form) {
+        self.b.add_use(name, Place::Bare, Usage::Call(None));
+        if let Some(list) = parameters {
+            self.opaque(list);
+        }
+        if form == Form::Body {
+            let scope = self.b.enter(ScopeKind::Function, self.b.span(name));
+            self.b.facts.scopes[scope].opening = None;
+            self.entered = 1;
+        }
+    }
+
     /// Says where the scopes of a head end, which nobody knew at its start.
     pub(super) fn end_head(&mut self, node: Node) {
         let (end, mut scope) = (self.b.span(node).end, self.b.scope());
@@ -265,7 +313,7 @@ impl Cpp<'_, '_> {
         }
     }
 
-    fn is_inside_code(&self) -> bool {
+    pub(super) fn is_inside_code(&self) -> bool {
         let is_code = |kind| matches!(kind, ScopeKind::Function | ScopeKind::Block);
         let mut around = self.b.facts.scopes_from(self.b.scope()).map(|(_, scope)| scope.kind);
         around.find(|kind| *kind != ScopeKind::Head).is_some_and(is_code)
@@ -292,6 +340,7 @@ impl Cpp<'_, '_> {
         let known: String = self.b.text(name).split_whitespace().collect();
         let known = self.b.name_as(&known, self.b.text(own));
         let decl = self.b.declare_at(own, known, DeclKind::Function, flags, scope, container);
+        self.until(decl);
         if let Some(arguments) = name.child_by_field_name("arguments") {
             self.children(arguments);
         }
@@ -354,7 +403,7 @@ impl Cpp<'_, '_> {
                 "type" => ty = self.ty(part),
                 "declarator" if part.kind().starts_with("abstract_") => ty = self.nameless(part, ty),
                 "declarator" => {
-                    let front = Front { ty, flags: Flags::LOCAL.into(), form: Form::Parameter, from: None };
+                    let front = Front { ty, flags: Flags::LOCAL.into(), form: Form::Parameter, from: None, is_typed: true };
                     decl = self.declarator(part, front);
                 }
                 _ => drop(self.node(part)),
