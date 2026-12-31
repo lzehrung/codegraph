@@ -1,18 +1,9 @@
 //! What a name means in Ruby files. Each form stands beside something of the same name that it does not mean.
 
 use super::super::support::{ask, file_id, uses_of, Fixture};
+use super::check;
 use crate::engine::answers::Purpose;
 use crate::engine::facts::{is_own_file, DeclKind};
-
-/// What the name behind `|` in each quote of `main.rb` means, in a project with these files besides.
-fn check(others: &[(&str, &str)], main: &str, expected: &[(&str, &str)]) {
-    let files: Vec<_> = others.iter().copied().chain([("main.rb", main)]).collect();
-    let now = Fixture::new(&files).now();
-    for (quote, meant) in expected {
-        let found = ask(&now, "main.rb", main, quote).join(" and ");
-        assert_eq!(found, *meant, "{quote}");
-    }
-}
 
 #[test]
 fn a_variable_begins_at_its_first_write_and_stays_in_its_method() {
@@ -32,7 +23,7 @@ row = later
 ";
     check(&[], main, &[
         // Neither a method nor a class sees the variable of the file.
-        ("def size; |row", "Unresolved(UnknownReceiver)"),
+        ("def size; |row", "External"),
         ("|row += 1", "main.rb:4:3 row"),
         ("by = |row", "main.rb:6:12 row"),
         ("key: |by", "main.rb:6:17 by"),
@@ -42,7 +33,7 @@ row = later
         ("|more, block]", "main.rb:6:45 more"),
         ("|block]", "main.rb:6:52 block"),
         // Before its first write, the word is a call.
-        ("end\n|later\n", "Unresolved(UnknownReceiver)"),
+        ("end\n|later\n", "External"),
         ("3\n|later", "main.rb:11:1 later"),
         ("|row = later", "main.rb:1:1 row"),
     ]);
@@ -114,7 +105,7 @@ unseen
         ("TEXT\n|unseen", "main.rb:16:14 unseen"),
         // Without a value, a key stands for the variable of the name.
         ("{|first:", "main.rb:1:1 first"),
-        ("|other:}", "Unresolved(UnknownReceiver)"),
+        ("|other:}", "External"),
         ("|first =>", "main.rb:1:1 first"),
         ("|left: 1", "Unresolved(UnknownReceiver)"),
     ]);
@@ -191,7 +182,7 @@ case left when Box, ::Box then 1 end
 #[test]
 fn a_method_and_a_constant_of_one_name_are_two_things() {
     let main = "class Row; end\ndef Row(of) = of\nRow.new\nRow(1)\n";
-    check(&[], main, &[("\n|Row.new", "main.rb:1:7 Row"), ("\n|Row(1)", "Unresolved(UnknownReceiver)")]);
+    check(&[], main, &[("\n|Row.new", "main.rb:1:7 Row"), ("\n|Row(1)", "main.rb:2:5 Row")]);
 }
 
 #[test]
@@ -327,4 +318,13 @@ fn no_list_is_complete_yet() {
         let found = uses_of(&now, "main.rb", main, &format!("|{name}"), Purpose::Read);
         assert!(found.iter().any(|each| each.contains("OpenUse")), "{name}: {found:?}");
     }
+}
+
+#[test]
+fn a_module_that_another_file_names_has_what_stands_above_it() {
+    let kit = "class Base; class Part; def size = 1; end; end\nclass Kit < Base; end\nclass Lid < Kit::Part; end\n";
+    check(&[("kit.rb", kit)], "class Low < Lid; def go = size; end\nKit::Part\n", &[
+        ("go = |size", "kit.rb:1:29 size"),
+        ("Kit::|Part", "kit.rb:1:19 Part"),
+    ]);
 }

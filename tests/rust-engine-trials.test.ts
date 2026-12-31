@@ -79,10 +79,10 @@ describe("a language on trial in the Rust engine", () => {
 
   it("answers what its rules can prove, and changes no answer of the other languages", async () => {
     const [today, trial] = [await build(""), await build("CPP RUBY")];
-    // Ruby has rules for constants and variables, and none for methods yet. No list of C and C++ is complete yet.
+    // Ruby finds constants, variables and the methods of an object that the code names. No list of C and C++ is complete yet.
     const asked = [
       ["use.rb", 2, "Box", "box.rb:1"],
-      ["box.rb", 3, "size", "not_found"],
+      ["box.rb", 3, "size", "box.rb:2"],
       ["kit.cpp", 3, "size", "kit.cpp:2"],
       ["row.c", 3, "width", "row.c:2"],
     ] as const;
