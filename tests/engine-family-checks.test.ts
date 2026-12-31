@@ -127,6 +127,33 @@ describe("family checks in the shared code of the Rust engine", () => {
     });
   });
 
+  it("keeps declaration marks inside their owning family, even through aliases", () => {
+    const own = [
+      "use crate::engine::facts::flags::{jvm as marks};",
+      "fn f(p: Properties) { marks::generated(p); }",
+      "// flags::csharp is not a dependency",
+    ].join("\n");
+    withEngine({ "resolve/jvm_kotlin.rs": own }, (run, write) => {
+      expect(run("--check").status).toBe(0);
+      const denied = [
+        ["answers/csharp.rs", "fn f(p: Properties) { crate::engine::facts::flags::jvm::generated(p); }"],
+        ["rules/mod.rs", "use crate::engine::facts::flags::rust as marks;"],
+        ["answers/csharp.rs", "use crate::engine::facts::flags::{jvm as my_marks};"],
+        ["answers/csharp.rs", "use crate::engine::facts::flags::r#jvm as my_marks;"],
+        ["resolve/jvm_kotlin.rs", "use crate::engine::facts::{flags as renamed};"],
+        ["rules/mod.rs", "fn f(p: Properties) { marks::generated(p); }"],
+      ];
+      for (const [file, source] of denied) {
+        write(file, source);
+        const result = run("--check");
+        expect(result.status, source).toBe(1);
+        expect(result.stderr).toContain(`${file}:1: ${source}`);
+        if (file === "rules/mod.rs") write(file, "struct Rules {\n}\n");
+        else write(file, file === "resolve/jvm_kotlin.rs" ? own : "");
+      }
+    });
+  });
+
   it("fails on a new check and on an entry that is gone, and only shrinks its baseline", () => {
     const check = "let is_same = family == Family::Go;";
     withEngine({ "answers/graph.rs": `${check}\n` }, (run, write) => {

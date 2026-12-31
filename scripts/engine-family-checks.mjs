@@ -6,6 +6,7 @@
  * A file belongs to a family if a directory or the file has a name of the family as its first word: `facts/go/types.rs`,
  * `resolve/go_imports.rs`. All others are shared, apart from the lists of what exists and the tests. The kinds of nodes
  * that a grammar has are a language in disguise, so shared code that builds facts must not name them either.
+ * Declaration marks are private to their family even in files exempt from the general family check.
  *
  * What one family alone answers is no question for the others, so each question needs two of them. One that waits for a
  * family whose answer is not written yet stands in the baseline with that family and its reason, until the answer comes.
@@ -35,7 +36,7 @@ const NEUTRAL = /^(?:None|false|&\[\]|\|_(?:, _)*\| .*[^{])$/;
 /** The names, strings and marks of a Rust text, without comments and without what only tests compile. */
 function tokensOf(text) {
   const pattern =
-    /\/\/[^\n]*|\/\*[\s\S]*?\*\/|b?r(#*)"[\s\S]*?"\1|b?"(?:\\[\s\S]|[^"\\])*"|b?'(?:\\[^\n]+?|[^'\\\n])'|'?[A-Za-z_]\w*|\d\w*|\S/g;
+    /\/\/[^\n]*|\/\*[\s\S]*?\*\/|b?r(#*)"[\s\S]*?"\1|b?"(?:\\[\s\S]|[^"\\])*"|b?'(?:\\[^\n]+?|[^'\\\n])'|(?:r#|')?[A-Za-z_]\w*|\d\w*|\S/g;
   const tokens = [];
   let line = 1;
   let at = 0;
@@ -43,7 +44,9 @@ function tokensOf(text) {
     line += text.slice(at, match.index).split("\n").length - 1;
     at = match.index;
     const [written] = match;
-    if (!written.startsWith("//") && !written.startsWith("/*")) tokens.push({ text: written, line });
+    if (!written.startsWith("//") && !written.startsWith("/*")) {
+      tokens.push({ text: written.replace(/^r#(?=[A-Za-z_])/, ""), line });
+    }
   }
   return withoutTests(tokens);
 }
@@ -85,8 +88,27 @@ function familyNames(engine) {
   return names;
 }
 
-function isOwned(file, names) {
-  return file.split("/").some((part) => names.has(wordsOf(part)[0]));
+/** Check the written path before `as` can hide a family's mark module. */
+function wrongMark(tokens, at, names, owner) {
+  const word = (offset) => tokens[at + offset]?.text;
+  if (word(0) === "marks") return !owner && (word(1) === "as" || (word(1) === ":" && word(2) === ":"));
+  if (word(0) !== "flags") return false;
+  // Keep the root's spelling visible, and require every family import to name its source.
+  if (word(1) === "as") return true;
+  if (word(1) !== ":" || word(2) !== ":") return false;
+  const forbidden = (name) => name === "*" || (names.has(name) && name !== owner);
+  if (word(3) !== "{") return forbidden(word(3));
+  let depth = 0;
+  for (let offset = 4; word(offset); offset++) {
+    const name = word(offset);
+    if (!depth && name === "}") break;
+    if (!depth && ["{", ","].includes(word(offset - 1))) {
+      if (forbidden(name) || (name === "self" && word(offset + 1) === "as")) return true;
+    }
+    if (name === "{") depth++;
+    if (name === "}") depth--;
+  }
+  return false;
 }
 
 /** Whether the token at a position tells languages apart. */
@@ -113,20 +135,31 @@ function walk(directory, prefix = "") {
   });
 }
 
-/** The lines of shared files that hold a check. */
+/** Collect general family checks and the non-exempt mark access violations. */
 function findSites(root) {
   const engine = path.join(root, ENGINE);
   const names = familyNames(engine);
-  const shared = walk(engine).filter((file) => {
-    return !file.startsWith("tests/") && !LISTS.has(file) && !isOwned(file, names);
-  });
-  return shared.sort().flatMap((file) => {
+  const sites = [];
+  const marks = [];
+  for (const file of walk(engine).sort()) {
+    if (file.startsWith("tests/")) continue;
+    const owner = file
+      .split("/")
+      .map((part) => wordsOf(part)[0])
+      .find((name) => names.has(name));
     const text = fs.readFileSync(path.join(engine, file), "utf8");
     const tokens = tokensOf(text);
-    const checks = tokens.filter((_, at) => isCheck(tokens, at, names, file.startsWith("facts/")));
     const lines = text.split(/\r?\n/);
-    return [...new Set(checks.map(({ line }) => line))].map((line) => ({ file, line, code: lines[line - 1].trim() }));
-  });
+    const found = (check) => {
+      const checked = new Set(tokens.filter(check).map(({ line }) => line));
+      return [...checked].map((line) => ({ file, line, code: lines[line - 1].trim() }));
+    };
+    marks.push(...found((_, at) => wrongMark(tokens, at, names, owner)));
+    if (!owner && !LISTS.has(file)) {
+      sites.push(...found((_, at) => isCheck(tokens, at, names, file.startsWith("facts/"))));
+    }
+  }
+  return { sites, marks };
 }
 
 /** What is wrong with the questions: too few families answer one, or one waits for a family without a need. */
@@ -180,7 +213,12 @@ function readBaseline(file) {
 
 function compare(root, write) {
   const file = path.join(root, BASELINE);
-  const current = grouped(findSites(root));
+  const { sites: familyChecks, marks } = findSites(root);
+  if (marks.length) {
+    const shown = marks.map(({ file, line, code }) => `${ENGINE}/${file}:${line}: ${code}`);
+    throw new Error(`Only a language family can read its own declaration marks:\n${shown.join("\n")}`);
+  }
+  const current = grouped(familyChecks);
   const { sites: baseline, waiting } = readBaseline(file);
   const isNew = ([key, entry]) => entry.count > (baseline?.get(key)?.count ?? 0);
   const added = baseline || !write ? [...current].filter(isNew).map(([, entry]) => entry) : [];
@@ -229,7 +267,7 @@ try {
     throw new Error("Usage: node scripts/engine-family-checks.mjs [--root <checkout>] [--check | --write-baseline]");
   }
   if (mode) compare(root, mode === "--write-baseline");
-  else for (const { file, line, code } of findSites(root)) console.log(`${file}:${line}: ${code}`);
+  else for (const { file, line, code } of findSites(root).sites) console.log(`${file}:${line}: ${code}`);
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;
