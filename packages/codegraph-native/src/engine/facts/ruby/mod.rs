@@ -377,7 +377,8 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         self.b.leave();
     }
 
-    /// `size: 1` in a call or a hash. Without a value it stands for the variable or the method of the name.
+    /// `size: 1` in a call or a hash. Without a value it stands for the variable or the method of the name. The key of
+    /// `size => 1` is a value.
     fn pair(&mut self, node: Node) {
         let Some(key) = node.child_by_field_name("key") else { return };
         let value = node.child_by_field_name("value");
@@ -387,7 +388,11 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             self.name_term(key, place, Usage::Read);
             return;
         }
-        self.unknown(key);
+        if key.kind() == "hash_key_symbol" {
+            self.unknown(key);
+        } else {
+            self.node(key);
+        }
         value.map(|value| self.node(value));
     }
 

@@ -96,7 +96,7 @@ impl Ruby<'_, '_, '_> {
             (self.around.home, container, Flags::MEMBER, Place::Member(of))
         };
         if is_write && !self.b.has_declared(path_of(container, name)) {
-            self.b.declare_in(node, DeclKind::Variable, flags | Flags::PART | Flags::UNLISTED, scope, container);
+            self.b.declare_in(node, DeclKind::Variable, flags | Flags::PART | Flags::UNLISTED | Flags::OPEN_USES, scope, container);
             return Builder::unknown();
         }
         self.b.name_term(node, place, usage)
@@ -119,19 +119,21 @@ impl Ruby<'_, '_, '_> {
 
     pub(super) fn parameters(&mut self, list: Option<Node>) {
         for each in list.into_iter().flat_map(parts) {
-            self.parameter(each);
+            // A call can name it, and no rule reads that yet.
+            let flags = if each.kind() == "keyword_parameter" { Flags::OPEN_USES } else { Flags::default() };
+            self.parameter(each, flags);
         }
     }
 
-    fn parameter(&mut self, node: Node) {
+    fn parameter(&mut self, node: Node, flags: Flags) {
         match node.kind() {
             "identifier" => {
                 self.read_texts(node.start_byte());
-                self.b.declare(node, DeclKind::Variable, Flags::LOCAL | Flags::PARAMETER);
+                self.b.declare(node, DeclKind::Variable, Flags::LOCAL | Flags::PARAMETER | flags);
             }
-            "destructured_parameter" => parts(node).for_each(|part| self.parameter(part)),
+            "destructured_parameter" => parts(node).for_each(|part| self.parameter(part, flags)),
             _ => {
-                node.child_by_field_name("name").into_iter().for_each(|name| self.parameter(name));
+                node.child_by_field_name("name").into_iter().for_each(|name| self.parameter(name, flags));
                 self.field(node, "value");
             }
         }

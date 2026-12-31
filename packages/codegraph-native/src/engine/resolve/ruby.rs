@@ -19,7 +19,11 @@ impl<'g> Resolver<'g> {
         if is_constant && self.ruby_is_bare(ask) {
             return self.ruby_own(ask, key);
         }
-        self.ruby_line(ask, key, &mut Vec::new())
+        match self.ruby_line(ask, key, &mut Vec::new()) {
+            // Whatever the project does not declare in one of its modules stands there by a gem.
+            Said::No if is_constant => Said::Outside(None),
+            said => said,
+        }
     }
 
     fn ruby_is_bare(&self, ask: &Ask) -> bool {
@@ -59,11 +63,19 @@ impl<'g> Resolver<'g> {
         bases.reverse();
         bases.sort_by_key(|base| base.kind == BaseKind::Extends);
         for base in bases {
-            let Some((above, _)) = self.eval_value(base.written).thing() else { continue };
-            let above = if is_of_class { above.of_name() } else { above };
-            match self.bounded(Said::Unread(Reason::TooFar), || self.ruby_line(ask, above, seen)) {
-                Said::No => {}
-                said => return said,
+            let said = match self.eval_value(base.written) {
+                Ty::Outside(_) => Said::No,
+                of => match of.thing() {
+                    Some((above, _)) => {
+                        let above = if is_of_class { above.of_name() } else { above };
+                        self.bounded(Said::Unread(Reason::TooFar), || self.ruby_line(ask, above, seen))
+                    }
+                    // Code works out what stands there: `include(old ? Early : Late)`.
+                    None => Said::Unread(Reason::Unsupported),
+                },
+            };
+            if said != Said::No {
+                return said;
             }
         }
         Said::No

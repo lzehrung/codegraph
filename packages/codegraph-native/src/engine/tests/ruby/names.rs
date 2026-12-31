@@ -95,6 +95,7 @@ text = <<~TEXT + other
 TEXT
 unseen
 {first:, other:}
+{ first => { left: 1 } }
 ";
     check(&[], main, &[
         ("  |error", "main.rb:3:17 error"),
@@ -112,6 +113,8 @@ unseen
         // Without a value, a key stands for the variable of the name.
         ("{|first:", "main.rb:1:1 first"),
         ("|other:}", "Unresolved(UnknownReceiver)"),
+        ("|first =>", "main.rb:1:1 first"),
+        ("|left: 1", "Unresolved(UnknownReceiver)"),
     ]);
 }
 
@@ -146,7 +149,7 @@ end
         ("Box::|DEEP", "kit.rb:2:24 DEEP"),
         // Nobody in the project has it, so it comes from a gem or from Ruby.
         ("|Gone, Kit", "External"),
-        ("Kit::|Gone", "Unresolved(NoSuchMember)"),
+        ("Kit::|Gone", "External"),
         // What the class around includes is no constant for a class further in.
         ("[|LIMIT, SIZE", "kit.rb:3:1 LIMIT"),
         ("LIMIT, |SIZE, FAR", "kit.rb:4:13 SIZE"),

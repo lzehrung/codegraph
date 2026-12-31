@@ -36,7 +36,8 @@ impl Ruby<'_, '_, '_> {
         };
         let is_top = container == ROOT_PATH;
         let scope = if is_top { Builder::module_scope() } else { scope };
-        let flags = if is_top { Flags::EXPORTED } else { Flags::MEMBER };
+        // Calls, symbols and strings can name whatever is no variable, and no rule reads them yet.
+        let flags = Flags::OPEN_USES | if is_top { Flags::EXPORTED } else { Flags::MEMBER };
         Some(Spot { name, scope, container, flags })
     }
 
@@ -170,7 +171,7 @@ impl Ruby<'_, '_, '_> {
         };
         let (token, known) = method_name(name, self.b.text(name));
         let spelled = self.b.name_as(known, self.b.text(token));
-        let decl = self.b.declare_at(token, spelled, DeclKind::Function, flags, around.home, container);
+        let decl = self.b.declare_at(token, spelled, DeclKind::Function, flags | Flags::OPEN_USES, around.home, container);
         let itself = match around.itself {
             _ if !is_known => Itself::Unknown,
             Itself::Main => Itself::Main,
