@@ -45,10 +45,11 @@ function declaresMember(owner: SyntaxNodeLike, node: SyntaxNodeLike, name: strin
 
 /** The word that the language keeps for itself, if a rename takes or gives up one. A member has a dot in front. */
 function keptWord(sup: LanguageSupport, { kind, localName }: SymbolDef, newName: string, dot: string) {
-  const { reservedNames, reservedTypeNames, fixedNames } = sup.identifierValidation ?? {};
+  const { reservedNames, reservedTypeNames, fixedNames, fixedCallableNames } = sup.identifierValidation ?? {};
   const isType = kind === SymbolKind.Class || kind === SymbolKind.Interface || kind === SymbolKind.TypeAlias;
   if (reservedNames?.test(dot + newName) || (isType && reservedTypeNames?.test(newName))) return newName;
-  return [newName, localName].find((name) => fixedNames?.test(dot + name));
+  const callableNames = kind === SymbolKind.Function ? fixedCallableNames : undefined;
+  return [newName, localName].find((name) => fixedNames?.test(dot + name) || callableNames?.test(dot + name));
 }
 
 /** The runner sees prefixes and exact hook names, not references to their declarations. */
