@@ -1,0 +1,1 @@
+Probe the filter of a Terraform variable file for the last part of a name with hyphens.

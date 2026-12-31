@@ -30,6 +30,8 @@ pub(super) static RULES: Rules = Rules {
     new_name_obstacle: |_, target, _, _, _| {
         Some(Doubt { kind: DoubtKind::OpenUse(Reason::Unsupported), file: target.file, at: None })
     },
+    key: |resolver, _, name, of| resolver.ruby_label(name, of),
+    built_in_call: |resolver, at, callee, args| Some(resolver.ruby_call(at, callee, args)),
     depends: crate::engine::resolve::ruby::depends,
     ..Rules::OPEN
 };
