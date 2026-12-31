@@ -150,6 +150,25 @@ lost 5 .cs: Declared outside the project
 
 The names come from the syntax tree, so words in strings and comments are not asked. The project is indexed without a cache and is not written to.
 
+### Hide one file
+
+A file that nobody can read must make an answer less certain, never different. `scripts/accuracy/shared/less.mjs` hides the text of one file after the other and asks for the definition of every name again. The whole project says what each name means, so this needs no compiler and works for every language:
+
+```sh
+node scripts/accuracy/shared/less.mjs dist ../ncalc --files 12
+```
+
+```text
+names 22034 files hidden 12
+certain 163324 likely 10698 open 1243 guessed 12 lost 72 denied 0 wrong 0
+  lost src/NCalc.Sync/ExpressionFunctionData.cs:6:13 Expression -> src/NCalc.Sync/Expression.cs:15:14, now The syntax around the name is not supported without src/NCalc.Async/AsyncExpression.cs | private Expression[] Arguments { get; } = arguments;
+  ...
+```
+
+- `wrong` counts names that certainly mean something else now, and `denied` those that are now said to be declared outside the project. Both are mistakes: `--fail-above <n>` exits with 1 if there are more than `n`.
+- `lost` counts definitions that can still be read and are no longer found. `open` counts names that depend on the hidden file, or can depend on it because they stand behind a dot.
+- `likely` is the same definition with low confidence, and `guessed` another one with low confidence.
+
 ## Local checks and CI
 
 - While iterating, run the narrowest affected tests plus `npm run check:fixtures`.
