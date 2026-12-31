@@ -229,7 +229,10 @@ fn a_block_can_run_for_somebody_else() {
     other.each { size }
     other.instance_eval { size }
     outside { gone }
+    loop { gone }
+    -> { size + gone }
   end
+  it { def helper = 1; helper }
 end
 ";
     check(&[], main, &[
@@ -245,6 +248,10 @@ end
         ("each { |size", "main.rb:4:7 size"),
         ("instance_eval { |size", "Unresolved(UnknownReceiver)"),
         ("outside { |gone", "Unresolved(UnknownReceiver)"),
+        ("loop { |gone", "Unresolved(UnknownReceiver)"),
+        ("-> { |size", "main.rb:4:7 size"),
+        ("size + |gone", "Unresolved(UnknownReceiver)"),
+        ("= 1; |helper", "main.rb:23:12 helper"),
     ]);
 }
 

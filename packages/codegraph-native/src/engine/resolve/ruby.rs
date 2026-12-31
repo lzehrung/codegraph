@@ -272,7 +272,11 @@ impl<'g> Resolver<'g> {
     /// comes last.
     fn ruby_last_of(&self, all: &Candidates) -> Said {
         if all.found.len() < 2 {
-            return self.said(all);
+            return match self.said(all) {
+                // A definition that no rule took can come later.
+                Said::Here(found) if all.is_open => Said::Perhaps(found),
+                said => said,
+            };
         }
         self.ruby_one_of(&all.found.iter().map(|each| self.found(each)).collect::<Vec<_>>())
     }

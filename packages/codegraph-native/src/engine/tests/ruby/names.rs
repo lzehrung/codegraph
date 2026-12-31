@@ -58,7 +58,7 @@ total -1
         ("+ |at", "main.rb:2:36 at"),
         ("| |total += row", "main.rb:1:1 total"),
         ("+= |row", "main.rb:6:14 row"),
-        ("; |inner", "External"),
+        ("; |inner", "Unresolved(UnknownReceiver)"),
         ("{ |total + row", "main.rb:1:1 total"),
         ("+ |row }", "main.rb:7:11 row"),
         ("{ |it +", "NotAReference"),

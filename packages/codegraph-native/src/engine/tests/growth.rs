@@ -35,7 +35,7 @@ fn file(path: &str, text: impl Into<String>) -> (String, String) {
     (path.into(), text.into())
 }
 
-const SHAPES: [Shape; 35] = [
+const SHAPES: [Shape; 38] = [
     Shape {
         name: "Ruby: classes below each other",
         edited: "a1.rb",
@@ -47,7 +47,12 @@ const SHAPES: [Shape; 35] = [
             each(n, |at| (format!("a{at}.rb"), text(at))).collect()
         },
         // Each class asks all of those above it.
-        faster: &[("resolve", Work::TableReads), ("resolve", Work::RowsSeen), ("resolve", Work::PlacesAsked)],
+        faster: &[
+            ("resolve", Work::TableReads),
+            ("resolve", Work::RowsSeen),
+            ("resolve", Work::PlacesAsked),
+            ("resolve again", Work::TableReads),
+        ],
     },
     Shape {
         name: "Ruby: a module that every file opens",
@@ -67,6 +72,34 @@ const SHAPES: [Shape; 35] = [
             let modules = many(12 * n, |at| format!("module I{at}; K{at} = 1; end\n"));
             let includes = many(12 * n, |at| format!("  include I{at}\n"));
             vec![file("a.rb", format!("{modules}class Kit\n{includes}  K0\nend\n"))]
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "Ruby: many classes below one",
+        edited: "base.rb",
+        files: |n| {
+            let base = "class Base\n  def go = [run, stop, @kept]\n  def stop = 1\nend\n";
+            let below = |at| format!("class A{at} < Base\n  def run = stop\n  def mine = run\nend\n");
+            each(n, |at| (format!("a{at}.rb"), below(at))).chain([file("base.rb", base)]).collect()
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "Ruby: groups of tests in each other",
+        edited: "a.rb",
+        files: |n| {
+            let group = |at| format!("describe 'a{at}' do\nlet(:x{at}) {{ x0 }}\nit {{ x{at} }}\n");
+            vec![file("a.rb", format!("{}{}", many(n, group), "end\n".repeat(n)))]
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "Ruby: groups of tests beside each other",
+        edited: "a1.rb",
+        files: |n| {
+            let text = |at| format!("describe 'a{at}' do\nlet(:one) {{ two }}\nlet(:two) {{ 1 }}\nit {{ one }}\nend\n");
+            each(n, |at| (format!("a{at}.rb"), text(at))).collect()
         },
         faster: &[],
     },

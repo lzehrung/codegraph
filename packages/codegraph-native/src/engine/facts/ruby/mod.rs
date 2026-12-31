@@ -547,8 +547,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         if (around.itself, around.class) != (outer.itself, outer.class) {
             self.stand_for(around);
         } else {
-            let asked = call.map(|call| self.b.term(Term::After { call, value: outer.asked }));
-            self.around = Around { asked: asked.unwrap_or(outer.asked), ..around };
+            self.around = Around { asked: self.kept(call), ..around };
         }
         self.parameters(node.child_by_field_name("parameters"));
         self.field(node, "body");
@@ -557,11 +556,30 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         self.b.leave();
     }
 
+    /// `self` in a block that most likely runs for the object around it.
+    fn kept(&mut self, call: Option<UseId>) -> TermId {
+        let value = self.around.asked;
+        match (call, self.b.facts.terms[value]) {
+            (Some(call), _) => self.b.term(Term::After { call, value }),
+            // One of one: what the object does not have can be a method of another one.
+            (None, Term::This { .. } | Term::Inline(_)) => {
+                let only = self.b.list(&[value]);
+                self.b.term(Term::OneOf(only))
+            }
+            _ => value,
+        }
+    }
+
     /// `->(row) { row }`
     fn lambda(&mut self, node: Node) {
         let around = self.inside_block_of("lambda", None);
         self.b.enter(ScopeKind::Block, self.b.span(node));
-        let outer = self.stand_for(around);
+        let outer = self.around;
+        if around.itself == outer.itself {
+            self.around = Around { asked: self.kept(None), ..around };
+        } else {
+            self.stand_for(around);
+        }
         self.parameters(node.child_by_field_name("parameters"));
         let body = node.child_by_field_name("body").and_then(|block| block.child_by_field_name("body"));
         body.map(|body| self.node(body));

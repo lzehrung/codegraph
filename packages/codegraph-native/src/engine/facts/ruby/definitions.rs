@@ -192,13 +192,16 @@ impl Ruby<'_, '_, '_> {
         of.map(|of| self.node(of));
         let around = self.around;
         let is_of_self = of.is_some_and(|of| of.kind() == "self");
-        let is_known = matches!(around.itself, Itself::Class | Itself::Main | Itself::Instance)
+        // In a block of a class, the method is one of its objects, whichever of the two `self` is.
+        let is_known = (matches!(around.itself, Itself::Class | Itself::Main | Itself::Instance)
             && (of.is_none() || is_of_self)
+            || around.itself == Itself::Either && of.is_none())
             && !(self.is_torn && around.class == ROOT_PATH);
         let is_of_class = (is_of_self || around.is_meta) && around.class != ROOT_PATH;
         let (token, name) = self.method_name(name);
         let decl = if is_known && around.class != ROOT_PATH {
-            self.define(token, name, is_of_self, is_plain(node))
+            // Each of several blocks can define its own.
+            self.define(token, name, is_of_self, is_plain(node) && around.itself != Itself::Either)
         } else {
             let (flags, container) = match () {
                 // Nobody knows what has it.
