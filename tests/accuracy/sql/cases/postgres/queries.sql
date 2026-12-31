@@ -31,3 +31,7 @@ select missing from shop.orders;
 select shop.join_all(topic) from shop.notes; -- @goto join_all @goto topic @goto notes
 with first_one as (select n.topic from shop.notes n group by n.topic) -- @def first_one @def inner_n=n @goto inner_n=n @goto notes @goto topic
 select n.amount from first_one join shop.orders n on true group by n.amount; -- @def second_n=n @goto second_n=n @goto orders @goto amount @goto first_one
+create temporary table draft (id integer); -- @def draft
+drop table draft; -- @goto draft
+create domain shop."Label" as text; -- @def quoted_type=Label
+select 'x'::shop."Label"; -- @goto quoted_type=Label

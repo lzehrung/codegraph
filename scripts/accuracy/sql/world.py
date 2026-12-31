@@ -214,7 +214,8 @@ def judge_renames(project, load):
         head = load({**project, "files": edited(project["files"], table, renames)})
         back = {rename["next"].lower(): rename["name"].strip('"`').lower() for rename in renames}
         words = re.compile("|".join(sorted(map(re.escape, back), key=len, reverse=True)))
-        restore = lambda rows: sorted(words.sub(lambda m: back[m[0]], row.lower()) for row in rows)
+        # PostgreSQL writes quotes only around the names that need them.
+        restore = lambda rows: sorted(words.sub(lambda m: back[m[0]], row.lower().replace('"', "")) for row in rows)
         # A statement that fails anyway can fail for another reason.
         failures = base.failures()
         for place, message in head.failures().items():
