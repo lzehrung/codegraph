@@ -1,0 +1,1 @@
+Java and Kotlin answer what a type, a file, a receiver and the project have under a name through new lookup hooks.

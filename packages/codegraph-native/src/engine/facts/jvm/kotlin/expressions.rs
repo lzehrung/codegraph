@@ -252,10 +252,30 @@ impl Kotlin<'_, '_> {
                         self.callback = Some((callee, list.len() as u32));
                     }
                     value = self.node(part);
+                    if matches!(part.kind(), "number_literal" | "unary_expression") {
+                        value = self.small_number(part, value);
+                    }
                 }
             }
             list.push((value, tag));
         }
+    }
+    /// The argument `5` is an `Int` that can stand for a `Short` and for a `Byte` too. One more cast around the type says the
+    /// first, and another one says both.
+    fn small_number(&mut self, node: Node, mut value: TermId) -> TermId {
+        let text = self.b.text(node).replace('_', "");
+        let (digits, radix) = match text.get(..2) {
+            Some("0x" | "0X") => (&text[2..], 16),
+            Some("0b" | "0B") => (&text[2..], 2),
+            _ => (text.as_str(), 10),
+        };
+        let Ok(number) = i64::from_str_radix(digits, radix) else { return value };
+        for fits in [i16::try_from(number).is_ok(), i8::try_from(number).is_ok()] {
+            if fits {
+                value = self.b.term(Term::Cast(value));
+            }
+        }
+        value
     }
     /// What `this(...)` or `super(...)` behind the head of a constructor runs.
     fn constructed(&mut self, node: Node) -> TermId {

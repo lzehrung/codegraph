@@ -1,0 +1,1 @@
+Ruby constant visibility calls and shorthand locals can leave reference coverage partial.

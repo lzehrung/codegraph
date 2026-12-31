@@ -134,6 +134,45 @@ fn each_place_is_asked_once_for_a_name() {
     assert_eq!(asked(&[("a.go", go)]), 4);
     assert_eq!(asked(&[("a.go", go), ("b.go", "package p\n\nfunc fill() {}\n")]), 2);
     assert_eq!(asked(&[("a.go", &format!("{go}\nfunc fill() {{}}\n"))]), 0);
+    // Only the names of the body count here, and not those of the declarations around it.
+    let own = |of: &dyn Fn(&str) -> usize, body: &str| of(body) - of("");
+    let java = |body: &str, more: &str| {
+        let around = |body: &str| {
+            let text = format!("class Outer {{ class Inner {{ void go() {{ {body} }} }} {more} }}");
+            asked(&[("Outer.java", &format!("package p; import static far.Kit.*; {text}"))])
+        };
+        own(&around, body)
+    };
+    // Two types, the file, and what its static imports bring.
+    assert_eq!(java("fill();", ""), 4);
+    assert_eq!(java("fill(1);", "void fill(int by) {}"), 2);
+    assert_eq!(java("size = 1;", ""), 4);
+    let kotlin = |body: &str, more: &str| {
+        let around = |body: &str| {
+            asked(&[("Outer.kt", &format!("package p\nclass Outer {{ {more}\nfun String.go() {{ {body} }} }}"))])
+        };
+        own(&around, body)
+    };
+    // The receiver of the function, the type, the file, and the words of the language.
+    assert_eq!(kotlin("fill()", ""), 4);
+    assert_eq!(kotlin("fill(1)", "fun fill(by: Int) {}"), 2);
+    assert_eq!(kotlin("size", "val size = 1"), 2);
+}
+
+/// Every `import x.*` is one question to the tables, also if the first of them has the name.
+#[test]
+fn each_star_import_is_asked_once_for_a_name() {
+    let reads = |stars: usize, body: &str| {
+        let imports: String = (0..stars).map(|n| format!("import s{n}.*\n")).collect();
+        let text = format!("package app\n{imports}{body}\n");
+        let now = Fixture::new(&[("Use.kt", text.as_str()), ("Token.kt", "package s0\nclass Token")]).now();
+        let (_, counts) = counted(|| now.results(file_id(&now, "Use.kt")).is_some());
+        counts.get(&Work::TableReads).copied().unwrap_or_default()
+    };
+    let own = |stars: usize| reads(stars, "fun go(token: Token) = 1") - reads(stars, "fun go() = 1");
+    let (two, six) = (own(2), own(6));
+    // Two questions find out for the whole file whether a star means a package or a class, and two ask for the name.
+    assert_eq!(six - two, 4 * 4, "{two} -> {six}");
 }
 
 /// Only a method, or a value that somebody can call, ends the search for what a call runs. What stands behind anything else of

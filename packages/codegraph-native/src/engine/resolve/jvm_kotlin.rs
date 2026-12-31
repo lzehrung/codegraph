@@ -5,8 +5,9 @@ use super::calls::tagged;
 use super::jvm::{HIDDEN, MANY, MISSING, OPEN, UNREAD};
 use super::collections::Collections;
 use super::overloads::Fit;
+use super::search::{Ask, Said};
 use super::*;
-use crate::engine::facts::{jvm::package_path, path_of, Unnamed, ROOT_PATH};
+use crate::engine::facts::{jvm::package_path, path_of, Language, Unnamed, ROOT_PATH};
 mod dispatch;
 mod platform;
 mod renames;
@@ -189,7 +190,7 @@ impl<'g> Resolver<'g> {
         let found = self.kt_named(self.kt_key(holder), name, role, at.file());
         // The explicit import also supplies a nominal JVM parameter type when
         // callers see only the signature, not that type's library.
-        let signature = self.facts.language == crate::engine::facts::Language::Java && !at.is_own();
+        let signature = self.facts.language == Language::Java && !at.is_own();
         if found == MISSING && role == Usage::Type && (signature || platform::imported(path, name)) {
             return Resolution::External;
         }
@@ -230,8 +231,7 @@ impl<'g> Resolver<'g> {
                 }
             }
         }
-        let prefix = path.rsplit_once('.').map_or("", |(prefix, _)| prefix);
-        if found == MISSING { self.jvm_absent(prefix) } else { found }
+        if found == MISSING { self.answer(self.jvm_absent(path), MISSING) } else { found }
     }
     pub(crate) fn kotlin_import(&self, id: Option<ImportId>, from: &str) -> Lead<ImportTarget> {
         let missing = Lead::only(ImportTarget::Missing);
@@ -267,7 +267,7 @@ impl<'g> Resolver<'g> {
         hits.found.retain(|hit| {
             let file = hit.symbol.file;
             if hit.flags.has(Flags::INTERNAL)
-                && self.reader.language(file) == Some(crate::engine::facts::Language::Java)
+                && self.reader.language(file) == Some(Language::Java)
                 && self.reader.package_of(file) != self.reader.package_of(from)
             {
                 return false;
@@ -313,7 +313,12 @@ impl<'g> Resolver<'g> {
         // On a tie only the likely pass selects a path. References and rename
         // still have an open occurrence, independent of the input order.
         let foreign = best.is_some_and(|(rank, _)| rank == 7);
-        hits.is_open |= (tied || foreign) && !self.reader.is_trusting;
+        // A file that nobody could read can have the `actual` of a nearer source set.
+        let is_nearer = |(file, _): (&str, Language)| {
+            distance(self.reader.path_of(from), file, false).is_some_and(|rank| best.is_none_or(|(near, _)| rank < near))
+        };
+        let is_open = tied || foreign || self.reader.unread(self.unit).any(is_nearer);
+        hits.is_open |= is_open && !self.reader.is_trusting;
         hits.found.retain(|hit| !hit.flags.has(Flags::CONDITIONAL) || best.is_some_and(|(near, file)| {
             rank(hit) == Some(near) && (!tied || source_set(file) == source_set(path(hit)))
         }));
@@ -326,13 +331,115 @@ impl<'g> Resolver<'g> {
         self.reader.imports(file).filter(|imp| imp.kind == ImportKind::Star).filter_map(|imp| {
             let (prefix, last) = imp.from.rsplit_once('.').map_or((ROOT_PATH, imp.from.as_ref()), |(p, n)| (self.jvm_path(p), n));
             let holder = self.kt_key(prefix);
-            let owner = self.jvm_type(holder, Name::new(last), file);
+            let owner = self.jvm_inside(holder, Name::new(last));
             match self.item_behind(owner) {
                 Some(item) if marks::value_type(item.flags) => None,
                 Some(item) => Some(Star { path: item.path, class: true }),
                 None => Some(Star { path: package_path(&imp.from), class: false }),
             }
         }).collect()
+    }
+
+    /// What a receiver, a type or the file around a name has under it.
+    pub(crate) fn kotlin_has(&self, ask: &Ask, of: &Ty<'g>) -> Said {
+        let is_value = matches!(ask.usage, Usage::Read | Usage::Write | Usage::Call(_));
+        match (ask.id, ask.scope) {
+            (Some(id), Some(kind)) if is_value && kind != ScopeKind::Namespace => self.kt_around(id, ask.name, kind, of),
+            _ => self.kotlin_member(of, ask.name, ask.usage, ask.file).into(),
+        }
+    }
+    /// What an implicit receiver has for a value or a call: a member, then an extension that is visible here, and in the
+    /// body of a class what the companions of the classes above it have.
+    fn kt_around(&self, id: UseId, name: Name, kind: ScopeKind, of: &Ty<'g>) -> Said {
+        let each = &self.facts.uses[id];
+        let dispatch = Dispatch(self, each.usage, self.file);
+        // This says nothing about the receiver, so that nobody takes one of unknown type for a doubt.
+        if self.kt_is_nearer(id, name) {
+            return Said::Missed(Reason::UnknownName);
+        }
+        if let Ty::Parameter { symbol, constraint, .. } = of {
+            // An unconstrained type parameter only supplies the members of Any.
+            let is_free = matches!(**constraint, Ty::Unknown)
+                && self.item_of(*symbol).is_some_and(|item| item.typing == Typing::Unknown);
+            if is_free && !super::jvm_platform::among(name, "toString equals hashCode") {
+                return Said::No;
+            }
+        }
+        let ty = self.seen_from(each.scope, of.clone());
+        // `is Closeable -> close()` has the members of a type that nobody has read.
+        let is_foreign = kind == ScopeKind::Block && ty.clone().unapplied().thing().is_none();
+        match ty {
+            Ty::Unknown if !is_foreign => return Said::Unread(Reason::UnknownReceiver),
+            Ty::Unknown => return Said::Outside(Some(Reason::MayBeHidden)),
+            Ty::Plain => return Said::No,
+            // A nested class sees no object of the class around it, only what stands behind its name.
+            Ty::TypeName(_) => return self.kotlin_member(&ty, name, each.usage, self.file).into(),
+            _ if platform::owns(&ty, name, each.usage) => return Said::Given,
+            _ => {}
+        }
+        let member = || match dispatch.in_scope(&ty, id) {
+            found if matches!(found, MISSING | OPEN | HIDDEN) => found.into(),
+            found if kind != ScopeKind::Type && !self.kt_reaches(id, &dispatch, found) => Said::No,
+            found if !dispatch.rejects(id, found) => Said::Here(found),
+            found if dispatch.may_be_called(id, found) => Said::Unread(Reason::Unsupported),
+            _ => Said::No,
+        };
+        // A smart cast adds members of a more specific receiver. When that type is
+        // unread, a property from the original receiver is not a reliable substitute.
+        let is_guess = self.reader.is_trusting && !matches!(each.usage, Usage::Call(_));
+        self.nearest((0..4).map(|place| match place {
+            0 => member(),
+            1 if is_foreign && is_guess => Said::Here(OPEN),
+            1 if is_foreign => Said::Outside(Some(Reason::MayBeHidden)),
+            2 => dispatch.extension(id, &ty, name, Fit::Yes).into(),
+            3 if kind == ScopeKind::Type => dispatch.above_companions(&ty, name),
+            _ => Said::No,
+        }))
+    }
+    /// Whether a name means what a function around it declares, whatever the receivers in between have. A variable that
+    /// no call can run leaves a call to them. No receiver has a `this`.
+    fn kt_is_nearer(&self, id: UseId, name: Name) -> bool {
+        if name == Name::new("this") {
+            return true;
+        }
+        let Use { lexical: Lexical::Local(decl), usage, .. } = self.facts.uses[id] else { return false };
+        let local = &self.facts.decls[decl];
+        let is_local = local.flags.has(Flags::LOCAL) && !local.flags.has(Flags::EXTENSION);
+        let is_run = || local.kind != DeclKind::Variable || self.kt_is_reference(local) || self.kt_is_callable(decl);
+        is_local && name != Name::new("it") && (!matches!(usage, Usage::Call(_)) || is_run())
+    }
+    /// Whether a variable holds a callable reference, which a call invokes directly. The
+    /// member named by ::read need not itself return a function.
+    fn kt_is_reference(&self, local: &Decl) -> bool {
+        let Typing::Value(value) = local.typing else { return false };
+        matches!(self.facts.terms[value], Term::Name(at) if self.facts.uses[at].usage == Usage::ElementName)
+    }
+    fn kt_is_callable(&self, local: DeclId) -> bool {
+        let ty = self.type_of(self.declared(local));
+        let runs = |ty| Dispatch(self, Usage::Call(None), self.file).members(ty, Name::new("invoke")).is_found();
+        matches!(ty, Ty::Function(..)) || runs(&ty)
+    }
+    /// What a file calls something: its own package first, then every `import *`, then what each file gets.
+    fn kt_in_file(&self, key: ThingKey, name: Name, usage: Usage, from: FileId) -> Said {
+        // Functions of several packages overload each other, so an unread one leaves open which of them runs.
+        let is_function = matches!(usage, Usage::Call(_) | Usage::ElementName) && !self.reader.is_trusting;
+        let brought = |stars: &[Star]| {
+            let found = |star: &Star| self.kt_lookup(self.kt_key(star.path), name, usage, from, star.class);
+            let mut unread = None;
+            let all = self.equals(stars.iter().map(|star| match Said::from(found(star)) {
+                Said::Unread(why) if is_function => Said::Unread(*unread.get_or_insert(why)),
+                said => said,
+            }));
+            unread.map_or(all, Said::Unread)
+        };
+        self.nearest((0..4).map(|place| match place {
+            0 => self.kt_named(key, name, usage, from).into(),
+            1 if from == self.file => brought(self.memory.jvm.stars.get_or_init(|| self.kt_stars(from))),
+            1 => brought(&self.kt_stars(from)),
+            2 => brought(defaults()),
+            _ if usage == Usage::Type && platform::known(name) => Said::Given,
+            _ => Said::No,
+        }))
     }
 
     pub(crate) fn kotlin_member(&self, of: &Ty<'g>, name: Name, usage: Usage, from: FileId) -> Resolution {
@@ -355,47 +462,15 @@ impl<'g> Resolver<'g> {
         if symbol.is_some() && runtime {
             return Dispatch(self, usage, from).members(of, name);
         }
+        let Some(symbol) = symbol else { return self.answer(self.kt_in_file(key, name, usage, from), MISSING) };
         let own = self.kt_named(key, name, usage, from);
-        if let Some(symbol) = symbol {
-            if own == MISSING && matches!(usage, Usage::Type | Usage::ElementName) {
-                if let Some(item) = self.item_of(symbol).filter(|it| it.flags.has(Flags::STATIC)) {
-                    let nested = path_of(item.path, Name::new("Companion"));
-                    return self.nested_key(item, nested).map_or(MISSING, |key| self.kt_named(key, name, usage, from));
-                }
-            }
-            return own;
-        }
-        if own != MISSING {
-            return own;
-        }
-        let mut found = MISSING;
-        let foreign;
-        let packages = if from == self.file {
-            self.memory.jvm.stars.get_or_init(|| self.kt_stars(from))
-        } else {
-            foreign = self.kt_stars(from);
-            &foreign
-        };
-        // Only stars of the same rank compete with one another.
-        for rank in [packages.as_slice(), defaults()] {
-            for star in rank {
-                let candidate = self.kt_lookup(self.kt_key(star.path), name, usage, from, star.class);
-                if candidate == MISSING {
-                    continue;
-                }
-                if found != MISSING && found != candidate {
-                    return MANY;
-                }
-                found = candidate;
-            }
-            if found != MISSING {
-                return found;
+        if own == MISSING && matches!(usage, Usage::Type | Usage::ElementName) {
+            if let Some(item) = self.item_of(symbol).filter(|it| it.flags.has(Flags::STATIC)) {
+                let nested = path_of(item.path, Name::new("Companion"));
+                return self.nested_key(item, nested).map_or(MISSING, |key| self.kt_named(key, name, usage, from));
             }
         }
-        if usage == Usage::Type && platform::known(name) {
-            return Resolution::External;
-        }
-        found
+        own
     }
 
     /// A documentation link or written type can name a nested declaration. An
@@ -581,112 +656,19 @@ impl<'g> Resolver<'g> {
         Some(Resolution::Target(Symbol { file: class.file, stable }))
     }
 
-    /// Local callables precede the implicit receivers. For each receiver, try
-    /// the same candidate sets as for a dotted call before moving outwards.
-    fn implicit(&self, id: UseId, dispatch: &Dispatch<'_, 'g>, name: Name, fallback: Resolution) -> Resolution {
-        let each = &self.facts.uses[id];
-        if let Lexical::Local(decl) = each.lexical {
-            let flags = self.facts.decls[decl].flags;
-            if name != Name::new("it") && flags.has(Flags::LOCAL) && !flags.has(Flags::EXTENSION) {
-                return self.declared(decl);
-            }
-        }
-        // What nobody has read never ends the search. It leaves a doubt about what stands further out.
-        let (mut doubt, mut receivers) = (MISSING, Vec::new());
-        for (kind, opening) in self.facts.openings(id) {
-            let Opening::MembersOf(term) = opening else { continue };
-            if kind == ScopeKind::Namespace {
-                break;
-            }
-            let receiver = self.eval(self.own(term));
-            if let Ty::Parameter { symbol, constraint, .. } = &receiver {
-                // An unconstrained type parameter only supplies the members of Any.
-                if matches!(**constraint, Ty::Unknown)
-                    && self.item_of(*symbol).is_some_and(|item| item.typing == Typing::Unknown)
-                    && !super::jvm_platform::among(name, "toString equals hashCode")
-                {
-                    continue;
-                }
-            }
-            let ty = self.seen_from(each.scope, receiver);
-            receivers.extend((!matches!(ty, Ty::TypeName(_))).then(|| ty.clone()));
-            // `is Closeable -> close()` has the members of a type that nobody has read.
-            // So has a lambda for a function of ours of which nobody can say which one runs.
-            let is_ours = kind == ScopeKind::Function && matches!(ty, Ty::Unknown);
-            let is_foreign = kind == ScopeKind::Block && ty.clone().unapplied().thing().is_none();
-            if is_ours {
-                doubt = OPEN;
-            } else if is_foreign && doubt == MISSING {
-                doubt = HIDDEN;
-            }
-            if matches!(ty, Ty::Plain | Ty::Unknown | Ty::TypeName(_)) {
-                continue;
-            }
-            if platform::owns(&ty, name, each.usage) {
-                return Resolution::External;
-            }
-            let member = dispatch.in_scope(&ty, id);
-            if member == OPEN || member == HIDDEN && doubt == MISSING {
-                doubt = member;
-            }
-            let is_seen = kind == ScopeKind::Type || self.kt_reaches(id, &dispatch, member);
-            if !matches!(member, MISSING | OPEN | HIDDEN) && is_seen && !dispatch.rejects(id, member) {
-                return self.unless(doubt, member);
-            }
-            if is_seen && dispatch.may_be_called(id, member) {
-                doubt = OPEN;
-            }
-            // A smart cast adds members of a more specific receiver. When that type is
-            // unread, a property from the original receiver is not a reliable substitute.
-            if is_foreign && matches!(each.usage, Usage::Read | Usage::Write) && self.reader.is_trusting {
-                return OPEN;
-            }
-            let extension = dispatch.extension(id, &ty, name, Fit::Yes);
-            if extension == OPEN {
-                doubt = OPEN;
-            }
-            if !matches!(extension, MISSING | OPEN) {
-                return self.unless(doubt, extension);
-            }
-            // The body of a class also sees the companions of the classes above it.
-            let above = if kind == ScopeKind::Type { dispatch.further_above(&ty) } else { Vec::new() };
-            let has_companion = |ty: &Ty<'g>| {
-                let item = ty.clone().unapplied().thing().and_then(|(_, symbol)| self.item_of(symbol?));
-                item.is_some_and(|item| item.flags.has(Flags::STATIC))
-            };
-            let inherited = above.into_iter().filter(has_companion).map(|ty| dispatch.members(&ty.type_name(), name));
-            if let Some(found) = inherited.into_iter().find(|found| !matches!(*found, MISSING | OPEN | HIDDEN)) {
-                return self.unless(doubt, found);
-            }
-        }
-        let mut found = fallback;
-        // The first lexical lookup can only see the property. After ruling it out as
-        // a callable, continue at file scope instead of returning it to pick_call.
-        let property = self.item_behind(fallback).is_some_and(|item| {
-            item.kind == DeclKind::Variable && item.flags.has(Flags::MEMBER)
+    /// The extension that a name can mean in a lambda whose receiver nobody knows, if it has no other receiver.
+    fn kt_unknown_receiver(&self, id: UseId, dispatch: &Dispatch<'_, 'g>) -> Option<Resolution> {
+        let around = self.facts.openings(id).take_while(|(kind, _)| *kind != ScopeKind::Namespace);
+        // Of a type with arguments, or of one from outside, it is at least known that it is no type of ours.
+        let is_unknown = |ty: Ty| match ty {
+            Ty::Unknown => self.reader.is_trusting,
+            ty => matches!(ty.unapplied(), Ty::Unknown | Ty::Outside(Origin::Unread)),
+        };
+        let mut types = around.filter_map(|(_, opening)| match opening {
+            Opening::MembersOf(term) => Some(self.seen_from(self.facts.uses[id].scope, self.eval(self.own(term)))),
+            _ => None,
         });
-        if property && dispatch.rejects(id, fallback) {
-            let package = self.facts.package.map_or(ROOT_PATH, |id| package_path(self.facts.text(id)));
-            found = self.kotlin_member(&Ty::Inline(self.kt_key(package), None), name, each.usage, self.file);
-        }
-        // An import finds no extension, because that depends on the receiver.
-        if matches!(fallback, MISSING | OPEN | UNREAD) {
-            // A lambda for a library has a receiver that nobody knows. An extension with no other receiver is for that.
-            let is_unknown = |ty: &&Ty| matches!((*ty).clone().unapplied(), Ty::Unknown | Ty::Outside(Origin::Unread));
-            let unknown = receivers.iter().filter(is_unknown);
-            let each = unknown.map(|_| dispatch.extension(id, &Ty::Unknown, name, Fit::Unknown));
-            found = each.into_iter().find(|found| !matches!(*found, MISSING | OPEN)).unwrap_or(fallback);
-        }
-        if doubt != MISSING && found == MISSING { OPEN } else { self.unless(doubt, found) }
-    }
-    /// What stands further out, although something nearer is in doubt: a type from a package can only have another
-    /// member there, and a type that nobody understood can have any of ours.
-    pub(super) fn unless(&self, doubt: Resolution, found: Resolution) -> Resolution {
-        match doubt {
-            HIDDEN => self.unless_hidden(found),
-            OPEN if !self.reader.is_trusting => OPEN,
-            _ => found,
-        }
+        types.any(is_unknown).then(|| dispatch.extension(id, &Ty::Unknown, self.name_of(id), Fit::Unknown))
     }
     /// Whether code can use a member of a receiver that is no class around it. A private one belongs to the class that it
     /// stands in, and a protected one also to those below.
@@ -770,8 +752,14 @@ impl<'g> Resolver<'g> {
             }
         }
         let value = matches!(each.usage, Usage::Read | Usage::Write | Usage::Call(_));
-        if value {
-            found = self.implicit(id, &dispatch, name, found);
+        if value && matches!(found, Resolution::Unresolved(_)) {
+            let extended = self.kt_unknown_receiver(id, &dispatch).filter(|found| found.is_found());
+            // What the search has met on its way stays in doubt.
+            found = match (found, extended) {
+                (HIDDEN, Some(extended)) => self.unless_hidden(extended),
+                (Resolution::Unresolved(Reason::UnknownReceiver), Some(_)) if !self.reader.is_trusting => found,
+                (_, extended) => extended.unwrap_or(found),
+            };
         }
         // Where nothing that an import names takes the arguments, a function of the package can.
         if matches!(found, Resolution::External | UNREAD)
@@ -781,36 +769,25 @@ impl<'g> Resolver<'g> {
             let own = self.kt_named(self.kt_key(package), name, each.usage, self.file);
             let is_function = self.item_behind(own).is_none_or(|item| item.kind == DeclKind::Function);
             if own.is_found() && is_function {
-                return dispatch.behind_import(id, own);
+                return dispatch.behind_import(id, own, found);
             }
         }
-        // A variable holding a callable reference invokes it directly. The
-        // member named by ::read need not itself return a function.
         if let (Usage::Call(_), Resolution::Local(local)) = (each.usage, found) {
-            if let Typing::Value(value) = self.facts.decls[local].typing {
-                if let Term::Name(at) = self.facts.terms[value] {
-                    if self.facts.uses[at].usage == Usage::ElementName {
-                        return found;
-                    }
-                }
+            let decl = &self.facts.decls[local];
+            if self.kt_is_reference(decl) {
+                return found;
             }
-            let ty = self.type_of(found);
-            if !matches!(ty, Ty::Function(..)) && !dispatch.members(&ty, Name::new("invoke")).is_found() {
-                let mut doubt = MISSING;
-                for (_, scope) in self.facts.scopes_from(each.scope) {
-                    let Some(Opening::MembersOf(term)) = scope.opening else { continue };
-                    if scope.kind == ScopeKind::Namespace {
-                        break;
-                    }
-                    let member = dispatch.in_scope(&self.eval(self.own(term)), id);
-                    if member == OPEN || member == HIDDEN && doubt == MISSING {
-                        doubt = member;
-                    }
-                    if member.is_found() {
-                        found = self.unless(doubt, member);
-                        break;
-                    }
-                }
+            // No call runs this variable, so the receivers around its function count as well.
+            if decl.kind == DeclKind::Variable && !self.kt_is_callable(local) {
+                let around = self.facts.scopes_from(decl.scope);
+                let around = around.filter_map(|(_, scope)| Some((scope.kind, scope.opening?)));
+                let around = around.take_while(|(kind, _)| *kind != ScopeKind::Namespace);
+                let said = self.nearest(around.map(|(kind, opening)| match opening {
+                    Opening::MembersOf(term) => self.kt_around(id, name, kind, &self.eval(self.own(term))),
+                    _ => Said::No,
+                }));
+                let member = self.answer(said, MISSING);
+                found = if member.is_found() { member } else { found };
             }
         }
         let found = dispatch.pick_call(id, found);
@@ -842,8 +819,7 @@ impl<'g> Resolver<'g> {
             let local = &self.facts.decls[id];
             if matches!(each.usage, Usage::Call(_)) && local.kind == DeclKind::Variable {
                 let ty = self.type_of(found);
-                let callable = matches!(ty, Ty::Function(..)) || dispatch.members(&ty, Name::new("invoke")).is_found();
-                if !callable {
+                if !self.kt_is_callable(id) {
                     // The imported parameter type may implement invoke in a library.
                     if self.reader.is_trusting && local.flags.has(Flags::PARAMETER) && dispatch.kind(&ty).is_none() {
                         if let Typing::Written(term) = local.typing {

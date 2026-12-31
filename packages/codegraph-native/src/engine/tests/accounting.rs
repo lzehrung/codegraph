@@ -287,12 +287,13 @@ fn every_name_in_a_text_is_accounted_for() {
                 })
             };
             let is_blank = |start: usize, end: usize| text[start..end].trim().is_empty();
-            // The `value` of an accessor, an indexer and an operator have no other place than the word that makes them.
+            // The `value` of an accessor, an indexer and an operator have no other place than the word that makes them. Ruby
+            // has methods with the name of an operator.
             let makes_value = |start: usize, end: usize| {
                 let word = &text[start..end];
                 let is_sign = !word.contains(char::is_alphanumeric);
                 let is_maker = ["add", "init", "remove", "set", "this", "implicit", "true", "false"].contains(&word);
-                language == Language::CSharp && (is_sign || is_maker)
+                language == Language::CSharp && (is_sign || is_maker) || language == Language::Ruby && is_sign
             };
             let is_known = |(start, end): &&(usize, usize)| {
                 is_blank(*start, *end) || is_quoted(*start) || is_text(*start, *end) || makes_value(*start, *end)
@@ -445,6 +446,8 @@ impl Whole {
                 && at.contains(".py:");
             let is_reused =
                 is_reused || is_write && target.starts_with(at.rsplit_once(':').unwrap().0.split_once(':').unwrap().0);
+            // Ruby includes a module with a call, so nobody knows of the module without the rule for calls.
+            let is_reused = is_reused || what == "call" && at.contains(".rb:");
             // What can be one of several is an open question.
             let is_reused = is_reused || target.starts_with("one of ");
             if !is_reused && !(is_module && hides_values) && !meant.any(is_same) {
@@ -596,7 +599,7 @@ fn a_forgotten_use_leaves_a_doubt() {
 
 fn wrong_when_forgotten(project: &Whole) -> Vec<String> {
     let mut wrong = Vec::new();
-    for (file, _, text) in project.sources() {
+    for (file, language, text) in project.sources() {
         let facts = project.now.facts(file).unwrap();
         let source: Arc<str> = text.into();
         for (_, each) in facts.uses.iter() {
@@ -606,6 +609,12 @@ fn wrong_when_forgotten(project: &Whole) -> Vec<String> {
                 continue;
             }
             let (start, role) = (each.span.start, Roles::of(each.place, &facts.decls));
+            // `Kit::SIZE = 1` declares the name in `Kit`, wherever it stands. Without a role, it can be a name of the scopes
+            // around it, and nobody knows of `Kit`.
+            let is_behind = text.get(..start as usize).is_some_and(|before| before.ends_with("::"));
+            if language == Language::Ruby && is_behind && matches!(each.place, Place::Declaration(_)) {
+                continue;
+            }
             let defect = Defect::Forgets { source: source.clone(), start, role };
             let broken = with_defect(defect, || built(&project.files));
             let what = format!("{role:?} at {}", place(&project.now, file, start, ""));

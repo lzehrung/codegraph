@@ -12,7 +12,7 @@ fn check(others: &[(&str, &str)], text: &str, sites: &[(&str, &str)]) {
             assert_eq!(found, ["External"], "{site}");
         } else if target.is_empty() {
             assert!(
-                matches!(&found[..],[one] if one.starts_with("Unresolved(") || one.starts_with("Ambiguous(")),
+                matches!(&found[..],[one] if ["Unresolved(", "Ambiguous(", "one of "].iter().any(|open| one.starts_with(open))),
                 "{site}: {found:?}"
             );
         } else {
@@ -2448,5 +2448,102 @@ fn a_function_beside_a_property_of_its_name_is_another_thing() {
         let read = references(&g, declared_in(&g, "Use.kt", text, declared), Purpose::Read, 1);
         assert!(read.is_complete(), "{declared} {:?}", listed_as(&g, &read));
         assert_eq!(read.sites.len(), uses, "{declared} {:?}", listed_as(&g, &read));
+    }
+}
+
+/// A whole number in the text fits a `Long`, but not before the operators of the language are asked.
+#[test]
+fn a_whole_number_fits_what_the_text_can_mean() {
+    let text = "class Buf { fun need(n: Long) {} }\ninfix fun Int.and(other: Long): Long = 1L\nfun need(n: Int) {}
+fun Buf.first() { need(3) }\nfun Buf.second(b: Int) { need(b) }\nfun third(b: Int, n: Long) = (b and 0xff) + (b.and(n))";
+    check(&[], text, &[
+        ("first() { |need", "Buf { fun |need"), ("Int) { |need", "1L\nfun |need"), ("(b |and 0xff", ""), ("(b.|and(n", "Int.|and"),
+    ]);
+}
+/// A member that takes a `Byte` comes before an extension that takes an `Int`, but only for a number that is one.
+#[test]
+fn a_whole_number_fits_a_small_type_only_if_it_is_small() {
+    let api = "class Api { fun send(n: Byte) {}\nfun size(n: Short) {}\nfun pick(n: Byte) {}\nfun pick(n: Int) {} }";
+    let meant = |call: &str| {
+        let text = format!("{api}\nfun Api.send(n: Int) {{}}\nfun Api.size(n: Int) {{}}\nfun Api.go(b: Int) {{ {call} }}");
+        let g = Fixture::new(&[("Use.kt", &text)]).now();
+        ask(&g, "Use.kt", &text, &format!("{{ |{call}"))[0].split_once(':').unwrap().1.to_string()
+    };
+    for call in ["send(127)", "send(-128)", "send(n = 5)", "send(0x7f)", "send(0b101)"] {
+        assert_eq!(meant(call), "1:17 send", "{call}");
+    }
+    for call in ["send(128)", "send(-129)", "send(0xff)", "send(1_000)", "send(b)"] {
+        assert_eq!(meant(call), "5:9 send", "{call}");
+    }
+    assert_eq!([meant("size(32_767)"), meant("size(32_768)")], ["2:5 size", "6:9 size"]);
+    assert_eq!(meant("pick(5)"), "4:5 pick");
+}
+
+/// The operators of the language take numbers. What else stands behind one runs the function of the project.
+#[test]
+fn an_operator_of_the_language_takes_only_numbers() {
+    let text = "open class Mask\nclass Bits : Mask()\ninfix fun Int.and(m: Mask) = 1\noperator fun Int.plus(m: Mask) = 2
+fun go(n: Int, b: Bits, m: Mask) = listOf(n and b, n and m, n.plus(b), n and 7)";
+    check(&[], text, &[
+        ("n |and b", "Int.|and"), ("n |and m", "Int.|and"), ("n.|plus(b", "Int.|plus"), ("n |and 7", ""),
+    ]);
+}
+
+/// Code in a companion sees the classes beside it, and code in a nested class what stands behind the name around it.
+#[test]
+fn a_nested_class_sees_the_static_side_of_the_one_around_it() {
+    let text = "class Student(val id: Int) {\nclass Page(val key: String) {\ncompanion object { fun from(row: Student) = Page(key = row.id.toString()) }\nfun again() = count() + id }
+companion object { fun count() = 1 } }";
+    let sites = [
+        ("= |Page(", "class |Page"),
+        ("Page(|key =", "val |key"),
+        ("row.|id", "val |id"),
+        ("again() = |count", "fun |count"),
+        ("+ |id", ""),
+    ];
+    check(&[], text, &sites);
+}
+/// Functions of two packages overload each other, so one that nobody could read leaves open which of them a call runs.
+#[test]
+fn an_unread_package_beside_another_leaves_a_call_open() {
+    let files = [("A.kt", "package a\nclass Service(val n: Int)"), ("B.kt", "package b\nclass Before\n\"\nfun Service(s: String) = s")];
+    let text = "package u\nimport a.*\nimport b.*\nfun run() = Service(\"x\")\nfun take(s: Service) {}";
+    check(&files, text, &[("= |Service", ""), ("s: |Service", "A.kt#class |Service")]);
+}
+/// What an unread file can hold is no name of a library, and no other declaration takes its place for certain: an extension
+/// that an import names, the `actual` of the nearest source set, and the class that `super` means.
+#[test]
+fn an_unread_file_can_hold_the_nearest_declaration() {
+    let (ext, near, sink) = ("ext/Store.kt", "src/jvmMain/kotlin/Path.kt", "src/jvmMain/kotlin/Base.kt");
+    let files = [
+        (ext, "package ext\nfun Repo.save() {}\nclass Repo"),
+        ("src/commonMain/kotlin/Path.kt", "package p\nexpect class Path { fun name(): Int }"),
+        (near, "package p\nactual class Path { actual fun name() = 1 }"),
+        ("src/nonAppleMain/kotlin/Path.kt", "package p\nactual class Path { actual fun name() = 2 }"),
+        ("src/jvmMain/kotlin/Sink.kt", "package p\ninterface Sink { fun write() }"),
+        (sink, "package p\nopen class Base { open fun write() {} }"),
+    ];
+    let user = "src/jvmTest/kotlin/Use.kt";
+    let text = "package p\nimport ext.*\nimport ext.save\nimport far.kit\nclass Own : Base(), Sink { override fun write() { super.write() } }
+fun run(path: Path, it: Repo) { path.name(); it.save(); it.kit() }";
+    let sites = ["it.|save", "it.|kit", "path: |Path", "path.|name", "super.|write"];
+    let all: Vec<_> = files.into_iter().chain([(user, text)]).collect();
+    let mut project = Fixture::new(&all);
+    let found = |g: &_| sites.map(|site| ask(g, user, text, site).join(", "));
+    let whole = found(&project.now());
+    assert_eq!(whole[1], "External");
+    assert!(whole[2].starts_with(near) && whole[3].starts_with(near) && whole[4].starts_with(sink), "{whole:?}");
+    // A file of Kotlin can belong to any package, so no import is one of a library for certain.
+    for (path, at) in [(ext, &[0, 1][..]), (near, &[1, 2, 3]), (sink, &[1, 4])] {
+        let now = project.edit(path, Some(super::support::UNREAD));
+        let unread = found(&now);
+        for (index, site) in sites.iter().enumerate() {
+            let is_open = unread[index].starts_with("Unresolved(") || unread[index].starts_with("one of ")
+                || unread[index].contains(" + ");
+            assert_eq!(is_open, at.contains(&index), "{path} {site}: {}", unread[index]);
+        }
+        assert_eq!(everything(&now), everything(&project.fresh()));
+        let text = files.iter().find(|(other, _)| *other == path).unwrap().1;
+        assert_eq!(found(&project.edit(path, Some(text))), whole);
     }
 }

@@ -543,7 +543,7 @@ impl<'g> Resolver<'g> {
 
     /// What a name means after the preprocessor has read it.
     pub(crate) fn cpp_picked(&self, id: UseId, found: Resolution) -> Resolution {
-        let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: self.facts.uses[id].usage };
+        let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: self.facts.uses[id].usage, scope: None };
         match self.cpp_macro(&ask, false) {
             // A constructor of what the other name stands for.
             None if matches!(ask.usage, Usage::Call(_))
@@ -605,7 +605,7 @@ impl<'g> Resolver<'g> {
 
     /// The field that the key in a literal sets: `{ .size = 3 }`.
     pub(crate) fn cpp_key(&self, id: UseId, name: Name, of: TermId) -> Resolution {
-        let ask = Ask { file: self.file, id: Some(id), name, usage: self.facts.uses[id].usage };
+        let ask = Ask { file: self.file, id: Some(id), name, usage: self.facts.uses[id].usage, scope: None };
         let said = self.cpp_has(&ask, &self.eval_value(self.own(of)));
         self.answer(said, self.rules.undeclared.behind_dot)
     }

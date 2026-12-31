@@ -6,9 +6,10 @@ use super::inheritance::{is_function, Hits, Inheritance};
 use super::jvm::{MANY, MISSING, OPEN};
 use super::jvm_platform::{conversion, known_base, object_method, Round};
 use super::overloads::{Call, Choice, Fit, Overloads};
+use super::search::{Ask, Said};
 use super::*;
 use crate::engine::facts::{jvm::package_path, name_in, Marks, SignatureId};
-use crate::engine::tables::{Candidates, Item};
+use crate::engine::tables::{Candidates, FoundBase, Item};
 
 #[derive(Default)]
 pub(crate) struct Memory {
@@ -70,7 +71,8 @@ impl<'g> Inheritance<'g> for Java<'_, 'g> {
             match self.eval_value(base.written).unapplied() {
                 Ty::Outside(origin) if known_base(origin) => {}
                 ty => {
-                    hits.is_lost |= matches!(ty, Ty::Unknown) && self.is_lost(base.written);
+                    let is_known = self.reader.is_trusting || !matches!(ty, Ty::Unknown);
+                    hits.is_lost |= !is_known && self.is_lost(base.written);
                     if let Some((key, _)) = ty.thing() {
                         keys.push(key)
                     } else {
@@ -230,10 +232,10 @@ impl<'g> Overloads<'g> for Java<'_, 'g> {
 impl<'g> Java<'_, 'g> {
     /// A static method or a static nested type cuts off enclosing instances,
     /// but not its own instance members or locals of the surrounding method.
-    fn static_context(&self, mut scope: ScopeId, container: TypePath) -> bool {
+    fn static_context(&self, mut scope: ScopeId, class: Symbol) -> bool {
         loop {
             let here = &self.facts.scopes[scope];
-            if here.kind == ScopeKind::Type && here.container == container {
+            if here.kind == ScopeKind::Type && FileFacts::first_stable(here.container) == class.stable {
                 return false;
             }
             if here.decl.is_some_and(|id| self.facts.decls[id].flags.has(Flags::STATIC)) {
@@ -243,7 +245,7 @@ impl<'g> Java<'_, 'g> {
             scope = parent;
         }
     }
-    fn members(&self, key: ThingKey, name: Name) -> Hits {
+    pub(super) fn members(&self, key: ThingKey, name: Name) -> Hits {
         let meaning = if self.1 == Usage::Type { Meaning::TYPE } else { Meaning::VALUE };
         // A fixed method with no parameters beats every inherited varargs method.
         // A superclass cannot add a second, different zero-parameter signature.
@@ -277,6 +279,32 @@ impl<'g> Java<'_, 'g> {
             [(_, one)] => self.found(one),
             _ => MANY,
         }
+    }
+    /// What a place says that has these members under the name.
+    pub(super) fn said_by(&self, hits: &Hits) -> Said {
+        if hits.is_empty() { Said::No } else { Said::Here(self.unique(hits)) }
+    }
+    /// The field that a class has under a name, for its own code or behind a dot.
+    pub(super) fn field(&self, ask: &Ask, key: ThingKey, class: Symbol) -> Said {
+        let mut hits = self.members(key, ask.name);
+        let is_value = matches!(self.1, Usage::Read | Usage::Write);
+        if hits.is_empty() && is_value && hits.is_lost {
+            return Said::Unread(Reason::Unsupported);
+        }
+        if hits.is_empty() && is_value && hits.is_open {
+            return Said::Outside(Some(Reason::MayBeHidden));
+        }
+        let bare = ask.id.map(|id| &self.facts.uses[id]).filter(|each| each.place == Place::Bare);
+        let is_static = |hit: &Found| hit.flags.has(Flags::STATIC) || is_type(hit.kind);
+        if let Some(each) = bare.filter(|_| hits.each.iter().any(|(_, hit)| !is_static(hit))) {
+            if self.static_context(each.scope, class) {
+                hits.each.retain(|(_, hit)| is_static(hit));
+                if hits.each.is_empty() {
+                    return Said::Here(OPEN);
+                }
+            }
+        }
+        self.said_by(&hits)
     }
     /// A static import names every accessible overload, not a call to one of them.
     pub(super) fn static_import(&self, key: ThingKey, name: Name) -> Resolution {
@@ -312,7 +340,7 @@ impl<'g> Java<'_, 'g> {
                 let mut key = ThingKey::new(self.unit, self.file, package_path(path));
                 if let Some((prefix, owner)) = path.rsplit_once('.') {
                     let holder = ThingKey::new(self.unit, self.file, self.jvm_path(prefix));
-                    let found = self.jvm_type(holder, Name::new(owner), self.file);
+                    let found = self.jvm_inside(holder, Name::new(owner));
                     if let Some(item) = self.item_behind(found) {
                         key = self.class_key(item.symbol.file, item.path).unwrap_or(key);
                     } else if found == MANY {
@@ -348,8 +376,8 @@ impl<'g> Java<'_, 'g> {
         }
         Hits::default()
     }
-    pub(super) fn imported(&self, name: Name) -> Resolution {
-        self.unique(&self.imports(name))
+    pub(super) fn brought(&self, name: Name) -> Said {
+        self.said_by(&self.imports(name))
     }
 
     /// A bound reference takes all parameters of the functional type. An unbound
@@ -409,131 +437,81 @@ impl<'g> Java<'_, 'g> {
         };
         Some(ThingKey::new(self.unit, self.file, path))
     }
-    fn for_call(&self, id: UseId, name: Name) -> Hits {
-        let each = &self.facts.uses[id];
-        if let Place::Member(of) = each.place {
-            let receiver = self.eval(self.own(of));
-            // A type in an extends clause or a documentation link is not a static call qualifier.
-            let by_type = matches!(receiver, Ty::TypeName(_))
-                && matches!(self.facts.terms[of], Term::Name(id) if self.facts.uses[id].usage == Usage::ElementName);
-            let ty = self.seen_from(each.scope, receiver.value()).unapplied();
-            if let Some((key, symbol)) = ty.thing() {
-                if let Term::Name(prefix) = self.facts.terms[of] {
-                    if self.name_of(prefix) == Name::new("Companion") {
-                        if let Some(item) = symbol.and_then(|s| self.item_of(s)).filter(|i| i.flags.has(Flags::STATIC))
-                        {
-                            if let Typing::Value(term) = item.typing {
-                                if let Some((inner, _)) = self.eval_value(item.written(term)).thing() {
-                                    return self.members(inner, name);
-                                }
-                            }
-                        }
-                    }
-                }
-                let mut hits = self.members(key, name);
-                if by_type {
+    /// The methods of a name in a type. Java code calls an internal one of Kotlin as `name$module`.
+    fn methods(&self, id: UseId, key: ThingKey, name: Name) -> Hits {
+        let hits = self.members(key, name);
+        let stem = self.facts.text(self.facts.uses[id].name).rsplit_once('$').filter(|_| hits.is_empty());
+        let Some((stem, _)) = stem else { return hits };
+        let mut hits = self.members(key, Name::new(stem));
+        hits.each.retain(|(_, f)| f.flags.has(Flags::INTERNAL) && self.reads_kotlin(f.symbol.file));
+        hits
+    }
+    /// The method that a call runs, of the class around it or of what stands before its dot.
+    pub(super) fn called(&self, id: UseId, name: Name, ty: &Ty<'g>) -> Said {
+        let Place::Member(of) = self.facts.uses[id].place else {
+            let Some((key, Some(class))) = ty.thing() else { return Said::No };
+            return self.called_around(id, name, key, class);
+        };
+        let hits = match ty.thing() {
+            Some((key, class)) => {
+                let companion = class.and_then(|class| self.companion(of, class));
+                let mut hits = self.methods(id, companion.unwrap_or(key), name);
+                // A type in an extends clause or a documentation link is not a static call qualifier.
+                let is_qualifier = |id: UseId| self.facts.uses[id].usage == Usage::ElementName;
+                let by_type = matches!(self.facts.terms[of], Term::Name(id) if is_qualifier(id))
+                    && matches!(self.eval(self.own(of)), Ty::TypeName(_));
+                if by_type && companion.is_none() {
                     hits.each.retain(|(_, f)| f.flags.has(Flags::STATIC) || self.reads_kotlin(f.symbol.file));
                 }
-                return hits;
+                hits
             }
-            return self.facade(of).map_or_else(Hits::default, |key| self.members(key, name));
+            None if matches!(ty, Ty::Outside(Origin::Named(n)) if *n == Name::new("Class")) => return Said::Given,
+            None => self.facade(of).map_or_else(Hits::default, |key| self.methods(id, key, name)),
+        };
+        let is_open = hits.is_open || ty.thing().is_none();
+        match hits {
+            hits if hits.is_lost || is_open && hits.is_empty() => Said::Unread(Reason::Unsupported),
+            hits if hits.is_empty() => Said::No,
+            hits => Said::Here(self.jvm_run(id, self, hits)),
         }
-        let mut is_lost = false;
-        for (_, scope) in self.facts.scopes_from(each.scope).filter(|(_, scope)| scope.kind == ScopeKind::Type) {
-            let Some(key) = self.class_key(self.file, scope.container) else { continue };
-            let mut hits = self.members(key, name);
-            // What another package or class keeps to itself is not inherited.
-            hits.each.retain(|(_, f)| f.ty == key || self.jvm_accessible(Resolution::Target(f.symbol)) != OPEN);
-            is_lost |= hits.is_lost || hits.is_open && hits.is_empty();
-            hits.is_lost = is_lost;
-            if !hits.is_empty()
-                || object_method(name)
-                || self.bases(key).iter().any(|base| {
-                    let Ty::Outside(origin) = self.eval_value(base.written).unapplied() else { return false };
-                    known_base(origin) && super::jvm_platform::required(origin, name, self.facts.text(each.name))
-                })
-            {
-                if self.static_context(each.scope, scope.container) {
-                    hits.each.retain(|(_, f)| f.flags.has(Flags::STATIC));
-                }
-                return hits;
-            }
+    }
+    /// The object behind `Type.Companion`.
+    fn companion(&self, of: TermId, class: Symbol) -> Option<ThingKey> {
+        let Term::Name(prefix) = self.facts.terms[of] else { return None };
+        let item = (self.name_of(prefix) == Name::new("Companion")).then(|| self.item_of(class))??;
+        let Typing::Value(value) = item.typing else { return None };
+        let object = item.flags.has(Flags::STATIC).then(|| self.eval_value(item.written(value)))?;
+        object.thing().map(|(key, _)| key)
+    }
+    fn called_around(&self, id: UseId, name: Name, key: ThingKey, class: Symbol) -> Said {
+        let each = &self.facts.uses[id];
+        let mut hits = self.methods(id, key, name);
+        // What another package or class keeps to itself is not inherited.
+        hits.each.retain(|(_, f)| f.ty == key || self.jvm_accessible(Resolution::Target(f.symbol)) != OPEN);
+        if hits.is_lost || hits.is_open && hits.is_empty() {
+            return Said::Unread(Reason::Unsupported);
         }
-        Hits { is_lost, ..self.imports(name) }
+        let is_required = |base: &FoundBase<'g>| {
+            let Ty::Outside(origin) = self.eval_value(base.written).unapplied() else { return false };
+            known_base(origin) && super::jvm_platform::required(origin, name, self.facts.text(each.name))
+        };
+        if hits.is_empty() {
+            let is_given = object_method(name) || self.bases(key).iter().any(is_required);
+            return if is_given { Said::Given } else { Said::No };
+        }
+        if self.static_context(each.scope, class) {
+            hits.each.retain(|(_, f)| f.flags.has(Flags::STATIC));
+        }
+        Said::Here(self.jvm_run(id, self, hits))
+    }
+    pub(super) fn called_by_import(&self, id: UseId, name: Name) -> Said {
+        let hits = self.imports(name);
+        if hits.is_empty() { Said::No } else { Said::Here(self.jvm_run(id, self, hits)) }
     }
 }
 impl<'g> Resolver<'g> {
-    pub(crate) fn jvm_picked(&self, id: UseId, found: Resolution) -> Resolution {
-        let each = &self.facts.uses[id];
-        // A path of fields may start with a package. Keep the receiver on each field for generic substitution.
-        if let (Usage::ElementName | Usage::Type | Usage::Construct(_), Place::Member(of), OPEN) =
-            (each.usage, each.place, found)
-        {
-            return self.jvm_qualified(id, self.name_of(id), of);
-        }
-        if each.place == Place::Bare && matches!(each.usage, Usage::Read | Usage::Write | Usage::ElementName) {
-            let access = Java(self, each.usage);
-            let instance = self.item_behind(found).is_some_and(|item| {
-                item.flags.has(Flags::MEMBER)
-                    && !item.flags.has(Flags::STATIC)
-                    && !is_type(item.kind)
-                    && access.static_context(each.scope, item.container)
-            });
-            if instance || found == OPEN && each.usage != Usage::ElementName {
-                let (name, mut doubt) = (self.name_of(id), MISSING);
-                for (id, scope) in self.facts.scopes_from(each.scope) {
-                    // A variable of the method around an anonymous class is nearer than any field further out.
-                    if let Lexical::Local(local) = each.lexical {
-                        let decl = &self.facts.decls[local];
-                        if decl.scope == id && decl.flags.has(Flags::LOCAL) {
-                            return self.unless(doubt, self.declared(local));
-                        }
-                    }
-                    if scope.kind != ScopeKind::Type {
-                        continue;
-                    }
-                    let mut hits = access.members(ThingKey::new(self.unit, self.file, scope.container), name);
-                    if hits.is_lost {
-                        doubt = OPEN;
-                    } else if hits.is_open && hits.is_empty() && doubt == MISSING {
-                        doubt = super::jvm::HIDDEN;
-                    }
-                    if !hits.is_empty() {
-                        if access.static_context(each.scope, scope.container) {
-                            hits.each.retain(|(_, f)| f.flags.has(Flags::STATIC));
-                            if hits.is_empty() {
-                                return OPEN;
-                            }
-                        }
-                        return self.unless(doubt, access.unique(&hits));
-                    }
-                }
-                return self.unless(doubt, access.imported(name));
-            }
-        }
-        if !matches!(each.usage, Usage::Call(_)) {
-            return found;
-        }
-        if let Place::Member(of) = each.place {
-            if matches!(self.eval_value(self.own(of)).unapplied(), Ty::Outside(Origin::Named(n)) if n==Name::new("Class"))
-            {
-                return Resolution::External;
-            }
-        }
-        let java = Java(self, each.usage);
-        let hits = java.for_call(id, self.name_of(id));
-        let doubt = if hits.is_lost { OPEN } else { MISSING };
-        self.unless(doubt, self.jvm_run(id, &java, hits))
-    }
     /// Which of the methods with its name a call runs.
     fn jvm_run(&self, id: UseId, java: &Java<'_, 'g>, mut hits: Hits) -> Resolution {
-        let each = &self.facts.uses[id];
-        if hits.is_empty() {
-            if let Some((stem, _)) = self.facts.text(each.name).rsplit_once('$') {
-                hits = java.for_call(id, Name::new(stem));
-                hits.each.retain(|(_, f)| f.flags.has(Flags::INTERNAL) && self.reads_kotlin(f.symbol.file));
-            }
-        }
         if hits.is_empty() || hits.is_unclear {
             return OPEN;
         }

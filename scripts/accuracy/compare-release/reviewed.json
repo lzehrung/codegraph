@@ -1,152 +1,112 @@
 [
   {
-    "oldVersion": "3.18.0",
+    "oldVersion": "3.18.1",
     "newVersion": "next",
-    "project": "flask",
-    "phase": "before",
-    "surface": "apisurface.export",
-    "cause": "answer no longer returned",
-    "digest": "bf1a85f57eddcc39307e448bd0af744739f5fc88c90f3adfa29df9c99ff6aea0",
-    "reason": "These local aliases for Werkzeug and Jinja imports are not declared Flask exports. The API list now leaves them out."
-  },
-  {
-    "oldVersion": "3.18.0",
-    "newVersion": "next",
-    "project": "cpython",
-    "phase": "before",
-    "surface": "apisurface.export",
-    "cause": "answer no longer returned",
-    "digest": "6e64163b260c3b49441e1dcd0fc4bcfdf051af09ac7702890fdacfae75ae7df0",
-    "reason": "An outside import with a None fallback is not the module's own name; 3.18.0 listed it by mistake."
-  },
-  {
-    "oldVersion": "3.18.0",
-    "newVersion": "next",
-    "project": "ripgrep",
-    "phase": "before",
-    "surface": "deps",
-    "cause": "new answer",
-    "digest": "fbf5d79f27c92d3de9ceae431e04663a8d017ff29785bec3aeba302453ab5a26",
-    "reason": "These files import a module through grep or ignore. The library file that exposes the module is a dependency as well as the file that defines it."
-  },
-  {
-    "oldVersion": "3.18.0",
-    "newVersion": "next",
-    "project": "ripgrep",
-    "phase": "before",
-    "surface": "rdeps",
-    "cause": "new answer",
-    "digest": "b2e19a7139ec1d86c82717d6767c2665f6bbf11fb09171d773f322b2959d26cd",
-    "reason": "Files that import through a crate's public module now appear as users of the crate's library file, not just of the final module."
-  },
-  {
-    "oldVersion": "3.18.0",
-    "newVersion": "next",
-    "project": "ripgrep",
-    "phase": "before",
-    "surface": "cycles",
-    "cause": "answer changed",
-    "digest": "2d659fc0ccf6a8d47a66c77761608406fd8a2feb18fce56bfcfbb8f5dfebd4af",
-    "reason": "There is no new cycle. The two integration tests import gitignore through the ignore library, so they now appear as entry points to the existing cycle."
-  },
-  {
-    "oldVersion": "3.18.0",
-    "newVersion": "next",
-    "project": "ripgrep",
-    "phase": "before",
-    "surface": "impact",
-    "cause": "answer changed",
-    "digest": "651c4a151f2a9cbf76d9dda4cf5719901b0d325f14f65391a461fae2152491c3",
-    "reason": "The edit now reaches six more files through the grep library. Missing links from its users to the library previously hid those downstream files."
-  },
-  {
-    "oldVersion": "3.18.0",
-    "newVersion": "next",
-    "project": "humanizer",
-    "phase": "before",
-    "surface": "rename",
-    "cause": "unsafe -> safe",
-    "digest": "6a3dcdbce9340a53f4a4b66dafb1e1d99740574eaf2e73f00dcd69b847857257",
-    "reason": "Every use is known now. The C# compiler accepted all renames that Codegraph offers as safe in this project."
-  },
-  {
-    "oldVersion": "3.18.0",
-    "newVersion": "next",
-    "project": "humanizer",
+    "project": "okio",
     "phase": "before",
     "surface": "goto",
     "cause": "goto miss explanation changed",
-    "digest": "c4c41ac11b38728f78d0993838247c1969bde785cfa5072fa5e2ac21c7d29272",
-    "reason": "A part of a project file that Codegraph cannot read no longer puts every name in doubt. These names have no definition in the project, as before; the answer now says that they come from outside. The C# compiler agrees."
+    "digest": "f74c4b2dc4eb91f49d1345e3e1f5c3718d01365c48761a0414a65917f8714487",
+    "reason": "These names still have no definition in the project. The old reason was often unsupported syntax, which was not true."
   },
   {
-    "oldVersion": "3.18.0",
+    "oldVersion": "3.18.1",
     "newVersion": "next",
-    "project": "humanizer",
+    "project": "okio",
     "phase": "before",
     "surface": "goto",
     "cause": "goto confidence changed",
-    "digest": "840164e4eeaf03f9c6c1f13a38ebe6609eaec62c79c7c1ffda5a82602c88d0c8",
-    "reason": "The same definitions, now certain instead of likely, because the unread part of the project file can only declare its own alias. The C# compiler confirms them."
+    "digest": "ba593e63e0031a9f6d46d867d5a5b4db66ced01097153032afb621a20f823396",
+    "reason": "The same definitions, now certain instead of likely, because the object or class has exactly the member that the code asks for. The Kotlin compiler confirms every one in the files that it compiles."
   },
   {
-    "oldVersion": "3.18.0",
+    "oldVersion": "3.18.1",
     "newVersion": "next",
-    "project": "humanizer",
+    "project": "okio",
     "phase": "before",
     "surface": "refs",
     "cause": "reference coverage partial -> complete",
-    "digest": "8463d9c4b83c43c341a1b62cf23dea0769130b4a2c27bdd7b49f6196d2009288",
-    "reason": "No use of these names is in doubt any more after the project file change. The C# compiler finds no missing use, also with files hidden."
+    "digest": "9b0d0361761bacef76844dcf908e72d5a9e510bde679dc081cc36626bdf819f7",
+    "reason": "No use of these names is in doubt any more. The Kotlin compiler knows no use that is missing."
   },
   {
-    "oldVersion": "3.18.0",
+    "oldVersion": "3.18.1",
     "newVersion": "next",
-    "project": "humanizer",
+    "project": "okio",
     "phase": "before",
     "surface": "refs",
     "cause": "reference sites added",
-    "digest": "123e983ec71da67bf4a08cffa520cdf13f46acd1d7b54e966e2abca4eae71b0a",
-    "reason": "Uses that were only likely are now certain, so the lists show them."
+    "digest": "2f8a590a71980957b83e89d9acf0f89983adacdcfa86bcaef01952e521ca49b8",
+    "reason": "Uses that were likely or not found are certain now, so the lists show them. The Kotlin compiler confirms each one, for the declaration itself or for its expect or actual partner."
   },
   {
-    "oldVersion": "3.18.0",
+    "oldVersion": "3.18.1",
     "newVersion": "next",
-    "project": "humanizer",
+    "project": "okio",
     "phase": "before",
-    "surface": "rename",
+    "surface": "graph.edge.uses",
     "cause": "answer changed",
-    "digest": "af776726523cf01126301ee7621b374c80c5a44651652409db6407b33fae2ccf",
-    "reason": "Follows from the definitions that are now certain: the same answer with more proven uses, calls or dependencies."
+    "digest": "181ccab2c68d0dc124cc6badd923cb80b85b3086201323ab8728cc5fcad837a4",
+    "reason": "Follows from the definitions that are found or certain now: the same answer with more proven uses, calls or dependencies."
   },
   {
-    "oldVersion": "3.18.0",
+    "oldVersion": "3.18.1",
     "newVersion": "next",
-    "project": "humanizer",
-    "phase": "before",
-    "surface": "callees",
-    "cause": "answer changed",
-    "digest": "f17af8b6b0a9b3d498d241955006f3a113546a3997a6175c10bd0fc1a509047e",
-    "reason": "Follows from the definitions that are now certain: the same answer with more proven uses, calls or dependencies."
-  },
-  {
-    "oldVersion": "3.18.0",
-    "newVersion": "next",
-    "project": "humanizer",
+    "project": "okio",
     "phase": "before",
     "surface": "cycles",
     "cause": "answer changed",
-    "digest": "41adf231b3c625112f71eb52db127c5b311917c675f33fcbd3dcc8d3c991b0ac",
-    "reason": "Follows from the definitions that are now certain: the same answer with more proven uses, calls or dependencies."
+    "digest": "6cb57ee45a0ea92918220eb1ed30805b12d99b2c9e6c85d67cbd9521c4184eeb",
+    "reason": "Follows from links between files that were missing or in doubt. The scores and the few example links that this answer lists changed with them; no cycle or call is lost."
   },
   {
-    "oldVersion": "3.18.0",
+    "oldVersion": "3.18.1",
     "newVersion": "next",
-    "project": "humanizer",
+    "project": "okio",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "answer changed",
+    "digest": "cbf98788dd0a276128d3d8afd39e7f1e8ec6b181d54e7e009dd70e109157c757",
+    "reason": "More uses are certain now, so the preview edits them or no longer lists them as unsafe. No preview became safe here."
+  },
+  {
+    "oldVersion": "3.18.1",
+    "newVersion": "next",
+    "project": "okio",
+    "phase": "before",
+    "surface": "callees",
+    "cause": "answer changed",
+    "digest": "8a170756d4b40b8ddcaa0459fd7acf5075c12b3f399a9b1bae0619d25460867c",
+    "reason": "Follows from the definitions that are found or certain now: the same answer with more proven uses, calls or dependencies."
+  },
+  {
+    "oldVersion": "3.18.1",
+    "newVersion": "next",
+    "project": "okio",
+    "phase": "before",
+    "surface": "callers",
+    "cause": "answer changed",
+    "digest": "417676adb77d7043e24386246d8a5650073b11ce0852bb6207516a5532440418",
+    "reason": "Follows from the definitions that are found or certain now: the same answer with more proven uses, calls or dependencies."
+  },
+  {
+    "oldVersion": "3.18.1",
+    "newVersion": "next",
+    "project": "okio",
     "phase": "before",
     "surface": "impact",
     "cause": "answer changed",
-    "digest": "be40f74b8c64e958f7983a01854333e2e38f31a3fb502253a16d7c22f6478825",
-    "reason": "Follows from the definitions that are now certain: the same answer with more proven uses, calls or dependencies."
+    "digest": "a008ee79556003cefe1e091170a228596142a6e3f1f3b4732c8d37fb50017601",
+    "reason": "Follows from links between files that were missing or in doubt. The scores and the few example links that this answer lists changed with them; no cycle or call is lost."
+  },
+  {
+    "oldVersion": "3.18.1",
+    "newVersion": "next",
+    "project": "okio",
+    "phase": "before",
+    "surface": "review",
+    "cause": "answer changed",
+    "digest": "d69c3cf1f918215e9e31a8821dd18fe1ce07ae5eeb10b09e80e4cdc9720f65ff",
+    "reason": "One use of ByteString is certain now, so its file is no longer listed as a place where uses can be missing."
   }
 ]

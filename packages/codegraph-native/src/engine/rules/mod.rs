@@ -147,6 +147,7 @@ pub(crate) struct Memory {
     pub csharp: resolve::csharp::Memory,
     pub rust: resolve::rust::Memory,
     pub jvm: resolve::jvm_members::Memory,
+    pub ruby: resolve::ruby::Memory,
 }
 
 /// What a name is that nobody has.
@@ -211,6 +212,8 @@ pub(crate) struct Rules {
     pub type_names: Option<Meaning>,
     /// Do type arguments take the place of the type parameters in a declaration?
     pub applies_types: bool,
+    /// Can a call run what a variable of its name holds? Otherwise functions have names of their own.
+    pub runs_variables: bool,
     /// Which files share the names at the top of a file?
     pub sharing: Sharing,
     /// The manifest that marks a build boundary when looking up a name.
@@ -319,6 +322,7 @@ impl Rules {
     /// What a family says as long as it has no rule: every name in its files is an open question.
     pub(super) const OPEN: Self = Self {
         lower: |_, _| {},
+        runs_variables: true,
         declaration: |_, _| false,
         presentation: None,
         mended: None,

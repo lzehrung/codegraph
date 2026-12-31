@@ -67,7 +67,7 @@ goto EnumMemberAccess.java:6:62 "Ready" -> ok pkg/ScopedEnums.java:18:5-18:10 va
 goto EnumMemberAccess.java:7:10 "missing" -> ok EnumMemberAccess.java:7:10-7:17 variable "missing" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto EnumMemberAccess.java:7:20 "ScopedEnums" -> ok pkg/ScopedEnums.java:3:14-3:25 class "ScopedEnums" via={"exportedName":"ScopedEnums","importedFrom":"pkg/ScopedEnums.java"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto EnumMemberAccess.java:7:3 "Object" -> not_found "Declared outside the project"
-goto EnumMemberAccess.java:7:32 "Missing" -> not_found "No declaration of the name is visible here"
+goto EnumMemberAccess.java:7:32 "Missing" -> not_found "The type has no such member"
 goto NestedTypes.java:10:13 "Contract" -> ok NestedTypes.java:10:13-10:21 interface "Contract" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto NestedTypes.java:11:10 "execute" -> ok NestedTypes.java:11:10-11:17 function "execute" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto NestedTypes.java:1:9 "sample" -> not_found "No name to resolve at position"

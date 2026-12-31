@@ -41,6 +41,33 @@ function namesInLines(sites) {
   };
 }
 
+/** The name behind its schema, as in `app.orders`, where a definition or a use starts. */
+function namesBehindSchemas(sites) {
+  const byPlace = new Map(sites.map((site) => [positionKey(site.at), site]));
+  const inLine = namesInLines(sites);
+  return (at, name) => {
+    const last = name.slice(name.lastIndexOf(".") + 1).replaceAll(/["`[\]]/g, "");
+    let site = byPlace.get(positionKey(at));
+    if (!site) {
+      const [file, line, column] = at;
+      const found = inLine(at, last);
+      // `create index if not exists` can end its line.
+      const below = [file, line + 1, 1];
+      const next = found === at ? inLine(below, last) : found;
+      return next === below ? [file, line, column] : next;
+    }
+    while (site && site.name !== last) {
+      const [file, line, column] = site.at;
+      // A dot, or a dot between two quotes.
+      const behind = [1, 3].map((gap) => positionKey([file, line, column + site.name.length + gap]));
+      site = byPlace.get(behind[0]) ?? byPlace.get(behind[1]);
+    }
+    return site ? [...site.at] : at;
+  };
+}
+
+const NAME_AT = { true: namesInLines, schemas: namesBehindSchemas };
+
 export async function planViews(engine, input, data, { hidden, renames, references, large, named }) {
   const views = [[input.id, data, new Set()]];
   if (hidden) {
@@ -68,7 +95,7 @@ export async function planViews(engine, input, data, { hidden, renames, referenc
       row.finish = await withEngine(
         engine,
         root,
-        { table: data.files, files, support, nameAt: named ? namesInLines(data.sites) : undefined },
+        { table: data.files, files, support, nameAt: named && NAME_AT[named](data.sites) },
         (probe) =>
           prepareViewScore(
             view,

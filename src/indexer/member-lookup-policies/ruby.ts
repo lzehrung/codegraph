@@ -1,10 +1,18 @@
 /** Ruby methods and generated accessors never name the local variables stored beside them. */
+import path from "node:path";
+import { rubyManifestUsesAutoloader } from "../../graphs/external/manifests.js";
+import type { SyntaxNodeLike } from "../../languages/types.js";
+import { toRange } from "../../util/ast.js";
 import {
   rubyReadsLocalAsOperand,
   rubyConstantArgument,
+  rubyConstantPath,
   rubyDeclaredTypePath,
   rubyDeclaresLocalVariable,
   rubyIsBareRead,
+  rubyLexicalHeaders,
+  rubyMethodFamilyEvidence,
+  rubyMethodFamilyLevel,
   rubyMethodIsPendingAt,
   rubyMethodNameLiteral,
   rubyMethodNameOwner,
@@ -12,6 +20,7 @@ import {
   rubyReferenceFamilyUnproven,
   rubyTypeNameMayReach,
   rubyTypeNameCall,
+  rubyUnlistedLocalBinding,
   rubyUnplacedSelfCallMayReach,
 } from "../../util/ruby-tree.js";
 import {
@@ -19,11 +28,13 @@ import {
   UNPROVEN_RUBY_CLASS_BODY_METHOD_REASON,
   UNPROVEN_RUBY_SELF_METHOD_REASON,
 } from "../ambiguous-resolution.js";
-import type { SyntaxNodeLike } from "../../languages/types.js";
+import { rubyLookupPath, rubyOpeningPath, rubyReference } from "../name-lookup-policies/ruby-constant-paths.js";
 import type { ParsedFileContext } from "../parse-context.js";
-import { SymbolKind, type SymbolDef } from "../types.js";
-import type { MemberAccessRules, MemberLookupPolicy, MemberWalkRules } from "./types.js";
+import { ignoreQueryParseFailure } from "../parsed-cache.js";
+import { localExportsByName, perIndexCache } from "../reference-query-index.js";
+import { SymbolKind, type ProjectIndex, type Reference, type SymbolDef } from "../types.js";
 import { rubyQualifiedOwner } from "./ruby-owner.js";
+import type { MemberAccessRules, MemberLookupPolicy, MemberWalkRules } from "./types.js";
 
 const NO_OWNER_REFINEMENTS = Promise.resolve();
 const NO_CONSTRAINT_BASES = Promise.resolve([]);
@@ -92,6 +103,55 @@ function typeNameMembers(
   return selected ? [selected] : reachable;
 }
 
+const relatedOwners = perIndexCache((index) => {
+  const table = localExportsByName(index);
+  function* links() {
+    for (const [owner, entries] of table) {
+      for (const { entry } of entries) {
+        const fact = entry.rubyConstant;
+        if (!fact || fact.kind === "assignment") continue;
+        for (const [bases, levels, kind] of [
+          [[fact.superclass], "#.", "class"],
+          [fact.mixins, "#", "module"],
+          [fact.extensions, ".", "module"],
+        ] as const) {
+          for (const base of bases ?? []) {
+            if (base === undefined) continue;
+            const ref = base && rubyReference(base, fact.headers ?? [], table);
+            const mixin = kind === "module";
+            const scope = ref && mixin ? { ...ref, namespaces: [...ref.namespaces, owner] } : ref;
+            const path = scope && rubyLookupPath(table, scope, undefined, mixin);
+            if (path === owner) continue;
+            const known =
+              path && table.get(path)?.every(({ entry }) => !entry.rubyConstant || entry.rubyConstant.kind === kind);
+            for (const level of levels) {
+              const child = owner + level;
+              const parent = known ? path + (mixin ? "#" : level) : undefined;
+              yield [child, parent, true] as const;
+              if (parent) yield [parent, child, false] as const;
+            }
+          }
+        }
+      }
+    }
+  }
+  return Map.groupBy(links(), ([from]) => from);
+});
+
+function namesAutoloadedFile(index: ProjectIndex, node: SyntaxNodeLike, file: string): boolean {
+  if (node.parent?.type !== "class" && node.parent?.type !== "module") return false;
+  const name = (node.childForFieldName("name") ?? node).text;
+  const stem = name
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+    .replace(/([a-z\d])([A-Z])/g, "$1_$2")
+    .toLowerCase();
+  if (path.basename(file) !== `${stem}.rb`) return false;
+  const written = index.byFile
+    .values()
+    .some(({ imports }) => imports.some((binding) => binding.kind === "star" && binding.rubyLoadForm === "autoload"));
+  return written || (!!index.projectRoot && rubyManifestUsesAutoloader(index.projectRoot));
+}
+
 export const rubyMemberLookupPolicy: MemberLookupPolicy = {
   separateMemberScopes: true,
   selection: { firstDeclarationWins: true },
@@ -110,6 +170,65 @@ export const rubyMemberLookupPolicy: MemberLookupPolicy = {
   memberWalk: () => METHOD_WALK_RESULT,
   unprovenMembersRespectReceiverProof: true,
   referenceFamilyUnproven: rubyReferenceFamilyUnproven,
+  async findUnprovenReferenceFile(index, definition, declaration, { sup }, hasReference, deps, isRename) {
+    if (isRename && namesAutoloadedFile(index, declaration, definition.file)) return definition.file;
+    if (rubyUnlistedLocalBinding(declaration, (node) => hasReference(definition.file, toRange(node)))) {
+      return definition.file;
+    }
+    const level = definition.kind === SymbolKind.Function && rubyMethodFamilyLevel(declaration);
+    if (!level) return;
+    const headers = rubyLexicalHeaders(declaration);
+    const header = headers.pop();
+    if (!header) return;
+    const table = localExportsByName(index);
+    const owner = rubyOpeningPath(headers, header, table);
+    const start = owner + (level === "class" ? "." : "#");
+    const links = relatedOwners(index);
+    if (!links.has(start)) return;
+    const name = sup.normalizeIdentifier(definition.localName);
+    const shared = new Set<string>();
+    const checked = new Set([start]);
+    for (const direction of ["ancestors", "descendants", "shared"] as const) {
+      const upwards = direction === "ancestors";
+      const siblings = direction === "shared";
+      const seen = siblings ? shared : new Set([start]);
+      for (const path of seen) {
+        for (const [, related, above] of links.get(path) ?? []) {
+          if (above !== upwards) continue;
+          if (related) seen.add(related);
+          else if (isRename) return definition.file;
+        }
+        if (checked.has(path)) continue;
+        checked.add(path);
+        let doubt: Pick<Reference, "file" | "range"> | undefined;
+        for (const { entry } of table.get(path.slice(0, -1)) ?? []) {
+          if (!entry.rubyConstant || entry.rubyConstant.kind === "assignment") continue;
+          const ref = await deps.keywordClassRefFromDef(index, entry.target).catch(ignoreQueryParseFailure);
+          if (!ref) return entry.target.file;
+          const evidence = rubyMethodFamilyEvidence(
+            ref.container.childForFieldName("body"),
+            name,
+            path.endsWith(".") ? "class" : "instance",
+            sup.normalizeIdentifier,
+            (token) => {
+              if (siblings) return true;
+              const listed = hasReference(ref.file, toRange(token));
+              // Editing a listed template call still breaks other overrides it can dispatch to.
+              if (listed && isRename && upwards) shared.add(path);
+              return listed;
+            },
+          );
+          if (evidence.declaration) {
+            if (isRename) return { file: ref.file, range: toRange(evidence.declaration) };
+            doubt = undefined;
+            break;
+          }
+          if (evidence.use) doubt ??= { file: ref.file, range: toRange(evidence.use) };
+        }
+        if (doubt) return doubt;
+      }
+    }
+  },
   unprovenReferenceCandidate(node, declaration) {
     if (rubyMethodNameLiteral(node)) {
       if (declaration.type === "constant" || declaration.type === "scope_resolution")
@@ -122,11 +241,28 @@ export const rubyMemberLookupPolicy: MemberLookupPolicy = {
     const methodToken = call?.type === "call" && call.childForFieldName("method")?.id === node.id;
     return !methodToken || rubyReadsLocalAsOperand(node, declaration);
   },
-  unprovenReference(node, reason, declaration, { sameFile }) {
+  unprovenReference(node, reason, declaration, { definition, index, sameFile }) {
     if (declaration.type === "constant" || declaration.type === "scope_resolution") {
       const dynamic = rubyMethodNameLiteral(node) && rubyConstantArgument(node);
       if (!dynamic) return false;
       const receiver = dynamic.childForFieldName("receiver");
+      const owner = dynamic.parent?.type === "body_statement" && dynamic.parent.parent;
+      const method = dynamic.childForFieldName("method")?.text;
+      if (
+        !receiver &&
+        owner &&
+        (owner.type === "class" || owner.type === "module") &&
+        (method === "private_constant" || method === "public_constant" || method === "deprecate_constant")
+      ) {
+        const table = localExportsByName(index);
+        const target = rubyOpeningPath(rubyLexicalHeaders(declaration), rubyConstantPath(declaration), table);
+        const scope = rubyOpeningPath(
+          rubyLexicalHeaders(owner),
+          rubyConstantPath(owner.childForFieldName("name")),
+          table,
+        );
+        return !scope || !target || target === `${scope}::${definition.localName}`;
+      }
       if (receiver?.type !== "constant" || receiver.text === "Object") return true;
       const path = rubyDeclaredTypePath(declaration);
       return !path || !path.includes("::") || path.includes(`${receiver.text}::`);
