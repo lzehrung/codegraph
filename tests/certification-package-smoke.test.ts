@@ -202,6 +202,7 @@ function createMockCommandRunner(
     archiveEntries?: string[];
     unsupportedArchiveEntry?: boolean;
     tarUnavailable?: boolean;
+    engine?: "rust" | "typescript";
   } = {},
 ): {
   calls: string[][];
@@ -281,6 +282,9 @@ function createMockCommandRunner(
           supportedLanguageIds: ["ts"],
           origin: { mode: "package", packageName: targetPackage?.name, target },
         },
+        ...(args.includes("--root")
+          ? { engine: { families: { js: { engine: options.engine ?? "rust", files: 1 } } } }
+          : {}),
       });
     }
     if (args[1] === "search") {
@@ -388,6 +392,7 @@ describe("package smoke modes", () => {
           "native-import",
           "version",
           "doctor",
+          "engine",
           "native-parse",
           "mcp-connector",
           "mcp-stdio",
@@ -403,6 +408,23 @@ describe("package smoke modes", () => {
       expect(commandRunner.calls.some((call) => call.includes("--pack-destination"))).toBe(false);
     },
   );
+
+  it("rejects an installed package that reads a project without its Rust engine", async () => {
+    const target = "win32-x64-msvc";
+    const candidates = await createCandidateSet(target);
+    const commandRunner = createMockCommandRunner(candidates.packages, { engine: "typescript" });
+    await expect(
+      runPackageSmoke({
+        manifestPath: candidates.manifestPath,
+        target,
+        mode: "runtime",
+        runtimeTarget: target,
+        expectedTargets: [target],
+        commandRunner: commandRunner.run,
+      }),
+    ).rejects.toMatchObject({ code: "engine-unavailable" });
+    expect(commandRunner.calls.some((call) => call.includes("search"))).toBe(false);
+  });
 
   it("rejects a packed target missing the program before running the Node bridge", async () => {
     const target = "win32-x64-msvc";

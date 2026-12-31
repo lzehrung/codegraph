@@ -252,8 +252,11 @@ export function loadNativeBinding<T>(options: BindingLoaderOptions): NativeBindi
     ...(cacheError ? { cacheError } : {}),
   };
   try {
+    // The entry is an ES module that lists the names of the addon by hand. Its default export is the addon itself, so a
+    // function that is missing in that list is still found.
+    const entry = options.requireFn(options.packageName) as T & { default?: T };
     return {
-      binding: options.requireFn(options.packageName) as T,
+      binding: entry.default ?? entry,
       origin: packageOrigin,
     };
   } catch (error) {
