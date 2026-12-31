@@ -1,0 +1,1 @@
+Native declarations separate shared and family-owned marks, so earlier declaration facts must be rebuilt.

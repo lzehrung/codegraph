@@ -1,6 +1,7 @@
 //! Rename one meaning of a spelling. In particular an implementation takes
 //! its name from an exact trait item, not from every method of that name.
 
+use crate::engine::facts::flags::rust as marks;
 use crate::engine::answers::{Declared, Doubt, DoubtKind, Related};
 use crate::engine::facts::{is_inner, BaseKind, Decl, DeclKind, FileFacts, Flags, Term};
 use crate::engine::generation::Generation;
@@ -78,10 +79,10 @@ pub(super) fn unproven(_: &Generation, facts: &FileFacts, decl: &Decl) -> Option
     if fixed || name == "main" && decl.kind == DeclKind::Function {
         return Some(DoubtKind::Fixed);
     }
-    if decl.flags.has(Flags::PREFIXED) {
+    if marks::prefixed(decl.flags) {
         return Some(DoubtKind::SharedToken);
     }
-    if decl.flags.has(Flags::OBSERVABLE) {
+    if marks::observable(decl.flags) {
         return Some(DoubtKind::Derived);
     }
     None

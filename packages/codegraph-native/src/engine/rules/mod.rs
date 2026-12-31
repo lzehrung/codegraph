@@ -23,7 +23,7 @@ use tree_sitter::Node;
 
 use super::answers::{Declared, Doubt, DoubtKind, Related, Site};
 use super::facts::{
-    is_inner, Binder, BuildTag, Builder, Decl, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Meaning, Part,
+    is_inner, Binder, BuildTag, Builder, Decl, DeclKind, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Meaning, Part, Properties,
     Roles, TermId, Usage, UseId,
 };
 use super::generation::Generation;
@@ -160,10 +160,31 @@ impl Undeclared {
 type NewNameObstacle = fn(&Generation, Declared, &HashSet<Declared>, &[Site], &str) -> Option<Doubt>;
 type GlobImports = for<'g> fn(&'g Generation, FileId, &'g FileFacts, &mut dyn FnMut(&'g str, Declared));
 
+/// What consumers need to know without interpreting the family's private declaration marks.
+#[derive(Clone, Copy)]
+pub(crate) enum DeclRole {
+    TiedName,
+    NominalOwner,
+    ComputedHead,
+    RootExport,
+    Rebinds,
+}
+
+/// A declaration's listing can differ from how its name is resolved.
+pub(crate) struct DeclPresentation {
+    pub kind: DeclKind,
+    pub expression_local: bool,
+    pub own: u16,
+}
+
 #[cfg_attr(test, derive(Clone, Copy))]
 pub(crate) struct Rules {
     /// Reads a syntax tree.
     pub lower: fn(Node, &mut Builder),
+    /// A declaration role, interpreted by the family that wrote the declaration.
+    pub declaration: fn(Properties, DeclRole) -> bool,
+    /// How the declaration is presented across the Node binding, if not as written.
+    pub presentation: Option<fn(&Decl) -> DeclPresentation>,
     /// What does the parser read where the grammar takes a text wrongly? A text of the same length, so every place stays.
     pub mended: Option<fn(&str, Node) -> Option<String>>,
     /// Takes from a text that nobody can parse what still says where its names belong.

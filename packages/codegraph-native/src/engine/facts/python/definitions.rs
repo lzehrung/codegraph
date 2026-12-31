@@ -1,5 +1,6 @@
 //! Python functions, classes and types. A definition gives its name a value when the code comes to it.
 
+use crate::engine::facts::flags::python as marks;
 use super::*;
 
 /// Decorators whose function is still the one that the text writes.
@@ -58,12 +59,12 @@ impl<'s> Python<'_, 's> {
         let accessed = self.accessed(name, decorators);
         let is_part = accessed.is_some() || is_code_behind || is_overload;
         let is_plain = class.is_some() && !is_static && !is_class;
-        let mut flags = if is_plain { Flags::METHOD } else { Flags::default() };
+        let mut flags = Properties::from(if is_plain { Flags::METHOD } else { Flags::default() });
         if class.is_some() && is_known {
             if is_static {
                 flags |= Flags::STATIC;
             } else if is_class {
-                flags |= Flags::CLASS_METHOD;
+                flags |= marks::CLASS_METHOD;
             }
         }
         if is_part {

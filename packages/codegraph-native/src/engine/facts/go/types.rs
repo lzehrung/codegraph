@@ -1,5 +1,6 @@
 //! Written Go types, struct fields and interface elements.
 
+use crate::engine::facts::flags::go as marks;
 use super::*;
 
 impl Go<'_, '_> {
@@ -156,7 +157,7 @@ impl Go<'_, '_> {
             _ => return (self.node(node), None),
         };
         let name = node.child_by_field_name("name").unwrap_or(node);
-        let flags = Flags::MEMBER | Flags::EMBEDDED | Flags::UNLISTED;
+        let flags = Flags::MEMBER | marks::EMBEDDED | Flags::UNLISTED;
         let field = (name.kind() == "type_identifier").then(|| self.declare(name, DeclKind::Variable, flags)).flatten();
         (term, field)
     }

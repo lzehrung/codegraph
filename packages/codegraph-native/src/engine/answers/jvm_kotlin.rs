@@ -1,5 +1,6 @@
 //! A contract, its implementations and their parameter/property twins change together.
 //! Lookup of old and new call sites after the edit is shared with the other languages.
+use crate::engine::facts::flags::jvm as marks;
 use super::members::Related;
 use super::new_names::uses_of;
 use super::references::{Doubt, DoubtKind, Site};
@@ -33,25 +34,25 @@ pub(crate) fn unproven(_: &Generation, facts: &FileFacts, d: &Decl) -> Option<Do
                     return false;
                 }
                 let container = facts.scopes[method.scope].decl;
-                method.flags.has(Flags::OVERRIDES | Flags::OVERRIDABLE)
+                (marks::overrides(method.flags) || method.flags.has(Flags::OVERRIDABLE))
                     || container.is_some_and(|owner| facts.decls[owner].kind == DeclKind::Interface)
             };
             if owner.is_some_and(linked) {
                 return Some(DoubtKind::Linked);
             }
         }
-        return d.flags.has(Flags::MAPPED).then_some(DoubtKind::Framework);
+        return marks::mapped(d.flags).then_some(DoubtKind::Framework);
     }
     let text = facts.text(d.name);
     // A value can call its operator under any spelling. Its labels cannot be
     // ruled out merely because the call does not spell the operator's name.
-    if text == "invoke" && d.flags.has(Flags::OPEN_USES | Flags::OVERRIDES) {
+    if text == "invoke" && (d.flags.has(Flags::OPEN_USES) || marks::overrides(d.flags)) {
         return Some(DoubtKind::Fixed);
     }
     if fixed(text) || text == "field" || facts.name(d.name) == Name::new(crate::engine::facts::jvm::CONSTRUCTOR) {
         return Some(DoubtKind::Fixed);
     }
-    if is_type(d.kind) && d.flags.has(Flags::MAPPED) {
+    if is_type(d.kind) && marks::mapped(d.flags) {
         return Some(DoubtKind::Framework);
     }
     None
@@ -135,7 +136,7 @@ pub(crate) fn new_name_obstacle(
         {
             return true;
         }
-        protocol && facts.scopes[d.scope].decl.is_some_and(|owner| facts.decls[owner].flags.has(Flags::GENERATED))
+        protocol && facts.scopes[d.scope].decl.is_some_and(|owner| marks::generated(facts.decls[owner].flags))
     });
     if reserved || collision || !d.flags.has(Flags::LOCAL) && fixed(next) {
         return Some(Doubt { kind: DoubtKind::Taken, file: at.file, at: facts.declaring_use(at.decl) });

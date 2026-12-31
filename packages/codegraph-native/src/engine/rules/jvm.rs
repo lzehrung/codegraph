@@ -10,6 +10,8 @@ use crate::engine::tables::Passes;
 
 pub(super) const RULES: Rules = Rules {
     lower: jvm::lower,
+    presentation: None,
+    declaration: |_, _| false,
     skim: jvm::skim,
     kinds: &[
         (Kind::NO_NAME, jvm::NOT_NAMES),

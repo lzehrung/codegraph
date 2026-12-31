@@ -147,7 +147,7 @@ impl CSharp<'_, '_> {
     }
 
     /// Reads the variables of one statement or, with the flags of a member, those of a type.
-    pub(super) fn variables(&mut self, node: Node, member: Option<Flags>) {
+    pub(super) fn variables(&mut self, node: Node, member: Option<Properties>) {
         let declared_in = self.declaring_scope.take().unwrap_or(self.b.scope());
         let mut ty = Builder::unknown();
         for (field, part) in fields(node) {
@@ -161,7 +161,7 @@ impl CSharp<'_, '_> {
         }
     }
 
-    fn variable(&mut self, node: Node, ty: TermId, declared_in: ScopeId, member: Option<Flags>) {
+    fn variable(&mut self, node: Node, ty: TermId, declared_in: ScopeId, member: Option<Properties>) {
         let mut names = Vec::new();
         for (field, part) in fields(node) {
             match (field, part.kind()) {

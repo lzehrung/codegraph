@@ -212,7 +212,7 @@ impl<'g> Resolver<'g> {
         let is_space = kind == ScopeKind::Namespace;
         let is_free = kind == ScopeKind::Function || matches!(term, Term::Space(_));
         let is_name = |flags: Flags| flags.has(Flags::MEMBER) != is_space;
-        let is_seen = |found| is_free || self.item_behind(found).is_none_or(|item| is_name(item.flags));
+        let is_seen = |found| is_free || self.item_behind(found).is_none_or(|item| is_name(item.flags.shared));
         let said = match self.has(ask, &ty) {
             Said::Here(found) if !is_seen(found) => Said::No,
             said => said,
@@ -224,7 +224,7 @@ impl<'g> Resolver<'g> {
         }
         let all = ThingKey::new(UnitId::global(), at.file(), class);
         let parts = ask.usage.meaning(self.rules).each().flat_map(|one| self.reader.members(all, one, ask.name).found);
-        let parts: Vec<_> = parts.filter(|part| is_name(part.flags)).map(|part| part.symbol).collect();
+        let parts: Vec<_> = parts.filter(|part| is_name(part.flags.shared)).map(|part| part.symbol).collect();
         if parts.is_empty() {
             return said;
         }

@@ -18,19 +18,11 @@ use crate::engine::name::Name;
 const MAIL: &str = "export interface Mail { to: string }\n";
 
 #[test]
-fn flag_storage_keeps_all_48_bits() {
-    let flags = Flags::from_bits((1_u64 << 47) | (1 << 32)) | Flags::EXPORTED;
-    let mut bytes = Vec::new();
-    (flags, 41_u32).put(&mut bytes);
-    assert_eq!(<(Flags, u32)>::take(&mut bytes.as_slice()), Some((flags, 41)));
-}
-
-#[test]
 fn declaration_flag_bits_are_distinct_and_match_node() {
-    let mut seen = 0_u64;
+    let mut seen = 0_u32;
     for &(name, bit) in Flags::DECLARED_BITS {
-        assert!(bit < Flags::WIDTH, "{name} exceeds the declaration flag width");
-        let mask = 1_u64 << bit;
+        assert!(bit < u32::BITS, "{name} exceeds the shared flag width");
+        let mask = 1_u32 << bit;
         assert_eq!(seen & mask, 0, "{name} shares bit {bit}");
         seen |= mask;
     }
