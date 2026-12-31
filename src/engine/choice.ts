@@ -1,4 +1,14 @@
-export type EngineChoice = { isRust: boolean; isByHand: boolean };
+export type EngineChoice = {
+  isRust: boolean;
+  isByHand: boolean;
+  /** The language families on trial. */
+  trials: ReadonlySet<string>;
+  /** Tells stored state and shared servers apart. */
+  name: string;
+};
+
+/** Families whose rules in the Rust engine are not finished. Only tests and the answer checkers ask for them. */
+const TRIALS: Readonly<Record<string, string>> = { cfamily: "CODEGRAPH_RUST_CPP", ruby: "CODEGRAPH_RUST_RUBY" };
 
 /**
  * Which engine builds want, and whether somebody has set that by hand. `CODEGRAPH_ENGINE` is read only here. An addon without
@@ -10,5 +20,12 @@ export function engineChoice(): EngineChoice {
   if (value && value !== "rust" && value !== "typescript") {
     throw new Error(`CODEGRAPH_ENGINE must be "rust" or "typescript". Received: "${value}"`);
   }
-  return { isRust: value !== "typescript", isByHand: !!value };
+  const isRust = value !== "typescript";
+  const trials = Object.keys(TRIALS).filter((family) => isRust && process.env[TRIALS[family]!] === "1");
+  return {
+    isRust,
+    isByHand: !!value,
+    trials: new Set(trials),
+    name: isRust ? ["rust", ...trials].join("+") : "typescript",
+  };
 }

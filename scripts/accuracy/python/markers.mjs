@@ -2,7 +2,7 @@
 // the markers of tests/edge-corpus. They are written by hand, so they also judge the judge.
 import { positionKey } from "../shared/scorer.mjs";
 
-const MARKER = /@(def|goto|ref|not-ref)\s+([\w./-]+)(?:=(\w+))?/g;
+const MARKER = /@(def|goto|ref|not-ref)\s+([\w./-]+)(?:=:?([@$]*\w+[?!]?))?/g;
 
 /** `[{ kind, id, name, file, line }]`. A comment on a line of its own marks the next line. */
 export function markersOf(files, texts) {

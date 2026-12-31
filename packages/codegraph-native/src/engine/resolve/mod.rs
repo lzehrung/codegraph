@@ -6,6 +6,7 @@
 
 mod calls;
 mod collections;
+pub(crate) mod cpp;
 pub(crate) mod csharp;
 mod csharp_members;
 mod csharp_platform;
@@ -28,6 +29,7 @@ pub(crate) mod python;
 pub(crate) mod python_members;
 pub(crate) mod python_modules;
 pub(crate) mod python_names;
+pub(crate) mod ruby;
 pub(crate) mod rust;
 mod search;
 /// It reads what only the resolver sees, like the rules of a language.

@@ -87,6 +87,17 @@ const TEXT: [&str; 36] = [
     "verbatim_string_literal",
 ];
 
+/// Tokens of Ruby that are a name with its marks, as `@size`, `:size` and `size?` are.
+const RUBY_NAMES: [&str; 7] = [
+    "class_variable",
+    "constant",
+    "global_variable",
+    "hash_key_symbol",
+    "identifier",
+    "instance_variable",
+    "simple_symbol",
+];
+
 /// The words of a text, escapes included.
 fn words(text: &str) -> Vec<Range<usize>> {
     let mut found: Vec<Range<usize>> = Vec::new();
@@ -104,18 +115,22 @@ fn words(text: &str) -> Vec<Range<usize>> {
             found.push(at..at + each.len_utf8());
         }
     }
+    // A backslash alone only joins two lines.
+    found.retain(|word| text[word.clone()] != *"\\");
     found
 }
 
 fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
-    let is_name = leaf.kind().ends_with("identifier") || ["implicit_parameter", "label_name"].contains(&leaf.kind());
+    let is_name = leaf.kind().ends_with("identifier")
+        || ["implicit_parameter", "label_name", "literal_suffix"].contains(&leaf.kind())
+        || language == Language::Ruby && RUBY_NAMES.contains(&leaf.kind());
     match language.family() {
         Family::Go => leaf.kind() == "fallthrough_statement",
         // `undefined` is a name everywhere but in a type.
         Family::Ecma if leaf.kind() == "undefined" => leaf.parent().is_some_and(|up| up.kind() == "literal_type"),
         Family::Ecma => !is_name && RESERVED.contains(&word),
         Family::Rust => !is_name && !matches!(leaf.kind(), "self" | "crate" | "super"),
-        Family::Python | Family::CSharp | Family::Jvm => {
+        Family::Python | Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby => {
             // The parser skipped what stands directly in an error, or in the file itself.
             let is_skipped = leaf.child_count() > 0 && (leaf.is_error() || leaf.parent().is_none());
             !is_name && !is_skipped
@@ -136,6 +151,9 @@ fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize
         let leaf = node.byte_range();
         if language == Language::Kotlin && text[leaf.clone()].starts_with('`') && text[leaf.clone()].ends_with('`') {
             return leaf;
+        }
+        if language == Language::Ruby && RUBY_NAMES.contains(&node.kind()) {
+            return leaf.start + usize::from(node.kind() == "simple_symbol")..leaf.end;
         }
         let is_marked = text[leaf.clone()].starts_with('@') && leaf.start + 1 == word.start;
         let has_parts = text[leaf.clone()].contains('-');
@@ -216,6 +234,7 @@ fn every_name_in_a_text_is_accounted_for() {
         for path in &files {
             let language = path.to_str().and_then(language_of).unwrap();
             let text = std::fs::read_to_string(path).unwrap();
+            let language = language.of_text(&text);
             let grammar = language_for_id(language.id()).unwrap();
             let (facts, problem) = lower(language, path.to_str().unwrap(), &text, None);
             // Of what a build leaves out, each word is an open name.
@@ -245,7 +264,7 @@ fn every_name_in_a_text_is_accounted_for() {
             // The name of a member and the address of a module can be strings, which the walk over the words does not
             // expect, and the parser makes up a name without text where one is missing.
             let is_quoted =
-                |start: usize| [start.wrapping_sub(1), start].iter().any(|at| b"\"'`".contains(&text.as_bytes()[*at]));
+                |start: usize| text.as_bytes()[start.saturating_sub(1)..=start].iter().any(|at| b"\"'`".contains(at));
             // So can a type between quotes, of which each word is a name. In `f"\\u{name}"` the walk sees an escape.
             let is_text = |start: usize, end: usize| {
                 let leaf = tree.root_node().descendant_for_byte_range(start, end);
@@ -255,7 +274,7 @@ fn every_name_in_a_text_is_accounted_for() {
                         && node.byte_range() == (start..end)
                 };
                 leaf.is_some_and(|leaf| {
-                    matches!(leaf.kind(), "comment" | "block_comment" | "string_content")
+                    matches!(leaf.kind(), "comment" | "block_comment" | "string_content" | "preproc_arg")
                         || language == Language::Rust
                             && matches!(leaf.kind(), "doc_comment" | "[" | "?" | "integer_literal")
                         || is_name(leaf)
@@ -310,7 +329,7 @@ fn lists(generation: &Generation, purpose: Purpose) -> BTreeMap<String, (BTreeSe
         let imports: Vec<_> = match facts.language.family() {
             Family::Go => facts.imports.ids().map(Some).collect(),
             Family::Ecma | Family::Python | Family::Rust => vec![None],
-            Family::CSharp | Family::Jvm => Vec::new(),
+            Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby => Vec::new(),
         };
         for import in imports {
             let found = module_references(generation, ModuleName { file, import }, 1);
@@ -461,6 +480,7 @@ fn a_missing_rule_costs_answers_and_never_makes_a_wrong_one() {
     check_all(Whole::all(), |project| {
         let mut kinds = BTreeSet::new();
         for (_, language, text) in project.sources() {
+            let language = language.of_text(text);
             let tree = parse_source(text, language.id(), &language_for_id(language.id()).unwrap()).unwrap();
             kinds_in(tree.root_node(), &mut kinds);
         }

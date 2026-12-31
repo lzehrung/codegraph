@@ -274,47 +274,73 @@ export const CPP_JUDGE_IMAGE = "codegraph-cpp-judge:19.1.7";
 const CPP_JUDGE_BUILD = `clang++ -std=c++17 -isystem /opt/clang-dev/usr/lib/llvm-19/include
   -isystem /usr/lib/llvm-19/include judge.cpp -L /usr/lib/llvm-19/lib -l:libclang-cpp.so.19.1 -lLLVM-19
   -o /work/judge`.replaceAll(/\s+/g, " ");
-const CPP_NETWORK = ["--network", "none", "--platform", "linux/amd64", "--pull", "never"];
-const CPP_SOURCES = ["judge.cpp", "judge.py"];
-const CPP_SCORE_SOURCES = [
+const SCORE_SOURCES = [
   "accuracy/cpp/score-container.mjs",
   "accuracy/cpp/views.mjs",
   "accuracy/csharp/packages.mjs",
   ...["answers", "breaks", "engine", "projects", "scorer", "view-scorer"].map((name) => `accuracy/shared/${name}.mjs`),
   "conform/engine-evidence.mjs",
 ].map((file) => `scripts/${file}`);
+// Judges that also score a release in their container. `prepare` runs before renames are judged.
+const JUDGES = {
+  cpp: {
+    title: "C/C++",
+    image: CPP_JUDGE_IMAGE,
+    release: "codegraph-cpp-release:3.17.0",
+    sources: ["judge.cpp", "judge.py"],
+    prepare: `${CPP_JUDGE_BUILD} && `,
+    command: ["python3", "-B", "judge.py"],
+  },
+  ruby: {
+    title: "Ruby",
+    image: "codegraph-ruby-judge:3.4.13",
+    release: "codegraph-ruby-release:3.18.0",
+    sources: [
+      ...["judge", "load", "census", "world", "blocks", "verdicts", "renames"].map((name) => `${name}.rb`),
+      ...["bcrypt.rb", "bootsnap/setup.rb", "bundler/setup.rb"].map((file) => `stand-ins/${file}`),
+    ],
+    prepare: "",
+    command: ["ruby", "judge.rb"],
+  },
+  sql: {
+    title: "SQL",
+    image: "codegraph-sql-judge:17.12",
+    release: "codegraph-sql-release:3.18.0",
+    sources: ["judge", "world", "postgres", "ddl", "body", "reader", "trees", "sqlite"].map((name) => `${name}.py`),
+    prepare: "",
+    command: ["python3", "-B", "judge.py"],
+  },
+};
 
-async function runCpp(input, judge, { signal, score = false, renames = true } = {}) {
+/** The files that decide what a judge answers. */
+export const judgeSources = (language) => JUDGES[language].sources;
+
+async function runJudged(language, input, judge, { signal, score = false, renames = true } = {}) {
+  const { title, image, release, sources, prepare, command } = JUDGES[language];
   const repo = fileURLToPath(new URL("../..", import.meta.url));
-  const scripts = score ? CPP_SCORE_SOURCES : [];
+  const scripts = score ? SCORE_SOURCES : [];
   for (const [dir, files] of [
     [input, ["request.json"]],
-    [judge, CPP_SOURCES],
+    [judge, sources],
     [repo, scripts],
   ]) {
     for (const file of files) {
       const stat = fs.lstatSync(path.join(dir, file));
-      if (!stat.isFile() || stat.nlink !== 1) throw new Error(`Not a regular C/C++ judge input: ${file}`);
+      if (!stat.isFile() || stat.nlink !== 1) throw new Error(`Not a regular ${title} judge input: ${file}`);
     }
   }
   const result = await runSealed(nodeSpawn, {
     archive: [
-      "-cf",
-      "-",
-      "-C",
-      input,
-      "./request.json",
-      "-C",
-      judge,
-      ...CPP_SOURCES,
+      ...["-cf", "-", "-C", input, "./request.json", "-C", judge, ...sources],
+      // A folder without files after it is an error for tar.
       ...(score ? ["-C", repo, ...scripts] : []),
     ],
-    image: score ? "codegraph-cpp-release:3.17.0" : CPP_JUDGE_IMAGE,
-    kind: "cpp-judge",
+    image: score ? release : image,
+    kind: `${language}-judge`,
     memory: "6g",
-    network: CPP_NETWORK,
-    script: `${UNPACK} && ${renames ? `${CPP_JUDGE_BUILD} && ` : ""}${
-      score ? "node scripts/accuracy/cpp/score-container.mjs" : "python3 -B judge.py"
+    network: ["--network", "none", "--platform", "linux/amd64", "--pull", "never"],
+    script: `${UNPACK} && ${renames ? prepare : ""}${
+      score ? `node scripts/accuracy/cpp/score-container.mjs ${command.join(" ")}` : command.join(" ")
     }`,
     extraEnv: [],
     signal,
@@ -323,19 +349,19 @@ async function runCpp(input, judge, { signal, score = false, renames = true } = 
     answerLimit: 64 * 1024 * 1024,
   });
   const failure = result.archiveFailure || dockerFailure(result) || result.stopped;
-  if (failure) throw new Error(`C/C++ sandbox: ${failure}\n${result.output}`);
-  if (result.status !== 0) throw new Error(`C/C++ judge failed (exit ${result.status}):\n${result.output}`);
-  if (result.overflow) throw new Error("C/C++ answer data exceeded its size limit.");
+  if (failure) throw new Error(`${title} sandbox: ${failure}\n${result.output}`);
+  if (result.status !== 0) throw new Error(`${title} judge failed (exit ${result.status}):\n${result.output}`);
+  if (result.overflow) throw new Error(`${title} answer data exceeded its size limit.`);
+  if (process.env.JUDGE_LOG) fs.appendFileSync(process.env.JUDGE_LOG, result.output);
   return JSON.parse(result.answer);
 }
 
-export async function compileCppJudge(input, judge, { signal } = {}) {
-  return runCpp(input, judge, { signal });
-}
-
-export async function scoreCppRelease(input, judge, { signal, renames } = {}) {
-  return runCpp(input, judge, { signal, score: true, renames });
-}
+export const compileCppJudge = (input, judge, options) => runJudged("cpp", input, judge, options);
+export const scoreCppRelease = (input, judge, options) => runJudged("cpp", input, judge, { ...options, score: true });
+export const runRubyJudge = (input, judge, options) => runJudged("ruby", input, judge, options);
+export const scoreRubyRelease = (input, judge, options) => runJudged("ruby", input, judge, { ...options, score: true });
+export const runSqlJudge = (input, judge, options) => runJudged("sql", input, judge, options);
+export const scoreSqlRelease = (input, judge, options) => runJudged("sql", input, judge, { ...options, score: true });
 
 export async function compileRustJudge(input, judge, { signal } = {}) {
   const sources = ["model.py", "bindings.py", "renames.py", "judge.py"];

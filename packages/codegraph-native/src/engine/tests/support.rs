@@ -38,6 +38,10 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
         "cs" => Some(Language::CSharp),
         "java" => Some(Language::Java),
         "kt" | "kts" => Some(Language::Kotlin),
+        "c" => Some(Language::C),
+        "cc" | "cpp" | "hpp" => Some(Language::Cpp),
+        "h" => Some(Language::CHeader),
+        "rb" | "rake" | "gemspec" => Some(Language::Ruby),
         _ => None,
     }
 }

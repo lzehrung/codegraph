@@ -104,7 +104,7 @@ export function selectEngine(
     const support = supportForFileWithoutHeaderSample(file, opts?.languageExtensions);
     if (!support) continue;
     const family = dependencyFamilyOfLanguage(support.id);
-    const isPorted = !!support.rustEngineManifests;
+    const isPorted = !!support.rustEngineManifests || choice.trials.has(family);
     const isAlone = isPorted && isOnlyInRust(support.id);
     const isOwned = isAlone || (isPorted && choice.isRust);
     found.set(family, { files: (found.get(family)?.files ?? 0) + 1, isPorted, isOwned });

@@ -2,6 +2,7 @@
 
 mod accounting;
 mod calls;
+mod cpp;
 mod csharp;
 mod csharp_members;
 mod csharp_renames;
@@ -20,6 +21,7 @@ mod passed;
 mod python_members;
 mod python_names;
 mod renames;
+mod ruby;
 mod scripts;
 mod search;
 mod sizes;

@@ -5,6 +5,7 @@
 
 mod arms;
 mod builder;
+pub(crate) mod cpp;
 pub(crate) mod csharp;
 mod docs;
 pub(crate) mod ecma;
@@ -17,6 +18,7 @@ mod lexical;
 mod lower;
 mod lowering;
 pub(crate) mod python;
+pub(crate) mod ruby;
 pub(crate) mod rust;
 mod shape;
 mod spelling;

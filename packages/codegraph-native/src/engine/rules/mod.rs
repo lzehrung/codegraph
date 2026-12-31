@@ -4,14 +4,18 @@
 //! of them in a file of its own, so a new family cannot leave one out, and a new question cannot leave out a family. An
 //! answer is plain data wherever it can be, and a function only where families do different work.
 //!
+//! A family whose rules are not written yet takes the missing answers from [`Rules::OPEN`].
+//!
 //! What only one family would ever answer differently is no question for the others. Its lowering states a fact instead. So
 //! `scripts/engine-family-checks.mjs` wants two families that answer each question with more than nothing.
 
+mod cpp;
 mod csharp;
 mod ecma;
 mod go;
 pub(crate) mod jvm;
 mod python;
+mod ruby;
 mod rust;
 
 use std::borrow::Cow;
@@ -44,6 +48,8 @@ impl Family {
             Self::CSharp => &csharp::RULES,
             Self::Rust => &rust::RULES,
             Self::Jvm => &jvm::RULES,
+            Self::Cpp => &cpp::RULES,
+            Self::Ruby => &ruby::RULES,
         }
     }
 }
@@ -311,6 +317,63 @@ fn same_position(_: &FileFacts, left: &Decl, _: &FileFacts, right: &Decl) -> boo
 }
 
 impl Rules {
+    /// What a family says as long as it has no rule: every name in its files is an open question.
+    pub(super) const OPEN: Self = Self {
+        lower: |_, _| {},
+        declaration: |_, _| false,
+        presentation: None,
+        mended: None,
+        skim: |_, _| {},
+        kinds: &[],
+        symbols: None,
+        quoted: |_, _| None,
+        documented: None,
+        normal: None,
+        type_names: None,
+        applies_types: false,
+        sharing: Sharing::File,
+        build_marker: None,
+        conditions: |_, _| Vec::new(),
+        relation: |_, _, _| Relation::Unknown,
+        variant: same_position,
+        settles: |_, _, _, _| None,
+        reaches: |_, _, _| None,
+        constructor: None,
+        telling_decls: usize::MAX,
+        import_target: |_, _, _| Lead::only(ImportTarget::Missing),
+        imported: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
+        ordered: None,
+        in_build: None,
+        is_decided: None,
+        brought: |_, _, _, _| None,
+        module_name: |_, _| None,
+        holds: None,
+        globs: None,
+        passes: |_| Passes::NOTHING,
+        exported: None,
+        has: |_, _, _| Said::Unread(Reason::Unsupported),
+        beyond: &[|_, _| Said::Unread(Reason::Unsupported)],
+        undeclared: Undeclared::UNKNOWN,
+        picks: None,
+        element: None,
+        key: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
+        outside: |_, _, _, _, _| Ty::Unknown,
+        built_in_call: |_, _, _, _| None,
+        member_edges: MemberEdges::None,
+        renames_imports: false,
+        reach: &[],
+        related: None,
+        unproven: |_, _, _| Some(DoubtKind::OpenUse(Reason::Unsupported)),
+        new_name_obstacle: |_, _, _, _, _| None,
+        parted: None,
+        overloads: None,
+        files_behind: |_, _, _| Vec::new(),
+        held: None,
+        global_objects: None,
+        given_names: |_| &[],
+        roles: |_, _, _| Some(Roles::ANY),
+    };
+
     pub(crate) fn spelled<'t>(&self, name: Cow<'t, str>) -> Cow<'t, str> {
         if let Some(normal) = self.normal {
             normal(name)
