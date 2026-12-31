@@ -260,12 +260,21 @@ impl Mender<'_> {
     }
 }
 
-/// The words of the text that no token of the tree has, because the parser got blanks in their place.
+/// The words of the text that no token of the tree has, because the parser got blanks in their place, and those that it
+/// has passed over inside a form that is whole otherwise.
 pub(super) fn hidden(text: &str, root: Node, builder: &Builder) -> Vec<Beside> {
-    let (mut found, mut last) = (Vec::new(), 0);
+    let (mut found, mut last, mut broken) = (Vec::new(), 0, 0);
+    let uses = builder.facts.uses.as_slice();
     each_node(root, |node| {
+        broken = broken.max(if node.is_error() { node.end_byte() } else { 0 });
         if node.child_count() > 0 || node.is_error() {
             return;
+        }
+        if node.start_byte() < broken && node.kind().ends_with("identifier") {
+            let span = builder.byte_span(&node.byte_range());
+            if uses.binary_search_by_key(&span.start, |each| each.span.start).is_err() {
+                found.push(Beside { is_bare: true, ..Beside::new(&text[node.byte_range()], span) });
+            }
         }
         let gap = &text[last.min(node.start_byte())..node.start_byte()];
         if !gap.trim().is_empty() {

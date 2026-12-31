@@ -14,7 +14,7 @@ pub(super) static RULES: Rules = Rules {
     kinds: &[
         (Kind::NO_NAME, cpp::NOT_NAMES),
         // The body of a macro is one token, and each word in it can be a name.
-        (Kind::STRING, &["preproc_arg", "string_literal", "system_lib_string"]),
+        (Kind::STRING, &["preproc_arg", "system_lib_string"]),
         (Kind::TEXT, &["string_content", "raw_string_content"]),
     ],
     quoted,
@@ -44,23 +44,17 @@ pub(super) static RULES: Rules = Rules {
     member_edges: MemberEdges::Accesses,
     reach: &[(At::Label, &[])],
     overloads: Some(OverloadOwner::Scope),
-    roles: |node, around, _| match node.kind() {
-        "preproc_arg" => Some(Roles::WORDS),
-        "string_literal" | "system_lib_string" => {
-            around.next().filter(|of| of.kind() == "preproc_include").map(|_| Roles::ANY)
-        }
-        _ => Some(Roles::ANY),
-    },
+    roles: |node, _, _| Some(if node.kind() == "preproc_arg" { Roles::WORDS } else { Roles::ANY }),
     ..Rules::OPEN
 };
 
-/// What stands between the quotes of a path. A string with a letter in front of it is none.
-fn quoted(node: Node, source: &str) -> Option<Range<usize>> {
-    let (whole, text) = (node.byte_range(), &source[node.byte_range()]);
-    let is_path = node.kind() == "system_lib_string" || text.starts_with('"');
+/// What stands between the quotes of a path behind `#include`. No other string is a name.
+fn quoted(node: Node, _: &str) -> Option<Range<usize>> {
+    let whole = node.byte_range();
+    let is_path = || whole.len() > 1 && node.parent().is_some_and(|of| of.kind() == "preproc_include");
     match node.kind() {
         "preproc_arg" => Some(whole),
-        "string_literal" | "system_lib_string" if is_path && text.len() > 1 => Some(whole.start + 1..whole.end - 1),
+        "string_literal" | "system_lib_string" if is_path() => Some(whole.start + 1..whole.end - 1),
         _ => None,
     }
 }

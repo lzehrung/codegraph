@@ -337,8 +337,12 @@ impl Cpp<'_, '_> {
             return;
         }
         let is_call = self.b.source[word.end_byte()..].trim_start().starts_with('(');
-        let place = if is_loud(self.b.text(word)) { Place::Bare } else { Place::Hint(None) };
-        self.b.add_use(word, place, if is_call { Usage::Call(None) } else { Usage::Read });
+        let usage = match is_loud(self.b.text(word)) {
+            true if is_call => Usage::Call(None),
+            true => Usage::Read,
+            false => Usage::Perhaps,
+        };
+        self.b.add_use(word, Place::Bare, usage);
     }
 
     /// Whether a part of broken text is the head of a function, and not the call of a macro that looks like one.

@@ -551,11 +551,13 @@ impl<'g> Resolver<'g> {
             {
                 self.perhaps(found)
             }
-            // A `#define` that nobody could read.
-            None if self.reader.names(self.unit, Meaning::VALUE, ask.name).is_open => match self.cpp_in_arm(id, found) {
-                Resolution::Local(_) if !self.reader.is_trusting => Resolution::Unresolved(Reason::Unsupported),
-                found => self.perhaps(found),
-            },
+            // The place says nothing about the word, or nobody could read a `#define` for it.
+            None if ask.usage == Usage::Perhaps || self.reader.names(self.unit, Meaning::VALUE, ask.name).is_open => {
+                match self.cpp_in_arm(id, found) {
+                    Resolution::Local(_) if !self.reader.is_trusting => Resolution::Unresolved(Reason::Unsupported),
+                    found => self.perhaps(found),
+                }
+            }
             None => self.cpp_in_arm(id, found),
             // Some builds have no such macro, and there the name is what it is without.
             Some((own, false)) if found.is_found() && !self.reader.is_trusting => {
