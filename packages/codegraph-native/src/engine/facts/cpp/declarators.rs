@@ -26,9 +26,9 @@ pub(super) enum Form {
 }
 
 /// The kinds of a name that can stand alone in a declarator.
-const NAMES: [&str; 9] = [
-    "destructor_name", "field_identifier", "identifier", "operator_cast", "operator_name", "qualified_identifier",
-    "template_function", "template_method", "type_identifier",
+const NAMES: [&str; 10] = [
+    "destructor_name", "field_identifier", "identifier", "namespace_identifier", "operator_cast", "operator_name",
+    "qualified_identifier", "template_function", "template_method", "type_identifier",
 ];
 
 /// The declarator in one that adds something to the type.

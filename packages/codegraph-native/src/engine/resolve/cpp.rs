@@ -13,7 +13,7 @@ use crate::engine::facts::cpp::{is_loud, HIDDEN, MACROS, TAGS};
 use crate::engine::facts::flags::cpp as marks;
 use crate::engine::facts::{name_in, numbered_path, of_values, Language, List, TypePath, ROOT_PATH};
 use crate::engine::name::HashedSet;
-use crate::engine::tables::{directory_of, join, Candidates, End, Given, Standing as At, Stars};
+use crate::engine::tables::{directory_of, join, Candidates, End, Given, Key, Row, Standing as At, Stars};
 
 /// How many files of one name are looked at for the end of a path in an `#include`.
 const MAX_NAMESAKES: usize = 64;
@@ -248,12 +248,19 @@ impl<'g> Resolver<'g> {
             }
         }
         let meaning = if is_before { Meaning::TYPE } else { ask.usage.meaning(self.rules) };
-        let known = if key == self.cpp_top() {
-            self.reader.names(self.unit, meaning, ask.name)
+        let (mut known, place) = if key == self.cpp_top() {
+            (self.reader.names(self.unit, meaning, ask.name), Key::Name(self.unit, meaning, ask.name))
         } else {
-            self.reader.members(key, meaning, ask.name)
+            (self.reader.members(key, meaning, ask.name), Key::Member(key, meaning, ask.name))
         };
+        // What nobody has read in a file that this one does not see says nothing here.
+        known.is_open = known.is_open && self.is_left_open(place);
         self.cpp_choice(ask, known, class)
+    }
+
+    /// Whether a file that this one sees has a name there that no rule took.
+    fn is_left_open(&self, key: Key) -> bool {
+        self.reader.rows(key).any(|(file, row)| matches!(row, Row::Open) && self.cpp_sees(file))
     }
 
     /// The part of a namespace that this file sees first. All parts have one identity.
@@ -552,7 +559,7 @@ impl<'g> Resolver<'g> {
                 self.perhaps(found)
             }
             // The place says nothing about the word, or nobody could read a `#define` for it.
-            None if ask.usage == Usage::Perhaps || self.reader.names(self.unit, Meaning::VALUE, ask.name).is_open => {
+            None if ask.usage == Usage::Perhaps || self.is_left_open(Key::Name(self.unit, Meaning::VALUE, ask.name)) => {
                 match self.cpp_in_arm(id, found) {
                     Resolution::Local(_) if !self.reader.is_trusting => Resolution::Unresolved(Reason::Unsupported),
                     found => self.perhaps(found),
@@ -582,7 +589,7 @@ impl<'g> Resolver<'g> {
         };
         let here = self.facts.conditions_at((each.scope, each.span.start));
         let condition = |own: DeclId| self.facts.conditions_at(self.facts.place_of(Binder::Decl(own))).first().copied();
-        if let Some(own) = own.iter().find(|own| condition(**own).is_some_and(|own| here.contains(&own))) {
+        if let Some(own) = own.iter().find(|own| condition(**own).is_none_or(|own| here.contains(&own))) {
             return self.declared(*own);
         }
         let usual = own.iter().find(|own| !marks::unusual(self.facts.decls[**own].flags)).or(own.first());

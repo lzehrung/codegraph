@@ -1,6 +1,6 @@
 /**
- * Languages whose rules in the Rust engine are not written yet. Nobody gets them without a switch, and with it their files
- * stay without answers and leave those of other languages alone.
+ * Languages whose rules in the Rust engine are not finished yet. Nobody gets them without a switch, and with it they leave
+ * the answers of other languages alone.
  */
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -25,7 +25,8 @@ const FILES = {
   "kit.h": "namespace kit { int size(); }\n",
   "kit.cpp": '#include "kit.h"\nint kit::size() { return 1; }\nint main() { return kit::size(); }\n',
   "row.h": "int width(void);\n",
-  "row.c": '#include "row.h"\nint width(void) { return 1; }\nint twice(void) { return width() * 2; }\n',
+  "row.c":
+    '#include "row.h"\nint width(void) { return 1; }\nint twice(void) { return width() * 2; }\nint wide(int by) { return by; }\n',
 };
 
 let root = "";
@@ -78,20 +79,31 @@ describe("a language on trial in the Rust engine", () => {
 
   it("answers what its rules can prove, and changes no answer of the other languages", async () => {
     const [today, trial] = [await build(""), await build("CPP RUBY")];
-    // Ruby has rules for constants and variables, and none for methods yet. C and C++ have none at all.
+    // Ruby has rules for constants and variables, and none for methods yet. No list of C and C++ is complete yet.
     const asked = [
       ["use.rb", 2, "Box", "box.rb:1"],
       ["box.rb", 3, "size", "not_found"],
-      ["kit.cpp", 3, "size", "not_found"],
-      ["row.c", 3, "width", "not_found"],
+      ["kit.cpp", 3, "size", "kit.cpp:2"],
+      ["row.c", 3, "width", "row.c:2"],
     ] as const;
     for (const [file, line, name, found] of asked) {
       expect(await targetOf(today, file, line, name), file).toMatch(/:\d+$/);
       expect(await targetOf(trial, file, line, name), file).toBe(found);
     }
-    expect(namesIn(trial, "row.c")).toEqual([]);
+    expect(namesIn(trial, "row.c")).toEqual(["width", "twice", "wide"]);
     const graph = await buildSymbolGraphDetailed(trial);
-    expect([...graph.nodes.values()].map(({ file }) => file)).not.toContain(at("row.c"));
+    expect([...graph.nodes.values()].map(({ file }) => file)).toContain(at("row.c"));
+    const width = trial.byFile
+      .get(fileIdentityKey(at("row.c")))!
+      .locals.find(({ localName }) => localName === "width")!;
+    const open = await findReferences(trial, { def: width });
+    if (open.status !== "ok") throw new Error(open.reason);
+    expect(open.referenceCoverage.state).toBe("partial");
+    expect(open.references.map(({ file, range }) => `${path.basename(file)}:${range.start.line}`)).toEqual([
+      "row.c:2",
+      "row.c:3",
+      "row.h:1",
+    ]);
 
     for (const index of [today, trial]) {
       expect(await targetOf(index, "app.go", 5, "size")).toBe("app.go:3");
@@ -111,11 +123,13 @@ describe("a language on trial in the Rust engine", () => {
       const index = await build(trials, stored);
       // The Rust engine lists `@size` nowhere yet, and today's rules do not know it.
       expect(namesIn(index, "box.rb"), `Ruby with "${trials}"`).toContain("Box");
-      expect(namesIn(index, "row.c").includes("width"), `C with "${trials}"`).toBe(!trials.includes("CPP"));
+      // The Rust engine lists no parameter of C.
+      expect(namesIn(index, "row.c"), `C with "${trials}"`).toContain("width");
+      expect(namesIn(index, "row.c").includes("by"), `C with "${trials}"`).toBe(!trials.includes("CPP"));
     }
     // A header can become C++ with an edit.
     await fsp.writeFile(at("row.h"), "class Row { public: int width(); };\n");
-    expect(await targetOf(await build("CPP RUBY", stored), "row.c", 3, "width")).toBe("not_found");
+    expect(await targetOf(await build("CPP RUBY", stored), "row.c", 3, "width")).toBe("row.c:2");
     expect(await targetOf(await build("CPP RUBY", stored), "app.go", 5, "size")).toBe("app.go:3");
   });
 });

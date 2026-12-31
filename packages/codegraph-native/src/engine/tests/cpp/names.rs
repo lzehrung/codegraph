@@ -298,6 +298,50 @@ int also = other::size(gone);
     ]);
 }
 
+#[test]
+fn another_name_of_a_namespace_leads_into_it() {
+    let math = "namespace target { namespace deep { struct Row { int by; }; } int add(int a, int b); }\nnamespace dm { int add(int a, int b); }\n";
+    let main = "#include \"math.hpp\"
+namespace tm = target;
+namespace client {
+  namespace dm = target;
+  int inner() { return dm::add(1, 2) + tm::add(3, 4); }
+}
+int outer() {
+  namespace td = target::deep;
+  Row factory();
+  td::Row row = factory();
+  if (row.by) goto done;
+  using namespace tm;
+  add(5, 6);
+done: return dm::add(7, 8);
+}
+";
+    check(&[("math.hpp", math), ("main.cpp", main)], &[
+        ("main.cpp", "return |dm::add(1", "namespace |dm = target"),
+        ("main.cpp", "dm::|add(1", "} int |add(int a"),
+        ("main.cpp", "tm::|add(3", "} int |add(int a"),
+        ("main.cpp", "td::|Row row", "struct |Row"),
+        ("main.cpp", "row.|by", "int |by;"),
+        ("main.cpp", "= |factory()", "Row |factory()"),
+        ("main.cpp", "goto |done", "|done: return"),
+        ("main.cpp", "  |add(5", "} int |add(int a"),
+        ("main.cpp", "dm::|add(7", "namespace dm { int |add"),
+        ("main.cpp", "return |dm::add(7", "namespace |dm { int add"),
+    ]);
+}
+
+#[test]
+fn a_name_that_nobody_has_read_counts_where_it_is_seen() {
+    let odd = "auto first = \"1\"size;\n";
+    let main = "#include \"kit.h\"\nint second = size;\n";
+    let kit = "extern int size;\n";
+    let expected = |quote| [("main.cpp", "= |size", quote)];
+    check(&[("kit.h", kit), ("odd.cpp", odd), ("main.cpp", main)], &expected("int |size"));
+    let main = main.replace("kit.h\"", "kit.h\"\n#include \"odd.cpp\"");
+    check(&[("kit.h", kit), ("odd.cpp", odd), ("main.cpp", &main)], &expected("~int |size"));
+}
+
 /// Until somebody has worked out what a list can miss, none of them says that it is complete.
 #[test]
 fn no_list_is_complete_yet() {
