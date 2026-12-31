@@ -448,9 +448,9 @@ impl Kotlin<'_, '_> {
                 self.node(part);
             }
             let property = property.map(|scope| {
-                let mut flags = self.flags(param) | Flags::MEMBER | Flags::PARAMETER | Flags::CHECK_CALLABLE;
+                let mut flags = self.flags(param) | self.variant | Flags::MEMBER | Flags::PARAMETER | Flags::CHECK_CALLABLE;
                 if self.variant.has(Flags::SIGNATURE) {
-                    flags |= self.variant | Flags::VARIANT;
+                    flags |= Flags::VARIANT;
                 }
                 self.b.declare_in(name, DeclKind::Variable, flags, scope, self.b.container())
             });

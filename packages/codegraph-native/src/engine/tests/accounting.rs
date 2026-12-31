@@ -217,7 +217,7 @@ fn every_name_in_a_text_is_accounted_for() {
             let language = path.to_str().and_then(language_of).unwrap();
             let text = std::fs::read_to_string(path).unwrap();
             let grammar = language_for_id(language.id()).unwrap();
-            let (facts, problem) = lower(language, &text, None);
+            let (facts, problem) = lower(language, path.to_str().unwrap(), &text, None);
             // Of what a build leaves out, each word is an open name.
             let text = read_arms(language, &text);
             let tree = parse_source(&text, language.id(), &grammar).unwrap();

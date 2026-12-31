@@ -1,0 +1,1 @@
+Read script expressions and keep their declarations inside the script.

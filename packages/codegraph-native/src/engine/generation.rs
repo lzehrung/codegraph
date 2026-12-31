@@ -628,8 +628,10 @@ impl Generation {
             file.outcome = Outcome::NoText;
             return (file, rows_of(None));
         };
-        let is_same =
-            |old: &&SourceFile| old.outcome.is_reusable() && old.text == file.text && old.language == file.language;
+        let is_same = |old: &&SourceFile| {
+            old.outcome.is_reusable() && old.text == file.text && old.language == file.language
+                && (old.path == file.path || old.path.rsplit_once('.').map(|p| p.1) == file.path.rsplit_once('.').map(|p| p.1))
+        };
         if let Some(same) = old.filter(is_same) {
             if let Some(facts) = &same.facts {
                 // A new time stamp on the same text. The facts, and with them every result, stay the same objects.
@@ -643,7 +645,7 @@ impl Generation {
         count(Work::FactsBuilt, 1);
         // A bug in one lowering must cost one file, not the project.
         let lowered = catch_unwind(AssertUnwindSafe(|| {
-            let (facts, problem) = lower(language, text, script);
+            let (facts, problem) = lower(language, &change.path, text, script);
             let rows = rows_of(Some(&facts));
             (facts, problem, rows)
         }));

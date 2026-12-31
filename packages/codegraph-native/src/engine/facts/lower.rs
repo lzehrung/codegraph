@@ -69,10 +69,10 @@ impl Beside {
 
 /// The facts of a text, together with the reason if they are no more than its words. If the text holds script between other
 /// things, nothing else of it has the language.
-pub(crate) fn lower(language: Language, source: &str, script: Option<&Script>) -> (FileFacts, Option<LowerError>) {
+pub(crate) fn lower(language: Language, path: &str, source: &str, script: Option<&Script>) -> (FileFacts, Option<LowerError>) {
     let read = match script {
-        Some(script) => read(script.language, &script.text, Some(script)),
-        None => read(language, source, None),
+        Some(script) => read(script.language, path, &script.text, Some(script)),
+        None => read(language, path, source, None),
     };
     match read {
         Ok(facts) => (facts, None),
@@ -80,7 +80,7 @@ pub(crate) fn lower(language: Language, source: &str, script: Option<&Script>) -
     }
 }
 
-fn read(language: Language, source: &str, script: Option<&Script>) -> Result<FileFacts, LowerError> {
+fn read(language: Language, path: &str, source: &str, script: Option<&Script>) -> Result<FileFacts, LowerError> {
     #[cfg(test)]
     if let Some(facts) = super::testing::read_by_rules(source) {
         return Ok(facts);
@@ -99,6 +99,7 @@ fn read(language: Language, source: &str, script: Option<&Script>) -> Result<Fil
     let root = tree.root_node();
     let tokens = Tokens::of_tree(root, source, known_kinds(language, &grammar), language.rules())?;
     let mut builder = Builder::new(language, source);
+    builder.path = path;
     if let Some(span) = script.and_then(|script| script.part) {
         builder.part = Some(builder.enter(ScopeKind::Block, span));
         builder.leave();
