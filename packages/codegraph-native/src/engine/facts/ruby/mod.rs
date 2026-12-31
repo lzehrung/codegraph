@@ -8,12 +8,12 @@
 mod definitions;
 mod variables;
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::ops::Range;
 
 use tree_sitter::Node;
 
-use super::builder::{first_part, parts, Builder, ROOT_PATH};
+use super::builder::{first_part, parts, Builder, EXPORTS_PATH, ROOT_PATH};
 use super::lowering::Lowering;
 use super::*;
 
@@ -106,7 +106,7 @@ pub(crate) const NOT_NAMES: &[&str] = &[
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let module = Builder::module_scope();
     let around = Around { class: ROOT_PATH, home: module, nesting: module, itself: Itself::Main, is_body: true, is_meta: false };
-    let mut ruby = Ruby { b: builder, around, texts: VecDeque::new(), main: None, is_torn: root.is_error() };
+    let mut ruby = Ruby { b: builder, around, texts: VecDeque::new(), main: None, is_torn: root.is_error(), read: HashSet::new() };
     if ruby.b.source.contains("<<") {
         ruby.collect_texts(root);
     }
@@ -116,6 +116,11 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     ruby.children(root);
     ruby.read_texts(root.end_byte());
     ruby.b.leave();
+}
+
+/// Where to find all constants that somebody reads from a module of this name, whatever stands around the module.
+pub(crate) fn read_from(module: Name) -> TypePath {
+    of_values(path_of(EXPORTS_PATH, module))
 }
 
 /// The name that a symbol spells: `size` in `:size` and in `%i[size]`.
@@ -165,6 +170,8 @@ struct Ruby<'b, 's, 't> {
     main: Option<TypePath>,
     /// Whether the parser lost the root of the file, so that nobody knows which class a method belongs to.
     is_torn: bool,
+    /// The names with `::` that the file has read, each once for the module around it.
+    read: HashSet<(TypePath, &'s str)>,
 }
 
 impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
@@ -283,7 +290,13 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         };
         let Some(name) = node.child_by_field_name("name") else { return Builder::unknown() };
         if name.kind() == "constant" {
-            return self.name_term(name, Place::Member(of), Usage::Type);
+            let term = self.name_term(name, Place::Member(of), Usage::Type);
+            let before = node.child_by_field_name("scope").map(|before| before.child_by_field_name("name").unwrap_or(before));
+            let is_new = before.is_some() && self.read.insert((self.around.class, self.b.text(node)));
+            if let Some(module) = before.filter(|before| is_new && before.kind() == "constant") {
+                self.b.base(read_from(Name::new(self.b.text(module))), BaseKind::Reads, term, None);
+            }
+            return term;
         }
         self.called(name, of, Usage::Call(Some(0)));
         Builder::unknown()

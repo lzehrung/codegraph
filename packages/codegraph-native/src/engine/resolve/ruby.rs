@@ -5,13 +5,23 @@
 //! own constants and those from above it. `@name` belongs to an object, so what its class and those above write is one
 //! variable.
 //!
-//! A gem can add to any module. That is no doubt about what the project itself declares.
+//! A gem can add to any module. That is no doubt about what the project itself declares. But if the project reads
+//! `Kit::Lost` and declares none, others fill `Kit`, and a constant from the top can be another one in there.
 
 use super::*;
+use crate::engine::facts::ruby::read_from;
 use crate::engine::facts::{of_values, path_of, ROOT_PATH};
+use crate::engine::name::HashedSet;
 
 /// How many names a path has at most.
 const MAX_NAMES: usize = 16;
+
+/// What is kept while one file is resolved.
+#[derive(Default)]
+pub(crate) struct Memory {
+    /// Whether others than the project declare constants in a module.
+    filled: RefCell<HashedMap<ThingKey, bool>>,
+}
 
 impl<'g> Resolver<'g> {
     pub(crate) fn ruby_has(&self, ask: &Ask, of: &Ty<'g>) -> Said {
@@ -95,7 +105,45 @@ impl<'g> Resolver<'g> {
 
     /// What stands outside of every module. A constant that nobody declares comes from a gem or from Ruby, and so does `$name`.
     pub(crate) fn ruby_top(&self, ask: &Ask) -> Said {
-        self.ruby_own(ask, ThingKey::new(self.unit, self.file, ROOT_PATH))
+        let said = self.ruby_own(ask, ThingKey::new(self.unit, self.file, ROOT_PATH));
+        match (said, ask.id) {
+            (Said::Here(found), Some(id)) if self.ruby_is_in_filled(id, ask.name) => Said::Perhaps(found),
+            _ => said,
+        }
+    }
+
+    /// Whether others than the project declare constants in a module around a use.
+    fn ruby_is_in_filled(&self, id: UseId, name: Name) -> bool {
+        let used = &self.facts.uses[id];
+        if used.place != Place::Bare || used.usage.meaning(self.rules) != Meaning::TYPE {
+            return false;
+        }
+        let modules = self.facts.scopes_from(used.scope).filter(|(_, scope)| scope.opening.is_some());
+        let modules: Vec<_> = modules
+            .filter_map(|(_, scope)| Some((scope.container, self.facts.name(self.facts.decls[scope.decl?].name))))
+            .collect();
+        // `Kit::Box` inside of `Kit` starts at the top, and nobody calls a part of a module like the whole.
+        modules.iter().all(|(_, own)| *own != name) && modules.iter().any(|(path, own)| self.ruby_is_filled(*path, *own))
+    }
+
+    fn ruby_is_filled(&self, path: TypePath, name: Name) -> bool {
+        let key = |path| self.type_key(self.file, path);
+        let (Some(module), Some(read)) = (key(path), key(read_from(name))) else { return false };
+        if let Some(known) = self.memory.ruby.filled.borrow().get(&module) {
+            return *known;
+        }
+        let mut known: HashedSet<_> = self.reader.member_names(module).map(|(_, name)| name).collect();
+        // Only the last name of the module and what it declares itself decide. So a module can count as filled that is not:
+        // one of two with the same name, and one that takes the constant from above. Both are rare.
+        let is_filled = self.bases(read).iter().any(|base| {
+            let Term::Name(id) = base.written.term() else { return false };
+            let name = base.written.name(id).name;
+            // One without a declaration can still have a part of its own.
+            let inner = || key(of_values(path_of(path, name)));
+            known.insert(name) && inner().is_none_or(|inner| self.reader.member_names(inner).next().is_none())
+        });
+        self.memory.ruby.filled.borrow_mut().insert(module, is_filled);
+        is_filled
     }
 
     /// What a constant is that nobody declares. Of `Outer::Inner` alone, `class Outer::Inner::Box` says that there is such a

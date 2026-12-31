@@ -54,8 +54,8 @@ const SHAPES: [Shape; 34] = [
         edited: "a1.rb",
         files: |n| {
             let next = |at| (at + 1) % n;
-            let text = |at| format!("module Kit\n  class A{at}\n    def go = [A{0}, Kit::A{0}, Kit]\n  end\nend\n", next(at));
-            each(n, |at| (format!("a{at}.rb"), text(at))).collect()
+            let text = |at| format!("module Kit\n  class A{at}\n    def go = [A{0}, Kit::A{0}, Kit, TOP]\n  end\nend\n", next(at));
+            each(n, |at| (format!("a{at}.rb"), text(at))).chain([file("top.rb", "TOP = 1\n")]).collect()
         },
         // Each file that opens the module is a part of the answer.
         faster: &[("resolve", Work::RowsSeen)],

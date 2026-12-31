@@ -1,6 +1,7 @@
 //! What a name means in Ruby files. Each form stands beside something of the same name that it does not mean.
 
-use super::super::support::{ask, file_id, Fixture};
+use super::super::support::{ask, file_id, uses_of, Fixture};
+use crate::engine::answers::Purpose;
 use crate::engine::facts::{is_own_file, DeclKind};
 
 /// What the name behind `|` in each quote of `main.rb` means, in a project with these files besides.
@@ -129,7 +130,7 @@ module Kit; SIZE = 1; end
     let main = "module Kit
   class Box < Base
     include Tools
-    [SIZE, LIMIT, DEEP, WIDE, Box, ::LIMIT, Kit::SIZE, Box::DEEP, Gone, Kit::Gone]
+    [SIZE, LIMIT, DEEP, WIDE, Box, ::LIMIT, Kit::SIZE, Gone]
   end
   module Deep
     class Low; [LIMIT, SIZE, FAR]; end
@@ -147,10 +148,8 @@ end
         ("WIDE, |Box", "main.rb:2:9 Box"),
         ("::|LIMIT", "kit.rb:3:1 LIMIT"),
         ("Kit::|SIZE", "kit.rb:4:13 SIZE"),
-        ("Box::|DEEP", "kit.rb:2:24 DEEP"),
         // Nobody in the project has it, so it comes from a gem or from Ruby.
-        ("|Gone, Kit", "External"),
-        ("Kit::|Gone", "External"),
+        ("|Gone]", "External"),
         // What the class around includes is no constant for a class further in.
         ("[|LIMIT, SIZE", "kit.rb:3:1 LIMIT"),
         ("LIMIT, |SIZE, FAR", "kit.rb:4:13 SIZE"),
@@ -300,4 +299,32 @@ fn a_part_that_nobody_can_read_leaves_the_rest_as_it_is() {
     let main = "class Box\n  SIDE = 1\n  def f(\n  end\nend\nclass Lid; SIZE = 1; def go = [SIZE, Box]; end\n";
     let found = |quote: &str| ask(&Fixture::new(&[("main.rb", main)]).now(), "main.rb", main, quote);
     assert_eq!(found("[|SIZE, Box"), ["main.rb:6:12 SIZE"]);
+}
+
+#[test]
+fn a_constant_at_the_top_is_only_likely_in_a_module_that_others_fill() {
+    let kit = "module Kit\n  VERB = 1\n  def self.go = [SIZE, VERB, Kit::VERB]\nend\nSIZE = 2\n";
+    let asked = |main: &str, quote: &str| ask(&Fixture::new(&[("kit.rb", kit), ("main.rb", main)]).now(), "kit.rb", kit, quote);
+    // The project declares whatever it reads from the module, also one that only stands in front of another name.
+    let whole = "Kit::VERB\nclass Kit::Deep::Box; end\nKit::Deep\nSIZE\nOther::GONE\n";
+    assert_eq!(asked(whole, "[|SIZE"), ["kit.rb:5:1 SIZE"]);
+    let filled = "Kit::GONE\nSIZE\n";
+    assert_eq!(asked(filled, "[|SIZE"), ["one of kit.rb:5:1 SIZE"]);
+    assert_eq!(asked(filled, "|VERB, Kit"), ["kit.rb:2:3 VERB"]);
+    assert_eq!(asked(filled, ", |Kit::VERB"), ["kit.rb:1:8 Kit"]);
+    // What stands above the module gives it the constant. The rule asks no further, so this one counts as filled too.
+    let base = "class Base; DEEP = 1; end\nclass Low < Base; def go = SIZE; end\nLow::DEEP\nSIZE = 2\n";
+    check(&[], base, &[("Low::|DEEP", "main.rb:1:13 DEEP"), ("= |SIZE", "one of main.rb:4:1 SIZE")]);
+    // Nothing stands around this one.
+    check(&[("kit.rb", kit)], filled, &[("\n|SIZE", "kit.rb:5:1 SIZE"), ("Kit::|GONE", "External")]);
+}
+
+#[test]
+fn no_list_is_complete_yet() {
+    let main = "def go(a, b:, *c)\n  d = a\n  [a, b, c, d]\nend\nSIZE = 1\n@size = SIZE\n";
+    let now = Fixture::new(&[("main.rb", main)]).now();
+    for name in ["go", "a, b:", "b:", "c)", "d =", "SIZE =", "@size ="] {
+        let found = uses_of(&now, "main.rb", main, &format!("|{name}"), Purpose::Read);
+        assert!(found.iter().any(|each| each.contains("OpenUse")), "{name}: {found:?}");
+    }
 }

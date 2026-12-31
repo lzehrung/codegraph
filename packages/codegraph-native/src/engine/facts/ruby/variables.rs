@@ -77,7 +77,7 @@ impl Ruby<'_, '_, '_> {
         if self.b.declaring_scope(self.b.text(node)).is_some() {
             self.b.add_use(node, Place::Bare, Usage::Write);
         } else {
-            self.b.declare(node, DeclKind::Variable, Flags::LOCAL);
+            self.b.declare(node, DeclKind::Variable, Flags::LOCAL | Flags::OPEN_USES);
         }
     }
 
@@ -119,21 +119,19 @@ impl Ruby<'_, '_, '_> {
 
     pub(super) fn parameters(&mut self, list: Option<Node>) {
         for each in list.into_iter().flat_map(parts) {
-            // A call can name it, and no rule reads that yet.
-            let flags = if each.kind() == "keyword_parameter" { Flags::OPEN_USES } else { Flags::default() };
-            self.parameter(each, flags);
+            self.parameter(each);
         }
     }
 
-    fn parameter(&mut self, node: Node, flags: Flags) {
+    fn parameter(&mut self, node: Node) {
         match node.kind() {
             "identifier" => {
                 self.read_texts(node.start_byte());
-                self.b.declare(node, DeclKind::Variable, Flags::LOCAL | Flags::PARAMETER | flags);
+                self.b.declare(node, DeclKind::Variable, Flags::LOCAL | Flags::PARAMETER | Flags::OPEN_USES);
             }
-            "destructured_parameter" => parts(node).for_each(|part| self.parameter(part, flags)),
+            "destructured_parameter" => parts(node).for_each(|part| self.parameter(part)),
             _ => {
-                node.child_by_field_name("name").into_iter().for_each(|name| self.parameter(name, flags));
+                node.child_by_field_name("name").into_iter().for_each(|name| self.parameter(name));
                 self.field(node, "value");
             }
         }
