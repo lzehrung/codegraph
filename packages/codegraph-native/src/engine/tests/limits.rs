@@ -51,14 +51,14 @@ fn one_limit_holds_for_every_way_to_nest() {
         (Language::CSharp, format!("class C {{ {}int{} V; }}\n", "List<".repeat(540), ">".repeat(540))),
     ];
     for (language, source) in cases {
-        let (facts, problem) = lower(language, &source, None);
+        let (facts, problem) = lower(language, "", &source, None);
         assert_eq!((problem, facts.is_opaque), (Some(LowerError::TooDeep), true), "{}", &source[..40]);
         // The same form at a depth that people write.
         let shallow = source.replace(&"{".repeat(540), "{{{").replace(&"}".repeat(540), "}}}");
-        assert!(shallow == source || lower(language, &shallow, None).1.is_none());
+        assert!(shallow == source || lower(language, "", &shallow, None).1.is_none());
     }
     let large = format!("{KIT}// {}", "x".repeat(8 * 1024 * 1024));
-    assert_eq!(lower(Language::TypeScript, &large, None).1, Some(LowerError::TooLarge));
+    assert_eq!(lower(Language::TypeScript, "", &large, None).1, Some(LowerError::TooLarge));
 }
 
 /// The parser reads it by itself, so the limit of the file says nothing about it.

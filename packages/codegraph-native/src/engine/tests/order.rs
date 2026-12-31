@@ -21,13 +21,13 @@ pub(super) fn code(short: &str) -> String {
 }
 
 pub(super) fn lower(source: &str) -> FileFacts {
-    facts::lower(Language::Python, source, None).0
+    facts::lower(Language::Python, "", source, None).0
 }
 
 /// The lines that bind the name in each `use(name)`, with a question mark if it can be something else as well, and `none`
 /// if the file does not bind it there.
 fn seen(source: &str) -> String {
-    let (facts, error) = facts::lower(Language::Python, source, None);
+    let (facts, error) = facts::lower(Language::Python, "", source, None);
     assert_eq!(error, None);
     let line = |binder: &Binder| {
         let places = match *binder {
@@ -325,7 +325,7 @@ fn twice_the_code_takes_about_twice_the_work() {
 #[test]
 fn a_language_that_binds_a_name_once_has_no_sets() {
     let source = "let x = 1; if (x) { x = 2 }\nfunction f() { return x }\n";
-    let facts = facts::lower(Language::TypeScript, source, None).0;
+    let facts = facts::lower(Language::TypeScript, "", source, None).0;
     assert!(facts.among.iter().next().is_none());
     assert!(facts.uses.iter().all(|(_, each)| !matches!(each.lexical, Lexical::Among(_))));
 }

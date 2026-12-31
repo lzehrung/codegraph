@@ -81,6 +81,16 @@ impl<'g> Inheritance<'g> for Java<'_, 'g> {
         }
         hits.include(types, &keys);
     }
+    // Two methods cannot overload on arguments of the same raw parameter
+    // type. A wildcard inside it does not make the override uncertain.
+    fn same_parameter(&self, one: &Ty<'g>, two: &Ty<'g>) -> bool {
+        if let (Ty::Applied(left, _), Ty::Applied(right, _)) = (one, two) {
+            if matches!(**left, Ty::Outside(Origin::Named(_))) && left.is_same(right) {
+                return true;
+            }
+        }
+        self.takes(one, two, true) == Fit::Same
+    }
     fn takes(&self, value: &Ty<'g>, wanted: &Ty<'g>, _: bool) -> Fit {
         if let Ty::Pointer(inner) = wanted {
             return self.takes(value, &super::jvm_platform::boxed(inner), false);

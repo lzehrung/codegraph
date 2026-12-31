@@ -70,7 +70,7 @@ impl EngineScript {
             is_key: place[2] & 8 != 0,
             is_set: place[2] & 16 != 0,
             is_own_key: place[2] & 32 != 0,
-            is_left_out: false,
+            left_out_of: None,
         });
         let beside = beside.collect();
         let part = (part[1] > 0).then(|| Span { start: part[0], end: part[1] });

@@ -322,6 +322,19 @@ impl Kotlin<'_, '_> {
         let space = self.b.term(Term::Space(package));
         self.b.facts.scopes[scope].opening = Some(Opening::MembersOf(space));
         self.b.enter_value(package);
+        // A script is an executable block. Its own declarations bind here,
+        // even across Gradle callbacks, but never join the package or a facade.
+        if self.b.path.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("kts")) {
+            self.b.enter(ScopeKind::Block, self.b.span(root));
+            self.children(root);
+            self.b.leave();
+        } else {
+            self.declarations(root);
+        }
+        self.b.leave_container();
+        self.b.leave();
+    }
+    fn declarations(&mut self, root: Node) {
         let mut has_facade = false;
         let mut facade = None;
         for part in parts(root) {
@@ -356,8 +369,6 @@ impl Kotlin<'_, '_> {
             let target = ExportTarget::Namespace { from: "".into() };
             self.b.facts.exports.push(Export { name: facade, target, type_only: false, is_kept: true });
         }
-        self.b.leave_container();
-        self.b.leave();
     }
     fn import(&mut self, node: Node) {
         let Some(path) = child(node, "qualified_identifier") else {

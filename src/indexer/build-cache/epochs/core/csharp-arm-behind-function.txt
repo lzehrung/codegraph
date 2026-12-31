@@ -1,0 +1,1 @@
+Count a word of an unread #if arm behind the end of a function as a part of that function.

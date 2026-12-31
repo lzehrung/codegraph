@@ -31,18 +31,21 @@ impl<'g> Inheritance<'g> for Dispatch<'_, 'g> {
     }
     fn inherit(&self, key: ThingKey, hits: &mut Hits, types: &mut Vec<ThingKey>) {
         let mut next = Vec::new();
-        for base in self.bases(key) {
-            // The expect and actual declarations share a key, not a list of bases.
+        let mut bases = self.bases(key);
+        // A platform and its contract share a key, not a list of bases.
+        let rank = |base: &crate::engine::tables::FoundBase| {
             let file = base.written.file();
-            if file != self.2 {
-                let holder = Symbol { file, stable: FileFacts::first_stable(base.of) };
-                if let Some(item) = self.item_of(holder).filter(|item| item.flags.has(Flags::CONDITIONAL)) {
-                    let visible = here(self.reader.path_of(self.2), self.reader.path_of(file), item.flags.has(Flags::SIGNATURE));
-                    if visible == Some(false) {
-                        continue;
-                    }
-                }
-            }
+            let holder = Symbol { file, stable: FileFacts::first_stable(base.of) };
+            let Some(item) = self.item_of(holder).filter(|item| item.flags.has(Flags::CONDITIONAL)) else { return Some(0) };
+            distance(self.reader.path_of(self.2), self.reader.path_of(file), item.flags.has(Flags::SIGNATURE))
+        };
+        if bases.len() == 1 {
+            bases.retain(|base| rank(base).is_some());
+        } else if !bases.is_empty() {
+            let nearest = bases.iter().filter_map(rank).min();
+            bases.retain(|base| nearest.is_some() && rank(base) == nearest);
+        }
+        for base in bases {
             let value = self.eval_value(base.written).unapplied();
             hits.is_lost |= matches!(value, Ty::Unknown) && self.is_lost(base.written);
             if let Some((key, _)) = value.thing() {
@@ -201,7 +204,16 @@ impl<'g> Dispatch<'_, 'g> {
         let Some((key, Some(symbol))) = value.thing() else {
             return MISSING;
         };
-        let class = self.item_of(symbol);
+        let class = self.item_of(symbol).or_else(|| {
+            // A type declared in a block has a file-local path, not the
+            // stable ID of a package declaration. Match the enclosing scope.
+            let id = implicit?;
+            self.facts.scopes_from(self.facts.uses[id].scope).find_map(|(_, scope)| {
+                let decl = scope.decl?;
+                let item = Item::own(self.file, self.facts, decl);
+                (scope.kind == ScopeKind::Type && self.kt_key(item.path) == key).then_some(item)
+            })
+        });
         let by_class = matches!(of, Ty::TypeName(_)) && !class.is_some_and(|it| it.flags.has(Flags::VALUE_TYPE));
         if !by_class {
             // A declared no-argument method wins over inherited defaults and varargs.
@@ -241,6 +253,22 @@ impl<'g> Dispatch<'_, 'g> {
             let found = self.select(each.into_iter());
             if found != MISSING {
                 return found;
+            }
+            if let Some(id) = implicit.filter(|_| self.1 == Usage::Read) {
+                // An interface is a classifier, not a value. Its nested object proves the qualifier.
+                if self.behind(id).is_some() && self.reader.has_nested_type(self.unit, name) {
+                    let nested = self.kt_named(key, name, Usage::Type, self.2);
+                    if nested.is_found() && self.is_confirmed(id, nested) { return nested; }
+                }
+                // A Java boolean getter can be read as a Kotlin property. The
+                // override alone does not prove a Java origin for its contract.
+                let text = self.facts.text(self.facts.uses[id].name);
+                if self.reader.is_trusting && text.strip_prefix("is").is_some_and(|s| s.starts_with(char::is_uppercase)) {
+                    let read = Dispatch(self.0, Usage::Call(Some(0)), self.2);
+                    let own = read.declared(key, name, Meaning::VALUE);
+                    let getter = read.select(own.found.into_iter().filter(|hit| hit.flags.has(Flags::OVERRIDES)));
+                    if getter.is_found() { return getter; }
+                }
             }
         } else {
             let own = self.declared(key, name, Meaning::VALUE);

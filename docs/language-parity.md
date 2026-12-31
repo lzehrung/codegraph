@@ -518,6 +518,10 @@ By default, `codegraph goto` and `codegraph refs` follow calls between Java and 
 
 If several classes have the same full name, Codegraph looks first in the nearest Maven or Gradle build directory with a match. Inside a Kotlin class, its own constructor takes precedence over another version of the class. Files outside all build directories form their own group. Codegraph checks for build files but does not run them or load dependency jars.
 
+A Kotlin script such as `build.gradle.kts` can import a declaration from the project. Its own variables, functions and classes belong to that script alone. Codegraph does not run the script to discover Gradle settings.
+
+In a multiplatform project, `sink.write()` in `jvmMain` opens the JVM implementation rather than a sibling implementation in `nativeMain`. Codegraph uses source set folders to find the nearest declaration, then the shared `expect` declaration. If two folders are equally close, the first path is a suggestion only; references stay partial and renaming is unsafe.
+
 A captured Kotlin local or parameter takes precedence over an import when the body of an anonymous object reads it. A Java static import of an overloaded method appears on each accessible overload's reference list. A call appears only on the list for the method it selects.
 
 ### Refused on purpose in Java and Kotlin

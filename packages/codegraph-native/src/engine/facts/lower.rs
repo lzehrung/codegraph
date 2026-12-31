@@ -54,24 +54,25 @@ pub(crate) struct Beside {
     pub is_set: bool,
     /// Whether it stands behind a `$`, and so is nothing if the script has no such name or makes it of the same `$name`.
     pub is_stored: bool,
-    /// Whether another build reads it, where it can be anything. It declares nothing in this one.
-    pub is_left_out: bool,
+    /// The start of the `#if` of which another build reads this arm. There it can be anything. It declares nothing in this
+    /// one.
+    pub left_out_of: Option<u32>,
 }
 
 impl Beside {
     /// A name that nobody knows more about.
     pub(super) fn new(name: &str, span: Span) -> Self {
-        let (is_bare, is_member, is_key, is_own_key, is_set, is_stored, is_left_out) = Default::default();
-        Self { name: name.into(), span, is_bare, is_member, is_key, is_own_key, is_set, is_stored, is_left_out }
+        let (is_bare, is_member, is_key, is_own_key, is_set, is_stored, left_out_of) = Default::default();
+        Self { name: name.into(), span, is_bare, is_member, is_key, is_own_key, is_set, is_stored, left_out_of }
     }
 }
 
 /// The facts of a text, together with the reason if they are no more than its words. If the text holds script between other
 /// things, nothing else of it has the language.
-pub(crate) fn lower(language: Language, source: &str, script: Option<&Script>) -> (FileFacts, Option<LowerError>) {
+pub(crate) fn lower(language: Language, path: &str, source: &str, script: Option<&Script>) -> (FileFacts, Option<LowerError>) {
     let read = match script {
-        Some(script) => read(script.language, &script.text, Some(script)),
-        None => read(language, source, None),
+        Some(script) => read(script.language, path, &script.text, Some(script)),
+        None => read(language, path, source, None),
     };
     match read {
         Ok(facts) => (facts, None),
@@ -79,7 +80,7 @@ pub(crate) fn lower(language: Language, source: &str, script: Option<&Script>) -
     }
 }
 
-fn read(language: Language, source: &str, script: Option<&Script>) -> Result<FileFacts, LowerError> {
+fn read(language: Language, path: &str, source: &str, script: Option<&Script>) -> Result<FileFacts, LowerError> {
     #[cfg(test)]
     if let Some(facts) = super::testing::read_by_rules(source) {
         return Ok(facts);
@@ -101,6 +102,7 @@ fn read(language: Language, source: &str, script: Option<&Script>) -> Result<Fil
     let root = tree.root_node();
     let tokens = Tokens::of_tree(root, source, known_kinds(language, &grammar), language.rules())?;
     let mut builder = Builder::new(language, source);
+    builder.path = path;
     if let Some(span) = script.and_then(|script| script.part) {
         builder.part = Some(builder.enter(ScopeKind::Block, span));
         builder.leave();

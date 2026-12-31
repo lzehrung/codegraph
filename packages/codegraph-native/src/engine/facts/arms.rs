@@ -31,9 +31,9 @@ pub(super) fn active(source: &str, root: Node, has: &dyn Fn(&str) -> bool) -> Op
     let (mut text, mut left_out) = (String::with_capacity(source.len()), Vec::new());
     // What the text itself says about symbols.
     let mut own = HashMap::new();
-    // For each `#if` around the line: whether its current arm is read, and whether no later one can be.
-    let mut arms: Vec<(bool, bool)> = Vec::new();
-    let is_read = |arms: &[(bool, bool)]| arms.last().is_none_or(|(is_read, _)| *is_read);
+    // For each `#if` around the line: whether its current arm is read, whether no later one can be, and where it stands.
+    let mut arms: Vec<(bool, bool, u32)> = Vec::new();
+    let is_read = |arms: &[(bool, bool, u32)]| arms.last().is_none_or(|(is_read, ..)| *is_read);
     let mut at = 0;
     for line in source.split_inclusive('\n') {
         let rest = directive(line).filter(|_| !is_text(at + line.find('#').unwrap_or_default())).unwrap_or_default();
@@ -45,16 +45,16 @@ pub(super) fn active(source: &str, root: Node, has: &dyn Fn(&str) -> bool) -> Op
         let is_arm = match word {
             "if" => {
                 let holds = holds(&own);
-                arms.push((is_on && holds == Some(true), holds != Some(false)));
+                arms.push((is_on && holds == Some(true), holds != Some(false), offsets.at(at)));
                 true
             }
-            "elif" | "else" => arms.pop().is_some_and(|(_, is_done)| {
+            "elif" | "else" => arms.pop().is_some_and(|(_, is_done, start)| {
                 let holds = match word {
                     _ if is_done => Some(false),
                     "else" => Some(true),
                     _ => holds(&own),
                 };
-                arms.push((is_read(&arms) && holds == Some(true), is_done || holds != Some(false)));
+                arms.push((is_read(&arms) && holds == Some(true), is_done || holds != Some(false), start));
                 true
             }),
             "endif" => arms.pop().is_some(),
@@ -74,12 +74,14 @@ pub(super) fn active(source: &str, root: Node, has: &dyn Fn(&str) -> bool) -> Op
         } else {
             text.push_str(line);
         }
+        // The outermost unread arm belongs to an `#if` that stands in the text that is read.
+        let left_out_of = arms.iter().find(|(is_read, ..)| !is_read).map(|(.., start)| *start);
         if !is_arm && !is_on {
             left_out.extend(words(line).map(|word| {
                 let span = Span { start: offsets.at(at + word.start), end: offsets.at(at + word.end) };
                 // `Fill(size: 1)` can name the parameter of any function.
                 let is_key = source[at + word.end..].trim_start().starts_with(':');
-                Beside { is_left_out: true, is_key, ..Beside::new(&line[word], span) }
+                Beside { left_out_of, is_key, ..Beside::new(&line[word], span) }
             }));
         }
         at += line.len();
