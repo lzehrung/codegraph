@@ -1,8 +1,9 @@
 //! Terraform in the engine.
 
-use super::support::{ask, declared_in, everything, uses_of, Fixture};
+use super::support::{ask, declared_in, describe, everything, file_id, uses_of, Fixture};
 use crate::engine::answers::{rename_references, DoubtKind, Purpose};
-use crate::engine::facts::FileFacts;
+use crate::engine::facts::terraform::ANY_VARIABLE;
+use crate::engine::facts::{lower, words_of, FileFacts, Language, Use, UseId};
 
 /// One name for a thing of every kind.
 const KINDS: &str = r#"variable "size" {}
@@ -59,7 +60,7 @@ fn the_word_before_a_name_says_of_which_kind_it_is() {
             ("resource.box_thing.|size", "kinds.tf:12:23 size"),
             ("module.size.|size", "box/box.tf:2:9 size"),
             ("module.size.|far", "box/box.tf:5:9 far"),
-            ("module.size.|none", "Unresolved(NoSuchMember)"),
+            ("module.size.|none", "External"),
             ("var.|none", "Unresolved(UnknownName)"),
             ("box_none.|size", "Unresolved(UnknownName)"),
             ("|box_thing.size.id, box", "NotAReference"),
@@ -147,7 +148,7 @@ output \"all\" {
         main,
         &[
             ("  |size     =", "box/box.tf:1:11 size"),
-            ("  |none ", "Unresolved(NoSuchMember)"),
+            ("  |none ", "External"),
             ("|for_each", "NotAReference"),
             ("  |size   = var", "External"),
             ("= var.|size\n}", "kinds.tf:1:11 size"),
@@ -184,13 +185,13 @@ import {
         ("\"module.|middle", "main.tf:1:9 middle"),
         ("\"box_thing.|other", "main.tf:7:23 other"),
         ("address.|other", ""),
-        ("middle.box_thing.|gone", "Unresolved(NoSuchMember)"),
+        ("middle.box_thing.|gone", "External"),
         ("= module.|middle[", "main.tf:1:9 middle"),
         ("].module.|inner", "middle/main.tf:1:9 inner"),
         ("inner.box_thing.|deep", "middle/inner/main.tf:1:23 deep"),
         ("data.box_thing.|deep", "middle/main.tf:4:19 deep"),
         // Behind a module stands an output everywhere else.
-        ("id = module.middle.|box_thing", "Unresolved(NoSuchMember)"),
+        ("id = module.middle.|box_thing", "External"),
     ] {
         assert_eq!(ask(&now, "main.tf", main, quote).join(" and "), meant, "{quote}");
     }
@@ -333,8 +334,7 @@ variable \"far\" {}
     let now = Fixture::new(&[("main.tf", main), ("kinds.tf", KINDS), ("box/box.tf", BOX)]).now();
     let taken = |quote: &str, name: &str| {
         let found = rename_references(&now, declared_in(&now, "main.tf", main, quote), name, 1);
-        // No rename is safe before every way to a name is known.
-        assert!(!found.obstacles.is_empty() && !found.is_complete(), "{quote}");
+        assert!(found.is_complete(), "{quote}");
         found.obstacles.iter().any(|doubt| doubt.kind == DoubtKind::Taken)
     };
     assert_eq!(["far", "other", "size", "free"].map(|name| taken("variable \"|near", name)), [true, false, true, false]);
@@ -358,7 +358,7 @@ fn an_edit_asks_again_what_it_touches() {
     let far = |project: &Fixture| ask(&project.now(), "main.tf", main, "box.|far").join(" and ");
     assert_eq!(far(&project), "box/box.tf:5:9 far");
     let edits = [
-        ("box/box.tf", Some("variable \"size\" {}\n"), "Unresolved(NoSuchMember)"),
+        ("box/box.tf", Some("variable \"size\" {}\n"), "External"),
         ("box/more.tf", Some("\noutput \"far\" {}\n"), "box/more.tf:2:9 far"),
         ("box/box.tf", None, "box/more.tf:2:9 far"),
         ("box/more.tf", None, "Unresolved(UnknownReceiver)"),
@@ -403,6 +403,13 @@ module \"map\" {
         ("module.map[each.key].|size", true),
         // The star makes a list of the whole map.
         ("module.map[*].|size", false),
+        // A key needs no brackets.
+        ("module.map.a.|size", true),
+        ("module.map[*].a.|size", true),
+        ("module.map.a[0].|size", false),
+        ("module.map.a.b.|size", false),
+        ("module.list.a.|size", false),
+        ("module.one.far.|size", false),
     ];
     for (form, is_output) in forms {
         let main = format!("resource \"box_thing\" \"a\" {{\n  size = {}\n}}\n", form.replace('|', ""));
@@ -414,8 +421,169 @@ module \"map\" {
         let inside = "resource \"box_thing\" \"size\" {}\n";
         let now = Fixture::new(&[("calls.tf", calls), ("box/box.tf", inside), ("main.tf", &moved)]).now();
         // An address has no star and no second key.
-        if !form.contains('*') && !form.contains("][") {
+        if !form.contains('*') && !form.contains("][") && !form.contains(".a") && !form.contains("far") {
             assert_eq!(ask(&now, "main.tf", &moved, "box_thing.|size"), ["box/box.tf:1:23 size"], "{moved}");
+        }
+    }
+}
+
+/// The keys that give a variable a value, as the place of each and what it means.
+fn keys(path: &str, text: &str, files: &[(&str, &str)]) -> Vec<String> {
+    let files: Vec<_> = files.iter().copied().chain([(path, text)]).collect();
+    let now = Fixture::new(&files).now();
+    let file = file_id(&now, path);
+    let (facts, results) = (now.facts(file).unwrap(), now.results(file).unwrap());
+    let shown = |(id, each): (UseId, &Use)| {
+        let (line, column) = facts.lines.line_and_column(each.span.start);
+        format!("{line}:{column} {} = {}", facts.text(each.name), describe(&now, file, results.of(id)))
+    };
+    facts.uses.iter().map(shown).collect()
+}
+
+#[test]
+fn a_file_with_values_names_variables_by_its_keys() {
+    let size = ("main.tf", "variable \"size\" {}\nlocals {\n  zone = 1\n}\n");
+    let forms = [
+        ("a.tfvars", "size = 1\nzone = 2\n", vec!["1:1 size = one of main.tf:1:11 size", "2:1 zone = External"]),
+        ("a.tfvars", "other = { size = 1 }\n", vec!["1:1 other = External"]),
+        ("a.tfvars", "other = <<-EOT\n  size = 1\nEOT\n# size = 1\n", vec!["1:1 other = External"]),
+        ("a.tfvars", "other = \"size\"\n", vec!["1:1 other = External"]),
+        ("env/a.tfvars", "\n  size = 1\n", vec!["2:3 size = one of main.tf:1:11 size"]),
+        ("a.tfvars.json", "{ \"size\": { \"size\": 1 } }", vec!["1:4 size = one of main.tf:1:11 size"]),
+        ("a.tfvars.json", "[{ \"size\": 1 }]", vec![]),
+        ("terragrunt.hcl", "size = 1\n", vec![]),
+        ("terragrunt.hcl", "inputs = { size = { size = 1 } }\n", vec!["1:12 size = one of main.tf:1:11 size"]),
+        ("terragrunt.hcl", "inputs = merge(local.all, { \"size\" = 1 })\n", vec!["1:30 size = one of main.tf:1:11 size"]),
+        // Terragrunt says in its own way which module it means.
+        ("live/terragrunt.hcl", "inputs = {\n  size = 1\n}\n", vec!["2:3 size = Unresolved(UnknownReceiver)"]),
+    ];
+    for (path, text, expected) in forms {
+        assert_eq!(keys(path, text, &[size]), expected, "{path}: {text}");
+    }
+    // The next module above counts, whether it has the variable or not.
+    let near = ("env/main.tf", "variable \"zone\" {}\n");
+    assert_eq!(keys("env/dev/a.tfvars", "size = 1\n", &[size, near]), ["1:1 size = External"]);
+    assert_eq!(keys("a.tfvars", "size = 1\n", &[]), ["1:1 size = Unresolved(UnknownReceiver)"]);
+}
+
+#[test]
+fn a_file_with_values_opens_the_list_of_what_it_sets() {
+    let main = "variable \"size\" {}\nvariable \"zone\" {}\noutput \"size\" {\n  value = var.size\n}\n";
+    let mut project = Fixture::new(&[("main.tf", main)]);
+    let doubts = |project: &Fixture, quote: &str| {
+        let used = uses_of(&project.now(), "main.tf", main, quote, Purpose::Read);
+        used.into_iter().filter(|line| !line.contains("main.tf")).collect::<Vec<_>>()
+    };
+    let edits = [
+        ("a.tfvars", Some("size = 1\n"), 1, 0),
+        ("a.tfvars", Some("sizes = 1\n"), 0, 0),
+        ("a.tfvars", Some("sizes = 1\nzone = \"size\"\n"), 0, 1),
+        ("box/a.tfvars", Some("size = 1\n"), 1, 1),
+        ("box/main.tf", Some("variable \"size\" {}\n"), 0, 1),
+        ("a.tfvars", None, 0, 0),
+        ("box/main.tf", None, 1, 0),
+        // With a mistake in it, a file can set any variable of its module.
+        ("box/a.tfvars", Some("sizes = \"1\n"), 1, 1),
+        ("box/main.tf", Some("variable \"size\" {}\n"), 0, 0),
+        ("a.tfvars.json", Some("{ \"sizes\": "), 1, 1),
+        ("a.tfvars.json", Some("{ \"sizes\": 1 }"), 0, 0),
+        ("live/terragrunt.hcl", Some("inputs = {"), 1, 1),
+    ];
+    for (path, text, size, zone) in edits {
+        let now = project.edit(path, text);
+        let found = ["variable \"|size", "variable \"|zone", "output \"|size"].map(|quote| doubts(&project, quote).len());
+        assert_eq!(found, [size, zone, 0], "{path} {text:?}");
+        assert_eq!(everything(&now), everything(&project.fresh()), "{path} {text:?}");
+    }
+}
+
+/// A value can be a password. Whatever is written on the disk may hold the names of variables, and nothing else.
+#[test]
+fn nothing_of_a_value_is_kept() {
+    let deep = format!("size = {}\"zebra\"{}\n", "[".repeat(540), "]".repeat(540));
+    let large = format!("size = \"zebra\"\n#{}\n", " ".repeat(8 << 20));
+    let texts = [
+        ("a.tfvars", "size = \"zebra\"\n# zebra\n", true),
+        ("a.tfvars", "size = <<-EOT\n  zebra = 1\n  ${zebra}\nEOT\n", true),
+        ("a.tfvars", "size = { zebra = { zebra = \"zebra\" } }\n", true),
+        ("a.tfvars", "size = \"zebra\nzebra = 1\n", false),
+        ("a.tfvars", "zebra {\n  zebra = 1\n}\n", true),
+        ("a.tfvars", &deep, true),
+        ("a.tfvars", &large, false),
+        ("a.tfvars.json", "{ \"size\": \"zebra\", \"zebra-crossing!\": { \"zebra\": 1 } }", true),
+        ("a.tfvars.json", "{ \"size\": \"zebra\", ", false),
+        ("terragrunt.hcl", "zebra = 1\nlocals {\n  zebra = 1\n}\ninputs = { size = \"zebra\" }\n", true),
+    ];
+    for (path, text, is_read) in texts {
+        let (facts, _) = lower(Language::TerraformValues, path, text, None);
+        let is_open = facts.uses.iter().any(|(_, each)| facts.text(each.name) == ANY_VARIABLE);
+        let shown = &text[..text.len().min(80)];
+        assert_eq!(is_open, !is_read, "{path}: {shown}");
+        for (facts, how) in [(&facts, "read"), (&words_of(Language::TerraformValues, text, None), "failed")] {
+            let kept = facts.to_rest();
+            let is_there = |word: &str| kept.as_slice().windows(word.len()).any(|at| at == word.as_bytes());
+            assert!(!is_there("zebra"), "{how} {path}: {shown}");
+            assert!(!format!("{facts:?}").contains("zebra"), "{how} {path}: {shown}");
+        }
+    }
+}
+
+/// The label of a provider is no name of anything else. Of a block that nobody knows, that is not certain.
+#[test]
+fn a_provider_has_the_name_of_no_resource() {
+    let main = "resource \"box_thing\" \"size\" {}\n";
+    for (block, is_open) in [("provider", false), ("unheard", true)] {
+        let text = format!("{block} \"size\" {{\n  size = 1\n}}\n");
+        let now = Fixture::new(&[("main.tf", main), ("other.tf", &text)]).now();
+        assert_eq!(!uses_of(&now, "main.tf", main, "\"|size", Purpose::Rename).is_empty(), is_open, "{block}");
+    }
+}
+
+#[test]
+fn a_string_in_brackets_names_an_output_of_a_single_module() {
+    let calls = "module \"one\" {\n  source = \"./box\"\n}\nmodule \"map\" {\n  source   = \"./box\"\n  for_each = var.all\n}\n";
+    let main = "output \"all\" {\n  value = [module.one[\"far\"].size, module.map[\"size\"].far]\n}\n";
+    let now = Fixture::new(&[("calls.tf", calls), ("box/box.tf", BOX), ("main.tf", main)]).now();
+    assert_eq!(ask(&now, "main.tf", main, "one[\"|far"), ["box/box.tf:5:9 far"]);
+    assert_eq!(ask(&now, "main.tf", main, "].|size"), ["External"]);
+    assert_eq!(ask(&now, "main.tf", main, "map[\"|size"), ["External"]);
+    assert_eq!(uses_of(&now, "box/box.tf", BOX, "output \"|far", Purpose::Read), ["main.tf:2:24 far", "main.tf:2:55 far"]);
+    assert!(uses_of(&now, "box/box.tf", BOX, "output \"|size", Purpose::Read).is_empty());
+}
+
+/// `value = module.net` takes every output of the module. A list of them is only complete if nothing does that.
+#[test]
+fn a_whole_module_opens_the_lists_of_its_outputs() {
+    let calls = "module \"one\" {\n  source = \"./box\"\n}\nmodule \"map\" {\n  source   = \"./box\"\n  for_each = var.all\n}\n";
+    let forms = [
+        ("value = module.one", true),
+        ("value = module.one.far", false),
+        ("value = module.map", true),
+        ("value = module.map[\"a\"]", true),
+        ("value = module.map[*]", true),
+        ("value = values(module.map)", true),
+        ("value = { depends_on = module.one }", true),
+        ("value = \"${module.one}\"", true),
+        ("depends_on = [module.one]", false),
+        ("depends_on = [\"module.one\"]", false),
+        // The word behind the name of a map is a key.
+        ("value = module.map.a", true),
+        ("value = module.map.a.far", false),
+        ("value = module.map.a.size", false),
+        ("value = module.one[var.key]", true),
+        ("value = module.one[\"far\"]", false),
+        ("value = module.map[var.key].far", false),
+        ("value = module.one[\"${var.key}\"]", true),
+    ];
+    for (form, is_whole) in forms {
+        let main = format!("output \"all\" {{\n  {form}\n}}\n");
+        let more = "output \"near\" {}\n";
+        let files = [("calls.tf", calls), ("box/box.tf", BOX), ("box/more.tf", more), ("main.tf", main.as_str())];
+        let now = Fixture::new(&files).now();
+        for (path, text, quote) in [("box/more.tf", more, "\"|near"), ("box/box.tf", BOX, "output \"|size")] {
+            let used = uses_of(&now, path, text, quote, Purpose::Read);
+            let doubts: Vec<_> = used.iter().filter(|line| line.starts_with(char::is_uppercase)).collect();
+            assert_eq!(!doubts.is_empty(), is_whole, "{form} {path}: {used:?}");
         }
     }
 }

@@ -502,7 +502,7 @@ pub(crate) enum Usage {
     Type,
     /// Before the dot in a written type.
     Qualifier,
-    /// Named in an import or export clause, which takes everything that has the name.
+    /// Named in an import or export clause, which takes everything that has the name, or as a whole, with everything in it.
     Either,
     /// The name of an element that refers to a value, not a built-in tag.
     ElementName,

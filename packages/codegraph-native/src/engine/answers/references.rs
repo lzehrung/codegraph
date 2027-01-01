@@ -79,6 +79,8 @@ pub(crate) enum DoubtKind {
     Generated,
     /// A public type has to keep the name of its source file.
     FileName,
+    /// The language gives the new name a meaning of its own where a use stands.
+    Reserved,
 }
 
 impl DoubtKind {
@@ -116,6 +118,7 @@ impl DoubtKind {
             Self::Framework => 19,
             Self::Generated => 20,
             Self::FileName => 21,
+            Self::Reserved => 22,
             Self::OpenUse(reason) => 32 + reason as u32,
         }
     }
@@ -330,6 +333,8 @@ fn find(
                 found.doubts.extend(unfollowed(generation, target.file));
             }
         }
+        let whole = facts.rules().taken_whole.filter(|_| !one_file);
+        found.doubts.extend(whole.and_then(|whole| whole(generation, target)));
         (targets, decls, one_file, known_as, public, way, Ways)
     };
     if purpose == Purpose::Rename {

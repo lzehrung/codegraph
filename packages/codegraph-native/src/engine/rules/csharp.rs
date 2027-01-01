@@ -76,6 +76,7 @@ pub(super) static RULES: Rules = Rules {
     overloads: Some(super::OverloadOwner::Scope),
     files_behind: |_, _, _| Vec::new(),
     held: None,
+    taken_whole: None,
     global_objects: None,
     given_names: |_| &[],
     roles: csharp::roles,

@@ -16,6 +16,7 @@ import {
 } from "../indexer/types.js";
 import { readQuerySourceForIndexSync } from "../indexer/parsed-cache.js";
 import { findUnreadScriptUse, unreadScriptCoverage } from "../indexer/unread-script.js";
+import { supportForFileWithoutHeaderSample } from "../languages.js";
 import type { Range } from "../types.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { EngineDefinition, EngineReferences } from "./contracts.js";
@@ -140,6 +141,7 @@ const CONFLICTS: Readonly<Record<number, { reason: NewNameConflict["reason"]; me
   11: { reason: "shadowing", message: (name) => `"${name}" already has a meaning here.` },
   12: { reason: "name_collision", message: (name) => `"${name}" already has a meaning here.` },
   15: { reason: "invalid_identifier", message: (name) => `An element "${name}" is one of the page and no component.` },
+  22: { reason: "invalid_identifier", message: (name) => `"${name}" has a meaning of its own in the language here.` },
   16: { reason: "duplicate_export", message: (name) => `The edited export module already exports "${name}".` },
 };
 
@@ -449,7 +451,9 @@ function readCoverage(
     affected.set(fileIdentityKey(file), file);
     const range = readRange(doubts, at + 2);
     // A declaration that may belong to this one is no occurrence to look at. Every other doubt is about one.
-    if (kind !== LINKED && range.start.line) unaccounted ??= { file, range };
+    // Nobody shows a place in a file that can hold secrets.
+    const isHidden = !!supportForFileWithoutHeaderSample(file)?.isTextHidden;
+    if (kind !== LINKED && range.start.line && !isHidden) unaccounted ??= { file, range };
   }
   if (truncated) reasons.add("truncated");
   if (!complete && !reasons.size) reasons.add("strategy_unavailable");
