@@ -1,0 +1,63 @@
+//! What the symbol graph has for things with several declarations.
+
+use super::super::support::{place, Fixture};
+use crate::engine::answers::{graph, Declared, EdgeLabel, Extent};
+use crate::engine::facts::DeclId;
+use crate::engine::generation::Generation;
+
+/// The calls, and the declarations without a node of their own, each with what stands for it.
+fn drawn(files: &[(&str, &str)]) -> [Vec<String>; 2] {
+    let now = Fixture::new(files).now();
+    let graph = graph(&now, now.listed(), Extent::All, 1);
+    let name = |now: &Generation, at: Declared| {
+        let facts = now.facts(at.file).unwrap();
+        let decl = &facts.decls[DeclId::new(at.decl.index())];
+        place(now, at.file, decl.span.start, facts.text(decl.name))
+    };
+    let calls = graph.edges.iter().filter(|edge| edge.label == EdgeLabel::Calls);
+    let calls = calls.map(|edge| format!("{} -> {}", name(&now, edge.from), name(&now, edge.to)));
+    let joined = graph.joined.iter().map(|(own, one)| format!("{} = {}", name(&now, *own), name(&now, *one)));
+    [calls.collect(), joined.collect()]
+}
+
+#[test]
+fn a_body_stands_for_all_that_announce_it() {
+    let kit = "class Row;\nint size(int by);\nclass Box { public: int fill(); static int all; };\n";
+    let row = "#include \"kit.h\"\nclass Row { };\nint size(int by) { return by; }\nint Box::fill() { return size(1); }\nint Box::all = 2;\n";
+    let main = "#include \"kit.h\"\nint use(Box &box) { int size(int); return size(2) + box.fill(); }\n";
+    let [calls, joined] = drawn(&[("kit.h", kit), ("row.cpp", row), ("main.cpp", main)]);
+    assert_eq!(calls, [
+        "main.cpp:2:5 use -> row.cpp:3:5 size",
+        "main.cpp:2:5 use -> row.cpp:4:10 fill",
+        "row.cpp:4:10 fill -> row.cpp:3:5 size",
+    ]);
+    assert_eq!(joined, [
+        "kit.h:1:7 Row = row.cpp:2:7 Row",
+        "kit.h:2:5 size = row.cpp:3:5 size",
+        "main.cpp:2:25 size = row.cpp:3:5 size",
+        "kit.h:3:25 fill = row.cpp:4:10 fill",
+        "kit.h:3:44 all = row.cpp:5:10 all",
+    ]);
+}
+
+#[test]
+fn what_nobody_here_has_a_body_for_keeps_its_node() {
+    let [calls, joined] = drawn(&[("kit.h", "int size(int by);\n"), ("main.c", "#include \"kit.h\"\nint use(void) { return size(1); }\n")]);
+    assert_eq!(calls, ["main.c:2:5 use -> kit.h:1:5 size"]);
+    assert_eq!(joined, [""; 0]);
+    // Each program has a body of its own for what the header says, and one of them includes another header.
+    let body = "#include \"kit.h\"\nint size(int by) { return by; }\n";
+    let files = [("kit.h", "int size(int by);\n"), ("one.c", body), ("two.c", body), ("other.c", "static int size(int by) { return 1; }\n")];
+    assert_eq!(drawn(&files)[1], [""; 0]);
+    let own = [files[0], files[1], ("own.h", "int size(int by);\n"), ("two.c", "#include \"own.h\"\nint size(int by) { return by; }\n")];
+    assert_eq!(drawn(&own)[1], ["kit.h:1:5 size = one.c:2:5 size", "own.h:1:5 size = two.c:2:5 size"]);
+}
+
+/// Other languages have overloads and parts of a type, which are nodes of their own.
+#[test]
+fn a_family_without_announcements_joins_nothing() {
+    let overloads = "export function size(by: string): number;\nexport function size(by: number): number;\nexport function size(by: unknown) { return 1; }\nsize(2);\n";
+    assert_eq!(drawn(&[("a.ts", overloads)])[1], [""; 0]);
+    let parts = [("a.cs", "partial class Box { partial void Fill(); }"), ("b.cs", "partial class Box { partial void Fill() { } }")];
+    assert_eq!(drawn(&parts)[1], [""; 0]);
+}

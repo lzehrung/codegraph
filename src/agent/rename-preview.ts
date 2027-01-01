@@ -393,7 +393,10 @@ export async function previewRenameInSnapshot(
     deps: memberLookupDeps,
     relatedTypes(owner, direction) {
       const depth = 10;
-      const result = queryTypeHierarchy(snapshot.symbolGraph, nodeIdIn(snapshot.symbolGraph, owner), direction, { depth, limit: 500 });
+      const result = queryTypeHierarchy(snapshot.symbolGraph, nodeIdIn(snapshot.symbolGraph, owner), direction, {
+        depth,
+        limit: 500,
+      });
       if (result.status !== "ok") return undefined;
       const definitions: SymbolDef[] = [];
       let complete = !result.omitted;
@@ -408,7 +411,9 @@ export async function previewRenameInSnapshot(
       return { definitions, complete, directCount };
     },
     hasImplementers(owner) {
-      const result = queryImplementations(snapshot.index, snapshot.symbolGraph, nodeIdIn(snapshot.symbolGraph, owner), { limit: 1 });
+      const result = queryImplementations(snapshot.index, snapshot.symbolGraph, nodeIdIn(snapshot.symbolGraph, owner), {
+        limit: 1,
+      });
       return result.status === "ok" && !!(result.implementations.length || result.omitted);
     },
     usesOf: async (def) => {

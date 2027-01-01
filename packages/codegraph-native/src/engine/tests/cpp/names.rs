@@ -746,3 +746,15 @@ int sixth() { int size(long); return size(6); }
         ("main.cpp", "|size(6)", "int |size(long by);"),
     ]);
 }
+
+#[test]
+fn a_header_of_the_language_is_none_of_the_project() {
+    let math = "double sqrt(double by);\n";
+    let main = "#include <math.h>\n#include <kit.h>\ndouble first() { return sqrt(1) + size(); }\n";
+    let near = "#include \"math.h\"\ndouble second() { return sqrt(2); }\n";
+    check(&[("math.h", math), ("kit.h", "int size(void);\n"), ("main.c", main), ("near.c", near)], &[
+        ("main.c", "|sqrt(1)", "~double |sqrt"),
+        ("main.c", "|size()", "int |size"),
+        ("near.c", "|sqrt(2)", "double |sqrt"),
+    ]);
+}

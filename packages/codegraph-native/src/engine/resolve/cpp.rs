@@ -20,10 +20,11 @@ use crate::engine::text::Span;
 /// How many files of one name are looked at for the end of a path in an `#include`.
 const MAX_NAMESAKES: usize = 64;
 
-/// The headers of C itself, which a project hardly means behind `<`.
+/// The headers of C itself and of the usual systems, which a project hardly means behind `<`.
 static STANDARD: LazyLock<HashedSet<Name>> = LazyLock::new(|| {
     let names = "assert complex ctype errno fenv float inttypes iso646 limits locale math setjmp signal stdalign stdarg \
-        stdatomic stdbool stddef stdint stdio stdlib stdnoreturn string tgmath threads time uchar wchar wctype";
+        stdatomic stdbool stddef stdint stdio stdlib stdnoreturn string tgmath threads time uchar wchar wctype \
+        dirent fcntl getopt glob io poll pthread regex sched semaphore strings termios unistd windows";
     names.split_whitespace().map(|name| Name::new(&format!("{name}.h"))).collect()
 });
 
@@ -128,7 +129,10 @@ impl<'g> Resolver<'g> {
         };
         let stands = |directory: &str| at(&join(directory, path));
         let (own, root) = (directory_of(self.reader.path_of(self.file)).unwrap_or_default(), &*self.reader.rules().root);
-        if let Some(found) = stands(own).filter(|_| is_quoted).or_else(|| stands(root)) {
+        let (near, top) = (stands(own).filter(|_| is_quoted), stands(root));
+        // The language has such a header itself, and nothing but an option of the build makes `<math.h>` one of the project.
+        let is_standard = !is_quoted && STANDARD.contains(&Name::new(path));
+        if let Some(found) = near.or(top).filter(|_| !is_standard) {
             return found;
         }
         // What the options of the build say counts for a path that says too little.
@@ -139,14 +143,14 @@ impl<'g> Resolver<'g> {
             }
             _ => None,
         };
+        if is_standard {
+            return told().unwrap_or(if top.is_some() { ImportTarget::Missing } else { ImportTarget::Outside });
+        }
         let mut end = path;
         while let Some(rest) = end.strip_prefix("../").or(end.strip_prefix("./")) {
             end = rest;
         }
         let name = Name::new(end.rsplit('/').next().unwrap_or(end));
-        if !is_quoted && STANDARD.contains(&Name::new(end)) {
-            return ImportTarget::Outside;
-        }
         let all: Vec<_> = self.reader.modules(self.reader.rules().key(""), name).take(MAX_NAMESAKES).collect();
         let is_it = |file: FileId| self.reader.path_of(file).strip_suffix(end).is_some_and(|rest| rest.ends_with('/'));
         let mut found = all.iter().map(|(file, ..)| *file).filter(|file| is_it(*file));
