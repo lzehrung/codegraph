@@ -79,6 +79,8 @@ type TypeScriptEnginePart =
   | "syntax tree limits"
   /** Keys, counters and fault injection for TypeScript's detailed graph units. */
   | "detailed graph units"
+  /** The key by which the older rules of C and C++ tell functions of one name apart. */
+  | "callable keys of C and C++"
   /** Retained syntax trees, spelling tables and handoff between TypeScript index generations. */
   | "query syntax cache";
 
@@ -178,7 +180,9 @@ type DifferenceAfterEdit =
   /** A named module may not import itself in its own interface. */
   | "a C++ module that imports itself"
   | "a C++ nested type named as a qualifier"
-  | "a C++ class declaration with an empty macro";
+  | "a C++ class declaration with an empty macro"
+  /** A call is one relation, and no use besides. What has a name itself, as a local or a parameter of a macro, uses none of it. */
+  | "what a C or C++ function uses";
 
 /** What a test expects of the engine that answers in this run, for a language that both engines read. */
 export function byEngine<T, R = T>(_difference: EngineDifference | DifferenceAfterEdit, typescript: T, rust: R): T | R {

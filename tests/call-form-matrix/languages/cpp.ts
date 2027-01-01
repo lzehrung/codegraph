@@ -38,9 +38,6 @@ export function cppCellsForEngine(rust: boolean): readonly MatrixCell[] {
       const { knownGap: _gap, ...proved } = cell;
       return proved;
     }
-    if (cell.id === "cpp/class-type-alias-qualified-call") {
-      return { ...cell, expected: { file: "base.hpp", line: 1, token: "check" }, decoyAmbiguous: false };
-    }
     if (cell.id === "cpp/imported-module-export") {
       // A positioned call keeps the dependency; no second uses edge is needed at that same use.
       return { ...cell, extraEdges: cell.extraEdges!.map((edge) => ({ ...edge, absent: true })) };
@@ -57,7 +54,9 @@ export function cppCellsForEngine(rust: boolean): readonly MatrixCell[] {
         ...rest,
         expected: { file: "widget.hpp", line: 2, token: "Widget" },
         ...(inTemplate ? { decoyAmbiguous: true, decoyOccurrence: decoyOccurrence! } : {}),
-        ...(newExpression ? { edge: { label: "instantiates", fromFile: "use.cpp", fromName: "make", atUse: true } } : {}),
+        ...(newExpression
+          ? { edge: { label: "instantiates", fromFile: "use.cpp", fromName: "make", atUse: true } }
+          : {}),
       };
     }
     return cell;

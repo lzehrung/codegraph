@@ -756,6 +756,14 @@ export function registerMatrixSuite(cells: readonly MatrixCell[]): void {
         if (difference) useTypeScriptEngine(difference);
         return runCellCore(cell);
       };
+      // The other checks follow the edges of the cell, which lead to another declaration if the body stands elsewhere.
+      const isElsewhere = difference === "a C or C++ function that several files declare";
+      const ask =
+        (check: () => Promise<void>): (() => Promise<void>) =>
+        () => {
+          if (isElsewhere) useTypeScriptEngine(difference);
+          return check();
+        };
       const gap = cell.knownGap;
       if (gap) {
         it.fails(
@@ -765,14 +773,20 @@ export function registerMatrixSuite(cells: readonly MatrixCell[]): void {
         return;
       }
       it(`${cell.id}: resolves and agrees across goto, references, and the detailed graph`, checkCell);
-      it(`${cell.id}: an unrelated same-named decoy elsewhere does not change the answer`, () =>
-        runUnrelatedDecoyMetamorphic(cell));
-      it(`${cell.id}: a warm disk-cache build matches a cold build across a mutation sequence`, () =>
-        runWarmColdMetamorphic(cell));
+      it(
+        `${cell.id}: an unrelated same-named decoy elsewhere does not change the answer`,
+        ask(() => runUnrelatedDecoyMetamorphic(cell)),
+      );
+      it(
+        `${cell.id}: a warm disk-cache build matches a cold build across a mutation sequence`,
+        ask(() => runWarmColdMetamorphic(cell)),
+      );
       const moved = cell.moved;
       if (moved) {
-        it(`${cell.id}: moving the declaration keeps the answer on the moved declaration`, () =>
-          runMovedVariant(cell, moved));
+        it(
+          `${cell.id}: moving the declaration keeps the answer on the moved declaration`,
+          ask(() => runMovedVariant(cell, moved)),
+        );
       }
     });
   }
