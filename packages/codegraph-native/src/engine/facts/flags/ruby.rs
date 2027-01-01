@@ -30,4 +30,6 @@ own_flags! {
     BOTH = 13 => both,
     /// A later word takes that back: `public :size`.
     SHOWN = 14 => shown,
+    /// Only code of its class and of those below can call it: `protected`.
+    PROTECTED = 15 => protected,
 }

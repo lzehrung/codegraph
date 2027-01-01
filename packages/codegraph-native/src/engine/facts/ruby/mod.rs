@@ -298,18 +298,25 @@ struct Around {
 /// What `private`, `public` and `module_function` say of the methods that follow.
 #[derive(Clone, Copy, Default)]
 struct Mode {
+    /// `private`, and `protected`, which only differs between objects of one class.
     hides: bool,
+    is_protected: bool,
     is_function: bool,
 }
 
 impl Mode {
     fn of(word: &str) -> Option<Self> {
         match word {
-            "private" => Some(Self { hides: true, is_function: false }),
-            "public" | "protected" => Some(Self::default()),
-            "module_function" => Some(Self { hides: false, is_function: true }),
+            "private" => Some(Self { hides: true, ..Self::default() }),
+            "protected" => Some(Self { hides: true, is_protected: true, ..Self::default() }),
+            "public" => Some(Self::default()),
+            "module_function" => Some(Self { is_function: true, ..Self::default() }),
             _ => None,
         }
+    }
+
+    fn hidden(self) -> crate::engine::facts::flags::Mark {
+        if self.is_protected { marks::PROTECTED } else { marks::HIDDEN }
     }
 }
 
@@ -789,7 +796,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
                 }
                 _ if matches!(word, "private_class_method" | "public_class_method") => {
                     self.names_method(each, true);
-                    self.sets_mode(each, Mode { hides: word.starts_with("private"), is_function: false }, true);
+                    self.sets_mode(each, Mode { hides: word.starts_with("private"), ..Mode::default() }, true);
                 }
                 _ => {
                     self.may_make(each);
@@ -825,7 +832,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         if mode.is_function {
             *flags |= marks::FUNCTION;
         } else if mode.hides {
-            *flags |= marks::HIDDEN;
+            *flags |= mode.hidden();
         } else {
             *flags |= marks::SHOWN;
         }

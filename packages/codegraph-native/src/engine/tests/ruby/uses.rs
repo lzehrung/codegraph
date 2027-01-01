@@ -330,3 +330,26 @@ fn a_computed_name_keeps_the_names_of_the_class() {
     }
     assert!(!is_safe("def go(|size) = local_variables\n", "fresh"));
 }
+
+#[test]
+fn a_removed_constant_leaves_every_list_of_its_name_open() {
+    let limits = "module Limits; |CAPACITY = 1; end\nclass Trial; include Limits; CAPACITY = 2; end\n";
+    let removed = "Trial.send(:remove_const, :CAPACITY)\nTrial::CAPACITY\n";
+    assert!(is_open(&listed(limits, removed)));
+    assert!(!is_open(&listed(limits, "Trial::CAPACITY\n")));
+}
+
+#[test]
+fn a_constant_of_self_is_a_use_of_every_class_below() {
+    let base = |more: &str| format!("class Root; SIZE = 2; def self.size = {more}SIZE; end\nclass Leaf < Root; |SIZE = 3; end\n");
+    assert!(is_open(&listed(&base("self::"), "")));
+    assert!(!is_open(&listed(&base(""), "")));
+}
+
+#[test]
+fn a_prefix_keeps_the_name_of_the_object_in_the_methods() {
+    let user = |more: &str| format!("class User\n  def |account = Account.new\n  delegate :tier, to: :account{more}\nend\n");
+    assert!(is_safe(&user(""), "fresh"));
+    assert!(!is_safe(&user(", prefix: true"), "fresh"));
+    assert!(is_safe(&user(", prefix: :own"), "fresh"));
+}

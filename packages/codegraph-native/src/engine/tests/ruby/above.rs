@@ -259,3 +259,24 @@ fn what_others_do_to_a_class_leaves_its_methods_only_likely() {
     let bare = "def size = 1\nclass Box < BasicObject; def method_missing(*) = 2; def go = size; end\n";
     assert!(ask(&Fixture::new(&[("main.rb", bare)]).now(), "main.rb", bare, "go = |size")[0].starts_with("Unresolved"));
 }
+
+#[test]
+fn a_protected_method_answers_objects_of_its_class_only() {
+    let class = "class Box; def size = 1; protected :size\n  def same?(other) = Box.new.size; end\n";
+    let low = "class Low < Box; def go = Box.new.size; end\nclass Lid; def go = Box.new.size; end\nBox.new.size\n";
+    let main = format!("{class}{low}");
+    let now = Fixture::new(&[("main.rb", &main)]).now();
+    let found = |quote: &str| ask(&now, "main.rb", &main, quote).join(" ");
+    assert_eq!(found("(other) = Box.new.|size"), "main.rb:1:16 size");
+    assert_eq!(found("Low < Box; def go = Box.new.|size"), "main.rb:1:16 size");
+    assert_eq!(found("Lid; def go = Box.new.|size"), "one of main.rb:1:16 size");
+    assert_eq!(found("end\nBox.new.|size"), "one of main.rb:1:16 size");
+}
+
+#[test]
+fn a_constant_of_self_can_be_that_of_a_class_below() {
+    let main = "class Root; SIZE = 2; def self.size = self::SIZE; def go = self.class::SIZE; end\nclass Leaf < Root; SIZE = 3; end\n";
+    check(&[], main, &[("self::|SIZE", "one of main.rb:1:13 SIZE"), ("class::|SIZE", "one of main.rb:1:13 SIZE")]);
+    let alone = main.replace("; SIZE = 3", "");
+    check(&[], &alone, &[("self::|SIZE", "main.rb:1:13 SIZE"), ("class::|SIZE", "main.rb:1:13 SIZE")]);
+}

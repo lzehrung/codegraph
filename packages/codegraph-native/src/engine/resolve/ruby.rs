@@ -228,8 +228,12 @@ impl<'g> Resolver<'g> {
         match said {
             // `self.class::LIMIT` can be that of a class below.
             Said::Here(found) if of_self.is_some() => {
-                let is_below = |heir: &ThingKey| self.ruby_own(ask, *heir) != Said::No;
-                if self.ruby_below(of).before.iter().any(is_below) { Said::Perhaps(found) } else { said }
+                let is_below = |heir: &ThingKey| self.ruby_own(ask, ThingKey(heir.0 & !1)) != Said::No;
+                match self.ruby_below(of).before.iter().any(is_below) {
+                    true if self.reader.is_trusting => Said::Perhaps(found),
+                    true => Said::Here(self.ruby_open(found)),
+                    false => said,
+                }
             }
             said => said,
         }
@@ -250,11 +254,21 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// Whether a call with something other than `self` before the dot leads to a private method.
+    /// Whether a call with something other than `self` before the dot leads to a method that the code there cannot call.
     fn ruby_is_hidden(&self, ask: &Ask, found: Resolution) -> bool {
         let is_of_self = |id: UseId| matches!(self.facts.uses[id].place, Place::Member(of) if self.ruby_is_self(of));
         let is_outside = ask.name != Name::new("new") && !ask.id.is_some_and(|id| is_of_self(id) || self.ruby_is_super(id));
-        is_outside && self.item_behind(found).is_some_and(|item| marks::hidden(item.flags) && !marks::shown(item.flags))
+        let Some(item) = self.item_behind(found).filter(|item| is_outside && !marks::shown(item.flags)) else { return false };
+        marks::hidden(item.flags) || marks::protected(item.flags) && !self.ruby_is_within(ask, item)
+    }
+
+    /// Whether a place stands in the class that has a method, or in one below.
+    fn ruby_is_within(&self, ask: &Ask, item: Item<'g>) -> bool {
+        let mut around = ask.id.into_iter().flat_map(|id| self.facts.scopes_from(self.facts.uses[id].scope));
+        let module = around.find(|(_, scope)| scope.opening.is_some());
+        let own = module.and_then(|(_, scope)| self.type_key(self.file, scope.container));
+        let of = self.type_key(item.symbol.file, of_values(item.container));
+        own.zip(of).is_some_and(|(own, of)| self.ruby_order(own).modules.contains(&of))
     }
 
     pub(super) fn ruby_open(&self, found: Resolution) -> Resolution {
@@ -801,7 +815,9 @@ impl<'g> Resolver<'g> {
         let said = self.said(&all);
         if meaning == Meaning::TYPE && self.ruby_is_elsewhere(ask.name) {
             return match said {
-                Said::Here(found) => Said::Perhaps(found),
+                Said::Here(found) if self.reader.is_trusting => Said::Perhaps(found),
+                // It can be any other constant of the name.
+                Said::Here(found) => Said::Here(self.ruby_open(found)),
                 Said::No => Said::Unread(Reason::Unsupported),
                 said => said,
             };

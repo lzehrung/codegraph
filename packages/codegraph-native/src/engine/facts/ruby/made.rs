@@ -137,7 +137,13 @@ impl Ruby<'_, '_, '_> {
                 }) => {
                     let (key, to) = (argument.child_by_field_name("key"), argument.child_by_field_name("value"));
                     key.into_iter().for_each(|key| self.unknown_key(key));
-                    to.into_iter().for_each(|to| self.names_method(to, self.around.is_meta));
+                    // With `prefix: true` the new methods have its name as well, and none of their calls spells it alone.
+                    let is_in_names = more.before.trim_start_matches(':') == to.map_or("", |to| self.b.text(to)).trim_start_matches(':');
+                    match to {
+                        Some(to) if is_in_names => self.unknown(to),
+                        Some(to) => self.names_method(to, self.around.is_meta),
+                        None => {}
+                    }
                 }
                 _ => {
                     self.node(argument);
@@ -260,7 +266,7 @@ impl Ruby<'_, '_, '_> {
             self.b.facts.decls[decl].flags |= marks::SETS;
         }
         if mode.hides {
-            self.b.facts.decls[decl].flags |= marks::HIDDEN;
+            self.b.facts.decls[decl].flags |= mode.hidden();
         }
         if mode.is_function {
             self.b.facts.decls[decl].flags |= marks::FUNCTION;
