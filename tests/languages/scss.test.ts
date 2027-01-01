@@ -22,6 +22,7 @@ import { previewRenameInSnapshot, previewRenameWithSession } from "../../src/age
 import { createAgentSession } from "../../src/agent/session.js";
 import { workspaceSymbolsWithSession } from "../../src/agent/workspace-symbols.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
+import { useTypeScriptEngine } from "../helpers/engine.js";
 import { siteOf, snapshotOf } from "../helpers/warm-builds.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
@@ -2064,6 +2065,7 @@ describe("SCSS module navigation: second review follow-ups", () => {
   });
 
   it.runIf(native)("keeps a consumer whose text cannot be read as a candidate that is never proved", async () => {
+    useTypeScriptEngine("the text of the build");
     await withScssProject(
       {
         "_c.scss": "$primary: red;\n",
