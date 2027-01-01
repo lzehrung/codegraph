@@ -122,15 +122,17 @@ impl Swift<'_, '_> {
                     "type_annotation" => {
                         ty = Typing::Written(value);
                         has_default = child(part, "optional_type").is_some();
-                        callable = matches!(self.b.facts.terms[value], Term::Function(_));
+                        callable = self.function_type_under_optional(value).is_some();
                     }
                     "computed_property" | "willset_didset_block" => {}
                     _ => {
                         has_default = true;
                         // A method value has no call syntax. Keep its written
                         // function type as the context that selects an overload.
-                        if callable && matches!(self.b.facts.terms[value], Term::Name(_)) {
-                            self.b.term(Term::WithTarget { value, target: expected });
+                        if matches!(self.b.facts.terms[value], Term::Name(_)) {
+                            if let Some(target) = self.function_type_under_optional(expected) {
+                                self.b.term(Term::WithTarget { value, target });
+                            }
                         }
                         if matches!(ty, Typing::Unknown) {
                             ty = if tuple.is_some() { Typing::Value(value) } else { self.initializer(value) };

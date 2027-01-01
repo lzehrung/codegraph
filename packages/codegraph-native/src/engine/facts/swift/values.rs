@@ -127,8 +127,7 @@ impl Swift<'_, '_> {
     pub(super) fn collection_type(&mut self, node: Node, base: TermId, args: Node) -> TermId {
         let head = first_part(node).map(|word| self.b.text(word)).unwrap_or_default();
         if node.named_child_count() != 2 || !matches!(head, "Array" | "ArraySlice" | "ContiguousArray" | "Set" | "Dictionary" | "Optional") {
-            self.node(args);
-            return base;
+            return self.applied(Some(args), base);
         }
         let mut types = parts(args).map(|part| self.node(part));
         let first = types.next().unwrap_or_else(Builder::unknown);

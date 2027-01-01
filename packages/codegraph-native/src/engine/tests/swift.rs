@@ -554,6 +554,42 @@ extension Box where T: Child { func draw() { paint(); wash() } }
 }
 
 #[test]
+fn swift_conditional_overloads_suggest_the_result_the_caller_returns() {
+    use super::support::{describe, file_id, offset_of};
+    let src = r#"protocol Tag {}
+struct Box<T> { func read(_ key: Int) -> T? { nil } }
+extension Box where T: Tag { func read(_ key: Int) -> T { fatalError() } }
+extension Box where T: Tag, T: Hashable {
+    func run() -> T { return read(1) }
+}
+extension Box where T: Hashable {
+    func attempt() -> T? { return read(2) }
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let file = file_id(&now, "A.swift");
+    for (quote, target) in [("return |read(1", "Tag { func |read"), ("return |read(2", "Box<T> { func |read")] {
+        let mut roles = now.facts(file).unwrap().uses_at(offset_of("A.swift", src, quote));
+        let likely = roles.find_map(|id| now.likely(file, id)).unwrap();
+        assert_eq!(ask(&now, "A.swift", src, target), [describe(&now, file, likely)]);
+    }
+    assert!(!everything(&now).iter().any(|edge| edge.contains(" Calls ") && edge.ends_with(" read")));
+}
+
+#[test]
+fn swift_a_different_optional_or_generic_argument_does_not_override_a_base_method() {
+    let src = r#"struct Box<T> {}
+class Parent { func read(_ x: Int) {}; func put(_ x: Box<Int>) {} }
+class Child: Parent { func read(_ x: Int?) {}; func put(_ x: Box<String>) {} }
+func run(_ c: Child, _ box: Box<Int>) { c.read(3); c.put(box) }
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    assert_eq!(get("c.|read"), get("Parent { func |read"));
+    assert_eq!(get("c.|put"), get("func |put(_ x: Box<Int>"));
+}
+
+#[test]
 fn swift_conditional_rivals_are_suggestions_even_with_the_same_written_constraint() {
     let src = r#"struct Box<T> {}
 extension Box { func take() {} }

@@ -507,7 +507,8 @@ stored_variants! {
         15 Pointer(term), 16 Sequence(term), 17 Channel(term), 18 Map(key, value), 19 Union(list),
         20 Applied { base, args }, 21 TypeOf(term), 22 Loaded(import), 23 Exports, 24 OneOf(list),
         25 ConstraintOf { base, index }, 26 Receiver { method, value }, 27 InstanceSuper(base), 28 Space(path),
-        29 BuiltIn(name), 30 Dispatch(owner, value), 31 After { call, value }, 32 WithTarget { value, target }
+        29 BuiltIn(name), 30 Dispatch(owner, value), 31 After { call, value }, 32 WithTarget { value, target },
+        33 Optional(inner)
     }
     BaseKind {
         0 Embeds, 1 Extends, 2 Implements, 3 Same, 4 Defines, 5 Joins, 6 Adds, 7 Opens, 8 ReceiverUse(name), 9 Forwards,

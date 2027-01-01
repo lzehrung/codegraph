@@ -144,6 +144,9 @@ impl<'g> Resolver<'g> {
             let local = |f: &&Found| {
                 marks::constrained(f.flags) && self.item_of(f.symbol).is_some_and(|item| self.swift_certain(ask, item))
             };
+            if let Some(hint) = ask.id.and_then(|id| self.swift_result_hint(id, all)) {
+                return Said::Here(self.found(&hint));
+            }
             let hint = all.iter().find(local)
                 .or_else(|| all.iter().find(|f| !marks::constrained(f.flags))).unwrap_or(&all[0]);
             return Said::Here(self.found(hint));

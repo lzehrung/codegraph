@@ -14,6 +14,14 @@ pub(super) fn followed_by(node: Node, kind: &str) -> bool {
 }
 
 impl Swift<'_, '_> {
+    pub(super) fn function_type_under_optional(&self, term: TermId) -> Option<TermId> {
+        let inner = match self.b.facts.terms[term] {
+            Term::Optional(inner) => inner,
+            _ => term,
+        };
+        matches!(self.b.facts.terms[inner], Term::Function(_)).then_some(inner)
+    }
+
     fn signature(&mut self, id: DeclId, parameters: &[Parameter], result: Option<TermId>) {
         let required = |(_, tag): &&Parameter| !tag.marks.has(Marks::OPTIONAL | Marks::MANY);
         let variadic = parameters.iter().any(|(_, tag)| tag.marks.has(Marks::MANY));
@@ -61,7 +69,7 @@ impl Swift<'_, '_> {
             if term != Builder::unknown() { value = term; }
             // Parentheses and optionality preserve a closure, but a tuple
             // that contains a closure is not itself a function.
-            if matches!(self.b.facts.terms[term], Term::Function(_)) {
+            if self.function_type_under_optional(term).is_some() {
                 tag.marks = tag.marks | Marks::BEHIND;
             }
         }
@@ -277,6 +285,9 @@ impl Swift<'_, '_> {
         let args = self.b.tagged(&args);
         self.b.facts.terms[call] = Term::Call { callee, args };
         self.b.set_usage(callee, Usage::Call(u16::try_from(args.len).ok()));
+        if expected != Builder::unknown() && expected == self.result {
+            self.b.term(Term::WithTarget { value: call, target: expected });
+        }
         call
     }
 }

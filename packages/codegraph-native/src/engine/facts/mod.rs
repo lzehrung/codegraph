@@ -793,6 +793,8 @@ pub(crate) enum Term {
         value: TermId,
         target: TermId,
     },
+    /// Optionality affects a signature even where member lookup sees the wrapped type.
+    Optional(TermId),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -11,6 +11,7 @@ type Slot = Tag<Name, u64>;
 pub(super) enum Callee {
     Name(UseId),
     Value(UseId),
+    Result(UseId),
     Receiver(TermId),
 }
 
@@ -54,6 +55,9 @@ impl<'g> Resolver<'g> {
         let calls = self.memory.swift.calls.get_or_init(|| {
             self.facts.terms.iter().filter_map(|(term, each)| {
                 if let Term::WithTarget { value, target } = *each {
+                    if let Term::Call { callee, .. } = self.facts.terms[value] {
+                        return Some((Callee::Result(name_in(self.facts, callee)?), target));
+                    }
                     if matches!(self.facts.terms[target], Term::Function(_)) {
                         return Some((Callee::Value(name_in(self.facts, value)?), target));
                     }
@@ -86,27 +90,50 @@ impl<'g> Resolver<'g> {
         if all.iter().any(|f| f.kind == DeclKind::Function) { all.retain(|f| f.kind == DeclKind::Function); }
     }
 
-    /// Keep a simple written type's identity even when its declaration
-    /// belongs to the SDK. A project's declaration takes precedence.
+    /// Member lookup unwraps optionals and erases type arguments. Neither
+    /// operation is valid when comparing two overloads or an override.
     fn swift_identity(&self, at: Written<'g>) -> Option<Ty<'g>> {
+        let identity = |part| self.bounded(None, || self.swift_identity(part));
+        match at.term() {
+            Term::Optional(inner) => {
+                let optional = Ty::Outside(Origin::Named(Name::new("Optional")));
+                return Some(Ty::Applied(Rc::new(optional), Rc::new([identity(at.at(inner))?])));
+            }
+            Term::Applied { base, args } => {
+                let args = at.list(args).map(identity).collect::<Option<_>>()?;
+                return Some(Ty::Applied(Rc::new(identity(at.at(base))?), args));
+            }
+            Term::Name(id) if at.name(id).usage != Usage::Type => {
+                let item = self.item_behind(self.meaning(at, id))?;
+                let Typing::Written(term) = item.typing else { return None };
+                return identity(item.written(term));
+            }
+            _ => {}
+        }
         match self.eval_value(at) {
-            ty @ (Ty::Named { .. } | Ty::Outside(Origin::Named(_))) => return Some(ty),
-            Ty::Unknown => {}
-            _ => return None,
+            ty @ (Ty::Named { .. } | Ty::Outside(Origin::Named(_))) => Some(ty),
+            Ty::Unknown => {
+                let Term::Name(id) = at.term() else { return None };
+                let word = at.name(id);
+                (word.of.is_none() && self.meaning(at, id).is_missing()).then_some(Ty::Outside(Origin::Named(word.name)))
+            }
+            _ => None,
         }
-        let Term::Name(id) = at.term() else { return None };
-        let word = at.name(id);
-        let found = self.meaning(at, id);
-        if word.usage == Usage::Type {
-            if word.of.is_some() || !found.is_missing() { return None; }
-            return Some(Ty::Outside(Origin::Named(word.name)));
-        }
-        let item = self.item_behind(found)?;
-        let Typing::Written(term) = item.typing else { return None };
-        let written = item.written(term);
-        let Term::Name(id) = written.term() else { return None };
-        if written.name(id).usage != Usage::Type { return None; }
-        self.swift_identity(written)
+    }
+
+    /// A nonoptional result is a better hint for a nonoptional return
+    /// position. It cannot prove which conditional extension applies.
+    pub(super) fn swift_result_hint(&self, id: UseId, all: &[Found]) -> Option<Found> {
+        let target = self.swift_call(Callee::Result(id))?;
+        let optional = matches!(self.facts.terms[target], Term::Optional(_));
+        let mut matches = all.iter().filter(|f| {
+            let Some(item) = self.item_of(f.symbol) else { return false };
+            let Some(sig) = item.signature else { return false };
+            item.place.list(item.place.signature(sig).results).next()
+                .is_some_and(|result| matches!(result.term(), Term::Optional(_)) == optional)
+        });
+        let first = *matches.next()?;
+        matches.next().is_none().then_some(first)
     }
 
     /// A requirement's `Self` stands for the receiver, not for the

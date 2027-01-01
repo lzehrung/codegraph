@@ -407,8 +407,12 @@ impl<'s> Lowering<'s> for Swift<'_, 's> {
                 let ty = self.field(node, "name").unwrap_or_else(Builder::unknown);
                 return self.b.term(Term::Cast(ty));
             }
+            "optional_type" | "implicitly_unwrapped_optional_type" => {
+                let inner = self.children_expecting(node, expected);
+                return self.b.term(Term::Optional(inner));
+            }
             "directly_assignable_expression" | "prefix_expression" | "postfix_expression" | "try_expression"
-            | "await_expression" | "optional_type" | "implicitly_unwrapped_optional_type" | "existential_type"
+            | "await_expression" | "existential_type"
             | "opaque_type" | "type_annotation" | "inheritance_specifier" | "metatype" | "tuple_type_item" => {
                 return self.children_expecting(node, expected);
             }
