@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use super::*;
 use crate::engine::facts::flags::sql as marks;
+use crate::engine::facts::sql::object_path;
 use crate::engine::facts::{Bound, DeclKind, List, Typing};
 use crate::engine::tables::{Found as Row, Item, ThingKey};
 
@@ -439,6 +440,7 @@ impl<'g> Resolver<'g> {
                 Term::Name(table) => match (self.resolve(table), own) {
                     // The file itself has made the table, as nobody has before.
                     (Resolution::Target(table), Some(own)) if table.file == self.file => Said::Here(own),
+                    (Resolution::External, None) => self.sql_member_of_unmade(table, name),
                     (table, _) => self.sql_member_of(table, name, at, MAX_NAMES),
                 },
                 _ => Said::Unread(Reason::UnknownReceiver),
@@ -456,6 +458,27 @@ impl<'g> Resolver<'g> {
             }
         }
         own.unwrap_or(Resolution::Unresolved(Reason::NoSuchMember))
+    }
+
+    /// A member of a table that no file of the project makes. Files can still have added to it: `alter table a add b int`.
+    fn sql_member_of_unmade(&self, table: UseId, name: Name) -> Said {
+        let Use { place: Place::Key(of), name: known, .. } = self.facts.uses[table] else { return Said::Outside(None) };
+        let unit = UnitId::program(self.facts.language.family());
+        let members = |term: &TermId| {
+            let Term::Space(place) = self.facts.terms[*term] else { return Vec::new() };
+            let path = object_path((place, self.facts.name(known)));
+            self.reader.members(ThingKey::new(unit, self.file, path), Meaning::VALUE, name).found
+        };
+        let rows: Vec<_> = match self.facts.terms[of] {
+            Term::OneOf(places) => self.facts.list(places).iter().flat_map(members).collect(),
+            _ => members(&of),
+        };
+        let is_made = |row: &&Row| !marks::gone(row.flags) && !marks::doubted(row.flags);
+        let found: Vec<_> = rows.iter().filter(is_made).map(|row| Resolution::Target(row.symbol)).collect();
+        match found.is_empty() {
+            true => Said::Outside(None),
+            false => Said::Perhaps(self.one_of_these(&found, Reason::SeveralMembers)),
+        }
     }
 
     fn sql_member_of(&self, table: Resolution, name: Name, at: Moment, names: usize) -> Said {

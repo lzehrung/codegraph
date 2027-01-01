@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use super::support::{declared_in, uses_of, Fixture};
+use super::support::{ask, declared_in, uses_of, Fixture};
 use crate::engine::answers::{rename_references, Purpose};
 
 fn check(files: &[(&str, &str)], expected: &[(&str, &str, &[&str])]) {
@@ -196,5 +196,27 @@ fn a_quoted_name_that_nobody_reads_opens_the_list() {
             let is_doubt = |each: &String| ["OpenUse", "SyntaxError"].iter().any(|kind| each.starts_with(kind));
             assert_eq!(found.iter().any(is_doubt), is_open, "{quote} {text}{found:?}");
         }
+    }
+}
+
+/// The file that makes a table can be elsewhere. What the project adds to it is still likely meant.
+#[test]
+fn a_table_from_elsewhere_has_what_the_project_adds() {
+    let first = "alter table app.a add column n int;\nalter table app.a add constraint k check (n > 0);\n";
+    let text = "select n from app.a;\nselect t.n from app.a t;\nalter table app.a validate constraint k;\nselect n from app.b;\n";
+    let now = Fixture::new(&[("1_a.sql", first), ("2_a.sql", text)]).now();
+    for (quote, likely) in
+        [("column |n", &["2_a.sql:1:8 n", "2_a.sql:2:10 n"][..]), ("constraint |k", &["2_a.sql:3:39 k"][..])]
+    {
+        let found = uses_of(&now, "1_a.sql", first, quote, Purpose::Read);
+        let doubts: Vec<_> = found.iter().filter_map(|each| each.strip_prefix("OpenUse(Unsupported) ")).collect();
+        assert_eq!(doubts, likely, "{quote}: {found:?}");
+    }
+    for (quote, found) in [
+        ("select |n from app.a", "one of 1_a.sql:1:30 n"),
+        ("t.|n", "one of 1_a.sql:1:30 n"),
+        ("select |n from app.b", "External"),
+    ] {
+        assert_eq!(ask(&now, "2_a.sql", text, quote).join(" "), found, "{quote}");
     }
 }

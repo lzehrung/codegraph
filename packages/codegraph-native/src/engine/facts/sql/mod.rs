@@ -255,7 +255,7 @@ fn schema_path(name: &str) -> TypePath {
 }
 
 /// The path of what has a name in a place.
-fn object_path((place, name): Key) -> TypePath {
+pub(crate) fn object_path((place, name): Key) -> TypePath {
     DeclKind::Variable.side(path_of(place, name))
 }
 
