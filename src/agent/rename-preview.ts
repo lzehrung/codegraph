@@ -419,6 +419,7 @@ export async function previewRenameInSnapshot(
       const result = queryImplementations(snapshot.index, snapshot.symbolGraph, defNodeId(owner), { limit: 1 });
       return result.status === "ok" && !!(result.implementations.length || result.omitted);
     },
+    includesDeclaration: (definition) => semanticDefinitions.has(defNodeId(definition)),
     usesOf: async (def) => {
       try {
         const uses = await findRenameReferences(snapshot.index, def, {

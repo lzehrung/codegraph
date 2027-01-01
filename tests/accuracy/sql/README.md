@@ -62,7 +62,7 @@ Use `-` for the pinned directory to work on the small projects alone. `SQL_CORPU
 - A dbt model is a file with a query, and `{{ ref('orders') }}` means the model in `orders.sql`. That rule and PostgreSQL decide the Jaffle Shop. A dbt project for Snowflake or BigQuery cannot be judged this way: no free database reads those dialects.
 - Undecided are mostly statements that the database refuses, bodies of trigger functions that no trigger runs, and fields of a row whose table no declaration names.
 
-A rename that Codegraph calls safe is applied, and everything is loaded again. No other statement may fail, the catalogs must be equal up to the name, and every other name must keep its meaning. `prove-gate.mjs` plants nine mistakes in the answers and judges 18 renames whose effect is known.
+A rename that Codegraph calls safe is applied, and everything is loaded again. No other statement may fail, the catalogs must be equal up to the name, and every other name must keep its meaning. `prove-gate.mjs` plants nine mistakes in the answers and judges 19 renames whose effect is known.
 
 ## Codegraph 3.18.0
 

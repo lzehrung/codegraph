@@ -81,6 +81,37 @@ pub(crate) fn parse_range(
     })
 }
 
+/// Parses some ranges of a text as one, behind words that are not in it: `select ` in front of an expression. Every byte in
+/// the tree is the one in the whole text. The rows are not.
+pub(crate) fn parse_parts(
+    source: &str,
+    head: &str,
+    ranges: &[std::ops::Range<usize>],
+    language_id: &str,
+    language: &Language,
+) -> Option<Tree> {
+    let start = ranges.first()?.start;
+    let from = start.checked_sub(head.len())?;
+    let point = |byte| Point { row: 0, column: byte };
+    let part = |range: &std::ops::Range<usize>| {
+        let start_byte = if range.start == start { from } else { range.start };
+        Range { start_byte, end_byte: range.end, start_point: point(start_byte), end_point: point(range.end) }
+    };
+    let parts: Vec<_> = ranges.iter().map(part).collect();
+    let mut read = |at: usize, _: Point| match at {
+        _ if at < start => &head.as_bytes()[at.max(from) - from..],
+        _ => &source.as_bytes()[at.min(source.len())..],
+    };
+    PARSER_POOL.with(|pool| {
+        let mut pool = pool.borrow_mut();
+        let parser = pool.get_or_create(language_id, language).ok()?;
+        let is_set = parser.set_included_ranges(&parts).is_ok();
+        let tree = if is_set { parser.parse_with_options(&mut read, None, None) } else { None };
+        let _ = parser.set_included_ranges(&[]);
+        tree
+    })
+}
+
 #[cfg(test)]
 pub(crate) fn reset_parse_invocations_for_tests() {
     PARSE_INVOCATIONS.with(|count| count.set(0));

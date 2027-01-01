@@ -21,6 +21,7 @@ mod references;
 mod renames;
 pub(crate) mod ruby;
 pub(crate) mod terraform;
+pub(crate) mod sql;
 mod things;
 pub(crate) mod zig;
 
