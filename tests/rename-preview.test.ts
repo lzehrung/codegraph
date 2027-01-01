@@ -4048,9 +4048,137 @@ describe("rename preview", () => {
     }
   });
 
+  it.each([
+    ["@resultBuilder struct T {\n static func buildBlock() -> Int { 0 }\n}", "buildBlock", "resultBuilder"],
+    [
+      "@resultBuilder struct T {\n static func buildPartialBlock(first: Int) -> Int { first }\n" +
+        " static func buildPartialBlock(accumulated: Int, next: Int) -> Int { accumulated + next }\n}",
+      "buildPartialBlock",
+      "resultBuilder",
+    ],
+    ["@propertyWrapper struct T {\n var wrappedValue: Int\n}", "wrappedValue", "propertyWrapper"],
+    [
+      "@propertyWrapper struct T {\n var wrappedValue = 0\n var projectedValue: Int { 1 }\n}",
+      "projectedValue",
+      "propertyWrapper",
+    ],
+    ["struct T {\n func callAsFunction() -> Int { 1 }\n}", "callAsFunction", "without writing"],
+    [
+      "@dynamicCallable struct T {\n func dynamicallyCall(withArguments args: [Int]) {}\n}",
+      "dynamicallyCall",
+      "without writing",
+    ],
+    ['enum T: Swift.String {\n case fixed /* value */ = "x", implicit\n}', "implicit", "derives this case"],
+    ["enum T: CodingKey {\n case hidden\n}", "hidden", "derives this case"],
+    ["enum T: Int, CodingKey {\n case hidden = 42\n}", "hidden", "derives this case"],
+    ["enum T {\n case hidden\n}\nextension T: CodingKey {}", "hidden", "derives this case"],
+  ])("refuses an implicit Swift rename of %s", async (source, name, reason) => {
+    const root = await mkTmpDir("cg-rename-swift-implicit-");
+    try {
+      await writeFixtureFiles(root, { "main.swift": source });
+      const preview = await previewMember(await coldSnapshot(root), "main.swift", name);
+      expect(preview.safe).toBe(false);
+      expect(preview.unsafeSites.some((site) => site.provenance.reason?.includes(reason))).toBe(true);
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps ordinary Swift names and explicit enum strings renameable", async () => {
+    const root = await mkTmpDir("cg-rename-swift-explicit-");
+    try {
+      await writeFixtureFiles(root, {
+        "main.swift": [
+          "struct T {",
+          " static func buildBlock() -> Int { 0 }",
+          " var wrappedValue = 1",
+          "}",
+          'enum Raw: String, CodingKey { case fixed /* value */ = "x" }',
+          "enum Plain { case ordinary }",
+          "print(T.buildBlock(), T().wrappedValue, Raw.fixed.rawValue, Plain.ordinary)",
+        ].join("\n"),
+      });
+      const snapshot = await coldSnapshot(root);
+      for (const name of ["buildBlock", "wrappedValue", "fixed", "ordinary"]) {
+        const preview = await previewMember(snapshot, "main.swift", name);
+        expect(preview, name).toMatchObject({
+          safe: true,
+          edits: [
+            { oldText: name, kind: "definition" },
+            { oldText: name, kind: "reference" },
+          ],
+        });
+      }
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses Swift result-builder hooks in another file after their owner changes", async () => {
+    const root = await mkTmpDir("cg-rename-swift-builder-owner-");
+    try {
+      await writeFixtureFiles(root, {
+        "model.swift": "struct Builder {}\n",
+        "use.swift": "extension Builder { static func buildBlock() -> Int { 1 } }\n",
+      });
+      await REOPENED.build(root, { timings: {} });
+      const before = await snapshotOf(root, await REOPENED.build(root, { timings: {} }));
+      expectProvenRename(await previewMember(before, "use.swift", "buildBlock"));
+      await fsp.writeFile(path.join(root, "model.swift"), "@resultBuilder struct Builder {}\n");
+      const after = await snapshotOf(root, await REOPENED.build(root, { timings: {} }));
+      const preview = await previewMember(after, "use.swift", "buildBlock");
+      expect(preview.safe).toBe(false);
+      expect(preview.unsafeSites.some((site) => site.provenance.reason?.includes("@resultBuilder"))).toBe(true);
+    } finally {
+      closeDiskCacheDatabase(root);
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ["member", "struct Items { int data[2]; int* begin() { return data; } int* end() { return data + 2; } };"],
+    [
+      "free",
+      "struct Items { int data[2]; }; int* begin(Items& x) { return x.data; } int* end(Items& x) { return x.data + 2; }",
+    ],
+  ])("refuses the C++ %s begin/end that range-for calls by name", async (_kind, source) => {
+    const root = await mkTmpDir("cg-rename-cpp-range-for-");
+    try {
+      await writeFixtureFiles(root, {
+        "main.cpp":
+          `${source}\nint first(Items x) { for (int v : x) return v; return 0; }\n` +
+          "int run() { return first(Items{}); }\n",
+        "control.c": "int begin(void) { return 1; }\nint first(void) { return begin(); }\n",
+      });
+      const snapshot = await coldSnapshot(root);
+      for (const name of ["begin", "end"]) {
+        const preview = await previewMember(snapshot, "main.cpp", name);
+        expect(preview.safe, name).toBe(false);
+        expect(preview.unsafeSites.some((site) => site.provenance.reason?.includes("range-based for"))).toBe(true);
+      }
+      expectProvenRename(await previewMember(snapshot, "main.cpp", "first"));
+      expectProvenRename(await previewMember(snapshot, "control.c", "begin"));
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("renames a Swift type with its extension headers and never previews the header alone", async () => {
     const root = await mkTmpDir("cg-rename-swift-extension-");
     await writeFixtureFiles(root, SWIFT_EXTENSION_OWNER_FILES);
+    await writeFixtureFiles(root, {
+      "More.swift": [
+        "class Service {}",
+        "enum State { case ready }",
+        "protocol Handler {}",
+        "struct Box { struct Item {} }",
+        "extension Service { func added() {} }",
+        "extension State { func added() {} }",
+        "extension Handler { func added() {} }",
+        "extension Box.Item { func added() {} }",
+        "extension String { func added() {} }",
+      ].join("\n"),
+    });
     const session = createAgentSession({ root, buildOptions: { cache: "off" } });
     try {
       // The name resolves to the declared type, whose rename edits the declaration and every extension header.
@@ -4072,7 +4200,15 @@ describe("rename preview", () => {
       await expect(
         previewRenameWithSession(session, { root, handle: SWIFT_EXTENSION_OWNER_HANDLE, newName: "Gadget" }),
       ).rejects.toThrow("Symbol handle is stale or missing");
-      for (const target of ["Extensions.swift::Widget", "Extensions.swift:1:11"]) {
+      for (const target of [
+        "Extensions.swift::Widget",
+        "Extensions.swift:1:11",
+        "More.swift:5:11",
+        "More.swift:6:11",
+        "More.swift:7:11",
+        "More.swift:8:15",
+        "More.swift:9:11",
+      ]) {
         await expect(
           previewRenameWithSession(session, { root, handle: target, newName: "Gadget" }),
           target,
