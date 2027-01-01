@@ -310,6 +310,14 @@ const JUDGES = {
     prepare: "",
     command: ["python3", "-B", "judge.py"],
   },
+  zig: {
+    title: "Zig",
+    image: "codegraph-zig-judge:0.17.1",
+    release: "codegraph-zig-release:3.19.0",
+    sources: ["census.zig", "judge.mjs", "lsp.mjs", "rename.mjs"],
+    prepare: `test "$(sed 's/\\r$//' census.zig | sha256sum | cut -d' ' -f1)" = "$(cat /opt/census.digest)" && `,
+    command: ["node", "judge.mjs"],
+  },
   terraform: {
     title: "Terraform",
     image: "codegraph-terraform-judge:1.17.3",
@@ -371,6 +379,8 @@ export const runRubyJudge = (input, judge, options) => runJudged("ruby", input, 
 export const scoreRubyRelease = (input, judge, options) => runJudged("ruby", input, judge, { ...options, score: true });
 export const runSqlJudge = (input, judge, options) => runJudged("sql", input, judge, options);
 export const scoreSqlRelease = (input, judge, options) => runJudged("sql", input, judge, { ...options, score: true });
+export const runZigJudge = (input, judge, options) => runJudged("zig", input, judge, options);
+export const scoreZigRelease = (input, judge, options) => runJudged("zig", input, judge, { ...options, score: true });
 export const runTerraformJudge = (input, judge, options) => runJudged("terraform", input, judge, options);
 export const scoreTerraformRelease = (input, judge, options) =>
   runJudged("terraform", input, judge, { ...options, score: true });
