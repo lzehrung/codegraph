@@ -16,7 +16,7 @@ import { expandStarImports } from "../src/indexer/expand-star-imports.js";
 import { SymbolKind, type ModuleIndex } from "../src/indexer/types.js";
 import { __resetNativeTreeSitterBindingForTests } from "../src/native/tree-sitter-native.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { cacheFolder } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { failNativeTreeReconstructionFor } from "./helpers/native-tree.js";
 
@@ -209,19 +209,20 @@ describe("thin project snapshot", () => {
   });
 
   it("rebuilds a malformed SQLite module rather than trusting missing documentation", async () => {
+    useTypeScriptEngine("module rows");
     const root = await roots.create("cg-module-docstring-marker-");
     await fsp.writeFile(
-      path.join(root, "api.php"),
-      "<?php\n/** documented */\nfunction documented() {}\nfunction undocumented() {}\n",
+      path.join(root, "api.zig"),
+      "/// documented\npub fn documented() void {}\npub fn undocumented() void {}\n",
       "utf8",
     );
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
     const db = new DatabaseSync(sqlitePath(root));
     try {
-      const row = db.prepare("SELECT payload FROM module_cache WHERE file = ?").get("api.php") as
+      const row = db.prepare("SELECT payload FROM module_cache WHERE file = ?").get("api.zig") as
         | { payload: Uint8Array }
         | undefined;
-      if (!row) throw new Error("Expected cached api.php module.");
+      if (!row) throw new Error("Expected cached api.zig module.");
       const module = JSON.parse(brotliDecompressSync(row.payload).toString("utf8")) as {
         docstringsChecked?: unknown;
         exports: Array<{ type: string; target?: { localName: string; docstring?: string } }>;
@@ -234,7 +235,7 @@ describe("thin project snapshot", () => {
       delete documented.target.docstring;
       db.prepare("UPDATE module_cache SET payload = ? WHERE file = ?").run(
         brotliCompressSync(JSON.stringify(module)),
-        "api.php",
+        "api.zig",
       );
     } finally {
       db.close();
