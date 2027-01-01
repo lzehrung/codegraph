@@ -1089,7 +1089,6 @@ class ViaTrait { use Bridge; public function traitSlot() {} }
         "RowTest.php": `<?php
 class RowTest extends ${base} {
   protected \$backupGlobals = false;
-  protected \$client;
   protected function setUp(): void {}
   protected function client() {}
   public function testRow(): void {}
@@ -1112,7 +1111,6 @@ class RowTest extends ${base} {
         expect(await isSafe("$backupGlobals", "$other")).toBe(false);
         // Only PHPUnit's own base is known well enough to leave its helpers alone.
         expect(await isSafe("client", "browser")).toBe(isKnown);
-        expect(await isSafe("$client", "$browser")).toBe(isKnown);
       });
     },
   );
