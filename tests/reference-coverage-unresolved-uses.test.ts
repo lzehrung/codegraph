@@ -6,7 +6,6 @@ import * as indexer from "../src/indexer.js";
 import type { FindReferencesResult, ProjectIndex, SymbolDef } from "../src/indexer.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createTestIndexFromFiles } from "./test-utils.js";
 
 function definitionFor(index: ProjectIndex, file: string, localName: string): SymbolDef {
@@ -286,7 +285,6 @@ describe("no complete coverage while a same-name use resolves to nothing", () =>
   });
 
   it("keeps partial coverage when a Kotlin extension is called on an unresolvable receiver", async () => {
-    useTypeScriptEngine("a receiver in Kotlin");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-coverage-kotlin-extension-"));
     try {
       const file = path.join(root, "widget.kt").replace(/\\/g, "/");

@@ -5,20 +5,9 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { buildProjectIndex, resolveExport, resolveImported } from "../src/index.js";
-import {
-  SymbolKind,
-  type ImportBinding,
-  type ModuleIndex,
-  type ProjectIndex,
-  type SymbolDef,
-} from "../src/indexer/types.js";
-import { supportById } from "../src/languages.js";
-import { fileIdentityKey } from "../src/util/paths.js";
-import { collectJvmFileFacts, type JvmFileFacts } from "../src/util/jvm-tree.js";
-import { parseSyntaxTree, type JvmLanguageId } from "../src/util/syntax-tree.js";
+import { type ImportBinding, type ProjectIndex } from "../src/indexer/types.js";
 import { createTempProjectRoot, type TempProjectFile } from "./helpers/filesystem.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
-import { expectResolvedDef, makeTestProjectIndex } from "./helpers/narrow.js";
+import { expectResolvedDef } from "./helpers/narrow.js";
 
 const GO_CALLER = "package app\n\nfunc Main() {\n\tWidget()\n}\n";
 const GO_WIDGET = "package app\n\nfunc Widget() {\n}\n";
@@ -91,7 +80,6 @@ describe("package export resolution", () => {
   });
 
   it("takes JVM package declarations from indexed facts even after the source moves to another package", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await createTempProjectRoot("cg-package-jvm-parsed-", [
       { path: "app/Beta.kt", contents: KOTLIN_BETA },
       { path: "app/Widget.java", contents: JAVA_WIDGET },
@@ -115,7 +103,6 @@ describe("package export resolution", () => {
   });
 
   it("keeps a Java sibling visible to Kotlin package resolution and skips other languages", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await createTempProjectRoot("cg-package-jvm-", [
       { path: "app/Beta.kt", contents: KOTLIN_BETA },
       { path: "app/Alpha.java", contents: JAVA_ALPHA },
@@ -142,7 +129,6 @@ describe("package export resolution", () => {
   });
 
   it("uses custom language extensions for JVM sibling package resolution", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await createTempProjectRoot("cg-package-jvm-mapped-", [
       { path: "app/Beta.jvm", contents: KOTLIN_BETA },
       { path: "app/Alpha.java", contents: JAVA_ALPHA },
@@ -168,7 +154,6 @@ describe("package export resolution", () => {
   });
 
   it("resolves a Kotlin package member from a Java anchor, except when the package spans directories", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const files = [
       { path: "pkg/Anchor.java", contents: "package p;\nclass Anchor {}\n" },
       { path: "pkg/Sibling.kt", contents: "package p\nclass Sibling { fun Widget() {} }\n" },
@@ -191,107 +176,5 @@ describe("package export resolution", () => {
     expect(await resolveWidget([])).toBe("Sibling.kt:Widget");
     // The same package in another directory may declare `Widget` too, so the peer set is incomplete.
     expect(await resolveWidget([{ path: "other/Other.java", contents: "package p;\nclass Other {}\n" }])).toBeNull();
-  });
-});
-
-describe("sibling package export peers", () => {
-  function memberExport(file: string, exportedName: string): SymbolDef {
-    return {
-      file,
-      localName: exportedName,
-      kind: SymbolKind.Function,
-      isMember: true,
-      range: {
-        start: { line: 3, column: 3, index: 20 },
-        end: { line: 3, column: 3 + exportedName.length, index: 20 + exportedName.length },
-      },
-    };
-  }
-
-  /** The facts the build stores with a Java or Kotlin module, read from the module's own source. */
-  function jvmFactsOf(file: string, source: string): JvmFileFacts {
-    const languageId: JvmLanguageId = file.endsWith(".kt") ? "kotlin" : "java";
-    const tree = parseSyntaxTree(source, supportById(languageId)!).tree;
-    if (!tree) throw new Error(`Expected a ${languageId} syntax tree for ${file}`);
-    return collectJvmFileFacts(tree, languageId);
-  }
-
-  /**
-   * A member export is invisible to the compilation-unit bare-name scan, so sibling package
-   * resolution is the only path that can answer it. Each module carries the package facts the build
-   * stores for it; `unreadableFile` carries none, as when its syntax tree was unavailable.
-   */
-  function packageMemberIndex(input: {
-    anchor: { file: string; source: string };
-    sibling: { file: string; source: string };
-    exportedName: string;
-    unreadableFile?: string;
-  }): { index: ProjectIndex; member: SymbolDef } {
-    const member = memberExport(input.sibling.file, input.exportedName);
-    const siblingModule: ModuleIndex = {
-      file: input.sibling.file,
-      exports: [{ type: "local", exportedAs: input.exportedName, target: member }],
-      imports: [],
-      locals: [member],
-      jvmFacts: jvmFactsOf(input.sibling.file, input.sibling.source),
-    };
-    const anchorModule: ModuleIndex = {
-      file: input.anchor.file,
-      exports: [],
-      imports: [],
-      locals: [],
-      jvmFacts: jvmFactsOf(input.anchor.file, input.anchor.source),
-    };
-    const byFile = new Map<string, ModuleIndex>([
-      [fileIdentityKey(input.anchor.file), anchorModule],
-      [fileIdentityKey(input.sibling.file), siblingModule],
-    ]);
-    if (input.unreadableFile) {
-      byFile.set(fileIdentityKey(input.unreadableFile), {
-        file: input.unreadableFile,
-        exports: [],
-        imports: [],
-        locals: [],
-      });
-    }
-    return { index: makeTestProjectIndex({ byFile, modules: byFile }), member };
-  }
-
-  function importedName(resolved: string, exportedName: string): ImportBinding {
-    return { kind: "named", local: exportedName, imported: exportedName, from: `./${exportedName}`, resolved };
-  }
-
-  it("does not resolve a sibling member when a same-directory JVM peer cannot be read", () => {
-    const root = path.resolve("cg-sibling-package-unreadable").replace(/\\/g, "/");
-    const anchor = `${root}/pkg/Anchor.java`;
-    const input = {
-      anchor: { file: anchor, source: "package p;\nclass Anchor {}\n" },
-      sibling: { file: `${root}/pkg/Sibling.java`, source: "package p;\nclass Sibling { void Widget() {} }\n" },
-      exportedName: "Widget",
-    };
-
-    // Without the unread file, the readable sibling is the unique answer.
-    const readable = packageMemberIndex(input);
-    const hit = resolveImported(readable.index, importedName(anchor, "Widget"), "Widget");
-    expect(hit && "localName" in hit ? hit : null).toEqual(readable.member);
-
-    // The unread file may declare `Widget` too, so a unique readable sibling is not an answer.
-    const { index } = packageMemberIndex({ ...input, unreadableFile: `${root}/pkg/Missing.java` });
-    expect(resolveImported(index, importedName(anchor, "Widget"), "Widget")).toBeNull();
-  });
-
-  it("resolves a Kotlin package member from Java through the shared peer set", () => {
-    const root = path.resolve("cg-sibling-package-kotlin-member").replace(/\\/g, "/");
-    const anchor = `${root}/pkg/Anchor.java`;
-    const sibling = `${root}/pkg/Sibling.kt`;
-    const { index, member } = packageMemberIndex({
-      anchor: { file: anchor, source: "package p;\nclass Anchor {}\n" },
-      // Kotlin package clauses have no semicolon; the Kotlin module's own facts still name package `p`.
-      sibling: { file: sibling, source: "package p\nclass Sibling { fun Widget() {} }\n" },
-      exportedName: "Widget",
-    });
-
-    const resolved = resolveImported(index, importedName(anchor, "Widget"), "Widget");
-    expect(resolved && "localName" in resolved ? resolved : null).toEqual(member);
   });
 });

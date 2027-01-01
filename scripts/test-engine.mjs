@@ -39,41 +39,17 @@ const WITHOUT_ENGINE = [
   "release-script.test.ts",
 ];
 
-// That engine still has older rules for C#, Java, Kotlin, Rust, Terraform and Zig. They change no more, so these suites are enough:
-// definitions, references, renames, calls, imports, and updates of a cache and a session.
+// A language that moves to the Rust engine keeps its older rules for a while. They change no more, so its own suites and those that
+// many languages share are enough: definitions, references, renames, calls, imports, and updates of a cache and a session.
 const GUARD = [
-  "call-form-matrix.csharp",
-  "call-form-matrix.java",
-  "call-form-matrix.kotlin",
-  "call-form-matrix.rust",
-  "call-form-matrix.zig",
   "complete-by-proof",
   "cross-consumer-agreement",
-  "csharp-binder-scopes",
-  "csharp-discard-recovery",
-  "csharp-global-usings-review",
-  "csharp-tree",
   "declared-return-receivers",
   "declared-type-receivers",
   "edge-corpus",
   "goto",
   "graph-navigation-parity",
-  "java-import-resolution-regression",
-  "jvm-ambiguous-package-declarers",
-  "jvm-package-star-edges",
-  "jvm-tree",
-  "kotlin-extension-receiver",
-  "kotlin-import-resolution-regression",
-  "kotlin-lambda-receiver-scope",
-  "kotlin-lambda-receiver",
-  "kotlin-receiver-scope",
   "languages/callable-consumer-matrix",
-  "languages/csharp",
-  "languages/java",
-  "languages/kotlin",
-  "languages/rust",
-  "languages/terraform",
-  "languages/zig",
   "loop-catch-shadow",
   "module-alias-shadowing",
   "monorepo-navigation",
@@ -83,17 +59,9 @@ const GUARD = [
   "references",
   "rename-preview",
   "resolution",
-  "rust-cargo-and-impl-navigation",
-  "rust-go-zig-navigation",
-  "rust-let-initializer",
-  "rust-macro-name-uses",
-  "rust-pattern-bindings",
-  "rust-super-import-cache",
   "shared-wrong-claims",
-  "terraform-rename-safety",
   "type-hierarchy-language-parity",
   "written-receivers",
-  "zig-parameters",
 ];
 
 const [engine, ...options] = process.argv.slice(2);

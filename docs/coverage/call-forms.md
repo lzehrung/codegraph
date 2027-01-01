@@ -4,7 +4,7 @@ Generated from the cell tables in `tests/call-form-matrix/languages/` by `tests/
 
 Each cell is one language and one call form: a small project, a use site, the declaration it must resolve to (or `not_found`), and a same-named decoy declaration it must not resolve to. A cell passes when `goToDefinition`, `findReferences`, and the detailed call graph agree on the use site, the decoy is excluded, and three metamorphic checks hold: an unrelated same-named file elsewhere changes nothing, a warm disk-cache build matches a cold build after each of a sequence of file mutations, and, where the cell gives one, moving the declaration moves the answer with it. A language/call-form pair can carry more than one cell; the table below shows the worst status among them. `docs/plans/2026-09-28-unified-name-resolution.md` Step 1 is the design source.
 
-The table shows what a user gets: the Rust engine for TypeScript, TSX, JavaScript and Go, and the TypeScript engine for every other language. A run of the tests with the TypeScript engine alone checks its own answers.
+The table shows what a user gets: the answers of the Rust engine for the languages that it reads, and those of the TypeScript engine for every other language.
 
 Status key:
 

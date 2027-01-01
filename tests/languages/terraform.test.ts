@@ -27,7 +27,6 @@ import {
   readOnlySamplePath,
   withCopiedFixture,
 } from "../helpers/filesystem.js";
-import { byEngine } from "../helpers/engine.js";
 import { createTestIndexFromPath } from "../test-utils.js";
 
 const fixtureRoot = normalizePath(readOnlySamplePath("terraform"));
@@ -241,7 +240,7 @@ describe("Terraform go-to-definition", () => {
     const result = await goToDefinition(fixtureIndex, await positionOf(fixtureRoot, "outputs.tf", "web.private_ip"));
     const found =
       result.status === "ok" ? `${result.definition.kind}:${result.definition.range.start.column}` : result.status;
-    expect(found).toBe(byEngine("a variable of a Terraform loop", "not_found", "variable:16"));
+    expect(found).toBe("variable:16");
   });
 
   it("keeps for, template for, and dynamic iterators named like a resource type off that resource", async () => {
@@ -301,11 +300,7 @@ describe("Terraform go-to-definition", () => {
       const result = await goToDefinition(index, await positionOf(root, "c.tf", "var.region", 4));
       expect(result).toEqual({
         status: "not_found",
-        reason: byEngine(
-          "the place of a doubt",
-          "Terraform variable region is declared more than once in the module",
-          "Several members have this name",
-        ),
+        reason: "Several members have this name",
       });
       const references = await findReferences(index, await positionOf(root, "a.tf", '"region"', 1));
       expect(references.status).toBe("ok");
@@ -314,9 +309,7 @@ describe("Terraform go-to-definition", () => {
       const { state, affectedFiles } = references.referenceCoverage;
       expect({ state, affectedFiles }).toEqual({
         state: "partial",
-        affectedFiles: byEngine("the place of a doubt", ["c.tf"], ["b.tf", "c.tf"]).map((file) =>
-          normalizePath(path.join(root, file)),
-        ),
+        affectedFiles: ["b.tf", "c.tf"].map((file) => normalizePath(path.join(root, file))),
       });
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -487,14 +480,7 @@ describe("Terraform references", () => {
 
       for (const [needle, expected] of [
         ['"primary"', ["net/outputs.tf:2"]],
-        [
-          '"vpc_id"',
-          byEngine(
-            "a key of a Terraform module call",
-            ["main.tf:9", "net/outputs.tf:1"],
-            ["main.tf:6", "main.tf:9", "main.tf:12", "net/outputs.tf:1"],
-          ),
-        ],
+        ['"vpc_id"', ["main.tf:6", "main.tf:9", "main.tf:12", "net/outputs.tf:1"]],
       ] as const) {
         const references = await findReferences(index, await positionOf(root, "net/outputs.tf", needle, 1));
         expect(references.status).toBe("ok");
@@ -502,16 +488,14 @@ describe("Terraform references", () => {
         expect(
           references.references.map((reference) => `${relative(root, reference.file)}:${reference.range.start.line}`),
         ).toEqual(expected);
-        expect(references.referenceCoverage?.state, needle).toBe(
-          byEngine("a key of a Terraform module call", "partial", "complete"),
-        );
+        expect(references.referenceCoverage?.state, needle).toBe("complete");
       }
 
       const session = createAgentSession({ root, freshness: { policy: "check" } });
       const symbols = await workspaceSymbolsWithSession(session, { root, query: "primary" });
       const decoy = symbols.symbols.find((symbol) => symbol.location.file === "net/outputs.tf");
       const rename = await previewRenameWithSession(session, { root, handle: decoy!.handle, newName: "main_id" });
-      expect(rename.safe).toBe(byEngine("a key of a Terraform module call", false, true));
+      expect(rename.safe).toBe(true);
       expect(rename.edits.map((edit) => `${edit.file}:${edit.range.start.line}`)).toEqual(["net/outputs.tf:2"]);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -531,7 +515,7 @@ describe("Terraform references", () => {
       const { state, reasons, affectedFiles } = references.referenceCoverage;
       expect({ state, reasons, affectedFiles }).toEqual({
         state: "partial",
-        reasons: [byEngine("the place of a doubt", "strategy_unavailable", "unaccounted_occurrence")],
+        reasons: ["unaccounted_occurrence"],
         affectedFiles: [normalizePath(path.join(root, "whole.tf"))],
       });
       const session = createAgentSession({ root, freshness: { policy: "check" } });
@@ -722,7 +706,7 @@ describe("Terraform edge forms", () => {
       expect(field.status).toBe("not_found");
       expect(await referenceSummary(index, root, "net/main.tf", '"vpc_id"')).toEqual({
         sites: ["net/main.tf:2"],
-        coverage: byEngine("a path behind an output of Terraform", "partial", "complete"),
+        coverage: "complete",
       });
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -814,9 +798,7 @@ describe("Terraform edge forms", () => {
     try {
       const index = await buildProjectIndex(root);
       const inCheck = await goToDefinition(index, await positionOf(root, "main.tf", "data.http.health.status", 10));
-      expect(inCheck.status === "ok" ? inCheck.definition.range.start.line : inCheck.status).toBe(
-        byEngine("a Terraform data source in a check", "not_found", 3),
-      );
+      expect(inCheck.status === "ok" ? inCheck.definition.range.start.line : inCheck.status).toBe(3);
       expect(await referenceSummary(index, root, "main.tf", '"health"')).toEqual({
         sites: ["main.tf:1", "main.tf:9"],
         coverage: "complete",
@@ -938,7 +920,7 @@ describe("Terraform edge forms", () => {
       const captured = await previewRenameWithSession(session, { root, handle, newName: "status" });
       expect(captured.safe).toBe(false);
       expect(captured.conflicts.map((conflict) => `${conflict.reason}:${conflict.location?.range.start.line}`)).toEqual(
-        byEngine("a Terraform data source in a check", ["shadowing:5"], ["shadowing:3"]),
+        ["shadowing:3"],
       );
       const free = await previewRenameWithSession(session, { root, handle, newName: "probe" });
       expect(free.safe).toBe(true);
@@ -960,13 +942,7 @@ describe("Terraform edge forms", () => {
       if (references.status !== "ok") return;
       // The Rust engine answers for the text that the build read, in which the call is no secret.
       const { state, affectedFiles } = references.referenceCoverage;
-      expect({ state, affectedFiles }).toEqual(
-        byEngine(
-          "the text of the build",
-          { state: "partial", affectedFiles: [normalizePath(path.join(root, "main.tf"))] },
-          { state: "complete", affectedFiles: undefined },
-        ),
-      );
+      expect({ state, affectedFiles }).toEqual({ state: "complete", affectedFiles: undefined });
     });
   });
 
@@ -1046,13 +1022,10 @@ describe("Terraform edge forms", () => {
         coverage: "complete",
       });
       // The address names the child resource, which the older rules cannot rewrite.
-      expect(await referenceSummary(index, root, "net/main.tf", '"web"')).toEqual(
-        byEngine(
-          "a Terraform address that leads through a module",
-          { sites: ["net/main.tf:1"], coverage: "partial" },
-          { sites: ["main.tf:5", "net/main.tf:1"], coverage: "complete" },
-        ),
-      );
+      expect(await referenceSummary(index, root, "net/main.tf", '"web"')).toEqual({
+        sites: ["main.tf:5", "net/main.tf:1"],
+        coverage: "complete",
+      });
       const session = createAgentSession({ root, freshness: { policy: "check" } });
       const symbols = await workspaceSymbolsWithSession(session, { root, query: "aws_instance" });
       const output = symbols.symbols.find((symbol) => symbol.kind === "output");
@@ -1093,7 +1066,7 @@ describe("Terraform edge forms", () => {
       const index = await buildProjectIndex(root);
       const coverage = async (file: string, needle: string) =>
         (await referenceSummary(index, root, file, needle))?.coverage;
-      const throughModules = byEngine("a Terraform address that leads through a module", "partial", "complete");
+      const throughModules = "complete";
       expect(await coverage("parent/child/main.tf", '"web"')).toBe(throughModules);
       expect(await coverage("parent/main.tf", '"child"')).toBe(throughModules);
       expect(await coverage("parent/other/main.tf", '"web"')).toBe("complete");

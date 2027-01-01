@@ -9,7 +9,7 @@ import type { ProjectIndex } from "../src/indexer/types.js";
 import { expectReferenceDoubt, expectRenameDoubt } from "./helpers/coverage-witness.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { requestAt, siteOf, snapshotOf, writeFiles, type Site } from "./helpers/warm-builds.js";
-import { byEngine, isInRust } from "./helpers/engine.js";
+import { isInRust } from "./helpers/engine.js";
 
 const FORMS = ["read", "call", "write", "chain"] as const;
 const DECOYS = ["none", "local", "parameter", "function", "none"] as const;
@@ -274,9 +274,7 @@ async function checkMatrix(index: ProjectIndex, root: string, file: string, lang
   if (legacyFallback && decoy === "function") {
     expectedSites.push(...sites.selectors.filter(({ form }) => form !== "call").map(readPosition));
   }
-  const kotlinDoubt =
-    language === "kotlin" &&
-    (decoy === "function" || byEngine("a member of a known Java or Kotlin value", true, false));
+  const kotlinDoubt = language === "kotlin" && decoy === "function";
   const expectedPartial =
     kotlinDoubt ||
     language === "php" ||

@@ -14,7 +14,6 @@ import * as buildCache from "../src/indexer/build-cache.js";
 import { clearMemoryCache, closeDiskCacheDatabase, peekCachedModule } from "../src/indexer/build-cache.js";
 import { edgeKey, toRelativeEdge } from "../src/indexer/shared.js";
 import type { BuildOptions } from "../src/indexer/types.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import { isFilePathWithinRoot, normalizePath } from "../src/util/paths.js";
@@ -1410,7 +1409,6 @@ describe("declaration languages", () => {
   it.each(MATRIX.flatMap((matrix) => [true, false].map((omitsLiveFile) => ({ ...matrix, omitsLiveFile }))))(
     "binds a Java import after its declarer returns ($mode cache, Git $git, a live Java file outside the lists: $omitsLiveFile)",
     async ({ mode, git, omitsLiveFile }) => {
-      useTypeScriptEngine("module rows");
       const files: Record<string, string> = {
         "lib/Gadget.java": "package lib;\npublic class Gadget {}\n",
         "app/Use.java": "package app;\nimport lib.Gadget;\nclass Use { Gadget value; }\n",
@@ -1431,9 +1429,10 @@ describe("declaration languages", () => {
       await writeFiles(fixture.root, { "lib/Gadget.java": files["lib/Gadget.java"]! });
       const restored = await checkList(fixture, "restored", ["app/Use.java", "lib/Gadget.java"], probe);
       expect(restored.answers.gotos, "restored").toEqual(["lib/Gadget.java:2:14"]);
-      // A live Java file outside the lists can still hold importers that need the deletion, so the declarer keeps its
-      // row and the returning file is reused. Without one, the build deletes the row and the file counts as added.
-      expect(restored.report.files?.cached, "restored").toBe(omitsLiveFile ? 1 : 0);
+      // Disk keeps both unchanged sources. The in-memory generation can lose the removed declarer if nothing
+      // outside the returned list retains its facts.
+      const reused = mode !== "memory" || omitsLiveFile ? 2 : 1;
+      expect(restored.report.files?.cached, "restored").toBe(reused);
     },
   );
 
@@ -1510,7 +1509,6 @@ describe("declaration languages", () => {
       renameSites,
       call,
     }) => {
-      useTypeScriptEngine("module rows");
       const fixture = await createFixture(sources, { mode, git: false });
       const all = [importer, target, decoy];
       const probe: ProbeSites = {
@@ -1530,7 +1528,7 @@ describe("declaration languages", () => {
       await writeFiles(fixture.root, { [target]: sources[target]! });
       const restored = await checkList(fixture, "restored", all, probe);
       expect(restored.report.cache).toMatchObject({ hits: 3, misses: 0 });
-      expect(restored.report.files?.cached).toBe(2);
+      expect(restored.report.files?.cached).toBe(3);
       expect(restored.answers.gotos).toEqual([targetSite]);
       expect(restored.answers.references).toEqual([
         { coverage: "complete", sites: references },

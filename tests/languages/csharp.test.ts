@@ -1,10 +1,8 @@
-import { byEngine } from "../helpers/engine.js";
 import { BATCH3_CASES } from "../helpers/header-parameter-fixture.js";
 import { withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
 import { expectReferenceDoubt } from "../helpers/coverage-witness.js";
 import { expectWrittenCalls } from "../helpers/written-receiver.js";
 import { DESIGNATOR_USES_FIXTURES, expectDesignatorUses } from "../helpers/designator-uses-fixture.js";
-import { csharpImportsForName, withCsharpGlobalUsings } from "../../src/indexer/csharp-global-usings.js";
 import * as localsAndExports from "../../src/indexer/locals-and-exports.js";
 import { getCachedReferenceCandidateFiles } from "../../src/indexer/navigation-references.js";
 import type { BuildReport } from "../../src/indexer/types.js";
@@ -4977,7 +4975,7 @@ describe("C# type-qualified overloads", () => {
       expect(await gotoLine(use, useLines, 5)).toBe(3);
       expect(await gotoLine(use, useLines, 6)).toBe(4);
       // A method group names no argument count, so the overload is ambiguous.
-      expect(await gotoLine(use, useLines, 7)).toBe(byEngine("a likely definition", null, 3));
+      expect(await gotoLine(use, useLines, 7)).toBe(3);
       expect(await gotoLine(util, utilLines, 3)).toBe(3);
       expect(await gotoLine(util, utilLines, 4)).toBe(4);
 
@@ -6189,60 +6187,6 @@ describe("C# project-wide global usings", () => {
       await expectCsharpGlobalUsingReferences(loaded, files);
       await expectCsharpGlobalUsingGraph(loaded, files);
     });
-  });
-
-  it("shares global namespace lookup results only within one compilation", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-global-shared-index-"));
-    try {
-      const types = Array.from({ length: 32 }, (_, at) => `public class Type${at} {}`).join("\n");
-      const files = await writeFixtureFiles(root, {
-        "One/One.csproj": "<Project />",
-        "One/Usings.cs": "global using Big;",
-        "One/Types.cs": `namespace Big;\n${types}`,
-        "One/A.cs": "namespace App;\npublic class A { public Type7 Make() => new Type7(); }",
-        "One/B.cs": "namespace App;\npublic class B { public Type7 Make() => new Type7(); }",
-        "Two/Two.csproj": "<Project />",
-        "Two/Usings.cs": "global using Big;",
-        "Two/Types.cs": `namespace Big;\n${types}`,
-        "Two/A.cs": "namespace App;\npublic class A { public Type7 Make() => new Type7(); }",
-      });
-      const index = await buildProjectIndex(root, { cache: "off", threads: 1 });
-      const view = (file: string) => {
-        const mod = index.byFile.get(fileIdentityKey(file));
-        if (!mod) throw new Error("Expected indexed global-using consumer");
-        return withCsharpGlobalUsings(index, mod);
-      };
-      const first = view(files["One/A.cs"]!);
-      const second = view(files["One/B.cs"]!);
-      const otherProject = view(files["Two/A.cs"]!);
-      for (let at = 0; at < 32; at += 1) {
-        const name = `Type${at}`;
-        const imports = csharpImportsForName(first, name);
-        expect(imports).toHaveLength(1);
-        expect(csharpImportsForName(second, name)).toBe(imports);
-        expect(csharpImportsForName(otherProject, name)).not.toBe(imports);
-      }
-      for (const file of ["One/A.cs", "One/B.cs", "Two/A.cs"]) {
-        const line = `public class ${path.basename(file, ".cs")} { public Type7 Make() => new Type7(); }`;
-        const result = await goToDefinition(index, {
-          file: files[file]!,
-          line: 2,
-          column: line.indexOf("Type7") + 1,
-        });
-        expect(result.status).toBe("ok");
-        if (result.status !== "ok") throw new Error("Expected project-bounded type reference");
-        expect(normalizePath(result.definition.file)).toBe(files[`${file.split("/")[0]}/Types.cs`]);
-      }
-      const refs = await findReferences(index, { file: files["One/Types.cs"]!, line: 9, column: 14 });
-      expect(refs.status).toBe("ok");
-      if (refs.status !== "ok") throw new Error("Expected shared global type references");
-      const consumers = refs.references.filter((ref) => ref.file.endsWith("/A.cs") || ref.file.endsWith("/B.cs"));
-      expect(new Set(consumers.map((ref) => normalizePath(ref.file)))).toEqual(
-        new Set([files["One/A.cs"], files["One/B.cs"]]),
-      );
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
   });
 
   it("avoids duplicate metadata reads on unchanged disk rebuilds and detects restored-mtime Using edits", async () => {

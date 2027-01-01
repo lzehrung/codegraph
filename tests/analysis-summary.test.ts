@@ -573,63 +573,38 @@ describe("analysis summary", () => {
   it("adds a file the build report names that the index holds no module for, and counts an indexed file once", async () => {
     const root = await createProject("cg-analysis-report-only-file-", {
       "src/big.ts": oversizedSource(),
-      "src/Main.cs": "using A = N.Box;\nclass Main {}\n",
-      "src/Box.cs": "namespace N; public class Box {}\n",
-      "src/Hidden.cs": "// REPORT_ONLY_DEGRADED\nnamespace Other; class Hidden {}\n",
+      "src/ready.rb": "class Ready\nend\n",
+      "src/hidden.rb": "# REPORT_ONLY_DEGRADED\nclass Hidden\nend\n",
     });
-    const [big, main, box, hidden] = ["big.ts", "Main.cs", "Box.cs", "Hidden.cs"].map((file) =>
-      path.join(root, "src", file),
-    );
+    const [big, ready, hidden] = ["big.ts", "ready.rb", "hidden.rb"].map((file) => path.join(root, "src", file));
     const hiddenKey = fileIdentityKey(normalizePath(hidden));
-    const mainKey = fileIdentityKey(normalizePath(main));
-    const parserDegradedKeys = (report: BuildReport): string[] | undefined =>
-      report.backend?.parser?.files.map((entry) => fileIdentityKey(entry.file));
-    // Native skipped big.ts, Hidden.cs has no syntax tree, and Main.cs's alias could not prove `N.Box` while the lookup
-    // could not read Hidden.cs, so three different files are incomplete.
+    const options = { threads: 1, logLevel: "silent" } as const;
+    failNativeTreeReconstructionFor("REPORT_ONLY_DEGRADED");
+    const report: BuildReport = { timings: {} };
+    const inside = await buildProjectIndexFromFiles(root, [big, ready, hidden], { ...options, report });
+    expect(inside.byFile.get(hiddenKey)).toMatchObject({ parserDegraded: true });
+    expect(report.backend?.parser?.files.map(({ file }) => fileIdentityKey(file))).toEqual([hiddenKey]);
+
+    const outside = await buildProjectIndexFromFiles(root, [big, ready], options);
+    expect(outside.byFile.has(hiddenKey)).toBe(false);
     const incomplete = {
       backend: "native",
-      parserDegradedFiles: 2,
-      nativeFilesFellBack: 1,
-      label: "native semantic (3 file(s) skipped)",
-    };
-    const options = { threads: 1, logLevel: "silent" } as const;
-
-    failNativeTreeReconstructionFor("REPORT_ONLY_DEGRADED");
-
-    // The type alias in Main.cs makes the build read every C# file under the root for the namespace it names. The
-    // report then names Hidden.cs, which this index holds no module for.
-    const outsideReport: BuildReport = { timings: {} };
-    const outside = await buildProjectIndexFromFiles(root, [big, main, box], { ...options, report: outsideReport });
-    expect(outside.byFile.has(hiddenKey)).toBe(false);
-    expect(parserDegradedKeys(outsideReport)).toEqual([hiddenKey]);
-    expect(outside.byFile.get(mainKey)).toMatchObject({ parserDegraded: true, importLookupIncomplete: true });
-    expect(summarizeAnalysis({ index: outside, report: outsideReport })).toMatchObject(incomplete);
-    // Without the report, only Main.cs's own module keeps the failed lookup counted.
-    expect(summarizeAnalysis({ index: outside, report: { timings: {} } })).toMatchObject({
       parserDegradedFiles: 1,
       nativeFilesFellBack: 1,
       label: "native semantic (2 file(s) skipped)",
+    };
+    expect(summarizeAnalysis({ index: outside, report })).toMatchObject(incomplete);
+    expect(summarizeAnalysis({ index: inside, report })).toMatchObject(incomplete);
+    expect(summarizeAnalysis({ index: outside })).toMatchObject({
+      parserDegradedFiles: 0,
+      nativeFilesFellBack: 1,
+      label: "native semantic (1 file(s) skipped)",
     });
 
-    // The report may name that file again as a native fallback, and repeat it. It is still one file.
-    const fallback = { file: hidden, languageId: "csharp", reason: "queryFailure", message: "forced" } as const;
-    outsideReport.backend?.native.errors.push(fallback, fallback);
-    expect(summarizeAnalysis({ index: outside, report: outsideReport })).toMatchObject({
-      parserDegradedFiles: 2,
-      nativeFilesFellBack: 2,
-      label: "native semantic (3 file(s) skipped)",
-    });
-
-    // Once the index holds Hidden.cs its module records the degradation, and the report naming it again adds nothing.
-    const insideReport: BuildReport = { timings: {} };
-    const inside = await buildProjectIndexFromFiles(root, [big, main, box, hidden], {
-      ...options,
-      report: insideReport,
-    });
-    expect(inside.byFile.get(hiddenKey)).toMatchObject({ parserDegraded: true });
-    expect(inside.byFile.get(mainKey)).toMatchObject({ parserDegraded: true, importLookupIncomplete: true });
-    expect(parserDegradedKeys(insideReport)).toEqual([hiddenKey]);
-    expect(summarizeAnalysis({ index: inside, report: insideReport })).toMatchObject(incomplete);
+    // One file can appear in both lists, but still has only one entry in the total.
+    const fallback = { file: hidden, languageId: "ruby", reason: "queryFailure", message: "forced" } as const;
+    report.backend?.native.errors.push(fallback, fallback);
+    expect(summarizeAnalysis({ index: outside, report })).toMatchObject({ ...incomplete, nativeFilesFellBack: 2 });
   });
 
   it("flags skipped and degraded files from the build report alone when no index is given", () => {

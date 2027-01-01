@@ -18,7 +18,6 @@ import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-c
 import type { ProjectIndex } from "../src/indexer/types.js";
 import { SqliteDatabase } from "../src/sqlite-driver.js";
 import { normalizePath } from "../src/util/paths.js";
-import { byEngine, PREFERS_RUST } from "./helpers/engine.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import { coldSnapshot, probeAnswers, type ProbeSites } from "./helpers/warm-builds.js";
@@ -118,11 +117,7 @@ describe("Terraform variables that a values file sets", () => {
     ],
     ["another word", { "net/terraform.tfvars": 'db-password = "eu"\n' }, "complete"],
     // Only the Rust engine knows a key from a value. Without it, every word of the file counts.
-    [
-      "a value",
-      { "net/terraform.tfvars": 'place = "region"\n' },
-      byEngine("a word in a value of a Terraform variable", "partial net/terraform.tfvars", "complete"),
-    ],
+    ["a value", { "net/terraform.tfvars": 'place = "region"\n' }, "complete"],
     [
       "computed Terragrunt inputs",
       { "net/terragrunt.hcl": 'inputs = { prod = { region = "us" } }[local.env]\n' },
@@ -156,11 +151,7 @@ describe("Terraform variables that a values file sets", () => {
     // Nobody can read this one, whatever engine asks.
     ["a file with a mistake", { "net/terraform.tfvars": 'region = "eu\n' }, "partial net/terraform.tfvars"],
     ["a broken JSON file", { "net/a.tfvars.json": '{ "region": ' }, "partial net/a.tfvars.json"],
-    [
-      "a mistake without the name",
-      { "net/terraform.tfvars": 'regions = "eu\n' },
-      byEngine("a Terraform variable file with a mistake", "complete", "partial net/terraform.tfvars"),
-    ],
+    ["a mistake without the name", { "net/terraform.tfvars": 'regions = "eu\n' }, "partial net/terraform.tfvars"],
     [
       "a mistake in another module",
       { "app/main.tf": "locals {}\n", "app/terraform.tfvars": 'region = "eu\n' },
@@ -188,7 +179,7 @@ describe("Terraform variables that a values file sets", () => {
     });
   });
 
-  it.skipIf(!PREFERS_RUST).each([
+  it.each([
     ["dev.auto.tfvars", 'location = "privateValue"\n'],
     ["prod.tfvars.json", '{"location":"privateValue"}'],
     ["terragrunt.hcl", 'inputs = { location = "privateValue" }\n'],
@@ -369,12 +360,10 @@ describe("Terraform renames that change more than names", () => {
         ? MAIN.replace('module "net"', `module ${labels}`)
         : MAIN.replace('resource "aws_db_instance" "orders"', `resource ${labels}`);
     await withProject({ ...FILES, "main.tf": main }, async (root) => {
-      const indexed = byEngine("unquoted Terraform labels", false, true);
       const session = createAgentSession({ root });
       const { symbols } = await workspaceSymbolsWithSession(session, { root, query: name });
       const target = symbols.find((symbol) => symbol.kind === kind && symbol.location.file === "main.tf");
-      expect(!!target).toBe(indexed);
-      if (!target) return;
+      if (!target) throw new Error(`Expected ${kind} ${name} in main.tf`);
       const rename = await previewRenameWithSession(session, { root, handle: target.handle, newName: "fresh_name" });
       expect(rename.safe).toBe(false);
       expect(rename.conflicts).toEqual([
@@ -390,49 +379,44 @@ describe("Terraform renames that change more than names", () => {
     });
   });
 
-  it.skipIf(!PREFERS_RUST)(
-    "keeps ephemeral resources and actions apart from a managed resource with the same name",
-    async () => {
-      const main = [
-        'ephemeral "random_password" "main" { length = 8 }',
-        'action "aws_lambda_invoke" "main" {}',
-        'output "secret" {',
-        "  value = ephemeral.random_password.main.result",
-        "  ephemeral = true",
-        "}",
-        'resource "terraform_data" "main" {',
-        "  lifecycle {",
-        "    action_trigger {",
-        "      events = [after_create]",
-        "      actions = [action.aws_lambda_invoke.main]",
-        "    }",
-        "  }",
-        "}",
-        'output "id" { value = terraform_data.main.id }',
-        "",
-      ].join("\n");
-      await withProject({ "main.tf": main }, async (root) => {
-        const site = (line: number) => ({ file: "main.tf", line, token: "main" });
-        const answer = await probeAnswers(root, await coldSnapshot(root), {
-          uses: [4, 11, 15].map(site),
-          declarations: [1, 2, 7].map(site),
-          rename: true,
-        });
-        const password = ["main.tf:1:30", "main.tf:4:37"];
-        const action = ["main.tf:11:43", "main.tf:2:29"];
-        const resource = ["main.tf:15:38", "main.tf:7:28"];
-        expect(answer.gotos).toEqual(["main.tf:1:30", "main.tf:2:29", "main.tf:7:28"]);
-        expect(answer.references).toEqual(
-          [password, action, resource].map((sites) => ({ coverage: "complete", sites })),
-        );
-        expect(answer.renames).toEqual([
-          { safe: true, sites: password },
-          { safe: true, sites: action },
-          { safe: false, sites: resource },
-        ]);
+  it("keeps ephemeral resources and actions apart from a managed resource with the same name", async () => {
+    const main = [
+      'ephemeral "random_password" "main" { length = 8 }',
+      'action "aws_lambda_invoke" "main" {}',
+      'output "secret" {',
+      "  value = ephemeral.random_password.main.result",
+      "  ephemeral = true",
+      "}",
+      'resource "terraform_data" "main" {',
+      "  lifecycle {",
+      "    action_trigger {",
+      "      events = [after_create]",
+      "      actions = [action.aws_lambda_invoke.main]",
+      "    }",
+      "  }",
+      "}",
+      'output "id" { value = terraform_data.main.id }',
+      "",
+    ].join("\n");
+    await withProject({ "main.tf": main }, async (root) => {
+      const site = (line: number) => ({ file: "main.tf", line, token: "main" });
+      const answer = await probeAnswers(root, await coldSnapshot(root), {
+        uses: [4, 11, 15].map(site),
+        declarations: [1, 2, 7].map(site),
+        rename: true,
       });
-    },
-  );
+      const password = ["main.tf:1:30", "main.tf:4:37"];
+      const action = ["main.tf:11:43", "main.tf:2:29"];
+      const resource = ["main.tf:15:38", "main.tf:7:28"];
+      expect(answer.gotos).toEqual(["main.tf:1:30", "main.tf:2:29", "main.tf:7:28"]);
+      expect(answer.references).toEqual([password, action, resource].map((sites) => ({ coverage: "complete", sites })));
+      expect(answer.renames).toEqual([
+        { safe: true, sites: password },
+        { safe: true, sites: action },
+        { safe: false, sites: resource },
+      ]);
+    });
+  });
   it("keeps a provider argument when repairing an existing input name", async () => {
     const main = 'module "net" {\n  source = "./net"\n  provider = "east"\n}\n';
     const child = 'variable "provider" {}\noutput "place" { value = var.provider }\n';
@@ -701,7 +685,7 @@ describe("Terraform module source updates", () => {
     });
   });
 
-  it.skipIf(!PREFERS_RUST).each(["memory", "disk"] as const)(
+  it.each(["memory", "disk"] as const)(
     "redirects output references and renames after adding, removing and restoring an override (%s)",
     async (cache) => {
       const child = 'output "endpoint" { value = 1 }\n';

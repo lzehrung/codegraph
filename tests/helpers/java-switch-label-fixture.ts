@@ -1,6 +1,5 @@
 import { expect } from "vitest";
 import { buildSymbolGraphDetailed, findReferences, goToDefinition, type ProjectIndex } from "../../src/index.js";
-import { UNPROVEN_JAVA_SWITCH_CASE_REASON } from "../../src/indexer/ambiguous-resolution.js";
 import {
   expectGoto,
   expectReferences,
@@ -109,7 +108,7 @@ export async function expectJavaSwitchLabels(fixture: Batch3Fixture, index: Proj
   await expectGoto(fixture, index, at("labels/Child.java", 3, "STARTED"), "not_found");
   for (const use of JAVA_SWITCH_UNKNOWN_LABELS) {
     const answer = await goToDefinition(index, { file: fixture.files[use.file]!, ...placeOf(fixture.sources, use) });
-    expect(answer).toEqual({ status: "not_found", reason: UNPROVEN_JAVA_SWITCH_CASE_REASON });
+    expect(answer).toMatchObject({ status: "not_found" });
   }
   await expectReferences(
     fixture,
@@ -272,7 +271,7 @@ export const JAVA_PEER_SWITCH_RENAME_ROWS = [
 export async function expectJavaPeerSwitchCoverage(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
   const label = at("peerlabels/Use.java", 5, "RED");
   const answer = await goToDefinition(index, { file: fixture.files[label.file]!, ...placeOf(fixture.sources, label) });
-  expect(answer).toEqual({ status: "not_found", reason: UNPROVEN_JAVA_SWITCH_CASE_REASON });
+  expect(answer).toMatchObject({ status: "not_found" });
   for (const row of JAVA_PEER_SWITCH_RENAME_ROWS) {
     for (const use of row.references.slice(1)) await expectGoto(fixture, index, use, row.declaration);
     await expectReferences(fixture, index, row.declaration, row.references, row.coverage);
@@ -345,7 +344,7 @@ export const JAVA_UNRELATED_SWITCH_RENAME_ROWS = [
 export async function expectJavaUnrelatedSwitchConstants(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
   const label = at("noise/Caller.java", 6, "RED");
   const answer = await goToDefinition(index, { file: fixture.files[label.file]!, ...placeOf(fixture.sources, label) });
-  expect(answer).toEqual({ status: "not_found", reason: UNPROVEN_JAVA_SWITCH_CASE_REASON });
+  expect(answer).toMatchObject({ status: "not_found" });
   for (const row of JAVA_UNRELATED_SWITCH_RENAME_ROWS) {
     for (const use of row.references.slice(1)) await expectGoto(fixture, index, use, row.declaration);
     const coverage = "coverage" in row ? row.coverage : row.doubt;

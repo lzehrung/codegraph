@@ -52,7 +52,7 @@ function fakeCell(id: string, knownGap: boolean, callForm: CallForm = "bare-call
 
 describe("call-form coverage report", () => {
   it("matches the generated table", async () => {
-    const scenarios = { table: SCENARIOS, gaps: scenarioGaps(true) };
+    const scenarios = { table: SCENARIOS, gaps: scenarioGaps() };
     const rendered = await formatReportMarkdown(renderCallFormReport(ALL_CELLS, OMISSIONS_BY_LANGUAGE, scenarios));
     if (process.env.UPDATE_CALL_FORM_REPORT === "1") {
       await fsp.writeFile(REPORT_PATH, rendered, "utf8");

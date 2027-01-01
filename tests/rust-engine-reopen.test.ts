@@ -23,7 +23,7 @@ import { __resetNativeTreeSitterBindingForTests } from "../src/native/runtime.js
 import { SqliteDatabase } from "../src/sqlite-driver.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { everything } from "./helpers/engine-answers.js";
-import { cacheFolder, loadOtherAddon } from "./helpers/engine.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import { coldSnapshot, probeAnswers, snapshotOf } from "./helpers/warm-builds.js";
@@ -467,11 +467,10 @@ describe("a project that the Rust engine opens again", () => {
   });
 });
 
-describe("one cache that both engines open", () => {
+describe("one Java cache opened in either engine mode", () => {
   const kit = "package kit;\npublic class Kit { public static void run() {} }\n";
   const tool = "package kit;\npublic class Tool { public static void run() {} }\n";
 
-  // Only languages with two readers can open the same source through either engine.
   beforeEach(async () => {
     root = await createTempProjectRoot("cg-two-engine-reopen-", [
       { path: "kit/Kit.java", contents: kit },
@@ -483,54 +482,21 @@ describe("one cache that both engines open", () => {
     ]);
   });
 
-  /** What a new process runs: Rust unless its addon has no such engine, or somebody asks for the other one. */
-  const start = {
-    rust: () => vi.stubEnv("CODEGRAPH_ENGINE", ""),
-    older: () => {
-      vi.stubEnv("CODEGRAPH_ENGINE", "");
-      loadOtherAddon();
-    },
-    typescript: () => vi.stubEnv("CODEGRAPH_ENGINE", "typescript"),
-  };
-
-  it("gives each the answers of a new index, whoever opened it before", async () => {
+  it("gives the answers of a new index when the requested mode changes", async () => {
     commit();
-    const turns = ["rust", "older", "typescript", "rust", "typescript", "older", "rust"] as const;
+    const turns = ["rust", "typescript", "rust", "typescript", "rust"] as const;
     for (const [at, engine] of turns.entries()) {
-      start[engine]();
+      vi.stubEnv("CODEGRAPH_ENGINE", engine);
       expect((await open()).said, `turn ${at}: ${engine}`).toEqual(await fresh());
       await write("kit/Kit.java", kit.replace("run()", `turn${at}()`));
       await write("kit/Tool.java", tool.replace("run()", `turn${at}()`));
       const { said } = await open();
       expect(said, `turn ${at}: ${engine}, after an edit`).toEqual(await fresh());
       expect(said.filter((line) => line.startsWith(`uses of turn${at}`))).toHaveLength(2);
-      __resetNativeTreeSitterBindingForTests();
     }
   });
 
-  it("keeps what each has stored, so that neither builds again after the other", async () => {
-    commit();
-    await open();
-    start.typescript();
-    expect(await open()).toMatchObject({ said: await fresh(), isBuilt: true });
-    const take = async (engine: keyof typeof start) => {
-      start[engine]();
-      const { said, ...work } = await open();
-      expect(said, engine).toEqual(await fresh());
-      return work;
-    };
-    const none = { read: [], isBuilt: false };
-    for (const engine of ["rust", "typescript", "rust"] as const) expect(await take(engine), engine).toEqual(none);
-    await write("kit/Kit.java", kit.replace("run()", "walk()"));
-    // The older reader re-extracts the importer whose declaration input changed.
-    const reads = { typescript: ["client/Client.java", "kit/Kit.java"], rust: ["kit/Kit.java"] };
-    for (const engine of ["typescript", "rust"] as const) {
-      expect((await take(engine)).read, engine).toEqual(reads[engine]);
-    }
-    for (const engine of ["typescript", "rust"] as const) expect(await take(engine), engine).toEqual(none);
-  });
-
-  it("lets two processes with different engines work at the same time", async () => {
+  it("lets two processes request different modes at the same time", async () => {
     commit();
     const code = `
       const { buildProjectIndexIncremental } = await import(process.argv[1]);
@@ -549,7 +515,7 @@ describe("one cache that both engines open", () => {
     for (const round of [0, 1, 2, 3]) {
       await write("kit/Kit.java", kit.replace("run()", `round${round}()`));
       const both = await Promise.all(["rust", "typescript"].map(run));
-      expect(both.map(({ engine }) => engine)).toEqual(["rust", "typescript"]);
+      expect(both.map(({ engine }) => engine)).toEqual(["rust", "rust"]);
       for (const { engine, parsed, names } of both) {
         expect(names.filter((name) => name.startsWith("round"))).toEqual([`round${round}`]);
         // The edited file, and at most the one that imports it.

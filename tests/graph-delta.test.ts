@@ -27,7 +27,7 @@ import type { Edge } from "../src/types.js";
 import { createRootAliasRegistry } from "./helpers/aliased-roots.js";
 import { captureCli } from "./helpers/cli.js";
 import { runGit } from "./helpers/git.js";
-import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder } from "./helpers/engine.js";
 import {
   createTempProjectRoot,
   createTempRootRegistry,
@@ -2667,8 +2667,7 @@ describe("Graph delta consumer oracle", () => {
       },
     );
 
-    it("patches the edges of a Maven build file deletion and restoration, but not a body edit", async () => {
-      useTypeScriptEngine("detailed graph units");
+    it("preserves a proven JVM package edge while an empty Maven descriptor changes", async () => {
       const root = await createProject(
         {
           "mod-a/pom.xml": "<project/>\n",
@@ -2681,27 +2680,21 @@ describe("Graph delta consumer oracle", () => {
       );
       const caller = await follow(root);
 
-      // Resolution reads which directory holds a build file, not what the file says.
-      const edit = () => writeFiles(root, { "mod-a/pom.xml": "<project><!-- edited --></project>\n" });
-      expect(await caller.step(edit)).toStrictEqual({ changedFiles: ["mod-a/pom.xml"], added: [], removed: [] });
-      // Without it, mod-a's files resolve among every file of the project, mod-b's included.
-      const from = "mod-a/src/main/java/com/acme/a/Use.java";
       const edge: Edge = {
-        from,
+        from: "mod-a/src/main/java/com/acme/a/Use.java",
         to: { type: "file", path: "mod-b/src/main/java/com/acme/a/Beta.java" },
         raw: "com.acme.a",
       };
-      const changedFiles = ["mod-a/pom.xml", from];
-      expect(await caller.step(() => fsp.rm(path.join(root, "mod-a/pom.xml")))).toStrictEqual({
-        changedFiles,
-        added: [edge],
-        removed: [],
-      });
-      expect(await caller.step(() => writeFiles(root, { "mod-a/pom.xml": "<project/>\n" }))).toStrictEqual({
-        changedFiles,
-        added: [],
-        removed: [edge],
-      });
+      expect(caller.held()).toContainEqual(edge);
+      const descriptor = "mod-a/pom.xml";
+      for (const change of [
+        () => writeFiles(root, { [descriptor]: "<project><!-- edited --></project>\n" }),
+        () => fsp.rm(path.join(root, descriptor)),
+        () => writeFiles(root, { [descriptor]: "<project/>\n" }),
+      ]) {
+        expect(await caller.step(change)).toStrictEqual({ changedFiles: [descriptor], added: [], removed: [] });
+        expect(caller.held()).toContainEqual(edge);
+      }
     });
 
     it("patches unchanged Go importers when a nested go.mod renames its module", async () => {

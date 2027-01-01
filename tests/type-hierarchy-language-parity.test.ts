@@ -6,7 +6,6 @@ import { buildProjectIndex } from "../src/indexer/build-index.js";
 import { findImplementations, findTypeHierarchy } from "../src/indexer/type-hierarchy.js";
 import * as nativeRuntime from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { INTERFACE_INHERITANCE_FIXTURES, expectInterfaceInheritance } from "./helpers/interface-inheritance-fixture.js";
 import { expectKotlinSecondaryConstructorHierarchyInProject } from "./helpers/kotlin-secondary-constructor-fixture.js";
 import { writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
@@ -358,7 +357,6 @@ nativeDescribe("type hierarchy language parity", () => {
   });
 
   it("excludes generic type arguments and namespace/enclosing-type qualifiers from base-specifier extraction", async () => {
-    useTypeScriptEngine("a Java or Kotlin call among overloads");
     const root = await mkTmpDir("cg-hierarchy-generic-qualifier-");
     roots.push(root);
     const fixtures: Record<string, string> = {
@@ -474,7 +472,6 @@ nativeDescribe("type hierarchy language parity", () => {
   });
 
   it("records Kotlin classes with only secondary constructors as extending their base", async () => {
-    useTypeScriptEngine("an override in Java or Kotlin");
     await expectKotlinSecondaryConstructorHierarchyInProject();
   });
 

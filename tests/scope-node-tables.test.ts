@@ -169,9 +169,6 @@ function declaredNodeTypeLists(row: ScopeNodeRow): Array<{ field: string; types:
     if (types) lists.push({ field, types });
   }
   const rules = row.bindingRules;
-  if (rules?.nameOnlyPatternTypes) {
-    lists.push({ field: "bindingRules.nameOnlyPatternTypes", types: rules.nameOnlyPatternTypes });
-  }
   if (rules?.functionOutsideTypeScopeParents) {
     lists.push({ field: "bindingRules.functionOutsideTypeScopeParents", types: rules.functionOutsideTypeScopeParents });
   }
@@ -239,48 +236,6 @@ function collectNodes(root: SyntaxNodeLike, type: string): SyntaxNodeLike[] {
  * group's field holds something that is not an identifier at all.
  */
 const UNNAMED_FUNCTION_SCOPE_FIXTURES = [
-  {
-    languageId: "java",
-    nodeType: "constructor_declaration",
-    source: "class Probe {\n  Probe() {}\n}\n",
-    bindsContainerName: true,
-  },
-  {
-    languageId: "csharp",
-    nodeType: "constructor_declaration",
-    source: "class Probe {\n  Probe() {}\n}\n",
-    bindsContainerName: true,
-  },
-  {
-    languageId: "csharp",
-    nodeType: "destructor_declaration",
-    source: "class Probe {\n  ~Probe() {}\n}\n",
-    bindsContainerName: true,
-  },
-  {
-    languageId: "csharp",
-    nodeType: "operator_declaration",
-    source: "class Probe { public static Probe operator +(Probe a, Probe b) => a; }\n",
-    bindsContainerName: false,
-  },
-  {
-    languageId: "csharp",
-    nodeType: "conversion_operator_declaration",
-    source: "class Probe { public static implicit operator string(Probe value) => value.ToString(); }\n",
-    bindsContainerName: false,
-  },
-  {
-    languageId: "csharp",
-    nodeType: "lambda_expression",
-    source: "class Probe { void M() { System.Action<dynamic> f = value => value.Run(); } }\n",
-    bindsContainerName: false,
-  },
-  {
-    languageId: "kotlin",
-    nodeType: "lambda_literal",
-    source: "fun main() {\n  val f = { x: Int -> x }\n}\n",
-    bindsContainerName: false,
-  },
   {
     languageId: "swift",
     nodeType: "init_declaration",

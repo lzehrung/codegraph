@@ -1,9 +1,6 @@
 import fsp from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { kotlinCallableAcceptsTrailingLambda } from "../src/indexer/kotlin-call-compatibility.js";
-import { goToDefinition } from "../src/index.js";
-import { __setQuerySyntaxCacheLimitsForTests } from "../src/indexer/parsed-cache.js";
-import { fileIdentityKey } from "../src/util/paths.js";
+import { buildProjectIndexIncremental, goToDefinition } from "../src/index.js";
 import {
   assertConsumerAgreement,
   buildConsumerAgreementFixture,
@@ -14,7 +11,6 @@ import {
   expectKotlinReceiverReview,
   KOTLIN_RECEIVER_REVIEW_SOURCES,
 } from "./helpers/kotlin-receiver-review-fixture.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 // These bindings follow the compiled and executed kotlinc 2.4.21 receiver-precedence oracle.
 const TYPES = [
@@ -238,12 +234,10 @@ afterAll(async () => {
 
 describe("Kotlin extension-body implicit receivers", () => {
   it("keeps accessor calls callable, receiver-compatible, and arity-compatible beside factory-named types", async () => {
-    useTypeScriptEngine("a member of a known Java or Kotlin value");
     await expectKotlinReceiverReview(fixture.index, fixture.paths);
   });
 
   it("keeps same-file member extensions positioned when top-level answers are cached", async () => {
-    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const declarations = [
       { caller: "outside", target: "fun Receiver.choose", decoy: "    fun Receiver.choose" },
       { caller: "inside", target: "    fun Receiver.choose", decoy: "fun Receiver.choose" },
@@ -309,7 +303,6 @@ describe("Kotlin extension-body implicit receivers", () => {
   it.each(cases)(
     "%s binds %s to the accessible receiver declaration",
     async (caller, token, expected, decoy, doubt) => {
-      useTypeScriptEngine("a receiver in Kotlin", /memberSpecific binds specific\(/);
       const site = { file: "app/Use.kt", line: lineOf(USE, `\"${caller}\"`), token };
       await assertConsumerAgreement(fixture, {
         ...site,
@@ -327,7 +320,6 @@ describe("Kotlin extension-body implicit receivers", () => {
   );
 
   it("leaves an unproven generic receiver unresolved before an enclosing member", async () => {
-    useTypeScriptEngine("a receiver in Kotlin");
     await assertConsumerAgreement(fixture, {
       file: "app/Use.kt",
       line: lineOf(USE, '"genericReceiver"'),
@@ -339,7 +331,6 @@ describe("Kotlin extension-body implicit receivers", () => {
   });
 
   it("leaves a function-type receiver's members unproven before an enclosing member", async () => {
-    useTypeScriptEngine("a receiver in Kotlin");
     await assertConsumerAgreement(fixture, {
       file: "app/Use.kt",
       line: lineOf(USE, "functionTypeInvoke"),
@@ -379,7 +370,6 @@ describe("known and unknown external extension receivers", () => {
     ["externalKnownMember", "add"],
     ["externalUnknown", "free"],
   ])("%s keeps the enclosing member unproven", async (caller, token) => {
-    useTypeScriptEngine("a receiver in Kotlin");
     await assertConsumerAgreement(fixture, {
       file: "external/Use.kt",
       line: lineOf(EXTERNAL, `\"${caller}\"`),
@@ -418,8 +408,7 @@ describe("nullable extension receivers", () => {
 });
 
 describe("Kotlin extension cache freshness", () => {
-  it("rejects a changed extension declaration after its parsed source is evicted", async () => {
-    useTypeScriptEngine("module rows");
+  it("keeps the old extension definition in its index while an update drops the renamed extension", async () => {
     const lib = "package scoped\nclass Receiver\nfun Receiver.choose(tag: String) {}\n";
     const use = 'package scoped\nfun call(receiver: Receiver) { receiver.run { choose("one") } }\n';
     const scoped = await buildConsumerAgreementFixture("cg-kotlin-extension-stale-", {
@@ -433,19 +422,12 @@ describe("Kotlin extension cache freshness", () => {
         column: use.split("\n")[1]!.indexOf("choose") + 1,
       };
       const libFile = scoped.paths["Lib.kt"]!;
-      const declaration = scoped.index.byFile
-        .get(fileIdentityKey(libFile))
-        ?.locals.find((def) => def.localName === "choose");
-      if (!declaration) throw new Error("Missing scoped extension declaration");
-      expect((await goToDefinition(scoped.index, position)).status).toBe("ok");
-      expect(await kotlinCallableAcceptsTrailingLambda(scoped.index, declaration)).toBe(false);
-      __setQuerySyntaxCacheLimitsForTests(scoped.index, { compactBytes: 0, liveBytes: 0 });
-      expect((await goToDefinition(scoped.index, position)).status).toBe("ok");
+      const before = await goToDefinition(scoped.index, position);
+      expect(before).toMatchObject({ status: "ok", definition: { file: libFile, localName: "choose" } });
       await fsp.writeFile(libFile, lib.replace("choose", "alter"), "utf8");
-      await expect(kotlinCallableAcceptsTrailingLambda(scoped.index, declaration)).rejects.toMatchObject({
-        name: "StaleQuerySourceError",
-      });
-      await expect(goToDefinition(scoped.index, position)).rejects.toMatchObject({ name: "StaleQuerySourceError" });
+      const updated = await buildProjectIndexIncremental(scoped.root, { cache: "memory", threads: 1 });
+      expect(await goToDefinition(updated, position)).toMatchObject({ status: "not_found" });
+      expect(await goToDefinition(scoped.index, position)).toEqual(before);
     } finally {
       await disposeConsumerAgreementFixture(scoped);
     }

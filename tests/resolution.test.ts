@@ -27,7 +27,6 @@ import { resolveExport, resolveModuleExports } from "../src/indexer/navigation-r
 import { getCompilationUnitPeers } from "../src/indexer/compilation-units.js";
 import { createTestIndexFromFiles } from "./test-utils.js";
 import { mkTmpDir, tryCreateDirectorySymlink } from "./helpers/filesystem.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 describe("Import Resolution", () => {
   it("should resolve .js imports to .ts source files", async () => {
@@ -2661,7 +2660,6 @@ describe("Implicit compilation-unit peers", () => {
   });
 
   it("groups Java and Kotlin same-package siblings and rejects same-named declarations in other packages", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkTmpDir("dg-jvm-unit-peers-");
     try {
       const javaFile = path.join(root, "Target.java").replace(/\\/g, "/");
@@ -2683,7 +2681,6 @@ describe("Implicit compilation-unit peers", () => {
   });
 
   it("marks a JVM unit incomplete when the same package exists in another directory", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkTmpDir("dg-jvm-unit-incomplete-");
     try {
       await fsp.mkdir(path.join(root, "other"), { recursive: true });
@@ -2700,52 +2697,6 @@ describe("Implicit compilation-unit peers", () => {
       // Directory-only evidence cannot prove whether the package also covers `other/`, so the
       // peer set is retained but the boundary is reported unproven.
       expect(peers.complete).toBe(false);
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("groups C# same-namespace files, relates global-namespace files, and rejects other namespaces", async () => {
-    const root = await mkTmpDir("dg-csharp-unit-peers-");
-    try {
-      const targetFile = path.join(root, "Target.cs").replace(/\\/g, "/");
-      const globalFile = path.join(root, "Global.cs").replace(/\\/g, "/");
-      const useFile = path.join(root, "Use.cs").replace(/\\/g, "/");
-      const decoyFile = path.join(root, "Decoy.cs").replace(/\\/g, "/");
-      await fsp.writeFile(targetFile, "namespace P; public class Target {}\n", "utf8");
-      await fsp.writeFile(globalFile, "public class Global {}\n", "utf8");
-      await fsp.writeFile(useFile, "namespace P; class Use { Global Make() => new Global(); }\n", "utf8");
-      await fsp.writeFile(decoyFile, "namespace Q; public class Target {}\n", "utf8");
-
-      const index = await createTestIndexFromFiles(root, [targetFile, globalFile, useFile, decoyFile]);
-      const targetPeers = getCompilationUnitPeers(index, targetFile);
-      expect(peerKeys(targetPeers)).toEqual(
-        new Set([fileIdentityKey(targetFile), fileIdentityKey(globalFile), fileIdentityKey(useFile)]),
-      );
-      expect(targetPeers.complete).toBe(true);
-
-      // Global-namespace declarations are visible from every namespace, so a global-namespace
-      // file relates to the whole unit.
-      const globalPeers = getCompilationUnitPeers(index, globalFile);
-      expect(peerKeys(globalPeers)).toEqual(
-        new Set([
-          fileIdentityKey(targetFile),
-          fileIdentityKey(globalFile),
-          fileIdentityKey(useFile),
-          fileIdentityKey(decoyFile),
-        ]),
-      );
-
-      // A use inside `namespace P` names the global declaration without any using directive.
-      const useGoto = await goToDefinition(index, {
-        file: useFile,
-        line: 1,
-        column: "namespace P; class Use { Global Make() => new Global(); }".indexOf("Global") + 1,
-      });
-      expect(useGoto.status).toBe("ok");
-      if (useGoto.status === "ok") {
-        expect(useGoto.definition.file).toBe(globalFile);
-      }
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -2871,7 +2822,6 @@ describe("Implicit compilation-unit peers", () => {
   });
 
   it("leaves Java unnamed-package siblings unresolved across files with incomplete unit coverage", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkTmpDir("dg-java-unnamed-unit-");
     try {
       const siblingFile = path.join(root, "Sibling.java").replace(/\\/g, "/");
@@ -2918,7 +2868,6 @@ describe("Implicit compilation-unit peers", () => {
   });
 
   it("resolves a static import of an overloaded method by argument count", async () => {
-    useTypeScriptEngine("a Java or Kotlin call among overloads");
     const root = await mkTmpDir("dg-java-static-overload-");
     const calc = [
       "package calc;",

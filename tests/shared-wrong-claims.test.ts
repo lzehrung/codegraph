@@ -9,7 +9,6 @@ import {
   type ProjectIndex,
   type SymbolDef,
 } from "../src/index.js";
-import { byEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { requestAt, snapshotOf, warmBuildsWith, writeFiles, type Site } from "./helpers/warm-builds.js";
@@ -563,9 +562,7 @@ describe("a label that can name a parameter", () => {
       const answer = await referencesAt(root, index, { file, ...site });
       const { state, unaccountedOccurrence } = answer.referenceCoverage;
       const called = source.indexOf("width", source.lastIndexOf("area("));
-      const isFollowed =
-        language === "Python" ||
-        (language === "Kotlin" && byEngine("a Java or Kotlin call among overloads", false, true));
+      const isFollowed = language === "Python" || language === "Kotlin";
       if (isFollowed) {
         expect(state).toBe("complete");
         expect(answer.references.map((reference) => reference.range.start.index)).toContain(called);

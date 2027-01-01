@@ -474,8 +474,7 @@ static class More57 {
     };
     expect(await doubted()).toEqual([]);
     await write("Page.razor", '@attribute [Mark]\n<Box Size="3" />\n<b @onclick="() => Save(Click: 1)">Load</b>\n');
-    // For the TypeScript engine a parameter is as local as a variable.
-    const inRazor = ["Save", ...(engine === "rust" ? ["Click"] : []), "Size", "MarkAttribute"];
+    const inRazor = ["Save", "Click", "Size", "MarkAttribute"];
     expect(await doubted()).toEqual(inRazor.map((name) => `${name} Page.razor`));
     await fsp.rm(at("Page.razor"));
     await write("Page.xaml", '<Button Tapped="Save" Width="{Binding Size}" Content="{local:Text Load}" />\n');

@@ -15,7 +15,6 @@ import { fileIdentityKey } from "../src/util/paths.js";
 import type { ModuleIndex } from "../src/indexer/types.js";
 import { supportById } from "../src/languages.js";
 import { testGoToDefinition } from "./test-utils.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 function tokenColumn(line: string, token: string): number {
   const index = line.indexOf(token);
@@ -577,7 +576,6 @@ describe("declaration visibility module exports", () => {
   });
 
   it("keeps Kotlin private and internal declarations out of module exports", async () => {
-    useTypeScriptEngine("a member of a known Java or Kotlin value");
     await withTempRoot("cg-vis-kotlin-", async (root) => {
       const libFile = path.join(root, "vis", "Lib.kt").replace(/\\/g, "/");
       const consumerFile = path.join(root, "Consumer.kt").replace(/\\/g, "/");

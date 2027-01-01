@@ -62,8 +62,9 @@ it("respects shadowing, guard and closure scopes and leaves custom macro tokens 
   const refs = await findReferences(index, { file, line: 2, column: 9 });
   expect(refs.status === "ok" && refs.referenceCoverage.state).toBe("partial");
   vi.stubEnv("CODEGRAPH_ENGINE", "typescript");
-  const legacy = await buildProjectIndex(root, options);
-  expect(legacy.buildReport?.engine?.families.rust?.engine).toBe("typescript");
+  const requestedOlder = await buildProjectIndex(root, options);
+  expect(requestedOlder.buildReport?.engine?.families.rust?.engine).toBe("rust");
+  expect(await target(requestedOlder, file, 4, 22)).toBe("lib.rs:3");
 });
 
 it("forgets a receiver type only after a statement macro that can bind its argument", async () => {

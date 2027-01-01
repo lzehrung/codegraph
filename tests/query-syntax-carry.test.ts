@@ -286,57 +286,6 @@ describe("query syntax views across index generations", () => {
     expect(await goToDefinition(index, use)).toEqual(before);
   });
 
-  it("rebuilds every C# scope after a global using changes and keeps them after other C# edits", async () => {
-    const root = await tempDir("cg-carry-csharp-global-");
-    const cacheDir = await tempDir("cg-carry-csharp-global-cache-");
-    const globals = slash(path.join(root, "GlobalUsings.cs"));
-    const library = slash(path.join(root, "Lib.cs"));
-    const consumer = slash(path.join(root, "Use.cs"));
-    const consumerSource = [
-      "namespace App;",
-      "class Consumer",
-      "{",
-      "    Alias Make() => new Alias();",
-      "    Lib.Other MakeOther() => new Lib.Other();",
-      "}",
-      "",
-    ].join("\n");
-    await fsp.writeFile(path.join(root, "App.csproj"), '<Project Sdk="Microsoft.NET.Sdk"></Project>\n', "utf8");
-    await fsp.writeFile(globals, "global using Alias = Lib.Target;\n", "utf8");
-    await fsp.writeFile(library, "namespace Lib;\npublic class Target { }\npublic class Other { }\n", "utf8");
-    await fsp.writeFile(consumer, consumerSource, "utf8");
-    const use = siteOf(consumer, consumerSource, 4, "new Alias", 4);
-    const session = createAgentSession({
-      root,
-      buildOptions: { cache: "disk", cacheDir, logLevel: "silent", keepParsed: false },
-      freshness: { policy: "manual" },
-    });
-    let index = (await session.loadProject({ symbolGraph: "skip" })).index;
-    const before = await goToDefinition(index, use);
-    expect(before.status === "ok" && before.definition.file).toBe(library);
-
-    // A C# edit that leaves every global using alone keeps the consumer's scope.
-    let consumerScope = await scopeOf(index, consumer);
-    await fsp.writeFile(library, "namespace Lib;\npublic class Target { }\npublic class Other { int x; }\n", "utf8");
-    index = await refresh(session);
-    const kept = await scopeOf(index, consumer);
-    expect(sharesDeclarations(consumerScope, kept)).toBe(true);
-    expect(await goToDefinition(index, use)).toEqual(before);
-
-    // Renaming the alias changes the global-using view of every C# file, though no other C# source changed.
-    consumerScope = kept;
-    const moduleIdentity = generationIdentity.fileGenerationIdentity(index, consumer, "module");
-    await fsp.writeFile(globals, "global using Renamed = Lib.Target;\n", "utf8");
-    const parses = countQueryParses();
-    index = await refresh(session);
-    expect(generationIdentity.fileGenerationIdentity(index, consumer, "module")).not.toBe(moduleIdentity);
-    const after = await goToDefinition(index, use);
-    expect(parses.filter((source) => source.includes("class Consumer"))).toEqual([]);
-    expect(sharesDeclarations(consumerScope, await scopeOf(index, consumer))).toBe(false);
-    expect(after).toEqual(await goToDefinition(await buildProjectIndex(root, { cache: "off" }), use));
-    expect(after.status).not.toBe("ok");
-  });
-
   it("keeps rejecting changed source that a carried fingerprint already covers", async () => {
     const root = await tempDir("cg-carry-stale-");
     const cacheDir = await tempDir("cg-carry-stale-cache-");

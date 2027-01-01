@@ -6,7 +6,7 @@ import type { useTypeScriptEngine } from "../../helpers/engine.js";
 import type { ScenarioGap } from "../types.js";
 import { SCENARIO_GAPS } from "./gaps.js";
 
-/** The cells of the call-form matrix that state an answer of the TypeScript engine on which the engines differ on purpose. */
+/** Cells that state an answer of the TypeScript engine on which the Rust rules on trial differ on purpose. */
 export const RUST_ENGINE_CELLS: Readonly<Record<string, Parameters<typeof useTypeScriptEngine>[0]>> = {
   "swift/untyped-shadow": "a Swift receiver with a known result",
   "swift/named-argument-label": "a Swift call with a shared argument label",
@@ -14,41 +14,6 @@ export const RUST_ENGINE_CELLS: Readonly<Record<string, Parameters<typeof useTyp
   "swift/nested-construction": "a Swift construction",
   "swift/miscounted-lone-member": "a rejected Swift call",
   "swift/pattern-bound-local-beside-property-and-method": "the place of a doubt",
-  "java/constructor-property": "a member of a known Java or Kotlin value",
-  "java/untyped-shadow": "a member of a known Java or Kotlin value",
-  "java/enclosing-field-inner": "a member of a known Java or Kotlin value",
-  "java/enclosing-field-indirect": "a member of a known Java or Kotlin value",
-  "java/enclosing-field-anonymous": "a member of a known Java or Kotlin value",
-  "java/enclosing-field-local": "a member of a known Java or Kotlin value",
-  "java/enclosing-field-generic": "a member of a known Java or Kotlin value",
-  "java/enclosing-field-project-interface": "a member of a known Java or Kotlin value",
-  "java/enclosing-field-external-interface": "a member of a known Java or Kotlin value",
-  "java/enclosing-field-external-class": "a member of a known Java or Kotlin value",
-  "java/overload-arity-inherited": "a Java or Kotlin call among overloads",
-  "kotlin/untyped-shadow": "a member of a known Java or Kotlin value",
-  "kotlin/enclosing-field-inner": "a member of a known Java or Kotlin value",
-  "kotlin/enclosing-field-indirect": "a member of a known Java or Kotlin value",
-  "kotlin/enclosing-field-anonymous": "a member of a known Java or Kotlin value",
-  "kotlin/enclosing-field-local": "a member of a known Java or Kotlin value",
-  "kotlin/enclosing-field-generic": "a member of a known Java or Kotlin value",
-  "kotlin/enclosing-field-project-interface": "a member of a known Java or Kotlin value",
-  "kotlin/enclosing-field-external-interface": "a member of a known Java or Kotlin value",
-  "kotlin/enclosing-field-external-class": "a member of a known Java or Kotlin value",
-  "kotlin/named-argument-label": "a member of a known Java or Kotlin value",
-  "kotlin/recursive-named-argument-label": "a member of a known Java or Kotlin value",
-  "kotlin/annotation-named-argument-label": "a member of a known Java or Kotlin value",
-  "kotlin/delegated-constructor-named-argument-label": "a member of a known Java or Kotlin value",
-  "kotlin/data-class-copy-named-argument-label": "a member of a known Java or Kotlin value",
-  "kotlin/extension-accessor-function-before-property": "a receiver in Kotlin",
-  "kotlin/factory-named-extension-receiver": "a receiver in Kotlin",
-  "kotlin/ambiguous-extension-no-global-fallback": "a receiver in Kotlin",
-  "kotlin/default-package-construction": "a constructor in Kotlin",
-  "kotlin/qualified-package-construction": "a constructor in Kotlin",
-  "kotlin/incomplete-wildcard-factory": "the package of a Java or Kotlin file",
-  "kotlin/construction": "a constructor in Kotlin",
-  "kotlin/overload-arity": "a Java or Kotlin call among overloads",
-  "kotlin/lambda-receiver-unproven": "a receiver in Kotlin",
-  "kotlin/unproven-receiver-is-not-a-container": "a member of a known Java or Kotlin value",
 };
 
 export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
@@ -320,10 +285,9 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
 };
 
-/** The gaps of the engines that answer: those of the TypeScript engine, except where the Rust engine owns the language. */
-export function scenarioGaps(isRust: boolean): Readonly<Record<string, ScenarioGap>> {
-  const owned = isRust ? /^(?:go|java|js|kotlin|python|rust|ts|tsx|zig)\//u : /^(?:go|js|python|ts|tsx)\//u;
-  const own = Object.entries(RUST_ENGINE_GAPS).filter(([id]) => owned.test(id));
-  const others = Object.entries(SCENARIO_GAPS).filter(([id]) => !owned.test(id));
-  return Object.fromEntries([...others, ...own]);
+/** Uses the same known limits in both modes, since neither routes a native-only language to TypeScript. */
+export function scenarioGaps(): Readonly<Record<string, ScenarioGap>> {
+  const nativeOnly = /^(?:csharp|go|java|js|kotlin|python|rust|ts|tsx|zig)\//u;
+  const older = Object.entries(SCENARIO_GAPS).filter(([id]) => !nativeOnly.test(id));
+  return { ...Object.fromEntries(older), ...RUST_ENGINE_GAPS };
 }
