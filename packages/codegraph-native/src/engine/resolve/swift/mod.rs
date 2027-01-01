@@ -76,7 +76,7 @@ impl<'g> Resolver<'g> {
         let meaning = if ask.usage == Usage::Type { Meaning::TYPE } else { Meaning::VALUE };
         let mut names = self.reader.names(self.unit, meaning, ask.name);
         names.found.retain(|found| self.swift_package(found.symbol.file).is_some_and(&package));
-        self.swift_choose(ask, names, false, None)
+        self.swift_choose(ask, names, false)
     }
 
     pub(crate) fn swift_module(&self, ask: &Ask) -> Said {
@@ -103,8 +103,8 @@ impl<'g> Resolver<'g> {
         found
     }
 
-    /// A use across a build boundary or from outside a constrained
-    /// extension may name this item, but cannot prove that it does.
+    /// A shared build arm or the body of the same constrained extension
+    /// can inform a choice between rivals, never the text of a where clause.
     fn swift_certain(&self, ask: &Ask, item: Item<'g>) -> bool {
         if !marks::in_arm(item.flags) && !marks::constrained(item.flags) { return true; }
         let Some(id) = ask.id.filter(|_| item.symbol.file == self.file) else { return false };
@@ -116,9 +116,10 @@ impl<'g> Resolver<'g> {
         !marks::constrained(item.flags) || self.facts.scopes_from(each.scope).any(|(_, scope)| scope.container == item.container)
     }
 
-    fn swift_choose(&self, ask: &Ask, mut names: Candidates, default: bool, owner: Option<ThingKey>) -> Said {
+    fn swift_choose(&self, ask: &Ask, mut names: Candidates, members: bool) -> Said {
         let all = &mut names.found;
-        all.retain(|found| self.swift_visible(ask, found));
+        if !members { all.retain(|found| self.swift_visible(ask, found)); }
+        if names.is_open && !self.reader.is_trusting { return Said::Unread(Reason::IncompleteUnit); }
         if matches!(ask.usage, Usage::Call(_)) {
             if let Some(call) = ask.id.and_then(|id| self.swift_call(calls::Callee::Name(id))) {
                 self.swift_matching(call, all);
@@ -126,17 +127,30 @@ impl<'g> Resolver<'g> {
         } else if ask.usage != Usage::Type && all.iter().any(|f| f.kind == DeclKind::Variable) {
             all.retain(|f| f.kind == DeclKind::Variable);
         }
-        let requirement = all.iter().any(|f| marks::requirement(f.flags));
-        if requirement && (!default || all.iter().any(|f| marks::in_extension(f.flags))) {
-            all.retain(|f| marks::requirement(f.flags) != default);
-        }
         if all.len() > 1 && all.iter().all(|f| marks::in_arm(f.flags)) {
             let same_arm = |f: &Found| self.item_of(f.symbol).is_some_and(|item| self.swift_certain(ask, item));
             if all.iter().any(same_arm) { all.retain(same_arm); }
         }
-        let specialized = owner.filter(|_| matches!(ask.usage, Usage::Call(_)))
-            .and_then(|key| self.swift_specialized(ask, key, all));
-        if let Some(selected) = specialized { all.retain(|candidate| candidate.symbol == selected); }
+        if members && all.len() > 1 && all.iter().all(|f| f.kind == DeclKind::Function) {
+            if let Some(id) = ask.id {
+                if let Some(best) = self.swift_exact(id, all) { all.retain(|f| f.symbol == best); }
+            }
+        }
+        if members && all.len() > 1 && self.reader.is_trusting {
+            // This choice is only a hint. The first pass kept every rival
+            // for reference and rename coverage, including conditional ones.
+            // Within a constrained implementation prefer its own members;
+            // otherwise prefer the unconditional overload, if there is one.
+            let local = |f: &&Found| {
+                marks::constrained(f.flags) && self.item_of(f.symbol).is_some_and(|item| self.swift_certain(ask, item))
+            };
+            if let Some(hint) = ask.id.and_then(|id| self.swift_result_hint(id, all)) {
+                return Said::Here(self.found(&hint));
+            }
+            let hint = all.iter().find(local)
+                .or_else(|| all.iter().find(|f| !marks::constrained(f.flags))).unwrap_or(&all[0]);
+            return Said::Here(self.found(hint));
+        }
         let [found] = all.as_slice() else { return self.said(&names) };
         // An overload added under a build flag can wrap an imported function
         // of the same shape. Do not turn the forwarding call into recursion.
@@ -149,8 +163,11 @@ impl<'g> Resolver<'g> {
             }
         }
         let result = self.found(found);
-        if (marks::in_arm(found.flags) || marks::constrained(found.flags) && specialized.is_none())
-            && !self.item_of(found.symbol).is_some_and(|item| self.swift_certain(ask, item)) {
+        // A unique self call keeps its declaration. On another receiver
+        // there is no evidence that its generic bounds permit this member.
+        let unproven_receiver = marks::constrained(found.flags) && self.swift_self_scope(ask).is_none();
+        if unproven_receiver { return Said::Perhaps(result); }
+        if marks::in_arm(found.flags) && !self.item_of(found.symbol).is_some_and(|item| self.swift_certain(ask, item)) {
             return Said::Perhaps(result);
         }
         Said::Here(result)

@@ -81,16 +81,6 @@ impl Swift<'_, '_> {
                 }
                 "type_constraints" if extension.is_none() && kind != DeclKind::Interface => self.bounds(part),
                 "type_constraints" => {
-                    // Keep the exact requirements on the extension. Matching a
-                    // different spelling would need a proof of equivalence.
-                    if extension.is_some() {
-                        for requirement in parts(part).filter(|n| n.kind() == "type_constraint") {
-                            let raw = self.b.text(requirement);
-                            let text = if raw.contains('`') { self.b.name(&raw.replace('`', "")) } else { self.b.name(raw) };
-                            let term = self.b.term(Term::BuiltIn(text));
-                            self.b.base(path, BaseKind::Implements, term, None);
-                        }
-                    }
                     // The receiver is in scope in a where clause, but must
                     // not be visible while resolving its own head or bases.
                     let clause = self.scope(part, ScopeKind::Head);

@@ -505,7 +505,7 @@ describe("Swift module-qualified construction", () => {
 });
 
 describe("Swift ambiguous extension overloads", () => {
-  it("reports partial references when labels do not distinguish inherited choices", async () => {
+  it("uses a written argument type to distinguish overloads only in the Swift trial", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-swift-ambiguous-extension-"));
     const model = [
       "struct AmbiguousBox {",
@@ -523,7 +523,15 @@ describe("Swift ambiguous extension overloads", () => {
         clearMemoryCache();
         const index = await buildProjectIndex(root, { cache: "disk", threads: 1 });
         const use = { file: paths["AmbiguousExtension.swift"]!, line: 2, column: columnOf(extension, 2, "choose") };
-        expect((await goToDefinition(index, use)).status).toBe("not_found");
+        const answer = await goToDefinition(index, use);
+        if (SWIFT_TRIAL) {
+          expect(answer).toMatchObject({
+            status: "ok",
+            definition: { file: paths["AmbiguousModel.swift"], range: { start: { line: 2 } } },
+          });
+        } else {
+          expect(answer.status).toBe("not_found");
+        }
         for (const line of [2, 3]) {
           const refs = await findReferences(index, {
             file: paths["AmbiguousModel.swift"]!,
@@ -532,11 +540,16 @@ describe("Swift ambiguous extension overloads", () => {
           });
           expect(refs.status).toBe("ok");
           if (refs.status !== "ok") continue;
-          expect(refs.referenceCoverage.state).toBe("partial");
-          expect(refs.referenceCoverage.reasons).toContain(
-            SWIFT_TRIAL ? "unaccounted_occurrence" : "strategy_unavailable",
-          );
-          expect(refs.referenceCoverage.affectedFiles).toContain(paths["AmbiguousExtension.swift"]);
+          if (SWIFT_TRIAL) {
+            expect(refs.referenceCoverage.state).toBe("complete");
+            const declaration = `${paths["AmbiguousModel.swift"]}:${line}`;
+            const expected = line === 2 ? [`${use.file}:2`, declaration] : [declaration];
+            expect(refs.references.map(({ file, range }) => `${file}:${range.start.line}`).sort()).toEqual(expected);
+          } else {
+            expect(refs.referenceCoverage.state).toBe("partial");
+            expect(refs.referenceCoverage.reasons).toContain("strategy_unavailable");
+            expect(refs.referenceCoverage.affectedFiles).toContain(paths["AmbiguousExtension.swift"]);
+          }
         }
       }
     } finally {

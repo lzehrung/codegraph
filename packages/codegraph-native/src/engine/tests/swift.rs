@@ -5,6 +5,125 @@ use super::support::{ask, declared_in, everything, Fixture};
 use crate::engine::answers::{references, rename_references, Purpose};
 
 #[test]
+fn swift_overload_inherited_calls_labels_and_function_values_share_a_choice() {
+    let parent = "class A { func f(x: Int) -> Int { x } }\n";
+    let src = r#"class B: A { func f(x: String) -> Int { x.count } }
+func run(_ b: B, _ n: Int) -> Int {
+    let g: (Int) -> Int = b.f
+    return b.f(x: 4) + b.f(x: n) + g(2)
+}
+func other(_ b: B) -> Int { b.f(x: "ab") }
+"#;
+    let now = Fixture::new(&[("A.swift", parent), ("B.swift", src)]).now();
+    let get = |quote| ask(&now, "B.swift", src, quote);
+    for quote in ["= b.|f", "b.|f(x: 4", "b.|f(x: n"] {
+        assert_eq!(get(quote), ask(&now, "A.swift", parent, "func |f"), "{quote}");
+    }
+    assert_eq!(get("b.f(|x: 4"), ask(&now, "A.swift", parent, "f(|x:"));
+    assert_eq!(get("b.f(|x: \""), get("f(|x: String"));
+    assert_eq!(get("b.|f(x: \""), get("func |f"));
+    let edges = everything(&now);
+    assert!(edges.iter().any(|edge| edge.contains("run Calls A.swift:1:16 f")));
+    assert!(!edges.iter().any(|edge| edge.contains("run Calls B.swift:1:")));
+    for (file, source, count) in [("A.swift", parent, 3), ("B.swift", src, 1)] {
+        let list = references(&now, declared_in(&now, file, source, "func |f"), Purpose::Read, 1);
+        assert_eq!(list.sites.len(), count, "{file}");
+    }
+}
+
+#[test]
+fn swift_overload_retains_the_base_but_not_an_overridden_signature() {
+    let src = r#"class A { func run(_ x: Int) {}; func run(_ x: String) {} }
+class B: A { override func run(_ x: String) {} }
+class C: B { func run(_ x: Bool) {} }
+func call(_ c: C) { c.run(1); c.run("s"); c.run(true) }
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    for (call, decl) in [("c.|run(1", "func |run(_ x: Int"), ("c.|run(\"", "override func |run"), ("c.|run(true", "func |run(_ x: Bool")] {
+        assert_eq!(get(call), get(decl), "{call}");
+    }
+}
+
+#[test]
+fn swift_overload_open_argument_keeps_both_methods_and_labels_open() {
+    let src = "class A { func read(value: Int) {} }\nclass B: A { func read(value: String) {} }\nfunc run(_ b: B) { b.read(value: missing()) }\n";
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    for quote in ["func |read(value: Int", "func |read(value: String", "read(|value: Int", "read(|value: String"] {
+        let target = declared_in(&now, "A.swift", src, quote);
+        let list = references(&now, target, Purpose::Read, 1);
+        assert!(!list.is_complete(), "{quote}");
+    }
+    assert!(!everything(&now).iter().any(|edge| edge.contains("run Calls") && edge.ends_with(" read")));
+}
+
+#[test]
+fn swift_overload_protocol_extension_competes_with_concrete_methods() {
+    let src = r#"protocol P {}
+extension P { func f(_ value: Int) {} }
+struct S: P { func f(_ value: String) {} }
+func run(_ s: S) { s.f(3); s.f("abc") }
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    assert_eq!(get("s.|f(3"), get("func |f(_ value: Int"));
+    assert_eq!(get("s.|f(\""), get("func |f(_ value: String"));
+}
+
+#[test]
+fn swift_protocol_requirements_and_implementations_match_self_in_the_receiver() {
+    let src = r#"protocol Writer {
+    static func build(_ value: Self) -> Self
+    func write(_ value: String?)
+}
+extension Writer {
+    func write(_ value: String?) { print(value) }
+}
+protocol Child: Writer {}
+extension Child {
+    static func build(_ value: Self) -> Self { value }
+}
+struct Message: Writer {
+    static func build(_ value: Message) -> Message { value }
+}
+func test<T: Child>(_ value: T, _ message: Message) {
+    _ = T.build(value)
+    value.write("a")
+    _ = Message.build(message)
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    assert_eq!(get("T.|build"), get("static func |build(_ value: Self) -> Self\n"));
+    assert_eq!(get("value.|write"), get("func |write(_ value: String?)\n"));
+    assert_eq!(get("Message.|build"), get("func |build(_ value: Message"));
+}
+
+#[test]
+fn swift_overload_extension_files_do_not_prefer_the_callers_file() {
+    let lib = "extension String { func paint(_ n: Int) {} }\n";
+    let app = r#"extension String {
+    func paint(_ s: String) {}
+    func run() { paint(3); self.paint("hi") }
+}
+"#;
+    let now = Fixture::new(&[("Lib.swift", lib), ("App.swift", app)]).now();
+    let get = |quote| ask(&now, "App.swift", app, quote);
+    assert_eq!(get("{ |paint(3"), ask(&now, "Lib.swift", lib, "func |paint"));
+    assert_eq!(get("self.|paint"), get("func |paint"));
+}
+
+#[test]
+fn swift_overload_extensions_respect_imports_and_access() {
+    let lib = "public extension String { func paint(_ n: Int) {} }\n";
+    let app = "import Lib\nextension String { func paint(_ s: String) {}; func run() { paint(3) } }\n";
+    let files = [("Sources/Lib/A.swift", lib), ("Sources/App/B.swift", app), ("Sources/Other/A.swift", lib),
+        ("Sources/App/C.swift", "extension String { fileprivate func paint(_ n: Int) {} }")];
+    let now = Fixture::new(&files).now();
+    assert_eq!(ask(&now, files[1].0, app, "{ |paint(3"), ask(&now, files[0].0, lib, "func |paint"));
+}
+
+#[test]
 fn swift_local_overloads_and_inherited_methods_win_only_their_calls() {
     let src = r#"protocol Routed {}
 extension Routed { func all(_ path: String) -> [Int] { [] } }
@@ -73,6 +192,20 @@ fn swift_memberwise_labels_belong_to_the_field_also_with_explicit_init() {
 }
 
 #[test]
+fn swift_an_optional_closure_accepts_a_trailing_closure_but_a_tuple_does_not() {
+    let src = r#"func add(done: (() -> Int)? = nil) -> Int { done?() ?? 1 }
+func add(pair: (() -> Int, Int)) -> Int { pair.1 }
+func run() -> Int { add { 3 } }
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    assert_eq!(get("{ |add {"), get("func |add(done"));
+    let edges = everything(&now);
+    assert!(edges.iter().any(|line| line.contains("run Calls A.swift:1:6 add")));
+    assert!(!edges.iter().any(|line| line.contains("run Calls A.swift:2:6 add")));
+}
+
+#[test]
 fn swift_calls_function_properties_but_not_a_string() {
     let src = r#"struct Box {
     static let text = "text"
@@ -86,6 +219,65 @@ func run() { _ = Box.text(); _ = Box.draw(1); _ = Box.close(1) }
     for (word, expected) in [("draw", true), ("close", true), ("text", false)] {
         assert_eq!(edges.iter().any(|line| line.contains("run Calls") && line.ends_with(word)), expected);
     }
+}
+
+#[test]
+fn swift_defaults_read_the_outer_scope_before_binding_parameters() {
+    let src = r#"let size = 3
+func render(size: Int = size, copy: Int = size) -> Int { size + copy }
+struct Card {
+    static let size = 4
+    let size: Int
+    init(size: Int = size) { self.size = size }
+    func run(size: Int = size, make: () -> Int = { size }) -> Int { size + make() }
+}
+func outer(_ count: Int) {
+    func inner(count: Int = count) { print(count) }
+    inner()
+}
+"#;
+    let now = Fixture::new(&[("Main.swift", src)]).now();
+    let get = |quote| ask(&now, "Main.swift", src, quote);
+    for quote in ["render(size: Int = |size", "copy: Int = |size"] {
+        assert_eq!(get(quote), get("let |size = 3"), "{quote}");
+    }
+    for quote in ["init(size: Int = |size", "run(size: Int = |size", "Int = { |size"] {
+        assert_eq!(get(quote), get("static let |size"), "{quote}");
+    }
+    assert_eq!(get("count: Int = |count"), get("outer(_ |count"));
+    assert_eq!(get("print(|count"), get("inner(|count"));
+    assert_eq!(get("self.size = |size"), get("init(|size"));
+    assert_eq!(get("|size + copy"), get("render(|size"));
+    for (quote, sites) in [("let |size = 3", 2), ("static let |size", 3), ("render(|size", 1)] {
+        let target = declared_in(&now, "Main.swift", src, quote);
+        assert_eq!(references(&now, target, Purpose::Read, 1).sites.len(), sites, "{quote}");
+    }
+}
+
+#[test]
+fn swift_defaults_and_arguments_rename_only_their_own_tokens() {
+    let src = "let size = 3\nfunc render(size: Int = size) -> Int { size }\nprint(render(size: size))\n";
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    for (quote, expected) in [
+        ("let |size", ["A.swift:2:25 size", "A.swift:3:20 size"]),
+        ("render(|size", ["A.swift:2:40 size", "A.swift:3:14 size"]),
+    ] {
+        let edits = rename_references(&now, declared_in(&now, "A.swift", src, quote), "amount", 1);
+        assert!(edits.is_complete() && edits.obstacles.is_empty(), "{quote}");
+        assert_eq!(super::support::listed_as(&now, &edits), expected);
+    }
+}
+
+#[test]
+fn swift_defaults_can_use_type_parameters_but_not_parameters_with_the_same_name() {
+    let src = r#"let count = 3
+func save<T>(_ value: T, count: Int = count, type: T.Type = T.self) { print(value, count) }
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    assert_eq!(get("= |T.self"), get("save<|T"));
+    assert_eq!(get("= |count"), get("let |count"));
+    assert_eq!(get("value, |count"), get("|count: Int"));
 }
 
 #[test]
@@ -345,7 +537,84 @@ func run(_ rows: [Row], _ item: Row) {
 }
 
 #[test]
-fn swift_matches_literal_constraints_only_inside_the_same_extended_owner() {
+fn swift_overload_conditional_members_never_win_by_comparing_where_text() {
+    let src = r#"protocol Base {}
+protocol Child: Base {}
+struct Box<T> { func paint() {} }
+extension Box where T: Base {
+    func paint() {}
+    func wash() {}
+    func copy<U>(_ other: Box<U>) { other.wash(); self.wash() }
+}
+extension Box where T: Child { func draw() { paint(); wash() } }
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    for quote in ["Box<T> { func |paint", "T: Base {\n    func |paint"] {
+        let target = declared_in(&now, "A.swift", src, quote);
+        assert!(!references(&now, target, Purpose::Read, 1).is_complete(), "{quote}");
+        assert!(!rename_references(&now, target, "write", 1).is_complete(), "{quote}");
+    }
+    let edges = everything(&now);
+    assert!(!edges.iter().any(|edge| edge.contains("draw Calls") && edge.ends_with(" paint")));
+    assert!(edges.iter().any(|edge| edge.contains("draw Calls") && edge.ends_with(" wash")));
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    assert_eq!(get("self.|wash"), get("func |wash"));
+    assert_ne!(get("other.|wash"), get("func |wash"));
+}
+
+#[test]
+fn swift_a_protocol_requirement_and_default_share_an_optional_alias() {
+    let src = r#"struct Request { typealias Data = [Int: String] }
+protocol Client { func send(_ value: Request.Data?) }
+extension Client { func send(_ value: Request.Data?) {} }
+func run(_ client: any Client) { client.send(nil) }
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    assert_eq!(get("client.|send"), get("protocol Client { func |send"));
+    let edges = everything(&now);
+    assert!(edges.iter().any(|edge| edge.contains("run Calls A.swift:2:") && edge.ends_with(" send")));
+    assert!(!edges.iter().any(|edge| edge.contains("run Calls A.swift:3:") && edge.ends_with(" send")));
+}
+
+#[test]
+fn swift_conditional_overloads_suggest_the_result_the_caller_returns() {
+    use super::support::{describe, file_id, offset_of};
+    let src = r#"protocol Tag {}
+struct Box<T> { func read(_ key: Int) -> T? { nil } }
+extension Box where T: Tag { func read(_ key: Int) -> T { fatalError() } }
+extension Box where T: Tag, T: Hashable {
+    func run() -> T { return read(1) }
+}
+extension Box where T: Hashable {
+    func attempt() -> T? { return read(2) }
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let file = file_id(&now, "A.swift");
+    for (quote, target) in [("return |read(1", "Tag { func |read"), ("return |read(2", "Box<T> { func |read")] {
+        let mut roles = now.facts(file).unwrap().uses_at(offset_of("A.swift", src, quote));
+        let likely = roles.find_map(|id| now.likely(file, id)).unwrap();
+        assert_eq!(ask(&now, "A.swift", src, target), [describe(&now, file, likely)]);
+    }
+    assert!(!everything(&now).iter().any(|edge| edge.contains(" Calls ") && edge.ends_with(" read")));
+}
+
+#[test]
+fn swift_a_different_optional_or_generic_argument_does_not_override_a_base_method() {
+    let src = r#"struct Box<T> {}
+class Parent { func read(_ x: Int) {}; func put(_ x: Box<Int>) {} }
+class Child: Parent { func read(_ x: Int?) {}; func put(_ x: Box<String>) {} }
+func run(_ c: Child, _ box: Box<Int>) { c.read(3); c.put(box) }
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    assert_eq!(get("c.|read"), get("Parent { func |read"));
+    assert_eq!(get("c.|put"), get("func |put(_ x: Box<Int>"));
+}
+
+#[test]
+fn swift_conditional_rivals_are_suggestions_even_with_the_same_written_constraint() {
     let src = r#"struct Box<T> {}
 extension Box { func take() {} }
 extension Box where T: Equatable { func take() {} }
@@ -354,8 +623,18 @@ func outside(_ box: Box<Int>) { box.take() }
 "#;
     let now = Fixture::new(&[("A.swift", src)]).now();
     let get = |word| ask(&now, "A.swift", src, word);
-    assert_eq!(get("apply() { |take"), get("Equatable { func |take"));
-    assert_ne!(get("box.|take"), get("Equatable { func |take"));
+    for quote in ["apply() { |take", "box.|take"] {
+        assert!(get(quote)[0].starts_with("one of "));
+    }
+    assert!(!everything(&now).iter().any(|edge| edge.ends_with(" take") && edge.contains(" Calls ")));
+}
+
+#[test]
+fn swift_same_generic_operands_preserve_the_context_of_other_comparisons() {
+    let src = "enum Mode { case quick }\nfunc test(_ mode: Mode) -> Bool { mode == .quick }\n";
+    let tree = "struct Tree<T> { static func == (lhs: Tree<T>, rhs: Tree<T>) -> Bool { true } }\n";
+    let now = Fixture::new(&[("Mode.swift", src), ("Tree.swift", tree)]).now();
+    assert_eq!(ask(&now, "Mode.swift", src, ".|quick"), ["Mode.swift:1:18 quick"]);
 }
 
 #[test]
@@ -384,6 +663,78 @@ func reversed(_ rhs: Right) -> Bool { .warm == rhs }
 }
 
 #[test]
+fn swift_implicit_locals_have_no_written_target_or_edit() {
+    let src = r#"let oldValue = 1
+let newValue = 2
+let error = 3
+struct Box {
+    var current = 0 {
+        willSet { print(newValue) }
+        didSet { print(oldValue); do { try work() } catch { print(error, oldValue) } }
+    }
+    var score: Int { get { current } set { current = newValue } }
+    var other = 0 {
+        willSet(next) { print(next, newValue) }
+        didSet(last) { print(last, oldValue) }
+    }
+    var value: Int { get { current } set(amount) { print(amount, newValue) } }
+}
+print(oldValue, newValue, error)
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    for quote in ["print(|newValue)", "print(|oldValue)", "print(|error,", "print(error, |oldValue", "current = |newValue"] {
+        assert_eq!(get(quote), ["NotAReference"], "{quote}");
+    }
+    for (quote, decl) in [("print(|next", "willSet(|next"), ("print(|last", "didSet(|last"), ("print(|amount", "set(|amount"),
+        ("next, |newValue", "let |newValue"), ("last, |oldValue", "let |oldValue"), ("amount, |newValue", "let |newValue")] {
+        assert_eq!(get(quote), get(decl), "{quote}");
+    }
+    for (quote, count) in [("let |oldValue", 2), ("let |newValue", 3), ("let |error", 1)] {
+        let target = declared_in(&now, "A.swift", src, quote);
+        for list in [references(&now, target, Purpose::Read, 1), rename_references(&now, target, "changed", 1)] {
+            assert_eq!(list.sites.len(), count, "{quote}");
+            assert!(list.is_complete() && list.obstacles.is_empty(), "{quote}");
+        }
+    }
+}
+
+#[test]
+fn swift_implicit_locals_hide_members_but_not_qualified_or_nested_locals() {
+    let src = r#"struct Box {
+    var oldValue = 1
+    var size = 0 { didSet {
+        print(oldValue, self.oldValue)
+        let oldValue = 2
+        print(oldValue)
+    } }
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    assert_eq!(get("print(|oldValue,"), ["NotAReference"]);
+    assert_eq!(get("self.|oldValue"), get("var |oldValue"));
+    assert_eq!(get("print(|oldValue)"), get("let |oldValue"));
+}
+
+#[test]
+fn swift_implicit_locals_block_a_rename_that_would_capture_a_use() {
+    let src = r#"let size = 1
+var current = 0 {
+    willSet { print(size) }
+    didSet { print(size) }
+}
+func run(_ code: Int) { do { try work() } catch { print(code) } }
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    for (quote, name) in [("let |size", "oldValue"), ("let |size", "newValue"), ("_ |code", "error")] {
+        let target = declared_in(&now, "A.swift", src, quote);
+        assert!(!rename_references(&now, target, name, 1).obstacles.is_empty(), "{name}");
+        assert!(rename_references(&now, target, "fresh", 1).obstacles.is_empty(), "{name}");
+    }
+}
+
+#[test]
 fn swift_an_implicit_catch_error_shadows_the_parameter_but_not_inner_locals() {
     let src = r#"struct Row { func use() {} }
 func work(_ error: Row) {
@@ -398,7 +749,7 @@ func work(_ error: Row) {
 "#;
     let now = Fixture::new(&[("A.swift", src)]).now();
     let get = |quote| ask(&now, "A.swift", src, quote);
-    assert!(get("catch {\n        |error")[0].starts_with("Unresolved"));
+    assert_eq!(get("catch {\n        |error"), ["NotAReference"]);
     assert!(get("catch {\n        error.|use")[0].starts_with("Unresolved"));
     assert_eq!(get("Row()\n        |error"), ["A.swift:5:13 error"]);
     assert_eq!(get("other { |error"), ["A.swift:2:13 error"]);
@@ -712,6 +1063,47 @@ fn swift_labels_are_not_locals_and_overloads_do_not_share_references() {
         let def = declared_in(&now, "A.swift", src, token);
         assert!(references(&now, def, Purpose::Read, 1).twins.is_empty());
     }
+}
+
+#[test]
+fn swift_overload_static_and_instance_members_follow_the_enclosing_member() {
+    let src = r#"struct Card {
+    static let size = 1
+    let size = 2
+    static func display() -> Int { size }
+    func render() -> Int { size }
+}
+extension Card {
+    static var width: Int { size }
+    var height: Int { size }
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    for quote in ["display() -> Int { |size", "width: Int { |size"] {
+        assert_eq!(get(quote), get("static let |size"), "{quote}");
+    }
+    for quote in ["render() -> Int { |size", "height: Int { |size"] {
+        assert_eq!(get(quote), get("let |size = 2"), "{quote}");
+    }
+}
+
+#[test]
+fn swift_a_nested_type_sees_outer_static_members_but_has_no_outer_instance() {
+    let src = r#"struct Outer {
+    static func paint() {}
+    func paint() {}
+    struct Inner { func run() { paint() } }
+}
+extension Outer {
+    static func draw() {}
+    struct Child { func run() { draw() } }
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    assert_eq!(get("{ |paint()"), get("static func |paint"));
+    assert_eq!(get("{ |draw()"), get("static func |draw"));
 }
 
 #[test]

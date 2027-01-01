@@ -127,6 +127,22 @@ describe("a language on trial in the Rust engine", () => {
     expect(await targetOf(trial, "Reader.swift", 2, "pages")).toBe("Book.swift:1");
   });
 
+  it("keeps a Swift observer's implicit argument out of navigation and rename edits", async () => {
+    const file = at("Card.swift");
+    const observer = "var current = 0 { didSet { print(oldValue) } }";
+    await fsp.writeFile(file, ["let oldValue = 5", observer, "print(oldValue)"].join("\n"));
+    const trial = await build("SWIFT");
+    const column = observer.indexOf("oldValue") + 1;
+    expect(await goToDefinition(trial, { file, line: 2, column })).toMatchObject({
+      status: "not_found",
+      reason: "The language gives this name",
+    });
+    const def = trial.byFile.get(fileIdentityKey(file))!.locals.find(({ localName }) => localName === "oldValue")!;
+    const rename = await previewRename({ root, handle: symbolId(def), newName: "prior", buildOptions: BUILD });
+    expect(rename.safe).toBe(true);
+    expect(rename.edits.map(({ range }) => range.start.line).sort()).toEqual([1, 3]);
+  });
+
   it("renames the Swift storage and projection together, without touching a local with the same prefix", async () => {
     const file = path.join(root, "Wrapper.swift");
     await fsp.writeFile(
@@ -157,6 +173,34 @@ describe("a language on trial in the Rust engine", () => {
     expect(rename.unsafeSites.some((site) => site.provenance.reason?.includes(extension))).toBe(true);
   });
 
+  it("uses the enclosing Swift type for a default and the instance for a bare read", async () => {
+    const file = at("Card.swift");
+    const lines = [
+      "struct Card {",
+      "    static let size = 1",
+      "    let size = 2",
+      "    func show(size: Int = size) -> Int { size }",
+      "    func read() -> Int { size }",
+      "}",
+    ];
+    await fsp.writeFile(file, lines.join("\n"));
+    const trial = await build("SWIFT");
+    const line = lines[3]!;
+    const argument = line.indexOf("size");
+    const value = line.indexOf("size", argument + 1);
+    const body = line.lastIndexOf("size");
+    for (const [column, start] of [
+      [value, { line: 2 }],
+      [body, { line: 4, column: argument + 1 }],
+    ] as const) {
+      expect(await goToDefinition(trial, { file, line: 4, column: column + 1 })).toMatchObject({
+        status: "ok",
+        definition: { range: { start } },
+      });
+    }
+    expect(await targetOf(trial, "Card.swift", 5, "size")).toBe("Card.swift:3");
+  });
+
   it("distinguishes Swift return types from suggestions about closure arguments", async () => {
     const file = at("Library.swift");
     const callback = "  books.forEach { $0.read(from: 0) }";
@@ -183,6 +227,52 @@ describe("a language on trial in the Rust engine", () => {
     const lines = calls.map(({ site }) => site?.range.start.line);
     expect(lines).toContain(4);
     expect(lines).not.toContain(5);
+  });
+
+  it("chooses a Swift overload and its label across a class boundary", async () => {
+    const file = at("Bases.swift");
+    const lines = [
+      "class Parent { func send(x: Int) {} }",
+      "class Child: Parent { func send(x: String) {} }",
+      "func run(_ value: Child) { value.send(x: 4) }",
+    ];
+    await fsp.writeFile(file, lines.join("\n"));
+    const trial = await build("SWIFT");
+    for (const token of ["send", "x:"]) {
+      const column = lines[2]!.indexOf(token) + 1;
+      expect(await goToDefinition(trial, { file, line: 3, column })).toMatchObject({
+        status: "ok",
+        definition: { range: { start: { line: 1, column: lines[0]!.indexOf(token) + 1 } } },
+      });
+    }
+  });
+
+  it("offers only a suggestion for a Swift overload when the deciding type or constraint is unknown", async () => {
+    const file = at("Types.swift");
+    const lines = [
+      "struct Box<T> { func paint() {} }",
+      "extension Box where T: Equatable { func paint() {} }",
+      "extension Box where T: Hashable { func render() { paint() } }",
+      "class Base { func draw(x: Int) {} }",
+      "class Child: Base { func draw(x: String) {} }",
+      "func render(_ c: Child) { c.draw(x: unknown()) }",
+    ];
+    await fsp.writeFile(file, lines.join("\n"));
+    const trial = await build("SWIFT");
+    for (const [line, token] of [
+      [3, "paint"],
+      [6, "draw"],
+      [6, "x:"],
+    ] as const) {
+      const column = lines[line - 1]!.indexOf(token) + 1;
+      expect(await goToDefinition(trial, { file, line, column })).toMatchObject({
+        status: "ok",
+        provenance: { confidence: "low" },
+      });
+    }
+    const graph = await buildSymbolGraphDetailed(trial);
+    const calls = graph.edges.filter(({ label, site }) => label === "calls" && site?.file === file);
+    expect(calls).toEqual([]);
   });
 
   it("opens Swift members and their argument labels, and moves calls with the extension", async () => {

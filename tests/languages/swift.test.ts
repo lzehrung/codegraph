@@ -866,8 +866,13 @@ describe("Swift same-module and shared-owner visibility", () => {
       });
       expect(result.status).toBe("ok");
       if (result.status !== "ok") throw new Error("Expected the plain-constraint extension member");
-      expect(normalizePath(result.definition.file)).toBe(apiPath);
-      expect(result.definition.range.start.line).toBe(2);
+      if (SWIFT_TRIAL) {
+        expect(result.provenance?.confidence).toBe("low");
+        expect([apiPath, decoyPath]).toContain(normalizePath(result.definition.file));
+      } else {
+        expect(normalizePath(result.definition.file)).toBe(apiPath);
+        expect(result.definition.range.start.line).toBe(2);
+      }
 
       const references = await findReferences(index, {
         file: apiPath,
@@ -881,7 +886,7 @@ describe("Swift same-module and shared-owner visibility", () => {
       else expect(references.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
       expect(
         references.references.map((reference) => `${normalizePath(reference.file)}:${reference.range.start.line}`),
-      ).toEqual([`${apiPath}:2`, `${usePath}:1`]);
+      ).toEqual(SWIFT_TRIAL ? [`${apiPath}:2`] : [`${apiPath}:2`, `${usePath}:1`]);
       expect(references.references.some((reference) => normalizePath(reference.file) === decoyPath)).toBe(false);
 
       const graph = await buildSymbolGraphDetailed(index);
@@ -893,7 +898,9 @@ describe("Swift same-module and shared-owner visibility", () => {
         .filter((edge) => edge.label === "calls" && edge.from === caller!.id)
         .map((edge) => graph.nodes.get(edge.to))
         .filter((node) => node !== undefined);
-      expect(targets.map((node) => `${normalizePath(node.file)}:${node.name}`)).toEqual([`${apiPath}:helper`]);
+      expect(targets.map((node) => `${normalizePath(node.file)}:${node.name}`)).toEqual(
+        SWIFT_TRIAL ? [] : [`${apiPath}:helper`],
+      );
       expect(targets.some((node) => normalizePath(node.file) === decoyPath)).toBe(false);
     } finally {
       await rm(root, { recursive: true, force: true });

@@ -3,7 +3,7 @@
 use super::*;
 
 impl Swift<'_, '_> {
-    fn variable(&mut self, name: Node, ty: Typing, after: u32, flags: Properties) {
+    pub(super) fn variable(&mut self, name: Node, ty: Typing, after: u32, flags: Properties) {
         if self.b.text(name) == "_" {
             self.identifier(name, Place::Bare, Usage::Write);
             return;
@@ -109,17 +109,31 @@ impl Swift<'_, '_> {
                 end = self.b.span(part).end;
                 let expected = if let Typing::Written(value) = ty { value } else { Builder::unknown() };
                 let previous = std::mem::replace(&mut self.result, expected);
+                let accessor = matches!(part.kind(), "computed_property" | "willset_didset_block");
+                let member_body = accessor && flags.has(Flags::MEMBER) && past == first + 1;
+                if member_body {
+                    let scope = self.scope(part, ScopeKind::Block);
+                    self.b.facts.scopes[scope].decl = Some(DeclId::new(first));
+                }
                 let value = self.expecting(part, expected);
+                if member_body { self.b.leave(); }
                 self.result = previous;
                 match part.kind() {
                     "type_annotation" => {
                         ty = Typing::Written(value);
                         has_default = child(part, "optional_type").is_some();
-                        callable = matches!(self.b.facts.terms[value], Term::Function(_));
+                        callable = self.function_type_under_optional(value).is_some();
                     }
                     "computed_property" | "willset_didset_block" => {}
                     _ => {
                         has_default = true;
+                        // A method value has no call syntax. Keep its written
+                        // function type as the context that selects an overload.
+                        if matches!(self.b.facts.terms[value], Term::Name(_)) {
+                            if let Some(target) = self.function_type_under_optional(expected) {
+                                self.b.term(Term::WithTarget { value, target });
+                            }
+                        }
                         if matches!(ty, Typing::Unknown) {
                             ty = if tuple.is_some() { Typing::Value(value) } else { self.initializer(value) };
                             callable = part.kind() == "lambda_literal";

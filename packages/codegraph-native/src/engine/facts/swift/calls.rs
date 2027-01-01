@@ -14,6 +14,14 @@ pub(super) fn followed_by(node: Node, kind: &str) -> bool {
 }
 
 impl Swift<'_, '_> {
+    pub(super) fn function_type_under_optional(&self, term: TermId) -> Option<TermId> {
+        let inner = match self.b.facts.terms[term] {
+            Term::Optional(inner) => inner,
+            _ => term,
+        };
+        matches!(self.b.facts.terms[inner], Term::Function(_)).then_some(inner)
+    }
+
     fn signature(&mut self, id: DeclId, parameters: &[Parameter], result: Option<TermId>) {
         let required = |(_, tag): &&Parameter| !tag.marks.has(Marks::OPTIONAL | Marks::MANY);
         let variadic = parameters.iter().any(|(_, tag)| tag.marks.has(Marks::MANY));
@@ -59,7 +67,9 @@ impl Swift<'_, '_> {
         for ty in parts(node).filter(|part| Some(*part) != local && Some(*part) != external) {
             let term = self.node(ty);
             if term != Builder::unknown() { value = term; }
-            if ty.kind() == "function_type" || child(ty, "function_type").is_some() {
+            // Parentheses and optionality preserve a closure, but a tuple
+            // that contains a closure is not itself a function.
+            if self.function_type_under_optional(term).is_some() {
                 tag.marks = tag.marks | Marks::BEHIND;
             }
         }
@@ -84,6 +94,9 @@ impl Swift<'_, '_> {
         if flags.has(Flags::MEMBER) { flags |= Flags::METHOD; }
         if let Some(attrs) = child(node, "modifiers") { self.node(attrs); }
         let id = self.declare(name, DeclKind::Function, flags);
+        // Type parameters, unlike value parameters, are in scope in defaults.
+        let generic = child(node, "type_parameters").is_some();
+        let outer = if generic { self.scope(node, ScopeKind::Head) } else { self.b.scope() };
         let scope = self.scope(node, ScopeKind::Function);
         self.b.facts.scopes[scope].decl = Some(id);
         let path = self.b.facts.decls[id].path;
@@ -96,14 +109,25 @@ impl Swift<'_, '_> {
         for part in parts(node).filter(|part| *part != name && part.kind() != "modifiers") {
             match part.kind() {
                 "parameter" => params.push(self.parameter(part, subscript)),
-                "type_constraints" => self.bounds(part),
+                "type_parameters" | "type_constraints" => {
+                    self.b.stand_in(outer);
+                    if part.kind() == "type_parameters" { self.node(part); } else { self.bounds(part); }
+                    self.b.stand_in(scope);
+                }
                 _ if part.prev_sibling().is_some_and(|prev| prev.kind() == "->") => {
                     self.result = self.node(part);
                     result = Some(self.result);
                 }
                 _ if part.prev_sibling().is_some_and(|prev| prev.kind() == "=") => {
+                    // The caller supplies the value, before any parameter is in
+                    // scope. A method's default has no instance of the owner.
                     let ty = params.last().map_or(Builder::unknown(), |p| p.0);
+                    self.b.stand_in(outer);
+                    let method = self.is_static;
+                    self.is_static = before || flags.has(Flags::MEMBER);
                     self.expecting(part, ty);
+                    self.is_static = method;
+                    self.b.stand_in(scope);
                 }
                 "function_body" | "computed_property" => {
                     self.b.facts.scopes[scope].body = self.b.span(part).start;
@@ -116,18 +140,18 @@ impl Swift<'_, '_> {
         // A comparison declared on either operand can accept another type
         // on the other side. Index these operators by name, not just owner.
         if matches!(self.b.text(name), "==" | "!=" | "<" | "<=" | ">" | ">=") {
-            let operand = |term| {
-                let Term::Name(id) = self.b.facts.terms[term] else { return None };
-                let word = &self.b.facts.uses[id];
-                (word.place == Place::Bare).then_some(word.name)
-            };
-            let same = matches!(params.as_slice(), [(a, _), (b, _)] if operand(*a).is_some_and(|name| Some(name) == operand(*b)));
+            // Both operands share the same signature scope. Identical
+            // written types include their arguments, e.g. Tree<Element>.
+            let mut types = parts(node).filter(|part| part.kind() == "parameter")
+                .filter_map(|part| child(part, "user_type")).map(|ty| self.b.text(ty));
+            let same = params.len() == 2 && types.next().zip(types.next()).is_some_and(|(a, b)| a == b);
             if !same { self.b.facts.decls[id].flags |= Flags::EXTENSION; }
         }
         self.signature(id, &params, result);
         self.is_static = before;
         self.b.leave_container();
         self.b.leave();
+        if generic { self.b.leave(); }
     }
 
     pub(super) fn cases(&mut self, node: Node) {
@@ -260,6 +284,9 @@ impl Swift<'_, '_> {
         let args = self.b.tagged(&args);
         self.b.facts.terms[call] = Term::Call { callee, args };
         self.b.set_usage(callee, Usage::Call(u16::try_from(args.len).ok()));
+        if expected != Builder::unknown() && expected == self.result {
+            self.b.term(Term::WithTarget { value: call, target: expected });
+        }
         call
     }
 }
