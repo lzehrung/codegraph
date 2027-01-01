@@ -7,6 +7,8 @@
 mod calls;
 mod collections;
 pub(crate) mod cpp;
+mod cpp_calls;
+mod cpp_library;
 pub(crate) mod csharp;
 mod csharp_members;
 mod csharp_platform;
@@ -34,6 +36,7 @@ mod ruby_lists;
 mod ruby_values;
 pub(crate) mod rust;
 mod search;
+pub(crate) mod terraform;
 /// It reads what only the resolver sees, like the rules of a language.
 #[cfg(test)]
 #[path = "../tests/trial_rules.rs"]

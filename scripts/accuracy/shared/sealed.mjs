@@ -1,13 +1,14 @@
 // What the checkers share whose judge runs in a sealed container: a manifest of digests in Git, the answers of real
-// projects in a cache, and scores of a release that is asked inside the container too.
-import { createHash } from "node:crypto";
+// projects in a cache, and scores. A release is asked about real projects inside the container too, and a build of a
+// checkout outside of it, because its addon is one for this machine.
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { DEFAULT_ANSWER_CACHE, cachedAnswer, readVerifiedAnswer, storeCachedAnswer } from "./answer-cache.mjs";
 import { ANSWER_LIMIT, FORMAT_VERSION, decodeAnswers, encodeAnswers } from "./answers.mjs";
 import { sample } from "./breaks.mjs";
-import { openEngine } from "./engine.mjs";
+import { distDigest } from "../../conform/engine-evidence.mjs";
+import { openEngine, requireRelease } from "./engine.mjs";
 import { packText, writeChanged, writeReport } from "./files.mjs";
 import { textDigest, withTempTree } from "./projects.mjs";
 import { describePosition } from "./scorer.mjs";
@@ -168,14 +169,10 @@ export function createChecker(checker) {
     const sets = new Map(manifest.sets.map((set) => [set.id, set]));
     const selected = await checker.projects(pinned, only);
     if (!selected.length) throw new Error(`No ${checker.language} projects selected.`);
-    const thirdParty = selected.some(({ commit }) => commit);
-    if (thirdParty && values.released !== release)
-      throw new Error(`Real projects require the sealed ${release} release image.`);
-    const expectedIndexSha = thirdParty
-      ? createHash("sha256")
-          .update(fs.readFileSync(path.join(dist, "index.js")))
-          .digest("hex")
-      : undefined;
+    if (values.released && values.released !== release && selected.some(({ commit }) => commit))
+      throw new Error(`The sealed image has the release ${release}.`);
+    if (values.released) requireRelease(dist, values.released);
+    const build = distDigest(dist);
     const reports = [];
     const pending = [];
     const options = {
@@ -197,6 +194,7 @@ export function createChecker(checker) {
       writeReport(output, {
         version: 1,
         release: values.released,
+        build,
         languageEngine: values.released ? "typescript" : undefined,
         [tool]: manifest.tools[tool],
         judgeSha256: manifest.judgeSha256,
@@ -228,14 +226,14 @@ export function createChecker(checker) {
             `${judge} could not prove the generated ${project.id} program: ${JSON.stringify(failures.slice(0, 3))} ${JSON.stringify(data.errors)}`,
           );
       }
-      if (project.commit) {
+      if (project.commit && values.released) {
         await flush();
         record(
           await withTempTree(async (root) => {
             const request = {
               input,
               data,
-              expectedIndexSha,
+              expectedDist: build,
               released: values.released,
               options: { ...options, hidden: values.hidden, large: true },
             };
@@ -247,8 +245,10 @@ export function createChecker(checker) {
         continue;
       }
       engine ??= await openEngine(dist, { released: values.released });
-      pending.push(...(await checker.planViews(engine, input, data, options)));
-      if (pending.length >= 8) await flush();
+      const isReal = !!project.commit;
+      const asked = { ...options, hidden: isReal && values.hidden, large: isReal };
+      pending.push(...(await checker.planViews(engine, input, data, asked)));
+      if (isReal || pending.length >= 8) await flush();
     }
     await flush();
   }

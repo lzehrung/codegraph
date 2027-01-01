@@ -9,6 +9,35 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 ## [Unreleased]
 
+## [3.19.0] - 2026-12-31
+
+### Changed
+
+- Go-to-definition, references and rename previews in Kotlin are more often certain. A project object used inside a class with a library superclass, such as `Users.email` in a database class, is now a certain answer instead of a low-confidence suggestion. A call such as `source.skip(8)` finds a function that takes a `Long`, and `send(5)` one that takes a `Byte`.
+- `.tfvars`, `.tfvars.json` and `terragrunt.hcl` files are now part of the index. References of a Terraform variable are `partial` and name these files when they hold its name. `codegraph search` finds these files by path only. It neither stores nor shows their text, because the values can be secrets. Codegraph does not open files that `.gitignore` excludes. If such a file is in the folder of a variable, a rename of the variable is not safe, and the preview names the file so that you can check it.
+
+### Fixed
+
+- If Codegraph cannot read a Java or Kotlin file, names that this file can declare are no longer reported as external. For example, `import store.Repo` counted as a library import when `store/Repo.java` could not be read. In Kotlin, a missing `actual` declaration no longer makes the one of another platform a certain answer; it is a low-confidence suggestion.
+- `codegraph rename-preview` could call a Ruby rename safe although it breaks the program. This happened when a child class defines the same method again, when a parent class calls a method that each child defines, and when `private_constant :LIMIT` still names the old constant. The preview now says that these renames are not safe. It also refuses to rename a method of a class whose parent comes from a gem, because the gem may call it.
+- References of a Terraform resource, data source or module now include `resource.aws_vpc.main` and `depends_on = ["aws_vpc.main"]`. These uses were missing, although the list was called complete.
+- `codegraph rename-preview` could call a Terraform rename safe although it causes damage. Terraform finds what it created by its name, so after the rename of a resource or a module it deletes the old one, such as a database, and creates a new one. The preview now says `safe: false` with the conflict `recreates_resource`, and names both addresses for the `moved` block that prevents this. A rename is also no longer safe when a `.tfvars`, `.tfvars.json` or `terragrunt.hcl` file sets the variable. The preview still does not look for the name in scripts, workflows or tests.
+
+### Internal
+
+- Prepared the Rust engine for C, C++ and Ruby. Their rules are not written yet, so these files are still read by the existing rules unless a developer sets `CODEGRAPH_RUST_CPP=1` or `CODEGRAPH_RUST_RUBY=1`; with a switch set, names in these files have no answers.
+- The Rust engine can read the names of C and C++ files: scopes, includes, macros, types, members, namespaces and `using`. The rules stay off until reference lists and renames are done.
+- Separate shared and language-specific declaration properties without increasing index memory per declaration. The next index build refreshes cached declarations; navigation answers stay the same.
+- Keep completed review timings when Node on Windows prints its result and then fails with the known libuv shutdown assertion. Missing results and other child failures still stop the review.
+- Added a checker for Ruby that compares Codegraph's go-to-definition, reference lists, and rename previews with what the Ruby parser and a running Ruby say about the same names.
+- The Rust rules for Ruby now find the method that a call on `self` or on a class means, through base classes, modules and test groups. They stay switched off, so answers for Ruby files do not change.
+- The Rust rules for Ruby now read variables, modules and constants. They stay switched off, so answers for Ruby files do not change.
+- The Rust rules for Ruby now know of what class a value is, and what a keyword or a symbol in a call names. What other code changes in a class or an object is only a likely answer. The rules stay switched off, so answers for Ruby files do not change.
+- The Rust rules for Ruby now say on which files a file depends: those that it requires, and those with what its names mean. They stay switched off, so answers for Ruby files do not change.
+- Added a checker for SQL that compares Codegraph's go-to-definition, reference lists, and rename previews with what PostgreSQL and SQLite say about the same names.
+- Repaired the SQL answer checker: aggregates, renames in `DO` blocks, columns that take the name of an alias, and variables whose names begin alike. Temporary schemas and needless quotes no longer make a rename look unsafe.
+- Added a checker for Terraform that compares Codegraph's go-to-definition, reference lists, and rename previews with what Terraform itself says about the same names.
+
 ## [3.18.1] - 2026-12-31
 
 ### Fixed
@@ -1623,7 +1652,8 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.18.1...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.19.0...HEAD
+[3.19.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.19.0
 [3.18.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.18.1
 [3.18.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.18.0
 [3.17.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.17.0

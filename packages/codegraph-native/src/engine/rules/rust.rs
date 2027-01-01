@@ -5,7 +5,7 @@ use crate::engine::answers::{Doubt, DoubtKind};
 use crate::engine::facts::flags::rust as marks;
 use crate::engine::facts::{rust, DeclKind, Flags, Kind, Meaning, Place, Roles};
 use crate::engine::name::Name;
-use crate::engine::resolve::{rust as paths, Said};
+use crate::engine::resolve::{rust as paths, Said, Ty};
 use unicode_normalization::UnicodeNormalization;
 
 mod edits;
@@ -40,6 +40,7 @@ pub(super) static RULES: Rules = Rules {
     symbols: None,
     quoted: |node, _| Some(node.byte_range()),
     documented: None,
+    known_as: None,
     normal: Some(|name| {
         let raw = name.strip_prefix("r#");
         // A format count ends in `$`, which the shared word reader accepts
@@ -62,6 +63,8 @@ pub(super) static RULES: Rules = Rules {
     constructor: None,
     telling_decls: usize::MAX,
     import_target: |r, id, from| r.rust_target(id, from),
+    // The walk through the clauses of a crate follows them itself.
+    loaded: |_, _, _| Ty::Unknown,
     imported: |r, at, id, usage| r.rust_import(at, id, usage),
     ordered: Some(|r, at, each, found| r.rust_ordered(at, each, found)),
     in_build: Some(|r, at, all| r.rust_in_build(at, all)),

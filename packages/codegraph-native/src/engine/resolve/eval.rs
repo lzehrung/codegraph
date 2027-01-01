@@ -112,7 +112,7 @@ impl<'g> Resolver<'g> {
             Term::ConstraintOf { base, index } => self.constraint_of(part(base), index),
             Term::TypeOf(value) => self.eval(at.at(value)).as_written(),
             Term::WithTarget { value, .. } => self.eval(at.at(value)),
-            Term::Loaded(import) => self.loaded(at, import),
+            Term::Loaded(import) => (self.rules.loaded)(self, at, import),
             Term::Exports => Ty::Module(Module::File(at.file())),
             Term::BuiltIn(name) => Ty::Outside(Origin::Named(at.spelling(name))).type_name(),
             Term::Space(path) => {
@@ -348,6 +348,11 @@ impl<'g> Resolver<'g> {
                     each => self.type_of(each),
                 });
                 self.per_build(types.collect())
+            }
+            // Each build has a body of its own for one type.
+            Resolution::OneOf(set) if self.sets.borrow()[set as usize].is_one => {
+                let first = self.sets.borrow()[set as usize].targets[0];
+                self.type_of(Resolution::from(first))
             }
             Resolution::Module(module) => Ty::Module(module),
             Resolution::External => Ty::Outside(Origin::Closed),

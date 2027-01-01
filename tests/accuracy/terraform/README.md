@@ -43,6 +43,8 @@ node scripts/accuracy/terraform/score.mjs <release-dist> <pinned> <scratch>/scor
 node scripts/accuracy/terraform/audit.mjs <pinned> --answers <scratch>/answers --cache-dir <scratch>/cache
 ```
 
+To score a build of a checkout, name its `dist` and leave out `--released 3.18.1`. The container has only the release, so Codegraph then reads the projects outside of it. The judge and its renames stay inside.
+
 Use `-` for the pinned directory to work on the small projects alone. `TERRAFORM_CORPUS=<file>` names another list of projects in the format of `corpus.json`. Git holds the answers of the marked workspace only; for the others the manifest has digests and counts.
 
 Terraform is under the Business Source License 1.1. The image is for this test only, and Git holds nothing of Terraform.

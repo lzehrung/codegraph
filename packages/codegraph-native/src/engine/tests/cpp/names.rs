@@ -150,7 +150,8 @@ KIT_TEST2(size) { apart(size); }
         ("main.cpp", "return |size ?", "grow(int |size)"),
         ("main.cpp", "by = |size;", "apart(int |size)"),
         ("main.cpp", "KIT_TRY { |apart(size)", "void |apart"),
-        ("main.cpp", "apart(|size); }", "int |size;\nKIT_END"),
+        // It stands further down in the text.
+        ("main.cpp", "apart(|size); }", "~int |size;\nKIT_END"),
         ("main.cpp", "(|KIT_CALL *hook", "#define |KIT_CALL"),
         ("main.cpp", "|KIT_TEST(size, grow)", "#define |KIT_TEST"),
         ("main.cpp", "|KIT_END\n\nKIT_TEST", "#define |KIT_END"),
@@ -333,6 +334,25 @@ done: return dm::add(7, 8);
 }
 
 #[test]
+fn a_name_that_only_comes_later_is_likely() {
+    let main = "#include \"gone.h\"\nint first() { return size() + first(); }\nint size() { return 1; }\nint last() { return size(); }\n";
+    check(&[("main.cpp", main)], &[
+        ("main.cpp", "return |size() +", "~int |size() { return 1"),
+        ("main.cpp", "+ |first()", "int |first()"),
+        ("main.cpp", "return |size(); }", "int |size() { return 1"),
+    ]);
+}
+
+#[test]
+fn a_macro_counts_from_the_include_on_that_brings_it() {
+    let main = "int SIZE = 0;\n#include \"kit.h\"\nint first = SIZE;\n";
+    check(&[("kit.h", "#define SIZE 3\n"), ("main.cpp", main)], &[
+        ("main.cpp", "int |SIZE", "int |SIZE"),
+        ("main.cpp", "first = |SIZE", "#define |SIZE"),
+    ]);
+}
+
+#[test]
 fn a_macro_ends_where_the_text_takes_it_back() {
     let kit = "#define ROW int
 #define SIZE 4
@@ -471,6 +491,140 @@ template <class Page> class Book : public is_box<Page> {
         (!is_fair).then(|| format!("{quote} is {found}, not {wanted}"))
     });
     assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
+}
+
+#[test]
+fn a_macro_beside_a_head_or_a_name_takes_the_place_of_neither() {
+    let kit = "#define KIT_LOCKS(what)
+#define KIT_UNUSED
+#define KIT_BIND(what, type) what<type>
+struct Mutex { int by; };
+template <class T> struct Shelf { int size; };
+struct Box {
+  void grow(int by)
+      KIT_LOCKS(mutex_) {
+    size_ = by;
+  }
+  void lock(int wide) const;
+  int put(const int* row KIT_UNUSED, int at KIT_UNUSED) { return *row + at; }
+  Mutex mutex_;
+  int size_;
+};
+class KIT_UNUSED Kept {
+ public:
+  static int first(int by)
+      KIT_LOCKS(mutex_);
+  int size_;
+};
+template <class Base> struct Made : Base { Made(int by) : Base(by) {} };
+#define KIT_TEST_F(fixture, name) void name()
+struct Fixture { int held; };
+";
+    let main = "#include \"kit.h\"
+int by, wide, row, at;
+void Box::lock(int wide) const
+    KIT_LOCKS(mutex_) {
+  use(wide, size_);
+}
+struct Wide : Shelf<int> {
+  typedef typename KIT_BIND(Shelf, int) Bound;
+  using Shelf<int>::size;
+};
+int after(int by) { return by + 1; }
+KIT_TEST_F(Fixture, grows) { held = 2; }
+int kept(Kept* kept) { return Kept::first(3) + kept->size_; }
+";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[
+        ("main.cpp", "{ |held = 2", "~Fixture { int |held"),
+        ("main.cpp", "KIT_TEST_F(|Fixture", "~struct |Fixture"),
+        ("main.cpp", "|Kept::first", "class KIT_UNUSED |Kept"),
+        ("main.cpp", "Kept::|first(3)", "static int |first"),
+        ("main.cpp", "kept->|size_", "      KIT_LOCKS(mutex_);\n  int |size_"),
+        ("kit.h", ": |Base(by)", "template <class |Base>"),
+        ("kit.h", "size_ = |by;", "void grow(int |by)"),
+        ("kit.h", "|KIT_LOCKS(mutex_) {", "#define |KIT_LOCKS"),
+        ("kit.h", "KIT_LOCKS(|mutex_) {", "Mutex |mutex_;"),
+        ("kit.h", "return *|row", "const int* |row KIT_UNUSED"),
+        ("kit.h", "*row + |at", "int |at KIT_UNUSED"),
+        ("kit.h", "row |KIT_UNUSED", "#define |KIT_UNUSED"),
+        ("main.cpp", "use(|wide", "Box::lock(int |wide)"),
+        ("main.cpp", "wide, |size_)", "int |size_;"),
+        ("main.cpp", "KIT_LOCKS(|mutex_)", "Mutex |mutex_;"),
+        ("main.cpp", "|KIT_BIND(Shelf", "#define |KIT_BIND"),
+        ("main.cpp", "Shelf<int>::|size", "~int |size; };\nstruct Box"),
+        ("main.cpp", "return |by + 1", "after(int |by)"),
+    ]);
+}
+
+#[test]
+fn text_that_has_lost_its_class_is_only_likely() {
+    // With too many braces before it, the class ends early for the parser.
+    let kit = "class Box { int by;
+};
+  Box() : size_(0) {}
+  void open(const char* path) {}
+  int size_;
+};
+";
+    let main = "#include \"kit.h\"\nvoid run() { open(\"path\"); }\n";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[("main.cpp", "|open(\"path\")", "~  void |open(const char*")]);
+}
+
+#[test]
+fn an_import_brings_what_its_module_exports() {
+    let core = "export module kit.core;\nexport int size() { return wide(); }\nint wide();\nexport namespace kit { struct Row { int by; }; }\nexport { int late; }\n";
+    let own = "module kit.core;\nint wide() { return late; }\n";
+    let main = "import kit.core;\nimport twice;\nint use(kit::Row row) { return size() + row.by + wide() + late + both(); }\n";
+    let [one, two] = ["export module twice;\nexport int both();\n", "export module twice;\nexport int both() { return 2; }\n"];
+    let files = [("core.cppm", core), ("core.cpp", own), ("main.cpp", main), ("one.cppm", one), ("two.cppm", two), ("other.cpp", "int size();\n")];
+    check(&files, &[
+        ("main.cpp", "return |size()", "int |size() {"),
+        ("main.cpp", "kit::|Row", "struct |Row"),
+        ("main.cpp", "row.|by", "int |by"),
+        ("main.cpp", "+ |late", "int |late"),
+
+        ("core.cpp", "return |late", "int |late"),
+        ("core.cpp", "int |wide", "int |wide() { return late"),
+    ]);
+    let now = Fixture::new(&files).now();
+    assert_eq!(ask(&now, "main.cpp", main, "|wide()"), ["External"]);
+}
+
+#[test]
+fn a_macro_in_a_class_can_declare_what_it_is_given() {
+    let kit = "#define KIT_VALUE(name) int name
+#define KIT_FIXED(name) name(const name&) = delete
+extern KIT_VALUE(size);
+class Box { public: KIT_VALUE(size); int fill() const; Box(); KIT_FIXED(Box); };
+class Lid { KIT_VALUE(wide); int fill() const; int wide; };
+";
+    let main = "#include \"kit.h\"\nint Box::fill() const { return size; }\nint use(Box& box) { return box.size + size; }\nBox* made = new Box();\nint Lid::fill() const { return wide; }\n";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[
+        ("main.cpp", "{ return |size; }", "~KIT_VALUE(|size); int fill"),
+        ("main.cpp", "box.|size", "~KIT_VALUE(|size); int fill"),
+        ("main.cpp", "+ |size", "extern KIT_VALUE(|size)"),
+        ("main.cpp", "new |Box()", "class |Box"),
+        ("main.cpp", "return |wide", "const; int |wide"),
+    ]);
+}
+
+#[test]
+fn a_class_with_a_body_for_each_build_is_one_class() {
+    let kit = "#ifdef KIT_SMALL
+class Core { public: int size; int by() { return size; } };
+#else
+class Core { public: int size; int wide; int by() { return size + 1; } };
+#endif
+class Box : public Core { public: int fill(); };
+";
+    let main = "#include \"kit.h\"\nint wide;\nint Box::fill() { return wide + size; }\nint use(Box box, Core core) { return box.wide + core.by(); }\n";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[
+        ("kit.h", "by() { return |size; }", "class Core { public: int |size; int by() { return size; }"),
+        ("kit.h", "by() { return |size + 1", "class Core { public: int |size; int wide"),
+        ("main.cpp", "return |wide + size", "~int |wide; int by"),
+        ("main.cpp", "box.|wide", "int |wide; int by"),
+        ("main.cpp", "core.|by()", "~int |by() { return size + 1"),
+    ]);
 }
 
 /// Until somebody has worked out what a list can miss, none of them says that it is complete.

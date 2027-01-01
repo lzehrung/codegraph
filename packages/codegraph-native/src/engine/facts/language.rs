@@ -19,6 +19,7 @@ pub(crate) enum Language {
     /// A `.h` that nobody has mapped to one of the two. Its text says which it is ([`Language::of_text`]).
     CHeader,
     Ruby,
+    Terraform,
 }
 
 /// Languages whose files can refer to each other. Shared code only compares families with each other. How one differs
@@ -33,12 +34,13 @@ pub(crate) enum Family {
     Jvm,
     Cpp,
     Ruby,
+    Terraform,
 }
 
 /// The grammar that also reads JSON with comments, by its id.
 pub(crate) const JSON_GRAMMAR: &str = "js";
 
-pub(crate) const LANGUAGES: [Language; 13] = [
+pub(crate) const LANGUAGES: [Language; 14] = [
     Language::Go,
     Language::JavaScript,
     Language::TypeScript,
@@ -52,6 +54,7 @@ pub(crate) const LANGUAGES: [Language; 13] = [
     Language::Cpp,
     Language::CHeader,
     Language::Ruby,
+    Language::Terraform,
 ];
 
 impl Language {
@@ -74,6 +77,7 @@ impl Language {
             Self::Cpp => "cpp",
             Self::CHeader => "c-header",
             Self::Ruby => "ruby",
+            Self::Terraform => "terraform",
         }
     }
 
@@ -87,6 +91,7 @@ impl Language {
             Self::Java | Self::Kotlin => Family::Jvm,
             Self::C | Self::Cpp | Self::CHeader => Family::Cpp,
             Self::Ruby => Family::Ruby,
+            Self::Terraform => Family::Terraform,
         }
     }
 

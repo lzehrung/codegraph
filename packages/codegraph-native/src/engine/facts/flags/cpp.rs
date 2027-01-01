@@ -20,4 +20,16 @@ own_flags! {
     FIRST = 8 => first,
     /// A macro that its file takes back with an `#undef`.
     UNDONE = 9 => undone,
+    /// A macro that puts something in front of what it is given, or makes one word of both: `::call`, `_##call`.
+    JOINS = 10 => joins,
+    /// A template that no call means whose types do not fit: `KIT_ENABLE_IF(..)`, `-> decltype(..)`.
+    PICKY = 11 => picky,
+    /// A variable with arguments behind its name, like the call of a macro.
+    CALLED = 12 => called,
+    /// Its written type starts with `const`. For a function that is what it gives.
+    FIXED = 13 => fixed,
+    /// A function that leaves its object as it is: `int size() const`.
+    READS = 14 => reads,
+    /// A function with parameters for types of its own.
+    TEMPLATE = 15 => template,
 }
