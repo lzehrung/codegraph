@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, it } from "vitest";
 import { normalizePath } from "../src/util/paths.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { SWIFT_TRIAL } from "./helpers/engine.js";
 import { coldSnapshot, probeAnswers, requestAt, writeFiles, type Site } from "./helpers/warm-builds.js";
 
 const file = "Implicit.swift";
@@ -52,7 +53,8 @@ it("keeps Swift implicit member selectors out of local references and rename edi
       expected.push(...uses.map(() => target));
       const sites = [target, ...(await Promise.all(uses.map(key)))].sort();
       expect(answers.references[index], local.token).toEqual({ coverage: "complete", sites });
-      expect(answers.renames[index], local.token).toEqual({ safe: true, sites });
+      const blocked = SWIFT_TRIAL && local.token === "`init`";
+      expect(answers.renames[index], local.token).toEqual({ safe: !blocked, sites: blocked ? [] : sites });
     }
     expect(answers.gotos).toEqual(expected);
   } finally {

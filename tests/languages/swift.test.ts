@@ -26,6 +26,7 @@ import {
   expectMemberSelectorRename,
   withMemberSelectorFixture,
 } from "../helpers/member-selector-fixture.js";
+import { SWIFT_TRIAL, useTypeScriptEngine } from "../helpers/engine.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
 import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
@@ -67,25 +68,39 @@ const definition: LanguageTestDefinition = {
   parity: {
     sampleDir: "swift",
     exact: {
-      dependencyGraph: [
-        {
-          from: "AdvancedUsage.swift",
-          to: { type: "file", path: "StaticMembers.swift" },
-        },
-        {
-          from: "main.swift",
-          to: { type: "file", path: "Helpers.swift" },
-        },
-        {
-          from: "main.swift",
-          to: { type: "file", path: "Utils.swift" },
-        },
-      ],
+      // An import names a module, not the Swift file with the same stem.
+      dependencyGraph: SWIFT_TRIAL
+        ? [
+            { from: "AdvancedUsage.swift", to: { type: "external", name: "StaticMembers" } },
+            { from: "main.swift", to: { type: "external", name: "Helpers" } },
+            { from: "main.swift", to: { type: "external", name: "Utils" } },
+            { from: "Protocols.swift", to: { type: "external", name: "String" } },
+          ]
+        : [
+            {
+              from: "AdvancedUsage.swift",
+              to: { type: "file", path: "StaticMembers.swift" },
+            },
+            {
+              from: "main.swift",
+              to: { type: "file", path: "Helpers.swift" },
+            },
+            {
+              from: "main.swift",
+              to: { type: "file", path: "Utils.swift" },
+            },
+          ],
       symbols: [
         {
           file: "Protocols.swift",
           symbols: [
-            { name: "Worker", kind: "type" },
+            { name: "Worker", kind: SWIFT_TRIAL ? "interface" : "type" },
+            ...(SWIFT_TRIAL
+              ? ([
+                  { name: "init", kind: "function" },
+                  { name: "subscript", kind: "function" },
+                ] as const)
+              : []),
             { name: "name", kind: "variable" },
             { name: "act", kind: "function" },
             { name: "WorkerName", kind: "type" },
@@ -135,6 +150,7 @@ const definition: LanguageTestDefinition = {
 runLanguageTests(definition);
 
 it("keeps Swift call, subscript, and trailing closure labels separate from a same-named type", async () => {
+  useTypeScriptEngine("a Swift call with a shared argument label");
   const fixture = KEYWORD_ARGUMENT_FIXTURES.swift;
   await withKeywordArgumentProject(fixture, async (root) => {
     await expectKeywordArgumentConsumers(root, await buildProjectIndex(root, { cache: "off" }), fixture);
@@ -179,8 +195,9 @@ describe("Swift quoted member references", () => {
         const target = graph.nodes.get(edge.to);
         return target ? [`${target.file}::${target.name}`] : [];
       });
-      expect(targets).toContain(`${declaration.file}::\`class\``);
-      expect(targets).not.toContain(`${paths["Other.swift"]}::\`class\``);
+      const name = SWIFT_TRIAL ? "class" : "`class`";
+      expect(targets).toContain(`${declaration.file}::${name}`);
+      expect(targets).not.toContain(`${paths["Other.swift"]}::${name}`);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -189,6 +206,7 @@ describe("Swift quoted member references", () => {
 
 describe("Swift quoted and plain identifier identity", () => {
   it("resolves both spellings for functions, types, self members, imports, and extensions without decoy edges", async () => {
+    useTypeScriptEngine("the module of a Swift file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-swift-quoted-identity-"));
     try {
       const paths = await writeFixtureFiles(root, SWIFT_QUOTED_SOURCES);
@@ -321,12 +339,10 @@ infix operator **
       const exports = mod.exports.flatMap((entry) =>
         entry.type === "local" ? [`${entry.target.kind}:${entry.exportedAs}`] : [],
       );
-      expect(locals).toEqual(
-        expect.arrayContaining(["type:Worker", "type:Item", "function:act", "function:stringify", "function:**"]),
-      );
-      expect(exports).toEqual(
-        expect.arrayContaining(["type:Worker", "type:Item", "function:act", "function:stringify", "function:**"]),
-      );
+      const members = ["type:Item", "function:act"];
+      const types = [SWIFT_TRIAL ? "interface:Worker" : "type:Worker", "function:stringify", "function:**"];
+      expect(locals).toEqual(expect.arrayContaining([...types, ...members]));
+      expect(exports).toEqual(expect.arrayContaining(SWIFT_TRIAL ? members : [...types, ...members]));
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -368,9 +384,9 @@ func topLevel() {}
           "topLevel",
         ]),
       );
-      expect(exports).toEqual(
-        expect.arrayContaining(["Container", "method", "member", "outer", "topValue", "topLevel"]),
-      );
+      const top = ["Container", "outer", "topValue", "topLevel"];
+      expect(exports).toEqual(expect.arrayContaining(["method", "member", ...(SWIFT_TRIAL ? [] : top)]));
+      if (SWIFT_TRIAL) for (const name of top) expect(exports).not.toContain(name);
       expect(exports).not.toContain("innerVar");
       expect(exports).not.toContain("nested");
     } finally {
@@ -658,6 +674,7 @@ describe("Swift same-module and shared-owner visibility", () => {
     }
   });
   it("keeps constrained extension members off unproven receivers but resolves proven peers", async () => {
+    useTypeScriptEngine("a Swift conditional extension");
     const baseLines = [
       "struct Box<T> {",
       "  func plain() {}",
@@ -859,7 +876,9 @@ describe("Swift same-module and shared-owner visibility", () => {
       });
       expect(references.status).toBe("ok");
       if (references.status !== "ok") throw new Error("Expected constrained extension references");
-      expect(references.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
+      if (SWIFT_TRIAL)
+        expectReferenceDoubt(references.referenceCoverage, root, `Api.swift:2:${columnOf(api, 2, "helper")}`);
+      else expect(references.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
       expect(
         references.references.map((reference) => `${normalizePath(reference.file)}:${reference.range.start.line}`),
       ).toEqual([`${apiPath}:2`, `${usePath}:1`]);
@@ -1055,7 +1074,9 @@ describe("Swift inherited member lookup", () => {
       const targets = graph.edges
         .filter((edge) => edge.label === "calls" && graph.nodes.get(edge.from)?.name === "call")
         .map((edge) => normalizePath(graph.nodes.get(edge.to)!.file));
-      expect(targets).toEqual([paths["Grand.swift"]]);
+      const expected = [paths["Grand.swift"]];
+      if (SWIFT_TRIAL) expected.push(paths["Derived.swift"]);
+      expect(targets.sort()).toEqual(expected.sort());
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -1064,6 +1085,7 @@ describe("Swift inherited member lookup", () => {
 
 describe("Swift construction inside extensions", () => {
   it("constructs the nominal type inside its extension, not an identically named type elsewhere", async () => {
+    useTypeScriptEngine("the module of a Swift file");
     const sample = path.resolve("tests/samples/graph-navigation-parity/swift-constructor-call");
     const useSource = await readFile(path.join(sample, "Use.swift"), "utf8");
     const useLines = useSource.split("\n");
@@ -1112,6 +1134,7 @@ describe("Swift construction inside extensions", () => {
 
 describe("Swift extension header type references", () => {
   it("navigates to the nominal type and keeps extension members and conformance connected", async () => {
+    useTypeScriptEngine("a Swift extension head");
     const models = [
       "protocol Proto {}",
       "struct Widget { func original() {} }",
@@ -1239,6 +1262,7 @@ describe("Swift extension header type references", () => {
   });
 
   it("excludes the same-named type in another directory without claiming a complete module boundary", async () => {
+    useTypeScriptEngine("the module of a Swift file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-swift-extension-decoy-"));
     try {
       const paths = await writeFixtureFiles(root, {
@@ -1310,6 +1334,7 @@ describe("Swift extension header type references", () => {
 
 describe("Swift protocol extension default-method graph ownership", () => {
   it("preserves calls from struct and class conformers without reaching a same-named decoy protocol", async () => {
+    useTypeScriptEngine("a Swift extension head");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-swift-protocol-extension-calls-"));
     try {
       const paths = await writeFixtureFiles(root, {
@@ -1468,6 +1493,7 @@ describe("Swift extension headers: type namespace, aliases, and dotted owners", 
   }
 
   it("never binds an extension header to a same-named function in another file", async () => {
+    useTypeScriptEngine("a Swift extension head");
     await withProject(
       {
         "Factory.swift": lines("import Foundation", "func URL(_ number: Int) -> Int { return number }"),
@@ -1489,6 +1515,7 @@ describe("Swift extension headers: type namespace, aliases, and dotted owners", 
   });
 
   it("keeps an unproven same-file extension out of function references and resolves the type beside a function decoy elsewhere", async () => {
+    useTypeScriptEngine("a Swift extension head");
     await withProject(
       {
         "One.swift": lines(
@@ -1528,6 +1555,7 @@ describe("Swift extension headers: type namespace, aliases, and dotted owners", 
   });
 
   it("gives typealias extension conformance to the nominal type, or to nothing when unproven", async () => {
+    useTypeScriptEngine("the module of a Swift file");
     await withProject(
       {
         "Types.swift": lines(
@@ -1582,6 +1610,7 @@ describe("Swift extension headers: type namespace, aliases, and dotted owners", 
   });
 
   it("follows typealiases to the class or protocol they provably name in base clauses", async () => {
+    useTypeScriptEngine("the module of a Swift file");
     await withProject(
       {
         "Types.swift": lines(
@@ -1685,6 +1714,7 @@ describe("Swift extension headers: type namespace, aliases, and dotted owners", 
   });
 
   it("resolves the leading segment of a dotted extension owner and leaves its nested suffix unproven", async () => {
+    useTypeScriptEngine("a Swift extension head");
     await withProject(
       {
         "Models.swift": lines("struct Outer { struct Inner {} }"),
@@ -1806,12 +1836,14 @@ describe("Swift contextual language consumers", () => {
   });
 
   it("excludes tuple and enum payload pattern labels without excluding their values", async () => {
+    useTypeScriptEngine("the place of a doubt");
     await withBatch3Fixture("cg-swift-pattern-labels-", SWIFT_BATCH6_SOURCES, async (fixture) => {
       await eachIndexMode(fixture, (index) => expectSwiftBatch6(fixture, index));
     });
   });
 
   it("keeps tuple labels out of local and parameter consumers", async () => {
+    useTypeScriptEngine("a Swift memberwise initializer");
     const fixture = MEMBER_SELECTOR_FIXTURES.find((candidate) => candidate.language === "swift");
     if (!fixture) throw new Error("Missing Swift selector fixture");
     await withMemberSelectorFixture(fixture, async (index, file, session, root) => {

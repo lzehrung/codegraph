@@ -24,6 +24,7 @@ mod shape;
 mod spelling;
 mod stored;
 pub(crate) mod sql;
+pub(crate) mod swift;
 pub(crate) mod terraform;
 mod tokens;
 pub(crate) mod zig;
