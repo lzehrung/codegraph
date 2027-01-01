@@ -1015,6 +1015,28 @@ impl<'g> Resolver<'g> {
         Some(Resolution::Several(self.set(Set { targets, rest: None, is_one: true })))
     }
 
+    /// Whether a use certainly means what a reader is shown for it. Of the definitions of a macro in the arms of an `#if`,
+    /// the text seldom says which one the usual build has, and `#ifndef KIT_SIZE` can ask for one from outside.
+    pub(crate) fn cpp_is_decided(&self, id: UseId, shown: Target) -> bool {
+        let Some(item) = self.item_behind(shown.into()).filter(|item| item.container == MACROS) else { return true };
+        let macros = ThingKey::new(self.unit, self.file, MACROS);
+        let all = self.reader.members(macros, Meaning::VALUE, item.name).found;
+        let Some(own) = all.iter().find(|each| Target::Declaration(each.symbol) == shown) else { return true };
+        let each = &self.facts.uses[id];
+        if self.own_start(own).is_some_and(|start| start > each.span.start) {
+            return false;
+        }
+        if !item.flags.has(Flags::VARIANT) {
+            return true;
+        }
+        let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: each.usage, scope: None };
+        let Some((Resolution::Several(set), _)) = self.cpp_macro(&ask, matches!(each.place, Place::Member(_))) else { return true };
+        let targets = &self.sets.borrow()[set as usize].targets;
+        let flags = targets.iter().filter_map(|target| all.iter().find(|each| Target::Declaration(each.symbol) == *target)).map(|each| each.flags);
+        let mut usual = flags.filter(|flags| !marks::unusual(*flags));
+        usual.next().is_some_and(|first| !marks::chosen(first) || usual.next().is_none())
+    }
+
     /// What the name of a declaration means, which can be a macro.
     fn cpp_declared(&self, id: UseId, decl: DeclId, found: Resolution) -> Resolution {
         let own = &self.facts.decls[decl];

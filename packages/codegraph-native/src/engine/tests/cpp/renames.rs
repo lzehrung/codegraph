@@ -112,7 +112,7 @@ fn a_macro_of_each_build_is_renamed_as_one() {
         assert_eq!(renamed(&files, "kit.h", quote, "KIT_LINES"), format!("{uses}, {other}"));
     }
     let asked = renamed(&files, "kit.h", "|KIT_SIZE 8", "KIT_WIDTH");
-    assert!(asked.starts_with("kit.h:6:9 KIT_SIZE, main.c:2:35 KIT_SIZE, Configured"), "{asked}");
+    assert!(asked.starts_with("kit.h:6:9 KIT_SIZE, main.c:2:35 KIT_SIZE, ") && asked.contains("Configured"), "{asked}");
 }
 
 #[test]

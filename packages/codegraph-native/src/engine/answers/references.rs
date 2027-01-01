@@ -862,10 +862,13 @@ impl Search<'_> {
                 // One of several bindings can keep the old name, or belong to an alias. Where a build decides, only what
                 // some build means is left.
                 let is_one = matches!(each.lexical, Lexical::Among(_)) && facts.rules().ordered.is_none();
+                // Whichever a build means, the list has it.
+                let is_any = !is_shared && results.set(id).is_some_and(|set| set.is_one);
                 let is_more = is_one || results.set(id).is_some_and(|set| set.rest.is_some());
                 if open == Some(Reason::MayBeHidden) {
                     found.doubts.push(doubt(DoubtKind::OpenUse(Reason::MayBeHidden)));
-                } else if facts.rules().is_decided.is_some()
+                } else if !is_any
+                    && facts.rules().is_decided.is_some()
                     && resolve::is_undecided(file, facts, self.generation.reader(), results, id)
                 {
                     found.doubts.push(doubt(DoubtKind::OpenUse(Reason::BuildVariants)));

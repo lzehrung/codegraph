@@ -30,6 +30,7 @@ pub(super) static RULES: Rules = Rules {
     quoted,
     parts: Some(answers::cpp::parts),
     announcements: Some(answers::cpp::announcements),
+    is_decided: Some(|resolver, id, shown, _| resolver.cpp_is_decided(id, shown)),
     exported_as: Some(answers::cpp::exported_as),
     related: Some(answers::cpp_names::related),
     unproven: answers::cpp_names::unproven,

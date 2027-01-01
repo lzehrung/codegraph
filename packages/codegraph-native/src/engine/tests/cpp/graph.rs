@@ -107,7 +107,7 @@ fn a_declaration_uses_what_its_types_are_made_of() {
 
 #[test]
 fn a_macro_with_one_definition_is_called() {
-    // A library can have the ones in small letters, and `KIT_SIZE` is another one in each build.
+    // A library can have the ones in small letters. Each build has one `KIT_SIZE`.
     let kit = "#ifndef KIT_PRINT
 #include <stdio.h>
 #define KIT_PRINT(text) puts(text)
@@ -132,8 +132,8 @@ static int old(by) int by; { return by; }
 int use(void) { KIT_PRINT(\"\"); kit_log(\"\"); return isodd(3) + KIT_SIZE(4) + old(5); }
 ";
     let calls = drawn(&[("kit.h", kit), ("main.c", main)])[0].clone();
-    let called = ["KIT_PRINT", "old"].map(|name| calls.iter().filter(|call| call.ends_with(&format!(" {name}"))).count());
-    assert_eq!((called, calls.len()), ([1; 2], 2), "{calls:?}");
+    let called = ["KIT_PRINT", "KIT_SIZE", "old"].map(|name| calls.iter().filter(|call| call.ends_with(&format!(" {name}"))).count());
+    assert_eq!((called, calls.len()), ([1; 3], 3), "{calls:?}");
 }
 
 #[test]
