@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use super::references::roles;
 use super::{is_type, Declared, Doubt, DoubtKind, Site};
 use crate::engine::facts::ruby::{sent_to, ANY_KEY};
-use crate::engine::facts::{flags::ruby as marks, is_own_file, Decl, DeclId, FileFacts, Flags, Meaning, Place, ScopeId, Usage, UseId, ROOT_PATH};
+use crate::engine::facts::{flags::ruby as marks, is_own_file, Decl, DeclId, FileFacts, Flags, Manner, Meaning, Place, ScopeId, Usage, UseId, ROOT_PATH};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
@@ -215,7 +215,7 @@ fn hiding(generation: &Generation, target: Declared, sites: &[Site], name: Name)
     }
     let is_hidden = |site: &&Site| {
         let Some(facts) = generation.facts(site.file) else { return true };
-        if !facts.uses[site.at].is_alone {
+        if facts.uses[site.at].manner != Manner::Alone {
             return false;
         }
         let mut variables = facts.decls.iter().filter(|(_, other)| other.flags.has(Flags::LOCAL) && facts.name(other.name) == name);

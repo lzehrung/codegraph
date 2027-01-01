@@ -552,7 +552,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             self.unknown(node);
         } else {
             let name = self.called(node, self.around.asked, Usage::Call(Some(0)));
-            self.b.facts.uses[name].is_alone = true;
+            self.b.facts.uses[name].manner = Manner::Alone;
             if let Some(mode) = Mode::of(text).filter(|_| self.around.is_body && self.around.itself == Itself::Class) {
                 self.mode = mode;
                 if mode.is_function {
@@ -659,7 +659,9 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         }
         method.filter(|method| method.kind() == "super").into_iter().for_each(|method| self.calls_above(method));
         let called = method.filter(|method| method.kind() != "super").map(|method| self.called(method, of, Usage::Call(count)));
-        called.into_iter().for_each(|called| self.b.facts.uses[called].is_alone = is_alone);
+        if let Some(called) = called.filter(|_| is_alone) {
+            self.b.facts.uses[called].manner = Manner::Alone;
+        }
         let hands_keys = |list: Node| parts(list).any(|each| matches!(each.kind(), "forward_argument" | "hash_splat_argument"));
         if arguments.is_some_and(hands_keys) {
             match called {

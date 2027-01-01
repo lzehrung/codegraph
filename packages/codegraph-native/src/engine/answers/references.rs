@@ -10,7 +10,7 @@ use super::renames::{new_name_obstacles, obstacles};
 use super::things::{block_name, keep_way, other_names, same, together};
 use super::{is_type, name_in, qualifier, Declared, How, Through};
 use crate::engine::facts::{
-    is_inner, of_values, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Meaning, Opening, Place,
+    is_inner, of_values, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Manner, Meaning, Opening, Place,
     ProjectedSpelling, Term, Usage, Use, UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
@@ -828,7 +828,7 @@ impl Search<'_> {
             if is_broken && self.unlike.iter().any(is_near) {
                 found.doubts.push(doubt(DoubtKind::SyntaxError));
             }
-            if each.tentative && self.unlike.iter().any(is_near) {
+            if each.manner == Manner::Tentative && self.unlike.iter().any(is_near) {
                 found.doubts.push(doubt(DoubtKind::OpenUse(Reason::Unsupported)));
             }
             let mut meant = None;

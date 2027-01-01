@@ -26,7 +26,7 @@ mod things;
 pub(crate) mod zig;
 
 use super::facts::{
-    is_overload, name_in, Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, Lexical, Place, ScopeKind, Term, Usage, UseId,
+    is_overload, name_in, Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, Lexical, Manner, Place, ScopeKind, Term, Usage, UseId,
 };
 use super::generation::Generation;
 use super::resolve::{FileResults, Resolution, Target};
@@ -132,7 +132,7 @@ pub(crate) enum How {
 impl How {
     fn of(generation: &Generation, file: FileId, id: UseId, target: Declared) -> Self {
         let Some(facts) = generation.facts(file) else { return Self::Exact };
-        if facts.uses[id].tentative { return Self::Tentative; }
+        if facts.uses[id].manner == Manner::Tentative { return Self::Tentative; }
         let is_member = target.get(generation).is_some_and(|decl| decl.flags.has(Flags::MEMBER));
         match facts.uses[id].place {
             // The key of a Go map is an ordinary expression.

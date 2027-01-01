@@ -441,8 +441,8 @@ stored_rows! {
     Use after last {
         name;
         lexical = Lexical::Free, place = Place::Bare, usage = Usage::Read, is_spaced = false,
-        scope = last.map_or(ScopeId::new(0), |last| last.scope), opened = None, tentative = false,
-        is_alone = false
+        scope = last.map_or(ScopeId::new(0), |last| last.scope), opened = None,
+        manner = Manner::Plain
     }
     Decl after last {
         name, kind, meaning, flags, stable;
@@ -495,6 +495,7 @@ stored_variants! {
     Binder { 0 Decl(decl), 1 Import(import), 2 Stars { from, sure, to } }
     Standing { 0 Sole, 1 Shared, 2 Replaced }
     Way { 0 Plain, 1 Require, 2 ForTests, 3 Within }
+    Manner { 0 Plain, 1 Tentative, 2 Alone }
     Exclusion { 0 Blank, 1 PackageClause, 2 Description, 3 LoaderOption }
     ProjectedSpelling { 0 Source, 1 Derived, 2 Pinned }
     Usage { 0 Read, 1 Write, 2 Call(args), 3 Construct(args), 4 Type, 5 Qualifier, 6 Either, 7 ElementName, 8 Perhaps, 9 Listed, 10 Decorator, 11 Literal, 12 Named }

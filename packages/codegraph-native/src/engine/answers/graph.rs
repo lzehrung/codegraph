@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use super::definition::data_behind;
 use super::{is_type, name_in, named_by, qualifier, Declared, Through};
 use crate::engine::facts::{
-    BaseKind, Builder, Decl, DeclId, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Typing, Unnamed,
+    BaseKind, Builder, Decl, DeclId, DeclKind, FileFacts, Flags, Manner, Place, ScopeId, ScopeKind, Term, Typing, Unnamed,
     Usage, UseId, EXPORTS_PATH,
 };
 use crate::engine::generation::Generation;
@@ -131,7 +131,7 @@ impl<'g> FileGraph<'g> {
         self.bases(facts, results);
         for (id, each) in facts.uses.iter() {
             // What looks like a call in a place that nobody read hardly is anything else.
-            if each.tentative && !matches!(each.usage, Usage::Call(_)) { continue; }
+            if each.manner == Manner::Tentative && !matches!(each.usage, Usage::Call(_)) { continue; }
             let resolved = results.of(id);
             let is_from_here = match resolved {
                 Resolution::Local(_) => true,
