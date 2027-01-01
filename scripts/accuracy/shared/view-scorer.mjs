@@ -74,6 +74,7 @@ export async function prepareViewScore(data, probe, check, options = {}) {
   const exported = freshName("CodegraphTruthName", spellings);
   const unexported = freshName("codegraphTruthName", spellings);
   const pick = (name) => (/^\p{Lu}/u.test(name) ? exported : unexported);
+  /** @type {{original: number, binding: number, self: number, alias?: number}} */
   const conventions = { original: 0, binding: 0, self: 0 };
   const missingByRole = {};
   const missing = [];

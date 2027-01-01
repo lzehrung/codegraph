@@ -23,6 +23,18 @@ ZLS establishes most real-project bindings, not the Zig compiler. In particular,
 
 The [source audit](audit.md) describes a check of 102 sampled names. The marker gate also rejects wrong owners, missing definitions, external names that become local, omitted references in a complete list, and an incomplete rename.
 
+## Codegraph 3.19.0
+
+The table gives the full view first and the hidden-file view second. A false-safe count includes only demonstrated failures, not previews whose effects could not be decided.
+
+| Project |         Right |       Wrong |       Missing | False complete |        False safe / offered |
+| ------- | ------------: | ----------: | ------------: | -------------: | --------------------------: |
+| clap    |   1,908/1,870 |     238/237 |   1,275/1,220 |          38/38 |       95 of 462 / 94 of 457 |
+| Zigup   |   2,038/2,006 |     255/251 |   1,122/1,110 |          49/45 |       81 of 587 / 77 of 578 |
+| ZLS     | 35,853/30,807 | 2,683/2,038 | 23,428/22,081 |        302/276 | 471 of 2,951 / 445 of 2,924 |
+
+The scorer accepted 2,281 alias destinations across all full and hidden views, including generated and small projects. ZLS still had 2,480 undecided safe previews in the full view because the compiler cannot check the complete project without its dependencies. All 40 sampled ZLS unsafe findings were confirmed independently; see [the audit](audit.md#rename-audit).
+
 ## Reproduce
 
 The Linux/amd64 toolchain is downloaded only when the images are built. The Dockerfile pins the Node base and every compiler and server archive by digest. The checker uses Zig 0.14.1 / ZLS 0.14.0 for older sources and Zig 0.17.1 / ZLS 0.17.1 for the library and small programs. The development Zig compiler and ZLS binary match the application pin; the binary runs the same language-server queries as the other versions, not the project's build or tests.
