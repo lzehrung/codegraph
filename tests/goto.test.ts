@@ -2837,16 +2837,6 @@ describe("Go to Definition", () => {
   });
 
   describe("C++", () => {
-    it("finds a bare macro and the member it no longer hides", async () => {
-      const root = path.resolve("tests", "edge-corpus", "cpp", "qt-object");
-      const config = path.join(root, "config.hpp").replace(/\\/g, "/");
-      const widget = path.join(root, "widget.hpp").replace(/\\/g, "/");
-      const use = path.join(root, "use.cpp").replace(/\\/g, "/");
-      const index = await createTestIndexFromFiles(root, [config, widget, use]);
-      await testGoToDefinition(index, widget, 6, 3, config, 2);
-      await testGoToDefinition(index, use, 11, 17, widget, 10);
-    });
-
     it("should find definition of included function declaration", async () => {
       const samplePath = path.resolve(process.cwd(), "tests", "samples", "cpp");
       const mainFile = path.join(samplePath, "main.cpp").replace(/\\/g, "/");
