@@ -87,6 +87,8 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
     let is_own = |each: &Declared| each.file == target.file && at_token.contains(&each.decl);
     let of_target: Vec<_> = all.iter().zip(&groups).filter(|((each, _), _)| is_own(each)).map(|(_, group)| *group).collect();
     let has_body = |group: usize| all.iter().zip(&groups).any(|((_, each), own)| *own == group && !marks::bodiless(each.flags));
+    // `extern "C"` and a function of C++ with the same parameters are two.
+    let is_plain = |group: usize| all.iter().zip(&groups).any(|((_, each), own)| *own == group && marks::plain(each.flags));
     // Each file with a body is a program of its own, whatever header they share.
     let bodies: HashSet<_> = all.iter().filter(|(_, each)| !marks::bodiless(each.flags)).map(|(each, _)| each.file).collect();
     // Whoever gives a member its body has to see the class.
@@ -94,7 +96,7 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
     let is_linked = !is_type(own.kind) && bodies.len() < 2;
     for ((each, decl), group) in all.iter().zip(&groups).filter(|((each, _), _)| *each != target) {
         let can_be = !is_apart && !marks::internal(decl.flags);
-        if of_target.contains(group) || can_be && is_linked {
+        if of_target.contains(group) || can_be && is_linked && is_plain(*group) == of_target.iter().any(|own| is_plain(*own)) {
             found.members.push(*each);
         } else if [target.file, each.file].into_iter().filter_map(|file| generation.facts(file)).any(has_lost_path) {
             found.doubts.push(doubt(DoubtKind::Linked, *each));
@@ -104,14 +106,12 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
     }
     // `int area(Width by);` and `int area(int by) {}` can be one function if a `typedef` stands between them.
     let count_of = |at: &Declared, each: &Decl| generation.facts(at.file).zip(each.signature).map(|(facts, own)| facts.signatures[own].params.range().len());
-    let is_said = of_target.iter().map(|own| all.iter().zip(&groups).filter(|(_, group)| *group == own).any(|((_, each), _)| marks::bodiless(each.flags)));
-    let (is_said, is_made) = (is_said.fold(false, |one, other| one | other), of_target.iter().any(|own| has_body(*own)));
-    if own.kind == DeclKind::Function && !is_member && is_said != is_made {
-        let is_half = |(at, each, _): &&(Declared, &Decl, bool)| {
-            each.container == own.container && marks::bodiless(each.flags) == is_made && count_of(at, each) == count_of(&target, own)
-                && !strays.iter().any(|(_, other, _)| other.path == each.path && marks::bodiless(other.flags) != is_made)
-        };
-        found.doubts.extend(strays.iter().find(is_half).map(|(at, ..)| doubt(DoubtKind::Linked, *at)));
+    let all_of_name = || all.iter().map(|(_, each)| *each).chain(strays.iter().map(|(_, each, _)| *each));
+    let is_made = |path| all_of_name().any(|each| each.path == path && !marks::bodiless(each.flags));
+    if own.kind == DeclKind::Function && !is_member && !strays.is_empty() {
+        let (is_own_made, count) = (is_made(own.path), count_of(&target, own));
+        let other = strays.iter().find(|(at, each, _)| each.container == own.container && count_of(at, each) == count && is_made(each.path) != is_own_made);
+        found.doubts.extend(other.map(|(at, ..)| doubt(DoubtKind::Linked, *at)));
     }
     // Two templates that only take some types can look alike.
     let is_body = |(each, decl): &&(Declared, &Decl)| each.file == target.file && decl.path == own.path && !marks::bodiless(decl.flags) && !marks::chosen(decl.flags);

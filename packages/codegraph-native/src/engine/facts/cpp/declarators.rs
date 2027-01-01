@@ -382,6 +382,7 @@ impl Cpp<'_, '_> {
             flags |= marks::PICKY;
         }
         let decl = name.and_then(|name| self.declare_function(name, flags, (around, container)));
+        let other = name.zip(decl).filter(|_| at.is_some()).and_then(|(name, decl)| self.in_opened_space(whole, name, decl));
         for head in std::mem::take(&mut self.heads) {
             self.b.facts.scopes[head].decl = decl.filter(|_| front.form == Form::Body);
         }
@@ -392,13 +393,12 @@ impl Cpp<'_, '_> {
         if let Some(decl) = decl {
             let own = parameters.map(|list| self.overload(list, node)).filter(|_| !self.state.is_plain);
             let own = own.map(|own| Name::new(&(own + &self.own_head(whole))));
-            let facts = &mut self.b.facts;
-            facts.decls[decl].signature = Some(signature);
-            if let Some(own) = own {
-                facts.decls[decl].path = of_name(path_of(facts.decls[decl].path, own));
-            }
-            if let Some(name) = name.filter(|_| at.is_some()) {
-                self.in_opened_space(whole, name, decl, own);
+            for decl in std::iter::once(decl).chain(other) {
+                let decl = &mut self.b.facts.decls[decl];
+                decl.signature = Some(signature);
+                if let Some(own) = own {
+                    decl.path = of_name(path_of(decl.path, own));
+                }
             }
         }
         if front.form != Form::Body {
@@ -409,15 +409,9 @@ impl Cpp<'_, '_> {
     }
 
     /// Declares `int Box::fill() {}` behind `using namespace kit;` once more as what it is if the class stands in there.
-    fn in_opened_space(&mut self, whole: Node, name: Node, decl: DeclId, own: Option<Name>) {
-        let Some((path, scope, flags)) = self.opened_place(whole, decl) else { return };
-        let signature = self.b.facts.decls[decl].signature;
-        let Some(other) = self.declare_function(name, flags, (scope, path)) else { return };
-        let other = &mut self.b.facts.decls[other];
-        other.signature = signature;
-        if let Some(own) = own {
-            other.path = of_name(path_of(other.path, own));
-        }
+    fn in_opened_space(&mut self, whole: Node, name: Node, decl: DeclId) -> Option<DeclId> {
+        let (path, scope, flags) = self.opened_place(whole, decl)?;
+        self.declare_function(name, flags, (scope, path))
     }
 
     fn opened_place(&mut self, mut whole: Node, decl: DeclId) -> Option<(TypePath, ScopeId, Properties)> {

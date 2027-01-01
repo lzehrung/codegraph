@@ -202,7 +202,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let facts = &builder.facts;
     let inner = facts.decls.iter().filter(|(_, decl)| {
         let is_value = matches!(decl.kind, DeclKind::Function | DeclKind::Variable) && decl.flags.has(Flags::LOCAL);
-        is_value && (marks::bodiless(decl.flags) || marks::called(decl.flags) || is_loud(facts.text(decl.name)))
+        is_value && (marks::bodiless(decl.flags) || is_loud(facts.text(decl.name)))
     });
     hidden.extend(inner.map(|(_, decl)| Beside { is_bare: true, ..Beside::new(facts.text(decl.name), decl.span) }));
     builder.beside(&hidden);
@@ -931,7 +931,7 @@ impl Cpp<'_, '_> {
         } else {
             of_values(self.b.container())
         };
-        if is_space && around == ROOT_PATH && self.b.text(path) != "std" {
+        if is_space && around == ROOT_PATH && self.b.text(path).split("::").next() != Some("std") {
             let names = self.b.text(path).split("::").map(|name| Name::new(name.trim()));
             self.spaces.push(names.filter(|name| *name != Name::new("")).fold(ROOT_PATH, path_of));
         }

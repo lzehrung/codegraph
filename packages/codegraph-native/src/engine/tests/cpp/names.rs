@@ -872,3 +872,10 @@ int use() { using namespace old; return 0; }
         ("main.cpp", "namespace |old; return", "~namespace |old { int size"),
     ]);
 }
+
+#[test]
+fn a_body_behind_an_opened_namespace_knows_its_parameters() {
+    let kit = "namespace kit { struct Box { int fill(int by); }; }\n";
+    let main = "#include \"kit.hpp\"\nusing namespace kit;\nint Box::fill(int by) { return by; }\n";
+    check(&[("kit.hpp", kit), ("kit.cpp", main)], &[("kit.cpp", "return |by", "int |by) {")]);
+}

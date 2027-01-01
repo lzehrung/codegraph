@@ -21,7 +21,7 @@ use crate::engine::text::Span;
 const MAX_NAMESAKES: usize = 64;
 
 /// The headers of C itself and of the usual systems, which a project hardly means behind `<`.
-static STANDARD: LazyLock<HashedSet<Name>> = LazyLock::new(|| {
+pub(crate) static STANDARD: LazyLock<HashedSet<Name>> = LazyLock::new(|| {
     let names = "assert complex ctype errno fenv float inttypes iso646 limits locale math setjmp signal stdalign stdarg \
         stdatomic stdbool stddef stdint stdio stdlib stdnoreturn string tgmath threads time uchar wchar wctype \
         dirent fcntl getopt glob io poll pthread regex sched semaphore strings termios unistd windows";

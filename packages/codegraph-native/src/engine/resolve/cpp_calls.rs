@@ -113,10 +113,13 @@ impl<'g> Resolver<'g> {
         scopes.any(|(_, scope)| scope.kind == ScopeKind::Head && scope.decl.is_none_or(is_open))
     }
 
-    /// Whether only the other one of two functions is a template, or a template that asks something of its types.
+    /// Whether only the other one of two functions is a template, or a template that asks something of its types. Of two with
+    /// the same parameters the class below hides the one that it takes with `using Base::size;`.
     fn is_plainer(&self, one: &Item<'g>, other: &Item<'g>) -> bool {
         let rank = |item: &Item<'g>| (marks::picky(item.flags), marks::template(item.flags));
-        rank(one) < rank(other)
+        let class = |item: &Item<'g>| self.type_key(item.symbol.file, item.container).filter(|_| item.flags.has(Flags::MEMBER)).map(of_key);
+        let is_below = || class(one).zip(class(other)).is_some_and(|(one, other)| one != other && self.is_key_above(one, other) == Some(true));
+        rank(one) < rank(other) || rank(one) == rank(other) && is_below() && self.cpp_takes_same(one, other)
     }
 
     /// Whether two functions have the same parameters.
@@ -319,9 +322,13 @@ impl<'g> Resolver<'g> {
     fn cpp_is_above(&self, one: &Ty<'g>, other: &Ty<'g>) -> Option<bool> {
         let (key, _) = one.clone().unapplied().thing()?;
         let (wanted, _) = other.clone().unapplied().thing()?;
-        let (mut open, mut seen) = (vec![of_key(key)], HashedSet::default());
+        self.is_key_above(of_key(key), of_key(wanted))
+    }
+
+    fn is_key_above(&self, key: ThingKey, wanted: ThingKey) -> Option<bool> {
+        let (mut open, mut seen) = (vec![key], HashedSet::default());
         while let Some(next) = open.pop() {
-            if next == of_key(wanted) {
+            if next == wanted {
                 return Some(true);
             }
             if !seen.insert(next) {

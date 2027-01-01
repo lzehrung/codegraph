@@ -44,7 +44,6 @@ fn what_others_need_by_its_name_keeps_it() {
     refuses("|code", "Outside");
     refuses("int |begin();", "Framework");
     refuses("int |begin(Error", "Framework");
-    refuses("namespace |kit", "Linked");
     assert_eq!(renamed(&[("kit.h", kit)], "kit.h", "|size", "other"), "");
 }
 
@@ -114,4 +113,14 @@ template <class T> struct Row { typedef T held; }; template <class T> typename B
 fn a_part_of_the_library_keeps_its_name() {
     let text = "#include <functional>\nstruct Row {};\nnamespace std { template <> struct hash<Row> { int size(); }; }\n";
     assert!(renamed(&[("main.cpp", text)], "main.cpp", "struct |hash", "other").contains("Outside"));
+}
+
+#[test]
+fn a_namespace_takes_a_new_name_with_all_of_its_parts() {
+    let (kit, main) = ("#include <vector>\nnamespace kit { int size(); }\n", "#include \"kit.hpp\"\nnamespace kit { int by; }\nint use() { return kit::size(); }\n");
+    let new = |kit: &str| renamed(&[("kit.hpp", kit), ("main.cpp", main)], "kit.hpp", "namespace |kit", "box");
+    assert_eq!(new(kit), "main.cpp:3:20 kit, + main.cpp:2:11 kit");
+    // A library can have a part of it, and a macro can open one.
+    assert!(new(&kit.replace("<vector>", "<kit/core.hpp>")).contains("Linked"));
+    assert!(new(&kit.replace("#include <vector>", "#define KIT_BEGIN namespace kit {")).contains("Linked"));
 }

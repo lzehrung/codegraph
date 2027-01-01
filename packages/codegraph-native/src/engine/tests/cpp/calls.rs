@@ -86,3 +86,12 @@ int Table::late() { return row(/*26*/).size; }
         ("main.cpp", "|by_class(odd)", "open"),
     ]);
 }
+
+#[test]
+fn a_class_hides_what_it_takes_from_above() {
+    let main = "struct Base { int f(int by) { return 1; } int f(long by) { return 2; } };
+struct Row : Base { using Base::f; int f(int by) { return 0; } };
+int use(Row row, long wide) { return row.f(1) + row.f(wide); }
+";
+    check(&[("main.cpp", main)], &[("main.cpp", "row.|f(1)", "; int |f(int by) { return 0"), ("main.cpp", "row.|f(wide)", "int |f(long by)")]);
+}

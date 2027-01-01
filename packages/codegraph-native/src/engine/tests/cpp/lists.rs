@@ -181,6 +181,8 @@ fn what_two_texts_write_in_two_ways_can_be_one() {
     assert_eq!(listed(&files, "kit.hpp", "int |area"), "Linked kit.cpp:2:5 area");
     assert_eq!(listed(&files, "kit.cpp", "int |area"), "Linked kit.hpp:2:5 area");
     assert_eq!(listed(&files, "kit.hpp", "int |size"), "");
+    let plain = [("kit.hpp", "extern \"C\" {\nint area(int by);\n}\n"), ("kit.cpp", other), ("far.hpp", "int area(int by);\n")];
+    assert_eq!(listed(&plain, "kit.hpp", "int |area"), "Linked far.hpp:1:5 area");
     // Two programs have a body, and nobody says which of them the other header is for.
     let two = [("kit.hpp", "int area(int by);\n"), ("one.cpp", other), ("two.cpp", other), ("far.hpp", "int area(int by);\n")];
     assert!(listed(&two, "one.cpp", "int |area").contains("Linked far.hpp:1:5 area"));

@@ -164,7 +164,6 @@ impl<'g> FileGraph<'g> {
             let is_shown = is_every
                 && matches!(resolved, Resolution::Target(_))
                 && match each.place {
-                    Place::Hint(_) => false,
                     Place::Declaration(decl) => !is_own(decl),
                     _ => true,
                 };
