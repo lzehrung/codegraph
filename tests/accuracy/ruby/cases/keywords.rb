@@ -19,4 +19,6 @@ class Counter
   end
 
   def add(other, count:) = other.tally(count:) # @def add_count=count @goto add_count=count
+
+  def double(count) = tally(count:) # @def double_count=count @goto double_count=count
 end
