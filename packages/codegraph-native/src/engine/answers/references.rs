@@ -952,7 +952,7 @@ impl Search<'_> {
             });
             let is_open = has_no_role || each.lexical == Lexical::Unsure || opened || is_among || is_binding;
             // Without a type for it, the key of an argument is one of a call.
-            let is_key = matches!(each.place, Place::Key(_)) && rules.reaches(At::Key, Reach::Parameter);
+            let is_key = matches!(each.place, Place::Key(_)) && rules.lists(At::Key, Reach::Parameter);
             let is_label = each.can_declare() || is_key || matches!(each.place, Place::Argument(_));
             let is_confined = !is_label || rules.confines(decl) || self.is_other_call(facts, each);
             return is_confined && (!is_open || !self.is_in_scope(decl, file, facts, each));

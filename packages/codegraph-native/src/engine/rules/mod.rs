@@ -411,6 +411,11 @@ impl Rules {
         }
     }
 
+    /// Whether the family says itself that a name at such a place can mean this.
+    pub(crate) fn lists(&self, at: At, what: Reach) -> bool {
+        self.reach.iter().any(|(each, all)| *each == at && all.contains(&what))
+    }
+
     pub(crate) fn reaches(&self, at: At, what: Reach) -> bool {
         self.reach.iter().find(|(each, _)| *each == at).is_none_or(|(_, all)| all.contains(&what))
     }
