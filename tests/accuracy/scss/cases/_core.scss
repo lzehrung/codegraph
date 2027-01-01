@@ -1,0 +1,16 @@
+$amount: 8px !default; // @def amount=$amount
+$unused: 9px; // @def unused=$unused
+$_hidden: 9px;
+
+@mixin decorate($base: $amount) { // @def decorate @def base=$base @use amount=$amount
+  padding: $base; // @use base=$base
+  @content($base);
+}
+
+@function doubled($n) { // @def doubled @def n=$n
+  @return $n * 2; // @use n=$n
+}
+
+%common { // @def common
+  margin: $amount; // @use amount=$amount
+}
