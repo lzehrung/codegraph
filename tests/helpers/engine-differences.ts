@@ -478,6 +478,140 @@ export const ENGINE_DIFFERENCES = table({
       calls: [],
     },
   },
+  // For direct Sass captures Rust reports the nearer declaration; for a forwarded prefix both
+  // readers report the captured call. The conflict and all edited calls are the same in either case.
+  "a Sass call before a local replacement": {
+    why: "Dart Sass resolves the first call to the imported function and the later call to the local one. The two lists do not overlap.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: {
+      "_lib.scss": "@function twice($x) { @return $x * 3; }\n",
+      "main.scss":
+        '@import "lib";\n.a { width: twice(2); }\n@function twice($x) { @return $x * 2; }\n.b { width: twice(2); }\n',
+    },
+    uses: [
+      { file: "main.scss", line: 2, token: "twice" },
+      { file: "main.scss", line: 4, token: "twice" },
+    ],
+    declarations: [
+      { file: "_lib.scss", line: 1, token: "twice" },
+      { file: "main.scss", line: 3, token: "twice" },
+    ],
+    typescript: {
+      gotos: ["_lib.scss:1:11", "main.scss:3:11"],
+      kinds: ["function", "function"],
+      references: ["partial _lib.scss:1:11 main.scss:2:13", "partial main.scss:3:11 main.scss:4:13"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["_lib.scss:1:11", "main.scss:3:11"],
+      kinds: ["function", "function"],
+      references: ["complete _lib.scss:1:11 main.scss:2:13", "complete main.scss:3:11 main.scss:4:13"],
+      safe: [true, true],
+      calls: [],
+    },
+  },
+  "a missing Sass namespace beside an import-only file": {
+    why: "Only the legacy load can reach this file. The unresolved namespace keeps the Rust list open without adding the qualified read.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: {
+      "_only.import.scss": "$only: 1;\n",
+      "legacy.scss": '@import "only";\n.a { w: $only; }\n',
+      "main.scss": '@use "only";\n.a { w: only.$only; }\n',
+    },
+    uses: [{ file: "main.scss", line: 2, token: "$only" }],
+    declarations: [{ file: "_only.import.scss", line: 1, token: "$only" }],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["complete _only.import.scss:1:1 legacy.scss:2:9"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial _only.import.scss:1:1 legacy.scss:2:9"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a scoped Sass function in a file with an invalid top-level property": {
+    why: "Dart Sass rejects the top-level property. Rust refuses the rename in broken syntax without claiming a conflict with the scoped function.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: {
+      "main.scss": '@use "sass:meta" as *;\n.a {\n  @function pad() { @return 1px; }\n}\nx: get-function("other");\n',
+    },
+    uses: [{ file: "main.scss", line: 5, token: "get-function" }],
+    declarations: [{ file: "main.scss", line: 3, token: "pad", occurrence: 1 }],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["complete main.scss:3:13"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial main.scss:3:13"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "the percent sign of a Sass extension": {
+    why: "The Rust range is the editable word after the percent sign. A placeholder with an interpolated suffix could also match, so the list stays partial.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: {
+      "main.scss":
+        "%btn { a: b; }\n%btn#{$suffix} { c: d; }\n#{$prefix}%btn { e: f; }\n.x { @extend %btn; }\n.y { @extend %btn-large; }\n",
+    },
+    uses: [
+      { file: "main.scss", line: 4, token: "%btn" },
+      { file: "main.scss", line: 4, token: "btn" },
+      { file: "main.scss", line: 2, token: "%btn" },
+      { file: "main.scss", line: 2, token: "btn" },
+    ],
+    declarations: [{ file: "main.scss", line: 1, token: "btn" }],
+    typescript: {
+      gotos: ["main.scss:1:2", "main.scss:1:2", "not_found", "not_found"],
+      kinds: ["variable", "variable", "not_found", "not_found"],
+      references: ["partial main.scss:1:2 main.scss:4:15"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found", "main.scss:1:2", "not_found", "not_found"],
+      kinds: ["not_found", "variable", "not_found", "not_found"],
+      references: ["partial main.scss:1:2 main.scss:4:15"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a spaced Sass selector condition": {
+    why: "Dart Sass rejects a space before the opening parenthesis. Rust keeps the pseudo-class out of the edit and marks the list partial.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: {
+      "main.scss":
+        "@function has($n) { @return $n; }\n@supports selector (:has(#{has(5)})) { .a { width: has(6); } }\n",
+    },
+    uses: [{ file: "main.scss", line: 2, token: "has", occurrence: 2 }],
+    declarations: [{ file: "main.scss", line: 1, token: "has" }],
+    typescript: {
+      gotos: ["main.scss:1:11"],
+      kinds: ["function"],
+      references: ["complete main.scss:1:11 main.scss:2:28 main.scss:2:52"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["main.scss:1:11"],
+      kinds: ["function"],
+      references: ["partial main.scss:1:11 main.scss:2:28 main.scss:2:52"],
+      safe: [false],
+      calls: [],
+    },
+  },
   "a call with too many arguments": {
     why: "The compiler reports the number of arguments and still finds the function, so the call is one of it.",
     files: {

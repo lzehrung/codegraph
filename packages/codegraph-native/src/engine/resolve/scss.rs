@@ -199,6 +199,8 @@ impl<'g> Resolver<'g> {
             Some(match self.sheet(file, from, old) {
                 ImportTarget::File(other) => self.surface(other, &member, legacy && old, stack),
                 ImportTarget::Missing => Said::Unread(Reason::MissingModule),
+                // A forwarded built-in has no indexed list of members.
+                ImportTarget::Outside if matches!(row, Row::Forward(_)) => Said::Unread(Reason::Unsupported),
                 _ => Said::No,
             })
         });

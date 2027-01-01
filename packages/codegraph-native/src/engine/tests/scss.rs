@@ -506,6 +506,44 @@ fn hiding_a_forwarded_mixin_loses_the_call_even_if_the_clause_was_not_edited() {
 }
 
 #[test]
+fn a_placeholder_pattern_can_end_at_its_prefix_or_supply_a_longer_name() {
+    use super::support::declared_in;
+    use super::stored::{kept, reopen};
+    use crate::engine::answers::{references, rename_references, Purpose};
+    let names = "%card { a: b; } %card-large { c: d; } %tile { e: f; }";
+    let pattern = "@use 'base'; $suffix: ''; %card#{$suffix} { x: y; } .x { @extend %card; }";
+    let mut project = Fixture::new(&[("_base.scss", names), ("main.scss", pattern)]);
+    for source in [Some(pattern), None, Some(pattern)] {
+        let now = project.edit("main.scss", source);
+        for g in [&now, &reopen(&project, &kept(&now)).0] {
+            for at in ["%|card {", "%|card-large"] {
+                let target = declared_in(g, "_base.scss", names, at);
+                assert_eq!(references(g, target, Purpose::Read, 1).is_complete(), source.is_none(), "{at}");
+                assert_eq!(rename_references(g, target, "button", 1).is_complete(), source.is_none(), "{at}");
+            }
+            let tile = declared_in(g, "_base.scss", names, "%|tile");
+            assert!(references(g, tile, Purpose::Read, 1).is_complete());
+            let rename = rename_references(g, tile, "card-new", 1);
+            assert_eq!(rename.is_complete() && rename.obstacles.is_empty(), source.is_none());
+        }
+    }
+}
+
+#[test]
+fn an_invalid_supports_condition_does_not_turn_a_pseudo_class_into_a_callable() {
+    use super::support::declared_in;
+    use crate::engine::answers::rename_references;
+    for (gap, valid) in [("", true), (" ", false)] {
+        let source = format!("@function has($x) {{ @return $x; }}\n@supports selector{gap}(:has(#{{has(5)}})) {{ .x {{ width: has(6); }} }}");
+        let now = Fixture::new(&[("main.scss", &source)]).now();
+        let target = declared_in(&now, "main.scss", &source, "function |has");
+        let edits = rename_references(&now, target, "contains", 1);
+        assert_eq!(edits.sites.len(), 2, "{source}");
+        assert_eq!(edits.is_complete() && edits.obstacles.is_empty(), valid, "{source}");
+    }
+}
+
+#[test]
 fn extension_uses_all_visible_rules_but_not_a_fragment_of_an_interpolation() {
     use super::support::declared_in;
     use crate::engine::answers::{references, Purpose};

@@ -85,6 +85,19 @@ fn spread(g: &Generation, facts: &FileFacts, name: Name) -> bool {
     })
 }
 
+// A placeholder pattern may introduce another rule or another extension. Check both
+// the old and the proposed spelling: either change could detach a CSS rule.
+fn placeholder_pattern(g: &Generation, source: &FileFacts, name: &str) -> Option<Doubt> {
+    let marker = Name::new("%");
+    for file in g.mentions().of([About::Name(marker)]) {
+        let Some(facts) = g.facts(file).filter(|f| f.language.family() == source.language.family()) else { continue };
+        if facts.quotes.iter().any(|&(id, _)| facts.name(id) == marker && name.starts_with(facts.text(id))) {
+            return Some(Doubt { kind: DoubtKind::Linked, file, at: None });
+        }
+    }
+    None
+}
+
 pub(crate) fn unlisted(g: &Generation, target: Declared, visible: &mut crate::engine::rules::Spellings) -> Option<Doubt> {
     let facts = g.facts(target.file)?;
     let decl = &facts.decls[target.decl];
@@ -134,8 +147,9 @@ pub(crate) fn unlisted(g: &Generation, target: Declared, visible: &mut crate::en
     if decl.kind == DeclKind::Variable && facts.scopes[decl.scope].kind == ScopeKind::Module {
         if let Some(doubt) = overlapping(g, target, key) { return Some(doubt); }
     }
+    if decl.kind == DeclKind::Class { return placeholder_pattern(g, facts, &name); }
     let marker = match name.as_bytes().first() {
-        Some(b'$') => "$", Some(b'@') => "@", Some(b'%') => "%", _ => "()",
+        Some(b'$') => "$", Some(b'@') => "@", _ => "()",
     };
     let dynamic = Name::new(marker);
     let files = g.mentions().of(names.iter().copied().chain([dynamic]).map(About::Name));
@@ -200,6 +214,9 @@ pub(crate) fn new_name(g: &Generation, target: Declared, sites: &[Site], propose
     let current = known_as(facts, target.decl, facts.text(decl.name))?;
     let marker = usize::from(next.starts_with(['$', '@']));
     let selector = decl.kind == DeclKind::Class;
+    if selector {
+        if let Some(doubt) = placeholder_pattern(g, facts, &next) { return Some(doubt); }
+    }
     let private = proposed.trim_start_matches('$').starts_with(['-', '_']);
     let width = next.len() - marker;
     let mut todo = vec![(target.file, next, Reach::Module)];

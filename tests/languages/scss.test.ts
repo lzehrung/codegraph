@@ -3106,8 +3106,8 @@ describe("SCSS module navigation: import-only files, defaults, lookups, and sele
   ].join("\n");
 
   it("does not read a pseudo-class inside @supports selector() as a Sass call", () => {
-    // dart-sass keeps :has and :is inside selector() as CSS, and calls the user functions for
-    // has(1) in the block, has(5) in the interpolation, @if has(7), and @if selector(8).
+    // A valid selector() contains CSS pseudo-classes. Dart Sass rejects the space before
+    // the parenthesis on line 8; the old reader still recognizes the nested interpolation.
     const facts = extractScssFacts(SUPPORTS_SELECTOR);
     expect(
       facts.uses
@@ -3170,7 +3170,9 @@ describe("SCSS module navigation: import-only files, defaults, lookups, and sele
         expect(await scssGoto(project, "use.scss", "$only"), "only use").toBe("not_found");
         const refs = await scssRefs(project, "_only.import.scss", "$only");
         expect(refs.sites).toEqual(["_only.import.scss:1", "legacy.scss:2"]);
-        expect(refs.coverage?.state).toBe("complete");
+        expect(refs.coverage?.state).toBe(
+          byStylesheetEngine("a missing Sass namespace beside an import-only file", "complete", "partial"),
+        );
       },
     );
     // Two import-only siblings: Sass cannot choose, so the @import is unresolved and both files
@@ -3316,7 +3318,7 @@ describe("SCSS module navigation: import-only files, defaults, lookups, and sele
       const selector = await scssRefs(project, "m.scss", "@function selector", 0, "@function ".length);
       expect(selector.sites).toEqual(["m.scss:11", "m.scss:2", "m.scss:7"]);
       const renamed = await previewScssRename(project, "has", "m.scss", "contains");
-      expect(renamed.safe).toBe(true);
+      expect(renamed.safe).toBe(byStylesheetEngine("a spaced Sass selector condition", true, false));
       const lines = SUPPORTS_SELECTOR.split("\n");
       const pseudo = new Set<string>();
       for (const [index, line] of lines.entries()) {
@@ -3775,8 +3777,9 @@ describe("SCSS module navigation: import order, call timing, flow, and placehold
         const local = await scssRefs(project, "main.scss", "@function twice", 0, "@function ".length);
         expect(local.sites).toEqual(["main.scss:3", "main.scss:4"]);
         expect(local.sites).not.toContain("main.scss:2");
-        expect(lib.coverage?.state).toBe("partial");
-        expect(local.coverage?.state).toBe("partial");
+        const expected = byStylesheetEngine("a Sass call before a local replacement", "partial", "complete");
+        expect(lib.coverage?.state).toBe(expected);
+        expect(local.coverage?.state).toBe(expected);
       },
     );
     await withScssProject(
@@ -3880,7 +3883,10 @@ describe("SCSS module navigation: import order, call timing, flow, and placehold
     await withScssProject({ "main.scss": main }, async (project) => {
       expect(await scssGoto(project, "main.scss", "%btn#", 0, 1)).toBe("not_found");
       expect(await scssGoto(project, "main.scss", "#{$prefix}%btn", 0, 12)).toBe("not_found");
-      expect(await scssGoto(project, "main.scss", "@extend %btn;", 0, 8)).toBe("main.scss:1");
+      expect(await scssGoto(project, "main.scss", "@extend %btn;", 0, 8)).toBe(
+        byStylesheetEngine("the percent sign of a Sass extension", "main.scss:1", "not_found"),
+      );
+      expect(await scssGoto(project, "main.scss", "@extend %btn;", 0, 9)).toBe("main.scss:1");
       expect(await scssGoto(project, "main.scss", "%btn-large", 0, 1)).toBe("not_found");
       const refs = await scssRefs(project, "main.scss", "%btn {", 0, 1);
       expect(refs.sites).toEqual(["main.scss:1", "main.scss:4"]);
@@ -5441,9 +5447,14 @@ describe("SCSS module navigation: nested callables, legacy call, comments, and e
       });
       await withScssProject({ "main.scss": outside }, async (project) => {
         const renamed = await previewScssRename(project, "pad", "main.scss", "get-function");
-        expect(renamed.safe).toBe(true);
+        const safe = byStylesheetEngine(
+          "a scoped Sass function in a file with an invalid top-level property",
+          true,
+          false,
+        );
+        expect(renamed.safe).toBe(safe);
         expect(renamed.conflicts).toEqual([]);
-        expect(renamed.unsafeSites).toEqual([]);
+        expect(renamed.unsafeSites.map((site) => site.reason)).toEqual(safe ? [] : ["unaccounted_occurrence"]);
       });
     },
   );

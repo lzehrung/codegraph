@@ -95,6 +95,12 @@ impl<'s> Lowering<'s> for Sheet<'_, 's> {
                 let name = self.member(node, false);
                 self.b.add_use_as(node, name, Place::Bare, Usage::Read);
             }
+            // With whitespace before '(' this is a group, not selector(). Dart Sass
+            // rejects it. Only interpolation still has an unambiguous expression role.
+            "query_group" | "list" if node.prev_named_sibling().is_some_and(|n| self.b.text(n).eq_ignore_ascii_case("selector"))
+                && node.parent().and_then(|p| p.child(0)).is_some_and(|n| self.b.text(n).eq_ignore_ascii_case("@supports")) => {
+                self.selector_group(node);
+            }
             // A selector() condition names CSS syntax. The same token in an expression can be a Sass call.
             "selector_query" => {
                 let mut parent = node.parent();
@@ -135,6 +141,13 @@ impl Sheet<'_, '_> {
         self.b.declare_at(word, name, kind, flags, scope, self.b.container())
     }
 
+    fn selector_group(&mut self, node: Node) {
+        for part in parts(node) {
+            if part.kind() == "interpolation" { self.node(part); }
+            else if part.named_child_count() != 0 { self.selector_group(part); }
+        }
+    }
+
     fn selector(&mut self, node: Node, sass: bool) {
         if node.has_error() { return self.children(node); }
         // A compound can put the adjacent interpolation in a separate tag.
@@ -145,7 +158,10 @@ impl Sheet<'_, '_> {
             let text = self.b.text(node);
             let name = self.b.name_as(text, &text[1..]);
             if text.starts_with('%') {
-                let dynamic = self.b.name("%");
+                // The expansion may be empty. Retain only the literal prefix, never a value.
+                let head = text.split_once("#{").map_or(text, |(before, _)| before);
+                let prefix = if head.contains('\\') { "%" } else { head };
+                let dynamic = self.b.name_as("%", prefix);
                 let span = self.b.span(node);
                 self.b.facts.quotes.push((dynamic, span));
             }
