@@ -883,6 +883,11 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "wrong: rename fn to read: says safe but edits [fn, u1]",
     ],
   },
+  "zig/unread-text": {
+    frequency: "usual",
+    reason: "A value receiver does not prove that the selector names the containing type's method.",
+    failures: ["cautious: references fn: says partial"],
+  },
   "zig/rename-target": {
     frequency: "usual",
     reason: "A new name that a function inside a nested struct declares is accepted.",

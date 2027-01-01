@@ -440,7 +440,7 @@ describe("Zig self.method() references", () => {
           `${fileIdentityKey(usageFile)}:4`,
         ].sort(),
       );
-      expect(refs.referenceCoverage?.state).toBe("complete");
+      expectReferenceDoubt(refs.referenceCoverage, root, `shapes.zig:4:${columnOf(shapesLines[3]!, "area")}`);
 
       const graph = await buildSymbolGraphDetailed(index);
       const describeId = [...graph.nodes.entries()].find(([, node]) => node.name === "describe")?.[0];
