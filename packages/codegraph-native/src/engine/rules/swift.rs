@@ -1,0 +1,29 @@
+//! Modules share declarations, and extension bodies share the nominal owner's members.
+use super::{MemberEdges, Relation, Rules, Sharing};
+use crate::engine::facts::{swift, Kind, Meaning};
+
+pub(super) static RULES: Rules = Rules {
+    lower: swift::lower,
+    kinds: &[
+        (Kind::OF_PARENT, &["simple_identifier", "type_identifier"]),
+        (Kind::NO_NAME, &[
+            "*_literal", "*_modifier", "*_keyword", "*_specifier", "value_binding_pattern", "self_expression",
+            "super_expression", "else", "directive", "wildcard_pattern", "getter_specifier", "setter_specifier",
+        ]),
+        (Kind::TEXT, &["line_str_text", "multi_line_str_text", "raw_str_part"]),
+    ],
+    normal: Some(swift::normal),
+    sharing: Sharing::Program,
+    type_names: Some(Meaning::TYPE),
+    relation: |_, _, _| Relation::Together,
+    // An extension adds members; it never makes two declarations of
+    // the same name into one symbol, even in the same file.
+    parts: Some(|_, _| super::Related::default()),
+    constructor: Some("init"),
+    has: |r, ask, of| r.swift_has(ask, of),
+    beyond: &[|r, ask| r.swift_module(ask), |r, ask| r.swift_imports(ask)],
+    picks: Some(|r, id, found| r.swift_picked(id, found)),
+    import_target: |r, id, from| r.swift_import(id, from),
+    member_edges: MemberEdges::Accesses,
+    ..Rules::OPEN
+};

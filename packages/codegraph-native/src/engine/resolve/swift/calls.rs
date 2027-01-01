@@ -1,0 +1,126 @@
+//! A call spells an ordered sequence of labels. A default or variadic slot
+//! may be skipped; only the first trailing closure may omit a written label.
+use super::*;
+use crate::engine::facts::{Marks, Tag};
+use crate::engine::resolve::calls::tagged;
+
+type Slot = Tag<Name, u64>;
+
+/// Return the parameter for the requested label only if the entire call fits.
+fn matches(args: &[Slot], params: &[Slot], wanted: Option<Name>) -> Option<Option<u64>> {
+    let optional = |p: &Slot| p.marks.has(Marks::OPTIONAL | Marks::MANY);
+    let (mut i, mut rest, mut found) = (0, false, None);
+    for arg in args {
+        let behind = arg.marks.has(Marks::BEHIND);
+        loop {
+            let parameter = params.get(i)?;
+            let label = if rest { None } else { parameter.label };
+            if (label == arg.label || behind && arg.label.is_none()) && (!behind || parameter.marks.has(Marks::BEHIND)) {
+                if wanted.is_some() && wanted == arg.label {
+                    if found.is_some() { return None; }
+                    found = parameter.parameter;
+                }
+                rest = parameter.marks.has(Marks::MANY);
+                if !rest { i += 1; }
+                break;
+            }
+            if !optional(parameter) { return None; }
+            i += 1;
+            rest = false;
+        }
+    }
+    params[i..].iter().all(optional).then_some(found)
+}
+
+impl<'g> Resolver<'g> {
+    pub(super) fn swift_call(&self, id: UseId) -> Option<TermId> {
+        let calls = self.memory.swift.calls.get_or_init(|| {
+            self.facts.terms.iter().filter_map(|(term, each)| {
+                let Term::Call { callee, .. } = *each else { return None };
+                Some((name_in(self.facts, callee)?, term))
+            }).collect()
+        });
+        calls.get(&id).copied()
+    }
+
+    fn swift_fit(&self, call: TermId, item: Item<'g>, label: Option<Name>) -> Option<Option<u64>> {
+        let Term::Call { args, .. } = self.facts.terms[call] else { return None };
+        let signature = item.place.signature(item.signature?);
+        if !signature.takes(args.range().len().try_into().ok()?) { return None; }
+        let args = tagged(self.own(call), args);
+        let params = tagged(item.place, signature.params);
+        matches(&args, &params, label)
+    }
+
+    pub(super) fn swift_matching(&self, call: TermId, all: &mut Vec<Found>) {
+        all.retain(|f| {
+            if f.kind != DeclKind::Function { return true; }
+            self.item_of(f.symbol).is_some_and(|item| self.swift_fit(call, item, None).is_some())
+        });
+        if all.iter().any(|f| f.kind == DeclKind::Function) { all.retain(|f| f.kind == DeclKind::Function); }
+    }
+
+    fn swift_label(&self, call: TermId, label: Name) -> Option<Resolution> {
+        let Term::Call { callee, .. } = self.facts.terms[call] else { return None };
+        let id = name_in(self.facts, callee);
+        let mut tentative = false;
+        let target = id.and_then(|id| {
+            let found = self.resolve(id);
+            if let Resolution::OneOf(set) = found {
+                let [Target::Declaration(symbol)] = *self.sets.borrow()[set as usize].targets else { return None };
+                tentative = true;
+                return self.item_of(symbol);
+            }
+            self.item_behind(found)
+        });
+        let item = match target {
+            Some(item) if item.kind == DeclKind::Function => item,
+            _ => {
+                let ty = self.eval(self.own(callee));
+                let Ty::TypeName(value) = &ty else { return None };
+                let ask = Ask { file: self.file, id, name: Name::new("init"), usage: Usage::Call(None), scope: None };
+                match self.swift_has(&ask, &ty) {
+                    Said::Here(found) => self.item_behind(found)?,
+                    Said::Perhaps(found) => {
+                        tentative = true;
+                        self.item_behind(found)?
+                    }
+                    Said::No | Said::Missed(_) => self.item_of(value.thing()?.1?)?,
+                    _ => return None,
+                }
+            }
+        };
+        let stable = self.swift_fit(call, item, Some(label))??;
+        let label = Resolution::Target(Symbol { file: item.symbol.file, stable });
+        Some(if tentative { self.perhaps(label) } else { label })
+    }
+
+    pub(crate) fn swift_picked(&self, id: UseId, found: Resolution) -> Resolution {
+        let each = &self.facts.uses[id];
+        if let Place::Argument(call) = each.place {
+            return self.swift_label(call, self.name_of(id)).unwrap_or(Resolution::Unresolved(Reason::UnknownReceiver));
+        }
+        if let Lexical::Among(set) = each.lexical {
+            let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: each.usage, scope: None };
+            let mut in_arm = self.facts.among[set].each.iter().filter_map(|binding| {
+                let Binder::Decl(decl) = *binding else { return None };
+                let item = Item::own(self.file, self.facts, decl);
+                (marks::in_arm(item.flags) && self.swift_certain(&ask, item)).then_some(decl)
+            });
+            return match (in_arm.next(), in_arm.next()) {
+                (Some(decl), None) => self.declared(decl),
+                _ => Resolution::Ambiguous(Reason::BuildVariants),
+            };
+        }
+        if let Resolution::Local(decl) = found {
+            if !matches!(each.place, Place::Declaration(_)) && marks::in_arm(self.facts.decls[decl].flags) {
+                let item = Item::own(self.file, self.facts, decl);
+                let ask = Ask { file: self.file, id: Some(id), name: item.name, usage: each.usage, scope: None };
+                if !self.swift_certain(&ask, item) && !self.reader.is_trusting {
+                    return Resolution::Unresolved(Reason::BuildVariants);
+                }
+            }
+        }
+        found
+    }
+}

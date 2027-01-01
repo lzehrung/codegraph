@@ -37,6 +37,7 @@ mod ruby_values;
 pub(crate) mod rust;
 mod search;
 pub(crate) mod sql;
+pub(crate) mod swift;
 pub(crate) mod terraform;
 mod zig;
 /// It reads what only the resolver sees, like the rules of a language.

@@ -18,6 +18,7 @@ mod python;
 mod ruby;
 mod rust;
 mod sql;
+mod swift;
 mod terraform;
 mod zig;
 
@@ -55,6 +56,7 @@ impl Family {
             Self::Ruby => &ruby::RULES,
             Self::Terraform => &terraform::RULES,
             Self::Sql => &sql::RULES,
+            Self::Swift => &swift::RULES,
             Self::Zig => &zig::RULES,
         }
     }
@@ -156,6 +158,7 @@ pub(crate) struct Memory {
     pub rust: resolve::rust::Memory,
     pub jvm: resolve::jvm_members::Memory,
     pub ruby: resolve::ruby::Memory,
+    pub swift: resolve::swift::Memory,
 }
 
 /// What a name is that nobody has.
