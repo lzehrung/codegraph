@@ -571,19 +571,23 @@ describe("outside supertype member rename safety", () => {
           );
         }
         const indexed = await previewMember(snapshot, owner, "indexed");
+        // The member of the project's own base takes the new name as well.
         const linked =
-          (row.extension === "kt" || row.extension === "java") &&
-          byEngine("an override in Java or Kotlin", false, true);
+          ((row.extension === "kt" || row.extension === "java") &&
+            byEngine("an override in Java or Kotlin", false, true)) ||
+          (row.extension === "cpp" && byEngine("a member of a known C or C++ value", false, true));
         expect(indexed.safe, JSON.stringify(indexed.unsafeSites)).toBe(linked || !!row.indexedSafe);
         if (linked) expect(indexed.edits.map((edit) => edit.file).sort()).toEqual([bases, owner]);
         expect(outsideReason(indexed)).toBeUndefined();
         const privateName = row.extension === "py" ? "__hidden" : "hidden";
         const hidden = await previewMember(snapshot, owner, privateName);
-        expect(hidden.safe, JSON.stringify(hidden.unsafeSites)).toBe(row.extension !== "rb");
+        // A private function of C++ can still override a virtual one of the outside base.
+        const canOverride = row.extension === "cpp" && byEngine("a member of a known C or C++ value", false, true);
+        expect(hidden.safe, JSON.stringify(hidden.unsafeSites)).toBe(row.extension !== "rb" && !canOverride);
         expect((await previewMember(snapshot, owner, "onlyHere")).safe).toBe(true);
         for (const name of row.unrelated ?? []) {
           const preview = await previewMember(snapshot, owner, name);
-          expect(preview.safe, JSON.stringify(preview.unsafeSites)).toBe(true);
+          expect(preview.safe, JSON.stringify(preview.unsafeSites)).toBe(!canOverride);
         }
       },
     );

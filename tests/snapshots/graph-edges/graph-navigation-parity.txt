@@ -135,7 +135,6 @@ symbol cpp-qualified-owner-path/q.cpp::Derived@8:8 -[extends]-> cpp-qualified-ow
 symbol cpp-qualified-owner-path/q.cpp::f@3:11 -[member_of]-> cpp-qualified-owner-path/q.cpp::C@1:22
 symbol cpp-qualified-owner-path/q.cpp::f@3:11 -[uses]-> cpp-qualified-owner-path/q.cpp::C@1:22
 symbol cpp-qualified-owner-path/q.cpp::f@3:11 -[uses]-> cpp-qualified-owner-path/q.cpp::a@1:11
-symbol cpp-qualified-owner-path/q.cpp::f@4:11 -[member_of]-> cpp-qualified-owner-path/q.cpp::C@2:25
 symbol cpp-qualified-owner-path/q.cpp::f@4:11 -[uses]-> cpp-qualified-owner-path/q.cpp::C@2:25
 symbol cpp-qualified-owner-path/q.cpp::f@4:11 -[uses]-> cpp-qualified-owner-path/q.cpp::b@2:11
 symbol cpp-qualified-owner-path/q.cpp::free_call@5:5 -[calls]-> cpp-qualified-owner-path/q.cpp::f@3:11 site=5:44
@@ -158,7 +157,6 @@ symbol cpp-qualified-static/boot.cpp::boot@2:5 -[calls]-> cpp-qualified-static/b
 symbol cpp-qualified-static/boot.cpp::boot@2:5 -[uses]-> cpp-qualified-static/boot.cpp::Cfg@1:7
 symbol cpp-qualified-static/boot.cpp::load@1:32 -[member_of]-> cpp-qualified-static/boot.cpp::Cfg@1:7
 symbol cpp-static-member-context/c.cpp::f@16:9 -[calls]-> cpp-static-member-context/c.cpp::instance@7:8 site=16:25
-symbol cpp-static-member-context/c.cpp::f@16:9 -[member_of]-> cpp-static-member-context/c.cpp::ns@15:11
 symbol cpp-static-member-context/c.cpp::f@16:9 -[uses]-> cpp-static-member-context/c.cpp::C@1:8
 symbol cpp-static-member-context/c.cpp::f@16:9 -[uses]-> cpp-static-member-context/c.cpp::ns@15:11
 symbol cpp-static-member-context/c.cpp::helper@13:7 -[member_of]-> cpp-static-member-context/c.cpp::D@11:8

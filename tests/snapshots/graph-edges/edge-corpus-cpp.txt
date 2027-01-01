@@ -263,7 +263,6 @@ symbol namespaced-bases/use.cpp::use_template@33:7 -[member_of]-> namespaced-bas
 symbol navigation/api.cpp::convert@25:33 -[member_of]-> navigation/api.hpp::Worker@21:7
 symbol navigation/api.cpp::convert@25:33 -[uses]-> navigation/api.hpp::Worker@21:7
 symbol navigation/api.cpp::launch@26:13 -[calls]-> navigation/api.cpp::run@16:13 site=26:52
-symbol navigation/api.cpp::launch@26:13 -[member_of]-> navigation/api.hpp::nested@31:11
 symbol navigation/api.cpp::launch@26:13 -[uses]-> navigation/api.hpp::Worker@21:7
 symbol navigation/api.cpp::launch@26:13 -[uses]-> navigation/api.hpp::nested@31:11
 symbol navigation/api.cpp::make@24:13 -[member_of]-> navigation/api.hpp::Worker@21:7
