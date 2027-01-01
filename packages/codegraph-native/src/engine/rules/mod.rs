@@ -158,6 +158,7 @@ pub(crate) struct Memory {
     pub rust: resolve::rust::Memory,
     pub jvm: resolve::jvm_members::Memory,
     pub ruby: resolve::ruby::Memory,
+    pub scss: resolve::scss::Memory,
 }
 
 /// What a name is that nobody has.

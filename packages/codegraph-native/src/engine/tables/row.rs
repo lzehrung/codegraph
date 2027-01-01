@@ -57,6 +57,7 @@ pub(crate) enum Row {
     Adds(ThingKey, Told),
     Constraint(Told),
     Import(Arc<ImportShape>),
+    Forward(Arc<crate::engine::facts::Forward>),
     Export(Arc<ExportRow>),
     Unit {
         unit: UnitId,
@@ -462,6 +463,11 @@ impl Rows<'_> {
 
     fn imports_and_exports(&mut self) {
         let facts = self.facts;
+        if let crate::engine::facts::PublicApi::Forwards(clauses) = &facts.public_api {
+            for clause in clauses {
+                self.push(Key::Imports(self.file), Row::Forward(clause.clone()));
+            }
+        }
         for (id, import) in facts.imports.iter().filter(|(_, import)| import.standing != Standing::Replaced) {
             let shape = facts.import_shape(id);
             let is_shared = facts.scopes[import.scope].kind == ScopeKind::Module;

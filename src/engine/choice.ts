@@ -14,6 +14,7 @@ const TRIALS: Readonly<Record<string, string>> = {
   terraform: "CODEGRAPH_RUST_TERRAFORM",
   sql: "CODEGRAPH_RUST_SQL",
   zig: "CODEGRAPH_RUST_ZIG",
+  scss: "CODEGRAPH_RUST_SCSS",
 };
 
 /**

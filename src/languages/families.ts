@@ -19,6 +19,8 @@ const LANGUAGE_FAMILIES: Readonly<Record<string, string>> = {
   php: "php",
   swift: "swift",
   zig: "zig",
+  css: "scss",
+  less: "scss",
 };
 
 /** The family of the language `languageId`, or the id itself when it has none. */

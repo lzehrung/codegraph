@@ -24,6 +24,9 @@ import { createTempProjectRoot } from "./helpers/filesystem.js";
 
 const BUILD: BuildOptions = { cache: "off", threads: 2, useNativeWorkers: false, logLevel: "silent" };
 const FILES = {
+  "theme.scss": "$ink_color: 1 !default;\n.card {\n  color: $ink-color;\n}\n",
+  "theme.css": ".card { color: red; }\n",
+  "theme.less": ".card { color: blue; }\n",
   "app.go": "package main\n\nfunc size() int { return 1 }\n\nfunc main() { size() }\n",
   "box.rb": "class Box\n  def size = 1\n  def twice = size * 2\nend\n",
   "use.rb": 'require_relative "box"\nputs Box.new.size\n',
@@ -58,7 +61,7 @@ afterEach(() => {
 /** The index of the project with some of the families on trial. */
 async function build(trials: string, opts: BuildOptions = {}, engine = "rust"): Promise<ProjectIndex> {
   vi.stubEnv("CODEGRAPH_ENGINE", engine);
-  for (const name of ["CPP", "RUBY", "TERRAFORM", "SQL"])
+  for (const name of ["CPP", "RUBY", "TERRAFORM", "SQL", "SCSS"])
     vi.stubEnv(`CODEGRAPH_RUST_${name}`, trials.includes(name) ? "1" : "");
   return await buildProjectIndex(root, { ...BUILD, ...opts });
 }
@@ -86,12 +89,13 @@ describe("a language on trial in the Rust engine", () => {
     const engines = async (trials: string, engine?: string): Promise<unknown> =>
       enginesOf(await build(trials, {}, engine));
     const old = "typescript";
-    const today = { [ruby]: old, [cpp]: old, [terraform]: old, [sql]: old, [go]: "rust" };
+    const today = { [ruby]: old, [cpp]: old, [terraform]: old, [sql]: old, scss: old, [go]: "rust" };
     expect(await engines("")).toEqual(today);
     expect(await engines("RUBY")).toEqual({ ...today, [ruby]: "rust" });
     expect(await engines("CPP")).toEqual({ ...today, [cpp]: "rust" });
     expect(await engines("TERRAFORM")).toEqual({ ...today, [terraform]: "rust" });
     expect(await engines("SQL")).toEqual({ ...today, [sql]: "rust" });
+    expect(await engines("SCSS")).toEqual({ ...today, scss: "rust" });
     expect(await engines("CPP RUBY TERRAFORM SQL", "typescript")).toMatchObject({ ...today, [go]: "rust" });
   });
 
@@ -180,6 +184,19 @@ describe("a language on trial in the Rust engine", () => {
     expect(uses.referenceCoverage.state).toBe("complete");
     const { symbols } = await workspaceSymbols({ root, query: "region", buildOptions: BUILD });
     expect(symbols.map(({ name }) => name)).toEqual(["region", "region", "region"]);
+  });
+
+  it("keeps stylesheet selectors open and resolves Sass in the order written", async () => {
+    const trial = await build("SCSS");
+    expect(await targetOf(trial, "theme.scss", 3, "$ink-color")).toBe("theme.scss:1");
+    for (const file of ["theme.scss", "theme.css", "theme.less"]) {
+      const def = trial.byFile.get(fileIdentityKey(at(file)))!.locals.find(({ localName }) => localName === "card")!;
+      const uses = await findReferences(trial, { def });
+      if (uses.status !== "ok") throw new Error(uses.reason);
+      expect(uses.referenceCoverage.state).toBe("partial");
+      const rename = await previewRename({ root, handle: symbolId(def), newName: "panel", buildOptions: BUILD });
+      expect(rename.safe).toBe(false);
+    }
   });
 
   it("knows which SQL object had a name when a file ran", async () => {

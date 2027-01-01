@@ -27,7 +27,7 @@ pub(crate) enum Language {
     Zig,
     Scss,
     Css,
-    Less,
+    LessCss,
 }
 
 /// Languages whose files can refer to each other. Shared code only compares families with each other. How one differs
@@ -135,7 +135,7 @@ pub(crate) const LANGUAGES: [Language; 20] = [
     Language::Zig,
     Language::Scss,
     Language::Css,
-    Language::Less,
+    Language::LessCss,
 ];
 
 impl Language {
@@ -164,7 +164,7 @@ impl Language {
             Self::Zig => "zig",
             Self::Scss => "scss",
             Self::Css => "css",
-            Self::Less => "less",
+            Self::LessCss => "less",
         }
     }
 
@@ -191,7 +191,7 @@ impl Language {
             Self::Terraform | Self::TerraformValues => Family::Terraform,
             Self::Sql => Family::Sql,
             Self::Zig => Family::Zig,
-            Self::Scss | Self::Css | Self::Less => Family::Scss,
+            Self::Scss | Self::Css | Self::LessCss => Family::Scss,
         }
     }
 

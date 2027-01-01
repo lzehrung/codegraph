@@ -127,7 +127,9 @@ fn words(text: &str) -> Vec<Range<usize>> {
 fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
     let is_name = leaf.kind().ends_with("identifier")
         || ["implicit_parameter", "label_name", "literal_suffix"].contains(&leaf.kind())
-        || language == Language::Ruby && RUBY_NAMES.contains(&leaf.kind());
+        || language == Language::Ruby && RUBY_NAMES.contains(&leaf.kind())
+        || language.family() == Family::Scss && matches!(leaf.kind(),
+            "class_name" | "id_name" | "variable_name" | "function_name" | "module_name");
     match language.family() {
         Family::Go => leaf.kind() == "fallthrough_statement",
         // `undefined` is a name everywhere but in a type.
@@ -144,9 +146,35 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
 
 /// Finds the words that need an account from the text, and only asks the tree what a word belongs to.
 fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize, usize)> {
+    // A Sass selector is one whole token; an id in CSS has a named child after '#'.
+    let selector = |leaf: Node| {
+        let is_selector = |n: Node| matches!(n.kind(), "class_selector" | "id_selector" | "placeholder_selector");
+        if language == Language::Scss {
+            let node = if is_selector(leaf) { leaf } else { leaf.parent()? };
+            return (is_selector(node) && node.named_child_count() == 0 && !node.has_error())
+                .then(|| node.start_byte() + 1..node.end_byte());
+        }
+        if matches!(language, Language::Css | Language::LessCss) && leaf.kind() == "id_selector" {
+            return leaf.named_child(leaf.named_child_count().checked_sub(1)? as u32)
+                .filter(|name| name.kind() == "id_name").map(|name| name.byte_range());
+        }
+        None
+    };
     // `<custom-element>` is one name of several words, and `@class` one with a mark.
     let whole = |word: Range<usize>| {
         let node = root.descendant_for_byte_range(word.start, word.end).unwrap();
+        if language.family() == Family::Scss {
+            if let Some(range) = selector(node) { return range; }
+            // A CSS parser error can split a color into an anonymous hash and a number.
+            if node.is_error() && text[word.clone()].starts_with('#') {
+                if let Some(hash) = node.descendant_for_byte_range(word.start, word.start + 1).filter(|n| n.kind() == "#") {
+                    return hash.byte_range();
+                }
+            }
+            if matches!(node.kind(), "variable_name" | "function_name" | "module_name" | "class_name" | "id_name") {
+                return node.byte_range();
+            }
+        }
         if language == Language::Rust {
             if let Some(parent) = node.parent().filter(|part| matches!(part.kind(), "lifetime" | "label")) {
                 return parent.byte_range();
@@ -174,6 +202,7 @@ fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize
         let leaf = root.descendant_for_byte_range(word.start, word.end).unwrap();
         let mut around = std::iter::successors(Some(leaf), |node| node.parent());
         // A secondary constructor puts its declaration on a keyword, not an identifier.
+        if selector(leaf).is_some() { return true; }
         let secondary = leaf.kind() == "constructor" && leaf.parent().is_some_and(|p| p.kind() == "secondary_constructor");
         if language == Language::Kotlin && (leaf.kind() == "label" || secondary) {
             return true;
@@ -526,7 +555,9 @@ fn a_missing_rule_costs_answers_and_never_makes_a_wrong_one() {
 }
 
 /// Forms that no fixture has, and two members of one name wherever a token declares the nearer one.
-const FORMS: [(&str, &str); 5] = [
+const FORMS: [(&str, &str); 7] = [
+    ("theme.module.css", ".card { color: red; } @media print { .card { color: black; } }"),
+    ("forms.less", "@import 'theme.module.css'; #page > .card { color: red; }"),
     (
         "forms.ts",
         "interface Box { size: number; 'a b': number; open(): void }

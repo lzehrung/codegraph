@@ -36,6 +36,7 @@ mod ruby_lists;
 mod ruby_values;
 pub(crate) mod rust;
 mod search;
+pub(crate) mod scss;
 pub(crate) mod sql;
 pub(crate) mod terraform;
 mod zig;

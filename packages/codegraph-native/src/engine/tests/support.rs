@@ -46,7 +46,7 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
         "zig" => Some(Language::Zig),
         "scss" => Some(Language::Scss),
         "css" => Some(Language::Css),
-        "less" => Some(Language::Less),
+        "less" => Some(Language::LessCss),
         "tf" => Some(Language::Terraform),
         "tfvars" | "hcl" => Some(Language::TerraformValues),
         "json" if path.ends_with(".tfvars.json") => Some(Language::TerraformValues),

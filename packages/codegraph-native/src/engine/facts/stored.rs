@@ -457,6 +457,7 @@ stored_rows! {
 }
 
 stored_fields! {
+    Forward { from, prefix, only, names }
     Projection { decl, owner, name, usage, flags, spelling }
     List { start, len }
     Signature { receiver, params, results, min_args, max_args, construct_only }
@@ -480,7 +481,7 @@ stored_fields! {
 }
 
 stored_variants! {
-    PublicApi { 0 Implicit, 1 Unchecked, 2 Listed(names) }
+    PublicApi { 0 Implicit, 1 Unchecked, 2 Listed(names), 3 Forwards(clauses) }
     ScopeKind { 0 Module, 1 Namespace, 2 Function, 3 Block, 4 Head, 5 Type }
     Unnamed { 0 Function, 1 Arrow, 2 Lambda, 3 Closure, 4 Block }
     Opening { 0 MembersOf(term), 1 ReceiverOfArgument { call, argument }, 2 Unsaid, 3 Globs(import) }

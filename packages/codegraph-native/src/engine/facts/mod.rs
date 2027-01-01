@@ -1017,6 +1017,15 @@ impl Condition {
     }
 }
 
+/// One public surface passed on with a prefix and a list of names to keep or hide.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Forward {
+    pub from: Box<str>,
+    pub prefix: Box<str>,
+    pub only: bool,
+    pub names: Vec<Box<str>>,
+}
+
 /// A written public-name list, independently of the facts used for name lookup and rename.
 #[derive(Clone, Debug, Default)]
 pub(crate) enum PublicApi {
@@ -1024,6 +1033,7 @@ pub(crate) enum PublicApi {
     Implicit,
     Unchecked,
     Listed(Vec<NameId>),
+    Forwards(Vec<Arc<Forward>>),
 }
 
 /// What one text says. Here is what places the file among others and what an index shows of its imports.

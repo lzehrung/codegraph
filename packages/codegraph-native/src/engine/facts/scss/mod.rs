@@ -7,6 +7,7 @@ use tree_sitter::Node;
 pub(crate) const VALUES: &[&str] = &[
     "number", "unit", "plain_value", "property_name", "tag_selector", "string_content", "operator", "boolean", "null",
     "flag", "raw_text", "at_keyword", "attribute_name", "pseudo_name", "type_name", "keyframe_selector", "color_value",
+    "hex_color", "hash_value", "dotted_value", "keyword_query", "tag_name", "comment_content", "escape_sequence", "from",
 ];
 
 pub(crate) fn lower(root: Node, b: &mut Builder) {
@@ -16,7 +17,8 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
 
 /// The Sass grammar includes the punctuation, whereas the CSS grammar names a child of the selector.
 pub(crate) fn selector_name(node: Node, _: &str) -> Option<std::ops::Range<usize>> {
-    matches!(node.kind(), "class_selector" | "id_selector" | "placeholder_selector")
+    (node.named_child_count() == 0 && !node.has_error()
+        && matches!(node.kind(), "class_selector" | "id_selector" | "placeholder_selector"))
         .then(|| node.start_byte() + 1..node.end_byte())
 }
 
@@ -35,7 +37,8 @@ impl<'s> Lowering<'s> for Sheet<'_, 's> {
         let sass = self.b.facts.language == Language::Scss;
         match node.kind() {
             "class_selector" | "id_selector" | "placeholder_selector" => self.selector(node, sass),
-            "import_statement" | "use_statement" | "forward_statement" => {}
+            "import_statement" | "use_statement" | "forward_statement" => self.directive(node),
+            "query_statement" if node.child(0).is_some_and(|n| self.b.text(n) == "@import") => self.directive(node),
             _ if !sass => self.children(node),
             "extend_statement" => {
                 self.extends = true;
@@ -51,7 +54,7 @@ impl<'s> Lowering<'s> for Sheet<'_, 's> {
                 self.b.add_use_as(node, name, Place::Bare, Usage::Read);
             }
             "call_expression" | "include_statement" => self.call(node),
-            "member_expression" | "variable_declaration" | "named_argument" => {}
+            "member_expression" | "variable_declaration" => self.member_access(node),
             _ => self.children(node),
         }
         Builder::unknown()
@@ -80,13 +83,30 @@ impl Sheet<'_, '_> {
         if node.has_error() || parts(node).any(|part| part.kind() == "interpolation") {
             return self.children(node);
         }
-        let full = self.b.text(node);
-        let Some(text) = full.get(1..).filter(|s| !s.is_empty()) else { return };
-        let word = if sass { node } else {
-            let Some(child) = first_part(node) else { return };
-            child
+        let word = if sass {
+            node
+        } else {
+            // A CSS compound nests the selectors before this one under it.
+            let mut last = None;
+            for part in parts(node) {
+                if matches!(part.kind(), "class_name" | "id_name") { last = Some(part); }
+                else { self.node(part); }
+            }
+            let Some(word) = last else { return };
+            word
         };
-        let name = self.b.name_as(full, text);
+        let text = self.b.text(word);
+        let name = if sass {
+            let Some(bare) = text.get(1..).filter(|s| !s.is_empty()) else { return };
+            self.b.name_as(text, bare)
+        } else {
+            let marker = if node.kind() == "class_selector" { '.' } else { '#' };
+            self.b.name_as(&format!("{marker}{text}"), text)
+        };
+        if self.b.path.ends_with(".module.css") && self.b.meant(Builder::module_scope(), name).0.is_some() {
+            self.b.add_use_as(word, name, Place::Bare, Usage::Write);
+            return;
+        }
         if self.extends {
             self.b.add_use_as(word, name, Place::Bare, Usage::Read);
         } else {
@@ -126,7 +146,8 @@ impl Sheet<'_, '_> {
     fn assign(&mut self, node: Node) {
         let Some(word) = node.child_by_field_name("name") else { return };
         let name = self.member(word, false);
-        let global = parts(node).any(|p| p.kind() == "flag" && self.b.text(p)[1..].trim() == "global");
+        let flag = |name: &str| parts(node).any(|p| p.kind() == "flag" && self.b.text(p)[1..].trim() == name);
+        let global = flag("global");
         let scope = if global { Builder::module_scope() } else { self.b.scope() };
         let (previous, _) = self.b.meant(scope, name);
         // A flow assignment can reach outside the block. An ordinary block instead shadows an outer variable.
@@ -134,7 +155,8 @@ impl Sheet<'_, '_> {
             let site = self.b.add_use_as(word, name, Place::Bare, Usage::Write);
             self.b.facts.uses[site].lexical = Lexical::Local(id);
         } else {
-            let id = self.declare(word, name, DeclKind::Variable, scope, Flags::default());
+            let flags = if flag("default") { Flags::OPTIONAL } else { Flags::default() };
+            let id = self.declare(word, name, DeclKind::Variable, scope, flags);
             self.b.facts.decls[id].visible_from = self.b.span(node).end;
         }
         for part in parts(node).filter(|p| *p != word) {
@@ -181,10 +203,96 @@ impl Sheet<'_, '_> {
         self.b.tagged(&params)
     }
 
+    // @use names a module, not a Sass member. Even an inferred name keeps its spelling.
+    fn namespace(&mut self, word: &str) -> NameId {
+        self.b.name_as(&format!(":{word}"), word)
+    }
+
+    fn qualified(&mut self, node: Node) -> Place {
+        let Some(module) = node.child_by_field_name("module") else { return Place::Bare };
+        let name = self.namespace(self.b.text(module));
+        let at = self.b.add_use_as(module, name, Place::Bare, Usage::Qualifier);
+        Place::Member(self.b.term(Term::Name(at)))
+    }
+
+    fn member_access(&mut self, node: Node) {
+        let Some(word) = node.child_by_field_name("name") else { return };
+        let place = self.qualified(node);
+        let name = self.member(word, false);
+        let write = node.kind() == "variable_declaration";
+        self.b.add_use_as(word, name, place, if write { Usage::Write } else { Usage::Read });
+        if write {
+            for value in parts(node).filter(|n| n.start_byte() > word.end_byte()) { self.node(value); }
+        }
+    }
+
+    fn directive(&mut self, node: Node) {
+        let is_use = node.kind() == "use_statement";
+        let forward = node.kind() == "forward_statement";
+        let alias = node.child_by_field_name("alias");
+        let star = alias.is_some_and(|n| n.kind() == "*");
+        let mut kind = ImportKind::Whole;
+        if forward || is_use { kind = if star { ImportKind::Star } else { ImportKind::Effect }; }
+        for path in parts(node).filter(|n| matches!(n.kind(), "string" | "string_value")) {
+            let word = if path.kind() == "string" {
+                let Some(word) = first_part(path).filter(|w| w.kind() == "string_content" && path.named_child_count() == 1) else {
+                    self.children(path);
+                    continue;
+                };
+                word
+            } else { path };
+            let from = self.b.text(word).trim_matches(['\'', '"']);
+            self.b.arrive(path);
+            let id = self.b.import(Import::new(from.into(), kind, self.b.scope()));
+            let name = self.b.name(from);
+            self.b.add_use_as(word, name, Place::Address(Some(id)), Usage::Read);
+            if !is_use && !forward { continue; }
+            let term = self.b.term(Term::Loaded(id));
+            if forward {
+                self.forward(node, from, term);
+            } else if !star {
+                let leaf = from.rsplit(['/', ':']).next().unwrap_or(from);
+                let inferred = leaf.rsplit_once('.').map_or(leaf, |(base, _)| base);
+                let text = alias.map_or(inferred, |n| self.b.text(n));
+                let name = self.namespace(text);
+                let decl = self.b.declare_at(alias.unwrap_or(word), name, DeclKind::Namespace,
+                    Flags::LOCAL | Flags::ALIAS, self.b.scope(), self.b.container());
+                self.b.facts.decls[decl].typing = Typing::Value(term);
+                self.b.facts.decls[decl].visible_from = self.b.span(node).end;
+            }
+            for arg in parts(node).filter(|n| n.kind() == "configuration").flat_map(parts) {
+                let Some(label) = arg.child_by_field_name("name") else { continue };
+                let name = self.member(label, false);
+                self.b.add_use_as(label, name, Place::Member(term), Usage::Write);
+                for value in parts(arg).filter(|p| *p != label) { self.node(value); }
+            }
+        }
+    }
+
+    fn forward(&mut self, node: Node, from: &str, term: TermId) {
+        let mut clause = Forward { from: from.into(), prefix: "".into(), only: false, names: Vec::new() };
+        let mut cursor = node.walk();
+        for word in node.children(&mut cursor) {
+            match word.kind() {
+                "module_name" => clause.prefix = self.b.text(word).replace('_', "-").into(),
+                "show" => clause.only = true,
+                "function_name" | "variable_name" => {
+                    let name = self.member(word, false);
+                    self.b.add_use_as(word, name, Place::Member(term), Usage::Listed);
+                    clause.names.push(self.b.text(word).replace('_', "-").into());
+                }
+                _ => {}
+            }
+        }
+        let api = &mut self.b.facts.public_api;
+        if matches!(api, PublicApi::Implicit) { *api = PublicApi::Forwards(Vec::new()); }
+        if let PublicApi::Forwards(all) = api { all.push(Arc::new(clause)); }
+    }
+
     fn call(&mut self, node: Node) {
         let Some(word) = node.child_by_field_name("name") else { return };
         let name = self.member(word, node.kind() == "include_statement");
-        let place = if node.child_by_field_name("module").is_some() { Place::Unplaced } else { Place::Bare };
+        let place = self.qualified(node);
         let called = self.b.add_use_as(word, name, place, Usage::Call(None));
         let mut args: Vec<(TermId, Tag)> = Vec::new();
         let mut labels = Vec::new();
