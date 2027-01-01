@@ -6,7 +6,7 @@
     "parser": "v7.25",
     "driver": "2.9.10"
   },
-  "judgeSha256": "925b12bfaaa980f180e6dc38216b118fb731a3cbfd1312702c76daecdfd3b6b9",
+  "judgeSha256": "25b014cfc3d36da449d5bb0af365374756a12caddf860d60c0c845c6bac84fd1",
   "sets": [
     {"id":"handwritten","inputSha256":"cc9dc736f5f42910b33598c61fec863aa049caa95757ab23eaf8b26c140b2916","answerSha256":"f1f0c10da37b83313974d260c4a43912ee1cc845f68866354603e072a02c0f70","file":"handwritten.json.gz","files":4,"names":346,"declarations":88,"unknown":9,"outside":25,"disagreements":0,"errors":1},
     {"id":"handwritten-sqlite","inputSha256":"a4eb0b8d1862a847a3b835439d1d3dbbf4ec5fe09dd51218803832a110b35fa9","answerSha256":"3b5440f98a61c5ee9bdfc45711586e5f4abee735e1700b53fa6c194de80a200b","files":2,"names":96,"declarations":24,"unknown":2,"outside":11,"disagreements":0,"errors":0},
