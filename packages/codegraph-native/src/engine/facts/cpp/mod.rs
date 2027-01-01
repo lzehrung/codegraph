@@ -256,6 +256,8 @@ struct Arm {
     nth: u32,
     /// The macro that nothing may have defined for the arm to be read: `#ifndef KIT_SIZE`.
     free: Option<Name>,
+    /// Whether the usual compilers decide about this arm and those before it.
+    is_told: bool,
 }
 
 /// A `#define` that still counts.
@@ -387,6 +389,13 @@ fn is_predefined(name: &str, is_c: bool) -> bool {
     ];
     let is_of_language = name.starts_with("__cpp_") && !name.starts_with("__cpp_lib_");
     known.contains(&name) || is_of_language || name.starts_with("__has_") || name == "__cplusplus" && !is_c
+}
+
+/// Whether the usual compilers alone decide a condition. A setting of the build or a header from outside can give any
+/// other name a meaning: `#ifdef UINT_MAX`.
+fn is_told_by_compiler(condition: &str, is_c: bool) -> bool {
+    let others = ["_MSC_VER", "_WIN32", "__APPLE__", "__MINGW32__", "defined"];
+    words_of(condition).map(|word| &condition[word]).all(|word| others.contains(&word) || is_predefined(word, is_c))
 }
 
 impl<'s> Lowering<'s> for Cpp<'_, 's> {
@@ -804,8 +813,16 @@ impl Cpp<'_, '_> {
         let mut pairs = (1..all.len()).flat_map(|later| all[..later].iter().map(move |own| (own, later)));
         let is_one = (2..=MOST_DEFINED).contains(&all.len())
             && pairs.all(|(own, later)| kind(own) == kind(&all[later]) && own.excludes(&all[later], name));
-        for own in all.iter().filter(|_| is_one) {
-            self.b.facts.decls[own.decl].flags |= Flags::VARIANT;
+        if !is_one {
+            return;
+        }
+        let is_told = all.iter().flat_map(|own| &own.arms).all(|arm| arm.is_told);
+        for own in all {
+            let flags = &mut self.b.facts.decls[own.decl].flags;
+            *flags |= Flags::VARIANT;
+            if is_told {
+                *flags |= marks::FIXED;
+            }
         }
     }
 
@@ -848,10 +865,11 @@ impl Cpp<'_, '_> {
         let is_asked_free = name.is_none() || is_not;
         let is_first = !node.kind().starts_with("preproc_elif");
         if is_first {
-            self.arms.push(Arm { chain: self.b.span(node).start, nth: 0, free: None });
+            self.arms.push(Arm { chain: self.b.span(node).start, nth: 0, free: None, is_told: true });
         }
+        let is_told = is_guard || condition.is_some_and(|condition| is_told_by_compiler(self.b.text(condition), self.is_c));
         if let Some(arm) = self.arms.last_mut() {
-            arm.free = asked.filter(|_| is_asked_free);
+            (arm.free, arm.is_told) = (asked.filter(|_| is_asked_free), arm.is_told && is_told);
         }
         self.stands_under(self.b.span(node).start, written.clone());
         if !is_linkage {

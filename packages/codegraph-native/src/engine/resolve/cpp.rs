@@ -1029,12 +1029,13 @@ impl<'g> Resolver<'g> {
         if !item.flags.has(Flags::VARIANT) {
             return true;
         }
-        let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: each.usage, scope: None };
+        // The grammar can take the call of a macro for a type.
+        let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: Usage::Call(None), scope: None };
         let Some((Resolution::Several(set), _)) = self.cpp_macro(&ask, matches!(each.place, Place::Member(_))) else { return true };
         let targets = &self.sets.borrow()[set as usize].targets;
         let flags = targets.iter().filter_map(|target| all.iter().find(|each| Target::Declaration(each.symbol) == *target)).map(|each| each.flags);
         let mut usual = flags.filter(|flags| !marks::unusual(*flags));
-        usual.next().is_some_and(|first| !marks::chosen(first) || usual.next().is_none())
+        usual.next().is_some_and(|first| !marks::chosen(first) || marks::fixed(first) && usual.next().is_none())
     }
 
     /// What the name of a declaration means, which can be a macro.

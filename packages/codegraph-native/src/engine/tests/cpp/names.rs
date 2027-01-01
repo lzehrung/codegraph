@@ -122,9 +122,15 @@ fn a_macro_can_have_a_definition_for_each_build() {
 int gone = KIT_GONE;
 #undef KIT_GONE
 #define KIT_GONE 3
+#if defined(_WIN32) || __GNUC__ < 5
+#define KIT_TOLD 1
+#else
+#define KIT_TOLD 2
+#endif
 ";
-    let main = "#include \"kit.h\"\nint use(void) { return KIT_T(1) + KIT_SIZE + KIT_ROWS + KIT_TWICE + KIT_GONE; }\n";
+    let main = "#include \"kit.h\"\nint use(void) { return KIT_T(1) + KIT_SIZE + KIT_ROWS + KIT_TWICE + KIT_GONE + KIT_TOLD; }\n";
     check(&[("kit.h", kit), ("main.c", main)], &[
+        ("main.c", "+ |KIT_TOLD", "#define |KIT_TOLD 2"),
         ("main.c", "|KIT_T(1)", "KIT_T(by) L##by\n#else\n#define |KIT_T"),
         ("kit.h", "#ifdef |KIT_T", "KIT_T(by) L##by\n#else\n#define |KIT_T"),
         // No text says which of the two the usual build has.
@@ -134,12 +140,13 @@ int gone = KIT_GONE;
         ("kit.h", "gone = |KIT_GONE", "#define |KIT_GONE 8"),
         ("main.c", "+ |KIT_GONE", "#define |KIT_GONE 3"),
     ]);
-    // A reader learns where nothing says which one it is.
+    // A reader learns where a setting or a header from outside can say that it is another one.
     let now = Fixture::new(&[("kit.h", kit), ("main.c", main)]).now();
     let file = super::super::support::file_id(&now, "main.c");
     let column = |name| main.lines().nth(1).unwrap().find(name).unwrap() as u32 + 1;
     let is_open = |name| crate::engine::answers::is_undecided(&now, file, 2, column(name));
-    assert_eq!(["KIT_T", "KIT_SIZE", "KIT_ROWS", "KIT_GONE"].map(is_open), [false, true, false, false]);
+    let asked = ["KIT_T", "KIT_SIZE", "KIT_ROWS", "KIT_GONE", "KIT_TOLD"];
+    assert_eq!(asked.map(is_open), [true, true, false, false, false]);
 }
 
 #[test]
