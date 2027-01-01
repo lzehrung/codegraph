@@ -3,7 +3,7 @@
   "tools": {
     "terraform": "Terraform 1.17.3"
   },
-  "judgeSha256": "6ad1dcd3ed571e64514b4737c7f089dda88b7cb8545031947f774d1b5f77f8e0",
+  "judgeSha256": "55feb0da22664558189bc4be359444eefc34e04b5750ce13760221ef6e7baa61",
   "sets": [
     {"id":"analytical-platform","commit":"90c0144d85a90939605ed232d4a9f68bca4c1d91","inputSha256":"08f2232eb6074cbd1a15dc1fbacc9cdadbf83a1d179c98552354e5dbea3aa5d4","answerSha256":"93f71f61a5cf040542f04fc293781ab33cc9feeda9562c983286a0a0be327cc0","files":581,"names":13307,"declarations":2340,"unknown":13,"outside":5110,"disagreements":0,"errors":21},
     {"id":"cool-assessment","commit":"095121863408083c6bb3142ca41af8fe54b88776","inputSha256":"9c9bc3230fe10f6c497639bfa0b434543c164c4d0b297609ef443fc8e59b1b7e","answerSha256":"95553ca99629cc26813539e3c7aaf7ddbc99121719915aaa428238b623a4965f","files":143,"names":5818,"declarations":844,"unknown":0,"outside":2203,"disagreements":0,"errors":0},

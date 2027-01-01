@@ -129,10 +129,13 @@ func difference(old, now []string, restore func(string) string) string {
 	return ""
 }
 
+// Of all resources without a provider, Terraform names one, and another one each time.
+var byChance = regexp.MustCompile(`^(Provider configuration not present: To work with )\S+`)
+
 func (w *world) problems() []string {
 	out := []string{}
 	for _, p := range w.diags {
-		out = append(out, p.file+" "+p.text)
+		out = append(out, p.file+" "+byChance.ReplaceAllString(p.text, "$1"))
 	}
 	return out
 }
