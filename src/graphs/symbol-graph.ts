@@ -116,12 +116,6 @@ export function defNodeId(def: { file: string; localName: string; range?: { star
   return [file, def.localName, index].join("::");
 }
 
-/** The id of the node that stands for a declaration in a graph. */
-export function nodeIdIn(graph: SymbolGraph, def: Parameters<typeof defNodeId>[0]): string {
-  const id = defNodeId(def);
-  return graph.nodeAliases?.get(id) ?? id;
-}
-
 export function nodeForDef(def: {
   file: string;
   localName: string;

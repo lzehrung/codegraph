@@ -384,7 +384,9 @@ impl<'g> FileGraph<'g> {
         let is_shared = facts.rules().sharing == Sharing::Program && shared && !is_unrun(facts, each.scope);
         let is_wanted = is_behind_module || (is_alias || is_shared) && self.extent == Extent::All;
         let is_every = facts.rules().member_edges == MemberEdges::Every && label.is_none() && self.extent == Extent::All;
-        if let Some(caller) = self.caller(facts, each.scope, true).filter(|caller| *caller != target) {
+        // The type of a field is something that the class around it needs.
+        let class = || self.enclosing_type(facts, each.scope).filter(|_| is_every);
+        if let Some(caller) = self.caller(facts, each.scope, true).or_else(class).filter(|caller| *caller != target) {
             let unit = |scope| facts.scopes_from(scope).find(|(_, s)| s.kind == ScopeKind::Namespace).map(|(id, _)| id);
             let crosses = target.file == self.file && matches!(each.usage, Usage::Type | Usage::Qualifier)
                 && facts.rules().member_edges == MemberEdges::InlineUnits && unit(each.scope) != unit(decl.scope);

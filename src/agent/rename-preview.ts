@@ -5,7 +5,7 @@ import type { NewNameConflict, RenameObstacle } from "../engine/navigation.js";
 import { engineFileOf, engineHoldsSource } from "../engine/view.js";
 import type { FileStamp } from "../util/observation.js";
 import { boundList } from "../presentation/bounds.js";
-import { defNodeId, nodeIdIn } from "../graphs/symbol-graph.js";
+import { defNodeId } from "../graphs/symbol-graph.js";
 import { shapeCandidateTests, type RenameCandidateTest } from "./candidate-tests.js";
 export type { RenameCandidateTest };
 import {
@@ -44,7 +44,7 @@ import { fileIdentityKey } from "../util/paths.js";
 import { classifySensitiveFile } from "./file-view.js";
 import { normalizeAgentFilePath } from "./normalize.js";
 import type { SemanticLocation, SemanticProvenance, SemanticResponseEnvelope, SemanticSymbol } from "./semantic.js";
-import { requireSemanticSymbol, semanticSymbolFromDef } from "./semantic-symbols.js";
+import { nodeIdIn, requireSemanticSymbol, semanticSymbolFromDef } from "./semantic-symbols.js";
 import {
   checkSessionFreshness,
   createRequestSession,
@@ -227,7 +227,7 @@ export async function previewRenameInSnapshot(
   let resolved = requireSemanticSymbol(snapshot, request.handle);
   const canonical = await canonicalizeReferenceDefinition(snapshot.index, resolved.def);
   if (canonical?.status === "ok") {
-    resolved = { id: nodeIdIn(snapshot.symbolGraph, canonical.definition), def: canonical.definition };
+    resolved = { id: nodeIdIn(snapshot, canonical.definition), def: canonical.definition };
   }
   const maxEdits = normalizeMaxEdits(request.maxEdits);
   const provenance = semanticRenameProvenance(snapshot);
@@ -393,7 +393,7 @@ export async function previewRenameInSnapshot(
     deps: memberLookupDeps,
     relatedTypes(owner, direction) {
       const depth = 10;
-      const result = queryTypeHierarchy(snapshot.symbolGraph, nodeIdIn(snapshot.symbolGraph, owner), direction, {
+      const result = queryTypeHierarchy(snapshot.symbolGraph, nodeIdIn(snapshot, owner), direction, {
         depth,
         limit: 500,
       });
@@ -411,7 +411,7 @@ export async function previewRenameInSnapshot(
       return { definitions, complete, directCount };
     },
     hasImplementers(owner) {
-      const result = queryImplementations(snapshot.index, snapshot.symbolGraph, nodeIdIn(snapshot.symbolGraph, owner), {
+      const result = queryImplementations(snapshot.index, snapshot.symbolGraph, nodeIdIn(snapshot, owner), {
         limit: 1,
       });
       return result.status === "ok" && !!(result.implementations.length || result.omitted);
@@ -1254,7 +1254,7 @@ async function addScopeConflicts(
   }
 
   const targetId = defNodeId(target);
-  const targetNode = nodeIdIn(snapshot.symbolGraph, target);
+  const targetNode = nodeIdIn(snapshot, target);
   const ownerId = snapshot.symbolGraph.edges.find((edge) => edge.from === targetNode && edge.label === "member_of")?.to;
   const memberCollisionId = ownerId
     ? snapshot.symbolGraph.edges

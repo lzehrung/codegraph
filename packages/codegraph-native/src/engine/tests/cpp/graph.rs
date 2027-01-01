@@ -61,3 +61,15 @@ fn a_family_without_announcements_joins_nothing() {
     let parts = [("a.cs", "partial class Box { partial void Fill(); }"), ("b.cs", "partial class Box { partial void Fill() { } }")];
     assert_eq!(drawn(&parts)[1], [""; 0]);
 }
+
+#[test]
+fn a_class_uses_what_its_fields_are_made_of() {
+    let kit = "enum { LIMIT = 3 };\nclass Row { };\nclass Far { };\n";
+    let main = "#include \"kit.h\"\nclass Box { Row held; int all[LIMIT]; };\nFar far;\n";
+    let now = Fixture::new(&[("kit.h", kit), ("main.cpp", main)]).now();
+    let graph = graph(&now, now.listed(), Extent::All, 1);
+    let name = |at: Declared| now.facts(at.file).map(|facts| facts.text(facts.decls[at.decl].name)).unwrap();
+    let mut uses: Vec<_> = graph.edges.iter().filter(|edge| edge.label == EdgeLabel::Uses).map(|edge| [name(edge.from), name(edge.to)]).collect();
+    uses.sort();
+    assert_eq!(uses, [["Box", "LIMIT"], ["Box", "Row"]]);
+}
