@@ -77,6 +77,7 @@ import {
 import { SymbolKind, type GoToResult, type SymbolDef } from "../types.js";
 import {
   isSwiftCallArgumentLabel,
+  isSwiftDeclarationLabel,
   isSwiftExtensionTypeName,
   isSwiftQualifiedExtensionSuffix,
   isSwiftQualifiedTypeSuffix,
@@ -195,8 +196,11 @@ function swiftEnumCaseLookup(staticFallback: NameResolution | null): NameResolut
 export const swiftLookupPolicy: NameLookupPolicy = {
   beforeLexical(use) {
     const { node, parsed } = use;
-    if (isSwiftCallArgumentLabel(node)) {
+    if (isSwiftCallArgumentLabel(node) || isSwiftDeclarationLabel(node)) {
       return { status: "not_found", reason: NON_LEXICAL_SELECTOR_REASON };
+    }
+    if (node.parent?.type === "navigation_suffix") {
+      return { status: "not_found", reason: "No matching Swift member definition" };
     }
     if (isSwiftTypeName(node) && bindsTypeParameter(use.name, node, parsed.source, parsed.sup)) {
       return { status: "not_found", reason: "No indexed definition for this Swift type parameter" };

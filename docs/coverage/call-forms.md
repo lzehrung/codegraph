@@ -22,7 +22,7 @@ Status key:
 | Go         | Covered   | Covered                  | Omitted               | Covered              | Omitted              | Covered      | Covered               | Omitted                    | Covered          | Covered         | Covered         | Omitted    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Java       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Known gap            | Covered         | Covered    | Covered           | Covered     | Covered        |
 | C          | Covered   | Omitted                  | Omitted               | Omitted              | Omitted              | Omitted      | Omitted               | Omitted                    | Omitted          | Omitted         | Covered         | Omitted    | Omitted         | Omitted              | Omitted         | Covered    | Omitted           | Covered     | Omitted        |
-| C++        | Covered   | Covered                  | Covered               | Known gap            | Known gap            | Known gap    | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Covered        |
+| C++        | Covered   | Covered                  | Covered               | Covered              | Known gap            | Known gap    | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | C#         | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Kotlin     | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Ruby       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Omitted               | Omitted                    | Covered          | Covered         | Omitted         | Known gap  | Known gap       | Omitted              | Known gap       | Omitted    | Covered           | Covered     | Covered        |
@@ -104,7 +104,7 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | Go         | 32    | 0          |
 | Java       | 40    | 1          |
 | C          | 5     | 0          |
-| C++        | 51    | 3          |
+| C++        | 51    | 2          |
 | C#         | 182   | 0          |
 | Kotlin     | 67    | 0          |
 | Ruby       | 53    | 3          |
@@ -112,7 +112,7 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | Swift      | 56    | 0          |
 | Zig        | 13    | 2          |
 
-Total: 725 cells across 15 languages, 14 known gaps.
+Total: 725 cells across 15 languages, 13 known gaps.
 
 ## Moved-declaration coverage
 
@@ -156,8 +156,6 @@ The moved-declaration metamorphic check only runs for a cell that sets a `moved`
   Repro: studio::Widget::make() reaches the header declaration in goto but adds no calls edge.
 - `cpp/qualified-base-initializer-explicit` (rare-form miss): An unresolved qualified base initializer makes a different namespace's callable partial
   Repro: studio::Widget(1) stays unresolved, but findReferences of decoy::Widget overstates its uncertainty.
-- `cpp/header-declared-override` (common-code miss): A method that is only declared in a header has no override link
-  Repro: Counter::total() override has no overrides edge to Meter::total().
 - `ruby/bare-field` (common-code miss): The receiver does not reach its declared member.
   Repro: class Host
   def initialize; @repo = Repo.new; end
@@ -196,23 +194,23 @@ Situations that once went wrong in one language, asked of every language. Each c
 | 2. Loop, catch and header variables              | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | right   | right\* | miss    | right   | right\* | right\* |
 | 3. Reassignment or redeclaration                 | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | right   | right\* | WRONG   | right   | right\* | right\* |
 | 4. A variable holding one of two types           | right      | right   | right      | right   | WRONG   | right   | right   | n/a     | right   | right   | right\* | right   | right   | right\* | right\* |
-| 5. One name for a type and a value               | right      | right   | n/a        | miss    | miss    | right   | right   | right   | WRONG   | WRONG   | right\* | WRONG   | right   | WRONG\* | n/a     |
-| 6. Call on a receiver of unknown type            | right      | right   | right      | right   | right   | right   | right\* | n/a     | WRONG   | right\* | right\* | right   | right\* | right\* | right\* |
-| 7. Renaming an override or a required method     | miss       | miss    | right      | right   | miss    | miss    | right   | n/a     | miss    | miss    | right\* | right   | right   | miss\*  | right\* |
+| 5. One name for a type and a value               | right      | right   | n/a        | miss    | miss    | right   | right   | right   | right   | WRONG   | right\* | WRONG   | right   | right\* | n/a     |
+| 6. Call on a receiver of unknown type            | right      | right   | right      | right   | right   | right   | right\* | n/a     | right   | right\* | right\* | right   | right\* | right\* | right\* |
+| 7. Renaming an override or a required method     | miss       | miss    | right      | right   | miss    | miss    | right   | n/a     | right   | miss    | right\* | right   | right   | miss\*  | right\* |
 | 8. Member redeclared in another form             | miss       | miss    | right      | right   | WRONG   | miss    | right   | n/a     | miss    | miss    | right\* | right   | right   | miss\*  | n/a     |
-| 9. Parameters, types and members with one name   | miss       | miss    | miss       | miss    | miss    | right   | miss    | miss    | WRONG   | right   | miss\*  | miss    | right   | miss\*  | right\* |
-| 10. Import a neighbouring file could satisfy     | miss       | miss    | miss       | right   | WRONG   | right   | miss    | miss    | miss    | miss    | miss\*  | WRONG   | right   | miss\*  | right\* |
-| 11. Re-export, alias and star import             | right      | right   | right      | right   | miss    | right   | right   | right   | WRONG   | right   | right\* | miss    | right   | miss\*  | right\* |
-| 12. Inner module, namespace or nested type       | right      | right   | right      | right   | right   | right   | right   | miss    | miss    | miss    | right\* | miss    | right   | miss\*  | right\* |
-| 13. Declarations for different builds            | right      | right   | right      | miss\*  | WRONG   | right   | right\* | WRONG   | right   | right   | right\* | WRONG   | WRONG   | right\* | right\* |
-| 14. One token with two meanings                  | right      | right   | right      | miss    | miss    | right   | right   | n/a     | miss    | WRONG   | right\* | miss    | right   | miss\*  | n/a     |
+| 9. Parameters, types and members with one name   | miss       | miss    | miss       | miss    | miss    | right   | miss    | right   | right   | right   | miss\*  | miss    | right   | miss\*  | right\* |
+| 10. Import a neighbouring file could satisfy     | miss       | miss    | miss       | right   | WRONG   | right   | miss    | WRONG   | WRONG   | miss    | miss\*  | WRONG   | right   | miss\*  | right\* |
+| 11. Re-export, alias and star import             | right      | right   | right      | right   | miss    | right   | right   | right   | right   | right   | right\* | miss    | right   | miss\*  | right\* |
+| 12. Inner module, namespace or nested type       | right      | right   | right      | right   | right   | right   | right   | right   | right   | miss    | right\* | miss    | right   | miss\*  | right\* |
+| 13. Declarations for different builds            | right      | right   | right      | miss\*  | WRONG   | right   | right\* | WRONG   | WRONG   | right   | right\* | WRONG   | WRONG   | right\* | right\* |
+| 14. One token with two meanings                  | right      | right   | right      | miss    | miss    | right   | right   | n/a     | right   | WRONG   | right\* | miss    | right   | miss\*  | n/a     |
 | 15. One name written two ways                    | miss       | miss    | miss       | n/a     | miss    | n/a     | miss    | n/a     | n/a     | miss    | right\* | n/a     | right   | miss\*  | right\* |
-| 16. Use in text the engine does not read         | right\*    | right   | right\*    | right   | miss    | right\* | right   | WRONG   | WRONG   | right   | right\* | miss    | miss    | right\* | miss\*  |
+| 16. Use in text the engine does not read         | right\*    | right   | right\*    | right   | miss    | right\* | right   | right   | right   | right   | right\* | miss    | miss    | right\* | miss\*  |
 | 17. Broken line next to a use                    | right\*    | right\* | right\*    | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* |
 | 18. Rename to a taken, reserved or captured name | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | miss    | WRONG\* | right   | right   | right\* | right\* |
-| 19. Static through a value, extension or mixin   | miss       | miss    | miss       | right   | miss    | miss    | right   | n/a     | WRONG   | right   | right\* | miss    | right   | miss\*  | n/a     |
-| 20. Rename that meets a member from another type | right      | right   | right      | right   | WRONG   | right   | right   | n/a     | WRONG   | right   | right\* | right   | right   | miss    | n/a     |
-| 21. One body in several files                    | miss       | miss    | n/a        | n/a     | miss    | right   | n/a     | n/a     | miss    | right   | right\* | miss    | n/a     | right   | n/a     |
+| 19. Static through a value, extension or mixin   | miss       | miss    | miss       | right   | miss    | miss    | right   | n/a     | right   | right   | right\* | miss    | right   | miss\*  | n/a     |
+| 20. Rename that meets a member from another type | right      | right   | right      | right   | WRONG   | right   | right   | n/a     | right   | right   | right\* | right   | right   | miss    | n/a     |
+| 21. One body in several files                    | miss       | miss    | n/a        | n/a     | miss    | right   | n/a     | n/a     | right   | right   | right\* | miss    | n/a     | right   | n/a     |
 | 22. Rename to a name that no source declares     | right      | right   | right      | right   | right   | right   | n/a     | n/a     | n/a     | right   | right\* | right   | n/a     | right   | n/a     |
 
 ### Cells by state
@@ -232,9 +230,9 @@ Situations that once went wrong in one language, asked of every language. Each c
 | Kotlin     | 19    | 2    | 1     | 0   |
 | Ruby       | 9     | 8    | 4     | 1   |
 | Rust       | 18    | 1    | 1     | 2   |
-| Swift      | 11    | 10   | 1     | 0   |
+| Swift      | 12    | 10   | 0     | 0   |
 | Zig        | 13    | 1    | 0     | 8   |
-| Total      | 200   | 74   | 26    | 30  |
+| Total      | 214   | 66   | 20    | 30  |
 
 ### Why each situation matters
 
@@ -283,7 +281,6 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `kotlin/rename-target` (rare): The edits put a keyword or a name that starts with a digit between backticks, which Kotlin accepts.
 - `ruby/type-and-value` (rare): A method named like a class (`Money()`) is merged with it: renaming either rewrites both.
 - `ruby/neighbour-import` (rare): `Set` after `require "set"` opens a class in a file that nothing loads, and its rename is called safe.
-- `swift/type-and-value` (rare): An enum case named like a struct is merged with it: renaming the struct renames the case.
 
 ### Misses today
 

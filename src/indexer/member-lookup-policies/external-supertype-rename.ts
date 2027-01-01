@@ -29,7 +29,7 @@ type Rules = {
   indexedOverrideRequiresFamilyRename?: true;
   indexedMethods?: "php" | "swift";
   hidden?: (name: SyntaxNodeLike, owner: MemberOwnerRef) => boolean;
-  unmarked?: false | ((base: string, owner: MemberOwnerRef, member: string) => boolean);
+  unmarked?: false | ((base: string, owner: MemberOwnerRef, member: string, declaration: SyntaxNodeLike) => boolean);
 };
 
 const childrenOf = (node: SyntaxNodeLike | null | undefined, type: string) =>
@@ -235,7 +235,7 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
       if (projectType) possibleProjectType ??= projectType;
       else {
         outside ??= spelling;
-        if (mayImplement && acceptsUnmarked?.(spelling, part, member) !== false) return outsideContract(spelling);
+        if (mayImplement && acceptsUnmarked?.(spelling, part, member, name) !== false) return outsideContract(spelling);
       }
     }
     for (const base of bases) todo.push({ owner: base, ancestor: true });
@@ -279,8 +279,10 @@ const swift: Rules = {
   indexedMethods: "swift",
   marked: overrideModifier,
   hidden: (name, owner) => isSwiftFileHiddenSharedOwnerMember(owner.context.sup.id, name),
-  unmarked(base, { container }) {
+  unmarked(base, { container }, _member, declaration) {
     if (["Sendable", "AnyObject", "Swift.Sendable", "Swift.AnyObject"].includes(base)) return false;
+    // The case is not a CodingKey witness. Swift's implicit-name guard handles its synthesized string value.
+    if ((base === "CodingKey" || base === "Swift.CodingKey") && declaration.parent?.type === "enum_entry") return false;
     const rawValueType = /^(?:Swift\.)?(?:String|Character|Float|Double|U?Int(?:8|16|32|64)?)$/u.test(base);
     return !rawValueType || container.childForFieldName("declaration_kind")?.text !== "enum";
   },
@@ -296,7 +298,16 @@ const cppOutsideSupertype = withOutsideSupertype({
 });
 
 export const externalSupertypeRenames = {
-  cpp: (args: Parameters<RenameHook>[0]) => cppOutsideSupertype({ ...args, target: args.declaration ?? args.target }),
+  cpp: async (args: Parameters<RenameHook>[0]) => {
+    const { kind, localName } = args.target;
+    if (kind === SymbolKind.Function && (localName === "begin" || localName === "end")) {
+      return {
+        definitions: [],
+        unprovenReason: `A C++ range-based for can call "${localName}" without a written use.`,
+      };
+    }
+    return cppOutsideSupertype({ ...args, target: args.declaration ?? args.target });
+  },
   java: withOutsideSupertype({
     implicitBase: "Object",
     staticMembers: "exclude",
