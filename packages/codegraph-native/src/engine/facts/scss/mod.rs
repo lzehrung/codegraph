@@ -10,14 +10,42 @@ pub(crate) const VALUES: &[&str] = &[
     "hex_color", "hash_value", "dotted_value", "keyword_query", "tag_name", "comment_content", "escape_sequence", "from",
 ];
 
+pub(crate) fn module_sheet(path: &str) -> bool {
+    matches!(path.rsplit_once('.'), Some((stem, "css" | "scss" | "less")) if stem.ends_with(".module"))
+}
+
+// A bundler can make card-title visible as cardTitle. Keep such keys apart from literal exports.
+pub(crate) fn camel_key(name: Name) -> Name {
+    Name(crate::engine::name::hash_of(("camel", name)))
+}
+
+fn camel(text: &str) -> Option<String> {
+    let (head, tail) = text.split_once('-')?;
+    let mut result = String::with_capacity(text.len());
+    result.push_str(head);
+    for part in tail.split('-') {
+        let mut chars = part.chars();
+        let letter = chars.next().filter(|c| c.is_ascii_lowercase())?;
+        result.push(letter.to_ascii_uppercase());
+        result.push_str(chars.as_str());
+    }
+    Some(result)
+}
+
 pub(crate) fn lower(root: Node, b: &mut Builder) {
     b.facts.is_module = true;
-    Sheet { b, in_flow: false, extends: false }.node(root);
+    let module = module_sheet(b.path);
+    Sheet { b, in_flow: false, extends: false, module, global: false }.node(root);
+}
+
+pub(crate) fn pattern(node: Node) -> bool {
+    matches!(node.kind(), "class_selector" | "id_selector" | "placeholder_selector")
+        && parts(node).any(|part| part.kind() == "interpolation")
 }
 
 /// The Sass grammar includes the punctuation, whereas the CSS grammar names a child of the selector.
 pub(crate) fn selector_name(node: Node, _: &str) -> Option<std::ops::Range<usize>> {
-    (node.named_child_count() == 0 && !node.has_error()
+    ((node.named_child_count() == 0 || pattern(node)) && !node.has_error()
         && matches!(node.kind(), "class_selector" | "id_selector" | "placeholder_selector"))
         .then(|| node.start_byte() + 1..node.end_byte())
 }
@@ -26,6 +54,8 @@ struct Sheet<'b, 's> {
     b: &'b mut Builder<'s>,
     in_flow: bool,
     extends: bool,
+    module: bool,
+    global: bool,
 }
 
 impl<'s> Lowering<'s> for Sheet<'_, 's> {
@@ -36,6 +66,10 @@ impl<'s> Lowering<'s> for Sheet<'_, 's> {
     fn read(&mut self, node: Node) -> TermId {
         let sass = self.b.facts.language == Language::Scss;
         match node.kind() {
+            "selectors" if self.module => self.selectors(node),
+            "pseudo_selector" | "pseudo_class_selector" if self.module => self.pseudo(node),
+            "declaration" | "property_declaration" if self.module => self.composition(node),
+            "class_selector" | "id_selector" if self.global => self.children(node),
             "class_selector" | "id_selector" | "placeholder_selector" => self.selector(node, sass),
             "import_statement" | "use_statement" | "forward_statement" => self.directive(node),
             "query_statement" if node.child(0).is_some_and(|n| self.b.text(n) == "@import") => self.directive(node),
@@ -75,12 +109,22 @@ impl Sheet<'_, '_> {
 
     fn declare(&mut self, word: Node, name: NameId, kind: DeclKind, scope: ScopeId, flags: Flags) -> DeclId {
         let private = self.b.facts.text(name).trim_start_matches('$').starts_with(['-', '_']);
-        let flags = if private { flags | Flags::PRIVATE } else { flags | Flags::EXPORTED };
+        let flags = if flags.has(Flags::INTERNAL) { flags }
+            else if private { flags | Flags::PRIVATE }
+            else { flags | Flags::EXPORTED };
         self.b.declare_at(word, name, kind, flags, scope, self.b.container())
     }
 
     fn selector(&mut self, node: Node, sass: bool) {
-        if node.has_error() || parts(node).any(|part| part.kind() == "interpolation") {
+        if node.has_error() { return self.children(node); }
+        if pattern(node) {
+            let text = self.b.text(node);
+            let name = self.b.name_as(text, &text[1..]);
+            if self.extends {
+                self.b.add_use_as(node, name, Place::Unplaced, Usage::Perhaps);
+            } else {
+                self.declare(node, name, DeclKind::Class, Builder::module_scope(), Flags::INTERNAL);
+            }
             return self.children(node);
         }
         let word = if sass {
@@ -103,14 +147,90 @@ impl Sheet<'_, '_> {
             let marker = if node.kind() == "class_selector" { '.' } else { '#' };
             self.b.name_as(&format!("{marker}{text}"), text)
         };
-        if self.b.path.ends_with(".module.css") && self.b.meant(Builder::module_scope(), name).0.is_some() {
-            self.b.add_use_as(word, name, Place::Bare, Usage::Write);
+        let class = self.module && node.kind() == "class_selector" && !self.extends;
+        if self.extends || class && self.b.meant(Builder::module_scope(), name).0.is_some() {
+            let usage = if self.extends { Usage::Read } else { Usage::Write };
+            self.b.add_use_as(word, name, Place::Bare, usage);
             return;
         }
-        if self.extends {
-            self.b.add_use_as(word, name, Place::Bare, Usage::Read);
-        } else {
-            self.declare(word, name, DeclKind::Class, Builder::module_scope(), Flags::default());
+        let flags = if class || node.kind() == "placeholder_selector" { Flags::default() } else { Flags::INTERNAL };
+        let id = self.declare(word, name, DeclKind::Class, Builder::module_scope(), flags);
+        if !class { return; }
+        let bare = if sass { &text[1..] } else { text };
+        let expose = |name| Export { name: Some(name), target: ExportTarget::Own(id), type_only: false, is_kept: false };
+        let literal = self.b.name(bare);
+        self.b.facts.exports.push(expose(literal));
+        if let Some(alias) = camel(bare) {
+            let key = camel_key(Name::new(&alias));
+            let name = Arc::get_mut(&mut self.b.facts.names).expect("still lowering").push(key, &alias);
+            self.b.facts.exports.push(expose(name));
+        }
+    }
+
+    fn selectors(&mut self, node: Node) {
+        let saved = self.global;
+        let mut cursor = node.walk();
+        for part in node.children(&mut cursor) {
+            if part.kind() == "," { self.global = saved; }
+            else if part.is_named() { self.node(part); }
+        }
+        self.global = saved;
+    }
+
+    fn pseudo(&mut self, node: Node) {
+        let mut names = parts(node);
+        let Some(name) = names.find(|part| matches!(part.kind(), "class_name" | "pseudo_name")) else {
+            return self.children(node);
+        };
+        let global = match self.b.text(name) {
+            "global" => true,
+            "local" => false,
+            _ => return self.children(node),
+        };
+        for part in parts(node).take_while(|p| *p != name) { self.node(part); }
+        let saved = std::mem::replace(&mut self.global, global);
+        if let Some(args) = names.next() {
+            self.node(args);
+            self.global = saved;
+        }
+    }
+
+    fn composition(&mut self, node: Node) {
+        let mut words = parts(node);
+        if !words.next().is_some_and(|n| n.kind() == "property_name" && self.b.text(n) == "composes") {
+            return self.children(node);
+        }
+        let mut classes = Vec::new();
+        let mut module = None;
+        while let Some(word) = words.next() {
+            if self.b.text(word) == "from" {
+                let Some(path) = words.next().filter(|p| matches!(p.kind(), "string_value" | "string")) else {
+                    return self.children(node);
+                };
+                let Some(segment) = first_part(path).filter(|n| n.kind() == "string_content" && path.named_child_count() == 1) else {
+                    return self.children(node);
+                };
+                if words.next().is_some() { return self.children(node); }
+                let from = self.b.text(segment);
+                self.b.arrive(path);
+                let id = self.b.import(Import::new(from.into(), ImportKind::Effect, self.b.scope()));
+                module = Some((self.b.term(Term::Loaded(id)), id, segment));
+                break;
+            }
+            if word.kind() != "plain_value" || word.named_child_count() != 0 { return self.children(node); }
+            classes.push(word);
+        }
+        for word in classes {
+            if let Some((term, ..)) = module {
+                self.b.add_use(word, Place::Member(term), Usage::Listed);
+            } else {
+                let bare = self.b.text(word);
+                let name = self.b.name_as(&format!(".{bare}"), bare);
+                self.b.add_use_as(word, name, Place::Bare, Usage::Read);
+            }
+        }
+        if let Some((_, id, path)) = module {
+            self.b.add_use(path, Place::Address(Some(id)), Usage::Read);
         }
     }
 
@@ -134,7 +254,7 @@ impl Sheet<'_, '_> {
                 header = false;
             } else if header && part.kind() == "variable_name" {
                 let name = self.member(part, false);
-                let id = self.declare(part, name, DeclKind::Variable, scope, Flags::default());
+                let id = self.declare(part, name, DeclKind::Variable, scope, Flags::OUTLINE_HIDDEN);
                 self.b.facts.decls[id].visible_from = self.b.span(body).start;
             } else if part.is_named() {
                 self.node(part);
@@ -187,7 +307,7 @@ impl Sheet<'_, '_> {
         for part in node.child_by_field_name("parameters").into_iter().flat_map(parts) {
             let Some(word) = part.child_by_field_name("name") else { continue };
             let name = self.member(word, false);
-            let id = self.declare(word, name, DeclKind::Variable, self.b.scope(), Flags::PARAMETER);
+            let id = self.declare(word, name, DeclKind::Variable, self.b.scope(), Flags::PARAMETER | Flags::OUTLINE_HIDDEN);
             self.b.facts.decls[id].visible_from = self.b.span(part).end;
             let mut marks = Marks::default();
             for child in parts(part).filter(|p| *p != word) {
@@ -256,7 +376,7 @@ impl Sheet<'_, '_> {
                 let text = alias.map_or(inferred, |n| self.b.text(n));
                 let name = self.namespace(text);
                 let decl = self.b.declare_at(alias.unwrap_or(word), name, DeclKind::Namespace,
-                    Flags::LOCAL | Flags::ALIAS, self.b.scope(), self.b.container());
+                    Flags::LOCAL | Flags::ALIAS | Flags::OUTLINE_HIDDEN, self.b.scope(), self.b.container());
                 self.b.facts.decls[decl].typing = Typing::Value(term);
                 self.b.facts.decls[decl].visible_from = self.b.span(node).end;
             }
@@ -278,7 +398,7 @@ impl Sheet<'_, '_> {
                 "show" => clause.only = true,
                 "function_name" | "variable_name" => {
                     let name = self.member(word, false);
-                    self.b.add_use_as(word, name, Place::Member(term), Usage::Listed);
+                    self.b.add_use_as(word, name, Place::Member(term), Usage::Either);
                     clause.names.push(self.b.text(word).replace('_', "-").into());
                 }
                 _ => {}
@@ -289,19 +409,51 @@ impl Sheet<'_, '_> {
         if let PublicApi::Forwards(all) = api { all.push(Arc::new(clause)); }
     }
 
+    // A lookup by a string is not a use we can edit. A computed string can stand for any name in its space.
+    fn lookup(&mut self, node: Node, function: Node) {
+        let (kinds, index) = match self.b.text(function) {
+            "get-function" | "function-exists" | "call" => (&["()"][..], 0),
+            "get-mixin" | "mixin-exists" => (&["@"][..], 0),
+            "variable-exists" | "global-variable-exists" => (&["$"][..], 0),
+            "module-functions" => (&["()"][..], usize::MAX),
+            "module-mixins" => (&["@"][..], usize::MAX),
+            "module-variables" => (&["$"][..], usize::MAX),
+            "map-get" | "get" => (&["$", "@", "()"][..], 1),
+            _ => return,
+        };
+        let args = node.child_by_field_name("arguments");
+        let arg = args.and_then(|args| parts(args).nth(index));
+        let literal = arg.and_then(|arg| match arg.kind() {
+            "string" if arg.named_child_count() == 1 => first_part(arg).filter(|p| p.kind() == "string_content"),
+            "plain_value" => Some(arg),
+            _ => None,
+        });
+        if index == 1 && literal.is_none() { return; }
+        let span = self.b.span(literal.unwrap_or(function));
+        for &kind in kinds {
+            let name = if let Some(word) = literal {
+                let prefix = if kind == "()" { "" } else { kind };
+                self.b.name(&format!("{prefix}{}", self.b.text(word).replace('_', "-")))
+            } else {
+                self.b.name(kind)
+            };
+            self.b.facts.quotes.push((name, span));
+        }
+    }
+
     fn call(&mut self, node: Node) {
         let Some(word) = node.child_by_field_name("name") else { return };
+        self.lookup(node, word);
         let name = self.member(word, node.kind() == "include_statement");
         let place = self.qualified(node);
         let called = self.b.add_use_as(word, name, place, Usage::Call(None));
         let mut args: Vec<(TermId, Tag)> = Vec::new();
         let mut labels = Vec::new();
         for arg in node.child_by_field_name("arguments").into_iter().flat_map(parts) {
-            if arg.kind() == "spread" {
-                if let Some((_, tag)) = args.last_mut() { tag.marks = Marks::MANY; }
-                continue;
-            }
             let mut tag = Tag::default();
+            if arg.kind() == "argument" && parts(arg).any(|child| child.kind() == "spread") {
+                tag.marks = Marks::MANY;
+            }
             if let Some(label) = arg.child_by_field_name("name").filter(|_| arg.kind() == "named_argument") {
                 let name = self.member(label, false);
                 tag.label = Some(name);
@@ -311,6 +463,9 @@ impl Sheet<'_, '_> {
                 self.node(arg);
             }
             args.push((Builder::unknown(), tag));
+        }
+        if !args.iter().any(|(_, tag)| tag.marks.has(Marks::MANY)) {
+            self.b.facts.uses[called].usage = Usage::Call(args.len().try_into().ok());
         }
         if !labels.is_empty() {
             let callee = self.b.term(Term::Name(called));

@@ -113,6 +113,7 @@ impl<'g> Resolver<'g> {
 
     fn taken(&self, target: EcmaTarget, kind: ImportKind<Name>, meaning: Meaning, seen: &mut Seen<'g>) -> Resolution {
         match kind {
+            ImportKind::Default | ImportKind::Whole if matches!(target, EcmaTarget::Styles(_)) => target.module(),
             ImportKind::Namespace => target.module(),
             ImportKind::Named(name) => self.export_of(target, name, meaning, seen),
             ImportKind::Default => self.export_of(target, Name::new("default"), meaning, seen),
@@ -149,9 +150,17 @@ impl<'g> Resolver<'g> {
 
     fn export_of(&self, target: EcmaTarget, name: Name, meaning: Meaning, seen: &mut Seen<'g>) -> Resolution {
         match target {
-            EcmaTarget::File(file) => {
-                let found = self.exported(file, name, meaning, seen);
-                found.unwrap_or(Resolution::Unresolved(Reason::UnknownName))
+            EcmaTarget::File(file) | EcmaTarget::Styles(file) => {
+                if let Some(found) = self.exported(file, name, meaning, seen) { return found; }
+                // Only a likely answer may depend on the bundler's locals convention.
+                if self.reader.is_trusting && crate::engine::facts::scss::module_sheet(self.reader.path_of(file)) {
+                    let key = crate::engine::facts::scss::camel_key(name);
+                    let mut rows = self.reader.export(file, key);
+                    if let (Some(ExportRow::Own(stable, meant)), None) = (rows.next(), rows.next()) {
+                        if meant.overlaps(meaning) { return Resolution::Target(Symbol { file, stable: *stable }); }
+                    }
+                }
+                Resolution::Unresolved(Reason::UnknownName)
             }
             other => other.module(),
         }

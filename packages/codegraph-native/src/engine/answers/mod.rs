@@ -20,6 +20,7 @@ pub(crate) mod python;
 mod references;
 mod renames;
 pub(crate) mod ruby;
+pub(crate) mod scss;
 pub(crate) mod terraform;
 pub(crate) mod sql;
 mod things;

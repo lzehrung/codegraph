@@ -3,6 +3,37 @@
 use super::support::{ask, Fixture};
 
 #[test]
+fn module_consumers_see_only_local_classes_after_edits_and_reopen() {
+    use super::stored::{kept, reopen};
+    use super::support::everything;
+    let sheet = ".card {} .card {} #id {} :global(.foreign) {} .card-title {}";
+    let app = r#"import styles, { card as named } from './a.module.scss';
+import * as all from './a.module.scss';
+const req = require('./a.module.scss');
+const out = [styles.card, styles['card'], named, all.card, req.card, styles.foreign, styles.id];
+function test(styles: any) { return styles.card; }
+"#;
+    let base = r#".row {} .local { composes: row; } .entry { composes: card from "./a.module.scss"; }"#;
+    let mut project = Fixture::new(&[("use.ts", app), ("b.module.css", base), ("a.module.scss", sheet), ("plain.scss", sheet)]);
+    for (text, visible) in [(Some(sheet), true), (Some(".changed {}"), false), (None, false), (Some(sheet), true)] {
+        let now = project.edit("a.module.scss", text);
+        let at = |q| ask(&now, "use.ts", app, q).join(",");
+        for pos in ["styles.|card", "styles['|card", "'], |named", "all.|card", "req.|card"] {
+            assert_eq!(at(pos) == "a.module.scss:1:2 card", visible, "{pos}: {}", at(pos));
+        }
+        for pos in ["return styles.|card", "styles.|foreign", "styles.|id"] {
+            assert!(!at(pos).contains(".scss:"), "{pos}");
+        }
+        let local = |q| ask(&now, "b.module.css", base, q).join(",");
+        assert_eq!(local("composes: |row"), "b.module.css:1:2 row");
+        assert_eq!(local("composes: |card") == "a.module.scss:1:2 card", visible);
+        let want = everything(&project.fresh());
+        assert_eq!(everything(&now), want);
+        assert_eq!(everything(&reopen(&project, &kept(&now)).0), want);
+    }
+}
+
+#[test]
 fn ordered_names_parameters_and_flow_writes() {
     let text = r#"$ink_color: 1;
 @function paint($shade: $ink-color) { @return $shade; }
@@ -162,4 +193,70 @@ fn configuration_does_not_target_an_earlier_unguarded_write() {
     let now = Fixture::new(&[("main.scss", src), ("_tone.scss", "$color: null; $color: red !default;")]).now();
     assert!(!ask(&now, "main.scss", src, "with (|$color").join(",").contains("_tone.scss:1:1 "));
     assert_eq!(ask(&now, "main.scss", src, "tone.|$color"), ["_tone.scss:1:1 $color"]);
+}
+
+#[test]
+fn names_inside_interpolation_and_keyword_arguments_are_edited_together() {
+    use super::support::declared_in;
+    use crate::engine::answers::rename_references;
+    let lib = "$ink_color: red; @mixin pen($edge) { border: $edge solid $ink-color; }";
+    let main = r#"@use "lib" as theme;
+.#{theme.$ink_color} { @include theme.pen($edge: 2px); #{theme.$ink-color}: blue; }"#;
+    let now = Fixture::new(&[("main.scss", main), ("_lib.scss", lib)]).now();
+    for (file, source, at, next, count) in [
+        ("_lib.scss", lib, "|$ink_color", "$base", 4),
+        ("_lib.scss", lib, "|pen", "line", 2),
+        ("_lib.scss", lib, "|$edge", "$border", 3),
+        ("main.scss", main, "as |theme", "tools", 4),
+    ] {
+        let list = rename_references(&now, declared_in(&now, file, source, at), next, 1);
+        assert!(list.is_complete() && list.obstacles.is_empty(), "{at}: {:?}", super::support::listed_as(&now, &list));
+        // The native list contains the uses; the public API adds the declaration.
+        assert_eq!(list.sites.len() + 1, count, "{at}");
+    }
+}
+
+#[test]
+fn keyword_maps_and_unwritten_selectors_are_not_exact() {
+    use super::support::declared_in;
+    use crate::engine::answers::rename_references;
+    let lib = "@mixin paint($color) { color: $color; } @mixin size($x) { width: $x; }";
+    let text = r#"@use 'lib';
+$x: a; $data: (color: red);
+%base-#{$x} {}
+.row { @include lib.paint($data...); @include lib.size(1); @extend %base-#{$x}; }"#;
+    let now = Fixture::new(&[("main.scss", text), ("_lib.scss", lib)]).now();
+    let list = |at| rename_references(&now, declared_in(&now, "_lib.scss", lib, at), "$tone", 1);
+    assert!(!list("|$color").is_complete());
+    assert!(list("|$x").is_complete());
+    assert!(!ask(&now, "main.scss", text, "@extend %|base").join(",").contains("main.scss:"));
+    assert_eq!(ask(&now, "main.scss", text, "@extend %base-#{|$x"), ask(&now, "main.scss", text, "|$x: a"));
+}
+
+#[test]
+fn taken_forwarded_spelling_is_not_safe() {
+    use super::support::declared_in;
+    use crate::engine::answers::rename_references;
+    let lib = "$color: red;";
+    let api = r#"@forward 'lib' as ui-*; $ui-border: 1;"#;
+    let now = Fixture::new(&[("_lib.scss", lib), ("api.scss", api)]).now();
+    let target = declared_in(&now, "_lib.scss", lib, "|$color");
+    assert!(!rename_references(&now, target, "$border", 1).obstacles.is_empty());
+    assert!(rename_references(&now, target, "$accent", 1).obstacles.is_empty());
+}
+
+#[test]
+fn string_lookups_and_reserved_function_names_prevent_unsafe_changes() {
+    use super::support::declared_in;
+    use crate::engine::answers::rename_references;
+    let code = r#"@use "sass:meta";
+@function scale_num($x) { @return $x; }
+@function other() { @return meta.get-function("scale-num"); }
+.a { top: scale_num(1); }"#;
+    let now = Fixture::new(&[("main.scss", code)]).now();
+    let f = |name, new| rename_references(&now, declared_in(&now, "main.scss", code, name), new, 1);
+    assert!(!f("|scale_num", "unit-size").is_complete());
+    for name in ["scale-num", "map_get", "rgba", "var", "calc"] {
+        assert!(!f("|other", name).obstacles.is_empty(), "{name}");
+    }
 }

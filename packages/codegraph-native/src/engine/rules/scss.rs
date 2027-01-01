@@ -1,13 +1,26 @@
 //! All stylesheet selectors are open to uses outside the project.
 
 use super::{At, Reach, Rules};
-use crate::engine::answers::{Doubt, DoubtKind};
+use crate::engine::answers::scss as answers;
 use crate::engine::facts::{scss, Kind};
 
 pub(super) static RULES: Rules = Rules {
     lower: scss::lower,
-    // HTML and script consumers, computed names and the set of Sass entry points are not known here.
-    unlisted: Some(|_, target| Some(Doubt { file: target.file, at: None, kind: DoubtKind::Exposed })),
+    takes_text: true,
+    // The public outline has always listed stylesheet selectors as variables.
+    presentation: Some(|decl| super::DeclPresentation {
+        kind: if decl.kind == crate::engine::facts::DeclKind::Class { crate::engine::facts::DeclKind::Variable } else { decl.kind },
+        expression_local: false,
+        own: 0,
+    }),
+    globs: Some(answers::globs),
+    passes: |resolver| resolver.ecma_passes(),
+    // A selector pattern is one outline name but its interpolation still contains uses.
+    roles: |node, _, _| (!scss::pattern(node)).then_some(crate::engine::facts::Roles::ANY),
+    known_as: Some(answers::known_as),
+    unlisted: Some(answers::unlisted),
+    unproven: |_, facts, decl| answers::unproven(facts, decl),
+    new_name_obstacle: |g, target, _, _, name| answers::new_name(g, target, name),
     import_target: |resolver, id, from| resolver.stylesheet(id, from),
     loaded: |resolver, at, id| resolver.sass_module(at, id),
     has: |resolver, ask, ty| resolver.sass_member(ask, ty),

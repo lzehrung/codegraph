@@ -83,6 +83,8 @@ pub(crate) enum DoubtKind {
     Reserved,
     /// Something that has run the code keeps the name, and an edit of the text does not reach it there.
     Kept,
+    /// A selector also matches names outside the indexed source files.
+    Selector,
 }
 
 impl DoubtKind {
@@ -122,6 +124,7 @@ impl DoubtKind {
             Self::FileName => 21,
             Self::Reserved => 22,
             Self::Kept => 23,
+            Self::Selector => 25,
             Self::OpenUse(reason) => 32 + reason as u32,
         }
     }
@@ -286,7 +289,8 @@ fn find(
             let kind = DoubtKind::OpenUse(Reason::Unsupported);
             found.doubts.push(Doubt { kind, file: target.file, at: facts.declaring_use(target.decl) });
         }
-        found.doubts.extend(facts.rules().unlisted.and_then(|unlisted| unlisted(generation, target)));
+        let mut public = HashedSet::from_iter([name]);
+        found.doubts.extend(facts.rules().unlisted.and_then(|unlisted| unlisted(generation, target, &mut public)));
         if purpose == Purpose::Rename {
             let others = together(generation, &targets, new_name.map(Name::new), threads);
             found.twins.extend(&others.members);
@@ -311,8 +315,7 @@ fn find(
             let kind = if at.is_some() { several } else { DoubtKind::UnresolvedImport };
             Doubt { kind, file: target.file, at }
         }));
-        let mut known_as = HashedSet::from_iter([name]);
-        let mut public = known_as.clone();
+        let mut known_as = public.clone();
         // A call can name a parameter in another way than its function does: `func send(to port: Int)`.
         let own = facts.tags.iter().filter(|(_, tag)| tag.parameter == Some(target.decl));
         known_as.extend(own.filter_map(|(_, tag)| tag.label).map(|label| facts.name(label)));
@@ -929,7 +932,9 @@ impl Search<'_> {
             }
             _ => false,
         };
-        !is_alias && (facts.name(each.name) == self.name || self.is_spelled_alike(facts, each))
+        let name = facts.name(each.name);
+        let is_public = !facts.rules().renames_imports && self.public.contains(&name);
+        !is_alias && (name == self.name || is_public || self.is_spelled_alike(facts, each))
     }
 
     /// Whether a use under another name that leads to the target is written like it: every table of SQL is a type as well.

@@ -110,6 +110,9 @@ impl<'g> Resolver<'g> {
     pub(crate) fn sass_member(&self, ask: &Ask, ty: &Ty<'g>) -> Said {
         let ty = if let Ty::TypeName(inner) = ty { inner.as_ref() } else { ty };
         let (Some(id), Ty::Module(Module::File(file))) = (ask.id, ty) else { return Said::No };
+        if ask.usage == Usage::Listed {
+            return Said::Here(self.ecma_member(ty, ask.name, Usage::Read));
+        }
         let site = &self.facts.uses[id];
         let text = spelling(self.facts.text(site.name), ask.name);
         let see = |text: &str| self.surface(*file, text, false, &mut Vec::new());
@@ -127,7 +130,7 @@ impl<'g> Resolver<'g> {
                 }
             }
         }
-        if ask.usage != Usage::Listed { return see(&text); }
+        if ask.usage != Usage::Either { return see(&text); }
         let PublicApi::Forwards(all) = &self.facts.public_api else { return Said::No };
         let Place::Member(term) = site.place else { return Said::No };
         let Term::Loaded(import) = self.facts.terms[term] else { return Said::No };

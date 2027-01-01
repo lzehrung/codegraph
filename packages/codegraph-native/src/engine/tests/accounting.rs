@@ -145,7 +145,7 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
 }
 
 /// Finds the words that need an account from the text, and only asks the tree what a word belongs to.
-fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize, usize)> {
+fn to_account_for(text: &str, root: Node, language: Language, path: &Path) -> BTreeSet<(usize, usize)> {
     // A Sass selector is one whole token; an id in CSS has a named child after '#'.
     let selector = |leaf: Node| {
         let is_selector = |n: Node| matches!(n.kind(), "class_selector" | "id_selector" | "placeholder_selector");
@@ -228,7 +228,28 @@ fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize
         let is_keyword = !leaf.is_named() || is_reserved(leaf, &text[word.clone()], language);
         !is_keyword || !leaf.is_named() && around.any(|node| node.is_error())
     };
-    words(text).into_iter().filter(needs_account).map(whole).map(|word| (word.start, word.end)).collect()
+    let mut names: BTreeSet<_> = words(text).into_iter().filter(needs_account).map(whole)
+        .map(|word| (word.start, word.end)).collect();
+    if language.family() == Family::Scss {
+        // The word walk sees the variable inside a selector pattern, not the pattern itself.
+        // A CSS Module also spells names as plain values in a composition.
+        let module = path.file_stem().is_some_and(|stem| stem.to_string_lossy().ends_with(".module"));
+        let mut pending = vec![root];
+        while let Some(node) = pending.pop() {
+            if matches!(node.kind(), "class_selector" | "id_selector" | "placeholder_selector")
+                && !node.has_error() && node.named_children(&mut node.walk()).any(|n| n.kind() == "interpolation")
+            {
+                names.insert((node.start_byte() + 1, node.end_byte()));
+            }
+            if module && node.kind() == "plain_value" && node.parent().is_some_and(|p| {
+                p.named_child(0).is_some_and(|first| first.kind() == "property_name" && &text[first.byte_range()] == "composes")
+            }) && &text[node.byte_range()] != "from" {
+                names.insert((node.start_byte(), node.end_byte()));
+            }
+            pending.extend(node.named_children(&mut node.walk()));
+        }
+    }
+    names
 }
 
 fn source_files(root: &Path, found: &mut Vec<PathBuf>) {
@@ -282,7 +303,7 @@ fn every_name_in_a_text_is_accounted_for() {
             let mut tree = parse_source(&text, id, &grammar).unwrap();
             assert_eq!(problem, None, "{}", path.display());
             // Macros stand as words in a text that the parser got without them.
-            let raw = to_account_for(&text, tree.root_node(), language);
+            let raw = to_account_for(&text, tree.root_node(), language, path);
             if let Some(mended) = language.rules().mended.and_then(|mended| mended(&text, tree.root_node())) {
                 tree = parse_source(&mended.text, id, &grammar).unwrap();
             }
@@ -299,7 +320,7 @@ fn every_name_in_a_text_is_accounted_for() {
                 }
                 accounted.insert((start, end));
             }
-            let expected = to_account_for(&text, tree.root_node(), language);
+            let expected = to_account_for(&text, tree.root_node(), language, path);
             let show = |only: Vec<&(usize, usize)>| {
                 let at = |&&(start, end): &&(usize, usize)| {
                     format!("{}:{} {}", path.display(), text[..start].matches('\n').count() + 1, &text[start..end])

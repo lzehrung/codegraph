@@ -23,7 +23,8 @@ use crate::engine::text::Span;
 
 /// `files`: [file, outcome, imports, errors, build tag, marks, note, public-name count]. The marks are 1 for a file with
 /// export clauses, 2 if it spells the given word, 4 for renameable imports, 8 for an unchecked list, 16 for a literal one,
-/// and 32 for a program whose files share their names.
+/// 32 for a program whose files share their names, 64 for module names relative to the path, 128 for textual
+/// includes and 256 for a language that supplies the names of wildcard imports.
 /// `imports`: [kind, from, local, imported, target kind, target file or path string, marks, local range, imported
 /// range]. The marks are 1 for types only, 2 for tests only and 4 for `require`. The kind 5 is a package around another import, on which the file does not depend by itself.
 /// What other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
@@ -299,6 +300,7 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
         let is_relative = matches!(address, Some(ModuleName::Relative(_)));
         let marks = marks | u32::from(is_relative) << 6;
         let marks = marks | u32::from(facts.rules().takes_text) << 7;
+        let marks = marks | u32::from(facts.rules().globs.is_some()) << 8;
         let before = public_names.len();
         let marks = if let PublicApi::Listed(names) = &facts.public_api {
             public_names.extend(names.iter().map(|name| strings.add(facts.text(*name))));

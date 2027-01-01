@@ -498,8 +498,9 @@ impl Generation {
             if file.language.is_none() && old.is_none_or(|old| old.language.is_none()) {
                 continue;
             }
-            let has_leads =
-                |facts: &FileFacts| !facts.rules().renames_imports || is_kept(&self.imports, &next.imports, index);
+            let has_leads = |facts: &FileFacts| {
+                !(facts.rules().renames_imports || facts.rules().takes_text) || is_kept(&self.imports, &next.imports, index)
+            };
             let is_same = file.has_facts_of(old)
                 && old.is_some_and(|old| old.is_utf8 == file.is_utf8)
                 && file.facts.as_ref().is_some_and(|facts| has_leads(facts));
