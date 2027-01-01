@@ -184,7 +184,8 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     for decl in facts.decls.as_mut_slice() {
         // `Row row;` runs a constructor without its name, and `a + b` an operator.
         let is_inner = odd.contains(&decl.scope) || matches!(decl.kind, DeclKind::Function | DeclKind::Variable) && decl.flags.has(Flags::LOCAL) && marks::bodiless(decl.flags);
-        let is_silent = is_inner || marks::constructor(decl.flags) || names.text(decl.name).starts_with("operator");
+        // Nobody knows where a namespace ends that a macro opens.
+        let is_silent = is_inner || decl.kind == DeclKind::Namespace && marks::unusual(decl.flags) || marks::constructor(decl.flags) || names.text(decl.name).starts_with("operator");
         if is_silent || around.contains(&decl.scope) && decl.flags.has(Flags::LOCAL) {
             decl.flags |= Flags::OPEN_USES;
         }
@@ -687,6 +688,10 @@ impl Cpp<'_, '_> {
         }
         for own in self.b.facts.uses.as_mut_slice().iter_mut().rev().take(2) {
             own.span = span;
+        }
+        // The token declares one thing.
+        if let Some(own) = self.b.facts.uses.as_mut_slice().last_mut() {
+            (own.place, own.usage) = (Place::Hint(None), Usage::Read);
         }
         let (path, top) = (of_values(self.b.facts.decls[decl].path), self.b.term(Term::Space(ROOT_PATH)));
         self.b.base(path, BaseKind::Embeds, top, Some(span));

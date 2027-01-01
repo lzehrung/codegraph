@@ -68,6 +68,8 @@ pub(super) struct Sources {
     given: Vec<(Name, ThingKey, Option<Symbol>, Start)>,
     /// The names that a `using std::size;` takes from outside.
     taken: Vec<Name>,
+    /// Those that one takes from a place that nobody knows.
+    lost: Vec<Name>,
     /// The classes directly above.
     pub above: Vec<(ThingKey, Symbol)>,
     /// Those of them that follow from a parameter of a template. A bare name never means what they have.
@@ -225,10 +227,10 @@ impl<'g> Resolver<'g> {
         const UNKNOWN: Said = Said::Unread(Reason::UnknownReceiver);
         match of.clone().value().unapplied() {
             Ty::Named { key, kind: DeclKind::Namespace, .. } | Ty::Inline(key, None) => {
-                self.cpp_space(ask, values(key), None)
+                self.cpp_space(ask, values(key), None, false)
             }
             Ty::Named { key, symbol, .. } | Ty::Inline(key, Some(symbol)) => {
-                self.cpp_space(ask, values(key), Some(symbol))
+                self.cpp_space(ask, values(key), Some(symbol), false)
             }
             // An array stands for its first element.
             Ty::Sequence(of) => self.cpp_has(ask, &of),
@@ -248,12 +250,12 @@ impl<'g> Resolver<'g> {
 
     /// What the top of all files has under a name.
     pub(crate) fn cpp_beyond(&self, ask: &Ask) -> Said {
-        self.cpp_space(ask, self.cpp_top(), None)
+        self.cpp_space(ask, self.cpp_top(), None, false)
     }
 
     /// What a namespace or a class has under a name, in whichever files its parts stand: its own first, then what a `using`
     /// opens in it, then what the classes above have.
-    fn cpp_space(&self, ask: &Ask, key: ThingKey, class: Option<Symbol>) -> Said {
+    fn cpp_space(&self, ask: &Ask, key: ThingKey, class: Option<Symbol>, is_above: bool) -> Said {
         let is_it = |path| key == ThingKey::new(self.unit, self.file, path);
         if is_it(MACROS) {
             return self.cpp_macro(ask, true).map_or(Said::Outside(None), |(found, _)| Said::Here(found));
@@ -266,8 +268,11 @@ impl<'g> Resolver<'g> {
         let own = self.cpp_level(ask, key, class, &[]);
         if own != Said::No {
             let is_call = matches!(ask.usage, Usage::Call(_)) && matches!(own, Said::Here(_) | Said::Perhaps(_));
-            let more = if is_call { self.cpp_more(ask, key, class) } else { Vec::new() };
-            return if more.is_empty() { own } else { self.cpp_level(ask, key, class, &more) };
+            let (more, is_open) = if is_call { self.cpp_more(ask, key, class) } else { (Vec::new(), false) };
+            return match if more.is_empty() { own } else { self.cpp_level(ask, key, class, &more) } {
+                Said::Here(found) if is_open => Said::Perhaps(found),
+                said => said,
+            };
         }
         // The names of an enum without `class` belong to what is around it.
         if let Some(of) = class.and_then(|class| self.item_of(class)).filter(|item| item.kind == DeclKind::Enum) {
@@ -281,6 +286,9 @@ impl<'g> Resolver<'g> {
         if sources.taken.contains(&ask.name) && brought == Said::No {
             return if matches!(ask.usage, Usage::Call(_)) { Said::Outside(None) } else { Said::Given };
         }
+        if sources.lost.contains(&ask.name) && brought == Said::No {
+            return Said::Unread(Reason::UnknownReceiver);
+        }
         if brought != Said::No {
             let is_near = sources.given.iter().any(|(name, ..)| *name == ask.name);
             return match brought {
@@ -290,7 +298,8 @@ impl<'g> Resolver<'g> {
                 _ => brought,
             };
         }
-        let bare = |key: &ThingKey| self.is_bare(ask) && sources.dependent.contains(key);
+        // Only for the template itself does it follow from a parameter what such a class is.
+        let bare = |key: &ThingKey| !is_above && self.is_bare(ask) && sources.dependent.contains(key);
         let above = self.equals(sources.above.iter().filter(|(key, _)| !bare(key)).map(|(key, class)| self.cpp_above(ask, *key, *class)));
         match above {
             Said::Here(_) | Said::Perhaps(_) | Said::Given => above,
@@ -302,9 +311,11 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// The functions of a name that a `using` puts beside those that a namespace or a class has itself.
-    fn cpp_more(&self, ask: &Ask, key: ThingKey, class: Option<Symbol>) -> Vec<Found> {
+    /// The functions of a name that a `using` puts beside those that a namespace or a class has itself, and whether a
+    /// parameter of a template decides where it takes them from.
+    fn cpp_more(&self, ask: &Ask, key: ThingKey, class: Option<Symbol>) -> (Vec<Found>, bool) {
         let sources = self.cpp_sources(ask, key);
+        let is_open = sources.given.iter().any(|(name, holder, ..)| *name == ask.name && sources.dependent.contains(holder));
         let given = sources.given.iter().filter(|(name, ..)| *name == ask.name).map(|(_, holder, _, start)| (holder, start));
         let spaces = sources.spaces.iter().map(|(space, start)| (space, start));
         let all = given.chain(spaces).filter(|(_, start)| class.is_some() || self.is_open_at(ask, **start));
@@ -316,7 +327,7 @@ impl<'g> Resolver<'g> {
             let own: Vec<_> = own.iter().filter_map(|each| self.item_of(each.symbol)).collect();
             found.retain(|each| self.item_of(each.symbol).is_none_or(|each| !own.iter().any(|own| self.cpp_takes_same(own, &each))));
         }
-        found
+        (found, is_open)
     }
 
     /// Where a `using` stands that a file writes.
@@ -357,14 +368,14 @@ impl<'g> Resolver<'g> {
             return *known;
         }
         self.memory.cpp.above.borrow_mut().insert(wanted, Said::No);
-        let said = self.bounded(Said::Unread(Reason::TooFar), || self.cpp_space(ask, key, Some(class)));
+        let said = self.bounded(Said::Unread(Reason::TooFar), || self.cpp_space(ask, key, Some(class), true));
         self.memory.cpp.above.borrow_mut().insert(wanted, said);
         said
     }
 
     fn cpp_given<'a>(&'a self, ask: &'a Ask, sources: &'a Sources) -> impl Iterator<Item = Said> + use<'a, 'g> {
         let own = sources.given.iter().filter(|(name, _, class, start)| *name == ask.name && (class.is_some() || self.is_open_at(ask, *start)));
-        own.map(|(_, holder, class, _)| self.bounded(Said::Unread(Reason::TooFar), || self.cpp_space(ask, *holder, *class)))
+        own.map(|(_, holder, class, _)| self.bounded(Said::Unread(Reason::TooFar), || self.cpp_space(ask, *holder, *class, true)))
     }
 
     /// What one namespace or class has itself. The own name of a class is one of them, which also stands for its constructors.
@@ -725,6 +736,10 @@ impl<'g> Resolver<'g> {
                     is_whole = false;
                     continue;
                 }
+                let is_open = |of: Written<'g>| {
+                    let is_given = |arg: Written<'g>| matches!(self.eval_value(arg), Ty::Parameter { .. });
+                    matches!(of.term(), Term::Applied { args, .. } if of.list(args).any(is_given))
+                };
                 // What one opens that is opened itself counts from there on.
                 let start = around.unwrap_or_else(|| self.start_of(base.written));
                 if base.kind == BaseKind::Forwards {
@@ -736,7 +751,10 @@ impl<'g> Resolver<'g> {
                         found.taken.push(name);
                     }
                     if let Some((holder, class)) = holder.thing() {
+                        found.dependent.extend(is_open(base.written.at(of)).then_some(values(holder)));
                         found.given.push((name, values(holder), class.filter(|_| !is_space), start));
+                    } else if !matches!(holder, Ty::Outside(_)) {
+                        found.lost.push(name);
                     }
                     continue;
                 }
@@ -749,10 +767,8 @@ impl<'g> Resolver<'g> {
                         }
                     }
                     Ty::Named { key, symbol, .. } | Ty::Inline(key, Some(symbol)) => {
-                        let is_given = |arg: Written<'g>| matches!(self.eval_value(arg), Ty::Parameter { .. });
-                        let is_open = matches!(base.written.term(), Term::Applied { args, .. } if base.written.list(args).any(is_given));
                         found.above.push((values(key), symbol));
-                        found.dependent.extend(is_open.then_some(values(key)));
+                        found.dependent.extend(is_open(base.written).then_some(values(key)));
                     }
                     // `using namespace std;` in a block hides nothing that stands outside of it.
                     Ty::Outside(_) => found.is_outside |= base.kind != BaseKind::Embeds,

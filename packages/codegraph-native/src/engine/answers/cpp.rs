@@ -9,7 +9,7 @@ use super::references::{Doubt, DoubtKind};
 use super::{is_type, Declared};
 use crate::engine::facts::cpp::{MACROS, MADE};
 use crate::engine::facts::flags::cpp as marks;
-use crate::engine::facts::{Decl, DeclId, DeclKind, Flags, Place, ScopeKind, Usage, Use, UseId};
+use crate::engine::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, Place, ScopeKind, Usage, Use, UseId};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
@@ -54,7 +54,7 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
         // Each `#define` is one of its own, which counts up to the next.
         all.retain(|(each, _)| *each == target);
     }
-    let groups = together(generation, &all, &files, own.kind == DeclKind::Namespace);
+    let groups = if own.kind == DeclKind::Namespace { vec![0; all.len()] } else { together(generation, &all, &files) };
     let is_own = |each: &Declared| each.file == target.file && at_token.contains(&each.decl);
     let of_target: Vec<_> = all.iter().zip(&groups).filter(|((each, _), _)| is_own(each)).map(|(_, group)| *group).collect();
     let has_body = |group: usize| all.iter().zip(&groups).any(|((_, each), own)| *own == group && !marks::bodiless(each.flags));
@@ -67,6 +67,8 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
         let can_be = !is_apart && !marks::internal(decl.flags);
         if of_target.contains(group) || can_be && is_linked {
             found.members.push(*each);
+        } else if [target.file, each.file].into_iter().filter_map(|file| generation.facts(file)).any(has_lost_path) {
+            found.doubts.push(doubt(DoubtKind::Linked, *each));
         } else if can_be && !(has_body(*group) && of_target.iter().any(|own| has_body(*own))) {
             found.doubts.push(doubt(DoubtKind::Linked, *each));
         }
@@ -85,9 +87,14 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
     found
 }
 
-/// The number of the thing that each of these declarations belongs to. Those of a namespace are all one.
-fn together(generation: &Generation, all: &[(Declared, &Decl)], viewers: &[FileId], is_one: bool) -> Vec<usize> {
-    let mut groups: Vec<usize> = all.iter().enumerate().map(|(at, _)| if is_one { 0 } else { at }).collect();
+/// Whether no rule took the path of an `#include`. No other word of C has such a sign.
+fn has_lost_path(facts: &FileFacts) -> bool {
+    facts.uses.iter().any(|(_, each)| each.can_declare() && facts.text(each.name).contains(['.', '/']))
+}
+
+/// The number of the thing that each of these declarations belongs to.
+fn together(generation: &Generation, all: &[(Declared, &Decl)], viewers: &[FileId]) -> Vec<usize> {
+    let mut groups: Vec<usize> = (0..all.len()).collect();
     let mut in_file: HashMap<FileId, Vec<usize>> = HashMap::new();
     for (at, (each, _)) in all.iter().enumerate() {
         in_file.entry(each.file).or_default().push(at);
@@ -129,6 +136,9 @@ fn overlooked(generation: &Generation, file: FileId, target: Declared, is_macro:
         is_beside && each.place == Place::Bare && matches!(each.usage, Usage::Call(count) if count != Some(0))
             && (results.of(id) == Resolution::External || facts.scopes_from(each.scope).any(|(_, scope)| scope.kind == ScopeKind::Head))
     };
+    // A name of what holds the declaration stands where no rule took it, or a path. Either can bring the name here.
+    let is_around = |name: &str| there.scopes_from(own.scope).filter_map(|(_, scope)| scope.decl).any(|around| there.text(there.decls[around].name) == name);
+    let is_brought = || has_lost_path(facts) || facts.uses.iter().any(|(_, each)| each.can_declare() && is_around(facts.text(each.name)));
     let can_mean = |id: UseId, each: &Use| {
         if is_passed(id, each) {
             return true;
@@ -140,6 +150,7 @@ fn overlooked(generation: &Generation, file: FileId, target: Declared, is_macro:
         let is_lost = || each.usage == Usage::Perhaps || facts.errors.iter().any(|error| error.start < each.span.start);
         results.of(id) == Resolution::External
             && match each.place {
+                Place::Bare | Place::Member(_) if is_brought() => true,
                 Place::Bare => !is_member && (is_header || is_moved()) || is_lost(),
                 Place::Member(_) => is_lost() || is_member && makes_classes() || !is_member && is_moved(),
                 _ => false,
