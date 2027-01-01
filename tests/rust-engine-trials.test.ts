@@ -136,6 +136,34 @@ describe("a language on trial in the Rust engine", () => {
     expect(await targetOf(trial, "Reader.swift", 2, "pages")).toBe("Book.swift:1");
   });
 
+  it("distinguishes Swift return types from suggestions about closure arguments", async () => {
+    const file = at("Library.swift");
+    const callback = "  books.forEach { $0.read(from: 0) }";
+    const contents = [
+      "enum Shelf { case fiction }",
+      "func choose(_ shelf: Shelf) -> Book { Book(pages: 1) }",
+      "func show(_ books: [Book]) {",
+      "  choose(.fiction).read(from: 1)",
+      callback,
+      "}",
+    ];
+    await fsp.writeFile(file, contents.join("\n"));
+    const trial = await build("SWIFT");
+    expect(await targetOf(trial, "Library.swift", 4, "fiction")).toBe("Library.swift:1");
+    expect(await targetOf(trial, "Library.swift", 4, "read")).toBe("Reader.swift:2");
+    const guess = await goToDefinition(trial, { file, line: 5, column: callback.indexOf("read") + 1 });
+    expect(guess).toMatchObject({
+      status: "ok",
+      definition: { file: at("Reader.swift"), localName: "read" },
+      provenance: { confidence: "low" },
+    });
+    const graph = await buildSymbolGraphDetailed(trial);
+    const calls = graph.edges.filter(({ label, site }) => label === "calls" && site?.file === file);
+    const lines = calls.map(({ site }) => site?.range.start.line);
+    expect(lines).toContain(4);
+    expect(lines).not.toContain(5);
+  });
+
   it("opens Swift members and their argument labels, without promising complete lists or safe edits", async () => {
     const trial = await build("SWIFT");
     expect(await targetOf(trial, "Reader.swift", 1, "Book")).toBe("Book.swift:1");
