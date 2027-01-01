@@ -269,7 +269,8 @@ pub(super) fn together(
     let is_variant = |other: &&Declared| {
         let both = side(&targets[0]).zip(side(other));
         both.is_some_and(|(one, other)| {
-            !one.1.has(Flags::CONDITIONAL) && Tie::of(facts.rules(), &reader, one, other) == Tie::Variant
+            facts.rules().parts.is_none()
+                && !one.1.has(Flags::CONDITIONAL) && Tie::of(facts.rules(), &reader, one, other) == Tie::Variant
         })
     };
     found.obstacles.extend(targets[1..].iter().find(is_variant).map(|variant| linked(generation, *variant)));
