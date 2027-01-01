@@ -460,8 +460,10 @@ symbol type-qualifiers/use.cpp::StudioMode@22:7 -[uses]-> type-qualifiers/api.hp
 symbol type-qualifiers/use.cpp::StudioMode@22:7 -[uses]-> type-qualifiers/api.hpp::studio@4:11
 symbol type-qualifiers/use.cpp::braced@19:6 -[uses]-> type-qualifiers/api.hpp::Widget@5:15
 symbol type-qualifiers/use.cpp::braced@19:6 -[uses]-> type-qualifiers/api.hpp::studio@4:11
+symbol type-qualifiers/use.cpp::configure@16:6 -[calls]-> type-qualifiers/api.hpp::Widget@5:15 site=18:17
 symbol type-qualifiers/use.cpp::configure@16:6 -[uses]-> type-qualifiers/api.hpp::Widget@5:15
 symbol type-qualifiers/use.cpp::configure@16:6 -[uses]-> type-qualifiers/api.hpp::studio@4:11
+symbol type-qualifiers/use.cpp::construct@8:6 -[calls]-> type-qualifiers/api.hpp::Widget@5:15 site=9:19
 symbol type-qualifiers/use.cpp::construct@8:6 -[instantiates]-> type-qualifiers/api.hpp::Widget@5:15 site=10:34
 symbol type-qualifiers/use.cpp::construct@8:6 -[uses]-> type-qualifiers/api.hpp::Widget@5:15
 symbol type-qualifiers/use.cpp::construct@8:6 -[uses]-> type-qualifiers/api.hpp::studio@4:11
