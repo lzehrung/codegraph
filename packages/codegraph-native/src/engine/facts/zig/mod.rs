@@ -48,7 +48,7 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
 
 struct Zig<'a, 's> {
     b: &'a mut Builder<'s>,
-    labels: Vec<DeclId>,
+    labels: Vec<(DeclId, TermId)>,
     result: TermId,
 }
 
@@ -80,7 +80,7 @@ impl<'s> Lowering<'s> for Zig<'_, 's> {
             _ if container(node) => return self.container(node, None),
             "field_expression" | "call_expression" => {
                 let mut prefixes = Vec::new();
-                let value = self.path(node, &mut prefixes);
+                let value = self.path(node, &mut prefixes, Builder::unknown());
                 return prefixes.into_iter().rev().fold(value, |value, prefix| self.wrap(prefix, value));
             }
             "parenthesized_expression" => return self.content(node),
@@ -136,8 +136,20 @@ impl<'s> Lowering<'s> for Zig<'_, 's> {
                 self.children(node);
                 self.b.leave();
             }
-            "labeled_statement" | "labeled_type_expression" => self.labeled(node),
-            "break_label" => self.jump(node),
+            "labeled_statement" | "labeled_type_expression" => self.labeled(node, Builder::unknown()),
+            "break_expression" => {
+                let mut ty = Builder::unknown();
+                for part in parts(node) {
+                    if part.kind() == "break_label" {
+                        ty = self.jump(part);
+                    } else {
+                        self.expected(part, ty);
+                    }
+                }
+            }
+            "break_label" => {
+                self.jump(node);
+            }
             "if_statement" | "if_expression" | "else_clause" | "catch_expression" | "errdefer_statement"
             | "for_statement" | "for_expression" | "while_statement" | "while_expression" | "switch_case" => {
                 return self.arms(node, None);
@@ -157,18 +169,25 @@ impl Zig<'_, '_> {
 
     // The grammar puts the prefix of *mod.Row on mod, and the one of ?List(T)
     // on List. Read a length or an error set now, but wrap the whole path last.
-    fn path<'t>(&mut self, node: Node<'t>, prefixes: &mut Vec<Node<'t>>) -> TermId {
+    fn path<'t>(&mut self, node: Node<'t>, prefixes: &mut Vec<Node<'t>>, expected: TermId) -> TermId {
         match node.kind() {
             "field_expression" => {
                 let owner = node.child_by_field_name("object");
-                let of = owner.map_or_else(Builder::unknown, |node| self.path(node, prefixes));
+                let of = match owner {
+                    Some(node) => self.path(node, prefixes, Builder::unknown()),
+                    None if expected != Builder::unknown() => {
+                        self.b.term(Term::Element { of: expected, part: Part::Key })
+                    }
+                    None => Builder::unknown(),
+                };
                 let Some(member) = node.child_by_field_name("member") else { return Builder::unknown() };
                 self.b.name_term(member, Place::Member(of), Usage::Read)
             }
             "call_expression" => {
                 let mut parts = parts(node);
                 let Some(callee) = parts.next() else { return Builder::unknown() };
-                let callee = self.path(callee, prefixes);
+                let context = if callee.kind() == "field_expression" { expected } else { Builder::unknown() };
+                let callee = self.path(callee, prefixes, context);
                 let args: Vec<_> = parts.map(|arg| self.node(arg)).collect();
                 self.b.set_usage(callee, Usage::Call(count(args.len())));
                 let args = self.b.list(&args);
@@ -179,7 +198,7 @@ impl Zig<'_, '_> {
                 let mut parts = parts(node).peekable();
                 while let Some(part) = parts.next() {
                     if parts.peek().is_none() {
-                        return self.path(part, prefixes);
+                        return self.path(part, prefixes, Builder::unknown());
                     }
                     self.node(part);
                 }
@@ -221,6 +240,34 @@ impl Zig<'_, '_> {
     }
 
     fn expected(&mut self, value: Node, ty: TermId) -> TermId {
+        // A dot with no receiver takes its owner from a known result position, not the
+        // nearest container. A call's arguments never inherit the type of its result.
+        if ty != Builder::unknown() {
+            match value.kind() {
+                "field_expression" | "call_expression" => {
+                    let mut prefixes = Vec::new();
+                    let path = self.path(value, &mut prefixes, ty);
+                    return prefixes.into_iter().rev().fold(path, |term, prefix| self.wrap(prefix, term));
+                }
+                "try_expression" => {
+                    let Some(inner) = first_part(value) else { return Builder::unknown() };
+                    let of = self.expected(inner, ty);
+                    return self.payload(of);
+                }
+                "binary_expression" if value.child(1).is_some_and(|op| op.kind() == "orelse") => {
+                    let of = self.field(value, "left").unwrap_or_else(Builder::unknown);
+                    if let Some(right) = value.child_by_field_name("right") {
+                        self.expected(right, ty);
+                    }
+                    return self.payload(of);
+                }
+                "labeled_type_expression" => {
+                    self.labeled(value, ty);
+                    return Builder::unknown();
+                }
+                _ => {}
+            }
+        }
         if value.kind() == "anonymous_struct_initializer" {
             let value_type = self.b.term(Term::Cast(ty));
             if let Some(list) = first_part(value) {
@@ -344,19 +391,23 @@ impl Zig<'_, '_> {
                     declares = false;
                 }
                 "identifier" if left && Some(part) != node.child_by_field_name("type") => {
-                    self.word(part, Usage::Write);
+                    written = Some(self.word(part, Usage::Write));
                     declares = false;
                 }
                 _ if !left && !mixed && container(part) => {
                     self.container(part, owner);
                 }
                 _ if part.is_named() => {
-                    let value = self.expected(part, written.unwrap_or_else(Builder::unknown));
+                    let context = written.filter(|_| !left && !mixed).unwrap_or_else(Builder::unknown);
+                    let value = self.expected(part, context);
                     if Some(part) == node.child_by_field_name("type") {
                         written = Some(value);
-                    }
-                    if let Some(id) = owner.filter(|_| !left && !mixed) {
-                        self.b.facts.decls[id].typing = written.map_or(Typing::Value(value), Typing::Written);
+                        // An initializer such as undefined has no named node.
+                        if let Some(id) = owner {
+                            self.b.facts.decls[id].typing = Typing::Written(value);
+                        }
+                    } else if let Some(id) = owner.filter(|_| !left && !mixed && written.is_none()) {
+                        self.b.facts.decls[id].typing = Typing::Value(value);
                     }
                 }
                 _ => {}
@@ -515,7 +566,7 @@ impl Zig<'_, '_> {
         success
     }
 
-    fn labeled(&mut self, node: Node) {
+    fn labeled(&mut self, node: Node, ty: TermId) {
         let depth = self.labels.len();
         for part in parts(node) {
             if part.kind() == "block_label" {
@@ -524,7 +575,7 @@ impl Zig<'_, '_> {
                     // can reach its scope, so the ordinary value in `break :x x` stays visible.
                     let scope = self.b.open(ScopeKind::Block, self.b.span(node));
                     let label = self.b.declare_in(word, DeclKind::Variable, Flags::UNLISTED, scope, self.b.container());
-                    self.labels.push(label);
+                    self.labels.push((label, ty));
                 }
             } else {
                 self.node(part);
@@ -533,17 +584,19 @@ impl Zig<'_, '_> {
         self.labels.truncate(depth);
     }
 
-    fn jump(&mut self, node: Node) {
-        let Some(word) = first_part(node) else { return };
+    fn jump(&mut self, node: Node) -> TermId {
+        let Some(word) = first_part(node) else { return Builder::unknown() };
         let id = self.b.add_use(word, Place::Bare, Usage::Read);
         let name = self.b.facts.uses[id].name;
-        let found = self.labels.iter().rev().find(|&&label| self.b.facts.decls[label].name == name);
+        let found = self.labels.iter().rev().find(|&&(label, _)| self.b.facts.decls[label].name == name);
         let each = &mut self.b.facts.uses[id];
-        if let Some(&label) = found {
+        if let Some(&(label, ty)) = found {
             each.lexical = Lexical::Local(label);
+            ty
         } else {
             each.place = Place::Unplaced;
             each.usage = Usage::Perhaps;
+            Builder::unknown()
         }
     }
 }

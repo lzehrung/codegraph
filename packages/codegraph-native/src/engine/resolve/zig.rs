@@ -34,6 +34,17 @@ impl<'g> Resolver<'g> {
             _ => ty,
         };
         match (value, part) {
+            // The key of a leading-dot expression belongs to the expected type.
+            // A value can be coerced to the success payload of !?T.
+            (_, Part::Key) => {
+                let mut owner = value;
+                for _ in 0..2 {
+                    let Ty::Applied(_, args) = owner else { break };
+                    let Some(inner) = args.first() else { return Ty::Unknown };
+                    owner = inner;
+                }
+                owner.clone().type_name()
+            }
             (Ty::Applied(_, args), Part::Value) => args.first().cloned().unwrap_or(Ty::Unknown),
             (Ty::Sequence(of), Part::Each) => of.as_ref().clone(),
             (Ty::Pointer(to), Part::Each) => match to.as_ref() {

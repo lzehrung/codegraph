@@ -17,6 +17,62 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
+it("uses the written type of an undefined variable for an imported method and a labeled result", async () => {
+  const gotos = await check(
+    [
+      'const Note = @import("note.zig").Note;',
+      "fn use() void {",
+      "    var note: Note = undefined;",
+      "    note.show();",
+      "    const chosen: Note = done: { break :done .blank; };",
+      "    _ = other: { break :other .blank; };",
+      "}",
+    ],
+    [at(4, "show"), at(5, "blank"), at(6, "blank")],
+    {
+      "note.zig":
+        "pub const Note = union(enum) {\n    pub const blank: Note = undefined;\n    pub fn show(self: Note) void {}\n};",
+    },
+  );
+  expect(gotos).toEqual(["note.zig:3:12", "note.zig:2:15", "not_found"]);
+});
+
+it("uses only written expected types for dot calls, tags, and fallback values", async () => {
+  const gotos = await check(
+    [
+      "const Box = struct {",
+      "    const empty: Box = .{};",
+      "    fn init() !Box { return .empty; }",
+      "};",
+      "const Other = struct { const empty: Other = .{}; };",
+      "const Wrap = struct { item: Other };",
+      "fn make() !?Box {",
+      "    const a: Box = try .init();",
+      "    var b: ?Box = .empty;",
+      "    b = .empty;",
+      "    const wrap: Wrap = .{ .item = .empty };",
+      "    const c = .empty;",
+      "    return b orelse .empty;",
+      "}",
+      "fn tag() !?Box { return .empty; }",
+      "fn take(x: anytype) void { _ = x.empty; }",
+    ],
+    [
+      at(3, "empty"),
+      at(8, "init"),
+      at(9, "empty"),
+      at(10, "empty"),
+      at(11, "empty"),
+      at(12, "empty"),
+      at(13, "empty"),
+      at(15, "empty"),
+      at(16, "empty"),
+    ],
+  );
+  const empty = "main.zig:2:11";
+  expect(gotos).toEqual([empty, "main.zig:3:8", empty, empty, "main.zig:5:30", "not_found", empty, empty, "not_found"]);
+});
+
 const file = "main.zig";
 const at = (line: number, token: string, occurrence = 1): Site => ({ file, line, token, occurrence });
 
