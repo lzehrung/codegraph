@@ -27,6 +27,7 @@ mod search;
 mod sizes;
 mod stored;
 mod support;
+mod sql;
 mod terraform;
 mod things;
 mod trial;

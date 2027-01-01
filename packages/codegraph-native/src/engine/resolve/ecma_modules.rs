@@ -5,10 +5,10 @@ use std::sync::LazyLock;
 
 use super::ty::Module;
 use super::*;
-use crate::engine::facts::{Family, Import, ImportKind, Language};
+use crate::engine::facts::{Family, Import, ImportKind, Language, DATA};
 use crate::engine::name::{hash_of, names, HashedSet};
 use crate::engine::tables::ecma_manifest::{best_match, mapped_places, Condition, Mappings};
-use crate::engine::tables::{directory_of, join, Config, Json, Manifest, Package, Standing, DATA};
+use crate::engine::tables::{directory_of, join, Config, Json, Manifest, Package, Standing};
 
 /// What an import may leave out, in the order TypeScript code tries it (`JS_RESOLUTION_EXTENSIONS`).
 const EXTENSIONS: [&str; 18] = [
@@ -361,7 +361,8 @@ impl<'g> Resolver<'g> {
         }
         let target = match language.map(Language::family) {
             Some(Family::Ecma) => EcmaTarget::File(file),
-            None if DATA.iter().any(|end| path.ends_with(end)) => EcmaTarget::Data(file),
+            // Also if the engine reads it for another language, as SQL.
+            _ if DATA.iter().any(|end| path.ends_with(end)) => EcmaTarget::Data(file),
             _ => EcmaTarget::Foreign(file),
         };
         places.add(target, is_usual);
