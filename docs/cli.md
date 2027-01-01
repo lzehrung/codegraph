@@ -975,6 +975,7 @@ Unsafe sites: 1
 
 `Safe: yes` means every edit comes from a proven reference. `createOrder` is `partial` in `refs` (see [Read a partial answer](./mcp.md#read-a-partial-answer)), so its preview is `Safe: no`. Check `Unsafe sites` by hand. `(not checked: ...)` names up to three files that reference coverage skipped; `--json` lists them all in `unsafeSites[].uncheckedFiles`.
 An `unaccounted_occurrence` unsafe site points at the token that needs checking, not at the definition. For a renamed member it can be a string that equals its name (`getattr(x, "save")`), which a rename does not edit.
+An SCSS class or ID preview explains why its edits are unsafe and where to look for unchecked uses, even when the project only contains stylesheets.
 
 | Option                  | Purpose                                                                                 | Default   |
 | ----------------------- | --------------------------------------------------------------------------------------- | --------- |
