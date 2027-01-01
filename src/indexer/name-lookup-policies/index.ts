@@ -3,7 +3,12 @@
  * New lookup rules belong in a policy here, never in a consumer (go-to-definition, references,
  * or the detailed graph), so every consumer answers the same way.
  */
-import { EXTERNAL_PACKAGE_SELECTOR_REASON, UNPROVEN_RUST_PATTERN_REASON } from "../ambiguous-resolution.js";
+import {
+  EXTERNAL_PACKAGE_SELECTOR_REASON,
+  NON_LEXICAL_SELECTOR_REASON,
+  UNPROVEN_RUST_PATTERN_REASON,
+} from "../ambiguous-resolution.js";
+import { zigInitializerFieldKey } from "../../languages/definitions/zig.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { rustTokenTreeNameFollowsSeparator } from "../../util/member-access.js";
 import { fileIdentityKey } from "../../util/paths.js";
@@ -98,6 +103,11 @@ const rustLookupPolicy: NameLookupPolicy = {
 
 /** A Zig declaration initialized from an imported member names the source symbol. */
 const zigLookupPolicy: NameLookupPolicy = {
+  beforeLexical: ({ node }, name) => {
+    if (name === "_") return { status: "not_found", reason: "Zig discard does not bind a name" };
+    if (zigInitializerFieldKey(node)) return { status: "not_found", reason: NON_LEXICAL_SELECTOR_REASON };
+    return undefined;
+  },
   onLocal({ use, lookupName }, local) {
     const binding = use.mod.imports.find(
       (candidate) =>

@@ -94,6 +94,7 @@ import {
   importBindingReferenceSites,
   rangeIdentityKey,
   referenceSiteKey,
+  visitNamedNodeSpellings,
 } from "./navigation-references.js";
 import {
   csharpNamespaceImportDirectories,
@@ -2521,6 +2522,14 @@ async function findReferencesInternal(
         hasReference,
         memberLookupDeps,
         collectionMode === "rename",
+        (test) => {
+          let found: SyntaxNodeLike | undefined;
+          const name = parsedContext.sup.normalizeIdentifier(referenceDef.localName);
+          visitNamedNodeSpellings(index, definitionFile, parsedContext, name, undefined, (node) => {
+            if (!found && test(node)) found = node;
+          });
+          return found;
+        },
       );
     }
     if (gap) {

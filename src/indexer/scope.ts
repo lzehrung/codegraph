@@ -667,10 +667,8 @@ export function buildScopeIndexFromSource(
 
   const hasImportBinding = (nameNode: SyntaxNodeLike): boolean => {
     const name = normalizeIdentifier(sliceText(nameNode, source));
-    const binding = rootScope.map.get(name);
-    return (
-      !!binding && (binding.kind === "importDefault" || binding.kind === "importNamed" || binding.kind === "namespace")
-    );
+    const binding = rootScope.map.get(name)?.import;
+    return !!binding && binding.kind !== "star" && binding.localRange?.start.index === nameNode.startIndex;
   };
 
   const isScopedEnumeratorName = (node: SyntaxNodeLike): boolean => {
@@ -695,15 +693,12 @@ export function buildScopeIndexFromSource(
       if (pattern) addPatternDecls(pattern, "local", addBindingToScope);
       return;
     }
-    const nameless = row.namelessVariableDeclaration;
-    if (nameless?.declarationTypes.has(node.type)) {
-      // Zig's grammar has no name field. The first identifier is the declaration;
-      // later identifiers belong to the initializer. Keep an @import declaration's
-      // existing namespace binding because it carries the resolved target.
-      const name = node.namedChildren.find((child) => idSet.has(child.type));
-      const isImportDeclaration =
-        name !== undefined && hasImportBinding(name) && nameless.importCallPattern.test(sliceText(node, source));
-      if (name && !isImportDeclaration) addBindingToScope(name, "local");
+    if (row.variableDeclarationNameChildren?.[node.type]) {
+      for (const child of node.namedChildren) {
+        if (idSet.has(child.type) && support.isDeclarationName(child) && !hasImportBinding(child)) {
+          addBindingToScope(child, "local");
+        }
+      }
       return;
     }
     for (const child of node.namedChildren) {

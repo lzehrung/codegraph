@@ -3,6 +3,20 @@ import { registerLanguage } from "../registry.js";
 import { isNameFieldOnParent, nodeTypeIn } from "./shared.js";
 import { fieldIncludesNode } from "../../util/ast.js";
 
+const VARIABLE_HEAD = '["var" "const"] . (identifier)';
+const VARIABLE_CANDIDATES = '["var" "const"] (identifier) @candidate_name (#not-eq? @candidate_name "_")';
+
+function zigVariableKeyword(name: SyntaxNodeLike): string | undefined {
+  if (name.type !== "identifier" || name.parent?.type !== "variable_declaration" || name.text === "_") return;
+  let prefix = name.previousSibling;
+  while (prefix?.type === "comment") prefix = prefix.previousSibling;
+  if (prefix?.type === "const" || prefix?.type === "var") return prefix.type;
+}
+
+export function zigVariableDeclarationName(name: SyntaxNodeLike): boolean {
+  return !!zigVariableKeyword(name);
+}
+
 const ZIG_MEMBER_INITIALIZER_TYPES = new Set([
   "struct_declaration",
   "enum_declaration",
@@ -22,8 +36,7 @@ function zigInitializer(declaration: SyntaxNodeLike): SyntaxNodeLike | undefined
 /** A const initialized by a container declaration names that container, not a runtime value. */
 export function zigConstMemberBody(name: SyntaxNodeLike): SyntaxNodeLike | undefined {
   const declaration = name.parent;
-  if (declaration?.type !== "variable_declaration") return undefined;
-  if (declaration.child(0)?.type !== "const" && declaration.child(1)?.type !== "const") return undefined;
+  if (!declaration || zigVariableKeyword(name) !== "const") return undefined;
   const initializer = zigInitializer(declaration);
   return initializer && ZIG_MEMBER_INITIALIZER_TYPES.has(initializer.type) ? initializer : undefined;
 }
@@ -34,6 +47,19 @@ export function zigParameterOwner(node: SyntaxNodeLike): SyntaxNodeLike | undefi
   if (parameter?.type !== "parameter" || !fieldIncludesNode(parameter, "name", node)) return undefined;
   const owner = parameter.parent?.parent;
   return owner?.type === "function_declaration" ? owner : undefined;
+}
+
+/** `.field` in `.{ .field = value }` is not a read of a bare binding. */
+export function zigInitializerFieldKey(node: SyntaxNodeLike): boolean {
+  const field = node.parent;
+  if (field?.type !== "field_expression" || field.childForFieldName("object")) return false;
+  const assign = field.parent;
+  return (
+    assign?.type === "assignment_expression" &&
+    assign.parent?.type === "initializer_list" &&
+    assign.startIndex === field.startIndex &&
+    fieldIncludesNode(field, "member", node)
+  );
 }
 
 /** Namespace fields, tags, and labels never name a lexical parameter. */
@@ -77,25 +103,25 @@ export const ZIG_DEF: LanguageDefinition = {
       // Containers bound to a name: `const Point = struct { ... };`.
       {
         type: "variable_declaration",
-        nameQuery: ". (identifier) @chunk.name (struct_declaration)",
+        nameQuery: `${VARIABLE_HEAD} @chunk.name "=" . (struct_declaration)`,
         captureId: "struct",
         kind: "struct",
       },
       {
         type: "variable_declaration",
-        nameQuery: ". (identifier) @chunk.name (enum_declaration)",
+        nameQuery: `${VARIABLE_HEAD} @chunk.name "=" . (enum_declaration)`,
         captureId: "enum",
         kind: "enum",
       },
       {
         type: "variable_declaration",
-        nameQuery: ". (identifier) @chunk.name (union_declaration)",
+        nameQuery: `${VARIABLE_HEAD} @chunk.name "=" . (union_declaration)`,
         captureId: "union",
         kind: "struct",
       },
       {
         type: "variable_declaration",
-        nameQuery: ". (identifier) @chunk.name (opaque_declaration)",
+        nameQuery: `${VARIABLE_HEAD} @chunk.name "=" . (opaque_declaration)`,
         captureId: "opaque",
         kind: "type",
       },
@@ -111,33 +137,36 @@ export const ZIG_DEF: LanguageDefinition = {
     `,
     exports: `
       ;; Top-level names. The Zig declaration-visibility row keeps only pub declarations.
-      (source_file (function_declaration name: (identifier) @name))
-      (source_file (variable_declaration . (identifier) @name (_)))
+      (source_file (function_declaration name: (identifier) @name (#not-eq? @name "_")))
+      (source_file (variable_declaration ${VARIABLE_CANDIDATES}))
     `,
     locals: `
-      (function_declaration name: (identifier) @name)
-      (function_declaration (parameters (parameter name: (identifier) @name)))
-      (variable_declaration . (identifier) @name (_))
+      (function_declaration name: (identifier) @name (#not-eq? @name "_"))
+      (function_declaration (parameters (parameter name: (identifier) @name (#not-eq? @name "_"))))
+      (variable_declaration ${VARIABLE_CANDIDATES})
     `,
     importBindings: `
       (variable_declaration
-        (identifier) @alias
-        (field_expression
+        ${VARIABLE_HEAD} @alias "=" . (field_expression
           (builtin_function (builtin_identifier) @fn (arguments (string) @from) (#eq? @fn "@import"))
           (identifier) @iname)
+        (#not-eq? @alias "_")
       ) @stmt
       (variable_declaration
-        (identifier) @alias
-        (builtin_function (builtin_identifier) @fn (arguments (string) @from) (#eq? @fn "@import"))
+        ${VARIABLE_HEAD} @alias "=" . (builtin_function (builtin_identifier) @fn (arguments (string) @from) (#eq? @fn "@import"))
+        (#not-eq? @alias "_")
       ) @stmt
       (variable_declaration
-        (identifier) @alias
-        (builtin_function (builtin_identifier) @from (arguments) (#eq? @from "@cImport"))
+        ${VARIABLE_HEAD} @alias "=" . (builtin_function (builtin_identifier) @from (arguments) (#eq? @from "@cImport"))
+        (#not-eq? @alias "_")
       ) @stmt
       (using_namespace_declaration
         (builtin_function (builtin_identifier) @fn (arguments (string) @from) (#eq? @fn "@import"))
       ) @stmt @wild
     `,
+  },
+  native: {
+    queryWithoutTree: (query) => query.replace(VARIABLE_CANDIDATES, `${VARIABLE_HEAD} @name (#not-eq? @name "_")`),
   },
   nodeTypes: {
     identifier: ["identifier"],
@@ -149,10 +178,7 @@ export const ZIG_DEF: LanguageDefinition = {
     const parent = node.parent;
     if (!parent) return "variable";
     if (parent.type === "function_declaration") return "function";
-    if (parent.type !== "variable_declaration") return "variable";
-
-    const declaredName = parent.namedChildren.find((child) => child.type === "identifier");
-    if (declaredName?.id !== node.id) return "variable";
+    if (!zigVariableDeclarationName(node)) return "variable";
 
     const initializerType = zigInitializer(parent)?.type;
     if (!initializerType) return "variable";
@@ -167,13 +193,8 @@ export const ZIG_DEF: LanguageDefinition = {
   // The parameter list has no field in the grammar, so the scope walk binds the names in source order.
   scopeDeclarationNames: (node) => !!zigParameterOwner(node),
   isDeclarationName: (node) =>
-    isNameFieldOnParent(node, ["function_declaration", "parameter"]) ||
-    // No named field distinguishes the declared identifier from an initializer that is
-    // itself a bare identifier (e.g. `const x = y;` puts both `x` and `y` directly under
-    // `variable_declaration`); the declared name is always the first identifier child,
-    // matching the lookup classifyDefinition above already relies on.
-    (node.parent?.type === "variable_declaration" &&
-      node.parent.namedChildren.find((child) => child.type === "identifier")?.id === node.id),
+    node.text !== "_" &&
+    (isNameFieldOnParent(node, ["function_declaration", "parameter"]) || zigVariableDeclarationName(node)),
 };
 
 registerLanguage(ZIG_DEF);

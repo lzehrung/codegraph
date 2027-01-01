@@ -641,6 +641,7 @@ export type MemberLookupPolicy = {
     hasReference: (file: FileId, range: Range) => boolean,
     deps: MemberLookupDeps,
     isRename: boolean,
+    findSameFileName: (test: (node: SyntaxNodeLike) => boolean) => SyntaxNodeLike | undefined,
   ): Promise<FileId | Pick<Reference, "file" | "range"> | undefined>;
   /** An import token excluded from the ordinary occurrence walk may itself name the member. */
   unprovenMemberImport?(index: ProjectIndex, file: FileId, definition: SymbolDef, name: SyntaxNodeLike): boolean;

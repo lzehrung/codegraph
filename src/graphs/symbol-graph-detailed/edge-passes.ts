@@ -656,7 +656,7 @@ async function memberOwner(
   if (ownerSyntax !== "assigned-struct") return null;
   const container = nearestMemberContainer(fn.node);
   if (container?.type !== "struct_declaration") return null;
-  const name = container.parent?.namedChildren.find((child) => child.type === "identifier");
+  const name = container.parent?.namedChildren.find(context.sup.isDeclarationName);
   const def = name ? resolveNamedType(context, sliceText(name, context.source), name) : null;
   return def ? { def, container, cppOutOfLine: false } : null;
 }

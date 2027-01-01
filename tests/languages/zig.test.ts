@@ -15,6 +15,8 @@ import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
 import { createTestIndexFromFiles } from "../test-utils.js";
 import type { SyntaxNodeLike } from "../../src/languages/types.js";
 import type { DetailedSymbolGraph } from "../../src/graphs/symbol-graph-detailed.js";
+import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
+import { REOPENED, snapshotOf, WARM_BUILDS } from "../helpers/warm-builds.js";
 
 function findFirstNode(root: SyntaxNodeLike, type: string, text: string): SyntaxNodeLike | null {
   if (root.type === type && root.text === text) return root;
@@ -71,7 +73,6 @@ const definition: LanguageTestDefinition = {
             { name: "math", kind: "variable" },
             { name: "run", kind: "function" },
             { name: "value", kind: "variable" },
-            { name: "_", kind: "variable" },
             { name: "std", kind: "variable" },
             { name: "build_options", kind: "variable" },
           ],
@@ -146,6 +147,139 @@ it("captures @cImport but excludes unrelated builtins", () => {
   );
 
   expect(specifiers.map((specifier) => specifier.spec)).toEqual(["@cImport"]);
+});
+
+it("keeps Zig writes and destructuring targets on their declared names through index updates", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "cg-zig-assignment-"));
+  const file = path.join(root, "main.zig");
+  const source = [
+    "const Row = struct { value: u32 };",
+    "fn pair() struct { u32, u32 } { return .{ 1, 2 }; }",
+    "fn run() u32 {",
+    "    var total: u32 = 0;",
+    "    total = total + 1;",
+    "    total += 2;",
+    "    const first, total = pair();",
+    "    total, const second = pair();",
+    "    const third, const fourth = pair();",
+    "    var row = Row{ .value = 0 };",
+    "    row.value = total;",
+    "    _ = row;",
+    "    return total + first + second + third + fourth;",
+    "}",
+  ];
+  try {
+    for (const [before, gone] of [
+      [true, false],
+      [false, false],
+      [false, true],
+      [false, false],
+      [true, false],
+    ] as const) {
+      if (gone) await rm(file);
+      else
+        await writeFile(
+          file,
+          source.map((line, i) => (!before && i === 5 ? "    total += 2; total *= 3;" : line)).join("\n"),
+        );
+      const builds = [
+        { build: () => buildProjectIndex(root, { cache: "off", logLevel: "silent" }) },
+        ...WARM_BUILDS,
+        REOPENED,
+      ];
+      for (const mode of builds) {
+        const index = await mode.build(root, { timings: {} });
+        const mod = index.byFile.get(fileIdentityKey(file));
+        if (gone) {
+          expect(mod).toBeUndefined();
+          continue;
+        }
+        const locals = mod?.locals.map(({ localName }) => localName);
+        expect(locals).toEqual(["Row", "pair", "run", "total", "first", "second", "third", "fourth", "row"]);
+        for (const [line, column] of [
+          [5, 5],
+          [5, 13],
+          [7, 18],
+          [8, 5],
+          [11, 17],
+        ] as const) {
+          const goto = await goToDefinition(index, { file, line, column });
+          expect(goto).toMatchObject({ status: "ok", definition: { range: { start: { line: 4 } } } });
+        }
+        const refs = await findReferences(index, { file, line: 4, column: 9 });
+        const lines = [4, 5, 5, 6, ...(!before ? [6] : []), 7, 8, 11, 13];
+        expect(refs).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+        expect(refs.status === "ok" && refs.references.map(({ range }) => range.start.line)).toEqual(lines);
+        const snap = await snapshotOf(root, index);
+        const rename = await previewRenameInSnapshot(snap, { root, handle: "main.zig:4:9", newName: "amount" });
+        expect(rename.safe).toBe(true);
+        expect(rename.edits.map(({ range }) => range.start.line)).toEqual(lines);
+        expect(await goToDefinition(index, { file, line: 12, column: 5 })).toMatchObject({ status: "not_found" });
+        expect(await findReferences(index, { file, line: 12, column: 5 })).toMatchObject({ status: "not_found" });
+      }
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("does not certify Zig rename edits that confuse fields, labels, or import aliases", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "cg-zig-rename-proof-"));
+  const file = path.join(root, "main.zig");
+  const source = [
+    'const imported = @import("leaf.zig");',
+    "entry: *imported.Row,",
+    "const Holder = struct { value: u32 };",
+    "fn go() Holder {",
+    "    const value: u32 = 1;",
+    "    const clean: u32 = 2;",
+    "    const result = result: { break :result clean; };",
+    "    return .{ .value = value + result };",
+    "}",
+    'const std = @import("std");',
+    "const math = std.math;",
+    "fn create() @This() { unreachable; }",
+    "fn use() @This() { return .create(); }",
+  ].join("\n");
+  try {
+    await writeFile(path.join(root, "leaf.zig"), "pub const Row = struct {};\n");
+    await writeFile(file, source);
+    const index = await buildProjectIndex(root, { cache: "off", logLevel: "silent" });
+    const snapshot = await snapshotOf(root, index);
+    for (const [line, column, use] of [
+      [1, 7, 2],
+      [7, 11, 7],
+      [11, 7, 11],
+    ] as const) {
+      const refs = await findReferences(index, { file, line, column });
+      expect(refs).toMatchObject({
+        status: "ok",
+        referenceCoverage: { state: "partial", unaccountedOccurrence: { range: { start: { line: use } } } },
+      });
+      const rename = await previewRenameInSnapshot(snapshot, {
+        root,
+        handle: `main.zig:${line}:${column}`,
+        newName: "changed",
+      });
+      expect(rename.safe).toBe(false);
+    }
+    expect(await goToDefinition(index, { file, line: 8, column: 16 })).toMatchObject({ status: "not_found" });
+    expect(await goToDefinition(index, { file, line: 13, column: 28 })).toMatchObject({
+      status: "ok",
+      definition: { range: { start: { line: 12 } } },
+    });
+    const value = await previewRenameInSnapshot(snapshot, { root, handle: "main.zig:5:11", newName: "count" });
+    expect(value.safe).toBe(true);
+    expect(value.edits.map(({ range }) => [range.start.line, range.start.column])).toEqual([
+      [5, 11],
+      [8, 24],
+    ]);
+    const clean = await previewRenameInSnapshot(snapshot, { root, handle: "main.zig:6:11", newName: "amount" });
+    expect(clean.safe).toBe(true);
+    expect(clean.edits.map(({ range }) => range.start.line)).toEqual([6, 7]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("Zig declaration classification and exports", () => {

@@ -158,7 +158,7 @@ const SCOPE_NODE_SHAPE_FIELDS = new Set<string>([
   "bindingCoversBeforeDeclaration",
   "typeOnlyName",
   "laterLocalBlocksOuterKinds",
-  "namelessVariableDeclaration",
+  "variableDeclarationNameChildren",
   "scopedEnum",
   "wholeScopeKinds",
 ]);
@@ -199,10 +199,10 @@ function declaredNodeTypeLists(row: ScopeNodeRow): Array<{ field: string; types:
       types: new Set([rules.receiverProperty.fallbackNameType]),
     });
   }
-  if (row.namelessVariableDeclaration) {
+  if (row.variableDeclarationNameChildren) {
     lists.push({
-      field: "namelessVariableDeclaration.declarationTypes",
-      types: row.namelessVariableDeclaration.declarationTypes,
+      field: "variableDeclarationNameChildren",
+      types: new Set(Object.keys(row.variableDeclarationNameChildren)),
     });
   }
   if (row.headerParameters) {
