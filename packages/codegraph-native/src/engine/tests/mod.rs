@@ -28,6 +28,7 @@ mod sizes;
 mod stored;
 mod support;
 mod sql;
+mod sql_bodies;
 mod terraform;
 mod things;
 mod trial;

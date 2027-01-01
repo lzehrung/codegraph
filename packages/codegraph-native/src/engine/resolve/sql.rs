@@ -134,10 +134,16 @@ impl<'g> Resolver<'g> {
                 _ => unknown,
             },
             Term::Union(levels) => self.sql_member(id, name, levels, at, own),
+            Term::Either(column, row) if matches!(self.facts.terms[column], Term::Name(_)) => self.sql_row(column, row, own),
             Term::Unknown => own.unwrap_or(unknown),
             _ => {
                 let arity = if let Usage::Call(count) = each.usage { count } else { None };
-                let said = self.sql_object(self.own(of), name, arity, at, self.file);
+                let mut said = self.sql_object(self.own(of), name, arity, at, self.file);
+                let text = self.facts.text(each.name).to_lowercase();
+                // Every table is a type as well.
+                if matches!(said, Said::No) && name == Name::new(&format!("type.{text}")) {
+                    said = self.sql_object(self.own(of), Name::new(&format!("table.{text}")), arity, at, self.file);
+                }
                 // A word that no rule has read can be one more version of a function.
                 match self.beside_own(said, own, arity.is_some()) {
                     found if arity.is_some() && self.has_word(id) => self.perhaps(found),
@@ -146,6 +152,17 @@ impl<'g> Resolver<'g> {
             }
         };
         if each.usage == Usage::Perhaps { self.perhaps(found) } else { found }
+    }
+
+    /// A row, by a name that could be a column as well.
+    fn sql_row(&self, column: TermId, row: TermId, own: Option<Resolution>) -> Resolution {
+        let meaning = |term: TermId| if let Term::Name(id) = self.facts.terms[term] { self.resolve(id) } else { Resolution::External };
+        let row = own.unwrap_or_else(|| meaning(row));
+        match meaning(column) {
+            found if found.is_missing() => row,
+            Resolution::Unresolved(_) => self.perhaps(row),
+            _ => Resolution::NotAReference,
+        }
     }
 
     /// Whether some file has the word of a use where no rule has read it.
@@ -341,12 +358,18 @@ impl<'g> Resolver<'g> {
                 _ => continue,
             };
             let said = tables.iter().map(|table| match self.facts.terms[*table] {
-                Term::Name(table) => self.sql_member_of(self.resolve(table), name, at, MAX_NAMES),
+                Term::Name(table) => match (self.resolve(table), own) {
+                    // The file itself has made the table, as nobody has before.
+                    (Resolution::Target(table), Some(own)) if table.file == self.file => Said::Here(own),
+                    (table, _) => self.sql_member_of(table, name, at, MAX_NAMES),
+                },
                 _ => Said::Unread(Reason::UnknownReceiver),
             });
             let said = self.equals(said);
             match said {
-                Said::No | Said::Missed(_) if self.has_word(id) => return Resolution::Unresolved(Reason::Unsupported),
+                Said::No | Said::Missed(_) if self.has_word(id) => {
+                    return own.map_or(Resolution::Unresolved(Reason::Unsupported), |own| self.perhaps(own));
+                }
                 Said::No | Said::Missed(_) | Said::Given => {}
                 Said::Here(found) => return found,
                 Said::Perhaps(_) => return self.answer(said, Resolution::External),
@@ -399,29 +422,50 @@ impl<'g> Resolver<'g> {
         apart.into_iter().chain(ordered).for_each(|row| left.take(row));
         if let [only] = &left.each[..] {
             let is_doubted = left.is_doubted || !states.is_empty() || is_apart(only) && !marks::soft(only.flags);
-            let found = Resolution::Target(only.symbol);
+            let found = if marks::passed(only.flags) {
+                let from = self.reader.item(only.symbol).and_then(|item| if let Typing::Value(from) = item.typing { Some(item.written(from)) } else { None });
+                match from.map(|from| self.sql_passed(from, name, only.symbol.file, names - 1)) {
+                    Some(Said::Here(found)) => found,
+                    Some(said) => return said,
+                    None => return Said::Unread(Reason::IncompleteUnit),
+                }
+            } else {
+                Resolution::Target(only.symbol)
+            };
             return if is_doubted { Said::Perhaps(found) } else { Said::Here(found) };
         }
         if left.is_gone {
             return Said::No;
         }
-        // What it was called before has the columns that it had then.
-        if let Typing::Value(was) = item.typing {
-            let was = item.written(was);
-            if let Term::Either(old, places) = was.term() {
-                let Term::Name(old) = was.at(old).term() else { return Said::Unread(Reason::UnknownReceiver) };
-                let shape = was.name(old);
-                let old = match shape.bound {
-                    Bound::Here(stable) => Resolution::Target(Symbol { file: table.file, stable }),
-                    _ => match self.sql_object(was.at(places), shape.name, None, made, table.file) {
-                        Said::Here(found) => found,
-                        Said::Perhaps(found) => self.perhaps(found),
-                        _ => return Said::Unread(Reason::UnknownReceiver),
-                    },
-                };
-                return self.sql_member_of(old, name, made, names - 1);
-            }
+        // What it was called before has the columns that it had then, and so have the tables behind a view.
+        match item.typing {
+            Typing::Value(was) => self.sql_passed(item.written(was), name, table.file, names - 1),
+            _ if marks::whole(item.flags) => Said::No,
+            _ => Said::Unread(Reason::IncompleteUnit),
         }
-        if marks::whole(item.flags) { Said::No } else { Said::Unread(Reason::IncompleteUnit) }
+    }
+
+    /// What another file says about where a column comes from.
+    fn sql_passed(&self, from: Written<'g>, name: Name, file: FileId, names: usize) -> Said {
+        let made = Moment::of(self.reader.path_of(file));
+        let in_table = |table: Written<'g>| {
+            let Term::Either(table, places) = table.term() else { return Said::Unread(Reason::UnknownReceiver) };
+            let Term::Name(id) = from.at(table).term() else { return Said::Unread(Reason::UnknownReceiver) };
+            let shape = from.name(id);
+            let table = match shape.bound {
+                Bound::Here(stable) => Resolution::Target(Symbol { file, stable }),
+                _ => match self.sql_object(from.at(places), shape.name, None, made, file) {
+                    Said::Here(found) => found,
+                    Said::Perhaps(found) => self.perhaps(found),
+                    _ => return Said::Unread(Reason::UnknownReceiver),
+                },
+            };
+            self.sql_member_of(table, name, made, names)
+        };
+        match from.term() {
+            Term::Space(stable) => Said::Here(Resolution::Target(Symbol { file, stable })),
+            Term::OneOf(tables) => self.equals(from.list(tables).map(in_table)),
+            _ => in_table(from),
+        }
     }
 }

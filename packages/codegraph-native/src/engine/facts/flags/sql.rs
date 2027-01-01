@@ -19,4 +19,6 @@ own_flags! {
     GONE = 10 => gone,
     /// A text that nobody reads can have changed what has the name. No text declares this either.
     DOUBTED = 11 => doubted,
+    /// A view passes this column on from what stands behind its `FROM`. No text declares it again.
+    PASSED = 12 => passed,
 }

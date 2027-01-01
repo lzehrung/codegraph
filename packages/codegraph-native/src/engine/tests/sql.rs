@@ -3,7 +3,7 @@
 use super::support::{ask, Fixture};
 
 /// What the names behind `|` mean in the last of these files.
-fn check(files: &[(&str, &str)], expected: &[(&str, &str)]) {
+pub(super) fn check(files: &[(&str, &str)], expected: &[(&str, &str)]) {
     let now = Fixture::new(files).now();
     let (path, source) = files[files.len() - 1];
     for (quote, found) in expected {
@@ -92,7 +92,7 @@ fn a_table_made_only_if_it_is_missing_is_that_of_the_file_or_an_earlier_one() {
 
 #[test]
 fn what_belongs_to_a_likely_table_is_likely() {
-    let change = "do $$ begin alter table s.a rename to c; end $$;\ncreate trigger t before insert on s.a execute function f();\n\
+    let change = "do $$ begin execute 'alter table s.a rename to c'; end $$;\ncreate trigger t before insert on s.a execute function f();\n\
                   alter table s.a add constraint k check (id > 0) not valid;\n";
     let last = "drop trigger if exists t on s.a;\nalter table s.a validate constraint k;\ndrop index concurrently if exists s.i;\n";
     let first = "create table s.a (id int);\ncreate index concurrently i on s.a (id);\n";
@@ -139,7 +139,7 @@ fn several_files_without_an_order_leave_a_doubt() {
         ("from |a", "one of one.sql:1:14 a + two.sql:1:14 a"),
     ]);
     // A text that nobody reads can have changed it.
-    let hidden = "do $$ begin alter table b rename to c; end $$;\nselect id from b;\n";
+    let hidden = "do $$ begin execute 'alter table b rename to c'; end $$;\nselect id from b;\n";
     check(&[("1_a.sql", "create table b (id int);\n"), ("2_a.sql", hidden)], &[("from |b", "one of 1_a.sql:1:14 b")]);
 }
 
@@ -217,7 +217,7 @@ fn a_parameter_of_a_tool_is_no_name() {
 #[test]
 fn a_text_that_nobody_reads_leaves_a_doubt_about_every_word_in_it() {
     let first = "create table s.a (id int);\ncreate table b (id int);\ncreate table c (id int);\n";
-    for hidden in ["do $$ begin execute 'alter table ' || 's.a rename to b'; end $$;\n", "alter tabel \"s\".\"a\" to b;\n"] {
+    for hidden in ["do $$ begin execute 'alter table ' || 's.a rename to b'; end $$;\n", "alter tabel \"s\".\"a\" rename to b;\n"] {
         check(&[("1_a.sql", first), ("2_a.sql", hidden), ("3_a.sql", "select a.id from s.a;\nselect b.id from b;\nselect c.id from c;\n")], &[
             ("s.|a", "one of 1_a.sql:1:16 a"),
             ("a.|id", "one of 1_a.sql:1:19 id"),
@@ -235,4 +235,69 @@ fn a_broken_list_declares_no_name_without_as() {
     let found = ask(&now, "q.sql", text, "%} |c.{{").join("");
     assert!(!found.contains(".sql") || found == "q.sql:1:30 c", "{found}");
     check(&[("1.sql", "create table b (id int);\n"), ("q.sql", text)], &[("select |id", "1.sql:1:17 id")]);
+}
+
+/// A view passes on columns that no text declares again, also from the tables of earlier files.
+#[test]
+fn a_view_has_the_columns_of_the_tables_behind_it() {
+    let files = [
+        ("1_a.sql", "create table a (id int, x int);\ncreate table b (id int, y int);\n"),
+        ("2_a.sql", "create table c (z int);\ncreate view v as select a.id, x, b.y, c.z, c.z + 1 as more from a join b using (id), c;\ncreate view w as select * from a;\n"),
+        ("3_a.sql", "alter table a rename column x to xx;\ncreate view vv as select v.x, v.z from v;\n"),
+        ("4_a.sql", "select v.id, v.x, v.y, v.z, v.more, vv.x, vv.z, w.id, w.xx, w.none from v, vv, w;\n"),
+    ];
+    check(&files, &[
+        ("v.|id", "1_a.sql:1:17 id"),
+        // The view keeps the name that the column had.
+        ("v.|x", "1_a.sql:1:25 x"),
+        ("v.|y", "1_a.sql:2:25 y"),
+        ("v.|z", "2_a.sql:1:17 z"),
+        ("v.|more", "2_a.sql:2:55 more"),
+        ("vv.|x", "1_a.sql:1:25 x"),
+        ("vv.|z", "2_a.sql:1:17 z"),
+        ("w.|id", "1_a.sql:1:17 id"),
+        ("w.|xx", "Unresolved(NoSuchMember)"),
+    ]);
+}
+
+#[test]
+fn a_name_of_a_row_is_no_column_if_no_table_has_one() {
+    let files = [
+        ("1_a.sql", "create table a (id int);\ncreate table b (id int, a int);\n"),
+        ("2_a.sql", "select row_to_json(a) from a;\nselect f(t) from a t;\nselect g(a) from a, b;\nselect h(t) from other t;\nselect n from unnest(x) as n;\n"),
+    ];
+    check(&files, &[
+        ("json(|a)", "Unresolved(NoSuchMember) and 1_a.sql:1:14 a"),
+        ("f(|t)", "Unresolved(NoSuchMember) and 2_a.sql:2:20 t"),
+        ("g(|a)", "1_a.sql:2:25 a and NotAReference"),
+        // Nobody knows the columns of this table.
+        ("h(|t)", "Unresolved(UnknownReceiver) and one of 2_a.sql:4:24 t"),
+        ("select |n", "2_a.sql:5:28 n"),
+    ]);
+}
+
+/// A connection can look for names in a schema that no file writes.
+#[test]
+fn a_name_without_its_schema_means_the_only_one_of_the_file() {
+    let text = "create table s.a (id int);\nselect a.id from a;\ncreate table s.b (id int);\ncreate table r.b (id int);\nselect b.id from b;\n";
+    check(&[("2_a.sql", text)], &[("from |a", "2_a.sql:1:16 a"), ("select a.|id", "2_a.sql:1:19 id"), ("from |b", "External")]);
+    // What stands in the usual schema comes first.
+    check(&[("1_a.sql", "create table a (id int);\n"), ("2_a.sql", text)], &[("from |a", "1_a.sql:1:14 a"), ("select a.|id", "1_a.sql:1:17 id")]);
+}
+
+#[test]
+fn statements_name_parameters_schemas_and_the_functions_of_an_aggregate() {
+    let text = "create schema s;\ncomment on schema s is 'x';\ngrant all on all tables in schema s to me;\ncreate table s.t (id int);\n\
+                create function s.add(state int, row s.t) returns int as 'x' language c;\ncreate function s.end(state int) returns int as 'x' language c;\n\
+                create aggregate s.sum(s.t) (sfunc = s.add, stype = int, finalfunc = s.end);\n\
+                alter aggregate s.sum(s.t) owner to me;\nalter function s.add(state int, row s.t) owner to me;\n";
+    check(&[("1_a.sql", text)], &[
+        ("on schema |s is", "1_a.sql:1:15 s"),
+        ("in schema |s to", "1_a.sql:1:15 s"),
+        ("aggregate s.sum(s.|t) (", "1_a.sql:4:16 t"),
+        ("sfunc = s.|add", "1_a.sql:5:19 add"),
+        ("finalfunc = s.|end", "1_a.sql:6:19 end"),
+        ("alter aggregate s.|sum", "1_a.sql:7:20 sum"),
+        ("alter function s.add(|state", "1_a.sql:5:23 state"),
+    ]);
 }

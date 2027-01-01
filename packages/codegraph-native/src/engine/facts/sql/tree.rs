@@ -27,6 +27,22 @@ pub(super) fn all<'t>(node: Node<'t>, kinds: &[&str]) -> Vec<Node<'t>> {
     gather(node, |each| if kinds.contains(&each.kind()) { Step::Take } else { Step::Open })
 }
 
+/// The tokens below a node, in the order of the text.
+pub(super) fn leaves(node: Node) -> Vec<Node> {
+    let (mut found, mut cursor) = (Vec::new(), node.walk());
+    loop {
+        if cursor.goto_first_child() {
+            continue;
+        }
+        found.push(cursor.node());
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return found;
+            }
+        }
+    }
+}
+
 /// The items of a list, which the parser nests to the left.
 pub(super) fn items(node: Node) -> Vec<Node> {
     gather(node, |each| if each.kind() == node.kind() { Step::Open } else { Step::Take })

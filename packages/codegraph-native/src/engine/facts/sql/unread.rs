@@ -46,10 +46,19 @@ pub(crate) fn mended(source: &str, root: Node) -> Option<Mended> {
     }
 }
 
+/// Without one of these words a text changes nothing that a name means: `GRANT`, `ALTER TABLE .. OWNER TO`.
+const CHANGING: [&str; 5] = ["create", "drop", "rename", "add", "schema"];
+
 impl Sql<'_, '_> {
     /// Each word of a text that nobody reads can be the name of something that it makes, changes or drops.
     pub(super) fn unread(&mut self, node: Node) {
+        if self.is_idle {
+            return;
+        }
         let text = self.b.source[node.byte_range()].to_lowercase();
+        if !words(&text).any(|word| CHANGING.contains(&&text[word])) {
+            return;
+        }
         let mut before = 0..0;
         for word in words(&text) {
             let is_behind = text[before.end..word.start].trim_matches('"') == ".";
