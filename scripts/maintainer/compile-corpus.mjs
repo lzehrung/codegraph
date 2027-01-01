@@ -312,8 +312,8 @@ const JUDGES = {
   },
   zig: {
     title: "Zig",
-    image: "codegraph-zig-judge:0.17.1",
-    release: "codegraph-zig-release:3.19.0",
+    image: "codegraph-zig-judge:0.17.1-r2",
+    release: "codegraph-zig-release:3.19.0-r2",
     sources: ["census.zig", "judge.mjs", "lsp.mjs", "rename.mjs"],
     prepare: `test "$(sed 's/\\r$//' census.zig | sha256sum | cut -d' ' -f1)" = "$(cat /opt/census.digest)" && `,
     command: ["node", "judge.mjs"],
