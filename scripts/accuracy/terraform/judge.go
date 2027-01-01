@@ -77,7 +77,8 @@ type decl struct {
 	isOverride bool
 	source     string // of a module call: the folder, "" for a module from elsewhere, "?" if nobody knows
 	block      *hclsyntax.Block
-	isFixed    bool // Another name cannot take its place.
+	hasKeys    bool   // of a module call: each instance has a key, which comes before the output
+	isFixed    bool   // Another name cannot take its place.
 	mod        *module
 }
 
@@ -156,7 +157,7 @@ func newWorld(p project) *world {
 		w.report(diags)
 		for name, call := range config.ModuleCalls {
 			for _, d := range mod.find("module." + name) {
-				d.source = source(mod, call.SourceExpr)
+				d.source, d.hasKeys = source(mod, call.SourceExpr), call.ForEach != nil
 			}
 		}
 		w.implyProviders(mod)

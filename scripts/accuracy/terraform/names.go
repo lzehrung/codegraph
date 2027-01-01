@@ -558,7 +558,11 @@ func named(found []step) *step {
 func (r *reader) moduleOutput(found []step) {
 	calls := r.mod.find("module." + found[1].name)
 	r.world.use(found[1], "module", calls, undeclared)
-	switch each := named(found[2:]); {
+	behind := found[2:]
+	if len(calls) > 0 && calls[0].hasKeys && len(behind) > 0 && behind[0].name != "" {
+		behind = behind[1:]
+	}
+	switch each := named(behind); {
 	case each == nil:
 	case len(calls) == 0:
 		r.world.use(*each, "output", nil, undeclared)
@@ -575,7 +579,7 @@ func (r *reader) computedOutput(source hclsyntax.Expression, behind []step) {
 		return
 	}
 	if d, _ := r.find("module"); d == nil {
-		r.moduleOutput(append(found[:2:2], behind...))
+		r.moduleOutput(append(found, behind...))
 	}
 }
 
