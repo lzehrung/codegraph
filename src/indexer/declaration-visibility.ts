@@ -57,8 +57,17 @@ const C_FAMILY_ROW: DeclarationVisibilityRow = {
   typeContainerTypes: new Set(["class_specifier", "struct_specifier", "union_specifier"]),
 };
 
-/** The same for languages whose exports the Rust engine lists: what is missing there is hidden. */
-const LISTED_BY_THE_RUST_ENGINE: ReadonlySet<string> = new Set(["csharp", "java", "kotlin", "rust", "zig"]);
+/** Languages that can hide a declaration. The Rust engine lists the exports of most: what is missing there is hidden. */
+const HIDES_DECLARATIONS: Readonly<Record<string, true>> = {
+  c: true,
+  cpp: true,
+  csharp: true,
+  java: true,
+  kotlin: true,
+  rust: true,
+  swift: true,
+  zig: true,
+};
 
 const VISIBILITY_BY_LANGUAGE: Record<string, DeclarationVisibilityRow> = {
   swift: SWIFT_ROW,
@@ -66,9 +75,9 @@ const VISIBILITY_BY_LANGUAGE: Record<string, DeclarationVisibilityRow> = {
   cpp: C_FAMILY_ROW,
 };
 
-/** True when `languageId` has a visibility row that filters module exports. */
+/** Whether a declaration that a file of the language does not export is hidden on purpose. */
 export function languageHasDeclarationVisibility(languageId: string): boolean {
-  return LISTED_BY_THE_RUST_ENGINE.has(languageId) || VISIBILITY_BY_LANGUAGE[languageId] !== undefined;
+  return !!HIDES_DECLARATIONS[languageId];
 }
 
 function collectModifierTexts(declaration: SyntaxNodeLike, row: DeclarationVisibilityRow): string[] {

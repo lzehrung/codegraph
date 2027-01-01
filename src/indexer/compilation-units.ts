@@ -83,6 +83,7 @@ function sourceOf(index: ProjectIndex, file: FileId): string | null {
 }
 
 function peersIn(index: ProjectIndex, units: ProjectUnits, file: FileId): CompilationUnitPeers {
+  // path-identity: spelling -- Peers keep the spelling under which the index lists them.
   const files = new Set<FileId>([file]);
   const languageId = supportForFileWithoutHeaderSample(file, index.languageExtensions)?.id;
   if (!languageId) return { files, complete: false };

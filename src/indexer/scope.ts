@@ -1,8 +1,6 @@
 import { sliceText, toRange } from "../util/ast.js";
 import { getNativeSyntaxTreeExecution } from "../native/tree-sitter-native.js";
 import { ProjectedSyntaxTree } from "../native/projected-tree.js";
-import { fileIdentityKey } from "../util/paths.js";
-import { collectParseErrorRanges } from "./parse-errors.js";
 import { getMemberAccessParts, isMemberAccessNode } from "../util/member-access.js";
 import { declarationKindToBindingKind } from "./declarations.js";
 import { callableIdentityForDeclaration, callableIdentityForGeneratedMember } from "./callable-identity.js";
@@ -14,13 +12,11 @@ import { cScopeName, cTagRole } from "../languages/definitions/c.js";
 import type { LanguageSupport } from "../languages.js";
 import { generatedMembersIn } from "../languages/generated-members.js";
 import {
-  isValueNamespaceBinding,
   bindingCoversUse,
   bindingHiddenFromUse,
   isDeclaredNameNode,
   isExplicitMethodCall,
   rejectsLexicalBindingAtSelector,
-  laterLocalBlocksOuterUse,
   scopeAllowsUse,
   scopeIdentifierKey,
   scopeIsEmptyBody,
@@ -157,8 +153,6 @@ export function buildScopeIndexFromSource(
   const implicitReceiverName = bindingRules?.implicitReceiverName;
   const variablePrefix = bindingRules?.variablePrefix ?? "";
   const promotedBindings = bindingRules?.promotedBindings;
-  const patternBinder = row.patternBinder;
-  const registeredPatternNames = patternBinder && new WeakSet<SyntaxNodeLike>();
   const callableIdentityPolicy = callableIdentityPolicyFor(support.id);
   const indexedCallables = opts?.locals ? new Map<string, SymbolDef["callable"]>() : undefined;
   if (indexedCallables && opts?.locals) {
@@ -195,11 +189,6 @@ export function buildScopeIndexFromSource(
     if (conditionalParents?.has(nameNode.parent?.type ?? "")) binding.conditionalVisibility = true;
     return binding;
   };
-
-  const modules = row.inlineModules;
-  /** Imports to follow, and uses to look up, once every module of the file is known. */
-  const writtenImports: { scope: Scope; imp: ImportBinding; binding?: Binding }[] = [];
-  const lateUses: { scope: Scope; node: SyntaxNodeLike; path: string[] | undefined }[] = [];
   const addImportBinding = (target: Scope, name: string, kind: BindingKind, importBinding: ImportBinding): void => {
     const binding: Binding = {
       name,
@@ -212,70 +201,23 @@ export function buildScopeIndexFromSource(
       bindingRules?.usesTagNamespace && importBinding.kind === "named" && importBinding.cNamespace === "tag"
         ? cScopeName(binding.canonicalName, "tag")
         : binding.canonicalName;
-    const { parent } = target;
-    const first = modules && (target.map.get(key) ?? (parent?.kind === "function" ? parent.map.get(key) : undefined));
-    if (first) {
-      // The first of two imports keeps the name, as in the import lookup. `use a::b;` can stand next to `mod b;`, and
-      // `use core::ptr;` in the body of a function leaves its parameter `ptr` in reach.
-      if (first.earlierSameScope) binding.earlierSameScope = first.earlierSameScope;
-      first.earlierSameScope = binding;
-      return;
-    }
-    if (modules && importBinding.kind === "named") writtenImports.push({ scope: target, imp: importBinding, binding });
     target.map.set(key, binding);
   };
   const bindImport = (target: Scope, imp: ImportBinding): void => {
     if (imp.kind === "default") addImportBinding(target, imp.local, "importDefault", imp);
     else if (imp.kind === "named") addImportBinding(target, imp.local, "importNamed", imp);
     else if (imp.kind === "namespace") addImportBinding(target, imp.localNS, "namespace", imp);
-    else if (modules && !(target.node.type === "declaration_list" && modules.opensParent(imp))) {
-      (target.starImports ??= []).push(imp);
-      writtenImports.push({ scope: target, imp });
-    }
   };
-  /** Imports written in a module body or a block, by the start of that node. */
-  const innerImports = new Map<number, ImportBinding[]>();
-  const importNameStarts = row.variableDeclarationNameChildren && new Set<number>();
-  for (const imp of imports) {
-    const start = imp.kind !== "star" ? imp.localRange?.start.index : undefined;
-    if (start !== undefined) importNameStarts?.add(start);
-    const owner = modules ? modules.importOwner(imp, tree.rootNode) : tree.rootNode;
-    if (!owner) continue;
-    const written = innerImports.get(owner.startIndex);
-    if (!owner.parent) bindImport(rootScope, imp);
-    else if (written) written.push(imp);
-    else innerImports.set(owner.startIndex, [imp]);
-  }
+  for (const imp of imports) bindImport(rootScope, imp);
 
-  const checksParseErrors =
-    row.referenceVerificationRequiresParseError &&
-    (!(tree instanceof ProjectedSyntaxTree) || tree.columns.kinds.includes("ERROR"));
-  let errorRanges: readonly ParseErrorRange[] | undefined;
-  if (checksParseErrors) {
-    errorRanges = opts?.parseErrorRanges;
-    if (!errorRanges && tree instanceof ProjectedSyntaxTree) errorRanges = collectParseErrorRanges(tree);
-  }
-  const referenceNeedsVerification =
-    row.referenceVerificationRequiresParseError && !errorRanges?.length ? undefined : row.referenceNeedsVerification;
+  const { referenceNeedsVerification } = row;
   const generatedMembers = generatedMembersIn(support, source);
-  const canDeferForward =
-    !!row.wholeScopeKinds?.size || !!row.wholeScopeDeclarationTypes?.size || !!row.laterLocalBlocksOuterKinds?.size;
+  const canDeferForward = !!row.wholeScopeKinds?.size || !!row.wholeScopeDeclarationTypes?.size;
   const nodeById = (id: number): SyntaxNodeLike | undefined =>
     tree instanceof ProjectedSyntaxTree ? tree.nodeById(id) : undefined;
   const idSet = new Set([...support.nodeTypes.identifier, ...(support.nodeTypes.shorthandPropertyIdentifier ?? [])]);
   const scopeDeclarationNames = support.scopeDeclarationNames;
-  const typeOnlyParentTypes = row.typeOnlyParentTypes;
-  let isTypeOnlyUse: (node: SyntaxNodeLike) => boolean;
-  if (row.typeOnlyName) {
-    isTypeOnlyUse = row.typeOnlyName;
-  } else if (typeOnlyParentTypes) {
-    isTypeOnlyUse = (node) => {
-      const parent = node.parent;
-      return !!parent && typeOnlyParentTypes.has(parent.type);
-    };
-  } else {
-    isTypeOnlyUse = () => false;
-  }
+  const isTypeOnlyUse = row.typeOnlyName ?? (() => false);
 
   const isParamNode = (node: SyntaxNodeLike): boolean => {
     let current: SyntaxNodeLike | null = node.parent;
@@ -288,8 +230,7 @@ export function buildScopeIndexFromSource(
 
   const declarationCoversScope = (nameNode: SyntaxNodeLike): boolean => {
     const types = row.wholeScopeDeclarationTypes;
-    const memberTypes = row.wholeScopeMemberDeclarationTypes;
-    if (!types && !memberTypes) return false;
+    if (!types) return false;
     let current: SyntaxNodeLike | null = nameNode.parent;
     for (let depth = 0; current && depth < 8; depth += 1) {
       const functionScope = support.createsFunctionScope(current);
@@ -303,9 +244,6 @@ export function buildScopeIndexFromSource(
           break;
       }
       if (types?.has(current.type)) return true;
-      if (memberTypes?.has(current.type) && current.parent && row.memberContainerTypes?.has(current.parent.type)) {
-        return true;
-      }
       // A local inside a function is not the function's own declaration.
       if (functionScope || support.createsBlockScope(current)) break;
       current = current.parent;
@@ -483,17 +421,6 @@ export function buildScopeIndexFromSource(
     if (target) addBinding(target, nameNode, kind, generated);
   };
 
-  /** `type Name = T;` names nothing in an impl, and beside another `Name` each belongs to one build configuration. */
-  const aliasYields = (alias: SyntaxNodeLike, nameNode: SyntaxNodeLike): boolean => {
-    if (alias.type !== modules?.aliasDeclaration) return false;
-    if (row.memberContainerTypes?.has(alias.parent?.parent?.type ?? "")) return true;
-    const scope = stack[stack.length - 1] ?? rootScope;
-    const rival = scope.map.get(normalizeIdentifier(sliceText(nameNode, source)));
-    if (!rival || isValueNamespaceBinding(rival)) return false;
-    if (rival.node?.parent?.type === alias.type) delete rival.def;
-    return true;
-  };
-
   const addVariableDecl = (nameNode: SyntaxNodeLike, kind: BindingKind): void => {
     addBinding(stack[stack.length - 1] ?? rootScope, nameNode, kind);
   };
@@ -528,16 +455,7 @@ export function buildScopeIndexFromSource(
       if (node && !scopeAllowsUse(row, scope, node)) continue;
       let hit = scope.map.get(canonicalName);
       while (hit) {
-        const hidden = bindingHiddenFromUse(
-          row,
-          hit,
-          node,
-          methodCall,
-          typeOnly,
-          crossedGate,
-          normalizeIdentifier,
-          patternMayShadowInWalk,
-        );
+        const hidden = bindingHiddenFromUse(row, hit, node, methodCall, typeOnly, crossedGate, normalizeIdentifier);
         if (!hidden && (!accept || accept(hit))) break;
         hit = hit.earlierSameScope;
       }
@@ -546,16 +464,7 @@ export function buildScopeIndexFromSource(
     }
     let root = rootScope.map.get(canonicalName);
     while (root) {
-      const hidden = bindingHiddenFromUse(
-        row,
-        root,
-        node,
-        methodCall,
-        typeOnly,
-        crossedGate,
-        normalizeIdentifier,
-        patternMayShadowInWalk,
-      );
+      const hidden = bindingHiddenFromUse(row, root, node, methodCall, typeOnly, crossedGate, normalizeIdentifier);
       if (!hidden && (!accept || accept(root))) break;
       root = root.earlierSameScope;
     }
@@ -603,28 +512,6 @@ export function buildScopeIndexFromSource(
     kind: BindingKind,
     addBindingToScope: (nameNode: SyntaxNodeLike, kind: BindingKind) => void = addDecl,
   ): void => {
-    const registerPattern = patternBinder?.(pattern);
-    if (registerPattern) {
-      const names = registeredPatternNames!;
-      const target = stack[stack.length - 1] ?? rootScope;
-      registerPattern((name, alternatives, incomplete) => {
-        addBindingToScope(name, kind);
-        names.add(name);
-        if (!alternatives?.length && !incomplete) return;
-        const key = scopeIdentifierKey(row, sliceText(name, source), name, normalizeIdentifier);
-        const binding = target.map.get(key);
-        if (!binding) return;
-        if (incomplete) binding.occurrencesComplete = false;
-        for (const alternative of alternatives ?? []) {
-          names.add(alternative);
-          binding.occurrences.push(toRange(alternative));
-        }
-      });
-      // The caller skips the parameter list after registration. Its annotations, constructors and
-      // constant patterns are still reads; registered binding tokens are not scanned as uses.
-      if (kind === "param") walk(pattern);
-      return;
-    }
     if (pattern.type === "property_promotion_parameter" && phpConstructorPromotedVariable(pattern, source)) {
       return;
     }
@@ -638,13 +525,12 @@ export function buildScopeIndexFromSource(
     // Parameter type and default-value fields are reads, not additional bound names.
     if (row.destructuringTypeFieldTypes?.has(pattern.type)) {
       const typeNode = pattern.childForFieldName("type");
-      const typeIsBinding = !!typeNode && typeNode.type === row.destructuringTypeFieldBindingTypes?.[pattern.type];
       for (const child of pattern.namedChildren) {
-        if (typeNode && !typeIsBinding && child.id === typeNode.id) continue;
+        if (child.id === typeNode?.id) continue;
         if (defaultNode && child.id === defaultNode.id) continue;
         addPatternDecls(child, kind, addBindingToScope);
       }
-      if (typeNode && !typeIsBinding) walk(typeNode);
+      if (typeNode) walk(typeNode);
       if (defaultNode && kind === "param") walk(defaultNode);
       return;
     }
@@ -672,19 +558,6 @@ export function buildScopeIndexFromSource(
     node: SyntaxNodeLike,
     addBindingToScope: (nameNode: SyntaxNodeLike, kind: BindingKind) => void = addDecl,
   ): void => {
-    if (row.patternBindingTypes?.has(node.type)) {
-      const pattern = node.childForFieldName("pattern") ?? node.childForFieldName("name");
-      if (pattern) addPatternDecls(pattern, "local", addBindingToScope);
-      return;
-    }
-    if (row.variableDeclarationNameChildren?.[node.type]) {
-      for (const child of node.namedChildren) {
-        if (idSet.has(child.type) && support.isDeclarationName(child) && !importNameStarts?.has(child.startIndex)) {
-          addBindingToScope(child, "local");
-        }
-      }
-      return;
-    }
     for (const child of node.namedChildren) {
       if (row.variableDeclaratorTypes?.has(child.type)) {
         const name = child.childForFieldName("name");
@@ -697,11 +570,6 @@ export function buildScopeIndexFromSource(
         if (!row.acceptLocalCapture || row.acceptLocalCapture(child)) addBindingToScope(child, "local");
       }
     }
-  };
-
-  /** Declares the patterns a statement binds as locals of the scope it just opened. */
-  const declareStatementPatterns = (node: SyntaxNodeLike): void => {
-    for (const pattern of row.statementDeclarations?.(node) ?? []) addPatternDecls(pattern, "local", addDecl);
   };
 
   const isMemberFunction = (node: SyntaxNodeLike): boolean => {
@@ -739,14 +607,7 @@ export function buildScopeIndexFromSource(
     return false;
   };
 
-  const deferToScope = (canonical: string, binding: Binding | undefined): Scope | undefined => {
-    if (row.laterLocalBlocksOuterKinds) {
-      for (let index = stack.length - 1; index >= 0; index -= 1) {
-        const scope = stack[index]!;
-        if (binding && scopeOwnsBinding(scope, canonical, binding)) return undefined;
-        if (row.laterLocalBlocksOuterKinds.has(scope.kind)) return scope;
-      }
-    }
+  const deferToScope = (binding: Binding | undefined): Scope | undefined => {
     if (!binding && canDeferForward) {
       for (let index = stack.length - 1; index >= 0; index -= 1) {
         const scope = stack[index]!;
@@ -757,9 +618,7 @@ export function buildScopeIndexFromSource(
   };
 
   const scopeCanGainCoveringBinding = (scope: Scope): boolean =>
-    !!row.wholeScopeKinds?.has(scope.kind) ||
-    !!row.laterLocalBlocksOuterKinds?.has(scope.kind) ||
-    !!row.wholeScopeDeclarationTypes?.size;
+    !!row.wholeScopeKinds?.has(scope.kind) || !!row.wholeScopeDeclarationTypes?.size;
 
   /** Uses that left a local scope gate while queued for a scope above it, so the locals of that scope are out of reach. */
   const gateCrossedUses = new Set<number>();
@@ -793,13 +652,12 @@ export function buildScopeIndexFromSource(
         while (
           binding &&
           (bindingHiddenFromUse(row, binding, useNode, methodCall, typeOnly, crossedGate, normalizeIdentifier) ||
-            !bindingCoversUse(row, scope, binding, useStart, useNode, support, allScopes))
+            !bindingCoversUse(row, scope, binding, useStart, useNode, support))
         ) {
           binding = binding.earlierSameScope;
         }
         if (binding) return binding;
       }
-      if (laterLocalBlocksOuterUse(row, scope, canonical, useStart, normalizeIdentifier, useNode)) return undefined;
       if (scopeIsLocalGate(scope)) crossedGate = true;
       scope = scope.parent;
     }
@@ -809,7 +667,7 @@ export function buildScopeIndexFromSource(
   const attachOccurrence = (binding: Binding, useNode: SyntaxNodeLike): void => {
     if (rejectsLexicalBindingAtSelector(row, binding, useNode)) return;
     if (row.nonLexicalUse?.(useNode)) return;
-    if (referenceNeedsVerification?.(useNode, errorRanges, imports, normalizeIdentifier)) {
+    if (referenceNeedsVerification?.(useNode, normalizeIdentifier)) {
       binding.occurrencesComplete = false;
       return;
     }
@@ -848,7 +706,6 @@ export function buildScopeIndexFromSource(
       const canonical = canonicalUseName(sliceText(useNode, source), useNode);
       const binding = lookupCovering(scope, useNode, canonical, receiverPropertyUse, gateCrossedUses.has(id));
       if (!binding) {
-        if (laterLocalBlocksOuterUse(row, scope, canonical, useNode.startIndex, normalizeIdentifier, useNode)) continue;
         if (receiver) {
           if (skipsGate || scopeIsLocalGate(scope)) gateCrossedUses.add(id);
           queueUse(receiver, id);
@@ -869,30 +726,7 @@ export function buildScopeIndexFromSource(
     }
   };
 
-  /**
-   * Binds the names a type's header parameter list declares (record components, primary-constructor parameters) in the
-   * type's own scope, where its header and body read them and another type cannot.
-   */
-  const bindHeaderParameters = (declaration: SyntaxNodeLike): void => {
-    const header = row.headerParameters;
-    if (!header?.declarationTypes.has(declaration.type)) return;
-    const list = declaration.namedChildren.find((child) => header.listTypes.has(child.type));
-    for (const parameter of list?.namedChildren ?? []) {
-      const name = parameter.childForFieldName("name");
-      if (!name || !idSet.has(name.type)) continue;
-      addDecl(name, "param");
-      preRegisteredNameSpans.add(nameSpanKey(name));
-    }
-  };
-
-  /** Names whose uncertain reads found nothing; a wildcard import of a module further down can still bring them. */
-  const missedReads = new Set<string>();
-  const nameReads = row.unprovenNameReads?.((name, node, accept) => {
-    const found = lookup(name, node, accept);
-    if (!found && modules) missedReads.add(normalizeIdentifier(name));
-    return found;
-  });
-  const patternMayShadowInWalk = nameReads?.patternMayShadow;
+  const nameReads = row.unprovenNameReads?.(lookup);
 
   const walk = (node: SyntaxNodeLike) => {
     if (node.startIndex === node.endIndex) return;
@@ -953,7 +787,7 @@ export function buildScopeIndexFromSource(
     }
     if (row.typeNameTypes?.has(nodeType)) {
       const name = node.childForFieldName("name");
-      if (name && bindsName(name) && !aliasYields(node, name)) addDecl(name, "type");
+      if (name && bindsName(name)) addDecl(name, "type");
     }
     if (row.enumMemberTypes?.has(nodeType)) {
       const name = node.childForFieldName("name");
@@ -1027,14 +861,6 @@ export function buildScopeIndexFromSource(
           node,
           parent: stack[stack.length - 1],
         };
-        const written = innerImports.get(node.startIndex);
-        if (written) for (const imp of written) bindImport(scope, imp);
-        if (modules && nodeType === "declaration_list") {
-          const name = node.parent?.childForFieldName("name");
-          const declared = name && scope.parent?.map.get(normalizeIdentifier(sliceText(name, source)));
-          if (declared) declared.module = scope;
-          if (!written?.some(modules.opensParent)) scope.gate = "def";
-        }
         stack.push(scope);
         allScopes.push(scope);
         pushed = true;
@@ -1044,7 +870,6 @@ export function buildScopeIndexFromSource(
           boundParameters = blockParams;
           addPatternDecls(blockParams, "param");
         }
-        declareStatementPatterns(node);
       }
     } else if (row.localOnlyScopeTypes?.has(nodeType)) {
       // A Ruby class, module, or `class << self` body starts its own local scope.
@@ -1070,25 +895,12 @@ export function buildScopeIndexFromSource(
       allScopes.push(scope);
       pushed = true;
       pushedScopeCount = 1;
-      bindHeaderParameters(node);
     }
 
     if (row.variableDeclarationTypes?.has(nodeType)) {
       addVariableDeclarations(node, addVariableDecl);
     }
     // A statement can declare in the scope that holds it without opening one (`using x = v`).
-    if (nodeType === "expression_statement") declareStatementPatterns(node);
-
-    if (row.declarationPatternTypes?.has(nodeType)) {
-      const patternScope = stack[stack.length - 1];
-      const allowed =
-        !row.declarationPatternScopeTypes ||
-        (!!patternScope && row.declarationPatternScopeTypes.has(patternScope.node.type));
-      if (allowed) {
-        const name = row.declarationPatternName?.(node) ?? node.childForFieldName("name");
-        if (name) addDecl(name, "local");
-      }
-    }
 
     const templateValueParameter =
       parentType === "template_parameter_list" && row.templateValueParameterTypes?.has(nodeType);
@@ -1104,8 +916,7 @@ export function buildScopeIndexFromSource(
       }
     }
 
-    const declarationName =
-      isIdentifierNode && (registeredPatternNames?.has(node) || isDeclaredNameNode(support, row, node));
+    const declarationName = isIdentifierNode && isDeclaredNameNode(support, row, node);
     if (
       declarationName &&
       scopeDeclarationNames(node) &&
@@ -1114,8 +925,7 @@ export function buildScopeIndexFromSource(
       !preRegisteredNameSpans.has(nameSpanKey(node))
     ) {
       const kind = isParamNode(node) ? "param" : declarationKindToBindingKind(support.classifyDefinition(node));
-      if (parentType && row.typeScopeParameterParents?.has(parentType)) addDecl(node, kind);
-      else addDeclSkippingTypeScope(node, kind);
+      addDeclSkippingTypeScope(node, kind);
     }
 
     const nestedIdentifier = parentType !== undefined && idSet.has(parentType) && row.childSkipNameTypes?.has(nodeType);
@@ -1142,16 +952,10 @@ export function buildScopeIndexFromSource(
           const receiverPropertyUse = !!receiverProperty && isImplicitReceiverPropertyName(node);
           const name = sliceText(node, source);
           lexicalBinding = receiverPropertyUse ? lookupOutsideFunctions(name) : lookup(name, node);
-          const path = modules?.pathBefore(node);
-          if (modules && (path || !lexicalBinding)) {
-            lateUses.push({ scope: stack[stack.length - 1] ?? rootScope, node, path });
-          } else {
-            const canonical = canonicalUseName(name, node);
-            const deferred = deferToScope(canonical, lexicalBinding);
-            const useId = node.id;
-            if (deferred && useId !== undefined) queueUse(deferred, useId);
-            else if (lexicalBinding) attachOccurrence(lexicalBinding, node);
-          }
+          const deferred = deferToScope(lexicalBinding);
+          const useId = node.id;
+          if (deferred && useId !== undefined) queueUse(deferred, useId);
+          else if (lexicalBinding) attachOccurrence(lexicalBinding, node);
         }
       }
     }
@@ -1227,41 +1031,6 @@ export function buildScopeIndexFromSource(
   };
   walk(tree.rootNode);
   closeScope(rootScope);
-  for (const { scope, imp, binding } of writtenImports) {
-    const path = imp.from.split("::");
-    if (!binding) path.pop();
-    const returns = typeof imp.resolved === "string" && fileIdentityKey(imp.resolved) === fileIdentityKey(file);
-    const module = modules?.moduleAt(scope, path, normalizeIdentifier, returns);
-    if (!module) continue;
-    if (!binding) {
-      scope.starImports = scope.starImports!.filter((star) => star !== imp);
-      for (const [name, target] of module.map) {
-        if (scope.map.has(name) || !modules!.reaches(scope, module, target, tree.rootNode)) continue;
-        scope.map.set(name, target);
-        if (missedReads.has(name)) target.occurrencesComplete = false;
-        stealCoveredOccurrences(scope, target, name);
-      }
-      continue;
-    }
-    const target = imp.kind === "named" ? module.map.get(normalizeIdentifier(imp.imported)) : undefined;
-    if (imp.kind !== "named" || !target || target === binding) continue;
-    // The import names the item, and so does each use of a name the import keeps.
-    if (binding.occurrencesComplete === false) target.occurrencesComplete = false;
-    if (imp.importedRange) target.occurrences.push(imp.importedRange);
-    if (target.canonicalName === binding.canonicalName) target.occurrences.push(...binding.occurrences);
-    const only = scope.map.get(binding.canonicalName) === binding && !binding.earlierSameScope;
-    if (only) scope.map.set(binding.canonicalName, target);
-  }
-  for (const { scope, node, path } of lateUses) {
-    // Whether a crate path returns to this file is proven when the occurrence is read.
-    const module = path && modules?.moduleAt(scope, path, normalizeIdentifier, true);
-    if (module === null) continue;
-    const name = canonicalUseName(sliceText(node, source), node);
-    const candidates = new Set([lookupCovering(module ?? scope, node, name, false)]);
-    // An import can name this file, so a path that no scope places can still end at an item of its root.
-    if (path && !module) candidates.add(lookupCovering(rootScope, node, name, false));
-    for (const binding of candidates) if (binding) attachOccurrence(binding, node);
-  }
   for (const collisions of cppFunctionCollisionGroups) prepareCppCallableBindings(collisions);
   const cppQualifiedCallableBindings = new Map<string, Binding[]>();
   for (const [key, memberBindings] of cppQualifiedMemberBindings) {

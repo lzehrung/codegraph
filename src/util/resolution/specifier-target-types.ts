@@ -38,6 +38,4 @@ export type SpecifierTargets = {
   files: string[];
   /** Name for an external edge or binding. Unused when `files` is non-empty. */
   externalName: string;
-  /** True only when the JVM wildcard matched a package rather than a type. */
-  jvmPackageMatched?: true;
 };

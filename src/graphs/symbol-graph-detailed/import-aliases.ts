@@ -71,7 +71,6 @@ export function buildImportAliasMaps(
   const languageId = languageSupport?.id ?? "";
   const graphImportRules = graphImportRulesFor(languageId);
   const aliasKey = graphImportRules.aliasKey ?? ((name: string): string => name);
-  const starNamesUseTargetSpelling = !!graphImportRules.starNamesUseTargetSpelling;
 
   moduleEntry.imports.forEach((imp) => {
     // Star expansion republishes the star's own names as extra bindings with no source range.
@@ -150,15 +149,7 @@ export function buildImportAliasMaps(
   for (const name of starReachableNames(moduleEntry)) {
     const decision = resolveStarImportedName(index, moduleEntry, languageId, name);
     if (decision.status !== "resolved") continue;
-    // An alias of the same identifier blocks the star even when the directive spells it `@B`
-    // and the star publishes `B`, so the comparison goes through the language's alias key. A
-    // star name declared in another language's file (a Java star import of a Kotlin package)
-    // is spelled as that language spells it.
-    const targetSupport = starNamesUseTargetSpelling
-      ? supportForFileWithoutHeaderSample(decision.definition.file, index.languageExtensions)
-      : undefined;
-    const nameKey =
-      targetSupport && targetSupport.id !== languageId ? targetSupport.normalizeIdentifier(name) : aliasKey(name);
+    const nameKey = aliasKey(name);
     const explicit = effectiveExplicitBinding(moduleEntry.imports, languageId, (candidate) => {
       const local = explicitBindingLocalName(candidate);
       return local !== undefined && aliasKey(local) === nameKey;

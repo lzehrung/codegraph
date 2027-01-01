@@ -6,7 +6,6 @@ import { memberLookupPolicyFor } from "./member-lookup-policies/index.js";
 import { swiftShorthandContextType } from "./swift-enum.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { AMBIGUOUS_IMPLICIT_MEMBER_REASON } from "./ambiguous-resolution.js";
-import { type LambdaReceiverCache } from "./kotlin-lambda-receiver.js";
 import { declaresMembers } from "../graphs/symbol-graph-detailed/receiver-calls.js";
 
 import {
@@ -26,12 +25,7 @@ import { createLoadingParsedFileProvider, withParsedFiles } from "./parsed-cache
 
 import { nameLookupPolicyFor } from "./name-lookup-policies/index.js";
 import { resolveScopedName } from "./scoped-name-resolution.js";
-import type {
-  BareNameUse,
-  DeferredNameRequest,
-  NameResolution,
-  PositionedNameResolver,
-} from "./name-resolution-types.js";
+import type { BareNameUse, NameResolution, PositionedNameResolver } from "./name-resolution-types.js";
 
 export type {
   BareNameUse,
@@ -83,7 +77,6 @@ export const resolvePositionedName: PositionedNameResolver = async (
 /** File import aliases yield to closer lexical bindings unless a language policy says otherwise. */
 export function moduleAliasIsUnshadowed(use: BareNameUse): boolean {
   const policy = nameLookupPolicyFor(use.parsed.sup.id);
-  if (policy.shadowsModuleAlias?.(use)) return false;
   const closestBinding = findClosestScopeBinding(use.scopeIndex, use.name, use.node, use.parsed.sup);
   if (policy.moduleAliasIsUnshadowed) {
     return policy.moduleAliasIsUnshadowed({ use, lookupName: use.name, closestBinding });
@@ -99,11 +92,7 @@ export function moduleAliasIsUnshadowed(use: BareNameUse): boolean {
  * overloads chosen by arity), a local declared later in the same scope, then cross-module
  * lookup (imports, compilation-unit peers, star imports) through the language's named/import stage.
  */
-export function resolveBareName(
-  use: BareNameUse,
-  jvmTypeOnly = false,
-  skipKotlinQualifiedExpression = false,
-): NameResolution | null {
+export function resolveBareName(use: BareNameUse, jvmTypeOnly = false): NameResolution | null {
   const { parsed } = use;
   const { sup } = parsed;
   return resolveScopedName(use, nameLookupPolicyFor(sup.id), resolveBareName, jvmTypeOnly);
@@ -116,12 +105,10 @@ export type SettleNameOptions = {
   /** Resolves included C/C++ star candidates; navigation owns this recovery. */
   recoverIncludedStar?: (lookupName: string, cNamespace: "tag" | "ordinary" | undefined) => Promise<GoToResult | null>;
   /**
-   * Resolves the callee of a call that receives a lambda, as go-to-definition resolves it. Kotlin proves a lambda's
-   * receiver from that callee's declaration; without it every such callee is unresolved.
+   * Resolves the callee of a call, as go-to-definition resolves it. Swift proves the type of an argument such as
+   * `.none` from that callee's declaration; without it every such callee is unresolved.
    */
   resolveCallee?: (callee: SyntaxNodeLike) => Promise<SymbolDef | null>;
-  /** Receivers already proven for the lambdas of this use's file, shared by every use the consumer settles there. */
-  lambdaReceivers?: LambdaReceiverCache;
 };
 
 /** The enum case a leading-dot name selects in the type its context proves, if any. */

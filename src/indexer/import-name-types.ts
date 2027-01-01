@@ -79,13 +79,6 @@ export type ImportNameRules = Readonly<{
     namespace: ImportNameResolutionOptions["cNamespace"],
     deps: ImportNameDeps,
   ) => ImportNameResult | undefined;
-  resolveMissingTarget?: (
-    index: ProjectIndex,
-    binding: ImportBinding,
-    targetFile: string,
-    lookupName: string,
-    deps: ImportNameDeps,
-  ) => ImportNameResult;
   submoduleMechanism?: "python";
   resolveSubmodule?: (file: string, name: string, module: ModuleIndex | undefined) => string | undefined;
   namespaceLookup?: Readonly<{

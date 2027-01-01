@@ -76,8 +76,6 @@ export type BareNameUse = {
   phpImportType?: "class" | "function" | "const";
   /** PHP `use` binding when this position is on its source or alias token. */
   phpImport?: Extract<ModuleIndex["imports"][number], { kind: "named" }>;
-  /** A C# attribute name whose `Attribute`-suffixed spelling is already part of this lookup. */
-  attributeSuffixTried?: true;
 };
 
 /** What a lookup step knows about the use once the closest scope binding is found. */
@@ -89,13 +87,7 @@ export type NameLookupState = {
 };
 
 /** Language-specific alias keys and import lookup stages. */
-export type ImportNameHooks = ImportNameRules &
-  Readonly<{
-    /** A named import may name a module its target declares (Rust `use crate::module`), checked before its exports. */
-    moduleNamedImports?: true;
-    /** A star-only name declared in another language's file takes that language's spelling as its alias key. */
-    starNamesUseTargetSpelling?: true;
-  }>;
+export type ImportNameHooks = ImportNameRules;
 
 /** Existing state needed to plan references to one definition. */
 export type ReferencePlanContext = Readonly<{
@@ -238,11 +230,6 @@ export type NameLookupPolicy = {
     lookupName: string,
     resolveName: (use: BareNameUse) => NameResolution | null,
   ): NameResolution | null | undefined;
-  /**
-   * Whether the closest scope binding is in a different namespace than the use and must be
-   * ignored (a Java variable cannot be called as a method).
-   */
-  ignoresBinding?(use: BareNameUse, binding: Binding): boolean;
   /** From the closest binding before anything else (a C++ `using` declaration). */
   fromClosestBinding?(state: NameLookupState): NameResolution | null | undefined;
   /** Wraps the rest of the lookup, for a deferred step whose fallback is that rest. */
@@ -255,19 +242,12 @@ export type NameLookupPolicy = {
   onUnboundLocal?(state: NameLookupState): NameResolution | null | undefined;
   /** No lexical hit, before cross-module lookup (visible C++ callables, `using namespace`). */
   beforeCrossModule?(state: NameLookupState): NameResolution | null | undefined;
-  /** Name for cross-module lookup (C# alias-qualified). */
-  crossModuleName?(state: NameLookupState): string;
   /** C ordinary versus tag namespace. */
   cNamespace?(node: SyntaxNodeLike): "tag" | "ordinary" | undefined;
   /** Adjusts the cross-module result (arity, roles, member precedence, deferred recovery). */
   afterCrossModule?(state: NameLookupState, resolved: GoToResult | null): NameResolution | null | undefined;
   /** Whether a file import alias remains visible at this use, after lexical shadowing. */
   moduleAliasIsUnshadowed?(state: NameLookupState): boolean;
-  /**
-   * Whether a language rule hides a file import alias at this use (C#: a member of an enclosing namespace, or a
-   * project file whose declarations are unknown).
-   */
-  shadowsModuleAlias?(use: BareNameUse): boolean;
   /** Files a synchronous consumer loads before resolving names in a module of this language. */
   preloadFiles?(index: ProjectIndex, mod: ModuleIndex): Iterable<FileId>;
 };

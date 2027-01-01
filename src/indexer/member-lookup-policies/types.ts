@@ -57,7 +57,7 @@ export type ExternalBaseOmits = (spelling: string, module: ModuleIndex) => boole
 export type ReceiverTypeMember =
   | { status: "member"; member: SymbolDef }
   /** The type may declare it: an overload set the argument count does not settle, a hidden member, or an unindexed supertype. */
-  | { status: "unproven"; blocksFallback?: true }
+  | { status: "unproven" }
   /** The type and every supertype lack it, so lookup continues with the next receiver. */
   | { status: "omitted" };
 
@@ -248,8 +248,6 @@ export type AccessTraversalRules = Readonly<{
   constantPaths?: true;
   /** Resolve a bare receiver in expression scope, including through the implicit receiver. */
   positionedReceiverNames?: true;
-  /** A named import of a module (`use crate::util`) names that module's namespace. */
-  moduleNamedImports?: true;
   /** A member of a named type resolves on the type, then among the type file's functions that its name reaches. */
   typeFileMembers?: true;
   /** A property access of this node type inside a trait may name a property that a class using the trait declares. */
@@ -491,8 +489,6 @@ export type MemberLookupPolicy = {
   staticDeclarationTypes?: Readonly<Record<string, true>>;
   /** Later assignments cannot change a value's explicitly declared receiver type. */
   receiverDeclaredTypeSurvivesAssignment?: boolean;
-  /** A nominal receiver's members are resolved on that receiver, not through its source file's exports. */
-  membersBeforeFileExports?: boolean;
   /**
    * The ones among `candidates`, the same-named members one type declares, that a call through the type's name runs,
    * where the language keeps one of them: a Ruby class method over an instance method, and a later `def` over an
@@ -510,13 +506,6 @@ export type MemberLookupPolicy = {
    * type that merely encloses it.
    */
   typeNameMayReachFileMember?(this: void, ownerName: SyntaxNodeLike, memberName: SyntaxNodeLike): boolean;
-  /** A source-declared stand-in for a generated instance property, after explicit members have been checked. */
-  implicitMember?(
-    index: ProjectIndex,
-    owner: MemberOwnerRef,
-    name: string,
-    deps: MemberLookupDeps,
-  ): Promise<SymbolDef | undefined>;
   /**
    * The edge a resolved dotted member call records, or `null` when its target cannot be the callee. Without this
    * hook, a target that accepts the call's argument count records `calls`.
@@ -577,8 +566,6 @@ export type MemberLookupPolicy = {
     | Pick<Reference, "file" | "range">
     | Promise<FileId | Pick<Reference, "file" | "range"> | undefined>
     | undefined;
-  /** An import token excluded from the ordinary occurrence walk may itself name the member. */
-  unprovenMemberImport?(index: ProjectIndex, file: FileId, definition: SymbolDef, name: SyntaxNodeLike): boolean;
   /** A bounded receiver scan, including extra sites of a declaration that is otherwise lexical. */
   receiverReferenceSyntax?(definitionName: SyntaxNodeLike): ReceiverReferenceScan | undefined;
   /** An unproven reference family can only make the definition's own reference coverage partial. */
@@ -701,10 +688,6 @@ export type MemberLookupPolicy = {
   }): Promise<boolean | undefined>;
   /** A reference scan of a callable verifies each candidate through navigation, because overloads differ in labels. */
   verifiesCallableReferences?: boolean;
-  /** Callable name for a named parameter, empty for an unprobeable constructor, or null for other bindings. */
-  parameterNamedAtCall?(definition: SymbolDef, context: ParsedFileContext): string | null;
-  /** Other files can refer to a parameter only through their named-argument syntax. */
-  parameterReferenceScanFilter?: ParameterReferenceScanFilter;
   /** The type `name` that a resolved type nests, if the language nests types. */
   nestedMember?(
     index: ProjectIndex,
@@ -741,7 +724,6 @@ export type RenameCompanions = {
 
 /** File/query-owned facts passed through receiver and binding walks. */
 export type ReceiverSyntaxContext = Readonly<{
-  skipDeclaredReturn?: boolean;
   policy: MemberLookupPolicy | undefined;
   access: MemberAccessRow | undefined;
 }>;

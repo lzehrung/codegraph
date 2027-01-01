@@ -357,7 +357,7 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
       }
     }
     if (!starCandidates.length) return null;
-    const decision = decideStarImportCandidates(index, support.id, starCandidates, file, isCallableUse);
+    const decision = decideStarImportCandidates(index, support.id, starCandidates, file);
     if (decision.status === "ambiguous") {
       return { status: "not_found", reason: AMBIGUOUS_STAR_IMPORT_REASON };
     }

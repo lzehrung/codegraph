@@ -1004,10 +1004,6 @@ export function resolveImported(
     if (directValue) return directValue.target;
   }
 
-  if (importRules.resolveMissingTarget) {
-    return importRules.resolveMissingTarget(index, imp, targetFile, lookupName, IMPORT_NAME_DEPS);
-  }
-
   // A named `from pkg import child` may load child as a submodule. A plain
   // namespace import of pkg cannot gain child solely because child.py exists.
   if (importRules.resolveSubmodule && imp.kind === "named" && imp.mechanism === importRules.submoduleMechanism) {

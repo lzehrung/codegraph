@@ -98,9 +98,6 @@ const SCOPE_NODE_LIST_FIELDS = [
   "childSkipNameTypes",
   "classNameTypes",
   "conditionalBindingParents",
-  "declaredAfterTypes",
-  "declarationPatternTypes",
-  "declarationPatternScopeTypes",
   "destructuringTypeFieldTypes",
   "enumMemberLocalTypes",
   "explicitMethodCallTypes",
@@ -115,10 +112,7 @@ const SCOPE_NODE_LIST_FIELDS = [
   "memberSelectorParentTypes",
   "moduleRootTypes",
   "parameterParents",
-  "typeScopeParameterParents",
-  "patternBindingTypes",
   "typeNameTypes",
-  "typeOnlyParentTypes",
   "typeParameterTypes",
   "templateValueParameterTypes",
   "typeScopeTypes",
@@ -126,38 +120,26 @@ const SCOPE_NODE_LIST_FIELDS = [
   "variableDeclarationTypes",
   "variableDeclaratorTypes",
   "wholeScopeDeclarationTypes",
-  "wholeScopeMemberDeclarationTypes",
 ] as const satisfies ReadonlyArray<keyof ScopeNodeRow>;
 
 /** Row fields that hold behavior or a call/declaration shape rather than a bare node-type list. */
 const SCOPE_NODE_SHAPE_FIELDS = new Set<string>([
   "acceptLocalCapture",
-  "inlineModules",
   "bindingRules",
   "declarationOutsideScope",
   "referenceNeedsVerification",
-  "referenceVerificationRequiresParseError",
-  "destructuringTypeFieldBindingTypes",
   "outerEvaluatedFields",
-  "statementDeclarations",
   "unprovenNameReads",
   "memberSelectorFields",
   "memberSelectorAt",
   "memberSelectorReceiverFields",
   "memberSelectorRejectsBinding",
   "explicitCallReadsLocal",
-  "headerParameters",
   "patternDefaultValueFields",
   "namespaceHidesBinding",
   "nonLexicalUse",
-  "declarationPatternName",
   "patternBindingVisibleAt",
-  "patternBinder",
-  "patternMayShadow",
-  "bindingCoversBeforeDeclaration",
   "typeOnlyName",
-  "laterLocalBlocksOuterKinds",
-  "variableDeclarationNameChildren",
   "scopedEnum",
   "wholeScopeKinds",
 ]);
@@ -194,16 +176,6 @@ function declaredNodeTypeLists(row: ScopeNodeRow): Array<{ field: string; types:
       field: "bindingRules.receiverProperty.fallbackNameType",
       types: new Set([rules.receiverProperty.fallbackNameType]),
     });
-  }
-  if (row.variableDeclarationNameChildren) {
-    lists.push({
-      field: "variableDeclarationNameChildren",
-      types: new Set(Object.keys(row.variableDeclarationNameChildren)),
-    });
-  }
-  if (row.headerParameters) {
-    lists.push({ field: "headerParameters.declarationTypes", types: row.headerParameters.declarationTypes });
-    lists.push({ field: "headerParameters.listTypes", types: row.headerParameters.listTypes });
   }
   if (row.scopedEnum) {
     lists.push({ field: "scopedEnum.enumDeclarationTypes", types: row.scopedEnum.enumDeclarationTypes });
@@ -280,13 +252,6 @@ describe("scope node tables", () => {
             `${support.id}.${field} declares ${nodeType}, which its grammar does not have`,
           ).toBe(true);
         }
-      }
-      for (const [patternType, typeNode] of Object.entries(row.destructuringTypeFieldBindingTypes ?? {})) {
-        expect(row.destructuringTypeFieldTypes?.has(patternType), `${support.id}.${patternType}`).toBe(true);
-        expect(
-          grammarQueryCompiles(support, `(${patternType} type: (${typeNode})) @x`),
-          `${support.id}.${patternType}.type cannot contain ${typeNode}`,
-        ).toBe(true);
       }
     }
   });

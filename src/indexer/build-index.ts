@@ -714,7 +714,7 @@ async function fileListRowsToRetire(
     const languageId = supportForFileWithoutHeaderSample(file, languageExtensions)?.id;
     const group = languageId && DECLARATION_RESOLVED_IMPORT_LANGUAGES.has(languageId) ? languageId : undefined;
     if (group && state.omittedLiveGroups.has(group)) continue;
-    const unneeded = group === "cpp" ? (cppRows ??= []) : retired;
+    const unneeded = group && IMPORT_RESOLUTION_ROWS[group]?.hasUnmappedHeaders ? (cppRows ??= []) : retired;
     if (typeof row === "string") unneeded.push(row);
     else pushAll(unneeded, row);
   }
@@ -5043,7 +5043,7 @@ async function buildProjectIndexIncrementalInProbeCache(
         if (!support || !DECLARATION_RESOLVED_IMPORT_LANGUAGES.has(support.id)) continue;
         const key = fileIdentityKey(file);
         if (retiredModules.has(key)) continue;
-        // path-identity: spelling -- Declarations must belong to the manifest that selected this file.
+        // Declarations must belong to the manifest that selected this file.
         const previous = peekCachedModule(projectRoot, file, opts, publishedFiles?.[file]?.rowOwner ?? null);
         if (previous) retiredModules.set(key, previous.mod);
       }

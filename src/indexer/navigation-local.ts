@@ -4,16 +4,7 @@ import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { FileId } from "../types.js";
 import { cppSelectCallableBinding } from "./cpp-callables.js";
 import { cTagRole } from "../languages/definitions/c.js";
-import {
-  bindingCoversUse,
-  laterLocalBlocksOuterUse,
-  scopeAllowsUse,
-  scopeIdentifierKey,
-  scopeNodesFor,
-  closestContainingScope,
-  typeOnlyName,
-  type ScopeNodeRow,
-} from "./scope-nodes.js";
+import { scopeNodesFor, type ScopeNodeRow } from "./scope-nodes.js";
 import { buildScopeIndexFromSource, type Binding, type ScopeIndex } from "./scope.js";
 import { findClosestScopeBinding } from "./scope-lookup.js";
 import { cachedParsedContextForIndexSync, cachedScopeIndexForIndex, retainScopeIndexForIndex } from "./parsed-cache.js";
@@ -110,45 +101,6 @@ export function getOrBuildScopeIndex(
     });
   retainScopeIndexForIndex(index, file, parsed, scopeIndex);
   return scopeIndex;
-}
-
-/** A later or not-yet-bound local can make an earlier outer-name read invalid. */
-export function laterLocalShadowsUse(
-  scopeIndex: ScopeIndex,
-  bindingName: string,
-  currentNode: SyntaxNodeLike,
-  support: LanguageSupport,
-  selectedRow?: ScopeNodeRow,
-): boolean {
-  const row = selectedRow ?? scopeNodesFor(support.id);
-  if (typeOnlyName(row, currentNode)) return false;
-  if (!row.laterLocalBlocksOuterKinds) return false;
-  const canonicalName = scopeIdentifierKey(row, bindingName, currentNode, support.normalizeIdentifier);
-  let scope = closestContainingScope(scopeIndex, currentNode);
-  while (scope) {
-    if (!scopeAllowsUse(row, scope, currentNode)) {
-      scope = scope.parent;
-      continue;
-    }
-    if (
-      laterLocalBlocksOuterUse(
-        row,
-        scope,
-        canonicalName,
-        currentNode.startIndex,
-        support.normalizeIdentifier,
-        currentNode,
-      )
-    )
-      return true;
-    let binding = scope.map.get(canonicalName);
-    while (binding && !bindingCoversUse(row, scope, binding, currentNode.startIndex, currentNode, support)) {
-      binding = binding.earlierSameScope;
-    }
-    if (binding) return false;
-    scope = scope.parent;
-  }
-  return false;
 }
 
 export function findClosestBinding(

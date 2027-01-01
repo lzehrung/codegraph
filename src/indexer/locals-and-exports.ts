@@ -500,7 +500,6 @@ export function collectLocalsAndExportsFromSource(
     if (!nativeQueries) return false;
     if (!support.usesQueryDrivenLocals) return false;
     let capturedLocals = false;
-    const patternBinder = scopeRow.patternBinder;
     try {
       // Lazily get the tree only for enrichment (classification + docstrings).
       // If the tree was already provided or the language benefits from it, use
@@ -516,29 +515,6 @@ export function collectLocalsAndExportsFromSource(
               nativeRange.end.index ?? 0,
             );
             if (pushGeneratedMembers(nameToken?.parent)) capturedLocals = true;
-            continue;
-          }
-          if (capture.name === "binding_pattern" && enrichmentTree && patternBinder) {
-            const range = rangeFromNativeCapture(capture, ensureByteIndexMap());
-            let pattern: SyntaxNodeLike | null = enrichmentTree.rootNode.descendantForIndex(
-              range.start.index!,
-              range.end.index!,
-            );
-            // A guardless match_pattern and its only child can have the same range.
-            while (
-              pattern &&
-              pattern.type !== capture.nodeType &&
-              pattern.startIndex === range.start.index &&
-              pattern.endIndex === range.end.index
-            ) {
-              pattern = pattern.parent;
-            }
-            if (pattern?.type === capture.nodeType) {
-              patternBinder(pattern)?.((name) => {
-                pushLocal(name.text, classifyLocalCapture(name), toRange(name), name);
-                capturedLocals = true;
-              });
-            }
             continue;
           }
           const candidate = capture.name === "candidate_name";

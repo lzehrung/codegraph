@@ -6,7 +6,6 @@ import {
   bindingHiddenFromUse,
   closestContainingScope,
   isExplicitMethodCall,
-  laterLocalBlocksOuterUse,
   scopeAllowsUse,
   scopeIdentifierKey,
   scopeIsEmptyBody,
@@ -28,12 +27,6 @@ export function findClosestScopeBinding(
   const normalizedName =
     row.bindingRules?.usesTagNamespace && cTagRole(currentNode) ? cScopeName(canonicalName, "tag") : canonicalName;
   let currentScope = closestContainingScope(scopeIndex, currentNode);
-  const path = currentScope && row.inlineModules?.pathBefore(currentNode);
-  if (currentScope && path) {
-    const module = row.inlineModules!.moduleAt(currentScope, path, support.normalizeIdentifier);
-    if (module === null) return null;
-    currentScope = module ?? currentScope;
-  }
 
   const methodCall = isExplicitMethodCall(row, currentNode);
   const typeOnly = jvmTypeOnly || typeOnlyName(row, currentNode);
@@ -68,17 +61,6 @@ export function findClosestScopeBinding(
       binding = binding.earlierSameScope;
     }
     if (binding) return binding;
-    const blockedByLocal =
-      !typeOnly &&
-      laterLocalBlocksOuterUse(
-        row,
-        currentScope,
-        normalizedName,
-        currentNode.startIndex,
-        support.normalizeIdentifier,
-        currentNode,
-      );
-    if (blockedByLocal) return null;
     if (scopeIsLocalGate(currentScope)) crossedGate = true;
     currentScope = currentScope.parent;
   }

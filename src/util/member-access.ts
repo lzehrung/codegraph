@@ -1,12 +1,7 @@
 import type { LanguageSupport } from "../languages.js";
 import type { SyntaxNodeLike } from "../languages/types.js";
 import { sliceText, unquote } from "./ast.js";
-import {
-  isKeywordReceiver,
-  MEMBER_ACCESS_ROWS,
-  type MemberAccessChild,
-  type QualifiedAccessShapes,
-} from "./member-access-tables.js";
+import { isKeywordReceiver, MEMBER_ACCESS_ROWS, type MemberAccessChild } from "./member-access-tables.js";
 
 export type MemberAccessParts = {
   object: SyntaxNodeLike | null;
@@ -88,20 +83,6 @@ export function isReceiverNameNode(sup: LanguageSupport, nodeType: string): bool
   return sup.nodeTypes.identifier.includes(nodeType) || isMemberObjectIdentifier(nodeType);
 }
 
-/** The qualified type containing a name, retaining its qualifier for receiver and import lookup. */
-export function qualifiedTypeContaining(
-  shapes: QualifiedAccessShapes | undefined,
-  node: SyntaxNodeLike,
-): SyntaxNodeLike | null {
-  return null;
-}
-
-/** A later segment cannot use the bare-name binding of its own spelling. */
-export function isQualifiedTypeSuffix(shapes: QualifiedAccessShapes | undefined, node: SyntaxNodeLike): boolean {
-  const qualified = qualifiedTypeContaining(shapes, node);
-  return !!qualified && node.startIndex > qualified.startIndex;
-}
-
 export function isMemberReferencePropertyIdentifier(sup: LanguageSupport, nodeType: string): boolean {
   return memberReferencePropertyIdentifierTypes(sup).includes(nodeType);
 }
@@ -140,7 +121,7 @@ export function receiverKeywordText(
   return isKeywordReceiver(sup.id, calleeText) && !hasLexicalBinding(callee) ? calleeText : text;
 }
 
-export function getNavigationExpressionProperty(sup: LanguageSupport, expr: SyntaxNodeLike): SyntaxNodeLike | null {
+export function getNavigationExpressionProperty(expr: SyntaxNodeLike): SyntaxNodeLike | null {
   const suffix = expr.namedChildren.find((child) => child.type === "navigation_suffix") ?? expr.child(1);
   if (!suffix) return null;
   const fromSuffix =
@@ -181,7 +162,7 @@ export function getMemberAccessParts(
     }
     const property =
       "navigation" in shape.property
-        ? getNavigationExpressionProperty(sup, memberNode)
+        ? getNavigationExpressionProperty(memberNode)
         : shapeChild(memberNode, shape.property);
     return { object: shapeChild(memberNode, shape.object), property };
   }
@@ -214,7 +195,7 @@ export function collectMemberAccessChain(args: {
       names.push(unquote(sliceText(propNode, args.source)));
       return;
     }
-    let nameNode = propNode;
+    const nameNode = propNode;
     if (nameNode.type !== "identifier") return;
     // C#/Java qualified names, Rust's `mod::item` path, and Ruby's `receiver.method` call node
     // all spell every segment as a plain `identifier`, with no dedicated property-identifier

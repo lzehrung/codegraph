@@ -30,14 +30,12 @@ import {
   resolveSwiftAliasContainer,
   resolveSwiftAliasHeritage,
   supportsDeclaredFieldChains,
-  writtenReceiverSharesTypeName,
   type SharedOwnerContainer,
 } from "../../indexer/navigation-goto.js";
 import {
   readRubyConstantReference,
   resolveRubyConstantReference,
 } from "../../indexer/name-lookup-policies/ruby-constants.js";
-import type { DeclaredReturnResolver } from "../../indexer/navigation.js";
 import { findClosestScopeBinding } from "../../indexer/scope-lookup.js";
 import { bindsTypeParameter } from "../../indexer/type-parameters.js";
 import type { ScopeIndex } from "../../indexer/scope-types.js";
@@ -68,7 +66,6 @@ import {
   invokedMemberName,
   isMemberAccessNode,
   isReceiverNameNode,
-  isQualifiedTypeSuffix,
 } from "../../util/member-access.js";
 import {
   rubyBareCallReaches,
@@ -172,7 +169,7 @@ type EdgePassContext = ReceiverSyntaxContext & {
   aliasTableAnswers: (name: string, node: SyntaxNodeLike, positionedResolution?: NameResolution | null) => boolean;
   resolveIdentifier: (name: string, node: SyntaxNodeLike, resolution?: NameResolution | null) => SymbolDef | null;
   /** The shared lookup's raw answer, including steps deferred to async member lookup. */
-  resolveName: (name: string, node: SyntaxNodeLike, skipKotlinQualifiedExpression?: boolean) => NameResolution | null;
+  resolveName: (name: string, node: SyntaxNodeLike) => NameResolution | null;
   /** Runs deferred steps with the graph's rules; returns an indexed target or null. */
   settleName: (name: string, node: SyntaxNodeLike, resolution: NameResolution | null) => Promise<SymbolDef | null>;
   /** Whether a text-indexed import alias remains visible after lexical scope lookup. */
@@ -185,7 +182,6 @@ type EdgePassContext = ReceiverSyntaxContext & {
     node: SyntaxNodeLike,
     construction?: SyntaxNodeLike,
   ) => Promise<SymbolDef | null | undefined>;
-  resolveDeclaredReturn: DeclaredReturnResolver;
   /** Whether a C++ definition declares a class, struct, or union (not a namespace). */
   cppDeclaresClass: (def: SymbolDef) => boolean;
   /**
@@ -368,11 +364,6 @@ function getNewTarget(node: SyntaxNodeLike): SyntaxNodeLike | null {
   return namedType ?? node.child(0);
 }
 
-/** Whether a function declaration can participate in class member lookup and ownership. */
-function isClassMemberFunction(fn: DetailedFunctionNode): boolean {
-  return true;
-}
-
 export async function emitMemberOwnershipEdges(
   context: EdgePassContext,
   functionNodes: DetailedFunctionNode[],
@@ -549,7 +540,6 @@ async function memberOwner(
   fn: DetailedFunctionNode,
   classNodes: DetailedClassNode[],
 ): Promise<MemberOwner | null> {
-  if (!isClassMemberFunction(fn)) return null;
   const ownerSyntax = context.memberOwnerSyntax;
   const owners = classNodes
     .filter(
@@ -907,7 +897,6 @@ export async function emitFunctionBodyEdges(
   const normalizeCallableName = context.callableNameForm === "normalized" ? context.sup.normalizeIdentifier : undefined;
   const dottedCallsUseMemberLookup = context.dottedCallsUseMemberLookup;
   // The rules the walk reads, selected once for the module's language.
-  const receiverRules = context.policy?.receiverResolution;
   const roleQualifiedImports = !!context.policy?.roleQualifiedImports;
   const phpAliasNames = roleQualifiedImports ? new Set<string>() : undefined;
   if (phpAliasNames) {
@@ -940,8 +929,6 @@ export async function emitFunctionBodyEdges(
   };
   // Receiver typing and lexical member lookup are initialized only for receiver calls.
   const receiverProofs = new Map<string, ReceiverProof>();
-  // Several member calls can read the same local result. All such reads share this unit's recorded dependencies.
-  let returnOwners: Map<string, SymbolDef | null> | undefined;
   const hasLexicalBinding = (callee: SyntaxNodeLike): boolean =>
     !!findClosestScopeBinding(context.scopeIndex, sliceText(callee, context.source), callee, context.sup);
   let membersByContainer: Map<number, DetailedFunctionNode[]> | undefined;
@@ -949,7 +936,6 @@ export async function emitFunctionBodyEdges(
     if (!membersByContainer) {
       membersByContainer = new Map();
       for (const candidate of functionNodes) {
-        if (!isClassMemberFunction(candidate)) continue;
         const owner = nearestMemberContainer(candidate.node);
         if (!owner || !isDirectKeywordMemberDeclaration(candidate.node, owner, context.sup.id)) continue;
         const members = membersByContainer.get(owner.startIndex);
@@ -1027,21 +1013,10 @@ export async function emitFunctionBodyEdges(
         if (target) recordDefEdge(context, fromId, target, "uses");
         return;
       }
-      const qualifiedType = isQualifiedTypeSuffix(context.access?.qualifiedAccess, node);
-      if (qualifiedType && receiverRules?.resolveAccess) {
-        // The positioned type path can reach a different declaration than the file's alias table.
-        (deferredSpecializedCalls ??= []).push(async () => {
-          const target = await context.resolveMemberAccessTarget(node);
-          if (target) recordDefEdge(context, fromId, target, "uses");
-        });
-        return;
-      }
       const nameKey = context.aliasKey(name);
       const tableDef = context.aliasToTargetDef.get(nameKey);
-      let qualifiedExpression = false;
-      let valueReceiver = false;
-      const resolvableQualifiedType = qualifiedType && !!tableDef;
-      if (resolvableQualifiedType || qualifiedExpression) {
+      const qualifiedExpression = false;
+      if (qualifiedExpression) {
         // The shared lookup may prove the qualified target, but the bare alias cannot.
         const qualified = context.resolveIdentifier(name, node);
         if (qualified) recordDefEdge(context, fromId, qualified, "uses");
@@ -1058,7 +1033,7 @@ export async function emitFunctionBodyEdges(
       let positionedResolution: NameResolution | null | undefined;
       const expressionAlias = positionedAliasProof && node.parent?.type !== "user_type";
       if (tableDef && expressionAlias) {
-        positionedResolution = context.resolveName(name, node, valueReceiver);
+        positionedResolution = context.resolveName(name, node);
         if (positionedResolution?.status === "deferred") {
           deferredAliasUses.push({ node, name, resolution: positionedResolution, target: tableDef });
           return;
@@ -1149,7 +1124,7 @@ export async function emitFunctionBodyEdges(
           classifyImport,
           context.scopeIndex,
         );
-      if (binding.kind === "module-import" || binding.kind === "unknown" || binding.kind === "declared-return") return;
+      if (binding.kind === "module-import" || binding.kind === "unknown") return;
 
       const site = { file: context.moduleEntry.file, range: toRange(access.property) };
       // Shared call-count facts treat unproven spread expansions as unknown (null),
@@ -1280,27 +1255,6 @@ export async function emitFunctionBodyEdges(
           classifyImport,
           context.scopeIndex,
         );
-        if (receiverProof.kind === "declared-return") {
-          (deferredSpecializedCalls ??= []).push(async () => {
-            const { result } = receiverProof;
-            const { callee, position } = result.binding;
-            const key = `${callee.startIndex}:${position}`;
-            returnOwners ??= new Map();
-            let definition = returnOwners.get(key);
-            if (definition === undefined) {
-              definition = await context.resolveDeclaredReturn(context.moduleEntry.file, context, result);
-              returnOwners.set(key, definition);
-            }
-            if (definition) {
-              recordReceiverCall(fromId, node, access, undefined, {
-                kind: "exact-owner",
-                definition,
-                memberScope: receiverProof.memberScope,
-              });
-            }
-          });
-          return;
-        }
         const writtenType = context.policy?.receiverResolution?.syntax?.writtenType;
         if (
           ((writtenType || supportsDeclaredFieldChains(context.sup.id)) &&
@@ -1332,7 +1286,6 @@ export async function emitFunctionBodyEdges(
             if (owner) {
               const rules = context.policy?.receiverResolution;
               if (
-                writtenReceiverSharesTypeName(context.sup, access.receiver, owner) ||
                 rules?.extensions?.mayDeclare(
                   context.index,
                   context.moduleEntry,
@@ -1901,14 +1854,12 @@ type DeclaringType = { node: SyntaxNodeLike; isInterface: boolean };
  * extends at most one class and implements the rest: C# lists the class first, and Kotlin names it by a constructor
  * call or, with only secondary constructors, by a bare name.
  */
-async function baseClauseRelation(
-  context: EdgePassContext,
+function baseClauseRelation(
   label: ReceiverAncestorClause["relation"],
   declaring: DeclaringType,
   target: SymbolDef,
   index: number,
-  identifier: SyntaxNodeLike,
-): Promise<InheritanceRelation | null> {
+): InheritanceRelation | null {
   if (label !== "superclass-first") return label;
   if (declaring.isInterface) return "extends";
   if (target.kind === SymbolKind.Interface || index > 0) return "implements";
@@ -1968,8 +1919,7 @@ export async function emitClassInheritanceEdges(
           context,
           fromId,
           specifiers,
-          (target, index, identifier) =>
-            baseClauseRelation(context, rule.relation, declaring, target, index, identifier),
+          (target, index) => baseClauseRelation(rule.relation, declaring, target, index),
           extensionNominal,
         );
       }

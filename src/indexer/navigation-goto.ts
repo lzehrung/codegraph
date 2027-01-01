@@ -8,7 +8,6 @@ import {
   resolveRubyConstantReference,
   rubyConstantResult,
 } from "./name-lookup-policies/ruby-constants.js";
-import { KOTLIN_ANY_MEMBER_ARITY } from "./member-lookup-policies/kotlin-owner.js";
 import type { PhpObjectCreationKeyword } from "./member-lookup-policies/receiver-operation-types.js";
 import type {
   ExternalBaseOmits,
@@ -19,7 +18,7 @@ import type {
 } from "./member-lookup-policies/types.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import { isCommentNode, sliceText } from "../util/ast.js";
-import { foldPhpIdentifierCase, normalizeKotlinIdentifier, normalizeSwiftIdentifier } from "../util/identifiers.js";
+import { foldPhpIdentifierCase, normalizeSwiftIdentifier } from "../util/identifiers.js";
 import { indexLanguagePolicyFor } from "./index-language-policies/index.js";
 import { callableFactsDiffer } from "./callable-identity.js";
 import {
@@ -74,11 +73,7 @@ import {
 import { cppOutOfLineOwnerPath } from "./member-lookup-policies/cpp-receiver.js";
 import { followSwiftAlias, swiftNestedType } from "./member-lookup-policies/swift-type-names.js";
 import { swiftExtensionOwnerType } from "../util/swift-tree.js";
-import type {
-  CallResultEvidence,
-  ReceiverBinding,
-  ReceiverMemberScope,
-} from "../graphs/symbol-graph-detailed/receiver-types.js";
+import type { ReceiverBinding, ReceiverMemberScope } from "../graphs/symbol-graph-detailed/receiver-types.js";
 import { getCallArgumentCount, memberLookupBinding } from "../languages/callable-arity.js";
 import { getCompilationUnitPeers } from "./compilation-units.js";
 import { isPrivateDeclaration } from "./declaration-visibility.js";
@@ -524,7 +519,6 @@ type MemberAccessDefinitionParams = {
   sup: LanguageSupport;
   scopeIndex?: ScopeIndex;
   resolveLexicalBinding?: (expression: SyntaxNodeLike) => SymbolDef | null;
-  resolveDeclaredReturn?: (result: CallResultEvidence) => Promise<SymbolDef | null>;
   resolvePositionedName: PositionedNameResolver;
   resolveCallee?: (callee: SyntaxNodeLike) => Promise<SymbolDef | null>;
   writtenOwners?: Map<string, Promise<SymbolDef | null | undefined>>;
@@ -762,29 +756,6 @@ export async function resolveWrittenReceiverOwner(
   return owner;
 }
 
-/** A value spelling can double as a type qualifier only in a language with that access rule. */
-export function writtenReceiverSharesTypeName(
-  sup: LanguageSupport,
-  receiver: SyntaxNodeLike,
-  owner: SymbolDef,
-): boolean {
-  return false;
-}
-
-function writtenReceiverMemberScope(
-  params: MemberAccessDefinitionParams,
-  receiver: SyntaxNodeLike,
-  owner: SymbolDef,
-  access: SyntaxNodeLike,
-): ReceiverMemberScope | Promise<ReceiverMemberScope> {
-  const { index, mod, sup, source, tree } = params;
-  if (!writtenReceiverSharesTypeName(sup, receiver, owner)) return "instance";
-  const bindings = params.scopeIndex ?? getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
-  return params
-    .resolvePositionedName(index, mod, params, bindings, receiver, true)
-    .then((type) => (type && definitionIdentityKey(type) === definitionIdentityKey(owner) ? "any" : "instance"));
-}
-
 /**
  * The definition a member access names. A receiver chain that reaches an expression whose resolution is still under way
  * (a Go local whose declared type its own name qualifies) proves nothing, so the access stays unresolved with a reason
@@ -809,12 +780,11 @@ export async function resolveMemberAccessDefinition(
     sup,
     scopeIndex: ownedScopeIndex,
     resolveLexicalBinding,
-    resolveDeclaredReturn,
     loadParsedFile,
   } = params;
   const lookupPolicy = MEMBER_LOOKUP_POLICIES[sup.id];
   const access = MEMBER_ACCESS_ROWS[sup.id];
-  const syntax: ReceiverSyntaxContext = { policy: lookupPolicy, access, skipDeclaredReturn: !resolveDeclaredReturn };
+  const syntax: ReceiverSyntaxContext = { policy: lookupPolicy, access };
   const traversal = lookupPolicy?.receiverResolution?.access;
   const ensureScopeIndex = (): ScopeIndex =>
     ownedScopeIndex ?? getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
@@ -848,10 +818,6 @@ export async function resolveMemberAccessDefinition(
   const optionalMemberTypes = memberAccessTraversalTypes(sup);
 
   // Only the outermost access is the callee; an inner hop (`A.B` in `A.B.C()`) is not called.
-  const callArgumentCountFor = (expr: SyntaxNodeLike): number | undefined =>
-    expr.id === memberNode.id
-      ? (getCallArgumentCount({ languageId: sup.id, source, call: memberNode.parent ?? memberNode }) ?? undefined)
-      : undefined;
   const namespaceClassNames = !!lookupPolicy?.namespaceClassNames;
   const positionedReceiverNames = !!traversal?.positionedReceiverNames;
   const typeFileMembers = !!traversal?.typeFileMembers;
@@ -885,7 +851,7 @@ export async function resolveMemberAccessDefinition(
       const lexicalBinding = resolveLexicalBinding?.(expr);
       if (lexicalBinding) return { kind: "resolved", def: lexicalBinding };
       let imp: ImportBinding | undefined;
-      let lookupModule = mod;
+      const lookupModule = mod;
       if (namespaceClassNames) {
         imp = findPhpImportAlias(mod.imports, exprName, "class") ?? undefined;
       } else {
@@ -947,7 +913,7 @@ export async function resolveMemberAccessDefinition(
       const subObj = parts.object;
       let subProp = parts.property;
       if (!subProp && expr.type === "navigation_expression") {
-        subProp = getNavigationExpressionProperty(sup, expr);
+        subProp = getNavigationExpressionProperty(expr);
       }
       if (subObj && subProp) {
         const base = await resolveExpression(subObj);
@@ -964,15 +930,6 @@ export async function resolveMemberAccessDefinition(
             memberLookupDeps,
           );
           if (nestedMember) return { kind: "resolved", def: nestedMember };
-          if (lookupPolicy?.membersBeforeFileExports && declaresMembers(base.def)) {
-            const memberDef = await resolveMemberDefinitionForBase(
-              index,
-              base.def,
-              memberName,
-              callArgumentCountFor(expr),
-            );
-            return memberDef ? { kind: "resolved", def: memberDef } : null;
-          }
           if (typeFileMembers && declaresMembers(base.def)) {
             const sameFileUse = fileIdentityKey(base.def.file) === fileIdentityKey(mod.file) ? subProp : undefined;
             const memberDef = await resolveMemberDefinitionForBase(index, base.def, memberName, undefined, sameFileUse);
@@ -1029,8 +986,7 @@ export async function resolveMemberAccessDefinition(
     receiverProof &&
     receiverProof.kind !== "own-type" &&
     receiverProof.kind !== "supertype" &&
-    receiverProof.kind !== "module-import" &&
-    receiverProof.kind !== "declared-return"
+    receiverProof.kind !== "module-import"
   ) {
     if (receiverSyntax.writtenType) {
       const construction =
@@ -1222,8 +1178,7 @@ export async function resolveMemberAccessDefinition(
       ? { ambiguous: false }
       : undefined;
     if (written) {
-      const scope = writtenReceiverMemberScope(params, obj, written, memberNode);
-      receiver = { def: written, memberScope: typeof scope === "string" ? scope : await scope };
+      receiver = { def: written, memberScope: "instance" };
     } else if (
       !resolvedReceiver &&
       receiverProof.kind === "named-type" &&
@@ -1232,9 +1187,6 @@ export async function resolveMemberAccessDefinition(
     ) {
       const external = await swiftExternalExtensionOwner(params, mod, params, ensureScopeIndex(), obj, false);
       receiver = external ? { def: external, memberScope: "static" } : null;
-    } else if (receiverProof?.kind === "declared-return" && resolveDeclaredReturn) {
-      const def = await resolveDeclaredReturn(receiverProof.result);
-      receiver = def ? { def, memberScope: receiverProof.memberScope } : null;
     } else {
       receiver = await resolveReceiverDefinition(
         index,
@@ -1620,7 +1572,7 @@ function collectDeclaredBaseTypes(
     seen.add(name);
     bases.push({ kind: "simple", name, at: node.startIndex });
   };
-  const addQualified = (base: string, path: string[], node: SyntaxNodeLike, nameNode: SyntaxNodeLike = node): void => {
+  const addQualified = (base: string, path: string[], node: SyntaxNodeLike): void => {
     if (!base || path.length === 0) return;
     const key = `${base}.${path.join(".")}`;
 
@@ -1641,7 +1593,7 @@ function collectDeclaredBaseTypes(
     if (dotted) {
       const [root, ...path] = dotted.segments.map((segment) => sliceText(segment, source));
       if (dotted.genericOwner) addUnproven();
-      else addQualified(root!, path, node, dotted.segments.at(-1)!);
+      else addQualified(root!, path, node);
       return;
     }
     const core = peelTypeWrappers(node);
@@ -1732,21 +1684,7 @@ function collectDeclaredBaseTypes(
     consider(child);
     for (const grand of child.namedChildren) consider(grand);
   }
-  const unnamedBase = unnamedTypeBase(container, sup);
-  if (unnamedBase?.proven) collectType(unnamedBase.node);
   return bases;
-}
-
-/**
- * The base type an unnamed type names in its own header: Java `new Base() { ... }` has no clause node, so
- * its creation's `type` field is the base. A creation that also names an enclosing instance
- * (`outer.new Inner() { ... }`) resolves that type inside the instance's class, which a bare name cannot prove.
- */
-function unnamedTypeBase(
-  container: SyntaxNodeLike,
-  sup: LanguageSupport,
-): { node: SyntaxNodeLike; proven: boolean } | null {
-  return null;
 }
 
 function asMemberContainer(index: ProjectIndex, def: SymbolDef): SymbolDef | undefined {
@@ -1855,7 +1793,7 @@ function resolveExportPath(index: ProjectIndex, startFile: string, path: readonl
 }
 
 /** Whether `child` of the heritage node `parent` can decide which base the clause names. */
-function decidesHeritage(parent: SyntaxNodeLike, child: SyntaxNodeLike): boolean {
+function decidesHeritage(child: SyntaxNodeLike): boolean {
   // A type argument names a type in its own scope, and a keyword or splat argument names no base.
   if (child.type === "type_arguments" || isNonBaseHeritageArgument(child)) return false;
   return true;
@@ -1863,15 +1801,13 @@ function decidesHeritage(parent: SyntaxNodeLike, child: SyntaxNodeLike): boolean
 
 function nodeContainsUnprovenHeritage(node: SyntaxNodeLike): boolean {
   if (isUnprovenHeritageExpression(node)) return true;
-  return node.namedChildren.some((child) => decidesHeritage(node, child) && nodeContainsUnprovenHeritage(child));
+  return node.namedChildren.some((child) => decidesHeritage(child) && nodeContainsUnprovenHeritage(child));
 }
 
 /** A heritage or mixin clause whose type expression is not a resolvable name, or a base that an enclosing instance qualifies. */
 function containerHeritageIsUnproven(container: SyntaxNodeLike, source: string, sup: LanguageSupport): boolean {
   const ancestry = MEMBER_ACCESS_ROWS[sup.id]?.receiverAncestry;
   if (!ancestry) return false;
-  const unnamedBase = unnamedTypeBase(container, sup);
-  if (unnamedBase && !unnamedBase.proven) return true;
   const clauseTypes = new Set(ancestry.clauses.map((rule) => rule.nodeType));
   const nodes: SyntaxNodeLike[] = [];
   for (const child of container.namedChildren) {
@@ -2173,14 +2109,13 @@ export async function provenClassifiedReceiverOmitsMember(
     );
     if (owner !== undefined) {
       if (!owner) return false;
-      const scope = writtenReceiverMemberScope(params, objectNode, owner, accessNode);
       const rules = policy?.receiverResolution;
       const positioned = rules?.extensions || undefined;
       return hierarchyOmitsMember(
         index,
         owner,
         memberName,
-        typeof scope === "string" ? scope : await scope,
+        "instance",
         new Set(),
         undefined,
         positioned ? resolvePositionedName : undefined,
@@ -2500,12 +2435,6 @@ async function resolveKeywordReceiverMember(
               scopeByMember.set(hit, hasStaticModifier(hit, peer.context, peer.container) ? "static" : "instance");
               if (constrained) unprovenExternalMembers?.add(hit);
             }
-          }
-        }
-        if (!classLevel && !matches.length) {
-          if (refPolicy.implicitMember) {
-            const property = await refPolicy.implicitMember(index, ref, member, memberLookupDeps);
-            if (property) matches.push(property);
           }
         }
       }
@@ -2976,6 +2905,9 @@ async function resolveImplicitSelfAt(
   return undefined;
 }
 
+/** Members that a type can have from a root type that the index does not hold, with their number of arguments. */
+const ROOT_MEMBER_ARITY: Readonly<Record<string, number>> = { equals: 1, hashCode: 0, toString: 0 };
+
 /**
  * Looks up actual members on an implicit receiver and its supertypes. Kotlin extension candidates are selected
  * separately from the call site's scope, after accessible members have been considered. `memberUse` tells a call,
@@ -3012,16 +2944,9 @@ export async function findReceiverTypeMember(
     if (acceptsCall) return { status: "member", member: found };
     report.inapplicable = true;
   }
-  if (report.inapplicable) {
-    let onlyImplicitAnyBase = false;
-    const implicitMembers = KOTLIN_ANY_MEMBER_ARITY;
-    const implicitAnyMember = Object.hasOwn(implicitMembers, normalizeKotlinIdentifier(member));
-    if (onlyImplicitAnyBase && !implicitAnyMember) return { status: "omitted" };
-  }
   if (report.named) return unproven;
-  const anyName = normalizeKotlinIdentifier(member);
-  const anyArity = Object.hasOwn(KOTLIN_ANY_MEMBER_ARITY, anyName) ? KOTLIN_ANY_MEMBER_ARITY[anyName] : undefined;
-  if (anyArity !== undefined && (argumentCount === undefined || argumentCount === anyArity)) return unproven;
+  const arity = Object.hasOwn(ROOT_MEMBER_ARITY, member) ? ROOT_MEMBER_ARITY[member] : undefined;
+  if (arity !== undefined && (argumentCount === undefined || argumentCount === arity)) return unproven;
   const omits = await hierarchyOmitsMember(index, receiver, member, "any", new Set(), externalBaseOmits);
   return omits ? { status: "omitted" } : unproven;
 }
@@ -3527,13 +3452,9 @@ async function resolveReceiverDefinition(
         : ensureParsedContextForIndex(index, field.file));
       if (!fieldContext) return null;
       const name = nameNodeForDef(fieldContext, field);
-      let declaration = name?.parent ?? null;
+      const declaration = name?.parent ?? null;
       if (!declaration) return null;
-      const annotatedType = declaredTypeNameNode(
-        declaration,
-        fieldContext.sup,
-        MEMBER_ACCESS_ROWS[fieldContext.sup.id],
-      );
+      const annotatedType = declaredTypeNameNode(declaration, fieldContext.sup);
       // Identifier-shaped fallbacks must not treat a binding's own name as its written type.
       if (!annotatedType || annotatedType.startIndex === name?.startIndex) return null;
       const fieldModule = index.byFile.get(fileIdentityKey(field.file));

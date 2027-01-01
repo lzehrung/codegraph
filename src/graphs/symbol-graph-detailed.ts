@@ -9,12 +9,7 @@ import {
   type NameResolution,
 } from "../indexer/name-resolution.js";
 import { definitionWithoutDeferredSteps } from "../indexer/name-resolution-types.js";
-import { type LambdaReceiverCache } from "../indexer/kotlin-lambda-receiver.js";
-import {
-  createDeclaredReturnResolver,
-  recoverIncludedCallableStar,
-  type DeclaredReturnResolver,
-} from "../indexer/navigation.js";
+import { recoverIncludedCallableStar } from "../indexer/navigation.js";
 import { isGeneratedMember } from "../languages/generated-members.js";
 import { isUnsupportedParserInputError } from "../languages/file-prep.js";
 import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
@@ -55,7 +50,6 @@ import type { Binding } from "../indexer/scope-types.js";
 import type { FileId } from "../types.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
 import { foldPhpIdentifierCase } from "../util/identifiers.js";
-import { isQualifiedTypeSuffix } from "../util/member-access.js";
 import { assembleBaseGraph, defNodeId, type SymbolEdge, type SymbolGraph } from "./symbol-graph.js";
 import { collectDetailedDeclarations, type CallerContextSyntaxRules } from "./symbol-graph-detailed/ast.js";
 import {
@@ -217,7 +211,6 @@ type FileUnitInputs = {
   resolveMemberPathFromModule: (startFile: string, names: string[]) => SymbolDef | null;
   ownershipParsedContexts: Map<string, Promise<ParsedFileContext | null>>;
   loadParsedFile: (file: string) => Promise<ParsedFileContext | null>;
-  resolveDeclaredReturn: DeclaredReturnResolver;
   writtenOwners?: Map<string, Promise<SymbolDef | null | undefined>>;
   sharedOwnerPeers: Map<string, Promise<SharedOwnerPeer[]>>;
   mayNameFreeFunction: (name: string) => boolean;
@@ -419,7 +412,6 @@ async function buildDetailedGraph(
     resolveMemberPathFromModule,
     ownershipParsedContexts,
     loadParsedFile,
-    resolveDeclaredReturn: createDeclaredReturnResolver(index, loadParsedFile),
     sharedOwnerPeers: new Map(),
     mayNameFreeFunction: (name: string): boolean => callableNames.freeFunctionNamed(name),
   };
@@ -869,11 +861,8 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   // A lexical target still wins if its language does not index that parameter or local.
   const indexedOrNull = (definition: SymbolDef | null): SymbolDef | null =>
     definition ? indexedSymbolFor(index, definition) : null;
-  const resolveName = (
-    name: string,
-    node: SyntaxNodeLike,
-    skipKotlinQualifiedExpression = false,
-  ): NameResolution | null => resolveBareName(bareNameUse(name, node), false, skipKotlinQualifiedExpression);
+  const resolveName = (name: string, node: SyntaxNodeLike): NameResolution | null =>
+    resolveBareName(bareNameUse(name, node));
   const resolveIdentifier = (
     name: string,
     node: SyntaxNodeLike,
@@ -884,7 +873,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   };
   // A lambda's receiver comes from its callee's declaration, resolved as go-to-definition resolves that callee.
   // Receivers proven for this file's lambdas are shared by every call the walk settles in it.
-  const lambdaReceivers: LambdaReceiverCache = new Map();
   const resolveLambdaCallee = (callee: SyntaxNodeLike): Promise<SymbolDef | null> => {
     if (callee.parent?.type === "navigation_expression") return edgePassContext.resolveMemberAccessTarget(callee);
     const calleeName = src.slice(callee.startIndex, callee.endIndex);
@@ -901,7 +889,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
       recoverIncludedStar: (lookupName, cNamespace) =>
         recoverIncludedCallableStar(index, moduleEntry, sup.id, lookupName, cNamespace, node, src),
       resolveCallee: resolveLambdaCallee,
-      lambdaReceivers,
     });
     return indexedOrNull(settled?.status === "ok" ? settled.definition : null);
   };
@@ -914,7 +901,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     node: SyntaxNodeLike,
     positionedResolution?: NameResolution | null,
   ): boolean => {
-    if (isQualifiedTypeSuffix(access?.qualifiedAccess, node)) return false;
     if (!positionedAliasProof) return true;
     const target = aliasToTargetDef.get(aliasKey(name));
     if (!target) return true;
@@ -1030,7 +1016,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     sharedOwnerPeers: inputs.sharedOwnerPeers,
     mayNameFreeFunction: inputs.mayNameFreeFunction,
     loadParsedFile,
-    resolveDeclaredReturn: inputs.resolveDeclaredReturn,
     parsedFiles: resolutionFiles,
   };
   debug?.lap("beforeModule");

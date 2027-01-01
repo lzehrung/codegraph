@@ -1,4 +1,3 @@
-import path from "node:path";
 import { JS_SUPPORT, supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
 import { detectSFCFramework } from "../languages/sfc.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
@@ -519,7 +518,6 @@ async function collectNamedNodeReferences(
   symbolName: string,
   symbolKind?: string,
   candidateFilter?: ParameterReferenceScanFilter,
-  candidateCallName?: string,
   candidateCallDigest?: Buffer,
   includeImportTokens = false,
 ): Promise<NamedNodeReferenceCollection | null> {
@@ -841,7 +839,6 @@ async function receiverProofUnavailable(
       const writtenType = syntax.policy?.receiverResolution?.syntax?.writtenType;
       if (
         !syntax.policy?.receiverResolution?.syntax?.receiverOmissionsUnproven &&
-        !(writtenType && receiver.kind === "declared-return") &&
         (receiver.kind !== "unknown" || writtenType) &&
         (await provenClassifiedReceiverOmitsMember(
           index,
@@ -878,7 +875,6 @@ export async function collectVerifiedNamedNodeReferences(
   onReceiverProofUnavailable?: (file: FileId) => void,
   equivalentDefinitions: readonly SymbolDef[] = [],
   candidateFilter?: ParameterReferenceScanFilter,
-  candidateCallName?: string,
   candidateCallDigest?: Buffer,
   occurrences?: Map<string, "bound" | "unresolved">,
   receiverMemberDefinition = false,
@@ -890,7 +886,6 @@ export async function collectVerifiedNamedNodeReferences(
     symbolName,
     expectedDef.kind,
     candidateFilter,
-    candidateCallName,
     candidateCallDigest,
   );
   if (!collected) return [];
@@ -899,13 +894,6 @@ export async function collectVerifiedNamedNodeReferences(
   const policy = memberLookupPolicyFor(parsed.sup.id);
   let unprovenContext: UnprovenReferenceContext | undefined;
   if (await policy.hidesMemberFromFile?.(index, fileId, expectedDef, equivalentDefinitions.length > 0)) return [];
-  if (
-    onReceiverProofUnavailable &&
-    expectedDef.isMember &&
-    policy.unprovenMemberImport?.(index, fileId, expectedDef, expectedNameNode)
-  ) {
-    onReceiverProofUnavailable(fileId);
-  }
   if (nameEquivalenceUnavailable) markPhpNameEquivalenceGap(index, expectedDef);
   const phpCanonicalNames = policy.namespaceClassNames
     ? await phpCanonicalDefinitionNames(index, expectedDef)

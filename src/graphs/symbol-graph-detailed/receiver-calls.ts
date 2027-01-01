@@ -30,18 +30,11 @@ import {
   isMemberAccessNode,
   isMemberReferencePropertyIdentifier,
   isReceiverNameNode,
-  qualifiedTypeContaining,
   receiverKeywordText,
 } from "../../util/member-access.js";
 import type { SymbolGraph } from "../symbol-graph.js";
 import { declarationMemberArity, findFirstNodeByType, isIdentifierType, PARAMETER_LIST_NODE_TYPES } from "./ast.js";
-import type {
-  CallResultBinding,
-  CallResultEvidence,
-  ReceiverBinding,
-  ReceiverMemberScope,
-  ReceiverProperty,
-} from "./receiver-types.js";
+import type { ReceiverBinding, ReceiverMemberScope, ReceiverProperty } from "./receiver-types.js";
 
 export const receiverSyntaxDeps: ReceiverSyntaxDeps = {
   constructorNameNode,
@@ -74,8 +67,6 @@ export type ReceiverCallCandidate = {
    * `null` means the call shape is unknown, so arity-based resolution is omitted.
    */
   argumentCount: number | null;
-  /** Known at the Kotlin call node while collecting edges; no need to reparse it during final selection. */
-  kotlinTrailingLambda?: boolean;
   site: NonNullable<SymbolGraph["edges"][number]["site"]>;
   /** Required static/instance scope; omitted candidates are classified from site. */
   memberScope?: ReceiverMemberScope;
@@ -441,7 +432,7 @@ export function receiverCallAccess(
   if (!property && accessNode.type === "navigation_expression") {
     // Kotlin and Swift member access sometimes exposes the member as a direct child
     // rather than through a navigation suffix node.
-    property = getNavigationExpressionProperty(sup, accessNode) ?? accessNode.namedChildren[1] ?? null;
+    property = getNavigationExpressionProperty(accessNode) ?? accessNode.namedChildren[1] ?? null;
   }
   if (!receiver || !property) return null;
   // A receiverless call whose positional fallback collapsed onto the callee itself.
@@ -461,29 +452,16 @@ export type ReceiverProof = {
   locallyBound: boolean;
 };
 
-type ReceiverTypeEvidence =
-  | {
-      typeNode: SyntaxNodeLike;
-      origin: "constructor" | "declared-type";
-      declaration?: SyntaxNodeLike;
-    }
-  | { origin: "declared-return"; result: CallResultEvidence };
+type ReceiverTypeEvidence = {
+  typeNode: SyntaxNodeLike;
+  origin: "constructor" | "declared-type";
+  declaration?: SyntaxNodeLike;
+};
 type BindingProof =
   | { status: "none" }
   | { status: "unproven" }
   /** An explicit type annotation, or a constructor, on the named binding. */
-  | { status: "type" | "declared"; node: SyntaxNodeLike; declaration: SyntaxNodeLike }
-  | { status: "declared-return"; binding: CallResultBinding };
-
-/** The declarator of a C# `variable_declaration` whose name is the declaration's own simple type name (`Widget Widget;`). */
-function declaratorNamedLikeType(
-  declaration: SyntaxNodeLike,
-  declaredType: SyntaxNodeLike,
-  sup: LanguageSupport,
-): SyntaxNodeLike | null {
-  if (declaration.type !== "variable_declaration" || !isReceiverNameNode(sup, declaredType.type)) return null;
-  return null;
-}
+  | { status: "type" | "declared"; node: SyntaxNodeLike; declaration: SyntaxNodeLike };
 
 /**
  * Identifier a binding node declares: a `name` or `pattern` field, a nested C/C++
@@ -521,7 +499,7 @@ function bindingIdentifier(node: SyntaxNodeLike, sup: LanguageSupport): SyntaxNo
   // A declaration's `type` field names its type, never the variable it declares (C# `Widget w;`). Only a declarator that
   // spells its own declared type (`Widget Widget;`, which C# lets name the type as well) binds that name for a receiver.
   const declaredType = node.childForFieldName("type");
-  const sameNamed = declaredType ? declaratorNamedLikeType(node, declaredType, sup) : null;
+  const sameNamed = declaredType ? undefined : null;
   if (sameNamed) return sameNamed;
   const identifiers = node.namedChildren.filter(
     (child) =>
@@ -538,7 +516,7 @@ function bindingIdentifier(node: SyntaxNodeLike, sup: LanguageSupport): SyntaxNo
 }
 
 /** Identifier quoting does not change the value binding that proves a receiver's type. */
-function sameReceiverBindingName(sup: LanguageSupport, binding: string, receiver: string): boolean {
+function sameReceiverBindingName(binding: string, receiver: string): boolean {
   if (binding === receiver) return true;
   return false;
 }
@@ -550,7 +528,7 @@ function visibleReceiverBindingName(
   source: string,
   sup: LanguageSupport,
 ): boolean {
-  if (!sameReceiverBindingName(sup, sliceText(name, source), receiverName)) return false;
+  if (!sameReceiverBindingName(sliceText(name, source), receiverName)) return false;
   const row = scopeNodesFor(sup.id);
   if (!row.patternBindingVisibleAt) return true;
   if (row.conditionalBindingParents && !row.conditionalBindingParents.has(name.parent?.type ?? "")) return true;
@@ -708,7 +686,7 @@ function capitalizedCallTypeName(
   return callee;
 }
 
-function compositeLiteralTypeName(expr: SyntaxNodeLike, source: string, sup: LanguageSupport): SyntaxNodeLike | null {
+function compositeLiteralTypeName(expr: SyntaxNodeLike, source: string): SyntaxNodeLike | null {
   let current = expr;
   if (current.type === "unary_expression") {
     const operand = current.childForFieldName("operand");
@@ -744,7 +722,7 @@ export function constructionTypeName(
     if (rubyConstructor) return rubyConstructor;
   }
   if (forms.compositeLiteral) {
-    const composite = compositeLiteralTypeName(expr, source, sup);
+    const composite = compositeLiteralTypeName(expr, source);
     if (composite) return composite;
   }
   if (forms.capitalizedCall) {
@@ -772,16 +750,12 @@ function bindingValueExpression(node: SyntaxNodeLike): SyntaxNodeLike | null {
   return node.namedChildren.find((child) => expressionTypes.has(child.type)) ?? null;
 }
 
-export function declaredTypeNameNode(
-  node: SyntaxNodeLike,
-  sup: LanguageSupport,
-  access: ReceiverSyntaxContext["access"],
-): SyntaxNodeLike | null {
+export function declaredTypeNameNode(node: SyntaxNodeLike, sup: LanguageSupport): SyntaxNodeLike | null {
   const typeField = node.childForFieldName("type");
   if (typeField) {
     const named = unwrapNamedType(typeField, sup);
     if (!named) return typeField;
-    return qualifiedTypeContaining(access?.qualifiedAccess, named) ?? named;
+    return named;
   }
   const typedChild = node.namedChildren.find(
     (child) =>
@@ -793,7 +767,7 @@ export function declaredTypeNameNode(
   if (typedChild) {
     const named = unwrapNamedType(typedChild, sup);
     if (!named) return typedChild;
-    return qualifiedTypeContaining(access?.qualifiedAccess, named) ?? named;
+    return named;
   }
   const ids = node.namedChildren.filter(
     (child) => isReceiverNameNode(sup, child.type) || child.type === "type_identifier" || child.type === "name",
@@ -861,7 +835,7 @@ function bindingProof(
     if (!child) break;
     if (child.type === "...") return { status: "unproven" };
   }
-  const declared = declaredTypeNameNode(node, sup, syntax.access);
+  const declared = declaredTypeNameNode(node, sup);
   if (declared) return { status: "declared", node: declared, declaration };
   const typeNode = constructionTypeFromBinding(node, source, sup, syntax);
   if (typeNode) return { status: "type", node: typeNode, declaration };
@@ -909,39 +883,6 @@ function findPriorConstructorInContainer(
       sawUnproven = true;
       return true;
     }
-    if (proof.status === "declared-return") {
-      const { binding } = proof;
-      if (!binding.assignment && !typeEvidence && !sawUnproven) {
-        typeEvidence = { origin: "declared-return", result: { binding } };
-        return true;
-      }
-      if (binding.assignment && typeEvidence?.origin === "declared-type") {
-        const name = typeEvidence.declaration;
-        const type = name?.parent?.childForFieldName("type");
-        if (name && type) {
-          typeEvidence = { origin: "declared-return", result: { binding, declared: { name } } };
-          return true;
-        }
-      }
-      if (binding.assignment && typeEvidence?.origin === "declared-return") {
-        const previous = typeEvidence.result;
-        const sameSlot = previous.binding.position === binding.position && previous.binding.count === binding.count;
-        if (
-          sameSlot &&
-          sup.normalizeIdentifier(previous.binding.callee.text) === sup.normalizeIdentifier(binding.callee.text)
-        ) {
-          typeEvidence = {
-            origin: "declared-return",
-            result: { binding, previous, ...(previous.declared ? { declared: previous.declared } : {}) },
-          };
-          return true;
-        }
-      }
-      // An assignment alone does not prove the declared local's type. A competing source loses the proof.
-      if (!typeEvidence && binding.assignment) return true;
-      typeEvidence = null;
-      return false;
-    }
     if (proof.status === "type") {
       if (sawUnproven) {
         typeEvidence = null;
@@ -949,9 +890,8 @@ function findPriorConstructorInContainer(
       }
       if (
         typeEvidence &&
-        (typeEvidence.origin === "declared-return" ||
-          sup.normalizeIdentifier(sliceText(typeEvidence.typeNode, source)) !==
-            sup.normalizeIdentifier(sliceText(proof.node, source)))
+        sup.normalizeIdentifier(sliceText(typeEvidence.typeNode, source)) !==
+          sup.normalizeIdentifier(sliceText(proof.node, source))
       ) {
         typeEvidence = null;
         return false;
@@ -1062,7 +1002,7 @@ export function receiverConstructorExpression(
   scopeIndex: ScopeIndex | (() => ScopeIndex) | undefined,
 ): SyntaxNodeLike | null {
   const evidence = receiverTypeEvidence(obj, source, sup, syntax);
-  if (!evidence || evidence.origin === "declared-return") return null;
+  if (!evidence) return null;
   return receiverEvidenceMatchesScope(evidence.declaration, obj, sup, scopeIndex) ? evidence.typeNode : null;
 }
 
@@ -1212,22 +1152,6 @@ export function classifyReceiver(
       };
     }
     proofCache?.set(cacheKey, proof);
-  }
-  if (proof.typeEvidence?.origin === "declared-return") {
-    const result = proof.typeEvidence.result;
-    const scope = typeof scopeIndex === "function" ? scopeIndex() : scopeIndex;
-    const binding = scope && findClosestScopeBinding(scope, text, receiver, sup);
-    let declaration = result;
-    while (declaration.binding.assignment) {
-      if (!scope || findClosestScopeBinding(scope, text, declaration.binding.target, sup) !== binding) {
-        return { kind: "unknown", receiver };
-      }
-      if (!declaration.previous) break;
-      declaration = declaration.previous;
-    }
-    const name = declaration.declared?.name ?? declaration.binding.target;
-    if (!binding?.node || !sameSyntaxNode(binding.node, name)) return { kind: "unknown", receiver };
-    return { kind: "declared-return", result, memberScope: hasStaticMemberDistinction(sup.id) ? "instance" : "any" };
   }
   if (proof.typeEvidence) {
     const { typeNode, origin, declaration } = proof.typeEvidence;

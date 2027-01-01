@@ -48,14 +48,6 @@ export type BindingKind =
 
 export type ScopeImportBinding = ImportBinding;
 
-/** A binding can cover an earlier use. The occurrence walk also records any uncertain candidates. */
-export type BindingBeforeDeclaration = (
-  binding: Partial<Pick<Binding, "kind" | "node" | "canonicalName" | "earlierSameScope">>,
-  use: SyntaxNodeLike,
-  scope: Pick<Scope, "kind" | "parent" | "map">,
-  collectingScopes?: readonly Scope[],
-) => boolean;
-
 export type Binding = {
   /** Exact identifier spelling from source, for display and persisted identities. */
   name: string;
@@ -107,24 +99,12 @@ export type ScopeLookup = (
   accept?: (binding: Binding) => boolean,
 ) => Binding | undefined;
 
-/** Register the proven names of a language-owned pattern; undefined leaves it to the shared walk. */
-export type ScopePatternBinder = (
-  pattern: SyntaxNodeLike,
-) =>
-  | ((bind: (name: SyntaxNodeLike, alternatives?: readonly SyntaxNodeLike[], incomplete?: true) => void) => void)
-  | undefined;
-
-/** Whether a nearer, unproven pattern can shadow this binding at the read. */
-export type ScopePatternShadow = (use: SyntaxNodeLike, declaration?: SyntaxNodeLike) => boolean;
-
 /** A file-local name-read observer that reuses the scope walk's traversal of relevant syntax. */
 export type ScopeNameReadWalk = {
   scopeTypes: Readonly<Record<string, true>>;
   enter: (node: SyntaxNodeLike, type: string) => void;
   leave: (node: SyntaxNodeLike, type: string) => void;
   unproven: (node: SyntaxNodeLike, type: string, alreadyBound: boolean) => readonly Binding[] | undefined;
-  /** A walk can reject impossible pattern reads without rediscovering the open scopes. */
-  patternMayShadow?: ScopePatternShadow;
 };
 
 export type Scope = {
@@ -132,7 +112,7 @@ export type Scope = {
   map: Map<string, Binding>;
   node: SyntaxNodeLike;
   parent: Scope | undefined;
-  /** Rust wildcard imports written in this scope. */
+  /** @deprecated Always absent, since the Rust engine reads Rust. */
   starImports?: ImportBinding[];
   /** @deprecated Always absent, since the Rust engine reads JavaScript and TypeScript. */
   pendingCoveringNames?: Set<string>;

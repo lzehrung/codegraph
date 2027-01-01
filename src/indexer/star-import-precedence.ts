@@ -298,7 +298,6 @@ export function decideStarImportCandidates(
   languageId: string,
   candidates: readonly StarImportCandidate[],
   useFile?: string,
-  isCallableUse = false,
 ): StarImportDecision {
   if (!candidates.length) return { status: "none" };
   const rules = importNamePolicyFor(languageId).star;
