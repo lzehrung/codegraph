@@ -21,6 +21,8 @@ export const RUST_LANGUAGES: Readonly<Record<string, { hasOlderRules: boolean }>
   python: { hasOlderRules: false },
   rust: { hasOlderRules: true },
   svelte: { hasOlderRules: false },
+  terraform: { hasOlderRules: true },
+  "terraform-values": { hasOlderRules: true },
   ts: { hasOlderRules: false },
   tsx: { hasOlderRules: false },
   vue: { hasOlderRules: false },

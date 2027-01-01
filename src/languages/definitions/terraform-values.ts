@@ -1,9 +1,12 @@
 import { registerLanguage } from "../registry.js";
 import { htmlStubLanguage } from "./html-stub.js";
 
-/** Files that give the input variables of a Terraform module their values. Every word of them can name one. */
+/** Files that give the input variables of a Terraform module their values. Without the Rust engine, every word of them can
+ * name one. */
 export const TERRAFORM_VALUES_DEF = {
   ...htmlStubLanguage("terraform-values", [".tfvars", ".tfvars.json", "terragrunt.hcl"]),
+  rustEngineManifests: "none" as const,
+  hasOlderRules: true as const,
   unreadScriptFamily: "terraform",
   // A value can be a password.
   isTextHidden: true as const,

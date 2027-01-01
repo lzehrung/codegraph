@@ -88,7 +88,9 @@ export function terraformFactsForFile(index: ProjectIndex, file: FileId): Promis
 
 /** Indexed Terraform files of the module (directory) that contains `file`, including `file`. */
 export function terraformModuleFiles(index: ProjectIndex, file: FileId): FileId[] {
-  return [...getCompilationUnitPeers(index, file).files]
+  // The peers compare files by their spelling, and a request can have backslashes.
+  const own = index.byFile.get(fileIdentityKey(file))?.file ?? file;
+  return [...getCompilationUnitPeers(index, own).files]
     .filter((peer) => isTerraformFile(index, peer))
     .sort((left, right) => compareStrings(left, right));
 }
@@ -122,6 +124,8 @@ function indexedTerraformFileInDirectory(index: ProjectIndex, directory: string)
 export function terraformValuesCanReach(index: ProjectIndex, def: SymbolDef): (entry: { file: FileId }) => boolean {
   const moduleKey = fileIdentityKey(path.dirname(def.file));
   return ({ file }) => {
+    // A module call in JSON can set the variables of any module.
+    if (file.toLowerCase().endsWith(".tf.json")) return true;
     const namesModule = path.extname(file).toLowerCase() === ".hcl";
     for (let directory = path.dirname(file); ; directory = path.dirname(directory)) {
       if (indexedTerraformFileInDirectory(index, directory)) return fileIdentityKey(directory) === moduleKey;

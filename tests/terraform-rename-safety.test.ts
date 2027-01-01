@@ -1,6 +1,6 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   buildProjectIndex,
   buildProjectIndexIncremental,
@@ -17,20 +17,11 @@ import { workspaceSymbolsWithSession } from "../src/agent/workspace-symbols.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
 import { SqliteDatabase } from "../src/sqlite-driver.js";
 import { normalizePath } from "../src/util/paths.js";
-import { PREFERS_RUST } from "./helpers/engine.js";
+import { byEngine } from "./helpers/engine.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 
 type Files = Record<string, string>;
-
-/** Both sets of rules have to keep these promises: those of today, and those of the Rust engine behind their switch. */
-const RULES = PREFERS_RUST ? ["", "1"] : [""];
-
-/** Answers with one set of rules for the tests around it. */
-function useRules(rust: string): void {
-  beforeEach(() => void vi.stubEnv("CODEGRAPH_RUST_TERRAFORM", rust));
-  afterEach(() => void vi.unstubAllEnvs());
-}
 
 const REGION = 'variable "region" {\n  type = string\n}\n\nlocals {\n  place = var.region\n}\n';
 
@@ -85,9 +76,7 @@ async function expectNoText(sidecar: string): Promise<void> {
   }
 }
 
-describe.each(RULES)("Terraform variables that a values file sets (CODEGRAPH_RUST_TERRAFORM=%s)", (rust) => {
-  useRules(rust);
-
+describe("Terraform variables that a values file sets", () => {
   it("knows values files by their whole ending", async () => {
     const languages = ["a.tfvars", "a.auto.TFVARS", "a.tfvars.json", "live/terragrunt.hcl"].map(
       (file) => supportForFile(file)?.id,
@@ -127,14 +116,18 @@ describe.each(RULES)("Terraform variables that a values file sets (CODEGRAPH_RUS
     ],
     ["another word", { "net/terraform.tfvars": 'db-password = "eu"\n' }, "complete"],
     // Only the Rust engine knows a key from a value. Without it, every word of the file counts.
-    ["a value", { "net/terraform.tfvars": 'place = "region"\n' }, rust ? "complete" : "partial net/terraform.tfvars"],
+    [
+      "a value",
+      { "net/terraform.tfvars": 'place = "region"\n' },
+      byEngine("a word in a value of a Terraform variable", "partial net/terraform.tfvars", "complete"),
+    ],
     // Nobody can read this one, whatever engine asks.
     ["a file with a mistake", { "net/terraform.tfvars": 'region = "eu\n' }, "partial net/terraform.tfvars"],
     ["a broken JSON file", { "net/a.tfvars.json": '{ "region": ' }, "partial net/a.tfvars.json"],
     [
       "a mistake without the name",
       { "net/terraform.tfvars": 'regions = "eu\n' },
-      rust ? "partial net/terraform.tfvars" : "complete",
+      byEngine("a Terraform variable file with a mistake", "complete", "partial net/terraform.tfvars"),
     ],
     [
       "a mistake in another module",
@@ -223,12 +216,13 @@ describe.each(RULES)("Terraform variables that a values file sets (CODEGRAPH_RUS
     });
   });
 
-  it("neither stores nor shows the text of a values file in search", async () => {
+  it("neither stores nor shows the text of a file with values in search", async () => {
     const values = 'db_password = "zebra1"\ncert = <<EOT\nzebra2: x\nEOT\ntags = {\n  "zebra3" = 1\n}\n';
     const files = { "main.tf": 'variable "db_password" {}\n', "a.tfvars": values };
     const json = {
       "b.tfvars.json": '{ "db_password": "zebra4" }\n',
       "live/terragrunt.hcl": "inputs = { zebra5 = 1 }\n",
+      "more.tf.json": '{ "locals": { "db_password": "zebra6" } }\n',
     };
     await withProject({ ...files, ...json }, async (root) => {
       // The second session with a disk cache reads what the first one stored.
@@ -237,7 +231,7 @@ describe.each(RULES)("Terraform variables that a values file sets (CODEGRAPH_RUS
         const find = async (query: string) => await searchCodegraphWithSession(session, { root, query, mode: "text" });
         const found = await find("db_password");
         expect([...new Set(found.results.map(({ file }) => file))]).toEqual(["main.tf"]);
-        for (const query of ["zebra1", "zebra2", "zebra3", "zebra4", "zebra5"]) {
+        for (const query of ["zebra1", "zebra2", "zebra3", "zebra4", "zebra5", "zebra6"]) {
           expect((await find(query)).results, query).toEqual([]);
         }
         expect(JSON.stringify(await find("a.tfvars"))).not.toContain("zebra");
@@ -281,9 +275,7 @@ describe.each(RULES)("Terraform variables that a values file sets (CODEGRAPH_RUS
   });
 });
 
-describe.each(RULES)("Terraform renames that change more than names (CODEGRAPH_RUST_TERRAFORM=%s)", (rust) => {
-  useRules(rust);
-
+describe("Terraform renames that change more than names", () => {
   const MAIN = [
     'resource "aws_db_instance" "orders" {',
     '  engine = "postgres"',
@@ -339,9 +331,7 @@ describe.each(RULES)("Terraform renames that change more than names (CODEGRAPH_R
   });
 });
 
-describe.each(RULES)("Terraform addresses in their long and quoted form (CODEGRAPH_RUST_TERRAFORM=%s)", (rust) => {
-  useRules(rust);
-
+describe("Terraform addresses in their long and quoted form", () => {
   it("lists `resource.type.name` and the addresses in quotes of depends_on", async () => {
     const main = [
       'resource "aws_vpc" "main" {}',
@@ -375,5 +365,102 @@ describe.each(RULES)("Terraform addresses in their long and quoted form (CODEGRA
       // The same text in a tag is only text.
       expect(await goto(9, 32)).toBe("not_found");
     });
+  });
+});
+
+/** Terraform loads `.tf.json` beside `.tf`. Nobody here reads it, so a name in it is a doubt and never an answer. */
+describe("Terraform modules with files in JSON", () => {
+  const MAIN = `${REGION}
+resource "aws_vpc" "main" {}
+
+module "net" {
+  source = "./net"
+  zone   = 1
+}
+
+output "all" {
+  value = module.net.id
+}
+`;
+  const NET = 'variable "zone" {}\n\nresource "aws_vpc" "main" {}\n\noutput "id" {\n  value = var.zone\n}\n';
+  const files = (json: Record<string, unknown>, file = "more.tf.json"): Files => ({
+    "main.tf": MAIN,
+    "net/main.tf": NET,
+    [file]: JSON.stringify(json),
+  });
+
+  it("knows them by their whole ending", () => {
+    const ids = ["a.tf.json", "a.TF.JSON", "a.json", "tf.json", "a.tfvars.json"].map(
+      (file) => supportForFile(file)?.id,
+    );
+    expect(ids).toEqual(["terraform-json", "terraform-json", undefined, undefined, "terraform-values"]);
+  });
+
+  it.each<[string, Files, Record<string, string>]>([
+    ["no word of it", files({ output: { other: { value: 1 } } }), {}],
+    ["a reference", files({ output: { other: { value: "${var.region}" } } }), { region: "partial more.tf.json" }],
+    // The name of a resource means nothing outside of its module. Those of inputs and outputs do.
+    [
+      "a resource of another module",
+      files({ resource: { aws_vpc: { main: {} } } }, "net/more.tf.json"),
+      { "net main": "partial net/more.tf.json" },
+    ],
+    [
+      "a call from another module",
+      files(
+        { module: { net: { source: "../net", zone: 1 } }, output: { b: { value: "${module.net.id}" } } },
+        "app/a.tf.json",
+      ),
+      { zone: "partial app/a.tf.json", id: "partial app/a.tf.json" },
+    ],
+    [
+      "a letter behind an escape",
+      { ...files({}), "more.tf.json": '{ "output": { "a": { "value": "${var.\\u0072egion}" } } }' },
+      {
+        region: "partial more.tf.json",
+        main: "partial more.tf.json",
+        zone: "partial more.tf.json",
+        id: "partial more.tf.json",
+      },
+    ],
+  ])("leaves a list open for a word in them: %s", async (_form, project, expected) => {
+    const kinds = { region: "variable", main: "resource", "net main": "resource", zone: "variable", id: "output" };
+    await withProject(project, async (root) => {
+      const index = await buildProjectIndex(root);
+      for (const [name, kind] of Object.entries(kinds)) {
+        // Today's rules ask nobody about a resource or an output.
+        const hasDoubt = kind === "variable" || byEngine("a word in Terraform in JSON", false, true);
+        const wanted = hasDoubt ? (expected[name] ?? "complete") : "complete";
+        const file = name === "region" || name === "main" ? "main.tf" : "net/main.tf";
+        expect(await coverageOf(index, root, file, name.split(" ").at(-1)!), name).toBe(wanted);
+      }
+    });
+  });
+
+  it("refuses a new name that stands in one of the same module", async () => {
+    const json = { variable: { zone: {}, place: {} } };
+    await withProject({ ...files(json), "net/other.tf.json": '{ "variable": { "size": {} } }' }, async (root) => {
+      const unchecked = async (newName: string) => {
+        const { safe, unsafeSites } = await preview(root, "region", "variable", "main.tf", {}, newName);
+        expect(safe).toBe(!unsafeSites.length);
+        return unsafeSites.flatMap((site) => site.uncheckedFiles ?? []);
+      };
+      expect(await unchecked("zone")).toEqual(["more.tf.json"]);
+      expect(await unchecked("size")).toEqual([]);
+      expect(await unchecked("fresh_name")).toEqual([]);
+    });
+  });
+
+  it("refuses a rename beside a file of the module that Git ignores", async () => {
+    for (const file of ["override.tf.json", "override.tf"]) {
+      await withProject({ ...files({}), ".gitignore": "override.tf*\n", [file]: "{}" }, async (root) => {
+        runGit(root, ["init", "-q"]);
+        const { safe, unsafeSites } = await preview(root, "region", "variable");
+        expect(safe).toBe(false);
+        expect(unsafeSites.flatMap((site) => site.uncheckedFiles ?? [])).toEqual([file]);
+        const there = await preview(root, "zone", "variable", "net/main.tf");
+        expect(there.safe).toBe(true);
+      });
+    }
   });
 });
