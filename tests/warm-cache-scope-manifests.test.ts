@@ -1066,32 +1066,36 @@ const KOTLIN_REACHED = methodAnswers("lib/Helper.kt:2:20", "other/Helper.kt:2:20
   ],
 });
 
+function phpTypeRename(declaration: string, sites: string[], autoloaded: boolean) {
+  return { safe: !autoloaded, sites, warnings: autoloaded ? [`unsupported_syntax:${declaration}`] : [] };
+}
+
 /**
  * What consumers answer about the two classes the mapped importer can bind and the decoy's class, once the importer
  * binds `bound` (none while it is hidden). Its import, alias, call, and constructor reference the bound class, its
  * constructor instantiates it, and renaming the class edits only the import: the alias keeps its name.
  */
-function constructorAnswers(bound: string | null): Partial<ConsumerAnswers> {
+function constructorAnswers(bound: string | null, mapped = bound): Partial<ConsumerAnswers> {
   // The `use` import, its alias, the static call through the alias, and the constructor, in each importer.
   const sitesIn = (importer: string): string[] => ["3:19", "3:9", "4:26", "5:32"].map((at) => `${importer}:${at}`);
   const classes = ["ws/old/Gadget.php", "ws/new/Gadget.php"].map((file) => ({
     declaration: `${file}:3:7`,
     sites: file === bound ? sitesIn("ws/view.inc") : [],
     importToken: file === bound ? ["ws/view.inc:3:9"] : [],
+    autoloaded: file === mapped,
   }));
   classes.push({
     declaration: "ws/isolated/own/Gadget.php:3:7",
     sites: sitesIn("ws/isolated/view.php"),
     importToken: ["ws/isolated/view.php:3:9"],
+    autoloaded: true,
   });
   const importerEdge = bound === null ? [] : [`ws/view.inc:create -> ${bound}:Gadget @ws/view.inc:5:32`];
   return {
     references: classes.map(({ declaration, sites }) => ({ coverage: "complete", sites: [declaration, ...sites] })),
-    renames: classes.map(({ declaration, importToken }) => ({
-      safe: true,
-      sites: [declaration, ...importToken],
-      warnings: [],
-    })),
+    renames: classes.map(({ declaration, importToken, autoloaded }) =>
+      phpTypeRename(declaration, [declaration, ...importToken], autoloaded),
+    ),
     instantiates: [
       "public/view.php:create -> root/Gadget.php:Gadget @public/view.php:5:32",
       "ws/isolated/view.php:create -> ws/isolated/own/Gadget.php:Gadget @ws/isolated/view.php:5:32",
@@ -1175,7 +1179,7 @@ function rootComposerAnswers(bound: string): Partial<ConsumerAnswers> {
       const view = viewOf(target);
       return [
         { safe: true, sites: methodSites(target, view), warnings: [] },
-        { safe: true, sites: [`${target}:3:7`, ...(view ? [`${view}:3:9`] : [])], warnings: [] },
+        phpTypeRename(`${target}:3:7`, [`${target}:3:7`, ...(view ? [`${view}:3:9`] : [])], !!view),
       ];
     }),
     instantiates: [
@@ -1316,6 +1320,7 @@ function gadgetAnswers(
   targets: readonly string[],
   views: readonly string[],
   binding: Readonly<Record<string, string>>,
+  withPublic: boolean,
 ): Partial<ConsumerAnswers> {
   const bound = views.filter((view) => binding[view]);
   const viewsOf = (target: string): string[] => bound.filter((view) => binding[view] === target);
@@ -1336,7 +1341,11 @@ function gadgetAnswers(
     calls: bound.map((view) => `${view}:view -> ${binding[view]}:ping @${view}:4:39`).sort(),
     renames: targets.flatMap((target) => [
       { safe: true, sites: methodSites(target), warnings: [] },
-      { safe: true, sites: importSites(target), warnings: [] },
+      phpTypeRename(
+        `${target}:3:7`,
+        importSites(target),
+        target === NESTED_OWN || (withPublic && target === NESTED_NEW),
+      ),
     ]),
     instantiates: bound.map((view) => `${view}:create -> ${binding[view]}:Gadget @${view}:5:32`).sort(),
   };
@@ -1354,7 +1363,7 @@ function gadgetStep(
     name,
     ...change,
     gotos: gadgetGotos(views, binding),
-    expected: gadgetAnswers(NESTED_TARGETS, views, binding),
+    expected: gadgetAnswers(NESTED_TARGETS, views, binding, withPublic),
   };
 }
 
@@ -1405,7 +1414,8 @@ const ANCESTOR_PROBE: ProbeSites = {
 };
 
 /** The copy of each class, `Thing` and `Old`, that the importer's `use` binds; none when no manifest reaches it. */
-type AncestorBinding = readonly ["middle" | "root" | null, "middle" | "root" | null];
+type AncestorCopy = "middle" | "root";
+type AncestorBinding = readonly [AncestorCopy | null, AncestorCopy | null];
 
 /**
  * What consumers answer about the copies of both classes once the importer binds `bound`. A bound copy has the import
@@ -1414,7 +1424,7 @@ type AncestorBinding = readonly ["middle" | "root" | null, "middle" | "root" | n
  * reaches a class, the construction may name either copy: both keep it as a candidate under partial references and an
  * unsafe rename, and no edge is recorded.
  */
-function ancestorAnswers(bound: AncestorBinding): Partial<ConsumerAnswers> {
+function ancestorAnswers(bound: AncestorBinding, autoloaded: readonly AncestorCopy[]): Partial<ConsumerAnswers> {
   const lines = ANCESTOR_SOURCE.split("\n");
   const importerSite = (line: number, token: string): string =>
     `${ANCESTOR_IMPORTER}:${line}:${columnOf(lines, line, token)}`;
@@ -1436,7 +1446,7 @@ function ancestorAnswers(bound: AncestorBinding): Partial<ConsumerAnswers> {
       }
       const sites = copy === binding ? [declaration, imported, constructed].sort() : [declaration];
       references.push({ coverage: "complete", sites });
-      renames.push({ safe: true, sites, warnings: [] });
+      renames.push(phpTypeRename(declaration, sites, index === 0 && autoloaded.includes(copy)));
     }
     if (!binding) return;
     const edge = `${ANCESTOR_IMPORTER}:${cls.name.toLowerCase()} -> ${cls.copies[binding]}:${cls.name}`;
@@ -1455,8 +1465,9 @@ function ancestorStep(
   name: string,
   change: { write?: Record<string, string>; remove?: readonly string[] },
   bound: AncestorBinding,
+  autoloaded: readonly AncestorCopy[] = ["middle", "root"],
 ): ConsumerStep {
-  return { name, ...change, gotos: ancestorGotos(bound), expected: ancestorAnswers(bound) };
+  return { name, ...change, gotos: ancestorGotos(bound), expected: ancestorAnswers(bound, autoloaded) };
 }
 
 const CONSUMER_CASES: readonly ConsumerCase[] = [
@@ -1512,7 +1523,11 @@ const CONSUMER_CASES: readonly ConsumerCase[] = [
         gotos: ["ws/new/Gadget.php:3", "ws/isolated/own/Gadget.php:3"],
         expected: constructorAnswers("ws/new/Gadget.php"),
       },
-      { ...HIDE, gotos: ["not_found", "ws/isolated/own/Gadget.php:3"], expected: constructorAnswers(null) },
+      {
+        ...HIDE,
+        gotos: ["not_found", "ws/isolated/own/Gadget.php:3"],
+        expected: constructorAnswers(null, "ws/new/Gadget.php"),
+      },
       {
         ...SHOW,
         gotos: ["ws/new/Gadget.php:3", "ws/isolated/own/Gadget.php:3"],
@@ -1731,26 +1746,30 @@ const CONSUMER_CASES: readonly ConsumerCase[] = [
         "point the middle manifest at directories without the classes",
         { write: { [ANCESTOR_MIDDLE]: ANCESTOR_MIDDLE_ELSEWHERE } },
         ["root", "root"],
+        ["root"],
       ),
       ancestorStep("point it back", { write: { [ANCESTOR_MIDDLE]: ANCESTOR_MIDDLE_MANIFEST } }, ["middle", "middle"]),
-      ancestorStep("delete the middle manifest", { remove: [ANCESTOR_MIDDLE] }, ["root", "root"]),
+      ancestorStep("delete the middle manifest", { remove: [ANCESTOR_MIDDLE] }, ["root", "root"], ["root"]),
       ancestorStep("add it back", { write: { [ANCESTOR_MIDDLE]: ANCESTOR_MIDDLE_MANIFEST } }, ["middle", "middle"]),
       ancestorStep(
         "point the root manifest at directories without the classes",
         { write: { "composer.json": ANCESTOR_ROOT_ELSEWHERE } },
         ["middle", "middle"],
+        ["middle"],
       ),
-      ancestorStep("delete the middle manifest", { remove: [ANCESTOR_MIDDLE] }, [null, null]),
-      ancestorStep("restore the root manifest", { write: { "composer.json": ANCESTOR_ROOT_MANIFEST } }, [
-        "root",
-        "root",
-      ]),
+      ancestorStep("delete the middle manifest", { remove: [ANCESTOR_MIDDLE] }, [null, null], []),
+      ancestorStep(
+        "restore the root manifest",
+        { write: { "composer.json": ANCESTOR_ROOT_MANIFEST } },
+        ["root", "root"],
+        ["root"],
+      ),
       ancestorStep("add the middle manifest", { write: { [ANCESTOR_MIDDLE]: ANCESTOR_MIDDLE_MANIFEST } }, [
         "middle",
         "middle",
       ]),
-      ancestorStep("delete the root manifest", { remove: ["composer.json"] }, ["middle", "middle"]),
-      ancestorStep("delete the middle manifest", { remove: [ANCESTOR_MIDDLE] }, [null, null]),
+      ancestorStep("delete the root manifest", { remove: ["composer.json"] }, ["middle", "middle"], ["middle"]),
+      ancestorStep("delete the middle manifest", { remove: [ANCESTOR_MIDDLE] }, [null, null], []),
       ancestorStep(
         "restore both manifests",
         { write: { "composer.json": ANCESTOR_ROOT_MANIFEST, [ANCESTOR_MIDDLE]: ANCESTOR_MIDDLE_MANIFEST } },

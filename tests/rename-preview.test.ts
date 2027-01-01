@@ -4493,6 +4493,7 @@ describe("rename preview", () => {
   async function withPhpRenameSessions(
     files: Readonly<Record<string, string>>,
     run: (session: ReturnType<typeof createAgentSession>, root: string) => Promise<void>,
+    policy: "check" | "auto" = "check",
   ): Promise<void> {
     const temporary = await mkTmpDir("cg-rename-php-");
     const root = path.join(temporary, "project");
@@ -4503,7 +4504,7 @@ describe("rename preview", () => {
         if (cache === "disk") closeDiskCacheDatabase(root, diskOptions);
         const session = createAgentSession({
           root,
-          freshness: { policy: "check" },
+          freshness: { policy },
           buildOptions: { ...diskOptions, cache, threads: 1 },
         });
         try {
@@ -4540,6 +4541,91 @@ describe("rename preview", () => {
       reasons: preview.unsafeSites.map((site) => site.provenance.reason ?? ""),
     };
   }
+
+  it("requires a PHP autoload file rename without losing edits or reference coverage", async () => {
+    const file = "src/Row.php";
+    const files = {
+      [file]: "<?php\nnamespace App;\nclass Row {}\nclass Companion {}\n",
+      "main.php": "<?php\nuse App\\Row;\nnew Row();\n",
+      "composer.json": JSON.stringify({ autoload: { "psr-4": { "App\\": "src/" } } }),
+    };
+    await withPhpRenameSessions(
+      files,
+      async (session, root) => {
+        const manifest = path.join(root, "composer.json");
+        const at = await requestAt(root, { file, line: 3, token: "Row" });
+        const preview = () => previewRenameWithSession(session, { root, handle: `${file}:3:7`, newName: "Fresh" });
+        try {
+          const covered = await preview();
+          expect(covered.safe).toBe(false);
+          expect(covered.unsafeSites).toMatchObject([
+            {
+              location: { file, range: { start: { line: 3, column: 7 } } },
+              reason: "unsupported_syntax",
+              provenance: { reason: expect.stringContaining('Rename the file to "src/Fresh.php" too.') },
+            },
+          ]);
+          expect(covered.edits.map(({ file, range }) => `${file}:${range.start.line}`)).toEqual([
+            "main.php:2",
+            "main.php:3",
+            "src/Row.php:3",
+          ]);
+          const { index } = await session.loadProject();
+          const refs = await findReferences(index, at);
+          expect(refs).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+          expect(refs.status === "ok" && refs.references.map(({ range }) => range.start.line).sort()).toEqual([
+            2, 3, 3,
+          ]);
+          const companion = await phpRename(session, root, "Companion", { file, line: 4 }, "Neighbor");
+          expect(companion).toMatchObject({ safe: true, edits: ["src/Row.php:4"], unsafe: [] });
+
+          await fsp.writeFile(manifest, JSON.stringify({ autoload: { classmap: ["src/"] } }));
+          session.markChanged?.();
+          const classmapped = await preview();
+          expect(classmapped).toMatchObject({ safe: true, freshness: { state: "refreshed" }, unsafeSites: [] });
+          expect(classmapped.edits).toEqual(covered.edits);
+          await fsp.rm(manifest);
+          session.markChanged?.();
+          expectProvenRename(await preview());
+        } finally {
+          await fsp.writeFile(manifest, files["composer.json"]);
+        }
+      },
+      "auto",
+    );
+  });
+
+  it("requires matching PHP autoload paths for interfaces, traits, and enums", async () => {
+    const files = {
+      "composer.json": JSON.stringify({
+        autoload: { files: ["src/Eager.php"], "psr-4": { "App\\": "src/" } },
+        "autoload-dev": { "psr-0": { "Trial\\": "legacy/" }, "psr-4": { "Trial\\": ["unused/", "dev/"] } },
+      }),
+      "legacy/Trial/Contract.php": "<?php namespace Trial; interface Contract {}\n",
+      "dev/Actions.php": "<?php namespace Trial; trait Actions {}\n",
+      "src/Status.php": "<?php namespace App; enum Status { case Ready; }\n",
+      "src/Eager.php": "<?php namespace Other; class Eager {}\n",
+      "src/other/Unmapped.php": "<?php namespace App; class Unmapped {}\n",
+      "src/casefold.php": "<?php namespace App; class CaseFold {}\n",
+      "src/Unrelated.php": "<?php namespace App; class OtherName {}\n",
+    };
+    await withPhpRenameSessions(files, async (session, root) => {
+      for (const [file, name, destination] of [
+        ["legacy/Trial/Contract.php", "Contract", "legacy/Trial/Fresh.php"],
+        ["dev/Actions.php", "Actions", "dev/Fresh.php"],
+        ["src/Status.php", "Status", "src/Fresh.php"],
+        ["src/Eager.php", "Eager", undefined],
+        ["src/other/Unmapped.php", "Unmapped", undefined],
+        ["src/casefold.php", "CaseFold", undefined],
+        ["src/Unrelated.php", "OtherName", undefined],
+      ] as const) {
+        const preview = await phpRename(session, root, name, { file, line: 1 }, "Fresh");
+        expect(preview).toMatchObject({ safe: !destination, edits: [`${file}:1`] });
+        expect(preview.unsafe).toEqual(destination ? [`${file}:1:unsupported_syntax`] : []);
+        if (destination) expect(preview.reasons).toEqual([expect.stringContaining(`"${destination}"`)]);
+      }
+    });
+  });
 
   it("keeps a PHP property rename unsafe, writing `$` only where the old token has it", async () => {
     const files = {

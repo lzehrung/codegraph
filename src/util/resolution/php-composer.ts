@@ -163,10 +163,8 @@ export async function resolvePhpPsr4MappedPath(spec: string, mappings: Map<strin
   return null;
 }
 
-function buildPhpPsr0RelativePath(spec: string, prefix: string): string | null {
-  if (!spec.startsWith(prefix)) return null;
-  const suffix = spec.slice(prefix.length);
-  const namespaceParts = suffix.split("\\");
+function phpPsr0RelativePath(spec: string): string {
+  const namespaceParts = spec.split("\\");
   const classPart = namespaceParts.pop() ?? "";
   const namespacePath = namespaceParts.filter(Boolean).join("/");
   const classPath = classPart.replace(/_/g, "/");
@@ -178,8 +176,8 @@ export async function resolvePhpPsr0MappedPath(spec: string, mappings: Map<strin
   const mappingEntries = sortPhpComposerMappings(mappings);
 
   for (const [prefix, dirs] of mappingEntries) {
-    const relativePath = buildPhpPsr0RelativePath(normalizedSpec, prefix);
-    if (relativePath === null) continue;
+    if (!normalizedSpec.startsWith(prefix)) continue;
+    const relativePath = phpPsr0RelativePath(normalizedSpec.slice(prefix.length));
     for (const dir of dirs) {
       const basePath = relativePath ? path.join(dir, relativePath) : dir;
       const resolved = await findFirstExistingResolutionCandidate(basePath, getImportableLanguageExtensions("php"));
@@ -228,6 +226,36 @@ async function composerPathsAbove(projectRoot: string, file: string): Promise<st
     const composerDirectory = path.dirname(composerPath);
     if (fileIdentityKey(composerDirectory) === rootKey) return composerPaths;
     directory = path.dirname(composerDirectory);
+  }
+}
+
+/** The new path of a class Composer loads by its written name, not through a classmap or files entry. */
+export async function renamedPhpAutoloadFile(
+  projectRoot: string,
+  file: string,
+  qualified: string,
+  newQualified: string,
+): Promise<string | undefined> {
+  for (const manifest of await composerPathsAbove(projectRoot, file)) {
+    const config = await loadPhpComposerConfig(manifest);
+    if (!config) continue;
+    for (const [mappings, psr4] of [
+      [config.psr4, true],
+      [config.psr0, false],
+    ] as const) {
+      for (const [prefix, dirs] of mappings) {
+        if (!qualified.startsWith(prefix) || (psr4 && prefix && !prefix.endsWith("\\"))) continue;
+        // PSR-4 removes the namespace prefix; Composer's PSR-0 paths keep it.
+        const tail = psr4 ? qualified.slice(prefix.length).replaceAll("\\", "/") : phpPsr0RelativePath(qualified);
+        for (const dir of dirs) {
+          if (normalizePath(path.relative(dir, file)) !== `${tail}.php`) continue;
+          const newTail = psr4
+            ? newQualified.slice(prefix.length).replaceAll("\\", "/")
+            : phpPsr0RelativePath(newQualified);
+          return path.join(dir, `${newTail}.php`);
+        }
+      }
+    }
   }
 }
 

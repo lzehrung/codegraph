@@ -667,6 +667,7 @@ The C++ language tests also keep base initializer uses when the parser recovers 
 | Method a class inherits to implement an interface     | `tests/languages/php.test.ts`, `tests/helpers/php-inherited-implementation-fixture.ts`, `tests/goto.test.ts`, `tests/references.test.ts`                                                                                                              | When a class takes a method from a parent that does not implement the interface the class implements, references of the parent's method and of the interface method are `partial` with `strategy_unavailable` naming the class's file, and both renames are unsafe, through a typed receiver or `$this`; goto keeps the parent's method. A method of a class outside any interface, and an interface method its implementing class declares, keep complete references and a safe rename.                                                                         | Internal regression test    | 2026-12-09 |
 
 - `tests/languages/php.test.ts` checks that a named constructor argument keeps a promoted parameter's references partial and its rename unsafe, while the positional form keeps complete references.
+- `tests/rename-preview.test.ts` checks that Composer's PSR-4 and PSR-0 file names make PHP type renames unsafe without losing edits or reference coverage, including after switching to a classmap in the same session.
 
 ## Ruby
 

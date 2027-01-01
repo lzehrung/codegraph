@@ -751,6 +751,8 @@ export type MemberLookupPolicy = {
     /** Every use of `def` that rename collection proves, or null when that collection is incomplete or failed. */
     usesOf(def: SymbolDef): Promise<readonly Reference[] | null>;
   }): Promise<RenameCompanions | undefined>;
+  /** The required destination when renaming a type whose source file is loaded by name. */
+  renamedTypeFile?(index: ProjectIndex, target: SymbolDef, newName: string): Promise<string | undefined>;
   /** Whether a declaration node declares a static member without a `static` modifier (an enum case). */
   isStaticDeclaration?(this: void, node: SyntaxNodeLike): boolean;
   /** Whether a callable declaration lists its parameters as its own children, with no parameter-list node. */
