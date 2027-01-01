@@ -403,15 +403,13 @@ it("does not type unproven Swift receivers from shadowed locals in branches, loo
     const inner = SWIFT_TRIAL ? await key(root, site(2, "use")) : "not_found";
     expect.soft(answers.gotos).toEqual([inner, inner, "not_found", target, target]);
     const proven = [target, ...(await Promise.all(uses.slice(3).map((use) => key(root, use))))].sort();
-    expect
-      .soft(answers.references)
-      .toEqual([
-        {
-          coverage: "partial",
-          sites: proven,
-          ...(SWIFT_TRIAL && { unaccountedOccurrence: await key(root, site(11, "use")) }),
-        },
-      ]);
+    expect.soft(answers.references).toEqual([
+      {
+        coverage: "partial",
+        sites: proven,
+        ...(SWIFT_TRIAL && { unaccountedOccurrence: await key(root, site(11, "use")) }),
+      },
+    ]);
     expect.soft(answers.renames).toEqual([{ safe: false, sites: proven }]);
     const edges = snapshot.symbolGraph.edges.filter(
       (edge) => edge.label === "calls" && snapshot.symbolGraph.nodes.get(edge.to)?.name === "use",
